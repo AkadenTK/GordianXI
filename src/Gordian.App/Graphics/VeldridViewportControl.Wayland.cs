@@ -56,7 +56,7 @@ namespace Gordian.App.Graphics
             _waylandSurfaceWait?.Dispose();
             _waylandSurfaceWait = null;
             if (!OperatingSystem.IsLinux() || !IsLoaded || _retiring || _waylandSurface != null || TopLevel.GetTopLevel(this) is not { } top) return;
-            if (!AvaloniaWaylandHandles.TryGet(top, out IntPtr display, out IntPtr parent, out string error, out bool notCreatedYet))
+            if (!AvaloniaWaylandHandles.TryGet(top, out var display, out var parent, out string error, out bool notCreatedYet))
             {
                 if (notCreatedYet && ++_waylandSurfaceWaits <= MaxWaylandSurfaceWaits)
                 {
@@ -82,7 +82,7 @@ namespace Gordian.App.Graphics
                 GordianLog.Info(LogCategories.Graphics,
                     $"Wayland viewport: presenting to a subsurface (scale {scale:0.##}).");
                 (uint pixelW, uint pixelH) = PixelSize(Bounds.Size);
-                InitializeViewport(SwapchainSource.CreateWayland(display, _waylandSurface.Surface), pixelW, pixelH, "wayland");
+                InitializeViewport(SwapchainSource.CreateWayland(display.Handle, _waylandSurface.Surface!.Handle), pixelW, pixelH, "wayland");
             }
             catch (Exception ex)
             {

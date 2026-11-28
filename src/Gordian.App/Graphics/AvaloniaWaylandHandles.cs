@@ -3,17 +3,21 @@ using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Avalonia.Controls;
+using NWayland.Protocols.Wayland;
+using NWayland.Protocols.XdgShell;
 
 namespace Gordian.App.Graphics
 {
     /// <summary>
-    /// Reads the <c>wl_display*</c> and <c>wl_surface*</c> behind an Avalonia window or popup on Avalonia's Wayland
-    /// backend (#687), which exposes neither: its platform handle is null and it hosts no native controls. This walks
-    /// internal members of Avalonia.Wayland 12.2 (<c>WindowBaseImpl.SurfaceProxy</c> to the worker-side <c>WSurface</c>,
-    /// then NWayland's public <c>WlProxy.Handle</c>), so an Avalonia update can break it. It then returns false and the
-    /// viewport stays blank rather than crashing, and <c>AvaloniaWaylandHandlesTests</c> fails on the bump, since it runs
-    /// <see cref="CheckMembers"/> against the referenced assembly. Until Avalonia offers a supported handle (or Wayland
-    /// <see cref="NativeControlHost"/> support), keep the member names here and that test in step.
+    /// Reads the NWayland <c>wl_display</c>, <c>wl_surface</c> and <c>xdg_toplevel</c> objects behind an Avalonia window
+    /// or popup on Avalonia's Wayland backend (#687), which exposes none of them: its platform handle is null and it hosts
+    /// no native controls. This walks internal members of Avalonia.Wayland 12.2 (<c>WindowBaseImpl.SurfaceProxy</c> to the
+    /// worker-side <c>WSurface</c>), so an Avalonia update can break it. It then returns false, and the viewport stays
+    /// blank and the window keeps the compositor's default icon rather than anything crashing;
+    /// <c>AvaloniaWaylandHandlesTests</c> fails on the bump, since it runs <see cref="CheckMembers"/> against the
+    /// referenced assembly. Until Avalonia offers a supported handle (or Wayland <see cref="NativeControlHost"/> support),
+    /// keep the member names here and that test in step. The objects themselves are NWayland's public types, which
+    /// <see cref="WaylandSubsurface"/> and <see cref="WaylandWindowIcon"/> pass straight to NWayland's requests.
     /// Member names read from the decompiled Avalonia.Wayland 12.2.0 (MIT, https://github.com/AvaloniaUI/Avalonia).
     /// </summary>
     internal static class AvaloniaWaylandHandles
@@ -23,7 +27,7 @@ namespace Gordian.App.Graphics
         /// <summary>The window and popup implementation's base class, which has the surface proxy.</summary>
         internal const string WindowBaseImplType = "Avalonia.Wayland.WindowBaseImpl";
 
-        /// <summary>The worker-side surface the proxy targets, which owns the NWayland <c>wl_surface</c>.</summary>
+        /// <summary>The worker-side surface the proxy targets, which owns the <c>wl_surface</c>.</summary>
         internal const string SurfaceType = "Avalonia.Wayland.Server.Persistent.WSurface";
 
         /// <summary><c>WindowBaseImpl</c>'s proxy for the current <c>xdg_surface</c> (null while none is created).</summary>
@@ -32,19 +36,16 @@ namespace Gordian.App.Graphics
         /// <summary>The private field in which each generated proxy keeps its worker-side target.</summary>
         internal const string ProxyTargetField = "_target";
 
-        /// <summary><c>WSurface</c>'s NWayland <c>WlSurface</c> (null while disconnected).</summary>
+        /// <summary><c>WSurface</c>'s <see cref="WlSurface"/> (null while disconnected).</summary>
         internal const string WlSurfaceProperty = "WlSurface";
 
-        /// <summary><c>WSurface</c>'s NWayland <c>WlDisplay</c> (null while disconnected).</summary>
+        /// <summary><c>WSurface</c>'s <see cref="WlDisplay"/> (null while disconnected).</summary>
         internal const string DisplayProperty = "CurrentDisplay";
-
-        /// <summary>NWayland's <c>WlProxy.Handle</c>: the native proxy pointer.</summary>
-        internal const string ProxyHandleProperty = "Handle";
 
         /// <summary>The worker-side surface of a window (not a popup), which owns its <c>xdg_toplevel</c>.</summary>
         internal const string TopLevelSurfaceType = "Avalonia.Wayland.Server.Persistent.WXdgTopLevel";
 
-        /// <summary><c>WXdgTopLevel</c>'s NWayland <c>XdgToplevel</c> (null while not created).</summary>
+        /// <summary><c>WXdgTopLevel</c>'s <see cref="XdgToplevel"/> (null while not created).</summary>
         internal const string XdgToplevelField = "_xdgTopLevel";
 
         /// <summary>Whether <paramref name="topLevel"/> runs on Avalonia's Wayland backend.</summary>
@@ -57,25 +58,19 @@ namespace Gordian.App.Graphics
         /// popup's <c>wl_surface</c> is created on Avalonia's Wayland thread after the popup opens, so a control in it can
         /// load first. Asking again shortly can then succeed; any other failure is final.
         /// </summary>
-        public static bool TryGet(TopLevel topLevel, out IntPtr display, out IntPtr surface, out string error, out bool notCreatedYet)
+        public static bool TryGet(TopLevel topLevel, [NotNullWhen(true)] out WlDisplay? display, [NotNullWhen(true)] out WlSurface? surface,
+            out string error, out bool notCreatedYet)
         {
-            display = surface = IntPtr.Zero;
+            display = null;
+            surface = null;
             notCreatedYet = false;
             try
             {
                 if (!TryGetSurfaceObject(topLevel, out object? wsurface, out error, out notCreatedYet)) return false;
-
-                PropertyInfo? surfaceProperty = FindProperty(wsurface.GetType(), WlSurfaceProperty);
-                PropertyInfo? displayProperty = FindProperty(wsurface.GetType(), DisplayProperty);
-                if (surfaceProperty == null || displayProperty == null) { error = $"{wsurface.GetType().Name} has no {WlSurfaceProperty} or {DisplayProperty}"; return false; }
-                object? wlSurface = surfaceProperty.GetValue(wsurface);
-                object? wlDisplay = displayProperty.GetValue(wsurface);
-                if (wlSurface == null || wlDisplay == null) { error = "the surface or display is not created yet"; notCreatedYet = true; return false; }
-
-                surface = ProxyHandle(wlSurface);
-                display = ProxyHandle(wlDisplay);
-                error = surface == IntPtr.Zero || display == IntPtr.Zero ? "a native handle is null" : "";
-                return error.Length == 0;
+                surface = FindProperty(wsurface.GetType(), WlSurfaceProperty)?.GetValue(wsurface) as WlSurface;
+                display = FindProperty(wsurface.GetType(), DisplayProperty)?.GetValue(wsurface) as WlDisplay;
+                if (surface == null || display == null) { error = "the surface or display is not created yet"; notCreatedYet = true; return false; }
+                return true;
             }
             catch (Exception ex)
             {
@@ -88,19 +83,18 @@ namespace Gordian.App.Graphics
         /// Reads a window's display and <c>xdg_toplevel</c>, or explains in <paramref name="error"/> why it could not
         /// (a popup has none).
         /// </summary>
-        public static bool TryGetToplevel(TopLevel topLevel, out IntPtr display, out IntPtr toplevel, out string error)
+        public static bool TryGetToplevel(TopLevel topLevel, [NotNullWhen(true)] out WlDisplay? display,
+            [NotNullWhen(true)] out XdgToplevel? toplevel, out string error)
         {
-            display = toplevel = IntPtr.Zero;
+            display = null;
+            toplevel = null;
             try
             {
                 if (!TryGetSurfaceObject(topLevel, out object? wsurface, out error, out _)) return false;
-                object? xdgToplevel = FindField(wsurface.GetType(), XdgToplevelField)?.GetValue(wsurface);
-                object? wlDisplay = FindProperty(wsurface.GetType(), DisplayProperty)?.GetValue(wsurface);
-                if (xdgToplevel == null || wlDisplay == null) { error = $"{wsurface.GetType().Name} has no xdg_toplevel or display"; return false; }
-                toplevel = ProxyHandle(xdgToplevel);
-                display = ProxyHandle(wlDisplay);
-                error = toplevel == IntPtr.Zero || display == IntPtr.Zero ? "a native handle is null" : "";
-                return error.Length == 0;
+                toplevel = FindField(wsurface.GetType(), XdgToplevelField)?.GetValue(wsurface) as XdgToplevel;
+                display = FindProperty(wsurface.GetType(), DisplayProperty)?.GetValue(wsurface) as WlDisplay;
+                if (toplevel == null || display == null) { error = $"{wsurface.GetType().Name} has no xdg_toplevel or display"; return false; }
+                return true;
             }
             catch (Exception ex)
             {
@@ -129,8 +123,9 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// Checks that every member <see cref="TryGet"/> and <see cref="TryGetToplevel"/> read exists in <paramref name="waylandAssembly"/> with a usable
-        /// type: null when the path holds, otherwise the first member that is missing. Needs no compositor.
+        /// Checks that every member <see cref="TryGet"/> and <see cref="TryGetToplevel"/> read exists in
+        /// <paramref name="waylandAssembly"/> with the NWayland type they expect: null when the path holds, otherwise the
+        /// first member that is missing. Needs no compositor.
         /// </summary>
         internal static string? CheckMembers(Assembly waylandAssembly)
         {
@@ -146,23 +141,14 @@ namespace Gordian.App.Graphics
             // The field is declared as an interface; the surfaces behind it (WXdgTopLevel, WXdgPopup) derive from WSurface.
             if (!Array.Exists(waylandAssembly.GetTypes(), t => targetField.FieldType.IsAssignableFrom(t) && wsurface.IsAssignableFrom(t)))
                 return $"{ProxyTargetField} ({targetField.FieldType.FullName}) no longer holds a {SurfaceType}";
-            foreach (string name in new[] { WlSurfaceProperty, DisplayProperty })
-            {
-                if (FindProperty(wsurface, name) is not { } property) return $"{SurfaceType}.{name}";
-                if (FindProperty(property.PropertyType, ProxyHandleProperty)?.PropertyType != typeof(IntPtr))
-                    return $"{property.PropertyType.FullName}.{ProxyHandleProperty} (IntPtr)";
-            }
+            if (FindProperty(wsurface, WlSurfaceProperty)?.PropertyType != typeof(WlSurface)) return $"{SurfaceType}.{WlSurfaceProperty} ({nameof(WlSurface)})";
+            if (FindProperty(wsurface, DisplayProperty)?.PropertyType != typeof(WlDisplay)) return $"{SurfaceType}.{DisplayProperty} ({nameof(WlDisplay)})";
 
             Type? topLevelSurface = waylandAssembly.GetType(TopLevelSurfaceType);
             if (topLevelSurface == null || !wsurface.IsAssignableFrom(topLevelSurface)) return $"type {TopLevelSurfaceType}";
-            if (FindField(topLevelSurface, XdgToplevelField) is not { } toplevelField) return $"{TopLevelSurfaceType}.{XdgToplevelField}";
-            if (FindProperty(toplevelField.FieldType, ProxyHandleProperty)?.PropertyType != typeof(IntPtr))
-                return $"{toplevelField.FieldType.FullName}.{ProxyHandleProperty} (IntPtr)";
+            if (FindField(topLevelSurface, XdgToplevelField)?.FieldType != typeof(XdgToplevel)) return $"{TopLevelSurfaceType}.{XdgToplevelField} ({nameof(XdgToplevel)})";
             return null;
         }
-
-        private static IntPtr ProxyHandle(object proxy) =>
-            FindProperty(proxy.GetType(), ProxyHandleProperty)?.GetValue(proxy) is IntPtr p ? p : IntPtr.Zero;
 
         // Walks the type and its bases, taking the most derived declaration (proxies hide ProxyTarget with `new`).
         private static PropertyInfo? FindProperty(Type? type, string name)

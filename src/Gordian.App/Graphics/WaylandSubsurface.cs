@@ -1,7 +1,8 @@
 // src/Gordian.App/Graphics/WaylandSubsurface.cs
 using System;
 using System.Runtime.Versioning;
-using static Gordian.App.Graphics.WaylandInterop;
+using NWayland.Protocols.Viewporter;
+using NWayland.Protocols.Wayland;
 
 namespace Gordian.App.Graphics
 {
@@ -13,73 +14,43 @@ namespace Gordian.App.Graphics
     /// <c>wp_viewport</c> maps the pixel-sized swapchain onto the logical area, which keeps fractional scales right.
     /// <para>
     /// The surface lives as long as the swapchain; the sub-surface role does not. <see cref="Attach"/> gives the surface its
-    /// role on a parent and <see cref="Detach"/> removes it, which unmaps the surface at once (the hidden-control case) while
-    /// the swapchain keeps presenting to it. Every object lives on a private <see cref="WaylandQueue"/>, never on Avalonia's
-    /// queue, and every request is made on the UI thread.
+    /// role on the parent and <see cref="Detach"/> removes it, which unmaps the surface at once (the hidden-control case)
+    /// while the swapchain keeps presenting to it. Every object lives on a private <see cref="WaylandQueue"/>, never on
+    /// Avalonia's queue, and every request is made on the UI thread.
     /// </para>
     /// Protocol (wl_compositor, wl_subcompositor, wl_surface, wl_region, wl_subsurface, wp_viewporter) referenced from the
     /// Wayland protocol specification (https://wayland.freedesktop.org/docs/html/apa.html) and wayland-protocols
-    /// viewporter.xml (https://gitlab.freedesktop.org/wayland/wayland-protocols).
+    /// viewporter.xml (https://gitlab.freedesktop.org/wayland/wayland-protocols), through NWayland's bindings.
     /// </summary>
     [SupportedOSPlatform("linux")]
-    internal sealed unsafe class WaylandSubsurface : IDisposable
+    internal sealed class WaylandSubsurface : IDisposable
     {
-        // Request opcodes, in protocol declaration order.
-        private const uint CompositorCreateSurface = 0;
-        private const uint CompositorCreateRegion = 1;
-        private const uint SubcompositorDestroy = 0;
-        private const uint SubcompositorGetSubsurface = 1;
-        private const uint SurfaceDestroy = 0;
-        private const uint SurfaceSetInputRegion = 5;
-        private const uint SurfaceCommit = 6;
-        private const uint RegionDestroy = 0;
-        private const uint SubsurfaceDestroy = 0;
-        private const uint SubsurfaceSetPosition = 1;
-        private const uint SubsurfaceSetDesync = 5;
-        private const uint ViewporterDestroy = 0;
-        private const uint ViewporterGetViewport = 1;
-        private const uint ViewportDestroy = 0;
-        private const uint ViewportSetDestination = 2;
-
-        private static readonly IntPtr CompositorInterface = Export("wl_compositor_interface");
-        private static readonly IntPtr SubcompositorInterface = Export("wl_subcompositor_interface");
-        private static readonly IntPtr SurfaceInterface = Export("wl_surface_interface");
-        private static readonly IntPtr RegionInterface = Export("wl_region_interface");
-        private static readonly IntPtr SubsurfaceInterface = Export("wl_subsurface_interface");
-
-        // wp_viewporter is not in libwayland-client: its two interfaces are described here, once per process.
-        private static readonly IntPtr ViewporterInterface = NewInterface("wp_viewporter", 1);
-        private static readonly IntPtr ViewportInterface = DescribeViewportInterfaces();
-
         private readonly WaylandQueue _queue;
-        private readonly IntPtr _parent;
-        private IntPtr _compositor;
-        private IntPtr _subcompositor;
-        private IntPtr _viewporter;
-        private IntPtr _viewport;
-        private IntPtr _subsurface;
+        private readonly WlSurface _parent;
+        private WlCompositor? _compositor;
+        private WlSubcompositor? _subcompositor;
+        private WpViewporter? _viewporter;
+        private WpViewport? _viewport;
+        private WlSubsurface? _subsurface;
         private int _lastX = int.MinValue, _lastY = int.MinValue, _lastW, _lastH;
 
-        /// <summary>The <c>wl_surface*</c> to hand to <c>SwapchainSource.CreateWayland</c>.</summary>
-        public IntPtr Surface { get; private set; }
+        /// <summary>The surface the swapchain presents to; its <c>Handle</c> goes to <c>SwapchainSource.CreateWayland</c>.</summary>
+        public WlSurface? Surface { get; private set; }
 
-        /// <summary>Whether the surface is a sub-surface of a parent now (shown), rather than unmapped.</summary>
-        public bool IsAttached => _subsurface != IntPtr.Zero;
+        /// <summary>Whether the surface is a sub-surface of its parent now (shown), rather than unmapped.</summary>
+        public bool IsAttached => _subsurface != null;
 
-        private WaylandSubsurface(WaylandQueue queue, IntPtr parent)
+        private WaylandSubsurface(WaylandQueue queue, WlSurface parent)
         {
             _queue = queue;
             _parent = parent;
         }
 
-        /// <summary>
-        /// Creates the surface on <paramref name="display"/> (Avalonia's own) as a sub-surface of
-        /// <paramref name="parentSurface"/>, its parent for life.
-        /// </summary>
-        public static WaylandSubsurface Create(IntPtr display, IntPtr parentSurface)
+        /// <summary>Creates the surface on Avalonia's <paramref name="display"/> as a sub-surface of <paramref name="parent"/>, its parent for life.</summary>
+        public static WaylandSubsurface Create(WlDisplay display, WlSurface parent)
         {
-            if (parentSurface == IntPtr.Zero) throw new ArgumentException("The parent wl_surface is null.", nameof(parentSurface));
-            var s = new WaylandSubsurface(WaylandQueue.Create(display), parentSurface);
+            ArgumentNullException.ThrowIfNull(parent);
+            var s = new WaylandSubsurface(WaylandQueue.Create(display), parent);
             try
             {
                 s.Build();
@@ -93,25 +64,20 @@ namespace Gordian.App.Graphics
         {
             // Every major compositor has wp_viewporter (KWin, Mutter, wlroots, Weston). Without it the swapchain would
             // need an integer buffer scale and a size that is a multiple of it, or the compositor ends the connection.
-            _compositor = _queue.Bind(CompositorInterface, 4);
-            _subcompositor = _queue.Bind(SubcompositorInterface, 1);
-            _viewporter = _queue.Bind(ViewporterInterface, 1);
-
-            WlArgument* args = stackalloc WlArgument[2];
-            args[0].P = IntPtr.Zero;
-            Surface = NewObject(_compositor, CompositorCreateSurface, SurfaceInterface, args);
+            _compositor = _queue.Bind<WlCompositor>("wl_compositor", 4);
+            _subcompositor = _queue.Bind<WlSubcompositor>("wl_subcompositor", 1);
+            _viewporter = _queue.Bind<WpViewporter>("wp_viewporter", 1);
+            Surface = _compositor.CreateSurface();
 
             // An empty input region: pointer events fall through to the Avalonia window under it.
-            args[0].P = IntPtr.Zero;
-            IntPtr region = NewObject(_compositor, CompositorCreateRegion, RegionInterface, args);
-            args[0].P = region;
-            Request(Surface, SurfaceSetInputRegion, args);
-            Request(region, RegionDestroy, flags: MarshalFlagDestroy);
+            using (WlRegion region = _compositor.CreateRegion())
+            {
+                Surface.SetInputRegion(region);
+                region.Destroy();
+            }
 
-            args[0].P = IntPtr.Zero; args[1].P = Surface;
-            _viewport = NewObject(_viewporter, ViewporterGetViewport, ViewportInterface, args);
-
-            Request(Surface, SurfaceCommit);
+            _viewport = _viewporter.GetViewport(Surface);
+            Surface.Commit();
             _queue.Flush();
         }
 
@@ -121,11 +87,9 @@ namespace Gordian.App.Graphics
         /// </summary>
         public void Attach()
         {
-            if (_subsurface != IntPtr.Zero) return;
-            WlArgument* args = stackalloc WlArgument[3];
-            args[0].P = IntPtr.Zero; args[1].P = Surface; args[2].P = _parent;
-            _subsurface = NewObject(_subcompositor, SubcompositorGetSubsurface, SubsurfaceInterface, args);
-            Request(_subsurface, SubsurfaceSetDesync);
+            if (_subsurface != null) return;
+            _subsurface = _subcompositor!.GetSubsurface(Surface, _parent);
+            _subsurface.SetDesync();
             // A new sub-surface starts at the parent's origin: the next Update sends the position again.
             _lastX = _lastY = int.MinValue;
             _queue.Flush();
@@ -137,9 +101,10 @@ namespace Gordian.App.Graphics
         /// </summary>
         public void Detach()
         {
-            if (_subsurface == IntPtr.Zero) return;
-            Request(_subsurface, SubsurfaceDestroy, flags: MarshalFlagDestroy);
-            _subsurface = IntPtr.Zero;
+            if (_subsurface == null) return;
+            _subsurface.Destroy();
+            _subsurface.Dispose();
+            _subsurface = null;
             _queue.Flush();
         }
 
@@ -151,20 +116,17 @@ namespace Gordian.App.Graphics
         /// </summary>
         public bool Update(int x, int y, int width, int height)
         {
-            WlArgument* args = stackalloc WlArgument[2];
             bool changed = false, moved = false;
-            if (_subsurface != IntPtr.Zero && (x != _lastX || y != _lastY))
+            if (_subsurface != null && (x != _lastX || y != _lastY))
             {
-                args[0].I = x; args[1].I = y;
-                Request(_subsurface, SubsurfaceSetPosition, args);
+                _subsurface.SetPosition(x, y);
                 _lastX = x; _lastY = y;
                 changed = moved = true;
             }
             width = Math.Max(1, width); height = Math.Max(1, height);
             if (width != _lastW || height != _lastH)
             {
-                args[0].I = width; args[1].I = height;
-                Request(_viewport, ViewportSetDestination, args);
+                _viewport!.SetDestination(width, height);
                 _lastW = width; _lastH = height;
                 changed = true;
             }
@@ -177,33 +139,16 @@ namespace Gordian.App.Graphics
         /// <summary>Destroys the surface and every object made for it. The swapchain on it must be gone first.</summary>
         public void Dispose()
         {
-            if (_viewport != IntPtr.Zero) { Request(_viewport, ViewportDestroy, flags: MarshalFlagDestroy); _viewport = IntPtr.Zero; }
+            if (_viewport != null) { _viewport.Destroy(); _viewport.Dispose(); _viewport = null; }
             Detach();
-            if (Surface != IntPtr.Zero) { Request(Surface, SurfaceDestroy, flags: MarshalFlagDestroy); Surface = IntPtr.Zero; }
-            // wl_compositor has no destroy request: drop the client proxy.
-            if (_viewporter != IntPtr.Zero) { Request(_viewporter, ViewporterDestroy, flags: MarshalFlagDestroy); _viewporter = IntPtr.Zero; }
-            if (_subcompositor != IntPtr.Zero) { Request(_subcompositor, SubcompositorDestroy, flags: MarshalFlagDestroy); _subcompositor = IntPtr.Zero; }
-            if (_compositor != IntPtr.Zero) { wl_proxy_destroy(_compositor); _compositor = IntPtr.Zero; }
+            if (Surface != null) { Surface.Destroy(); Surface.Dispose(); Surface = null; }
+            if (_viewporter != null) { _viewporter.Destroy(); _viewporter.Dispose(); _viewporter = null; }
+            if (_subcompositor != null) { _subcompositor.Destroy(); _subcompositor.Dispose(); _subcompositor = null; }
+            // wl_compositor has no destroy request before version 6: drop the client proxy.
+            _compositor?.Dispose();
+            _compositor = null;
+            _queue.Flush();
             _queue.Dispose();
-        }
-
-        /// <summary>wp_viewporter and wp_viewport (version 1), neither of which sends events; returns wp_viewport.</summary>
-        private static IntPtr DescribeViewportInterfaces()
-        {
-            IntPtr viewport = NewInterface("wp_viewport", 1);
-            var none = Array.Empty<IntPtr>();
-            SetMessages(ViewporterInterface, new[]
-            {
-                new Message("destroy", "", none),
-                new Message("get_viewport", "no", new[] { viewport, SurfaceInterface }),
-            }, Array.Empty<Message>());
-            SetMessages(viewport, new[]
-            {
-                new Message("destroy", "", none),
-                new Message("set_source", "ffff", new IntPtr[4]),
-                new Message("set_destination", "ii", new IntPtr[2]),
-            }, Array.Empty<Message>());
-            return viewport;
         }
     }
 }
