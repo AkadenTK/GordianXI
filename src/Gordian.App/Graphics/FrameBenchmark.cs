@@ -6,10 +6,11 @@ using Gordian.Core.Diagnostics;
 namespace Gordian.App.Graphics
 {
     /// <summary>
-    /// PROTOTYPE (Wayland viewport spike): a frame benchmark for comparing presentation paths. With
-    /// <c>GORDIAN_BENCH_SECONDS=N</c> each viewport skips its first <see cref="WarmupSeconds"/> seconds, then logs one
-    /// summary line per N seconds of drawn frames: FPS, frame interval percentiles, 1% low and the render thread's CPU time
-    /// per frame. Off (null) without the variable. Written on the window's render thread only.
+    /// A frame benchmark for comparing presentation paths, such as X11 against the Wayland sub-surface (#687). With
+    /// <c>GORDIAN_BENCH_SECONDS=N</c> each viewport window (never a PiP thumbnail) skips its first
+    /// <see cref="WarmupSeconds"/> seconds, then logs one <c>Bench[path]</c> line per N seconds of drawn frames: FPS, frame
+    /// interval percentiles, 1% low and the render thread's CPU time per frame. Off (null) without the variable. Written
+    /// on the window's render thread only. See docs/rendering/viewport-and-terrain.md.
     /// </summary>
     internal sealed class FrameBenchmark
     {

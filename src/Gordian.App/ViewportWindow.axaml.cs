@@ -559,8 +559,8 @@ namespace Gordian.App
             {
                 case ViewportDisplayMode.BorderlessWindow:
                     WindowDecorations = Avalonia.Controls.WindowDecorations.None;
-                    // PROTOTYPE (Wayland viewport spike): a Wayland client cannot place itself, so Position is ignored;
-                    // an undecorated maximised window is how it fills the work area.
+                    // A Wayland client cannot place itself, so Position is ignored there (#687): an undecorated
+                    // maximised window is how it fills the work area.
                     if (Graphics.AvaloniaWaylandHandles.IsWayland(this))
                     {
                         WindowState = WindowState.Maximized;

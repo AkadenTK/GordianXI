@@ -749,23 +749,26 @@ namespace Gordian.App.Graphics
             }
             double scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0;
             InitializeViewport(source, (uint)Math.Max(1, (int)(Bounds.Width * scale)),
-                (uint)Math.Max(1, (int)(Bounds.Height * scale)));
+                (uint)Math.Max(1, (int)(Bounds.Height * scale)), OperatingSystem.IsWindows() ? "win32" : "x11");
         }
 
         private X11DisplayConnection? _x11Display;
 
-        // PROTOTYPE (Wayland viewport spike): GORDIAN_BENCH_SECONDS frame benchmark, X11 vs Wayland presentation.
-        private readonly FrameBenchmark? _benchmark = FrameBenchmark.FromEnvironment(
-            System.Environment.GetEnvironmentVariable("WAYLAND_DISPLAY") is { Length: > 0 } && System.Environment.GetEnvironmentVariable("GORDIAN_WAYLAND") == "1"
-                ? "wayland" : "x11");
+        // GORDIAN_BENCH_SECONDS frame benchmark (#687), labelled with the presentation path; null without the variable.
+        private FrameBenchmark? _benchmark;
 
         // Internal deterministic seams for the isolated native lifecycle fixture (never configured by the app).
         internal Action<string>? InitializationCheckpoint { get; set; }
         internal Action? BeforeRenderFrame { get; set; }
 
-        private void InitializeViewport(SwapchainSource source, uint pixelW, uint pixelH)
+        /// <summary>
+        /// Creates this window's swapchain on <paramref name="source"/> and starts the render loop.
+        /// <paramref name="presentation"/> names the path (win32, x11, wayland) in benchmark lines.
+        /// </summary>
+        private void InitializeViewport(SwapchainSource source, uint pixelW, uint pixelH, string presentation)
         {
             Interlocked.Exchange(ref _pendingSurfaceSize, 0);
+            _benchmark = IsThumbnail ? null : FrameBenchmark.FromEnvironment(presentation);
             // One swapchain per window on the process's shared device (#300); the first window creates the device.
             _deviceManager = new VeldridDeviceManager();
             _deviceManager.InitializeShared(
@@ -957,13 +960,21 @@ namespace Gordian.App.Graphics
                 return;
             }
 
+            PublishSurfaceSize(e.NewSize);
+        }
+
+        /// <summary>
+        /// Asks the render loop to size the swapchain to <paramref name="size"/> (logical) at the window's current scale:
+        /// a coalesced request, so the dispatcher never waits for a GPU lock.
+        /// </summary>
+        private void PublishSurfaceSize(Size size)
+        {
             double scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0;
-            uint pixelW = (uint)Math.Max(1, (int)(e.NewSize.Width * scale));
-            uint pixelH = (uint)Math.Max(1, (int)(e.NewSize.Height * scale));
+            uint pixelW = (uint)Math.Max(1, (int)(size.Width * scale));
+            uint pixelH = (uint)Math.Max(1, (int)(size.Height * scale));
 
             if (OperatingSystem.IsWindows())
                 Win32ChildWindowHelper.ResizeChildWindow(_childHwnd, (int)pixelW, (int)pixelH);
-            // Publish a coalesced request, never wait for a GPU lock on the dispatcher.
             Interlocked.Exchange(ref _pendingSurfaceSize, (long)(((ulong)pixelW << 32) | pixelH));
         }
 
@@ -1296,7 +1307,7 @@ namespace Gordian.App.Graphics
 
                 var frameEnd = Stopwatch.GetTimestamp();
                 double frameElapsedMs = (double)(frameEnd - frameStart) / Stopwatch.Frequency * 1000.0;
-                if (!IsThumbnail) _benchmark?.Record(frameStart, frameElapsedMs);
+                _benchmark?.Record(frameStart, frameElapsedMs);
 
                 frameCount++;
                 if ((currentTicks - fpsLastTicks) >= Stopwatch.Frequency)

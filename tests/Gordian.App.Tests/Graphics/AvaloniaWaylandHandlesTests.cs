@@ -1,0 +1,34 @@
+// tests/Gordian.App.Tests/Graphics/AvaloniaWaylandHandlesTests.cs
+using System;
+using Avalonia;
+using Gordian.App.Graphics;
+using Xunit;
+
+namespace Gordian.App.Tests.Graphics;
+
+/// <summary>
+/// Pins the Avalonia.Wayland internals the Wayland viewport reaches through reflection (#687). A bump of Avalonia that
+/// renames or retypes one fails here instead of leaving the viewport blank on Wayland.
+/// </summary>
+public class AvaloniaWaylandHandlesTests
+{
+    private static readonly System.Reflection.Assembly Wayland = typeof(AvaloniaWaylandPlatformExtensions).Assembly;
+
+    [Fact]
+    public void ReflectionPathHoldsInTheReferencedAvaloniaWayland() =>
+        Assert.Null(AvaloniaWaylandHandles.CheckMembers(Wayland));
+
+    [Fact]
+    public void ReflectionPathWasCheckedOnThisAvaloniaVersion()
+    {
+        // The members can stay while their meaning changes (when the surface is created, which thread owns it). On a
+        // bump, run the viewport with GORDIAN_WAYLAND=1 on a Wayland desktop, then move this version on.
+        Version? version = Wayland.GetName().Version;
+        Assert.NotNull(version);
+        Assert.Equal("12.2", $"{version!.Major}.{version.Minor}");
+    }
+
+    [Fact]
+    public void ReportsTheFirstMissingMember() =>
+        Assert.Equal($"type {AvaloniaWaylandHandles.WindowBaseImplType}", AvaloniaWaylandHandles.CheckMembers(typeof(object).Assembly));
+}

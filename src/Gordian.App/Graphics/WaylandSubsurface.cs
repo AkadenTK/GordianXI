@@ -8,11 +8,17 @@ using System.Text;
 namespace Gordian.App.Graphics
 {
     /// <summary>
-    /// PROTOTYPE (Wayland viewport spike): a <c>wl_subsurface</c> of an Avalonia window's <c>wl_surface</c> that the Vulkan
-    /// swapchain presents to, standing in for the X11 child window Avalonia's Wayland backend cannot host. It has an empty
-    /// input region, so the pointer and keyboard stay with the Avalonia window, and runs desynchronised, so Vulkan commits
-    /// frames without waiting for Avalonia's. <c>wp_viewport</c> maps the pixel-sized swapchain onto the logical area, which
-    /// keeps fractional scales right. Every object lives on a private event queue, never on Avalonia's.
+    /// The <c>wl_surface</c> the 3D viewport's Vulkan swapchain presents to on Avalonia's Wayland backend (#687), shown as a
+    /// <c>wl_subsurface</c> of the Avalonia window's (or popup's) <c>wl_surface</c>. It stands in for the X11 child window,
+    /// which Avalonia's Wayland backend cannot host. It has an empty input region, so the pointer and keyboard stay with the
+    /// Avalonia window, and runs desynchronised, so Vulkan commits frames without waiting for Avalonia's.
+    /// <c>wp_viewport</c> maps the pixel-sized swapchain onto the logical area, which keeps fractional scales right.
+    /// <para>
+    /// The surface lives as long as the swapchain; the sub-surface role does not. <see cref="Attach"/> gives the surface its
+    /// role on a parent and <see cref="Detach"/> removes it, which unmaps the surface at once (the hidden-control case) while
+    /// the swapchain keeps presenting to it. Every object lives on a private event queue, never on Avalonia's, and every
+    /// request is made on the UI thread.
+    /// </para>
     /// Protocol (wl_registry, wl_compositor, wl_subcompositor, wl_surface, wl_region, wl_subsurface, wp_viewporter) referenced
     /// from the Wayland protocol specification (https://wayland.freedesktop.org/docs/html/apa.html) and wayland-protocols
     /// viewporter.xml (https://gitlab.freedesktop.org/wayland/wayland-protocols).
@@ -105,6 +111,7 @@ namespace Gordian.App.Graphics
         private IntPtr _viewporter;
         private IntPtr _viewport;
         private IntPtr _subsurface;
+        private IntPtr _parent;
         private int _lastX = int.MinValue, _lastY = int.MinValue, _lastW, _lastH, _bufferScale = 1;
         private GCHandle _self;
 
@@ -117,20 +124,30 @@ namespace Gordian.App.Graphics
         /// <summary>Whether <c>wp_viewporter</c> is available (otherwise an integer buffer scale is used).</summary>
         public bool HasViewport => _viewport != IntPtr.Zero;
 
+        /// <summary>Whether the surface is a sub-surface of a parent now (shown), rather than unmapped.</summary>
+        public bool IsAttached => _subsurface != IntPtr.Zero;
+
         private WaylandSubsurface(IntPtr display) => _display = display;
 
-        /// <summary>Creates the subsurface of <paramref name="parentSurface"/> on <paramref name="display"/> (Avalonia's own).</summary>
+        /// <summary>
+        /// Creates the surface on <paramref name="display"/> (Avalonia's own) and attaches it to
+        /// <paramref name="parentSurface"/>.
+        /// </summary>
         public static WaylandSubsurface Create(IntPtr display, IntPtr parentSurface)
         {
             if (display == IntPtr.Zero) throw new ArgumentException("The wl_display is null.", nameof(display));
             if (parentSurface == IntPtr.Zero) throw new ArgumentException("The parent wl_surface is null.", nameof(parentSurface));
             var s = new WaylandSubsurface(display);
-            try { s.Build(parentSurface); }
+            try
+            {
+                s.Build();
+                s.Attach(parentSurface);
+            }
             catch { s.Dispose(); throw; }
             return s;
         }
 
-        private void Build(IntPtr parentSurface)
+        private void Build()
         {
             _queue = wl_display_create_queue(_display);
             _displayWrapper = wl_proxy_create_wrapper(_display);
@@ -161,10 +178,6 @@ namespace Gordian.App.Graphics
             wl_proxy_marshal_array_flags(Surface, SurfaceSetInputRegion, IntPtr.Zero, 0, 0, args);
             wl_proxy_marshal_array_flags(region, RegionDestroy, IntPtr.Zero, 0, MarshalFlagDestroy, null);
 
-            args[0].P = IntPtr.Zero; args[1].P = Surface; args[2].P = parentSurface;
-            _subsurface = wl_proxy_marshal_array_flags(_subcompositor, SubcompositorGetSubsurface, SubsurfaceInterface, 1, 0, args);
-            wl_proxy_marshal_array_flags(_subsurface, SubsurfaceSetDesync, IntPtr.Zero, 0, 0, null);
-
             if (_viewporter != IntPtr.Zero)
             {
                 args[0].P = IntPtr.Zero; args[1].P = Surface;
@@ -172,6 +185,39 @@ namespace Gordian.App.Graphics
             }
 
             wl_proxy_marshal_array_flags(Surface, SurfaceCommit, IntPtr.Zero, 0, 0, null);
+            wl_display_flush(_display);
+        }
+
+        /// <summary>
+        /// Makes the surface a desynchronised sub-surface of <paramref name="parentSurface"/>; a no-op when it already is
+        /// one of that parent. A surface attached elsewhere is detached first. It shows from the parent's next commit,
+        /// with the position <see cref="Update"/> sends next.
+        /// </summary>
+        public void Attach(IntPtr parentSurface)
+        {
+            if (parentSurface == IntPtr.Zero) throw new ArgumentException("The parent wl_surface is null.", nameof(parentSurface));
+            if (_subsurface != IntPtr.Zero && _parent == parentSurface) return;
+            Detach();
+            WlArgument* args = stackalloc WlArgument[3];
+            args[0].P = IntPtr.Zero; args[1].P = Surface; args[2].P = parentSurface;
+            _subsurface = wl_proxy_marshal_array_flags(_subcompositor, SubcompositorGetSubsurface, SubsurfaceInterface, 1, 0, args);
+            wl_proxy_marshal_array_flags(_subsurface, SubsurfaceSetDesync, IntPtr.Zero, 0, 0, null);
+            _parent = parentSurface;
+            // A new sub-surface starts at the parent's origin: the next Update sends the position again.
+            _lastX = _lastY = int.MinValue;
+            wl_display_flush(_display);
+        }
+
+        /// <summary>
+        /// Removes the sub-surface role, which unmaps the surface at once. The surface itself (and the swapchain on it)
+        /// stays, so <see cref="Attach"/> can show it again.
+        /// </summary>
+        public void Detach()
+        {
+            if (_subsurface == IntPtr.Zero) return;
+            wl_proxy_marshal_array_flags(_subsurface, SubsurfaceDestroy, IntPtr.Zero, 0, MarshalFlagDestroy, null);
+            _subsurface = IntPtr.Zero;
+            _parent = IntPtr.Zero;
             wl_display_flush(_display);
         }
 
@@ -186,15 +232,15 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// Places the subsurface at <paramref name="x"/>,<paramref name="y"/> on the parent (surface-local logical pixels)
+        /// Places the sub-surface at <paramref name="x"/>,<paramref name="y"/> on the parent (surface-local logical pixels)
         /// and sizes it to <paramref name="width"/> x <paramref name="height"/> logical pixels. The position applies with
-        /// the parent's next commit, the size with the next presented frame. Called on the UI thread.
+        /// the parent's next commit, the size with the next presented frame. A detached surface keeps only the size.
         /// </summary>
         public void Update(int x, int y, int width, int height, double scale)
         {
             WlArgument* args = stackalloc WlArgument[2];
             bool changed = false;
-            if (x != _lastX || y != _lastY)
+            if (_subsurface != IntPtr.Zero && (x != _lastX || y != _lastY))
             {
                 args[0].I = x; args[1].I = y;
                 wl_proxy_marshal_array_flags(_subsurface, SubsurfaceSetPosition, IntPtr.Zero, 0, 0, args);
@@ -228,10 +274,11 @@ namespace Gordian.App.Graphics
             if (changed) wl_display_flush(_display);
         }
 
+        /// <summary>Destroys the surface and every object made for it. The swapchain on it must be gone first.</summary>
         public void Dispose()
         {
             if (_viewport != IntPtr.Zero) { wl_proxy_marshal_array_flags(_viewport, ViewportDestroy, IntPtr.Zero, 0, MarshalFlagDestroy, null); _viewport = IntPtr.Zero; }
-            if (_subsurface != IntPtr.Zero) { wl_proxy_marshal_array_flags(_subsurface, SubsurfaceDestroy, IntPtr.Zero, 0, MarshalFlagDestroy, null); _subsurface = IntPtr.Zero; }
+            if (_subsurface != IntPtr.Zero) { wl_proxy_marshal_array_flags(_subsurface, SubsurfaceDestroy, IntPtr.Zero, 0, MarshalFlagDestroy, null); _subsurface = IntPtr.Zero; _parent = IntPtr.Zero; }
             if (Surface != IntPtr.Zero) { wl_proxy_marshal_array_flags(Surface, SurfaceDestroy, IntPtr.Zero, 0, MarshalFlagDestroy, null); Surface = IntPtr.Zero; }
             // wl_compositor and wp_viewporter (destroy only) and wl_subcompositor: drop the client proxies.
             if (_viewporter != IntPtr.Zero) { wl_proxy_marshal_array_flags(_viewporter, 0, IntPtr.Zero, 0, MarshalFlagDestroy, null); _viewporter = IntPtr.Zero; }

@@ -97,11 +97,15 @@ namespace Gordian.App
             Logger.Sink = new AvaloniaLogSink(LogEventLevel.Warning);
             AppBuilder builder = AppBuilder.Configure<App>()
                 .UsePlatformDetect();
-            // Avalonia's native Wayland backend is experimental, so it is opt-in: GORDIAN_WAYLAND=1 uses it when a
+            // Avalonia's native Wayland backend is new, so it is opt-in (#687): GORDIAN_WAYLAND=1 uses it when a
             // compositor is reachable and keeps X11 otherwise. The 3D viewport then presents to a wl_subsurface
-            // (VeldridViewportControl.Wayland.cs, a prototype).
+            // (VeldridViewportControl.Wayland.cs). Reconnects are off: after a compositor restart Avalonia would make new
+            // surfaces on a new connection, while the viewport's swapchains stay on the old one, so a lost compositor
+            // ends the client, as a lost X server does.
             if (OperatingSystem.IsLinux() && IsSet("GORDIAN_WAYLAND"))
-                builder = builder.UseWaylandWithFallback();
+                builder = builder
+                    .With(new WaylandPlatformOptions { EnableReconnects = false })
+                    .UseWaylandWithFallback();
             return builder
     #if DEBUG
                 .WithDeveloperTools()
