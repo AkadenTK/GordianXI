@@ -1958,7 +1958,7 @@
                                     <TextBlock Grid.Column="1" Text="{Binding Controls.GamepadCameraSensitivity, StringFormat='{}{0:F1}x'}" Foreground="#9CDCFE" FontSize="12" FontFamily="Consolas, monospace"/>
                                 </Grid>
                                 <Slider Minimum="0.2" Maximum="3.0" Value="{Binding Controls.GamepadCameraSensitivity, Mode=TwoWay}"/>
-                                <TextBlock Text="Camera inversion is set per character in game: Config &gt; Mouse/Cam."
+                                <TextBlock Text="Inversion is per character, in game: Config &gt; Mouse/Cam."
                                            Foreground="#888888" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,0"/>
 
                                 <CheckBox IsChecked="{Binding Controls.SeparateFirstPersonGamepadCamera, Mode=TwoWay}"
@@ -2005,7 +2005,7 @@
                             <StackPanel Spacing="8">
                                 <TextBlock Text="Camera &amp; Sensitivity" FontSize="15" FontWeight="Bold" Foreground="#FFFFFF"/>
 
-                                <TextBlock Text="Camera inversion is set per character in game: Config &gt; Mouse/Cam."
+                                <TextBlock Text="Inversion is per character, in game: Config &gt; Mouse/Cam."
                                            Foreground="#888888" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,0"/>
 
                                 <Grid ColumnDefinitions="*, Auto" Margin="0,4,0,0">
