@@ -19,9 +19,8 @@ namespace Gordian.Engine.Tests.Input
     public sealed class CameraInversionTests
     {
         /// <summary>
-        /// A compact profile saved by a build before #672: each named old inversion key set to true. Keys starting
-        /// with <c>invertCamera</c> or <c>firstPersonInvertCamera</c> go under <c>gamepadSettings</c>, the rest at the
-        /// top level, as those builds wrote them.
+        /// A compact profile saved by a build before #672, which wrote all eight old inversion keys: the named ones true,
+        /// the rest false. Keys with <c>Camera</c> in the name go under <c>gamepadSettings</c>, the rest at the top level.
         /// </summary>
         internal static InputProfile LegacyProfile(params string[] invertedKeys) => LegacyProfile(separateMouse: false, separatePad: false, invertedKeys);
 
@@ -31,13 +30,22 @@ namespace Gordian.Engine.Tests.Input
             profile.SeparateFirstPersonMouse = separateMouse;
             profile.GamepadSettings.SeparateFirstPersonCamera = separatePad;
             var json = JsonNode.Parse(profile.SaveToJson())!.AsObject();
-            foreach (string key in invertedKeys)
+            foreach (string key in OldKeys)
             {
                 var target = key.Contains("Camera") ? json["gamepadSettings"]!.AsObject() : json;
-                target[key] = true;
+                target[key] = Array.IndexOf(invertedKeys, key) >= 0;
             }
             return InputProfile.FromJson(json.ToJsonString());
         }
+
+        private static readonly string[] OldKeys =
+        {
+            "invertMouseX", "invertMouseY", "firstPersonInvertMouseX", "firstPersonInvertMouseY",
+            "invertCameraX", "invertCameraY", "firstPersonInvertCameraX", "firstPersonInvertCameraY",
+        };
+
+        /// <summary><see cref="CameraInversion.FromLegacyProfile"/> for a character with no rows chosen.</summary>
+        private static CameraInversion? Legacy(InputProfile profile) => CameraInversion.FromLegacyProfile(profile, new StockUiSettings());
 
         private static CharacterSession NewSession(string name, InputProfile user)
         {
@@ -79,41 +87,68 @@ namespace Gordian.Engine.Tests.Input
         }
 
         [Fact]
-        public void FromLegacyProfile_IsNull_WhenTheProfileNeverInverted()
+        public void FromLegacyProfile_IsNull_OnlyForAProfileThisBuildSaved()
         {
-            Assert.Null(CameraInversion.FromLegacyProfile(InputProfile.CreateCompact()));
-            Assert.Null(CameraInversion.FromLegacyProfile(InputProfile.FromJson(
-                "{ \"invertMouseX\": false, \"gamepadSettings\": { \"invertCameraY\": false } }")));
+            Assert.Null(Legacy(InputProfile.CreateCompact()));
+            Assert.Null(Legacy(InputProfile.FromJson(InputProfile.CreateCompact().SaveToJson())));
+            Assert.Equal(default(CameraInversion), Legacy(LegacyProfile()));
+            Assert.Equal(default(CameraInversion), Legacy(InputProfile.FromJson("{ \"gamepadSettings\": { \"invertCameraY\": false } }")));
         }
 
         [Fact]
         public void FromLegacyProfile_SharedSet_InvertsBothViews()
         {
             // Separate first-person settings off: first person used the third-person inversion.
-            var legacy = CameraInversion.FromLegacyProfile(LegacyProfile("invertMouseY", "firstPersonInvertMouseX"));
+            var legacy = Legacy(LegacyProfile("invertMouseY", "firstPersonInvertMouseX"));
             Assert.Equal(new CameraInversion(false, ThirdPersonY: true, false, FirstPersonY: true), legacy);
         }
 
-        [Fact]
-        public void FromLegacyProfile_SeparateSet_ReadsTheFirstPersonValues()
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void FromLegacyProfile_SeparateSet_ReadsTheFirstPersonValues(bool mouse)
         {
-            var legacy = CameraInversion.FromLegacyProfile(LegacyProfile(separateMouse: false, separatePad: true,
-                "invertCameraY", "firstPersonInvertCameraX"));
+            var legacy = Legacy(mouse
+                ? LegacyProfile(separateMouse: true, separatePad: false, "invertMouseY", "firstPersonInvertMouseX")
+                : LegacyProfile(separateMouse: false, separatePad: true, "invertCameraY", "firstPersonInvertCameraX"));
             Assert.Equal(new CameraInversion(false, ThirdPersonY: true, FirstPersonX: true, false), legacy);
         }
 
         [Fact]
         public void FromLegacyProfile_InvertsAnAxis_WhenEitherDeviceDid()
         {
-            var legacy = CameraInversion.FromLegacyProfile(LegacyProfile("invertMouseY", "invertCameraX"));
+            var legacy = Legacy(LegacyProfile("invertMouseY", "invertCameraX"));
             Assert.Equal(new CameraInversion(true, true, true, true), legacy);
         }
 
         [Fact]
         public void FromLegacyProfile_MatchesKeysWithoutCase()
         {
-            var legacy = CameraInversion.FromLegacyProfile(InputProfile.FromJson("{ \"InvertMouseX\": true }"));
+            var legacy = Legacy(InputProfile.FromJson("{ \"InvertMouseX\": true }"));
             Assert.Equal(new CameraInversion(ThirdPersonX: true, false, FirstPersonX: true, false), legacy);
+        }
+
+        /// <summary>
+        /// #668 wrote a chosen third-person row over the profile value for both devices, and an unchosen first-person
+        /// row then followed it unless the device had separate first-person settings.
+        /// </summary>
+        [Theory]
+        [InlineData(true, false, false)]
+        [InlineData(false, true, false)]
+        [InlineData(true, false, true)]
+        [InlineData(false, true, true)]
+        public void FromLegacyProfile_AChosenThirdPersonRowReplacesTheProfileValue(bool row, bool profileInverted, bool separate)
+        {
+            var settings = new StockUiSettings();
+            settings.SetValue(StockUiSettingKey.ThirdPersonInvertY, row ? 1 : 0);
+            var profile = profileInverted
+                ? LegacyProfile(separate, separate, "invertMouseY", "invertCameraY")
+                : LegacyProfile(separate, separate);
+            var legacy = CameraInversion.FromLegacyProfile(profile, settings);
+            Assert.NotNull(legacy);
+            Assert.Equal(row, legacy.Value.ThirdPersonY);
+            // Separate first-person settings kept their own (here false) values; otherwise first person followed the row.
+            Assert.Equal(!separate && row, legacy.Value.FirstPersonY);
         }
 
         [Fact]
@@ -122,8 +157,8 @@ namespace Gordian.Engine.Tests.Input
             var profile = LegacyProfile("invertMouseY", "invertCameraX");
             profile.MouseSensitivityX = 2f; // an edit on Controls & Input saves the profile
             var reloaded = InputProfile.FromJson(profile.SaveToJson());
-            Assert.Equal(new CameraInversion(true, true, true, true), CameraInversion.FromLegacyProfile(reloaded));
-            Assert.Equal(CameraInversion.FromLegacyProfile(profile), CameraInversion.FromLegacyProfile(profile.Clone()));
+            Assert.Equal(new CameraInversion(true, true, true, true), Legacy(reloaded));
+            Assert.Equal(Legacy(profile), Legacy(profile.Clone()));
         }
 
         /// <summary>The issue's test: a character with no row values behaves as Normal, for the stick and the mouse.</summary>
@@ -188,6 +223,27 @@ namespace Gordian.Engine.Tests.Input
                 Assert.Equal(1, saved.GetValue(StockUiSettingKey.FirstPersonInvertY));
                 Assert.Equal(0, saved.GetValue(StockUiSettingKey.ThirdPersonInvertX));
                 Assert.Equal(0, saved.GetValue(StockUiSettingKey.FirstPersonInvertX));
+            }
+            finally { CameraConfigSessionTests.DeleteSettings(path); }
+        }
+
+        [Fact]
+        public void OldProfileWithNothingInverted_StillSeedsNormal_SoALaterChoiceIsNotReadAsOld()
+        {
+            string name = "CameraSeedNormal_" + Guid.NewGuid().ToString("N");
+            string path = CameraConfigSessionTests.SettingsPath(name);
+            var hub = new InputProfileHub(LegacyProfile());
+            try
+            {
+                using var session = new CharacterSession(name, 1001, "fixture", new SessionNetworkManager("127.0.0.1", 54230), hub);
+                var saved = StockUiSettings.LoadOrDefault(path);
+                foreach (var row in CameraInversion.Rows) Assert.Equal(0, saved.GetValue(row));
+                foreach (var row in CameraInversion.Rows) Assert.True(saved.HasValue(row));
+
+                // A third-person choice made on this build must not carry into first person on the next refresh.
+                session.ActionService.UiSettings.SetValue(StockUiSettingKey.ThirdPersonInvertY, 1);
+                hub.SetProfile(LegacyProfile());
+                Assert.Equal(new CameraInversion(false, ThirdPersonY: true, false, false), session.Locomotion.CameraInversion);
             }
             finally { CameraConfigSessionTests.DeleteSettings(path); }
         }

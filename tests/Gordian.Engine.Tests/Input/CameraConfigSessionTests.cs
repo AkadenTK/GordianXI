@@ -137,8 +137,10 @@ public class CameraConfigSessionTests
             var inversion = session.Locomotion.CameraInversion;
             Assert.False(x ? inversion.X(first) : inversion.Y(first));
             Assert.True(x ? inversion.Y(first) : inversion.X(first));
-            Assert.True(inversion.X(!first));
-            Assert.True(inversion.Y(!first));
+            // The other view: the other axis keeps the profile's inversion. The same axis in first person followed a
+            // chosen third-person row before #672 (no separate first-person settings here), so it seeds Normal.
+            Assert.True(x ? inversion.Y(!first) : inversion.X(!first));
+            Assert.Equal(first, x ? inversion.X(!first) : inversion.Y(!first));
             Assert.Equal(0, StockUiSettings.LoadOrDefault(path).GetValue(key));
             Assert.NotSame(settings, session.ActionService.UiSettings);
         }
