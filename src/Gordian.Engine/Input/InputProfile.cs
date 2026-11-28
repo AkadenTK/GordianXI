@@ -534,7 +534,7 @@ namespace Gordian.Engine.Input
         /// <summary>
         /// Deep clones this input profile: every binding and setting, the gamepad settings included (a JSON round trip, so
         /// settings added later are never left out). Each multi-boxed character runs on its own copy of the user's
-        /// profile (#314): the session applies its server-stored config choices to its copy only.
+        /// profile (#314), so one session's edits never reach another.
         /// </summary>
         public InputProfile Clone()
         {

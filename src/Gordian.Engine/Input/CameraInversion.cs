@@ -22,6 +22,23 @@ namespace Gordian.Engine.Input
         /// <summary>True when the vertical (pitch) axis is inverted in the view.</summary>
         public bool Y(bool firstPerson) => firstPerson ? FirstPersonY : ThirdPersonY;
 
+        /// <summary>The Mouse/Cam. rows, one per view and axis.</summary>
+        public static IReadOnlyList<StockUiSettingKey> Rows { get; } = new[]
+        {
+            StockUiSettingKey.ThirdPersonInvertX, StockUiSettingKey.ThirdPersonInvertY,
+            StockUiSettingKey.FirstPersonInvertX, StockUiSettingKey.FirstPersonInvertY,
+        };
+
+        /// <summary>True when the view and axis that <paramref name="row"/> (one of <see cref="Rows"/>) sets is inverted.</summary>
+        public bool IsInverted(StockUiSettingKey row) => row switch
+        {
+            StockUiSettingKey.ThirdPersonInvertX => ThirdPersonX,
+            StockUiSettingKey.ThirdPersonInvertY => ThirdPersonY,
+            StockUiSettingKey.FirstPersonInvertX => FirstPersonX,
+            StockUiSettingKey.FirstPersonInvertY => FirstPersonY,
+            _ => throw new ArgumentOutOfRangeException(nameof(row), row, "Not a Mouse/Cam. axis row."),
+        };
+
         /// <summary>The inversion the character's Mouse/Cam. rows select; a row never chosen is Normal.</summary>
         public static CameraInversion FromSettings(StockUiSettings settings) => new(
             settings.IsOn(StockUiSettingKey.ThirdPersonInvertX),

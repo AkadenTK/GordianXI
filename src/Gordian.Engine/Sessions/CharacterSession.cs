@@ -204,13 +204,6 @@ namespace Gordian.Engine.Sessions
 
         private int _serverMessageRequested;
 
-        /// <summary>The Mouse/Cam. axis rows, the only source of this character's camera inversion (#672).</summary>
-        private static readonly Ui.StockUiSettingKey[] CameraAxisRows =
-        {
-            Ui.StockUiSettingKey.ThirdPersonInvertX, Ui.StockUiSettingKey.ThirdPersonInvertY,
-            Ui.StockUiSettingKey.FirstPersonInvertX, Ui.StockUiSettingKey.FirstPersonInvertY,
-        };
-
         /// <summary>Points locomotion at the inversion this character's Mouse/Cam. rows select (#672).</summary>
         private void ApplyCameraInversion() => Locomotion.CameraInversion = Input.CameraInversion.FromSettings(ActionService.UiSettings);
 
@@ -226,17 +219,10 @@ namespace Gordian.Engine.Sessions
             if (Input.CameraInversion.FromLegacyProfile(Locomotion.Profile) is not { } legacy) return;
             var settings = ActionService.UiSettings;
             bool seeded = false;
-            foreach (var key in CameraAxisRows)
+            foreach (var row in Input.CameraInversion.Rows)
             {
-                if (settings.HasValue(key)) continue;
-                bool inverted = key switch
-                {
-                    Ui.StockUiSettingKey.ThirdPersonInvertX => legacy.ThirdPersonX,
-                    Ui.StockUiSettingKey.ThirdPersonInvertY => legacy.ThirdPersonY,
-                    Ui.StockUiSettingKey.FirstPersonInvertX => legacy.FirstPersonX,
-                    _ => legacy.FirstPersonY,
-                };
-                settings.SetValue(key, inverted ? 1 : 0);
+                if (settings.HasValue(row)) continue;
+                settings.SetValue(row, legacy.IsInverted(row) ? 1 : 0);
                 seeded = true;
             }
             if (seeded) GordianLog.Info(LogCategories.Input, $"'{CharacterName}': camera inversion seeded into the Mouse/Cam. rows from the input profile's old Controls & Input values: {legacy}.");
@@ -293,7 +279,7 @@ namespace Gordian.Engine.Sessions
             // The config menu's Mouse/Cam. axis rows set this character's camera inversion for mouse and pad alike (#672).
             ActionService.UiSettings.Changed += (key, _) =>
             {
-                if (Array.IndexOf(CameraAxisRows, key) >= 0) ApplyCameraInversion();
+                if (Input.CameraInversion.Rows.Contains(key)) ApplyCameraInversion();
             };
             OnSharedInputProfileChanged(null);
             ApplyCameraInversion();

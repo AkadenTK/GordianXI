@@ -47,12 +47,6 @@ namespace Gordian.Engine.Tests.Input
             return session;
         }
 
-        private static readonly StockUiSettingKey[] Rows =
-        {
-            StockUiSettingKey.ThirdPersonInvertX, StockUiSettingKey.ThirdPersonInvertY,
-            StockUiSettingKey.FirstPersonInvertX, StockUiSettingKey.FirstPersonInvertY,
-        };
-
         [Fact]
         public void FromSettings_UnchosenRowsAreNormal()
         {
@@ -69,6 +63,19 @@ namespace Gordian.Engine.Tests.Input
             Assert.True(inversion.Y(firstPerson: true));
             Assert.False(inversion.Y(firstPerson: false));
             Assert.False(inversion.X(firstPerson: true));
+        }
+
+        [Fact]
+        public void IsInverted_ReadsTheFieldEachRowSets()
+        {
+            foreach (var row in CameraInversion.Rows)
+            {
+                var settings = new StockUiSettings();
+                settings.SetValue(row, 1);
+                var inversion = CameraInversion.FromSettings(settings);
+                foreach (var other in CameraInversion.Rows) Assert.Equal(other == row, inversion.IsInverted(other));
+            }
+            Assert.Throws<ArgumentOutOfRangeException>(() => default(CameraInversion).IsInverted(StockUiSettingKey.KeyboardSize));
         }
 
         [Fact]
@@ -137,7 +144,7 @@ namespace Gordian.Engine.Tests.Input
                 // The retail Normal baseline that CameraConfigSessionTests checks with every row set to Normal.
                 Assert.Equal(device == "pad" && first ? 1 : -1, Math.Sign(motion.X));
                 Assert.Equal(1, Math.Sign(motion.Y));
-                foreach (var row in Rows) Assert.False(session.ActionService.UiSettings.HasValue(row));
+                foreach (var row in CameraInversion.Rows) Assert.False(session.ActionService.UiSettings.HasValue(row));
                 Assert.False(File.Exists(path)); // nothing to seed, so nothing is written
             }
             finally { CameraConfigSessionTests.DeleteSettings(path); }
@@ -176,7 +183,7 @@ namespace Gordian.Engine.Tests.Input
                 using var session = NewSession(name, LegacyProfile("invertCameraY"));
                 Assert.Equal(new CameraInversion(false, true, false, true), session.Locomotion.CameraInversion);
                 var saved = StockUiSettings.LoadOrDefault(path);
-                foreach (var row in Rows) Assert.True(saved.HasValue(row));
+                foreach (var row in CameraInversion.Rows) Assert.True(saved.HasValue(row));
                 Assert.Equal(1, saved.GetValue(StockUiSettingKey.ThirdPersonInvertY));
                 Assert.Equal(1, saved.GetValue(StockUiSettingKey.FirstPersonInvertY));
                 Assert.Equal(0, saved.GetValue(StockUiSettingKey.ThirdPersonInvertX));

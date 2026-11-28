@@ -6,9 +6,9 @@ namespace Gordian.Engine.Input
     /// <summary>
     /// The user's input profile (key bindings, mouse and gamepad settings, the gamepad button map), shared by every
     /// multi-boxed character (#314). The desktop shell loads it from <c>input_profile.json</c> and publishes it here;
-    /// each <see cref="Sessions.CharacterSession"/> runs on its own copy (<see cref="CreateSessionCopy"/>) because a
-    /// session also applies its server-stored config choices (the Mouse/Cam. page's axis inversion) to its profile, and
-    /// one character's config page must not change the others'. When the profile is edited (Controls &amp; Input, or the
+    /// each <see cref="Sessions.CharacterSession"/> runs on its own copy (<see cref="CreateSessionCopy"/>), so one
+    /// session's edits to its copy never reach another character. Camera inversion is not in the profile: it is per
+    /// character, from the Mouse/Cam. rows (<see cref="CameraInversion"/>, #672). When the profile is edited (Controls &amp; Input, or the
     /// in-game gamepad key-assignment list) <see cref="Changed"/> is raised and every session takes a fresh copy.
     /// <para>Used from the UI thread (the input loop and the shell both run there).</para>
     /// </summary>
