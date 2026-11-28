@@ -15,11 +15,11 @@ namespace Gordian.App.Tests.Graphics
         private static readonly System.Reflection.Assembly Wayland = typeof(AvaloniaWaylandPlatformExtensions).Assembly;
 
         [Fact]
-        public void ReflectionPathHoldsInTheReferencedAvaloniaWayland() =>
+        public void CheckMembers_FindsEveryReflectedMemberInTheReferencedAvaloniaWayland() =>
             Assert.Null(AvaloniaWaylandHandles.CheckMembers(Wayland));
 
         [Fact]
-        public void ReflectionPathWasCheckedOnThisAvaloniaVersion()
+        public void ReferencedAvaloniaWayland_IsTheVersionTheReflectionWasCheckedOn()
         {
             // The members can stay while their meaning changes (when the surface is created, which thread owns it). On a
             // bump, run the viewport with GORDIAN_WAYLAND=1 on a Wayland desktop, then move this version on.
@@ -29,7 +29,7 @@ namespace Gordian.App.Tests.Graphics
         }
 
         [Fact]
-        public void ReportsTheFirstMissingMember() =>
+        public void CheckMembers_ReportsTheFirstMissingMember() =>
             Assert.Equal($"type {AvaloniaWaylandHandles.WindowBaseImplType}", AvaloniaWaylandHandles.CheckMembers(typeof(object).Assembly));
     }
 }

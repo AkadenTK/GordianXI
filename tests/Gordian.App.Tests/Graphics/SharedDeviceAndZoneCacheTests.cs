@@ -83,6 +83,21 @@ namespace Gordian.App.Tests.Graphics
         }
 
         [Fact]
+        public void RenderPolicy_InactiveFocusTarget_DrawsFullWhereMinimisingIsReported_BackgroundOnWayland()
+        {
+            // X11 and Windows: the control panel took the focus, and the game view keeps its full rate.
+            Assert.Equal(ViewportRenderMode.Full,
+                ViewportRenderPolicy.Resolve(minimized: false, shown: true, isFocusTarget: true, isActive: false, reportsMinimised: true));
+            // Wayland (#687): inactive may mean minimised, where a VSync present would wait on frame callbacks.
+            Assert.Equal(ViewportRenderMode.Background,
+                ViewportRenderPolicy.Resolve(minimized: false, shown: true, isFocusTarget: true, isActive: false, reportsMinimised: false));
+            Assert.Equal(ViewportRenderMode.Full,
+                ViewportRenderPolicy.Resolve(minimized: false, shown: true, isFocusTarget: true, isActive: true, reportsMinimised: false));
+            Assert.Equal(ViewportRenderMode.Background,
+                ViewportRenderPolicy.Resolve(minimized: false, shown: true, isFocusTarget: false, isActive: true, reportsMinimised: false));
+        }
+
+        [Fact]
         public void FocusTarget_IsTheFocusedViewport_OrTheLastFocusedWhileNoneIs()
         {
             var tracker = new WindowFocusTracker();

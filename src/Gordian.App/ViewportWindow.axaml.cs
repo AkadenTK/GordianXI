@@ -351,10 +351,9 @@ namespace Gordian.App
         }
 
         /// <summary>
-        /// The viewport draws every frame, at the background rate, or not at all (minimised or hidden), #301. On Wayland
-        /// an inactive window draws at the background rate even while it is the focus target (#687): Wayland reports no
-        /// minimised state, and a minimised surface gets no frame callbacks, so a VSync present to it would wait about
-        /// 34 ms a frame while holding the shared device's lock.
+        /// The viewport draws every frame, at the background rate, or not at all (minimised or hidden), #301. Wayland
+        /// reports no minimised state, so there an inactive window draws at the background rate (#687; see
+        /// <see cref="ViewportRenderPolicy.Resolve"/>).
         /// </summary>
         private void ApplyRenderMode()
         {
@@ -362,7 +361,9 @@ namespace Gordian.App
             _viewportControl.RenderMode = ViewportRenderPolicy.Resolve(
                 minimized: WindowState == WindowState.Minimized,
                 shown: _isShown && IsVisible,
-                isFocusTarget: _isFocusTarget && (IsActive || !Graphics.AvaloniaWaylandHandles.IsWayland(this)));
+                isFocusTarget: _isFocusTarget,
+                isActive: IsActive,
+                reportsMinimised: !Graphics.AvaloniaWaylandHandles.IsWayland(this));
         }
 
         /// <summary>
@@ -1221,6 +1222,17 @@ namespace Gordian.App
             }
             return new Cursor(bitmap, new PixelPoint(StockUiPointerArt.HotspotX, StockUiPointerArt.HotspotY));
         });
+
+        /// <summary>
+        /// Once the close is certain, stops the viewport drawing before Avalonia destroys the window's surface: on
+        /// Wayland that comes before the control unloads, and a VSync present to its orphaned sub-surface would wait
+        /// for frame callbacks that never come (#687).
+        /// </summary>
+        protected override void OnClosing(WindowClosingEventArgs e)
+        {
+            base.OnClosing(e);
+            if (!e.Cancel) _viewportControl?.StopDrawingBeforeWindowCloses();
+        }
 
         protected override void OnClosed(EventArgs e)
         {

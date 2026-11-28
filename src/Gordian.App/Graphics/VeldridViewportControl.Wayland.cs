@@ -24,7 +24,6 @@ namespace Gordian.App.Graphics
     {
         private WaylandSubsurface? _waylandSurface;
         private TopLevel? _waylandTopLevel;
-        private IntPtr _waylandParent;
 
         /// <summary>How long to wait before asking again for a window surface Avalonia has not created yet.</summary>
         private static readonly TimeSpan WaylandSurfaceWait = TimeSpan.FromMilliseconds(50);
@@ -62,16 +61,16 @@ namespace Gordian.App.Graphics
                     DispatcherTimer.RunOnce(InitializeWaylandViewport, WaylandSurfaceWait);
                     return;
                 }
-                GordianLog.Error(LogCategories.Graphics,
-                    $"Wayland viewport: cannot reach the window's wl_surface ({error}); Avalonia.Wayland " +
-                    $"{typeof(AvaloniaWaylandPlatformExtensions).Assembly.GetName().Version} may have changed its internals.");
+                GordianLog.Error(LogCategories.Graphics, notCreatedYet
+                    ? $"Wayland viewport: the window's wl_surface was still not created after {MaxWaylandSurfaceWaits * WaylandSurfaceWait.TotalSeconds:0.#} s ({error})."
+                    : $"Wayland viewport: cannot reach the window's wl_surface ({error}); Avalonia.Wayland " +
+                      $"{typeof(AvaloniaWaylandPlatformExtensions).Assembly.GetName().Version} may have changed its internals.");
                 return;
             }
             _waylandSurfaceWaits = 0;
             try
             {
                 _waylandSurface = WaylandSubsurface.Create(display, parent);
-                _waylandParent = parent;
                 _waylandTopLevel = top;
                 UpdateWaylandSubsurface();
                 LayoutUpdated += OnWaylandLayoutUpdated;
@@ -79,8 +78,8 @@ namespace Gordian.App.Graphics
                 double scale = top.RenderScaling;
                 GordianLog.Info(LogCategories.Graphics,
                     $"Wayland viewport: presenting to a subsurface (scale {scale:0.##}, wp_viewport {(_waylandSurface.HasViewport ? "yes" : "no")}).");
-                InitializeViewport(SwapchainSource.CreateWayland(display, _waylandSurface.Surface),
-                    (uint)Math.Max(1, (int)(Bounds.Width * scale)), (uint)Math.Max(1, (int)(Bounds.Height * scale)), "wayland");
+                (uint pixelW, uint pixelH) = PixelSize(Bounds.Size);
+                InitializeViewport(SwapchainSource.CreateWayland(display, _waylandSurface.Surface), pixelW, pixelH, "wayland");
             }
             catch (Exception ex)
             {
@@ -108,12 +107,23 @@ namespace Gordian.App.Graphics
             });
         }
 
+        /// <summary>
+        /// Called by the window once its close is certain. On Wayland, Avalonia destroys the window's surface before this
+        /// control unloads, so the render loop stops here, while the parent still exists, rather than presenting to an
+        /// orphaned sub-surface. Elsewhere (the native child outlives the close) it does nothing.
+        /// </summary>
+        internal void StopDrawingBeforeWindowCloses()
+        {
+            if (_waylandSurface == null || _retiring) return;
+            _waylandUnmapped = true;
+            _renderLoopCts?.Cancel();
+        }
+
         private void UnhookWayland()
         {
             LayoutUpdated -= OnWaylandLayoutUpdated;
             if (_waylandTopLevel != null) _waylandTopLevel.ScalingChanged -= OnWaylandScalingChanged;
             _waylandTopLevel = null;
-            _waylandParent = IntPtr.Zero;
             _waylandUnmapped = false;
         }
 
@@ -149,7 +159,7 @@ namespace Gordian.App.Graphics
             }
             if (!surface.IsAttached)
             {
-                surface.Attach(_waylandParent);
+                surface.Attach();
                 GordianLog.Debug(LogCategories.Graphics, "Wayland viewport: shown, subsurface mapped.");
             }
             _waylandUnmapped = false;

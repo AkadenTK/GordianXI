@@ -747,9 +747,8 @@ namespace Gordian.App.Graphics
                 _x11Display = new X11DisplayConnection(parent, child);
                 source = NativeViewportSource.CreateXlib(child, _x11Display.Handle);
             }
-            double scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0;
-            InitializeViewport(source, (uint)Math.Max(1, (int)(Bounds.Width * scale)),
-                (uint)Math.Max(1, (int)(Bounds.Height * scale)), OperatingSystem.IsWindows() ? "win32" : "x11");
+            (uint pixelW, uint pixelH) = PixelSize(Bounds.Size);
+            InitializeViewport(source, pixelW, pixelH, OperatingSystem.IsWindows() ? "win32" : "x11");
         }
 
         private X11DisplayConnection? _x11Display;
@@ -976,15 +975,20 @@ namespace Gordian.App.Graphics
             PublishSurfaceSize(e.NewSize);
         }
 
+        /// <summary><paramref name="size"/> (logical) in pixels at the window's current scale, at least 1x1.</summary>
+        private (uint Width, uint Height) PixelSize(Size size)
+        {
+            double scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0;
+            return ((uint)Math.Max(1, (int)(size.Width * scale)), (uint)Math.Max(1, (int)(size.Height * scale)));
+        }
+
         /// <summary>
         /// Asks the render loop to size the swapchain to <paramref name="size"/> (logical) at the window's current scale:
         /// a coalesced request, so the dispatcher never waits for a GPU lock.
         /// </summary>
         private void PublishSurfaceSize(Size size)
         {
-            double scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0;
-            uint pixelW = (uint)Math.Max(1, (int)(size.Width * scale));
-            uint pixelH = (uint)Math.Max(1, (int)(size.Height * scale));
+            (uint pixelW, uint pixelH) = PixelSize(size);
 
             if (OperatingSystem.IsWindows())
                 Win32ChildWindowHelper.ResizeChildWindow(_childHwnd, (int)pixelW, (int)pixelH);

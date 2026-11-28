@@ -1,77 +1,64 @@
 // tests/Gordian.App.Tests/Graphics/FrameBenchmarkTests.cs
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using Gordian.App.Graphics;
 using Xunit;
 
 namespace Gordian.App.Tests.Graphics
 {
-    /// <summary>The frame benchmark's warm-up, windows and statistics (#687), fed synthetic frame times.</summary>
+    /// <summary>The frame benchmark's warm-up, windows and statistics (#687), fed explicit frame times.</summary>
     public class FrameBenchmarkTests
     {
-        private const double Frame = 1.0 / 60;
-
         private static long Ticks(double seconds) => (long)Math.Round(seconds * Stopwatch.Frequency);
 
-        /// <summary>Feeds frames at <paramref name="times"/> (seconds) and returns every summary they complete.</summary>
-        private static List<FrameBenchmarkSummary> Run(FrameBenchmark bench, IEnumerable<double> times)
+        [Fact]
+        public void Record_IgnoresFramesInTheThreeSecondWarmUp()
         {
-            var summaries = new List<FrameBenchmarkSummary>();
-            foreach (double t in times)
-            {
-                if (bench.Record(Ticks(t), 2.0) is { } s) summaries.Add(s);
-            }
-            return summaries;
-        }
-
-        /// <summary>Frames every 1/60 s from <paramref name="from"/> to <paramref name="to"/>, plus one late frame.</summary>
-        private static IEnumerable<double> Frames(double from, double to, double? hitchAt = null, double hitchSeconds = 0.05)
-        {
-            double t = from;
-            while (t <= to)
-            {
-                yield return t;
-                t += hitchAt is { } h && t >= h && t < h + Frame ? hitchSeconds : Frame;
-            }
+            var bench = new FrameBenchmark(0.01, "test");
+            Assert.Null(bench.Record(Ticks(1.0), 1.0));
+            Assert.Null(bench.Record(Ticks(2.0), 1.0));
+            Assert.Null(bench.Record(Ticks(3.9), 1.0));
         }
 
         [Fact]
-        public void WarmUpFramesAreNotCounted()
+        public void Record_SummarisesAWindowWithItsHitch()
         {
-            var bench = new FrameBenchmark(1, "test");
-            // 1.0 s to 3.9 s: inside the 3 s warm-up, and a 0.5 s hitch there changes nothing.
-            Assert.Empty(Run(bench, Frames(1.0, 3.9, hitchAt: 2.0, hitchSeconds: 0.5)));
+            var bench = new FrameBenchmark(0.1, "test");
+            Assert.Null(bench.Record(Ticks(1.00), 2.0));
+            Assert.Null(bench.Record(Ticks(3.99), 2.0));
+            Assert.Null(bench.Record(Ticks(4.00), 2.0)); // the window starts: intervals 10, 20, 50, 20, 20 ms
+            Assert.Null(bench.Record(Ticks(4.02), 2.0));
+            Assert.Null(bench.Record(Ticks(4.07), 9.0));
+            Assert.Null(bench.Record(Ticks(4.09), 2.0));
+
+            FrameBenchmarkSummary s = Assert.NotNull(bench.Record(Ticks(4.11), 2.0));
+
+            Assert.Equal(5, s.Frames);
+            Assert.Equal(5, s.Sampled);
+            Assert.Equal(5 / 0.11, s.Fps, 1);
+            Assert.Equal(24.0, s.AverageMs, 1);
+            Assert.Equal(20.0, s.P50Ms, 1);
+            Assert.Equal(50.0, s.P99Ms, 1);
+            Assert.Equal(50.0, s.MaxMs, 1);
+            Assert.Equal(3.4, s.CpuAverageMs, 1);
+            Assert.Equal(9.0, s.CpuP99Ms, 1);
         }
 
         [Fact]
-        public void SummarisesEachWindowAfterTheWarmUp()
+        public void Record_CountsEveryFrameBeyondTheSampleCap()
         {
-            var bench = new FrameBenchmark(1, "test");
-            var summaries = Run(bench, Frames(1.0, 6.05));
+            var bench = new FrameBenchmark(0.1, "test", maxSamples: 2);
+            Assert.Null(bench.Record(Ticks(1.00), 1.0));
+            Assert.Null(bench.Record(Ticks(4.00), 1.0)); // the window starts
+            Assert.Null(bench.Record(Ticks(4.02), 1.0));
+            Assert.Null(bench.Record(Ticks(4.04), 1.0));
+            Assert.Null(bench.Record(Ticks(4.06), 1.0));
 
-            Assert.Equal(2, summaries.Count);
-            foreach (var s in summaries)
-            {
-                Assert.InRange(s.Fps, 59.0, 61.0);
-                Assert.InRange(s.P50Ms, 16.6, 16.7);
-                Assert.InRange(s.P99Ms, 16.6, 16.7);
-                Assert.InRange(s.SlowestPercentFps, 59.0, 61.0);
-                Assert.Equal(2.0, s.CpuAverageMs, 3);
-            }
-        }
+            FrameBenchmarkSummary s = Assert.NotNull(bench.Record(Ticks(4.10), 1.0));
 
-        [Fact]
-        public void AHitchShowsInTheMaxP99AndSlowestPercent()
-        {
-            var bench = new FrameBenchmark(1, "test");
-            var summaries = Run(bench, Frames(1.0, 5.1, hitchAt: 4.5));
-
-            var s = Assert.Single(summaries);
-            Assert.InRange(s.MaxMs, 49.9, 50.1);
-            Assert.InRange(s.P99Ms, 49.9, 50.1); // one frame in about 58 is the slowest 1 %
-            Assert.InRange(s.SlowestPercentFps, 19.9, 20.1);
-            Assert.InRange(s.P50Ms, 16.6, 16.7);
+            Assert.Equal(5, s.Frames);
+            Assert.Equal(2, s.Sampled);
+            Assert.Equal(5 / 0.1, s.Fps, 1);
         }
     }
 }
