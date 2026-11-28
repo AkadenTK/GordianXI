@@ -1628,7 +1628,7 @@ namespace Gordian.Engine.Events
             if (entity.EventLook != null)
             {
                 var at = _world.TryGetByServerId(targetServerId, out var target) ? (target.EventPose?.Position ?? target.Position).ToString() : "not in the zone";
-                GordianLog.Debug(LogCategories.Event, $"Look: 0x{serverId:X8} at 0x{targetServerId:X8} {at}.");
+                GordianLog.Debug(LogCategories.Event, $"Look: 0x{serverId:X8} at 0x{targetServerId:X8} (speech frame {speechFrame}) {at}.");
             }
         }
 

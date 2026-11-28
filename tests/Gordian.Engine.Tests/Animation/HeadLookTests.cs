@@ -195,8 +195,78 @@ namespace Gordian.Engine.Tests.Animation
             Assert.True(Vector3.Distance(before, pose.Translations[3]) > 0.05f);
             var back = HeadLook.Unturn(pose.Translations[3], pose.Translations[2], 0.4f, -0.3f);
             Assert.True(Vector3.Distance(before, back) < 1e-4f);
+        }
+
+        [Fact]
+        public void IsBelow_IsTheJointItselfOrUnderIt()
+        {
+            var joints = new[]
+            {
+                new SkeletonJoint(-1, Quaternion.Identity, Vector3.Zero),
+                new SkeletonJoint(0, Quaternion.Identity, new Vector3(0, -1, 0)),
+                new SkeletonJoint(1, Quaternion.Identity, new Vector3(0, -0.5f, 0)),
+                new SkeletonJoint(2, Quaternion.Identity, new Vector3(0.15f, -0.05f, 0)),
+            };
+            var skeleton = new Skeleton(joints);
             Assert.True(HeadLook.IsBelow(skeleton, 3, 2));
+            Assert.True(HeadLook.IsBelow(skeleton, 2, 2));
             Assert.False(HeadLook.IsBelow(skeleton, 1, 2));
+        }
+
+        /// <summary>
+        /// The skeleton the look point tests share: root 0 -> spine 1 -> head 2 (reference 5); reference 6 hangs in front of
+        /// the head, reference 10 on the arm 3 under the spine, like a race skeleton's face point and hand.
+        /// </summary>
+        private static Skeleton LookSkeleton()
+        {
+            var joints = new[]
+            {
+                new SkeletonJoint(-1, Quaternion.Identity, Vector3.Zero),
+                new SkeletonJoint(0, Quaternion.Identity, new Vector3(0, -1, 0)),
+                new SkeletonJoint(1, Quaternion.Identity, new Vector3(0, -0.6f, 0)),
+                new SkeletonJoint(1, Quaternion.Identity, new Vector3(0, 0.15f, -0.3f)),
+            };
+            var refs = Enumerable.Range(0, 12).Select(i => i switch
+            {
+                HeadLook.HeadReference => new JointReference(2, Vector3.Zero),
+                HeadLook.DefaultLookReference => new JointReference(2, new Vector3(0.15f, -0.05f, 0)),
+                10 => new JointReference(3, Vector3.Zero),
+                _ => new JointReference(0, Vector3.Zero),
+            }).ToArray();
+            return new Skeleton(joints, refs);
+        }
+
+        /// <summary>A look at another entity aims at its reference as drawn, the head turn included (#555).</summary>
+        [Fact]
+        public void LookPoint_IsTheReferenceAsDrawn()
+        {
+            var skeleton = LookSkeleton();
+            var pose = SkeletonPoseEvaluator.ComputeBindPose(skeleton);
+            var face = new Vector3(0.15f, -1.65f, 0);
+            Assert.True(Vector3.Distance(face, HeadLook.LookPoint(skeleton, pose, 6)!.Value) < 1e-4f);
+            Assert.True(Vector3.Distance(new Vector3(0, -0.85f, -0.3f), HeadLook.LookPoint(skeleton, pose, 10)!.Value) < 1e-4f);
+            Assert.True(Vector3.Distance(face, HeadLook.LookPoint(skeleton, pose, 65535)!.Value) < 1e-4f); // falls back to 6
+            HeadLook.Apply(skeleton, pose, 2, 0.4f, -0.3f);
+            Assert.True(Vector3.Distance(face, HeadLook.LookPoint(skeleton, pose, 6)!.Value) > 0.05f); // its head turned
+            Assert.Null(HeadLook.LookPoint(new Skeleton(skeleton.Joints), pose, 6));
+        }
+
+        /// <summary>
+        /// Looking at itself, a point on its own head is taken from before its own look turned it; a point elsewhere on its
+        /// body (the hand, 10) is not moved by the head turn, so it is taken as drawn.
+        /// </summary>
+        [Fact]
+        public void LookPoint_OnItself_UndoesItsOwnHeadTurn_OnTheHeadOnly()
+        {
+            var skeleton = LookSkeleton();
+            var pose = SkeletonPoseEvaluator.ComputeBindPose(skeleton);
+            var face = HeadLook.LookPoint(skeleton, pose, 6)!.Value;
+            var hand = HeadLook.LookPoint(skeleton, pose, 10)!.Value;
+            var turn = new Vector2(0.4f, -0.3f);
+            HeadLook.Apply(skeleton, pose, 2, turn.X, turn.Y);
+            Assert.True(Vector3.Distance(face, HeadLook.LookPoint(skeleton, pose, 6, turn)!.Value) < 1e-4f);
+            Assert.True(Vector3.Distance(hand, HeadLook.LookPoint(skeleton, pose, 10, turn)!.Value) < 1e-4f);
+            Assert.True(Vector3.Distance(hand, HeadLook.LookPoint(skeleton, pose, 10)!.Value) < 1e-4f);
         }
 
         /// <summary>

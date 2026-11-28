@@ -14,9 +14,9 @@ namespace Gordian.Engine.Animation
     /// skeleton reference 5: on every race skeleton and the fixed NPC models checked (Curilla 69, Trion 64) it is the joint
     /// the face mesh is bound to (Hume male 52, Hume female 30, Elvaan male 30, Elvaan female 57, Tarutaru 7, Mithra and
     /// Galka 40), with reference 3 the neck below it. The head turns and tilts toward a point on the target's skeleton: the
-    /// reference the look's speech frame names (<see cref="LookReference"/>, #555), by default the one in front of its face,
-    /// so the maintainer's retail recording of the Windurst Waters intro as a Galka shows Ajido-Marujido and Apururu looking
-    /// up at the player (2026-10-02). A target outside about 45 degrees of the body's heading is not followed (#402,
+    /// reference the look's speech frame names (<see cref="LookReference"/>, #555), by default the one in front of its face.
+    /// The maintainer's retail recording of the Windurst Waters intro as a Galka shows Ajido-Marujido and Apururu looking up
+    /// at the player (2026-10-02). A target outside about 45 degrees of the body's heading is not followed (#402,
     /// maintainer's estimate).
     /// How fast retail turns and tilts the head is not measured. 0x79 sub 2 holds the head on a
     /// fixed axis instead (<see cref="AxisAngles"/>, #188).
@@ -74,9 +74,27 @@ namespace Gordian.Engine.Animation
 
         /// <summary>The head joint of a skeleton, or -1 when it has no head reference.</summary>
         public static int HeadJoint(Skeleton skeleton) =>
-            skeleton.References.Count > HeadReference && skeleton.References[HeadReference].Index < skeleton.Count
-                ? skeleton.References[HeadReference].Index
-                : -1;
+            IsReference(skeleton, HeadReference) ? skeleton.References[HeadReference].Index : -1;
+
+        /// <summary>
+        /// The point (model space) a look with speech frame <paramref name="speechFrame"/> aims at on a target posed as
+        /// <paramref name="pose"/>: its reference <see cref="LookReference"/> names, or null when it has none. For an entity
+        /// looking at itself, <paramref name="ownTurn"/> is the head turn and tilt its pose was drawn with: a point on its
+        /// own head is taken from before that turn (<see cref="Unturn"/>), so the look does not chase itself.
+        /// </summary>
+        public static Vector3? LookPoint(Skeleton skeleton, in SkeletonPoseEvaluator.EvaluatedPose pose, int speechFrame, Vector2? ownTurn = null)
+        {
+            int reference = LookReference(skeleton, speechFrame);
+            if (reference < 0) return null;
+            var point = Skeleton.ResolveJointReference(skeleton, pose.Translations, pose.Rotations, pose.Scales, reference);
+            if (ownTurn is { } turn)
+            {
+                int head = HeadJoint(skeleton);
+                if (head >= 0 && head < pose.Translations.Length && IsBelow(skeleton, skeleton.References[reference].Index, head))
+                    point = Unturn(point, pose.Translations[head], turn.X, turn.Y);
+            }
+            return point;
+        }
 
         /// <summary>
         /// The head's turn (radians, in the heading convention of <see cref="Gordian.Core.World.WorldEntity.HeadingOf"/>) for an entity

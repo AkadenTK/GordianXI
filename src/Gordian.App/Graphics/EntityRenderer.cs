@@ -995,9 +995,10 @@ namespace Gordian.App.Graphics
         {
             var target = Vector2.Zero;
             _headTurn.TryGetValue(entity.ServerId, out var current);
+            var look = entity.EventLook; // the event thread may replace it: read it once
             // MotStopFlag (petrify, terror): the whole motion is frozen, the head with it.
-            if (entity.IsMotionStopped && entity.EventLook == null) return current;
-            if (entity.EventLook is { Axis: { } axis })
+            if (entity.IsMotionStopped && look == null) return current;
+            if (look is { Axis: { } axis })
             {
                 // A fixed look axis (0x79 sub 2): the head moves toward it at the event's head turn speed.
                 var held = HeadLook.AxisStep(current, HeadLook.AxisAngles(axis), entity.EventHeadTurnSpeed, deltaSeconds);
@@ -1005,14 +1006,15 @@ namespace Gordian.App.Graphics
                 return held;
             }
             WorldEntity? other = null;
-            if (entity.EventLook is { } look) _lookTargets.TryGetValue(look.TargetServerId, out other);
+            if (look != null) _lookTargets.TryGetValue(look.TargetServerId, out other);
             else if (FaceTargetOf(entity) is { } faced) other = faced;
             if (other != null)
             {
                 var otherPosition = other.EventPose?.Position ?? other.Position;
                 // The point looked at: the target's skeleton reference its speech frame names (#555; the server's face target
                 // uses the default), else the target's root. Positions here are server coordinates; display is (-x, -y, z).
-                var point = LookPoint(entity, other, entity.EventLook?.SpeechFrame ?? HeadLook.DefaultLookReference);
+                bool self = other.ServerId == entity.ServerId;
+                var point = LookPoint(other, look?.SpeechFrame ?? HeadLook.DefaultLookReference, self);
                 var aim = point is { } p ? new Vector3(-p.X, otherPosition.Y, p.Z) : otherPosition;
                 var ownHead = HeadPoint(entity.ServerId);
                 var from = ownHead is { } h ? new Vector3(-h.X, position.Y, h.Z) : position;
@@ -1022,7 +1024,9 @@ namespace Gordian.App.Graphics
                     target.X = yaw;
                     if (ownHead is { } own)
                     {
-                        float theirs = LookHeight(other, otherPosition, point?.Y ?? HeadPoint(other.ServerId)?.Y);
+                        float? drawn = point?.Y ?? HeadPoint(other.ServerId)?.Y;
+                        // A point on its own drawn body takes no airborne lift: both ends are on the same drawn model.
+                        float theirs = self && drawn is float onItself ? onItself : LookHeight(other, otherPosition, drawn);
                         float distance = new Vector2(aim.X - from.X, aim.Z - from.Z).Length();
                         target.Y = HeadLook.TargetPitch(own.Y, theirs, distance);
                     }
@@ -1084,25 +1088,18 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// The point (display space) a look with speech frame <paramref name="speechFrame"/> aims at on
-        /// <paramref name="target"/>: its skeleton reference of that index (<see cref="HeadLook.LookReference"/>, #555) in its
-        /// last drawn pose, or null before its first pose or for a skeleton with neither that reference nor the default one.
-        /// An entity looking at itself (4 of the 9 retail looks with speech frame 10, e.g. the player at their own hand in
-        /// Northern San d'Oria event 37) takes a point on its own head where it was before its look turned it.
+        /// <paramref name="target"/>, in its last drawn pose (<see cref="HeadLook.LookPoint"/>, #555), or null before its first
+        /// pose or for a skeleton with neither that reference nor the default one. An entity looking at itself
+        /// (<paramref name="self"/>; 4 of the 9 retail looks with speech frame 10, e.g. the player at their own hand in
+        /// Northern San d'Oria event 37) takes a point on its own head from before its look turned it.
         /// </summary>
-        private Vector3? LookPoint(WorldEntity looker, WorldEntity target, int speechFrame)
+        private Vector3? LookPoint(WorldEntity target, int speechFrame, bool self)
         {
             if (!_actorAnchors.TryGetValue(target.ServerId, out var anchor) || anchor.Skeleton is not { } skeleton) return null;
-            var pose = anchor.Pose;
-            int reference = HeadLook.LookReference(skeleton, speechFrame);
-            if (reference < 0 || pose.Translations == null) return null;
-            var point = Skeleton.ResolveJointReference(skeleton, pose.Translations, pose.Rotations, pose.Scales, reference);
-            if (target.ServerId == looker.ServerId && _headTurn.TryGetValue(looker.ServerId, out var turn))
-            {
-                int head = HeadLook.HeadJoint(skeleton);
-                if (head >= 0 && head < pose.Translations.Length && HeadLook.IsBelow(skeleton, skeleton.References[reference].Index, head))
-                    point = HeadLook.Unturn(point, pose.Translations[head], turn.X, turn.Y);
-            }
-            return Vector3.Transform(point, anchor.ModelToWorld);
+            Vector2? ownTurn = self && _headTurn.TryGetValue(target.ServerId, out var turn) ? turn : null;
+            return HeadLook.LookPoint(skeleton, anchor.Pose, speechFrame, ownTurn) is { } point
+                ? Vector3.Transform(point, anchor.ModelToWorld)
+                : null;
         }
 
         /// <summary>
