@@ -1,5 +1,6 @@
 // src/Gordian.App/Graphics/AvaloniaWaylandHandles.cs
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Avalonia.Controls;
 
@@ -40,6 +41,12 @@ namespace Gordian.App.Graphics
         /// <summary>NWayland's <c>WlProxy.Handle</c>: the native proxy pointer.</summary>
         internal const string ProxyHandleProperty = "Handle";
 
+        /// <summary>The worker-side surface of a window (not a popup), which owns its <c>xdg_toplevel</c>.</summary>
+        internal const string TopLevelSurfaceType = "Avalonia.Wayland.Server.Persistent.WXdgTopLevel";
+
+        /// <summary><c>WXdgTopLevel</c>'s NWayland <c>XdgToplevel</c> (null while not created).</summary>
+        internal const string XdgToplevelField = "_xdgTopLevel";
+
         /// <summary>Whether <paramref name="topLevel"/> runs on Avalonia's Wayland backend.</summary>
         public static bool IsWayland(TopLevel topLevel) =>
             topLevel.PlatformImpl?.GetType().Namespace?.StartsWith("Avalonia.Wayland", StringComparison.Ordinal) == true;
@@ -56,16 +63,7 @@ namespace Gordian.App.Graphics
             notCreatedYet = false;
             try
             {
-                object? impl = topLevel.PlatformImpl;
-                if (impl == null) { error = "no platform implementation"; return false; }
-
-                PropertyInfo? proxyProperty = FindProperty(impl.GetType(), SurfaceProxyProperty);
-                if (proxyProperty == null) { error = $"{impl.GetType().Name}.{SurfaceProxyProperty} is missing"; return false; }
-                object? proxy = proxyProperty.GetValue(impl);
-                if (proxy == null) { error = $"{impl.GetType().Name}.{SurfaceProxyProperty} is null"; notCreatedYet = true; return false; }
-
-                object? wsurface = FindField(proxy.GetType(), ProxyTargetField)?.GetValue(proxy);
-                if (wsurface == null) { error = $"{proxy.GetType().Name}.{ProxyTargetField} is null"; return false; }
+                if (!TryGetSurfaceObject(topLevel, out object? wsurface, out error, out notCreatedYet)) return false;
 
                 PropertyInfo? surfaceProperty = FindProperty(wsurface.GetType(), WlSurfaceProperty);
                 PropertyInfo? displayProperty = FindProperty(wsurface.GetType(), DisplayProperty);
@@ -87,7 +85,51 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// Checks that every member <see cref="TryGet"/> reads exists in <paramref name="waylandAssembly"/> with a usable
+        /// Reads a window's display and <c>xdg_toplevel</c>, or explains in <paramref name="error"/> why it could not
+        /// (a popup has none).
+        /// </summary>
+        public static bool TryGetToplevel(TopLevel topLevel, out IntPtr display, out IntPtr toplevel, out string error)
+        {
+            display = toplevel = IntPtr.Zero;
+            try
+            {
+                if (!TryGetSurfaceObject(topLevel, out object? wsurface, out error, out _)) return false;
+                object? xdgToplevel = FindField(wsurface.GetType(), XdgToplevelField)?.GetValue(wsurface);
+                object? wlDisplay = FindProperty(wsurface.GetType(), DisplayProperty)?.GetValue(wsurface);
+                if (xdgToplevel == null || wlDisplay == null) { error = $"{wsurface.GetType().Name} has no xdg_toplevel or display"; return false; }
+                toplevel = ProxyHandle(xdgToplevel);
+                display = ProxyHandle(wlDisplay);
+                error = toplevel == IntPtr.Zero || display == IntPtr.Zero ? "a native handle is null" : "";
+                return error.Length == 0;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
+        }
+
+        /// <summary>The worker-side <c>WSurface</c> behind <paramref name="topLevel"/>'s current surface proxy.</summary>
+        private static bool TryGetSurfaceObject(TopLevel topLevel, [NotNullWhen(true)] out object? wsurface, out string error, out bool notCreatedYet)
+        {
+            wsurface = null;
+            notCreatedYet = false;
+            object? impl = topLevel.PlatformImpl;
+            if (impl == null) { error = "no platform implementation"; return false; }
+
+            PropertyInfo? proxyProperty = FindProperty(impl.GetType(), SurfaceProxyProperty);
+            if (proxyProperty == null) { error = $"{impl.GetType().Name}.{SurfaceProxyProperty} is missing"; return false; }
+            object? proxy = proxyProperty.GetValue(impl);
+            if (proxy == null) { error = $"{impl.GetType().Name}.{SurfaceProxyProperty} is null"; notCreatedYet = true; return false; }
+
+            wsurface = FindField(proxy.GetType(), ProxyTargetField)?.GetValue(proxy);
+            if (wsurface == null) { error = $"{proxy.GetType().Name}.{ProxyTargetField} is null"; return false; }
+            error = "";
+            return true;
+        }
+
+        /// <summary>
+        /// Checks that every member <see cref="TryGet"/> and <see cref="TryGetToplevel"/> read exists in <paramref name="waylandAssembly"/> with a usable
         /// type: null when the path holds, otherwise the first member that is missing. Needs no compositor.
         /// </summary>
         internal static string? CheckMembers(Assembly waylandAssembly)
@@ -110,6 +152,12 @@ namespace Gordian.App.Graphics
                 if (FindProperty(property.PropertyType, ProxyHandleProperty)?.PropertyType != typeof(IntPtr))
                     return $"{property.PropertyType.FullName}.{ProxyHandleProperty} (IntPtr)";
             }
+
+            Type? topLevelSurface = waylandAssembly.GetType(TopLevelSurfaceType);
+            if (topLevelSurface == null || !wsurface.IsAssignableFrom(topLevelSurface)) return $"type {TopLevelSurfaceType}";
+            if (FindField(topLevelSurface, XdgToplevelField) is not { } toplevelField) return $"{TopLevelSurfaceType}.{XdgToplevelField}";
+            if (FindProperty(toplevelField.FieldType, ProxyHandleProperty)?.PropertyType != typeof(IntPtr))
+                return $"{toplevelField.FieldType.FullName}.{ProxyHandleProperty} (IntPtr)";
             return null;
         }
 
