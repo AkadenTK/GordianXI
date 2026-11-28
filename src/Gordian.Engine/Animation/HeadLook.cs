@@ -33,7 +33,7 @@ namespace Gordian.Engine.Animation
         public const float MaxYaw = MathF.PI / 4f;
 
         /// <summary>
-        /// The largest tilt of the head up or down toward the target's head (40 degrees; not measured). 45 degrees looked
+        /// The largest tilt of the head up or down toward the point looked at (40 degrees; not measured). 45 degrees looked
         /// a little unnatural at its highest in the in-game test (#402, round 1, 2026-10-21: a Tarutaru NPC looking up at a
         /// Galka), so it is 5 degrees lower. The maintainer's
         /// retail recording of the Windurst Waters intro as a Galka (2026-10-02, 2:04) shows Ajido-Marujido tilting his head

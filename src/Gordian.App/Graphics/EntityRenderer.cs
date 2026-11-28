@@ -1018,9 +1018,11 @@ namespace Gordian.App.Graphics
                 var point = LookPoint(other, look?.SpeechFrame ?? HeadLook.DefaultLookReference, self);
                 if (point != null || !self)
                 {
-                    float? drawn = point?.Y ?? HeadPoint(other.ServerId)?.Y;
-                    // A point on its own drawn body takes no airborne lift: both ends are on the same drawn model.
-                    float height = self && drawn is float onItself ? onItself : LookHeight(other, otherPosition, drawn);
+                    // A point on its own drawn body takes no airborne lift: both ends are on the same drawn model. A target not
+                    // drawn this frame has a stale anchor, so only its placed height counts.
+                    float height = self
+                        ? point!.Value.Y
+                        : LookHeight(other, otherPosition, point?.Y ?? (Draws(other) ? HeadPoint(other.ServerId)?.Y : null));
                     var aim = point is { } p ? p with { Y = height } : new Vector3(-otherPosition.X, height, otherPosition.Z);
                     var ownHead = HeadPoint(entity.ServerId);
                     // A target further round than the look limit is not followed (#402): the head eases back to straight ahead.

@@ -155,7 +155,7 @@ namespace Gordian.Engine.Tests.Animation
             Assert.Equal(Vector3.Distance(before[2], before[3]), Vector3.Distance(pose.Translations[2], pose.Translations[3]), 4);
         }
 
-        /// <summary>A skeleton with 12 references on joint 1, but reference 3 on a joint past the skeleton.</summary>
+        /// <summary>A skeleton with <paramref name="count"/> references on joint 1, but reference 3 on a joint past the skeleton.</summary>
         private static Skeleton ReferenceSkeleton(int count) => new(
             new[] { new SkeletonJoint(-1, Quaternion.Identity, Vector3.Zero), new SkeletonJoint(0, Quaternion.Identity, new Vector3(0, -1, 0)) },
             Enumerable.Range(0, count).Select(i => new JointReference((ushort)(i == 3 ? 7 : 1), Vector3.Zero)).ToArray());
