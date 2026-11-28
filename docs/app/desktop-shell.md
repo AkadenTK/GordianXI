@@ -23,6 +23,16 @@ dotnet run --project src/Gordian.App/Gordian.App.csproj -- --profiles-dir <path>
 
 `--profile` takes retail and private server profiles alike, with the same checks as the Launch button; a retail profile logs in to Square Enix's live servers. Profile passwords are encrypted with the per-user key in `~/.gordian_key`, so a shared folder works from every build under the same user. Selection state for the launch list is not changed.
 
+## Native Wayland (opt-in, #687)
+
+On Linux the shell runs on Avalonia's X11 backend (Xwayland on a Wayland desktop) unless `GORDIAN_WAYLAND=1` is set. Then it uses Avalonia's native Wayland backend when a compositor answers, and X11 otherwise:
+
+```bash
+GORDIAN_WAYLAND=1 dotnet run --project src/Gordian.App/Gordian.App.csproj
+```
+
+The launcher, popups and input behave as on X11. The 3D viewport presents to a Wayland sub-surface, and a borderless viewport window is maximised rather than placed, since a Wayland client cannot position itself. See [viewport-and-terrain.md](../rendering/viewport-and-terrain.md#linux-wayland-viewport-687) for how it works, the differences from X11 and the measurements. A lost compositor ends the client (Avalonia's reconnects are off).
+
 ## Status box and Logs tab (#566)
 
 The **status box** under the Profiles and Launch tab lists this launch's latest status messages (the last 50, 13 px monospace, newest at the bottom, `MainWindowViewModel.RecentStatusLines`) instead of only the newest one. It is a fixed five lines tall and scrolls; it does not grow as messages arrive. **View full log** opens the Logs tab on this launch's status file.

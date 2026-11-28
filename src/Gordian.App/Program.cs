@@ -101,10 +101,12 @@ namespace Gordian.App
             // compositor is reachable and keeps X11 otherwise. The 3D viewport then presents to a wl_subsurface
             // (VeldridViewportControl.Wayland.cs). Reconnects are off: after a compositor restart Avalonia would make new
             // surfaces on a new connection, while the viewport's swapchains stay on the old one, so a lost compositor
-            // ends the client, as a lost X server does.
+            // ends the client, as a lost X server does. The UI thread runs a GLib main loop: Avalonia's default managed
+            // dispatcher spins through the last millisecond before every dispatcher timer, which cost about 6 % of a
+            // core with only the launcher open (0.5 % with GLib, as on X11; measured 2026-11-28).
             if (OperatingSystem.IsLinux() && IsSet("GORDIAN_WAYLAND"))
                 builder = builder
-                    .With(new WaylandPlatformOptions { EnableReconnects = false })
+                    .With(new WaylandPlatformOptions { EnableReconnects = false, UseGLibMainLoop = true })
                     .UseWaylandWithFallback();
             return builder
     #if DEBUG
