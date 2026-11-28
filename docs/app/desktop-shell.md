@@ -31,7 +31,7 @@ On Linux the shell runs on Avalonia's X11 backend (Xwayland on a Wayland desktop
 GORDIAN_WAYLAND=1 dotnet run --project src/Gordian.App/Gordian.App.csproj
 ```
 
-The launcher, popups and input behave as on X11. The 3D viewport presents to a Wayland sub-surface, and a borderless viewport window is maximised rather than placed, since a Wayland client cannot position itself. See [viewport-and-terrain.md](../rendering/viewport-and-terrain.md#linux-wayland-viewport-687) for how it works, the differences from X11 and the measurements. A lost compositor ends the client (Avalonia's reconnects are off).
+The launcher, popups and input behave as on X11. The 3D viewport presents to a Wayland sub-surface, and a borderless viewport window is fullscreen (covering the desktop's panels), since a Wayland client cannot position itself. See [viewport-and-terrain.md](../rendering/viewport-and-terrain.md#linux-wayland-viewport-687) for how it works, the differences from X11 and the measurements. A lost compositor ends the client (Avalonia's reconnects are off).
 
 ## Status box and Logs tab (#566)
 

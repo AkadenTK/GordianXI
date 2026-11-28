@@ -569,11 +569,12 @@ namespace Gordian.App
             {
                 case ViewportDisplayMode.BorderlessWindow:
                     WindowDecorations = Avalonia.Controls.WindowDecorations.None;
-                    // A Wayland client cannot place itself, so Position is ignored there (#687): an undecorated
-                    // maximised window is how it fills the work area.
+                    // A Wayland client cannot place itself, so Position is ignored there (#687), and a maximised
+                    // window stops at the desktop's panels. Wayland fullscreen is already borderless (the compositor
+                    // composites it; there is no exclusive mode), so borderless is fullscreen there and covers them.
                     if (Graphics.AvaloniaWaylandHandles.IsWayland(this))
                     {
-                        WindowState = WindowState.Maximized;
+                        WindowState = WindowState.FullScreen;
                         break;
                     }
                     WindowState = WindowState.Normal;
