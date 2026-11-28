@@ -754,6 +754,11 @@ namespace Gordian.App.Graphics
 
         private X11DisplayConnection? _x11Display;
 
+        // PROTOTYPE (Wayland viewport spike): GORDIAN_BENCH_SECONDS frame benchmark, X11 vs Wayland presentation.
+        private readonly FrameBenchmark? _benchmark = FrameBenchmark.FromEnvironment(
+            System.Environment.GetEnvironmentVariable("WAYLAND_DISPLAY") is { Length: > 0 } && System.Environment.GetEnvironmentVariable("GORDIAN_WAYLAND") == "1"
+                ? "wayland" : "x11");
+
         // Internal deterministic seams for the isolated native lifecycle fixture (never configured by the app).
         internal Action<string>? InitializationCheckpoint { get; set; }
         internal Action? BeforeRenderFrame { get; set; }
@@ -1291,6 +1296,7 @@ namespace Gordian.App.Graphics
 
                 var frameEnd = Stopwatch.GetTimestamp();
                 double frameElapsedMs = (double)(frameEnd - frameStart) / Stopwatch.Frequency * 1000.0;
+                if (!IsThumbnail) _benchmark?.Record(frameStart, frameElapsedMs);
 
                 frameCount++;
                 if ((currentTicks - fpsLastTicks) >= Stopwatch.Frequency)

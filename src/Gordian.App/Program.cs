@@ -95,8 +95,14 @@ namespace Gordian.App
         public static AppBuilder BuildAvaloniaApp()
         {
             Logger.Sink = new AvaloniaLogSink(LogEventLevel.Warning);
-            return AppBuilder.Configure<App>()
-                .UsePlatformDetect()
+            AppBuilder builder = AppBuilder.Configure<App>()
+                .UsePlatformDetect();
+            // Avalonia's native Wayland backend is experimental, so it is opt-in: GORDIAN_WAYLAND=1 uses it when a
+            // compositor is reachable and keeps X11 otherwise. The 3D viewport then presents to a wl_subsurface
+            // (VeldridViewportControl.Wayland.cs, a prototype).
+            if (OperatingSystem.IsLinux() && IsSet("GORDIAN_WAYLAND"))
+                builder = builder.UseWaylandWithFallback();
+            return builder
     #if DEBUG
                 .WithDeveloperTools()
     #endif
