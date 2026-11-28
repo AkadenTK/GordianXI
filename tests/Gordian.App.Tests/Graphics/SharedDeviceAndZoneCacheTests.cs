@@ -74,10 +74,10 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void RenderPolicy_FocusTargetDrawsFull_OthersBackground_MinimisedOrHiddenPaused()
         {
-            Assert.Equal(ViewportRenderMode.Full, ViewportRenderPolicy.Resolve(minimized: false, shown: true, isFocusTarget: true));
-            Assert.Equal(ViewportRenderMode.Background, ViewportRenderPolicy.Resolve(minimized: false, shown: true, isFocusTarget: false));
-            Assert.Equal(ViewportRenderMode.Paused, ViewportRenderPolicy.Resolve(minimized: true, shown: true, isFocusTarget: true));
-            Assert.Equal(ViewportRenderMode.Paused, ViewportRenderPolicy.Resolve(minimized: false, shown: false, isFocusTarget: false));
+            Assert.Equal(ViewportRenderMode.Full, ViewportRenderPolicy.Resolve(minimized: false, shown: true, isFocusTarget: true, isActive: true, reportsMinimised: true));
+            Assert.Equal(ViewportRenderMode.Background, ViewportRenderPolicy.Resolve(minimized: false, shown: true, isFocusTarget: false, isActive: true, reportsMinimised: true));
+            Assert.Equal(ViewportRenderMode.Paused, ViewportRenderPolicy.Resolve(minimized: true, shown: true, isFocusTarget: true, isActive: true, reportsMinimised: true));
+            Assert.Equal(ViewportRenderMode.Paused, ViewportRenderPolicy.Resolve(minimized: false, shown: false, isFocusTarget: false, isActive: true, reportsMinimised: true));
             Assert.Equal(TimeSpan.FromSeconds(1.0 / 30), ViewportRenderPolicy.FrameInterval(30));
             Assert.Equal(TimeSpan.FromSeconds(1.0), ViewportRenderPolicy.FrameInterval(0)); // clamped to 1 fps
         }

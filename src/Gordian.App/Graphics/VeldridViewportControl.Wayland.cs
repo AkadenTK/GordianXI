@@ -77,7 +77,7 @@ namespace Gordian.App.Graphics
                 top.ScalingChanged += OnWaylandScalingChanged;
                 double scale = top.RenderScaling;
                 GordianLog.Info(LogCategories.Graphics,
-                    $"Wayland viewport: presenting to a subsurface (scale {scale:0.##}, wp_viewport {(_waylandSurface.HasViewport ? "yes" : "no")}).");
+                    $"Wayland viewport: presenting to a subsurface (scale {scale:0.##}).");
                 (uint pixelW, uint pixelH) = PixelSize(Bounds.Size);
                 InitializeViewport(SwapchainSource.CreateWayland(display, _waylandSurface.Surface), pixelW, pixelH, "wayland");
             }
@@ -169,7 +169,7 @@ namespace Gordian.App.Graphics
             Visual root = this.GetVisualAncestors().LastOrDefault() ?? top;
             Avalonia.Point origin = this.TranslatePoint(default, root) ?? default;
             int x = (int)Math.Round(origin.X), y = (int)Math.Round(origin.Y);
-            if (surface.Update(x, y, (int)Math.Round(Bounds.Width), (int)Math.Round(Bounds.Height), top.RenderScaling))
+            if (surface.Update(x, y, (int)Math.Round(Bounds.Width), (int)Math.Round(Bounds.Height)))
             {
                 GordianLog.Debug(LogCategories.Graphics, $"Wayland viewport: subsurface at {x},{y}, {Bounds.Width:0}x{Bounds.Height:0}.");
                 // The position (like a new sub-surface) is parent state: it applies when Avalonia next commits the

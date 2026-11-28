@@ -3,7 +3,6 @@ using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
-using System.Text;
 
 namespace Gordian.App.Graphics
 {
@@ -38,7 +37,6 @@ namespace Gordian.App.Graphics
         private const uint SurfaceDestroy = 0;
         private const uint SurfaceSetInputRegion = 5;
         private const uint SurfaceCommit = 6;
-        private const uint SurfaceSetBufferScale = 8;
         private const uint RegionDestroy = 0;
         private const uint SubsurfaceDestroy = 0;
         private const uint SubsurfaceSetPosition = 1;
@@ -112,7 +110,7 @@ namespace Gordian.App.Graphics
         private IntPtr _viewport;
         private IntPtr _subsurface;
         private readonly IntPtr _parent;
-        private int _lastX = int.MinValue, _lastY = int.MinValue, _lastW, _lastH, _bufferScale = 1;
+        private int _lastX = int.MinValue, _lastY = int.MinValue, _lastW, _lastH;
         private GCHandle _self;
 
         // Filled by the registry listener during the first roundtrip.
@@ -120,9 +118,6 @@ namespace Gordian.App.Graphics
 
         /// <summary>The <c>wl_surface*</c> to hand to <c>SwapchainSource.CreateWayland</c>.</summary>
         public IntPtr Surface { get; private set; }
-
-        /// <summary>Whether <c>wp_viewporter</c> is available (otherwise an integer buffer scale is used).</summary>
-        public bool HasViewport => _viewport != IntPtr.Zero;
 
         /// <summary>Whether the surface is a sub-surface of a parent now (shown), rather than unmapped.</summary>
         public bool IsAttached => _subsurface != IntPtr.Zero;
@@ -168,9 +163,13 @@ namespace Gordian.App.Graphics
             if (_compositorName == 0) throw new InvalidOperationException("The compositor has no wl_compositor.");
             if (_subcompositorName == 0) throw new InvalidOperationException("The compositor has no wl_subcompositor.");
 
+            // Every major compositor has wp_viewporter (KWin, Mutter, wlroots, Weston). Without it the swapchain would
+            // need an integer buffer scale and a size that is a multiple of it, or the compositor ends the connection.
+            if (_viewporterName == 0) throw new InvalidOperationException("The compositor has no wp_viewporter.");
+
             _compositor = Bind(_compositorName, CompositorInterface, Math.Min(_compositorVersion, 4u));
             _subcompositor = Bind(_subcompositorName, SubcompositorInterface, 1);
-            if (_viewporterName != 0) _viewporter = Bind(_viewporterName, ViewporterInterface, 1);
+            _viewporter = Bind(_viewporterName, ViewporterInterface, 1);
 
             args[0].P = IntPtr.Zero;
             Surface = wl_proxy_marshal_array_flags(_compositor, CompositorCreateSurface, SurfaceInterface, wl_proxy_get_version(_compositor), 0, args);
@@ -182,11 +181,8 @@ namespace Gordian.App.Graphics
             wl_proxy_marshal_array_flags(Surface, SurfaceSetInputRegion, IntPtr.Zero, 0, 0, args);
             wl_proxy_marshal_array_flags(region, RegionDestroy, IntPtr.Zero, 0, MarshalFlagDestroy, null);
 
-            if (_viewporter != IntPtr.Zero)
-            {
-                args[0].P = IntPtr.Zero; args[1].P = Surface;
-                _viewport = wl_proxy_marshal_array_flags(_viewporter, ViewporterGetViewport, ViewportInterface, 1, 0, args);
-            }
+            args[0].P = IntPtr.Zero; args[1].P = Surface;
+            _viewport = wl_proxy_marshal_array_flags(_viewporter, ViewporterGetViewport, ViewportInterface, 1, 0, args);
 
             wl_proxy_marshal_array_flags(Surface, SurfaceCommit, IntPtr.Zero, 0, 0, null);
             wl_display_flush(_display);
@@ -236,7 +232,7 @@ namespace Gordian.App.Graphics
         /// the parent's next commit, the size with the next presented frame. A detached surface keeps only the size.
         /// Returns whether the position changed, so the caller can make the parent commit.
         /// </summary>
-        public bool Update(int x, int y, int width, int height, double scale)
+        public bool Update(int x, int y, int width, int height)
         {
             WlArgument* args = stackalloc WlArgument[2];
             bool changed = false, moved = false;
@@ -248,26 +244,12 @@ namespace Gordian.App.Graphics
                 changed = moved = true;
             }
             width = Math.Max(1, width); height = Math.Max(1, height);
-            if (_viewport != IntPtr.Zero)
+            if (width != _lastW || height != _lastH)
             {
-                if (width != _lastW || height != _lastH)
-                {
-                    args[0].I = width; args[1].I = height;
-                    wl_proxy_marshal_array_flags(_viewport, ViewportSetDestination, IntPtr.Zero, 0, 0, args);
-                    _lastW = width; _lastH = height;
-                    changed = true;
-                }
-            }
-            else
-            {
-                int bufferScale = Math.Max(1, (int)Math.Round(scale));
-                if (bufferScale != _bufferScale)
-                {
-                    args[0].I = bufferScale;
-                    wl_proxy_marshal_array_flags(Surface, SurfaceSetBufferScale, IntPtr.Zero, 0, 0, args);
-                    _bufferScale = bufferScale;
-                    changed = true;
-                }
+                args[0].I = width; args[1].I = height;
+                wl_proxy_marshal_array_flags(_viewport, ViewportSetDestination, IntPtr.Zero, 0, 0, args);
+                _lastW = width; _lastH = height;
+                changed = true;
             }
             // Surface events (enter, leave, preferred scale) have no listener; drain them so the private queue stays empty.
             wl_display_dispatch_queue_pending(_display, _queue);
@@ -279,7 +261,7 @@ namespace Gordian.App.Graphics
         public void Dispose()
         {
             if (_viewport != IntPtr.Zero) { wl_proxy_marshal_array_flags(_viewport, ViewportDestroy, IntPtr.Zero, 0, MarshalFlagDestroy, null); _viewport = IntPtr.Zero; }
-            if (_subsurface != IntPtr.Zero) { wl_proxy_marshal_array_flags(_subsurface, SubsurfaceDestroy, IntPtr.Zero, 0, MarshalFlagDestroy, null); _subsurface = IntPtr.Zero; }
+            Detach();
             if (Surface != IntPtr.Zero) { wl_proxy_marshal_array_flags(Surface, SurfaceDestroy, IntPtr.Zero, 0, MarshalFlagDestroy, null); Surface = IntPtr.Zero; }
             // wl_compositor and wp_viewporter (destroy only) and wl_subcompositor: drop the client proxies.
             if (_viewporter != IntPtr.Zero) { wl_proxy_marshal_array_flags(_viewporter, 0, IntPtr.Zero, 0, MarshalFlagDestroy, null); _viewporter = IntPtr.Zero; }
@@ -316,13 +298,8 @@ namespace Gordian.App.Graphics
             return (IntPtr)table;
         }
 
-        private static IntPtr Utf8(string s)
-        {
-            byte[] bytes = Encoding.UTF8.GetBytes(s + "\0");
-            var p = (byte*)NativeMemory.Alloc((nuint)bytes.Length);
-            bytes.CopyTo(new Span<byte>(p, bytes.Length));
-            return (IntPtr)p;
-        }
+        // A NUL-terminated native copy for the interface tables, which live for the whole process.
+        private static IntPtr Utf8(string s) => Marshal.StringToCoTaskMemUTF8(s);
 
         /// <summary>wp_viewporter and wp_viewport (version 1), as libwayland-client's generated tables would describe them.</summary>
         private static IntPtr BuildViewportInterfaces(out IntPtr viewporter)

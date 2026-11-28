@@ -32,8 +32,8 @@ namespace Gordian.App.Graphics
         /// inactive one: there an inactive focus target draws in the background (#687), since a VSync present to a
         /// minimised surface waits for frame callbacks the compositor does not send.
         /// </summary>
-        public static ViewportRenderMode Resolve(bool minimized, bool shown, bool isFocusTarget, bool isActive = true,
-            bool reportsMinimised = true) =>
+        public static ViewportRenderMode Resolve(bool minimized, bool shown, bool isFocusTarget, bool isActive,
+            bool reportsMinimised) =>
             minimized || !shown ? ViewportRenderMode.Paused
             : isFocusTarget && (isActive || reportsMinimised) ? ViewportRenderMode.Full
             : ViewportRenderMode.Background;

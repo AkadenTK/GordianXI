@@ -87,6 +87,18 @@ namespace Gordian.App
             }
         }
 
+        /// <summary>
+        /// With <c>GORDIAN_WAYLAND</c> set, logs which backend <paramref name="mainWindow"/> got: Avalonia falls back to
+        /// X11 without a word when no Wayland compositor answers.
+        /// </summary>
+        internal static void LogWindowingBackend(Avalonia.Controls.TopLevel mainWindow)
+        {
+            if (!OperatingSystem.IsLinux() || !IsSet("GORDIAN_WAYLAND")) return;
+            GordianLog.Info(LogCategories.App, Graphics.AvaloniaWaylandHandles.IsWayland(mainWindow)
+                ? "GORDIAN_WAYLAND: running on Avalonia's native Wayland backend."
+                : $"GORDIAN_WAYLAND: no Wayland compositor answered; running on {mainWindow.PlatformImpl?.GetType().Namespace ?? "another backend"} instead.");
+        }
+
         private static bool IsSet(string variable) =>
             Environment.GetEnvironmentVariable(variable) is { } value
             && (value == "1" || value.Equals("true", StringComparison.OrdinalIgnoreCase));

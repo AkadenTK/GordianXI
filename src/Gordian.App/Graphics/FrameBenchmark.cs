@@ -62,7 +62,8 @@ namespace Gordian.App.Graphics
         {
             if (_start == 0) _start = frameStart;
             if (Seconds(frameStart - _start) < WarmupSeconds) { _lastFrame = frameStart; return null; }
-            if (_windowStart == 0) _windowStart = frameStart;
+            // The first window opens at the last warm-up frame, so it spans exactly the intervals it counts.
+            if (_windowStart == 0) _windowStart = _lastFrame != 0 ? _lastFrame : frameStart;
             if (_lastFrame != 0)
             {
                 _frames++;
