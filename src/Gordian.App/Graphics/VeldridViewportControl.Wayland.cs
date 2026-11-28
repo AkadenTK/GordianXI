@@ -1,7 +1,6 @@
 // src/Gordian.App/Graphics/VeldridViewportControl.Wayland.cs
 using System;
 using System.Linq;
-using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -27,6 +26,14 @@ namespace Gordian.App.Graphics
         private TopLevel? _waylandTopLevel;
         private IntPtr _waylandParent;
 
+        /// <summary>How long to wait before asking again for a window surface Avalonia has not created yet.</summary>
+        private static readonly TimeSpan WaylandSurfaceWait = TimeSpan.FromMilliseconds(50);
+
+        /// <summary>How many times to ask again (two seconds in all) before giving up with an error.</summary>
+        private const int MaxWaylandSurfaceWaits = 40;
+
+        private int _waylandSurfaceWaits;
+
         // Set on the UI thread, read by the render loop: an unmapped surface draws nothing, and a VSync present to it
         // waits for frame callbacks the compositor never sends (about 34 ms each on NVIDIA; a driver may wait longer).
         private volatile bool _waylandUnmapped;
@@ -46,14 +53,21 @@ namespace Gordian.App.Graphics
 
         private void InitializeWaylandViewport()
         {
-            if (!OperatingSystem.IsLinux() || !IsLoaded || TopLevel.GetTopLevel(this) is not { } top) return;
-            if (!AvaloniaWaylandHandles.TryGet(top, out IntPtr display, out IntPtr parent, out string error))
+            if (!OperatingSystem.IsLinux() || !IsLoaded || _retiring || _waylandSurface != null || TopLevel.GetTopLevel(this) is not { } top) return;
+            if (!AvaloniaWaylandHandles.TryGet(top, out IntPtr display, out IntPtr parent, out string error, out bool notCreatedYet))
             {
+                if (notCreatedYet && ++_waylandSurfaceWaits <= MaxWaylandSurfaceWaits)
+                {
+                    // A popup's surface (a PiP thumbnail's) is made on Avalonia's Wayland thread after the control loads.
+                    DispatcherTimer.RunOnce(InitializeWaylandViewport, WaylandSurfaceWait);
+                    return;
+                }
                 GordianLog.Error(LogCategories.Graphics,
                     $"Wayland viewport: cannot reach the window's wl_surface ({error}); Avalonia.Wayland " +
                     $"{typeof(AvaloniaWaylandPlatformExtensions).Assembly.GetName().Version} may have changed its internals.");
                 return;
             }
+            _waylandSurfaceWaits = 0;
             try
             {
                 _waylandSurface = WaylandSubsurface.Create(display, parent);
@@ -84,33 +98,14 @@ namespace Gordian.App.Graphics
         {
             base.OnUnloaded(e);
             if (_pendingInitialization == InitializeWaylandViewport) _pendingInitialization = null;
+            _waylandSurfaceWaits = 0;
             if (_waylandSurface is not { } surface) return;
             _waylandSurface = null;
             UnhookWayland();
-            _retiring = true;
-            _renderLoopCts?.Cancel();
-            // As DestroyNativeControlCore: join the worker and free GPU resources off the dispatcher, then the surface.
-            var retirement = Task.Run(() =>
+            RetireViewport(() =>
             {
-                StopRenderLoop();
-                DisposeViewportResources();
-            });
-            _ = ReportDelayedRetirement(retirement);
-            _ = retirement.ContinueWith(done => Dispatcher.UIThread.Post(() =>
-            {
-                if (done.IsFaulted)
-                {
-                    GordianLog.Error(LogCategories.Graphics, $"Wayland viewport cleanup failed; surface retained, restart required: {done.Exception}");
-                    return; // Never free a surface after an unproven cleanup.
-                }
                 if (OperatingSystem.IsLinux()) surface.Dispose();
-                ActiveBackendName = "None";
-                GpuDeviceName = "None";
-                _retiring = false;
-                var initialize = _pendingInitialization;
-                _pendingInitialization = null;
-                initialize?.Invoke();
-            }), TaskScheduler.Default);
+            });
         }
 
         private void UnhookWayland()
@@ -169,7 +164,7 @@ namespace Gordian.App.Graphics
                 GordianLog.Debug(LogCategories.Graphics, $"Wayland viewport: subsurface at {x},{y}, {Bounds.Width:0}x{Bounds.Height:0}.");
                 // The position (like a new sub-surface) is parent state: it applies when Avalonia next commits the
                 // window's surface, which it does only when it draws a frame. Ask for one (see Render), or a move with
-                // nothing else to redraw never shows: the CSD title bar stayed covered until the next resize.
+                // nothing else to redraw does not show until something else does.
                 InvalidateVisual();
             }
         }

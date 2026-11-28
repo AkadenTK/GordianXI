@@ -814,11 +814,25 @@ namespace Gordian.App.Graphics
                 return;
             }
             if (_retiring || !ReferenceEquals(control, _activeNativeControl)) return;
-            _retiring = true;
-            _renderLoopCts?.Cancel();
             // Avalonia disposes the attachment FIRST, reparenting this exact child
             // to its orphan/offscreen parent. Retaining its destroyable handle is safe.
-            // Both joining and GPU idle/disposal run off the dispatcher, with no timeout free.
+            RetireViewport(() =>
+            {
+                DestroyNativeChild(control);
+                _activeNativeControl = null;
+            });
+        }
+
+        /// <summary>
+        /// Retires this viewport's surface: the render worker joins and the GPU resources are freed off the dispatcher
+        /// (no timeout frees anything), then on the UI thread <paramref name="releaseSurface"/> frees the surface (the
+        /// native child, or the Wayland sub-surface) and an initialization that arrived meanwhile runs. Never frees a
+        /// surface after a cleanup that failed.
+        /// </summary>
+        private void RetireViewport(Action releaseSurface)
+        {
+            _retiring = true;
+            _renderLoopCts?.Cancel();
             var retirement = Task.Run(() =>
             {
                 StopRenderLoop();
@@ -832,8 +846,7 @@ namespace Gordian.App.Graphics
                     GordianLog.Error(LogCategories.Graphics, $"Viewport cleanup failed; native resources retained, restart required: {completed.Exception}");
                     return; // Never free a surface after an unproven cleanup.
                 }
-                DestroyNativeChild(control);
-                _activeNativeControl = null;
+                releaseSurface();
                 ActiveBackendName = "None";
                 GpuDeviceName = "None";
                 _retiring = false;

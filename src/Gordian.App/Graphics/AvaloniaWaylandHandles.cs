@@ -44,24 +44,35 @@ namespace Gordian.App.Graphics
         public static bool IsWayland(TopLevel topLevel) =>
             topLevel.PlatformImpl?.GetType().Namespace?.StartsWith("Avalonia.Wayland", StringComparison.Ordinal) == true;
 
-        /// <summary>Reads the window's display and surface, or explains in <paramref name="error"/> why it could not.</summary>
-        public static bool TryGet(TopLevel topLevel, out IntPtr display, out IntPtr surface, out string error)
+        /// <summary>
+        /// Reads the window's display and surface, or explains in <paramref name="error"/> why it could not.
+        /// <paramref name="notCreatedYet"/> is set when the members were found but the surface does not exist yet: a
+        /// popup's <c>wl_surface</c> is created on Avalonia's Wayland thread after the popup opens, so a control in it can
+        /// load first. Asking again shortly can then succeed; any other failure is final.
+        /// </summary>
+        public static bool TryGet(TopLevel topLevel, out IntPtr display, out IntPtr surface, out string error, out bool notCreatedYet)
         {
             display = surface = IntPtr.Zero;
+            notCreatedYet = false;
             try
             {
                 object? impl = topLevel.PlatformImpl;
                 if (impl == null) { error = "no platform implementation"; return false; }
 
-                object? proxy = FindProperty(impl.GetType(), SurfaceProxyProperty)?.GetValue(impl);
-                if (proxy == null) { error = $"{impl.GetType().Name}.{SurfaceProxyProperty} is null"; return false; }
+                PropertyInfo? proxyProperty = FindProperty(impl.GetType(), SurfaceProxyProperty);
+                if (proxyProperty == null) { error = $"{impl.GetType().Name}.{SurfaceProxyProperty} is missing"; return false; }
+                object? proxy = proxyProperty.GetValue(impl);
+                if (proxy == null) { error = $"{impl.GetType().Name}.{SurfaceProxyProperty} is null"; notCreatedYet = true; return false; }
 
                 object? wsurface = FindField(proxy.GetType(), ProxyTargetField)?.GetValue(proxy);
                 if (wsurface == null) { error = $"{proxy.GetType().Name}.{ProxyTargetField} is null"; return false; }
 
-                object? wlSurface = FindProperty(wsurface.GetType(), WlSurfaceProperty)?.GetValue(wsurface);
-                object? wlDisplay = FindProperty(wsurface.GetType(), DisplayProperty)?.GetValue(wsurface);
-                if (wlSurface == null || wlDisplay == null) { error = "the surface or display is not created yet"; return false; }
+                PropertyInfo? surfaceProperty = FindProperty(wsurface.GetType(), WlSurfaceProperty);
+                PropertyInfo? displayProperty = FindProperty(wsurface.GetType(), DisplayProperty);
+                if (surfaceProperty == null || displayProperty == null) { error = $"{wsurface.GetType().Name} has no {WlSurfaceProperty} or {DisplayProperty}"; return false; }
+                object? wlSurface = surfaceProperty.GetValue(wsurface);
+                object? wlDisplay = displayProperty.GetValue(wsurface);
+                if (wlSurface == null || wlDisplay == null) { error = "the surface or display is not created yet"; notCreatedYet = true; return false; }
 
                 surface = ProxyHandle(wlSurface);
                 display = ProxyHandle(wlDisplay);

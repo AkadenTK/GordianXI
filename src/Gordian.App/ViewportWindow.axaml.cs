@@ -186,6 +186,10 @@ namespace Gordian.App
                     UpdateOverlayPopups();
                     ApplyRenderMode();
                 }
+                else if (e.Property == IsActiveProperty)
+                {
+                    ApplyRenderMode();
+                }
             };
 
             // The floating pill is minimal until the pointer is over it, then lists every character.
@@ -346,14 +350,19 @@ namespace Gordian.App
             ApplyRenderMode();
         }
 
-        /// <summary>The viewport draws every frame, at the background rate, or not at all (minimised or hidden), #301.</summary>
+        /// <summary>
+        /// The viewport draws every frame, at the background rate, or not at all (minimised or hidden), #301. On Wayland
+        /// an inactive window draws at the background rate even while it is the focus target (#687): Wayland reports no
+        /// minimised state, and a minimised surface gets no frame callbacks, so a VSync present to it would wait about
+        /// 34 ms a frame while holding the shared device's lock.
+        /// </summary>
         private void ApplyRenderMode()
         {
             if (_viewportControl == null) return;
             _viewportControl.RenderMode = ViewportRenderPolicy.Resolve(
                 minimized: WindowState == WindowState.Minimized,
                 shown: _isShown && IsVisible,
-                isFocusTarget: _isFocusTarget);
+                isFocusTarget: _isFocusTarget && (IsActive || !Graphics.AvaloniaWaylandHandles.IsWayland(this)));
         }
 
         /// <summary>
