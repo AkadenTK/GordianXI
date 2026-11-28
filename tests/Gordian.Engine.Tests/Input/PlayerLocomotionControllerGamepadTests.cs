@@ -286,10 +286,10 @@ namespace Gordian.Engine.Tests.Input
         }
 
         [Fact]
-        public void AnalogRightStick_InvertCameraX_InvertsYawDelta()
+        public void AnalogRightStick_InvertedX_InvertsYawDelta()
         {
             _controller.CameraYaw = 180.0f;
-            _profile.GamepadSettings.InvertCameraX = true;
+            _controller.CameraInversion = new CameraInversion(ThirdPersonX: true, ThirdPersonY: false, FirstPersonX: false, FirstPersonY: false);
 
             var padState = new GamepadState(
                 isConnected: true,
@@ -302,15 +302,15 @@ namespace Gordian.Engine.Tests.Input
             _inputState.SetGamepadState(padState);
             _controller.Update(TimeSpan.FromSeconds(1.0));
 
-            // With InvertCameraX = true, pushing stick right (+X) should decrease yaw
+            // With third-person X inverted, pushing stick right (+X) should decrease yaw
             Assert.True(_controller.CameraYaw < 180.0f);
         }
 
         [Fact]
-        public void MouseLook_InvertMouseX_InvertsYawDelta()
+        public void MouseLook_InvertedX_InvertsYawDelta()
         {
             _controller.CameraYaw = 180.0f;
-            _profile.InvertMouseX = true;
+            _controller.CameraInversion = new CameraInversion(ThirdPersonX: true, ThirdPersonY: false, FirstPersonX: false, FirstPersonY: false);
 
             // Simulate right mouse button held + positive mouse X delta
             _inputState.SetMouseButtonDown(MouseButton.Right);
@@ -318,7 +318,7 @@ namespace Gordian.Engine.Tests.Input
             _controller.Update(TimeSpan.FromSeconds(1.0));
 
             // Dragging right normally swings the camera right, which decreases the counter-clockwise
-            // wire-convention yaw; with InvertMouseX = true it must increase instead.
+            // wire-convention yaw; with third-person X inverted it must increase instead.
             Assert.True(_controller.CameraYaw > 180.0f);
         }
 

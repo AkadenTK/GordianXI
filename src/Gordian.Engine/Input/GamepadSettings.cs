@@ -1,6 +1,8 @@
 // src/Gordian.Engine/Input/GamepadSettings.cs
 // Clean-room gamepad configuration parameters for GordianXI.
 
+using System.Collections.Generic;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Gordian.Engine.Input
@@ -24,15 +26,23 @@ namespace Gordian.Engine.Input
     }
 
     /// <summary>
-    /// The camera axis settings in effect for one view (first or third person): sensitivity and inversion per axis.
+    /// The camera sensitivity in effect for one view (first or third person), per axis. Inversion is not here: it is
+    /// per character, from the Mouse/Cam. config rows (<see cref="CameraInversion"/>, #672).
     /// </summary>
-    public readonly record struct CameraAxisSettings(float SensitivityX, float SensitivityY, bool InvertX, bool InvertY);
+    public readonly record struct CameraAxisSettings(float SensitivityX, float SensitivityY);
 
     /// <summary>
     /// Configuration options for gamepad analog thumbsticks, triggers, camera responsiveness, and vibration.
     /// </summary>
     public sealed class GamepadSettings
     {
+        /// <summary>
+        /// Saved keys this build does not read, written back unchanged so switching builds loses nothing (#358). Files
+        /// saved before #672 keep their camera inversion here (<see cref="CameraInversion.FromLegacyProfile"/>).
+        /// </summary>
+        [JsonExtensionData]
+        public Dictionary<string, JsonElement>? ExtensionData { get; set; }
+
         [JsonPropertyName("locomotionMode")]
         public GamepadLocomotionMode LocomotionMode { get; set; } = GamepadLocomotionMode.CameraRelative;
 
@@ -44,12 +54,6 @@ namespace Gordian.Engine.Input
 
         [JsonPropertyName("triggerThreshold")]
         public float TriggerThreshold { get; set; } = 0.15f;
-
-        [JsonPropertyName("invertCameraY")]
-        public bool InvertCameraY { get; set; } = false;
-
-        [JsonPropertyName("invertCameraX")]
-        public bool InvertCameraX { get; set; } = false;
 
         [JsonPropertyName("cameraSensitivityX")]
         public float CameraSensitivityX { get; set; } = 1.0f;
@@ -70,17 +74,11 @@ namespace Gordian.Engine.Input
         public bool AlwaysEnableGamepad { get; set; } = false;
 
         /// <summary>
-        /// When on, the first-person view uses its own camera sensitivity and inversion below (#306); off (the default),
-        /// first person uses the same values as third person, as before.
+        /// When on, the first-person view uses its own camera sensitivity below (#306); off (the default), first person
+        /// uses the same sensitivity as third person. Inversion is always separate per view, from the Mouse/Cam. rows (#672).
         /// </summary>
         [JsonPropertyName("separateFirstPersonCamera")]
         public bool SeparateFirstPersonCamera { get; set; } = false;
-
-        [JsonPropertyName("firstPersonInvertCameraY")]
-        public bool FirstPersonInvertCameraY { get; set; } = false;
-
-        [JsonPropertyName("firstPersonInvertCameraX")]
-        public bool FirstPersonInvertCameraX { get; set; } = false;
 
         [JsonPropertyName("firstPersonCameraSensitivityX")]
         public float FirstPersonCameraSensitivityX { get; set; } = 1.0f;
@@ -88,33 +86,9 @@ namespace Gordian.Engine.Input
         [JsonPropertyName("firstPersonCameraSensitivityY")]
         public float FirstPersonCameraSensitivityY { get; set; } = 1.0f;
 
-        /// <summary>The right stick's camera settings for the view: the first-person set when it is separate, else the shared one.</summary>
+        /// <summary>The right stick's camera sensitivity for the view: the first-person set when it is separate, else the shared one.</summary>
         public CameraAxisSettings Camera(bool firstPerson) => firstPerson && SeparateFirstPersonCamera
-            ? new CameraAxisSettings(FirstPersonCameraSensitivityX, FirstPersonCameraSensitivityY, FirstPersonInvertCameraX, FirstPersonInvertCameraY)
-            : new CameraAxisSettings(CameraSensitivityX, CameraSensitivityY, InvertCameraX, InvertCameraY);
-
-        public GamepadSettings Clone()
-        {
-            return new GamepadSettings
-            {
-                LocomotionMode = LocomotionMode,
-                LeftStickDeadzone = LeftStickDeadzone,
-                RightStickDeadzone = RightStickDeadzone,
-                TriggerThreshold = TriggerThreshold,
-                InvertCameraY = InvertCameraY,
-                InvertCameraX = InvertCameraX,
-                CameraSensitivityX = CameraSensitivityX,
-                CameraSensitivityY = CameraSensitivityY,
-                RumbleEnabled = RumbleEnabled,
-                WalkTiltThreshold = WalkTiltThreshold,
-                GamepadEnabled = GamepadEnabled,
-                AlwaysEnableGamepad = AlwaysEnableGamepad,
-                SeparateFirstPersonCamera = SeparateFirstPersonCamera,
-                FirstPersonInvertCameraY = FirstPersonInvertCameraY,
-                FirstPersonInvertCameraX = FirstPersonInvertCameraX,
-                FirstPersonCameraSensitivityX = FirstPersonCameraSensitivityX,
-                FirstPersonCameraSensitivityY = FirstPersonCameraSensitivityY
-            };
-        }
+            ? new CameraAxisSettings(FirstPersonCameraSensitivityX, FirstPersonCameraSensitivityY)
+            : new CameraAxisSettings(CameraSensitivityX, CameraSensitivityY);
     }
 }

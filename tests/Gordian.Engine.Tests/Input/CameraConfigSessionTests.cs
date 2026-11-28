@@ -20,11 +20,11 @@ public class CameraConfigSessionTests
     /// The settings file of a synthetic character built with no server or world, so under
     /// <c>CharConfig/Unknown/Unknown/&lt;name&gt;/</c> (#639).
     /// </summary>
-    private static string SettingsPath(string name) =>
+    internal static string SettingsPath(string name) =>
         Path.Combine(CharacterConfigStorage.GetDirectory(new CharacterFolderKey(null, null, name)), StockUiSettings.ConfigFile.FileName);
 
     /// <summary>Removes a synthetic character's whole config folder, which may never have been created.</summary>
-    private static void DeleteSettings(string path)
+    internal static void DeleteSettings(string path)
     {
         string? folder = Path.GetDirectoryName(path);
         if (folder != null && Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
@@ -69,13 +69,7 @@ public class CameraConfigSessionTests
             }}),
         };
         Assert.True(menus.Open(StockUiConfigPages.MouseCameraPage));
-        var key = (first, x) switch
-        {
-            (true, true) => StockUiSettingKey.FirstPersonInvertX,
-            (true, false) => StockUiSettingKey.FirstPersonInvertY,
-            (false, true) => StockUiSettingKey.ThirdPersonInvertX,
-            _ => StockUiSettingKey.ThirdPersonInvertY,
-        };
+        var key = Key(first, x);
         var row = axisRows.Single(r => r.Key == key);
         void Choose(StockUiOptionRow option, int value)
         {
@@ -103,15 +97,16 @@ public class CameraConfigSessionTests
             // The hub reloads a fresh profile, but character choices still win, without editing the hub.
             hub.SetProfile(InputProfile.CreateCompact());
             Assert.Equal(inverted, Motion(session.Locomotion, session.InputState, first, device));
-            Assert.False(hub.Profile.GamepadSettings.InvertCameraX);
-            Assert.False(hub.Profile.GamepadSettings.InvertCameraY);
-            Assert.False(hub.Profile.GamepadSettings.SeparateFirstPersonCamera);
+            // The rows never touch the profile's separate first-person sensitivity (#672).
+            Assert.False(session.Locomotion.Profile.SeparateFirstPersonMouse);
+            Assert.False(session.Locomotion.Profile.GamepadSettings.SeparateFirstPersonCamera);
 
-            // Read real persisted bytes into an independent settings/profile pair (not the store cache).
-            var loadedProfile = hub.CreateSessionCopy();
-            CharacterSession.ApplyCameraSettings(loadedProfile, StockUiSettings.LoadOrDefault(path));
+            // Read real persisted bytes into an independent settings/controller pair (not the store cache).
             var input = new InputState();
-            var controller = new PlayerLocomotionController(input, loadedProfile, session.World, session.LocalPlayer);
+            var controller = new PlayerLocomotionController(input, hub.CreateSessionCopy(), session.World, session.LocalPlayer)
+            {
+                CameraInversion = CameraInversion.FromSettings(StockUiSettings.LoadOrDefault(path)),
+            };
             Assert.Equal(inverted, Motion(controller, input, first, device));
             Choose(row, 0);
             Assert.Equal(normal, Motion(session.Locomotion, session.InputState, first, device));
@@ -126,34 +121,25 @@ public class CameraConfigSessionTests
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public void SessionConstruction_LoadsPersistedNormalOverInvertedUserProfile(bool first, bool x)
+    public void SessionConstruction_PersistedNormalRowWinsOverAnOldInvertedProfile(bool first, bool x)
     {
         string name = "CameraReload_" + Guid.NewGuid().ToString("N");
         string path = SettingsPath(name);
-        var user = InputProfile.CreateCompact();
-        user.GamepadSettings.InvertCameraX = user.GamepadSettings.InvertCameraY = true;
-        user.InvertMouseX = user.InvertMouseY = true;
+        var user = CameraInversionTests.LegacyProfile("invertMouseX", "invertMouseY", "invertCameraX", "invertCameraY");
         var settings = new StockUiSettings();
-        var key = (first, x) switch
-        {
-            (true, true) => StockUiSettingKey.FirstPersonInvertX,
-            (true, false) => StockUiSettingKey.FirstPersonInvertY,
-            (false, true) => StockUiSettingKey.ThirdPersonInvertX,
-            _ => StockUiSettingKey.ThirdPersonInvertY,
-        };
+        var key = Key(first, x);
         settings.SetValue(key, 0);
         settings.SaveToFile(path);
         try
         {
             using var session = new CharacterSession(name, 1001, "fixture",
                 new SessionNetworkManager("127.0.0.1", 54230), new InputProfileHub(user));
-            var pad = session.Locomotion.Profile.GamepadSettings.Camera(first);
-            var mouse = session.Locomotion.Profile.MouseCamera(first);
-            Assert.False(x ? pad.InvertX : pad.InvertY);
-            Assert.False(x ? mouse.InvertX : mouse.InvertY);
-            Assert.True(x ? pad.InvertY : pad.InvertX);
-            Assert.True(user.GamepadSettings.InvertCameraX);
-            Assert.True(user.GamepadSettings.InvertCameraY);
+            var inversion = session.Locomotion.CameraInversion;
+            Assert.False(x ? inversion.X(first) : inversion.Y(first));
+            Assert.True(x ? inversion.Y(first) : inversion.X(first));
+            Assert.True(inversion.X(!first));
+            Assert.True(inversion.Y(!first));
+            Assert.Equal(0, StockUiSettings.LoadOrDefault(path).GetValue(key));
             Assert.NotSame(settings, session.ActionService.UiSettings);
         }
         finally { DeleteSettings(path); }
@@ -162,42 +148,39 @@ public class CameraConfigSessionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void FirstPersonChoice_PreservesSensitivityBindingsAndUnselectedAxes(bool separate)
+    public void FirstPersonChoice_LeavesSensitivityBindingsAndOtherAxesAlone(bool separate)
     {
-        var profile = InputProfile.CreateCompact();
-        profile.SeparateFirstPersonMouse = separate;
-        profile.MouseSensitivityX = 2f;
-        profile.MouseSensitivityY = 3f;
-        profile.FirstPersonMouseSensitivityX = 4f;
-        profile.FirstPersonMouseSensitivityY = 5f;
-        profile.InvertMouseY = true;
-        profile.FirstPersonInvertMouseY = false;
-        var pad = profile.GamepadSettings;
+        string name = "CameraFirst_" + Guid.NewGuid().ToString("N");
+        string path = SettingsPath(name);
+        var user = InputProfile.CreateCompact();
+        user.SeparateFirstPersonMouse = separate;
+        user.MouseSensitivityX = 2f;
+        user.FirstPersonMouseSensitivityX = 4f;
+        var pad = user.GamepadSettings;
         pad.SeparateFirstPersonCamera = separate;
         pad.CameraSensitivityX = 1.3f;
-        pad.CameraSensitivityY = 1.7f;
         pad.FirstPersonCameraSensitivityX = 2.3f;
-        pad.FirstPersonCameraSensitivityY = 2.7f;
-        pad.InvertCameraY = true;
-        pad.FirstPersonInvertCameraY = false;
         pad.RightStickDeadzone = 0.25f;
-        var bindings = profile.GetChords(InputAction.CameraPanRight).ToArray();
-        var settings = new StockUiSettings();
-        var beforeMouse = profile.MouseCamera(true);
-        var beforePad = pad.Camera(true);
-        CharacterSession.ApplyCameraSettings(profile, settings);
-        Assert.Equal(beforeMouse, profile.MouseCamera(true));
-        Assert.Equal(beforePad, pad.Camera(true));
-        settings.SetValue(StockUiSettingKey.FirstPersonInvertX, 1);
-        CharacterSession.ApplyCameraSettings(profile, settings);
-        Assert.Equal(beforeMouse with { InvertX = true }, profile.MouseCamera(true));
-        Assert.Equal(beforePad with { InvertX = true }, pad.Camera(true));
-        Assert.True(profile.MouseCamera(false).InvertY);
-        Assert.True(pad.Camera(false).InvertY);
-        Assert.False(profile.MouseCamera(false).InvertX);
-        Assert.False(pad.Camera(false).InvertX);
-        Assert.Equal(0.25f, pad.RightStickDeadzone);
-        Assert.Equal(bindings, profile.GetChords(InputAction.CameraPanRight));
+        try
+        {
+            using var session = new CharacterSession(name, 1001, "fixture",
+                new SessionNetworkManager("127.0.0.1", 54230), new InputProfileHub(user));
+            var profile = session.Locomotion.Profile;
+            var bindings = profile.GetChords(InputAction.CameraPanRight).ToArray();
+            var beforeMouse = profile.MouseCamera(true);
+            var beforePad = profile.GamepadSettings.Camera(true);
+            Assert.Equal(default, session.Locomotion.CameraInversion);
+
+            session.ActionService.UiSettings.SetValue(StockUiSettingKey.FirstPersonInvertX, 1);
+            Assert.Equal(new CameraInversion(false, false, FirstPersonX: true, FirstPersonY: false), session.Locomotion.CameraInversion);
+            Assert.Equal(separate, profile.SeparateFirstPersonMouse);
+            Assert.Equal(separate, profile.GamepadSettings.SeparateFirstPersonCamera);
+            Assert.Equal(beforeMouse, profile.MouseCamera(true));
+            Assert.Equal(beforePad, profile.GamepadSettings.Camera(true));
+            Assert.Equal(0.25f, profile.GamepadSettings.RightStickDeadzone);
+            Assert.Equal(bindings, profile.GetChords(InputAction.CameraPanRight));
+        }
+        finally { DeleteSettings(path); }
     }
 
     [Theory]
@@ -222,13 +205,7 @@ public class CameraConfigSessionTests
             session.LocalPlayer.ServerId = 1001;
             return session;
         }
-        var axis = (first, x) switch
-        {
-            (true, true) => StockUiSettingKey.FirstPersonInvertX,
-            (true, false) => StockUiSettingKey.FirstPersonInvertY,
-            (false, true) => StockUiSettingKey.ThirdPersonInvertX,
-            _ => StockUiSettingKey.ThirdPersonInvertY,
-        };
+        var axis = Key(first, x);
         try
         {
             using var session = Create(name);
@@ -249,8 +226,6 @@ public class CameraConfigSessionTests
                 hub.SetProfile(InputProfile.CreateCompact());
                 Check(session, size, expected);
                 Check(other, 2, otherNormal);
-                Assert.False(hub.Profile.GamepadSettings.Camera(first).InvertX);
-                Assert.False(hub.Profile.GamepadSettings.Camera(first).InvertY);
 
                 // Bypass the settings store cache: fresh character, actual persisted bytes, fresh session.
                 Directory.CreateDirectory(Path.GetDirectoryName(reloadPath)!);
@@ -269,10 +244,7 @@ public class CameraConfigSessionTests
                 // Other config choices must not change this character's camera or another character's choices.
                 Assert.Equal(size, candidate.ActionService.UiSettings.GetValue(StockUiSettingKey.KeyboardSize));
                 Assert.Equal(motion, Motion(candidate.Locomotion, candidate.InputState, first, "pad"));
-                var pad = candidate.Locomotion.Profile.GamepadSettings.Camera(first);
-                var mouse = candidate.Locomotion.Profile.MouseCamera(first);
-                Assert.Equal(pad.InvertX, mouse.InvertX);
-                Assert.Equal(pad.InvertY, mouse.InvertY);
+                Assert.Equal(CameraInversion.FromSettings(candidate.ActionService.UiSettings), candidate.Locomotion.CameraInversion);
             }
         }
         finally
@@ -283,7 +255,16 @@ public class CameraConfigSessionTests
         }
     }
 
-    private static Vector2 Motion(PlayerLocomotionController controller, InputState input, bool first, string device)
+    /// <summary>The Mouse/Cam. row for a view and axis.</summary>
+    internal static StockUiSettingKey Key(bool first, bool x) => (first, x) switch
+    {
+        (true, true) => StockUiSettingKey.FirstPersonInvertX,
+        (true, false) => StockUiSettingKey.FirstPersonInvertY,
+        (false, true) => StockUiSettingKey.ThirdPersonInvertX,
+        _ => StockUiSettingKey.ThirdPersonInvertY,
+    };
+
+    internal static Vector2 Motion(PlayerLocomotionController controller, InputState input, bool first, string device)
     {
         controller.CameraMode = first ? CameraMode.FirstPerson : CameraMode.ThirdPersonOrbital;
         controller.CameraYaw = 180f;

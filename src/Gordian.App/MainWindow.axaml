@@ -1943,14 +1943,6 @@
                                           Content="Camera-Relative 3D Movement (Type A)"
                                           Foreground="#CCCCCC" FontSize="12" Margin="0,0,0,0"/>
 
-                                <CheckBox IsChecked="{Binding Controls.InvertGamepadCameraX, Mode=TwoWay}"
-                                          Content="Invert Gamepad Yaw (X-Axis)"
-                                          Foreground="#CCCCCC" FontSize="12" Margin="0,0,0,0"/>
-
-                                <CheckBox IsChecked="{Binding Controls.InvertGamepadCameraY, Mode=TwoWay}"
-                                          Content="Invert Gamepad Pitch (Y-Axis)"
-                                          Foreground="#CCCCCC" FontSize="12" Margin="0,0,0,0"/>
-
                                 <CheckBox IsChecked="{Binding Controls.GamepadRumbleEnabled, Mode=TwoWay}"
                                           Content="Enable Vibration / Rumble Feedback"
                                           Foreground="#CCCCCC" FontSize="12" Margin="0,0,0,0"/>
@@ -1966,16 +1958,14 @@
                                     <TextBlock Grid.Column="1" Text="{Binding Controls.GamepadCameraSensitivity, StringFormat='{}{0:F1}x'}" Foreground="#9CDCFE" FontSize="12" FontFamily="Consolas, monospace"/>
                                 </Grid>
                                 <Slider Minimum="0.2" Maximum="3.0" Value="{Binding Controls.GamepadCameraSensitivity, Mode=TwoWay}"/>
+                                <TextBlock Text="Camera inversion is set per character in game: Config &gt; Mouse/Cam."
+                                           Foreground="#888888" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,0"/>
 
                                 <CheckBox IsChecked="{Binding Controls.SeparateFirstPersonGamepadCamera, Mode=TwoWay}"
-                                          Content="Separate First-Person Camera Settings"
-                                          ToolTip.Tip="Off: first person uses the camera settings above. On: first person has its own inversion and sensitivity."
+                                          Content="Separate First-Person Camera Sensitivity"
+                                          ToolTip.Tip="Off: first person uses the camera sensitivity above. On: first person has its own sensitivity."
                                           Foreground="#CCCCCC" FontSize="12" Margin="0,2,0,0"/>
                                 <StackPanel Spacing="6" Margin="18,0,0,0" IsVisible="{Binding Controls.SeparateFirstPersonGamepadCamera}">
-                                    <CheckBox IsChecked="{Binding Controls.FirstPersonInvertGamepadCameraX, Mode=TwoWay}"
-                                              Content="First Person: Invert Yaw (X-Axis)" Foreground="#CCCCCC" FontSize="12"/>
-                                    <CheckBox IsChecked="{Binding Controls.FirstPersonInvertGamepadCameraY, Mode=TwoWay}"
-                                              Content="First Person: Invert Pitch (Y-Axis)" Foreground="#CCCCCC" FontSize="12"/>
                                     <Grid ColumnDefinitions="*, Auto">
                                         <TextBlock Grid.Column="0" Text="First Person Sensitivity:" Foreground="#A0A0A0" FontSize="12"/>
                                         <TextBlock Grid.Column="1" Text="{Binding Controls.FirstPersonGamepadCameraSensitivity, StringFormat='{}{0:F1}x'}" Foreground="#9CDCFE" FontSize="12" FontFamily="Consolas, monospace"/>
@@ -2015,13 +2005,8 @@
                             <StackPanel Spacing="8">
                                 <TextBlock Text="Camera &amp; Sensitivity" FontSize="15" FontWeight="Bold" Foreground="#FFFFFF"/>
 
-                                <CheckBox IsChecked="{Binding Controls.InvertMouseX, Mode=TwoWay}"
-                                          Content="Invert Mouse Look (X-Axis)"
-                                          Foreground="#CCCCCC" FontSize="12" Margin="0,4,0,0"/>
-
-                                <CheckBox IsChecked="{Binding Controls.InvertMouseY, Mode=TwoWay}"
-                                          Content="Invert Mouse Look (Y-Axis)"
-                                          Foreground="#CCCCCC" FontSize="12" Margin="0,0,0,0"/>
+                                <TextBlock Text="Camera inversion is set per character in game: Config &gt; Mouse/Cam."
+                                           Foreground="#888888" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,0"/>
 
                                 <Grid ColumnDefinitions="*, Auto" Margin="0,4,0,0">
                                     <TextBlock Grid.Column="0" Text="Mouse Sensitivity X:" Foreground="#A0A0A0" FontSize="12"/>
@@ -2036,14 +2021,10 @@
                                 <Slider Minimum="0.2" Maximum="3.0" Value="{Binding Controls.MouseSensitivityY, Mode=TwoWay}"/>
 
                                 <CheckBox IsChecked="{Binding Controls.SeparateFirstPersonMouse, Mode=TwoWay}"
-                                          Content="Separate First-Person Mouse Settings"
-                                          ToolTip.Tip="Off: first person uses the mouse settings above. On: first person has its own inversion and sensitivity (the in-game Mouse/Cam. page's first-person rows turn this on)."
+                                          Content="Separate First-Person Mouse Sensitivity"
+                                          ToolTip.Tip="Off: first person uses the mouse sensitivity above. On: first person has its own sensitivity."
                                           Foreground="#CCCCCC" FontSize="12" Margin="0,2,0,0"/>
                                 <StackPanel Spacing="6" Margin="18,0,0,0" IsVisible="{Binding Controls.SeparateFirstPersonMouse}">
-                                    <CheckBox IsChecked="{Binding Controls.FirstPersonInvertMouseX, Mode=TwoWay}"
-                                              Content="First Person: Invert Mouse Look (X-Axis)" Foreground="#CCCCCC" FontSize="12"/>
-                                    <CheckBox IsChecked="{Binding Controls.FirstPersonInvertMouseY, Mode=TwoWay}"
-                                              Content="First Person: Invert Mouse Look (Y-Axis)" Foreground="#CCCCCC" FontSize="12"/>
                                     <Grid ColumnDefinitions="*, Auto">
                                         <TextBlock Grid.Column="0" Text="First Person Sensitivity X:" Foreground="#A0A0A0" FontSize="12"/>
                                         <TextBlock Grid.Column="1" Text="{Binding Controls.FirstPersonMouseSensitivityX, StringFormat='{}{0:F1}x'}" Foreground="#9CDCFE" FontSize="12" FontFamily="Consolas, monospace"/>

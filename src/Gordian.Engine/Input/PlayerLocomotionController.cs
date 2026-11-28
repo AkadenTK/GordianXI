@@ -412,6 +412,12 @@ namespace Gordian.Engine.Input
             set => _profile = value ?? throw new ArgumentNullException(nameof(value));
         }
 
+        /// <summary>
+        /// The camera axes this character inverts, per view, for mouse look, the right stick and the keyboard pan keys
+        /// alike. The session sets it from the character's Mouse/Cam. config rows (#672); the default is Normal.
+        /// </summary>
+        public CameraInversion CameraInversion { get; set; }
+
         public InputState InputState => _inputState;
 
         /// <summary>
@@ -829,15 +835,17 @@ namespace Gordian.Engine.Input
             {
                 zoomDelta -= mouseWheel * _profile.MouseWheelZoomStep;
             }
-            // First and third person can have their own camera settings (#306); by default they share one set.
+            // First and third person can have their own sensitivity (#306; by default they share one) and always have
+            // their own inversion, from the Mouse/Cam. rows (#672).
             bool firstPerson = _camera.Mode == CameraMode.FirstPerson;
+            bool invertX = CameraInversion.X(firstPerson), invertY = CameraInversion.Y(firstPerson);
             if (mouseDx != 0 || mouseDy != 0)
             {
                 var mouse = _profile.MouseCamera(firstPerson);
                 float mx = mouseDx * mouse.SensitivityX * 0.15f;
-                yawDelta += mouse.InvertX ? -mx : mx;
+                yawDelta += invertX ? -mx : mx;
                 float my = mouseDy * mouse.SensitivityY * 0.15f;
-                pitchDelta += mouse.InvertY ? -my : my;
+                pitchDelta += invertY ? -my : my;
             }
 
             // Gamepad Analog Camera Look (Right Thumbstick). The camera pan keys (Q / E on the compact keyboard) push it
@@ -856,7 +864,7 @@ namespace Gordian.Engine.Input
                     // input in third person, but looks with it in first person. The common yaw
                     // negation below remains shared with mouse/keyboard; correct only the pad here.
                     if (firstPerson) padYaw = -padYaw;
-                    if (stick.InvertX) padYaw = -padYaw;
+                    if (invertX) padYaw = -padYaw;
                     yawDelta += padYaw;
 
                     float padPitch = -filteredRightStick.Y * 120.0f * stick.SensitivityY * dt;
@@ -864,7 +872,7 @@ namespace Gordian.Engine.Input
                     // pitch signs differ; both need positive pitch for normalized stick-up.
                     // Free camera retains its existing baseline.
                     if (firstPerson || _camera.Mode == CameraMode.ThirdPersonOrbital) padPitch = -padPitch;
-                    if (stick.InvertY) padPitch = -padPitch;
+                    if (invertY) padPitch = -padPitch;
                     pitchDelta += padPitch;
                 }
             }

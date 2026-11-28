@@ -60,14 +60,10 @@ namespace Gordian.App.Tests.ViewModels
             {
                 vm.MouseSensitivityX = 2.5f;
                 vm.MouseSensitivityY = 1.8f;
-                vm.InvertMouseX = true;
-                vm.InvertMouseY = true;
                 vm.TurnSpeed = 240.0f;
 
                 Assert.Equal(2.5f, vm.MouseSensitivityX);
                 Assert.Equal(1.8f, vm.MouseSensitivityY);
-                Assert.True(vm.InvertMouseX);
-                Assert.True(vm.InvertMouseY);
                 Assert.Equal(240.0f, vm.TurnSpeed);
             }
             finally
@@ -134,8 +130,6 @@ namespace Gordian.App.Tests.ViewModels
                 vm.LeftStickDeadzone = 0.25f;
                 vm.RightStickDeadzone = 0.30f;
                 vm.GamepadCameraSensitivity = 2.0f;
-                vm.InvertGamepadCameraX = true;
-                vm.InvertGamepadCameraY = true;
                 vm.GamepadRumbleEnabled = false;
                 vm.IsCameraRelativeLocomotion = false;
                 vm.GamepadEnabled = false;
@@ -144,8 +138,6 @@ namespace Gordian.App.Tests.ViewModels
                 Assert.Equal(0.25f, vm.LeftStickDeadzone, 2);
                 Assert.Equal(0.30f, vm.RightStickDeadzone, 2);
                 Assert.Equal(2.0f, vm.GamepadCameraSensitivity, 1);
-                Assert.True(vm.InvertGamepadCameraX);
-                Assert.True(vm.InvertGamepadCameraY);
                 Assert.False(vm.GamepadRumbleEnabled);
                 Assert.False(vm.IsCameraRelativeLocomotion);
                 Assert.False(vm.GamepadEnabled);
@@ -165,8 +157,7 @@ namespace Gordian.App.Tests.ViewModels
             {
                 // A restart owns a new hub; the application-wide default is shared with parallel tests.
                 var vm1 = new ControlsInputViewModel(tempFile, new InputProfileHub());
-                vm1.InvertMouseY = true;
-                vm1.InvertGamepadCameraY = true;
+                vm1.GamepadRumbleEnabled = false;
                 vm1.MouseSensitivityX = 3.5f;
                 vm1.GamepadCameraSensitivity = 2.5f;
 
@@ -174,8 +165,7 @@ namespace Gordian.App.Tests.ViewModels
 
                 // Reinstantiate to simulate application restart
                 var vm2 = new ControlsInputViewModel(tempFile, new InputProfileHub());
-                Assert.True(vm2.InvertMouseY);
-                Assert.True(vm2.InvertGamepadCameraY);
+                Assert.False(vm2.GamepadRumbleEnabled);
                 Assert.Equal(3.5f, vm2.MouseSensitivityX);
                 Assert.Equal(2.5f, vm2.GamepadCameraSensitivity);
             }
@@ -196,31 +186,29 @@ namespace Gordian.App.Tests.ViewModels
             try
             {
                 var vm1 = new ControlsInputViewModel(tempFile, new InputProfileHub());
-                vm1.InvertGamepadCameraX = true;
-                vm1.InvertGamepadCameraY = true;
+                vm1.GamepadCameraSensitivity = 1.5f;
                 vm1.SeparateFirstPersonGamepadCamera = true;
-                vm1.FirstPersonInvertGamepadCameraX = false;
                 vm1.FirstPersonGamepadCameraSensitivity = 2.5f;
                 vm1.SeparateFirstPersonMouse = true;
-                vm1.FirstPersonInvertMouseY = true;
+                vm1.FirstPersonMouseSensitivityY = 2f;
                 vm1.IsCameraRelativeLocomotion = false;
 
                 // Restart: a new hub and page read the file; a character logging in copies the profile.
                 var hub = new InputProfileHub();
                 var vm2 = new ControlsInputViewModel(tempFile, hub);
-                Assert.True(vm2.InvertGamepadCameraX);
-                Assert.True(vm2.InvertGamepadCameraY);
+                Assert.Equal(1.5f, vm2.GamepadCameraSensitivity);
                 Assert.True(vm2.SeparateFirstPersonGamepadCamera);
-                Assert.False(vm2.FirstPersonInvertGamepadCameraX);
                 Assert.Equal(2.5f, vm2.FirstPersonGamepadCameraSensitivity);
-                Assert.True(vm2.FirstPersonInvertMouseY);
+                Assert.True(vm2.SeparateFirstPersonMouse);
+                Assert.Equal(2f, vm2.FirstPersonMouseSensitivityY);
                 Assert.False(vm2.IsCameraRelativeLocomotion);
 
                 using var session = new Gordian.Engine.Sessions.CharacterSession("RestartTest", 1, "user1",
                     new Gordian.Core.Network.SessionNetworkManager("127.0.0.1", 54230), hub);
                 var pad = session.Locomotion.Profile.GamepadSettings;
-                Assert.Equal(new CameraAxisSettings(1f, 1f, true, true), pad.Camera(firstPerson: false));
-                Assert.Equal(new CameraAxisSettings(2.5f, 2.5f, false, true), pad.Camera(firstPerson: true));
+                Assert.Equal(new CameraAxisSettings(1.5f, 1.5f), pad.Camera(firstPerson: false));
+                Assert.Equal(new CameraAxisSettings(2.5f, 2.5f), pad.Camera(firstPerson: true));
+                Assert.Equal(2f, session.Locomotion.Profile.MouseCamera(firstPerson: true).SensitivityY);
             }
             finally
             {
@@ -313,7 +301,7 @@ namespace Gordian.App.Tests.ViewModels
                 vm.SetSession(selected);
 
                 vm.RightStickDeadzone = 0.3f;
-                vm.InvertGamepadCameraY = true;
+                vm.GamepadCameraSensitivity = 2f;
                 vm.LoadFullNumpadPresetCommand.Execute(null);
 
                 foreach (var session in new[] { selected, other })
@@ -321,7 +309,7 @@ namespace Gordian.App.Tests.ViewModels
                     var profile = session.Locomotion.Profile;
                     Assert.NotSame(hub.Profile, profile);
                     Assert.Equal(0.3f, profile.GamepadSettings.RightStickDeadzone);
-                    Assert.True(profile.GamepadSettings.InvertCameraY);
+                    Assert.Equal(2f, profile.GamepadSettings.CameraSensitivityY);
                     Assert.True(profile.TryGetAction(new InputChord(GordianKey.NumPad8), out var forward));
                     Assert.Equal(InputAction.MoveForward, forward);
                 }
@@ -359,19 +347,17 @@ namespace Gordian.App.Tests.ViewModels
             var (vm, tempFile) = CreateIsolatedViewModel();
             try
             {
-                vm.InvertMouseY = true;
                 vm.MouseSensitivityX = 2f;
                 vm.SeparateFirstPersonMouse = true;
-                Assert.True(vm.FirstPersonInvertMouseY);
                 Assert.Equal(2f, vm.FirstPersonMouseSensitivityX);
-                vm.FirstPersonInvertMouseY = false;
-                Assert.True(vm.InvertMouseY);
+                vm.FirstPersonMouseSensitivityX = 1.5f;
+                Assert.Equal(2f, vm.MouseSensitivityX);
 
-                vm.InvertGamepadCameraX = true;
+                vm.GamepadCameraSensitivity = 1.5f;
                 vm.SeparateFirstPersonGamepadCamera = true;
-                Assert.True(vm.FirstPersonInvertGamepadCameraX);
+                Assert.Equal(1.5f, vm.FirstPersonGamepadCameraSensitivity);
                 vm.FirstPersonGamepadCameraSensitivity = 2.5f;
-                Assert.Equal(1f, vm.GamepadCameraSensitivity);
+                Assert.Equal(1.5f, vm.GamepadCameraSensitivity);
             }
             finally
             {

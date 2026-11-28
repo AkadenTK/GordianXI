@@ -3,7 +3,6 @@ using System.Numerics;
 using Gordian.Core.World;
 using Gordian.Engine.Graphics;
 using Gordian.Engine.Input;
-using Gordian.Engine.Sessions;
 using Gordian.Engine.Ui;
 using Xunit;
 
@@ -22,11 +21,9 @@ public class CameraConfigMotionTests
         var settings = new StockUiSettings();
         var key = Key(firstPerson, xAxis);
         settings.SetValue(key, 0);
-        CharacterSession.ApplyCameraSettings(profile, settings);
-        var normal = Motion(profile, firstPerson);
+        var normal = Motion(profile, CameraInversion.FromSettings(settings), firstPerson);
         settings.SetValue(key, 1);
-        CharacterSession.ApplyCameraSettings(profile, settings);
-        var inverted = Motion(profile, firstPerson);
+        var inverted = Motion(profile, CameraInversion.FromSettings(settings), firstPerson);
         Assert.NotEqual(0f, normal.X);
         Assert.NotEqual(0f, normal.Y);
         Assert.Equal(xAxis ? -normal.X : normal.X, inverted.X, 4);
@@ -61,7 +58,6 @@ public class CameraConfigMotionTests
             foreach (bool axis in new[] { false, true }) settings.SetValue(Key(view, axis), 0);
         bool x = direction is "Left" or "Right";
         settings.SetValue(Key(first, x), inverted ? 1 : 0);
-        CharacterSession.ApplyCameraSettings(profile, settings);
         var input = new InputState();
         var world = new WorldState();
         var player = new LocalPlayerState { ServerId = 1001 };
@@ -70,6 +66,7 @@ public class CameraConfigMotionTests
         {
             CameraMode = first ? CameraMode.FirstPerson : CameraMode.ThirdPersonOrbital,
             CameraYaw = 180f, CameraPitch = 10f,
+            CameraInversion = CameraInversion.FromSettings(settings),
         };
         // SDL RIGHTX: left negative/right positive; SDL RIGHTY: up negative/down positive.
         // SdlGamepadDriver negates Y on entry to GamepadState (XInput already has up positive).
@@ -102,7 +99,7 @@ public class CameraConfigMotionTests
         _ => StockUiSettingKey.ThirdPersonInvertY,
     };
 
-    private static Vector2 Motion(InputProfile profile, bool firstPerson)
+    private static Vector2 Motion(InputProfile profile, CameraInversion inversion, bool firstPerson)
     {
         var input = new InputState();
         var world = new WorldState();
@@ -113,6 +110,7 @@ public class CameraConfigMotionTests
             CameraMode = firstPerson ? CameraMode.FirstPerson : CameraMode.ThirdPersonOrbital,
             CameraYaw = 180f,
             CameraPitch = 10f,
+            CameraInversion = inversion,
         };
         input.SetGamepadState(new GamepadState(true, GamepadButton.None, Vector2.Zero, new Vector2(0.5f, 0.5f), 0, 0));
         controller.Update(TimeSpan.FromMilliseconds(16));

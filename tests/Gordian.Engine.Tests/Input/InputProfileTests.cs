@@ -198,7 +198,7 @@ namespace Gordian.Engine.Tests.Input
         public void JsonSerialization_RoundTripsAccurately()
         {
             var profile = InputProfile.CreateCompact();
-            profile.InvertMouseY = true;
+            profile.MouseSensitivityY = 2.25f;
             profile.MouseSensitivityX = 1.75f;
             profile.WalkSpeed = 30;
 
@@ -206,7 +206,7 @@ namespace Gordian.Engine.Tests.Input
             var deserialized = InputProfile.FromJson(json);
 
             Assert.Equal(profile.Name, deserialized.Name);
-            Assert.Equal(profile.InvertMouseY, deserialized.InvertMouseY);
+            Assert.Equal(profile.MouseSensitivityY, deserialized.MouseSensitivityY);
             Assert.Equal(profile.MouseSensitivityX, deserialized.MouseSensitivityX);
             Assert.Equal(profile.WalkSpeed, deserialized.WalkSpeed);
 
@@ -332,11 +332,11 @@ namespace Gordian.Engine.Tests.Input
             try
             {
                 var profile = InputProfile.CreateCompact();
-                profile.GamepadSettings.InvertCameraX = true;
-                profile.GamepadSettings.InvertCameraY = true;
+                profile.GamepadSettings.CameraSensitivityX = 2.5f;
+                profile.GamepadSettings.RumbleEnabled = false;
                 profile.GamepadSettings.SeparateFirstPersonCamera = true;
-                profile.GamepadSettings.FirstPersonInvertCameraY = true;
-                profile.InvertMouseY = true;
+                profile.GamepadSettings.FirstPersonCameraSensitivityY = 1.5f;
+                profile.MouseSensitivityY = 2.25f;
                 profile.SaveToFile(path);
 
                 // Another build's names: an action and a chord this build does not know.
@@ -345,11 +345,11 @@ namespace Gordian.Engine.Tests.Input
                 File.WriteAllText(path, json);
 
                 var loaded = InputProfile.LoadOrCreate(path);
-                Assert.True(loaded.GamepadSettings.InvertCameraX);
-                Assert.True(loaded.GamepadSettings.InvertCameraY);
+                Assert.Equal(2.5f, loaded.GamepadSettings.CameraSensitivityX);
+                Assert.False(loaded.GamepadSettings.RumbleEnabled);
                 Assert.True(loaded.GamepadSettings.SeparateFirstPersonCamera);
-                Assert.True(loaded.GamepadSettings.FirstPersonInvertCameraY);
-                Assert.True(loaded.InvertMouseY);
+                Assert.Equal(1.5f, loaded.GamepadSettings.FirstPersonCameraSensitivityY);
+                Assert.Equal(2.25f, loaded.MouseSensitivityY);
                 Assert.Equal(new[] { new InputChord(GordianKey.W) }, loaded.GetChords(InputAction.MoveForward));
 
                 // What this build cannot read is written back unchanged, for the build that can.
@@ -374,15 +374,15 @@ namespace Gordian.Engine.Tests.Input
             string bad = path + ".bad";
             try
             {
-                File.WriteAllText(path, "{ \"gamepadSettings\": { \"invertCameraX\": tr");
+                File.WriteAllText(path, "{ \"gamepadSettings\": { \"rumbleEnabled\": fa");
                 var loaded = InputProfile.LoadOrCreate(path);
-                Assert.False(loaded.GamepadSettings.InvertCameraX);
+                Assert.True(loaded.GamepadSettings.RumbleEnabled);
                 Assert.True(File.Exists(bad));
                 Assert.StartsWith("{ \"gamepadSettings\"", File.ReadAllText(bad));
 
-                loaded.GamepadSettings.InvertCameraX = true;
+                loaded.GamepadSettings.RumbleEnabled = false;
                 loaded.SaveToFile(path);
-                Assert.True(InputProfile.LoadOrCreate(path).GamepadSettings.InvertCameraX);
+                Assert.False(InputProfile.LoadOrCreate(path).GamepadSettings.RumbleEnabled);
                 Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(path)!, Path.GetFileName(path) + "*.tmp"));
             }
             finally
