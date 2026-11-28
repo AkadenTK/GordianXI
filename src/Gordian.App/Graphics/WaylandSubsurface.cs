@@ -235,17 +235,18 @@ namespace Gordian.App.Graphics
         /// Places the sub-surface at <paramref name="x"/>,<paramref name="y"/> on the parent (surface-local logical pixels)
         /// and sizes it to <paramref name="width"/> x <paramref name="height"/> logical pixels. The position applies with
         /// the parent's next commit, the size with the next presented frame. A detached surface keeps only the size.
+        /// Returns whether the position changed, so the caller can make the parent commit.
         /// </summary>
-        public void Update(int x, int y, int width, int height, double scale)
+        public bool Update(int x, int y, int width, int height, double scale)
         {
             WlArgument* args = stackalloc WlArgument[2];
-            bool changed = false;
+            bool changed = false, moved = false;
             if (_subsurface != IntPtr.Zero && (x != _lastX || y != _lastY))
             {
                 args[0].I = x; args[1].I = y;
                 wl_proxy_marshal_array_flags(_subsurface, SubsurfaceSetPosition, IntPtr.Zero, 0, 0, args);
                 _lastX = x; _lastY = y;
-                changed = true;
+                changed = moved = true;
             }
             width = Math.Max(1, width); height = Math.Max(1, height);
             if (_viewport != IntPtr.Zero)
@@ -272,6 +273,7 @@ namespace Gordian.App.Graphics
             // Surface events (enter, leave, preferred scale) have no listener; drain them so the private queue stays empty.
             wl_display_dispatch_queue_pending(_display, _queue);
             if (changed) wl_display_flush(_display);
+            return moved;
         }
 
         /// <summary>Destroys the surface and every object made for it. The swapchain on it must be gone first.</summary>

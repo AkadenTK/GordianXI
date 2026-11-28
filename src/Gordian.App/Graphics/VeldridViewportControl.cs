@@ -1737,9 +1737,13 @@ namespace Gordian.App.Graphics
         private bool _surfaceCovered;
         private long _lastPreloadTick;
 
-        /// <summary><see cref="RenderMode"/>, paused while a background window is fully covered (checked twice a second).</summary>
+        /// <summary>
+        /// <see cref="RenderMode"/>, paused while a background window is fully covered (checked twice a second) and while
+        /// the Wayland sub-surface is unmapped (#687).
+        /// </summary>
         private ViewportRenderMode EffectiveRenderMode()
         {
+            if (_waylandUnmapped) return ViewportRenderMode.Paused;
             var mode = _renderMode;
             if (mode != ViewportRenderMode.Background || !OperatingSystem.IsWindows())
             {
