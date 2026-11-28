@@ -130,7 +130,7 @@ namespace Gordian.App.Graphics
                 _lastW = width; _lastH = height;
                 changed = true;
             }
-            // Surface events (enter, leave, preferred scale) have no listener; drain them so the private queue stays empty.
+            // Surface events (enter, leave) have no listener; drain them so the private queue stays empty.
             _queue.DispatchPending();
             if (changed) _queue.Flush();
             return moved;
@@ -144,7 +144,7 @@ namespace Gordian.App.Graphics
             if (Surface != null) { Surface.Destroy(); Surface.Dispose(); Surface = null; }
             if (_viewporter != null) { _viewporter.Destroy(); _viewporter.Dispose(); _viewporter = null; }
             if (_subcompositor != null) { _subcompositor.Destroy(); _subcompositor.Dispose(); _subcompositor = null; }
-            // wl_compositor has no destroy request before version 6: drop the client proxy.
+            // wl_compositor has no destroy request at the version bound here (4): drop the client proxy.
             _compositor?.Dispose();
             _compositor = null;
             _queue.Flush();

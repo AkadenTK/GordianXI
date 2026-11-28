@@ -21,12 +21,11 @@ namespace Gordian.App.Graphics
         private readonly WlEventQueue _queue;
         private readonly WlRegistry _registry;
 
-        /// <summary>Avalonia's display.</summary>
-        public WlDisplay Display { get; }
+        private readonly WlDisplay _display;
 
         private WaylandQueue(WlDisplay display)
         {
-            Display = display;
+            _display = display;
             _queue = display.CreateEventQueue();
             try
             {
@@ -58,11 +57,17 @@ namespace Gordian.App.Graphics
             return _registry.Bind<T>(global.Name, Math.Min(global.Version, maxVersion));
         }
 
+        /// <summary>
+        /// Stops listening for globals once everything needed is bound: a queue nobody dispatches would otherwise collect
+        /// every later global add and remove (an output or seat plugged in) for the process's life.
+        /// </summary>
+        public void CloseRegistry() => _registry.Dispose();
+
         /// <summary>Dispatches the events already read for this queue (objects without a listener drop theirs).</summary>
         public void DispatchPending() => _queue.DispatchPending();
 
         /// <summary>Sends the requests made so far.</summary>
-        public void Flush() => Display.Flush();
+        public void Flush() => _display.Flush();
 
         /// <summary>Drops the registry and the queue. Objects made on it must be destroyed first.</summary>
         public void Dispose()

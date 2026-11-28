@@ -90,6 +90,10 @@ namespace Gordian.App.Graphics
                 }
             }
             _icon = icon;
+            // The icon's queue is never dispatched: stop the registry's events, and drop the manager's and wl_shm's
+            // first ones (icon_size, done, format), which nothing needs.
+            _queue.CloseRegistry();
+            _queue.DispatchPending();
             _queue.Flush();
             GordianLog.Debug(LogCategories.App, "Wayland window icon: created from Assets/gordian.png.");
             return true;

@@ -67,8 +67,15 @@ namespace Gordian.App.Graphics
             try
             {
                 if (!TryGetSurfaceObject(topLevel, out object? wsurface, out error, out notCreatedYet)) return false;
-                surface = FindProperty(wsurface.GetType(), WlSurfaceProperty)?.GetValue(wsurface) as WlSurface;
-                display = FindProperty(wsurface.GetType(), DisplayProperty)?.GetValue(wsurface) as WlDisplay;
+                PropertyInfo? surfaceProperty = FindProperty(wsurface.GetType(), WlSurfaceProperty);
+                PropertyInfo? displayProperty = FindProperty(wsurface.GetType(), DisplayProperty);
+                if (surfaceProperty?.PropertyType != typeof(WlSurface) || displayProperty?.PropertyType != typeof(WlDisplay))
+                {
+                    error = $"{wsurface.GetType().Name} has no {WlSurfaceProperty} ({nameof(WlSurface)}) or {DisplayProperty} ({nameof(WlDisplay)})";
+                    return false;
+                }
+                surface = (WlSurface?)surfaceProperty.GetValue(wsurface);
+                display = (WlDisplay?)displayProperty.GetValue(wsurface);
                 if (surface == null || display == null) { error = "the surface or display is not created yet"; notCreatedYet = true; return false; }
                 return true;
             }
