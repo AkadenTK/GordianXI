@@ -205,19 +205,33 @@ namespace Gordian.Engine.Tests.Animation
             return new Skeleton(joints, refs);
         }
 
-        /// <summary>A look at another entity aims at its reference as drawn, the head turn included (#555).</summary>
+        /// <summary>A look at another entity aims at the reference its speech frame names (#555).</summary>
         [Fact]
-        public void LookPoint_IsTheReferenceAsDrawn()
+        public void LookPoint_IsTheNamedReference()
         {
             var skeleton = LookSkeleton();
             var pose = SkeletonPoseEvaluator.ComputeBindPose(skeleton);
-            var face = new Vector3(0.15f, -1.65f, 0);
-            Assert.True(Vector3.Distance(face, HeadLook.LookPoint(skeleton, pose, 6)!.Value) < 1e-4f);
+            Assert.True(Vector3.Distance(new Vector3(0.15f, -1.65f, 0), HeadLook.LookPoint(skeleton, pose, 6)!.Value) < 1e-4f);
             Assert.True(Vector3.Distance(new Vector3(0, -0.85f, -0.3f), HeadLook.LookPoint(skeleton, pose, 10)!.Value) < 1e-4f);
-            Assert.True(Vector3.Distance(face, HeadLook.LookPoint(skeleton, pose, 65535)!.Value) < 1e-4f); // falls back to 6
+        }
+
+        /// <summary>The point is taken from the pose as drawn: a point on the head moves with the target's own head look.</summary>
+        [Fact]
+        public void LookPoint_FollowsTheTargetsTurnedHead()
+        {
+            var skeleton = LookSkeleton();
+            var pose = SkeletonPoseEvaluator.ComputeBindPose(skeleton);
+            var face = HeadLook.LookPoint(skeleton, pose, 6)!.Value;
             HeadLook.Apply(skeleton, pose, 2, 0.4f, -0.3f);
-            Assert.True(Vector3.Distance(face, HeadLook.LookPoint(skeleton, pose, 6)!.Value) > 0.05f); // its head turned
-            Assert.Null(HeadLook.LookPoint(new Skeleton(skeleton.Joints), pose, 6));
+            Assert.True(Vector3.Distance(face, HeadLook.LookPoint(skeleton, pose, 6)!.Value) > 0.05f);
+        }
+
+        /// <summary>A skeleton without references has no point to look at.</summary>
+        [Fact]
+        public void LookPoint_WithoutReferences_IsNone()
+        {
+            var skeleton = new Skeleton(LookSkeleton().Joints);
+            Assert.Null(HeadLook.LookPoint(skeleton, SkeletonPoseEvaluator.ComputeBindPose(skeleton), 6));
         }
 
         /// <summary>

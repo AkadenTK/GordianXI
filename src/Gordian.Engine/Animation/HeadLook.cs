@@ -82,7 +82,10 @@ namespace Gordian.Engine.Animation
         /// (<paramref name="self"/>), a point on its own head (6 in front of the face, 2 or 12 above it) is null too, and the
         /// head stays ahead: aimed from the head joint, such a point sits almost straight above or in front of it, and the
         /// tilt would hold at <see cref="MaxPitch"/> for the whole look (#555 review). PROVISIONAL: the retail self-looks
-        /// checked all name a hand (10); what retail's head does for one on the head is not seen.
+        /// checked all name a hand (10); what retail's head does for one on the head is not seen. A self-look at a hand is
+        /// followed like any look, so a hand hanging at the side (about 90 degrees off the facing) is past
+        /// <see cref="MaxYaw"/> and the head stays ahead until the motion brings the hand forward (also provisional: retail's
+        /// camera does not show the player during Northern San d'Oria event 37's self-look).
         /// </summary>
         public static Vector3? LookPoint(Skeleton skeleton, in SkeletonPoseEvaluator.EvaluatedPose pose, int speechFrame, bool self = false)
         {
