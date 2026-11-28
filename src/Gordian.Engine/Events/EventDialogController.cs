@@ -1622,7 +1622,8 @@ namespace Gordian.Engine.Events
             if (serverId == 0) serverId = own;
             if (targetServerId == 0) targetServerId = own;
             if (_world == null || !_world.TryGetByServerId(serverId, out var entity)) return;
-            entity.EventLook = targetServerId == uint.MaxValue || targetServerId == serverId ? null : new EventLook(targetServerId, speechFrame);
+            // An entity may look at itself: at a point on its own skeleton, such as its hand (speech frame 10, #555).
+            entity.EventLook = targetServerId == uint.MaxValue ? null : new EventLook(targetServerId, speechFrame);
             _staged.Add(serverId);
             if (entity.EventLook != null)
             {

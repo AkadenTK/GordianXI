@@ -987,9 +987,9 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// The head turn and tilt to draw this frame: eased toward the entity's event look target (the bearing, and the
-        /// height of the target's head against its own, both clamped), moved toward a fixed look axis (0x79 sub 2), or back
-        /// to straight ahead when it looks at nobody.
+        /// The head turn and tilt to draw this frame: eased toward the point its event look aims at on the target (the
+        /// skeleton reference the speech frame names, #555; the bearing from its own head and the height against it, both
+        /// clamped), moved toward a fixed look axis (0x79 sub 2), or back to straight ahead when it looks at nobody.
         /// </summary>
         private Vector2 HeadTurn(WorldEntity entity, Vector3 position, float heading, float deltaSeconds)
         {
@@ -1010,14 +1010,21 @@ namespace Gordian.App.Graphics
             if (other != null)
             {
                 var otherPosition = other.EventPose?.Position ?? other.Position;
+                // The point looked at: the target's skeleton reference its speech frame names (#555; the server's face target
+                // uses the default), else the target's root. Positions here are server coordinates; display is (-x, -y, z).
+                var point = LookPoint(entity, other, entity.EventLook?.SpeechFrame ?? HeadLook.DefaultLookReference);
+                var aim = point is { } p ? new Vector3(-p.X, otherPosition.Y, p.Z) : otherPosition;
+                var ownHead = HeadPoint(entity.ServerId);
+                var from = ownHead is { } h ? new Vector3(-h.X, position.Y, h.Z) : position;
                 // A target further round than the look limit is not followed (#402): the head eases back to straight ahead.
-                if (HeadLook.TryTargetYaw(heading, position, otherPosition, out float yaw))
+                if (HeadLook.TryTargetYaw(heading, from, aim, out float yaw))
                 {
                     target.X = yaw;
-                    if (HeadHeight(entity.ServerId) is float own && LookHeight(other, otherPosition) is float theirs)
+                    if (ownHead is { } own)
                     {
-                        float distance = new Vector2(otherPosition.X - position.X, otherPosition.Z - position.Z).Length();
-                        target.Y = HeadLook.TargetPitch(own, theirs, distance);
+                        float theirs = LookHeight(other, otherPosition, point?.Y ?? HeadPoint(other.ServerId)?.Y);
+                        float distance = new Vector2(aim.X - from.X, aim.Z - from.Z).Length();
+                        target.Y = HeadLook.TargetPitch(own.Y, theirs, distance);
                     }
                 }
             }
@@ -1042,36 +1049,60 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// The height to look at on a target (display space, Y up): its head where the event placed it. Entities are drawn
-        /// on the floor below their event place, so the head's height above the drawn root is added to the placed height:
-        /// Port Jeuno event 324 has the player look at the marker 0x010F608F (model 52), placed 50 yalms up for the flash
-        /// in the sky, and looking at its drawn head on the floor kept the player's head level (in-game test, 2026-10-02).
-        /// Only a place well above the drawn root counts (<see cref="AirborneLookLift"/>): the scripts place standing actors
-        /// at heights that need not be the floor's (0 throughout that scene), and the drawn head is right for them. A target
-        /// with no drawn head is looked at at its placed height.
+        /// The height to look at on a target (display space, Y up): the drawn point looked at (<paramref name="drawn"/>, its
+        /// look reference or head) where the event placed it. Entities are drawn on the floor below their event place, so
+        /// the point's height above the drawn root is added to the placed height: Port Jeuno event 324 has the player look
+        /// at the marker 0x010F608F (model 52), placed 50 yalms up for the flash in the sky, and looking at its drawn head on
+        /// the floor kept the player's head level (in-game test, 2026-10-02). Only a place well above the drawn root counts
+        /// (<see cref="AirborneLookLift"/>): the scripts place standing actors at heights that need not be the floor's (0
+        /// throughout that scene), and the drawn point is right for them. A target with no drawn point is looked at at its
+        /// placed height.
         /// </summary>
-        private float? LookHeight(WorldEntity target, Vector3 position)
+        private float LookHeight(WorldEntity target, Vector3 position, float? drawn)
         {
             float placed = -position.Y;
-            if (HeadHeight(target.ServerId) is not float head) return placed;
-            if (target.EventPose == null || !_actorAnchors.TryGetValue(target.ServerId, out var anchor)) return head;
+            if (drawn is not float height) return placed;
+            if (target.EventPose == null || !_actorAnchors.TryGetValue(target.ServerId, out var anchor)) return height;
             float lift = placed - anchor.ModelToWorld.Translation.Y;
-            return lift > AirborneLookLift ? head + lift : head;
+            return lift > AirborneLookLift ? height + lift : height;
         }
 
         /// <summary>How far above its drawn root a target's event place must be for a look to aim at the place (yalms).</summary>
         private const float AirborneLookLift = 2f;
 
         /// <summary>
-        /// The height of an entity's head joint as last drawn (display space, Y up), or null before its first pose or for a
-        /// skeleton without a head reference.
+        /// Where an entity's head joint was last drawn (display space, Y up), or null before its first pose or for a skeleton
+        /// without a head reference.
         /// </summary>
-        private float? HeadHeight(uint serverId)
+        private Vector3? HeadPoint(uint serverId)
         {
             if (!_actorAnchors.TryGetValue(serverId, out var anchor) || anchor.Skeleton is not { } skeleton) return null;
             int head = HeadLook.HeadJoint(skeleton);
             if (head < 0 || head >= anchor.Pose.Translations.Length) return null;
-            return Vector3.Transform(anchor.Pose.Translations[head], anchor.ModelToWorld).Y;
+            return Vector3.Transform(anchor.Pose.Translations[head], anchor.ModelToWorld);
+        }
+
+        /// <summary>
+        /// The point (display space) a look with speech frame <paramref name="speechFrame"/> aims at on
+        /// <paramref name="target"/>: its skeleton reference of that index (<see cref="HeadLook.LookReference"/>, #555) in its
+        /// last drawn pose, or null before its first pose or for a skeleton with neither that reference nor the default one.
+        /// An entity looking at itself (4 of the 9 retail looks with speech frame 10, e.g. the player at their own hand in
+        /// Northern San d'Oria event 37) takes a point on its own head where it was before its look turned it.
+        /// </summary>
+        private Vector3? LookPoint(WorldEntity looker, WorldEntity target, int speechFrame)
+        {
+            if (!_actorAnchors.TryGetValue(target.ServerId, out var anchor) || anchor.Skeleton is not { } skeleton) return null;
+            var pose = anchor.Pose;
+            int reference = HeadLook.LookReference(skeleton, speechFrame);
+            if (reference < 0 || pose.Translations == null) return null;
+            var point = Skeleton.ResolveJointReference(skeleton, pose.Translations, pose.Rotations, pose.Scales, reference);
+            if (target.ServerId == looker.ServerId && _headTurn.TryGetValue(looker.ServerId, out var turn))
+            {
+                int head = HeadLook.HeadJoint(skeleton);
+                if (head >= 0 && head < pose.Translations.Length && HeadLook.IsBelow(skeleton, skeleton.References[reference].Index, head))
+                    point = HeadLook.Unturn(point, pose.Translations[head], turn.X, turn.Y);
+            }
+            return Vector3.Transform(point, anchor.ModelToWorld);
         }
 
         /// <summary>

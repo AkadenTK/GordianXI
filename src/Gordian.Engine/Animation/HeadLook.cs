@@ -13,9 +13,11 @@ namespace Gordian.Engine.Animation
     /// San d'Oria intro shows (Ceraule's head turns to the player as they walk up, 2026-10-01). The head is the joint of
     /// skeleton reference 5: on every race skeleton and the fixed NPC models checked (Curilla 69, Trion 64) it is the joint
     /// the face mesh is bound to (Hume male 52, Hume female 30, Elvaan male 30, Elvaan female 57, Tarutaru 7, Mithra and
-    /// Galka 40), with reference 3 the neck below it. The head also tilts toward the target's head: the maintainer's retail
-    /// recording of the Windurst Waters intro as a Galka shows Ajido-Marujido and Apururu looking up at the player
-    /// (2026-10-02). A target outside about 45 degrees of the body's heading is not followed (#402, maintainer's estimate).
+    /// Galka 40), with reference 3 the neck below it. The head turns and tilts toward a point on the target's skeleton: the
+    /// reference the look's speech frame names (<see cref="LookReference"/>, #555), by default the one in front of its face,
+    /// so the maintainer's retail recording of the Windurst Waters intro as a Galka shows Ajido-Marujido and Apururu looking
+    /// up at the player (2026-10-02). A target outside about 45 degrees of the body's heading is not followed (#402,
+    /// maintainer's estimate).
     /// How fast retail turns and tilts the head is not measured. 0x79 sub 2 holds the head on a
     /// fixed axis instead (<see cref="AxisAngles"/>, #188).
     /// </summary>
@@ -41,6 +43,34 @@ namespace Gordian.Engine.Animation
 
         /// <summary>How fast the head eases toward its angle (per second, exponential; the viewport's turn ease uses 8).</summary>
         public const float EaseRate = 8f;
+
+        /// <summary>
+        /// The skeleton reference of the target that a look aims at when the event names no other: lookatone's speech frame 6
+        /// (0x1E, 0x4A and 0x79 sub 0, XiEvents), also used for the server's face target. On the race skeletons it hangs just
+        /// in front of the face (Hume male: head joint 52 plus (0.05, -0.12, 0), 1.66 yalms up; the same on Elvaan male).
+        /// </summary>
+        public const int DefaultLookReference = 6;
+
+        /// <summary>
+        /// The skeleton reference of <paramref name="target"/> that a look with speech frame <paramref name="speechFrame"/>
+        /// aims at (retail <c>NpcSpeechFrame</c>), or -1 when the target has neither that reference nor
+        /// <see cref="DefaultLookReference"/>. <b>Beyond XiEvents</b>, which only stores the value: in the retail client against
+        /// LandSandBoat, Rabao event 155 (NPC 0x010F7060 looking at a Hume male player; the value overwritten at the event's
+        /// menu close-up, 2026-11-28, #555) aims the head at the player's reference of that index: 6 the face, 12 / 2 a little
+        /// and 0.34 yalm above it (level, slightly up), 10 / 11 the hands, 8 a foot, 0 the root, 25 the ground 2 yalms in front
+        /// (steepest down), and the unused reference 60 the root as well. The script itself gives 6, then 10 for 61 frames,
+        /// then 6. A value past the skeleton's references (65535, i.e. -1, while the look is still set) broke the NPC's pose
+        /// in retail until the event ended; here it falls back to <see cref="DefaultLookReference"/>.
+        /// </summary>
+        public static int LookReference(Skeleton target, int speechFrame)
+        {
+            if (IsReference(target, speechFrame)) return speechFrame;
+            return IsReference(target, DefaultLookReference) ? DefaultLookReference : -1;
+        }
+
+        /// <summary>Whether <paramref name="skeleton"/> has reference <paramref name="reference"/> on one of its joints.</summary>
+        private static bool IsReference(Skeleton skeleton, int reference) =>
+            reference >= 0 && reference < skeleton.References.Count && skeleton.References[reference].Index < skeleton.Count;
 
         /// <summary>The head joint of a skeleton, or -1 when it has no head reference.</summary>
         public static int HeadJoint(Skeleton skeleton) =>
@@ -68,7 +98,7 @@ namespace Gordian.Engine.Animation
         }
 
         /// <summary>
-        /// The head's tilt (radians, positive = up) for a head at height <paramref name="fromHeight"/> looking at a head at
+        /// The head's tilt (radians, positive = up) for a head at height <paramref name="fromHeight"/> looking at a point at
         /// <paramref name="toHeight"/> <paramref name="horizontalDistance"/> away, clamped to <see cref="MaxPitch"/>.
         /// </summary>
         public static float TargetPitch(float fromHeight, float toHeight, float horizontalDistance)
@@ -149,8 +179,16 @@ namespace Gordian.Engine.Animation
             }
         }
 
+        /// <summary>
+        /// Where <paramref name="point"/> (model space) was before <see cref="Apply"/> turned it by <paramref name="yaw"/> and
+        /// <paramref name="pitch"/> about <paramref name="pivot"/>: an entity looking at a point on its own head looks at it
+        /// as the body motion places it, not at where its own look has just moved it.
+        /// </summary>
+        public static Vector3 Unturn(Vector3 point, Vector3 pivot, float yaw, float pitch) =>
+            pivot + Vector3.Transform(point - pivot, Quaternion.Inverse(ModelRotation(yaw, pitch)));
+
         /// <summary>Whether <paramref name="joint"/> is <paramref name="ancestor"/> or below it.</summary>
-        private static bool IsBelow(Skeleton skeleton, int joint, int ancestor)
+        public static bool IsBelow(Skeleton skeleton, int joint, int ancestor)
         {
             for (int guard = 0; joint >= 0 && joint < skeleton.Count && guard < skeleton.Count; guard++)
             {

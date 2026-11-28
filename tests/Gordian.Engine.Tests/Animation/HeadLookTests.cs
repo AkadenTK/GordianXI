@@ -155,6 +155,82 @@ namespace Gordian.Engine.Tests.Animation
             Assert.Equal(Vector3.Distance(before[2], before[3]), Vector3.Distance(pose.Translations[2], pose.Translations[3]), 4);
         }
 
+        /// <summary>
+        /// The speech frame names the target's skeleton reference the head aims at (#555); a value the skeleton lacks
+        /// (65535 = -1, or past its references) falls back to the face point, 6.
+        /// </summary>
+        [Fact]
+        public void LookReference_IsTheSpeechFrame_ElseTheFacePoint()
+        {
+            var joints = new[] { new SkeletonJoint(-1, Quaternion.Identity, Vector3.Zero), new SkeletonJoint(0, Quaternion.Identity, new Vector3(0, -1, 0)) };
+            var refs = Enumerable.Range(0, 12).Select(i => new JointReference((ushort)(i == 3 ? 7 : 1), Vector3.Zero)).ToArray();
+            var skeleton = new Skeleton(joints, refs);
+            Assert.Equal(10, HeadLook.LookReference(skeleton, 10));
+            Assert.Equal(0, HeadLook.LookReference(skeleton, 0));
+            Assert.Equal(HeadLook.DefaultLookReference, HeadLook.LookReference(skeleton, -1));
+            Assert.Equal(HeadLook.DefaultLookReference, HeadLook.LookReference(skeleton, 65535));
+            Assert.Equal(HeadLook.DefaultLookReference, HeadLook.LookReference(skeleton, 12));
+            Assert.Equal(HeadLook.DefaultLookReference, HeadLook.LookReference(skeleton, 3)); // its joint is past the skeleton
+            var small = new Skeleton(joints, refs.Take(5).ToArray());
+            Assert.Equal(-1, HeadLook.LookReference(small, 10));
+            Assert.Equal(4, HeadLook.LookReference(small, 4));
+        }
+
+        /// <summary>An entity looking at a point on its own head takes the point from before its look turned it.</summary>
+        [Fact]
+        public void Unturn_UndoesApply()
+        {
+            // root 0 -> spine 1 -> head 2 -> face 3.
+            var joints = new[]
+            {
+                new SkeletonJoint(-1, Quaternion.Identity, Vector3.Zero),
+                new SkeletonJoint(0, Quaternion.Identity, new Vector3(0, -1, 0)),
+                new SkeletonJoint(1, Quaternion.Identity, new Vector3(0, -0.5f, 0)),
+                new SkeletonJoint(2, Quaternion.Identity, new Vector3(0.15f, -0.05f, 0)),
+            };
+            var skeleton = new Skeleton(joints);
+            var pose = SkeletonPoseEvaluator.ComputeBindPose(skeleton);
+            var before = pose.Translations[3];
+            HeadLook.Apply(skeleton, pose, 2, 0.4f, -0.3f);
+            Assert.True(Vector3.Distance(before, pose.Translations[3]) > 0.05f);
+            var back = HeadLook.Unturn(pose.Translations[3], pose.Translations[2], 0.4f, -0.3f);
+            Assert.True(Vector3.Distance(before, back) < 1e-4f);
+            Assert.True(HeadLook.IsBelow(skeleton, 3, 2));
+            Assert.False(HeadLook.IsBelow(skeleton, 1, 2));
+        }
+
+        /// <summary>
+        /// The look references of the race skeletons (#555): 6 hangs on the head joint just in front of the face, 10 and 11
+        /// are the hands at a third to a half of that height, 8 and 9 the feet, 0 the root. Checked on all eight races against the
+        /// retail install, 2026-11-28 (Hume male: 6 at 1.66 yalms, 10 / 11 at 0.86).
+        /// </summary>
+        [Theory]
+        [InlineData(CharacterRace.HumeMale)]
+        [InlineData(CharacterRace.HumeFemale)]
+        [InlineData(CharacterRace.ElvaanMale)]
+        [InlineData(CharacterRace.ElvaanFemale)]
+        [InlineData(CharacterRace.TaruMale)]
+        [InlineData(CharacterRace.TaruFemale)]
+        [InlineData(CharacterRace.Mithra)]
+        [InlineData(CharacterRace.Galka)]
+        public void LookReferences_FacePointHandsAndFeet(CharacterRace race)
+        {
+            if (!Directory.Exists(GameDirectory)) return;
+            var rm = new ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            var skeleton = EntityModelLoader.ParseDatContainer(rm.LoadDatBytes(CharacterEquipmentResolver.GetBaseSkeletonPath(race))!, "base").Skeleton!;
+            var pose = SkeletonPoseEvaluator.ComputeBindPose(skeleton);
+            Vector3 At(int reference) => Skeleton.ResolveJointReference(skeleton, pose.Translations, pose.Rotations, pose.Scales, reference);
+            int head = HeadLook.HeadJoint(skeleton);
+            var face = At(HeadLook.DefaultLookReference);
+            Assert.Equal(head, skeleton.References[HeadLook.DefaultLookReference].Index);
+            Assert.InRange(face.X, 0.1f, 0.2f); // in front (models face +X, Y down)
+            Assert.InRange(-face.Y + pose.Translations[head].Y, 0f, 0.1f); // a little above the head joint
+            foreach (int hand in new[] { 10, 11 }) Assert.InRange(-At(hand).Y / -face.Y, 0.3f, 0.6f); // Galka 0.38, Hume male 0.52
+            foreach (int foot in new[] { 8, 9 }) Assert.InRange(At(foot).Y, -0.05f, 0.05f);
+            Assert.True(At(0).Length() < 1e-3f);
+        }
+
         /// <summary>Reference 5 is the joint the race's face mesh is bound to (most of its vertices).</summary>
         [Theory]
         [InlineData(CharacterRace.HumeMale, 52)]
