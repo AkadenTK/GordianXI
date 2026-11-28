@@ -145,9 +145,9 @@ Open, not filed: `MainWindowViewModel` still writes `SessionRegistry.PrimaryRend
 
 | Mode | When | Render loop |
 |---|---|---|
-| `Full` | the focus target | every frame, VSync as set in Settings |
+| `Full` | the focus target (on Wayland only while its window is active; see [Linux Wayland viewport](#linux-wayland-viewport-687)) | every frame, VSync as set in Settings |
 | `Background` | any other shown window | `ViewportRenderSettings.BackgroundFrameRate` (Settings -> Framerate, 30 fps default, 10-60 offered), no VSync |
-| `Paused` | minimised, hidden, or (Windows, background windows only) fully covered by other windows | no frames; ticks zone loads, action playback and sound every 100 ms |
+| `Paused` | minimised, hidden, or (Windows, background windows only) fully covered by other windows; on Wayland also while the sub-surface is unmapped (control hidden, window closing) | no frames; ticks zone loads, action playback and sound every 100 ms |
 
 Covered detection (`Win32OcclusionProbe`, twice a second) walks the top-level windows above the viewport's in z-order and subtracts their visible frames (DWM extended frame bounds) from the surface rectangle; layered, transparent and cloaked windows never count, so an overlay cannot pause a window that can be seen. The settings are process-wide (`ViewportRenderSettings`, saved in `viewport_settings.json` as `BackgroundFrameRate`, `ZoneCacheBudgetMb` and `IsVsyncEnabled`) and apply to every window at once. VSync from Settings now reaches the swapchain; it had been saved but never applied (every window presented with VSync on).
 

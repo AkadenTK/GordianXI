@@ -363,7 +363,7 @@ namespace Gordian.App
                 shown: _isShown && IsVisible,
                 isFocusTarget: _isFocusTarget,
                 isActive: IsActive,
-                reportsMinimised: !Graphics.AvaloniaWaylandHandles.IsWayland(this));
+                reportsMinimized: !Graphics.AvaloniaWaylandHandles.IsWayland(this));
         }
 
         /// <summary>

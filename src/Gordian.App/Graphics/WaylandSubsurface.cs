@@ -43,6 +43,8 @@ namespace Gordian.App.Graphics
         private const uint SubsurfaceSetDesync = 5;
         private const uint ViewporterGetViewport = 1;
         private const uint ViewportDestroy = 0;
+        private const uint ViewporterDestroy = 0;
+        private const uint SubcompositorDestroy = 0;
         private const uint ViewportSetDestination = 2;
 
         [StructLayout(LayoutKind.Explicit, Size = 8)]
@@ -264,8 +266,8 @@ namespace Gordian.App.Graphics
             Detach();
             if (Surface != IntPtr.Zero) { wl_proxy_marshal_array_flags(Surface, SurfaceDestroy, IntPtr.Zero, 0, MarshalFlagDestroy, null); Surface = IntPtr.Zero; }
             // wl_compositor and wp_viewporter (destroy only) and wl_subcompositor: drop the client proxies.
-            if (_viewporter != IntPtr.Zero) { wl_proxy_marshal_array_flags(_viewporter, 0, IntPtr.Zero, 0, MarshalFlagDestroy, null); _viewporter = IntPtr.Zero; }
-            if (_subcompositor != IntPtr.Zero) { wl_proxy_marshal_array_flags(_subcompositor, 0, IntPtr.Zero, 0, MarshalFlagDestroy, null); _subcompositor = IntPtr.Zero; }
+            if (_viewporter != IntPtr.Zero) { wl_proxy_marshal_array_flags(_viewporter, ViewporterDestroy, IntPtr.Zero, 0, MarshalFlagDestroy, null); _viewporter = IntPtr.Zero; }
+            if (_subcompositor != IntPtr.Zero) { wl_proxy_marshal_array_flags(_subcompositor, SubcompositorDestroy, IntPtr.Zero, 0, MarshalFlagDestroy, null); _subcompositor = IntPtr.Zero; }
             if (_compositor != IntPtr.Zero) { wl_proxy_destroy(_compositor); _compositor = IntPtr.Zero; }
             if (_registry != IntPtr.Zero) { wl_proxy_destroy(_registry); _registry = IntPtr.Zero; }
             if (_self.IsAllocated) _self.Free();

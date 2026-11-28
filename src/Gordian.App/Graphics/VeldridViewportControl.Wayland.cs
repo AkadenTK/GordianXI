@@ -32,6 +32,7 @@ namespace Gordian.App.Graphics
         private const int MaxWaylandSurfaceWaits = 40;
 
         private int _waylandSurfaceWaits;
+        private IDisposable? _waylandSurfaceWait;
 
         // Set on the UI thread, read by the render loop: an unmapped surface draws nothing, and a VSync present to it
         // waits for frame callbacks the compositor never sends (about 34 ms each on NVIDIA; a driver may wait longer).
@@ -52,13 +53,15 @@ namespace Gordian.App.Graphics
 
         private void InitializeWaylandViewport()
         {
+            _waylandSurfaceWait?.Dispose();
+            _waylandSurfaceWait = null;
             if (!OperatingSystem.IsLinux() || !IsLoaded || _retiring || _waylandSurface != null || TopLevel.GetTopLevel(this) is not { } top) return;
             if (!AvaloniaWaylandHandles.TryGet(top, out IntPtr display, out IntPtr parent, out string error, out bool notCreatedYet))
             {
                 if (notCreatedYet && ++_waylandSurfaceWaits <= MaxWaylandSurfaceWaits)
                 {
                     // A popup's surface (a PiP thumbnail's) is made on Avalonia's Wayland thread after the control loads.
-                    DispatcherTimer.RunOnce(InitializeWaylandViewport, WaylandSurfaceWait);
+                    _waylandSurfaceWait = DispatcherTimer.RunOnce(InitializeWaylandViewport, WaylandSurfaceWait);
                     return;
                 }
                 GordianLog.Error(LogCategories.Graphics, notCreatedYet
@@ -97,6 +100,8 @@ namespace Gordian.App.Graphics
         {
             base.OnUnloaded(e);
             if (_pendingInitialization == InitializeWaylandViewport) _pendingInitialization = null;
+            _waylandSurfaceWait?.Dispose();
+            _waylandSurfaceWait = null;
             _waylandSurfaceWaits = 0;
             if (_waylandSurface is not { } surface) return;
             _waylandSurface = null;
