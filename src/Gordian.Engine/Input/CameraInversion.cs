@@ -55,20 +55,18 @@ namespace Gordian.Engine.Input
         /// <para>The rules follow that build (#668): a Mouse/Cam. row the character chose replaced the profile value of
         /// its view and axis for both devices; an unchosen first-person row used the device's first-person value when
         /// its separate first-person settings were on, else the third-person one (a chosen third-person row included).
-        /// "Were on" is the flag that build saved (<see cref="PinLegacySeparateSettings"/>), not today's, which now
-        /// covers sensitivity only. An axis is inverted when the mouse or the pad had it inverted, because one row now
-        /// drives both.</para>
+        /// "Were on" is the flag that build saved (<see cref="PinLegacySeparateSettings"/>), not the live one, which covers
+        /// sensitivity only. An axis is inverted when the mouse or the pad had it inverted, because one row drives both.</para>
         /// </summary>
         public static CameraInversion? FromLegacyProfile(InputProfile profile, StockUiSettings settings)
         {
+            if (!HasLegacyKeys(profile)) return null;
             var top = profile.ExtensionData;
             var pad = profile.GamepadSettings?.ExtensionData;
             bool? mouseX = Find(top, "invertMouseX"), mouseY = Find(top, "invertMouseY");
             bool? mouseFirstX = Find(top, "firstPersonInvertMouseX"), mouseFirstY = Find(top, "firstPersonInvertMouseY");
             bool? padX = Find(pad, "invertCameraX"), padY = Find(pad, "invertCameraY");
             bool? padFirstX = Find(pad, "firstPersonInvertCameraX"), padFirstY = Find(pad, "firstPersonInvertCameraY");
-            if (mouseX == null && mouseY == null && mouseFirstX == null && mouseFirstY == null
-                && padX == null && padY == null && padFirstX == null && padFirstY == null) return null;
 
             bool separateMouse = Find(top, PinnedSeparateMouseKey) ?? profile.SeparateFirstPersonMouse;
             bool separatePad = Find(pad, PinnedSeparatePadKey) ?? profile.GamepadSettings?.SeparateFirstPersonCamera == true;
@@ -80,6 +78,17 @@ namespace Gordian.Engine.Input
                 thirdMouseY || thirdPadY,
                 (separateMouse ? mouseFirstX == true : thirdMouseX) || (separatePad ? padFirstX == true : thirdPadX),
                 (separateMouse ? mouseFirstY == true : thirdMouseY) || (separatePad ? padFirstY == true : thirdPadY));
+        }
+
+        /// <summary>True when the profile holds any of the inversion keys a build before #672 saved.</summary>
+        private static bool HasLegacyKeys(InputProfile profile)
+        {
+            var top = profile.ExtensionData;
+            var pad = profile.GamepadSettings?.ExtensionData;
+            return Find(top, "invertMouseX") != null || Find(top, "invertMouseY") != null
+                || Find(top, "firstPersonInvertMouseX") != null || Find(top, "firstPersonInvertMouseY") != null
+                || Find(pad, "invertCameraX") != null || Find(pad, "invertCameraY") != null
+                || Find(pad, "firstPersonInvertCameraX") != null || Find(pad, "firstPersonInvertCameraY") != null;
         }
 
         /// <summary>The extension-data key that keeps the mouse's separate first-person flag as a build before #672 saved it.</summary>
@@ -96,7 +105,7 @@ namespace Gordian.Engine.Input
         /// </summary>
         internal static void PinLegacySeparateSettings(InputProfile profile)
         {
-            if (FromLegacyProfile(profile, new StockUiSettings()) == null) return;
+            if (!HasLegacyKeys(profile)) return;
             Pin(profile.ExtensionData ??= new Dictionary<string, JsonElement>(), PinnedSeparateMouseKey, profile.SeparateFirstPersonMouse);
             if (profile.GamepadSettings is { } pad)
                 Pin(pad.ExtensionData ??= new Dictionary<string, JsonElement>(), PinnedSeparatePadKey, pad.SeparateFirstPersonCamera);

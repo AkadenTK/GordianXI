@@ -97,6 +97,11 @@ namespace Gordian.Engine.Tests.Input
         {
             Assert.Null(Legacy(InputProfile.CreateCompact()));
             Assert.Null(Legacy(InputProfile.FromJson(InputProfile.CreateCompact().SaveToJson())));
+        }
+
+        [Fact]
+        public void FromLegacyProfile_OldProfileWithNothingInverted_IsNormal()
+        {
             Assert.Equal(default(CameraInversion), Legacy(LegacyProfile()));
             Assert.Equal(default(CameraInversion), Legacy(InputProfile.FromJson("{ \"gamepadSettings\": { \"invertCameraY\": false } }")));
         }
@@ -161,24 +166,34 @@ namespace Gordian.Engine.Tests.Input
         /// The separate first-person flags now cover sensitivity only, and a player may change them before every
         /// character is seeded: the seed reads them as the old build saved them, pinned when the profile loaded.
         /// </summary>
-        [Fact]
-        public void FromLegacyProfile_ReadsTheSeparateFlagsAsTheOldBuildSavedThem()
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void FromLegacyProfile_ReadsTheSeparateFlagsAsTheOldBuildSavedThem(bool mouse)
         {
-            var profile = LegacyProfile("invertMouseY");
+            var profile = LegacyProfile(mouse ? "invertMouseY" : "invertCameraY");
             Assert.Equal(new CameraInversion(false, true, false, FirstPersonY: true), Legacy(profile));
 
-            profile.SeparateFirstPersonMouse = true; // turned on for sensitivity on this build
+            // Turned on for sensitivity on this build, then saved and loaded again.
+            if (mouse) profile.SeparateFirstPersonMouse = true;
+            else profile.GamepadSettings.SeparateFirstPersonCamera = true;
             var reloaded = InputProfile.FromJson(profile.SaveToJson());
-            Assert.True(reloaded.SeparateFirstPersonMouse);
+            Assert.True(mouse ? reloaded.SeparateFirstPersonMouse : reloaded.GamepadSettings.SeparateFirstPersonCamera);
             Assert.Equal(new CameraInversion(false, true, false, FirstPersonY: true), Legacy(reloaded));
         }
 
         [Fact]
-        public void PinningSkipsAProfileWithoutTheOldKeys()
+        public void PinLegacySeparateSettings_PinsAnOldProfile()
         {
-            var json = InputProfile.FromJson(InputProfile.CreateCompact().SaveToJson()).SaveToJson();
-            Assert.DoesNotContain("Before672", json);
-            Assert.Contains("separateFirstPersonMouseBefore672", LegacyProfile().SaveToJson());
+            string json = LegacyProfile().SaveToJson();
+            Assert.Contains("separateFirstPersonMouseBefore672", json);
+            Assert.Contains("separateFirstPersonCameraBefore672", json);
+        }
+
+        [Fact]
+        public void PinLegacySeparateSettings_SkipsAProfileWithoutTheOldKeys()
+        {
+            Assert.DoesNotContain("Before672", InputProfile.FromJson(InputProfile.CreateCompact().SaveToJson()).SaveToJson());
         }
 
         [Fact]
