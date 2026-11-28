@@ -73,21 +73,27 @@ namespace Gordian.Engine.Tests.Input
             Assert.False(inversion.X(firstPerson: true));
         }
 
-        [Fact]
-        public void IsInverted_ReadsTheFieldEachRowSets()
+        [Theory]
+        [InlineData(StockUiSettingKey.ThirdPersonInvertX)]
+        [InlineData(StockUiSettingKey.ThirdPersonInvertY)]
+        [InlineData(StockUiSettingKey.FirstPersonInvertX)]
+        [InlineData(StockUiSettingKey.FirstPersonInvertY)]
+        public void IsInverted_ReadsOnlyTheFieldTheRowSets(StockUiSettingKey row)
         {
-            foreach (var row in CameraInversion.Rows)
-            {
-                var settings = new StockUiSettings();
-                settings.SetValue(row, 1);
-                var inversion = CameraInversion.FromSettings(settings);
-                foreach (var other in CameraInversion.Rows) Assert.Equal(other == row, inversion.IsInverted(other));
-            }
+            var settings = new StockUiSettings();
+            settings.SetValue(row, 1);
+            var inversion = CameraInversion.FromSettings(settings);
+            Assert.All(CameraInversion.Rows, other => Assert.Equal(other == row, inversion.IsInverted(other)));
+        }
+
+        [Fact]
+        public void IsInverted_RejectsAKeyThatIsNotAnAxisRow()
+        {
             Assert.Throws<ArgumentOutOfRangeException>(() => default(CameraInversion).IsInverted(StockUiSettingKey.KeyboardSize));
         }
 
         [Fact]
-        public void FromLegacyProfile_IsNull_OnlyForAProfileThisBuildSaved()
+        public void FromLegacyProfile_IsNull_ForAProfileThisBuildCreated()
         {
             Assert.Null(Legacy(InputProfile.CreateCompact()));
             Assert.Null(Legacy(InputProfile.FromJson(InputProfile.CreateCompact().SaveToJson())));
@@ -149,6 +155,30 @@ namespace Gordian.Engine.Tests.Input
             Assert.Equal(row, legacy.Value.ThirdPersonY);
             // Separate first-person settings kept their own (here false) values; otherwise first person followed the row.
             Assert.Equal(!separate && row, legacy.Value.FirstPersonY);
+        }
+
+        /// <summary>
+        /// The separate first-person flags now cover sensitivity only, and a player may change them before every
+        /// character is seeded: the seed reads them as the old build saved them, pinned when the profile loaded.
+        /// </summary>
+        [Fact]
+        public void FromLegacyProfile_ReadsTheSeparateFlagsAsTheOldBuildSavedThem()
+        {
+            var profile = LegacyProfile("invertMouseY");
+            Assert.Equal(new CameraInversion(false, true, false, FirstPersonY: true), Legacy(profile));
+
+            profile.SeparateFirstPersonMouse = true; // turned on for sensitivity on this build
+            var reloaded = InputProfile.FromJson(profile.SaveToJson());
+            Assert.True(reloaded.SeparateFirstPersonMouse);
+            Assert.Equal(new CameraInversion(false, true, false, FirstPersonY: true), Legacy(reloaded));
+        }
+
+        [Fact]
+        public void PinningSkipsAProfileWithoutTheOldKeys()
+        {
+            var json = InputProfile.FromJson(InputProfile.CreateCompact().SaveToJson()).SaveToJson();
+            Assert.DoesNotContain("Before672", json);
+            Assert.Contains("separateFirstPersonMouseBefore672", LegacyProfile().SaveToJson());
         }
 
         [Fact]

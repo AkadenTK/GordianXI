@@ -208,24 +208,26 @@ namespace Gordian.Engine.Sessions
         private void ApplyCameraInversion() => Locomotion.CameraInversion = Input.CameraInversion.FromSettings(ActionService.UiSettings);
 
         /// <summary>
-        /// When the input profile was saved before #672, seeds the character's unchosen Mouse/Cam. rows once with what
-        /// that build applied (<see cref="Input.CameraInversion.FromLegacyProfile"/>), so the camera turns as it did,
-        /// inversion set on Controls &amp; Input included. Every unchosen row is written, Normal too, and writing saves
-        /// it, so a character is seeded at most once and a row chosen later is never mistaken for an old one. A row the
-        /// player chose is left alone. A profile saved by this build seeds nothing, and unchosen rows stay Normal.
+        /// When the input profile holds the keys a build before #672 saved, seeds the character's unchosen Mouse/Cam.
+        /// rows once with what that build applied (<see cref="Input.CameraInversion.FromLegacyProfile"/>), so the camera
+        /// turns as it did, inversion set on Controls &amp; Input included. Every unchosen row is written, Normal too, and
+        /// writing saves it, so a character is seeded at most once and a row chosen later is never mistaken for an old
+        /// one. A row the player chose is left alone. A profile this build created (no old keys) seeds nothing.
         /// </summary>
         private void SeedCameraRowsFromLegacyProfile()
         {
             var settings = ActionService.UiSettings;
             if (Input.CameraInversion.FromLegacyProfile(Locomotion.Profile, settings) is not { } legacy) return;
-            bool seeded = false;
+            var seeded = new System.Collections.Generic.List<string>();
             foreach (var row in Input.CameraInversion.Rows)
             {
                 if (settings.HasValue(row)) continue;
-                settings.SetValue(row, legacy.IsInverted(row) ? 1 : 0);
-                seeded = true;
+                int value = legacy.IsInverted(row) ? 1 : 0;
+                settings.SetValue(row, value);
+                seeded.Add($"{row}={value}");
             }
-            if (seeded) GordianLog.Info(LogCategories.Input, $"'{CharacterName}': unchosen Mouse/Cam. rows seeded from the pre-#672 input profile: {legacy}.");
+            if (seeded.Count > 0)
+                GordianLog.Info(LogCategories.Input, $"'{CharacterName}': Mouse/Cam. rows seeded from the pre-#672 input profile: {string.Join(" ", seeded)}.");
         }
 
         /// <summary>The shared input profile this session copies (#314).</summary>

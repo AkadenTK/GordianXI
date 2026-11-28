@@ -838,6 +838,7 @@ namespace Gordian.Engine.Input
             ArgumentNullException.ThrowIfNull(json);
             var profile = JsonSerializer.Deserialize<InputProfile>(json, JsonOptions)
                    ?? throw new InvalidOperationException("Failed to deserialize InputProfile from JSON.");
+            CameraInversion.PinLegacySeparateSettings(profile);
             if (profile.Version != 1 || profile.KeyboardLayout is { Supported: false }) return profile;
             if (profile.KeyboardLayout == null)
                 global::Gordian.Engine.Input.KeyboardLayout.MigrateLegacy(profile,
