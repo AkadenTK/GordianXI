@@ -78,22 +78,34 @@ namespace Gordian.Engine.Animation
 
         /// <summary>
         /// The point (model space) a look with speech frame <paramref name="speechFrame"/> aims at on a target posed as
-        /// <paramref name="pose"/>: its reference <see cref="LookReference"/> names, or null when it has none. For an entity
-        /// looking at itself, <paramref name="ownTurn"/> is the head turn and tilt its pose was drawn with: a point on its
-        /// own head is taken from before that turn (<see cref="Unturn"/>), so the look does not chase itself.
+        /// <paramref name="pose"/>: its reference <see cref="LookReference"/> names, or null when it has none. Looking at itself
+        /// (<paramref name="self"/>), a point on its own head (6 in front of the face, 2 or 12 above it) is null too, and the
+        /// head stays ahead: aimed from the head joint, such a point sits almost straight above or in front of it, and the
+        /// tilt would hold at <see cref="MaxPitch"/> for the whole look (#555 review). PROVISIONAL: the retail self-looks
+        /// checked all name a hand (10); what retail's head does for one on the head is not seen.
         /// </summary>
-        public static Vector3? LookPoint(Skeleton skeleton, in SkeletonPoseEvaluator.EvaluatedPose pose, int speechFrame, Vector2? ownTurn = null)
+        public static Vector3? LookPoint(Skeleton skeleton, in SkeletonPoseEvaluator.EvaluatedPose pose, int speechFrame, bool self = false)
         {
             int reference = LookReference(skeleton, speechFrame);
             if (reference < 0) return null;
-            var point = Skeleton.ResolveJointReference(skeleton, pose.Translations, pose.Rotations, pose.Scales, reference);
-            if (ownTurn is { } turn)
-            {
-                int head = HeadJoint(skeleton);
-                if (head >= 0 && head < pose.Translations.Length && IsBelow(skeleton, skeleton.References[reference].Index, head))
-                    point = Unturn(point, pose.Translations[head], turn.X, turn.Y);
-            }
-            return point;
+            int head = HeadJoint(skeleton);
+            if (self && head >= 0 && IsBelow(skeleton, skeleton.References[reference].Index, head)) return null;
+            return Skeleton.ResolveJointReference(skeleton, pose.Translations, pose.Rotations, pose.Scales, reference);
+        }
+
+        /// <summary>
+        /// The head's turn (x, radians in the heading convention of <see cref="Gordian.Core.World.WorldEntity.HeadingOf"/>) and
+        /// tilt (y, positive = up) for a head at <paramref name="head"/> looking at <paramref name="point"/>, both in display
+        /// space (Y up; display X is the server's -x, display Z its z), clamped as <see cref="TryTargetYaw"/> and
+        /// <see cref="TargetPitch"/> clamp them. False when the point is further round than <see cref="MaxYaw"/>.
+        /// </summary>
+        public static bool TryLookAngles(float heading, Vector3 head, Vector3 point, out Vector2 angles)
+        {
+            angles = Vector2.Zero;
+            if (!TryTargetYaw(heading, new Vector3(-head.X, -head.Y, head.Z), new Vector3(-point.X, -point.Y, point.Z), out float yaw)) return false;
+            float distance = new Vector2(point.X - head.X, point.Z - head.Z).Length();
+            angles = new Vector2(yaw, TargetPitch(head.Y, point.Y, distance));
+            return true;
         }
 
         /// <summary>
@@ -197,16 +209,8 @@ namespace Gordian.Engine.Animation
             }
         }
 
-        /// <summary>
-        /// Where <paramref name="point"/> (model space) was before <see cref="Apply"/> turned it by <paramref name="yaw"/> and
-        /// <paramref name="pitch"/> about <paramref name="pivot"/>: an entity looking at a point on its own head looks at it
-        /// as the body motion places it, not at where its own look has just moved it.
-        /// </summary>
-        public static Vector3 Unturn(Vector3 point, Vector3 pivot, float yaw, float pitch) =>
-            pivot + Vector3.Transform(point - pivot, Quaternion.Inverse(ModelRotation(yaw, pitch)));
-
         /// <summary>Whether <paramref name="joint"/> is <paramref name="ancestor"/> or below it.</summary>
-        public static bool IsBelow(Skeleton skeleton, int joint, int ancestor)
+        private static bool IsBelow(Skeleton skeleton, int joint, int ancestor)
         {
             for (int guard = 0; joint >= 0 && joint < skeleton.Count && guard < skeleton.Count; guard++)
             {

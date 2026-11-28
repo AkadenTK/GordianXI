@@ -155,62 +155,31 @@ namespace Gordian.Engine.Tests.Animation
             Assert.Equal(Vector3.Distance(before[2], before[3]), Vector3.Distance(pose.Translations[2], pose.Translations[3]), 4);
         }
 
+        /// <summary>A skeleton with 12 references on joint 1, but reference 3 on a joint past the skeleton.</summary>
+        private static Skeleton ReferenceSkeleton(int count) => new(
+            new[] { new SkeletonJoint(-1, Quaternion.Identity, Vector3.Zero), new SkeletonJoint(0, Quaternion.Identity, new Vector3(0, -1, 0)) },
+            Enumerable.Range(0, count).Select(i => new JointReference((ushort)(i == 3 ? 7 : 1), Vector3.Zero)).ToArray());
+
         /// <summary>
         /// The speech frame names the target's skeleton reference the head aims at (#555); a value the skeleton lacks
-        /// (65535 = -1, or past its references) falls back to the face point, 6.
+        /// (65535 = -1, past its references, or a reference on no joint) falls back to the face point, 6.
         /// </summary>
-        [Fact]
-        public void LookReference_IsTheSpeechFrame_ElseTheFacePoint()
-        {
-            var joints = new[] { new SkeletonJoint(-1, Quaternion.Identity, Vector3.Zero), new SkeletonJoint(0, Quaternion.Identity, new Vector3(0, -1, 0)) };
-            var refs = Enumerable.Range(0, 12).Select(i => new JointReference((ushort)(i == 3 ? 7 : 1), Vector3.Zero)).ToArray();
-            var skeleton = new Skeleton(joints, refs);
-            Assert.Equal(10, HeadLook.LookReference(skeleton, 10));
-            Assert.Equal(0, HeadLook.LookReference(skeleton, 0));
-            Assert.Equal(HeadLook.DefaultLookReference, HeadLook.LookReference(skeleton, -1));
-            Assert.Equal(HeadLook.DefaultLookReference, HeadLook.LookReference(skeleton, 65535));
-            Assert.Equal(HeadLook.DefaultLookReference, HeadLook.LookReference(skeleton, 12));
-            Assert.Equal(HeadLook.DefaultLookReference, HeadLook.LookReference(skeleton, 3)); // its joint is past the skeleton
-            var small = new Skeleton(joints, refs.Take(5).ToArray());
-            Assert.Equal(-1, HeadLook.LookReference(small, 10));
-            Assert.Equal(4, HeadLook.LookReference(small, 4));
-        }
+        [Theory]
+        [InlineData(10, 10)]
+        [InlineData(0, 0)]
+        [InlineData(-1, HeadLook.DefaultLookReference)]
+        [InlineData(65535, HeadLook.DefaultLookReference)]
+        [InlineData(12, HeadLook.DefaultLookReference)]
+        [InlineData(3, HeadLook.DefaultLookReference)]
+        public void LookReference_IsTheSpeechFrame_ElseTheFacePoint(int speechFrame, int reference) =>
+            Assert.Equal(reference, HeadLook.LookReference(ReferenceSkeleton(12), speechFrame));
 
-        /// <summary>An entity looking at a point on its own head takes the point from before its look turned it.</summary>
+        /// <summary>A skeleton without the face point has no fallback.</summary>
         [Fact]
-        public void Unturn_UndoesApply()
+        public void LookReference_WithoutTheFacePoint_IsNone()
         {
-            // root 0 -> spine 1 -> head 2 -> face 3.
-            var joints = new[]
-            {
-                new SkeletonJoint(-1, Quaternion.Identity, Vector3.Zero),
-                new SkeletonJoint(0, Quaternion.Identity, new Vector3(0, -1, 0)),
-                new SkeletonJoint(1, Quaternion.Identity, new Vector3(0, -0.5f, 0)),
-                new SkeletonJoint(2, Quaternion.Identity, new Vector3(0.15f, -0.05f, 0)),
-            };
-            var skeleton = new Skeleton(joints);
-            var pose = SkeletonPoseEvaluator.ComputeBindPose(skeleton);
-            var before = pose.Translations[3];
-            HeadLook.Apply(skeleton, pose, 2, 0.4f, -0.3f);
-            Assert.True(Vector3.Distance(before, pose.Translations[3]) > 0.05f);
-            var back = HeadLook.Unturn(pose.Translations[3], pose.Translations[2], 0.4f, -0.3f);
-            Assert.True(Vector3.Distance(before, back) < 1e-4f);
-        }
-
-        [Fact]
-        public void IsBelow_IsTheJointItselfOrUnderIt()
-        {
-            var joints = new[]
-            {
-                new SkeletonJoint(-1, Quaternion.Identity, Vector3.Zero),
-                new SkeletonJoint(0, Quaternion.Identity, new Vector3(0, -1, 0)),
-                new SkeletonJoint(1, Quaternion.Identity, new Vector3(0, -0.5f, 0)),
-                new SkeletonJoint(2, Quaternion.Identity, new Vector3(0.15f, -0.05f, 0)),
-            };
-            var skeleton = new Skeleton(joints);
-            Assert.True(HeadLook.IsBelow(skeleton, 3, 2));
-            Assert.True(HeadLook.IsBelow(skeleton, 2, 2));
-            Assert.False(HeadLook.IsBelow(skeleton, 1, 2));
+            Assert.Equal(-1, HeadLook.LookReference(ReferenceSkeleton(5), 10));
+            Assert.Equal(4, HeadLook.LookReference(ReferenceSkeleton(5), 4));
         }
 
         /// <summary>
@@ -252,21 +221,36 @@ namespace Gordian.Engine.Tests.Animation
         }
 
         /// <summary>
-        /// Looking at itself, a point on its own head is taken from before its own look turned it; a point elsewhere on its
-        /// body (the hand, 10) is not moved by the head turn, so it is taken as drawn.
+        /// Looking at itself, a point elsewhere on its body (the hand, 10) is looked at; a point on its own head (6, or the
+        /// head joint itself) is not, since from the head joint it sits almost straight above or in front of it.
         /// </summary>
         [Fact]
-        public void LookPoint_OnItself_UndoesItsOwnHeadTurn_OnTheHeadOnly()
+        public void LookPoint_OnItself_IsNoneOnItsOwnHead()
         {
             var skeleton = LookSkeleton();
             var pose = SkeletonPoseEvaluator.ComputeBindPose(skeleton);
-            var face = HeadLook.LookPoint(skeleton, pose, 6)!.Value;
-            var hand = HeadLook.LookPoint(skeleton, pose, 10)!.Value;
-            var turn = new Vector2(0.4f, -0.3f);
-            HeadLook.Apply(skeleton, pose, 2, turn.X, turn.Y);
-            Assert.True(Vector3.Distance(face, HeadLook.LookPoint(skeleton, pose, 6, turn)!.Value) < 1e-4f);
-            Assert.True(Vector3.Distance(hand, HeadLook.LookPoint(skeleton, pose, 10, turn)!.Value) < 1e-4f);
-            Assert.True(Vector3.Distance(hand, HeadLook.LookPoint(skeleton, pose, 10)!.Value) < 1e-4f);
+            Assert.True(Vector3.Distance(new Vector3(0, -0.85f, -0.3f), HeadLook.LookPoint(skeleton, pose, 10, self: true)!.Value) < 1e-4f);
+            Assert.Null(HeadLook.LookPoint(skeleton, pose, 6, self: true));
+            Assert.Null(HeadLook.LookPoint(skeleton, pose, HeadLook.HeadReference, self: true));
+            Assert.NotNull(HeadLook.LookPoint(skeleton, pose, 6));
+        }
+
+        /// <summary>
+        /// The look angles from two display-space points (Y up, X the server's -x) turn as <see cref="HeadLook.TryTargetYaw"/>
+        /// does on the server positions, and tilt toward the point's height.
+        /// </summary>
+        [Fact]
+        public void LookAngles_FromDisplaySpace_MatchTheServerBearing_AndTilt()
+        {
+            float heading = WorldEntity.HeadingOf(1.5f, 2f) + 0.2f; // the point 0.2 radians round from the body's heading
+            var headServer = new Vector3(10f, -1.6f, 5f);
+            var pointServer = new Vector3(11.5f, -0.9f, 7f); // ahead and to one side, at hand height
+            static Vector3 Display(Vector3 server) => new(-server.X, -server.Y, server.Z);
+            Assert.True(HeadLook.TryTargetYaw(heading, headServer, pointServer, out float serverYaw));
+            Assert.True(HeadLook.TryLookAngles(heading, Display(headServer), Display(pointServer), out var angles));
+            Assert.Equal(serverYaw, angles.X, 4);
+            Assert.Equal(-MathF.Atan2(0.7f, 2.5f), angles.Y, 4); // 0.7 lower, 2.5 away: down
+            Assert.False(HeadLook.TryLookAngles(heading, Display(headServer), Display(new Vector3(10f, -1.6f, 1f)), out _));
         }
 
         /// <summary>
