@@ -45,6 +45,20 @@ namespace Gordian.App.Graphics
         // Render thread only: whether the last frame found the compositor not drawing the sub-surface, for the log.
         private bool _waylandNotDrawn;
 
+        // Set on the UI thread by the window (IsWindowActive), read by the render loop; and the value it saw last.
+        private volatile bool _windowActive = true;
+        private bool _seenWindowActive = true;
+
+        /// <summary>
+        /// Whether the window holding this viewport is the active window, set by the window. On Wayland a window loses
+        /// the focus before it is minimised, so the render loop drops VSync then until a frame callback shows the window
+        /// is still drawn (#694; see <see cref="WaylandRenderMode"/>).
+        /// </summary>
+        internal bool IsWindowActive
+        {
+            set => _windowActive = value;
+        }
+
         protected override void OnLoaded(RoutedEventArgs e)
         {
             base.OnLoaded(e);
@@ -198,20 +212,28 @@ namespace Gordian.App.Graphics
         /// compositor is not drawing (its frame callbacks go unanswered: minimised, on another desktop) draws at the
         /// background rate without VSync instead, since a VSync present to it would wait about 34 ms (NVIDIA) holding the
         /// shared device's lock (#694). It keeps presenting, so the callback that comes once it is shown again is seen.
-        /// Render thread only.
+        /// A window that just lost the focus (a minimise does that first) draws the same way until a callback asked for
+        /// since then is answered in time, a frame or two for a window still on screen. Render thread only.
         /// </summary>
         private ViewportRenderMode WaylandRenderMode(ViewportRenderMode mode)
         {
-            if (mode != ViewportRenderMode.Full || !OperatingSystem.IsLinux() || _waylandFrames is not { } frames) return mode;
+            if (!OperatingSystem.IsLinux() || _waylandFrames is not { } frames) return mode;
+            bool active = _windowActive;
+            if (active != _seenWindowActive)
+            {
+                _seenWindowActive = active;
+                if (!active) frames.Doubt();
+            }
+            if (mode != ViewportRenderMode.Full) return mode;
             bool notDrawn = !frames.IsShown();
             if (notDrawn != _waylandNotDrawn)
             {
                 _waylandNotDrawn = notDrawn;
-                GordianLog.Debug(LogCategories.Graphics, notDrawn
+                GordianLog.Info(LogCategories.Graphics, notDrawn
                     ? $"Wayland viewport: no frame callback for {FrameCallbackTracker.Timeout.TotalMilliseconds:0} ms, so the compositor is not drawing it: background rate."
                     : "Wayland viewport: frame callbacks again: full rate.");
             }
-            return notDrawn ? ViewportRenderMode.Background : mode;
+            return notDrawn || frames.IsDoubted ? ViewportRenderMode.Background : mode;
         }
 
         /// <summary>

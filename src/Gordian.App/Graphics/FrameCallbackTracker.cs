@@ -12,6 +12,9 @@ namespace Gordian.App.Graphics
     /// surfaces slowly): the surface is shown again only once a callback is answered without having been seen overdue.
     /// Lateness is judged only by <see cref="IsShown"/>, which the caller runs after dispatching the answers that have
     /// arrived, so an answer that came in time while the render thread was busy (a zone load) still counts as in time.
+    /// The window losing the focus comes before a minimise, so <see cref="Doubt"/> marks the surface as maybe hidden
+    /// until a callback requested after it is answered in time: the caller drops VSync meanwhile, and no VSync present
+    /// goes to a surface that was just minimised.
     /// Timestamps are <see cref="Stopwatch.GetTimestamp"/> ticks. Used on the render thread only;
     /// <see cref="WaylandFrameCallbacks"/> feeds it.
     /// </summary>
@@ -27,6 +30,8 @@ namespace Gordian.App.Graphics
         private static readonly long TimeoutTicks = (long)(Timeout.TotalSeconds * Stopwatch.Frequency);
 
         private bool _pending;
+        private long _requests;
+        private long _doubtedThrough = -1;
         private long _requestedAt;
         private bool _seenOverdue;
         private bool _answeredInTime = true;
@@ -37,6 +42,7 @@ namespace Gordian.App.Graphics
         /// <summary>A callback was requested at <paramref name="now"/>; the next commit carries it.</summary>
         public void Requested(long now)
         {
+            _requests++;
             _pending = true;
             _requestedAt = now;
             _seenOverdue = false;
@@ -48,7 +54,20 @@ namespace Gordian.App.Graphics
             if (!_pending) return;
             _pending = false;
             _answeredInTime = !_seenOverdue;
+            if (_answeredInTime && _requests > _doubtedThrough) _doubtedThrough = -1;
         }
+
+        /// <summary>
+        /// Whether the surface is in doubt: <see cref="Doubt"/> was called and no callback requested since has been
+        /// answered in time.
+        /// </summary>
+        public bool IsDoubted => _doubtedThrough >= 0;
+
+        /// <summary>
+        /// Puts the surface in doubt (its window lost the focus, which a minimise does first) until a callback requested
+        /// after this call is answered in time.
+        /// </summary>
+        public void Doubt() => _doubtedThrough = _requests;
 
         /// <summary>
         /// Whether the surface counts as shown at <paramref name="now"/>: the last callback was answered in time and the

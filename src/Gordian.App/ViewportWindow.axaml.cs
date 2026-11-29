@@ -186,6 +186,11 @@ namespace Gordian.App
                     UpdateOverlayPopups();
                     ApplyRenderMode();
                 }
+                else if (e.Property == IsActiveProperty && _viewportControl != null)
+                {
+                    // On Wayland, losing the focus is the first sign of a minimise (#694).
+                    _viewportControl.IsWindowActive = IsActive;
+                }
             };
 
             // The floating pill is minimal until the pointer is over it, then lists every character.

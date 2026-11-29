@@ -27,7 +27,6 @@ namespace Gordian.App.Graphics
     internal sealed class WaylandSubsurface : IDisposable
     {
         private readonly WaylandQueue _queue;
-        private readonly WlDisplay _display;
         private readonly WlSurface _parent;
         private WlCompositor? _compositor;
         private WlSubcompositor? _subcompositor;
@@ -48,10 +47,9 @@ namespace Gordian.App.Graphics
         /// </summary>
         public WaylandFrameCallbacks? Frames { get; private set; }
 
-        private WaylandSubsurface(WaylandQueue queue, WlDisplay display, WlSurface parent)
+        private WaylandSubsurface(WaylandQueue queue, WlSurface parent)
         {
             _queue = queue;
-            _display = display;
             _parent = parent;
         }
 
@@ -59,17 +57,17 @@ namespace Gordian.App.Graphics
         public static WaylandSubsurface Create(WlDisplay display, WlSurface parent)
         {
             ArgumentNullException.ThrowIfNull(parent);
-            var s = new WaylandSubsurface(WaylandQueue.Create(display), display, parent);
+            var s = new WaylandSubsurface(WaylandQueue.Create(display), parent);
             try
             {
-                s.Build();
+                s.Build(display);
                 s.Attach();
             }
             catch { s.Dispose(); throw; }
             return s;
         }
 
-        private void Build()
+        private void Build(WlDisplay display)
         {
             // Every major compositor has wp_viewporter (KWin, Mutter, wlroots, Weston). Without it the swapchain would
             // need an integer buffer scale and a size that is a multiple of it, or the compositor ends the connection.
@@ -86,7 +84,7 @@ namespace Gordian.App.Graphics
             }
 
             _viewport = _viewporter.GetViewport(Surface);
-            Frames = new WaylandFrameCallbacks(_display, Surface);
+            Frames = new WaylandFrameCallbacks(display, Surface);
             Surface.Commit();
             _queue.Flush();
         }
