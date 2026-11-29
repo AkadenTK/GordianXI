@@ -17,7 +17,8 @@ namespace Gordian.App.Graphics
     /// <see cref="NativeControlHost"/> never creates a native child, so the swapchain presents to a
     /// <see cref="WaylandSubsurface"/> of the control's window (or PiP popup) instead. It is created when the control is
     /// loaded (the window's surface exists by then), kept over the control's bounds on every layout pass, unmapped while
-    /// the control is not effectively visible, resized when the window's scale changes, and torn down when the control
+    /// the control is not effectively visible, resized when the window's scale changes (the shared
+    /// <c>OnTopLevelScalingChanged</c>), and torn down when the control
     /// unloads. A load during that teardown waits for it, as a native child created while the old one retires does.
     /// </summary>
     public partial class VeldridViewportControl
@@ -77,7 +78,6 @@ namespace Gordian.App.Graphics
                 _waylandTopLevel = top;
                 UpdateWaylandSubsurface();
                 LayoutUpdated += OnWaylandLayoutUpdated;
-                top.ScalingChanged += OnWaylandScalingChanged;
                 double scale = top.RenderScaling;
                 GordianLog.Info(LogCategories.Graphics,
                     $"Wayland viewport: presenting to a subsurface (scale {scale:0.##}).");
@@ -127,25 +127,11 @@ namespace Gordian.App.Graphics
         private void UnhookWayland()
         {
             LayoutUpdated -= OnWaylandLayoutUpdated;
-            if (_waylandTopLevel != null) _waylandTopLevel.ScalingChanged -= OnWaylandScalingChanged;
             _waylandTopLevel = null;
             _waylandUnmapped = false;
         }
 
         private void OnWaylandLayoutUpdated(object? sender, EventArgs e) => UpdateWaylandSubsurface();
-
-        /// <summary>
-        /// A new scale (the window moved to another output, or the output's scale changed) keeps the logical size, so
-        /// <see cref="OnSizeChanged"/> does not run: size the swapchain to the new pixel size here, or the frame is
-        /// upscaled.
-        /// </summary>
-        private void OnWaylandScalingChanged(object? sender, EventArgs e)
-        {
-            if (_waylandSurface == null || _retiring || _deviceManager.Device == null) return;
-            GordianLog.Info(LogCategories.Graphics, $"Wayland viewport: scale {_waylandTopLevel?.RenderScaling:0.##}.");
-            PublishSurfaceSize(Bounds.Size);
-            UpdateWaylandSubsurface();
-        }
 
         /// <summary>
         /// Keeps the sub-surface over the control (its offset in the window and its logical size), and unmapped (the

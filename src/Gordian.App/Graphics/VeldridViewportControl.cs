@@ -696,8 +696,8 @@ namespace Gordian.App.Graphics
 
         protected override IPlatformHandle CreateNativeControlCore(IPlatformHandle parent)
         {
-            if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux())
-                throw new PlatformNotSupportedException("Native viewport hosting is implemented for Windows and Linux X11 only.");
+            if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
+                throw new PlatformNotSupportedException($"Native viewport hosting is not implemented for {System.Runtime.InteropServices.RuntimeInformation.OSDescription}.");
             IPlatformHandle child = OperatingSystem.IsWindows()
                 ? new PlatformHandle(Win32ChildWindowHelper.CreateChildWindow(parent.Handle, 1, 1), "HWND")
                 : base.CreateNativeControlCore(parent);
@@ -742,13 +742,21 @@ namespace Gordian.App.Graphics
                 });
                 source = SwapchainSource.CreateWin32(child.Handle, IntPtr.Zero);
             }
+            else if (OperatingSystem.IsMacOS())
+            {
+                // Avalonia.Native's default child is an NSView; no display connection is needed (#392). Its Metal
+                // layer must carry the same scale the swapchain is sized with, or MoltenVK reports every present as
+                // suboptimal and the swapchain is recreated each frame (MacMetalLayer).
+                source = NativeViewportSource.CreateNSView(child);
+                MacMetalLayer.Prepare(child.Handle, TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0);
+            }
             else
             {
                 _x11Display = new X11DisplayConnection(parent, child);
                 source = NativeViewportSource.CreateXlib(child, _x11Display.Handle);
             }
             (uint pixelW, uint pixelH) = PixelSize(Bounds.Size);
-            InitializeViewport(source, pixelW, pixelH, OperatingSystem.IsWindows() ? "win32" : "x11");
+            InitializeViewport(source, pixelW, pixelH, OperatingSystem.IsWindows() ? "win32" : OperatingSystem.IsMacOS() ? "nsview" : "x11");
         }
 
         private X11DisplayConnection? _x11Display;
@@ -762,7 +770,7 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// Creates this window's swapchain on <paramref name="source"/> and starts the render loop.
-        /// <paramref name="presentation"/> names the path (win32, x11, wayland) in benchmark lines.
+        /// <paramref name="presentation"/> names the path (win32, x11, nsview, wayland) in benchmark lines.
         /// </summary>
         private void InitializeViewport(SwapchainSource source, uint pixelW, uint pixelH, string presentation)
         {
@@ -966,13 +974,38 @@ namespace Gordian.App.Graphics
         protected override void OnSizeChanged(SizeChangedEventArgs e)
         {
             base.OnSizeChanged(e);
-
-            if (_retiring || _deviceManager.Device == null)
-            {
-                return;
-            }
-
             PublishSurfaceSize(e.NewSize);
+        }
+
+        private TopLevel? _scalingSource;
+
+        protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+        {
+            _scalingSource = TopLevel.GetTopLevel(this);
+            if (_scalingSource != null) _scalingSource.ScalingChanged += OnTopLevelScalingChanged;
+            base.OnAttachedToVisualTree(e);
+        }
+
+        protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+        {
+            if (_scalingSource != null) _scalingSource.ScalingChanged -= OnTopLevelScalingChanged;
+            _scalingSource = null;
+            base.OnDetachedFromVisualTree(e);
+        }
+
+        /// <summary>
+        /// A new scale (the window moved to a display or output of another scale, or that display's scale changed) keeps
+        /// the logical size, so <see cref="OnSizeChanged"/> does not run: size the swapchain to the new pixel size here,
+        /// or the frame is stretched. One handler for every presentation path (#392, #687): it also moves the macOS
+        /// Metal layer to the new scale (in <see cref="PublishSurfaceSize"/>) and the Wayland sub-surface.
+        /// </summary>
+        private void OnTopLevelScalingChanged(object? sender, EventArgs e)
+        {
+            if (_retiring || _deviceManager.Device == null) return;
+            if (_waylandSurface != null)
+                GordianLog.Info(LogCategories.Graphics, $"Wayland viewport: scale {_scalingSource?.RenderScaling:0.##}.");
+            PublishSurfaceSize(Bounds.Size);
+            UpdateWaylandSubsurface();
         }
 
         /// <summary><paramref name="size"/> (logical) in pixels at the window's current scale, at least 1x1.</summary>
@@ -984,14 +1017,18 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// Asks the render loop to size the swapchain to <paramref name="size"/> (logical) at the window's current scale:
-        /// a coalesced request, so the dispatcher never waits for a GPU lock.
+        /// a coalesced request, so the dispatcher never waits for a GPU lock. On macOS the Metal layer takes the same
+        /// scale first (<see cref="MacMetalLayer"/>).
         /// </summary>
         private void PublishSurfaceSize(Size size)
         {
+            if (_retiring || _deviceManager.Device == null) return;
             (uint pixelW, uint pixelH) = PixelSize(size);
 
             if (OperatingSystem.IsWindows())
                 Win32ChildWindowHelper.ResizeChildWindow(_childHwnd, (int)pixelW, (int)pixelH);
+            else if (OperatingSystem.IsMacOS() && _activeNativeControl is { } view)
+                MacMetalLayer.SetContentsScale(view.Handle, TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0);
             Interlocked.Exchange(ref _pendingSurfaceSize, (long)(((ulong)pixelW << 32) | pixelH));
         }
 

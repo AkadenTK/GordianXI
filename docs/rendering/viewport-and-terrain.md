@@ -39,7 +39,38 @@ resize, and recovery from a temporarily clamped 1×1 native child without anothe
 notification. Software Vulkan and isolated physical-GPU X11 checks do not establish
 owner compositor or in-game acceptance. Stock-package validation-layer errors and the
 previous NVIDIA close/reopen stress crash remain separate limitations; no dependency
-fork is bundled. macOS hosting is not implemented; native Wayland is opt-in (next section).
+fork is bundled. macOS hosts in an `NSView` (next section); native Wayland is opt-in (the section after).
+
+**Scale changes (#392, #687).** Moving a window to a display or output of another scale,
+or changing that display's scale, keeps the control's size in DIPs, so no size change
+arrives. One handler on the window's `TopLevel.ScalingChanged`
+(`VeldridViewportControl.OnTopLevelScalingChanged`) serves every presentation path:
+it sizes the swapchain to the new pixel size (the Win32 child window with it), moves
+the macOS Metal layer to the new scale and, on Wayland, logs the scale and moves the
+sub-surface. Checked on Windows across a 1440p and a 1080p monitor at different
+scale settings (maintainer, 2026-11-28).
+
+## macOS viewport (#392)
+
+The viewport hosts in the `NSView` child that Avalonia.Native's
+`NativeControlHost` creates (handle descriptor `NSView`), described with
+`NativeViewportSource.CreateNSView` and handed to NeoVeldrid's Vulkan backend, which
+puts a `CAMetalLayer` on the view and creates the surface through the bundled MoltenVK.
+Before this, the control threw `PlatformNotSupportedException` when the first window
+opened. `MacMetalLayer` gives the view its `CAMetalLayer` first and keeps its
+`contentsScale` at the window's `RenderScaling`, the scale the swapchain is sized
+with: MoltenVK sizes the surface as layer bounds × `contentsScale` and reports any
+other swapchain size as `VK_SUBOPTIMAL_KHR`, which NeoVeldrid answers by recreating the
+swapchain on every present. NeoVeldrid 1.3.1 sets the scale only for views with
+`wantsBestResolutionOpenGLSurface`, so the first macOS run (a reporter's M1, Retina,
+2026-11-28) flickered with the layer at 1.0 and the swapchain at 2880×1740.
+A scale change resizes the swapchain and the layer's scale together (Scale changes,
+above). A window across two displays has one scale, that of the display macOS assigns it to (the one holding most
+of the window); the compositor scales the part on the other display.
+**Not yet checked on a Mac** after that fix: first-show pixels, live resize
+(presentation runs on the render worker, off the main thread), moving between displays
+of different scale, and pointer input.
+
 
 ## Linux Wayland viewport (#687)
 
@@ -52,7 +83,7 @@ fork is bundled. macOS hosting is not implemented; native Wayland is opt-in (nex
 - Each layout pass places the sub-surface over the control. The position is taken relative to the visual root (Avalonia's `TopLevelHost`), which spans the whole `wl_surface`. With drawn (client-side) decorations, as on GNOME, the `TopLevel` sits inside it, below the title bar and inside the shadow, so a position relative to the `TopLevel` put the viewport over the title bar (seen with Avalonia's `ForceDrawnDecorations` under KWin, 2026-11-28).
 - `wl_subsurface.set_position` takes effect on the parent's next commit, and Avalonia commits only when it draws a frame. A move therefore invalidates the control, which on Wayland draws a black fill under the sub-surface so the invalidation produces a frame. Without it, a viewport window that opened with drawn decorations kept the title bar covered until the next resize. The fill shows only where the sub-surface lags a resize by a frame.
 - While the control is not effectively visible (a hidden PiP thumbnail), the sub-surface role is destroyed, which unmaps the surface at once while the swapchain keeps it, and the render loop pauses (`EffectiveRenderMode`). Presenting with VSync to an unmapped surface waits for frame callbacks the compositor never sends: about 34 ms per present on NVIDIA, possibly longer on other drivers.
-- A scale change (`TopLevel.ScalingChanged`: the window moved to another output, or its scale changed) resizes the swapchain to the new pixel size, so 125 % renders 1920x1080 pixels instead of upscaling 1536x864. On X11 and Windows the swapchain resizes only on a size change.
+- A scale change (`TopLevel.ScalingChanged`: the window moved to another output, or its scale changed) resizes the swapchain to the new pixel size, so 125 % renders 1920x1080 pixels instead of upscaling 1536x864. The handler is the one every path shares (Scale changes, above).
 - Avalonia's reconnects are off (`WaylandPlatformOptions.EnableReconnects = false`): after a compositor restart Avalonia would make new surfaces on a new connection while the swapchains stay on the old one. A lost compositor ends the client, as a lost X server does.
 
 **Display modes.** Borderless is fullscreen on Wayland (`xdg_toplevel.set_fullscreen`, `ViewportWindow.ApplyDisplayMode`): a Wayland client cannot place itself, and an undecorated maximised window, the first attempt, stopped at the desktop's panel (maintainer's in-game test on KDE, 2026-11-28). Wayland fullscreen is composited like any window, with no exclusive mode, so it is what borderless means elsewhere. Borderless and Fullscreen therefore look the same on Wayland, and F11 changes nothing visible there. Windowed works as on X11.
