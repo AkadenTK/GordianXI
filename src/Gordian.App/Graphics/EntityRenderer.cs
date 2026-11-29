@@ -101,20 +101,15 @@ namespace Gordian.App.Graphics
         /// </summary>
         public float LoadingScreenOpacity { get; set; }
 
-        // Each entity's fade-in when a model is first drawn for it (#575), and until when the entities are shown without one
-        // (ActorColorTrack.Now seconds; 0: not settling).
+        // Each entity's fade-in when a model is first drawn for it (#575).
         private readonly EntityFadeIn _fadeIn = new();
-        private double _settleUntil;
-
-        /// <summary>Longest a view settles without fade-ins (<see cref="ShowWithoutFadeIn"/>) while models are still being built.</summary>
-        public const double SettleWithoutFadeInSeconds = 3.0;
 
         /// <summary>
         /// Shows the entities drawn from now on without a fade-in until a frame has every model built (at most
-        /// <see cref="SettleWithoutFadeInSeconds"/>): the view now draws another world, a character switch (#322) or the
+        /// <see cref="EntityFadeIn.HoldSeconds"/>): the view now draws another world, a character switch (#322) or the
         /// return from the lobby, whose surroundings are simply there (#575). Call it on the render thread.
         /// </summary>
-        public void ShowWithoutFadeIn() => _settleUntil = ActorColorTrack.Now + SettleWithoutFadeInSeconds;
+        public void ShowWithoutFadeIn() => _fadeIn.HoldOff(ActorColorTrack.Now);
 
         /// <summary>
         /// Leaves out the local player's body (set in first person, #305: the camera is at its eyes, inside the head). Its
@@ -419,11 +414,12 @@ namespace Gordian.App.Graphics
             entity.IsInvisible && !entity.IsInEvent && localPlayerServerId != 0 && entity.ServerId == localPlayerServerId;
 
         /// <summary>
-        /// Whether this frame fades in the models it draws for the first time (#575): not for the lobby's preview, while the
-        /// view settles after it changed worlds (<see cref="ShowWithoutFadeIn"/>), or while the loading screen is black.
+        /// Whether this frame fades in the models it draws for the first time (#575): not for the lobby's preview, while
+        /// fade-ins are held off after the view changed worlds (<see cref="ShowWithoutFadeIn"/>), or while the loading
+        /// screen is black.
         /// </summary>
-        internal static bool FrameFadesIn(bool fadeIn, bool settling, float loadingScreenOpacity) =>
-            fadeIn && !settling && loadingScreenOpacity < 1f;
+        internal static bool FrameFadesIn(bool fadeIn, bool heldOff, float loadingScreenOpacity) =>
+            fadeIn && !heldOff && loadingScreenOpacity < 1f;
 
         /// <summary>
         /// Whether a model first drawn for the entity this frame fades in (#575): not for an event's actor, which the script
@@ -515,10 +511,9 @@ namespace Gordian.App.Graphics
             LocalPlayerServerId = localPlayerServerId;
             // Fade-ins (#575) run on wall time, so an entity off screen for part of its fade comes back further in.
             double now = ActorColorTrack.Now;
-            // The lobby's preview leaves the fade-ins alone: it shares this renderer with the zone it covers.
-            bool settling = _settleUntil > now;
-            bool frameFadesIn = FrameFadesIn(fadeIn, settling, LoadingScreenOpacity);
+            bool frameFadesIn = FrameFadesIn(fadeIn, _fadeIn.IsHeldOff(now), LoadingScreenOpacity);
             bool modelsPending = false;
+            // The lobby's preview leaves the fade-ins alone: it shares this renderer with the zone it covers.
             if (fadeIn) _fadeIn.Retain(entities);
 
             if (resourceManager != null && resourceManager.CacheGeneration != _shared.EntityModelGeneration)
@@ -671,9 +666,6 @@ namespace Gordian.App.Graphics
                 _actorAnchors.TryGetValue(entity.ServerId, out var previousAnchor);
                 _actorAnchors[entity.ServerId] = previousAnchor with { ModelToWorld = EntityRotMatrix * sizeScale * headingRot * Matrix4x4.CreateTranslation(pos) };
 
-                // An event's actors are never culled by their placement: a held event motion can carry the body far from it
-                // (#459: Lower Delkfutt's Tower event 37's Bahamut ends hou0 22 yalms ahead of his placement, where camera d002
-                // looks, with the placement itself behind the camera). A scene has few actors.
                 // Resolve the model. The local player's model is built here if it has to be; everyone else's is built on a
                 // worker (#573), so a newly seen player appears a few frames later instead of stalling the frame.
                 EntityModel? entityModel = null;
@@ -695,6 +687,9 @@ namespace Gordian.App.Graphics
                     ? _fadeIn.Opacity(entity.ServerId, entityModel, resourceManager!.CacheGeneration, FadesIn(frameFadesIn, entity), now)
                     : 1f;
 
+                // An event's actors are never culled by their placement: a held event motion can carry the body far from it
+                // (#459: Lower Delkfutt's Tower event 37's Bahamut ends hou0 22 yalms ahead of his placement, where camera d002
+                // looks, with the placement itself behind the camera). A scene has few actors.
                 if (eventPose == null && !frustum.IntersectsBox(minBox, maxBox))
                 {
                     culled++;
@@ -912,8 +907,11 @@ namespace Gordian.App.Graphics
                 if (ride is { } drawnRide && !isFallback) draws += DrawMount(cl, entity, drawnRide, uniform, sizeScale * headingRot, pos, faded, isLocalEntity, deltaSeconds);
             }
 
-            // Settled once every model is built (or the time is up): what is first drawn from now on fades in.
-            if (settling && fadeIn && !modelsPending) _settleUntil = 0;
+            // The hold after a change of world ends once every model is built, or at its time limit.
+            if (fadeIn && _fadeIn.EndFrame(modelsPending, now))
+            {
+                GordianLog.Debug(LogCategories.Graphics, $"Entity fade-ins resume with models still being built, {EntityFadeIn.HoldSeconds} s after the view changed worlds (#575).");
+            }
 
             draws += DrawBlurAuras(cl, deltaSeconds);
             DrawCalls = draws;

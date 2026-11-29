@@ -83,10 +83,34 @@ namespace Gordian.App.Tests.Graphics
         [InlineData(true, false, 0f, true)]    // a clear screen
         [InlineData(true, false, 0.5f, true)]  // the loading screen lifting: what arrives now fades in
         [InlineData(true, false, 1f, false)]   // the loading screen black (zone-in, logging in)
-        [InlineData(true, true, 0f, false)]    // settling into another world (a character switch)
+        [InlineData(true, true, 0f, false)]    // held off: another world (a character switch)
         [InlineData(false, false, 0f, false)]  // the lobby's preview
-        public void AFrame_FadesIn_UnlessBlackSettlingOrTheLobby(bool fadeIn, bool settling, float loading, bool expected) =>
-            Assert.Equal(expected, EntityRenderer.FrameFadesIn(fadeIn, settling, loading));
+        public void AFrame_FadesIn_UnlessBlackHeldOffOrTheLobby(bool fadeIn, bool heldOff, float loading, bool expected) =>
+            Assert.Equal(expected, EntityRenderer.FrameFadesIn(fadeIn, heldOff, loading));
+
+        [Fact]
+        public void AHoldOff_LastsWhileModelsArePending_AndEndsOnceTheyAreBuilt()
+        {
+            var fade = new EntityFadeIn();
+            Assert.False(fade.IsHeldOff(100.0));
+            fade.HoldOff(100.0);
+            Assert.True(fade.IsHeldOff(100.0));
+            Assert.False(fade.EndFrame(modelsPending: true, 100.5));
+            Assert.True(fade.IsHeldOff(100.5));
+            Assert.False(fade.EndFrame(modelsPending: false, 101.0));
+            Assert.False(fade.IsHeldOff(101.0));
+            Assert.False(fade.EndFrame(modelsPending: true, 101.1)); // not held: nothing to end
+        }
+
+        [Fact]
+        public void AHoldOff_EndsAtItsTimeLimit_WithModelsStillPending()
+        {
+            var fade = new EntityFadeIn();
+            fade.HoldOff(100.0);
+            Assert.False(fade.IsHeldOff(100.0 + EntityFadeIn.HoldSeconds));
+            Assert.True(fade.EndFrame(modelsPending: true, 100.0 + EntityFadeIn.HoldSeconds));
+            Assert.False(fade.EndFrame(modelsPending: true, 104.0));
+        }
 
         [Fact]
         public void AnEventsActor_DoesNotFadeIn()

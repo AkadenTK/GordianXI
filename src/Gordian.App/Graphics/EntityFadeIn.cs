@@ -36,8 +36,34 @@ namespace Gordian.App.Graphics
         // (negative infinity: shown without a fade).
         private readonly record struct Shown(EntityModel Model, int Generation, double FadeStart);
 
+        /// <summary>Longest fade-ins are held off (<see cref="HoldOff"/>) while models are still being built.</summary>
+        public const double HoldSeconds = 3.0;
+
         private readonly Dictionary<uint, Shown> _shown = new();
         private readonly HashSet<uint> _present = new();
+        // Until when fade-ins are held off (seconds; 0: not held).
+        private double _holdUntil;
+
+        /// <summary>
+        /// Holds fade-ins off from <paramref name="nowSeconds"/> until a frame has every model built (<see cref="EndFrame"/>),
+        /// at most <see cref="HoldSeconds"/>: the view started drawing another world, whose entities are simply there.
+        /// </summary>
+        public void HoldOff(double nowSeconds) => _holdUntil = nowSeconds + HoldSeconds;
+
+        /// <summary>Whether fade-ins are held off now (<see cref="HoldOff"/>).</summary>
+        public bool IsHeldOff(double nowSeconds) => _holdUntil > nowSeconds;
+
+        /// <summary>
+        /// Ends the hold after a frame in which no model was still being built. Returns true when it ended at its time limit
+        /// instead, with models still pending.
+        /// </summary>
+        public bool EndFrame(bool modelsPending, double nowSeconds)
+        {
+            if (_holdUntil == 0) return false;
+            bool timedOut = _holdUntil <= nowSeconds;
+            if (!modelsPending || timedOut) _holdUntil = 0;
+            return timedOut && modelsPending;
+        }
 
         /// <summary>
         /// The opacity (0-1) to draw the entity with now that it is drawn with <paramref name="model"/>. A model not drawn
