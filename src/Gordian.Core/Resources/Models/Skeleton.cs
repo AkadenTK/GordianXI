@@ -2,6 +2,8 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Threading;
+using Gordian.Core.Resources.Graphics;
 
 namespace Gordian.Core.Resources.Models
 {
@@ -45,6 +47,40 @@ namespace Gordian.Core.Resources.Models
         }
 
         public int Count => Joints.Count;
+
+        /// <summary>
+        /// The skeleton reference that marks the edge of the body for the bump between characters (#470): reference 44, the
+        /// 45th after the joints. On almost every model it hangs on joint 0 at (0, 0, -L); Elvaan male's hangs on joint 52.
+        /// Retail measurement (#470, 2026-11-28, the retail client against LandSandBoat): the stop between two characters is
+        /// 0.8 times the sum of each one's <see cref="BodyReach"/> times its size scale, over 27 walk-ins. **Beyond
+        /// xi-model-viewer**, which lists the references but names none of them.
+        /// </summary>
+        public const int BodyReferenceIndex = 44;
+
+        private float _bodyReach = float.NaN;
+
+        /// <summary>
+        /// How far reference <see cref="BodyReferenceIndex"/> lies from the model origin across the ground (X and Z, yalms)
+        /// in bind pose, joint translations and rotations included (#470): Fafnir 4.0, Behemoth 6.028 (joint 0 at z -1.028),
+        /// Adamantoise 4.2, Hume 0.4, Elvaan male 0.399, Ultima 0. Null when the skeleton has no such reference. Worked out on
+        /// first use and kept.
+        /// </summary>
+        public float? BodyReach
+        {
+            get
+            {
+                if (References.Count <= BodyReferenceIndex || Joints.Count == 0) return null;
+                float reach = Volatile.Read(ref _bodyReach);
+                if (float.IsNaN(reach))
+                {
+                    var pose = SkeletonPoseEvaluator.ComputeBindPose(this);
+                    var point = ResolveJointReference(this, pose.Translations, pose.Rotations, pose.Scales, BodyReferenceIndex);
+                    reach = MathF.Sqrt((point.X * point.X) + (point.Z * point.Z));
+                    Volatile.Write(ref _bodyReach, reach);
+                }
+                return reach;
+            }
+        }
 
         /// <summary>
         /// Position of skeleton joint reference <paramref name="referenceIndex"/> in model space for a posed skeleton:

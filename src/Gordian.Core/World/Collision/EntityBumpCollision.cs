@@ -2,7 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
-using Gordian.Core.Resources.Tables;
+using Gordian.Core.Resources.Models;
 
 namespace Gordian.Core.World.Collision
 {
@@ -15,37 +15,30 @@ namespace Gordian.Core.World.Collision
     /// skipped, as the client skips them in its actor contact check, and so are untargetable ones (the server's TargetOff
     /// flag): scenery the server spawns as NPCs, such as the campfires and fences of Yahse Hunting Grounds' camps (#425).
     /// <para>
-    /// Retail (Collision_Bump.mp4, Castoff Point, #16): the stop distance grows with the character's size (a Hume-size NPC
-    /// about 0.6-0.8 yalm centre to centre, a Galka-size NPC about 1-1.5, a Galka PC about 1). Retail with a distance readout
-    /// (the maintainer as a Tarutaru, round 1 test, 2026-10-27): stops of 0.4 against a Tarutaru, 0.5 against a Hume or a
-    /// Mithra and 0.8 against a Galka; as an Elvaan, 0.6 / 0.7 / 0.7 / 1.0 against the same characters. Every stop is the sum
-    /// of the two radii below. The hold before passing is
-    /// the same for every model (the maintainer, round 2 test, 2026-10-22). The pass-through lasting per player until it
-    /// leaves render distance, and only for players, is the maintainer's retail observation. The radii and the hold are
-    /// estimates.
+    /// The stop distance is the sum of the two characters' radii, and a radius is <see cref="BodyReachShare"/> times the
+    /// model's <see cref="Skeleton.BodyReach"/> (skeleton reference 44) times its size scale. Retail
+    /// measurement (#470, 2026-11-28: the retail client against LandSandBoat, a Hume male player walking into one monster
+    /// model after another at <c>!speed 10</c>): one rule fits all 27 first stops within one step, the same from every side.
+    /// The 0x00E hitbox byte plays no part. The hold before passing is the same for every model (the maintainer, round 2
+    /// test, 2026-10-22). The pass-through lasting per player until it leaves render distance, and only for players, is
+    /// the maintainer's retail observation (#16). The hold is an estimate.
     /// </para>
     /// </summary>
     public sealed class EntityBumpCollision
     {
         /// <summary>
-        /// Body radius (yalms) of a Hume or Mithra, and of a character whose race is not known. Retail, a Tarutaru player
-        /// (round 1 test, 2026-10-27, #16): stops 0.5 from a Hume and from a Mithra, less the Tarutaru's 0.2.
+        /// The share of a model's body reach (<see cref="Skeleton.BodyReach"/>, times its size scale) that is
+        /// its bump radius. Retail measurement (#470, 2026-11-28): every one of 27 first stops lies in
+        /// <c>0.7975 &lt; k &lt;= 0.7988</c>, from Mandragora (reach 0.2) to Behemoth (6.028) at size scales 0.85 to 1.4.
         /// </summary>
-        public const float PlayerRadius = 0.3f;
+        public const float BodyReachShare = 0.8f;
 
         /// <summary>
-        /// Body radius of an Elvaan: an Elvaan player stops 0.6 from a Tarutaru, 0.7 from a Hume or Mithra and 1.0 from a Galka
-        /// in retail, 0.4 more than each target's radius (#16, round 2, 2026-10-27).
+        /// Body radius (yalms, before the build scale) of a character drawn from a race model whose model is not built yet:
+        /// a Hume's, whose skeleton reference 44 is 0.4 from the origin (#470), as are Elvaan, Mithra and both Hume
+        /// skeletons'. Tarutaru (0.3) and Galka (0.8) take theirs once the model is built.
         /// </summary>
-        public const float ElvaanRadius = 0.4f;
-
-        /// <summary>Body radius of a Galka: a Tarutaru player stops 0.8 from one in retail, less the Tarutaru's 0.2 (#16).</summary>
-        public const float GalkaRadius = 0.6f;
-
-        /// <summary>
-        /// Body radius of a Tarutaru: a Tarutaru player stops 0.4 from a Tarutaru in retail, half of it each (#16, round 1).
-        /// </summary>
-        public const float TarutaruRadius = 0.2f;
+        public const float UnloadedCharacterRadius = BodyReachShare * 0.4f;
 
         /// <summary>
         /// The client's position update interval: C2S 0x015 goes out every 250 ms (<c>SessionNetworkManager</c>'s network tick).
@@ -83,26 +76,47 @@ namespace Gordian.Core.World.Collision
         public int PassedThroughCount => _passedThrough.Count;
 
         /// <summary>
-        /// Body radius of a character in yalms: by race for a character drawn from a race model (players, and NPCs that look
-        /// like them), scaled by a player's small / medium / large build; by the size class for a fixed model (monsters,
-        /// most NPCs).
+        /// How far (yalms) around the player's next position to look for characters it could walk into: past the largest
+        /// contact distance, own radius included (Behemoth at GraphSize 3 is 0.8 x 6.028 x 1.4, about 6.8).
+        /// </summary>
+        private const float SearchRadius = 12.0f;
+
+        /// <summary>
+        /// Body radius of a character in yalms (#470): <see cref="BodyReachShare"/> times its model's
+        /// <see cref="Skeleton.BodyReach"/> times its size scale. The scale is the one the renderer draws it at:
+        /// a fixed model's <c>info</c> scale for its GraphSize (<see cref="EntityModel.SizeScaleFor"/>), a
+        /// player's build (<see cref="PlayerSizeScale"/>), 1 for an NPC drawn from a race model. Until the model is built it
+        /// falls back to <see cref="UnloadedModelRadius"/> for a fixed model and <see cref="UnloadedCharacterRadius"/> for a
+        /// race model.
+        /// <para>
+        /// PROVISIONAL: which scale a character's build picks. The race DATs carry <c>info</c> bytes of their own (Hume
+        /// 95 / 100 / 105, Tarutaru 82 / 87 / 92, Mithra 89 / 93 / 97, Galka 92 / 96 / 100), and a Galka NPC's stop fits its
+        /// middle byte (#470), but GordianXI does not read them yet and draws players at <see cref="PlayerSizeScale"/>.
+        /// </para>
         /// </summary>
         public static float RadiusOf(WorldEntity entity)
         {
             ArgumentNullException.ThrowIfNull(entity);
-            if (entity.Appearance.ModelId > 0) return RadiusOf(entity.GraphSize);
-            float radius = (CharacterRace)((entity.Appearance.FaceModel >> 8) & 0xFF) switch
-            {
-                CharacterRace.Galka => GalkaRadius,
-                CharacterRace.ElvaanMale or CharacterRace.ElvaanFemale => ElvaanRadius,
-                CharacterRace.TaruMale or CharacterRace.TaruFemale => TarutaruRadius,
-                _ => PlayerRadius,
-            };
-            return entity.Type == EntityType.Player ? radius * PlayerSizeScale.For(entity.GraphSize) : radius;
+            var model = entity.DrawnModel;
+            bool fixedModel = model != null ? !model.IsCharacter : entity.Appearance.ModelId > 0;
+            float scale = entity.Type == EntityType.Player ? PlayerSizeScale.For(entity.GraphSize)
+                : fixedModel && model != null ? model.SizeScaleFor(entity.GraphSize)
+                : 1f;
+            if (model?.Skeleton?.BodyReach is float reach) return RadiusOf(reach, scale);
+            return fixedModel ? UnloadedModelRadius(entity.GraphSize) : UnloadedCharacterRadius * scale;
         }
 
-        /// <summary>Body radius of a fixed-model character by its size class (0 small, 1 medium, 2 large).</summary>
-        public static float RadiusOf(byte graphSize) => graphSize switch
+        /// <summary>
+        /// Body radius in yalms of a model whose skeleton reference 44 lies <paramref name="bodyReach"/> from its origin,
+        /// drawn at <paramref name="sizeScale"/> (#470).
+        /// </summary>
+        public static float RadiusOf(float bodyReach, float sizeScale) => BodyReachShare * bodyReach * sizeScale;
+
+        /// <summary>
+        /// Body radius of a fixed-model character whose model is not built yet, by its size class (0 small, 1 medium,
+        /// 2 and up large): the estimates GordianXI used before #470 (provisional).
+        /// </summary>
+        public static float UnloadedModelRadius(byte graphSize) => graphSize switch
         {
             0 => 0.35f,
             1 => 0.7f,
@@ -174,7 +188,7 @@ namespace Gordian.Core.World.Collision
             WorldEntity? nearest = null;
             float nearestDistance = float.MaxValue;
             float ownRadius = RadiusOf(self);
-            foreach (var other in world.GetEntitiesInRadius(to, 4.0f))
+            foreach (var other in world.GetEntitiesInRadius(to, SearchRadius))
             {
                 if (!Blocks(other, self) || _passedThrough.ContainsKey(other.ServerId)) continue;
                 var position = other.Position;
