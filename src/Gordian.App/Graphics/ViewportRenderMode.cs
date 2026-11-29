@@ -8,7 +8,8 @@ namespace Gordian.App.Graphics
     {
         /// <summary>
         /// The focused viewport window (or the one focused last while another program has the focus; on Wayland only while
-        /// its window is active and VSync is off, see <see cref="Paced"/>): every frame.
+        /// its window is active, see <see cref="Paced"/>): every frame. On Wayland with VSync on, the render loop draws it
+        /// <see cref="Paced"/> (<see cref="ViewportRenderPolicy.OnWayland"/>, #702).
         /// </summary>
         Full,
 

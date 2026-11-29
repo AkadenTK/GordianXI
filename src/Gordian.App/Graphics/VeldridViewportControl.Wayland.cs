@@ -96,7 +96,7 @@ namespace Gordian.App.Graphics
                 LayoutUpdated += OnWaylandLayoutUpdated;
                 double scale = top.RenderScaling;
                 GordianLog.Info(LogCategories.Graphics,
-                    $"Wayland viewport: presenting to a subsurface (scale {scale:0.##}).");
+                    $"Wayland viewport: presenting to a subsurface (scale {scale:0.##}); its swapchain has no VSync, which frame callbacks pace instead (#702).");
                 (uint pixelW, uint pixelH) = PixelSize(Bounds.Size);
                 _presentsToWayland = true;
                 InitializeViewport(SwapchainSource.CreateWayland(display.Handle, _waylandSurface.Surface!.Handle), pixelW, pixelH, "wayland");
