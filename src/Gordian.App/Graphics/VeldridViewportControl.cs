@@ -205,8 +205,10 @@ namespace Gordian.App.Graphics
                     WorldState = value?.World;
                     // A session still connecting starts black (#36); one already in the world shows at once.
                     _loadingScreen.Reset(black: value != null && value.State != SessionState.ActiveInWorld);
-                    // Switching characters shows the other one's zone at once (#322), not under a zoning fade.
+                    // Switching characters shows the other one's zone at once (#322), not under a zoning fade, and its
+                    // surroundings as they are, without fading them in (#575).
                     _ungatedZoneSwap = value != null && value.State == SessionState.ActiveInWorld;
+                    _renderer?.EntityRenderer?.ShowNextWithoutFadeIn();
 
                     if (_activeSession != null)
                     {
@@ -1306,10 +1308,11 @@ namespace Gordian.App.Graphics
                             StockUi.InterfaceHidden = _activeSession != null && _loadingScreen.IsLoading;
                             // No input moves the player while the screen is black for a zone change (#350, as retail).
                             if (_activeSession?.Locomotion is { } blockedLocomotion) blockedLocomotion.InputBlocked = _loadingScreen.IsLoading && _loadingScreen.Opacity >= 1f;
-                            // Never the placeholder model while the screen is not fully clear (it showed during the fade).
+                            // Never the placeholder model while the screen is not fully clear (it showed during the fade), and no fade-in
+                                // for what is there when it clears (#575).
                             if (_renderer.EntityRenderer is { } fadeEntities)
                             {
-                                fadeEntities.HideFallbackProxies = StockUi.LoadingOpacity > 0f;
+                                fadeEntities.UnderLoadingScreen = StockUi.LoadingOpacity > 0f;
                                 // First person looks out of the character's eyes, so its own body is not drawn (#305), except
                                 // while an event's camera holds the view.
                                 fadeEntities.HideLocalPlayer = (Camera.Mode == CameraMode.FirstPerson

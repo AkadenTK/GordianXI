@@ -93,7 +93,7 @@ namespace Gordian.App.Graphics
                 _camera.SetEventView(eye, target, fov, 0f, width / (float)height);
                 _commands.Begin();
                 _commands.SetFramebuffer(framebuffer);
-                entities.RenderEntities(_commands, _camera, _environment, preview.World.Entities, resources, deltaSeconds, LobbyPreview.EntityId);
+                entities.RenderEntities(_commands, _camera, _environment, preview.World.Entities, resources, deltaSeconds, LobbyPreview.EntityId, fadeIn: false);
                 _commands.End();
                 _gd.SubmitCommands(_commands);
             }
