@@ -1,12 +1,11 @@
 // tests/Gordian.Engine.Tests/Events/EventAppearanceTests.cs
 using System;
-using System.Buffers.Binary;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using Gordian.Core.Resources.Events;
 using Gordian.Core.World;
 using Gordian.Engine.Events;
+using Gordian.Tests.Shared;
 using Xunit;
 
 namespace Gordian.Engine.Tests.Events
@@ -133,33 +132,9 @@ namespace Gordian.Engine.Tests.Events
 
         // ---- the dialog controller ----
 
-        /// <summary>An event DAT (<see cref="ZoneEventScript"/>'s layout) of blocks that each carry event 155.</summary>
-        private static byte[] Script(params (uint Actor, uint[] References, byte[] Code)[] blocks)
-        {
-            var bodies = blocks.Select(b =>
-            {
-                using var block = new MemoryStream();
-                using var w = new BinaryWriter(block);
-                w.Write(b.Actor);
-                w.Write(1);
-                w.Write((ushort)0);
-                w.Write((ushort)155);
-                w.Write(b.References.Length);
-                foreach (uint r in b.References) w.Write(r);
-                w.Write(b.Code.Length);
-                w.Write(b.Code);
-                while (block.Length < 16) w.Write((byte)0);
-                w.Flush();
-                return block.ToArray();
-            }).ToArray();
-            using var file = new MemoryStream();
-            using var f = new BinaryWriter(file);
-            f.Write(bodies.Length);
-            foreach (var body in bodies) f.Write(body.Length);
-            foreach (var body in bodies) f.Write(body);
-            f.Flush();
-            return file.ToArray();
-        }
+        /// <summary>An event DAT of blocks that each carry event 155 at offset 0.</summary>
+        private static byte[] Script(params (uint Actor, uint[] References, byte[] Code)[] blocks) =>
+            EventDatBuilder.Build(blocks.Select(b => (b.Actor, new ushort[] { 155 }, new ushort[] { 0 }, b.References, b.Code)).ToArray());
 
         private static (EventDialogController Controller, Gordian.Core.Network.PacketParser Parser) Attached(byte[] script)
         {
@@ -261,6 +236,79 @@ namespace Gordian.Engine.Tests.Events
             for (int i = 0; i < 3; i++) controller.Tick(Frame);
             Assert.True(controller.IsActive);
             Assert.True(jourdenaux.IsEventHidden);
+        }
+
+        [Fact]
+        public void Controller_LookAndSizeOfALateParticipant_AreAppliedInOrderWhenItArrives()
+        {
+            // B6 0B ; B6 0A ; B6 0F ; wait 30 ; 00: the stand-in arrives after its script has run the three.
+            var code = StandInDress().Concat(new byte[] { 0xB6, 0x0F }).Concat(Ref(5)).Concat(new byte[] { 0x1C }).Concat(Ref(6))
+                .Concat(new byte[] { 0x00 }).ToArray();
+            var (controller, parser) = Attached(Script((StandIn, StandInReferences.Concat(new uint[] { 87, 30 }).ToArray(), code)));
+            parser.Progression.StartEvent(StandIn, 0x60, 0, 155, 0);
+            // The controller waits up to EntityWaitSeconds for the missing stand-in, then starts without it.
+            for (int i = 0; i < 600 && !controller.IsActive; i++) controller.Tick(Frame);
+            for (int i = 0; i < 5; i++) controller.Tick(Frame);
+            Assert.True(controller.IsActive);
+
+            var standIn = Add(parser, StandIn, EntityType.Npc);
+            standIn.Appearance.CopyFrom(StandInServerLook().GrapIdTable);
+            controller.Tick(Frame);
+            Assert.Equal(0x030F, standIn.DrawnAppearance.FaceModel);
+            Assert.Equal(0x800E, standIn.DrawnAppearance.RangedWeapon); // the ranged change after the full look
+            Assert.Equal(0.87f, standIn.EventModelScale, 3);
+        }
+
+        [Fact]
+        public void Controller_ModeMask_HidesAnOutsiderThatArrivesLater()
+        {
+            // 38 0x13 ; wait 30 ; 00. Jourdenaux arrives after the mask is set; the server's flags hide nothing.
+            var code = new byte[] { 0x38 }.Concat(Ref(0)).Concat(new byte[] { 0x1C }).Concat(Ref(1)).Concat(new byte[] { 0x00 }).ToArray();
+            var (controller, parser) = Attached(Script((StandIn, new uint[] { 0x13, 30 }, code)));
+            Add(parser, StandIn, EntityType.Npc);
+            parser.Progression.StartEvent(StandIn, 0x60, 0, 155, 0);
+            for (int i = 0; i < 3; i++) controller.Tick(Frame);
+
+            var jourdenaux = Add(parser, Jourdenaux, EntityType.Npc);
+            controller.Tick(Frame);
+            Assert.True(controller.IsActive);
+            Assert.True(jourdenaux.IsEventHidden);
+        }
+
+        [Fact]
+        public void Controller_ModeMaskDrop_LeavesAnOutsiderTheScriptHidItself()
+        {
+            // 38 0x13 ; wait 5 ; 4E 01 Jourdenaux (the script hides him itself) ; 38 0x03 ; wait 5 ; 00
+            var code = new byte[] { 0x38 }.Concat(Ref(0)).Concat(new byte[] { 0x1C }).Concat(Ref(2))
+                .Concat(new byte[] { 0x4E, 0x01 }).Concat(BitConverter.GetBytes(Jourdenaux))
+                .Concat(new byte[] { 0x38 }).Concat(Ref(1)).Concat(new byte[] { 0x1C }).Concat(Ref(2)).Concat(new byte[] { 0x00 }).ToArray();
+            var (controller, parser) = Attached(Script((StandIn, new uint[] { 0x13, 0x03, 5 }, code)));
+            Add(parser, StandIn, EntityType.Npc);
+            var jourdenaux = Add(parser, Jourdenaux, EntityType.Npc);
+
+            parser.Progression.StartEvent(StandIn, 0x60, 0, 155, 0);
+            for (int i = 0; i < 10; i++) controller.Tick(Frame);
+            Assert.True(controller.IsActive);
+            Assert.True(jourdenaux.IsEventHidden); // 0x03 drops NO_NPCS, but the script's own hide stands
+        }
+
+        [Fact]
+        public void Controller_ModeMaskChange_LeavesAnOutsiderTheScriptShowed()
+        {
+            // 38 0x13 ; wait 5 ; 4E 00 Jourdenaux (the script shows him) ; 38 0x10 (drops NO_PCS, keeps NO_NPCS) ; wait 5 ; 00
+            var code = new byte[] { 0x38 }.Concat(Ref(0)).Concat(new byte[] { 0x1C }).Concat(Ref(2))
+                .Concat(new byte[] { 0x4E, 0x00 }).Concat(BitConverter.GetBytes(Jourdenaux))
+                .Concat(new byte[] { 0x38 }).Concat(Ref(1)).Concat(new byte[] { 0x1C }).Concat(Ref(2)).Concat(new byte[] { 0x00 }).ToArray();
+            var (controller, parser) = Attached(Script((StandIn, new uint[] { 0x13, 0x10, 5 }, code)));
+            Add(parser, StandIn, EntityType.Npc);
+            var jourdenaux = Add(parser, Jourdenaux, EntityType.Npc);
+
+            parser.Progression.StartEvent(StandIn, 0x60, 0, 155, 0);
+            controller.Tick(Frame);
+            Assert.True(jourdenaux.IsEventHidden);
+            for (int i = 0; i < 9; i++) controller.Tick(Frame);
+            Assert.True(controller.IsActive);
+            Assert.False(jourdenaux.IsEventHidden);
         }
     }
 }

@@ -281,6 +281,12 @@ namespace Gordian.Engine.Events
         private readonly HashSet<uint> _flagHidden = new();
 
         /// <summary>
+        /// The entities the script itself hid or showed (0x22 / 0x4E / 0x90): a later 0x38 leaves them as the script set
+        /// them.
+        /// </summary>
+        private readonly HashSet<uint> _scriptHides = new();
+
+        /// <summary>
         /// The running event's camera shots and screen fades (#165), which the viewport follows; reset when the event
         /// ends.
         /// </summary>
@@ -653,9 +659,10 @@ namespace Gordian.Engine.Events
         }
 
         /// <summary>
-        /// Sorts the entities not seen yet since the event started: one taking part is marked as such and gets the pose
-        /// and hide flag its script gave it before it arrived (a zone-in intro's NPCs arrive seconds after its start);
-        /// any other is hidden when the cutscene flags say so (NO_PCS / NO_NPCS). Returns how many it hid.
+        /// Sorts the entities not seen yet since the event started: one taking part is marked as such and gets the pose,
+        /// hide flag, look and size its script gave it before it arrived (a zone-in intro's NPCs arrive seconds after its
+        /// start); any other is hidden when the server's cutscene flags or the script's 0x38 mask say so (NO_PCS /
+        /// NO_NPCS, <see cref="HidingFlags"/>). Returns how many it hid.
         /// </summary>
         private int SortArrivals(EventScene scene)
         {
@@ -743,7 +750,7 @@ namespace Gordian.Engine.Events
             int hidden = 0, shown = 0;
             foreach (var entity in world.GetAllEntities())
             {
-                if (entity.ServerId == self || scene.FindActor(entity.ServerId) != null) continue;
+                if (entity.ServerId == self || scene.FindActor(entity.ServerId) != null || _scriptHides.Contains(entity.ServerId)) continue;
                 _sorted.Add(entity.ServerId);
                 bool hides = IsHiddenBy(entity, flags);
                 if (hides && !_flagHidden.Contains(entity.ServerId))
@@ -790,6 +797,7 @@ namespace Gordian.Engine.Events
             _pendingModelSize.Clear();
             _sorted.Clear();
             _flagHidden.Clear();
+            _scriptHides.Clear();
             _flags = 0;
             _modeFlags = 0;
             UnlockEnvironment();
@@ -1859,7 +1867,9 @@ namespace Gordian.Engine.Events
                 return;
             }
             entity.IsEventHidden = hidden;
-            _flagHidden.Remove(serverId); // the script's word, not the flags', from here
+            // The script's word, not the flags', from here.
+            _flagHidden.Remove(serverId);
+            _scriptHides.Add(serverId);
             _staged.Add(serverId);
             if (serverId == (_player?.ServerId ?? 0)) _playerStageHidden = false; // the script decides from here
             GordianLog.Debug(LogCategories.Event, $"Event {(hidden ? "hides" : "shows")} 0x{serverId:X8} ({entity.Name}).");

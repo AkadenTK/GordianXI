@@ -34,12 +34,6 @@ namespace Gordian.Engine.Events
         {
             ArgumentNullException.ThrowIfNull(look);
             var next = look.Copy();
-            if (next.GrapIdTable.Length < SlotCount)
-            {
-                var grown = new ushort[SlotCount];
-                next.GrapIdTable.CopyTo(grown, 0);
-                next.GrapIdTable = grown;
-            }
             var grap = next.GrapIdTable;
             if (Race is int race)
             {
