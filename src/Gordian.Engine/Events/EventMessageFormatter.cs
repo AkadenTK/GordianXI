@@ -88,8 +88,9 @@ namespace Gordian.Engine.Events
         /// </summary>
         public static bool? SexOf(Gordian.Core.World.WorldEntity? entity)
         {
-            if (entity == null || entity.Appearance.ModelId != 0) return null;
-            return ((entity.Appearance.FaceModel >> 8) & 0xFF) switch
+            var appearance = entity?.DrawnAppearance;
+            if (appearance == null || appearance.ModelId != 0) return null;
+            return ((appearance.FaceModel >> 8) & 0xFF) switch
             {
                 1 or 3 or 5 or 8 => false,
                 2 or 4 or 6 or 7 => true,

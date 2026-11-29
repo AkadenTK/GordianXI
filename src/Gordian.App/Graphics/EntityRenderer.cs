@@ -1287,13 +1287,14 @@ namespace Gordian.App.Graphics
         private static bool HasOwnModelReference(WorldEntity entity)
         {
             if (entity.Type is EntityType.Door or EntityType.Elevator or EntityType.Ship) return false;
-            if (entity.Appearance.ModelId != 0)
+            var appearance = entity.DrawnAppearance;
+            if (appearance.ModelId != 0)
             {
                 // An unregistered model id (3193-3499) draws nothing, not a placeholder.
-                return Gordian.Core.Resources.Tables.CharacterEquipmentResolver.GetMonsterFileId(entity.Appearance.ModelId)
+                return Gordian.Core.Resources.Tables.CharacterEquipmentResolver.GetMonsterFileId(appearance.ModelId)
                     != Gordian.Core.Resources.Tables.CharacterEquipmentResolver.NoModelFileId;
             }
-            return entity.Appearance.GrapIdTable is { Length: > 0 };
+            return appearance.GrapIdTable is { Length: > 0 };
         }
 
         private void BuildFallbackProxies()

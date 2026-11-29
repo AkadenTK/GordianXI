@@ -4,7 +4,8 @@ using Gordian.Core.Resources.Models;
 namespace Gordian.Core.World
 {
     /// <summary>
-    /// The scale a character is drawn at, which its bump radius scales with too (#470): a player's build
+    /// The scale a character is drawn at, which its bump radius scales with too (#470): the model size a running event
+    /// set (<see cref="WorldEntity.EventModelScale"/>, #704) when it set one, else a player's build
     /// (<see cref="PlayerSizeScale"/>), a fixed model's <c>info</c> scale for its GraphSize (<see cref="EntityModel.SizeScaleFor"/>,
     /// #82 round 5), 1 for an NPC drawn from a race model or a model not built yet. The renderer and
     /// <see cref="Collision.EntityBumpCollision"/> both read it here, so a change to the rule (such as reading the race
@@ -15,7 +16,8 @@ namespace Gordian.Core.World
     {
         /// <summary>The scale <paramref name="entity"/> is drawn at with <paramref name="model"/>, or without one when null.</summary>
         public static float Of(WorldEntity entity, EntityModel? model) =>
-            entity.Type == EntityType.Player ? PlayerSizeScale.For(entity.GraphSize)
+            entity.EventModelScale > 0 ? entity.EventModelScale
+            : entity.Type == EntityType.Player ? PlayerSizeScale.For(entity.GraphSize)
             : model is { IsCharacter: false } fixedModel ? fixedModel.SizeScaleFor(entity.GraphSize)
             : 1f;
     }
