@@ -17,7 +17,7 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void RequestEntityModel_FollowsTheEventLook_AndReturnsToTheServersModel()
         {
-            var rm = new ResourceManager(Path.Combine(Path.GetTempPath(), "gordian-no-game-" + Guid.NewGuid().ToString("N")));
+            using var rm = new ResourceManager(Path.Combine(Path.GetTempPath(), "gordian-no-game-" + Guid.NewGuid().ToString("N")));
             var npc = new WorldEntity(0x010F7060, 0x60, EntityType.Npc);
             npc.Appearance.CopyFrom(new ushort[] { 0x0100, 0x1000, 0x2000, 0x3000, 0x4000, 0x5000, 0x6000, 0x7000, 0x8000 });
             var serverModel = new EntityModel();
