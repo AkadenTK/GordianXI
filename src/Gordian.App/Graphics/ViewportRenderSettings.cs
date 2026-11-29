@@ -103,7 +103,10 @@ namespace Gordian.App.Graphics
             set => s_entityPartBudgetMb = Math.Clamp(value, 0, 65536);
         }
 
-        /// <summary>Whether the focused viewport window presents on the vertical blank (background ones never do).</summary>
+        /// <summary>
+        /// Whether the focused viewport window presents on the vertical blank (background ones never do). On Wayland it is
+        /// paced by its frame callbacks instead (#702, <see cref="ViewportRenderPolicy.OnWayland"/>).
+        /// </summary>
         public static bool VsyncEnabled
         {
             get => s_vsync;
