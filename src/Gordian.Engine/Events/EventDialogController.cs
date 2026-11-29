@@ -705,11 +705,7 @@ namespace Gordian.Engine.Events
                     {
                         foreach (var change in changes) Dress(entity, change);
                     }
-                    if (_pendingModelSize.Remove(entity.ServerId, out int size))
-                    {
-                        entity.EventModelScale = size * 0.01f;
-                        _staged.Add(entity.ServerId);
-                    }
+                    if (_pendingModelSize.Remove(entity.ServerId, out int size)) Resize(entity, size);
                     continue;
                 }
                 if (!IsHiddenBy(entity, HidingFlags)) continue;
@@ -765,6 +761,14 @@ namespace Gordian.Engine.Events
                 }
             }
             GordianLog.Info(LogCategories.Event, $"Event mode 0x{scene.EventModeLocal:X4} (flags 0x{(uint)flags:X}): {hidden} entities outside the event hidden, {shown} shown.");
+        }
+
+        /// <summary>Gives an entity the 0xB6 sub 0x0F model size for the event, in hundredths (<see cref="WorldEntity.EventModelScale"/>).</summary>
+        private void Resize(WorldEntity entity, int percent)
+        {
+            entity.EventModelScale = percent * 0.01f;
+            _staged.Add(entity.ServerId);
+            GordianLog.Debug(LogCategories.Event, $"Event size of 0x{entity.ServerId:X8} ({entity.Name}): {percent}%.");
         }
 
         /// <summary>Puts a 0xB6 look change on an entity for the event (<see cref="WorldEntity.EventAppearance"/>).</summary>
@@ -1854,8 +1858,7 @@ namespace Gordian.Engine.Events
                 _pendingModelSize[serverId] = percent;
                 return;
             }
-            entity.EventModelScale = percent * 0.01f;
-            _staged.Add(serverId);
+            Resize(entity, percent);
         }
 
         void IEventVmHost.SetEntityHidden(uint serverId, bool hidden)

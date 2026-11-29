@@ -709,8 +709,9 @@ namespace Gordian.App.Graphics
                                   ReferenceEquals(gpuModel, _fallbackNpcProxy) ||
                                   ReferenceEquals(gpuModel, _fallbackMonsterProxy);
                 var rotMatrix = isFallback ? Matrix4x4.Identity : EntityRotMatrix;
-                // The scale the character is drawn at (EntityDrawScale): a player's build, already in sizeScale, or a fixed model's
-                // info scale for its size class (#82 round 5: Fenrir at 0.75, Garuda at 0.9; EntityModel.SizeScaleFor).
+                // The scale the character is drawn at (EntityDrawScale): a running event's model size (0xB6 sub 0x0F, #704), a
+                // player's build (both already in sizeScale), or a fixed model's info scale for its size class (#82 round 5:
+                // Fenrir at 0.75, Garuda at 0.9; EntityModel.SizeScaleFor).
                 float drawScale = isFallback ? 1f : EntityDrawScale.Of(entity, entityModel);
                 if (entity.Type != EntityType.Player && drawScale != 1f)
                 {

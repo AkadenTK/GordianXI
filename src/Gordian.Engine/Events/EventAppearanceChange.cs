@@ -27,8 +27,11 @@ namespace Gordian.Engine.Events
         /// for Jourdenaux himself, #704). Retail's hair field is the model id of an entity drawn from a fixed model (the
         /// 0x00E look holds the model id where a race look holds face and race; the census values of sub 0x00 on fixed-model
         /// NPCs, such as 2959, are model ids), so on such an entity it sets <see cref="EntityAppearance.ModelId"/>, and on a
-        /// race look the face. Race 0 is drawn as the Hume male, as a gear look with race 0 is
-        /// (<see cref="S2C_0x00E_CharNpc.GearLookDefaultRace"/>, #426; inferred for 0xB6).
+        /// race look the face. A change that gives a race (sub 0x01, 0x0B) makes the entity a race look, so a fixed model is
+        /// dropped and the hair field is its face (*inference*: XiEvents shows retail writing the race and look fields and
+        /// leaving the entity's type, and no retail capture shows a fixed-model entity given one). Race 0 is drawn as the
+        /// Hume male, as a gear look with race 0 is (<see cref="S2C_0x00E_CharNpc.GearLookDefaultRace"/>, #426; inferred
+        /// for 0xB6).
         /// </summary>
         public EntityAppearance ApplyTo(EntityAppearance look)
         {
@@ -39,6 +42,7 @@ namespace Gordian.Engine.Events
             {
                 int drawn = race == 0 ? S2C_0x00E_CharNpc.GearLookDefaultRace : race & 0xFF;
                 grap[0] = (ushort)((drawn << 8) | (grap[0] & 0xFF));
+                next.ModelId = 0;
             }
             for (int i = 0; i < Values.Length; i++)
             {

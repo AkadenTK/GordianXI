@@ -130,6 +130,15 @@ namespace Gordian.Engine.Tests.Events
             Assert.Equal(0x0104, look.FaceModel);
         }
 
+        [Fact]
+        public void ApplyTo_ARaceMakesAFixedModelARaceLook()
+        {
+            var dressed = new EventAppearanceChange(3, 0, new[] { 15, 0, 0, 8, 0, 8, 0, 0 }).ApplyTo(new EntityAppearance { ModelId = 326 });
+            Assert.Equal(0u, dressed.ModelId);
+            Assert.Equal(0x030F, dressed.FaceModel);
+            Assert.Equal(0x3008, dressed.Hands);
+        }
+
         // ---- the dialog controller ----
 
         /// <summary>An event DAT of blocks that each carry event 155 at offset 0.</summary>
