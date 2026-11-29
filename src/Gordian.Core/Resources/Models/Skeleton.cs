@@ -2,7 +2,6 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
-using System.Threading;
 using Gordian.Core.Resources.Graphics;
 
 namespace Gordian.Core.Resources.Models
@@ -44,6 +43,7 @@ namespace Gordian.Core.Resources.Models
         {
             Joints = joints ?? Array.Empty<SkeletonJoint>();
             References = references ?? Array.Empty<JointReference>();
+            BodyReach = ComputeBodyReach(this);
         }
 
         public int Count => Joints.Count;
@@ -57,29 +57,20 @@ namespace Gordian.Core.Resources.Models
         /// </summary>
         public const int BodyReferenceIndex = 44;
 
-        private float _bodyReach = float.NaN;
-
         /// <summary>
         /// How far reference <see cref="BodyReferenceIndex"/> lies from the model origin across the ground (X and Z, yalms)
         /// in bind pose, joint translations and rotations included (#470): Fafnir 4.0, Behemoth 6.028 (joint 0 at z -1.028),
-        /// Adamantoise 4.2, Hume 0.4, Elvaan male 0.399, Ultima 0. Null when the skeleton has no such reference. Worked out on
-        /// first use and kept.
+        /// Adamantoise 4.2, Hume 0.4, Elvaan male 0.399, Ultima 0. Null when the skeleton has no such reference.
         /// </summary>
-        public float? BodyReach
+        public float? BodyReach { get; }
+
+        /// <summary>The bind-pose reach of reference <see cref="BodyReferenceIndex"/>, or null without one.</summary>
+        private static float? ComputeBodyReach(Skeleton skeleton)
         {
-            get
-            {
-                if (References.Count <= BodyReferenceIndex || Joints.Count == 0) return null;
-                float reach = Volatile.Read(ref _bodyReach);
-                if (float.IsNaN(reach))
-                {
-                    var pose = SkeletonPoseEvaluator.ComputeBindPose(this);
-                    var point = ResolveJointReference(this, pose.Translations, pose.Rotations, pose.Scales, BodyReferenceIndex);
-                    reach = MathF.Sqrt((point.X * point.X) + (point.Z * point.Z));
-                    Volatile.Write(ref _bodyReach, reach);
-                }
-                return reach;
-            }
+            if (skeleton.References.Count <= BodyReferenceIndex || skeleton.Joints.Count == 0) return null;
+            var pose = SkeletonPoseEvaluator.ComputeBindPose(skeleton);
+            var point = ResolveJointReference(skeleton, pose.Translations, pose.Rotations, pose.Scales, BodyReferenceIndex);
+            return MathF.Sqrt((point.X * point.X) + (point.Z * point.Z));
         }
 
         /// <summary>

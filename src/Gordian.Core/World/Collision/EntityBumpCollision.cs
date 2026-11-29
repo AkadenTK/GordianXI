@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using Gordian.Core.Diagnostics;
 using Gordian.Core.Resources.Models;
 
 namespace Gordian.Core.World.Collision
@@ -98,11 +99,20 @@ namespace Gordian.Core.World.Collision
         public static float RadiusOf(WorldEntity entity)
         {
             ArgumentNullException.ThrowIfNull(entity);
+            return Measure(entity).Radius;
+        }
+
+        /// <summary>
+        /// The body radius of <paramref name="entity"/> and where it came from: its model's reach, the size-class fallback
+        /// or a Hume's (the contact log names it, so a wrong stop in game tells a fallback from a wrong rule).
+        /// </summary>
+        private static (float Radius, string Source) Measure(WorldEntity entity)
+        {
             var model = entity.DrawnModel;
             bool fixedModel = model != null ? !model.IsCharacter : entity.Appearance.ModelId > 0;
             float scale = EntityDrawScale.Of(entity, model);
-            if (model?.Skeleton?.BodyReach is float reach) return RadiusOf(reach, scale);
-            return fixedModel ? UnloadedModelRadius(entity.GraphSize) : UnloadedCharacterRadius * scale;
+            if (model?.Skeleton?.BodyReach is float reach) return (RadiusOf(reach, scale), "reach");
+            return fixedModel ? (UnloadedModelRadius(entity.GraphSize), "size class") : (UnloadedCharacterRadius * scale, "Hume");
         }
 
         /// <summary>
@@ -140,6 +150,10 @@ namespace Gordian.Core.World.Collision
             {
                 _pressingId = blocker.ServerId;
                 _pressSeconds = 0.0f;
+                var (theirs, theirSource) = Measure(blocker);
+                var (own, ownSource) = Measure(self);
+                GordianLog.Debug(LogCategories.Collision,
+                    $"Bump: stopped by 0x{blocker.ServerId:X8} at {DistanceXZ(from, blocker.Position):F3} (its radius {theirs:F3} by {theirSource}, own {own:F3} by {ownSource}).");
             }
             _pressSeconds += deltaSeconds;
             _sincePress = 0.0f;
