@@ -13,9 +13,11 @@ namespace Gordian.Engine.Animation
     /// San d'Oria intro shows (Ceraule's head turns to the player as they walk up, 2026-10-01). The head is the joint of
     /// skeleton reference 5: on every race skeleton and the fixed NPC models checked (Curilla 69, Trion 64) it is the joint
     /// the face mesh is bound to (Hume male 52, Hume female 30, Elvaan male 30, Elvaan female 57, Tarutaru 7, Mithra and
-    /// Galka 40), with reference 3 the neck below it. The head also tilts toward the target's head: the maintainer's retail
-    /// recording of the Windurst Waters intro as a Galka shows Ajido-Marujido and Apururu looking up at the player
-    /// (2026-10-02). A target outside about 45 degrees of the body's heading is not followed (#402, maintainer's estimate).
+    /// Galka 40), with reference 3 the neck below it. The head turns and tilts toward a point on the target's skeleton: the
+    /// reference the look's speech frame names (<see cref="LookReference"/>, #555), by default the one in front of its face.
+    /// The maintainer's retail recording of the Windurst Waters intro as a Galka shows Ajido-Marujido and Apururu looking up
+    /// at the player (2026-10-02). A target outside about 45 degrees of the body's heading is not followed (#402,
+    /// maintainer's estimate).
     /// How fast retail turns and tilts the head is not measured. 0x79 sub 2 holds the head on a
     /// fixed axis instead (<see cref="AxisAngles"/>, #188).
     /// </summary>
@@ -31,7 +33,7 @@ namespace Gordian.Engine.Animation
         public const float MaxYaw = MathF.PI / 4f;
 
         /// <summary>
-        /// The largest tilt of the head up or down toward the target's head (40 degrees; not measured). 45 degrees looked
+        /// The largest tilt of the head up or down toward the point looked at (40 degrees; not measured). 45 degrees looked
         /// a little unnatural at its highest in the in-game test (#402, round 1, 2026-10-21: a Tarutaru NPC looking up at a
         /// Galka), so it is 5 degrees lower. The maintainer's
         /// retail recording of the Windurst Waters intro as a Galka (2026-10-02, 2:04) shows Ajido-Marujido tilting his head
@@ -42,11 +44,72 @@ namespace Gordian.Engine.Animation
         /// <summary>How fast the head eases toward its angle (per second, exponential; the viewport's turn ease uses 8).</summary>
         public const float EaseRate = 8f;
 
+        /// <summary>
+        /// The skeleton reference of the target that a look aims at when the event names no other: lookatone's speech frame 6
+        /// (0x1E, 0x4A and 0x79 sub 0, XiEvents), also used for the server's face target. On the race skeletons it hangs just
+        /// in front of the face (Hume male: head joint 52 plus (0.05, -0.12, 0), 1.66 yalms up; the same on Elvaan male).
+        /// </summary>
+        public const int DefaultLookReference = 6;
+
+        /// <summary>
+        /// The skeleton reference of <paramref name="target"/> that a look with speech frame <paramref name="speechFrame"/>
+        /// aims at (retail <c>NpcSpeechFrame</c>), or -1 when the target has neither that reference nor
+        /// <see cref="DefaultLookReference"/>. <b>Beyond XiEvents</b>, which only stores the value: in the retail client against
+        /// LandSandBoat, Rabao event 155 (NPC 0x010F7060 looking at a Hume male player; the value overwritten at the event's
+        /// menu close-up, 2026-11-28, #555) aims the head at the player's reference of that index: 6 the face, 12 / 2 a little
+        /// and 0.34 yalm above it (level, slightly up), 10 / 11 the hands, 8 a foot, 0 the root, 25 the ground 2 yalms in front
+        /// (steepest down), and the unused reference 60 the root as well. The script itself gives 6, then 10 for 61 frames,
+        /// then 6. A value past the skeleton's references (65535, i.e. -1, while the look is still set) broke the NPC's pose
+        /// in retail until the event ended; here it falls back to <see cref="DefaultLookReference"/>.
+        /// </summary>
+        public static int LookReference(Skeleton target, int speechFrame)
+        {
+            if (IsReference(target, speechFrame)) return speechFrame;
+            return IsReference(target, DefaultLookReference) ? DefaultLookReference : -1;
+        }
+
+        /// <summary>Whether <paramref name="skeleton"/> has reference <paramref name="reference"/> on one of its joints.</summary>
+        private static bool IsReference(Skeleton skeleton, int reference) =>
+            reference >= 0 && reference < skeleton.References.Count && skeleton.References[reference].Index < skeleton.Count;
+
         /// <summary>The head joint of a skeleton, or -1 when it has no head reference.</summary>
         public static int HeadJoint(Skeleton skeleton) =>
-            skeleton.References.Count > HeadReference && skeleton.References[HeadReference].Index < skeleton.Count
-                ? skeleton.References[HeadReference].Index
-                : -1;
+            IsReference(skeleton, HeadReference) ? skeleton.References[HeadReference].Index : -1;
+
+        /// <summary>
+        /// The point (model space) a look with speech frame <paramref name="speechFrame"/> aims at on a target posed as
+        /// <paramref name="pose"/>: its reference <see cref="LookReference"/> names, or null when it has none. Looking at itself
+        /// (<paramref name="self"/>), a point on its own head (6 in front of the face, 2 or 12 above it) is null too, and the
+        /// head stays ahead: aimed from the head joint, such a point sits almost straight above or in front of it, and the
+        /// tilt would hold at <see cref="MaxPitch"/> for the whole look (#555 review). PROVISIONAL: the retail self-looks
+        /// checked all name a hand (10); what retail's head does for one on the head is not seen. A self-look at a hand is
+        /// followed like any look, so a hand hanging at the side (about 90 degrees off the facing) is past
+        /// <see cref="MaxYaw"/> and the head stays ahead until the motion brings the hand forward (also provisional: retail's
+        /// camera does not show the player during Northern San d'Oria event 37's self-look).
+        /// </summary>
+        public static Vector3? LookPoint(Skeleton skeleton, in SkeletonPoseEvaluator.EvaluatedPose pose, int speechFrame, bool self = false)
+        {
+            int reference = LookReference(skeleton, speechFrame);
+            if (reference < 0) return null;
+            int head = HeadJoint(skeleton);
+            if (self && head >= 0 && IsBelow(skeleton, skeleton.References[reference].Index, head)) return null;
+            return Skeleton.ResolveJointReference(skeleton, pose.Translations, pose.Rotations, pose.Scales, reference);
+        }
+
+        /// <summary>
+        /// The head's turn (x, radians in the heading convention of <see cref="Gordian.Core.World.WorldEntity.HeadingOf"/>) and
+        /// tilt (y, positive = up) for a head at <paramref name="head"/> looking at <paramref name="point"/>, both in display
+        /// space (Y up; display X is the server's -x, display Z its z), clamped as <see cref="TryTargetYaw"/> and
+        /// <see cref="TargetPitch"/> clamp them. False when the point is further round than <see cref="MaxYaw"/>.
+        /// </summary>
+        public static bool TryLookAngles(float heading, Vector3 head, Vector3 point, out Vector2 angles)
+        {
+            angles = Vector2.Zero;
+            if (!TryTargetYaw(heading, new Vector3(-head.X, -head.Y, head.Z), new Vector3(-point.X, -point.Y, point.Z), out float yaw)) return false;
+            float distance = new Vector2(point.X - head.X, point.Z - head.Z).Length();
+            angles = new Vector2(yaw, TargetPitch(head.Y, point.Y, distance));
+            return true;
+        }
 
         /// <summary>
         /// The head's turn (radians, in the heading convention of <see cref="Gordian.Core.World.WorldEntity.HeadingOf"/>) for an entity
@@ -68,7 +131,7 @@ namespace Gordian.Engine.Animation
         }
 
         /// <summary>
-        /// The head's tilt (radians, positive = up) for a head at height <paramref name="fromHeight"/> looking at a head at
+        /// The head's tilt (radians, positive = up) for a head at height <paramref name="fromHeight"/> looking at a point at
         /// <paramref name="toHeight"/> <paramref name="horizontalDistance"/> away, clamped to <see cref="MaxPitch"/>.
         /// </summary>
         public static float TargetPitch(float fromHeight, float toHeight, float horizontalDistance)

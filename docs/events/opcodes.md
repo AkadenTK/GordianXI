@@ -612,10 +612,11 @@ When a change makes an opcode run, update its row and detail section in the same
 
 | Sub | Bytes | Events | Meaning (XiEvents OpCodes/0x0079) | GordianXI |
 |---|---|---|---|---|
-| 0x00 | 10 | 3,860 | `actor target:u32`: lookatone with speech frame 6 | runs (`IEventVmHost.SetEntityLook`) |
-| 0x01 | 12 | 7 | `actor target:u32 frame:work`: lookatone with that speech frame | runs |
+| 0x00 | 10 | 3,860 | `actor target:u32`: lookatone with speech frame 6 | runs (`IEventVmHost.SetEntityLook`); the head aims at the target's reference 6 |
+| 0x01 | 12 | 7 | `actor target:u32 frame:work`: lookatone with that speech frame | runs; the head aims at the target's reference of that index ([#555](https://github.com/jimmy58663/GordianXI/issues/555)) |
 | 0x02 | 10 | 143 | `actor x:work y:work`: look mode 2 with a fixed look axis | runs, provisional (`SetEntityLookAxis`) |
 
+- **Beyond XiEvents:** the speech frame, which XiEvents only stores (`NpcSpeechFrame`), is the index of the target's skeleton reference the looker's head aims at; the mouth does not use it. Retail client against LandSandBoat, Rabao event 155 (NPC 0x010F7060 looking at a Hume male player), the value overwritten at the event's menu close-up (2026-11-28, [#555](https://github.com/jimmy58663/GordianXI/issues/555)): 6 aims at the point in front of the face, 10 / 11 at the hands, 8 at a foot, 0 at the root, 2 above the head, 25 at the ground in front; 65535 (-1) while the look is set broke the NPC's pose. Every retail sub 1 passes 10 (9 sites in 7 events); four of them are self-looks (the player at their own hand in Northern San d'Oria 37, Midras in Western Adoulin 5087), which GordianXI keeps.
 - Evidence: the head turns in-game (2026-10-01); the sub 2 axis is read as a turn and a tilt from a 2026-10-02 scan of zones 0-299 and the maintainer's Port Jeuno recording ([#188](https://github.com/jimmy58663/GordianXI/issues/188), [world/entities-and-animation.md](../world/entities-and-animation.md)).
 - An unknown sub has no length and retail does not advance on it. `EventVm` reports it through `OnSkippedOpcode` and ends the request at once ([#201](https://github.com/jimmy58663/GordianXI/issues/201)); before, it added 0 and spun until the 2,000,000-step guard ended the request.
 

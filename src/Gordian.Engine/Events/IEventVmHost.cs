@@ -326,8 +326,9 @@ namespace Gordian.Engine.Events
         }
 
         /// <summary>
-        /// Opcodes 0x1E / 0x4A / 0x79 (lookatone): an entity (server id; 0 = the local player) looks at another, with
-        /// retail's speech frame; <paramref name="targetServerId"/> <see cref="uint.MaxValue"/> ends the look (0x7B).
+        /// Opcodes 0x1E / 0x4A / 0x79 (lookatone): an entity (server id; 0 = the local player) looks at another or at itself,
+        /// with retail's speech frame (the target's skeleton reference to aim at, #555); <paramref name="targetServerId"/>
+        /// <see cref="uint.MaxValue"/> ends the look (0x7B).
         /// </summary>
         void SetEntityLook(uint serverId, uint targetServerId, int speechFrame)
         {
