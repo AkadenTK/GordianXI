@@ -83,9 +83,9 @@ namespace Gordian.App.Tests.Graphics
         }
 
         [Theory]
-        [InlineData(true, false, ViewportRenderMode.Full)]   // X11 / Windows: the control panel took the focus, full rate
+        [InlineData(true, false, ViewportRenderMode.Full)]
         [InlineData(true, true, ViewportRenderMode.Full)]
-        [InlineData(false, false, ViewportRenderMode.Full)]
+        [InlineData(false, false, ViewportRenderMode.Full)]  // X11 / Windows: the control panel took the focus, full rate
         [InlineData(false, true, ViewportRenderMode.Paced)]  // Wayland: paced by frame callbacks, not VSync (#694)
         public void RenderPolicy_InactiveFocusTarget_FullElsewhere_PacedOnWayland(bool isActive, bool onWayland, ViewportRenderMode expected)
         {

@@ -1791,8 +1791,8 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// The focused window presents on the vertical blank (when VSync is on); background windows never wait for it, so
-        /// they do not hold the shared device's lock through a blank.
+        /// The focused window presents on the vertical blank (when VSync is on); background windows and the paced Wayland
+        /// focus target (#694) never wait for it, so they do not hold the shared device's lock through a blank.
         /// </summary>
         private void UpdateSwapchainSync(ViewportRenderMode mode)
         {

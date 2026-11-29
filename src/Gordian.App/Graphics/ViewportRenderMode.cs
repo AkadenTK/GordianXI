@@ -6,7 +6,10 @@ namespace Gordian.App.Graphics
     /// <summary>How often a viewport window draws (#301).</summary>
     public enum ViewportRenderMode
     {
-        /// <summary>The focused viewport window (or the one focused last while another program has the focus): every frame.</summary>
+        /// <summary>
+        /// The focused viewport window (or the one focused last while another program has the focus; on Wayland only while
+        /// its window is active, see <see cref="Paced"/>): every frame.
+        /// </summary>
         Full,
 
         /// <summary>
