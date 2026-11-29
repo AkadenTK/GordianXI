@@ -778,7 +778,7 @@ namespace Gordian.App.Graphics
             _benchmark = IsThumbnail ? null : FrameBenchmark.FromEnvironment(presentation);
             // One swapchain per window on the process's shared device (#300); the first window creates the device. It
             // starts as a full-rate window's would (a Wayland one without VSync, #702), and the render loop changes it.
-            bool vsync = ViewportRenderPolicy.PresentsOnVerticalBlank(ViewportRenderMode.Full, ViewportRenderSettings.VsyncEnabled, OnWaylandSurface);
+            bool vsync = ViewportRenderPolicy.PresentsOnVerticalBlank(ViewportRenderMode.Full, ViewportRenderSettings.VsyncEnabled, _presentsToWayland);
             _deviceManager = new VeldridDeviceManager();
             _deviceManager.InitializeShared(
                 source,
@@ -1836,7 +1836,7 @@ namespace Gordian.App.Graphics
         /// </summary>
         private void UpdateSwapchainSync(ViewportRenderMode mode)
         {
-            bool vsync = ViewportRenderPolicy.PresentsOnVerticalBlank(mode, ViewportRenderSettings.VsyncEnabled, OnWaylandSurface);
+            bool vsync = ViewportRenderPolicy.PresentsOnVerticalBlank(mode, ViewportRenderSettings.VsyncEnabled, _presentsToWayland);
             if (vsync == _swapchainVsync) return;
             _swapchainVsync = vsync;
             lock (_renderLock)

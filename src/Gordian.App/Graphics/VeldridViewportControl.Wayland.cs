@@ -48,6 +48,12 @@ namespace Gordian.App.Graphics
         // Render thread only: whether the last frame found the compositor not drawing the sub-surface, for the log.
         private bool _waylandNotDrawn;
 
+        // Whether this viewport's swapchain presents to a Wayland sub-surface, so it never presents on the vertical blank
+        // (#702, ViewportRenderPolicy.PresentsOnVerticalBlank). Set on the UI thread before the swapchain is created and
+        // never cleared: unlike _waylandFrames, which UnhookWayland clears before the render loop is cancelled, it still
+        // holds for a frame the loop draws during teardown, so that frame cannot rebuild the swapchain to FIFO.
+        private bool _presentsToWayland;
+
         protected override void OnLoaded(RoutedEventArgs e)
         {
             base.OnLoaded(e);
@@ -92,6 +98,7 @@ namespace Gordian.App.Graphics
                 GordianLog.Info(LogCategories.Graphics,
                     $"Wayland viewport: presenting to a subsurface (scale {scale:0.##}).");
                 (uint pixelW, uint pixelH) = PixelSize(Bounds.Size);
+                _presentsToWayland = true;
                 InitializeViewport(SwapchainSource.CreateWayland(display.Handle, _waylandSurface.Surface!.Handle), pixelW, pixelH, "wayland");
             }
             catch (Exception ex)
@@ -203,12 +210,6 @@ namespace Gordian.App.Graphics
             return ViewportRenderPolicy.OnWayland(mode, shown: !notDrawn, ViewportRenderSettings.VsyncEnabled);
         }
 
-        /// <summary>
-        /// Whether this viewport presents to a Wayland sub-surface, whose frames are paced by frame callbacks and whose
-        /// swapchain never presents on the vertical blank (#702, <see cref="ViewportRenderPolicy.PresentsOnVerticalBlank"/>).
-        /// Set before the swapchain is created.
-        /// </summary>
-        private bool OnWaylandSurface => OperatingSystem.IsLinux() && _waylandFrames != null;
 
         /// <summary>
         /// Paces a <see cref="ViewportRenderMode.Paced"/> frame (#694): waits until the compositor answers the frame's
