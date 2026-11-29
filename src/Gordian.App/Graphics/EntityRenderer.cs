@@ -95,11 +95,12 @@ namespace Gordian.App.Graphics
         private GpuEntityModel? _fallbackPlayerProxy;
 
         /// <summary>
-        /// Set while the zoning screen is not clear (#36). Leaves out the placeholder models of entities whose model has not
-        /// loaded, so the player never shows as the placeholder before its look arrives, and shows the models first drawn
-        /// meanwhile without a fade-in (#575): the zone's entities are there when the screen clears.
+        /// How far the zoning screen covers the view (0 clear, 1 black; #36). While it is not clear, the placeholder models of
+        /// entities whose model has not loaded are left out, so the player never shows as the placeholder before its look
+        /// arrives. While it is black, models first drawn are shown without a fade-in (#575): the zone's entities are there
+        /// when it lifts. One first drawn while it lifts fades in, as it would on a clear screen.
         /// </summary>
-        public bool UnderLoadingScreen { get; set; }
+        public float LoadingScreenOpacity { get; set; }
 
         // Each entity's fade-in when a model is first drawn for it (#575), and a request to show the next frame's entities
         // without one (a character switch).
@@ -506,7 +507,7 @@ namespace Gordian.App.Graphics
             LocalPlayerServerId = localPlayerServerId;
             // Fade-ins (#575) run on wall time, so an entity off screen for part of its fade comes back further in.
             double now = ActorColorTrack.Now;
-            bool showWithoutFadeIn = Interlocked.Exchange(ref _showNextWithoutFadeIn, 0) != 0 || !fadeIn || UnderLoadingScreen;
+            bool showWithoutFadeIn = Interlocked.Exchange(ref _showNextWithoutFadeIn, 0) != 0 || !fadeIn || LoadingScreenOpacity >= 1f;
             _fadeIn.Retain(entities);
 
             if (resourceManager != null && resourceManager.CacheGeneration != _shared.EntityModelGeneration)
@@ -725,7 +726,7 @@ namespace Gordian.App.Graphics
                     }
 
                     // A model that failed to load while the loading screen is fading is drawn as nothing, not the placeholder.
-                    if (UnderLoadingScreen) continue;
+                    if (LoadingScreenOpacity > 0f) continue;
                     gpuModel = entity.Type switch
                     {
                         EntityType.Player => _fallbackPlayerProxy,

@@ -1309,10 +1309,10 @@ namespace Gordian.App.Graphics
                             // No input moves the player while the screen is black for a zone change (#350, as retail).
                             if (_activeSession?.Locomotion is { } blockedLocomotion) blockedLocomotion.InputBlocked = _loadingScreen.IsLoading && _loadingScreen.Opacity >= 1f;
                             // Never the placeholder model while the screen is not fully clear (it showed during the fade), and no fade-in
-                                // for what is there when it clears (#575).
+                                // for what is drawn while it is black (#575).
                             if (_renderer.EntityRenderer is { } fadeEntities)
                             {
-                                fadeEntities.UnderLoadingScreen = StockUi.LoadingOpacity > 0f;
+                                fadeEntities.LoadingScreenOpacity = StockUi.LoadingOpacity;
                                 // First person looks out of the character's eyes, so its own body is not drawn (#305), except
                                 // while an event's camera holds the view.
                                 fadeEntities.HideLocalPlayer = (Camera.Mode == CameraMode.FirstPerson
