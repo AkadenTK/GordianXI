@@ -27,15 +27,13 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// The mode of a window: paused while minimised or not shown, full for the focus target (the focused viewport
-        /// window, or the one focused last while no viewport has the focus), background otherwise.
-        /// <paramref name="reportsMinimized"/> is false on Wayland, where a minimised window cannot be told from an
-        /// inactive one: there an inactive focus target draws in the background (#687), since a VSync present to a
-        /// minimised surface waits for frame callbacks the compositor does not send.
+        /// window, or the one focused last while no viewport has the focus), background otherwise. Wayland reports no
+        /// minimised state, so there the viewport finds a minimised focus target from its frame callbacks and draws it
+        /// at the background rate (#694, <c>VeldridViewportControl.WaylandRenderMode</c>).
         /// </summary>
-        public static ViewportRenderMode Resolve(bool minimized, bool shown, bool isFocusTarget, bool isActive,
-            bool reportsMinimized) =>
+        public static ViewportRenderMode Resolve(bool minimized, bool shown, bool isFocusTarget) =>
             minimized || !shown ? ViewportRenderMode.Paused
-            : isFocusTarget && (isActive || reportsMinimized) ? ViewportRenderMode.Full
+            : isFocusTarget ? ViewportRenderMode.Full
             : ViewportRenderMode.Background;
 
         /// <summary>The time between the starts of two frames at <paramref name="framesPerSecond"/>.</summary>

@@ -1072,6 +1072,8 @@ namespace Gordian.App.Graphics
                 if (!IsThumbnail) PreloadSessionZones();
                 if (mode == ViewportRenderMode.Paused)
                 {
+                    // No presents carry a frame callback while paused, so an outstanding one says nothing (#694).
+                    if (OperatingSystem.IsLinux()) _waylandFrames?.Reset();
                     TickWhilePaused(deltaSeconds);
                     if ((currentTicks - fpsLastTicks) >= Stopwatch.Frequency)
                     {
@@ -1313,7 +1315,7 @@ namespace Gordian.App.Graphics
                             _screenshot.CaptureIfDue(_deviceManager.Device!, _deviceManager.Framebuffer!, uiDrawn: true);
 
                             // Final composite present
-                            _deviceManager.Present();
+                            PresentFrame();
                         }
                         catch (Exception ex)
                         {
@@ -1756,12 +1758,13 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// <see cref="RenderMode"/>, paused while a background window is fully covered (checked twice a second) and while
-        /// the Wayland sub-surface is unmapped (#687).
+        /// the Wayland sub-surface is unmapped (#687), and at the background rate while the Wayland compositor is not
+        /// drawing a focus target (#694).
         /// </summary>
         private ViewportRenderMode EffectiveRenderMode()
         {
             if (_waylandUnmapped) return ViewportRenderMode.Paused;
-            var mode = _renderMode;
+            var mode = WaylandRenderMode(_renderMode);
             if (mode != ViewportRenderMode.Background || !OperatingSystem.IsWindows())
             {
                 _surfaceCovered = false;
@@ -1775,6 +1778,16 @@ namespace Gordian.App.Graphics
                 _surfaceCovered = covered;
             }
             return _surfaceCovered ? ViewportRenderMode.Paused : mode;
+        }
+
+        /// <summary>
+        /// Presents the frame (under the render lock). On Wayland it first asks for a frame callback, which the present's
+        /// commit carries (#694; see <see cref="WaylandRenderMode"/>).
+        /// </summary>
+        private void PresentFrame()
+        {
+            if (OperatingSystem.IsLinux()) _waylandFrames?.BeforePresent();
+            _deviceManager.Present();
         }
 
         /// <summary>
@@ -1974,7 +1987,7 @@ namespace Gordian.App.Graphics
                     _blackCommands.ClearColorTarget(0, RgbaFloat.Black);
                     _blackCommands.End();
                     gd.SubmitCommands(_blackCommands);
-                    _deviceManager.Present();
+                    PresentFrame();
                 }
                 catch (Exception ex)
                 {
@@ -2028,7 +2041,7 @@ namespace Gordian.App.Graphics
                     RenderTier3_ImGuiOverlays();
                     EndPerformancePass(ViewportPass.Overlay);
                     EndPerformanceFrame();
-                    _deviceManager.Present();
+                    PresentFrame();
                 }
                 catch (Exception ex)
                 {

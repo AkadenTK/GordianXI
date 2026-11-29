@@ -38,6 +38,13 @@ namespace Gordian.App.Graphics
         // waits for frame callbacks the compositor never sends (about 34 ms each on NVIDIA; a driver may wait longer).
         private volatile bool _waylandUnmapped;
 
+        // The sub-surface's frame callbacks (#694), set on the UI thread before the render loop starts and read only by
+        // it. Cleared at unload; the object itself goes with the surface, after the render loop has stopped.
+        private volatile WaylandFrameCallbacks? _waylandFrames;
+
+        // Render thread only: whether the last frame found the compositor not drawing the sub-surface, for the log.
+        private bool _waylandNotDrawn;
+
         protected override void OnLoaded(RoutedEventArgs e)
         {
             base.OnLoaded(e);
@@ -74,6 +81,7 @@ namespace Gordian.App.Graphics
             try
             {
                 _waylandSurface = WaylandSubsurface.Create(display, parent);
+                _waylandFrames = _waylandSurface.Frames;
                 _waylandTopLevel = top;
                 UpdateWaylandSubsurface();
                 LayoutUpdated += OnWaylandLayoutUpdated;
@@ -130,6 +138,7 @@ namespace Gordian.App.Graphics
             if (_waylandTopLevel != null) _waylandTopLevel.ScalingChanged -= OnWaylandScalingChanged;
             _waylandTopLevel = null;
             _waylandUnmapped = false;
+            _waylandFrames = null;
         }
 
         private void OnWaylandLayoutUpdated(object? sender, EventArgs e) => UpdateWaylandSubsurface();
@@ -182,6 +191,27 @@ namespace Gordian.App.Graphics
                 // nothing else to redraw does not show until something else does.
                 InvalidateVisual();
             }
+        }
+
+        /// <summary>
+        /// The mode the render loop draws in, given the window's <paramref name="mode"/>: on Wayland, a focus target the
+        /// compositor is not drawing (its frame callbacks go unanswered: minimised, on another desktop) draws at the
+        /// background rate without VSync instead, since a VSync present to it would wait about 34 ms (NVIDIA) holding the
+        /// shared device's lock (#694). It keeps presenting, so the callback that comes once it is shown again is seen.
+        /// Render thread only.
+        /// </summary>
+        private ViewportRenderMode WaylandRenderMode(ViewportRenderMode mode)
+        {
+            if (mode != ViewportRenderMode.Full || !OperatingSystem.IsLinux() || _waylandFrames is not { } frames) return mode;
+            bool notDrawn = !frames.IsShown();
+            if (notDrawn != _waylandNotDrawn)
+            {
+                _waylandNotDrawn = notDrawn;
+                GordianLog.Debug(LogCategories.Graphics, notDrawn
+                    ? $"Wayland viewport: no frame callback for {FrameCallbackTracker.Timeout.TotalMilliseconds:0} ms, so the compositor is not drawing it: background rate."
+                    : "Wayland viewport: frame callbacks again: full rate.");
+            }
+            return notDrawn ? ViewportRenderMode.Background : mode;
         }
 
         /// <summary>

@@ -186,10 +186,6 @@ namespace Gordian.App
                     UpdateOverlayPopups();
                     ApplyRenderMode();
                 }
-                else if (e.Property == IsActiveProperty)
-                {
-                    ApplyRenderMode();
-                }
             };
 
             // The floating pill is minimal until the pointer is over it, then lists every character.
@@ -352,7 +348,7 @@ namespace Gordian.App
 
         /// <summary>
         /// The viewport draws every frame, at the background rate, or not at all (minimised or hidden), #301. Wayland
-        /// reports no minimised state, so there an inactive window draws at the background rate (#687; see
+        /// reports no minimised state; there the viewport's frame callbacks catch it (#694; see
         /// <see cref="ViewportRenderPolicy.Resolve"/>).
         /// </summary>
         private void ApplyRenderMode()
@@ -361,9 +357,7 @@ namespace Gordian.App
             _viewportControl.RenderMode = ViewportRenderPolicy.Resolve(
                 minimized: WindowState == WindowState.Minimized,
                 shown: _isShown && IsVisible,
-                isFocusTarget: _isFocusTarget,
-                isActive: IsActive,
-                reportsMinimized: !Graphics.AvaloniaWaylandHandles.IsWayland(this));
+                isFocusTarget: _isFocusTarget);
         }
 
         /// <summary>

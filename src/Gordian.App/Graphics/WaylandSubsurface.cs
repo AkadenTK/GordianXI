@@ -16,7 +16,8 @@ namespace Gordian.App.Graphics
     /// The surface lives as long as the swapchain; the sub-surface role does not. <see cref="Attach"/> gives the surface its
     /// role on the parent and <see cref="Detach"/> removes it, which unmaps the surface at once (the hidden-control case)
     /// while the swapchain keeps presenting to it. Every object lives on a private <see cref="WaylandQueue"/>, never on
-    /// Avalonia's queue, and every request is made on the UI thread.
+    /// Avalonia's queue, and every request is made on the UI thread, except the frame callbacks (<see cref="Frames"/>),
+    /// which the render thread asks for and answers on a queue of their own.
     /// </para>
     /// Protocol (wl_compositor, wl_subcompositor, wl_surface, wl_region, wl_subsurface, wp_viewporter) referenced from the
     /// Wayland protocol specification (https://wayland.freedesktop.org/docs/html/apa.html) and wayland-protocols
@@ -26,6 +27,7 @@ namespace Gordian.App.Graphics
     internal sealed class WaylandSubsurface : IDisposable
     {
         private readonly WaylandQueue _queue;
+        private readonly WlDisplay _display;
         private readonly WlSurface _parent;
         private WlCompositor? _compositor;
         private WlSubcompositor? _subcompositor;
@@ -40,9 +42,16 @@ namespace Gordian.App.Graphics
         /// <summary>Whether the surface is a sub-surface of its parent now (shown), rather than unmapped.</summary>
         public bool IsAttached => _subsurface != null;
 
-        private WaylandSubsurface(WaylandQueue queue, WlSurface parent)
+        /// <summary>
+        /// The surface's frame callbacks, which tell the render loop whether the compositor is drawing it (#694). Used on
+        /// the render thread only, and disposed with the surface.
+        /// </summary>
+        public WaylandFrameCallbacks? Frames { get; private set; }
+
+        private WaylandSubsurface(WaylandQueue queue, WlDisplay display, WlSurface parent)
         {
             _queue = queue;
+            _display = display;
             _parent = parent;
         }
 
@@ -50,7 +59,7 @@ namespace Gordian.App.Graphics
         public static WaylandSubsurface Create(WlDisplay display, WlSurface parent)
         {
             ArgumentNullException.ThrowIfNull(parent);
-            var s = new WaylandSubsurface(WaylandQueue.Create(display), parent);
+            var s = new WaylandSubsurface(WaylandQueue.Create(display), display, parent);
             try
             {
                 s.Build();
@@ -77,6 +86,7 @@ namespace Gordian.App.Graphics
             }
 
             _viewport = _viewporter.GetViewport(Surface);
+            Frames = new WaylandFrameCallbacks(_display, Surface);
             Surface.Commit();
             _queue.Flush();
         }
@@ -139,6 +149,8 @@ namespace Gordian.App.Graphics
         /// <summary>Destroys the surface and every object made for it. The swapchain on it must be gone first.</summary>
         public void Dispose()
         {
+            Frames?.Dispose();
+            Frames = null;
             if (_viewport != null) { _viewport.Destroy(); _viewport.Dispose(); _viewport = null; }
             Detach();
             if (Surface != null) { Surface.Destroy(); Surface.Dispose(); Surface = null; }
