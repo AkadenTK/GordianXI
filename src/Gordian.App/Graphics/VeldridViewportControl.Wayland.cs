@@ -210,7 +210,6 @@ namespace Gordian.App.Graphics
             return ViewportRenderPolicy.OnWayland(mode, shown: !notDrawn, ViewportRenderSettings.VsyncEnabled);
         }
 
-
         /// <summary>
         /// Paces a <see cref="ViewportRenderMode.Paced"/> frame (#694): waits until the compositor answers the frame's
         /// callback, for at most one background frame interval. A window still drawn runs at the compositor's rate; a

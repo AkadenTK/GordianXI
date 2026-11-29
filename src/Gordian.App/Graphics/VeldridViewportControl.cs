@@ -1798,7 +1798,8 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// <see cref="RenderMode"/>, paused while a background window is fully covered (checked twice a second) and while
         /// the Wayland sub-surface is unmapped (#687); on Wayland a focus target goes to the background while the
-        /// compositor is not drawing it, and is paced by frame callbacks while its window is inactive (#694).
+        /// compositor is not drawing it, and is paced by frame callbacks while its window is inactive (#694) and while
+        /// VSync is on (#702).
         /// </summary>
         private ViewportRenderMode EffectiveRenderMode()
         {
