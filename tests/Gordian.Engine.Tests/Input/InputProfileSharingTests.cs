@@ -17,20 +17,20 @@ namespace Gordian.Engine.Tests.Input
         public void Clone_CopiesEverySetting_AndIsIndependent()
         {
             var profile = InputProfile.CreateFullNumpad();
-            profile.InvertMouseX = true;
+            profile.MouseSensitivityX = 2f;
             profile.SeparateFirstPersonMouse = true;
-            profile.FirstPersonInvertMouseY = true;
+            profile.FirstPersonMouseSensitivityY = 1.5f;
             profile.GamepadSettings.LeftStickDeadzone = 0.3f;
-            profile.GamepadSettings.InvertCameraX = true;
+            profile.GamepadSettings.CameraSensitivityX = 1.8f;
             profile.GamepadSettings.SeparateFirstPersonCamera = true;
             profile.GamepadSettings.FirstPersonCameraSensitivityY = 2f;
 
             var copy = profile.Clone();
-            Assert.True(copy.InvertMouseX);
+            Assert.Equal(2f, copy.MouseSensitivityX);
             Assert.True(copy.SeparateFirstPersonMouse);
-            Assert.True(copy.FirstPersonInvertMouseY);
+            Assert.Equal(1.5f, copy.FirstPersonMouseSensitivityY);
             Assert.Equal(0.3f, copy.GamepadSettings.LeftStickDeadzone);
-            Assert.True(copy.GamepadSettings.InvertCameraX);
+            Assert.Equal(1.8f, copy.GamepadSettings.CameraSensitivityX);
             Assert.True(copy.GamepadSettings.SeparateFirstPersonCamera);
             Assert.Equal(2f, copy.GamepadSettings.FirstPersonCameraSensitivityY);
             Assert.Equal(profile.GetChords(InputAction.Confirm), copy.GetChords(InputAction.Confirm));
@@ -67,60 +67,36 @@ namespace Gordian.Engine.Tests.Input
         }
 
         [Fact]
-        public void SessionCopies_AreTheirOwn_SoOneCharactersConfigChoicesStayWithIt()
+        public void SessionCopies_AreTheirOwn_SoOneCharactersEditsStayWithIt()
         {
             var hub = new InputProfileHub(InputProfile.CreateCompact());
             using var first = NewSession("SharingTestA", 3, hub);
             using var second = NewSession("SharingTestB", 1, hub);
 
-            // What the session does with its config page's third-person row (CharacterSession.ApplyCameraSettings).
-            var settings = new StockUiSettings();
-            settings.SetValue(StockUiSettingKey.ThirdPersonInvertY, 1);
-            CharacterSession.ApplyCameraSettings(first.Locomotion.Profile, settings);
-            Assert.True(first.Locomotion.Profile.InvertMouseY);
-            Assert.False(second.Locomotion.Profile.InvertMouseY);
-            Assert.False(hub.Profile.InvertMouseY);
+            first.Locomotion.Profile.GamepadSettings.CameraSensitivityX = 2.5f;
+            Assert.Equal(1f, second.Locomotion.Profile.GamepadSettings.CameraSensitivityX);
+            Assert.Equal(1f, hub.Profile.GamepadSettings.CameraSensitivityX);
         }
 
         [Fact]
-        public void FirstPersonConfigRows_TurnOnTheSeparateFirstPersonMouse()
+        public void CameraSensitivity_FirstPersonFollowsThirdPersonUntilSeparated()
         {
             var profile = InputProfile.CreateCompact();
-            profile.MouseSensitivityX = 1.5f;
-            var settings = new StockUiSettings();
-            CharacterSession.ApplyCameraSettings(profile, settings);
-            Assert.False(profile.SeparateFirstPersonMouse); // nothing chosen: nothing changes
-
-            settings.SetValue(StockUiSettingKey.FirstPersonInvertY, 1);
-            CharacterSession.ApplyCameraSettings(profile, settings);
-            Assert.True(profile.SeparateFirstPersonMouse);
-            Assert.True(profile.FirstPersonInvertMouseY);
-            Assert.False(profile.FirstPersonInvertMouseX);
-            Assert.Equal(1.5f, profile.FirstPersonMouseSensitivityX); // started from the shared set
-            Assert.False(profile.MouseCamera(firstPerson: false).InvertY);
-            Assert.True(profile.MouseCamera(firstPerson: true).InvertY);
-        }
-
-        [Fact]
-        public void CameraSettings_FirstPersonFollowsThirdPersonUntilSeparated()
-        {
-            var profile = InputProfile.CreateCompact();
-            profile.InvertMouseY = true;
             profile.MouseSensitivityX = 2f;
-            profile.FirstPersonInvertMouseY = false;
+            profile.FirstPersonMouseSensitivityX = 0.5f;
             Assert.Equal(profile.MouseCamera(false), profile.MouseCamera(true));
 
             profile.SeparateFirstPersonMouse = true;
-            Assert.False(profile.MouseCamera(true).InvertY);
-            Assert.Equal(1f, profile.MouseCamera(true).SensitivityX);
-            Assert.True(profile.MouseCamera(false).InvertY);
+            Assert.Equal(0.5f, profile.MouseCamera(true).SensitivityX);
+            Assert.Equal(2f, profile.MouseCamera(false).SensitivityX);
 
             var pad = profile.GamepadSettings;
-            pad.InvertCameraX = true;
-            Assert.True(pad.Camera(true).InvertX);
+            pad.CameraSensitivityY = 1.5f;
+            pad.FirstPersonCameraSensitivityY = 2.5f;
+            Assert.Equal(1.5f, pad.Camera(true).SensitivityY);
             pad.SeparateFirstPersonCamera = true;
-            Assert.False(pad.Camera(true).InvertX);
-            Assert.True(pad.Camera(false).InvertX);
+            Assert.Equal(2.5f, pad.Camera(true).SensitivityY);
+            Assert.Equal(1.5f, pad.Camera(false).SensitivityY);
         }
     }
 }

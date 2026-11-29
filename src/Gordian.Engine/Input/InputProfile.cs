@@ -29,6 +29,10 @@ namespace Gordian.Engine.Input
         [JsonPropertyName("keyboardLayout")]
         public KeyboardLayout? KeyboardLayout { get; set; }
 
+        /// <summary>
+        /// Saved keys this build does not read, written back unchanged so switching builds loses nothing (#358). Files
+        /// saved before #672 keep their mouse inversion here (<see cref="CameraInversion.FromLegacyProfile"/>).
+        /// </summary>
         [JsonExtensionData]
         public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 
@@ -110,19 +114,13 @@ namespace Gordian.Engine.Input
         [JsonPropertyName("mouseSensitivityY")]
         public float MouseSensitivityY { get; set; } = 1.0f;
 
-        [JsonPropertyName("invertMouseX")]
-        public bool InvertMouseX { get; set; } = false;
-
-        [JsonPropertyName("invertMouseY")]
-        public bool InvertMouseY { get; set; } = false;
-
         [JsonPropertyName("mouseWheelZoomStep")]
         public float MouseWheelZoomStep { get; set; } = 1.0f;
 
         /// <summary>
-        /// When on, the first-person view uses its own mouse sensitivity and inversion below (#306); off (the default),
-        /// first person uses the same values as third person, as before. Retail's Mouse/Cam. config page has separate
-        /// first- and third-person axis rows; choosing a first-person row there turns this on for the session.
+        /// When on, the first-person view uses its own mouse sensitivity below (#306); off (the default), first person
+        /// uses the same sensitivity as third person. Inversion is always separate per view: it comes from the
+        /// character's Mouse/Cam. config rows (<see cref="CameraInversion"/>, #672), not from this profile.
         /// </summary>
         [JsonPropertyName("separateFirstPersonMouse")]
         public bool SeparateFirstPersonMouse { get; set; } = false;
@@ -133,16 +131,10 @@ namespace Gordian.Engine.Input
         [JsonPropertyName("firstPersonMouseSensitivityY")]
         public float FirstPersonMouseSensitivityY { get; set; } = 1.0f;
 
-        [JsonPropertyName("firstPersonInvertMouseX")]
-        public bool FirstPersonInvertMouseX { get; set; } = false;
-
-        [JsonPropertyName("firstPersonInvertMouseY")]
-        public bool FirstPersonInvertMouseY { get; set; } = false;
-
-        /// <summary>The mouse camera settings for the view: the first-person set when it is separate, else the shared one.</summary>
+        /// <summary>The mouse camera sensitivity for the view: the first-person set when it is separate, else the shared one.</summary>
         public CameraAxisSettings MouseCamera(bool firstPerson) => firstPerson && SeparateFirstPersonMouse
-            ? new CameraAxisSettings(FirstPersonMouseSensitivityX, FirstPersonMouseSensitivityY, FirstPersonInvertMouseX, FirstPersonInvertMouseY)
-            : new CameraAxisSettings(MouseSensitivityX, MouseSensitivityY, InvertMouseX, InvertMouseY);
+            ? new CameraAxisSettings(FirstPersonMouseSensitivityX, FirstPersonMouseSensitivityY)
+            : new CameraAxisSettings(MouseSensitivityX, MouseSensitivityY);
 
         // Locomotion Settings
         [JsonPropertyName("walkSpeed")]
@@ -517,8 +509,6 @@ namespace Gordian.Engine.Input
             Description = source.Description;
             MouseSensitivityX = source.MouseSensitivityX;
             MouseSensitivityY = source.MouseSensitivityY;
-            InvertMouseX = source.InvertMouseX;
-            InvertMouseY = source.InvertMouseY;
             MouseWheelZoomStep = source.MouseWheelZoomStep;
             WalkSpeed = source.WalkSpeed;
             RunSpeed = source.RunSpeed;
@@ -544,7 +534,7 @@ namespace Gordian.Engine.Input
         /// <summary>
         /// Deep clones this input profile: every binding and setting, the gamepad settings included (a JSON round trip, so
         /// settings added later are never left out). Each multi-boxed character runs on its own copy of the user's
-        /// profile (#314): the session applies its server-stored config choices to its copy only.
+        /// profile (#314), so one session's edits never reach another.
         /// </summary>
         public InputProfile Clone()
         {
@@ -848,6 +838,7 @@ namespace Gordian.Engine.Input
             ArgumentNullException.ThrowIfNull(json);
             var profile = JsonSerializer.Deserialize<InputProfile>(json, JsonOptions)
                    ?? throw new InvalidOperationException("Failed to deserialize InputProfile from JSON.");
+            CameraInversion.PinLegacySeparateSettings(profile);
             if (profile.Version != 1 || profile.KeyboardLayout is { Supported: false }) return profile;
             if (profile.KeyboardLayout == null)
                 global::Gordian.Engine.Input.KeyboardLayout.MigrateLegacy(profile,

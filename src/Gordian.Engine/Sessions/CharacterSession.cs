@@ -204,57 +204,41 @@ namespace Gordian.Engine.Sessions
 
         private int _serverMessageRequested;
 
+        /// <summary>Points locomotion at the inversion this character's Mouse/Cam. rows select (#672).</summary>
+        private void ApplyCameraInversion() => Locomotion.CameraInversion = Input.CameraInversion.FromSettings(ActionService.UiSettings);
+
         /// <summary>
-        /// Applies the locally persisted Mouse/Cam. axis choices to this session's own input profile.
-        /// Both mouse look and the right stick (including keyboard pan) use these choices. Choosing a first-person
-        /// row enables that device's separate first-person set, preserving its existing sensitivity and other axis.
+        /// When the input profile holds the keys a build before #672 saved, seeds the character's unchosen Mouse/Cam.
+        /// rows once with what that build applied (<see cref="Input.CameraInversion.FromLegacyProfile"/>), so the camera
+        /// turns as it did, inversion set on Controls &amp; Input included. Every unchosen row is written, Normal too, and
+        /// writing saves it, so a character is seeded at most once and a row chosen later is never mistaken for an old
+        /// one. A row the player chose is left alone. A profile this build created (no old keys) seeds nothing.
         /// </summary>
-        private void ApplyCameraSettings() => ApplyCameraSettings(Locomotion.Profile, ActionService.UiSettings);
-
-        /// <summary>Applies the Mouse/Cam. axis rows the player has chosen in <paramref name="settings"/> to <paramref name="profile"/>.</summary>
-        public static void ApplyCameraSettings(Input.InputProfile profile, Ui.StockUiSettings settings)
+        private void SeedCameraRowsFromLegacyProfile()
         {
-            ArgumentNullException.ThrowIfNull(profile);
-            ArgumentNullException.ThrowIfNull(settings);
-            var pad = profile.GamepadSettings;
-            if (settings.HasValue(Ui.StockUiSettingKey.ThirdPersonInvertX))
-                pad.InvertCameraX = profile.InvertMouseX = settings.IsOn(Ui.StockUiSettingKey.ThirdPersonInvertX);
-            if (settings.HasValue(Ui.StockUiSettingKey.ThirdPersonInvertY))
-                pad.InvertCameraY = profile.InvertMouseY = settings.IsOn(Ui.StockUiSettingKey.ThirdPersonInvertY);
-
-            bool firstX = settings.HasValue(Ui.StockUiSettingKey.FirstPersonInvertX), firstY = settings.HasValue(Ui.StockUiSettingKey.FirstPersonInvertY);
-            if (!firstX && !firstY) return;
-            if (!profile.SeparateFirstPersonMouse)
+            var settings = ActionService.UiSettings;
+            if (Input.CameraInversion.FromLegacyProfile(Locomotion.Profile, settings) is not { } legacy) return;
+            var seeded = new System.Collections.Generic.List<string>();
+            foreach (var row in Input.CameraInversion.Rows)
             {
-                profile.SeparateFirstPersonMouse = true;
-                profile.FirstPersonMouseSensitivityX = profile.MouseSensitivityX;
-                profile.FirstPersonMouseSensitivityY = profile.MouseSensitivityY;
-                profile.FirstPersonInvertMouseX = profile.InvertMouseX;
-                profile.FirstPersonInvertMouseY = profile.InvertMouseY;
+                if (settings.HasValue(row)) continue;
+                int value = legacy.IsInverted(row) ? 1 : 0;
+                settings.SetValue(row, value);
+                seeded.Add($"{row}={value}");
             }
-            if (!pad.SeparateFirstPersonCamera)
-            {
-                pad.SeparateFirstPersonCamera = true;
-                pad.FirstPersonCameraSensitivityX = pad.CameraSensitivityX;
-                pad.FirstPersonCameraSensitivityY = pad.CameraSensitivityY;
-                pad.FirstPersonInvertCameraX = pad.InvertCameraX;
-                pad.FirstPersonInvertCameraY = pad.InvertCameraY;
-            }
-            if (firstX)
-                pad.FirstPersonInvertCameraX = profile.FirstPersonInvertMouseX = settings.IsOn(Ui.StockUiSettingKey.FirstPersonInvertX);
-            if (firstY)
-                pad.FirstPersonInvertCameraY = profile.FirstPersonInvertMouseY = settings.IsOn(Ui.StockUiSettingKey.FirstPersonInvertY);
+            if (seeded.Count > 0)
+                GordianLog.Info(LogCategories.Input, $"'{CharacterName}': Mouse/Cam. rows seeded from the pre-#672 input profile: {string.Join(" ", seeded)}.");
         }
 
         /// <summary>The shared input profile this session copies (#314).</summary>
         private readonly Input.InputProfileHub _inputProfiles;
 
-        /// <summary>The user's input profile changed: take a fresh copy and apply this character's config choices again.</summary>
+        /// <summary>The user's input profile changed: take a fresh copy, and seed the camera rows if it is an old profile.</summary>
         private void OnSharedInputProfileChanged(object? source)
         {
             InputState.BlockHeldKeysUntilRelease();
             Locomotion.Profile = _inputProfiles.CreateSessionCopy();
-            ApplyCameraSettings();
+            SeedCameraRowsFromLegacyProfile();
             ActionService.Menus.OnInputProfileChanged();
         }
 
@@ -294,14 +278,13 @@ namespace Gordian.Engine.Sessions
                 LocalPlayer,
                 ActionService
             );
-            // The config menu's Mouse/Camera page drives both devices in the session's input profile; only
-            // choices the player has made are applied, so an untouched page leaves the profile's own settings alone.
-            OnSharedInputProfileChanged(null);
+            // The config menu's Mouse/Cam. axis rows set this character's camera inversion for mouse and pad alike (#672).
             ActionService.UiSettings.Changed += (key, _) =>
             {
-                if (key is Ui.StockUiSettingKey.ThirdPersonInvertX or Ui.StockUiSettingKey.ThirdPersonInvertY
-                    or Ui.StockUiSettingKey.FirstPersonInvertX or Ui.StockUiSettingKey.FirstPersonInvertY) ApplyCameraSettings();
+                if (Input.CameraInversion.Rows.Contains(key)) ApplyCameraInversion();
             };
+            OnSharedInputProfileChanged(null);
+            ApplyCameraInversion();
             _inputProfiles.Changed += OnSharedInputProfileChanged;
             // A knockback in an action result slides the player (the server trusts the position it then reports), unless
             // Anchor is on and the server allows it.

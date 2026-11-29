@@ -142,34 +142,6 @@ namespace Gordian.App.ViewModels
             }
         }
 
-        public bool InvertMouseX
-        {
-            get => _activeProfile.InvertMouseX;
-            set
-            {
-                if (_activeProfile.InvertMouseX != value)
-                {
-                    _activeProfile.InvertMouseX = value;
-                    OnPropertyChanged();
-                    Commit();
-                }
-            }
-        }
-
-        public bool InvertMouseY
-        {
-            get => _activeProfile.InvertMouseY;
-            set
-            {
-                if (_activeProfile.InvertMouseY != value)
-                {
-                    _activeProfile.InvertMouseY = value;
-                    OnPropertyChanged();
-                    Commit();
-                }
-            }
-        }
-
         public float TurnSpeed
         {
             get => _activeProfile.TurnSpeedDegreesPerSec;
@@ -327,34 +299,6 @@ namespace Gordian.App.ViewModels
             }
         }
 
-        public bool InvertGamepadCameraX
-        {
-            get => _activeProfile.GamepadSettings.InvertCameraX;
-            set
-            {
-                if (_activeProfile.GamepadSettings.InvertCameraX != value)
-                {
-                    _activeProfile.GamepadSettings.InvertCameraX = value;
-                    OnPropertyChanged();
-                    Commit();
-                }
-            }
-        }
-
-        public bool InvertGamepadCameraY
-        {
-            get => _activeProfile.GamepadSettings.InvertCameraY;
-            set
-            {
-                if (_activeProfile.GamepadSettings.InvertCameraY != value)
-                {
-                    _activeProfile.GamepadSettings.InvertCameraY = value;
-                    OnPropertyChanged();
-                    Commit();
-                }
-            }
-        }
-
         public bool GamepadRumbleEnabled
         {
             get => _activeProfile.GamepadSettings.RumbleEnabled;
@@ -397,8 +341,6 @@ namespace Gordian.App.ViewModels
                     // Start the first-person set from the shared one, so turning it on changes nothing by itself.
                     _activeProfile.FirstPersonMouseSensitivityX = _activeProfile.MouseSensitivityX;
                     _activeProfile.FirstPersonMouseSensitivityY = _activeProfile.MouseSensitivityY;
-                    _activeProfile.FirstPersonInvertMouseX = _activeProfile.InvertMouseX;
-                    _activeProfile.FirstPersonInvertMouseY = _activeProfile.InvertMouseY;
                 }
                 _activeProfile.SeparateFirstPersonMouse = value;
                 NotifyProfilePropertiesChanged();
@@ -430,30 +372,6 @@ namespace Gordian.App.ViewModels
             }
         }
 
-        public bool FirstPersonInvertMouseX
-        {
-            get => _activeProfile.FirstPersonInvertMouseX;
-            set
-            {
-                if (_activeProfile.FirstPersonInvertMouseX == value) return;
-                _activeProfile.FirstPersonInvertMouseX = value;
-                OnPropertyChanged();
-                Commit();
-            }
-        }
-
-        public bool FirstPersonInvertMouseY
-        {
-            get => _activeProfile.FirstPersonInvertMouseY;
-            set
-            {
-                if (_activeProfile.FirstPersonInvertMouseY == value) return;
-                _activeProfile.FirstPersonInvertMouseY = value;
-                OnPropertyChanged();
-                Commit();
-            }
-        }
-
         public bool SeparateFirstPersonGamepadCamera
         {
             get => _activeProfile.GamepadSettings.SeparateFirstPersonCamera;
@@ -465,8 +383,6 @@ namespace Gordian.App.ViewModels
                 {
                     pad.FirstPersonCameraSensitivityX = pad.CameraSensitivityX;
                     pad.FirstPersonCameraSensitivityY = pad.CameraSensitivityY;
-                    pad.FirstPersonInvertCameraX = pad.InvertCameraX;
-                    pad.FirstPersonInvertCameraY = pad.InvertCameraY;
                 }
                 pad.SeparateFirstPersonCamera = value;
                 NotifyProfilePropertiesChanged();
@@ -483,30 +399,6 @@ namespace Gordian.App.ViewModels
                 if (Math.Abs(pad.FirstPersonCameraSensitivityX - value) <= 0.01f) return;
                 pad.FirstPersonCameraSensitivityX = value;
                 pad.FirstPersonCameraSensitivityY = value;
-                OnPropertyChanged();
-                Commit();
-            }
-        }
-
-        public bool FirstPersonInvertGamepadCameraX
-        {
-            get => _activeProfile.GamepadSettings.FirstPersonInvertCameraX;
-            set
-            {
-                if (_activeProfile.GamepadSettings.FirstPersonInvertCameraX == value) return;
-                _activeProfile.GamepadSettings.FirstPersonInvertCameraX = value;
-                OnPropertyChanged();
-                Commit();
-            }
-        }
-
-        public bool FirstPersonInvertGamepadCameraY
-        {
-            get => _activeProfile.GamepadSettings.FirstPersonInvertCameraY;
-            set
-            {
-                if (_activeProfile.GamepadSettings.FirstPersonInvertCameraY == value) return;
-                _activeProfile.GamepadSettings.FirstPersonInvertCameraY = value;
                 OnPropertyChanged();
                 Commit();
             }
@@ -733,27 +625,19 @@ namespace Gordian.App.ViewModels
         {
             OnPropertyChanged(nameof(MouseSensitivityX));
             OnPropertyChanged(nameof(MouseSensitivityY));
-            OnPropertyChanged(nameof(InvertMouseX));
-            OnPropertyChanged(nameof(InvertMouseY));
             OnPropertyChanged(nameof(TurnSpeed));
             OnPropertyChanged(nameof(GamepadEnabled));
             OnPropertyChanged(nameof(AlwaysEnableGamepad));
             OnPropertyChanged(nameof(LeftStickDeadzone));
             OnPropertyChanged(nameof(RightStickDeadzone));
             OnPropertyChanged(nameof(GamepadCameraSensitivity));
-            OnPropertyChanged(nameof(InvertGamepadCameraX));
-            OnPropertyChanged(nameof(InvertGamepadCameraY));
             OnPropertyChanged(nameof(GamepadRumbleEnabled));
             OnPropertyChanged(nameof(IsCameraRelativeLocomotion));
             OnPropertyChanged(nameof(SeparateFirstPersonMouse));
             OnPropertyChanged(nameof(FirstPersonMouseSensitivityX));
             OnPropertyChanged(nameof(FirstPersonMouseSensitivityY));
-            OnPropertyChanged(nameof(FirstPersonInvertMouseX));
-            OnPropertyChanged(nameof(FirstPersonInvertMouseY));
             OnPropertyChanged(nameof(SeparateFirstPersonGamepadCamera));
             OnPropertyChanged(nameof(FirstPersonGamepadCameraSensitivity));
-            OnPropertyChanged(nameof(FirstPersonInvertGamepadCameraX));
-            OnPropertyChanged(nameof(FirstPersonInvertGamepadCameraY));
         }
 
         private void PopulateBindingsTable()

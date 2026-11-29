@@ -48,7 +48,7 @@ public class ControllerFollowupTests
         profile.Bind(InputAction.TargetParty1, new InputChord(GamepadButton.DPadUp));
         profile.Bind(InputAction.TargetParty2, new InputChord(GamepadButton.DPadDown));
         profile.Bind(InputAction.TargetParty1, new InputChord(GamepadButton.RightThumb, InputModifiers.Control));
-        profile.GamepadSettings.InvertCameraY = true;
+        profile.GamepadSettings.CameraSensitivityY = 2.5f;
         // Incoming old-default D-pad profiles can also contain explicit custom shoulders.
         var autorun = Function(InputAction.ToggleAutorun);
         GamepadAssignments.Assign(profile, autorun, GamepadButton.LeftShoulder);
@@ -69,7 +69,7 @@ public class ControllerFollowupTests
         Assert.Equal(InputAction.TargetPartyDown, action);
         Assert.Contains(new InputChord(GordianKey.F3), profile.GetChords(InputAction.TargetParty2));
         Assert.Contains(new InputChord(GamepadButton.RightThumb, InputModifiers.Control), profile.GetChords(InputAction.TargetParty1));
-        Assert.True(profile.GamepadSettings.InvertCameraY);
+        Assert.Equal(2.5f, profile.GamepadSettings.CameraSensitivityY);
         // An explicit fixed-slot choice after migration must not become cycling on reload/session copy.
         profile.Unbind(InputAction.TargetPartyDown, new InputChord(GamepadButton.DPadDown));
         profile.Bind(InputAction.TargetParty2, new InputChord(GamepadButton.DPadDown));
