@@ -295,6 +295,8 @@ namespace Gordian.App.Tests.Graphics
                 int[] Frame(int alpha)
                 {
                     npc.EventAlpha = alpha;
+                    // Drawn as they are, not fading in as newly seen entities do (#575).
+                    renderer.EntityRenderer!.ShowWithoutFadeIn();
                     for (int i = 0; i < 3; i++) renderer.Render(camera, env, 0f, 640, 480, entities: entities, resourceManager: rm, present: false, targetFramebuffer: fb);
                     cl.Begin(); cl.CopyTexture(rtColor, staging); cl.End(); gd.SubmitCommands(cl); gd.WaitForIdle();
                     var map = gd.Map(staging, NeoVeldrid.MapMode.Read);

@@ -141,6 +141,8 @@ namespace Gordian.App.Graphics
         // The session drawn, and the one the window asked for: a switch to a character in a zone that is not on the GPU
         // waits (at most DeferredSwitchTimeout) while the zone uploads in the background, showing the old view (#322).
         private CharacterSession? _activeSession;
+        // The world the zone pass drew last (render thread): a frame drawing another shows its entities without fade-ins (#575).
+        private WorldState? _fadeInWorld;
         private readonly ViewportScreenshot _screenshot = new();
         private CharacterSession? _requestedSession;
         private long _deferredSince;
@@ -205,10 +207,8 @@ namespace Gordian.App.Graphics
                     WorldState = value?.World;
                     // A session still connecting starts black (#36); one already in the world shows at once.
                     _loadingScreen.Reset(black: value != null && value.State != SessionState.ActiveInWorld);
-                    // Switching characters shows the other one's zone at once (#322), not under a zoning fade, and its
-                    // surroundings as they are, without fading them in (#575).
+                    // Switching characters shows the other one's zone at once (#322), not under a zoning fade.
                     _ungatedZoneSwap = value != null && value.State == SessionState.ActiveInWorld;
-                    _renderer?.EntityRenderer?.ShowNextWithoutFadeIn();
 
                     if (_activeSession != null)
                     {
@@ -1127,6 +1127,7 @@ namespace Gordian.App.Graphics
                 // The character lobby takes the viewport while it is open (#32): its screens and the preview model.
                 if (Lobby is { } lobby)
                 {
+                    _fadeInWorld = null; // the world shown after the lobby shows without fade-ins (#575)
                     SilenceWorldAudio(deltaSeconds, lobby);
                     RenderLobbyFrame(lobby, deltaSeconds);
                     ThrottleFrame(frameStart, mode, cancellationToken);
@@ -1309,10 +1310,18 @@ namespace Gordian.App.Graphics
                             // No input moves the player while the screen is black for a zone change (#350, as retail).
                             if (_activeSession?.Locomotion is { } blockedLocomotion) blockedLocomotion.InputBlocked = _loadingScreen.IsLoading && _loadingScreen.Opacity >= 1f;
                             // Never the placeholder model while the screen is not fully clear (it showed during the fade), and no fade-in
-                                // for what is drawn while it is black (#575).
+                            // for what is drawn while it is black (#575).
+                            var drawnWorld = WorldState;
                             if (_renderer.EntityRenderer is { } fadeEntities)
                             {
                                 fadeEntities.LoadingScreenOpacity = StockUi.LoadingOpacity;
+                                // Another world than the last frame's (a character switch, the return from the lobby): its
+                                // entities are simply there, not fading in (#575).
+                                if (!ReferenceEquals(drawnWorld, _fadeInWorld))
+                                {
+                                    fadeEntities.ShowWithoutFadeIn();
+                                    _fadeInWorld = drawnWorld;
+                                }
                                 // First person looks out of the character's eyes, so its own body is not drawn (#305), except
                                 // while an event's camera holds the view.
                                 fadeEntities.HideLocalPlayer = (Camera.Mode == CameraMode.FirstPerson
@@ -1330,8 +1339,8 @@ namespace Gordian.App.Graphics
                                 deltaSeconds,
                                 _deviceManager.CurrentWidth,
                                 _deviceManager.CurrentHeight,
-                                _presentationHeld ? HeldPoseEntities(WorldState, localPlayerServerId)
-                                    : (_activeSession?.World ?? WorldState)?.EventZoneId is > 0 ? SceneZoneEntities(WorldState) : WorldState?.Entities,
+                                _presentationHeld ? HeldPoseEntities(drawnWorld, localPlayerServerId)
+                                    : (_activeSession?.World ?? drawnWorld)?.EventZoneId is > 0 ? SceneZoneEntities(drawnWorld) : drawnWorld?.Entities,
                                 ResourceManager,
                                 localPlayerServerId,
                                 isLocalPlayerEngaged,

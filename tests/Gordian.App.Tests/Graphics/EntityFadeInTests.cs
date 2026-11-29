@@ -1,5 +1,6 @@
 // tests/Gordian.App.Tests/Graphics/EntityFadeInTests.cs
 using Gordian.App.Graphics;
+using Gordian.Core.Resources.Models;
 using Gordian.Core.World;
 using Xunit;
 
@@ -12,7 +13,7 @@ namespace Gordian.App.Tests.Graphics
     {
         private const uint Id = 0x01073013;
         private const double Frame = EntityFadeIn.RetailFrameSeconds;
-        private static readonly object Look = new();
+        private static readonly EntityModel Look = new();
 
         [Fact]
         public void ANewModel_RampsLinearly_ToOpaque_Over16RetailFrames()
@@ -43,7 +44,7 @@ namespace Gordian.App.Tests.Graphics
         {
             var fade = new EntityFadeIn();
             fade.Opacity(Id, Look, 1, fade: false, 100.0);
-            var newLook = new object();
+            var newLook = new EntityModel();
             Assert.Equal(1f / 16f, fade.Opacity(Id, newLook, 1, fade: true, 101.0), 4);
             Assert.True(fade.IsFading(Id, 101.2));
         }
@@ -54,7 +55,7 @@ namespace Gordian.App.Tests.Graphics
             // A VFS reload clears the resource cache: the same look comes back as a new model of the next generation.
             var fade = new EntityFadeIn();
             fade.Opacity(Id, Look, 1, fade: true, 100.0);
-            Assert.Equal(1f, fade.Opacity(Id, new object(), 2, fade: true, 200.0));
+            Assert.Equal(1f, fade.Opacity(Id, new EntityModel(), 2, fade: true, 200.0));
         }
 
         [Fact]
@@ -76,6 +77,26 @@ namespace Gordian.App.Tests.Graphics
             fade.Retain(new[] { other });
             Assert.False(fade.IsFading(Id, 300.1));
             Assert.Equal(1f, fade.Opacity(Id + 1, Look, 1, fade: true, 300.1));
+        }
+
+        [Theory]
+        [InlineData(true, false, 0f, true)]    // a clear screen
+        [InlineData(true, false, 0.5f, true)]  // the loading screen lifting: what arrives now fades in
+        [InlineData(true, false, 1f, false)]   // the loading screen black (zone-in, logging in)
+        [InlineData(true, true, 0f, false)]    // settling into another world (a character switch)
+        [InlineData(false, false, 0f, false)]  // the lobby's preview
+        public void AFrame_FadesIn_UnlessBlackSettlingOrTheLobby(bool fadeIn, bool settling, float loading, bool expected) =>
+            Assert.Equal(expected, EntityRenderer.FrameFadesIn(fadeIn, settling, loading));
+
+        [Fact]
+        public void AnEventsActor_DoesNotFadeIn()
+        {
+            var npc = new WorldEntity(Id, 0x13, EntityType.Npc);
+            Assert.True(EntityRenderer.FadesIn(true, npc));
+            npc.IsInEvent = true;
+            Assert.False(EntityRenderer.FadesIn(true, npc));
+            npc.IsInEvent = false;
+            Assert.False(EntityRenderer.FadesIn(false, npc));
         }
 
         [Fact]

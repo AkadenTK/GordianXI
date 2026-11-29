@@ -1,6 +1,7 @@
 // src/Gordian.App/Graphics/EntityFadeIn.cs
 using System;
 using System.Collections.Generic;
+using Gordian.Core.Resources.Models;
 using Gordian.Core.World;
 
 namespace Gordian.App.Graphics
@@ -13,9 +14,9 @@ namespace Gordian.App.Graphics
     /// and walked into while running, the Savanna Rarab, the A.M.A.N. Liaison, another player's and the observer's own
     /// gear change; <c>docs/world/entities-and-animation.md</c>). Retail's ramp reaches about 60 % before it snaps to
     /// opaque; GordianXI runs it on to opaque over the same time (the maintainer's choice). The name plate and the shadow
-    /// are not faded: they appear with the first faded frame, as on retail.
+    /// are not faded: they appear with the first faded frame, as on retail. A blur aura waits for the end of the fade.
     /// <para>
-    /// A model first drawn without a fade (under the loading screen, after a character switch, for an event's actor,
+    /// A model first drawn without a fade (under the loading screen, after a character switch or the lobby, for an event's actor,
     /// rebuilt from new files after a VFS reload) is simply recorded as shown. An entity that leaves the drawn list is
     /// forgotten, so it fades in again when it comes back.
     /// </para>
@@ -33,7 +34,7 @@ namespace Gordian.App.Graphics
 
         // A model drawn for an entity: which one, from which resource cache generation, and when its fade started
         // (negative infinity: shown without a fade).
-        private readonly record struct Shown(object Model, int Generation, double FadeStart);
+        private readonly record struct Shown(EntityModel Model, int Generation, double FadeStart);
 
         private readonly Dictionary<uint, Shown> _shown = new();
         private readonly HashSet<uint> _present = new();
@@ -44,7 +45,7 @@ namespace Gordian.App.Graphics
         /// frame in, so it never draws an invisible frame. A model rebuilt from a new resource cache generation for an
         /// entity already shown is the same look and does not fade.
         /// </summary>
-        public float Opacity(uint serverId, object model, int generation, bool fade, double nowSeconds)
+        public float Opacity(uint serverId, EntityModel model, int generation, bool fade, double nowSeconds)
         {
             ArgumentNullException.ThrowIfNull(model);
             bool known = _shown.TryGetValue(serverId, out var shown);
@@ -75,9 +76,6 @@ namespace Gordian.App.Graphics
                 if (!_present.Contains(serverId)) _shown.Remove(serverId);
             }
         }
-
-        /// <summary>Forgets every entity.</summary>
-        public void Clear() => _shown.Clear();
 
         private static float Sample(double fadeStart, double nowSeconds) =>
             (float)Math.Clamp((nowSeconds - fadeStart) / FadeSeconds, 0.0, 1.0);

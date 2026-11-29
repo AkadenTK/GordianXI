@@ -278,9 +278,9 @@ namespace Gordian.Core.Resources
 
         /// <summary>
         /// The entity's model without waiting for a build (#573): a model not built yet is built on a worker, and until it is
-        /// ready the entity has none, a newly seen one and one changing gear alike (retail draws nothing while it loads the
-        /// new look, then fades it in; #575). Builds of the same look or monster are shared. The renderer asks this every frame for every entity but
-        /// the local player; <see cref="TryLoadEntityModel"/> waits instead.
+        /// ready the entity has none, a newly seen one and one changing gear alike (retail draws nothing while it loads
+        /// the new look, then fades it in; #575). Builds of the same look or monster are shared. The renderer asks this
+        /// every frame for every entity but the local player; <see cref="TryLoadEntityModel"/> waits instead.
         /// </summary>
         public EntityModelRequest RequestEntityModel(WorldEntity entity, out EntityModel? model)
         {
