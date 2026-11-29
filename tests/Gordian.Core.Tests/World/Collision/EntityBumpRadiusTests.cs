@@ -130,6 +130,16 @@ namespace Gordian.Core.Tests.World.Collision
             Assert.Equal(EntityBumpCollision.UnloadedModelRadius(1), EntityBumpCollision.RadiusOf(fafnir));
         }
 
+        [Theory]
+        [InlineData(12f, -10f, 0f, true)] // at the edge, far below: height does not count
+        [InlineData(6f, 0f, -6f, true)]
+        [InlineData(9f, 0f, 9f, false)]
+        public void SearchRadius_IsMeasuredAcrossTheGround(float dx, float dy, float dz, bool within)
+        {
+            var player = new Vector3(100f, -5f, 200f);
+            Assert.Equal(within, EntityBumpCollision.IsWithinSearchRadius(player + new Vector3(dx, dy, dz), player));
+        }
+
         [Fact]
         public void WalkingIn_StopsAtTheContact_OfALargeModel()
         {

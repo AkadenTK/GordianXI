@@ -35,9 +35,9 @@ namespace Gordian.Core.World.Collision
 
         /// <summary>
         /// Body radius (yalms, before the build scale) of a character drawn from a race model whose model is not built yet: a
-        /// Hume's, whose skeleton reference 44 lies 0.4 from the origin, as Elvaan's and Mithra's do (#470). Tarutaru (0.3)
-        /// and Galka (0.8) take their own once the model is built. PROVISIONAL: a Hume's radius stands in for every race until
-        /// then.
+        /// Hume's, whose skeleton reference 44 lies 0.4 from the origin, as Elvaan's and Mithra's do (#470). Tarutaru (reach
+        /// 0.3) and Galka (reach 0.8) take their own once the model is built. PROVISIONAL: a Hume's radius stands in for every
+        /// race until then.
         /// </summary>
         public const float UnloadedCharacterRadius = BodyReachShare * 0.4f;
 
@@ -91,7 +91,7 @@ namespace Gordian.Core.World.Collision
         /// for a race model.
         /// <para>
         /// PROVISIONAL: which scale a character's build picks. The race DATs carry <c>info</c> bytes of their own (Hume
-        /// 95 / 100 / 105, Tarutaru 82 / 87 / 92, Mithra 89 / 93 / 97, Galka 92 / 96 / 100), and a Galka NPC's stop fits its
+        /// 95 / 100 / 105, Tarutaru 82 / 87 / 92, Mithra 89 / 93 / 97, Galka 92 / 96 / 100), and a Galka NPC's first stops fit its
         /// middle byte (#470), but GordianXI does not read them yet and draws players at <see cref="PlayerSizeScale"/>.
         /// </para>
         /// </summary>
@@ -221,6 +221,14 @@ namespace Gordian.Core.World.Collision
             if (other.Type is not (EntityType.Player or EntityType.Npc or EntityType.Monster or EntityType.Pet or EntityType.Trust)) return false;
             return !(other.Type == EntityType.Monster && other.Hpp == 0); // defeated monsters
         }
+
+        /// <summary>
+        /// Whether a character at <paramref name="position"/> is within <see cref="SearchRadius"/> of the player at
+        /// <paramref name="player"/> across the ground, whatever the height: close enough to be walked into. The renderer
+        /// requests the models of such characters while it culls them, since <see cref="RadiusOf(WorldEntity)"/> reads the
+        /// bound model (#470). Either space works (world, or display with X and Y negated).
+        /// </summary>
+        public static bool IsWithinSearchRadius(Vector3 position, Vector3 player) => DistanceXZ(position, player) <= SearchRadius;
 
         private static float DistanceXZ(Vector3 a, Vector3 b)
         {

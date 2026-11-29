@@ -455,15 +455,6 @@ namespace Gordian.App.Graphics
             _shadowGrounds.Clear();
         }
 
-        /// <summary>
-        /// Whether a character drawn at <paramref name="pos"/> is close enough to the local player at <paramref name="self"/>
-        /// (both in display space) to be walked into: within <see cref="EntityBumpCollision.SearchRadius"/> across the ground.
-        /// Such a character gets its model requested even while the camera culls it, because the bump reads the bound model
-        /// (#470, <c>WorldEntity.DrawnModel</c>).
-        /// </summary>
-        internal static bool IsWithinBumpRange(Vector3 pos, Vector3 self) =>
-            Vector2.Distance(new Vector2(pos.X, pos.Z), new Vector2(self.X, self.Z)) <= EntityBumpCollision.SearchRadius;
-
         public void RenderEntities(
             CommandList cl,
             ViewportCamera camera,
@@ -644,7 +635,7 @@ namespace Gordian.App.Graphics
                     culled++;
                     // The bump reads the model the renderer bound (#470, WorldEntity.DrawnModel), so a character the player could
                     // walk into gets its model off screen too: requested without waiting, as for any other entity.
-                    if (resourceManager != null && localPlayerDisplayPos is { } self && IsWithinBumpRange(pos, self))
+                    if (resourceManager != null && localPlayerDisplayPos is { } self && EntityBumpCollision.IsWithinSearchRadius(pos, self))
                     {
                         resourceManager.RequestEntityModel(entity, out _);
                     }
