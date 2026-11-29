@@ -1,6 +1,8 @@
 // tests/Gordian.Core.Tests/World/Collision/EntityBumpRadiusTests.cs
 using System.Numerics;
+using Gordian.Core.Resources;
 using Gordian.Core.Resources.Models;
+using Gordian.Core.Tests.Resources;
 using Gordian.Core.World;
 using Gordian.Core.World.Collision;
 using Xunit;
@@ -47,59 +49,99 @@ namespace Gordian.Core.Tests.World.Collision
             Assert.InRange(3.680f - contact, -0.01f, 0.034f);
         }
 
-        [Fact]
-        public void RadiusOf_ReadsTheDrawnModel_AtItsSizeScale()
+        [Theory]
+        [InlineData(0, 0.85f)]
+        [InlineData(1, 1.00f)]
+        [InlineData(2, 1.15f)]
+        [InlineData(3, 1.40f)]
+        public void FixedModel_TakesItsInfoScaleForItsGraphSize(byte graphSize, float scale)
         {
-            for (byte size = 0; size <= 3; size++)
-            {
-                var fafnir = new WorldEntity(100, 100, EntityType.Monster) { GraphSize = size, Appearance = { ModelId = 783 } }
-                    .WithDrawnModel(EntityModelTestExtensions.MonsterModel(4.0f));
-                float scale = new[] { 0.85f, 1.0f, 1.15f, 1.4f }[size];
-                Assert.Equal(0.8f * 4.0f * scale, EntityBumpCollision.RadiusOf(fafnir), 3);
-            }
-
-            // A player takes its build's scale; an NPC drawn from a race model is drawn, and bumps, at 1.
-            var player = new PlayerEntity(1, 1) { GraphSize = 2 }.WithDrawnModel(EntityModelTestExtensions.CharacterModel(0.4f));
-            Assert.Equal(0.8f * 0.4f * PlayerSizeScale.Large, EntityBumpCollision.RadiusOf(player), 3);
-            var galkaNpc = new WorldEntity(5, 5, EntityType.Npc) { GraphSize = 2 }.WithDrawnModel(EntityModelTestExtensions.CharacterModel(0.8f));
-            Assert.Equal(0.64f, EntityBumpCollision.RadiusOf(galkaNpc), 3);
-
-            // A model with no body reach (Ultima) bumps with the other character's radius alone.
-            var ultima = new WorldEntity(7, 7, EntityType.Monster) { GraphSize = 1, Appearance = { ModelId = 1075 } }
-                .WithDrawnModel(EntityModelTestExtensions.MonsterModel(0f));
-            Assert.Equal(0f, EntityBumpCollision.RadiusOf(ultima));
+            var fafnir = new WorldEntity(100, 100, EntityType.Monster) { GraphSize = graphSize, Appearance = { ModelId = 783 } }
+                .WithDrawnModel(EntityModelTestData.MonsterModel(4.0f));
+            Assert.Equal(0.8f * 4.0f * scale, EntityBumpCollision.RadiusOf(fafnir), 3);
         }
 
         [Fact]
-        public void RadiusOf_FallsBack_UntilTheModelIsBuilt()
+        public void Player_TakesItsBuildScale()
         {
-            for (byte size = 0; size <= 3; size++)
-            {
-                var monster = new WorldEntity(100, 100, EntityType.Monster) { GraphSize = size, Appearance = { ModelId = 300 } };
-                Assert.Equal(EntityBumpCollision.UnloadedModelRadius(size), EntityBumpCollision.RadiusOf(monster));
-            }
+            var player = new PlayerEntity(1, 1) { GraphSize = 2 }.WithDrawnModel(EntityModelTestData.CharacterModel(0.4f));
+            Assert.Equal(0.8f * 0.4f * PlayerSizeScale.Large, EntityBumpCollision.RadiusOf(player), 3);
+        }
+
+        [Fact]
+        public void RaceModelNpc_IsScaledByOne()
+        {
+            var galkaNpc = new WorldEntity(5, 5, EntityType.Npc) { GraphSize = 2 }.WithDrawnModel(EntityModelTestData.CharacterModel(0.8f));
+            Assert.Equal(0.64f, EntityBumpCollision.RadiusOf(galkaNpc), 3);
+        }
+
+        [Fact]
+        public void ModelWithNoReach_HasNoRadius()
+        {
+            // Ultima: the stop is the other character's radius alone.
+            var ultima = new WorldEntity(7, 7, EntityType.Monster) { GraphSize = 1, Appearance = { ModelId = 1075 } }
+                .WithDrawnModel(EntityModelTestData.MonsterModel(0f));
+            Assert.Equal(0f, EntityBumpCollision.RadiusOf(ultima));
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(1)]
+        [InlineData(2)]
+        [InlineData(3)]
+        public void UnbuiltFixedModel_FallsBackToItsSizeClass(byte graphSize)
+        {
+            var monster = new WorldEntity(100, 100, EntityType.Monster) { GraphSize = graphSize, Appearance = { ModelId = 300 } };
+            Assert.Equal(EntityBumpCollision.UnloadedModelRadius(graphSize), EntityBumpCollision.RadiusOf(monster));
+        }
+
+        [Fact]
+        public void UnbuiltRaceModel_FallsBackToAHumesRadius()
+        {
             Assert.Equal(EntityBumpCollision.UnloadedCharacterRadius * PlayerSizeScale.Small,
                 EntityBumpCollision.RadiusOf(new PlayerEntity(1, 1) { GraphSize = 0 }), 3);
             Assert.Equal(EntityBumpCollision.UnloadedCharacterRadius, EntityBumpCollision.RadiusOf(new WorldEntity(5, 5, EntityType.Npc)), 3);
+        }
 
-            // A built model whose skeleton has no reference 44 falls back the same way.
+        [Fact]
+        public void SkeletonWithoutReference44_FallsBack()
+        {
             var noReach = new WorldEntity(8, 8, EntityType.Monster) { GraphSize = 1, Appearance = { ModelId = 300 } }
                 .WithDrawnModel(new EntityModel { Skeleton = new Skeleton(new[] { new SkeletonJoint(-1, Quaternion.Identity, Vector3.Zero) }) });
             Assert.Equal(EntityBumpCollision.UnloadedModelRadius(1), EntityBumpCollision.RadiusOf(noReach));
         }
 
         [Fact]
-        public void WalkingIn_StopsAtTheContact_EvenPastTheOldSearchRadius()
+        public void ModelStillBuilding_IsNeitherBuiltNorWaitedFor()
         {
-            // Fafnir at GraphSize 3 (contact about 4.82, beyond the 4 yalms the bump used to search), walked into at retail's
-            // !speed 10 step: the first step that would reach the contact is refused.
+            int builds = 0;
+            var entry = new ResourceManager.CachedEntityModel(() => { builds++; return EntityModelTestData.MonsterModel(4.0f); }, "test");
+            var fafnir = new WorldEntity(100, 100, EntityType.Monster) { GraphSize = 1, Appearance = { ModelId = 783 } }.WithModelEntry(entry);
+
+            Assert.Equal(EntityBumpCollision.UnloadedModelRadius(1), EntityBumpCollision.RadiusOf(fafnir));
+            Assert.Equal(0, builds);
+        }
+
+        [Fact]
+        public void ModelTheCacheDropped_FallsBack()
+        {
+            var entry = new ResourceManager.CachedEntityModel(EntityModelTestData.MonsterModel(4.0f)) { IsReleased = true };
+            var fafnir = new WorldEntity(100, 100, EntityType.Monster) { GraphSize = 1, Appearance = { ModelId = 783 } }.WithModelEntry(entry);
+            Assert.Equal(EntityBumpCollision.UnloadedModelRadius(1), EntityBumpCollision.RadiusOf(fafnir));
+        }
+
+        [Fact]
+        public void WalkingIn_StopsAtTheContact_OfALargeModel()
+        {
+            // Fafnir at GraphSize 3 (contact about 4.82) walked into at retail's !speed 10 step: the first step that would reach
+            // the contact is refused.
             var world = new WorldState();
-            var self = new PlayerEntity(1, 1) { GraphSize = 2, IsSpawned = true }.WithDrawnModel(EntityModelTestExtensions.CharacterModel(0.4f));
+            var self = new PlayerEntity(1, 1) { GraphSize = 2, IsSpawned = true }.WithDrawnModel(EntityModelTestData.CharacterModel(0.4f));
             world.UpsertEntity(self);
             var fafnir = new WorldEntity(100, 100, EntityType.Monster)
             {
                 GraphSize = 3, Appearance = { ModelId = 783 }, Position = new Vector3(10f, 0, 0), IsSpawned = true, Hpp = 100,
-            }.WithDrawnModel(EntityModelTestExtensions.MonsterModel(4.0f));
+            }.WithDrawnModel(EntityModelTestData.MonsterModel(4.0f));
             world.UpsertEntity(fafnir);
 
             var bump = new EntityBumpCollision();

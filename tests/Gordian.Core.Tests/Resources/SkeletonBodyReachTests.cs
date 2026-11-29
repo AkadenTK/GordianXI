@@ -20,10 +20,10 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void Reach_IsReference44OnJoint0_WithJoint0sTranslation()
         {
-            Assert.Equal(4.0f, EntityModelTestExtensions.BodySkeleton(-4f).BodyReach!.Value, 3);       // Fafnir 783
-            Assert.Equal(6.028f, EntityModelTestExtensions.BodySkeleton(-5f, -1.028f).BodyReach!.Value, 3); // Behemoth 404
-            Assert.Equal(4.2f, EntityModelTestExtensions.BodySkeleton(-5f, 0.8f).BodyReach!.Value, 3);  // Adamantoise 400
-            Assert.Equal(0f, EntityModelTestExtensions.BodySkeleton(0f).BodyReach!.Value, 3);           // Ultima 1075
+            Assert.Equal(4.0f, EntityModelTestData.BodySkeleton(-4f).BodyReach!.Value, 3);       // Fafnir 783
+            Assert.Equal(6.028f, EntityModelTestData.BodySkeleton(-5f, -1.028f).BodyReach!.Value, 3); // Behemoth 404
+            Assert.Equal(4.2f, EntityModelTestData.BodySkeleton(-5f, 0.8f).BodyReach!.Value, 3);  // Adamantoise 400
+            Assert.Equal(0f, EntityModelTestData.BodySkeleton(0f).BodyReach!.Value, 3);           // Ultima 1075
         }
 
         [Fact]
@@ -35,7 +35,7 @@ namespace Gordian.Core.Tests.Resources
                 new SkeletonJoint(-1, Quaternion.Identity, Vector3.Zero),
                 new SkeletonJoint(0, Quaternion.Identity, new Vector3(0.3f, -1.5f, 0.4f)),
             };
-            var skeleton = new Skeleton(joints, EntityModelTestExtensions.References(new JointReference(1, Vector3.Zero)));
+            var skeleton = new Skeleton(joints, EntityModelTestData.References(new JointReference(1, Vector3.Zero)));
             Assert.Equal(0.5f, skeleton.BodyReach!.Value, 3);
         }
 
@@ -44,7 +44,7 @@ namespace Gordian.Core.Tests.Resources
         {
             var joints = new List<SkeletonJoint> { new SkeletonJoint(-1, Quaternion.Identity, Vector3.Zero) };
             Assert.Null(new Skeleton(joints, new List<JointReference> { new JointReference(0, new Vector3(0, 0, -1)) }).BodyReach);
-            Assert.Null(new Skeleton(new List<SkeletonJoint>(), EntityModelTestExtensions.References(new JointReference(0, Vector3.Zero))).BodyReach);
+            Assert.Null(new Skeleton(new List<SkeletonJoint>(), EntityModelTestData.References(new JointReference(0, Vector3.Zero))).BodyReach);
         }
 
         /// <summary>The reaches #470 measured against, read from the retail monster DATs (2026-11-28).</summary>

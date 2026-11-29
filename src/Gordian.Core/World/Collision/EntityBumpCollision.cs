@@ -34,9 +34,9 @@ namespace Gordian.Core.World.Collision
         public const float BodyReachShare = 0.8f;
 
         /// <summary>
-        /// Body radius (yalms, before the build scale) of a character drawn from a race model whose model is not built yet:
-        /// a Hume's, whose skeleton reference 44 is 0.4 from the origin (#470), as are Elvaan, Mithra and both Hume
-        /// skeletons'. Tarutaru (0.3) and Galka (0.8) take theirs once the model is built.
+        /// Body radius (yalms, before the build scale) of a character drawn from a race model whose model is not built yet: a
+        /// Hume's, whose skeleton reference 44 lies 0.4 from the origin, as Elvaan's and Mithra's do (#470). Tarutaru (0.3)
+        /// and Galka (0.8) take their own once the model is built.
         /// </summary>
         public const float UnloadedCharacterRadius = BodyReachShare * 0.4f;
 
@@ -76,18 +76,18 @@ namespace Gordian.Core.World.Collision
         public int PassedThroughCount => _passedThrough.Count;
 
         /// <summary>
-        /// How far (yalms) around the player's next position to look for characters it could walk into: past the largest
-        /// contact distance, own radius included (Behemoth at GraphSize 3 is 0.8 x 6.028 x 1.4, about 6.8).
+        /// How far (yalms) around the player's next position to look for characters it could walk into, past the largest
+        /// contact distance: the largest radius of any monster-table model is 6.751 (Behemoth 404, 405 and 2866 at scale
+        /// 1.4; a read of every retail monster file, 2026-11-28, #470), plus a large Galka's 0.68. The renderer also
+        /// requests the models of characters this close while they are off screen.
         /// </summary>
-        private const float SearchRadius = 12.0f;
+        public const float SearchRadius = 12.0f;
 
         /// <summary>
         /// Body radius of a character in yalms (#470): <see cref="BodyReachShare"/> times its model's
-        /// <see cref="Skeleton.BodyReach"/> times its size scale. The scale is the one the renderer draws it at:
-        /// a fixed model's <c>info</c> scale for its GraphSize (<see cref="EntityModel.SizeScaleFor"/>), a
-        /// player's build (<see cref="PlayerSizeScale"/>), 1 for an NPC drawn from a race model. Until the model is built it
-        /// falls back to <see cref="UnloadedModelRadius"/> for a fixed model and <see cref="UnloadedCharacterRadius"/> for a
-        /// race model.
+        /// <see cref="Skeleton.BodyReach"/> times the scale it is drawn at (<see cref="EntityDrawScale"/>). Until the model
+        /// is built it falls back to <see cref="UnloadedModelRadius"/> for a fixed model and <see cref="UnloadedCharacterRadius"/>
+        /// for a race model.
         /// <para>
         /// PROVISIONAL: which scale a character's build picks. The race DATs carry <c>info</c> bytes of their own (Hume
         /// 95 / 100 / 105, Tarutaru 82 / 87 / 92, Mithra 89 / 93 / 97, Galka 92 / 96 / 100), and a Galka NPC's stop fits its
@@ -99,9 +99,7 @@ namespace Gordian.Core.World.Collision
             ArgumentNullException.ThrowIfNull(entity);
             var model = entity.DrawnModel;
             bool fixedModel = model != null ? !model.IsCharacter : entity.Appearance.ModelId > 0;
-            float scale = entity.Type == EntityType.Player ? PlayerSizeScale.For(entity.GraphSize)
-                : fixedModel && model != null ? model.SizeScaleFor(entity.GraphSize)
-                : 1f;
+            float scale = EntityDrawScale.Of(entity, model);
             if (model?.Skeleton?.BodyReach is float reach) return RadiusOf(reach, scale);
             return fixedModel ? UnloadedModelRadius(entity.GraphSize) : UnloadedCharacterRadius * scale;
         }
@@ -113,8 +111,8 @@ namespace Gordian.Core.World.Collision
         public static float RadiusOf(float bodyReach, float sizeScale) => BodyReachShare * bodyReach * sizeScale;
 
         /// <summary>
-        /// Body radius of a fixed-model character whose model is not built yet, by its size class (0 small, 1 medium,
-        /// 2 and up large): the estimates GordianXI used before #470 (provisional).
+        /// Body radius of a fixed-model character whose model is not built yet, or whose skeleton has no reference 44, by its
+        /// size class (0 small, 1 medium, 2 and up large). PROVISIONAL: the size-class estimates of #16.
         /// </summary>
         public static float UnloadedModelRadius(byte graphSize) => graphSize switch
         {

@@ -1,25 +1,29 @@
-// tests/Gordian.Core.Tests/Shared/EntityModelTestExtensions.cs
+// tests/Gordian.Core.Tests/Resources/EntityModelTestData.cs
 using System.Collections.Generic;
 using System.Numerics;
 using Gordian.Core.Resources;
 using Gordian.Core.Resources.Models;
 using Gordian.Core.World;
 
-namespace Gordian.Tests.Shared
+namespace Gordian.Core.Tests.Resources
 {
     /// <summary>
     /// Gives a test entity a built model the way the renderer does (its model binding), and builds skeletons shaped like the
-    /// retail ones around reference 44, the body reach of the bump (#470). Compiled into both test projects.
+    /// retail ones around reference 44, the body reach of the bump (#470).
     /// </summary>
-    internal static class EntityModelTestExtensions
+    internal static class EntityModelTestData
     {
         /// <summary>Joint 0's bind rotation on every retail model read for #470: a quarter turn about Y.</summary>
         private static readonly Quaternion RootRotation = new(0f, 0.7071068f, 0f, -0.7071068f);
 
-        /// <summary>Binds <paramref name="model"/> to the entity as its drawn model; returns the entity.</summary>
-        public static T WithDrawnModel<T>(this T entity, EntityModel model) where T : WorldEntity
+        /// <summary>Binds <paramref name="model"/> to the entity as its drawn model, built; returns the entity.</summary>
+        public static T WithDrawnModel<T>(this T entity, EntityModel model) where T : WorldEntity =>
+            entity.WithModelEntry(new ResourceManager.CachedEntityModel(model));
+
+        /// <summary>Binds a cache entry to the entity as the renderer does, built or not; returns the entity.</summary>
+        public static T WithModelEntry<T>(this T entity, ResourceManager.CachedEntityModel entry) where T : WorldEntity
         {
-            entity.ModelBinding = new EntityModelBinding(null!, 0, entity.Appearance.ModelId, null, new ResourceManager.CachedEntityModel(model));
+            entity.ModelBinding = new EntityModelBinding(null!, 0, entity.Appearance.ModelId, null, entry);
             return entity;
         }
 

@@ -621,7 +621,7 @@ namespace Gordian.App.Graphics
                         isLocalPlayer: entity.ServerId == localPlayerServerId)
                     : MountFrame.None;
                 bool mounted = mountFrame.Mount.IsMounted;
-                var sizeScale = entity.Type == EntityType.Player ? Matrix4x4.CreateScale(PlayerSizeScale.For(entity.GraphSize)) : Matrix4x4.Identity;
+                var sizeScale = entity.Type == EntityType.Player ? Matrix4x4.CreateScale(EntityDrawScale.Of(entity, null)) : Matrix4x4.Identity;
 
                 // Actor effects follow the entity even while its body is off screen; the pose is the last one drawn.
                 _actorAnchors.TryGetValue(entity.ServerId, out var previousAnchor);
@@ -633,6 +633,13 @@ namespace Gordian.App.Graphics
                 if (eventPose == null && !frustum.IntersectsBox(minBox, maxBox))
                 {
                     culled++;
+                    // The bump reads the model the renderer bound (#470, WorldEntity.DrawnModel), so a character the player could
+                    // walk into gets its model off screen too: requested without waiting, as for any other entity.
+                    if (resourceManager != null && localPlayerDisplayPos is { } self
+                        && Vector2.Distance(new Vector2(pos.X, pos.Z), new Vector2(self.X, self.Z)) <= EntityBumpCollision.SearchRadius)
+                    {
+                        resourceManager.RequestEntityModel(entity, out _);
+                    }
                     continue;
                 }
 
@@ -705,9 +712,7 @@ namespace Gordian.App.Graphics
                 var rotMatrix = isFallback ? Matrix4x4.Identity : EntityRotMatrix;
                 // A fixed model (a monster, an avatar, an NPC without race and gear) is drawn at its info scale for its size class
                 // (#82 round 5: Fenrir at 0.75, Garuda at 0.9; EntityModel.SizeScaleFor).
-                float modelScale = entity.Type != EntityType.Player && !isFallback && entityModel is { IsCharacter: false } fixedModel
-                    ? fixedModel.SizeScaleFor(entity.GraphSize)
-                    : 1f;
+                float modelScale = entity.Type != EntityType.Player && !isFallback ? EntityDrawScale.Of(entity, entityModel) : 1f;
                 if (modelScale != 1f)
                 {
                     sizeScale = Matrix4x4.CreateScale(modelScale);
