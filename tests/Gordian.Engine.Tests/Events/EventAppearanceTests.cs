@@ -235,16 +235,19 @@ namespace Gordian.Engine.Tests.Events
         [Fact]
         public void Controller_ModeMask_DoesNotShowWhatTheServersFlagsHide()
         {
-            // Server: NO_NPCS. Script: 38 0x00 ; wait 5 ; 00.
-            var code = new byte[] { 0x38 }.Concat(Ref(0)).Concat(new byte[] { 0x1C }).Concat(Ref(1)).Concat(new byte[] { 0x00 }).ToArray();
-            var (controller, parser) = Attached(Script((StandIn, new uint[] { 0x00, 5 }, code)));
+            // Server: NO_NPCS. Script: 38 0x13 ; wait 5 ; 38 0x03 (drops NO_NPCS) ; wait 5 ; 00.
+            var code = new byte[] { 0x38 }.Concat(Ref(0)).Concat(new byte[] { 0x1C }).Concat(Ref(2))
+                .Concat(new byte[] { 0x38 }).Concat(Ref(1)).Concat(new byte[] { 0x1C }).Concat(Ref(2)).Concat(new byte[] { 0x00 }).ToArray();
+            var (controller, parser) = Attached(Script((StandIn, new uint[] { 0x13, 0x03, 5 }, code)));
             Add(parser, StandIn, EntityType.Npc);
             var jourdenaux = Add(parser, Jourdenaux, EntityType.Npc);
+            var pc = Add(parser, OtherPc, EntityType.Player);
 
             parser.Progression.StartEvent(StandIn, 0x60, 0, 155, (ushort)CutsceneFlags.NoNpcs);
-            for (int i = 0; i < 3; i++) controller.Tick(Frame);
+            for (int i = 0; i < 8; i++) controller.Tick(Frame);
             Assert.True(controller.IsActive);
-            Assert.True(jourdenaux.IsEventHidden);
+            Assert.True(pc.IsEventHidden);          // the script's NO_PCS, kept by 0x03
+            Assert.True(jourdenaux.IsEventHidden);  // 0x03 drops the script's NO_NPCS, not the server's
         }
 
         [Fact]
