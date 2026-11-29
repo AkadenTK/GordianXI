@@ -455,6 +455,15 @@ namespace Gordian.App.Graphics
             _shadowGrounds.Clear();
         }
 
+        /// <summary>
+        /// Whether a character drawn at <paramref name="pos"/> is close enough to the local player at <paramref name="self"/>
+        /// (both in display space) to be walked into: within <see cref="EntityBumpCollision.SearchRadius"/> across the ground.
+        /// Such a character gets its model requested even while the camera culls it, because the bump reads the bound model
+        /// (#470, <c>WorldEntity.DrawnModel</c>).
+        /// </summary>
+        internal static bool IsWithinBumpRange(Vector3 pos, Vector3 self) =>
+            Vector2.Distance(new Vector2(pos.X, pos.Z), new Vector2(self.X, self.Z)) <= EntityBumpCollision.SearchRadius;
+
         public void RenderEntities(
             CommandList cl,
             ViewportCamera camera,
@@ -621,7 +630,7 @@ namespace Gordian.App.Graphics
                         isLocalPlayer: entity.ServerId == localPlayerServerId)
                     : MountFrame.None;
                 bool mounted = mountFrame.Mount.IsMounted;
-                var sizeScale = entity.Type == EntityType.Player ? Matrix4x4.CreateScale(EntityDrawScale.Of(entity, null)) : Matrix4x4.Identity;
+                var sizeScale = Matrix4x4.CreateScale(EntityDrawScale.Of(entity, null));
 
                 // Actor effects follow the entity even while its body is off screen; the pose is the last one drawn.
                 _actorAnchors.TryGetValue(entity.ServerId, out var previousAnchor);
@@ -635,8 +644,7 @@ namespace Gordian.App.Graphics
                     culled++;
                     // The bump reads the model the renderer bound (#470, WorldEntity.DrawnModel), so a character the player could
                     // walk into gets its model off screen too: requested without waiting, as for any other entity.
-                    if (resourceManager != null && localPlayerDisplayPos is { } self
-                        && Vector2.Distance(new Vector2(pos.X, pos.Z), new Vector2(self.X, self.Z)) <= EntityBumpCollision.SearchRadius)
+                    if (resourceManager != null && localPlayerDisplayPos is { } self && IsWithinBumpRange(pos, self))
                     {
                         resourceManager.RequestEntityModel(entity, out _);
                     }
@@ -829,7 +837,7 @@ namespace Gordian.App.Graphics
                     hiddenWeapons = entity.Animation.HiddenWeaponSlots;
                 }
 
-                float sizeFactor = entity.Type == EntityType.Player && !isFallback ? PlayerSizeScale.For(entity.GraphSize) : modelScale;
+                float sizeFactor = isFallback ? 1f : EntityDrawScale.Of(entity, entityModel);
                 float overheadHeight = isSkinned ? CursorHeight(entityModel!) * sizeFactor : maxBox.Y - pos.Y;
                 // A rider's name plate (#87, round 2 H12): its own overhead point over the mount's seat, about a yalm over the
                 // seated head as in retail (image-9.png), not over the head itself.

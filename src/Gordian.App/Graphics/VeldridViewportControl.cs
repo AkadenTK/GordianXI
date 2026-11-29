@@ -1401,7 +1401,7 @@ namespace Gordian.App.Graphics
         private float? FirstPersonEyeHeight(WorldEntity? entity)
         {
             if (entity == null || ResourceManager is not { } resources || !resources.TryLoadEntityModel(entity, out var model) || model == null) return null;
-            float size = entity.Type == EntityType.Player ? PlayerSizeScale.For(entity.GraphSize) : 1f;
+            float size = EntityDrawScale.Of(entity, model);
             return Gordian.Engine.Animation.FirstPersonEye.HeightOf(model) * size;
         }
 

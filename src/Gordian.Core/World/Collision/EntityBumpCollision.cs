@@ -36,7 +36,8 @@ namespace Gordian.Core.World.Collision
         /// <summary>
         /// Body radius (yalms, before the build scale) of a character drawn from a race model whose model is not built yet: a
         /// Hume's, whose skeleton reference 44 lies 0.4 from the origin, as Elvaan's and Mithra's do (#470). Tarutaru (0.3)
-        /// and Galka (0.8) take their own once the model is built.
+        /// and Galka (0.8) take their own once the model is built. PROVISIONAL: a Hume's radius stands in for every race until
+        /// then.
         /// </summary>
         public const float UnloadedCharacterRadius = BodyReachShare * 0.4f;
 

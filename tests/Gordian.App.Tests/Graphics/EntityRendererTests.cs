@@ -227,5 +227,16 @@ namespace Gordian.App.Tests.Graphics
             Assert.InRange(pose.Translations[39].X, 0.1f, 0.5f);
             Assert.InRange(pose.Translations[53].X, 0.1f, 0.5f);
         }
+
+        [Fact]
+        public void CulledCharacters_WithinBumpRange_AreMeasuredAcrossTheGround()
+        {
+            // The bump reads the bound model (#470), so a character the camera culls still gets its model requested while the
+            // player could walk into it: within EntityBumpCollision.SearchRadius across the ground, whatever the height.
+            var self = new Vector3(100f, -5f, 200f);
+            Assert.True(EntityRenderer.IsWithinBumpRange(self + new Vector3(Gordian.Core.World.Collision.EntityBumpCollision.SearchRadius, -10f, 0f), self));
+            Assert.True(EntityRenderer.IsWithinBumpRange(self + new Vector3(6f, 0f, -6f), self));
+            Assert.False(EntityRenderer.IsWithinBumpRange(self + new Vector3(9f, 0f, 9f), self));
+        }
     }
 }

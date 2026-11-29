@@ -17,13 +17,14 @@ namespace Gordian.Core.Tests.Resources
     {
         private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
 
-        [Fact]
-        public void Reach_IsReference44OnJoint0_WithJoint0sTranslation()
+        [Theory]
+        [InlineData(-4f, 0f, 4.0f)]        // Fafnir 783
+        [InlineData(-5f, -1.028f, 6.028f)] // Behemoth 404
+        [InlineData(-5f, 0.8f, 4.2f)]      // Adamantoise 400
+        [InlineData(0f, 0f, 0f)]           // Ultima 1075
+        public void Reach_IsReference44OnJoint0_WithJoint0sTranslation(float offsetZ, float rootZ, float expected)
         {
-            Assert.Equal(4.0f, EntityModelTestData.BodySkeleton(-4f).BodyReach!.Value, 3);       // Fafnir 783
-            Assert.Equal(6.028f, EntityModelTestData.BodySkeleton(-5f, -1.028f).BodyReach!.Value, 3); // Behemoth 404
-            Assert.Equal(4.2f, EntityModelTestData.BodySkeleton(-5f, 0.8f).BodyReach!.Value, 3);  // Adamantoise 400
-            Assert.Equal(0f, EntityModelTestData.BodySkeleton(0f).BodyReach!.Value, 3);           // Ultima 1075
+            Assert.Equal(expected, EntityModelTestData.BodySkeleton(offsetZ, rootZ).BodyReach!.Value, 3);
         }
 
         [Fact]
@@ -44,6 +45,11 @@ namespace Gordian.Core.Tests.Resources
         {
             var joints = new List<SkeletonJoint> { new SkeletonJoint(-1, Quaternion.Identity, Vector3.Zero) };
             Assert.Null(new Skeleton(joints, new List<JointReference> { new JointReference(0, new Vector3(0, 0, -1)) }).BodyReach);
+        }
+
+        [Fact]
+        public void Reach_IsNull_WithoutJoints()
+        {
             Assert.Null(new Skeleton(new List<SkeletonJoint>(), EntityModelTestData.References(new JointReference(0, Vector3.Zero))).BodyReach);
         }
 

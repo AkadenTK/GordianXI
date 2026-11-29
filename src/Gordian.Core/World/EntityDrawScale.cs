@@ -8,7 +8,8 @@ namespace Gordian.Core.World
     /// (<see cref="PlayerSizeScale"/>), a fixed model's <c>info</c> scale for its GraphSize (<see cref="EntityModel.SizeScaleFor"/>,
     /// #82 round 5), 1 for an NPC drawn from a race model or a model not built yet. The renderer and
     /// <see cref="Collision.EntityBumpCollision"/> both read it here, so a change to the rule (such as reading the race
-    /// DATs' own <c>info</c> bytes, provisional in #470) reaches both.
+    /// DATs' own <c>info</c> bytes, provisional in #470) reaches the body, its name plate, the first-person eye and the
+    /// bump together.
     /// </summary>
     public static class EntityDrawScale
     {
