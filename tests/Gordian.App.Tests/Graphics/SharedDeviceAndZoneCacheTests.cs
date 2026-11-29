@@ -82,6 +82,21 @@ namespace Gordian.App.Tests.Graphics
             Assert.Equal(TimeSpan.FromSeconds(1.0), ViewportRenderPolicy.FrameInterval(0)); // clamped to 1 fps
         }
 
+        [Theory]
+        [InlineData(ViewportRenderMode.Full, true, true, ViewportRenderMode.Full)]
+        [InlineData(ViewportRenderMode.Full, true, false, ViewportRenderMode.Paced)]      // control panel focused: callbacks, not VSync
+        [InlineData(ViewportRenderMode.Full, false, true, ViewportRenderMode.Background)] // callbacks unanswered: not drawn
+        [InlineData(ViewportRenderMode.Full, false, false, ViewportRenderMode.Background)]
+        [InlineData(ViewportRenderMode.Background, true, false, ViewportRenderMode.Background)]
+        [InlineData(ViewportRenderMode.Background, false, true, ViewportRenderMode.Background)]
+        [InlineData(ViewportRenderMode.Paused, true, true, ViewportRenderMode.Paused)]
+        public void RenderPolicy_OnWayland_FocusTargetPacedWhileInactive_BackgroundWhileNotDrawn(
+            ViewportRenderMode mode, bool shown, bool windowActive, ViewportRenderMode expected)
+        {
+            // #694: only a focus target changes; the window's own Background and Paused stand.
+            Assert.Equal(expected, ViewportRenderPolicy.OnWayland(mode, shown, windowActive));
+        }
+
         [Fact]
         public void FocusTarget_IsTheFocusedViewport_OrTheLastFocusedWhileNoneIs()
         {

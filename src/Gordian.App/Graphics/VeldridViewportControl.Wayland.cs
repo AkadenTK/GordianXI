@@ -1,6 +1,8 @@
 // src/Gordian.App/Graphics/VeldridViewportControl.Wayland.cs
 using System;
+using System.Diagnostics;
 using System.Linq;
+using System.Threading;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -45,14 +47,12 @@ namespace Gordian.App.Graphics
         // Render thread only: whether the last frame found the compositor not drawing the sub-surface, for the log.
         private bool _waylandNotDrawn;
 
-        // Set on the UI thread by the window (IsWindowActive), read by the render loop; and the value it saw last.
+        // Set on the UI thread by the window (IsWindowActive), read by the render loop.
         private volatile bool _windowActive = true;
-        private bool _seenWindowActive = true;
 
         /// <summary>
-        /// Whether the window holding this viewport is the active window, set by the window. On Wayland a window loses
-        /// the focus before it is minimised, so the render loop drops VSync then until a frame callback shows the window
-        /// is still drawn (#694; see <see cref="WaylandRenderMode"/>).
+        /// Whether the window holding this viewport is the active window, set by the window. On Wayland an inactive focus
+        /// target is paced by its frame callbacks instead of VSync (#694; see <see cref="ViewportRenderPolicy.OnWayland"/>).
         /// </summary>
         internal bool IsWindowActive
         {
@@ -208,23 +208,15 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// The mode the render loop draws in, given the window's <paramref name="mode"/>: on Wayland, a focus target the
-        /// compositor is not drawing (its frame callbacks go unanswered: minimised, on another desktop) draws at the
-        /// background rate without VSync instead, since a VSync present to it would wait about 34 ms (NVIDIA) holding the
-        /// shared device's lock (#694). It keeps presenting, so the callback that comes once it is shown again is seen.
-        /// A window that just lost the focus (a minimise does that first) draws the same way until a callback asked for
-        /// since then is answered in time, a frame or two for a window still on screen. Render thread only.
+        /// The mode the render loop draws in, given the window's <paramref name="mode"/> (#694,
+        /// <see cref="ViewportRenderPolicy.OnWayland"/>): on Wayland, a focus target the compositor is not drawing draws at
+        /// the background rate without VSync, since a VSync present to it would wait about 34 ms (NVIDIA) holding the
+        /// shared device's lock. It keeps presenting, so the callback that comes once it is shown again is seen. An
+        /// inactive focus target is paced by its frame callbacks. Render thread only.
         /// </summary>
         private ViewportRenderMode WaylandRenderMode(ViewportRenderMode mode)
         {
-            if (!OperatingSystem.IsLinux() || _waylandFrames is not { } frames) return mode;
-            bool active = _windowActive;
-            if (active != _seenWindowActive)
-            {
-                _seenWindowActive = active;
-                if (!active) frames.Doubt();
-            }
-            if (mode != ViewportRenderMode.Full) return mode;
+            if (mode != ViewportRenderMode.Full || !OperatingSystem.IsLinux() || _waylandFrames is not { } frames) return mode;
             bool notDrawn = !frames.IsShown();
             if (notDrawn != _waylandNotDrawn)
             {
@@ -233,7 +225,25 @@ namespace Gordian.App.Graphics
                     ? $"Wayland viewport: no frame callback for {FrameCallbackTracker.Timeout.TotalMilliseconds:0} ms, so the compositor is not drawing it: background rate."
                     : "Wayland viewport: frame callbacks again: full rate.");
             }
-            return notDrawn || frames.IsDoubted ? ViewportRenderMode.Background : mode;
+            return ViewportRenderPolicy.OnWayland(mode, shown: !notDrawn, windowActive: _windowActive);
+        }
+
+        /// <summary>
+        /// Paces a <see cref="ViewportRenderMode.Paced"/> frame (#694): waits until the compositor answers the frame's
+        /// callback, for at most one background frame interval. A window still drawn runs at the compositor's rate; a
+        /// hidden one at the background rate until the callback timeout moves it to the background. The answer arrives
+        /// through Avalonia's Wayland thread, so the wait polls every millisecond.
+        /// </summary>
+        private void WaitForFrameCallback(long frameStart, CancellationToken cancellationToken)
+        {
+            TimeSpan limit = ViewportRenderPolicy.FrameInterval(ViewportRenderSettings.BackgroundFrameRate);
+            if (!OperatingSystem.IsLinux() || _waylandFrames is not { } frames)
+            {
+                WaitForNextFrame(frameStart, limit, cancellationToken);
+                return;
+            }
+            while (frames.AwaitsAnswer() && Stopwatch.GetElapsedTime(frameStart) < limit && !cancellationToken.IsCancellationRequested)
+                cancellationToken.WaitHandle.WaitOne(1);
         }
 
         /// <summary>

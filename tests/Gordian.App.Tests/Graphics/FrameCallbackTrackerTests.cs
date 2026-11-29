@@ -77,45 +77,6 @@ namespace Gordian.App.Tests.Graphics
         }
 
         [Fact]
-        public void Doubt_LastsUntilACallbackRequestedAfterItIsAnsweredInTime()
-        {
-            // The window lost the focus while a callback was outstanding: that callback's answer proves nothing.
-            var tracker = new FrameCallbackTracker();
-            Assert.False(tracker.IsDoubted);
-            tracker.Requested(Ms(1000));
-
-            tracker.Doubt();
-            Assert.True(tracker.IsDoubted);
-            tracker.Answered();
-            Assert.True(tracker.IsDoubted);
-
-            tracker.Requested(Ms(1033));
-            Assert.True(tracker.IsShown(Ms(1040)));
-            tracker.Answered();
-
-            Assert.False(tracker.IsDoubted);
-        }
-
-        [Fact]
-        public void Doubt_StaysWhileTheCallbackAfterItGoesUnanswered()
-        {
-            // Minimised: the focus goes first, then the callbacks stop.
-            var tracker = new FrameCallbackTracker();
-            tracker.Doubt();
-            tracker.Requested(Ms(1000));
-            Assert.False(tracker.IsShown(Ms(1000 + TimeoutMs + 1)));
-
-            tracker.Answered(); // restored: late, so neither shown nor proven
-            Assert.True(tracker.IsDoubted);
-            Assert.False(tracker.IsShown(Ms(5000)));
-
-            tracker.Requested(Ms(5000));
-            tracker.Answered();
-            Assert.False(tracker.IsDoubted);
-            Assert.True(tracker.IsShown(Ms(5016)));
-        }
-
-        [Fact]
         public void Reset_ForgetsTheOutstandingCallback_AndCountsAsShown()
         {
             var tracker = new FrameCallbackTracker();

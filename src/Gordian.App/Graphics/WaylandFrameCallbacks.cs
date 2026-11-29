@@ -55,14 +55,12 @@ namespace Gordian.App.Graphics
             return _tracker.IsShown(Stopwatch.GetTimestamp());
         }
 
-        /// <summary>
-        /// Whether the surface is in doubt since its window lost the focus (<see cref="FrameCallbackTracker.Doubt"/>):
-        /// no callback asked for since has been answered in time.
-        /// </summary>
-        public bool IsDoubted => _tracker.IsDoubted;
-
-        /// <summary>The window lost the focus, which a minimise does first: doubt the surface until a callback proves it shown.</summary>
-        public void Doubt() => _tracker.Doubt();
+        /// <summary>Whether the last frame's callback is still unanswered (dispatching the answers that have arrived first).</summary>
+        public bool AwaitsAnswer()
+        {
+            _queue.DispatchPending();
+            return !_tracker.NeedsRequest;
+        }
 
         /// <summary>
         /// Forgets the outstanding callback (its answer, should one come, is dropped) and counts the surface as shown. For

@@ -176,6 +176,7 @@ namespace Gordian.App
             Opened += (_, _) =>
             {
                 _isShown = true;
+                if (_viewportControl != null) _viewportControl.IsWindowActive = IsActive;
                 UpdateOverlayPopups();
                 ApplyRenderMode();
             };
@@ -188,7 +189,7 @@ namespace Gordian.App
                 }
                 else if (e.Property == IsActiveProperty && _viewportControl != null)
                 {
-                    // On Wayland, losing the focus is the first sign of a minimise (#694).
+                    // On Wayland an inactive focus target is paced by frame callbacks, not VSync (#694).
                     _viewportControl.IsWindowActive = IsActive;
                 }
             };
