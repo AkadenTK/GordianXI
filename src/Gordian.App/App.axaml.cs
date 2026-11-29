@@ -109,6 +109,10 @@ public partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             desktop.MainWindow = new MainWindow();
+            Program.LogWindowingBackend(desktop.MainWindow);
+            // Avalonia.Wayland ignores Window.Icon: every window gets the GordianXI icon as it opens (#687).
+            if (System.OperatingSystem.IsLinux() && Gordian.App.Graphics.AvaloniaWaylandHandles.IsWayland(desktop.MainWindow))
+                Avalonia.Controls.Window.WindowOpenedEvent.AddClassHandler<Avalonia.Controls.Window>((window, _) => Gordian.App.Graphics.WaylandWindowIcon.Apply(window));
             // Window focus for the gamepad and the opt-in "play only while active" sound control: one tracker (#304).
             Gordian.App.Services.WindowFocusHook.Install(desktop, Gordian.App.Services.ViewportWindowManager.Default.WindowFocus);
             desktop.Exit += (_, _) =>

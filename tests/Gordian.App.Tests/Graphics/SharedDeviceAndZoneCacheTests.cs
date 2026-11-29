@@ -74,12 +74,27 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void RenderPolicy_FocusTargetDrawsFull_OthersBackground_MinimisedOrHiddenPaused()
         {
-            Assert.Equal(ViewportRenderMode.Full, ViewportRenderPolicy.Resolve(minimized: false, shown: true, isFocusTarget: true));
-            Assert.Equal(ViewportRenderMode.Background, ViewportRenderPolicy.Resolve(minimized: false, shown: true, isFocusTarget: false));
-            Assert.Equal(ViewportRenderMode.Paused, ViewportRenderPolicy.Resolve(minimized: true, shown: true, isFocusTarget: true));
-            Assert.Equal(ViewportRenderMode.Paused, ViewportRenderPolicy.Resolve(minimized: false, shown: false, isFocusTarget: false));
+            Assert.Equal(ViewportRenderMode.Full, ViewportRenderPolicy.Resolve(minimized: false, shown: true, isFocusTarget: true, isActive: true, reportsMinimized: true));
+            Assert.Equal(ViewportRenderMode.Background, ViewportRenderPolicy.Resolve(minimized: false, shown: true, isFocusTarget: false, isActive: true, reportsMinimized: true));
+            Assert.Equal(ViewportRenderMode.Paused, ViewportRenderPolicy.Resolve(minimized: true, shown: true, isFocusTarget: true, isActive: true, reportsMinimized: true));
+            Assert.Equal(ViewportRenderMode.Paused, ViewportRenderPolicy.Resolve(minimized: false, shown: false, isFocusTarget: false, isActive: true, reportsMinimized: true));
             Assert.Equal(TimeSpan.FromSeconds(1.0 / 30), ViewportRenderPolicy.FrameInterval(30));
             Assert.Equal(TimeSpan.FromSeconds(1.0), ViewportRenderPolicy.FrameInterval(0)); // clamped to 1 fps
+        }
+
+        [Fact]
+        public void RenderPolicy_InactiveFocusTarget_DrawsFullWhereMinimisingIsReported_BackgroundOnWayland()
+        {
+            // X11 and Windows: the control panel took the focus, and the game view keeps its full rate.
+            Assert.Equal(ViewportRenderMode.Full,
+                ViewportRenderPolicy.Resolve(minimized: false, shown: true, isFocusTarget: true, isActive: false, reportsMinimized: true));
+            // Wayland (#687): inactive may mean minimised, where a VSync present would wait on frame callbacks.
+            Assert.Equal(ViewportRenderMode.Background,
+                ViewportRenderPolicy.Resolve(minimized: false, shown: true, isFocusTarget: true, isActive: false, reportsMinimized: false));
+            Assert.Equal(ViewportRenderMode.Full,
+                ViewportRenderPolicy.Resolve(minimized: false, shown: true, isFocusTarget: true, isActive: true, reportsMinimized: false));
+            Assert.Equal(ViewportRenderMode.Background,
+                ViewportRenderPolicy.Resolve(minimized: false, shown: true, isFocusTarget: false, isActive: true, reportsMinimized: false));
         }
 
         [Fact]

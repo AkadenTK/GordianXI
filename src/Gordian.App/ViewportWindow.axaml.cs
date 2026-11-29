@@ -186,6 +186,10 @@ namespace Gordian.App
                     UpdateOverlayPopups();
                     ApplyRenderMode();
                 }
+                else if (e.Property == IsActiveProperty)
+                {
+                    ApplyRenderMode();
+                }
             };
 
             // The floating pill is minimal until the pointer is over it, then lists every character.
@@ -346,14 +350,20 @@ namespace Gordian.App
             ApplyRenderMode();
         }
 
-        /// <summary>The viewport draws every frame, at the background rate, or not at all (minimised or hidden), #301.</summary>
+        /// <summary>
+        /// The viewport draws every frame, at the background rate, or not at all (minimised or hidden), #301. Wayland
+        /// reports no minimised state, so there an inactive window draws at the background rate (#687; see
+        /// <see cref="ViewportRenderPolicy.Resolve"/>).
+        /// </summary>
         private void ApplyRenderMode()
         {
             if (_viewportControl == null) return;
             _viewportControl.RenderMode = ViewportRenderPolicy.Resolve(
                 minimized: WindowState == WindowState.Minimized,
                 shown: _isShown && IsVisible,
-                isFocusTarget: _isFocusTarget);
+                isFocusTarget: _isFocusTarget,
+                isActive: IsActive,
+                reportsMinimized: !Graphics.AvaloniaWaylandHandles.IsWayland(this));
         }
 
         /// <summary>
@@ -559,6 +569,14 @@ namespace Gordian.App
             {
                 case ViewportDisplayMode.BorderlessWindow:
                     WindowDecorations = Avalonia.Controls.WindowDecorations.None;
+                    // A Wayland client cannot place itself, so Position is ignored there (#687), and a maximised
+                    // window stops at the desktop's panels. Wayland fullscreen is already borderless (the compositor
+                    // composites it; there is no exclusive mode), so borderless is fullscreen there and covers them.
+                    if (Graphics.AvaloniaWaylandHandles.IsWayland(this))
+                    {
+                        WindowState = WindowState.FullScreen;
+                        break;
+                    }
                     WindowState = WindowState.Normal;
                     var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
                     if (screen != null)
@@ -1205,6 +1223,17 @@ namespace Gordian.App
             }
             return new Cursor(bitmap, new PixelPoint(StockUiPointerArt.HotspotX, StockUiPointerArt.HotspotY));
         });
+
+        /// <summary>
+        /// Once the close is certain, stops the viewport drawing before Avalonia destroys the window's surface: on
+        /// Wayland that comes before the control unloads, and a VSync present to its orphaned sub-surface would wait
+        /// for frame callbacks that never come (#687).
+        /// </summary>
+        protected override void OnClosing(WindowClosingEventArgs e)
+        {
+            base.OnClosing(e);
+            if (!e.Cancel) _viewportControl?.StopDrawingBeforeWindowCloses();
+        }
 
         protected override void OnClosed(EventArgs e)
         {
