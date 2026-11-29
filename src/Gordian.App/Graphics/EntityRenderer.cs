@@ -621,7 +621,7 @@ namespace Gordian.App.Graphics
                         isLocalPlayer: entity.ServerId == localPlayerServerId)
                     : MountFrame.None;
                 bool mounted = mountFrame.Mount.IsMounted;
-                var sizeScale = entity.Type == EntityType.Player ? Matrix4x4.CreateScale(PlayerSizeScale.For(entity.GraphSize)) : Matrix4x4.Identity;
+                var sizeScale = Matrix4x4.CreateScale(EntityDrawScale.Of(entity, null));
 
                 // Actor effects follow the entity even while its body is off screen; the pose is the last one drawn.
                 _actorAnchors.TryGetValue(entity.ServerId, out var previousAnchor);
@@ -633,6 +633,12 @@ namespace Gordian.App.Graphics
                 if (eventPose == null && !frustum.IntersectsBox(minBox, maxBox))
                 {
                     culled++;
+                    // The bump reads the model the renderer bound (#470, WorldEntity.DrawnModel), so a character the player could
+                    // walk into gets its model off screen too: requested without waiting, as for any other entity.
+                    if (resourceManager != null && localPlayerDisplayPos is { } self && EntityBumpCollision.IsWithinSearchRadius(pos, self))
+                    {
+                        resourceManager.RequestEntityModel(entity, out _);
+                    }
                     continue;
                 }
 
@@ -703,14 +709,12 @@ namespace Gordian.App.Graphics
                                   ReferenceEquals(gpuModel, _fallbackNpcProxy) ||
                                   ReferenceEquals(gpuModel, _fallbackMonsterProxy);
                 var rotMatrix = isFallback ? Matrix4x4.Identity : EntityRotMatrix;
-                // A fixed model (a monster, an avatar, an NPC without race and gear) is drawn at its info scale for its size class
-                // (#82 round 5: Fenrir at 0.75, Garuda at 0.9; EntityModel.SizeScaleFor).
-                float modelScale = entity.Type != EntityType.Player && !isFallback && entityModel is { IsCharacter: false } fixedModel
-                    ? fixedModel.SizeScaleFor(entity.GraphSize)
-                    : 1f;
-                if (modelScale != 1f)
+                // The scale the character is drawn at (EntityDrawScale): a player's build, already in sizeScale, or a fixed model's
+                // info scale for its size class (#82 round 5: Fenrir at 0.75, Garuda at 0.9; EntityModel.SizeScaleFor).
+                float drawScale = isFallback ? 1f : EntityDrawScale.Of(entity, entityModel);
+                if (entity.Type != EntityType.Player && drawScale != 1f)
                 {
-                    sizeScale = Matrix4x4.CreateScale(modelScale);
+                    sizeScale = Matrix4x4.CreateScale(drawScale);
                     _actorAnchors[entity.ServerId] = _actorAnchors[entity.ServerId] with { ModelToWorld = EntityRotMatrix * sizeScale * headingRot * Matrix4x4.CreateTranslation(pos) };
                 }
 
@@ -824,11 +828,10 @@ namespace Gordian.App.Graphics
                     hiddenWeapons = entity.Animation.HiddenWeaponSlots;
                 }
 
-                float sizeFactor = entity.Type == EntityType.Player && !isFallback ? PlayerSizeScale.For(entity.GraphSize) : modelScale;
-                float overheadHeight = isSkinned ? CursorHeight(entityModel!) * sizeFactor : maxBox.Y - pos.Y;
+                float overheadHeight = isSkinned ? CursorHeight(entityModel!) * drawScale : maxBox.Y - pos.Y;
                 // A rider's name plate (#87, round 2 H12): its own overhead point over the mount's seat, about a yalm over the
                 // seated head as in retail (image-9.png), not over the head itself.
-                if (ride is { } plated && isSkinned) overheadHeight += plated.PlateLift * sizeFactor;
+                if (ride is { } plated && isSkinned) overheadHeight += plated.PlateLift * drawScale;
                 var overhead = pos + new Vector3(0.0f, overheadHeight, 0.0f);
                 _overheadAnchors.Add(new OverheadAnchor(entity.ServerId, overhead));
                 if (isTarget) TargetAnchor = overhead;
