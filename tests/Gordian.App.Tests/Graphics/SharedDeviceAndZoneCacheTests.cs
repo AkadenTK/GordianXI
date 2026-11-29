@@ -103,7 +103,31 @@ namespace Gordian.App.Tests.Graphics
         [InlineData(ViewportRenderMode.Paused, false, ViewportRenderMode.Paused)]
         public void RenderPolicy_OnWayland_FocusTargetNotDrawn_DrawsInTheBackground(ViewportRenderMode mode, bool shown, ViewportRenderMode expected)
         {
-            Assert.Equal(expected, ViewportRenderPolicy.OnWayland(mode, shown));
+            Assert.Equal(expected, ViewportRenderPolicy.OnWayland(mode, shown, vsync: false));
+        }
+
+        [Theory]
+        [InlineData(ViewportRenderMode.Full, true, ViewportRenderMode.Paced)]          // VSync paced by frame callbacks (#702)
+        [InlineData(ViewportRenderMode.Paced, true, ViewportRenderMode.Paced)]
+        [InlineData(ViewportRenderMode.Background, true, ViewportRenderMode.Background)]
+        [InlineData(ViewportRenderMode.Paused, true, ViewportRenderMode.Paused)]
+        [InlineData(ViewportRenderMode.Full, false, ViewportRenderMode.Background)]    // not drawn: background, as without VSync
+        public void RenderPolicy_OnWayland_VsyncPacesFullRateByFrameCallbacks(ViewportRenderMode mode, bool shown, ViewportRenderMode expected)
+        {
+            Assert.Equal(expected, ViewportRenderPolicy.OnWayland(mode, shown, vsync: true));
+        }
+
+        [Theory]
+        [InlineData(ViewportRenderMode.Full, true, false, true)]       // X11 / Windows: FIFO for the focused window
+        [InlineData(ViewportRenderMode.Full, false, false, false)]
+        [InlineData(ViewportRenderMode.Background, true, false, false)]
+        [InlineData(ViewportRenderMode.Paced, true, false, false)]
+        [InlineData(ViewportRenderMode.Full, true, true, false)]       // Wayland: never FIFO, never rebuilt for VSync (#702)
+        [InlineData(ViewportRenderMode.Paced, true, true, false)]
+        [InlineData(ViewportRenderMode.Background, true, true, false)]
+        public void RenderPolicy_PresentsOnVerticalBlank_OnlyAFullRateWindowWithVsync_NeverOnWayland(ViewportRenderMode mode, bool vsync, bool onWayland, bool expected)
+        {
+            Assert.Equal(expected, ViewportRenderPolicy.PresentsOnVerticalBlank(mode, vsync, onWayland));
         }
 
         [Theory]

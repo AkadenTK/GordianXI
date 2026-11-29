@@ -37,8 +37,8 @@ namespace Gordian.App.Graphics
         private int _waylandSurfaceWaits;
         private IDisposable? _waylandSurfaceWait;
 
-        // Set on the UI thread, read by the render loop: an unmapped surface draws nothing, and a VSync present to it
-        // waits for frame callbacks the compositor never sends (about 34 ms each on NVIDIA; a driver may wait longer).
+        // Set on the UI thread, read by the render loop: an unmapped surface draws nothing, so the loop pauses rather
+        // than present to it.
         private volatile bool _waylandUnmapped;
 
         // The sub-surface's frame callbacks (#694), set on the UI thread before the render loop starts and read only by
@@ -184,9 +184,9 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// The mode the render loop draws in, given the window's <paramref name="mode"/> (#694,
         /// <see cref="ViewportRenderPolicy.OnWayland"/>): on Wayland, a focus target the compositor is not drawing draws at
-        /// the background rate without VSync, since a VSync present to it would wait about 34 ms (NVIDIA) holding the
-        /// shared device's lock. It keeps presenting, so the callback that comes once it is shown again is seen. Render
-        /// thread only.
+        /// the background rate rather than at the full rate for nobody. It keeps presenting, so the callback that comes
+        /// once it is shown again is seen. With VSync on, a full-rate frame is paced by its frame callback rather than by
+        /// a FIFO swapchain (#702). Render thread only.
         /// </summary>
         private ViewportRenderMode WaylandRenderMode(ViewportRenderMode mode)
         {
@@ -200,8 +200,15 @@ namespace Gordian.App.Graphics
                     ? $"Wayland viewport: no frame callback for {FrameCallbackTracker.Timeout.TotalMilliseconds:0} ms, so the compositor is not drawing it: background rate."
                     : "Wayland viewport: frame callbacks again: full rate.");
             }
-            return ViewportRenderPolicy.OnWayland(mode, shown: !notDrawn);
+            return ViewportRenderPolicy.OnWayland(mode, shown: !notDrawn, ViewportRenderSettings.VsyncEnabled);
         }
+
+        /// <summary>
+        /// Whether this viewport presents to a Wayland sub-surface, whose frames are paced by frame callbacks and whose
+        /// swapchain never presents on the vertical blank (#702, <see cref="ViewportRenderPolicy.PresentsOnVerticalBlank"/>).
+        /// Set before the swapchain is created.
+        /// </summary>
+        private bool OnWaylandSurface => OperatingSystem.IsLinux() && _waylandFrames != null;
 
         /// <summary>
         /// Paces a <see cref="ViewportRenderMode.Paced"/> frame (#694): waits until the compositor answers the frame's

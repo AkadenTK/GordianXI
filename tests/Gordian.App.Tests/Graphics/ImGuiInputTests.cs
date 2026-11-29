@@ -272,7 +272,7 @@ namespace Gordian.App.Tests.Graphics
             using var layer = new ImGuiOverlayLayer(target.Device, target.Framebuffer.OutputDescription);
             var input = new ImGuiInputBridge();
             var stats = new ViewportPerformanceStats();
-            var info = new PerformanceOverlayInfo(PerformanceOverlayMode.Fps, stats, "Direct3D11", "Test GPU", ImGuiOverlayRenderTests.Width, ImGuiOverlayRenderTests.Height, true);
+            var info = new PerformanceOverlayInfo(PerformanceOverlayMode.Fps, stats, "Direct3D11", "Test GPU", ImGuiOverlayRenderTests.Width, ImGuiOverlayRenderTests.Height, true, false);
             // No interactive overlay is visible, so the viewport passes no bridge; even given one, the overlay's NoInputs windows take nothing.
             for (int i = 0; i < 3; i++)
             {

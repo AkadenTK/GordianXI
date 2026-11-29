@@ -776,16 +776,18 @@ namespace Gordian.App.Graphics
         {
             Interlocked.Exchange(ref _pendingSurfaceSize, 0);
             _benchmark = IsThumbnail ? null : FrameBenchmark.FromEnvironment(presentation);
-            // One swapchain per window on the process's shared device (#300); the first window creates the device.
+            // One swapchain per window on the process's shared device (#300); the first window creates the device. It
+            // starts as a full-rate window's would (a Wayland one without VSync, #702), and the render loop changes it.
+            bool vsync = ViewportRenderPolicy.PresentsOnVerticalBlank(ViewportRenderMode.Full, ViewportRenderSettings.VsyncEnabled, OnWaylandSurface);
             _deviceManager = new VeldridDeviceManager();
             _deviceManager.InitializeShared(
                 source,
                 pixelW,
                 pixelH,
                 BackendPreference,
-                vsync: ViewportRenderSettings.VsyncEnabled);
+                vsync: vsync);
             InitializationCheckpoint?.Invoke("swapchain");
-            _swapchainVsync = ViewportRenderSettings.VsyncEnabled;
+            _swapchainVsync = vsync;
 
             lock (_renderLock)
             {
@@ -1122,7 +1124,7 @@ namespace Gordian.App.Graphics
                     continue;
                 }
                 UpdateSwapchainSync(mode);
-                RecordPerformanceFrame(frameStart);
+                RecordPerformanceFrame(frameStart, mode);
 
                 // The character lobby takes the viewport while it is open (#32): its screens and the preview model.
                 if (Lobby is { } lobby)
@@ -1828,12 +1830,13 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// The focused window presents on the vertical blank (when VSync is on); background windows and the paced Wayland
-        /// focus target (#694) never wait for it, so they do not hold the shared device's lock through a blank.
+        /// The focused window presents on the vertical blank (when VSync is on); background windows and every Wayland
+        /// viewport (#694, #702) never wait for it (<see cref="ViewportRenderPolicy.PresentsOnVerticalBlank"/>). A change
+        /// rebuilds the swapchain, so on Wayland it is never rebuilt for VSync.
         /// </summary>
         private void UpdateSwapchainSync(ViewportRenderMode mode)
         {
-            bool vsync = mode == ViewportRenderMode.Full && ViewportRenderSettings.VsyncEnabled;
+            bool vsync = ViewportRenderPolicy.PresentsOnVerticalBlank(mode, ViewportRenderSettings.VsyncEnabled, OnWaylandSurface);
             if (vsync == _swapchainVsync) return;
             _swapchainVsync = vsync;
             lock (_renderLock)

@@ -86,7 +86,7 @@ namespace Gordian.App.Tests.Graphics
         }
 
         private static PerformanceOverlayInfo Info(PerformanceOverlayMode mode, ViewportPerformanceStats stats) =>
-            new(mode, stats, "Direct3D11", "Test GPU", Width, Height, Vsync: true);
+            new(mode, stats, "Direct3D11", "Test GPU", Width, Height, Vsync: true, Paced: false);
 
         private static ViewportPerformanceStats SampleStats()
         {
