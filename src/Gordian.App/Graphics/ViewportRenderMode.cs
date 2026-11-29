@@ -34,27 +34,33 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// The mode of a window: paused while minimised or not shown, full for the focus target (the focused viewport
-        /// window, or the one focused last while no viewport has the focus), background otherwise. Wayland reports no
-        /// minimised state, so there the viewport finds a minimised focus target from its frame callbacks and draws it
-        /// at the background rate (#694, <c>VeldridViewportControl.WaylandRenderMode</c>).
+        /// window, or the one focused last while no viewport has the focus), background otherwise. On Wayland
+        /// (<paramref name="onWayland"/>) an inactive focus target is <see cref="ViewportRenderMode.Paced"/> instead of
+        /// full (#694): its window can be hidden (show desktop, a desktop switch) without the focus changing, and a VSync
+        /// present to a hidden surface waits for frame callbacks that do not come. Wayland reports no minimised state
+        /// either; the viewport finds a hidden focus target from its frame callbacks (<see cref="OnWayland"/>).
         /// </summary>
-        public static ViewportRenderMode Resolve(bool minimized, bool shown, bool isFocusTarget) =>
+        public static ViewportRenderMode Resolve(bool minimized, bool shown, bool isFocusTarget, bool isActive, bool onWayland) =>
             minimized || !shown ? ViewportRenderMode.Paused
-            : isFocusTarget ? ViewportRenderMode.Full
-            : ViewportRenderMode.Background;
+            : !isFocusTarget ? ViewportRenderMode.Background
+            : isActive || !onWayland ? ViewportRenderMode.Full
+            : ViewportRenderMode.Paced;
 
         /// <summary>
-        /// The mode of a viewport on Wayland, given its <paramref name="mode"/> from <see cref="Resolve"/> (#694). A focus
-        /// target the compositor is not drawing (<paramref name="shown"/> false: its frame callbacks go unanswered,
-        /// minimised or on another desktop) draws in the background. One whose window is not active is paced by its frame
-        /// callbacks instead of VSync, since its window can be hidden (show desktop, a desktop switch) without the focus
-        /// changing, and a VSync present to a hidden surface waits for callbacks that do not come.
+        /// The mode a Wayland viewport draws in, given its window's <paramref name="mode"/> (#694): a focus target the
+        /// compositor is not drawing (<paramref name="shown"/> false: its frame callbacks go unanswered, minimised or on
+        /// another desktop) draws in the background, without VSync, and keeps presenting so its return is seen.
         /// </summary>
-        public static ViewportRenderMode OnWayland(ViewportRenderMode mode, bool shown, bool windowActive) =>
-            mode != ViewportRenderMode.Full ? mode
-            : !shown ? ViewportRenderMode.Background
-            : windowActive ? ViewportRenderMode.Full
-            : ViewportRenderMode.Paced;
+        public static ViewportRenderMode OnWayland(ViewportRenderMode mode, bool shown) =>
+            mode is ViewportRenderMode.Full or ViewportRenderMode.Paced && !shown ? ViewportRenderMode.Background : mode;
+
+        /// <summary>
+        /// Whether a <see cref="ViewportRenderMode.Paced"/> frame keeps waiting for its frame callback (#694): while the
+        /// callback is unanswered, for at most one frame interval at <paramref name="backgroundFrameRate"/>, so a hidden
+        /// window still presents at the background rate.
+        /// </summary>
+        public static bool KeepsWaitingForCallback(bool awaitsAnswer, TimeSpan elapsed, int backgroundFrameRate) =>
+            awaitsAnswer && elapsed < FrameInterval(backgroundFrameRate);
 
         /// <summary>The time between the starts of two frames at <paramref name="framesPerSecond"/>.</summary>
         public static TimeSpan FrameInterval(int framesPerSecond) =>

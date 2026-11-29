@@ -74,27 +74,45 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void RenderPolicy_FocusTargetDrawsFull_OthersBackground_MinimisedOrHiddenPaused()
         {
-            Assert.Equal(ViewportRenderMode.Full, ViewportRenderPolicy.Resolve(minimized: false, shown: true, isFocusTarget: true));
-            Assert.Equal(ViewportRenderMode.Background, ViewportRenderPolicy.Resolve(minimized: false, shown: true, isFocusTarget: false));
-            Assert.Equal(ViewportRenderMode.Paused, ViewportRenderPolicy.Resolve(minimized: true, shown: true, isFocusTarget: true));
-            Assert.Equal(ViewportRenderMode.Paused, ViewportRenderPolicy.Resolve(minimized: false, shown: false, isFocusTarget: false));
+            Assert.Equal(ViewportRenderMode.Full, ViewportRenderPolicy.Resolve(minimized: false, shown: true, isFocusTarget: true, isActive: true, onWayland: false));
+            Assert.Equal(ViewportRenderMode.Background, ViewportRenderPolicy.Resolve(minimized: false, shown: true, isFocusTarget: false, isActive: true, onWayland: false));
+            Assert.Equal(ViewportRenderMode.Paused, ViewportRenderPolicy.Resolve(minimized: true, shown: true, isFocusTarget: true, isActive: true, onWayland: false));
+            Assert.Equal(ViewportRenderMode.Paused, ViewportRenderPolicy.Resolve(minimized: false, shown: false, isFocusTarget: false, isActive: true, onWayland: false));
             Assert.Equal(TimeSpan.FromSeconds(1.0 / 30), ViewportRenderPolicy.FrameInterval(30));
             Assert.Equal(TimeSpan.FromSeconds(1.0), ViewportRenderPolicy.FrameInterval(0)); // clamped to 1 fps
         }
 
         [Theory]
-        [InlineData(ViewportRenderMode.Full, true, true, ViewportRenderMode.Full)]
-        [InlineData(ViewportRenderMode.Full, true, false, ViewportRenderMode.Paced)]      // control panel focused: callbacks, not VSync
-        [InlineData(ViewportRenderMode.Full, false, true, ViewportRenderMode.Background)] // callbacks unanswered: not drawn
-        [InlineData(ViewportRenderMode.Full, false, false, ViewportRenderMode.Background)]
-        [InlineData(ViewportRenderMode.Background, true, false, ViewportRenderMode.Background)]
-        [InlineData(ViewportRenderMode.Background, false, true, ViewportRenderMode.Background)]
-        [InlineData(ViewportRenderMode.Paused, true, true, ViewportRenderMode.Paused)]
-        public void RenderPolicy_OnWayland_FocusTargetPacedWhileInactive_BackgroundWhileNotDrawn(
-            ViewportRenderMode mode, bool shown, bool windowActive, ViewportRenderMode expected)
+        [InlineData(true, false, ViewportRenderMode.Full)]   // X11 / Windows: the control panel took the focus, full rate
+        [InlineData(true, true, ViewportRenderMode.Full)]
+        [InlineData(false, false, ViewportRenderMode.Full)]
+        [InlineData(false, true, ViewportRenderMode.Paced)]  // Wayland: paced by frame callbacks, not VSync (#694)
+        public void RenderPolicy_InactiveFocusTarget_FullElsewhere_PacedOnWayland(bool isActive, bool onWayland, ViewportRenderMode expected)
         {
-            // #694: only a focus target changes; the window's own Background and Paused stand.
-            Assert.Equal(expected, ViewportRenderPolicy.OnWayland(mode, shown, windowActive));
+            Assert.Equal(expected, ViewportRenderPolicy.Resolve(minimized: false, shown: true, isFocusTarget: true, isActive, onWayland));
+            // A window that is not the focus target stays in the background, active or not.
+            Assert.Equal(ViewportRenderMode.Background, ViewportRenderPolicy.Resolve(minimized: false, shown: true, isFocusTarget: false, isActive, onWayland));
+        }
+
+        [Theory]
+        [InlineData(ViewportRenderMode.Full, true, ViewportRenderMode.Full)]
+        [InlineData(ViewportRenderMode.Paced, true, ViewportRenderMode.Paced)]
+        [InlineData(ViewportRenderMode.Full, false, ViewportRenderMode.Background)]  // callbacks unanswered: not drawn
+        [InlineData(ViewportRenderMode.Paced, false, ViewportRenderMode.Background)]
+        [InlineData(ViewportRenderMode.Background, false, ViewportRenderMode.Background)]
+        [InlineData(ViewportRenderMode.Paused, false, ViewportRenderMode.Paused)]
+        public void RenderPolicy_OnWayland_FocusTargetNotDrawn_DrawsInTheBackground(ViewportRenderMode mode, bool shown, ViewportRenderMode expected)
+        {
+            Assert.Equal(expected, ViewportRenderPolicy.OnWayland(mode, shown));
+        }
+
+        [Theory]
+        [InlineData(true, 10, true)]    // unanswered, within the 33 ms background interval
+        [InlineData(true, 34, false)]   // unanswered past it: present again at the background rate
+        [InlineData(false, 5, false)]   // answered: draw the next frame
+        public void RenderPolicy_PacedFrame_WaitsForItsCallback_AtMostABackgroundInterval(bool awaitsAnswer, int elapsedMs, bool expected)
+        {
+            Assert.Equal(expected, ViewportRenderPolicy.KeepsWaitingForCallback(awaitsAnswer, TimeSpan.FromMilliseconds(elapsedMs), backgroundFrameRate: 30));
         }
 
         [Fact]

@@ -87,8 +87,29 @@ namespace Gordian.App.Tests.Graphics
 
             Assert.True(tracker.NeedsRequest);
             Assert.True(tracker.IsShown(Ms(5000)));
-            // An answer with nothing outstanding changes nothing.
+        }
+
+        [Fact]
+        public void Reset_AfterALateAnswer_CountsAsShown()
+        {
+            // Minimised (the callback went overdue and came late), then paused, then shown again.
+            var tracker = new FrameCallbackTracker();
+            tracker.Requested(Ms(1000));
+            Assert.False(tracker.IsShown(Ms(2000)));
             tracker.Answered();
+            Assert.False(tracker.IsShown(Ms(2000)));
+
+            tracker.Reset();
+
+            Assert.True(tracker.IsShown(Ms(2000)));
+        }
+
+        [Fact]
+        public void Answered_WithNothingOutstanding_ChangesNothing()
+        {
+            var tracker = new FrameCallbackTracker();
+            tracker.Answered();
+            Assert.True(tracker.NeedsRequest);
             Assert.True(tracker.IsShown(Ms(9000)));
         }
     }

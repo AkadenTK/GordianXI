@@ -47,18 +47,6 @@ namespace Gordian.App.Graphics
         // Render thread only: whether the last frame found the compositor not drawing the sub-surface, for the log.
         private bool _waylandNotDrawn;
 
-        // Set on the UI thread by the window (IsWindowActive), read by the render loop.
-        private volatile bool _windowActive = true;
-
-        /// <summary>
-        /// Whether the window holding this viewport is the active window, set by the window. On Wayland an inactive focus
-        /// target is paced by its frame callbacks instead of VSync (#694; see <see cref="ViewportRenderPolicy.OnWayland"/>).
-        /// </summary>
-        internal bool IsWindowActive
-        {
-            set => _windowActive = value;
-        }
-
         protected override void OnLoaded(RoutedEventArgs e)
         {
             base.OnLoaded(e);
@@ -211,12 +199,13 @@ namespace Gordian.App.Graphics
         /// The mode the render loop draws in, given the window's <paramref name="mode"/> (#694,
         /// <see cref="ViewportRenderPolicy.OnWayland"/>): on Wayland, a focus target the compositor is not drawing draws at
         /// the background rate without VSync, since a VSync present to it would wait about 34 ms (NVIDIA) holding the
-        /// shared device's lock. It keeps presenting, so the callback that comes once it is shown again is seen. An
-        /// inactive focus target is paced by its frame callbacks. Render thread only.
+        /// shared device's lock. It keeps presenting, so the callback that comes once it is shown again is seen. Render
+        /// thread only.
         /// </summary>
         private ViewportRenderMode WaylandRenderMode(ViewportRenderMode mode)
         {
-            if (mode != ViewportRenderMode.Full || !OperatingSystem.IsLinux() || _waylandFrames is not { } frames) return mode;
+            if (mode is not (ViewportRenderMode.Full or ViewportRenderMode.Paced) || !OperatingSystem.IsLinux() ||
+                _waylandFrames is not { } frames) return mode;
             bool notDrawn = !frames.IsShown();
             if (notDrawn != _waylandNotDrawn)
             {
@@ -225,24 +214,25 @@ namespace Gordian.App.Graphics
                     ? $"Wayland viewport: no frame callback for {FrameCallbackTracker.Timeout.TotalMilliseconds:0} ms, so the compositor is not drawing it: background rate."
                     : "Wayland viewport: frame callbacks again: full rate.");
             }
-            return ViewportRenderPolicy.OnWayland(mode, shown: !notDrawn, windowActive: _windowActive);
+            return ViewportRenderPolicy.OnWayland(mode, shown: !notDrawn);
         }
 
         /// <summary>
         /// Paces a <see cref="ViewportRenderMode.Paced"/> frame (#694): waits until the compositor answers the frame's
         /// callback, for at most one background frame interval. A window still drawn runs at the compositor's rate; a
         /// hidden one at the background rate until the callback timeout moves it to the background. The answer arrives
-        /// through Avalonia's Wayland thread, so the wait polls every millisecond.
+        /// through Avalonia's Wayland thread, so the wait polls every millisecond. A frame that presented nothing (a
+        /// render error) has no callback to wait for and yields 1 ms, as a full-rate frame does.
         /// </summary>
         private void WaitForFrameCallback(long frameStart, CancellationToken cancellationToken)
         {
-            TimeSpan limit = ViewportRenderPolicy.FrameInterval(ViewportRenderSettings.BackgroundFrameRate);
-            if (!OperatingSystem.IsLinux() || _waylandFrames is not { } frames)
+            if (!OperatingSystem.IsLinux() || _waylandFrames is not { } frames || !frames.AwaitsAnswer())
             {
-                WaitForNextFrame(frameStart, limit, cancellationToken);
+                Thread.Sleep(1);
                 return;
             }
-            while (frames.AwaitsAnswer() && Stopwatch.GetElapsedTime(frameStart) < limit && !cancellationToken.IsCancellationRequested)
+            while (ViewportRenderPolicy.KeepsWaitingForCallback(frames.AwaitsAnswer(), Stopwatch.GetElapsedTime(frameStart),
+                       ViewportRenderSettings.BackgroundFrameRate) && !cancellationToken.IsCancellationRequested)
                 cancellationToken.WaitHandle.WaitOne(1);
         }
 

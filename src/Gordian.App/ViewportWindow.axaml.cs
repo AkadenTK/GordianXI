@@ -176,7 +176,6 @@ namespace Gordian.App
             Opened += (_, _) =>
             {
                 _isShown = true;
-                if (_viewportControl != null) _viewportControl.IsWindowActive = IsActive;
                 UpdateOverlayPopups();
                 ApplyRenderMode();
             };
@@ -187,10 +186,10 @@ namespace Gordian.App
                     UpdateOverlayPopups();
                     ApplyRenderMode();
                 }
-                else if (e.Property == IsActiveProperty && _viewportControl != null)
+                else if (e.Property == IsActiveProperty)
                 {
                     // On Wayland an inactive focus target is paced by frame callbacks, not VSync (#694).
-                    _viewportControl.IsWindowActive = IsActive;
+                    ApplyRenderMode();
                 }
             };
 
@@ -363,7 +362,9 @@ namespace Gordian.App
             _viewportControl.RenderMode = ViewportRenderPolicy.Resolve(
                 minimized: WindowState == WindowState.Minimized,
                 shown: _isShown && IsVisible,
-                isFocusTarget: _isFocusTarget);
+                isFocusTarget: _isFocusTarget,
+                isActive: IsActive,
+                onWayland: Graphics.AvaloniaWaylandHandles.IsWayland(this));
         }
 
         /// <summary>
