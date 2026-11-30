@@ -90,13 +90,13 @@ namespace Gordian.Engine.Tests.Input
         public void ResetDefaults_RestoresTheButtons_KeepsKeyboardAndSettings()
         {
             var profile = InputProfile.CreateFullNumpad();
-            profile.GamepadSettings.InvertCameraY = true;
+            profile.GamepadSettings.CameraSensitivityY = 2.5f;
             GamepadAssignments.Assign(profile, Function(InputAction.Confirm), GamepadButton.B);
             GamepadAssignments.ResetDefaults(profile);
 
             Assert.Equal("A", GamepadAssignments.Describe(profile, Function(InputAction.Confirm)));
             Assert.Equal("B", GamepadAssignments.Describe(profile, Function(InputAction.Cancel)));
-            Assert.True(profile.GamepadSettings.InvertCameraY);
+            Assert.Equal(2.5f, profile.GamepadSettings.CameraSensitivityY);
             Assert.Contains(new InputChord(GordianKey.NumPad5), profile.GetChords(InputAction.Confirm));
         }
 

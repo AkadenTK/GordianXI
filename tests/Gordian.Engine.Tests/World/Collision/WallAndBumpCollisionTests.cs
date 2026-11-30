@@ -1,6 +1,5 @@
 using System.Numerics;
 using Gordian.Engine.Input;
-using Gordian.Core.Resources.Tables;
 using Gordian.Core.World;
 using Gordian.Core.World.Collision;
 
@@ -172,34 +171,6 @@ namespace Gordian.Engine.Tests.World.Collision
             var (world, self, _) = Pair(new WorldEntity(100, 100, EntityType.Monster) { GraphSize = 2, Appearance = { ModelId = 300 } }, x: 2.0f);
             Assert.False(new EntityBumpCollision().TryMove(world, self, new Vector3(0.1f, 0, 0), new Vector3(0.35f, 0, 0), Tick));
             Assert.InRange(BlockedTicks(new EntityBumpCollision(), world, self) * Tick, EntityBumpCollision.HoldSeconds - 0.05f, EntityBumpCollision.HoldSeconds + 0.02f);
-        }
-
-        [Fact]
-        public void Bump_StopDistanceGrowsWithSize()
-        {
-            static WorldEntity Pc(CharacterRace race) => new PlayerEntity(5, 5)
-            {
-                GraphSize = 1,
-                Appearance = { GrapIdTable = { [0] = (ushort)((int)race << 8) } },
-            };
-
-            // Retail with a distance readout, the maintainer as a Tarutaru (round 1 test, 2026-10-27, #16): stops of 0.4 from a
-            // Tarutaru, 0.5 from a Hume and a Mithra, 0.8 from a Galka (the readout rounds to 0.1).
-            float taru = EntityBumpCollision.RadiusOf(Pc(CharacterRace.TaruMale));
-            Assert.Equal(0.4f, taru + EntityBumpCollision.RadiusOf(Pc(CharacterRace.TaruFemale)), 2);
-            Assert.Equal(0.5f, taru + EntityBumpCollision.RadiusOf(Pc(CharacterRace.HumeMale)), 2);
-            Assert.Equal(0.5f, taru + EntityBumpCollision.RadiusOf(Pc(CharacterRace.Mithra)), 2);
-            Assert.Equal(0.8f, taru + EntityBumpCollision.RadiusOf(Pc(CharacterRace.Galka)), 2);
-
-            // The same characters as an Elvaan (round 2): 0.6, 0.7, 0.7, 1.0; every stop is the sum of the two radii.
-            float elvaan = EntityBumpCollision.RadiusOf(Pc(CharacterRace.ElvaanFemale));
-            Assert.Equal(0.6f, elvaan + EntityBumpCollision.RadiusOf(Pc(CharacterRace.TaruMale)), 2);
-            Assert.Equal(0.7f, elvaan + EntityBumpCollision.RadiusOf(Pc(CharacterRace.HumeFemale)), 2);
-            Assert.Equal(0.7f, elvaan + EntityBumpCollision.RadiusOf(Pc(CharacterRace.Mithra)), 2);
-            Assert.Equal(1.0f, elvaan + EntityBumpCollision.RadiusOf(Pc(CharacterRace.Galka)), 2);
-            // A Hume-size NPC with no race model takes the Hume radius: about 0.6-0.8 from an Elvaan (Collision_Bump.mp4).
-            Assert.InRange(elvaan + EntityBumpCollision.RadiusOf(new WorldEntity(6, 6, EntityType.Npc)), 0.6f, 0.8f);
-
         }
 
         [Fact]

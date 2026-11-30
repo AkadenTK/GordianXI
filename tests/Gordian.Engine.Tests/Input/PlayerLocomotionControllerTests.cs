@@ -523,26 +523,24 @@ namespace Gordian.Engine.Tests.Input
             Assert.True(input.AutorunActive);
         }
 
-        [Fact]
-        public void Update_FirstPersonUsesItsOwnMouseInversion_WhenSeparate()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Update_FirstPersonMouseInversion_IsItsOwn_WhateverTheSensitivitySetting(bool separateSensitivity)
         {
-            // #306: the first-person view can have its own camera settings; by default it shares the third-person ones.
+            // #672: each view has its own inversion (the Mouse/Cam. rows); the separate first-person setting (#306)
+            // covers sensitivity only.
             var (controller, input, world, player, localEnt) = CreateTestHarness();
-            controller.Profile.InvertMouseY = true;
+            controller.Profile.SeparateFirstPersonMouse = separateSensitivity;
+            controller.CameraInversion = new CameraInversion(ThirdPersonX: false, ThirdPersonY: true, FirstPersonX: false, FirstPersonY: false);
             controller.CameraMode = CameraMode.FirstPerson;
 
             controller.CameraPitch = 15.0f;
             input.AddMouseDelta(0f, -50.0f);
             controller.Update(TimeSpan.FromMilliseconds(16));
-            Assert.True(controller.CameraPitch > 15.0f); // shared: inverted in first person too
+            Assert.True(controller.CameraPitch < 15.0f); // first person: Normal
 
-            controller.Profile.SeparateFirstPersonMouse = true; // first person: not inverted
-            controller.CameraPitch = 15.0f;
-            input.AddMouseDelta(0f, -50.0f);
-            controller.Update(TimeSpan.FromMilliseconds(16));
-            Assert.True(controller.CameraPitch < 15.0f);
-
-            controller.CameraMode = CameraMode.ThirdPersonOrbital; // third person keeps its inversion
+            controller.CameraMode = CameraMode.ThirdPersonOrbital; // third person: Inverted
             controller.CameraPitch = 15.0f;
             input.AddMouseDelta(0f, -50.0f);
             controller.Update(TimeSpan.FromMilliseconds(16));

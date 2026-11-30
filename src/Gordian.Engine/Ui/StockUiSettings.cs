@@ -427,7 +427,11 @@ namespace Gordian.Engine.Ui
             File.WriteAllText(path, JsonSerializer.Serialize(document, JsonOptions));
         }
 
-        /// <summary>Loads a settings file, or the defaults when it is missing or unreadable. Unknown keys are ignored.</summary>
+        /// <summary>
+        /// Loads a settings file, or the defaults when it is missing or unreadable. Unknown keys are ignored. An unreadable
+        /// file is copied to <c>&lt;path&gt;.bad</c> first, as <c>InputProfile.LoadOrCreate</c> does (#358), because the
+        /// next save writes the defaults over it, and the camera-row seed (#672) saves without the player editing anything.
+        /// </summary>
         public static StockUiSettings LoadOrDefault(string path)
         {
             var settings = new StockUiSettings();
@@ -459,7 +463,16 @@ namespace Gordian.Engine.Ui
             }
             catch (Exception ex)
             {
-                GordianLog.Warn(LogCategories.Ui, $"Failed to load UI settings '{path}': {ex.Message}. Using the defaults.");
+                string aside = path + ".bad";
+                try
+                {
+                    File.Copy(path, aside, overwrite: true);
+                    GordianLog.Warn(LogCategories.Ui, $"Failed to load UI settings '{path}': {ex.Message}. Using the defaults; the file was kept as '{aside}'.");
+                }
+                catch (Exception copyEx)
+                {
+                    GordianLog.Warn(LogCategories.Ui, $"Failed to load UI settings '{path}': {ex.Message}. Using the defaults; could not keep the file as '{aside}': {copyEx.Message}");
+                }
             }
             return settings;
         }

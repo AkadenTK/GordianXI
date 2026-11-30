@@ -660,14 +660,15 @@ namespace Gordian.App.Graphics
                         isLocalPlayer: entity.ServerId == localPlayerServerId)
                     : MountFrame.None;
                 bool mounted = mountFrame.Mount.IsMounted;
-                var sizeScale = entity.Type == EntityType.Player ? Matrix4x4.CreateScale(PlayerSizeScale.For(entity.GraphSize)) : Matrix4x4.Identity;
+                var sizeScale = Matrix4x4.CreateScale(EntityDrawScale.Of(entity, null));
 
                 // Actor effects follow the entity even while its body is off screen; the pose is the last one drawn.
                 _actorAnchors.TryGetValue(entity.ServerId, out var previousAnchor);
                 _actorAnchors[entity.ServerId] = previousAnchor with { ModelToWorld = EntityRotMatrix * sizeScale * headingRot * Matrix4x4.CreateTranslation(pos) };
 
-                // Resolve the model. The local player's model is built here if it has to be; everyone else's is built on a
-                // worker (#573), so a newly seen player appears a few frames later instead of stalling the frame.
+                // Resolve the model, on screen or off. The local player's model is built here if it has to be; everyone else's
+                // is built on a worker (#573), so a newly seen player appears a few frames later instead of stalling the frame.
+                // Off screen it still times the fade-in (#575) and binds the model the bump reads (#470, WorldEntity.DrawnModel).
                 EntityModel? entityModel = null;
                 if (resourceManager != null)
                 {
@@ -758,14 +759,13 @@ namespace Gordian.App.Graphics
                     eventAlpha = Math.Min(eventAlpha, (int)MathF.Ceiling(fadeInOpacity * WorldEntity.OpaqueEventAlpha));
                     faded = eventAlpha < WorldEntity.OpaqueEventAlpha;
                 }
-                // A fixed model (a monster, an avatar, an NPC without race and gear) is drawn at its info scale for its size class
-                // (#82 round 5: Fenrir at 0.75, Garuda at 0.9; EntityModel.SizeScaleFor).
-                float modelScale = entity.Type != EntityType.Player && !isFallback && entityModel is { IsCharacter: false } fixedModel
-                    ? fixedModel.SizeScaleFor(entity.GraphSize)
-                    : 1f;
-                if (modelScale != 1f)
+                // The scale the character is drawn at (EntityDrawScale): a running event's model size (0xB6 sub 0x0F, #704), a
+                // player's build (both already in sizeScale), or a fixed model's info scale for its size class (#82 round 5:
+                // Fenrir at 0.75, Garuda at 0.9; EntityModel.SizeScaleFor).
+                float drawScale = isFallback ? 1f : EntityDrawScale.Of(entity, entityModel);
+                if (entity.Type != EntityType.Player && drawScale != 1f)
                 {
-                    sizeScale = Matrix4x4.CreateScale(modelScale);
+                    sizeScale = Matrix4x4.CreateScale(drawScale);
                     _actorAnchors[entity.ServerId] = _actorAnchors[entity.ServerId] with { ModelToWorld = EntityRotMatrix * sizeScale * headingRot * Matrix4x4.CreateTranslation(pos) };
                 }
 
@@ -879,11 +879,10 @@ namespace Gordian.App.Graphics
                     hiddenWeapons = entity.Animation.HiddenWeaponSlots;
                 }
 
-                float sizeFactor = entity.Type == EntityType.Player && !isFallback ? PlayerSizeScale.For(entity.GraphSize) : modelScale;
-                float overheadHeight = isSkinned ? CursorHeight(entityModel!) * sizeFactor : maxBox.Y - pos.Y;
+                float overheadHeight = isSkinned ? CursorHeight(entityModel!) * drawScale : maxBox.Y - pos.Y;
                 // A rider's name plate (#87, round 2 H12): its own overhead point over the mount's seat, about a yalm over the
                 // seated head as in retail (image-9.png), not over the head itself.
-                if (ride is { } plated && isSkinned) overheadHeight += plated.PlateLift * sizeFactor;
+                if (ride is { } plated && isSkinned) overheadHeight += plated.PlateLift * drawScale;
                 var overhead = pos + new Vector3(0.0f, overheadHeight, 0.0f);
                 _overheadAnchors.Add(new OverheadAnchor(entity.ServerId, overhead));
                 if (isTarget) TargetAnchor = overhead;
@@ -1048,17 +1047,18 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// The head turn and tilt to draw this frame: eased toward the entity's event look target (the bearing, and the
-        /// height of the target's head against its own, both clamped), moved toward a fixed look axis (0x79 sub 2), or back
-        /// to straight ahead when it looks at nobody.
+        /// The head turn and tilt to draw this frame: eased toward the point its event look aims at on the target (the
+        /// skeleton reference the speech frame names, #555; the bearing from its own head and the height against it, both
+        /// clamped), moved toward a fixed look axis (0x79 sub 2), or back to straight ahead when it looks at nobody.
         /// </summary>
         private Vector2 HeadTurn(WorldEntity entity, Vector3 position, float heading, float deltaSeconds)
         {
             var target = Vector2.Zero;
             _headTurn.TryGetValue(entity.ServerId, out var current);
+            var look = entity.EventLook; // the event thread may replace it: read it once
             // MotStopFlag (petrify, terror): the whole motion is frozen, the head with it.
-            if (entity.IsMotionStopped && entity.EventLook == null) return current;
-            if (entity.EventLook is { Axis: { } axis })
+            if (entity.IsMotionStopped && look == null) return current;
+            if (look is { Axis: { } axis })
             {
                 // A fixed look axis (0x79 sub 2): the head moves toward it at the event's head turn speed.
                 var held = HeadLook.AxisStep(current, HeadLook.AxisAngles(axis), entity.EventHeadTurnSpeed, deltaSeconds);
@@ -1066,20 +1066,27 @@ namespace Gordian.App.Graphics
                 return held;
             }
             WorldEntity? other = null;
-            if (entity.EventLook is { } look) _lookTargets.TryGetValue(look.TargetServerId, out other);
+            if (look != null) _lookTargets.TryGetValue(look.TargetServerId, out other);
             else if (FaceTargetOf(entity) is { } faced) other = faced;
             if (other != null)
             {
                 var otherPosition = other.EventPose?.Position ?? other.Position;
-                // A target further round than the look limit is not followed (#402): the head eases back to straight ahead.
-                if (HeadLook.TryTargetYaw(heading, position, otherPosition, out float yaw))
+                bool self = other.ServerId == entity.ServerId;
+                // The point looked at (display space): the target's skeleton reference its speech frame names (#555; the
+                // server's face target uses the default), else its root. A self-look at a point on its own head is not
+                // followed (HeadLook.LookPoint): the head stays ahead.
+                var point = LookPoint(other, look?.SpeechFrame ?? HeadLook.DefaultLookReference, self);
+                if (point != null || !self)
                 {
-                    target.X = yaw;
-                    if (HeadHeight(entity.ServerId) is float own && LookHeight(other, otherPosition) is float theirs)
-                    {
-                        float distance = new Vector2(otherPosition.X - position.X, otherPosition.Z - position.Z).Length();
-                        target.Y = HeadLook.TargetPitch(own, theirs, distance);
-                    }
+                    // A point on its own drawn body takes no airborne lift: both ends are on the same drawn model. A target with
+                    // no drawn point (not drawn this frame, so its anchor may be stale) is looked at at its placed height.
+                    float height = self ? point!.Value.Y : LookHeight(other, otherPosition, point?.Y);
+                    var aim = point is { } p ? p with { Y = height } : new Vector3(-otherPosition.X, height, otherPosition.Z);
+                    var ownHead = HeadPoint(entity.ServerId);
+                    // A target further round than the look limit is not followed (#402): the head eases back to straight ahead.
+                    // Without its own drawn head yet, the entity turns from its root and does not tilt.
+                    if (HeadLook.TryLookAngles(heading, ownHead ?? new Vector3(-position.X, -position.Y, position.Z), aim, out var angles))
+                        target = ownHead != null ? angles : new Vector2(angles.X, 0f);
                 }
             }
             var next = new Vector2(HeadLook.Ease(current.X, target.X, deltaSeconds), HeadLook.Ease(current.Y, target.Y, deltaSeconds));
@@ -1103,36 +1110,53 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// The height to look at on a target (display space, Y up): its head where the event placed it. Entities are drawn
-        /// on the floor below their event place, so the head's height above the drawn root is added to the placed height:
-        /// Port Jeuno event 324 has the player look at the marker 0x010F608F (model 52), placed 50 yalms up for the flash
-        /// in the sky, and looking at its drawn head on the floor kept the player's head level (in-game test, 2026-10-02).
-        /// Only a place well above the drawn root counts (<see cref="AirborneLookLift"/>): the scripts place standing actors
-        /// at heights that need not be the floor's (0 throughout that scene), and the drawn head is right for them. A target
-        /// with no drawn head is looked at at its placed height.
+        /// The height to look at on a target (display space, Y up): the drawn point looked at (<paramref name="drawn"/>, its
+        /// look reference or head) where the event placed it. Entities are drawn on the floor below their event place, so
+        /// the point's height above the drawn root is added to the placed height: Port Jeuno event 324 has the player look
+        /// at the marker 0x010F608F (model 52), placed 50 yalms up for the flash in the sky, and looking at its drawn head on
+        /// the floor kept the player's head level (in-game test, 2026-10-02). Only a place well above the drawn root counts
+        /// (<see cref="AirborneLookLift"/>): the scripts place standing actors at heights that need not be the floor's (0
+        /// throughout that scene), and the drawn point is right for them. A target with no drawn point is looked at at its
+        /// placed height.
         /// </summary>
-        private float? LookHeight(WorldEntity target, Vector3 position)
+        private float LookHeight(WorldEntity target, Vector3 position, float? drawn)
         {
             float placed = -position.Y;
-            if (HeadHeight(target.ServerId) is not float head) return placed;
-            if (target.EventPose == null || !_actorAnchors.TryGetValue(target.ServerId, out var anchor)) return head;
+            if (drawn is not float height) return placed;
+            if (target.EventPose == null || !_actorAnchors.TryGetValue(target.ServerId, out var anchor)) return height;
             float lift = placed - anchor.ModelToWorld.Translation.Y;
-            return lift > AirborneLookLift ? head + lift : head;
+            return lift > AirborneLookLift ? height + lift : height;
         }
 
         /// <summary>How far above its drawn root a target's event place must be for a look to aim at the place (yalms).</summary>
         private const float AirborneLookLift = 2f;
 
         /// <summary>
-        /// The height of an entity's head joint as last drawn (display space, Y up), or null before its first pose or for a
-        /// skeleton without a head reference.
+        /// Where an entity's head joint was last drawn (display space, Y up), or null before its first pose or for a skeleton
+        /// without a head reference.
         /// </summary>
-        private float? HeadHeight(uint serverId)
+        private Vector3? HeadPoint(uint serverId)
         {
             if (!_actorAnchors.TryGetValue(serverId, out var anchor) || anchor.Skeleton is not { } skeleton) return null;
             int head = HeadLook.HeadJoint(skeleton);
             if (head < 0 || head >= anchor.Pose.Translations.Length) return null;
-            return Vector3.Transform(anchor.Pose.Translations[head], anchor.ModelToWorld).Y;
+            return Vector3.Transform(anchor.Pose.Translations[head], anchor.ModelToWorld);
+        }
+
+        /// <summary>
+        /// The point (display space) a look with speech frame <paramref name="speechFrame"/> aims at on
+        /// <paramref name="target"/>, in its last drawn pose (<see cref="HeadLook.LookPoint"/>, #555); its head joint for a
+        /// skeleton with neither that reference nor the default one. Null when the target is not drawn (its anchor may be
+        /// stale: an actor the event hid and moved), before its first pose, or for a self-look (<paramref name="self"/>) at
+        /// a point on its own head.
+        /// </summary>
+        private Vector3? LookPoint(WorldEntity target, int speechFrame, bool self)
+        {
+            if (!Draws(target) || !_actorAnchors.TryGetValue(target.ServerId, out var anchor) || anchor.Skeleton is not { } skeleton) return null;
+            if (HeadLook.LookPoint(skeleton, anchor.Pose, speechFrame, self) is { } point) return Vector3.Transform(point, anchor.ModelToWorld);
+            int head = HeadLook.HeadJoint(skeleton);
+            if (self || head < 0 || head >= anchor.Pose.Translations.Length) return null;
+            return Vector3.Transform(anchor.Pose.Translations[head], anchor.ModelToWorld);
         }
 
         /// <summary>
@@ -1320,13 +1344,14 @@ namespace Gordian.App.Graphics
         private static bool HasOwnModelReference(WorldEntity entity)
         {
             if (entity.Type is EntityType.Door or EntityType.Elevator or EntityType.Ship) return false;
-            if (entity.Appearance.ModelId != 0)
+            var appearance = entity.DrawnAppearance;
+            if (appearance.ModelId != 0)
             {
                 // An unregistered model id (3193-3499) draws nothing, not a placeholder.
-                return Gordian.Core.Resources.Tables.CharacterEquipmentResolver.GetMonsterFileId(entity.Appearance.ModelId)
+                return Gordian.Core.Resources.Tables.CharacterEquipmentResolver.GetMonsterFileId(appearance.ModelId)
                     != Gordian.Core.Resources.Tables.CharacterEquipmentResolver.NoModelFileId;
             }
-            return entity.Appearance.GrapIdTable is { Length: > 0 };
+            return appearance.GrapIdTable is { Length: > 0 };
         }
 
         private void BuildFallbackProxies()

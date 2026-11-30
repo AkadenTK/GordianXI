@@ -1,6 +1,8 @@
 // src/Gordian.App/Graphics/VeldridViewportControl.Wayland.cs
 using System;
+using System.Diagnostics;
 using System.Linq;
+using System.Threading;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -39,6 +41,13 @@ namespace Gordian.App.Graphics
         // waits for frame callbacks the compositor never sends (about 34 ms each on NVIDIA; a driver may wait longer).
         private volatile bool _waylandUnmapped;
 
+        // The sub-surface's frame callbacks (#694), set on the UI thread before the render loop starts and read only by
+        // it. Cleared at unload; the object itself goes with the surface, after the render loop has stopped.
+        private volatile WaylandFrameCallbacks? _waylandFrames;
+
+        // Render thread only: whether the last frame found the compositor not drawing the sub-surface, for the log.
+        private bool _waylandNotDrawn;
+
         protected override void OnLoaded(RoutedEventArgs e)
         {
             base.OnLoaded(e);
@@ -75,6 +84,7 @@ namespace Gordian.App.Graphics
             try
             {
                 _waylandSurface = WaylandSubsurface.Create(display, parent);
+                _waylandFrames = _waylandSurface.Frames;
                 _waylandTopLevel = top;
                 UpdateWaylandSubsurface();
                 LayoutUpdated += OnWaylandLayoutUpdated;
@@ -129,6 +139,7 @@ namespace Gordian.App.Graphics
             LayoutUpdated -= OnWaylandLayoutUpdated;
             _waylandTopLevel = null;
             _waylandUnmapped = false;
+            _waylandFrames = null;
         }
 
         private void OnWaylandLayoutUpdated(object? sender, EventArgs e) => UpdateWaylandSubsurface();
@@ -168,6 +179,47 @@ namespace Gordian.App.Graphics
                 // nothing else to redraw does not show until something else does.
                 InvalidateVisual();
             }
+        }
+
+        /// <summary>
+        /// The mode the render loop draws in, given the window's <paramref name="mode"/> (#694,
+        /// <see cref="ViewportRenderPolicy.OnWayland"/>): on Wayland, a focus target the compositor is not drawing draws at
+        /// the background rate without VSync, since a VSync present to it would wait about 34 ms (NVIDIA) holding the
+        /// shared device's lock. It keeps presenting, so the callback that comes once it is shown again is seen. Render
+        /// thread only.
+        /// </summary>
+        private ViewportRenderMode WaylandRenderMode(ViewportRenderMode mode)
+        {
+            if (mode is not (ViewportRenderMode.Full or ViewportRenderMode.Paced) || !OperatingSystem.IsLinux() ||
+                _waylandFrames is not { } frames) return mode;
+            bool notDrawn = !frames.IsShown();
+            if (notDrawn != _waylandNotDrawn)
+            {
+                _waylandNotDrawn = notDrawn;
+                GordianLog.Info(LogCategories.Graphics, notDrawn
+                    ? $"Wayland viewport: no frame callback for {FrameCallbackTracker.Timeout.TotalMilliseconds:0} ms, so the compositor is not drawing it: background rate."
+                    : "Wayland viewport: frame callbacks again: full rate.");
+            }
+            return ViewportRenderPolicy.OnWayland(mode, shown: !notDrawn);
+        }
+
+        /// <summary>
+        /// Paces a <see cref="ViewportRenderMode.Paced"/> frame (#694): waits until the compositor answers the frame's
+        /// callback, for at most one background frame interval. A window still drawn runs at the compositor's rate; a
+        /// hidden one at the background rate until the callback timeout moves it to the background. The answer arrives
+        /// through Avalonia's Wayland thread, so the wait polls every millisecond. A frame that presented nothing (a
+        /// render error) has no callback to wait for and yields 1 ms, as a full-rate frame does.
+        /// </summary>
+        private void WaitForFrameCallback(long frameStart, CancellationToken cancellationToken)
+        {
+            if (!OperatingSystem.IsLinux() || _waylandFrames is not { } frames || !frames.AwaitsAnswer())
+            {
+                Thread.Sleep(1);
+                return;
+            }
+            while (ViewportRenderPolicy.KeepsWaitingForCallback(frames.AwaitsAnswer(), Stopwatch.GetElapsedTime(frameStart),
+                       ViewportRenderSettings.BackgroundFrameRate) && !cancellationToken.IsCancellationRequested)
+                cancellationToken.WaitHandle.WaitOne(1);
         }
 
         /// <summary>

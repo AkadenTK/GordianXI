@@ -144,6 +144,22 @@ namespace Gordian.Engine.Events
         {
         }
 
+        /// <summary>
+        /// 0xB6 (the event's own entity): changes the look it is drawn with while the event runs, its race, face and gear
+        /// (<see cref="EventAppearanceChange"/>; XiEvents OpCodes/0x00B6, #704).
+        /// </summary>
+        void SetEntityAppearance(uint serverId, EventAppearanceChange change)
+        {
+        }
+
+        /// <summary>
+        /// 0xB6 sub 0x0F (the event's own entity): the size it is drawn at while the event runs, in hundredths (retail
+        /// <c>ModelSize</c> = the work value * 0.01, XiEvents OpCodes/0x00B6).
+        /// </summary>
+        void SetEntityModelSize(uint serverId, int percent)
+        {
+        }
+
         /// <summary>Sets an entity's event hide flag (opcodes 0x22 / 0x4E / 0x90).</summary>
         void SetEntityHidden(uint serverId, bool hidden)
         {
@@ -326,8 +342,9 @@ namespace Gordian.Engine.Events
         }
 
         /// <summary>
-        /// Opcodes 0x1E / 0x4A / 0x79 (lookatone): an entity (server id; 0 = the local player) looks at another, with
-        /// retail's speech frame; <paramref name="targetServerId"/> <see cref="uint.MaxValue"/> ends the look (0x7B).
+        /// Opcodes 0x1E / 0x4A / 0x79 (lookatone): an entity (server id; 0 = the local player) looks at another or at itself,
+        /// with retail's speech frame (the target's skeleton reference to aim at, #555); <paramref name="targetServerId"/>
+        /// <see cref="uint.MaxValue"/> ends the look (0x7B).
         /// </summary>
         void SetEntityLook(uint serverId, uint targetServerId, int speechFrame)
         {
