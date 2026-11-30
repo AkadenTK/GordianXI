@@ -96,12 +96,12 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// How far the zoning screen covers the view (0 clear, 1 black; #36). While it is not clear, the placeholder models of
         /// entities whose model has not loaded are left out, so the player never shows as the placeholder before its look
-        /// arrives. While it is black, models first drawn are shown without a fade-in (#575): the zone's entities are there
-        /// when it lifts. One first drawn while it lifts fades in, as it would on a clear screen.
+        /// arrives. While it is black, entities first drawn with a model are shown without a fade-in (#575): the zone's
+        /// entities are there when it lifts. One first drawn while it lifts fades in, as it would on a clear screen.
         /// </summary>
         public float LoadingScreenOpacity { get; set; }
 
-        // Each entity's fade-in when a model is first drawn for it (#575).
+        // Each entity's fade-in when it is first drawn with a model (#575).
         private readonly EntityFadeIn _fadeIn = new();
 
         /// <summary>
@@ -414,7 +414,7 @@ namespace Gordian.App.Graphics
             entity.IsInvisible && !entity.IsInEvent && localPlayerServerId != 0 && entity.ServerId == localPlayerServerId;
 
         /// <summary>
-        /// Whether this frame fades in the models it draws for the first time (#575): not for the lobby's preview, while
+        /// Whether this frame fades in the entities it draws for the first time (#575): not for the lobby's preview, while
         /// fade-ins are held off after the view changed worlds (<see cref="ShowWithoutFadeIn"/>), or while the loading
         /// screen is black.
         /// </summary>
@@ -422,7 +422,7 @@ namespace Gordian.App.Graphics
             fadeIn && !heldOff && loadingScreenOpacity < 1f;
 
         /// <summary>
-        /// Whether a model first drawn for the entity this frame fades in (#575): not for an event's actor, which the script
+        /// Whether the entity, first drawn this frame, fades in (#575): not for an event's actor, which the script
         /// fades itself (0x6C).
         /// </summary>
         internal static bool FadesIn(bool frameFadesIn, WorldEntity entity) => frameFadesIn && !entity.IsInEvent;
@@ -484,7 +484,7 @@ namespace Gordian.App.Graphics
 
         /// <summary>Draws the entities this frame, the see-through ones after the others, and queues their shadows.</summary>
         /// <param name="fadeIn">
-        /// Whether a model first drawn for an entity fades in (#575). The lobby's character preview passes false: retail's
+        /// Whether an entity first drawn with a model fades in (#575). The lobby's character preview passes false: retail's
         /// character select was not measured.
         /// </param>
         public void RenderEntities(

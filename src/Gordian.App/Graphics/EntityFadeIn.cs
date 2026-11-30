@@ -6,18 +6,19 @@ using Gordian.Core.World;
 namespace Gordian.App.Graphics
 {
     /// <summary>
-    /// Fades an entity in when the renderer first draws a model for it (#575): a player, NPC or monster coming into range.
-    /// Retail ramps the body's opacity linearly over 16 of its 30 fps
-    /// frames, whatever the distance and whether anyone is moving, so it is timed, not tied to the draw-range edge
+    /// Fades an entity in when the renderer first draws it with a model (#575): a player, NPC or monster coming into range.
+    /// Retail ramps the body's opacity linearly over 16 of its 30 fps frames, whatever the distance and whether anyone is
+    /// moving, so it is timed, not tied to the draw-range edge
     /// (capture-retail with the Ashita rig on local LandSandBoat, 2026-11-29: a player teleported in at 15 and 37 yalms
     /// and walked into while running, the Savanna Rarab, the A.M.A.N. Liaison, another player's and the observer's own
     /// gear change; <c>docs/world/entities-and-animation.md</c>). Retail's ramp reaches about 60 % before it snaps to
     /// opaque; GordianXI runs it on to opaque over the same time (the maintainer's choice). The name plate and the shadow
     /// are not faded: they appear with the first faded frame, as on retail. A blur aura waits for the end of the fade.
     /// <para>
-    /// A new look on an entity already shown (a gear or model change, a rebuild after a VFS reload) does not fade: retail
-    /// blanks it and fades the new look in, but GordianXI keeps the old look until the new one is built and swaps it (the
-    /// maintainer's choice on PR #701: the blink is annoying in play and drops a target on retail). An entity first drawn
+    /// A new look on an entity already shown does not fade. A gear or model change keeps the old look until the new one is
+    /// built and swaps it, where retail blanks it and fades the new look in (the maintainer's choice on PR #701: the blink
+    /// is annoying in play and drops a target on retail). A rebuild after a VFS reload draws nothing until it is ready,
+    /// then appears without a fade. An entity first drawn
     /// without a fade (under the loading screen, after a character switch or the lobby, an event's actor) is simply
     /// recorded as shown. An entity that leaves the drawn list is forgotten, so it fades in again when it comes back.
     /// </para>

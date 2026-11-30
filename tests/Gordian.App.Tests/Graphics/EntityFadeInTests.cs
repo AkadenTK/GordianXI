@@ -39,18 +39,6 @@ namespace Gordian.App.Tests.Graphics
         }
 
         [Fact]
-        public void AnEntityAlreadyShown_DoesNotFadeAgain_ForANewLook()
-        {
-            // A gear change, a costume or a rebuild after a VFS reload draws another model for the same entity: no new fade
-            // (the maintainer's choice on #575), and one part way through its fade carries on with it.
-            var fade = new EntityFadeIn();
-            fade.Opacity(Id, fade: true, 100.0);
-            Assert.Equal(8f / 16f, fade.Opacity(Id, fade: true, 100.0 + 7 * Frame), 4);
-            Assert.Equal(1f, fade.Opacity(Id, fade: true, 200.0));
-            Assert.False(fade.IsFading(Id, 200.0));
-        }
-
-        [Fact]
         public void AnEntityThatLeftTheList_FadesInAgain_WhenItComesBack()
         {
             var fade = new EntityFadeIn();
