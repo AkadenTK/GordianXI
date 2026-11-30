@@ -97,6 +97,27 @@ namespace Gordian.Core.Tests.Audio
             Assert.Equal([new SharedHitEffect("sb00", true)], shared.HitEffects(ActionCategory.BasicAttack, spikes));
         }
 
+        /// <summary>
+        /// A routine that runs something on the other actor (op 0x09) is not run whole by the effect player, so it is not an
+        /// effect even when it spawns a generator; without the 0x09 it is.
+        /// </summary>
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void ARoutineWithAnOtherActorLink_IsNotAnEffect(bool linksTheOtherActor)
+        {
+            var mixed = linksTheOtherActor
+                ? Routine(Named(0x02, "g000"), Named(0x09, "damg"))
+                : Routine(Named(0x02, "g000"));
+            var shared = SharedHitRoutines.FromPayloads(new Dictionary<string, byte[]>
+            {
+                ["dada"] = Routine(Named(0x03, "mixd")),
+                ["mixd"] = mixed,
+            }, _ => 0, _ => 0);
+            var effects = shared.HitEffects(ActionCategory.BasicAttack, new CombatActionResult { Resolution = ActionResolution.Hit });
+            Assert.Equal(linksTheOtherActor ? [] : [new SharedHitEffect("mixd", false)], effects);
+        }
+
         /// <summary>A ranged critical hit sounds through <c>ldad</c> as a swing's does through <c>dada</c>.</summary>
         [Fact]
         public void RangedHit_SoundsThroughItsOwnHitRoutine() =>

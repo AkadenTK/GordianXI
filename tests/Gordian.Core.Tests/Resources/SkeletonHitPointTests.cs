@@ -67,6 +67,20 @@ namespace Gordian.Core.Tests.Resources
             Near(new Vector3(0, -1.24f, 0.4f), Skeleton.ResolveHitPoint(Body(), pose, Matrix4x4.CreateTranslation(0, 0, 2f), null, default));
         }
 
+        /// <summary>
+        /// A skeleton too short for references 21 and 44 (522 of 3,247 monster-table models have fewer than 45), or no
+        /// skeleton at all: the hit point sits on the carrier's axis at the other actor's centre.
+        /// </summary>
+        [Fact]
+        public void AShortSkeletonOrNone_HitsOnTheAxisAtTheOthersCentre()
+        {
+            var references = new List<JointReference>();
+            for (int i = 0; i < 10; i++) references.Add(new JointReference(0, Vector3.Zero));
+            var shortSkeleton = new Skeleton(new List<SkeletonJoint> { new SkeletonJoint(-1, Quaternion.Identity, Vector3.Zero) }, references);
+            Near(new Vector3(0, -0.9f, 0), Resolve(shortSkeleton, new Vector3(0, 0, -3f), 0.9f));
+            Near(new Vector3(0, -0.9f, 0), Skeleton.ResolveHitPoint(null, [], [], [], new Vector3(0, 0, -3f), 0.9f));
+        }
+
         [Fact]
         public void ASkeletonWithoutACentre_TakesTheOtherActors() =>
             Near(new Vector3(0, -0.9f, -0.4f), Resolve(Body(centre: 0f), new Vector3(0, 0, -3f), 0.9f));
