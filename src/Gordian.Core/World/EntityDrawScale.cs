@@ -14,11 +14,17 @@ namespace Gordian.Core.World
     /// </summary>
     public static class EntityDrawScale
     {
-        /// <summary>The scale <paramref name="entity"/> is drawn at with <paramref name="model"/>, or without one when null.</summary>
-        public static float Of(WorldEntity entity, EntityModel? model) =>
-            entity.EventModelScale > 0 ? entity.EventModelScale
-            : entity.Type == EntityType.Player ? PlayerSizeScale.For(entity.GraphSize)
-            : model is { IsCharacter: false } fixedModel ? fixedModel.SizeScaleFor(entity.GraphSize)
-            : 1f;
+        /// <summary>
+        /// The scale <paramref name="entity"/> is drawn at with <paramref name="model"/>, or without one when null. The event
+        /// size is read once: the engine tick clears it when the event ends while the renderer and the bump read it, and a
+        /// clear between two reads would give a scale of 0.
+        /// </summary>
+        public static float Of(WorldEntity entity, EntityModel? model)
+        {
+            float eventScale = entity.EventModelScale;
+            if (eventScale > 0) return eventScale;
+            if (entity.Type == EntityType.Player) return PlayerSizeScale.For(entity.GraphSize);
+            return model is { IsCharacter: false } fixedModel ? fixedModel.SizeScaleFor(entity.GraphSize) : 1f;
+        }
     }
 }
