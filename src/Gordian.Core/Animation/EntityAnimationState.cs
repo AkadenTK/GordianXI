@@ -131,6 +131,12 @@ namespace Gordian.Core.Animation
         public ActionRequest? ActiveRequest => _actionRequest;
 
         /// <summary>
+        /// Whether the playing action is an off-hand melee hit (S2C 0x028 <c>sub_kind</c> 1 on a swing or counter): its hit
+        /// sound and spark come from the sub weapon's left-hand routines (#41, #699).
+        /// </summary>
+        public bool IsOffHandAttack => _actionRequest is { Motion: ActionMotion.Swing or ActionMotion.Counter, SubKind: 1 };
+
+        /// <summary>
         /// Whether an event gesture (opcode 0x5B and its kin) is playing or waiting to start. Read by the renderer thread, which
         /// owns the queue; the incoming queue is a snapshot-safe concurrent queue. An event actor under MotStopFlag still plays
         /// its event gestures (<c>WorldEntity.IsMotionFrozen</c>, #583).

@@ -44,6 +44,10 @@ namespace Gordian.App.Graphics
         /// <summary>The world whose actors the action effects follow (render thread).</summary>
         private WorldState? _actionEffectsWorld;
 
+        /// <summary>Finds an attacker in the shown world, for its hit sparks (#699).</summary>
+        private Func<uint, WorldEntity?>? _findActorCache;
+        private Func<uint, WorldEntity?> _findActor => _findActorCache ??= id => World != null && World.TryGetByServerId(id, out var actor) ? actor : null;
+
         private int ActionEffectCount => _actionEffects.Count + _sharedActorEffects.Count;
 
         private void ClearActionEffects()
@@ -58,7 +62,8 @@ namespace Gordian.App.Graphics
         /// Plays the particle effects of actions (#132). <see cref="ActionEffectTracker"/> follows each drawn entity's motion
         /// routine and reports what it starts: a weapon skill / monster move / job ability / spell presentation DAT's own
         /// effects, the shared <c>ROM/0/0</c> routines the routines link (a chant's circle, a release's flash, a weapon
-        /// skill's <c>eis1</c>), op 0x19 spell effects (a Trust appearing), and the end of an action (a chant's circle stops).
+        /// skill's <c>eis1</c>), op 0x19 spell effects (a Trust appearing), the end of an action (a chant's circle stops), and
+        /// a hit's sparks (#699: the attacker's <c>hit1</c> at the target's hit point, a critical hit's <c>hi29</c>).
         /// Each player advances in its actor's model space, target-side generators in the target's.
         /// </summary>
         private void UpdateActionEffects(ViewportCamera camera, ZoneEnvironmentSettings environment, IEnumerable<WorldEntity>? entities,
@@ -83,9 +88,11 @@ namespace Gordian.App.Graphics
             if (entities != null && resourceManager != null)
             {
                 _actionEffectEvents.Clear();
+                // A hit's spark is the attacker's routine and the shared hit routines' (#699); ROM/0/0 is read on first use.
+                var hits = resourceManager.GetSharedHitRoutines();
                 foreach (var entity in entities)
                 {
-                    if (entity.IsSpawned && _entityRenderer.Draws(entity)) _actionEffectTracker.Step(entity, _actionEffectEvents);
+                    if (entity.IsSpawned && _entityRenderer.Draws(entity)) _actionEffectTracker.Step(entity, _actionEffectEvents, _findActor, hits);
                 }
                 _actionEffectTracker.EndFrame();
                 foreach (var effect in _actionEffectEvents) StartActionEffect(effect, resourceManager);
@@ -255,6 +262,32 @@ namespace Gordian.App.Graphics
             foreach (var slot in _sharedActorEffects.Values) AddActionEffectDraws(camera, slot, cameraToWorld);
         }
 
+        /// <summary>
+        /// The joint frame of an action effect's generator on its carrier: the hit point (reference 49) toward the other
+        /// actor for an attached generator, else its joint reference (<see cref="JointFrame"/>).
+        /// </summary>
+        private Matrix4x4 ActionJointFrame(ParticleGeneratorDefinition definition, ActorAnchor? carrier, Matrix4x4 carrierToWorld,
+            uint otherId, Matrix4x4 otherToWorld) =>
+            ActorEffectInstance.GetJointReference(definition) == Skeleton.HitPointReferenceIndex
+            && definition.AttachType is not (ParticleAttachType.None or ParticleAttachType.SourceActorWeapon)
+                ? HitPointFrame(carrier, carrierToWorld, otherId, otherToWorld)
+                : JointFrame(definition, carrier);
+
+        /// <summary>
+        /// The frame of the hit point (reference 49, <see cref="Skeleton.ResolveHitPoint(Skeleton?, in SkeletonPoseEvaluator.EvaluatedPose, Matrix4x4, Skeleton?, in SkeletonPoseEvaluator.EvaluatedPose)"/>,
+        /// #699) on the carrier: its body's edge toward the other actor, at the lower of their centres. A placement takes a
+        /// skeleton's joint positions to the world as they are (<see cref="JointFrame"/>'s translation goes after
+        /// <c>DisplayFlip</c>, which turns only the particles), so the other actor comes into the carrier's skeleton space
+        /// through the two placements alone (with the flip the hit point would land on the far side of the target).
+        /// </summary>
+        private Matrix4x4 HitPointFrame(ActorAnchor? carrier, Matrix4x4 carrierToWorld, uint otherId, Matrix4x4 otherToWorld)
+        {
+            if (carrier is not { } posed || !Matrix4x4.Invert(carrierToWorld, out var worldToCarrier)) return Matrix4x4.Identity;
+            ActorAnchor? other = _entityRenderer!.ActorAnchors.TryGetValue(otherId, out var found) ? found : null;
+            return Matrix4x4.CreateTranslation(Skeleton.ResolveHitPoint(posed.Skeleton, posed.Pose, otherToWorld * worldToCarrier,
+                other?.Skeleton, other?.Pose ?? default));
+        }
+
         private void AddActionEffectDraws(ViewportCamera camera, ActionEffectSlot slot, Matrix4x4 cameraToWorld)
         {
             var player = slot.Player;
@@ -277,7 +310,8 @@ namespace Gordian.App.Graphics
                     uint carrier = onTarget ? player.TargetId : player.ActorId;
                     Matrix4x4 placement = onTarget ? slot.TargetToWorld : slot.ActorToWorld;
                     ActorAnchor? anchor = _entityRenderer!.ActorAnchors.TryGetValue(carrier, out var posed) ? posed : null;
-                    frame = DisplayFlip * JointFrame(definition, anchor) * placement;
+                    frame = DisplayFlip * ActionJointFrame(definition, anchor, placement,
+                        onTarget ? player.ActorId : player.TargetId, onTarget ? slot.ActorToWorld : slot.TargetToWorld) * placement;
                     distance = Vector3.Distance(camera.Position, placement.Translation);
                 }
                 foreach (var mesh in meshes) _effectDrawList.Add(new EffectDraw(mesh, distance, emitter, frame, PullDepth: true));

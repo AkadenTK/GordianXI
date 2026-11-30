@@ -64,6 +64,72 @@ namespace Gordian.Core.Resources.Models
         /// </summary>
         public float? BodyReach { get; }
 
+        /// <summary>
+        /// The body's centre: reference 21, which hangs on joint 0 straight up at chest height (bind pose: Hume male 1.24,
+        /// Tarutaru male 0.65, Galka 1.50, Fafnir (model 783) 3.0, the Macro Test dummy (431) 0.90; read 2026-11-29, #699).
+        /// The most used target reference of the action effects (7,054 of the target-side generators of <c>ROM/0/0</c>
+        /// and the presentation files 2800-5199). <b>Beyond xi-model-viewer.</b>
+        /// </summary>
+        public const int CentreReferenceIndex = 21;
+
+        /// <summary>
+        /// The hit point: reference 49, which every skeleton leaves empty (joint 0, no offset; references 46-56 of the Hume
+        /// male skeleton are all zero), so the client fills it at run time. The hit sparks ride it (<c>hit1</c>,
+        /// <c>hit2</c>, <c>hi29</c>... on the target, #699), as do 1,276 target-side generators of the presentation files.
+        /// <see cref="ResolveHitPoint"/> places it. Read from the retail client (2026-11-29, Fafnir and a Hume male hitting
+        /// each other in West Ronfaure): a hit on the Hume sparks at its chest, a hit on Fafnir low on Fafnir's flank next
+        /// to the Hume. <b>Beyond xi-model-viewer.</b>
+        /// </summary>
+        public const int HitPointReferenceIndex = 49;
+
+        /// <summary>
+        /// Where <see cref="HitPointReferenceIndex"/> lies on a posed carrier, in its model space: on the edge of its body
+        /// (<see cref="BodyReach"/>) toward the other actor, at the lower of the two bodies' centres
+        /// (<see cref="CentreReferenceIndex"/>), so a small attacker's hit sparks low on a large target and a large
+        /// attacker's at a small target's chest. PROVISIONAL: the rule fits the two retail views (#699); retail's own rule
+        /// is not known.
+        /// </summary>
+        /// <param name="carrier">The skeleton of the actor the effect rides.</param>
+        /// <param name="translations">Its posed joint translations.</param>
+        /// <param name="rotations">Its posed joint rotations.</param>
+        /// <param name="scales">Its posed joint scales.</param>
+        /// <param name="other">The other actor's origin in the carrier's model space (the carrier's origin when alone).</param>
+        /// <param name="otherCentreHeight">The other actor's centre height in the carrier's model units; null when unknown.</param>
+        public static Vector3 ResolveHitPoint(Skeleton? carrier, ReadOnlySpan<Vector3> translations, ReadOnlySpan<Quaternion> rotations,
+            ReadOnlySpan<Vector3> scales, Vector3 other, float? otherCentreHeight)
+        {
+            float height = -ResolveJointReference(carrier, translations, rotations, scales, CentreReferenceIndex).Y;
+            if (otherCentreHeight is > 0f and var h && (height <= 0f || h < height)) height = h;
+            var across = new Vector2(other.X, other.Z);
+            // Model space faces -Z (reference 44, the body's front edge, is at (0, 0, -L)).
+            var direction = across.LengthSquared() > 1e-6f ? Vector2.Normalize(across) : new Vector2(0f, -1f);
+            float reach = carrier?.BodyReach ?? 0f;
+            return new Vector3(direction.X * reach, -MathF.Max(height, 0f), direction.Y * reach);
+        }
+
+        /// <summary>
+        /// <see cref="ResolveHitPoint(Skeleton?, ReadOnlySpan{Vector3}, ReadOnlySpan{Quaternion}, ReadOnlySpan{Vector3}, Vector3, float?)"/>
+        /// for two posed actors: <paramref name="otherToCarrier"/> takes the other actor's model space into the carrier's
+        /// (both placements, sizes and headings included), which gives its origin and its centre's height there.
+        /// </summary>
+        /// <param name="carrier">The skeleton of the actor the effect rides.</param>
+        /// <param name="carrierPose">Its pose.</param>
+        /// <param name="otherToCarrier">The other actor's model space to the carrier's.</param>
+        /// <param name="other">The other actor's skeleton; null when unknown (its centre then does not count).</param>
+        /// <param name="otherPose">Its pose.</param>
+        public static Vector3 ResolveHitPoint(Skeleton? carrier, in SkeletonPoseEvaluator.EvaluatedPose carrierPose, Matrix4x4 otherToCarrier,
+            Skeleton? other, in SkeletonPoseEvaluator.EvaluatedPose otherPose)
+        {
+            Vector3 origin = Vector3.Transform(Vector3.Zero, otherToCarrier);
+            float? centre = null;
+            if (other != null)
+            {
+                Vector3 point = ResolveJointReference(other, otherPose.Translations, otherPose.Rotations, otherPose.Scales, CentreReferenceIndex);
+                centre = origin.Y - Vector3.Transform(point, otherToCarrier).Y;
+            }
+            return ResolveHitPoint(carrier, carrierPose.Translations, carrierPose.Rotations, carrierPose.Scales, origin, centre);
+        }
+
         /// <summary>The bind-pose reach of reference <see cref="BodyReferenceIndex"/>, or null without one.</summary>
         private static float? ComputeBodyReach(Skeleton skeleton)
         {

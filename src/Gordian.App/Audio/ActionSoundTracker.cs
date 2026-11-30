@@ -5,6 +5,7 @@ using System.Numerics;
 using Gordian.Core.Animation;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources;
+using Gordian.Core.Resources.Graphics;
 using Gordian.Core.Resources.Models;
 using Gordian.Core.World;
 
@@ -95,7 +96,7 @@ namespace Gordian.App.Audio
         /// <param name="random">Picks an index below its argument (a random choice); <see cref="Random.Shared"/> by default.</param>
         /// <param name="sounds">A model's sounds for a routine and hand; <see cref="EntityModel.GetRoutineSounds"/> by default.</param>
         /// <param name="sharedHitSounds">
-        /// The sounds the shared <c>ROM/0/0</c> hit routines play for a melee hit (#328, <see cref="Gordian.Core.Resources.Graphics.SharedHitRoutines.MeleeHitSounds"/>:
+        /// The sounds the shared <c>ROM/0/0</c> hit routines play for a melee or ranged hit (#328, <see cref="SharedHitRoutines.HitSounds"/>:
         /// additional effect, critical hit, spikes), or null for none.
         /// </param>
         public ActionSoundTracker(Func<int, int>? random = null, Func<EntityModel, string, bool, IReadOnlyList<RoutineSoundCue>>? sounds = null,
@@ -106,27 +107,6 @@ namespace Gordian.App.Audio
             _sounds = sounds ?? ((model, name, offHand) => model.GetRoutineSounds(name, offHand));
             _sharedHitSounds = sharedHitSounds;
         }
-
-        /// <summary>
-        /// Whether a result of this action category runs the target's reaction routine (<c>damg</c>, <c>gurd</c>...) and the
-        /// attacker's <c>chit</c>. Only the physical hit routines do: a melee swing's <c>dada</c> (through <c>dam0</c>) and a
-        /// ranged attack's <c>ldad</c> (through <c>daml</c>) pick them by the result's <c>miss</c>; the magic hit routine
-        /// <c>mdam</c>, which spells, job abilities and weapon skills link at their result, runs none (retail <c>ROM/0/0</c>,
-        /// read 2026-10-18: its only commands are 0x01 and 0x2B). Round 1 played <c>damg</c> and the caster's hit sound when a
-        /// Cure landed (#328, in-game test D8). An unknown category (0) keeps the reaction.
-        /// </summary>
-        public static bool PlaysReactionRoutine(ActionCategory category) =>
-            category is ActionCategory.None or ActionCategory.BasicAttack or ActionCategory.RangedFinish;
-
-        /// <summary>The routine whose sounds a hit reaction plays, by its resolution.</summary>
-        public static string? ReactionRoutine(ActionResolution resolution) => resolution switch
-        {
-            ActionResolution.Hit => "damg",
-            ActionResolution.Guard => "gurd",
-            ActionResolution.Parry => "pary",
-            ActionResolution.Block => "gur1",
-            _ => null,
-        };
 
         /// <summary>
         /// Snapshot of a world entity. Only a routine of the actor's own model counts: an event gesture from a motion
@@ -149,7 +129,7 @@ namespace Gordian.App.Audio
             }
             bool attack = cues == null && request is { Motion: ActionMotion.Swing or ActionMotion.Counter };
             return new ActorSoundState(entity.ServerId, entity.Position, a.Model, routine, a.ActionSerial, a.ActionTicks,
-                a.ReactionSerial, a.LastReaction, a.Current == AnimationCategory.Death, attack, attack && request!.SubKind == 1, cues);
+                a.ReactionSerial, a.LastReaction, a.Current == AnimationCategory.Death, attack, attack && a.IsOffHandAttack, cues);
         }
 
         /// <summary>
@@ -282,8 +262,8 @@ namespace Gordian.App.Audio
                 }
             }
 
-            if (model is not null && actor.ReactionSerial != last.ReactionSerial && PlaysReactionRoutine(actor.LastReaction.Category)
-                && ReactionRoutine(actor.LastReaction.Resolution) is { } reaction)
+            if (model is not null && actor.ReactionSerial != last.ReactionSerial
+                && SharedHitRoutines.ReactionRoutine(actor.LastReaction.Category, actor.LastReaction.Resolution) is { } reaction)
             {
                 foreach (RoutineSoundCue cue in _sounds(model, reaction, false))
                 {
@@ -293,7 +273,8 @@ namespace Gordian.App.Audio
                     }
                     else if (lookup(actor.LastReaction.AttackerId) is { Model: { } attackerModel } attacker)
                     {
-                        // damg runs chit on the attacker: the hand's weapon (or its own) hit sound, heard where the hit lands.
+                        // damg runs chit on the attacker (ldam lhit, #699): the hand's weapon (or its own) hit sound, heard
+                        // where the hit lands.
                         foreach (RoutineSoundCue hit in _sounds(attackerModel, cue.TargetRoutine, attacker.OffHand))
                         {
                             if (!hit.IsTargetLink)
@@ -305,10 +286,11 @@ namespace Gordian.App.Audio
                 }
             }
 
-            if (actor.ReactionSerial != last.ReactionSerial && actor.LastReaction.Category == ActionCategory.BasicAttack
+            if (actor.ReactionSerial != last.ReactionSerial && SharedHitRoutines.HitRoutine(actor.LastReaction.Category) != null
                 && _sharedHitSounds?.Invoke(actor.LastReaction) is { Count: > 0 } shared)
             {
-                // A melee swing's dada: the shared routines' additional effect, critical and spike sounds, at the target.
+                // A melee swing's dada or a ranged attack's ldad (#699): the shared routines' additional effect, critical and
+                // spike sounds, at the target.
                 foreach (int id in shared) into.Add(new ActionSoundEvent(id, actor.Position));
             }
 

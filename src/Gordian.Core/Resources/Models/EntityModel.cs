@@ -164,16 +164,34 @@ namespace Gordian.Core.Resources.Models
             _routineSounds.Clear();
             _offHandSounds.Clear();
             _routineEffects.Clear();
+            _offHandEffects.Clear();
         }
 
         private System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlyList<RoutineEffectCue>> _routineEffects = new(StringComparer.Ordinal);
+        private System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlyList<RoutineEffectCue>> _offHandEffects = new(StringComparer.Ordinal);
 
         /// <summary>
         /// The shared effect routines and spell effects routine <paramref name="name"/> starts on the actor, through its own
-        /// links (#132, <see cref="RoutineEffectCollector"/>: a chant's circle, a release's flash); cached per name.
+        /// links (#132, <see cref="RoutineEffectCollector"/>: a chant's circle, a release's flash, a hit's spark); cached per
+        /// name. With <paramref name="offHand"/> (an off-hand hit, #699) the main weapon's <c>ef h</c> reads as the sub
+        /// weapon's <c>efhl</c>, as for <see cref="GetRoutineSounds"/>.
         /// </summary>
-        public IReadOnlyList<RoutineEffectCue> GetRoutineEffects(string name) =>
-            _routineEffects.GetOrAdd(name, n => RoutineEffectCollector.Collect(RawMotionRoutines, n));
+        public IReadOnlyList<RoutineEffectCue> GetRoutineEffects(string name, bool offHand = false) => offHand
+            ? _offHandEffects.GetOrAdd(name, n => RoutineEffectCollector.Collect(RawMotionRoutines, n, offHand: true))
+            : _routineEffects.GetOrAdd(name, n => RoutineEffectCollector.Collect(RawMotionRoutines, n));
+
+        /// <summary>
+        /// The routines routine <paramref name="name"/> runs on the other actor (op 0x09, through the actor's own links), in
+        /// tick order: a hit reaction's <c>damg</c> / <c>gur1</c> run the attacker's <c>chit</c>, a ranged one's <c>ldam</c>
+        /// its <c>lhit</c> (#699). The sound collector keeps these links as cues (<see cref="RoutineSoundCue.IsTargetLink"/>).
+        /// </summary>
+        public IEnumerable<string> GetTargetLinks(string name)
+        {
+            foreach (var cue in GetRoutineSounds(name))
+            {
+                if (cue.IsTargetLink) yield return cue.TargetRoutine;
+            }
+        }
 
         private System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlyList<RoutineSoundCue>> _routineSounds = new(StringComparer.Ordinal);
         private System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlyList<RoutineSoundCue>> _offHandSounds = new(StringComparer.Ordinal);
