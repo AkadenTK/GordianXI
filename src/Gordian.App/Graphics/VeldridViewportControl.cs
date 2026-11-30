@@ -336,8 +336,6 @@ namespace Gordian.App.Graphics
                     if (_worldState != null)
                     {
                         _worldState.MapZoneChanged -= OnWorldZoneChanged;
-                        // Its session's tick plays its characters back from now on (#713).
-                        _worldState.ReleaseViewportMotion();
                     }
                     _worldState = value;
                     if (_worldState != null)
@@ -1065,8 +1063,6 @@ namespace Gordian.App.Graphics
                 _renderTask = null;
                 Audio.GameAudioService.ReleaseIfCreated(this);
             }
-            // No more frames play this world back, the worker's last one included: its session's tick does (#713).
-            _worldState?.ReleaseViewportMotion();
         }
 
         private void ApplyPendingSurfaceSize(long elapsedTicks)
@@ -1325,8 +1321,6 @@ namespace Gordian.App.Graphics
                             // Tier 1: 3D Scene Pass (Terrain, Sky Dome, Cutout Foliage, Entities, Blend Water)
                             _screenshot.CollectIfReady(_deviceManager.Device!);
                             BeginPerformancePasses();
-                            // Every character of the world is played back unless a held presentation or an event zone draws only some.
-                            bool drawsWholeWorld = !_presentationHeld && (_activeSession?.World ?? WorldState)?.EventZoneId is not > 0;
                             _renderer.Render(
                                 Camera,
                                 Environment,
@@ -1334,7 +1328,7 @@ namespace Gordian.App.Graphics
                                 _deviceManager.CurrentWidth,
                                 _deviceManager.CurrentHeight,
                                 _presentationHeld ? HeldPoseEntities(WorldState, localPlayerServerId)
-                                    : !drawsWholeWorld ? SceneZoneEntities(WorldState) : WorldState?.Entities,
+                                    : (_activeSession?.World ?? WorldState)?.EventZoneId is > 0 ? SceneZoneEntities(WorldState) : WorldState?.Entities,
                                 ResourceManager,
                                 localPlayerServerId,
                                 isLocalPlayerEngaged,
@@ -1342,10 +1336,6 @@ namespace Gordian.App.Graphics
                                 present: false,
                                 targetFramebuffer: _deviceManager.Framebuffer);
 
-                            // This frame played back the drawn world's remote motion (EntityRenderer), so its session's tick leaves it (#713);
-                            // a frame that drew only some of its characters leaves the rest to the tick.
-                            if (drawsWholeWorld) WorldState?.NoteViewportMotion(WorldEntity.ClockSeconds);
-                            else WorldState?.ReleaseViewportMotion();
                             EndPerformancePass(ViewportPass.Scene);
                             _screenshot.CaptureIfDue(_deviceManager.Device!, _deviceManager.Framebuffer!, uiDrawn: false);
 
@@ -1850,8 +1840,6 @@ namespace Gordian.App.Graphics
         private void TickWhilePaused(float deltaSeconds)
         {
             CheckAndLoadPendingZone();
-            // A paused viewport plays nothing back: the session's tick does (#713).
-            WorldState?.ReleaseViewportMotion();
             if (IsThumbnail) return;
             var session = _activeSession;
             session?.ActionPlayback.Update();

@@ -90,17 +90,13 @@ namespace Gordian.Core.Resources
             Read(reads, race, static (cache, r) => ReadOrLog($"{r}_Base", () => EntityModelLoader.ReadRaceBody(r, cache._datByPath)));
 
         /// <summary>
-        /// The read of <paramref name="key"/>'s body, started on a worker by the first ask; the lookup of one already asked
-        /// for allocates nothing, since the tick asks for every character near the player.
+        /// The read of <paramref name="key"/>'s body, started on a worker by the first ask. The factory is static and takes its
+        /// state as an argument, so the lookup of one already asked for allocates nothing (the tick asks for every character
+        /// near the player); the <see cref="Lazy{T}"/> starts only the stored entry's read.
         /// </summary>
         private Task<ModelBody?> Read<TKey>(ConcurrentDictionary<TKey, Lazy<Task<ModelBody?>>> reads, TKey key, Func<ModelBodyCache, TKey, ModelBody?> read)
             where TKey : notnull =>
-            reads.TryGetValue(key, out var entry) ? entry.Value : StartRead(reads, key, read);
-
-        /// <summary>Adds and starts the read of <paramref name="key"/>'s body (its own method, so only a miss builds the closures).</summary>
-        private Task<ModelBody?> StartRead<TKey>(ConcurrentDictionary<TKey, Lazy<Task<ModelBody?>>> reads, TKey key, Func<ModelBodyCache, TKey, ModelBody?> read)
-            where TKey : notnull =>
-            reads.GetOrAdd(key, k => new Lazy<Task<ModelBody?>>(() => Task.Run(() => read(this, k)))).Value;
+            reads.GetOrAdd(key, static (k, state) => new Lazy<Task<ModelBody?>>(() => Task.Run(() => state.Read(state.Cache, k))), (Cache: this, Read: read)).Value;
 
         /// <summary>Runs <paramref name="read"/>; a DAT that fails to decode counts as no model, as a failed build does.</summary>
         private static ModelBody? ReadOrLog(string label, Func<ModelBody?> read)

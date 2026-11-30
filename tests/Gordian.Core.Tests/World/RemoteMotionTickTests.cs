@@ -6,8 +6,8 @@ using Xunit;
 namespace Gordian.Core.Tests.World
 {
     /// <summary>
-    /// The session tick's part in remote motion (#713): with no viewport playing a world back it moves the remote characters
-    /// itself, and either way it keeps the spatial grid on the positions they are at.
+    /// The session tick's part in remote motion (#713): it plays the remote characters back every tick, with or without a
+    /// viewport, and keeps the spatial grid on the positions they are at; a viewport playing them back too never doubles a step.
     /// </summary>
     public class RemoteMotionTickTests
     {
@@ -27,12 +27,22 @@ namespace Gordian.Core.Tests.World
             return (world, monster);
         }
 
+        /// <summary>An NPC walking from <see cref="Start"/> toward <see cref="Away"/> at speed 50 (5 yalms a second).</summary>
+        private static (WorldState World, WorldEntity Npc) WalkingNpc()
+        {
+            var world = new WorldState();
+            var npc = new WorldEntity(300, 300, EntityType.Npc) { Position = Start, IsSpawned = true, Speed = 50 };
+            world.UpsertEntity(npc);
+            npc.TargetPosition = Away;
+            return (world, npc);
+        }
+
         [Fact]
-        public void WithNoViewport_TheTickPlaysBackRemoteMotion_AndTheGridFollows()
+        public void TheTickPlaysBackRemoteMotion_AndTheGridFollows()
         {
             var (world, monster) = WarpedMonster();
 
-            world.AdvanceRemoteMotion(LocalId, 1f / 60f, Now);
+            world.AdvanceRemoteMotion(LocalId, Now);
 
             Assert.Equal(Away, monster.Position);
             Assert.Contains(monster, world.GetEntitiesInRadius(Away, 5f));
@@ -40,41 +50,30 @@ namespace Gordian.Core.Tests.World
         }
 
         [Fact]
-        public void WhileAViewportPlaysTheWorld_TheTickLeavesMotionToIt_ButMovesTheGrid()
+        public void AWalkingCharacter_IsMovedTowardItsTarget_AtItsSpeed()
         {
-            var (world, monster) = WarpedMonster();
-            world.NoteViewportMotion(Now - 0.02);
+            var (world, npc) = WalkingNpc();
 
-            world.AdvanceRemoteMotion(LocalId, 1f / 60f, Now);
-            Assert.Equal(Start, monster.Position);
+            for (int i = 0; i <= 60; i++) world.AdvanceRemoteMotion(LocalId, Now + (i / 60.0));
 
-            // The viewport's frame moves it; the next tick puts it in its new cell.
-            monster.InterpolatePosition(1f / 60f, Now);
-            world.AdvanceRemoteMotion(LocalId, 1f / 60f, Now + 0.016);
-            Assert.Contains(monster, world.GetEntitiesInRadius(Away, 5f));
+            Assert.Equal(5f, npc.Position.X, 2);
         }
 
         [Fact]
-        public void AViewportThatStoppedDrawing_HandsMotionBackToTheTick()
+        public void AViewportPlayingTheSameCharacter_NeverDoublesAStep()
         {
-            var (world, monster) = WarpedMonster();
-            world.NoteViewportMotion(Now - WorldState.ViewportMotionTimeoutSeconds - 0.1);
+            var (world, npc) = WalkingNpc();
 
-            world.AdvanceRemoteMotion(LocalId, 1f / 60f, Now);
+            // A 144 Hz viewport between 60 Hz ticks, and a frame landing on a tick's own moment: one second, five yalms.
+            for (int frame = 0; frame <= 144; frame++)
+            {
+                double now = Now + (frame / 144.0);
+                npc.AdvanceMotionTo(now);
+                if (frame % 12 == 0) world.AdvanceRemoteMotion(LocalId, now);
+                if (frame % 5 == 0) world.AdvanceRemoteMotion(LocalId, now + (1.0 / 288.0));
+            }
 
-            Assert.Equal(Away, monster.Position);
-        }
-
-        [Fact]
-        public void AViewportThatLetsTheWorldGo_HandsMotionBackAtOnce()
-        {
-            var (world, monster) = WarpedMonster();
-            world.NoteViewportMotion(Now - 0.02);
-            world.ReleaseViewportMotion();
-
-            world.AdvanceRemoteMotion(LocalId, 1f / 60f, Now);
-
-            Assert.Equal(Away, monster.Position);
+            Assert.Equal(5f, npc.Position.X, 1);
         }
 
         [Fact]
@@ -83,7 +82,7 @@ namespace Gordian.Core.Tests.World
             var (world, monster) = WarpedMonster();
             world.RemoveEntity(monster.ServerId);
 
-            world.AdvanceRemoteMotion(LocalId, 1f / 60f, Now);
+            world.AdvanceRemoteMotion(LocalId, Now);
 
             Assert.DoesNotContain(monster, world.GetEntitiesInRadius(Away, 5f));
             Assert.DoesNotContain(monster, world.GetEntitiesInRadius(Start, 5f));
@@ -102,23 +101,10 @@ namespace Gordian.Core.Tests.World
                 entity.SnapToTargetPending = true;
             }
 
-            world.AdvanceRemoteMotion(LocalId, 1f / 60f, Now);
+            world.AdvanceRemoteMotion(LocalId, Now);
 
             Assert.Equal(Start, self.Position);
             Assert.Equal(Start, placed.Position);
-        }
-
-        [Fact]
-        public void AWalkingCharacter_IsMovedTowardItsTarget_AtItsSpeed()
-        {
-            var world = new WorldState();
-            var npc = new WorldEntity(300, 300, EntityType.Npc) { Position = Start, IsSpawned = true, Speed = 50 };
-            world.UpsertEntity(npc);
-            npc.TargetPosition = Away;
-
-            for (int i = 0; i < 60; i++) world.AdvanceRemoteMotion(LocalId, 1f / 60f, Now + (i / 60.0));
-
-            Assert.Equal(5f, npc.Position.X, 2); // 5 yalms a second at speed 50
         }
     }
 }

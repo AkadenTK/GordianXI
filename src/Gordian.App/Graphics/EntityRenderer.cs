@@ -559,10 +559,13 @@ namespace Gordian.App.Graphics
                 {
                     // After an event that only turned the entity (Deraquien facing the player), it turns back to its server
                     // heading at the event turn's ease, as retail blends it; one the event moved away is put back at once.
+                    // The session's tick plays the motion back too (#713), so it may have put the entity back first: a jump away
+                    // from where the event left it counts the same.
                     bool putBack = entity.SnapToTargetPending;
-                    entity.InterpolatePosition(deltaSeconds);
+                    entity.AdvanceMotionTo(WorldEntity.ClockSeconds);
                     if (_eventPoses.TryGetValue(entity.ServerId, out var returning))
                     {
+                        putBack |= Vector3.DistanceSquared(returning.Position, entity.Position) > EventPoseSmoother.PlacementDistance * EventPoseSmoother.PlacementDistance;
                         returning.Advance(new EventPose(entity.Position, entity.HeadingRadians, 0f), deltaSeconds);
                         float left = MathF.Abs(MathF.IEEERemainder(entity.HeadingRadians - returning.Heading, MathF.Tau));
                         if (putBack || left < 0.01f) _eventPoses.Remove(entity.ServerId);
@@ -621,7 +624,7 @@ namespace Gordian.App.Graphics
                         isLocalPlayer: entity.ServerId == localPlayerServerId)
                     : MountFrame.None;
                 bool mounted = mountFrame.Mount.IsMounted;
-                var sizeScale = Matrix4x4.CreateScale(EntityDrawScale.Of(entity, (EntityModel?)null));
+                var sizeScale = Matrix4x4.CreateScale(EntityDrawScale.Of(entity));
 
                 // Actor effects follow the entity even while its body is off screen; the pose is the last one drawn.
                 _actorAnchors.TryGetValue(entity.ServerId, out var previousAnchor);

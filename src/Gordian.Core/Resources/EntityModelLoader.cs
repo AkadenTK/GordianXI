@@ -1154,8 +1154,8 @@ namespace Gordian.Core.Resources
         internal static ModelBody? ReadMonsterBody(uint modelId, Func<int, byte[]?> datByFileId)
         {
             if (ReadMonsterDats(modelId, datByFileId) is not { } dats) return null;
-            var skeleton = ReadSkeleton(dats.Primary);
-            for (int i = 0; skeleton == null && i < dats.Parts.Count; i++) skeleton = ReadSkeleton(dats.Parts[i].Dat);
+            var skeleton = ReadSkeleton(dats.Primary, DecodedTexture.FileLabel(dats.PrimaryFile));
+            for (int i = 0; skeleton == null && i < dats.Parts.Count; i++) skeleton = ReadSkeleton(dats.Parts[i].Dat, DecodedTexture.FileLabel(dats.Parts[i].FileId));
             return new ModelBody(skeleton?.BodyReach, ReadSizeScales(dats.Primary), IsCharacter: false);
         }
 
@@ -1168,7 +1168,7 @@ namespace Gordian.Core.Resources
         {
             string path = CharacterEquipmentResolver.GetBaseSkeletonPath(race);
             if (string.IsNullOrEmpty(path) || datByPath(path) is not { Length: > 0 } dat) return null;
-            return new ModelBody(ReadSkeleton(dat)?.BodyReach, null, IsCharacter: true);
+            return new ModelBody(ReadSkeleton(dat, path)?.BodyReach, null, IsCharacter: true);
         }
 
         /// <summary>
@@ -1176,7 +1176,8 @@ namespace Gordian.Core.Resources
         /// malformed section is skipped, as <see cref="ParseDatContainer"/> skips it (#310), so the read and the built model
         /// take the same skeleton.
         /// </summary>
-        internal static Skeleton? ReadSkeleton(ReadOnlySpan<byte> dat)
+        /// <param name="source">The DAT's label or path, for the log line.</param>
+        internal static Skeleton? ReadSkeleton(ReadOnlySpan<byte> dat, string source)
         {
             var headers = DatSectionWalker.ReadHeaders(dat);
             foreach (var h in headers)
@@ -1189,7 +1190,7 @@ namespace Gordian.Core.Resources
                 }
                 catch (Exception ex) when (ex is ArgumentException or IndexOutOfRangeException or InvalidOperationException or OverflowException)
                 {
-                    GordianLog.Warn(LogCategories.Res, $"Body read: skipped malformed skeleton section '{h.DatId}' at 0x{h.Offset:X}: {ex.GetType().Name}");
+                    GordianLog.Warn(LogCategories.Res, $"{source}: body read skipped malformed skeleton section '{h.DatId}' at 0x{h.Offset:X}: {ex.GetType().Name}.");
                     continue;
                 }
                 if (skeleton != null) return skeleton;

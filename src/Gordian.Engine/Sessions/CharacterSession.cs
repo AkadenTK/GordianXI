@@ -202,11 +202,11 @@ namespace Gordian.Engine.Sessions
         /// <summary>
         /// The session's tick, run by the App's input loop for every session, displayed or not: the remote characters' motion
         /// and the world's spatial grid first (<see cref="WorldState.AdvanceRemoteMotion"/>, #713), so the local player then
-        /// moves among them where they are, with or without a viewport.
+        /// moves among them where they are, with or without a viewport and whatever rate a viewport draws it at.
         /// </summary>
         public void Update(TimeSpan elapsed)
         {
-            World.AdvanceRemoteMotion(LocalPlayer.ServerId, (float)Math.Max(0.0, elapsed.TotalSeconds), WorldEntity.ClockSeconds);
+            World.AdvanceRemoteMotion(LocalPlayer.ServerId, WorldEntity.ClockSeconds);
             Locomotion.Update(elapsed);
         }
 

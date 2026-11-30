@@ -552,6 +552,27 @@ namespace Gordian.Core.World
         /// </summary>
         public void InterpolatePosition(float deltaSeconds) => InterpolatePosition(deltaSeconds, ClockSeconds);
 
+        // When AdvanceMotionTo last played the motion back (ClockSeconds); NaN before the first time.
+        private double _motionAdvancedAt = double.NaN;
+
+        /// <summary>
+        /// Plays the motion back to <paramref name="now"/> from where it was last played (#713), by the time gone since then.
+        /// The session's tick calls it for every remote character every tick, so the bump and anything else that reads
+        /// <see cref="Position"/> sees the character where it is with or without a viewport, and the viewport drawing it calls
+        /// it every frame, which keeps the drawing smooth at any frame rate. One caller at a time (the motion lock), and a
+        /// call at or before the last one's time does nothing, so the two never play a step twice or interleave.
+        /// </summary>
+        public void AdvanceMotionTo(double now)
+        {
+            lock (_motionLock)
+            {
+                double last = _motionAdvancedAt;
+                if (now <= last) return;
+                _motionAdvancedAt = now;
+                InterpolatePosition(double.IsNaN(last) ? 0f : (float)(now - last), now);
+            }
+        }
+
         /// <summary>
         /// Places the entity at a server-set position (WPOS), discarding any motion in flight: the render thread jumps
         /// there on its next tick instead of walking over.

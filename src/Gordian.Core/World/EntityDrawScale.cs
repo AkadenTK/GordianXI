@@ -13,6 +13,9 @@ namespace Gordian.Core.World
     /// </summary>
     public static class EntityDrawScale
     {
+        /// <summary>The scale <paramref name="entity"/> is drawn at before its model is known: a player's build, else 1.</summary>
+        public static float Of(WorldEntity entity) => Of(entity, (ModelBody?)null);
+
         /// <summary>The scale <paramref name="entity"/> is drawn at with <paramref name="model"/>, or without one when null.</summary>
         public static float Of(WorldEntity entity, EntityModel? model) => Of(entity, model != null ? ModelBody.Of(model) : null);
 

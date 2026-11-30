@@ -188,7 +188,7 @@ namespace Gordian.Core.Tests.World.Collision
             adamantoise.TargetPosition = new Vector3(10f, 0, 0);
             adamantoise.SnapToTargetPending = true;
 
-            world.AdvanceRemoteMotion(self.ServerId, 1f / 60f, 1000.0);
+            world.AdvanceRemoteMotion(self.ServerId, 1000.0);
             var bump = new EntityBumpCollision();
             var position = Vector3.Zero;
             while (bump.TryMove(world, self, position, position + new Vector3(0.034f, 0, 0), 1.0f / 60.0f) && position.X < 10f)
