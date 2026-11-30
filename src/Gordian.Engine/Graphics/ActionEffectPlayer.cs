@@ -280,7 +280,7 @@ namespace Gordian.Engine.Graphics
                 }
             }
 
-            foreach (var effect in hits.HitEffects(reaction.Category, reaction.Result))
+            foreach (var effect in hits.HitEffects(reaction.Category, reaction.Result, attackerId))
             {
                 into.Add(effect.OnTarget
                     ? new ActionEffectEvent(ActionEffectEventKind.SharedRoutine, targetId, attackerId, effect.Routine)

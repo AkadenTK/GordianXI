@@ -7,6 +7,7 @@ using System.Text;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources.Containers;
 using Gordian.Core.Resources.Events;
+using Gordian.Core.World;
 
 namespace Gordian.Core.Resources.Graphics
 {
@@ -18,7 +19,8 @@ namespace Gordian.Core.Resources.Graphics
     /// for one result and collects what they reach: sound commands (op 0x0A / 0x0B / 0x4A / 0x53 / 0x60, a 0x3D pointer
     /// name at +8), sound generators started with op 0x02 (a generator whose linked data is a 0x3D pointer), and the
     /// routines that spawn particle generators without choosing anything (<see cref="HitEffects"/>: the critical hit's
-    /// <c>hi29</c>, an additional effect's <c>hit3</c>, the spikes' <c>sb00</c>), which the effect player then runs whole.
+    /// <c>hi14</c> or <c>hi29</c>, an additional effect's <c>hit3</c>, the spikes' <c>sb00</c>), which the effect player then
+    /// runs whole.
     /// <para>
     /// Conditionals (op names from xi-tools docs/reference/ps2_beta_2001.md, 2001 PS2 client: 0x64 <c>IdleIf</c>, 0x67
     /// <c>IdleElse</c>, 0x69 <c>IdleNestIn</c>, 0x6A <c>IdleNestOut</c>, 0x6B <c>IdleInstruction</c>; xi-tools
@@ -34,10 +36,12 @@ namespace Gordian.Core.Resources.Graphics
     /// <c>pary</c>, 4 → <c>gur1</c>, the hit, miss, guard, parry and block reactions), 0x2B <c>info</c> (<c>crtl</c> tests
     /// bit 2: info 2 / 3 is a critical hit), 0x2F <c>proc_kind</c> (<c>atpr</c>: 0 → <c>wapr</c>, 1-23 → the additional
     /// effect hits <c>hit3</c>... in the order of XiPackets' proc list, Enfire first), 0x33 <c>react_kind</c> (<c>dam0</c>:
-    /// 1-10 → the spikes <c>sb00</c>-<c>sb09</c>, 63 → <c>cnt0</c>, LandSandBoat's counter). Not known, read as 0: 0x38
-    /// (<c>crtl</c> picks <c>hi14</c> when set, else <c>hi29</c>), 0x3B (<c>damh</c> instead of <c>damg</c>), 0x3D
-    /// (<c>nrm0</c>). <c>daml</c> tests 0x28 too: 0 → <c>ldam</c>, 1 → <c>sway</c>, 2 → <c>gurd</c>, 3 → <c>pary</c> (read
-    /// 2026-11-29, #699).
+    /// 1-10 → the spikes <c>sb00</c>-<c>sb09</c>, 63 → <c>cnt0</c>, LandSandBoat's counter). 0x38 is not a result field
+    /// (<see cref="Register"/>): set when the attacker is a player character, it makes <c>crtl</c> start <c>hi14</c> instead of
+    /// <c>hi29</c>. Not known, read as 0: 0x3B (<c>damh</c> instead of <c>damg</c>), 0x3D (<c>nrm0</c>). <c>daml</c> tests
+    /// 0x28 too: 0 → <c>ldam</c>, 1 → <c>sway</c>, 2 → <c>gurd</c>, 3 → <c>pary</c> (read 2026-11-29, #699). Across every
+    /// DAT of the install the routines test registers 0x28, 0x2B, 0x2D, 0x2F, 0x33, 0x38, 0x3A-0x3E and nothing else, and
+    /// 0x38 only in <c>crtl</c> (scan of 2026-11-29).
     /// </para>
     /// </summary>
     public sealed class SharedHitRoutines
@@ -72,7 +76,7 @@ namespace Gordian.Core.Resources.Graphics
         private readonly Dictionary<string, Command[]> _routines;
         private readonly Func<string, int> _sound;
         private readonly Func<string, int> _generatorSound;
-        private readonly ConcurrentDictionary<(string, int, int, int, int), Reached> _cache = new();
+        private readonly ConcurrentDictionary<(string, int, int, int, int, int), Reached> _cache = new();
         private readonly ConcurrentDictionary<string, bool> _plainEffects = new(StringComparer.Ordinal);
 
         private SharedHitRoutines(Dictionary<string, Command[]> routines, Func<string, int> sound, Func<string, int> generatorSound)
@@ -112,13 +116,29 @@ namespace Gordian.Core.Resources.Graphics
         /// <summary>Whether the file has routine <paramref name="name"/>.</summary>
         public bool HasRoutine(string name) => _routines.ContainsKey(name);
 
-        /// <summary>The register values a result gives the shared routines (see the class remarks).</summary>
-        public static int Register(int register, in CombatActionResult result) => register switch
+        /// <summary>
+        /// The register values a result of <paramref name="attackerId"/>'s gives the shared routines (see the class remarks).
+        /// 0x38 is 1 when the attacker is a player character (a server id below <see cref="PartyMember.FirstNonPlayerId"/>), so
+        /// <c>crtl</c> starts <c>hi14</c> for a player's critical hit and <c>hi29</c> for a monster's. Retail evidence (LSB,
+        /// West Ronfaure, 2026-11-29, #699): a player's critical hit on a monster draws <c>hi14</c>'s pale cyan rings beside
+        /// the weapon's spark, whether the player is the viewer (Corvane on a Tree Crab and on Fafnir) or another character
+        /// (Akaden on the crab, seen by Corvane); a monster's critical hit on a player draws <c>hi29</c>'s pink burst and
+        /// maroon cloud, on the viewer (the crab and Fafnir on Corvane) or another character (the crab on Akaden). Every
+        /// field of those S2C 0x028 results was compared (<c>miss</c> to <c>bit</c>, the proc and reaction blocks): they
+        /// differ only in <c>scale</c> and <c>value</c>, and neither follows the effect, so 0x38 comes from the actors, not
+        /// the packet. PROVISIONAL: the captures cannot tell "the attacker is a player" from "the target is not a player"
+        /// (a Trust's or pet's critical hit, or one between players, would); the attacker reading is taken because
+        /// <c>crtl</c> runs on the attacker and the other registers above 0x36 (0x3A, 0x3C, 0x3E) are tested only by other
+        /// DATs' routines that choose between an actor's own motions (<c>mse0</c>-<c>mse2</c>, <c>ssho</c>, <c>fai0</c>), as
+        /// state of the actor running them. <b>Beyond XiPackets</b>.
+        /// </summary>
+        public static int Register(int register, in CombatActionResult result, uint attackerId) => register switch
         {
             0x28 => (int)result.Resolution,
             0x2B => result.Info,
             0x2F => result.HasProc ? (int)result.ProcKind : 0,
             0x33 => result.HasReaction ? (int)result.ReactionKind : 0,
+            0x38 => attackerId is > 0 and < PartyMember.FirstNonPlayerId ? 1 : 0,
             _ => 0,
         };
 
@@ -167,27 +187,32 @@ namespace Gordian.Core.Resources.Graphics
         /// The sounds a hit's shared routines play for <paramref name="result"/> (in file order, each a sound effect id),
         /// beside the reaction's own (<c>damg</c> and the attacker's <c>chit</c>, which the target's and attacker's models
         /// carry). Empty for a category with no hit routine (<see cref="HitRoutine"/>). Cached per distinct register values.
+        /// <paramref name="attackerId"/> is the server id of the actor that scored the hit (<see cref="Register"/>).
         /// </summary>
-        public IReadOnlyList<int> HitSounds(ActionCategory category, in CombatActionResult result) => Reach(category, result).Sounds;
+        public IReadOnlyList<int> HitSounds(ActionCategory category, in CombatActionResult result, uint attackerId) =>
+            Reach(category, result, attackerId).Sounds;
 
         /// <summary>
         /// The effect routines a hit's shared routines start for <paramref name="result"/>, in file order: a critical hit's
-        /// <c>hi29</c> (or <c>hi14</c>), an additional effect's <c>hit3</c>..., the spikes' <c>sb00</c>-<c>sb09</c> (run on
+        /// <c>hi14</c> or <c>hi29</c>, an additional effect's <c>hit3</c>..., the spikes' <c>sb00</c>-<c>sb09</c> (run on
         /// the target, toward the attacker). Each is a routine that spawns particle generators and chooses nothing, so the
         /// effect player can run it whole; a normal hit reaches none (<c>atpr</c>'s <c>wapr</c> spawns no generator, #699).
-        /// The hit spark itself comes from the attacker's own routine (<see cref="ReactionRoutine"/>).
+        /// A player's critical hit starts <c>hi14</c> and a monster's <c>hi29</c>, by <paramref name="attackerId"/>
+        /// (<see cref="Register"/>). The hit spark itself comes from the attacker's own routine (<see cref="ReactionRoutine"/>).
         /// </summary>
-        public IReadOnlyList<SharedHitEffect> HitEffects(ActionCategory category, in CombatActionResult result) => Reach(category, result).Effects;
+        public IReadOnlyList<SharedHitEffect> HitEffects(ActionCategory category, in CombatActionResult result, uint attackerId) =>
+            Reach(category, result, attackerId).Effects;
 
-        private Reached Reach(ActionCategory category, in CombatActionResult result)
+        private Reached Reach(ActionCategory category, in CombatActionResult result, uint attackerId)
         {
             if (HitRoutine(category) is not { } routine) return Nothing;
-            var key = (routine, Register(0x28, result), Register(0x2B, result), Register(0x2F, result), Register(0x33, result));
+            var key = (routine, Register(0x28, result, attackerId), Register(0x2B, result, attackerId), Register(0x2F, result, attackerId),
+                Register(0x33, result, attackerId), Register(0x38, result, attackerId));
             if (_cache.TryGetValue(key, out var cached)) return cached;
             var copy = result;
             var sounds = new List<int>();
             var effects = new List<SharedHitEffect>();
-            Run(routine, r => Register(r, copy), sounds, effects, 0, onTarget: false);
+            Run(routine, r => Register(r, copy, attackerId), sounds, effects, 0, onTarget: false);
             var reached = new Reached(sounds.Count == 0 ? Array.Empty<int>() : sounds.ToArray(),
                 effects.Count == 0 ? Array.Empty<SharedHitEffect>() : effects.ToArray());
             _cache[key] = reached;

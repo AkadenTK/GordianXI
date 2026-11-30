@@ -62,13 +62,14 @@ namespace Gordian.Engine.Tests.Graphics
             public readonly EntityModel TargetModel = Target();
             public readonly EntityModel AttackerModel;
             public readonly WorldEntity TargetEntity = new(TargetId, (ushort)TargetId, EntityType.Monster);
-            public readonly WorldEntity AttackerEntity = new(AttackerId, (ushort)AttackerId, EntityType.Player);
+            public readonly WorldEntity AttackerEntity;
             public readonly ActionEffectTracker Tracker = new();
             public SharedHitRoutines? Hits = Shared();
 
-            public Scene(bool subWeapon = true)
+            public Scene(bool subWeapon = true, uint attackerId = AttackerId)
             {
                 AttackerModel = Attacker(subWeapon);
+                AttackerEntity = new(attackerId, (ushort)attackerId, attackerId < PartyMember.FirstNonPlayerId ? EntityType.Player : EntityType.Monster);
                 TargetEntity.Animation.Advance(0f, AnimationCategory.Combat, 0, TargetModel);
                 AttackerEntity.Animation.Advance(0f, AnimationCategory.Combat, 0, AttackerModel);
                 Assert.Empty(Step());
@@ -77,14 +78,14 @@ namespace Gordian.Engine.Tests.Graphics
             public List<ActionEffectEvent> Step()
             {
                 var events = new List<ActionEffectEvent>();
-                Tracker.Step(TargetEntity, events, id => id == AttackerId ? AttackerEntity : null, Hits);
+                Tracker.Step(TargetEntity, events, id => id == AttackerEntity.ServerId ? AttackerEntity : null, Hits);
                 Tracker.EndFrame();
                 return events;
             }
 
             public List<ActionEffectEvent> Land(ActionResolution resolution, ActionCategory category = ActionCategory.BasicAttack, CombatActionResult result = default)
             {
-                TargetEntity.Animation.EnqueueReaction(new HitReaction(resolution, 0f, 0, true, default, AttackerId, 0, 0, Stopwatch.GetTimestamp(),
+                TargetEntity.Animation.EnqueueReaction(new HitReaction(resolution, 0f, 0, true, default, AttackerEntity.ServerId, 0, 0, Stopwatch.GetTimestamp(),
                     result with { Resolution = resolution }, category));
                 TargetEntity.Animation.Advance(Tick, AnimationCategory.Combat, 0, TargetModel);
                 return Step();
@@ -166,15 +167,19 @@ namespace Gordian.Engine.Tests.Graphics
         }
 
         /// <summary>
-        /// Shared hit routines: a critical hit (<c>info</c> 2) starts <c>crit</c>; Blaze Spikes run <c>sb00</c> on the target;
-        /// the sparks <c>hit1</c>, <c>hitl</c> and <c>sho1</c> the attacker's routines start.
+        /// Shared hit routines: a critical hit (<c>info</c> 2) starts <c>crit</c> for a player attacker (register 0x38) and
+        /// <c>mcrt</c> for a monster; Blaze Spikes run <c>sb00</c> on the target; the sparks <c>hit1</c>, <c>hitl</c> and
+        /// <c>sho1</c> the attacker's routines start.
         /// </summary>
         private static SharedHitRoutines Shared() => SharedHitRoutines.FromPayloads(new Dictionary<string, byte[]>
         {
             ["dada"] = SharedHitRoutineBuilder.Routine(
-                SharedHitRoutineBuilder.IfEqual(0x2B, 2, SharedHitRoutineBuilder.Named(0x03, "crit")),
+                SharedHitRoutineBuilder.IfEqual(0x2B, 2,
+                    SharedHitRoutineBuilder.IfEqual(0x38, 1, SharedHitRoutineBuilder.Named(0x03, "crit")),
+                    SharedHitRoutineBuilder.IfEqual(0x38, 0, SharedHitRoutineBuilder.Named(0x03, "mcrt"))),
                 SharedHitRoutineBuilder.IfEqual(0x33, 1, SharedHitRoutineBuilder.Named(0x09, "sb00"))),
-            ["crit"] = SharedHitRoutineBuilder.Routine(SharedHitRoutineBuilder.Named(0x02, "g290")),
+            ["crit"] = SharedHitRoutineBuilder.Routine(SharedHitRoutineBuilder.Named(0x02, "g140")),
+            ["mcrt"] = SharedHitRoutineBuilder.Routine(SharedHitRoutineBuilder.Named(0x02, "g290")),
             ["sb00"] = SharedHitRoutineBuilder.Routine(SharedHitRoutineBuilder.Named(0x02, "gs00")),
             ["hit1"] = SharedHitRoutineBuilder.Routine(SharedHitRoutineBuilder.Named(0x02, "g010")),
             ["hitl"] = SharedHitRoutineBuilder.Routine(SharedHitRoutineBuilder.Named(0x02, "g010")),
@@ -195,6 +200,22 @@ namespace Gordian.Engine.Tests.Graphics
                 (ActionEffectEventKind.SharedRoutine, AttackerId, TargetId, "hit1"),
                 (ActionEffectEventKind.SharedRoutine, TargetId, AttackerId, "sb00"),
             }, Shown(scene.Land(ActionResolution.Hit, result: new CombatActionResult { HasReaction = true, ReactionKind = ActionReactKind.BlazeSpikes })));
+        }
+
+        /// <summary>
+        /// The attacker's server id picks the critical hit's effect (#699): a monster (a dynamic entity, 0x01...) gets
+        /// <c>mcrt</c> where a player gets <c>crit</c>, as retail's <c>crtl</c> picks <c>hi29</c> or <c>hi14</c>.
+        /// </summary>
+        [Fact]
+        public void MonstersCriticalHit_TakesTheMonsterEffect()
+        {
+            const uint monster = 0x01064001;
+            var scene = new Scene(attackerId: monster);
+            Assert.Equal(new[]
+            {
+                (ActionEffectEventKind.SharedRoutine, monster, TargetId, "hit1"),
+                (ActionEffectEventKind.SharedRoutine, monster, TargetId, "mcrt"),
+            }, Shown(scene.Land(ActionResolution.Hit, result: new CombatActionResult { Info = 2 })));
         }
 
         /// <summary>A target first seen after it was hit replays nothing.</summary>

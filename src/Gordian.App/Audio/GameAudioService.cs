@@ -630,7 +630,7 @@ namespace Gordian.App.Audio
 
         /// <summary>The combat sound tracker, with the shared hit routines read from the game's <c>ROM/0/0</c> (#328).</summary>
         private ActionSoundTracker _actionSounds => _actionSoundTracker ??= new ActionSoundTracker(sharedHitSounds: reaction =>
-            _resources?.GetSharedHitRoutines()?.HitSounds(reaction.Category, reaction.Result) ?? Array.Empty<int>());
+            _resources?.GetSharedHitRoutines()?.HitSounds(reaction.Category, reaction.Result, reaction.AttackerId) ?? Array.Empty<int>());
         private readonly List<ActionSoundEvent> _actionEvents = new();
 
         private readonly System.Collections.Concurrent.ConcurrentQueue<(uint Actor, IReadOnlyList<RoutineSoundCue> Cues, double Start)> _startedEffects = new();
