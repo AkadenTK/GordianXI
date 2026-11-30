@@ -21,6 +21,12 @@ namespace Gordian.Core.Resources.Graphics
     /// Links are followed into <paramref name="routines"/> as for the clips (a blocking link, 0x3B / 0x3C, pushes the rest
     /// back by the child's length); a link that leaves them becomes a cue naming the shared routine. Op table from xi-tools
     /// (docs/fx/effect_system.md, docs/ability/inspect.md).
+    /// <para>
+    /// The hit spark (#699) comes the same way: a reaction runs the attacker's <c>chit</c> (melee) or <c>lhit</c> (ranged),
+    /// which links the weapon's <c>ef h</c> / <c>eflg</c>, which starts <c>hit1</c> / <c>sho1</c> (Hume male base motion
+    /// <c>ROM/27/82</c>, main weapons 1-100, ranged 22-64); a monster's <c>chit</c> starts <c>hit2</c> (722 of 1,493 monster
+    /// models), <c>hi12</c> or <c>hit1</c> itself, its <c>lhit</c> <c>sho1</c> (read 2026-11-29).
+    /// </para>
     /// </summary>
     public static class RoutineEffectCollector
     {
@@ -31,7 +37,13 @@ namespace Gordian.Core.Resources.Graphics
             || SharedWeaponRoutines.ByName.ContainsKey(name);
 
         /// <summary>The effects routine <paramref name="name"/> starts, sorted by tick; empty when it starts none.</summary>
-        public static IReadOnlyList<RoutineEffectCue> Collect(IReadOnlyDictionary<string, RawMotionRoutine> routines, string name)
+        /// <param name="routines">The actor's routines by name.</param>
+        /// <param name="name">The routine.</param>
+        /// <param name="offHand">
+        /// An off-hand hit: links to the main weapon's routines go to the sub weapon's left-hand ones where it has them
+        /// (<see cref="RoutineSoundCollector.OffHandRoutine"/>: <c>ef h</c> → <c>efhl</c>), as for the sounds.
+        /// </param>
+        public static IReadOnlyList<RoutineEffectCue> Collect(IReadOnlyDictionary<string, RawMotionRoutine> routines, string name, bool offHand = false)
         {
             ArgumentNullException.ThrowIfNull(routines);
             if (string.IsNullOrEmpty(name) || !routines.TryGetValue(name, out RawMotionRoutine? root)) return Array.Empty<RoutineEffectCue>();
@@ -42,6 +54,12 @@ namespace Gordian.Core.Resources.Graphics
             cues.Sort((a, b) => a.Tick.CompareTo(b.Tick));
             return cues;
 
+            RawMotionRoutine? Resolve(string link)
+            {
+                if (offHand && RoutineSoundCollector.OffHandRoutine(link) is { } left && routines.TryGetValue(left, out var sub)) return sub;
+                return routines.TryGetValue(link, out var own) ? own : null;
+            }
+
             void Walk(RawMotionRoutine routine, int baseTick, int depth)
             {
                 int shift = 0;
@@ -50,7 +68,7 @@ namespace Gordian.Core.Resources.Graphics
                 {
                     if (command.ChoiceGroup >= 0 || command.Op is not (0x03 or 0x3B or 0x57 or 0x3C) || command.Name == routine.Name) continue;
                     int at = baseTick + command.StartTick + shift;
-                    if (routines.TryGetValue(command.Name, out var child))
+                    if (Resolve(command.Name) is { } child)
                     {
                         if (depth < MaxLinkDepth) Walk(child, at, depth + 1);
                         if (command.Op is 0x3B or 0x3C) shift += MotionRoutineDecoder.WaitTicks(child, routines);

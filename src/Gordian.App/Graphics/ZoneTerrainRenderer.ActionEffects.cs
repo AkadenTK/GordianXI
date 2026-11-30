@@ -44,6 +44,10 @@ namespace Gordian.App.Graphics
         /// <summary>The world whose actors the action effects follow (render thread).</summary>
         private WorldState? _actionEffectsWorld;
 
+        /// <summary>Finds an attacker in the shown world, for its hit sparks (#699).</summary>
+        private Func<uint, WorldEntity?>? _findActorCache;
+        private Func<uint, WorldEntity?> _findActor => _findActorCache ??= id => World != null && World.TryGetByServerId(id, out var actor) ? actor : null;
+
         private int ActionEffectCount => _actionEffects.Count + _sharedActorEffects.Count;
 
         private void ClearActionEffects()
@@ -58,7 +62,8 @@ namespace Gordian.App.Graphics
         /// Plays the particle effects of actions (#132). <see cref="ActionEffectTracker"/> follows each drawn entity's motion
         /// routine and reports what it starts: a weapon skill / monster move / job ability / spell presentation DAT's own
         /// effects, the shared <c>ROM/0/0</c> routines the routines link (a chant's circle, a release's flash, a weapon
-        /// skill's <c>eis1</c>), op 0x19 spell effects (a Trust appearing), and the end of an action (a chant's circle stops).
+        /// skill's <c>eis1</c>), op 0x19 spell effects (a Trust appearing), the end of an action (a chant's circle stops), and
+        /// a hit's sparks (#699: the attacker's <c>hit1</c> at the target's hit point, a critical hit's <c>hi29</c>).
         /// Each player advances in its actor's model space, target-side generators in the target's.
         /// </summary>
         private void UpdateActionEffects(ViewportCamera camera, ZoneEnvironmentSettings environment, IEnumerable<WorldEntity>? entities,
@@ -83,9 +88,11 @@ namespace Gordian.App.Graphics
             if (entities != null && resourceManager != null)
             {
                 _actionEffectEvents.Clear();
+                // A hit's spark is the attacker's routine and the shared hit routines' (#699); ROM/0/0 is read on first use.
+                var hits = resourceManager.GetSharedHitRoutines();
                 foreach (var entity in entities)
                 {
-                    if (entity.IsSpawned && _entityRenderer.Draws(entity)) _actionEffectTracker.Step(entity, _actionEffectEvents);
+                    if (entity.IsSpawned && _entityRenderer.Draws(entity)) _actionEffectTracker.Step(entity, _actionEffectEvents, _findActor, hits);
                 }
                 _actionEffectTracker.EndFrame();
                 foreach (var effect in _actionEffectEvents) StartActionEffect(effect, resourceManager);
@@ -166,6 +173,10 @@ namespace Gordian.App.Graphics
                     if (!shared.Player.Start(effect.Routine))
                     {
                         GordianLog.Debug(LogCategories.Graphics, $"Shared effect routine '{effect.Routine}' on {effect.ActorId:X8}: not in ROM/0/0.");
+                    }
+                    else
+                    {
+                        GordianLog.Debug(LogCategories.Graphics, $"Shared effect routine '{effect.Routine}' on {effect.ActorId:X8} (target {effect.TargetId:X8}).");
                     }
                     break;
 

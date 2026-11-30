@@ -164,16 +164,21 @@ namespace Gordian.Core.Resources.Models
             _routineSounds.Clear();
             _offHandSounds.Clear();
             _routineEffects.Clear();
+            _offHandEffects.Clear();
         }
 
         private System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlyList<RoutineEffectCue>> _routineEffects = new(StringComparer.Ordinal);
+        private System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlyList<RoutineEffectCue>> _offHandEffects = new(StringComparer.Ordinal);
 
         /// <summary>
         /// The shared effect routines and spell effects routine <paramref name="name"/> starts on the actor, through its own
-        /// links (#132, <see cref="RoutineEffectCollector"/>: a chant's circle, a release's flash); cached per name.
+        /// links (#132, <see cref="RoutineEffectCollector"/>: a chant's circle, a release's flash, a hit's spark); cached per
+        /// name. With <paramref name="offHand"/> (an off-hand hit, #699) the main weapon's <c>ef h</c> reads as the sub
+        /// weapon's <c>efhl</c>, as for <see cref="GetRoutineSounds"/>.
         /// </summary>
-        public IReadOnlyList<RoutineEffectCue> GetRoutineEffects(string name) =>
-            _routineEffects.GetOrAdd(name, n => RoutineEffectCollector.Collect(RawMotionRoutines, n));
+        public IReadOnlyList<RoutineEffectCue> GetRoutineEffects(string name, bool offHand = false) => offHand
+            ? _offHandEffects.GetOrAdd(name, n => RoutineEffectCollector.Collect(RawMotionRoutines, n, offHand: true))
+            : _routineEffects.GetOrAdd(name, n => RoutineEffectCollector.Collect(RawMotionRoutines, n));
 
         private System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlyList<RoutineSoundCue>> _routineSounds = new(StringComparer.Ordinal);
         private System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlyList<RoutineSoundCue>> _offHandSounds = new(StringComparer.Ordinal);

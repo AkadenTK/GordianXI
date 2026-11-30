@@ -11,11 +11,14 @@ using Gordian.Core.Resources.Events;
 namespace Gordian.Core.Resources.Graphics
 {
     /// <summary>
-    /// The shared hit routines of <c>ROM/0/0.DAT</c> a melee hit runs (#328): every swing links <c>dada</c> at its hit,
-    /// which links <c>atpr</c> (the additional effect), <c>crtl</c> (the critical hit) and <c>dam0</c> (the target's
-    /// reaction and spikes). They choose by conditional commands on action-result registers; this class evaluates them for
-    /// one result and collects the sounds they reach: sound commands (op 0x0A / 0x0B / 0x4A / 0x53 / 0x60, a 0x3D pointer
-    /// name at +8) and sound generators started with op 0x02 (a generator whose linked data is a 0x3D pointer).
+    /// The shared hit routines of <c>ROM/0/0.DAT</c> a melee or ranged hit runs (#328, #699): every swing links <c>dada</c>
+    /// at its hit, which links <c>atpr</c> (the additional effect), <c>crtl</c> (the critical hit) and <c>dam0</c> (the
+    /// target's reaction and spikes); a ranged attack links <c>ldad</c>, which links <c>atpr</c>, <c>daml</c> (the
+    /// reaction) and <c>crtl</c>. They choose by conditional commands on action-result registers; this class evaluates them
+    /// for one result and collects what they reach: sound commands (op 0x0A / 0x0B / 0x4A / 0x53 / 0x60, a 0x3D pointer
+    /// name at +8), sound generators started with op 0x02 (a generator whose linked data is a 0x3D pointer), and the
+    /// routines that spawn particle generators without choosing anything (<see cref="HitEffects"/>: the critical hit's
+    /// <c>hi29</c>, an additional effect's <c>hit3</c>, the spikes' <c>sb00</c>), which the effect player then runs whole.
     /// <para>
     /// Conditionals (op names from xi-tools docs/reference/ps2_beta_2001.md, 2001 PS2 client: 0x64 <c>IdleIf</c>, 0x67
     /// <c>IdleElse</c>, 0x69 <c>IdleNestIn</c>, 0x6A <c>IdleNestOut</c>, 0x6B <c>IdleInstruction</c>; xi-tools
@@ -33,13 +36,17 @@ namespace Gordian.Core.Resources.Graphics
     /// effect hits <c>hit3</c>... in the order of XiPackets' proc list, Enfire first), 0x33 <c>react_kind</c> (<c>dam0</c>:
     /// 1-10 → the spikes <c>sb00</c>-<c>sb09</c>, 63 → <c>cnt0</c>, LandSandBoat's counter). Not known, read as 0: 0x38
     /// (<c>crtl</c> picks <c>hi14</c> when set, else <c>hi29</c>), 0x3B (<c>damh</c> instead of <c>damg</c>), 0x3D
-    /// (<c>nrm0</c>).
+    /// (<c>nrm0</c>). <c>daml</c> tests 0x28 too: 0 → <c>ldam</c>, 1 → <c>sway</c>, 2 → <c>gurd</c>, 3 → <c>pary</c> (read
+    /// 2026-11-29, #699).
     /// </para>
     /// </summary>
     public sealed class SharedHitRoutines
     {
         /// <summary>The routine every melee swing links at its hit.</summary>
         public const string MeleeHitRoutine = "dada";
+
+        /// <summary>The routine a ranged attack links at its hit (#699).</summary>
+        public const string RangedHitRoutine = "ldad";
 
         private const int MaxDepth = 6;
         private const byte OpGenerator = 0x02;
@@ -54,10 +61,14 @@ namespace Gordian.Core.Resources.Graphics
 
         private readonly record struct Command(byte Op, string Name, int Kind, uint Value, int Size);
 
+        /// <summary>What one hit's routines reach: its sounds and its effect routines.</summary>
+        private sealed record Reached(IReadOnlyList<int> Sounds, IReadOnlyList<SharedHitEffect> Effects);
+
         private readonly Dictionary<string, Command[]> _routines;
         private readonly Func<string, int> _sound;
         private readonly Func<string, int> _generatorSound;
-        private readonly ConcurrentDictionary<(int, int, int, int), IReadOnlyList<int>> _cache = new();
+        private readonly ConcurrentDictionary<(string, int, int, int, int), Reached> _cache = new();
+        private readonly ConcurrentDictionary<string, bool> _plainEffects = new(StringComparer.Ordinal);
 
         private SharedHitRoutines(Dictionary<string, Command[]> routines, Func<string, int> sound, Func<string, int> generatorSound)
         {
@@ -107,32 +118,142 @@ namespace Gordian.Core.Resources.Graphics
         };
 
         /// <summary>
-        /// The sounds a melee hit's shared routines play for <paramref name="result"/> (in file order, each a sound effect
-        /// id), beside the reaction's own (<c>damg</c> and the attacker's <c>chit</c>, which the target's and attacker's
-        /// models carry). Cached per distinct register values.
+        /// The shared routine a result of <paramref name="category"/> links at its hit: <see cref="MeleeHitRoutine"/> for a
+        /// melee swing, <see cref="RangedHitRoutine"/> for a ranged attack; null for the rest (spells, job abilities and
+        /// weapon skills link <c>mdam</c>, which runs nothing: retail <c>ROM/0/0</c>, its only commands are 0x01 and 0x2B).
         /// </summary>
-        public IReadOnlyList<int> MeleeHitSounds(in CombatActionResult result)
+        public static string? HitRoutine(ActionCategory category) => category switch
         {
-            var key = (Register(0x28, result), Register(0x2B, result), Register(0x2F, result), Register(0x33, result));
+            ActionCategory.BasicAttack => MeleeHitRoutine,
+            ActionCategory.RangedFinish => RangedHitRoutine,
+            _ => null,
+        };
+
+        /// <summary>
+        /// The target's own reaction routine the hit routine runs on it (op 0x09) for a result, or null for none. A melee
+        /// hit's <c>dam0</c> picks <c>damg</c> (hit), <c>gurd</c> (guard), <c>pary</c> (parry) or <c>gur1</c> (block); a
+        /// ranged hit's <c>daml</c> picks <c>ldam</c>, <c>gurd</c> or <c>pary</c> (#699, retail <c>ROM/0/0</c>). The
+        /// reaction then runs the attacker's hit routine on it (<c>damg</c> / <c>gur1</c> → <c>chit</c>, <c>ldam</c> →
+        /// <c>lhit</c>), which carries the weapon's hit sound and spark. A miss's <c>sway</c> is left out (not done). An
+        /// unknown category (0) reads as melee; other categories run none (<see cref="HitRoutine"/>): round 1 of #328 played
+        /// a hit's sounds when a Cure landed (in-game test D8).
+        /// </summary>
+        public static string? ReactionRoutine(ActionCategory category, ActionResolution resolution) => category switch
+        {
+            ActionCategory.None or ActionCategory.BasicAttack => resolution switch
+            {
+                ActionResolution.Hit => "damg",
+                ActionResolution.Guard => "gurd",
+                ActionResolution.Parry => "pary",
+                ActionResolution.Block => "gur1",
+                _ => null,
+            },
+            ActionCategory.RangedFinish => resolution switch
+            {
+                ActionResolution.Hit => "ldam",
+                ActionResolution.Guard => "gurd",
+                ActionResolution.Parry => "pary",
+                _ => null,
+            },
+            _ => null,
+        };
+
+        /// <summary>
+        /// The sounds a hit's shared routines play for <paramref name="result"/> (in file order, each a sound effect id),
+        /// beside the reaction's own (<c>damg</c> and the attacker's <c>chit</c>, which the target's and attacker's models
+        /// carry). Empty for a category with no hit routine (<see cref="HitRoutine"/>). Cached per distinct register values.
+        /// </summary>
+        public IReadOnlyList<int> HitSounds(ActionCategory category, in CombatActionResult result) => Reach(category, result).Sounds;
+
+        /// <summary>
+        /// The effect routines a hit's shared routines start for <paramref name="result"/>, in file order: a critical hit's
+        /// <c>hi29</c> (or <c>hi14</c>), an additional effect's <c>hit3</c>..., the spikes' <c>sb00</c>-<c>sb09</c> (run on
+        /// the target, toward the attacker). Each is a routine that spawns particle generators and chooses nothing, so the
+        /// effect player can run it whole; a normal hit reaches none (<c>atpr</c>'s <c>wapr</c> spawns no generator, #699).
+        /// The hit spark itself comes from the attacker's own routine (<see cref="ReactionRoutine"/>).
+        /// </summary>
+        public IReadOnlyList<SharedHitEffect> HitEffects(ActionCategory category, in CombatActionResult result) => Reach(category, result).Effects;
+
+        private Reached Reach(ActionCategory category, in CombatActionResult result)
+        {
+            if (HitRoutine(category) is not { } routine) return Nothing;
+            var key = (routine, Register(0x28, result), Register(0x2B, result), Register(0x2F, result), Register(0x33, result));
             if (_cache.TryGetValue(key, out var cached)) return cached;
             var copy = result;
             var sounds = new List<int>();
-            Run(MeleeHitRoutine, r => Register(r, copy), sounds, 0);
-            IReadOnlyList<int> list = sounds.Count == 0 ? Array.Empty<int>() : sounds.ToArray();
-            _cache[key] = list;
-            return list;
+            var effects = new List<SharedHitEffect>();
+            Run(routine, r => Register(r, copy), sounds, effects, 0, onTarget: false);
+            var reached = new Reached(sounds.Count == 0 ? Array.Empty<int>() : sounds.ToArray(),
+                effects.Count == 0 ? Array.Empty<SharedHitEffect>() : effects.ToArray());
+            _cache[key] = reached;
+            return reached;
         }
 
-        /// <summary>Runs routine <paramref name="name"/> with the given registers, collecting the sounds it reaches.</summary>
-        internal void Run(string name, Func<int, int> registers, List<int> sounds, int depth)
+        private static readonly Reached Nothing = new(Array.Empty<int>(), Array.Empty<SharedHitEffect>());
+
+        /// <summary>
+        /// Runs routine <paramref name="name"/> with the given registers, collecting the sounds it reaches and, when
+        /// <paramref name="effects"/> is not null, the effect routines it starts (<see cref="HitEffects"/>).
+        /// </summary>
+        private void Run(string name, Func<int, int> registers, List<int> sounds, List<SharedHitEffect>? effects, int depth, bool onTarget)
         {
             if (depth > MaxDepth || !_routines.TryGetValue(name, out var commands)) return;
             var stack = new Stack<int>();
             int i = 0;
-            Block(commands, ref i, registers, sounds, depth, stack, execute: true, topLevel: true);
+            Block(commands, ref i, new Walk(registers, sounds, effects, depth, onTarget), stack, execute: true, topLevel: true);
         }
 
-        private void Block(Command[] commands, ref int i, Func<int, int> registers, List<int> sounds, int depth, Stack<int> stack, bool execute, bool topLevel)
+        /// <summary>One routine's walk: the registers, what it collects into, its link depth and which actor it runs on.</summary>
+        private readonly record struct Walk(Func<int, int> Registers, List<int> Sounds, List<SharedHitEffect>? Effects, int Depth, bool OnTarget);
+
+        /// <summary>
+        /// Follows a link into <paramref name="name"/> (on the other actor when <paramref name="onTarget"/> differs from the
+        /// walk's). A routine the effect player can run whole (<see cref="IsPlainEffect"/>) is collected as an effect, and its
+        /// own starts are not collected again; its sounds are.
+        /// </summary>
+        private void Follow(string name, in Walk walk, bool onTarget)
+        {
+            var effects = walk.Effects;
+            if (effects != null && IsPlainEffect(name))
+            {
+                effects.Add(new SharedHitEffect(name, onTarget));
+                effects = null;
+            }
+            Run(name, walk.Registers, walk.Sounds, effects, walk.Depth + 1, onTarget);
+        }
+
+        /// <summary>
+        /// Whether routine <paramref name="name"/> spawns a particle generator (itself or through the routines it starts; a
+        /// sound generator is not one) and chooses nothing on the way (no conditional, no op 0x09 on the other actor), so the
+        /// effect player, which runs every command it meets, plays it as retail would. Cached per name.
+        /// </summary>
+        private bool IsPlainEffect(string name) => _plainEffects.GetOrAdd(name, n => Scan(n, 0) is { Spawns: true, Chooses: false });
+
+        private (bool Chooses, bool Spawns) Scan(string name, int depth)
+        {
+            if (depth > MaxDepth || !_routines.TryGetValue(name, out var commands)) return (false, false);
+            bool chooses = false, spawns = false;
+            foreach (var c in commands)
+            {
+                if (c.Op is OpIf or OpElse or OpInstruction or OpLinkTarget)
+                {
+                    chooses = true;
+                }
+                else if (c.Op == OpGenerator)
+                {
+                    spawns |= _generatorSound(c.Name) == 0;
+                }
+                else if (c.Op is OpLink or OpLinkWait && c.Name != name)
+                {
+                    var child = Scan(c.Name, depth + 1);
+                    chooses |= child.Chooses;
+                    spawns |= child.Spawns;
+                }
+            }
+            return (chooses, spawns);
+        }
+
+        private void Block(Command[] commands, ref int i, in Walk walk, Stack<int> stack, bool execute, bool topLevel)
         {
             while (i < commands.Length)
             {
@@ -144,11 +265,11 @@ namespace Gordian.Core.Resources.Graphics
                         break;
 
                     case OpNestIn:
-                        Block(commands, ref i, registers, sounds, depth, stack, execute, topLevel: false);
+                        Block(commands, ref i, walk, stack, execute, topLevel: false);
                         break;
 
                     case OpInstruction:
-                        if (execute) Instruction(c, registers, stack);
+                        if (execute) Instruction(c, walk.Registers, stack);
                         break;
 
                     case OpIf:
@@ -156,7 +277,7 @@ namespace Gordian.Core.Resources.Graphics
                         if (i < commands.Length && commands[i].Op == OpNestIn)
                         {
                             i++;
-                            Block(commands, ref i, registers, sounds, depth, stack, execute && condition, topLevel: false);
+                            Block(commands, ref i, walk, stack, execute && condition, topLevel: false);
                         }
                         if (i < commands.Length && commands[i].Op == OpElse)
                         {
@@ -164,31 +285,31 @@ namespace Gordian.Core.Resources.Graphics
                             if (i < commands.Length && commands[i].Op == OpNestIn)
                             {
                                 i++;
-                                Block(commands, ref i, registers, sounds, depth, stack, execute && !condition, topLevel: false);
+                                Block(commands, ref i, walk, stack, execute && !condition, topLevel: false);
                             }
                         }
                         break;
 
                     case OpGenerator when execute:
                         int generated = _generatorSound(c.Name);
-                        if (generated > 0) sounds.Add(generated);
+                        if (generated > 0) walk.Sounds.Add(generated);
                         break;
 
                     case OpLink or OpLinkWait when execute:
-                        Run(c.Name, registers, sounds, depth + 1);
+                        Follow(c.Name, walk, walk.OnTarget);
                         break;
 
                     case OpLinkTarget when execute && c.Name.StartsWith("sb", StringComparison.Ordinal):
                         // 0x09 runs a routine on the other actor: dam0's spikes sb00-sb09 are shared routines; its damg /
                         // sway / gurd / cnt0 are the target's own, whose sounds and motion the reaction already plays.
-                        Run(c.Name, registers, sounds, depth + 1);
+                        Follow(c.Name, walk, !walk.OnTarget);
                         break;
 
                     default:
                         if (execute && RoutineSoundCollector.IsSoundOp(c.Op))
                         {
                             int id = _sound(c.Name);
-                            if (id > 0) sounds.Add(id);
+                            if (id > 0) walk.Sounds.Add(id);
                         }
                         break;
                 }
@@ -254,4 +375,14 @@ namespace Gordian.Core.Resources.Graphics
             return Encoding.ASCII.GetString(span.Slice(0, end));
         }
     }
+
+    /// <summary>
+    /// An effect routine of <c>ROM/0/0</c> a hit starts (<see cref="SharedHitRoutines.HitEffects"/>, #699).
+    /// </summary>
+    /// <param name="Routine">The routine's name (<c>hi29</c>, <c>hit3</c>, <c>sb00</c>...).</param>
+    /// <param name="OnTarget">
+    /// Whether it runs on the hit's target with the attacker as its target (the spikes, started with op 0x09), rather than
+    /// on the attacker toward the target.
+    /// </param>
+    public readonly record struct SharedHitEffect(string Routine, bool OnTarget);
 }

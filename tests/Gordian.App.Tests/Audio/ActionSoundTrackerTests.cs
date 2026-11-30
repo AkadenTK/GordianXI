@@ -21,9 +21,11 @@ namespace Gordian.App.Tests.Audio
             [(Monster, "ati0", false)] = new[] { new RoutineSoundCue(0, new[] { 6062 }, 0x0A), new RoutineSoundCue(20, new[] { 6064 }, 0x0A) },
             [(Monster, "atk0", false)] = new[] { new RoutineSoundCue(1, new[] { 0, 0, 0, 220003, 220004, 220005, 220006 }, 0x0A) },
             [(Monster, "damg", false)] = new[] { new RoutineSoundCue(0, System.Array.Empty<int>(), 0x09, "chit"), new RoutineSoundCue(2, new[] { 0, 0, 7001 }, 0x0A) },
+            [(Monster, "ldam", false)] = new[] { new RoutineSoundCue(0, System.Array.Empty<int>(), 0x09, "lhit"), new RoutineSoundCue(2, new[] { 7002 }, 0x0A) },
             [(Monster, "dead", false)] = new[] { new RoutineSoundCue(0, new[] { 7100 }, 0x0A) },
             [(Fighter, "chit", false)] = new[] { new RoutineSoundCue(0, new[] { 6031 }, 0x0A) },
             [(Fighter, "chit", true)] = new[] { new RoutineSoundCue(0, new[] { 6033 }, 0x0A) },
+            [(Fighter, "lhit", false)] = new[] { new RoutineSoundCue(0, new[] { 6098 }, 0x0A) },
             [(Fighter, "ati0", false)] = new[] { new RoutineSoundCue(34, new[] { 6030 }, 0x0A) },
             [(Fighter, "ati0", true)] = new[] { new RoutineSoundCue(34, new[] { 6032 }, 0x0A) },
         };
@@ -228,9 +230,31 @@ namespace Gordian.App.Tests.Audio
             Assert.Empty(Step(tracker, Actor(1, Monster, reactions: 2, reaction: spell), attacker));
         }
 
+        /// <summary>
+        /// #699: a ranged hit runs <c>ldad</c>, whose <c>daml</c> picks the target's <c>ldam</c>, which runs the attacker's
+        /// <c>lhit</c> (its ranged weapon's hit sound), not the melee <c>damg</c> / <c>chit</c>; its shared sounds come too.
+        /// </summary>
         [Fact]
-        public void Miss_PlaysNoReaction() =>
-            Assert.Null(ActionSoundTracker.ReactionRoutine(ActionResolution.Miss));
+        public void RangedHit_PlaysTheRangedReaction_AndTheSharedHitSounds()
+        {
+            var tracker = new ActionSoundTracker(_ => 2,
+                (model, name, offHand) => Sounds.TryGetValue((model, name, offHand), out var cues) ? cues : System.Array.Empty<RoutineSoundCue>(),
+                reaction => reaction.Result.IsCriticalInfo ? new[] { 5031 } : System.Array.Empty<int>());
+            var attacker = Actor(7, Fighter);
+            var ranged = HitFrom(7) with { Result = new CombatActionResult { Info = 2 }, Category = ActionCategory.RangedFinish };
+            Step(tracker, Actor(1, Monster), attacker);
+            Assert.Equal(new[] { 6098, 7002, 5031 }, Step(tracker, Actor(1, Monster, reactions: 1, reaction: ranged), attacker));
+        }
+
+        [Fact]
+        public void Miss_PlaysNoReaction()
+        {
+            var tracker = NewTracker();
+            var attacker = Actor(7, Fighter);
+            var miss = HitFrom(7) with { Resolution = ActionResolution.Miss, Category = ActionCategory.BasicAttack };
+            Step(tracker, Actor(1, Monster), attacker);
+            Assert.Empty(Step(tracker, Actor(1, Monster, reactions: 1, reaction: miss), attacker));
+        }
 
         [Fact]
         public void Death_PlaysTheDeathRoutineOnce()
