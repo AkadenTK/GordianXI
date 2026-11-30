@@ -109,8 +109,10 @@ namespace Gordian.App.Graphics
                 if (LoadedZone?.Vessel is { IsVoyage: true } && LoadedZone.ZoneId == vesselZone) continue;
                 var vessel = GetTransportVessel(vesselZone, resourceManager);
                 if (vessel == null) continue;
-                float heading = entity.RenderHeadingRadians != 0f || entity.Direction != 0 ? entity.RenderHeadingRadians : entity.HeadingRadians;
-                DrawPlacedSubmeshes(vessel.Submeshes, TransportVesselWorld(entity.Position, heading), vessel.Textures, sceneUniform, frustum, deferred, ref draws, ref visible, ref culled);
+                // Where the ship's playback is at this frame's time (#713; the session's tick plays it back).
+                var (shipPosition, shipHeading) = entity.PoseAt(WorldEntity.ClockSeconds);
+                float heading = shipHeading != 0f || entity.Direction != 0 ? shipHeading : entity.HeadingRadians;
+                DrawPlacedSubmeshes(vessel.Submeshes, TransportVesselWorld(shipPosition, heading), vessel.Textures, sceneUniform, frustum, deferred, ref draws, ref visible, ref culled);
                 if (!deferred) TransportVesselsDrawn++;
             }
         }

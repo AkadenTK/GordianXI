@@ -2347,10 +2347,10 @@ namespace Gordian.Engine.Input
         public void ApplyLockOnAim(ViewportCamera renderCamera)
         {
             ArgumentNullException.ThrowIfNull(renderCamera);
-            // The target's live position (#547): a mob's position is played back every frame on the render thread, while
-            // LockOnAimPoint is sampled on the irregular input tick (16 / 31 ms). Aiming at that sample stepped the view
-            // yaw toward a target that moves on each tick, which shook the whole view while circling or strafing a mob.
-            var aim = _lastAimPoint is null ? null : _lastAimEntity is { IsSpawned: true } live ? live.Position : _lastAimPoint;
+            // The target's live position (#547): where it is drawn this frame (WorldEntity.PoseAt, #713), while LockOnAimPoint
+            // is sampled on the irregular input tick (16 / 31 ms). Aiming at that sample stepped the view yaw toward a target
+            // that moves on each tick, which shook the whole view while circling or strafing a mob.
+            var aim = _lastAimPoint is null ? null : _lastAimEntity is { IsSpawned: true } live ? live.PoseAt(WorldEntity.ClockSeconds).Position : _lastAimPoint;
             renderCamera.AimPoint = aim is { } a ? new Vector3(-a.X, -a.Y, a.Z) : null;
             renderCamera.AimBlend = LockOnAimBlend;
         }

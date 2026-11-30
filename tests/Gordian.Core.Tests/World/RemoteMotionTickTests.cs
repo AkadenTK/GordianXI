@@ -6,8 +6,9 @@ using Xunit;
 namespace Gordian.Core.Tests.World
 {
     /// <summary>
-    /// The session tick's part in remote motion (#713): it plays the remote characters back every tick, with or without a
-    /// viewport, and keeps the spatial grid on the positions they are at; a viewport playing them back too never doubles a step.
+    /// The session tick's part in remote motion (#713): it alone plays the remote characters back, every tick, with or without
+    /// a viewport, and keeps the spatial grid on the positions they are at; a viewport reads the playback at its own frame time
+    /// (<see cref="WorldEntity.PoseAt"/>) without changing it.
     /// </summary>
     public class RemoteMotionTickTests
     {
@@ -59,49 +60,60 @@ namespace Gordian.Core.Tests.World
             Assert.Equal(5f, npc.Position.X, 2);
         }
 
-        [Fact]
-        public void AViewportPlayingTheSameCharacter_NeverDoublesAStep()
+        /// <summary>
+        /// Plays <paramref name="npc"/> on the 60 Hz tick for <paramref name="seconds"/>; on the timeline it walks 1 yalm per
+        /// 0.4 s server update from <see cref="Start"/>, each update arriving when it is due.
+        /// </summary>
+        private static void Tick(WorldEntity npc, bool onTimeline, double seconds)
         {
-            var (world, npc) = WalkingNpc();
-
-            // A 144 Hz viewport between 60 Hz ticks, and a frame landing on a tick's own moment: one second, five yalms.
-            for (int frame = 0; frame <= 144; frame++)
+            int updates = 0;
+            for (int tick = 0; tick <= (int)(seconds * 60); tick++)
             {
-                double now = Now + (frame / 144.0);
+                double now = Now + (tick / 60.0);
+                while (onTimeline && Now + (0.4 * updates) <= now)
+                {
+                    npc.AddServerSample(new Vector3(updates, 0f, 0f), isMoving: true, movTime: 0, direction: 0, Now + (0.4 * updates));
+                    updates++;
+                }
                 npc.AdvanceMotionTo(now);
-                if (frame % 12 == 0) world.AdvanceRemoteMotion(LocalId, now);
-                if (frame % 5 == 0) world.AdvanceRemoteMotion(LocalId, now + (1.0 / 288.0));
             }
+        }
 
-            Assert.Equal(5f, npc.Position.X, 1);
+        [Fact]
+        public void AViewportsPose_ChangesNothing()
+        {
+            var (_, npc) = WalkingNpc();
+            npc.AdvanceMotionTo(Now);
+            npc.AdvanceMotionTo(Now + 0.5);
+            var position = npc.Position;
+            float heading = npc.RenderHeadingRadians;
+
+            for (int frame = 1; frame <= 144; frame++) npc.PoseAt(Now + 0.5 + (frame / 144.0));
+
+            Assert.Equal(position, npc.Position);
+            Assert.Equal(heading, npc.RenderHeadingRadians);
         }
 
         /// <summary>
-        /// A character on the server-sample timeline (an NPC walking 1 yalm per 0.4 s update) plays back the same whether the
-        /// tick alone plays it or a 144 Hz viewport plays it too: same place, same playback delay.
+        /// The pose a viewport draws between two ticks is where the tick would have played the character at that moment, for a
+        /// character on the server-sample timeline and for one stepping toward its target.
         /// </summary>
-        [Fact]
-        public void ATimelineCharacter_PlaysTheSame_WithOrWithoutAViewportToo()
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void AViewportsPose_IsWhereTheTickWouldPlayIt(bool onTimeline)
         {
-            WorldEntity Walker()
-            {
-                var npc = new WorldEntity(300, 300, EntityType.Npc) { Position = Start, IsSpawned = true, Speed = 40 };
-                for (int i = 0; i <= 10; i++) npc.AddServerSample(new Vector3(i, 0f, 0f), isMoving: true, movTime: 0, direction: 0, Now + (0.4 * i));
-                return npc;
-            }
-            var tickOnly = Walker();
-            var both = Walker();
+            var shown = WalkingNpc().Npc;
+            var played = WalkingNpc().Npc;
+            Tick(shown, onTimeline, 3.0);
+            Tick(played, onTimeline, 3.0);
 
-            for (int frame = 0; frame <= 144 * 3; frame++)
-            {
-                double now = Now + (frame / 144.0);
-                if (frame % 12 == 0) { tickOnly.AdvanceMotionTo(now); both.AdvanceMotionTo(now); }
-                both.AdvanceMotionTo(now + (1.0 / 288.0));
-            }
+            double between = Now + 3.0 + (0.4 / 60.0);
+            var pose = shown.PoseAt(between);
+            played.AdvanceMotionTo(between);
 
-            Assert.Equal(tickOnly.PlaybackDelaySeconds, both.PlaybackDelaySeconds, 2);
-            Assert.InRange(both.Position.X - tickOnly.Position.X, -0.05f, 0.05f);
-            Assert.True(tickOnly.Position.X > 2f); // it walked
+            Assert.Equal(played.Position.X, pose.Position.X, 3);
+            Assert.True(pose.Position.X > shown.Position.X); // ahead of the last tick: smooth between ticks
         }
 
         [Fact]

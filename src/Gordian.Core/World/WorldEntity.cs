@@ -559,10 +559,11 @@ namespace Gordian.Core.World
 
         /// <summary>
         /// Plays the motion back to <paramref name="now"/> from where it was last played (#713), by the time gone since then.
-        /// The session's tick calls it for every remote character every tick, so the bump and anything else that reads
-        /// <see cref="Position"/> sees the character where it is with or without a viewport, and the viewport drawing it calls
-        /// it every frame, which keeps the drawing smooth at any frame rate. One caller at a time (the motion lock), and a
-        /// call at or before the last one's time does nothing, so the two never play a step twice or interleave.
+        /// Only the session's tick calls it (<see cref="WorldState.AdvanceRemoteMotion"/>, every remote character every tick),
+        /// so <see cref="Position"/> and the rest of the motion state have one writer, and the bump and anything else that
+        /// reads them sees the character where it is with or without a viewport. A viewport draws the character at
+        /// <see cref="PoseAt"/>, which reads the same playback at its own frame time without changing it. A call at or before
+        /// the last one's time does nothing.
         /// </summary>
         public void AdvanceMotionTo(double now)
         {
@@ -573,6 +574,64 @@ namespace Gordian.Core.World
                 _motionAdvancedAt = now;
                 InterpolatePosition(double.IsNaN(last) ? 0f : (float)Math.Min(now - last, MaxMotionStepSeconds), now);
             }
+        }
+
+        /// <summary>
+        /// Where the character is drawn at <paramref name="now"/> (#713): the playback <see cref="AdvanceMotionTo"/> runs,
+        /// evaluated at a viewport's frame time between two ticks, so the drawing stays smooth at any frame rate while the tick
+        /// alone writes the motion state. The timeline is sampled at <paramref name="now"/> less the playback delay; a
+        /// character without one is stepped toward <see cref="TargetPosition"/> at its speed for the time since the last tick;
+        /// the heading eases toward the server heading as <see cref="RenderHeadingRadians"/> does. Read only: calling it
+        /// changes nothing. Before the first tick, or at or before its time, it is <see cref="Position"/> and
+        /// <see cref="RenderHeadingRadians"/>.
+        /// </summary>
+        public (Vector3 Position, float Heading) PoseAt(double now)
+        {
+            lock (_motionLock)
+            {
+                double last = _motionAdvancedAt;
+                if (double.IsNaN(last) || now <= last) return (_position, RenderHeadingRadians);
+                float dt = (float)Math.Min(now - last, MaxMotionStepSeconds);
+
+                Vector3 position;
+                if (_hasMotionTimeline)
+                {
+                    position = SampleTimeline(now - _playbackDelay);
+                }
+                else if (SnapToTargetPending)
+                {
+                    position = _targetPosition;
+                }
+                else
+                {
+                    var travel = _targetPosition - _position;
+                    float remaining = travel.Length();
+                    float step = MovementSpeedYalms * dt;
+                    position = remaining <= 0.001f || step >= remaining ? _targetPosition : _position + (travel * (step / remaining));
+                }
+
+                float diff = MathF.IEEERemainder(HeadingRadians - RenderHeadingRadians, MathF.Tau);
+                return (position, RenderHeadingRadians + (diff * Math.Min(1.0f, dt * 15.0f)));
+            }
+        }
+
+        /// <summary>
+        /// The timeline's position at <paramref name="renderTime"/>, as <see cref="InterpolatePosition(float, double)"/> plays
+        /// it: the first sample before it starts, a line between the two samples around it, never past the newest.
+        /// Called under the motion lock.
+        /// </summary>
+        private Vector3 SampleTimeline(double renderTime)
+        {
+            if (_samples.Count == 0) return _position;
+            if (renderTime <= _samples[0].Time) return _samples[0].Position;
+            for (int i = 0; i + 1 < _samples.Count; i++)
+            {
+                MotionSample a = _samples[i], b = _samples[i + 1];
+                if (renderTime >= b.Time) continue;
+                float t = (float)((renderTime - a.Time) / Math.Max(1e-6, b.Time - a.Time));
+                return Vector3.Lerp(a.Position, b.Position, t);
+            }
+            return _samples[^1].Position;
         }
 
         /// <summary>
