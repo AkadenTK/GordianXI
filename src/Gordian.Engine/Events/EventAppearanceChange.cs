@@ -25,9 +25,9 @@ namespace Gordian.Engine.Events
         /// with its slot number in the top nibble, as S2C 0x00D / 0x00E carry them; the script gives bare model ids (Rabao
         /// event 155 dresses Jourdenaux's stand-in in hands 8, feet 8 and ranged 14, LandSandBoat's 0x3008 / 0x5008 / 0x800E
         /// for Jourdenaux himself, #704). Retail's hair field is the model id of an entity drawn from a fixed model (the
-        /// 0x00E look holds the model id where a race look holds face and race; the census values of sub 0x00 on fixed-model
-        /// NPCs, such as 2959, are model ids), so on such an entity it sets <see cref="EntityAppearance.ModelId"/>, and on a
-        /// race look the face. A change that gives a race (sub 0x01, 0x0B) makes the entity a race look, so a fixed model is
+        /// 0x00E look holds the model id where a race look holds face and race; Mine Shaft #2716 event 12 turns Ruby Quadav,
+        /// LandSandBoat model 670, into 3655 with sub 0x00, and the retail client draws 3655), so on such an entity it sets
+        /// <see cref="EntityAppearance.ModelId"/>, and on a race look the face. A change that gives a race (sub 0x01, 0x0B) makes the entity a race look, so a fixed model is
         /// dropped and the hair field is its face (*inference*: XiEvents shows retail writing the race and look fields and
         /// leaving the entity's type, and no retail capture shows a fixed-model entity given one). Race 0 is drawn as the
         /// Hume male, as a gear look with race 0 is (<see cref="S2C_0x00E_CharNpc.GearLookDefaultRace"/>, #426; inferred
