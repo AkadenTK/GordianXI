@@ -268,13 +268,17 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// The frame of the hit point (reference 49, <see cref="Skeleton.ResolveHitPoint(Skeleton?, in SkeletonPoseEvaluator.EvaluatedPose, Matrix4x4, Skeleton?, in SkeletonPoseEvaluator.EvaluatedPose)"/>,
-        /// #699) on the carrier: its body's edge toward the other actor, at the lower of their centres.
+        /// #699) on the carrier: its body's edge toward the other actor, at the lower of their centres. A placement takes a
+        /// skeleton's joint positions to the world as they are (<see cref="JointFrame"/>'s translation goes after
+        /// <c>DisplayFlip</c>, which turns only the particles), so the other actor comes into the carrier's skeleton space
+        /// through the two placements alone; round 3 of the in-game test had the flip in it too, which mirrored the hit point
+        /// to the far side of the target.
         /// </summary>
         private Matrix4x4 HitPointFrame(ActorAnchor? carrier, Matrix4x4 carrierToWorld, uint otherId, Matrix4x4 otherToWorld)
         {
-            if (carrier is not { } posed || !Matrix4x4.Invert(DisplayFlip * carrierToWorld, out var worldToCarrier)) return Matrix4x4.Identity;
+            if (carrier is not { } posed || !Matrix4x4.Invert(carrierToWorld, out var worldToCarrier)) return Matrix4x4.Identity;
             ActorAnchor? other = _entityRenderer!.ActorAnchors.TryGetValue(otherId, out var found) ? found : null;
-            return Matrix4x4.CreateTranslation(Skeleton.ResolveHitPoint(posed.Skeleton, posed.Pose, DisplayFlip * otherToWorld * worldToCarrier,
+            return Matrix4x4.CreateTranslation(Skeleton.ResolveHitPoint(posed.Skeleton, posed.Pose, otherToWorld * worldToCarrier,
                 other?.Skeleton, other?.Pose ?? default));
         }
 
