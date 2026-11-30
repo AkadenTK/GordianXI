@@ -143,7 +143,8 @@ namespace Gordian.Engine.Graphics
     /// the effects it starts (#132): a presentation DAT's own effect routines when its action begins, the shared effect
     /// routines and spell effects the playing routine links as its clock passes them (<see cref="RoutineEffectCollector"/>:
     /// the chant's circle, the release's flash, a weapon skill's <c>eis1</c>), the end of the action (so a chant's circle
-    /// stops), and a summoned pet's or Trust's appearance (its model's <c>spop</c> when first seen with the PetNewFlag).
+    /// stops), a summoned pet's or Trust's appearance (its model's <c>spop</c> when first seen with the PetNewFlag), and a
+    /// melee or ranged hit's sparks when a reaction lands on the entity (#699, <see cref="StepReaction"/>).
     /// </summary>
     public sealed class ActionEffectTracker
     {
@@ -174,6 +175,7 @@ namespace Gordian.Engine.Graphics
             public IReadOnlyList<RoutineEffectCue> Cues = Array.Empty<RoutineEffectCue>();
             public int Next;
             public uint TargetId;
+            public int ReactionSerial;
             public readonly List<string> Started = new();
         }
 
@@ -182,7 +184,14 @@ namespace Gordian.Engine.Graphics
         private readonly List<uint> _stale = new();
 
         /// <summary>Advances one entity (render thread, once per frame) and adds what starts or stops to <paramref name="into"/>.</summary>
-        public void Step(WorldEntity entity, List<ActionEffectEvent> into)
+        /// <param name="entity">The entity.</param>
+        /// <param name="into">What starts or stops.</param>
+        /// <param name="lookup">Finds an attacker by server id, for the hit sparks its routines carry; null for none.</param>
+        /// <param name="hits">
+        /// The shared hit routines (<c>ROM/0/0</c>): which of the attacker's links are shared effect routines, and a critical
+        /// hit's, additional effect's and spikes' effects. While it is unread (null) hits show no sparks.
+        /// </param>
+        public void Step(WorldEntity entity, List<ActionEffectEvent> into, Func<uint, WorldEntity?>? lookup = null, SharedHitRoutines? hits = null)
         {
             ArgumentNullException.ThrowIfNull(entity);
             ArgumentNullException.ThrowIfNull(into);
@@ -191,7 +200,9 @@ namespace Gordian.Engine.Graphics
             var animation = entity.Animation;
             var model = animation.Model;
             bool known = _entities.TryGetValue(id, out var found);
-            var tracked = found ?? new Tracked { Serial = animation.ActionSerial };
+            var tracked = found ?? new Tracked { Serial = animation.ActionSerial, ReactionSerial = animation.ReactionSerial };
+            if (known && animation.ReactionSerial != tracked.ReactionSerial) StepReaction(entity, lookup, hits, into);
+            tracked.ReactionSerial = animation.ReactionSerial;
             if (!known)
             {
                 _entities[id] = tracked;
@@ -232,6 +243,48 @@ namespace Gordian.Engine.Graphics
                 {
                     Emit(id, tracked.TargetId, tracked.Cues[tracked.Next++], into, tracked);
                 }
+            }
+        }
+
+        /// <summary>
+        /// The effects of the hit reaction that just landed on <paramref name="target"/> (#699), each started at once (the
+        /// retail routines start them at tick 0). The reaction routine the hit picks (<see cref="SharedHitRoutines.ReactionRoutine"/>:
+        /// <c>damg</c>, <c>gur1</c>, <c>ldam</c>) runs a routine on the attacker with op 0x09 (<c>chit</c>, <c>lhit</c>),
+        /// whose shared routines are the spark (<c>hit1</c> from a character's weapon, <c>hit2</c> from most monsters,
+        /// <c>sho1</c> for a ranged hit): they run on the attacker, their target-side generators at the target's hit point.
+        /// The guard and parry reactions link nothing, and a miss runs no reaction, so they show no spark. Then the shared hit
+        /// routines' own effects (<see cref="SharedHitRoutines.HitEffects"/>): the critical hit's, an additional effect's,
+        /// and the spikes', which run on the target toward the attacker. An off-hand hit takes the sub weapon's spark
+        /// (<c>efhl</c>), as its sound does. Only the last reaction of a frame counts (<see cref="EntityAnimationState.LastReaction"/>),
+        /// as for the sounds: two attackers' hits landing on one target in the same frame show the later one's spark.
+        /// </summary>
+        private static void StepReaction(WorldEntity target, Func<uint, WorldEntity?>? lookup, SharedHitRoutines? hits, List<ActionEffectEvent> into)
+        {
+            var animation = target.Animation;
+            var reaction = animation.LastReaction;
+            uint targetId = target.ServerId, attackerId = reaction.AttackerId;
+            if (hits == null || attackerId == 0 || attackerId == targetId) return;
+
+            if (SharedHitRoutines.ReactionRoutine(reaction.Category, reaction.Resolution) is { } routine && animation.Model is { } model
+                && lookup?.Invoke(attackerId) is { Animation.Model: { } attackerModel } attacker)
+            {
+                bool offHand = attacker.Animation.IsOffHandAttack;
+                foreach (string link in model.GetTargetLinks(routine))
+                {
+                    foreach (var cue in attackerModel.GetRoutineEffects(link, offHand))
+                    {
+                        // A link the model does not resolve is a cue too (chit's se h when no weapon DAT carries it: 5 of
+                        // 1,493 monster models): only ROM/0/0's own routines are effects.
+                        if (cue.IsSpellEffect || hits.HasRoutine(cue.Routine)) Emit(attackerId, targetId, cue, into, null);
+                    }
+                }
+            }
+
+            foreach (var effect in hits.HitEffects(reaction.Category, reaction.Result, attackerId))
+            {
+                into.Add(effect.OnTarget
+                    ? new ActionEffectEvent(ActionEffectEventKind.SharedRoutine, targetId, attackerId, effect.Routine)
+                    : new ActionEffectEvent(ActionEffectEventKind.SharedRoutine, attackerId, targetId, effect.Routine));
             }
         }
 

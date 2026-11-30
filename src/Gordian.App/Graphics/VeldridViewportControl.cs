@@ -1109,6 +1109,8 @@ namespace Gordian.App.Graphics
                 if (!IsThumbnail) PreloadSessionZones();
                 if (mode == ViewportRenderMode.Paused)
                 {
+                    // No presents carry a frame callback while paused, so an outstanding one says nothing (#694).
+                    if (OperatingSystem.IsLinux()) _waylandFrames?.Reset();
                     TickWhilePaused(deltaSeconds);
                     if ((currentTicks - fpsLastTicks) >= Stopwatch.Frequency)
                     {
@@ -1350,7 +1352,7 @@ namespace Gordian.App.Graphics
                             _screenshot.CaptureIfDue(_deviceManager.Device!, _deviceManager.Framebuffer!, uiDrawn: true);
 
                             // Final composite present
-                            _deviceManager.Present();
+                            PresentFrame();
                         }
                         catch (Exception ex)
                         {
@@ -1793,12 +1795,13 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// <see cref="RenderMode"/>, paused while a background window is fully covered (checked twice a second) and while
-        /// the Wayland sub-surface is unmapped (#687).
+        /// the Wayland sub-surface is unmapped (#687); on Wayland a focus target goes to the background while the
+        /// compositor is not drawing it, and is paced by frame callbacks while its window is inactive (#694).
         /// </summary>
         private ViewportRenderMode EffectiveRenderMode()
         {
             if (_waylandUnmapped) return ViewportRenderMode.Paused;
-            var mode = _renderMode;
+            var mode = WaylandRenderMode(_renderMode);
             if (mode != ViewportRenderMode.Background || !OperatingSystem.IsWindows())
             {
                 _surfaceCovered = false;
@@ -1815,8 +1818,18 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// The focused window presents on the vertical blank (when VSync is on); background windows never wait for it, so
-        /// they do not hold the shared device's lock through a blank.
+        /// Presents the frame (under the render lock). On Wayland it first asks for a frame callback, which the present's
+        /// commit carries (#694; see <see cref="WaylandRenderMode"/>).
+        /// </summary>
+        private void PresentFrame()
+        {
+            if (OperatingSystem.IsLinux()) _waylandFrames?.BeforePresent();
+            _deviceManager.Present();
+        }
+
+        /// <summary>
+        /// The focused window presents on the vertical blank (when VSync is on); background windows and the paced Wayland
+        /// focus target (#694) never wait for it, so they do not hold the shared device's lock through a blank.
         /// </summary>
         private void UpdateSwapchainSync(ViewportRenderMode mode)
         {
@@ -1895,9 +1908,14 @@ namespace Gordian.App.Graphics
             }
         }
 
-        /// <summary>Waits out the rest of the frame: a 1 ms yield at full rate, the background frame interval otherwise.</summary>
+        /// <summary>Waits out the rest of the frame: a 1 ms yield at full rate, the frame callback when paced (#694), the background frame interval otherwise.</summary>
         private void ThrottleFrame(long frameStart, ViewportRenderMode mode, CancellationToken cancellationToken)
         {
+            if (mode == ViewportRenderMode.Paced)
+            {
+                WaitForFrameCallback(frameStart, cancellationToken);
+                return;
+            }
             if (mode == ViewportRenderMode.Full)
             {
                 // If VSync is off or running faster than display, yield slightly
@@ -2011,7 +2029,7 @@ namespace Gordian.App.Graphics
                     _blackCommands.ClearColorTarget(0, RgbaFloat.Black);
                     _blackCommands.End();
                     gd.SubmitCommands(_blackCommands);
-                    _deviceManager.Present();
+                    PresentFrame();
                 }
                 catch (Exception ex)
                 {
@@ -2065,7 +2083,7 @@ namespace Gordian.App.Graphics
                     RenderTier3_ImGuiOverlays();
                     EndPerformancePass(ViewportPass.Overlay);
                     EndPerformanceFrame();
-                    _deviceManager.Present();
+                    PresentFrame();
                 }
                 catch (Exception ex)
                 {

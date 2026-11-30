@@ -111,7 +111,7 @@ namespace Gordian.Core.World.Collision
         private static (float Radius, string Source) Measure(WorldEntity entity, ModelBodyCache? bodies)
         {
             ModelBody? body = bodies != null && bodies.TryGet(entity, out var read) ? read : null;
-            bool fixedModel = body is { } known ? !known.IsCharacter : entity.Appearance.ModelId > 0;
+            bool fixedModel = body is { } known ? !known.IsCharacter : entity.DrawnAppearance.ModelId > 0;
             float scale = EntityDrawScale.Of(entity, body);
             if (body?.Reach is float reach) return (RadiusOf(reach, scale), "reach");
             return fixedModel ? (UnloadedModelRadius(entity.GraphSize), "size class") : (UnloadedCharacterRadius * scale, "Hume");

@@ -98,6 +98,23 @@ namespace Gordian.Core.Tests.Resources
         }
 
         [Fact]
+        public void ACharacterAnEventDresses_HasTheEventLooksBody()
+        {
+            // A stand-in an event dresses as a Galka (0xB6, #704) is sized by the Galka skeleton, and by its own look again after.
+            var dats = new TestModelDats().Race(CharacterRace.HumeMale, 0.4f).Race(CharacterRace.Galka, 0.8f);
+            var standIn = new WorldEntity(5, 5, EntityType.Npc) { Appearance = { GrapIdTable = EntityModelTestData.Look(CharacterRace.HumeMale) } };
+            standIn.EventAppearance = new EntityAppearance { GrapIdTable = EntityModelTestData.Look(CharacterRace.Galka) };
+            dats.ReadBodiesOf(standIn);
+            Assert.True(dats.Bodies.TryGet(standIn, out var dressed));
+            Assert.Equal(0.8f, dressed.Reach!.Value, 3);
+
+            standIn.EventAppearance = null;
+            dats.ReadBodiesOf(standIn);
+            Assert.True(dats.Bodies.TryGet(standIn, out var own));
+            Assert.Equal(0.4f, own.Reach!.Value, 3);
+        }
+
+        [Fact]
         public void EachModel_IsReadOnce_HoweverManyCharactersUseIt()
         {
             var dats = new TestModelDats().Monster(270, EntityModelTestData.MonsterDat(0.4f));

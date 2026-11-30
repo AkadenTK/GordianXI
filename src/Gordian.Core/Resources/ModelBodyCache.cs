@@ -56,7 +56,9 @@ namespace Gordian.Core.Resources
         {
             ArgumentNullException.ThrowIfNull(entity);
             body = default;
-            uint modelId = entity.Appearance.ModelId;
+            // The look it is drawn with: an event's look while one dresses it (#704), else its own.
+            var appearance = entity.DrawnAppearance;
+            uint modelId = appearance.ModelId;
             if (modelId > 0)
             {
                 if (CharacterEquipmentResolver.GetMonsterFileId(modelId) == CharacterEquipmentResolver.NoModelFileId) return false;
@@ -69,7 +71,7 @@ namespace Gordian.Core.Resources
                 }
             }
 
-            if (ResourceManager.CharacterLookKey.Of(entity) is not { } look) return false;
+            if (ResourceManager.CharacterLookKey.Of(appearance) is not { } look) return false;
             var race = Read(_races, look.Race);
             if (!race.IsCompleted || race.Result is not { } raceBody) return false;
             body = raceBody;

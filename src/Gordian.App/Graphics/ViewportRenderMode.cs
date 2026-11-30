@@ -6,8 +6,18 @@ namespace Gordian.App.Graphics
     /// <summary>How often a viewport window draws (#301).</summary>
     public enum ViewportRenderMode
     {
-        /// <summary>The focused viewport window (or the one focused last while another program has the focus): every frame.</summary>
+        /// <summary>
+        /// The focused viewport window (or the one focused last while another program has the focus; on Wayland only while
+        /// its window is active, see <see cref="Paced"/>): every frame.
+        /// </summary>
         Full,
+
+        /// <summary>
+        /// Wayland only (#694): the focus target while its window is not the active one. Every frame the compositor asks
+        /// for, without VSync: each frame waits for its <c>wl_surface.frame</c> callback instead, so no present waits on a
+        /// surface the compositor stopped drawing (the window can be hidden without the focus changing).
+        /// </summary>
+        Paced,
 
         /// <summary>Any other viewport window: at <see cref="ViewportRenderSettings.BackgroundFrameRate"/>, without VSync.</summary>
         Background,
@@ -27,16 +37,33 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// The mode of a window: paused while minimised or not shown, full for the focus target (the focused viewport
-        /// window, or the one focused last while no viewport has the focus), background otherwise.
-        /// <paramref name="reportsMinimized"/> is false on Wayland, where a minimised window cannot be told from an
-        /// inactive one: there an inactive focus target draws in the background (#687), since a VSync present to a
-        /// minimised surface waits for frame callbacks the compositor does not send.
+        /// window, or the one focused last while no viewport has the focus), background otherwise. On Wayland
+        /// (<paramref name="onWayland"/>) an inactive focus target is <see cref="ViewportRenderMode.Paced"/> instead of
+        /// full (#694): its window can be hidden (show desktop, a desktop switch) without the focus changing, and a VSync
+        /// present to a hidden surface waits for frame callbacks that do not come. Wayland reports no minimised state
+        /// either; the viewport finds a hidden focus target from its frame callbacks (<see cref="OnWayland"/>).
         /// </summary>
-        public static ViewportRenderMode Resolve(bool minimized, bool shown, bool isFocusTarget, bool isActive,
-            bool reportsMinimized) =>
+        public static ViewportRenderMode Resolve(bool minimized, bool shown, bool isFocusTarget, bool isActive, bool onWayland) =>
             minimized || !shown ? ViewportRenderMode.Paused
-            : isFocusTarget && (isActive || reportsMinimized) ? ViewportRenderMode.Full
-            : ViewportRenderMode.Background;
+            : !isFocusTarget ? ViewportRenderMode.Background
+            : isActive || !onWayland ? ViewportRenderMode.Full
+            : ViewportRenderMode.Paced;
+
+        /// <summary>
+        /// The mode a Wayland viewport draws in, given its window's <paramref name="mode"/> (#694): a focus target the
+        /// compositor is not drawing (<paramref name="shown"/> false: its frame callbacks go unanswered, minimised or on
+        /// another desktop) draws in the background, without VSync, and keeps presenting so its return is seen.
+        /// </summary>
+        public static ViewportRenderMode OnWayland(ViewportRenderMode mode, bool shown) =>
+            mode is ViewportRenderMode.Full or ViewportRenderMode.Paced && !shown ? ViewportRenderMode.Background : mode;
+
+        /// <summary>
+        /// Whether a <see cref="ViewportRenderMode.Paced"/> frame keeps waiting for its frame callback (#694): while the
+        /// callback is unanswered, for at most one frame interval at <paramref name="backgroundFrameRate"/>, so a hidden
+        /// window still presents at the background rate.
+        /// </summary>
+        public static bool KeepsWaitingForCallback(bool awaitsAnswer, TimeSpan elapsed, int backgroundFrameRate) =>
+            awaitsAnswer && elapsed < FrameInterval(backgroundFrameRate);
 
         /// <summary>The time between the starts of two frames at <paramref name="framesPerSecond"/>.</summary>
         public static TimeSpan FrameInterval(int framesPerSecond) =>
