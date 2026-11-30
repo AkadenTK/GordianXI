@@ -90,12 +90,16 @@ namespace Gordian.Core.Tests.Audio
         /// <summary>
         /// Register 0x38 is set when the attacker is a player character (#699): a server id below 0x01000000; a monster, a
         /// Trust or pet (dynamic entities, 0x01...) and an unknown attacker (0) leave it clear. No result field reaches it.
+        /// The pet and Trust ids are a retail capture's (AmigoSabotender and Volker, 2026-11-29): their critical hits drew
+        /// <c>hi29</c>.
         /// </summary>
         [Theory]
         [InlineData(Player, 1)]
         [InlineData(0x00FFFFFFu, 1)]
         [InlineData(0x01000000u, 0)]
         [InlineData(Monster, 0)]
+        [InlineData(0x01064806u, 0)]
+        [InlineData(0x01064808u, 0)]
         [InlineData(0u, 0)]
         public void Register38_IsSet_ForAPlayerAttacker(uint attackerId, int expected)
         {

@@ -119,11 +119,9 @@ namespace Gordian.Core.Resources.Graphics
         /// <summary>
         /// The register values a result of <paramref name="attackerId"/>'s gives the shared routines (see the class remarks).
         /// 0x38 is 1 when the attacker is a player character (a server id below <see cref="PartyMember.FirstNonPlayerId"/>), so
-        /// <c>crtl</c> starts <c>hi14</c> for a player's critical hit and <c>hi29</c> for a monster's (retail, 2026-11-29, #699;
-        /// no S2C 0x028 field follows it). PROVISIONAL: "the target is not a player" fits the captures too; the evidence and
-        /// what would settle it are in docs/design/audio.md (shared hit routines) and docs/reference/calibrations.md. Registers
-        /// 0x3A, 0x3C and 0x3E are tested only by other DATs' routines choosing an actor's own motions, as state of the actor
-        /// running them, which is why 0x38 is read as the attacker's. <b>Beyond XiPackets</b>.
+        /// <c>crtl</c> starts <c>hi14</c> for a player's critical hit and <c>hi29</c> for anyone else's: a monster's, a pet's or
+        /// a Trust's, on a player or a monster alike (retail, 2026-11-29, #699; no S2C 0x028 field follows it). The captures
+        /// are in docs/design/audio.md (shared hit routines). <b>Beyond XiPackets</b>.
         /// </summary>
         public static int Register(int register, in CombatActionResult result, uint attackerId) => register switch
         {
@@ -190,8 +188,9 @@ namespace Gordian.Core.Resources.Graphics
         /// <c>hi14</c> or <c>hi29</c>, an additional effect's <c>hit3</c>..., the spikes' <c>sb00</c>-<c>sb09</c> (run on
         /// the target, toward the attacker). Each is a routine that spawns particle generators and chooses nothing, so the
         /// effect player can run it whole; a normal hit reaches none (<c>atpr</c>'s <c>wapr</c> spawns no generator, #699).
-        /// A player's critical hit starts <c>hi14</c> and a monster's <c>hi29</c>, by <paramref name="attackerId"/>
-        /// (<see cref="Register"/>). The hit spark itself comes from the attacker's own routine (<see cref="ReactionRoutine"/>).
+        /// A player character's critical hit starts <c>hi14</c> and any other actor's <c>hi29</c>, by
+        /// <paramref name="attackerId"/> (<see cref="Register"/>). The hit spark itself comes from the attacker's own routine
+        /// (<see cref="ReactionRoutine"/>).
         /// </summary>
         public IReadOnlyList<SharedHitEffect> HitEffects(ActionCategory category, in CombatActionResult result, uint attackerId) =>
             Reach(category, result, attackerId).Effects;
