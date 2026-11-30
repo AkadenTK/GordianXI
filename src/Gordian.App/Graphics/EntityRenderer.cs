@@ -672,19 +672,19 @@ namespace Gordian.App.Graphics
                 if (resourceManager != null)
                 {
                     if (entity.ServerId == localPlayerServerId) resourceManager.TryLoadEntityModel(entity, out entityModel);
-                    // Nothing is drawn while a model is being built, not even the old look of one changing gear, which retail
-                    // drops on the next frame and replaces with the new one fading in (#575; capture 2026-11-29: gone for
-                    // 0.75-0.85 s while retail loads it, then the fade). The name plate goes with it, as on retail.
-                    else if (resourceManager.RequestEntityModel(entity, out entityModel) == EntityModelRequest.Pending)
+                    // An entity changing gear keeps its old look until the new one is built, then swaps without a fade (the
+                    // maintainer's choice on #575: retail blanks it for about 0.8 s, fades the new look in and drops a target
+                    // on it). A newly seen one has no model meanwhile and draws nothing.
+                    else if (resourceManager.RequestEntityModel(entity, out entityModel) == EntityModelRequest.Pending && entityModel == null)
                     {
                         modelsPending = true;
                         continue;
                     }
                 }
-                // A model drawn for the entity for the first time fades in (#575), timed from its first frame on or off
+                // An entity drawn with a model for the first time fades in (#575), timed from its first frame on or off
                 // screen: turning to an entity that came into range behind the camera shows it as it is by now.
                 float fadeInOpacity = entityModel != null && fadeIn
-                    ? _fadeIn.Opacity(entity.ServerId, entityModel, resourceManager!.CacheGeneration, FadesIn(frameFadesIn, entity), now)
+                    ? _fadeIn.Opacity(entity.ServerId, FadesIn(frameFadesIn, entity), now)
                     : 1f;
 
                 // An event's actors are never culled by their placement: a held event motion can carry the body far from it

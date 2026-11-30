@@ -177,7 +177,7 @@ namespace Gordian.Core.Tests.Resources
         }
 
         [Fact]
-        public void RequestEntityModel_BuildsOnAWorker_AndGivesNoModelMeanwhile()
+        public void RequestEntityModel_BuildsOnAWorker_AndKeepsTheOldLookMeanwhile()
         {
             if (Resources() is not { } rm) return;
             var player = Player(1);
@@ -190,10 +190,10 @@ namespace Gordian.Core.Tests.Resources
             Assert.True(rm.TryLoadEntityModel(player, out var same));
             Assert.Same(built, same);
 
-            // A gear change: no model, not the old look, until the new one is ready (#575: retail drops the old look).
+            // A gear change: the old look until the new one is ready.
             player.Appearance.CopyFrom([0x0101, 0, 8, 9, 8, 8, 0, 0, 0]);
             request = rm.RequestEntityModel(player, out var meanwhile);
-            if (request == EntityModelRequest.Pending) Assert.Null(meanwhile);
+            if (request == EntityModelRequest.Pending) Assert.Same(built, meanwhile);
             var changed = WaitForReady(rm, player);
             Assert.NotSame(built, changed);
         }

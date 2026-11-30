@@ -1,14 +1,13 @@
 // src/Gordian.App/Graphics/EntityFadeIn.cs
 using System;
 using System.Collections.Generic;
-using Gordian.Core.Resources.Models;
 using Gordian.Core.World;
 
 namespace Gordian.App.Graphics
 {
     /// <summary>
-    /// Fades an entity in when the renderer first draws a model for it (#575): a player, NPC or monster coming into range,
-    /// and the new look after a gear or model change. Retail ramps the body's opacity linearly over 16 of its 30 fps
+    /// Fades an entity in when the renderer first draws a model for it (#575): a player, NPC or monster coming into range.
+    /// Retail ramps the body's opacity linearly over 16 of its 30 fps
     /// frames, whatever the distance and whether anyone is moving, so it is timed, not tied to the draw-range edge
     /// (capture-retail with the Ashita rig on local LandSandBoat, 2026-11-29: a player teleported in at 15 and 37 yalms
     /// and walked into while running, the Savanna Rarab, the A.M.A.N. Liaison, another player's and the observer's own
@@ -16,9 +15,11 @@ namespace Gordian.App.Graphics
     /// opaque; GordianXI runs it on to opaque over the same time (the maintainer's choice). The name plate and the shadow
     /// are not faded: they appear with the first faded frame, as on retail. A blur aura waits for the end of the fade.
     /// <para>
-    /// A model first drawn without a fade (under the loading screen, after a character switch or the lobby, for an event's actor,
-    /// rebuilt from new files after a VFS reload) is simply recorded as shown. An entity that leaves the drawn list is
-    /// forgotten, so it fades in again when it comes back.
+    /// A new look on an entity already shown (a gear or model change, a rebuild after a VFS reload) does not fade: retail
+    /// blanks it and fades the new look in, but GordianXI keeps the old look until the new one is built and swaps it (the
+    /// maintainer's choice on PR #701: the blink is annoying in play and drops a target on retail). An entity first drawn
+    /// without a fade (under the loading screen, after a character switch or the lobby, an event's actor) is simply
+    /// recorded as shown. An entity that leaves the drawn list is forgotten, so it fades in again when it comes back.
     /// </para>
     /// </summary>
     public sealed class EntityFadeIn
@@ -32,14 +33,11 @@ namespace Gordian.App.Graphics
         /// </summary>
         public const double FadeSeconds = 16 * RetailFrameSeconds;
 
-        // A model drawn for an entity: which one, from which resource cache generation, and when its fade started
-        // (negative infinity: shown without a fade).
-        private readonly record struct Shown(EntityModel Model, int Generation, double FadeStart);
-
-        /// <summary>Longest fade-ins are held off (<see cref="HoldOff"/>) while models are still being built.</summary>
+        /// <summary>The longest time fade-ins are held off (<see cref="HoldOff"/>) while models are still being built.</summary>
         public const double HoldSeconds = 3.0;
 
-        private readonly Dictionary<uint, Shown> _shown = new();
+        // When each entity shown so far started its fade (seconds; negative infinity: shown without one).
+        private readonly Dictionary<uint, double> _fadeStart = new();
         private readonly HashSet<uint> _present = new();
         // Until when fade-ins are held off (seconds; 0: not held).
         private double _holdUntil;
@@ -66,27 +64,23 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// The opacity (0-1) to draw the entity with now that it is drawn with <paramref name="model"/>. A model not drawn
-        /// for the entity before starts a fade when <paramref name="fade"/> is set; its first frame is already one retail
-        /// frame in, so it never draws an invisible frame. A model rebuilt from a new resource cache generation for an
-        /// entity already shown is the same look and does not fade.
+        /// The opacity (0-1) to draw the entity with now that it is drawn with a model. The first time, it starts a fade
+        /// when <paramref name="fade"/> is set; that first frame is already one retail frame in, so it never draws an
+        /// invisible frame. Later frames carry the same fade on, whatever model they draw (a new look does not restart it).
         /// </summary>
-        public float Opacity(uint serverId, EntityModel model, int generation, bool fade, double nowSeconds)
+        public float Opacity(uint serverId, bool fade, double nowSeconds)
         {
-            ArgumentNullException.ThrowIfNull(model);
-            bool known = _shown.TryGetValue(serverId, out var shown);
-            if (!known || !ReferenceEquals(shown.Model, model))
+            if (!_fadeStart.TryGetValue(serverId, out double fadeStart))
             {
-                bool rebuilt = known && shown.Generation != generation;
-                shown = new Shown(model, generation, fade && !rebuilt ? nowSeconds - RetailFrameSeconds : double.NegativeInfinity);
-                _shown[serverId] = shown;
+                fadeStart = fade ? nowSeconds - RetailFrameSeconds : double.NegativeInfinity;
+                _fadeStart[serverId] = fadeStart;
             }
-            return Sample(shown.FadeStart, nowSeconds);
+            return Sample(fadeStart, nowSeconds);
         }
 
         /// <summary>Whether the entity is part way through its fade (drawn with the see-through entities, after the others).</summary>
         public bool IsFading(uint serverId, double nowSeconds) =>
-            _shown.TryGetValue(serverId, out var shown) && Sample(shown.FadeStart, nowSeconds) < 1f;
+            _fadeStart.TryGetValue(serverId, out double fadeStart) && Sample(fadeStart, nowSeconds) < 1f;
 
         /// <summary>Forgets every entity not spawned in <paramref name="entities"/>: one coming back fades in again.</summary>
         public void Retain(IEnumerable<WorldEntity> entities)
@@ -97,9 +91,9 @@ namespace Gordian.App.Graphics
             {
                 if (entity.IsSpawned) _present.Add(entity.ServerId);
             }
-            foreach (uint serverId in _shown.Keys)
+            foreach (uint serverId in _fadeStart.Keys)
             {
-                if (!_present.Contains(serverId)) _shown.Remove(serverId);
+                if (!_present.Contains(serverId)) _fadeStart.Remove(serverId);
             }
         }
 

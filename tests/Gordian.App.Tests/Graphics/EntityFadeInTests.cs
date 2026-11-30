@@ -1,61 +1,53 @@
 // tests/Gordian.App.Tests/Graphics/EntityFadeInTests.cs
 using Gordian.App.Graphics;
-using Gordian.Core.Resources.Models;
 using Gordian.Core.World;
 using Xunit;
 
 namespace Gordian.App.Tests.Graphics
 {
     /// <summary>
-    /// Entities fade in when a model is first drawn for them (#575): 16 retail frames, linear, from the first faded frame.
+    /// Entities fade in when they are first drawn with a model (#575): 16 retail frames, linear, from the first faded frame.
+    /// A new look on an entity already shown does not fade.
     /// </summary>
     public class EntityFadeInTests
     {
         private const uint Id = 0x01073013;
         private const double Frame = EntityFadeIn.RetailFrameSeconds;
-        private static readonly EntityModel Look = new();
 
         [Fact]
-        public void ANewModel_RampsLinearly_ToOpaque_Over16RetailFrames()
+        public void ANewEntity_RampsLinearly_ToOpaque_Over16RetailFrames()
         {
             var fade = new EntityFadeIn();
             // The first drawn frame is already one retail frame in: never an invisible frame.
-            Assert.Equal(1f / 16f, fade.Opacity(Id, Look, 1, fade: true, 100.0), 4);
-            Assert.Equal(8f / 16f, fade.Opacity(Id, Look, 1, fade: true, 100.0 + 7 * Frame), 4);
+            Assert.Equal(1f / 16f, fade.Opacity(Id, fade: true, 100.0), 4);
+            Assert.Equal(8f / 16f, fade.Opacity(Id, fade: true, 100.0 + 7 * Frame), 4);
             Assert.True(fade.IsFading(Id, 100.0 + 7 * Frame));
-            Assert.Equal(15f / 16f, fade.Opacity(Id, Look, 1, fade: true, 100.0 + 14 * Frame), 4);
-            Assert.Equal(1f, fade.Opacity(Id, Look, 1, fade: true, 100.0 + 15 * Frame), 4);
+            Assert.Equal(15f / 16f, fade.Opacity(Id, fade: true, 100.0 + 14 * Frame), 4);
+            Assert.Equal(1f, fade.Opacity(Id, fade: true, 100.0 + 15 * Frame), 4);
             Assert.False(fade.IsFading(Id, 100.0 + 15 * Frame));
-            Assert.Equal(1f, fade.Opacity(Id, Look, 1, fade: true, 200.0));
+            Assert.Equal(1f, fade.Opacity(Id, fade: true, 200.0));
         }
 
         [Fact]
-        public void AModelShownWithoutAFade_IsOpaque_AndStaysSo()
+        public void AnEntityShownWithoutAFade_IsOpaque_AndStaysSo()
         {
             var fade = new EntityFadeIn();
-            Assert.Equal(1f, fade.Opacity(Id, Look, 1, fade: false, 100.0));
-            // Drawn again in a later frame that would fade: it is the same model, already shown.
-            Assert.Equal(1f, fade.Opacity(Id, Look, 1, fade: true, 100.1));
+            Assert.Equal(1f, fade.Opacity(Id, fade: false, 100.0));
+            // Drawn again in a later frame that would fade: it is already shown.
+            Assert.Equal(1f, fade.Opacity(Id, fade: true, 100.1));
             Assert.False(fade.IsFading(Id, 100.1));
         }
 
         [Fact]
-        public void AGearChange_FadesTheNewLookIn()
+        public void AnEntityAlreadyShown_DoesNotFadeAgain_ForANewLook()
         {
+            // A gear change, a costume or a rebuild after a VFS reload draws another model for the same entity: no new fade
+            // (the maintainer's choice on #575), and one part way through its fade carries on with it.
             var fade = new EntityFadeIn();
-            fade.Opacity(Id, Look, 1, fade: false, 100.0);
-            var newLook = new EntityModel();
-            Assert.Equal(1f / 16f, fade.Opacity(Id, newLook, 1, fade: true, 101.0), 4);
-            Assert.True(fade.IsFading(Id, 101.2));
-        }
-
-        [Fact]
-        public void AModelRebuiltFromNewFiles_DoesNotFade()
-        {
-            // A VFS reload clears the resource cache: the same look comes back as a new model of the next generation.
-            var fade = new EntityFadeIn();
-            fade.Opacity(Id, Look, 1, fade: true, 100.0);
-            Assert.Equal(1f, fade.Opacity(Id, new EntityModel(), 2, fade: true, 200.0));
+            fade.Opacity(Id, fade: true, 100.0);
+            Assert.Equal(8f / 16f, fade.Opacity(Id, fade: true, 100.0 + 7 * Frame), 4);
+            Assert.Equal(1f, fade.Opacity(Id, fade: true, 200.0));
+            Assert.False(fade.IsFading(Id, 200.0));
         }
 
         [Fact]
@@ -64,19 +56,19 @@ namespace Gordian.App.Tests.Graphics
             var fade = new EntityFadeIn();
             var rarab = new WorldEntity(Id, 0x13, EntityType.Monster);
             var other = new WorldEntity(Id + 1, 0x14, EntityType.Monster);
-            fade.Opacity(Id, Look, 1, fade: true, 100.0);
-            fade.Opacity(Id + 1, Look, 1, fade: true, 100.0);
+            fade.Opacity(Id, fade: true, 100.0);
+            fade.Opacity(Id + 1, fade: true, 100.0);
 
             fade.Retain(new[] { rarab, other });
-            Assert.Equal(1f, fade.Opacity(Id, Look, 1, fade: true, 200.0));
+            Assert.Equal(1f, fade.Opacity(Id, fade: true, 200.0));
 
-            // Out of range (despawned, then gone from the world) and back with the same model.
+            // Out of range (despawned, then gone from the world) and back.
             rarab.IsSpawned = false;
             fade.Retain(new[] { rarab, other });
-            Assert.Equal(1f / 16f, fade.Opacity(Id, Look, 1, fade: true, 300.0), 4);
+            Assert.Equal(1f / 16f, fade.Opacity(Id, fade: true, 300.0), 4);
             fade.Retain(new[] { other });
             Assert.False(fade.IsFading(Id, 300.1));
-            Assert.Equal(1f, fade.Opacity(Id + 1, Look, 1, fade: true, 300.1));
+            Assert.Equal(1f, fade.Opacity(Id + 1, fade: true, 300.1));
         }
 
         [Theory]
@@ -129,8 +121,8 @@ namespace Gordian.App.Tests.Graphics
             // Retail's fade lasts the same whether the entity is near, far or on screen for all of it (capture 2026-11-29):
             // the opacity follows the clock from the first faded frame, however few frames sampled it.
             var fade = new EntityFadeIn();
-            fade.Opacity(Id, Look, 1, fade: true, 100.0);
-            Assert.Equal(1f, fade.Opacity(Id, Look, 1, fade: true, 100.0 + EntityFadeIn.FadeSeconds));
+            fade.Opacity(Id, fade: true, 100.0);
+            Assert.Equal(1f, fade.Opacity(Id, fade: true, 100.0 + EntityFadeIn.FadeSeconds));
         }
     }
 }

@@ -21,7 +21,7 @@ namespace Gordian.Core.Resources
         /// <summary>The entity's current model is ready.</summary>
         Ready,
 
-        /// <summary>The entity's model is being built on a worker; no model is given until it is ready.</summary>
+        /// <summary>The entity's model is being built on a worker; the model given, if any, is its previous look.</summary>
         Pending,
     }
 
@@ -278,9 +278,9 @@ namespace Gordian.Core.Resources
 
         /// <summary>
         /// The entity's model without waiting for a build (#573): a model not built yet is built on a worker, and until it is
-        /// ready the entity has none, a newly seen one and one changing gear alike (retail draws nothing while it loads
-        /// the new look, then fades it in; #575). Builds of the same look or monster are shared. The renderer asks this
-        /// every frame for every entity but the local player; <see cref="TryLoadEntityModel"/> waits instead.
+        /// ready the entity keeps its previous look (a gear change) or has none (a newly seen entity, drawn a few frames
+        /// later). Builds of the same look or monster are shared. The renderer asks this every frame for every entity but
+        /// the local player; <see cref="TryLoadEntityModel"/> waits instead.
         /// </summary>
         public EntityModelRequest RequestEntityModel(WorldEntity entity, out EntityModel? model)
         {
@@ -298,7 +298,18 @@ namespace Gordian.Core.Resources
 
             int generation = CacheGeneration;
             var entry = ResolveEntry(modelId, look, wait: false, out bool pending);
-            if (pending) return EntityModelRequest.Pending;
+            if (pending)
+            {
+                // The previous look until the new one is ready, if it is still cached under this generation.
+                var previous = entity.ModelBinding;
+                if (previous != null && ReferenceEquals(previous.Owner, this) && previous.Generation == generation
+                    && previous.Entry is { IsReleased: false, IsReady: true } old)
+                {
+                    old.Touch(Stopwatch.GetTimestamp());
+                    model = old.Model;
+                }
+                return EntityModelRequest.Pending;
+            }
 
             entity.ModelBinding = new EntityModelBinding(this, generation, modelId, look, entry);
             entry?.Touch(Stopwatch.GetTimestamp());
