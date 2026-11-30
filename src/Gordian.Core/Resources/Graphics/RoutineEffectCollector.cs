@@ -54,12 +54,6 @@ namespace Gordian.Core.Resources.Graphics
             cues.Sort((a, b) => a.Tick.CompareTo(b.Tick));
             return cues;
 
-            RawMotionRoutine? Resolve(string link)
-            {
-                if (offHand && RoutineSoundCollector.OffHandRoutine(link) is { } left && routines.TryGetValue(left, out var sub)) return sub;
-                return routines.TryGetValue(link, out var own) ? own : null;
-            }
-
             void Walk(RawMotionRoutine routine, int baseTick, int depth)
             {
                 int shift = 0;
@@ -68,7 +62,7 @@ namespace Gordian.Core.Resources.Graphics
                 {
                     if (command.ChoiceGroup >= 0 || command.Op is not (0x03 or 0x3B or 0x57 or 0x3C) || command.Name == routine.Name) continue;
                     int at = baseTick + command.StartTick + shift;
-                    if (Resolve(command.Name) is { } child)
+                    if (RoutineSoundCollector.ResolveLink(routines, command.Name, offHand) is { } child)
                     {
                         if (depth < MaxLinkDepth) Walk(child, at, depth + 1);
                         if (command.Op is 0x3B or 0x3C) shift += MotionRoutineDecoder.WaitTicks(child, routines);

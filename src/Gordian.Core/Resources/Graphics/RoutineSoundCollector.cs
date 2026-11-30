@@ -126,15 +126,7 @@ namespace Gordian.Core.Resources.Graphics
             cues.Sort((a, b) => a.Tick.CompareTo(b.Tick));
             return DropTargetSoundVariants(cues);
 
-            RawMotionRoutine? Resolve(string link)
-            {
-                if (offHand && OffHandRoutine(link) is { } left && routines.TryGetValue(left, out RawMotionRoutine? sub))
-                {
-                    return sub;
-                }
-
-                return routines.TryGetValue(link, out RawMotionRoutine? own) ? own : null;
-            }
+            RawMotionRoutine? Resolve(string link) => ResolveLink(routines, link, offHand);
 
             void Walk(RawMotionRoutine routine, int baseTick, int depth)
             {
@@ -237,6 +229,21 @@ namespace Gordian.Core.Resources.Graphics
         /// other. No battle pack routine links the left-hand names, so an off-hand swing or hit (S2C 0x028
         /// <c>sub_kind</c> 1) is read as using them in place of the right-hand ones. <b>Beyond xi-tools.</b>
         /// </summary>
+        /// <summary>
+        /// The routine a link reaches among <paramref name="routines"/>: for an off-hand action the sub weapon's left-hand
+        /// routine where it has one (<see cref="OffHandRoutine"/>), else the routine of that name; null when there is none.
+        /// The sounds and the effects (<see cref="RoutineEffectCollector"/>, #699) follow links the same way.
+        /// </summary>
+        internal static RawMotionRoutine? ResolveLink(IReadOnlyDictionary<string, RawMotionRoutine> routines, string link, bool offHand)
+        {
+            if (offHand && OffHandRoutine(link) is { } left && routines.TryGetValue(left, out RawMotionRoutine? sub))
+            {
+                return sub;
+            }
+
+            return routines.TryGetValue(link, out RawMotionRoutine? own) ? own : null;
+        }
+
         public static string? OffHandRoutine(string routine) => routine switch
         {
             "skaz" => "skal",

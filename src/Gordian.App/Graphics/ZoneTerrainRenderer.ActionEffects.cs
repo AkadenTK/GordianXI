@@ -267,6 +267,17 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
+        /// The joint frame of an action effect's generator on its carrier: the hit point (reference 49) toward the other
+        /// actor for an attached generator, else its joint reference (<see cref="JointFrame"/>).
+        /// </summary>
+        private Matrix4x4 ActionJointFrame(ParticleGeneratorDefinition definition, ActorAnchor? carrier, Matrix4x4 carrierToWorld,
+            uint otherId, Matrix4x4 otherToWorld) =>
+            ActorEffectInstance.GetJointReference(definition) == Skeleton.HitPointReferenceIndex
+            && definition.AttachType is not (ParticleAttachType.None or ParticleAttachType.SourceActorWeapon)
+                ? HitPointFrame(carrier, carrierToWorld, otherId, otherToWorld)
+                : JointFrame(definition, carrier);
+
+        /// <summary>
         /// The frame of the hit point (reference 49, <see cref="Skeleton.ResolveHitPoint(Skeleton?, in SkeletonPoseEvaluator.EvaluatedPose, Matrix4x4, Skeleton?, in SkeletonPoseEvaluator.EvaluatedPose)"/>,
         /// #699) on the carrier: its body's edge toward the other actor, at the lower of their centres. A placement takes a
         /// skeleton's joint positions to the world as they are (<see cref="JointFrame"/>'s translation goes after
@@ -304,10 +315,8 @@ namespace Gordian.App.Graphics
                     uint carrier = onTarget ? player.TargetId : player.ActorId;
                     Matrix4x4 placement = onTarget ? slot.TargetToWorld : slot.ActorToWorld;
                     ActorAnchor? anchor = _entityRenderer!.ActorAnchors.TryGetValue(carrier, out var posed) ? posed : null;
-                    frame = ActorEffectInstance.GetJointReference(definition) == Skeleton.HitPointReferenceIndex
-                        && definition.AttachType is not (ParticleAttachType.None or ParticleAttachType.SourceActorWeapon)
-                        ? DisplayFlip * HitPointFrame(anchor, placement, onTarget ? player.ActorId : player.TargetId, onTarget ? slot.ActorToWorld : slot.TargetToWorld) * placement
-                        : DisplayFlip * JointFrame(definition, anchor) * placement;
+                    frame = DisplayFlip * ActionJointFrame(definition, anchor, placement,
+                        onTarget ? player.ActorId : player.TargetId, onTarget ? slot.ActorToWorld : slot.TargetToWorld) * placement;
                     distance = Vector3.Distance(camera.Position, placement.Translation);
                 }
                 foreach (var mesh in meshes) _effectDrawList.Add(new EffectDraw(mesh, distance, emitter, frame, PullDepth: true));

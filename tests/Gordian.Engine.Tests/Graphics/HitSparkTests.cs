@@ -43,14 +43,14 @@ namespace Gordian.Engine.Tests.Graphics
         /// An attacker whose hit routines link its weapons' effect routines, as a character's do; <c>chit</c>'s links to
         /// <c>se h</c> (here unresolved) and <c>none</c> name no shared routine, so they start nothing.
         /// </summary>
-        private static EntityModel Attacker()
+        private static EntityModel Attacker(bool subWeapon = true)
         {
             var model = new EntityModel { Name = "attacker" };
             model.Animations["bt0"] = new AnimationClip { Name = "bt0", KeyFrameDuration = 1f, NumFrames = 31 };
             model.RawMotionRoutines["bti0"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(60, MotionRoutineBuilder.PlayClip("bt0?", 0, 60, 10, 10, 1)), "bti0")!;
             Add(model, "chit", MotionRoutineBuilder.Link(0x57, "se h", 0), MotionRoutineBuilder.Link(0x57, "ef h", 0), MotionRoutineBuilder.Link(0x03, "none", 0));
             Add(model, "ef h", MotionRoutineBuilder.Link(0x03, "hit1", 0));
-            Add(model, "efhl", MotionRoutineBuilder.Link(0x03, "hitl", 0));
+            if (subWeapon) Add(model, "efhl", MotionRoutineBuilder.Link(0x03, "hitl", 0));
             Add(model, "lhit", MotionRoutineBuilder.Link(0x57, "eflg", 0));
             Add(model, "eflg", MotionRoutineBuilder.Link(0x03, "sho1", 0));
             model.RebuildMotionRoutines();
@@ -60,14 +60,15 @@ namespace Gordian.Engine.Tests.Graphics
         private sealed class Scene
         {
             public readonly EntityModel TargetModel = Target();
-            public readonly EntityModel AttackerModel = Attacker();
+            public readonly EntityModel AttackerModel;
             public readonly WorldEntity TargetEntity = new(TargetId, (ushort)TargetId, EntityType.Monster);
             public readonly WorldEntity AttackerEntity = new(AttackerId, (ushort)AttackerId, EntityType.Player);
             public readonly ActionEffectTracker Tracker = new();
             public SharedHitRoutines? Hits = Shared();
 
-            public Scene()
+            public Scene(bool subWeapon = true)
             {
+                AttackerModel = Attacker(subWeapon);
                 TargetEntity.Animation.Advance(0f, AnimationCategory.Combat, 0, TargetModel);
                 AttackerEntity.Animation.Advance(0f, AnimationCategory.Combat, 0, AttackerModel);
                 Assert.Empty(Step());
@@ -122,9 +123,24 @@ namespace Gordian.Engine.Tests.Graphics
         public void OffHandHit_TakesTheSubWeaponsSpark()
         {
             var scene = new Scene();
+            SwingOffHand(scene);
+            Assert.Equal(new[] { (ActionEffectEventKind.SharedRoutine, AttackerId, TargetId, "hitl") }, Shown(scene.Land(ActionResolution.Hit)));
+        }
+
+        /// <summary>A sub weapon without its own <c>efhl</c> (a shield, hand-to-hand) leaves the main weapon's spark.</summary>
+        [Fact]
+        public void OffHandHit_WithoutASubWeaponSpark_TakesTheMainWeapons()
+        {
+            var scene = new Scene(subWeapon: false);
+            SwingOffHand(scene);
+            Assert.Equal(new[] { (ActionEffectEventKind.SharedRoutine, AttackerId, TargetId, "hit1") }, Shown(scene.Land(ActionResolution.Hit)));
+        }
+
+        private static void SwingOffHand(Scene scene)
+        {
             scene.AttackerEntity.Animation.EnqueueAction(new ActionRequest { Motion = ActionMotion.Swing, SubKind = 1, ReceivedTimestamp = Stopwatch.GetTimestamp() });
             scene.AttackerEntity.Animation.Advance(Tick, AnimationCategory.Combat, 0, scene.AttackerModel);
-            Assert.Equal(new[] { (ActionEffectEventKind.SharedRoutine, AttackerId, TargetId, "hitl") }, Shown(scene.Land(ActionResolution.Hit)));
+            Assert.True(scene.AttackerEntity.Animation.IsOffHandAttack);
         }
 
         [Fact]

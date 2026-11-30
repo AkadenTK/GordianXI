@@ -255,7 +255,8 @@ namespace Gordian.Engine.Graphics
         /// The guard and parry reactions link nothing, and a miss runs no reaction, so they show no spark. Then the shared hit
         /// routines' own effects (<see cref="SharedHitRoutines.HitEffects"/>): the critical hit's, an additional effect's,
         /// and the spikes', which run on the target toward the attacker. An off-hand hit takes the sub weapon's spark
-        /// (<c>efhl</c>), as its sound does.
+        /// (<c>efhl</c>), as its sound does. Only the last reaction of a frame counts (<see cref="EntityAnimationState.LastReaction"/>),
+        /// as for the sounds: two attackers' hits landing on one target in the same frame show the later one's spark.
         /// </summary>
         private static void StepReaction(WorldEntity target, Func<uint, WorldEntity?>? lookup, SharedHitRoutines? hits, List<ActionEffectEvent> into)
         {
@@ -268,11 +269,9 @@ namespace Gordian.Engine.Graphics
                 && lookup?.Invoke(attackerId) is { Animation.Model: { } attackerModel } attacker)
             {
                 bool offHand = attacker.Animation.IsOffHandAttack;
-                // The sound collector keeps a routine's op 0x09 links (the routine it runs on the other actor) as cues.
-                foreach (var link in model.GetRoutineSounds(routine))
+                foreach (string link in model.GetTargetLinks(routine))
                 {
-                    if (!link.IsTargetLink) continue;
-                    foreach (var cue in attackerModel.GetRoutineEffects(link.TargetRoutine, offHand))
+                    foreach (var cue in attackerModel.GetRoutineEffects(link, offHand))
                     {
                         // A link the model does not resolve is a cue too (chit's se h when no weapon DAT carries it: 5 of
                         // 1,493 monster models): only ROM/0/0's own routines are effects.

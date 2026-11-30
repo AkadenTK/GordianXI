@@ -180,6 +180,19 @@ namespace Gordian.Core.Resources.Models
             ? _offHandEffects.GetOrAdd(name, n => RoutineEffectCollector.Collect(RawMotionRoutines, n, offHand: true))
             : _routineEffects.GetOrAdd(name, n => RoutineEffectCollector.Collect(RawMotionRoutines, n));
 
+        /// <summary>
+        /// The routines routine <paramref name="name"/> runs on the other actor (op 0x09, through the actor's own links), in
+        /// tick order: a hit reaction's <c>damg</c> / <c>gur1</c> run the attacker's <c>chit</c>, a ranged one's <c>ldam</c>
+        /// its <c>lhit</c> (#699). The sound collector keeps these links as cues (<see cref="RoutineSoundCue.IsTargetLink"/>).
+        /// </summary>
+        public IEnumerable<string> GetTargetLinks(string name)
+        {
+            foreach (var cue in GetRoutineSounds(name))
+            {
+                if (cue.IsTargetLink) yield return cue.TargetRoutine;
+            }
+        }
+
         private System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlyList<RoutineSoundCue>> _routineSounds = new(StringComparer.Ordinal);
         private System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlyList<RoutineSoundCue>> _offHandSounds = new(StringComparer.Ordinal);
 
