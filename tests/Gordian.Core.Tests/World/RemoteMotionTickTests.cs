@@ -66,6 +66,30 @@ namespace Gordian.Core.Tests.World
         }
 
         [Fact]
+        public void AViewportThatLetsTheWorldGo_HandsMotionBackAtOnce()
+        {
+            var (world, monster) = WarpedMonster();
+            world.NoteViewportMotion(Now - 0.02);
+            world.ReleaseViewportMotion();
+
+            world.AdvanceRemoteMotion(LocalId, 1f / 60f, Now);
+
+            Assert.Equal(Away, monster.Position);
+        }
+
+        [Fact]
+        public void ARemovedCharacter_IsNotPutBackInTheGrid()
+        {
+            var (world, monster) = WarpedMonster();
+            world.RemoveEntity(monster.ServerId);
+
+            world.AdvanceRemoteMotion(LocalId, 1f / 60f, Now);
+
+            Assert.DoesNotContain(monster, world.GetEntitiesInRadius(Away, 5f));
+            Assert.DoesNotContain(monster, world.GetEntitiesInRadius(Start, 5f));
+        }
+
+        [Fact]
         public void TheLocalPlayer_AndACharacterAnEventPlaces_AreLeftAlone()
         {
             var world = new WorldState();

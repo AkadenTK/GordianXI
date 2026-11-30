@@ -671,6 +671,9 @@ namespace Gordian.Core.World
         // When a viewport last played back this world's remote motion (WorldEntity.ClockSeconds).
         private double _viewportMotionAt = double.NegativeInfinity;
 
+        // Whether the last AdvanceRemoteMotion played the motion back itself (for its hand-over log line).
+        private bool _tickPlaysMotion;
+
         /// <summary>
         /// Records that a viewport has just played back this world's remote motion (<see cref="WorldEntity.InterpolatePosition(float, double)"/>
         /// on every remote character, once a frame, which keeps the drawing smooth at any frame rate), so
@@ -679,25 +682,44 @@ namespace Gordian.Core.World
         public void NoteViewportMotion(double now) => System.Threading.Volatile.Write(ref _viewportMotionAt, now);
 
         /// <summary>
+        /// Records that the viewport has stopped playing this world back (it shows another character, is paused or closes), so
+        /// the session tick takes over at once instead of after <see cref="ViewportMotionTimeoutSeconds"/>.
+        /// </summary>
+        public void ReleaseViewportMotion() => System.Threading.Volatile.Write(ref _viewportMotionAt, double.NegativeInfinity);
+
+        /// <summary>
         /// The session tick's part in remote motion (#713). While no viewport plays this world back (none shows it, or none has
         /// for <see cref="ViewportMotionTimeoutSeconds"/>), it plays back every spawned remote character's motion to
         /// <paramref name="now"/>, as the viewport would, except the local player (the session moves it) and characters a
-        /// running event places. Either way it then puts every character in the spatial grid cell of the position it is at,
-        /// which the motion playback moves without telling the grid. Without it, a session with no viewport saw every character
-        /// where it first started moving, and the grid kept a character that warped or walked into another cell in its old
-        /// one, so <see cref="GetEntitiesInRadius"/> and the bump between characters missed it (a monster moved with
-        /// LandSandBoat's <c>setPos</c> never blocked, 2026-11-29).
+        /// running event places. Either way it then puts every character still in the world in the spatial grid cell of the
+        /// position it is at, which the motion playback moves without telling the grid, so <see cref="GetEntitiesInRadius"/>
+        /// and the bump between characters find a character the server warps (LandSandBoat <c>setPos</c>, 2026-11-29) where
+        /// it now is. The grid pass holds the world's lock, as <see cref="UpsertEntity"/> and <see cref="RemoveEntity"/> do,
+        /// so a character the network thread removes meanwhile is not put back.
         /// </summary>
         public void AdvanceRemoteMotion(uint localPlayerServerId, float deltaSeconds, double now)
         {
-            bool viewportPlays = now - System.Threading.Volatile.Read(ref _viewportMotionAt) < ViewportMotionTimeoutSeconds;
-            foreach (var entity in GetAllEntities())
+            bool tickPlays = now - System.Threading.Volatile.Read(ref _viewportMotionAt) >= ViewportMotionTimeoutSeconds;
+            if (tickPlays != _tickPlaysMotion)
             {
-                if (!viewportPlays && entity.IsSpawned && entity.ServerId != localPlayerServerId && entity.EventPose == null)
+                _tickPlaysMotion = tickPlays;
+                GordianLog.Debug(LogCategories.World, tickPlays
+                    ? "Remote motion: the session tick plays it back (no viewport is playing it)."
+                    : "Remote motion: a viewport plays it back.");
+            }
+            if (tickPlays)
+            {
+                foreach (var entity in GetAllEntities())
                 {
-                    entity.InterpolatePosition(deltaSeconds, now);
+                    if (entity.IsSpawned && entity.ServerId != localPlayerServerId && entity.EventPose == null)
+                    {
+                        entity.InterpolatePosition(deltaSeconds, now);
+                    }
                 }
-                _grid.InsertOrUpdate(entity);
+            }
+            lock (_syncRoot)
+            {
+                foreach (var entity in _byServerId.Values) _grid.InsertOrUpdate(entity);
             }
         }
 

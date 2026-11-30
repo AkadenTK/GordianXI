@@ -1171,14 +1171,27 @@ namespace Gordian.Core.Resources
             return new ModelBody(ReadSkeleton(dat)?.BodyReach, null, IsCharacter: true);
         }
 
-        /// <summary>The skeleton of a DAT's first Skeleton section (0x29), decoding nothing else; null without one.</summary>
+        /// <summary>
+        /// The skeleton of a DAT's first Skeleton section (0x29) that decodes, decoding nothing else; null without one. A
+        /// malformed section is skipped, as <see cref="ParseDatContainer"/> skips it (#310), so the read and the built model
+        /// take the same skeleton.
+        /// </summary>
         internal static Skeleton? ReadSkeleton(ReadOnlySpan<byte> dat)
         {
             var headers = DatSectionWalker.ReadHeaders(dat);
             foreach (var h in headers)
             {
                 if (h.TypeCode != DatSectionType.Skeleton || h.DataOffset + h.DataSizeBytes > dat.Length) continue;
-                return SkeletonDecoder.DecodeSkeleton(dat.Slice(h.DataOffset, h.DataSizeBytes));
+                Skeleton? skeleton;
+                try
+                {
+                    skeleton = SkeletonDecoder.DecodeSkeleton(dat.Slice(h.DataOffset, h.DataSizeBytes));
+                }
+                catch (Exception ex) when (ex is ArgumentException or IndexOutOfRangeException or InvalidOperationException or OverflowException)
+                {
+                    continue;
+                }
+                if (skeleton != null) return skeleton;
             }
             return null;
         }

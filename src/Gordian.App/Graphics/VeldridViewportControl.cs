@@ -336,6 +336,8 @@ namespace Gordian.App.Graphics
                     if (_worldState != null)
                     {
                         _worldState.MapZoneChanged -= OnWorldZoneChanged;
+                        // Its session's tick plays its characters back from now on (#713).
+                        _worldState.ReleaseViewportMotion();
                     }
                     _worldState = value;
                     if (_worldState != null)
@@ -1045,6 +1047,8 @@ namespace Gordian.App.Graphics
 
         private void StopRenderLoop()
         {
+            // No more frames play this world back: its session's tick does (#713).
+            _worldState?.ReleaseViewportMotion();
             if (_renderLoopCts != null)
             {
                 _renderLoopCts.Cancel();
@@ -1842,6 +1846,8 @@ namespace Gordian.App.Graphics
         private void TickWhilePaused(float deltaSeconds)
         {
             CheckAndLoadPendingZone();
+            // A paused viewport plays nothing back: the session's tick does (#713).
+            WorldState?.ReleaseViewportMotion();
             if (IsThumbnail) return;
             var session = _activeSession;
             session?.ActionPlayback.Update();

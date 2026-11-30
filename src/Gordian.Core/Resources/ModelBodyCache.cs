@@ -38,7 +38,7 @@ namespace Gordian.Core.Resources
 
         /// <summary>
         /// The body of the model <paramref name="entity"/> is drawn with, when it has been read. The model is picked as the
-        /// renderer picks it (<c>ResourceManager.ResolveEntry</c>): a monster-table model id first, where an unregistered one
+        /// renderer picks it (<c>ResourceManager.ResolveEntry</c>, which must change with this): a monster-table model id first, where an unregistered one
         /// (<see cref="CharacterEquipmentResolver.NoModelFileId"/>) has no model; a race model (the race of its look) for an
         /// entity without one or whose model file is missing. False while the read is running (started by this call if it
         /// had not been) or when there is no model.
@@ -84,14 +84,19 @@ namespace Gordian.Core.Resources
         }
 
         private Task<ModelBody?> Read(ConcurrentDictionary<uint, Lazy<Task<ModelBody?>>> reads, uint modelId) =>
-            reads.TryGetValue(modelId, out var entry) ? entry.Value
-            : reads.GetOrAdd(modelId, id => new Lazy<Task<ModelBody?>>(() =>
-                Task.Run(() => ReadOrLog($"Monster_{id}", () => EntityModelLoader.ReadMonsterBody(id, _datByFileId))))).Value;
+            Read(reads, modelId, static (cache, id) => ReadOrLog($"Monster_{id}", () => EntityModelLoader.ReadMonsterBody(id, cache._datByFileId)));
 
         private Task<ModelBody?> Read(ConcurrentDictionary<CharacterRace, Lazy<Task<ModelBody?>>> reads, CharacterRace race) =>
-            reads.TryGetValue(race, out var entry) ? entry.Value
-            : reads.GetOrAdd(race, r => new Lazy<Task<ModelBody?>>(() =>
-                Task.Run(() => ReadOrLog($"{r}_Base", () => EntityModelLoader.ReadRaceBody(r, _datByPath))))).Value;
+            Read(reads, race, static (cache, r) => ReadOrLog($"{r}_Base", () => EntityModelLoader.ReadRaceBody(r, cache._datByPath)));
+
+        /// <summary>
+        /// The read of <paramref name="key"/>'s body, started on a worker by the first ask; the lookup of one already asked
+        /// for allocates nothing, since the tick asks for every character near the player.
+        /// </summary>
+        private Task<ModelBody?> Read<TKey>(ConcurrentDictionary<TKey, Lazy<Task<ModelBody?>>> reads, TKey key, Func<ModelBodyCache, TKey, ModelBody?> read)
+            where TKey : notnull =>
+            reads.TryGetValue(key, out var entry) ? entry.Value
+            : reads.GetOrAdd(key, k => new Lazy<Task<ModelBody?>>(() => Task.Run(() => read(this, k)))).Value;
 
         /// <summary>Runs <paramref name="read"/>; a DAT that fails to decode counts as no model, as a failed build does.</summary>
         private static ModelBody? ReadOrLog(string label, Func<ModelBody?> read)
@@ -102,7 +107,7 @@ namespace Gordian.Core.Resources
             }
             catch (Exception ex)
             {
-                GordianLog.Warn(LogCategories.Res, $"Reading the body of {label} failed: {ex.Message}");
+                GordianLog.Warn(LogCategories.Res, $"Reading the body of {label} failed: {ex.GetType().Name}: {ex.Message}.");
                 return null;
             }
         }

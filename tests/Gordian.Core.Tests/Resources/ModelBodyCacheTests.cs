@@ -1,7 +1,9 @@
 // tests/Gordian.Core.Tests/Resources/ModelBodyCacheTests.cs
 using System.IO;
+using System.Numerics;
 using System.Threading.Tasks;
 using Gordian.Core.Resources;
+using Gordian.Core.Resources.Containers;
 using Gordian.Core.Resources.Models;
 using Gordian.Core.Resources.Tables;
 using Gordian.Core.World;
@@ -128,6 +130,35 @@ namespace Gordian.Core.Tests.Resources
             bodies.TryGet(orc, out _);
             await bodies.WhenReadsDone();
             Assert.False(bodies.TryGet(orc, out _));
+        }
+
+        /// <summary>
+        /// The body read without building the model is the built model's (#713): the same skeleton and the same scales, for a
+        /// plain model, a part model on its base (#608), a skeleton without reference 44, and a DAT whose first skeleton
+        /// section does not decode.
+        /// </summary>
+        [Theory]
+        [InlineData(783u)]
+        [InlineData(1626u)]
+        [InlineData(300u)]
+        [InlineData(612u)]
+        public void ReadBody_IsTheBuiltModelsBody(uint modelId)
+        {
+            var noReference = new Skeleton(new[] { new SkeletonJoint(-1, Quaternion.Identity, Vector3.Zero) });
+            var dats = new TestModelDats()
+                .Monster(783, EntityModelTestData.MonsterDat(4.0f))
+                .Monster(1626, EntityModelTestData.PartDat(1625))
+                .Monster(1625, EntityModelTestData.MonsterDat(0.9f, new byte[] { 90, 100, 110, 120 }))
+                .Monster(300, EntityModelTestData.Concat(EntityModelTestData.SkeletonSection(noReference), EntityModelTestData.InfoSection(EntityModelTestData.MonsterScales)))
+                .Monster(612, EntityModelTestData.Concat(
+                    EntityModelTestData.Section("skel", DatSectionType.Skeleton, new byte[] { 0, 0, 9, 0 }), // nine joints, no data
+                    EntityModelTestData.MonsterDat(1.0f)));
+
+            var built = ModelBody.Of(EntityModelLoader.LoadMonsterModel(modelId, dats.ReadFile)!);
+            var read = EntityModelLoader.ReadMonsterBody(modelId, dats.ReadFile)!.Value;
+
+            Assert.Equal(built.Reach, read.Reach);
+            Assert.Equal(built.SizeScales, read.SizeScales);
         }
 
         /// <summary>

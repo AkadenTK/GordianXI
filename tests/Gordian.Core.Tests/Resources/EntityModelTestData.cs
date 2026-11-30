@@ -171,7 +171,8 @@ namespace Gordian.Core.Tests.Resources
             Bodies.WhenReadsDone().Wait();
         }
 
-        private byte[]? ReadFile(int fileId)
+        /// <summary>The DAT with <paramref name="fileId"/>, or null (counted as a read).</summary>
+        public byte[]? ReadFile(int fileId)
         {
             Gate?.Wait();
             Interlocked.Increment(ref _reads);
