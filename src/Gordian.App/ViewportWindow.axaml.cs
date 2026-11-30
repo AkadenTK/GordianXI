@@ -188,6 +188,7 @@ namespace Gordian.App
                 }
                 else if (e.Property == IsActiveProperty)
                 {
+                    // On Wayland an inactive focus target is paced by frame callbacks, not VSync (#694).
                     ApplyRenderMode();
                 }
             };
@@ -352,7 +353,7 @@ namespace Gordian.App
 
         /// <summary>
         /// The viewport draws every frame, at the background rate, or not at all (minimised or hidden), #301. Wayland
-        /// reports no minimised state, so there an inactive window draws at the background rate (#687; see
+        /// reports no minimised state; there the viewport's frame callbacks catch it (#694; see
         /// <see cref="ViewportRenderPolicy.Resolve"/>).
         /// </summary>
         private void ApplyRenderMode()
@@ -363,7 +364,7 @@ namespace Gordian.App
                 shown: _isShown && IsVisible,
                 isFocusTarget: _isFocusTarget,
                 isActive: IsActive,
-                reportsMinimized: !Graphics.AvaloniaWaylandHandles.IsWayland(this));
+                onWayland: Graphics.AvaloniaWaylandHandles.IsWayland(this));
         }
 
         /// <summary>
