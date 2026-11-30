@@ -6,6 +6,7 @@ using Gordian.App.Audio;
 using Gordian.Core.Animation;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources.Models;
+using Gordian.Core.World;
 using Xunit;
 
 namespace Gordian.App.Tests.Audio
@@ -218,11 +219,11 @@ namespace Gordian.App.Tests.Audio
         {
             var tracker = new ActionSoundTracker(_ => 2,
                 (model, name, offHand) => Sounds.TryGetValue((model, name, offHand), out var cues) ? cues : System.Array.Empty<RoutineSoundCue>(),
-                reaction => reaction.Result.IsCriticalInfo ? new[] { 5031 } : System.Array.Empty<int>());
+                reaction => reaction.Result.IsCriticalInfo ? new[] { reaction.AttackerId < PartyMember.FirstNonPlayerId ? 5008 : 5031 } : System.Array.Empty<int>());
             var attacker = Actor(7, Fighter);
             var critical = HitFrom(7) with { Result = new CombatActionResult { Info = 2 }, Category = ActionCategory.BasicAttack };
             Step(tracker, Actor(1, Monster), attacker);
-            Assert.Equal(new[] { 6031, 7001, 5031 }, Step(tracker, Actor(1, Monster, reactions: 1, reaction: critical), attacker));
+            Assert.Equal(new[] { 6031, 7001, 5008 }, Step(tracker, Actor(1, Monster, reactions: 1, reaction: critical), attacker)); // a player's crit: hi14
             Assert.Empty(Step(tracker, Actor(1, Monster, reactions: 1, reaction: critical), attacker));
 
             // A spell's result runs mdam, which plays no reaction (D8: Cure landing sounded like a hit).
@@ -239,11 +240,11 @@ namespace Gordian.App.Tests.Audio
         {
             var tracker = new ActionSoundTracker(_ => 2,
                 (model, name, offHand) => Sounds.TryGetValue((model, name, offHand), out var cues) ? cues : System.Array.Empty<RoutineSoundCue>(),
-                reaction => reaction.Result.IsCriticalInfo ? new[] { 5031 } : System.Array.Empty<int>());
+                reaction => reaction.Result.IsCriticalInfo ? new[] { reaction.AttackerId < PartyMember.FirstNonPlayerId ? 5008 : 5031 } : System.Array.Empty<int>());
             var attacker = Actor(7, Fighter);
             var ranged = HitFrom(7) with { Result = new CombatActionResult { Info = 2 }, Category = ActionCategory.RangedFinish };
             Step(tracker, Actor(1, Monster), attacker);
-            Assert.Equal(new[] { 6098, 7002, 5031 }, Step(tracker, Actor(1, Monster, reactions: 1, reaction: ranged), attacker));
+            Assert.Equal(new[] { 6098, 7002, 5008 }, Step(tracker, Actor(1, Monster, reactions: 1, reaction: ranged), attacker));
         }
 
         [Fact]

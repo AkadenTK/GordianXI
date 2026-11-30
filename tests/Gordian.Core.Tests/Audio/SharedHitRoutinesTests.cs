@@ -100,7 +100,7 @@ namespace Gordian.Core.Tests.Audio
         public void Register38_IsSet_ForAPlayerAttacker(uint attackerId, int expected)
         {
             Assert.Equal(expected, SharedHitRoutines.Register(0x38, new CombatActionResult { Resolution = ActionResolution.Hit, Info = 2 }, attackerId));
-            Assert.Equal(0, SharedHitRoutines.Register(0x38, new CombatActionResult { Info = 31, Scale = 31, Modifier = uint.MaxValue }, Monster));
+            Assert.Equal(expected, SharedHitRoutines.Register(0x38, new CombatActionResult { Info = 31, Scale = 31, Modifier = uint.MaxValue }, attackerId));
         }
 
         /// <summary>

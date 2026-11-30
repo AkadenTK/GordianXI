@@ -119,18 +119,11 @@ namespace Gordian.Core.Resources.Graphics
         /// <summary>
         /// The register values a result of <paramref name="attackerId"/>'s gives the shared routines (see the class remarks).
         /// 0x38 is 1 when the attacker is a player character (a server id below <see cref="PartyMember.FirstNonPlayerId"/>), so
-        /// <c>crtl</c> starts <c>hi14</c> for a player's critical hit and <c>hi29</c> for a monster's. Retail evidence (LSB,
-        /// West Ronfaure, 2026-11-29, #699): a player's critical hit on a monster draws <c>hi14</c>'s pale cyan rings beside
-        /// the weapon's spark, whether the player is the viewer (Corvane on a Tree Crab and on Fafnir) or another character
-        /// (Akaden on the crab, seen by Corvane); a monster's critical hit on a player draws <c>hi29</c>'s pink burst and
-        /// maroon cloud, on the viewer (the crab and Fafnir on Corvane) or another character (the crab on Akaden). Every
-        /// field of those S2C 0x028 results was compared (<c>miss</c> to <c>bit</c>, the proc and reaction blocks): they
-        /// differ only in <c>scale</c> and <c>value</c>, and neither follows the effect, so 0x38 comes from the actors, not
-        /// the packet. PROVISIONAL: the captures cannot tell "the attacker is a player" from "the target is not a player"
-        /// (a Trust's or pet's critical hit, or one between players, would); the attacker reading is taken because
-        /// <c>crtl</c> runs on the attacker and the other registers above 0x36 (0x3A, 0x3C, 0x3E) are tested only by other
-        /// DATs' routines that choose between an actor's own motions (<c>mse0</c>-<c>mse2</c>, <c>ssho</c>, <c>fai0</c>), as
-        /// state of the actor running them. <b>Beyond XiPackets</b>.
+        /// <c>crtl</c> starts <c>hi14</c> for a player's critical hit and <c>hi29</c> for a monster's (retail, 2026-11-29, #699;
+        /// no S2C 0x028 field follows it). PROVISIONAL: "the target is not a player" fits the captures too; the evidence and
+        /// what would settle it are in docs/design/audio.md (shared hit routines) and docs/reference/calibrations.md. Registers
+        /// 0x3A, 0x3C and 0x3E are tested only by other DATs' routines choosing an actor's own motions, as state of the actor
+        /// running them, which is why 0x38 is read as the attacker's. <b>Beyond XiPackets</b>.
         /// </summary>
         public static int Register(int register, in CombatActionResult result, uint attackerId) => register switch
         {
