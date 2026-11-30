@@ -550,7 +550,9 @@ namespace Gordian.App.Graphics
                     {
                         // From the heading it is drawn with: an NPC turning to face the player as a talk starts eases round.
                         float drawnHeading = (entity.RenderHeadingRadians != 0f || entity.Direction != 0) ? entity.RenderHeadingRadians : entity.HeadingRadians;
-                        smoother = EventPoseSmoother.Start(entity.Position, drawnHeading, eventPose);
+                        // From where it was drawn: a remote character's pose this frame (#713), the player its own position.
+                        var startPosition = entity.ServerId != localPlayerServerId ? entity.PoseAt(WorldEntity.ClockSeconds).Position : entity.Position;
+                        smoother = EventPoseSmoother.Start(startPosition, drawnHeading, eventPose);
                         _eventPoses[entity.ServerId] = smoother;
                     }
                     smoother.Advance(eventPose, deltaSeconds, entity.EventTurnSpeed);
@@ -607,7 +609,7 @@ namespace Gordian.App.Graphics
                         eventPose.Position.Z)
                     : (entity.ServerId == localPlayerServerId && localPlayerDisplayPos.HasValue)
                     ? localPlayerDisplayPos.Value
-                    : new Vector3(-shownPosition.X, -EntityGrounding.GetDisplayHeight(entity, collision, platforms), shownPosition.Z);
+                    : new Vector3(-shownPosition.X, -EntityGrounding.GetDisplayHeight(entity, shownPosition, collision, platforms), shownPosition.Z);
                 Vector3 minBox = pos + new Vector3(-1.0f, -0.2f, -1.0f);
                 Vector3 maxBox = pos + new Vector3(1.0f, 2.2f, 1.0f);
 
@@ -1013,7 +1015,8 @@ namespace Gordian.App.Graphics
             else if (FaceTargetOf(entity) is { } faced) other = faced;
             if (other != null)
             {
-                var otherPosition = other.EventPose?.Position ?? other.Position;
+                // Where the target is drawn this frame (#713; PoseAt is its own position for the player or an event's actor).
+                var otherPosition = other.EventPose?.Position ?? (other.ServerId == LocalPlayerServerId ? other.Position : other.PoseAt(WorldEntity.ClockSeconds).Position);
                 bool self = other.ServerId == entity.ServerId;
                 // The point looked at (display space): the target's skeleton reference its speech frame names (#555; the
                 // server's face target uses the default), else its root. A self-look at a point on its own head is not

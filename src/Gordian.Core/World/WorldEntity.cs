@@ -99,7 +99,7 @@ namespace Gordian.Core.World
         private Vector3 _targetPosition;
 
         /// <summary>
-        /// Latest server-reported position. Remote entities chase it each frame in <see cref="InterpolatePosition"/>.
+        /// Latest server-reported position. Remote entities chase it each session tick (<see cref="AdvanceMotionTo"/>).
         /// </summary>
         public Vector3 TargetPosition
         {
@@ -112,8 +112,8 @@ namespace Gordian.Core.World
         }
 
         /// <summary>
-        /// Set by the network thread to request that the next motion playback (<see cref="AdvanceMotionTo"/>, by the session
-        /// tick or a viewport) jump straight to <see cref="TargetPosition"/> (a discontinuity such as a warp), so the network
+        /// Set by the network thread to request that the next tick's playback (<see cref="AdvanceMotionTo"/>) jump straight to
+        /// <see cref="TargetPosition"/> (a discontinuity such as a warp), so the network
         /// thread itself never moves <see cref="Position"/> of a character being played back.
         /// </summary>
         public volatile bool SnapToTargetPending;
@@ -560,7 +560,8 @@ namespace Gordian.Core.World
         /// <summary>
         /// Plays the motion back to <paramref name="now"/> from where it was last played (#713), by the time gone since then.
         /// Only the session's tick calls it (<see cref="WorldState.AdvanceRemoteMotion"/>, every remote character every tick),
-        /// so <see cref="Position"/> and the rest of the motion state have one writer, and the bump and anything else that
+        /// so <see cref="Position"/> and the rest of the motion state have one writer (a viewport places a character a running
+        /// event places, which the tick leaves alone), and the bump and anything else that
         /// reads them sees the character where it is with or without a viewport. A viewport draws the character at
         /// <see cref="PoseAt"/>, which reads the same playback at its own frame time without changing it. A call at or before
         /// the last one's time does nothing.
@@ -579,24 +580,29 @@ namespace Gordian.Core.World
         /// <summary>
         /// Where the character is drawn at <paramref name="now"/> (#713): the playback <see cref="AdvanceMotionTo"/> runs,
         /// evaluated at a viewport's frame time between two ticks, so the drawing stays smooth at any frame rate while the tick
-        /// alone writes the motion state. The timeline is sampled at <paramref name="now"/> less the playback delay; a
+        /// alone writes the motion state. The timeline is sampled at <paramref name="now"/> less the playback delay (stepped to
+        /// that moment as the tick would step it); a
         /// character without one is stepped toward <see cref="TargetPosition"/> at its speed for the time since the last tick;
         /// the heading eases toward the server heading as <see cref="RenderHeadingRadians"/> does. Read only: calling it
         /// changes nothing. Before the first tick, or at or before its time, it is <see cref="Position"/> and
-        /// <see cref="RenderHeadingRadians"/>.
+        /// <see cref="RenderHeadingRadians"/>, and so is a character a running event places (<see cref="EventPose"/>).
         /// </summary>
         public (Vector3 Position, float Heading) PoseAt(double now)
         {
             lock (_motionLock)
             {
                 double last = _motionAdvancedAt;
-                if (double.IsNaN(last) || now <= last) return (_position, RenderHeadingRadians);
+                // A character an event places is drawn where the event puts it (Position, which the tick then leaves alone).
+                if (double.IsNaN(last) || now <= last || EventPose != null) return (_position, RenderHeadingRadians);
                 float dt = (float)Math.Min(now - last, MaxMotionStepSeconds);
 
                 Vector3 position;
                 if (_hasMotionTimeline)
                 {
-                    position = SampleTimeline(now - _playbackDelay);
+                    // The delay as the tick would step it to this moment, so playback slows and speeds up smoothly between ticks.
+                    bool expectMore = _expectMoreSamples && now - _lastArrival <= StopTimeoutFor(_updateInterval);
+                    float delay = _samples.Count > 0 ? NextPlaybackDelay(dt, now, expectMore) : _playbackDelay;
+                    position = SampleTimeline(now - delay);
                 }
                 else if (SnapToTargetPending)
                 {
@@ -613,6 +619,43 @@ namespace Gordian.Core.World
                 float diff = MathF.IEEERemainder(HeadingRadians - RenderHeadingRadians, MathF.Tau);
                 return (position, RenderHeadingRadians + (diff * Math.Min(1.0f, dt * 15.0f)));
             }
+        }
+
+        /// <summary>
+        /// The playback delay after a step of <paramref name="dt"/> to <paramref name="now"/> (one of
+        /// <see cref="InterpolatePosition(float, double)"/>'s, or the step <see cref="PoseAt"/> evaluates between ticks):
+        /// eased toward the target delay while more samples are expected, grown when about to run out of them (playback slows
+        /// rather than freezing), shrunk on the final stretch of a move whose stop has arrived. Changes nothing; called under
+        /// the motion lock with at least one sample.
+        /// </summary>
+        private float NextPlaybackDelay(float dt, double now, bool expectMore)
+        {
+            float delay = _playbackDelay;
+            double buffered = _samples[^1].Time - (now - delay);
+            if (expectMore)
+            {
+                // Ease toward the target delay by a bounded fraction of real time, so playback never runs backwards.
+                // Not while still waiting at the rest position for a move to begin: that would spend the start lead.
+                float maxStep = DelayRecoveryRate * dt;
+                bool awaitingMoveStart = (now - delay) < _samples[0].Time;
+                float maxGrow = awaitingMoveStart ? 0f : maxStep;
+                delay += Math.Clamp(_targetPlaybackDelay - delay, -maxStep, maxGrow);
+
+                // About to run out of samples: slow playback (down to a quarter speed) rather than freezing until the
+                // next update lands. This also grows the delay to what the connection needs.
+                buffered = _samples[^1].Time - (now - delay);
+                if (buffered < StarvationBufferSeconds)
+                {
+                    float rate = Math.Clamp((float)(buffered / StarvationBufferSeconds), 0.25f, 1.0f);
+                    delay = Math.Min(MaxPlaybackDelaySeconds, delay + (dt * (1.0f - rate)));
+                }
+            }
+            else if (buffered > 0)
+            {
+                // Final stretch of a move whose stop has arrived: nothing left to wait for, so play it a little fast.
+                delay = Math.Max(MinPlaybackDelaySeconds, delay - (StopCatchUpRate * dt));
+            }
+            return delay;
         }
 
         /// <summary>
@@ -660,7 +703,7 @@ namespace Gordian.Core.World
         /// without a timeline move toward <see cref="TargetPosition"/> at their movement speed. Aligns the visual heading
         /// with the direction of travel.
         /// </summary>
-        public void InterpolatePosition(float deltaSeconds, double now)
+        internal void InterpolatePosition(float deltaSeconds, double now)
         {
             if (SnapToTargetPending && !_hasMotionTimeline)
             {
@@ -688,31 +731,7 @@ namespace Gordian.Core.World
                         silentFor = (float)(now - _lastArrival);
                     }
 
-                    float dt = Math.Max(0f, deltaSeconds);
-                    double buffered = _samples[^1].Time - (now - _playbackDelay);
-                    if (_expectMoreSamples)
-                    {
-                        // Ease toward the target delay by a bounded fraction of real time, so playback never runs backwards.
-                        // Not while still waiting at the rest position for a move to begin: that would spend the start lead.
-                        float maxStep = DelayRecoveryRate * dt;
-                        bool awaitingMoveStart = (now - _playbackDelay) < _samples[0].Time;
-                        float maxGrow = awaitingMoveStart ? 0f : maxStep;
-                        _playbackDelay += Math.Clamp(_targetPlaybackDelay - _playbackDelay, -maxStep, maxGrow);
-
-                        // About to run out of samples: slow playback (down to a quarter speed) rather than freezing until the
-                        // next update lands. This also grows the delay to what the connection needs.
-                        buffered = _samples[^1].Time - (now - _playbackDelay);
-                        if (buffered < StarvationBufferSeconds)
-                        {
-                            float rate = Math.Clamp((float)(buffered / StarvationBufferSeconds), 0.25f, 1.0f);
-                            _playbackDelay = Math.Min(MaxPlaybackDelaySeconds, _playbackDelay + (dt * (1.0f - rate)));
-                        }
-                    }
-                    else if (buffered > 0)
-                    {
-                        // Final stretch of a move whose stop has arrived: nothing left to wait for, so play it a little fast.
-                        _playbackDelay = Math.Max(MinPlaybackDelaySeconds, _playbackDelay - (StopCatchUpRate * dt));
-                    }
+                    _playbackDelay = NextPlaybackDelay(Math.Max(0f, deltaSeconds), now, _expectMoreSamples);
                     double renderTime = now - _playbackDelay;
 
                     while (_samples.Count > 2 && _samples[1].Time <= renderTime)

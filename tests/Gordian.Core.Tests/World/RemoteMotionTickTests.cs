@@ -62,17 +62,19 @@ namespace Gordian.Core.Tests.World
 
         /// <summary>
         /// Plays <paramref name="npc"/> on the 60 Hz tick for <paramref name="seconds"/>; on the timeline it walks 1 yalm per
-        /// 0.4 s server update from <see cref="Start"/>, each update arriving when it is due.
+        /// 0.4 s server update from <see cref="Start"/>, each update arriving when it is due, until <paramref name="lastUpdate"/>
+        /// (that one a stop when <paramref name="endsInStop"/>).
         /// </summary>
-        private static void Tick(WorldEntity npc, bool onTimeline, double seconds)
+        private static void Tick(WorldEntity npc, bool onTimeline, double seconds, int lastUpdate = int.MaxValue, bool endsInStop = false)
         {
             int updates = 0;
             for (int tick = 0; tick <= (int)(seconds * 60); tick++)
             {
                 double now = Now + (tick / 60.0);
-                while (onTimeline && Now + (0.4 * updates) <= now)
+                while (onTimeline && updates <= lastUpdate && Now + (0.4 * updates) <= now)
                 {
-                    npc.AddServerSample(new Vector3(updates, 0f, 0f), isMoving: true, movTime: 0, direction: 0, Now + (0.4 * updates));
+                    bool moving = !(endsInStop && updates == lastUpdate);
+                    npc.AddServerSample(new Vector3(updates, 0f, 0f), isMoving: moving, movTime: 0, direction: 0, Now + (0.4 * updates));
                     updates++;
                 }
                 npc.AdvanceMotionTo(now);
@@ -95,24 +97,27 @@ namespace Gordian.Core.Tests.World
         }
 
         /// <summary>
-        /// The pose a viewport draws between two ticks is where the tick would have played the character at that moment, for a
-        /// character on the server-sample timeline and for one stepping toward its target.
+        /// The pose a viewport draws between two ticks is where the tick would have played the character at that moment: on
+        /// the server-sample timeline while updates come on time, while one is late (the playback delay growing), and on the
+        /// final stretch after a stop (the delay shrinking); and for a character stepping toward its target.
         /// </summary>
         [Theory]
-        [InlineData(true)]
-        [InlineData(false)]
-        public void AViewportsPose_IsWhereTheTickWouldPlayIt(bool onTimeline)
+        [InlineData(true, int.MaxValue, false, 3.0)]
+        [InlineData(true, 5, false, 2.42)]  // updates stop after 2.0 s: starving at 2.42 s
+        [InlineData(true, 5, true, 2.3)]    // the 2.0 s update is a stop: catching up
+        [InlineData(false, int.MaxValue, false, 3.0)]
+        public void AViewportsPose_IsWhereTheTickWouldPlayIt(bool onTimeline, int lastUpdate, bool endsInStop, double seconds)
         {
             var shown = WalkingNpc().Npc;
             var played = WalkingNpc().Npc;
-            Tick(shown, onTimeline, 3.0);
-            Tick(played, onTimeline, 3.0);
+            Tick(shown, onTimeline, seconds, lastUpdate, endsInStop);
+            Tick(played, onTimeline, seconds, lastUpdate, endsInStop);
 
-            double between = Now + 3.0 + (0.4 / 60.0);
+            double between = Now + seconds + (0.4 / 60.0);
             var pose = shown.PoseAt(between);
             played.AdvanceMotionTo(between);
 
-            Assert.Equal(played.Position.X, pose.Position.X, 3);
+            Assert.Equal(played.Position.X, pose.Position.X, 4);
             Assert.True(pose.Position.X > shown.Position.X); // ahead of the last tick: smooth between ticks
         }
 

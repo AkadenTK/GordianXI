@@ -156,9 +156,15 @@ namespace Gordian.Core.World.Collision
         /// however far it moves from the character's reported height (a Windower capture shows a player standing still
         /// on a Metalworks lift drawn riding it up and down on another client).
         /// </summary>
-        public static float GetDisplayHeight(WorldEntity entity, ZoneCollisionMesh? collision, ReadOnlySpan<PlatformHeight> platforms)
+        public static float GetDisplayHeight(WorldEntity entity, ZoneCollisionMesh? collision, ReadOnlySpan<PlatformHeight> platforms) =>
+            GetDisplayHeight(entity, entity.Position, collision, platforms);
+
+        /// <summary>
+        /// As above, with the character at <paramref name="position"/>: where a viewport draws it this frame
+        /// (<see cref="WorldEntity.PoseAt"/>, #713), between two ticks of <see cref="WorldEntity.Position"/>.
+        /// </summary>
+        public static float GetDisplayHeight(WorldEntity entity, Vector3 position, ZoneCollisionMesh? collision, ReadOnlySpan<PlatformHeight> platforms)
         {
-            var position = entity.Position;
             if (!IsGrounded(entity))
             {
                 entity.RidingPlatformId = string.Empty;
