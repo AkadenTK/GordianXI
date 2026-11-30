@@ -174,10 +174,6 @@ namespace Gordian.App.Graphics
                     {
                         GordianLog.Debug(LogCategories.Graphics, $"Shared effect routine '{effect.Routine}' on {effect.ActorId:X8}: not in ROM/0/0.");
                     }
-                    else
-                    {
-                        GordianLog.Debug(LogCategories.Graphics, $"Shared effect routine '{effect.Routine}' on {effect.ActorId:X8} (target {effect.TargetId:X8}).");
-                    }
                     break;
 
                 case ActionEffectEventKind.ActionEnded:
@@ -282,8 +278,7 @@ namespace Gordian.App.Graphics
         /// #699) on the carrier: its body's edge toward the other actor, at the lower of their centres. A placement takes a
         /// skeleton's joint positions to the world as they are (<see cref="JointFrame"/>'s translation goes after
         /// <c>DisplayFlip</c>, which turns only the particles), so the other actor comes into the carrier's skeleton space
-        /// through the two placements alone; round 3 of the in-game test had the flip in it too, which mirrored the hit point
-        /// to the far side of the target.
+        /// through the two placements alone (with the flip the hit point would land on the far side of the target).
         /// </summary>
         private Matrix4x4 HitPointFrame(ActorAnchor? carrier, Matrix4x4 carrierToWorld, uint otherId, Matrix4x4 otherToWorld)
         {

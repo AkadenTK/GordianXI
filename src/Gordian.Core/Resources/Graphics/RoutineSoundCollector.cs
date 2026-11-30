@@ -222,14 +222,6 @@ namespace Gordian.Core.Resources.Graphics
         }
 
         /// <summary>
-        /// The sub weapon's left-hand counterpart of a main weapon sound routine, or null. A weapon DAT for the main slot
-        /// names its routines <c>skaz</c> (swing), <c>se h</c> (hit), <c>ef h</c> (hit effect), <c>sotr</c> / <c>sinr</c>
-        /// (draw / sheathe); one for the sub slot names them <c>skal</c>, <c>sehl</c>, <c>efhl</c>, <c>sotl</c>,
-        /// <c>sinl</c> (Hume male sub weapons 64-79, read 2026-10-07; shields carry none), so the two never replace each
-        /// other. No battle pack routine links the left-hand names, so an off-hand swing or hit (S2C 0x028
-        /// <c>sub_kind</c> 1) is read as using them in place of the right-hand ones. <b>Beyond xi-tools.</b>
-        /// </summary>
-        /// <summary>
         /// The routine a link reaches among <paramref name="routines"/>: for an off-hand action the sub weapon's left-hand
         /// routine where it has one (<see cref="OffHandRoutine"/>), else the routine of that name; null when there is none.
         /// The sounds and the effects (<see cref="RoutineEffectCollector"/>, #699) follow links the same way.
@@ -244,6 +236,14 @@ namespace Gordian.Core.Resources.Graphics
             return routines.TryGetValue(link, out RawMotionRoutine? own) ? own : null;
         }
 
+        /// <summary>
+        /// The sub weapon's left-hand counterpart of a main weapon sound routine, or null. A weapon DAT for the main slot
+        /// names its routines <c>skaz</c> (swing), <c>se h</c> (hit), <c>ef h</c> (hit effect), <c>sotr</c> / <c>sinr</c>
+        /// (draw / sheathe); one for the sub slot names them <c>skal</c>, <c>sehl</c>, <c>efhl</c>, <c>sotl</c>,
+        /// <c>sinl</c> (Hume male sub weapons 64-79, read 2026-10-07; shields carry none), so the two never replace each
+        /// other. No battle pack routine links the left-hand names, so an off-hand swing or hit (S2C 0x028
+        /// <c>sub_kind</c> 1) is read as using them in place of the right-hand ones. <b>Beyond xi-tools.</b>
+        /// </summary>
         public static string? OffHandRoutine(string routine) => routine switch
         {
             "skaz" => "skal",

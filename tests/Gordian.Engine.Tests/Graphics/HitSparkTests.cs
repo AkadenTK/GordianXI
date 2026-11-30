@@ -127,6 +127,16 @@ namespace Gordian.Engine.Tests.Graphics
             Assert.Equal(new[] { (ActionEffectEventKind.SharedRoutine, AttackerId, TargetId, "hitl") }, Shown(scene.Land(ActionResolution.Hit)));
         }
 
+        /// <summary>One attacker's main-hand then off-hand hits take each hand's spark (the two are cached apart).</summary>
+        [Fact]
+        public void MainThenOffHandHits_TakeEachHandsSpark()
+        {
+            var scene = new Scene();
+            Assert.Equal(new[] { (ActionEffectEventKind.SharedRoutine, AttackerId, TargetId, "hit1") }, Shown(scene.Land(ActionResolution.Hit)));
+            SwingOffHand(scene);
+            Assert.Equal(new[] { (ActionEffectEventKind.SharedRoutine, AttackerId, TargetId, "hitl") }, Shown(scene.Land(ActionResolution.Hit)));
+        }
+
         /// <summary>A sub weapon without its own <c>efhl</c> (a shield, hand-to-hand) leaves the main weapon's spark.</summary>
         [Fact]
         public void OffHandHit_WithoutASubWeaponSpark_TakesTheMainWeapons()

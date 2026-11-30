@@ -83,6 +83,20 @@ namespace Gordian.Core.Tests.Audio
         public void HitEffects_AreThePlainGeneratorRoutines_TheResultReaches(ActionCategory category, CombatActionResult result, SharedHitEffect[] expected) =>
             Assert.Equal(expected, EffectRoutines().HitEffects(category, result));
 
+        /// <summary>
+        /// The cache keeps each hit routine's answer apart: the same spikes result reaches <c>sb00</c> through a swing's
+        /// <c>dada</c> and nothing through a ranged attack's <c>ldad</c>, asked of one instance in turn.
+        /// </summary>
+        [Fact]
+        public void HitEffects_AreCachedPerHitRoutine()
+        {
+            var shared = EffectRoutines();
+            var spikes = new CombatActionResult { Resolution = ActionResolution.Hit, HasReaction = true, ReactionKind = ActionReactKind.BlazeSpikes };
+            Assert.Equal([new SharedHitEffect("sb00", true)], shared.HitEffects(ActionCategory.BasicAttack, spikes));
+            Assert.Empty(shared.HitEffects(ActionCategory.RangedFinish, spikes));
+            Assert.Equal([new SharedHitEffect("sb00", true)], shared.HitEffects(ActionCategory.BasicAttack, spikes));
+        }
+
         /// <summary>A ranged critical hit sounds through <c>ldad</c> as a swing's does through <c>dada</c>.</summary>
         [Fact]
         public void RangedHit_SoundsThroughItsOwnHitRoutine() =>
