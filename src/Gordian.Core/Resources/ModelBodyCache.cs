@@ -95,8 +95,12 @@ namespace Gordian.Core.Resources
         /// </summary>
         private Task<ModelBody?> Read<TKey>(ConcurrentDictionary<TKey, Lazy<Task<ModelBody?>>> reads, TKey key, Func<ModelBodyCache, TKey, ModelBody?> read)
             where TKey : notnull =>
-            reads.TryGetValue(key, out var entry) ? entry.Value
-            : reads.GetOrAdd(key, k => new Lazy<Task<ModelBody?>>(() => Task.Run(() => read(this, k)))).Value;
+            reads.TryGetValue(key, out var entry) ? entry.Value : StartRead(reads, key, read);
+
+        /// <summary>Adds and starts the read of <paramref name="key"/>'s body (its own method, so only a miss builds the closures).</summary>
+        private Task<ModelBody?> StartRead<TKey>(ConcurrentDictionary<TKey, Lazy<Task<ModelBody?>>> reads, TKey key, Func<ModelBodyCache, TKey, ModelBody?> read)
+            where TKey : notnull =>
+            reads.GetOrAdd(key, k => new Lazy<Task<ModelBody?>>(() => Task.Run(() => read(this, k)))).Value;
 
         /// <summary>Runs <paramref name="read"/>; a DAT that fails to decode counts as no model, as a failed build does.</summary>
         private static ModelBody? ReadOrLog(string label, Func<ModelBody?> read)

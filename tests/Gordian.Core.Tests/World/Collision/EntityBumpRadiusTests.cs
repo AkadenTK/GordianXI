@@ -128,6 +128,7 @@ namespace Gordian.Core.Tests.World.Collision
             var fafnir = new WorldEntity(100, 100, EntityType.Monster) { GraphSize = 1, Appearance = { ModelId = 783 } };
 
             Assert.Equal(EntityBumpCollision.UnloadedModelRadius(1), EntityBumpCollision.RadiusOf(fafnir, dats.Bodies));
+            Assert.True(SpinWait.SpinUntil(() => dats.Asks == 1, TimeSpan.FromSeconds(5))); // started on a worker, held at the gate
             Assert.Equal(0, dats.Reads);
 
             gate.Set();
@@ -169,7 +170,7 @@ namespace Gordian.Core.Tests.World.Collision
 
         /// <summary>
         /// A monster the server warps next to the player (LandSandBoat <c>setPos</c>, 2026-11-29) blocks once the session tick
-        /// has played the warp back (#713): before, nothing moved it without a viewport, and the grid kept it in its old cell.
+        /// has played the warp back and moved its grid cell (#713).
         /// </summary>
         [Fact]
         public void WalkingIn_ToAMonsterThatWarped_WithNoRenderer_Stops()

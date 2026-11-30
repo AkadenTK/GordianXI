@@ -674,6 +674,9 @@ namespace Gordian.Core.World
         // Whether the last AdvanceRemoteMotion played the motion back itself (for its hand-over log line).
         private bool _tickPlaysMotion;
 
+        // The characters AdvanceRemoteMotion plays back, copied under the lock each tick; only the session tick uses it.
+        private readonly List<WorldEntity> _motionSnapshot = new();
+
         /// <summary>
         /// Records that a viewport has just played back this world's remote motion (<see cref="WorldEntity.InterpolatePosition(float, double)"/>
         /// on every remote character, once a frame, which keeps the drawing smooth at any frame rate), so
@@ -709,13 +712,16 @@ namespace Gordian.Core.World
             }
             if (tickPlays)
             {
-                foreach (var entity in GetAllEntities())
+                _motionSnapshot.Clear();
+                lock (_syncRoot) _motionSnapshot.AddRange(_byServerId.Values);
+                foreach (var entity in _motionSnapshot)
                 {
                     if (entity.IsSpawned && entity.ServerId != localPlayerServerId && entity.EventPose == null)
                     {
                         entity.InterpolatePosition(deltaSeconds, now);
                     }
                 }
+                _motionSnapshot.Clear();
             }
             lock (_syncRoot)
             {

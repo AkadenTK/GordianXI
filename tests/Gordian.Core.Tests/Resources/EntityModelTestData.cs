@@ -135,6 +135,7 @@ namespace Gordian.Core.Tests.Resources
         private readonly Dictionary<int, byte[]> _byFileId = new();
         private readonly Dictionary<string, byte[]> _byPath = new(StringComparer.Ordinal);
         private int _reads;
+        private int _asks;
 
         public TestModelDats()
         {
@@ -143,8 +144,11 @@ namespace Gordian.Core.Tests.Resources
 
         public ModelBodyCache Bodies { get; }
 
-        /// <summary>DAT reads so far.</summary>
+        /// <summary>DAT reads finished so far.</summary>
         public int Reads => Volatile.Read(ref _reads);
+
+        /// <summary>DAT reads started so far, finished or still held at <see cref="Gate"/>.</summary>
+        public int Asks => Volatile.Read(ref _asks);
 
         /// <summary>Holds every read until set, when not null.</summary>
         public ManualResetEventSlim? Gate { get; set; }
@@ -165,23 +169,36 @@ namespace Gordian.Core.Tests.Resources
         public void ReadBodiesOf(params WorldEntity[] entities)
         {
             foreach (var entity in entities) Bodies.TryGet(entity, out _);
-            Bodies.WhenReadsDone().Wait();
+            WaitForReads();
             // A missing monster file falls back to the race look: its read starts on the next ask.
             foreach (var entity in entities) Bodies.TryGet(entity, out _);
-            Bodies.WhenReadsDone().Wait();
+            WaitForReads();
+        }
+
+        private void WaitForReads()
+        {
+            if (!Bodies.WhenReadsDone().Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException("Body reads did not finish in 10 s.");
+        }
+
+        /// <summary>Waits at <see cref="Gate"/>, failing rather than hanging when it is not opened (a read on the asking thread).</summary>
+        private void Hold()
+        {
+            if (Gate != null && !Gate.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException("A body read waited at the gate for 5 s.");
         }
 
         /// <summary>The DAT with <paramref name="fileId"/>, or null (counted as a read).</summary>
         public byte[]? ReadFile(int fileId)
         {
-            Gate?.Wait();
+            Interlocked.Increment(ref _asks);
+            Hold();
             Interlocked.Increment(ref _reads);
             return _byFileId.TryGetValue(fileId, out var dat) ? dat : null;
         }
 
         private byte[]? ReadPath(string path)
         {
-            Gate?.Wait();
+            Interlocked.Increment(ref _asks);
+            Hold();
             Interlocked.Increment(ref _reads);
             return _byPath.TryGetValue(path, out var dat) ? dat : null;
         }

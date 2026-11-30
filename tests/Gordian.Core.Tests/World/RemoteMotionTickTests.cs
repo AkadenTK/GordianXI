@@ -78,7 +78,7 @@ namespace Gordian.Core.Tests.World
         }
 
         [Fact]
-        public void ARemovedCharacter_IsNotPutBackInTheGrid()
+        public void ARemovedCharacter_IsNotReAddedToTheGrid()
         {
             var (world, monster) = WarpedMonster();
             world.RemoveEntity(monster.ServerId);

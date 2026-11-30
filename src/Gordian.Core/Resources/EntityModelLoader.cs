@@ -1189,6 +1189,7 @@ namespace Gordian.Core.Resources
                 }
                 catch (Exception ex) when (ex is ArgumentException or IndexOutOfRangeException or InvalidOperationException or OverflowException)
                 {
+                    GordianLog.Warn(LogCategories.Res, $"Body read: skipped malformed skeleton section '{h.DatId}' at 0x{h.Offset:X}: {ex.GetType().Name}");
                     continue;
                 }
                 if (skeleton != null) return skeleton;
