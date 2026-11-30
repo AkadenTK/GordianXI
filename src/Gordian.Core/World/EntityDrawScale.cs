@@ -14,9 +14,15 @@ namespace Gordian.Core.World
     public static class EntityDrawScale
     {
         /// <summary>The scale <paramref name="entity"/> is drawn at with <paramref name="model"/>, or without one when null.</summary>
-        public static float Of(WorldEntity entity, EntityModel? model) =>
+        public static float Of(WorldEntity entity, EntityModel? model) => Of(entity, model != null ? ModelBody.Of(model) : null);
+
+        /// <summary>
+        /// The scale <paramref name="entity"/> is drawn at with a model of body <paramref name="body"/> (the bump, which reads
+        /// the body without building the model, #713), or without a model when null.
+        /// </summary>
+        public static float Of(WorldEntity entity, ModelBody? body) =>
             entity.Type == EntityType.Player ? PlayerSizeScale.For(entity.GraphSize)
-            : model is { IsCharacter: false } fixedModel ? fixedModel.SizeScaleFor(entity.GraphSize)
+            : body is { IsCharacter: false } fixedModel ? fixedModel.SizeScaleFor(entity.GraphSize)
             : 1f;
     }
 }

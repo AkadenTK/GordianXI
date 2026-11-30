@@ -1,31 +1,31 @@
 // tests/Gordian.Core.Tests/Resources/EntityModelTestData.cs
+using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Text;
+using System.Threading;
 using Gordian.Core.Resources;
+using Gordian.Core.Resources.Containers;
 using Gordian.Core.Resources.Models;
+using Gordian.Core.Resources.Tables;
 using Gordian.Core.World;
+using Gordian.Tests.Shared;
 
 namespace Gordian.Core.Tests.Resources
 {
     /// <summary>
-    /// Gives a test entity a built model the way the renderer does (its model binding), and builds skeletons shaped like the
-    /// retail ones around reference 44, the body reach of the bump (#470).
+    /// Skeletons shaped like the retail ones around reference 44, the body reach of the bump (#470), and model DATs that
+    /// carry them, served to a <see cref="ModelBodyCache"/> the way an install serves them (#713): no renderer, no
+    /// <see cref="ResourceManager"/>.
     /// </summary>
     internal static class EntityModelTestData
     {
         /// <summary>Joint 0's bind rotation on every retail model read for #470: a quarter turn about Y.</summary>
         private static readonly Quaternion RootRotation = new(0f, 0.7071068f, 0f, -0.7071068f);
 
-        /// <summary>Binds <paramref name="model"/> to the entity as its drawn model, built; returns the entity.</summary>
-        public static T WithDrawnModel<T>(this T entity, EntityModel model) where T : WorldEntity =>
-            entity.WithModelEntry(new ResourceManager.CachedEntityModel(model));
-
-        /// <summary>Binds a cache entry to the entity as the renderer does, built or not; returns the entity.</summary>
-        public static T WithModelEntry<T>(this T entity, ResourceManager.CachedEntityModel entry) where T : WorldEntity
-        {
-            entity.ModelBinding = new EntityModelBinding(null!, 0, entity.Appearance.ModelId, null, entry);
-            return entity;
-        }
+        /// <summary>The retail monster size scales: <c>info</c> bytes 10-13.</summary>
+        public static readonly byte[] MonsterScales = { 85, 100, 115, 140 };
 
         /// <summary>
         /// A skeleton whose reference 44 hangs on joint 0 at (0, 0, <paramref name="offsetZ"/>), with joint 0 translated
@@ -37,19 +37,6 @@ namespace Gordian.Core.Tests.Resources
             return new Skeleton(joints, References(new JointReference(0, new Vector3(0f, 0f, offsetZ))));
         }
 
-        /// <summary>
-        /// A fixed model (a monster) with a <see cref="BodySkeleton"/> of reach <paramref name="reach"/> and the retail
-        /// monster size scales 85 / 100 / 115 / 140.
-        /// </summary>
-        public static EntityModel MonsterModel(float reach) => new EntityModel
-        {
-            Skeleton = BodySkeleton(-reach),
-            SizeScales = new[] { 0.85f, 1.0f, 1.15f, 1.4f },
-        };
-
-        /// <summary>A race model (a player or an NPC that looks like one) with a <see cref="BodySkeleton"/> of reach <paramref name="reach"/>.</summary>
-        public static EntityModel CharacterModel(float reach) => new EntityModel { Skeleton = BodySkeleton(-reach), IsCharacter = true };
-
         /// <summary>45 references, the last one (index 44) <paramref name="body"/>, the others on joint 0 with no offset.</summary>
         public static List<JointReference> References(JointReference body)
         {
@@ -57,6 +44,145 @@ namespace Gordian.Core.Tests.Resources
             for (int i = 0; i < Skeleton.BodyReferenceIndex; i++) references.Add(new JointReference(0, Vector3.Zero));
             references.Add(body);
             return references;
+        }
+
+        /// <summary>
+        /// A monster DAT: a <see cref="BodySkeleton"/> of reach <paramref name="reach"/> and an <c>info</c> section with
+        /// <paramref name="scales"/> (<see cref="MonsterScales"/> when null).
+        /// </summary>
+        public static byte[] MonsterDat(float reach, byte[]? scales = null) =>
+            Concat(SkeletonSection(BodySkeleton(-reach)), InfoSection(scales ?? MonsterScales));
+
+        /// <summary>A race base DAT: a <see cref="BodySkeleton"/> of reach <paramref name="reach"/>, no <c>info</c>.</summary>
+        public static byte[] RaceDat(float reach) => SkeletonSection(BodySkeleton(-reach));
+
+        /// <summary>A part model's DAT (#608): no skeleton, an <c>init</c> routine naming <paramref name="baseModelId"/> (op 0x98).</summary>
+        public static byte[] PartDat(uint baseModelId)
+        {
+            var command = MotionRoutineBuilder.Command(0x98, 3, 0, 0);
+            BinaryPrimitives.WriteUInt32LittleEndian(command.AsSpan(8), baseModelId);
+            return Section("init", DatSectionType.EffectRoutine, MotionRoutineBuilder.Routine(0, command));
+        }
+
+        /// <summary>A Section 0x29 holding <paramref name="skeleton"/> as <c>SkeletonDecoder</c> reads it.</summary>
+        public static byte[] SkeletonSection(Skeleton skeleton)
+        {
+            var payload = new List<byte> { 0, 0, (byte)skeleton.Joints.Count, 0 };
+            for (int i = 0; i < skeleton.Joints.Count; i++)
+            {
+                var joint = skeleton.Joints[i];
+                var bytes = new byte[30];
+                bytes[0] = (byte)(joint.Parent < 0 ? i : joint.Parent);
+                WriteFloats(bytes, 2, joint.Rotation.X, joint.Rotation.Y, joint.Rotation.Z, joint.Rotation.W);
+                WriteFloats(bytes, 18, joint.Translation.X, joint.Translation.Y, joint.Translation.Z);
+                payload.AddRange(bytes);
+            }
+            var count = new byte[4];
+            BinaryPrimitives.WriteUInt16LittleEndian(count, (ushort)skeleton.References.Count);
+            payload.AddRange(count);
+            foreach (var reference in skeleton.References)
+            {
+                var bytes = new byte[26];
+                BinaryPrimitives.WriteUInt16LittleEndian(bytes, reference.Index);
+                WriteFloats(bytes, 14, reference.Offset.X, reference.Offset.Y, reference.Offset.Z);
+                payload.AddRange(bytes);
+            }
+            return Section("skel", DatSectionType.Skeleton, payload.ToArray());
+        }
+
+        /// <summary>A Section 0x45 <c>info</c> whose bytes 10-13 are <paramref name="scales"/>.</summary>
+        public static byte[] InfoSection(byte[] scales)
+        {
+            var payload = new byte[16];
+            scales.CopyTo(payload, 10);
+            return Section("info", DatSectionType.Info, payload);
+        }
+
+        /// <summary>One DAT section: the 16-byte header (name, type, size in 16-byte units) and the payload, padded.</summary>
+        public static byte[] Section(string name, DatSectionType type, byte[] payload)
+        {
+            int units = (16 + payload.Length + 15) / 16;
+            var section = new byte[units * 16];
+            Encoding.ASCII.GetBytes(name.PadRight(4)).CopyTo(section, 0);
+            BinaryPrimitives.WriteUInt32LittleEndian(section.AsSpan(4), (uint)type | ((uint)units << 7));
+            payload.CopyTo(section, 16);
+            return section;
+        }
+
+        /// <summary>The sections one after another.</summary>
+        public static byte[] Concat(params byte[][] sections)
+        {
+            var dat = new List<byte>();
+            foreach (var section in sections) dat.AddRange(section);
+            return dat.ToArray();
+        }
+
+        /// <summary>The grap table of a character of <paramref name="race"/>, face 1, no gear.</summary>
+        public static ushort[] Look(CharacterRace race) => new ushort[] { (ushort)(((int)race << 8) | 1), 0, 0, 0, 0, 0, 0, 0, 0 };
+
+        private static void WriteFloats(byte[] bytes, int offset, params float[] values)
+        {
+            for (int i = 0; i < values.Length; i++) BinaryPrimitives.WriteSingleLittleEndian(bytes.AsSpan(offset + (4 * i)), values[i]);
+        }
+    }
+
+    /// <summary>
+    /// An install's model DATs in memory, by monster model id and by race, behind a <see cref="ModelBodyCache"/> (#713).
+    /// Counts each DAT read; <see cref="Gate"/>, when set, holds every read until it is opened.
+    /// </summary>
+    internal sealed class TestModelDats
+    {
+        private readonly Dictionary<int, byte[]> _byFileId = new();
+        private readonly Dictionary<string, byte[]> _byPath = new(StringComparer.Ordinal);
+        private int _reads;
+
+        public TestModelDats()
+        {
+            Bodies = new ModelBodyCache(ReadFile, ReadPath);
+        }
+
+        public ModelBodyCache Bodies { get; }
+
+        /// <summary>DAT reads so far.</summary>
+        public int Reads => Volatile.Read(ref _reads);
+
+        /// <summary>Holds every read until set, when not null.</summary>
+        public ManualResetEventSlim? Gate { get; set; }
+
+        public TestModelDats Monster(uint modelId, byte[] dat)
+        {
+            _byFileId[CharacterEquipmentResolver.GetMonsterFileId(modelId)] = dat;
+            return this;
+        }
+
+        public TestModelDats Race(CharacterRace race, float reach)
+        {
+            _byPath[CharacterEquipmentResolver.GetBaseSkeletonPath(race)] = EntityModelTestData.RaceDat(reach);
+            return this;
+        }
+
+        /// <summary>Asks for each entity's body and waits until every read has finished, as a few ticks would.</summary>
+        public void ReadBodiesOf(params WorldEntity[] entities)
+        {
+            foreach (var entity in entities) Bodies.TryGet(entity, out _);
+            Bodies.WhenReadsDone().Wait();
+            // A missing monster file falls back to the race look: its read starts on the next ask.
+            foreach (var entity in entities) Bodies.TryGet(entity, out _);
+            Bodies.WhenReadsDone().Wait();
+        }
+
+        private byte[]? ReadFile(int fileId)
+        {
+            Gate?.Wait();
+            Interlocked.Increment(ref _reads);
+            return _byFileId.TryGetValue(fileId, out var dat) ? dat : null;
+        }
+
+        private byte[]? ReadPath(string path)
+        {
+            Gate?.Wait();
+            Interlocked.Increment(ref _reads);
+            return _byPath.TryGetValue(path, out var dat) ? dat : null;
         }
     }
 }

@@ -179,6 +179,7 @@ namespace Gordian.Core.Resources
             _characterModels.Clear();
             _monsterModels.Clear();
             _characterBuilder = null;
+            ModelBodies.Clear();
         }
 
         private CachedEntityModel CharacterEntry(CharacterLookKey look)

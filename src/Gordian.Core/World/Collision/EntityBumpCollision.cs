@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using Gordian.Core.Diagnostics;
+using Gordian.Core.Resources;
 using Gordian.Core.Resources.Models;
 
 namespace Gordian.Core.World.Collision
@@ -35,10 +36,10 @@ namespace Gordian.Core.World.Collision
         public const float BodyReachShare = 0.8f;
 
         /// <summary>
-        /// Body radius (yalms, before the build scale) of a character drawn from a race model whose model is not built yet: a
-        /// Hume's, whose skeleton reference 44 lies 0.4 from the origin, as Elvaan's and Mithra's do (#470). Tarutaru (reach
-        /// 0.3) and Galka (reach 0.8) take their own once the model is built. PROVISIONAL: a Hume's radius stands in for every
-        /// race until then.
+        /// Body radius (yalms, before the build scale) of a character drawn from a race model whose body is not read yet
+        /// (<see cref="ModelBodyCache"/>): a Hume's, whose skeleton reference 44 lies 0.4 from the origin, as Elvaan's and
+        /// Mithra's do (#470). Tarutaru (reach 0.3) and Galka (reach 0.8) take their own once it is read. PROVISIONAL: a Hume's
+        /// radius stands in for every race until then.
         /// </summary>
         public const float UnloadedCharacterRadius = BodyReachShare * 0.4f;
 
@@ -80,38 +81,39 @@ namespace Gordian.Core.World.Collision
         /// <summary>
         /// How far (yalms) around the player's next position to look for characters it could walk into, past the largest
         /// contact distance: the largest radius of any monster-table model is 6.751 (Behemoth 404, 405 and 2866 at scale
-        /// 1.4; a read of every retail monster file, 2026-11-28, #470), plus a large Galka's 0.68. The renderer also
-        /// requests the models of characters this close while they are off screen.
+        /// 1.4; a read of every retail monster file, 2026-11-28, #470), plus a large Galka's 0.68.
         /// </summary>
         public const float SearchRadius = 12.0f;
 
         /// <summary>
         /// Body radius of a character in yalms (#470): <see cref="BodyReachShare"/> times its model's
-        /// <see cref="Skeleton.BodyReach"/> times the scale it is drawn at (<see cref="EntityDrawScale"/>). Until the model
-        /// is built it falls back to <see cref="UnloadedModelRadius"/> for a fixed model and <see cref="UnloadedCharacterRadius"/>
-        /// for a race model.
+        /// <see cref="Skeleton.BodyReach"/> times the scale it is drawn at (<see cref="EntityDrawScale"/>). The reach and scale
+        /// come from <paramref name="bodies"/> (#713, the session's <see cref="WorldState.ModelBodies"/>), never from a drawn
+        /// model, so a session with no viewport stops where a drawn one does. Until the body is read (or without
+        /// <paramref name="bodies"/>) it falls back to <see cref="UnloadedModelRadius"/> for a fixed model and
+        /// <see cref="UnloadedCharacterRadius"/> for a race model.
         /// <para>
         /// PROVISIONAL: which scale a character's build picks. The race DATs carry <c>info</c> bytes of their own (Hume
         /// 95 / 100 / 105, Tarutaru 82 / 87 / 92, Mithra 89 / 93 / 97, Galka 92 / 96 / 100), and a Galka NPC's first stops fit its
         /// middle byte (#470), but GordianXI does not read them yet and draws players at <see cref="PlayerSizeScale"/>.
         /// </para>
         /// </summary>
-        public static float RadiusOf(WorldEntity entity)
+        public static float RadiusOf(WorldEntity entity, ModelBodyCache? bodies)
         {
             ArgumentNullException.ThrowIfNull(entity);
-            return Measure(entity).Radius;
+            return Measure(entity, bodies).Radius;
         }
 
         /// <summary>
         /// The body radius of <paramref name="entity"/> and where it came from: its model's reach, the size-class fallback
         /// or a Hume's (the contact log names it, so a wrong stop in game tells a fallback from a wrong rule).
         /// </summary>
-        private static (float Radius, string Source) Measure(WorldEntity entity)
+        private static (float Radius, string Source) Measure(WorldEntity entity, ModelBodyCache? bodies)
         {
-            var model = entity.DrawnModel;
-            bool fixedModel = model != null ? !model.IsCharacter : entity.Appearance.ModelId > 0;
-            float scale = EntityDrawScale.Of(entity, model);
-            if (model?.Skeleton?.BodyReach is float reach) return (RadiusOf(reach, scale), "reach");
+            ModelBody? body = bodies != null && bodies.TryGet(entity, out var read) ? read : null;
+            bool fixedModel = body is { } known ? !known.IsCharacter : entity.Appearance.ModelId > 0;
+            float scale = EntityDrawScale.Of(entity, body);
+            if (body?.Reach is float reach) return (RadiusOf(reach, scale), "reach");
             return fixedModel ? (UnloadedModelRadius(entity.GraphSize), "size class") : (UnloadedCharacterRadius * scale, "Hume");
         }
 
@@ -122,7 +124,7 @@ namespace Gordian.Core.World.Collision
         public static float RadiusOf(float bodyReach, float sizeScale) => BodyReachShare * bodyReach * sizeScale;
 
         /// <summary>
-        /// Body radius of a fixed-model character whose model is not built yet, or whose skeleton has no reference 44, by its
+        /// Body radius of a fixed-model character whose body is not read yet, or whose skeleton has no reference 44, by its
         /// size class (0 small, 1 medium, 2 and up large). PROVISIONAL: the size-class estimates of #16.
         /// </summary>
         public static float UnloadedModelRadius(byte graphSize) => graphSize switch
@@ -150,8 +152,8 @@ namespace Gordian.Core.World.Collision
             {
                 _pressingId = blocker.ServerId;
                 _pressSeconds = 0.0f;
-                var (theirs, theirSource) = Measure(blocker);
-                var (own, ownSource) = Measure(self);
+                var (theirs, theirSource) = Measure(blocker, world.ModelBodies);
+                var (own, ownSource) = Measure(self, world.ModelBodies);
                 GordianLog.Debug(LogCategories.Collision,
                     $"Bump: stopped by 0x{blocker.ServerId:X8} at {DistanceXZ(from, blocker.Position):F3} (its radius {theirs:F3} by {theirSource}, own {own:F3} by {ownSource}).");
             }
@@ -200,14 +202,15 @@ namespace Gordian.Core.World.Collision
         {
             WorldEntity? nearest = null;
             float nearestDistance = float.MaxValue;
-            float ownRadius = RadiusOf(self);
+            var bodies = world.ModelBodies;
+            float ownRadius = RadiusOf(self, bodies);
             foreach (var other in world.GetEntitiesInRadius(to, SearchRadius))
             {
                 if (!Blocks(other, self) || _passedThrough.ContainsKey(other.ServerId)) continue;
                 var position = other.Position;
                 if (MathF.Abs(position.Y - from.Y) > MaxHeightDifference) continue;
 
-                float contact = ownRadius + RadiusOf(other);
+                float contact = ownRadius + RadiusOf(other, bodies);
                 float before = DistanceXZ(from, position);
                 float after = DistanceXZ(to, position);
                 if (before < contact || after >= contact) continue; // already inside, or not reaching it
@@ -235,14 +238,6 @@ namespace Gordian.Core.World.Collision
             if (other.Type is not (EntityType.Player or EntityType.Npc or EntityType.Monster or EntityType.Pet or EntityType.Trust)) return false;
             return !(other.Type == EntityType.Monster && other.Hpp == 0); // defeated monsters
         }
-
-        /// <summary>
-        /// Whether a character at <paramref name="position"/> is within <see cref="SearchRadius"/> of the player at
-        /// <paramref name="player"/> across the ground, whatever the height: close enough to be walked into. The renderer
-        /// requests the models of such characters while it culls them, since <see cref="RadiusOf(WorldEntity)"/> reads the
-        /// bound model (#470). Either space works (world, or display with X and Y negated).
-        /// </summary>
-        public static bool IsWithinSearchRadius(Vector3 position, Vector3 player) => DistanceXZ(position, player) <= SearchRadius;
 
         private static float DistanceXZ(Vector3 a, Vector3 b)
         {

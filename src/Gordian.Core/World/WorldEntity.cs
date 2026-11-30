@@ -859,13 +859,6 @@ namespace Gordian.Core.World
         /// </summary>
         internal Gordian.Core.Resources.EntityModelBinding? ModelBinding { get; set; }
 
-        /// <summary>
-        /// The model the entity is drawn with (<see cref="ModelBinding"/>) when it is built and still cached; null before
-        /// the renderer first asks for it, while its first build runs, or once the cache drops it. Never builds or waits, so
-        /// the bump between characters (#470, <see cref="Collision.EntityBumpCollision"/>) can read it every tick.
-        /// </summary>
-        internal Gordian.Core.Resources.Models.EntityModel? DrawnModel =>
-            ModelBinding?.Entry is { IsReady: true, IsReleased: false } entry ? entry.Model : null;
         public EntityAnimationState Animation { get; } = new EntityAnimationState();
 
         /// <summary>What the player rides (#87; S2C 0x00D, or 0x037 for the local player); <see cref="MountAppearance.None"/> on foot.</summary>

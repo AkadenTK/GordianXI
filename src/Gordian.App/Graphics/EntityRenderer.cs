@@ -621,7 +621,7 @@ namespace Gordian.App.Graphics
                         isLocalPlayer: entity.ServerId == localPlayerServerId)
                     : MountFrame.None;
                 bool mounted = mountFrame.Mount.IsMounted;
-                var sizeScale = Matrix4x4.CreateScale(EntityDrawScale.Of(entity, null));
+                var sizeScale = Matrix4x4.CreateScale(EntityDrawScale.Of(entity, (EntityModel?)null));
 
                 // Actor effects follow the entity even while its body is off screen; the pose is the last one drawn.
                 _actorAnchors.TryGetValue(entity.ServerId, out var previousAnchor);
@@ -633,12 +633,6 @@ namespace Gordian.App.Graphics
                 if (eventPose == null && !frustum.IntersectsBox(minBox, maxBox))
                 {
                     culled++;
-                    // The bump reads the model the renderer bound (#470, WorldEntity.DrawnModel), so a character the player could
-                    // walk into gets its model off screen too: requested without waiting, as for any other entity.
-                    if (resourceManager != null && localPlayerDisplayPos is { } self && EntityBumpCollision.IsWithinSearchRadius(pos, self))
-                    {
-                        resourceManager.RequestEntityModel(entity, out _);
-                    }
                     continue;
                 }
 

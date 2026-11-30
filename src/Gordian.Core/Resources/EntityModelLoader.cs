@@ -1131,6 +1131,65 @@ namespace Gordian.Core.Resources
         /// </summary>
         public static EntityModel? LoadMonsterModel(uint modelId, Func<int, byte[]?> datByFileId)
         {
+            if (ReadMonsterDats(modelId, datByFileId) is not { } dats) return null;
+            var (primary, primaryFile, parts) = dats;
+
+            if (parts.Count > 0)
+            {
+                GordianLog.Debug(LogCategories.Res, $"Monster_{modelId}: built on {DecodedTexture.FileLabel(primaryFile)} with {parts.Count} part DAT(s) (#608).");
+                return AssembleModel(primary, parts.ConvertAll(p => (ReadOnlyMemory<byte>)p.Dat), $"Monster_{modelId}",
+                    gearOcclusion: new GearOcclusion(), primarySource: DecodedTexture.FileLabel(primaryFile),
+                    extraSources: parts.ConvertAll(p => (string?)DecodedTexture.FileLabel(p.FileId)));
+            }
+
+            return AssembleModel(primary, null, $"Monster_{modelId}", gearOcclusion: new GearOcclusion(), primarySource: DecodedTexture.FileLabel(primaryFile));
+        }
+
+        /// <summary>
+        /// The body of a monster-table model (#713): its skeleton's reference 44 reach and its <c>info</c> scales, read from
+        /// the DATs <see cref="LoadMonsterModel"/> builds it from (the base a part model names, #608) without decoding meshes,
+        /// textures or motions. The skeleton and scales come from the same DATs the built model takes them from. Null when
+        /// the model's file is missing.
+        /// </summary>
+        internal static ModelBody? ReadMonsterBody(uint modelId, Func<int, byte[]?> datByFileId)
+        {
+            if (ReadMonsterDats(modelId, datByFileId) is not { } dats) return null;
+            var skeleton = ReadSkeleton(dats.Primary);
+            for (int i = 0; skeleton == null && i < dats.Parts.Count; i++) skeleton = ReadSkeleton(dats.Parts[i].Dat);
+            return new ModelBody(skeleton?.BodyReach, ReadSizeScales(dats.Primary), IsCharacter: false);
+        }
+
+        /// <summary>
+        /// The body of a race model (#713): the reach of the race's base skeleton (<see cref="CharacterEquipmentResolver.GetBaseSkeletonPath"/>),
+        /// the skeleton every look of that race is built on. No scales: a race model is drawn at its build scale. Null when
+        /// the race has no base DAT or it is missing.
+        /// </summary>
+        internal static ModelBody? ReadRaceBody(CharacterRace race, Func<string, byte[]?> datByPath)
+        {
+            string path = CharacterEquipmentResolver.GetBaseSkeletonPath(race);
+            if (string.IsNullOrEmpty(path) || datByPath(path) is not { Length: > 0 } dat) return null;
+            return new ModelBody(ReadSkeleton(dat)?.BodyReach, null, IsCharacter: true);
+        }
+
+        /// <summary>The skeleton of a DAT's first Skeleton section (0x29), decoding nothing else; null without one.</summary>
+        internal static Skeleton? ReadSkeleton(ReadOnlySpan<byte> dat)
+        {
+            var headers = DatSectionWalker.ReadHeaders(dat);
+            foreach (var h in headers)
+            {
+                if (h.TypeCode != DatSectionType.Skeleton || h.DataOffset + h.DataSizeBytes > dat.Length) continue;
+                return SkeletonDecoder.DecodeSkeleton(dat.Slice(h.DataOffset, h.DataSizeBytes));
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// The DATs a monster-table model is built from: its own file, or for a part model (#608) the base it names
+        /// (<see cref="FindBaseModel"/>, followed up to <see cref="MaxBaseModelDepth"/> times) as the primary and the part DATs
+        /// after it, base first. Null for model 0 or a missing file.
+        /// </summary>
+        private static (byte[] Primary, int PrimaryFile, List<(byte[] Dat, int FileId)> Parts)? ReadMonsterDats(uint modelId, Func<int, byte[]?> datByFileId)
+        {
             if (modelId == 0) return null;
 
             int fileId = CharacterEquipmentResolver.GetMonsterFileId(modelId);
@@ -1153,16 +1212,7 @@ namespace Gordian.Core.Resources
                 primary = baseDat;
                 primaryFile = baseFile;
             }
-
-            if (parts.Count > 0)
-            {
-                GordianLog.Debug(LogCategories.Res, $"Monster_{modelId}: built on {DecodedTexture.FileLabel(primaryFile)} with {parts.Count} part DAT(s) (#608).");
-                return AssembleModel(primary, parts.ConvertAll(p => (ReadOnlyMemory<byte>)p.Dat), $"Monster_{modelId}",
-                    gearOcclusion: new GearOcclusion(), primarySource: DecodedTexture.FileLabel(primaryFile),
-                    extraSources: parts.ConvertAll(p => (string?)DecodedTexture.FileLabel(p.FileId)));
-            }
-
-            return AssembleModel(dat, null, $"Monster_{modelId}", gearOcclusion: new GearOcclusion(), primarySource: DecodedTexture.FileLabel(fileId));
+            return (primary, primaryFile, parts);
         }
 
         /// <summary>How many base models a part model may chain through (<see cref="FindBaseModel"/>).</summary>

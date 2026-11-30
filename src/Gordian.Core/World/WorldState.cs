@@ -76,6 +76,13 @@ namespace Gordian.Core.World
             }
         }
 
+        /// <summary>
+        /// Where the bump between characters (<see cref="Collision.EntityBumpCollision"/>) finds the body of each character's
+        /// model (#713): the install's <see cref="Resources.ModelBodyCache"/>, set by the App for every session, displayed or
+        /// not. Null without game resources, in which case every character takes the bump's fallback radius.
+        /// </summary>
+        public Resources.ModelBodyCache? ModelBodies { get; set; }
+
         /// <summary>The zone's own collision mesh, without building interiors.</summary>
         public Collision.ZoneCollisionMesh? ZoneCollision => _collision;
 
