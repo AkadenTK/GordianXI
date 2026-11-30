@@ -286,7 +286,7 @@ namespace Gordian.Engine.Tests.Network
             foreach (bool eases in new[] { false, true })
             {
                 var entity = new WorldEntity(1, 1, EntityType.Npc) { EasesHeading = eases, Direction = 64 };
-                entity.InterpolatePosition(1f / 60f);
+                entity.InterpolatePosition(1f / 60f, WorldEntity.ClockSeconds);
                 Assert.True(entity.RenderHeadingRadians > 0f && entity.RenderHeadingRadians < entity.HeadingRadians);
             }
         }

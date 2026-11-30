@@ -28,12 +28,21 @@ namespace Gordian.Core.Resources
         private readonly ConcurrentDictionary<uint, Lazy<Task<ModelBody?>>> _monsters = new();
         private readonly ConcurrentDictionary<CharacterRace, Lazy<Task<ModelBody?>>> _races = new();
 
+        // The reads a first ask starts, made once so a lookup of a body already asked for allocates nothing (the tick asks for
+        // every character near the player); the Lazy starts only the stored entry's read.
+        private readonly Func<uint, Lazy<Task<ModelBody?>>> _monsterRead;
+        private readonly Func<CharacterRace, Lazy<Task<ModelBody?>>> _raceRead;
+
         /// <param name="datByFileId">Reads a DAT by file id (monster-table models).</param>
         /// <param name="datByPath">Reads a DAT by its relative path (race base skeletons).</param>
         public ModelBodyCache(Func<int, byte[]?> datByFileId, Func<string, byte[]?> datByPath)
         {
             _datByFileId = datByFileId ?? throw new ArgumentNullException(nameof(datByFileId));
             _datByPath = datByPath ?? throw new ArgumentNullException(nameof(datByPath));
+            _monsterRead = id => new Lazy<Task<ModelBody?>>(() =>
+                Task.Run(() => ReadOrLog($"Monster_{id}", () => EntityModelLoader.ReadMonsterBody(id, _datByFileId))));
+            _raceRead = race => new Lazy<Task<ModelBody?>>(() =>
+                Task.Run(() => ReadOrLog($"{race}_Base", () => EntityModelLoader.ReadRaceBody(race, _datByPath))));
         }
 
         /// <summary>
@@ -84,19 +93,10 @@ namespace Gordian.Core.Resources
         }
 
         private Task<ModelBody?> Read(ConcurrentDictionary<uint, Lazy<Task<ModelBody?>>> reads, uint modelId) =>
-            Read(reads, modelId, static (cache, id) => ReadOrLog($"Monster_{id}", () => EntityModelLoader.ReadMonsterBody(id, cache._datByFileId)));
+            reads.GetOrAdd(modelId, _monsterRead).Value;
 
         private Task<ModelBody?> Read(ConcurrentDictionary<CharacterRace, Lazy<Task<ModelBody?>>> reads, CharacterRace race) =>
-            Read(reads, race, static (cache, r) => ReadOrLog($"{r}_Base", () => EntityModelLoader.ReadRaceBody(r, cache._datByPath)));
-
-        /// <summary>
-        /// The read of <paramref name="key"/>'s body, started on a worker by the first ask. The factory is static and takes its
-        /// state as an argument, so the lookup of one already asked for allocates nothing (the tick asks for every character
-        /// near the player); the <see cref="Lazy{T}"/> starts only the stored entry's read.
-        /// </summary>
-        private Task<ModelBody?> Read<TKey>(ConcurrentDictionary<TKey, Lazy<Task<ModelBody?>>> reads, TKey key, Func<ModelBodyCache, TKey, ModelBody?> read)
-            where TKey : notnull =>
-            reads.GetOrAdd(key, static (k, state) => new Lazy<Task<ModelBody?>>(() => Task.Run(() => state.Read(state.Cache, k))), (Cache: this, Read: read)).Value;
+            reads.GetOrAdd(race, _raceRead).Value;
 
         /// <summary>Runs <paramref name="read"/>; a DAT that fails to decode counts as no model, as a failed build does.</summary>
         private static ModelBody? ReadOrLog(string label, Func<ModelBody?> read)

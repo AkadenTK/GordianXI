@@ -112,8 +112,9 @@ namespace Gordian.Core.World
         }
 
         /// <summary>
-        /// Set by the network thread to request that the next render tick jump straight to <see cref="TargetPosition"/>
-        /// (a discontinuity such as a warp), keeping all <see cref="Position"/> writes on the render thread.
+        /// Set by the network thread to request that the next motion playback (<see cref="AdvanceMotionTo"/>, by the session
+        /// tick or a viewport) jump straight to <see cref="TargetPosition"/> (a discontinuity such as a warp), so the network
+        /// thread itself never moves <see cref="Position"/> of a character being played back.
         /// </summary>
         public volatile bool SnapToTargetPending;
 
@@ -226,8 +227,8 @@ namespace Gordian.Core.World
         public const double MoveClockDriftAllowance = 0.05;
 
         /// <summary>
-        /// Monotonic clock (seconds) shared by the network thread when timestamping position samples and the render thread
-        /// when playing them back.
+        /// Monotonic clock (seconds) shared by the network thread when timestamping position samples and the motion playback
+        /// (<see cref="AdvanceMotionTo"/>).
         /// </summary>
         public static double ClockSeconds => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
 
@@ -314,7 +315,7 @@ namespace Gordian.Core.World
         /// NPCs carry no counter and are timestamped on arrival; a move from rest is anchored one update interval earlier,
         /// since the server moved them for a tick before reporting it.
         /// </para>
-        /// The render thread plays the timeline back <see cref="PlaybackDelaySeconds"/> behind real time, which adapts to how
+        /// The playback (<see cref="AdvanceMotionTo"/>) runs the timeline <see cref="PlaybackDelaySeconds"/> behind real time, which adapts to how
         /// stale the newest sample can get before the next one arrives.
         /// </summary>
         public void AddServerSample(Vector3 newPos, bool isMoving, ushort movTime, byte direction, double now)
@@ -323,8 +324,7 @@ namespace Gordian.Core.World
             {
                 double renderTime = now - _playbackDelay;
 
-                // Samples already played are dropped here too: an entity of a session not on screen is not played back,
-                // and its timeline would otherwise grow for as long as it keeps moving.
+                // Samples already played are dropped here too, so the timeline never grows between plays.
                 while (_samples.Count > 2 && _samples[1].Time <= renderTime)
                 {
                     _samples.RemoveAt(0);
@@ -337,7 +337,7 @@ namespace Gordian.Core.World
                 float nominal = MovementSpeedYalms;
 
                 // The gap since the previous update of a move is the server's cadence; a gap past the stop timeout means the
-                // entity stopped in between (the render thread may not have noticed: a session not on screen is not played).
+                // entity stopped in between (playback may not have noticed yet).
                 double sinceLast = now - _lastArrival;
                 if (_lastSampleMoving && isMoving && sinceLast <= MaxLearnedIntervalSeconds)
                 {
@@ -547,13 +547,15 @@ namespace Gordian.Core.World
             _groundSpeed = _groundSpeed > 0f ? _groundSpeed + (0.3f * (observed - _groundSpeed)) : observed;
         }
 
-        /// <summary>
-        /// Advances the render position using the shared <see cref="ClockSeconds"/>.
-        /// </summary>
-        public void InterpolatePosition(float deltaSeconds) => InterpolatePosition(deltaSeconds, ClockSeconds);
-
         // When AdvanceMotionTo last played the motion back (ClockSeconds); NaN before the first time.
         private double _motionAdvancedAt = double.NaN;
+
+        /// <summary>
+        /// The longest step one <see cref="AdvanceMotionTo"/> plays (seconds), as the App's input loop caps its own: after a
+        /// pause in playback (an event that placed the entity, a stall) the delay and heading ease on from where they were
+        /// instead of taking the whole pause in one step. The timeline itself plays at real time whatever the step.
+        /// </summary>
+        public const float MaxMotionStepSeconds = 0.1f;
 
         /// <summary>
         /// Plays the motion back to <paramref name="now"/> from where it was last played (#713), by the time gone since then.
@@ -569,12 +571,12 @@ namespace Gordian.Core.World
                 double last = _motionAdvancedAt;
                 if (now <= last) return;
                 _motionAdvancedAt = now;
-                InterpolatePosition(double.IsNaN(last) ? 0f : (float)(now - last), now);
+                InterpolatePosition(double.IsNaN(last) ? 0f : (float)Math.Min(now - last, MaxMotionStepSeconds), now);
             }
         }
 
         /// <summary>
-        /// Places the entity at a server-set position (WPOS), discarding any motion in flight: the render thread jumps
+        /// Places the entity at a server-set position (WPOS), discarding any motion in flight: the next playback jumps
         /// there on its next tick instead of walking over.
         /// </summary>
         public void Warp(Vector3 position, byte direction, double now)

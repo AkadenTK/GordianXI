@@ -76,6 +76,34 @@ namespace Gordian.Core.Tests.World
             Assert.Equal(5f, npc.Position.X, 1);
         }
 
+        /// <summary>
+        /// A character on the server-sample timeline (an NPC walking 1 yalm per 0.4 s update) plays back the same whether the
+        /// tick alone plays it or a 144 Hz viewport plays it too: same place, same playback delay.
+        /// </summary>
+        [Fact]
+        public void ATimelineCharacter_PlaysTheSame_WithOrWithoutAViewportToo()
+        {
+            WorldEntity Walker()
+            {
+                var npc = new WorldEntity(300, 300, EntityType.Npc) { Position = Start, IsSpawned = true, Speed = 40 };
+                for (int i = 0; i <= 10; i++) npc.AddServerSample(new Vector3(i, 0f, 0f), isMoving: true, movTime: 0, direction: 0, Now + (0.4 * i));
+                return npc;
+            }
+            var tickOnly = Walker();
+            var both = Walker();
+
+            for (int frame = 0; frame <= 144 * 3; frame++)
+            {
+                double now = Now + (frame / 144.0);
+                if (frame % 12 == 0) { tickOnly.AdvanceMotionTo(now); both.AdvanceMotionTo(now); }
+                both.AdvanceMotionTo(now + (1.0 / 288.0));
+            }
+
+            Assert.Equal(tickOnly.PlaybackDelaySeconds, both.PlaybackDelaySeconds, 2);
+            Assert.InRange(both.Position.X - tickOnly.Position.X, -0.05f, 0.05f);
+            Assert.True(tickOnly.Position.X > 2f); // it walked
+        }
+
         [Fact]
         public void ARemovedCharacter_IsNotReAddedToTheGrid()
         {

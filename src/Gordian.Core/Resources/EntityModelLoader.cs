@@ -1167,7 +1167,12 @@ namespace Gordian.Core.Resources
         internal static ModelBody? ReadRaceBody(CharacterRace race, Func<string, byte[]?> datByPath)
         {
             string path = CharacterEquipmentResolver.GetBaseSkeletonPath(race);
-            if (string.IsNullOrEmpty(path) || datByPath(path) is not { Length: > 0 } dat) return null;
+            if (string.IsNullOrEmpty(path)) return null;
+            if (datByPath(path) is not { Length: > 0 } dat)
+            {
+                GordianLog.Warn(LogCategories.Res, $"Could not load base skeleton DAT for {race} at '{path}': its characters bump at a Hume's radius.");
+                return null;
+            }
             return new ModelBody(ReadSkeleton(dat, path)?.BodyReach, null, IsCharacter: true);
         }
 
