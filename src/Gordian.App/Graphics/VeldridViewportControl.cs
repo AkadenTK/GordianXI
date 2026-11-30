@@ -1336,6 +1336,8 @@ namespace Gordian.App.Graphics
                                 present: false,
                                 targetFramebuffer: _deviceManager.Framebuffer);
 
+                            // This frame played back the drawn world's remote motion (EntityRenderer), so its session's tick leaves it (#713).
+                            WorldState?.NoteViewportMotion(WorldEntity.ClockSeconds);
                             EndPerformancePass(ViewportPass.Scene);
                             _screenshot.CaptureIfDue(_deviceManager.Device!, _deviceManager.Framebuffer!, uiDrawn: false);
 

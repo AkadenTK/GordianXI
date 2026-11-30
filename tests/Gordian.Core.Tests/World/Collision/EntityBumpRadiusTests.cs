@@ -166,5 +166,36 @@ namespace Gordian.Core.Tests.World.Collision
             Assert.InRange(10f - position.X, contact, contact + Step);
             Assert.InRange(contact, 4.80f, 4.84f); // retail's first stop 4.834
         }
+
+        /// <summary>
+        /// A monster the server warps next to the player (LandSandBoat <c>setPos</c>, 2026-11-29) blocks once the session tick
+        /// has played the warp back (#713): before, nothing moved it without a viewport, and the grid kept it in its old cell.
+        /// </summary>
+        [Fact]
+        public void WalkingIn_ToAMonsterThatWarped_WithNoRenderer_Stops()
+        {
+            var dats = new TestModelDats().Monster(400, EntityModelTestData.MonsterDat(4.2f)).Race(CharacterRace.HumeMale, 0.4f);
+            var world = new WorldState { ModelBodies = dats.Bodies };
+            var self = new PlayerEntity(1, 1) { GraphSize = 2, IsSpawned = true, Appearance = { GrapIdTable = EntityModelTestData.Look(CharacterRace.HumeMale) } };
+            world.UpsertEntity(self);
+            var adamantoise = new WorldEntity(100, 100, EntityType.Monster)
+            {
+                GraphSize = 1, Appearance = { ModelId = 400 }, Position = new Vector3(-40f, 0, 0), IsSpawned = true, Hpp = 100,
+            };
+            world.UpsertEntity(adamantoise);
+            dats.ReadBodiesOf(self, adamantoise);
+            adamantoise.TargetPosition = new Vector3(10f, 0, 0);
+            adamantoise.SnapToTargetPending = true;
+
+            world.AdvanceRemoteMotion(self.ServerId, 1f / 60f, 1000.0);
+            var bump = new EntityBumpCollision();
+            var position = Vector3.Zero;
+            while (bump.TryMove(world, self, position, position + new Vector3(0.034f, 0, 0), 1.0f / 60.0f) && position.X < 10f)
+            {
+                position += new Vector3(0.034f, 0, 0);
+                self.Position = position;
+            }
+            Assert.InRange(10f - position.X, 3.69f, 3.73f); // retail's first stop against the Adamantoise: 3.700-3.718
+        }
     }
 }

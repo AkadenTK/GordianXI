@@ -662,6 +662,46 @@ namespace Gordian.Core.World
         public IEnumerable<WorldEntity> Entities => GetAllEntities();
 
         /// <summary>
+        /// How long (seconds) after a viewport last played back this world's remote motion (<see cref="NoteViewportMotion"/>)
+        /// the session's own tick plays it back instead (<see cref="AdvanceRemoteMotion"/>, #713): a little over the slowest
+        /// frame a viewport draws at, one a second (a background window or picture-in-picture thumbnail set to 1 FPS).
+        /// </summary>
+        public const double ViewportMotionTimeoutSeconds = 1.5;
+
+        // When a viewport last played back this world's remote motion (WorldEntity.ClockSeconds).
+        private double _viewportMotionAt = double.NegativeInfinity;
+
+        /// <summary>
+        /// Records that a viewport has just played back this world's remote motion (<see cref="WorldEntity.InterpolatePosition(float, double)"/>
+        /// on every remote character, once a frame, which keeps the drawing smooth at any frame rate), so
+        /// <see cref="AdvanceRemoteMotion"/> leaves it to the viewport.
+        /// </summary>
+        public void NoteViewportMotion(double now) => System.Threading.Volatile.Write(ref _viewportMotionAt, now);
+
+        /// <summary>
+        /// The session tick's part in remote motion (#713). While no viewport plays this world back (none shows it, or none has
+        /// for <see cref="ViewportMotionTimeoutSeconds"/>), it plays back every spawned remote character's motion to
+        /// <paramref name="now"/>, as the viewport would, except the local player (the session moves it) and characters a
+        /// running event places. Either way it then puts every character in the spatial grid cell of the position it is at,
+        /// which the motion playback moves without telling the grid. Without it, a session with no viewport saw every character
+        /// where it first started moving, and the grid kept a character that warped or walked into another cell in its old
+        /// one, so <see cref="GetEntitiesInRadius"/> and the bump between characters missed it (a monster moved with
+        /// LandSandBoat's <c>setPos</c> never blocked, 2026-11-29).
+        /// </summary>
+        public void AdvanceRemoteMotion(uint localPlayerServerId, float deltaSeconds, double now)
+        {
+            bool viewportPlays = now - System.Threading.Volatile.Read(ref _viewportMotionAt) < ViewportMotionTimeoutSeconds;
+            foreach (var entity in GetAllEntities())
+            {
+                if (!viewportPlays && entity.IsSpawned && entity.ServerId != localPlayerServerId && entity.EventPose == null)
+                {
+                    entity.InterpolatePosition(deltaSeconds, now);
+                }
+                _grid.InsertOrUpdate(entity);
+            }
+        }
+
+        /// <summary>
         /// Retrieves all entities within a 3D radius.
         /// </summary>
         public List<WorldEntity> GetEntitiesInRadius(Vector3 center, float radius)
