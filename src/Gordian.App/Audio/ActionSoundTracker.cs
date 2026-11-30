@@ -129,7 +129,7 @@ namespace Gordian.App.Audio
             }
             bool attack = cues == null && request is { Motion: ActionMotion.Swing or ActionMotion.Counter };
             return new ActorSoundState(entity.ServerId, entity.Position, a.Model, routine, a.ActionSerial, a.ActionTicks,
-                a.ReactionSerial, a.LastReaction, a.Current == AnimationCategory.Death, attack, attack && request!.SubKind == 1, cues);
+                a.ReactionSerial, a.LastReaction, a.Current == AnimationCategory.Death, attack, attack && a.IsOffHandAttack, cues);
         }
 
         /// <summary>

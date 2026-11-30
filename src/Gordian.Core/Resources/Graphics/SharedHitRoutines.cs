@@ -64,6 +64,11 @@ namespace Gordian.Core.Resources.Graphics
         /// <summary>What one hit's routines reach: its sounds and its effect routines.</summary>
         private sealed record Reached(IReadOnlyList<int> Sounds, IReadOnlyList<SharedHitEffect> Effects);
 
+        private static readonly Reached Nothing = new(Array.Empty<int>(), Array.Empty<SharedHitEffect>());
+
+        /// <summary>One routine's walk: the registers, what it collects into, its link depth and which actor it runs on.</summary>
+        private readonly record struct Walk(Func<int, int> Registers, List<int> Sounds, List<SharedHitEffect>? Effects, int Depth, bool OnTarget);
+
         private readonly Dictionary<string, Command[]> _routines;
         private readonly Func<string, int> _sound;
         private readonly Func<string, int> _generatorSound;
@@ -189,8 +194,6 @@ namespace Gordian.Core.Resources.Graphics
             return reached;
         }
 
-        private static readonly Reached Nothing = new(Array.Empty<int>(), Array.Empty<SharedHitEffect>());
-
         /// <summary>
         /// Runs routine <paramref name="name"/> with the given registers, collecting the sounds it reaches and, when
         /// <paramref name="effects"/> is not null, the effect routines it starts (<see cref="HitEffects"/>).
@@ -202,9 +205,6 @@ namespace Gordian.Core.Resources.Graphics
             int i = 0;
             Block(commands, ref i, new Walk(registers, sounds, effects, depth, onTarget), stack, execute: true, topLevel: true);
         }
-
-        /// <summary>One routine's walk: the registers, what it collects into, its link depth and which actor it runs on.</summary>
-        private readonly record struct Walk(Func<int, int> Registers, List<int> Sounds, List<SharedHitEffect>? Effects, int Depth, bool OnTarget);
 
         /// <summary>
         /// Follows a link into <paramref name="name"/> (on the other actor when <paramref name="onTarget"/> differs from the

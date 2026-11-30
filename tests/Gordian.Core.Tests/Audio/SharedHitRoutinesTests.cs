@@ -6,6 +6,7 @@ using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources;
 using Gordian.Core.Resources.Graphics;
 using Xunit;
+using static Gordian.Tests.Shared.SharedHitRoutineBuilder;
 
 namespace Gordian.Core.Tests.Audio
 {
@@ -17,30 +18,6 @@ namespace Gordian.Core.Tests.Audio
 
         public SharedHitRoutinesTests(ITestOutputHelper output) => _output = output;
 
-        private static byte[] Command(byte op, params byte[] body)
-        {
-            int size = 8 + body.Length;
-            var bytes = new byte[size];
-            bytes[0] = op;
-            bytes[1] = (byte)(size / 4);
-            body.CopyTo(bytes, 8);
-            return bytes;
-        }
-
-        private static byte[] Name(string name) => [.. System.Text.Encoding.ASCII.GetBytes(name.PadRight(4, '\0')), 0, 0, 0, 0];
-        private static byte[] PushRegister(int register) => Command(0x6B, 0x1C, 0, 3, 0, (byte)register, 0, 0, 0);
-        private static byte[] PushConstant(int value) => Command(0x6B, 0x1C, 0, 1, 0, (byte)value, 0, 0, 0);
-        private static byte[] Operator(int op) => Command(0x6B, (byte)op, 0, 0, 0);
-
-        private static byte[] Routine(params byte[][] commands)
-        {
-            var body = commands.SelectMany(c => c).Concat(new byte[8]).ToArray();
-            var payload = new byte[0x20 + body.Length];
-            System.BitConverter.GetBytes(0x20 + 16).CopyTo(payload, 0x14);
-            body.CopyTo(payload, 0x20);
-            return payload;
-        }
-
         /// <summary>
         /// if (r28 == 1) { sound a } else { if (r2B &amp; 2) { generator b } }, as <c>dam0</c> / <c>crtl</c> are built; links followed.
         /// </summary>
@@ -49,17 +26,17 @@ namespace Gordian.Core.Tests.Audio
         {
             var routines = new Dictionary<string, byte[]>
             {
-                ["dada"] = Routine(Command(0x03, Name("pick"))),
+                ["dada"] = Routine(Named(0x03, "pick")),
                 ["pick"] = Routine(
-                    Command(0x69, 0, 0, 0, 0),
+                    NestIn(),
                     PushRegister(0x28), PushConstant(1), Operator(0x0C), Command(0x64, 0, 0, 0, 0),
-                    Command(0x69, 0, 0, 0, 0), Command(0x0A, Name("snda")), Command(0x6A, 0, 0, 0, 0),
+                    NestIn(), Named(0x0A, "snda"), NestOut(),
                     Command(0x67, 0, 0, 0, 0),
-                    Command(0x69, 0, 0, 0, 0),
+                    NestIn(),
                     PushRegister(0x2B), PushConstant(2), Operator(0x11), Command(0x64, 0, 0, 0, 0),
-                    Command(0x69, 0, 0, 0, 0), Command(0x02, Name("genb")), Command(0x6A, 0, 0, 0, 0),
-                    Command(0x6A, 0, 0, 0, 0),
-                    Command(0x6A, 0, 0, 0, 0))
+                    NestIn(), Named(0x02, "genb"), NestOut(),
+                    NestOut(),
+                    NestOut())
             };
             var shared = SharedHitRoutines.FromPayloads(routines, n => n == "snda" ? 100 : 0, n => n == "genb" ? 200 : 0);
 
@@ -69,41 +46,47 @@ namespace Gordian.Core.Tests.Audio
         }
 
         /// <summary>
-        /// #699: a hit's shared effects are the routines that spawn particle generators and choose nothing, chosen by the
-        /// result: the critical hit's <c>crit</c> (not the sound-only <c>csnd</c>, nor <c>none</c>, which spawns nothing),
-        /// the spikes' <c>sb00</c> on the target (op 0x09), once (not its nested <c>hitx</c> again); a ranged hit's
-        /// <c>ldad</c> reaches the same <c>crit</c>.
+        /// Shared routines for the effect tests (#699): a critical hit (<c>info</c> 2) starts <c>crit</c> and the sound-only
+        /// <c>csnd</c>; Blaze Spikes run <c>sb00</c> on the target with op 0x09, which starts <c>hitx</c>; every hit starts
+        /// <c>none</c>, which spawns nothing. A ranged hit's <c>ldad</c> runs the same critical hit.
         /// </summary>
-        [Fact]
-        public void HitEffects_AreThePlainGeneratorRoutines_TheResultReaches()
+        private static SharedHitRoutines EffectRoutines() => SharedHitRoutines.FromPayloads(new Dictionary<string, byte[]>
         {
-            byte[] IfRegister(int register, int value, params byte[][] then) => [
-                .. PushRegister(register), .. PushConstant(value), .. Operator(0x0C), .. Command(0x64, 0, 0, 0, 0),
-                .. Command(0x69, 0, 0, 0, 0), .. then.SelectMany(c => c), .. Command(0x6A, 0, 0, 0, 0)];
-            var routines = new Dictionary<string, byte[]>
-            {
-                ["dada"] = Routine(Command(0x03, Name("none")), Command(0x03, Name("pick")), Command(0x03, Name("dam0"))),
-                ["ldad"] = Routine(Command(0x03, Name("pick"))),
-                ["none"] = Routine(Command(0x20, 0, 0, 0, 0)),
-                ["pick"] = Routine(Command(0x69, 0, 0, 0, 0), IfRegister(0x2B, 2, Command(0x03, Name("crit")), Command(0x03, Name("csnd"))), Command(0x6A, 0, 0, 0, 0)),
-                ["crit"] = Routine(Command(0x02, Name("g290"))),
-                ["csnd"] = Routine(Command(0x02, Name("g29s"))),
-                ["dam0"] = Routine(Command(0x69, 0, 0, 0, 0), IfRegister(0x33, 1, Command(0x09, Name("sb00"))), Command(0x6A, 0, 0, 0, 0)),
-                ["sb00"] = Routine(Command(0x02, Name("gs00")), Command(0x03, Name("hitx"))),
-                ["hitx"] = Routine(Command(0x02, Name("g030"))),
-            };
-            var shared = SharedHitRoutines.FromPayloads(routines, _ => 0, n => n == "g29s" ? 5031 : 0);
+            ["dada"] = Routine(Named(0x03, "none"), Named(0x03, "pick"), Named(0x03, "dam0")),
+            ["ldad"] = Routine(Named(0x03, "pick")),
+            ["none"] = Routine(Command(0x20, 0, 0, 0, 0)),
+            ["pick"] = Routine(NestIn(), IfEqual(0x2B, 2, Named(0x03, "crit"), Named(0x03, "csnd")), NestOut()),
+            ["crit"] = Routine(Named(0x02, "g290")),
+            ["csnd"] = Routine(Named(0x02, "g29s")),
+            ["dam0"] = Routine(NestIn(), IfEqual(0x33, 1, Named(0x09, "sb00")), NestOut()),
+            ["sb00"] = Routine(Named(0x02, "gs00"), Named(0x03, "hitx")),
+            ["hitx"] = Routine(Named(0x02, "g030")),
+        }, _ => 0, n => n == "g29s" ? 5031 : 0);
 
-            Assert.Empty(shared.HitEffects(ActionCategory.BasicAttack, new CombatActionResult { Resolution = ActionResolution.Hit }));
-            Assert.Equal([new SharedHitEffect("crit", false)],
-                shared.HitEffects(ActionCategory.BasicAttack, new CombatActionResult { Resolution = ActionResolution.Hit, Info = 2 }));
-            Assert.Equal([new SharedHitEffect("sb00", true)],
-                shared.HitEffects(ActionCategory.BasicAttack, new CombatActionResult { Resolution = ActionResolution.Hit, HasReaction = true, ReactionKind = ActionReactKind.BlazeSpikes }));
-            Assert.Equal([new SharedHitEffect("crit", false)],
-                shared.HitEffects(ActionCategory.RangedFinish, new CombatActionResult { Resolution = ActionResolution.Hit, Info = 2 }));
-            Assert.Equal([5031], shared.HitSounds(ActionCategory.RangedFinish, new CombatActionResult { Resolution = ActionResolution.Hit, Info = 2 }));
-            Assert.Empty(shared.HitEffects(ActionCategory.MagicFinish, new CombatActionResult { Resolution = ActionResolution.Hit, Info = 2 }));
-        }
+        public static TheoryData<ActionCategory, CombatActionResult, SharedHitEffect[]> EffectCases => new()
+        {
+            // A normal hit: none spawns nothing.
+            { ActionCategory.BasicAttack, new CombatActionResult { Resolution = ActionResolution.Hit }, [] },
+            // A critical hit: crit, not the sound-only csnd.
+            { ActionCategory.BasicAttack, new CombatActionResult { Resolution = ActionResolution.Hit, Info = 2 }, [new SharedHitEffect("crit", false)] },
+            // Spikes: sb00 on the target, once (not its hitx again).
+            { ActionCategory.BasicAttack, new CombatActionResult { Resolution = ActionResolution.Hit, HasReaction = true, ReactionKind = ActionReactKind.BlazeSpikes }, [new SharedHitEffect("sb00", true)] },
+            // A ranged critical hit through ldad.
+            { ActionCategory.RangedFinish, new CombatActionResult { Resolution = ActionResolution.Hit, Info = 2 }, [new SharedHitEffect("crit", false)] },
+            // A spell's result links no hit routine.
+            { ActionCategory.MagicFinish, new CombatActionResult { Resolution = ActionResolution.Hit, Info = 2 }, [] },
+        };
+
+        /// <summary>#699: a hit's shared effects are the routines that spawn particle generators and choose nothing.</summary>
+        [Theory]
+        [MemberData(nameof(EffectCases))]
+        public void HitEffects_AreThePlainGeneratorRoutines_TheResultReaches(ActionCategory category, CombatActionResult result, SharedHitEffect[] expected) =>
+            Assert.Equal(expected, EffectRoutines().HitEffects(category, result));
+
+        /// <summary>A ranged critical hit sounds through <c>ldad</c> as a swing's does through <c>dada</c>.</summary>
+        [Fact]
+        public void RangedHit_SoundsThroughItsOwnHitRoutine() =>
+            Assert.Equal([5031], EffectRoutines().HitSounds(ActionCategory.RangedFinish, new CombatActionResult { Resolution = ActionResolution.Hit, Info = 2 }));
 
         /// <summary>
         /// The target's reaction routine by the hit routine's choice (retail <c>dam0</c> / <c>daml</c>, #699): a ranged hit

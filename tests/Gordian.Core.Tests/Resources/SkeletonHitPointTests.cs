@@ -1,6 +1,7 @@
 // tests/Gordian.Core.Tests/Resources/SkeletonHitPointTests.cs
 using System.Collections.Generic;
 using System.Numerics;
+using Gordian.Core.Resources.Graphics;
 using Gordian.Core.Resources.Models;
 using Xunit;
 
@@ -43,6 +44,28 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void WithoutTheOtherActor_TheHitPointIsTheFrontAtTheCarriersCentre() =>
             Near(new Vector3(0, -1.24f, -0.4f), Resolve(Body(), Vector3.Zero, null));
+
+        /// <summary>
+        /// Two posed actors: the other actor's placement in the carrier's model space (size and heading included) gives the
+        /// direction and its centre's height in the carrier's units.
+        /// </summary>
+        [Theory]
+        [InlineData(3.0f, 1.24f)] // a large attacker (centre 1.0 drawn at 3x): the target's own centre
+        [InlineData(0.5f, 0.5f)]  // a small attacker (centre 1.0 drawn at half size): the attacker's
+        public void TwoPosedActors_TheOthersPlacementGivesItsOriginAndCentre(float otherScale, float expectedHeight)
+        {
+            var pose = new SkeletonPoseEvaluator.EvaluatedPose(new[] { Quaternion.Identity }, new[] { Vector3.Zero }, new[] { Vector3.One });
+            var otherToCarrier = Matrix4x4.CreateScale(otherScale) * Matrix4x4.CreateRotationY(1.2f) * Matrix4x4.CreateTranslation(4f, 0, 0);
+            Near(new Vector3(0.4f, -expectedHeight, 0),
+                Skeleton.ResolveHitPoint(Body(), pose, otherToCarrier, Body(centre: 1.0f), pose));
+        }
+
+        [Fact]
+        public void AnUnknownOtherSkeleton_LeavesTheCarriersCentre()
+        {
+            var pose = new SkeletonPoseEvaluator.EvaluatedPose(new[] { Quaternion.Identity }, new[] { Vector3.Zero }, new[] { Vector3.One });
+            Near(new Vector3(0, -1.24f, 0.4f), Skeleton.ResolveHitPoint(Body(), pose, Matrix4x4.CreateTranslation(0, 0, 2f), null, default));
+        }
 
         [Fact]
         public void ASkeletonWithoutACentre_TakesTheOtherActors() =>

@@ -267,7 +267,7 @@ namespace Gordian.Engine.Graphics
             if (SharedHitRoutines.ReactionRoutine(reaction.Category, reaction.Resolution) is { } routine && animation.Model is { } model
                 && lookup?.Invoke(attackerId) is { Animation.Model: { } attackerModel } attacker)
             {
-                bool offHand = attacker.Animation.ActiveRequest is { Motion: ActionMotion.Swing or ActionMotion.Counter, SubKind: 1 };
+                bool offHand = attacker.Animation.IsOffHandAttack;
                 // The sound collector keeps a routine's op 0x09 links (the routine it runs on the other actor) as cues.
                 foreach (var link in model.GetRoutineSounds(routine))
                 {

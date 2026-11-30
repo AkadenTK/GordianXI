@@ -143,38 +143,17 @@ namespace Gordian.Engine.Tests.Graphics
         /// Shared hit routines: a critical hit (<c>info</c> 2) starts <c>crit</c>; Blaze Spikes run <c>sb00</c> on the target;
         /// the sparks <c>hit1</c>, <c>hitl</c> and <c>sho1</c> the attacker's routines start.
         /// </summary>
-        private static SharedHitRoutines Shared()
+        private static SharedHitRoutines Shared() => SharedHitRoutines.FromPayloads(new Dictionary<string, byte[]>
         {
-            static byte[] Command(byte op, params byte[] body)
-            {
-                var bytes = new byte[8 + body.Length];
-                bytes[0] = op;
-                bytes[1] = (byte)(bytes.Length / 4);
-                body.CopyTo(bytes, 8);
-                return bytes;
-            }
-            static byte[] Name(string name) => [.. System.Text.Encoding.ASCII.GetBytes(name.PadRight(4, '\0')), 0, 0, 0, 0];
-            static byte[] If(int register, int value, byte[] then) => [
-                .. Command(0x6B, 0x1C, 0, 3, 0, (byte)register, 0, 0, 0), .. Command(0x6B, 0x1C, 0, 1, 0, (byte)value, 0, 0, 0),
-                .. Command(0x6B, 0x0C, 0, 0, 0), .. Command(0x64, 0, 0, 0, 0), .. Command(0x69, 0, 0, 0, 0), .. then, .. Command(0x6A, 0, 0, 0, 0)];
-            static byte[] Routine(params byte[][] commands)
-            {
-                var body = commands.SelectMany(c => c).Concat(new byte[8]).ToArray();
-                var payload = new byte[0x20 + body.Length];
-                System.BitConverter.GetBytes(0x20 + 16).CopyTo(payload, 0x14);
-                body.CopyTo(payload, 0x20);
-                return payload;
-            }
-            return SharedHitRoutines.FromPayloads(new Dictionary<string, byte[]>
-            {
-                ["dada"] = Routine(If(0x2B, 2, Command(0x03, Name("crit"))), If(0x33, 1, Command(0x09, Name("sb00")))),
-                ["crit"] = Routine(Command(0x02, Name("g290"))),
-                ["sb00"] = Routine(Command(0x02, Name("gs00"))),
-                ["hit1"] = Routine(Command(0x02, Name("g010"))),
-                ["hitl"] = Routine(Command(0x02, Name("g010"))),
-                ["sho1"] = Routine(Command(0x02, Name("gs10"))),
-            }, _ => 0, _ => 0);
-        }
+            ["dada"] = SharedHitRoutineBuilder.Routine(
+                SharedHitRoutineBuilder.IfEqual(0x2B, 2, SharedHitRoutineBuilder.Named(0x03, "crit")),
+                SharedHitRoutineBuilder.IfEqual(0x33, 1, SharedHitRoutineBuilder.Named(0x09, "sb00"))),
+            ["crit"] = SharedHitRoutineBuilder.Routine(SharedHitRoutineBuilder.Named(0x02, "g290")),
+            ["sb00"] = SharedHitRoutineBuilder.Routine(SharedHitRoutineBuilder.Named(0x02, "gs00")),
+            ["hit1"] = SharedHitRoutineBuilder.Routine(SharedHitRoutineBuilder.Named(0x02, "g010")),
+            ["hitl"] = SharedHitRoutineBuilder.Routine(SharedHitRoutineBuilder.Named(0x02, "g010")),
+            ["sho1"] = SharedHitRoutineBuilder.Routine(SharedHitRoutineBuilder.Named(0x02, "gs10")),
+        }, _ => 0, _ => 0);
 
         [Fact]
         public void CriticalHitAndSpikes_AddTheSharedEffects()

@@ -107,6 +107,29 @@ namespace Gordian.Core.Resources.Models
             return new Vector3(direction.X * reach, -MathF.Max(height, 0f), direction.Y * reach);
         }
 
+        /// <summary>
+        /// <see cref="ResolveHitPoint(Skeleton?, ReadOnlySpan{Vector3}, ReadOnlySpan{Quaternion}, ReadOnlySpan{Vector3}, Vector3, float?)"/>
+        /// for two posed actors: <paramref name="otherToCarrier"/> takes the other actor's model space into the carrier's
+        /// (both placements, sizes and headings included), which gives its origin and its centre's height there.
+        /// </summary>
+        /// <param name="carrier">The skeleton of the actor the effect rides.</param>
+        /// <param name="carrierPose">Its pose.</param>
+        /// <param name="otherToCarrier">The other actor's model space to the carrier's.</param>
+        /// <param name="other">The other actor's skeleton; null when unknown (its centre then does not count).</param>
+        /// <param name="otherPose">Its pose.</param>
+        public static Vector3 ResolveHitPoint(Skeleton? carrier, in SkeletonPoseEvaluator.EvaluatedPose carrierPose, Matrix4x4 otherToCarrier,
+            Skeleton? other, in SkeletonPoseEvaluator.EvaluatedPose otherPose)
+        {
+            Vector3 origin = Vector3.Transform(Vector3.Zero, otherToCarrier);
+            float? centre = null;
+            if (other != null)
+            {
+                Vector3 point = ResolveJointReference(other, otherPose.Translations, otherPose.Rotations, otherPose.Scales, CentreReferenceIndex);
+                centre = origin.Y - Vector3.Transform(point, otherToCarrier).Y;
+            }
+            return ResolveHitPoint(carrier, carrierPose.Translations, carrierPose.Rotations, carrierPose.Scales, origin, centre);
+        }
+
         /// <summary>The bind-pose reach of reference <see cref="BodyReferenceIndex"/>, or null without one.</summary>
         private static float? ComputeBodyReach(Skeleton skeleton)
         {
