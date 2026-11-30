@@ -266,6 +266,27 @@ namespace Gordian.App.Graphics
             foreach (var slot in _sharedActorEffects.Values) AddActionEffectDraws(camera, slot, cameraToWorld);
         }
 
+        /// <summary>
+        /// The frame of the hit point (reference 49, <see cref="Skeleton.ResolveHitPoint"/>, #699) on the carrier: its body's
+        /// edge toward the other actor, at the lower of their centres. The other actor's origin and centre come into the
+        /// carrier's model space through both placements, so their sizes and headings count.
+        /// </summary>
+        private Matrix4x4 HitPointFrame(ActorAnchor? carrier, Matrix4x4 carrierToWorld, uint otherId, Matrix4x4 otherToWorld)
+        {
+            if (carrier is not { } posed || !Matrix4x4.Invert(DisplayFlip * carrierToWorld, out var worldToCarrier)) return Matrix4x4.Identity;
+            var otherToCarrier = DisplayFlip * otherToWorld * worldToCarrier;
+            Vector3 origin = Vector3.Transform(Vector3.Zero, otherToCarrier);
+            float? centre = null;
+            if (_entityRenderer!.ActorAnchors.TryGetValue(otherId, out var other) && other.Skeleton != null)
+            {
+                Vector3 point = Skeleton.ResolveJointReference(other.Skeleton, other.Pose.Translations, other.Pose.Rotations, other.Pose.Scales,
+                    Skeleton.CentreReferenceIndex);
+                centre = origin.Y - Vector3.Transform(point, otherToCarrier).Y;
+            }
+            return Matrix4x4.CreateTranslation(Skeleton.ResolveHitPoint(posed.Skeleton, posed.Pose.Translations, posed.Pose.Rotations,
+                posed.Pose.Scales, origin, centre));
+        }
+
         private void AddActionEffectDraws(ViewportCamera camera, ActionEffectSlot slot, Matrix4x4 cameraToWorld)
         {
             var player = slot.Player;
@@ -288,7 +309,10 @@ namespace Gordian.App.Graphics
                     uint carrier = onTarget ? player.TargetId : player.ActorId;
                     Matrix4x4 placement = onTarget ? slot.TargetToWorld : slot.ActorToWorld;
                     ActorAnchor? anchor = _entityRenderer!.ActorAnchors.TryGetValue(carrier, out var posed) ? posed : null;
-                    frame = DisplayFlip * JointFrame(definition, anchor) * placement;
+                    frame = ActorEffectInstance.GetJointReference(definition) == Skeleton.HitPointReferenceIndex
+                        && definition.AttachType != ParticleAttachType.SourceActorWeapon
+                        ? DisplayFlip * HitPointFrame(anchor, placement, onTarget ? player.ActorId : player.TargetId, onTarget ? slot.ActorToWorld : slot.TargetToWorld) * placement
+                        : DisplayFlip * JointFrame(definition, anchor) * placement;
                     distance = Vector3.Distance(camera.Position, placement.Translation);
                 }
                 foreach (var mesh in meshes) _effectDrawList.Add(new EffectDraw(mesh, distance, emitter, frame, PullDepth: true));
