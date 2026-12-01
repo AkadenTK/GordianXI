@@ -282,7 +282,7 @@ Modes: 0 the area entered from, 1-4 the city area above (offered by `MogHouseExi
 
 ## Races, look slots and jobs
 
-`CharacterRace` (the look's race byte; `Resources/Tables/CharacterEquipmentResolver.cs`): 1 Hume male, 2 Hume female, 3 Elvaan male, 4 Elvaan female, 5 Tarutaru male, 6 Tarutaru female, 7 Mithra, 8 Galka; NPC-only children 29 Mithra kitten, 30 girl, 31 boy. Female races (2, 4, 6, 7) choose the `[his/her]` words of event text.
+`CharacterRace` (the look's race byte; `Resources/Tables/CharacterEquipmentResolver.cs`): 1 Hume male, 2 Hume female, 3 Elvaan male, 4 Elvaan female, 5 Tarutaru male, 6 Tarutaru female, 7 Mithra, 8 Galka; NPC-only children 29 Mithra kitten, 30 girl, 31 boy; 32-36 a chocobo, 32 + its colour (`MountModels.ChocoboRaceFirst`, not a `CharacterRace` member: S2C 0x00E SubKind 7 and 0xB6 0x0D / 0x0E, [#716](https://github.com/jimmy58663/GordianXI/issues/716)). Female races (2, 4, 6, 7) choose the `[his/her]` words of event text.
 
 `CharacterSlot` (grap table index, 0x00D / 0x051 / 0x00A): 0 race and face, 1 head, 2 body, 3 hands, 4 legs, 5 feet, 6 main, 7 sub, 8 ranged.
 

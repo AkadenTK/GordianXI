@@ -24,7 +24,7 @@ namespace Gordian.Core.Resources
     /// <item>The chocobo is the chocobo race: skeleton and motions <c>ROM/169/11</c> (58 joints, clips <c>chi</c> idle, <c>wlk</c>,
     /// <c>run</c>, <c>mvb</c>, <c>chh</c>, <c>ch1</c>; routines <c>chor</c>, <c>coff</c>, <c>cdam</c>) with a body, feet, head, tail
     /// and armour DAT per colour (xi-model-viewer / xi-tools <c>mv/lists/characters.json</c>, race "Mount: Chocobo";
-    /// <see cref="ChocoboPartFileIds"/>). Each of the first four is a pair of files; the body's first one carries the saddle
+    /// <see cref="LoadChocobo"/>). Each of the first four is a pair of files; the body's first one carries the saddle
     /// (textures <c>bdy_kura</c>, <c>kura</c>: <i>kura</i> = saddle), the second is bare. The second head / feet / tail (more
     /// vertices, textures <c>2head</c>, <c>2fot</c>, <c>2o</c>) are the large beak, large talons and full tail of a raised
     /// chocobo (seen on retail NPCs, #716). Inference: a personal chocobo has them by LandSandBoat
@@ -66,7 +66,7 @@ namespace Gordian.Core.Resources
 
         /// <summary>
         /// A chocobo's look (#716): its colour and the value of each part. A part's value picks a file of that part's block
-        /// in the colour's file ids (<see cref="ChocoboPartFileIds"/>): body 0 saddled, 1 bare; head, feet and tail 0 small,
+        /// in the colour's file ids (<see cref="LoadChocobo"/>): body 0 saddled, 1 bare; head, feet and tail 0 small,
         /// 1 the large beak, large talons, full tail; armour 0 none, 1 the barding. The look fields of an entity's look go to
         /// the parts as body, head, feet, hands = tail, legs = armour. Retail on LandSandBoat, 2026-11-30: Bastok Markets [S]
         /// 0x010571DC (blue, legs 1 alone) wears the barding on head, neck and saddle; Southern San d'Oria [S] 0x010501F9 (yellow,
@@ -129,18 +129,11 @@ namespace Gordian.Core.Resources
         }
 
         /// <summary>
-        /// The file ids of <paramref name="look"/>'s parts: body, feet, head, tail and armour. A value past its part's block
-        /// is read as 0. PROVISIONAL past 0 / 1, which are all any retail look sends: values 2-7 mostly repeat 0 and 1, but
-        /// yellow's 3 is a second set (ROM/372/30-34) and armour 2 is the colour's small tail file.
+        /// The file id of part <paramref name="part"/> (an index into the part blocks: body, feet, head, tail, armour) of
+        /// <paramref name="look"/>. A value past its part's block is read as 0. PROVISIONAL past 0 / 1, which are all any
+        /// retail look sends: values 2-7 mostly repeat 0 and 1, but yellow's 3 is a second set (ROM/372/30-34) and armour 2
+        /// is the colour's small tail file.
         /// </summary>
-        internal static int[] ChocoboPartFileIds(in ChocoboLook look)
-        {
-            var ids = new int[ChocoboPartBlocks.Length];
-            for (int i = 0; i < ids.Length; i++) ids[i] = ChocoboPartFileId(look, i, out _);
-            return ids;
-        }
-
-        /// <summary>The file id of part <paramref name="part"/> (an index into the part blocks) of <paramref name="look"/>.</summary>
         private static int ChocoboPartFileId(in ChocoboLook look, int part, out bool pastBlock)
         {
             var (_, offset, count, valueOf) = ChocoboPartBlocks[part];

@@ -208,13 +208,13 @@ namespace Gordian.Engine.Tests.World
         {
             // File ids: body, feet, head, tail, armour (55297 = ROM/169/12 ... 55325 = ROM/188/68, the empty armour file).
             var rental = MountAppearance.FromWire(5, 0, 1, 0xFFFFFFFF); // a rental ignores the properties
-            Assert.Equal(new[] { 55297, 55305, 55313, 55321, 55325 }, MountModels.ChocoboPartFileIds(MountModels.ChocoboLook.Of(rental)));
+            Assert.Equal(new[] { 55297, 55305, 55313, 55321, 55325 }, PartFileIds(MountModels.ChocoboLook.Of(rental)));
             // Personal, blue (colour 2 in bits 9-11), large beak (bit 0) and full tail (bit 6).
             var blue = MountAppearance.FromWire(5, 0, 2, (2u << 9) | 1u | (1u << 6));
             Assert.Equal(MountModels.ChocoboColor.Blue, MountModels.ChocoboColorOf(blue));
-            Assert.Equal(new[] { 55365, 55373, 55382, 55390, 55393 }, MountModels.ChocoboPartFileIds(MountModels.ChocoboLook.Of(blue)));
+            Assert.Equal(new[] { 55365, 55373, 55382, 55390, 55393 }, PartFileIds(MountModels.ChocoboLook.Of(blue)));
             var green = MountAppearance.FromWire(5, 0, 2, 4u << 9);
-            Assert.Equal(new[] { 55433, 55441, 55449, 55457, 55461 }, MountModels.ChocoboPartFileIds(MountModels.ChocoboLook.Of(green)));
+            Assert.Equal(new[] { 55433, 55441, 55449, 55457, 55461 }, PartFileIds(MountModels.ChocoboLook.Of(green)));
             Assert.NotEqual(MountModels.CacheKey(rental), MountModels.CacheKey(blue));
             Assert.Equal(MountModels.CacheKey(rental), MountModels.CacheKey(MountAppearance.FromWire(5, 34, 4)));
         }
@@ -230,13 +230,13 @@ namespace Gordian.Engine.Tests.World
             Assert.False(MountModels.ChocoboLook.TryOf(37, 0, 0, 0, 0, 0, out _));
             Assert.True(MountModels.ChocoboLook.TryOf(34, 0, 0, 0, 1, 0, out var armoured));
             Assert.Equal(new MountModels.ChocoboLook(MountModels.ChocoboColor.Blue, 0, 0, 0, 0, 1), armoured);
-            Assert.Equal(new[] { 55365, 55373, 55381, 55389, 55394 }, MountModels.ChocoboPartFileIds(armoured));
+            Assert.Equal(new[] { 55365, 55373, 55381, 55389, 55394 }, PartFileIds(armoured));
 
             Assert.True(MountModels.ChocoboLook.TryOf(32, head: 1, body: 1, hands: 1, legs: 0, feet: 1, out var raised));
-            Assert.Equal(new[] { 55298, 55306, 55314, 55322, 55325 }, MountModels.ChocoboPartFileIds(raised));
+            Assert.Equal(new[] { 55298, 55306, 55314, 55322, 55325 }, PartFileIds(raised));
 
             Assert.True(MountModels.ChocoboLook.TryOf(36, 0, 9, 0, 4, 0, out var outOfRange));
-            Assert.Equal(new[] { 55433, 55441, 55449, 55457, 55461 }, MountModels.ChocoboPartFileIds(outOfRange));
+            Assert.Equal(new[] { 55433, 55441, 55449, 55457, 55461 }, PartFileIds(outOfRange));
         }
 
         /// <summary>
@@ -254,8 +254,15 @@ namespace Gordian.Engine.Tests.World
             var paths = new List<string>();
             MountModels.LoadChocobo(look, "test", path => { paths.Add(path); return new byte[64]; }, id => { asked.Add(id); return null; });
             Assert.Equal(new[] { MountModels.ChocoboSkeletonPath }, paths);
-            Assert.Equal(MountModels.ChocoboPartFileIds(look), asked);
             Assert.Equal(new[] { 55365, 55373, 55382, 55389, 55394 }, asked);
+        }
+
+        /// <summary>The part file ids <see cref="MountModels.LoadChocobo"/> asks for, in order, given a skeleton.</summary>
+        private static int[] PartFileIds(MountModels.ChocoboLook look)
+        {
+            var asked = new List<int>();
+            MountModels.LoadChocobo(look, "test", _ => new byte[64], id => { asked.Add(id); return null; });
+            return asked.ToArray();
         }
 
         private static ResourceManager? Retail()
