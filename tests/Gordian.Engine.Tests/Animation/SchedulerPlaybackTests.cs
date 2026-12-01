@@ -137,6 +137,33 @@ namespace Gordian.Engine.Tests.Animation
             Assert.Equal(new ActorEffectRequest(Caster, Target, "kesu") { ZoneId = 100 }, effect with { PostedAt = 0 });
         }
 
+        /// <summary>
+        /// #710 round 5: a 0x038 routine the caster plays as a motion (a Nyzul crate's <c>open</c>) brings its model's own
+        /// generators with the motion, so the request says so and the viewport does not start them a second time.
+        /// </summary>
+        [Fact]
+        public void ActorScheduler_OfARoutineTheBodyPlays_LeavesTheModelsEffectsToTheMotion()
+        {
+            var world = new WorldState { CurrentZoneId = 100 };
+            var crate = new WorldEntity(Caster, 1, EntityType.Npc);
+            var model = new Gordian.Core.Resources.Models.EntityModel { Name = "Crate" };
+            model.Animations["op0"] = new Gordian.Core.Resources.Models.AnimationClip { Name = "op0", KeyFrameDuration = 1f, NumFrames = 47 };
+            model.RawMotionRoutines["open"] = Gordian.Core.Resources.Graphics.MotionRoutineDecoder.Decode(
+                Gordian.Tests.Shared.MotionRoutineBuilder.Routine(93, Gordian.Tests.Shared.MotionRoutineBuilder.PlayClip("op0?", 0, 93, 0, 0, 1)), "open")!;
+            model.RebuildMotionRoutines();
+            crate.Animation.Advance(0f, AnimationCategory.Idle, 0, model);
+            world.UpsertEntity(crate);
+            var scheduler = new SchedulerState();
+            _ = new SchedulerPlayback(scheduler, world, library: null);
+
+            scheduler.PostActor(new ActorSchedulerRequest(100, "open", 0x6E65706F, Caster, Caster, 1, 1));
+            scheduler.PostActor(new ActorSchedulerRequest(100, "kesu", 0x7573656B, Caster, Caster, 1, 1));
+
+            var taken = new List<ActorEffectRequest>();
+            world.TakeActorEffects(100, taken);
+            Assert.Equal(new[] { ("open", true), ("kesu", false) }, taken.Select(t => (t.Routine, t.PlaysAsMotion)));
+        }
+
         [Fact]
         public void MagicScheduler_OfAnUnknownType_PlaysNothing()
         {

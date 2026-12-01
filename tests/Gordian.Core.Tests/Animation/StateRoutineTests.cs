@@ -403,7 +403,8 @@ namespace Gordian.Core.Tests.Animation
 
         /// <summary>
         /// A casket's shape (#582): state-driven (<c>ids0</c>), <c>mse1</c> links its opening routine <c>sp00</c> (op 0x57),
-        /// which plays <c>op0</c>; it rests closed on <c>idl0</c> and open on <c>1dl0</c>.
+        /// which plays <c>op0</c> and links the glow <c>ef00</c> at tick 24 (op 0x03), a routine of its own DAT that starts
+        /// a generator (op 0x02) and plays the chime; it rests closed on <c>idl0</c> and open on <c>1dl0</c>.
         /// </summary>
         private static EntityModel Casket()
         {
@@ -413,9 +414,28 @@ namespace Gordian.Core.Tests.Animation
             model.RawMotionRoutines["ids0"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(2, MotionRoutineBuilder.Link(0x03, "kill", 0)), "ids0")!;
             model.RawMotionRoutines["ids1"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(2, MotionRoutineBuilder.Link(0x03, "kill", 0)), "ids1")!;
             model.RawMotionRoutines["mse1"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(8, MotionRoutineBuilder.Link(0x57, "sp00", 6)), "mse1")!;
-            model.RawMotionRoutines["sp00"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(120, MotionRoutineBuilder.PlayClip("op0?", 0, 93, 0, 0, 1)), "sp00")!;
+            model.RawMotionRoutines["sp00"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(120,
+                MotionRoutineBuilder.PlayClip("op0?", 24, 93, 0, 0, 1),
+                MotionRoutineBuilder.Link(0x03, "ef00", 0)), "sp00")!;
+            model.RawMotionRoutines["ef00"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(60,
+                MotionRoutineBuilder.Command(0x0A, 3, 0, 0, "6037"),
+                MotionRoutineBuilder.Command(0x02, 4, 10, 50, "gl00")), "ef00")!;
             model.RebuildMotionRoutines();
             return model;
+        }
+
+        /// <summary>
+        /// #710 round 5: the opening's glow is a routine of the casket's own DAT (<c>ef00</c>, its generators in Section
+        /// 0x05), so the effects of <c>sp00</c> name it, at the tick <c>sp00</c> links it, for the viewport to play on the
+        /// casket. Before, the link was followed for its sound and the glow was never drawn.
+        /// </summary>
+        [Fact]
+        public void StateDriven_TransitionRoutine_NamesTheGlowOfItsOwnDat()
+        {
+            var casket = Casket();
+            Assert.Equal(new[] { new RoutineEffectCue(24, "ef00", IsModelRoutine: true) }, casket.GetRoutineEffects("sp00"));
+            Assert.True(casket.RawMotionRoutines["ef00"].StartsGenerators);
+            Assert.False(casket.RawMotionRoutines["sp00"].StartsGenerators);
         }
 
         /// <summary>A state-driven model opens through its transition routine, as a routine (#710, #707: its sound comes with it).</summary>
@@ -471,6 +491,21 @@ namespace Gordian.Core.Tests.Animation
             Run(state, casket, 5, 30);
             Assert.Null(state.ActiveRoutine);
             Assert.Same(casket.Animations["1dl0"], state.CurrentClip);
+        }
+
+        /// <summary>
+        /// The blue casket's (model 965, file 2265) opening in the retail data (#710 round 5): <c>sp00</c> names its glow
+        /// <c>ef00</c> at tick 24 as the model's own routine, and the model's effects carry it. Skipped without the game install.
+        /// </summary>
+        [Fact]
+        public void Casket_RetailOpening_NamesItsGlow()
+        {
+            if (!Directory.Exists(GameDirectory)) return;
+            var rm = new ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            var casket = EntityModelLoader.LoadMonsterModel(965, rm.LoadDatBytesByFileId)!;
+            Assert.Contains(new RoutineEffectCue(24, "ef00", IsModelRoutine: true), casket.GetRoutineEffects("sp00"));
+            Assert.True(rm.GetActorEffects(965)!.Routines["ef00"].Spawns.Count > 0);
         }
 
         /// <summary>The worm models' routines in the retail data. Skipped without the game install.</summary>

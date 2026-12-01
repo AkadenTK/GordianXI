@@ -15,7 +15,7 @@ namespace Gordian.Engine.Animation
     /// <item><b>S2C 0x038</b> (<see cref="ActorSchedulerRequest"/>): the caster plays the named routine of its own motion
     /// DATs as an event gesture does (<see cref="ActionMotion.EventMotion"/>), when it has one, and the viewport plays the
     /// routine's effects on it (<see cref="WorldState.PostActorEffect"/>): the model's own generators of that routine (the
-    /// Home Point's <c>bind</c>) and the shared <c>ROM/0/0</c> routine of that name, whose colour commands fade the entity
+    /// Home Point's <c>bind</c>; with the motion, when it moves the body: <see cref="ActorEffectRequest.PlaysAsMotion"/>) and the shared <c>ROM/0/0</c> routine of that name, whose colour commands fade the entity
     /// (<c>kesu</c>: 0x29 to alpha 0 over 90 frames, sent by LandSandBoat when an entity despawns) and whose actor links
     /// run its own routines (<c>hitl</c>, the fishing sweat: <c>eflg</c>, <c>selg</c>).</item>
     /// <item><b>S2C 0x03A</b> (<see cref="MagicSchedulerRequest"/>): the presentation file of <c>fileNum</c> in the family
@@ -71,7 +71,7 @@ namespace Gordian.Engine.Animation
                     ReceivedTimestamp = Stopwatch.GetTimestamp(),
                 });
             }
-            _world.PostActorEffect(new ActorEffectRequest(caster.ServerId, target, request.Routine));
+            _world.PostActorEffect(new ActorEffectRequest(caster.ServerId, target, request.Routine) { PlaysAsMotion = moves });
             GordianLog.Debug(LogCategories.Anim, $"Actor scheduler '{request.Routine}' on {caster.ServerId:X8} toward {target:X8}{(moves ? string.Empty : " (no motion of that name)")}.");
         }
 

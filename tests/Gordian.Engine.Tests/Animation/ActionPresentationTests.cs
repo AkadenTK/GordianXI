@@ -486,6 +486,74 @@ namespace Gordian.Engine.Tests.Animation
                 release.Select(e => (e.Kind, e.Routine)).ToArray());
         }
 
+        /// <summary>
+        /// A treasure casket (#710 round 5): state-driven, <c>mse1</c> links its opening <c>sp00</c>, which plays <c>op0</c>
+        /// and links the glow <c>ef00</c> at tick 24, a routine of its own DAT that starts a generator (op 0x02).
+        /// </summary>
+        private static EntityModel Casket()
+        {
+            var model = new EntityModel { Name = "Casket" };
+            foreach (var name in new[] { "idl0", "1dl0" }) model.Animations[name] = Clip(name, 1f);
+            model.Animations["op0"] = Clip("op0", 1.56f);
+            void Add(string name, byte[] payload) => model.RawMotionRoutines[name] = MotionRoutineDecoder.Decode(payload, name)!;
+            Add("ids0", MotionRoutineBuilder.Routine(2, MotionRoutineBuilder.Link(0x03, "kill", 0)));
+            Add("ids1", MotionRoutineBuilder.Routine(2, MotionRoutineBuilder.Link(0x03, "kill", 0)));
+            Add("mse1", MotionRoutineBuilder.Routine(8, MotionRoutineBuilder.Link(0x57, "sp00", 6)));
+            Add("sp00", MotionRoutineBuilder.Routine(120, MotionRoutineBuilder.PlayClip("op0?", 24, 93, 0, 0, 1), MotionRoutineBuilder.Link(0x03, "ef00", 0)));
+            Add("ef00", MotionRoutineBuilder.Routine(60, MotionRoutineBuilder.Command(0x02, 4, 10, 50, "gl00")));
+            model.RebuildMotionRoutines();
+            return model;
+        }
+
+        /// <summary>
+        /// #710 round 5: a casket opened in view plays <c>sp00</c> as its state routine, and its glow <c>ef00</c> (the model's
+        /// own generators) is asked for on the casket when the routine's clock reaches tick 24, once. Before, the link was
+        /// followed only for its sound and nothing was reported, so the glow was never drawn.
+        /// </summary>
+        [Fact]
+        public void Tracker_StartsTheModelsOwnEffectRoutine_ThatAStateRoutineLinks()
+        {
+            var casket = Casket();
+            var entity = new WorldEntity(0x0106428A, 1, EntityType.Npc);
+            var tracker = new ActionEffectTracker();
+            for (int i = 0; i < 5; i++) entity.Animation.Advance(Tick, AnimationCategory.Idle, 4, casket);
+            Assert.Empty(Step(tracker, entity));
+
+            var events = new List<ActionEffectEvent>();
+            for (int tick = 0; tick < 40; tick++)
+            {
+                entity.Animation.Advance(Tick, AnimationCategory.Idle, 1, casket);
+                var step = Step(tracker, entity);
+                if (step.Count > 0) Assert.True(entity.Animation.ActionTicks >= 24, $"started at tick {entity.Animation.ActionTicks}");
+                events.AddRange(step);
+            }
+            Assert.Equal("sp00", entity.Animation.ActiveRoutine?.Name);
+            var glow = Assert.Single(events);
+            Assert.Equal((ActionEffectEventKind.ModelRoutine, "ef00", 0x0106428Au), (glow.Kind, glow.Routine, glow.ActorId));
+        }
+
+        /// <summary>
+        /// A presentation's own effect routines are played by its own player, so of the effect routines its <c>main</c> reaches
+        /// only the actor's are named (#710 round 5): <c>hit0</c> starts a generator of the presentation DAT, <c>glw0</c> one
+        /// of the actor's.
+        /// </summary>
+        [Fact]
+        public void PresentationEffects_NameTheActorsOwnRoutines_NotThePresentations()
+        {
+            byte[] dat = Section("main", 0x07, MotionRoutineBuilder.Routine(120,
+                    MotionRoutineBuilder.PlayClip("cm0?", 40, 40, 10, 10, 1),
+                    MotionRoutineBuilder.Link(0x03, "hit0", 0),
+                    MotionRoutineBuilder.Link(0x03, "glw0", 0)))
+                .Concat(Section("hit0", 0x07, MotionRoutineBuilder.Routine(75, MotionRoutineBuilder.Command(0x02, 4, 0, 30, "gp00"))))
+                .ToArray();
+            var asset = new ActionMotionLibrary(id => id == 4429 ? dat : null).Resolve(ActionCategory.AbilityFinish, 17, CharacterRace.Unknown)!;
+            var model = Model();
+            model.RawMotionRoutines["glw0"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(30, MotionRoutineBuilder.Command(0x02, 4, 0, 30, "gl00")), "glw0")!;
+            model.RebuildMotionRoutines();
+
+            Assert.Equal(new[] { new RoutineEffectCue(40, "glw0", IsModelRoutine: true) }, asset.Motion!.GetEffectsOnModel(model, ActionAsset.MainRoutine));
+        }
+
         [Fact]
         public void Tracker_PlaysTheSummonedEffect_WhenATrustAppears()
         {
