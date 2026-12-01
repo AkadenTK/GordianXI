@@ -626,11 +626,7 @@ namespace Gordian.Core.Network
                 }
             };
             _parser.LifecycleModule.PosReplyBuilder = sequenceId =>
-            {
-                byte[] pos = new byte[LifecycleOutboundPackets.PosSubPacketSize];
-                WritePos(pos, sequenceId, _moveFrame);
-                return pos;
-            };
+                LifecycleOutboundPackets.BuildPos(sequenceId, PositionX, PositionY, PositionZ, Direction, _moveFrame, _parser.LocalPlayer);
             _parser.ZoneTransitionReceived += (state, targetIp, targetPort, errCode) =>
             {
                 GordianLog.Info(LogCategories.Net, $"ZoneTransitionReceived: State={state}, Target={targetIp}:{targetPort}, Err={errCode}, PendingLogout={PendingLogoutKind?.ToString() ?? "none"}");
@@ -1011,8 +1007,7 @@ namespace Gordian.Core.Network
                 if (CurrentState != SessionState.ActiveInWorld && CurrentState != SessionState.LoadingWorldData) return;
                 if (_udpSocket == null || _serverEndpoint == null) return;
 
-                byte[] posPacket = new byte[LifecycleOutboundPackets.PosSubPacketSize];
-                WritePos(posPacket, sequenceId: 0, _moveFrame);
+                byte[] posPacket = LifecycleOutboundPackets.BuildPos(sequenceId: 0, PositionX, PositionY, PositionZ, Direction, _moveFrame, _parser.LocalPlayer);
 
                 await QueueChunkAsync(posPacket, isHighPriority: true).ConfigureAwait(false);
             }
@@ -1375,13 +1370,11 @@ namespace Gordian.Core.Network
                                 }
                                 else if (!hasPosPacket)
                                 {
-                                    byte[] posPacket = new byte[LifecycleOutboundPackets.PosSubPacketSize];
-                                    WritePos(posPacket, sequenceId: 0, _moveFrame); // will be stamped to clientSeq in FlushBundledPacketAsync
-
-                                    if (_currentBufferLength + posPacket.Length <= MaxDatagramSize)
+                                    if (_currentBufferLength + LifecycleOutboundPackets.PosSubPacketSize <= MaxDatagramSize)
                                     {
-                                        posPacket.CopyTo(_outboundQueueBuffer.AsSpan(_currentBufferLength));
-                                        _currentBufferLength += posPacket.Length;
+                                        // Written straight into the queue; FlushBundledPacketAsync stamps its sequence.
+                                        WritePos(_outboundQueueBuffer.AsSpan(_currentBufferLength, LifecycleOutboundPackets.PosSubPacketSize), sequenceId: 0, _moveFrame);
+                                        _currentBufferLength += LifecycleOutboundPackets.PosSubPacketSize;
                                     }
                                 }
                             }

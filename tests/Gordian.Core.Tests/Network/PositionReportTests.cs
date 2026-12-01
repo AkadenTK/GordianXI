@@ -4,7 +4,6 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Gordian.Core.Network;
-using Gordian.Core.Network.Compression;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.World;
 using Xunit;
@@ -20,7 +19,7 @@ namespace Gordian.Core.Tests.Network
         private const uint LocalId = 0x00010001;
         private const uint OtherId = 0x00010002;
 
-        private static void SendPc(PacketDispatcher dispatcher, uint id, EntityUpdateFlags flags, uint flags0)
+        private static void SendPc(IPacketDispatcher dispatcher, uint id, EntityUpdateFlags flags, uint flags0)
         {
             byte[] payload = new byte[0x70];
             BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(0, 4), id);
@@ -166,19 +165,7 @@ namespace Gordian.Core.Tests.Network
             using var mgr = PosSession(59994, sent);
             mgr.Parser.LocalPlayer.ServerId = LocalId;
 
-            byte[] sub = new byte[4 + 0x70];
-            BinaryPrimitives.WriteUInt16LittleEndian(sub.AsSpan(0, 2), (ushort)(S2C_0x00D_CharPc.PacketId | ((sub.Length / 4) << 9)));
-            BinaryPrimitives.WriteUInt32LittleEndian(sub.AsSpan(4, 4), LocalId);
-            BinaryPrimitives.WriteUInt16LittleEndian(sub.AsSpan(8, 2), 1025);
-            sub[10] = (byte)EntityUpdateFlags.Position;
-            BinaryPrimitives.WriteUInt32LittleEndian(sub.AsSpan(24, 4), 1u << 14); // Flags0 bit 14, TargetMode
-            byte[] compressed = new byte[512];
-            int compressedBytes = FfxiCodec.Default.Compress(sub, compressed);
-            byte[] datagram = new byte[28 + compressedBytes + 16];
-            BinaryPrimitives.WriteUInt16LittleEndian(datagram.AsSpan(0, 2), 1);
-            BinaryPrimitives.WriteUInt16LittleEndian(datagram.AsSpan(2, 2), 1);
-            compressed.AsSpan(0, compressedBytes).CopyTo(datagram.AsSpan(28));
-            mgr.Parser.ProcessIncomingChunk(datagram);
+            SendPc(mgr.Parser.Dispatcher, LocalId, EntityUpdateFlags.Position, 1u << 14); // Flags0 bit 14, TargetMode
             Assert.True(mgr.Parser.LocalPlayer.ServerTargetMode);
 
             await mgr.ConnectAsync();
@@ -191,6 +178,20 @@ namespace Gordian.Core.Tests.Network
             {
                 mgr.Disconnect();
             }
+        }
+
+        /// <summary>The session's answer to a server PosPing (S2C 0x015) carries the main target too, under the ping's sequence.</summary>
+        [Fact]
+        public void PosPingReply_SendsTheMainTargetIndex_NotThePlayersOwn()
+        {
+            using var mgr = new SessionNetworkManager("127.0.0.1", 59993);
+            mgr.LocalActorIndex = 0x400;
+            mgr.Parser.LocalPlayer.MainTargetIndex = 113;
+
+            byte[] reply = mgr.Parser.LifecycleModule.PosReplyBuilder!(7);
+
+            Assert.Equal(7, BinaryPrimitives.ReadUInt16LittleEndian(reply.AsSpan(2, 2)));
+            Assert.Equal(113, BinaryPrimitives.ReadUInt16LittleEndian(reply.AsSpan(22, 2)));
         }
     }
 }
