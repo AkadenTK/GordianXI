@@ -154,7 +154,7 @@ namespace Gordian.Core.World.Collision
                 var (theirs, theirSource) = Measure(blocker);
                 var (own, ownSource) = Measure(self);
                 GordianLog.Debug(LogCategories.Collision,
-                    $"Bump: stopped by 0x{blocker.ServerId:X8} at {DistanceXZ(from, DrawnPosition(blocker)):F3} (its radius {theirs:F3} by {theirSource}, own {own:F3} by {ownSource}).");
+                    $"Bump: stopped by 0x{blocker.ServerId:X8} at {DistanceXZ(from, blocker.Position):F3} (its radius {theirs:F3} by {theirSource}, own {own:F3} by {ownSource}).");
             }
             _pressSeconds += deltaSeconds;
             _sincePress = 0.0f;
@@ -205,7 +205,7 @@ namespace Gordian.Core.World.Collision
             foreach (var other in world.GetEntitiesInRadius(to, SearchRadius))
             {
                 if (!Blocks(other, self) || _passedThrough.ContainsKey(other.ServerId)) continue;
-                var position = DrawnPosition(other);
+                var position = other.Position;
                 if (MathF.Abs(position.Y - from.Y) > MaxHeightDifference) continue;
 
                 float contact = ownRadius + RadiusOf(other);
@@ -246,13 +246,6 @@ namespace Gordian.Core.World.Collision
         /// bound model (#470). Either space works (world, or display with X and Y negated).
         /// </summary>
         public static bool IsWithinSearchRadius(Vector3 position, Vector3 player) => DistanceXZ(position, player) <= SearchRadius;
-
-        /// <summary>
-        /// Where the character is drawn, and so where it stops the player: the place a running event has put it
-        /// (<see cref="WorldEntity.EventPose"/>), else its server position (#715). The search still finds characters by
-        /// their server position, so one an event has placed more than <see cref="SearchRadius"/> from it is not found.
-        /// </summary>
-        private static Vector3 DrawnPosition(WorldEntity entity) => entity.EventPose?.Position ?? entity.Position;
 
         private static float DistanceXZ(Vector3 a, Vector3 b)
         {
