@@ -199,6 +199,17 @@ namespace Gordian.Engine.Sessions
         /// </summary>
         public Input.PlayerLocomotionController Locomotion { get; }
 
+        /// <summary>
+        /// The session's tick, run by the App's input loop for every session, displayed or not: the remote characters' motion
+        /// and the world's spatial grid first (<see cref="WorldState.AdvanceRemoteMotion"/>, #713), so the local player then
+        /// moves among them where they are, with or without a viewport and whatever rate a viewport draws it at.
+        /// </summary>
+        public void Update(TimeSpan elapsed)
+        {
+            World.AdvanceRemoteMotion(LocalPlayer.ServerId, WorldEntity.ClockSeconds);
+            Locomotion.Update(elapsed);
+        }
+
         /// <summary>The character's macros, palettes and macro runner (#339), kept per character (<see cref="Gordian.Engine.Macros.MacroStore"/>).</summary>
         public Gordian.Engine.Macros.MacroController Macros { get; }
 

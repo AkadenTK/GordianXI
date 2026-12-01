@@ -46,11 +46,12 @@ namespace Gordian.App.Graphics
         private readonly GpuSharedResources _shared;
         private readonly bool _ownsShared;
         private readonly OutputDescription _outputs;
-        private readonly DeviceBuffer _entityUniformBuffer;
+        // Each draw's scene uniform and each pose's joint palette are slices of the frame's upload ring (#695).
+        private readonly FrameUploadRing _uploads;
+        private readonly bool _ownsUploads;
         private readonly ResourceLayout _sceneLayout;
         private readonly ResourceLayout _textureLayout;
         private readonly ResourceLayout _jointPaletteLayout;
-        private readonly ResourceSet _entityResourceSet;
         private readonly Pipeline _pipeline;
         private readonly Pipeline _skinnedPipeline;
         private readonly Pipeline _depthPipeline;
@@ -94,10 +95,22 @@ namespace Gordian.App.Graphics
         private GpuEntityModel? _fallbackPlayerProxy;
 
         /// <summary>
-        /// Leaves out the placeholder models of entities whose model has not loaded (set while the zoning screen is not
-        /// clear, #36), so the player never shows as the placeholder before its look arrives.
+        /// How far the zoning screen covers the view (0 clear, 1 black; #36). While it is not clear, the placeholder models of
+        /// entities whose model has not loaded are left out, so the player never shows as the placeholder before its look
+        /// arrives. While it is black, entities first drawn with a model are shown without a fade-in (#575): the zone's
+        /// entities are there when it lifts. One first drawn while it lifts fades in, as it would on a clear screen.
         /// </summary>
-        public bool HideFallbackProxies { get; set; }
+        public float LoadingScreenOpacity { get; set; }
+
+        // Each entity's fade-in when it is first drawn with a model (#575).
+        private readonly EntityFadeIn _fadeIn = new();
+
+        /// <summary>
+        /// Shows the entities drawn from now on without a fade-in until a frame has every model built (at most
+        /// <see cref="EntityFadeIn.HoldSeconds"/>): the view now draws another world, a character switch (#322) or the
+        /// return from the lobby, whose surroundings are simply there (#575). Call it on the render thread.
+        /// </summary>
+        public void ShowWithoutFadeIn() => _fadeIn.HoldOff(ActorColorTrack.Now);
 
         /// <summary>
         /// Leaves out the local player's body (set in first person, #305: the camera is at its eyes, inside the head). Its
@@ -258,13 +271,13 @@ namespace Gordian.App.Graphics
             }
         }
 
-        private readonly record struct JointPaletteEntry(DeviceBuffer Buffer, ResourceSet Set)
+        /// <summary>
+        /// An entity's (or its mount's) joint palette for the frame being drawn: a slice of the frame's upload ring, written by
+        /// <see cref="UpdateJointPalette"/> before it is bound.
+        /// </summary>
+        private sealed class JointPaletteEntry
         {
-            public void Dispose()
-            {
-                Buffer.Dispose();
-                Set.Dispose();
-            }
+            public ResourceSet Set { get; set; } = null!;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -282,19 +295,34 @@ namespace Gordian.App.Graphics
             public uint ColorRgba;
         }
 
-        /// <summary>An entity renderer with GPU resources of its own, drawing into the device's main swapchain format.</summary>
+        /// <summary>
+        /// An entity renderer with GPU resources of its own, drawing into the device's main swapchain format. Its frames go
+        /// through its own <see cref="Uploads"/>.
+        /// </summary>
         public EntityRenderer(GraphicsDevice gd)
-            : this(new GpuSharedResources(gd ?? throw new ArgumentNullException(nameof(gd))), gd.SwapchainFramebuffer.OutputDescription, ownsShared: true)
+            : this(new GpuSharedResources(gd ?? throw new ArgumentNullException(nameof(gd))), gd.SwapchainFramebuffer.OutputDescription, ownsShared: true, uploads: null)
         {
         }
 
-        /// <summary>A viewport window's entity renderer on the shared device (#300), with pipelines for <paramref name="outputs"/>.</summary>
+        /// <summary>
+        /// A viewport window's entity renderer on the shared device (#300), with pipelines for <paramref name="outputs"/>. Its
+        /// frames go through its own <see cref="Uploads"/>.
+        /// </summary>
         public EntityRenderer(GpuSharedResources shared, OutputDescription outputs)
-            : this(shared, outputs, ownsShared: false)
+            : this(shared, outputs, ownsShared: false, uploads: null)
         {
         }
 
-        private EntityRenderer(GpuSharedResources shared, OutputDescription outputs, bool ownsShared)
+        /// <summary>
+        /// The zone renderer's entity renderer: its draws record into the zone's command list, so they take their slices from
+        /// the zone's upload ring (<paramref name="uploads"/>), which the zone renderer begins and submits.
+        /// </summary>
+        internal EntityRenderer(GpuSharedResources shared, OutputDescription outputs, FrameUploadRing uploads)
+            : this(shared, outputs, ownsShared: false, uploads ?? throw new ArgumentNullException(nameof(uploads)))
+        {
+        }
+
+        private EntityRenderer(GpuSharedResources shared, OutputDescription outputs, bool ownsShared, FrameUploadRing? uploads)
         {
             _shared = shared ?? throw new ArgumentNullException(nameof(shared));
             _ownsShared = ownsShared;
@@ -302,15 +330,13 @@ namespace Gordian.App.Graphics
             _gd = shared.Device;
             var factory = _gd.ResourceFactory;
 
-            _entityUniformBuffer = factory.CreateBuffer(new BufferDescription(
-                ZoneSceneUniform.SizeInBytes,
-                BufferUsage.UniformBuffer | BufferUsage.Dynamic));
+            _ownsUploads = uploads == null;
+            _uploads = uploads ?? new FrameUploadRing(_gd);
 
             _sceneLayout = shared.SceneLayout;
             _textureLayout = shared.TextureLayout;
             _jointPaletteLayout = shared.JointPaletteLayout;
 
-            _entityResourceSet = factory.CreateResourceSet(new ResourceSetDescription(_sceneLayout, _entityUniformBuffer));
             _textureCache = shared.EntityTextures;
 
             var vsDesc = new ShaderDescription(
@@ -386,12 +412,13 @@ namespace Gordian.App.Graphics
             });
 
         /// <summary>
-        /// Whether an event has faded the entity (0x6C, <see cref="WorldEntity.EventAlpha"/> under opaque). A faded entity is
-        /// drawn after the others, first into depth only and then blended over what is behind it, so it shows as one see-through
-        /// body rather than its inner layers.
+        /// Whether an event has faded the entity (0x6C, <see cref="WorldEntity.EventAlpha"/> under opaque), or it is fading in
+        /// (#575). A faded entity is drawn after the others, first into depth only and then blended over what is behind it,
+        /// so it shows as one see-through body rather than its inner layers.
         /// </summary>
-        private static bool IsFaded(WorldEntity entity, uint localPlayerServerId) =>
-            entity.EventAlpha < WorldEntity.OpaqueEventAlpha || entity.IsHalfTransparent || DrawsSeeThroughAsSelf(entity, localPlayerServerId);
+        private bool IsFaded(WorldEntity entity, uint localPlayerServerId, bool fadeIn, double nowSeconds) =>
+            entity.EventAlpha < WorldEntity.OpaqueEventAlpha || entity.IsHalfTransparent || DrawsSeeThroughAsSelf(entity, localPlayerServerId)
+            || (fadeIn && _fadeIn.IsFading(entity.ServerId, nowSeconds));
 
         /// <summary>
         /// The local player under the server's InvisFlag: retail draws it to itself at half alpha, keeping its shadow
@@ -399,6 +426,20 @@ namespace Gordian.App.Graphics
         /// </summary>
         private static bool DrawsSeeThroughAsSelf(WorldEntity entity, uint localPlayerServerId) =>
             entity.IsInvisible && !entity.IsInEvent && localPlayerServerId != 0 && entity.ServerId == localPlayerServerId;
+
+        /// <summary>
+        /// Whether this frame fades in the entities it draws for the first time (#575): not for the lobby's preview, while
+        /// fade-ins are held off after the view changed worlds (<see cref="ShowWithoutFadeIn"/>), or while the loading
+        /// screen is black.
+        /// </summary>
+        internal static bool FrameFadesIn(bool fadeIn, bool heldOff, float loadingScreenOpacity) =>
+            fadeIn && !heldOff && loadingScreenOpacity < 1f;
+
+        /// <summary>
+        /// Whether the entity, first drawn this frame, fades in (#575): not for an event's actor, which the script
+        /// fades itself (0x6C).
+        /// </summary>
+        internal static bool FadesIn(bool frameFadesIn, WorldEntity entity) => frameFadesIn && !entity.IsInEvent;
 
         /// <summary>The local player of the last <see cref="RenderEntities"/> call (0 before one).</summary>
         public uint LocalPlayerServerId { get; private set; }
@@ -455,6 +496,11 @@ namespace Gordian.App.Graphics
             _shadowGrounds.Clear();
         }
 
+        /// <summary>Draws the entities this frame, the see-through ones after the others, and queues their shadows.</summary>
+        /// <param name="fadeIn">
+        /// Whether an entity first drawn with a model fades in (#575). The lobby's character preview passes false: retail's
+        /// character select was not measured.
+        /// </param>
         public void RenderEntities(
             CommandList cl,
             ViewportCamera camera,
@@ -470,12 +516,19 @@ namespace Gordian.App.Graphics
             ZoneGeometry? zone = null,
             IReadOnlyDictionary<string, ActorLighting>? subEnvironments = null,
             string localPlayerRidingPlatformId = "",
-            float? localPlayerDisplayHeading = null)
+            float? localPlayerDisplayHeading = null,
+            bool fadeIn = true)
         {
             _shadowDraws.Clear(); // drawn later by DrawQueuedShadows; a frame that never drew them must not pile up
             _shadowCollision = collision;
             if (_disposed || cl == null || entities == null) return;
             LocalPlayerServerId = localPlayerServerId;
+            // Fade-ins (#575) run on wall time, so an entity off screen for part of its fade comes back further in.
+            double now = ActorColorTrack.Now;
+            bool frameFadesIn = FrameFadesIn(fadeIn, _fadeIn.IsHeldOff(now), LoadingScreenOpacity);
+            bool modelsPending = false;
+            // The lobby's preview leaves the fade-ins alone: it shares this renderer with the zone it covers.
+            if (fadeIn) _fadeIn.Retain(entities);
 
             if (resourceManager != null && resourceManager.CacheGeneration != _shared.EntityModelGeneration)
             {
@@ -513,28 +566,29 @@ namespace Gordian.App.Graphics
             _drawOrder.Clear();
             foreach (var entity in entities)
             {
-                if (!IsFaded(entity, localPlayerServerId)) _drawOrder.Add(entity);
+                if (!IsFaded(entity, localPlayerServerId, fadeIn, now)) _drawOrder.Add(entity);
             }
             foreach (var entity in entities)
             {
-                if (IsFaded(entity, localPlayerServerId)) _drawOrder.Add(entity);
+                if (IsFaded(entity, localPlayerServerId, fadeIn, now)) _drawOrder.Add(entity);
             }
 
             foreach (var entity in _drawOrder)
             {
                 if (!entity.IsSpawned)
                 {
-                    if (_jointPaletteByEntity.TryRemove(entity.ServerId, out var stalePalette))
-                    {
-                        stalePalette.Dispose();
-                    }
-                    if (_jointPaletteByEntity.TryRemove(MountPaletteKey(entity.ServerId), out var staleMount)) staleMount.Dispose();
+                    _jointPaletteByEntity.TryRemove(entity.ServerId, out _);
+                    _jointPaletteByEntity.TryRemove(MountPaletteKey(entity.ServerId), out _);
                     _entityEnvironments.Remove(entity.ServerId);
                     _actorAnchors.Remove(entity.ServerId);
                     _actorAnchors.Remove(MountModels.ActorKey(entity.ServerId));
                     _faces.Remove(entity.ServerId);
                     continue;
                 }
+
+                // Where and facing which way the character is drawn: its own fields, except a remote one between ticks (below).
+                Vector3 shownPosition = entity.Position;
+                float? shownHeading = null;
 
                 // A running event (cutscene) may place the entity itself (retail CopyAllPosEvent) or hide it.
                 // The local player's own position stays the controller's (it is what the client reports to the server).
@@ -546,7 +600,9 @@ namespace Gordian.App.Graphics
                     {
                         // From the heading it is drawn with: an NPC turning to face the player as a talk starts eases round.
                         float drawnHeading = (entity.RenderHeadingRadians != 0f || entity.Direction != 0) ? entity.RenderHeadingRadians : entity.HeadingRadians;
-                        smoother = EventPoseSmoother.Start(entity.Position, drawnHeading, eventPose);
+                        // From where it was drawn: a remote character's pose this frame (#713), the player its own position.
+                        var startPosition = entity.ServerId != localPlayerServerId ? entity.PoseAt(WorldEntity.ClockSeconds).Position : entity.Position;
+                        smoother = EventPoseSmoother.Start(startPosition, drawnHeading, eventPose);
                         _eventPoses[entity.ServerId] = smoother;
                     }
                     smoother.Advance(eventPose, deltaSeconds, entity.EventTurnSpeed);
@@ -554,19 +610,21 @@ namespace Gordian.App.Graphics
                     if (entity.ServerId != localPlayerServerId) entity.Position = eventPose.Position;
                     entity.RenderHeadingRadians = eventPose.Heading;
                 }
-                // For remote entities, smoothly interpolate render position towards target network position
+                // A remote character is drawn where its playback is at this frame's time (#713): the session's tick plays the
+                // motion back and alone writes it; the drawing reads it, smooth at any frame rate.
                 else if (entity.ServerId != localPlayerServerId)
                 {
+                    (shownPosition, float poseHeading) = entity.PoseAt(WorldEntity.ClockSeconds);
+                    shownHeading = poseHeading;
                     // After an event that only turned the entity (Deraquien facing the player), it turns back to its server
                     // heading at the event turn's ease, as retail blends it; one the event moved away is put back at once.
-                    bool putBack = entity.SnapToTargetPending;
-                    entity.InterpolatePosition(deltaSeconds);
                     if (_eventPoses.TryGetValue(entity.ServerId, out var returning))
                     {
-                        returning.Advance(new EventPose(entity.Position, entity.HeadingRadians, 0f), deltaSeconds);
+                        bool putBack = Vector3.DistanceSquared(returning.Position, shownPosition) > EventPoseSmoother.PlacementDistance * EventPoseSmoother.PlacementDistance;
+                        returning.Advance(new EventPose(shownPosition, entity.HeadingRadians, 0f), deltaSeconds);
                         float left = MathF.Abs(MathF.IEEERemainder(entity.HeadingRadians - returning.Heading, MathF.Tau));
                         if (putBack || left < 0.01f) _eventPoses.Remove(entity.ServerId);
-                        else entity.RenderHeadingRadians = returning.Heading;
+                        else shownHeading = returning.Heading;
                     }
                 }
                 else
@@ -601,16 +659,16 @@ namespace Gordian.App.Graphics
                         eventPose.Position.Z)
                     : (entity.ServerId == localPlayerServerId && localPlayerDisplayPos.HasValue)
                     ? localPlayerDisplayPos.Value
-                    : new Vector3(-entity.Position.X, -EntityGrounding.GetDisplayHeight(entity, collision, platforms), entity.Position.Z);
+                    : new Vector3(-shownPosition.X, -EntityGrounding.GetDisplayHeight(entity, shownPosition, collision, platforms), shownPosition.Z);
                 Vector3 minBox = pos + new Vector3(-1.0f, -0.2f, -1.0f);
                 Vector3 maxBox = pos + new Vector3(1.0f, 2.2f, 1.0f);
 
                 // Heading angle is the wire convention: 0=East(+X), 64=South(-Z), 128=West(-X), 192=North(+Z).
                 // In display space (pos = (-x, -y, z)), entity model at rest faces (+1, 0, 0),
                 // so rotating by (-headingRad - MathF.PI) aligns the model's front facing vector with the travel vector.
-                float headingRad = (entity.RenderHeadingRadians != 0f || entity.Direction != 0)
+                float headingRad = shownHeading ?? ((entity.RenderHeadingRadians != 0f || entity.Direction != 0)
                     ? entity.RenderHeadingRadians
-                    : entity.HeadingRadians;
+                    : entity.HeadingRadians);
                 var headingRot = Matrix4x4.CreateRotationY(-headingRad - MathF.PI);
                 // A player's size (small / medium / large) scales the whole model (PlayerSizeScale; guessed values); mounted, the
                 // rider and its mount together (#87; retail-confirmed in round 7: a Large Elvaan's Fenrir is larger than a Small one's).
@@ -621,11 +679,33 @@ namespace Gordian.App.Graphics
                         isLocalPlayer: entity.ServerId == localPlayerServerId)
                     : MountFrame.None;
                 bool mounted = mountFrame.Mount.IsMounted;
-                var sizeScale = Matrix4x4.CreateScale(EntityDrawScale.Of(entity, null));
+                var sizeScale = Matrix4x4.CreateScale(EntityDrawScale.Of(entity));
 
                 // Actor effects follow the entity even while its body is off screen; the pose is the last one drawn.
                 _actorAnchors.TryGetValue(entity.ServerId, out var previousAnchor);
                 _actorAnchors[entity.ServerId] = previousAnchor with { ModelToWorld = EntityRotMatrix * sizeScale * headingRot * Matrix4x4.CreateTranslation(pos) };
+
+                // Resolve the model, on screen or off. The local player's model is built here if it has to be; everyone else's
+                // is built on a worker (#573), so a newly seen player appears a few frames later instead of stalling the frame.
+                // Off screen it still times the fade-in (#575) and binds the model the bump reads (#470, WorldEntity.DrawnModel).
+                EntityModel? entityModel = null;
+                if (resourceManager != null)
+                {
+                    if (entity.ServerId == localPlayerServerId) resourceManager.TryLoadEntityModel(entity, out entityModel);
+                    // An entity changing gear keeps its old look until the new one is built, then swaps without a fade (the
+                    // maintainer's choice on #575: retail blanks it for about 0.8 s, fades the new look in and drops a target
+                    // on it). A newly seen one has no model meanwhile and draws nothing.
+                    else if (resourceManager.RequestEntityModel(entity, out entityModel) == EntityModelRequest.Pending && entityModel == null)
+                    {
+                        modelsPending = true;
+                        continue;
+                    }
+                }
+                // An entity drawn with a model for the first time fades in (#575), timed from its first frame on or off
+                // screen: turning to an entity that came into range behind the camera shows it as it is by now.
+                float fadeInOpacity = entityModel != null && fadeIn
+                    ? _fadeIn.Opacity(entity.ServerId, FadesIn(frameFadesIn, entity), now)
+                    : 1f;
 
                 // An event's actors are never culled by their placement: a held event motion can carry the body far from it
                 // (#459: Lower Delkfutt's Tower event 37's Bahamut ends hou0 22 yalms ahead of his placement, where camera d002
@@ -633,12 +713,6 @@ namespace Gordian.App.Graphics
                 if (eventPose == null && !frustum.IntersectsBox(minBox, maxBox))
                 {
                     culled++;
-                    // The bump reads the model the renderer bound (#470, WorldEntity.DrawnModel), so a character the player could
-                    // walk into gets its model off screen too: requested without waiting, as for any other entity.
-                    if (resourceManager != null && localPlayerDisplayPos is { } self && EntityBumpCollision.IsWithinSearchRadius(pos, self))
-                    {
-                        resourceManager.RequestEntityModel(entity, out _);
-                    }
                     continue;
                 }
 
@@ -662,18 +736,8 @@ namespace Gordian.App.Graphics
                 if (DrawsSeeThroughAsSelf(entity, localPlayerServerId)) eventAlpha = Math.Min(eventAlpha, WorldEntity.OpaqueEventAlpha / 2);
                 bool faded = eventAlpha < WorldEntity.OpaqueEventAlpha;
 
-                // Resolve the model, then its GPU copy. The local player's model is built here if it has to be; everyone
-                // else's is built on a worker (#573), so a newly seen player appears a few frames later instead of
-                // stalling the frame, and one changing gear keeps the old look until the new one is ready.
-                GpuEntityModel? gpuModel = null;
-                EntityModel? entityModel = null;
-                bool modelPending = false;
-                if (resourceManager != null)
-                {
-                    if (entity.ServerId == localPlayerServerId) resourceManager.TryLoadEntityModel(entity, out entityModel);
-                    else modelPending = resourceManager.RequestEntityModel(entity, out entityModel) == EntityModelRequest.Pending;
-                    if (entityModel != null) gpuModel = GetOrUploadGpuModel(entityModel);
-                }
+                // The model's GPU copy.
+                GpuEntityModel? gpuModel = entityModel != null ? GetOrUploadGpuModel(entityModel) : null;
 
                 if (gpuModel == null || gpuModel.Submeshes.Count == 0)
                 {
@@ -689,9 +753,8 @@ namespace Gordian.App.Graphics
                         continue;
                     }
 
-                    // A model still being built, or any model while the loading screen is fading, is drawn as nothing, not
-                    // the placeholder.
-                    if (modelPending || HideFallbackProxies) continue;
+                    // A model that failed to load while the loading screen is fading is drawn as nothing, not the placeholder.
+                    if (LoadingScreenOpacity > 0f) continue;
                     gpuModel = entity.Type switch
                     {
                         EntityType.Player => _fallbackPlayerProxy,
@@ -709,6 +772,12 @@ namespace Gordian.App.Graphics
                                   ReferenceEquals(gpuModel, _fallbackNpcProxy) ||
                                   ReferenceEquals(gpuModel, _fallbackMonsterProxy);
                 var rotMatrix = isFallback ? Matrix4x4.Identity : EntityRotMatrix;
+                if (!isFallback && fadeInOpacity < 1f)
+                {
+                    // Fading in (#575). Its shadow stays as it was: retail's shadow appears with the first faded frame.
+                    eventAlpha = Math.Min(eventAlpha, (int)MathF.Ceiling(fadeInOpacity * WorldEntity.OpaqueEventAlpha));
+                    faded = eventAlpha < WorldEntity.OpaqueEventAlpha;
+                }
                 // The scale the character is drawn at (EntityDrawScale): a running event's model size (0xB6 sub 0x0F, #704), a
                 // player's build (both already in sizeScale), or a fixed model's info scale for its size class (#82 round 5:
                 // Fenrir at 0.75, Garuda at 0.9; EntityModel.SizeScaleFor).
@@ -772,7 +841,7 @@ namespace Gordian.App.Graphics
                 lights.ApplyTo(ref uniform);
                 ApplyActorColor(ref uniform, routineColor);
 
-                cl.UpdateBuffer(_entityUniformBuffer, 0, ref uniform);
+                var entitySet = SceneSet(uniform);
 
                 var skinnedModel = gpuModel.IsSkinned && entityModel?.Skeleton is { Count: > 0 } ? entityModel : null;
                 // Mounted, the same meshes play the riding pack (#87).
@@ -782,7 +851,7 @@ namespace Gordian.App.Graphics
                 cl.SetPipeline(faded ? (isSkinned ? _skinnedDepthPipeline : _depthPipeline) : (isSkinned ? _skinnedPipeline : _pipeline));
                 ResourceSet? paletteSet = null;
                 int hiddenWeapons = 0; // weapon slots the actor's routines hide (a stowed ranged weapon, melee during a cast)
-                cl.SetGraphicsResourceSet(0, _entityResourceSet);
+                cl.SetGraphicsResourceSet(0, entitySet);
 
                 if (skinnedModel != null)
                 {
@@ -819,10 +888,10 @@ namespace Gordian.App.Graphics
 
                     // Weapons sit in the hands while engaged; the draw and sheathe move them partway through.
                     bool weaponsInHands = entity.Animation.WeaponGripOverride ?? engaged;
-                    var palette = _jointPaletteByEntity.GetOrAdd(entity.ServerId, _ => CreateJointPalette());
-                    var headTurn = HeadTurn(entity, eventPose?.Position ?? entity.Position, headingRad, deltaSeconds);
+                    var palette = _jointPaletteByEntity.GetOrAdd(entity.ServerId, _ => new JointPaletteEntry());
+                    var headTurn = HeadTurn(entity, eventPose?.Position ?? shownPosition, headingRad, deltaSeconds);
                     var face = Face(entity, skinnedModel, category, deltaSeconds);
-                    UpdateJointPalette(cl, palette.Buffer, skinnedModel, entity.Animation, weaponsInHands ? skinnedModel.ParentOverrides : null, headTurn, face, out var pose);
+                    palette.Set = UpdateJointPalette(skinnedModel, entity.Animation, weaponsInHands ? skinnedModel.ParentOverrides : null, headTurn, face, out var pose);
                     _actorAnchors[entity.ServerId] = _actorAnchors[entity.ServerId] with { Skeleton = skinnedModel.Skeleton, Pose = pose };
                     cl.SetGraphicsResourceSet(2, palette.Set);
                     paletteSet = palette.Set;
@@ -849,11 +918,17 @@ namespace Gordian.App.Graphics
                 {
                     // The depth pass above; now the colour, blended, only where the body is nearest.
                     cl.SetPipeline(isSkinned ? _skinnedFadePipeline : _fadePipeline);
-                    cl.SetGraphicsResourceSet(0, _entityResourceSet);
+                    cl.SetGraphicsResourceSet(0, entitySet);
                     if (paletteSet != null) cl.SetGraphicsResourceSet(2, paletteSet);
                     draws += DrawSubmeshes(cl, gpuModel, hiddenWeapons, uniform);
                 }
                 if (ride is { } drawnRide && !isFallback) draws += DrawMount(cl, entity, drawnRide, uniform, sizeScale * headingRot, pos, faded, isLocalEntity, deltaSeconds);
+            }
+
+            // The hold after a change of world ends once every model is built, or at its time limit.
+            if (fadeIn && _fadeIn.EndFrame(modelsPending, now))
+            {
+                GordianLog.Debug(LogCategories.Graphics, $"Entity fade-ins resume with models still being built, {EntityFadeIn.HoldSeconds} s after the view changed worlds (#575).");
             }
 
             draws += DrawBlurAuras(cl, deltaSeconds);
@@ -924,8 +999,7 @@ namespace Gordian.App.Graphics
                 if (lighting is { } lit && submesh.AmbientMultiplier != currentAmbient)
                 {
                     currentAmbient = submesh.AmbientMultiplier;
-                    var pieceUniform = ScaledActorLight(lit, currentAmbient);
-                    cl.UpdateBuffer(_entityUniformBuffer, 0, ref pieceUniform);
+                    cl.SetGraphicsResourceSet(0, SceneSet(ScaledActorLight(lit, currentAmbient)));
                 }
                 // The model's own texture of that name, uploaded by its source (never by name: #163).
                 var texSet = _textureCache.GetOrCreateResourceSet(submesh.TextureName, gpuModel.Textures);
@@ -939,14 +1013,15 @@ namespace Gordian.App.Graphics
             return draws;
         }
 
-        private JointPaletteEntry CreateJointPalette()
-        {
-            var factory = _gd.ResourceFactory;
-            uint bufferSize = (uint)(ZoneShaders.MaxPaletteJoints * 16 * 3); // vec4 uRot[N] + vec4 uTrans[N] + vec4 uScale[N]
-            var buffer = factory.CreateBuffer(new BufferDescription(bufferSize, BufferUsage.UniformBuffer | BufferUsage.Dynamic));
-            var set = factory.CreateResourceSet(new ResourceSetDescription(_jointPaletteLayout, buffer));
-            return new JointPaletteEntry(buffer, set);
-        }
+        /// <summary>
+        /// The upload ring this renderer's draws take their uniform and palette slices from. A renderer made on its own
+        /// (the lobby preview) owns it: whoever records its draws calls <see cref="FrameUploadRing.BeginFrame"/> before and
+        /// submits the command list with <see cref="FrameUploadRing.Submit"/>.
+        /// </summary>
+        public FrameUploadRing Uploads => _uploads;
+
+        /// <summary>A draw's scene uniform as a slice of the frame's upload ring (#695): the set to bind at slot 0.</summary>
+        private ResourceSet SceneSet(in ZoneSceneUniform uniform) => _uploads.PushUniform(_sceneLayout, uniform);
 
         /// <summary>
         /// The height (yalms above the feet) of a model's overhead point (<see cref="OverheadReference"/>), cached per
@@ -1014,7 +1089,8 @@ namespace Gordian.App.Graphics
             else if (FaceTargetOf(entity) is { } faced) other = faced;
             if (other != null)
             {
-                var otherPosition = other.EventPose?.Position ?? other.Position;
+                // Where the target is drawn this frame (#713; PoseAt is its own position for the player or an event's actor).
+                var otherPosition = other.EventPose?.Position ?? (other.ServerId == LocalPlayerServerId ? other.Position : other.PoseAt(WorldEntity.ClockSeconds).Position);
                 bool self = other.ServerId == entity.ServerId;
                 // The point looked at (display space): the target's skeleton reference its speech frame names (#555; the
                 // server's face target uses the default), else its root. A self-look at a point on its own head is not
@@ -1130,7 +1206,11 @@ namespace Gordian.App.Graphics
                 $"sub {entity.AnimationSub}, stance {entity.Animation.CurrentStance}, category {category}, in event {entity.IsInEvent}, state {entity.AnimationState}.");
         }
 
-        private void UpdateJointPalette(CommandList cl, DeviceBuffer buffer, EntityModel model, EntityAnimationState animState, IReadOnlyDictionary<int, int>? parentOverrides, Vector2 headTurn, FaceMotion? face, out SkeletonPoseEvaluator.EvaluatedPose pose)
+        /// <summary>
+        /// Poses a skeleton and writes its joint palette (vec4 uRot[N], uTrans[N], uScale[N]) to the frame's upload ring;
+        /// returns the set to bind at slot 2.
+        /// </summary>
+        private ResourceSet UpdateJointPalette(EntityModel model, EntityAnimationState animState, IReadOnlyDictionary<int, int>? parentOverrides, Vector2 headTurn, FaceMotion? face, out SkeletonPoseEvaluator.EvaluatedPose pose)
         {
             var skeleton = model.Skeleton!;
             pose = animState.EvaluatePose(skeleton, parentOverrides);
@@ -1166,7 +1246,7 @@ namespace Gordian.App.Graphics
                 _paletteScratch[(ZoneShaders.MaxPaletteJoints * 2) + i] = Vector4.One;
             }
 
-            cl.UpdateBuffer(buffer, 0, _paletteScratch);
+            return _uploads.PushUniform(_jointPaletteLayout, MemoryMarshal.AsBytes(_paletteScratch.AsSpan()));
         }
 
         /// <summary>
@@ -1402,18 +1482,13 @@ namespace Gordian.App.Graphics
             if (_disposed) return;
             _disposed = true;
 
-            foreach (var kvp in _jointPaletteByEntity)
-            {
-                kvp.Value.Dispose();
-            }
             _jointPaletteByEntity.Clear();
 
             _fallbackPlayerProxy?.Dispose();
             _fallbackNpcProxy?.Dispose();
             _fallbackMonsterProxy?.Dispose();
 
-            _entityUniformBuffer?.Dispose();
-            _entityResourceSet?.Dispose();
+            if (_ownsUploads) _uploads.Dispose();
             _pipeline?.Dispose();
             foreach (var shader in _ownedShaders) shader.Dispose();
             _ownedShaders.Clear();

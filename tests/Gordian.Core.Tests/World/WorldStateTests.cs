@@ -303,7 +303,7 @@ namespace Gordian.Core.Tests.World
 
             // At 60 FPS (dt = 1/60s = ~0.0167s)
             float dt = 1.0f / 60.0f;
-            entity.InterpolatePosition(dt);
+            entity.InterpolatePosition(dt, WorldEntity.ClockSeconds);
 
             // Position should have advanced towards (12, 0, 10), but not yet reached it
             Assert.True(entity.Position.X > 10.0f);
@@ -313,7 +313,7 @@ namespace Gordian.Core.Tests.World
             // After advancing enough time (~1.5s > 1.35s duration), it should reach TargetPosition exactly
             for (int i = 0; i < 90; i++)
             {
-                entity.InterpolatePosition(dt);
+                entity.InterpolatePosition(dt, WorldEntity.ClockSeconds);
             }
             Assert.Equal(12.0f, entity.Position.X);
             Assert.Equal(10.0f, entity.Position.Z);
@@ -333,7 +333,7 @@ namespace Gordian.Core.Tests.World
             float dt = 1.0f / 60.0f;
             for (int i = 0; i < 30; i++)
             {
-                entity.InterpolatePosition(dt);
+                entity.InterpolatePosition(dt, WorldEntity.ClockSeconds);
             }
 
             Assert.Equal(12.0f, entity.Position.X, 2);
@@ -400,7 +400,7 @@ namespace Gordian.Core.Tests.World
             };
 
             // Interpolate a step
-            entity.InterpolatePosition(0.1f);
+            entity.InterpolatePosition(0.1f, WorldEntity.ClockSeconds);
 
             // On the wire, North (+Z) is Direction 192 (270 degrees, 3pi/2 radians)
             Assert.Equal(192, entity.Direction);
@@ -410,7 +410,7 @@ namespace Gordian.Core.Tests.World
 
             // Now turn and move South (-Z)
             entity.TargetPosition = new Vector3(10f, 0f, 0f);
-            entity.InterpolatePosition(0.1f);
+            entity.InterpolatePosition(0.1f, WorldEntity.ClockSeconds);
 
             // South (-Z) is Direction 64 (90 degrees, pi/2 radians)
             Assert.Equal(64, entity.Direction);
@@ -430,7 +430,7 @@ namespace Gordian.Core.Tests.World
             // Advance 3.0s, past the 2.5s the 10-yalm trip takes at 4 yalms/sec
             for (int i = 0; i < 180; i++) // 180 frames at 60 FPS = 3.0s
             {
-                entity.InterpolatePosition(1.0f / 60.0f);
+                entity.InterpolatePosition(1.0f / 60.0f, WorldEntity.ClockSeconds);
             }
 
             // Monsters must clamp at destination (10.0) without extrapolating into the void
@@ -448,7 +448,7 @@ namespace Gordian.Core.Tests.World
                 Direction = 128 // Facing West according to server wire packet
             };
 
-            entity.InterpolatePosition(0.1f);
+            entity.InterpolatePosition(0.1f, WorldEntity.ClockSeconds);
 
             // Server wire direction must NOT be overwritten by travel vector
             Assert.Equal(128, entity.Direction);
@@ -468,7 +468,7 @@ namespace Gordian.Core.Tests.World
             // Run well past the 1.0s the trip takes, as if the next update were late
             for (int i = 0; i < 90; i++)
             {
-                entity.InterpolatePosition(1.0f / 60.0f);
+                entity.InterpolatePosition(1.0f / 60.0f, WorldEntity.ClockSeconds);
             }
 
             // Holds at the server position instead of coasting beyond it (which forced a run back on the next update)
@@ -491,7 +491,7 @@ namespace Gordian.Core.Tests.World
                 Speed = 40
             };
 
-            entity.InterpolatePosition(0.1f);
+            entity.InterpolatePosition(0.1f, WorldEntity.ClockSeconds);
 
             Assert.Equal(0, entity.Direction);
             Assert.Equal(LocomotionDirection.Right, entity.LocomotionDirection);
@@ -528,7 +528,7 @@ namespace Gordian.Core.Tests.World
                 Direction = 192 // Facing North
             };
 
-            entity.InterpolatePosition(0.1f);
+            entity.InterpolatePosition(0.1f, WorldEntity.ClockSeconds);
 
             // Should preserve wire direction when stopped
             Assert.Equal(192, entity.Direction);

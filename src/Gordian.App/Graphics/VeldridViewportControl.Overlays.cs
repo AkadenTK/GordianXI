@@ -23,7 +23,10 @@ namespace Gordian.App.Graphics
         /// </summary>
         public ImGuiInputBridge ImGuiInput { get; } = new();
         private GpuPassTimer? _gpuTimer;
+        private Action? _markScenePass, _markStockUiPass, _markOverlayPass;
         private PerformanceOverlayMode _frameOverlayMode;
+        // Whether this frame waits for its Wayland frame callback rather than on the swapchain (#702), for the overlay.
+        private bool _framePaced;
         private long _perfFrameStart;
         private long _perfLastFrameStart;
         private long _perfPassStart;
@@ -31,11 +34,13 @@ namespace Gordian.App.Graphics
         private readonly float[] _gpuPassScratch = new float[GpuPassTimer.PassCount];
 
         /// <summary>
-        /// Starts a drawn frame's measurements: the overlay mode for this frame and, while the overlay is shown, the interval
-        /// since the previous drawn frame (the pacing graph).
+        /// Starts a drawn frame's measurements: the overlay mode for this frame, whether it is paced by frame callbacks
+        /// (<paramref name="mode"/>) and, while the overlay is shown, the interval since the previous drawn frame (the
+        /// pacing graph).
         /// </summary>
-        private void RecordPerformanceFrame(long frameStart)
+        private void RecordPerformanceFrame(long frameStart, ViewportRenderMode mode)
         {
+            _framePaced = mode == ViewportRenderMode.Paced;
             var before = _frameOverlayMode;
             _frameOverlayMode = IsThumbnail ? PerformanceOverlayMode.Hidden : ViewportRenderSettings.PerformanceOverlay;
             // Shown again: start the graph afresh rather than from frames recorded before it was hidden.
@@ -60,6 +65,11 @@ namespace Gordian.App.Graphics
                 }
                 _gpuTimer.BeginFrame();
             }
+            // Each pass's start mark goes right before its submission (#381), so its GPU time leaves out the CPU's recording.
+            var timer = _gpuTimer;
+            if (_renderer != null) _renderer.BeforeSubmit = timer != null ? _markScenePass ??= () => _gpuTimer?.BeginPass(ViewportPass.Scene) : null;
+            if (_stockUiRenderer != null) _stockUiRenderer.BeforeSubmit = timer != null ? _markStockUiPass ??= () => _gpuTimer?.BeginPass(ViewportPass.StockUi) : null;
+            if (_overlayLayer != null) _overlayLayer.BeforeSubmit = timer != null ? _markOverlayPass ??= () => _gpuTimer?.BeginPass(ViewportPass.Overlay) : null;
             else if (_gpuTimer != null)
             {
                 // Closing the detailed overlay stops the queries.
@@ -142,8 +152,11 @@ namespace Gordian.App.Graphics
             _perfStats.OverlayDrawCalls = _overlayLayer.LastDrawCalls;
 
             var info = new PerformanceOverlayInfo(_frameOverlayMode, _perfStats, _activeBackendName, _gpuDeviceName,
-                framebuffer.Width, framebuffer.Height, _swapchainVsync);
+                framebuffer.Width, framebuffer.Height, _swapchainVsync, _framePaced);
             var where = position ? PositionOverlayInfo.From(_activeSession) : default;
+            // The overlays follow the display's scale as the stock UI does (#696): the session's layout setting, else the default.
+            bool followsDisplay = _activeSession?.ActionService.UiLayout.FollowsDisplay ?? true;
+            _overlayLayer.UiScale = followsDisplay ? _displayScale : 1.0f;
             _overlayLayer.Render(framebuffer, _perfFrameSeconds, (info, where), DrawTier3, interactive ? ImGuiInput : null);
         }
 

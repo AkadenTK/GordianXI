@@ -1227,8 +1227,8 @@ namespace Gordian.App
 
         /// <summary>
         /// Once the close is certain, stops the viewport drawing before Avalonia destroys the window's surface: on
-        /// Wayland that comes before the control unloads, and a VSync present to its orphaned sub-surface would wait
-        /// for frame callbacks that never come (#687).
+        /// Wayland that comes before the control unloads, and the render loop must not present to its orphaned
+        /// sub-surface (#687).
         /// </summary>
         protected override void OnClosing(WindowClosingEventArgs e)
         {

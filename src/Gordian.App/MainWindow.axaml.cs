@@ -286,7 +286,7 @@ namespace Gordian.App
 
                 using (Gordian.Core.Diagnostics.GordianLog.BeginScope(session.LogScope))
                 {
-                    session.Locomotion.Update(elapsed);
+                    session.Update(elapsed);
                 }
             }
             if (activeSessions.Count == 0 && gamepadTarget != null)
@@ -294,7 +294,7 @@ namespace Gordian.App
                 gamepadTarget.InputState.SetGamepadState(padState);
                 using (Gordian.Core.Diagnostics.GordianLog.BeginScope(gamepadTarget.LogScope))
                 {
-                    gamepadTarget.Locomotion.Update(elapsed);
+                    gamepadTarget.Update(elapsed);
                 }
             }
 

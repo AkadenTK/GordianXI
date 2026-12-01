@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Gordian.Core.Resources;
 using Gordian.Core.Resources.Events;
 using Gordian.Core.World;
 using Gordian.Engine.Events;
@@ -77,11 +78,60 @@ namespace Gordian.Engine.Tests.Events
             Assert.True(vm.IsFinished);
         }
 
+        /// <summary><c>B6 0D</c> as Southern San d'Oria 0x010E6122 lays it out (#716): flag, colour, then body, head, feet and hands, each part a different value.</summary>
+        [Fact]
+        public void ChocoboLook_0x0D_GivesRacePlus32_EachOperandItsField_AndClearsTheRest()
+        {
+            // B6 0D flag colour body head feet hands ; 00. References: 8, 2 (blue), then 1-4, one per part.
+            var code = new byte[] { 0xB6, 0x0D }.Concat(new[] { 0, 1, 2, 3, 4, 5 }.SelectMany(Ref)).Concat(new byte[] { 0x00 }).ToArray();
+            var host = new RecordingHost();
+            var vm = Make(code, host, new uint[] { 8, 2, 1, 2, 3, 4 });
+            for (int i = 0; i < 10 && !vm.IsFinished; i++) vm.Tick(Frame);
+
+            Assert.True(vm.IsFinished);
+            Assert.Empty(host.Skipped);
+            var change = Assert.Single(host.Appearances).Change;
+            Assert.Equal(34, change.Race);
+            Assert.Equal(0, change.FirstSlot);
+            // hair, head, body, hands, legs, feet, main, sub, ranged: hair, legs and the weapons cleared.
+            Assert.Equal(new[] { 0, 2, 1, 4, 0, 3, 0, 0, 0 }, change.Values);
+        }
+
+        /// <summary>0x0E takes legs (the chocobo's armour) after the four parts of 0x0D.</summary>
+        [Fact]
+        public void ChocoboLook_0x0E_AlsoGivesLegs()
+        {
+            var code = new byte[] { 0xB6, 0x0E }.Concat(new[] { 0, 1, 2, 3, 4, 5, 6 }.SelectMany(Ref)).Concat(new byte[] { 0x00 }).ToArray();
+            var host = new RecordingHost();
+            var vm = Make(code, host, new uint[] { 0, 4, 1, 2, 3, 4, 5 });
+            for (int i = 0; i < 10 && !vm.IsFinished; i++) vm.Tick(Frame);
+
+            Assert.True(vm.IsFinished);
+            var change = Assert.Single(host.Appearances).Change;
+            Assert.Equal(36, change.Race);
+            Assert.Equal(new[] { 0, 2, 1, 4, 5, 3, 0, 0, 0 }, change.Values);
+        }
+
+        [Fact]
+        public void ApplyTo_ChocoboLook_ClearsTheFaceAndWeapons_AndKeysAChocobo()
+        {
+            var look = new EntityAppearance();
+            look.CopyFrom(new ushort[] { 0x0108, 0x1010, 0x2020, 0x3030, 0x4040, 0x5050, 0x6060, 0x7070, 0x8080 });
+            // head 1, body 0, hands 2, legs 1, feet 3
+            var chocobo = new EventAppearanceChange(33, 0, new[] { 0, 1, 0, 2, 1, 3, 0, 0, 0 }).ApplyTo(look);
+
+            Assert.Equal(new ushort[] { 0x2100, 0x1001, 0x2000, 0x3002, 0x4001, 0x5003, 0x6000, 0x7000, 0x8000 }, chocobo.GrapIdTable);
+            var key = Assert.NotNull(ResourceManager.CharacterLookKey.Of(chocobo));
+            Assert.True(MountModels.ChocoboLook.TryOf(key, out var parts));
+            Assert.Equal(new MountModels.ChocoboLook(MountModels.ChocoboColor.Black,
+                Body: 0, Feet: 3, Head: 1, Tail: 2, Armour: 1), parts);
+        }
+
         [Fact]
         public void OtherSubs_AreSteppedByTheirLength()
         {
-            // B6 0D (14 bytes, a race + 32 look) ; B6 12 (2 bytes) ; 00
-            var code = new byte[] { 0xB6, 0x0D }.Concat(Enumerable.Repeat(Ref(0), 6).SelectMany(r => r)).Concat(new byte[] { 0xB6, 0x12, 0x00 }).ToArray();
+            // B6 0C (4 bytes) ; B6 12 (2 bytes) ; 00
+            var code = new byte[] { 0xB6, 0x0C }.Concat(Ref(0)).Concat(new byte[] { 0xB6, 0x12, 0x00 }).ToArray();
             var host = new RecordingHost();
             var vm = Make(code, host, new uint[] { 1 });
             for (int i = 0; i < 10 && !vm.IsFinished; i++) vm.Tick(Frame);
@@ -198,10 +248,10 @@ namespace Gordian.Engine.Tests.Events
 
             parser.Progression.StartEvent(StandIn, 0x60, 0, 155, 0);
             for (int i = 0; i < 2; i++) controller.Tick(Frame);
-            Assert.Equal(0.87f, EntityDrawScale.Of(standIn, null), 3);
+            Assert.Equal(0.87f, EntityDrawScale.Of(standIn), 3);
 
             for (int i = 0; i < 60 && controller.IsActive; i++) controller.Tick(Frame);
-            Assert.Equal(1f, EntityDrawScale.Of(standIn, null));
+            Assert.Equal(1f, EntityDrawScale.Of(standIn));
         }
 
         [Fact]

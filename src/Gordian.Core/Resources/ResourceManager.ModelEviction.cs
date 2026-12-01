@@ -132,6 +132,7 @@ namespace Gordian.Core.Resources
         /// <summary>
         /// A player or equipped NPC's look: race, face and the model id of each gear slot (head through ranged, the low 12
         /// bits of its grap id, which is all the build reads). Two characters share a model only when they look exactly alike.
+        /// A chocobo race (32-36) is a chocobo's look, built by <see cref="MountModels.LoadChocobo"/> (#716).
         /// </summary>
         internal readonly record struct CharacterLookKey(
             CharacterRace Race, byte Face, ushort Head, ushort Body, ushort Hands, ushort Legs, ushort Feet, ushort Main, ushort Sub, ushort Ranged)
@@ -179,11 +180,18 @@ namespace Gordian.Core.Resources
             _characterModels.Clear();
             _monsterModels.Clear();
             _characterBuilder = null;
+            ModelBodies.Clear();
         }
 
         private CachedEntityModel CharacterEntry(CharacterLookKey look)
         {
             if (_characterModels.TryGetValue(look, out var entry)) return entry;
+            if (MountModels.ChocoboLook.TryOf(look, out var chocobo))
+            {
+                // A chocobo race (#716) is the chocobo model, not a character built from gear.
+                return _characterModels.GetOrAdd(look, _ => new CachedEntityModel(() =>
+                    MountModels.LoadChocobo(chocobo, chocobo.ToString(), LoadDatBytes, LoadDatBytesByFileId), chocobo.ToString(), _pendingBuilds));
+            }
             var builder = CharacterBuilder;
             return _characterModels.GetOrAdd(look, k => new CachedEntityModel(() =>
                 builder.Build(k.Race, k.Face, k.ToGrapTable()), k.ToString(), _pendingBuilds));
@@ -220,7 +228,8 @@ namespace Gordian.Core.Resources
         /// <summary>
         /// Resolves the entity's model entry, building it on this thread when <paramref name="wait"/>, else starting a worker
         /// build. A monster id comes first; an unregistered one (3193-3499) draws nothing, a costumed player included (#83);
-        /// a monster whose file is missing falls back to the character look.
+        /// a monster whose file is missing falls back to the character look. The bump picks a character's body the same way
+        /// (<see cref="ModelBodyCache.TryGet"/>, #713): a change to this rule goes there too.
         /// </summary>
         private CachedEntityModel? ResolveEntry(uint modelId, CharacterLookKey? look, bool wait, out bool pending)
         {

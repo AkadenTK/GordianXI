@@ -39,7 +39,8 @@ namespace Gordian.Core.Resources
 
         /// <summary>
         /// The model of the mount <paramref name="mount"/> rides (#87, <see cref="MountModels.LoadMount"/>), cached with the
-        /// entity models; false when not mounted or the mount's files are missing.
+        /// entity models; false when not mounted or the mount's files are missing. A missing model is cached too, so the
+        /// renderer's every-frame call reads (and logs) its files once.
         /// </summary>
         public bool TryLoadMountModel(in MountAppearance mount, out EntityModel? model)
         {
@@ -48,9 +49,8 @@ namespace Gordian.Core.Resources
             string key = MountModels.CacheKey(mount);
             if (TryGetCachedModel(key, out model)) return model != null;
             model = MountModels.LoadMount(mount, LoadDatBytes, LoadDatBytesByFileId);
-            if (model == null) return false;
             CacheModel(key, model);
-            return true;
+            return model != null;
         }
 
         /// <summary>

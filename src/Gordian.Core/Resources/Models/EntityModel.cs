@@ -154,8 +154,11 @@ namespace Gordian.Core.Resources.Models
         /// *Inference* that bytes 11-13 are the larger classes: 1,034 monster models carry 85 / 100 / 115 / 140, graded like
         /// the three sizes plus one. **Beyond xi-model-viewer** (which names only bytes 10 and 11).
         /// </summary>
-        public float SizeScaleFor(byte graphSize) =>
-            SizeScales is { Length: 4 } scales ? scales[Math.Min((int)graphSize, 3)] : 1f;
+        public float SizeScaleFor(byte graphSize) => SizeScaleFor(SizeScales, graphSize);
+
+        /// <summary>The render scale for a size class from <paramref name="sizeScales"/> (<see cref="SizeScales"/>), as above.</summary>
+        internal static float SizeScaleFor(float[]? sizeScales, byte graphSize) =>
+            sizeScales is { Length: 4 } scales ? scales[Math.Min((int)graphSize, 3)] : 1f;
 
         /// <summary>Rebuilds <see cref="MotionRoutines"/> from <see cref="RawMotionRoutines"/> against the current clips.</summary>
         internal void RebuildMotionRoutines()

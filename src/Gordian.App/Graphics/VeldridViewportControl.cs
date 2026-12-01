@@ -141,6 +141,8 @@ namespace Gordian.App.Graphics
         // The session drawn, and the one the window asked for: a switch to a character in a zone that is not on the GPU
         // waits (at most DeferredSwitchTimeout) while the zone uploads in the background, showing the old view (#322).
         private CharacterSession? _activeSession;
+        // The world the zone pass drew last (render thread): a frame drawing another shows its entities without fade-ins (#575).
+        private WorldState? _fadeInWorld;
         private readonly ViewportScreenshot _screenshot = new();
         private CharacterSession? _requestedSession;
         private long _deferredSince;
@@ -776,16 +778,18 @@ namespace Gordian.App.Graphics
         {
             Interlocked.Exchange(ref _pendingSurfaceSize, 0);
             _benchmark = IsThumbnail ? null : FrameBenchmark.FromEnvironment(presentation);
-            // One swapchain per window on the process's shared device (#300); the first window creates the device.
+            // One swapchain per window on the process's shared device (#300); the first window creates the device. It
+            // starts as a full-rate window's would (a Wayland one without VSync, #702), and the render loop changes it.
+            bool vsync = ViewportRenderPolicy.PresentsOnVerticalBlank(ViewportRenderMode.Full, ViewportRenderSettings.VsyncEnabled, _presentsToWayland);
             _deviceManager = new VeldridDeviceManager();
             _deviceManager.InitializeShared(
                 source,
                 pixelW,
                 pixelH,
                 BackendPreference,
-                vsync: ViewportRenderSettings.VsyncEnabled);
+                vsync: vsync);
             InitializationCheckpoint?.Invoke("swapchain");
-            _swapchainVsync = ViewportRenderSettings.VsyncEnabled;
+            _swapchainVsync = vsync;
 
             lock (_renderLock)
             {
@@ -903,10 +907,11 @@ namespace Gordian.App.Graphics
                 _blackCommands?.Dispose();
                 _blackCommands = null;
                 _screenshot.Dispose();
-
-                // This window's swapchain; the last window to close also disposes the shared device.
-                _deviceManager.Dispose();
             }
+            // This window's swapchain; the last window to close also disposes the shared device. Outside the render lock,
+            // which is the device's GPU lock: the close waits for background zone uploads, and they take that lock per
+            // chunk (#697: holding it here stalled the close for the full upload timeout).
+            _deviceManager.Dispose();
             _x11Display?.Dispose();
             _x11Display = null;
         }
@@ -979,10 +984,18 @@ namespace Gordian.App.Graphics
 
         private TopLevel? _scalingSource;
 
+        // The window's render scaling (2 on Retina, 1.5 at 150 %), read on the UI thread for the render thread: the stock UI
+        // and the ImGui overlays follow it when the layout says so (#696).
+        private volatile float _displayScale = 1.0f;
+
         protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
         {
             _scalingSource = TopLevel.GetTopLevel(this);
-            if (_scalingSource != null) _scalingSource.ScalingChanged += OnTopLevelScalingChanged;
+            if (_scalingSource != null)
+            {
+                _scalingSource.ScalingChanged += OnTopLevelScalingChanged;
+                _displayScale = (float)_scalingSource.RenderScaling;
+            }
             base.OnAttachedToVisualTree(e);
         }
 
@@ -1001,6 +1014,7 @@ namespace Gordian.App.Graphics
         /// </summary>
         private void OnTopLevelScalingChanged(object? sender, EventArgs e)
         {
+            if (_scalingSource != null) _displayScale = (float)_scalingSource.RenderScaling;
             if (_retiring || _deviceManager.Device == null) return;
             if (_waylandSurface != null)
                 GordianLog.Info(LogCategories.Graphics, $"Wayland viewport: scale {_scalingSource?.RenderScaling:0.##}.");
@@ -1122,11 +1136,12 @@ namespace Gordian.App.Graphics
                     continue;
                 }
                 UpdateSwapchainSync(mode);
-                RecordPerformanceFrame(frameStart);
+                RecordPerformanceFrame(frameStart, mode);
 
                 // The character lobby takes the viewport while it is open (#32): its screens and the preview model.
                 if (Lobby is { } lobby)
                 {
+                    _fadeInWorld = null; // the world shown after the lobby shows without fade-ins (#575)
                     SilenceWorldAudio(deltaSeconds, lobby);
                     RenderLobbyFrame(lobby, deltaSeconds);
                     ThrottleFrame(frameStart, mode, cancellationToken);
@@ -1308,10 +1323,19 @@ namespace Gordian.App.Graphics
                             StockUi.InterfaceHidden = _activeSession != null && _loadingScreen.IsLoading;
                             // No input moves the player while the screen is black for a zone change (#350, as retail).
                             if (_activeSession?.Locomotion is { } blockedLocomotion) blockedLocomotion.InputBlocked = _loadingScreen.IsLoading && _loadingScreen.Opacity >= 1f;
-                            // Never the placeholder model while the screen is not fully clear (it showed during the fade).
+                            // Never the placeholder model while the screen is not fully clear (it showed during the fade), and no fade-in
+                            // for what is drawn while it is black (#575).
+                            var drawnWorld = WorldState;
                             if (_renderer.EntityRenderer is { } fadeEntities)
                             {
-                                fadeEntities.HideFallbackProxies = StockUi.LoadingOpacity > 0f;
+                                fadeEntities.LoadingScreenOpacity = StockUi.LoadingOpacity;
+                                // Another world than the last frame's (a character switch, the return from the lobby): its
+                                // entities are simply there, not fading in (#575).
+                                if (!ReferenceEquals(drawnWorld, _fadeInWorld))
+                                {
+                                    fadeEntities.ShowWithoutFadeIn();
+                                    _fadeInWorld = drawnWorld;
+                                }
                                 // First person looks out of the character's eyes, so its own body is not drawn (#305), except
                                 // while an event's camera holds the view.
                                 fadeEntities.HideLocalPlayer = (Camera.Mode == CameraMode.FirstPerson
@@ -1329,8 +1353,8 @@ namespace Gordian.App.Graphics
                                 deltaSeconds,
                                 _deviceManager.CurrentWidth,
                                 _deviceManager.CurrentHeight,
-                                _presentationHeld ? HeldPoseEntities(WorldState, localPlayerServerId)
-                                    : (_activeSession?.World ?? WorldState)?.EventZoneId is > 0 ? SceneZoneEntities(WorldState) : WorldState?.Entities,
+                                _presentationHeld ? HeldPoseEntities(drawnWorld, localPlayerServerId)
+                                    : (_activeSession?.World ?? drawnWorld)?.EventZoneId is > 0 ? SceneZoneEntities(drawnWorld) : drawnWorld?.Entities,
                                 ResourceManager,
                                 localPlayerServerId,
                                 isLocalPlayerEngaged,
@@ -1796,7 +1820,8 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// <see cref="RenderMode"/>, paused while a background window is fully covered (checked twice a second) and while
         /// the Wayland sub-surface is unmapped (#687); on Wayland a focus target goes to the background while the
-        /// compositor is not drawing it, and is paced by frame callbacks while its window is inactive (#694).
+        /// compositor is not drawing it, and is paced by frame callbacks while its window is inactive (#694) and while
+        /// VSync is on (#702).
         /// </summary>
         private ViewportRenderMode EffectiveRenderMode()
         {
@@ -1828,12 +1853,13 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// The focused window presents on the vertical blank (when VSync is on); background windows and the paced Wayland
-        /// focus target (#694) never wait for it, so they do not hold the shared device's lock through a blank.
+        /// The focused window presents on the vertical blank (when VSync is on); background windows and every Wayland
+        /// viewport (#694, #702) never wait for it (<see cref="ViewportRenderPolicy.PresentsOnVerticalBlank"/>). A change
+        /// rebuilds the swapchain, so on Wayland it is never rebuilt for VSync.
         /// </summary>
         private void UpdateSwapchainSync(ViewportRenderMode mode)
         {
-            bool vsync = mode == ViewportRenderMode.Full && ViewportRenderSettings.VsyncEnabled;
+            bool vsync = ViewportRenderPolicy.PresentsOnVerticalBlank(mode, ViewportRenderSettings.VsyncEnabled, _presentsToWayland);
             if (vsync == _swapchainVsync) return;
             _swapchainVsync = vsync;
             lock (_renderLock)
@@ -2169,6 +2195,7 @@ namespace Gordian.App.Graphics
             bool layoutView = _activeSession?.ActionService.Menus.MogHouseCamera.InUse == true;
             StockUi.CameraBearing = Gordian.Engine.Ui.StockUiCompass.BearingOf(layoutView ? 0f : -Camera.Forward.X, layoutView ? 1f : Camera.Forward.Z);
             StockUi.ViewProjection = Camera.ViewProjectionMatrix;
+            StockUi.DisplayScale = _displayScale;
             StockUi.Render(_stockUiRenderer, _activeSession, framebuffer, width, height, cursor, _namePlateAnchors, subCursor);
             if (StockUi.PointerHidden && !_pointerWasHidden)
             {

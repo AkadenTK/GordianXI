@@ -96,7 +96,7 @@ Multi-box sessions share one process, so lines carry the character they belong t
 
 - The network loops (inbound read, outbound flush, the 0x00A retransmit tasks) call `GordianLog.SetFlowScope(LogScope)` once at the top, so everything they run, including every packet handler in Core and the engine, logs under the character.
 - A session's state change (`SessionNetworkManager.CurrentState`) runs its handlers inside that session's scope, whichever thread changes it (a disconnect from the UI, another session's cleanup).
-- Synchronous per-character work on a shared thread wraps itself in `using (GordianLog.BeginScope(session.LogScope))`; `MainWindow`'s input loop does this around `Locomotion.Update`. A thread scope does not survive an `await`.
+- Synchronous per-character work on a shared thread wraps itself in `using (GordianLog.BeginScope(session.LogScope))`; `MainWindow`'s input loop does this around `CharacterSession.Update`. A thread scope does not survive an `await`.
 
 ## Writing
 
