@@ -670,16 +670,17 @@ namespace Gordian.App.Graphics
                     ? entity.RenderHeadingRadians
                     : entity.HeadingRadians);
                 var headingRot = Matrix4x4.CreateRotationY(-headingRad - MathF.PI);
-                // A player's size (small / medium / large) scales the whole model (PlayerSizeScale; guessed values); mounted, the
-                // rider and its mount together (#87; retail-confirmed in round 7: a Large Elvaan's Fenrir is larger than a Small one's).
-                // The mount drawn this frame: the one ridden, or one leaving after a dismount (#437, MountTransitions).
+                // The scale the character is drawn at (EntityDrawScale) scales the whole model; mounted, the rider and its mount
+                // together (#87; retail-confirmed in round 7: a Large Elvaan's Fenrir is larger than a Small one's). Until the
+                // model is known it is an event's size or 1. The mount drawn this frame: the one ridden, or one leaving after a dismount (#437, MountTransitions).
                 var mountFrame = entity.Type == EntityType.Player
                     ? MountTransitions.Observe(entity, moving: entity.Animation.Current is not (AnimationCategory.Idle or AnimationCategory.Combat
                         or AnimationCategory.Death or AnimationCategory.Healing or AnimationCategory.Sitting or AnimationCategory.ChairSitting),
                         isLocalPlayer: entity.ServerId == localPlayerServerId)
                     : MountFrame.None;
                 bool mounted = mountFrame.Mount.IsMounted;
-                var sizeScale = Matrix4x4.CreateScale(EntityDrawScale.Of(entity));
+                float anchorScale = EntityDrawScale.Of(entity);
+                var sizeScale = Matrix4x4.CreateScale(anchorScale);
 
                 // Actor effects follow the entity even while its body is off screen; the pose is the last one drawn.
                 _actorAnchors.TryGetValue(entity.ServerId, out var previousAnchor);
@@ -778,11 +779,12 @@ namespace Gordian.App.Graphics
                     eventAlpha = Math.Min(eventAlpha, (int)MathF.Ceiling(fadeInOpacity * WorldEntity.OpaqueEventAlpha));
                     faded = eventAlpha < WorldEntity.OpaqueEventAlpha;
                 }
-                // The scale the character is drawn at (EntityDrawScale): a running event's model size (0xB6 sub 0x0F, #704), a
-                // player's build (both already in sizeScale), or a fixed model's info scale for its size class (#82 round 5:
-                // Fenrir at 0.75, Garuda at 0.9; EntityModel.SizeScaleFor).
+                // The scale the character is drawn at (EntityDrawScale): a running event's model size (0xB6 sub 0x0F, #704,
+                // already in sizeScale), else its model's info scale (EntityModel.SizeScaleFor): a fixed model's for its size
+                // class (#82 round 5: Fenrir at 0.75, Garuda at 0.9), a race model's for the player's build or an NPC's medium
+                // (#717: a medium Tarutaru at 0.87).
                 float drawScale = isFallback ? 1f : EntityDrawScale.Of(entity, entityModel);
-                if (entity.Type != EntityType.Player && drawScale != 1f)
+                if (!isFallback && drawScale != anchorScale)
                 {
                     sizeScale = Matrix4x4.CreateScale(drawScale);
                     _actorAnchors[entity.ServerId] = _actorAnchors[entity.ServerId] with { ModelToWorld = EntityRotMatrix * sizeScale * headingRot * Matrix4x4.CreateTranslation(pos) };

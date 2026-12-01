@@ -53,8 +53,15 @@ namespace Gordian.Core.Tests.Resources
         public static byte[] MonsterDat(float reach, byte[]? scales = null) =>
             Concat(SkeletonSection(BodySkeleton(-reach)), InfoSection(scales ?? MonsterScales));
 
-        /// <summary>A race base DAT: a <see cref="BodySkeleton"/> of reach <paramref name="reach"/>, no <c>info</c>.</summary>
-        public static byte[] RaceDat(float reach) => SkeletonSection(BodySkeleton(-reach));
+        /// <summary>The retail Tarutaru race DAT's <c>info</c> bytes 10-13 (ROM/46/93): small, medium, large and 0 (#717).</summary>
+        public static readonly byte[] TarutaruScales = { 82, 87, 92, 0 };
+
+        /// <summary>
+        /// A race base DAT: a <see cref="BodySkeleton"/> of reach <paramref name="reach"/>, and an <c>info</c> section with
+        /// <paramref name="scales"/> when given (the retail race DATs all carry one, #717).
+        /// </summary>
+        public static byte[] RaceDat(float reach, byte[]? scales = null) =>
+            scales == null ? SkeletonSection(BodySkeleton(-reach)) : Concat(SkeletonSection(BodySkeleton(-reach)), InfoSection(scales));
 
         /// <summary>A part model's DAT (#608): no skeleton, an <c>init</c> routine naming <paramref name="baseModelId"/> (op 0x98).</summary>
         public static byte[] PartDat(uint baseModelId)
@@ -159,9 +166,9 @@ namespace Gordian.Core.Tests.Resources
             return this;
         }
 
-        public TestModelDats Race(CharacterRace race, float reach)
+        public TestModelDats Race(CharacterRace race, float reach, byte[]? scales = null)
         {
-            _byPath[CharacterEquipmentResolver.GetBaseSkeletonPath(race)] = EntityModelTestData.RaceDat(reach);
+            _byPath[CharacterEquipmentResolver.GetBaseSkeletonPath(race)] = EntityModelTestData.RaceDat(reach, scales);
             return this;
         }
 

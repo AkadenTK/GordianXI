@@ -92,12 +92,8 @@ namespace Gordian.Core.World.Collision
         /// come from <paramref name="bodies"/> (#713, the session's <see cref="WorldState.ModelBodies"/>), never from a drawn
         /// model, so a session with no viewport stops where a drawn one does. Until the body is read (or without
         /// <paramref name="bodies"/>) it falls back to <see cref="UnloadedModelRadius"/> for a fixed model and
-        /// <see cref="UnloadedCharacterRadius"/> for a race model.
-        /// <para>
-        /// PROVISIONAL: which scale a character's build picks. The race DATs carry <c>info</c> bytes of their own (Hume
-        /// 95 / 100 / 105, Tarutaru 82 / 87 / 92, Mithra 89 / 93 / 97, Galka 92 / 96 / 100), and a Galka NPC's first stops fit its
-        /// middle byte (#470), but GordianXI does not read them yet and draws players at <see cref="PlayerSizeScale"/>.
-        /// </para>
+        /// <see cref="UnloadedCharacterRadius"/> for a race model. A race model's scale is its race DAT's <c>info</c> byte for
+        /// its build (Hume 95 / 100 / 105, Tarutaru 82 / 87 / 92, Mithra 89 / 93 / 97, Galka 92 / 96 / 100; #717).
         /// </summary>
         public static float RadiusOf(WorldEntity entity, ModelBodyCache? bodies)
         {

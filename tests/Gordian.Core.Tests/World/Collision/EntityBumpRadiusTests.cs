@@ -16,13 +16,12 @@ namespace Gordian.Core.Tests.World.Collision
     /// </summary>
     public class EntityBumpRadiusTests
     {
-        /// <summary>The player of the retail runs: a large Hume male (reach 0.4), drawn at <see cref="PlayerSizeScale.Large"/>.</summary>
-        private static readonly float HumeLarge = EntityBumpCollision.RadiusOf(0.4f, PlayerSizeScale.Large);
+        /// <summary>The player of the retail runs: a large Hume male (reach 0.4), drawn at Hume's large <c>info</c> byte, 105 (#717).</summary>
+        private static readonly float HumeLarge = EntityBumpCollision.RadiusOf(0.4f, 1.05f);
 
         /// <summary>
         /// The predicted contact distance against the first stop retail measured. Retail stops at the first step at or past
-        /// the contact (0 to +0.032 over 27 runs); the slack below allows for 0.8 being a hair over the fit (k &lt;= 0.7988) and
-        /// <see cref="PlayerSizeScale.Large"/> (1.06) over Hume's own large <c>info</c> byte (105).
+        /// the contact (0 to +0.032 over 27 runs); the slack below allows for 0.8 being a hair over the fit (k &lt;= 0.7988).
         /// </summary>
         [Theory]
         [InlineData(4.0f, 0.85f, 3.075f)]  // Fafnir 783, GraphSize 0
@@ -36,6 +35,7 @@ namespace Gordian.Core.Tests.World.Collision
         [InlineData(1.0f, 1.0f, 1.150f)]   // Orc 612
         [InlineData(0.4f, 1.0f, 0.674f)]   // Rabbit 270
         [InlineData(0.2f, 1.0f, 0.509f)]   // Mandragora 300
+        [InlineData(0.8f, 0.96f, 0.949f)]  // Rabao's Angry Goat, a Galka NPC sent as GraphSize 2, at the medium Galka byte (0.949-0.961)
         public void Contact_MatchesRetailFirstStop(float reach, float scale, float firstStop)
         {
             float contact = HumeLarge + EntityBumpCollision.RadiusOf(reach, scale);
@@ -45,8 +45,8 @@ namespace Gordian.Core.Tests.World.Collision
         [Fact]
         public void ElvaanMale_StopsAtTheAdamantoise_WhereRetailDoes()
         {
-            // Relogged as an Elvaan male, medium build (reach 0.3985 on joint 52): 3.680-3.714 from the Adamantoise model.
-            float contact = EntityBumpCollision.RadiusOf(0.3985f, PlayerSizeScale.Medium) + EntityBumpCollision.RadiusOf(4.2f, 1.0f);
+            // Relogged as an Elvaan male, medium build (reach 0.3985 on joint 52, info byte 100): 3.680-3.714 from the Adamantoise model.
+            float contact = EntityBumpCollision.RadiusOf(0.3985f, 1.0f) + EntityBumpCollision.RadiusOf(4.2f, 1.0f);
             Assert.InRange(3.680f - contact, -0.01f, 0.034f);
         }
 
@@ -64,21 +64,22 @@ namespace Gordian.Core.Tests.World.Collision
         }
 
         [Fact]
-        public void Player_TakesItsRacesReach_AndItsBuildScale()
+        public void Player_TakesItsRacesReach_AndItsRacesSizeForItsBuild()
         {
-            var dats = new TestModelDats().Race(CharacterRace.HumeMale, 0.4f);
+            var dats = new TestModelDats().Race(CharacterRace.HumeMale, 0.4f, new byte[] { 95, 100, 105, 0 });
             var player = new PlayerEntity(1, 1) { GraphSize = 2, Appearance = { GrapIdTable = EntityModelTestData.Look(CharacterRace.HumeMale) } };
             dats.ReadBodiesOf(player);
-            Assert.Equal(0.8f * 0.4f * PlayerSizeScale.Large, EntityBumpCollision.RadiusOf(player, dats.Bodies), 3);
+            Assert.Equal(0.8f * 0.4f * 1.05f, EntityBumpCollision.RadiusOf(player, dats.Bodies), 3);
         }
 
         [Fact]
-        public void RaceModelNpc_IsScaledByOne()
+        public void RaceModelNpc_TakesItsRacesMediumSize()
         {
-            var dats = new TestModelDats().Race(CharacterRace.Galka, 0.8f);
+            // Rabao's Angry Goat: sent as GraphSize 2, it stops the player at the medium Galka byte (#470, #717).
+            var dats = new TestModelDats().Race(CharacterRace.Galka, 0.8f, new byte[] { 92, 96, 100, 1 });
             var galkaNpc = new WorldEntity(5, 5, EntityType.Npc) { GraphSize = 2, Appearance = { GrapIdTable = EntityModelTestData.Look(CharacterRace.Galka) } };
             dats.ReadBodiesOf(galkaNpc);
-            Assert.Equal(0.64f, EntityBumpCollision.RadiusOf(galkaNpc, dats.Bodies), 3);
+            Assert.Equal(0.8f * 0.8f * 0.96f, EntityBumpCollision.RadiusOf(galkaNpc, dats.Bodies), 3);
         }
 
         [Fact]
@@ -106,7 +107,7 @@ namespace Gordian.Core.Tests.World.Collision
         public void RaceModelWithoutBodies_FallsBackToAHumesRadius()
         {
             var player = new PlayerEntity(1, 1) { GraphSize = 0, Appearance = { GrapIdTable = EntityModelTestData.Look(CharacterRace.Galka) } };
-            Assert.Equal(EntityBumpCollision.UnloadedCharacterRadius * PlayerSizeScale.Small, EntityBumpCollision.RadiusOf(player, null), 3);
+            Assert.Equal(EntityBumpCollision.UnloadedCharacterRadius, EntityBumpCollision.RadiusOf(player, null), 3);
             Assert.Equal(EntityBumpCollision.UnloadedCharacterRadius, EntityBumpCollision.RadiusOf(new WorldEntity(5, 5, EntityType.Npc), null), 3);
         }
 
