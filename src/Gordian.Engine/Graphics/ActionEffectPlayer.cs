@@ -106,7 +106,9 @@ namespace Gordian.Engine.Graphics
         /// follow it (PROVISIONAL). Retail capture (LSB,
         /// West Ronfaure, 2026-11-30, #718): Fafnir hitting a Hume female with Blaze Spikes up, seen from behind her and
         /// from her side, shows <c>sb00</c>'s rings standing side-on to the line toward Fafnir and a little to her left;
-        /// in her heading's frame they faced Fafnir and sat on her. <see cref="ParticleAttachType.TargetActorSourceFacing"/>
+        /// in her heading's frame they faced Fafnir and sat on her. Turned 90 degrees away from Fafnir (facing east, Fafnir
+        /// north of her), the ring still stood side-on to the line toward him (round from behind her), so the frame follows
+        /// the other actor, not her heading. <see cref="ParticleAttachType.TargetActorSourceFacing"/>
         /// keeps its carrier's heading: no retail view has told its frame yet. <b>Beyond xi-tools and xi-model-viewer</b>,
         /// which name the attach type but place it in the actor's heading.
         /// </summary>
