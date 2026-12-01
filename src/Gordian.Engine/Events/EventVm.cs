@@ -3,6 +3,7 @@ using System;
 using System.Buffers.Binary;
 using System.Numerics;
 using Gordian.Core.Animation;
+using Gordian.Core.Resources;
 using Gordian.Core.Resources.Events;
 using Gordian.Core.World;
 
@@ -272,9 +273,9 @@ namespace Gordian.Engine.Events
         /// <summary>
         /// 0xB6: changes the look of the event's own entity for the event (XiEvents OpCodes/0x00B6, #704). Sub 0x01 sets
         /// its race, 0x00 and 0x02-0x0A one look field (0x00 and 0x02 both the hair, then head to ranged), 0x0B the race
-        /// and the fields hair to sub from nine work values, 0x0F its model size (the value / 100). Every case yields once.
-        /// The other subs are stepped over: 0x0C (entity type 7 and an unknown look field), 0x0D / 0x0E (looks of race + 32,
-        /// which GordianXI cannot draw), 0x10 (waits on a flag of the player's), 0x11 (an unknown actor call), 0x12-0x15
+        /// and the fields hair to sub from nine work values, 0x0F its model size (the value / 100), 0x0D / 0x0E a chocobo's
+        /// look (<see cref="ChocoboLookChange"/>, #716). Every case yields once. The other subs are stepped over: 0x0C (entity
+        /// type 7 and an unknown look field), 0x10 (waits on a flag of the player's), 0x11 (an unknown actor call), 0x12-0x15
         /// (<c>Render.Flags2</c> bit 4).
         /// </summary>
         private void ExecLook()
@@ -298,6 +299,10 @@ namespace Gordian.Engine.Events
                     _host.SetEntityAppearance(EntityServerId, new EventAppearanceChange(GetWork(2), 0, fields));
                     break;
                 }
+                case 0x0D:
+                case 0x0E:
+                    _host.SetEntityAppearance(EntityServerId, ChocoboLookChange(withLegs: sub == 0x0E));
+                    break;
                 case 0x0F:
                     _host.SetEntityModelSize(EntityServerId, GetWork(2));
                     break;
@@ -313,6 +318,28 @@ namespace Gordian.Engine.Events
             }
             _pc += length;
             _retFlag = true;
+        }
+
+        /// <summary>
+        /// 0xB6 sub 0x0D / 0x0E (#716): <c>B6 0D flag:work colour:work body:work head:work feet:work hands:work</c>, and
+        /// 0x0E with <c>legs:work</c> after them. The race becomes colour + 32 (a chocobo, <see cref="MountModels.ChocoboRaceFirst"/>),
+        /// the five look fields take their values, and hair (the face), legs (on 0x0D), main, sub and ranged are cleared. On
+        /// a chocobo, hands is its tail and legs its armour (<see cref="MountModels.ChocoboLook"/>). The flag operand sets
+        /// <c>Render.Flags0</c> bit 30 when it is 3, 4 or 8 and clears bits 30 and 31 otherwise; what the bit does is not
+        /// known (every 0x0D in the corpus passes 8), so it is not kept. Event VM opcode referenced from XiEvents
+        /// (https://github.com/atom0s/XiEvents, OpCodes/0x00B6).
+        /// </summary>
+        private EventAppearanceChange ChocoboLookChange(bool withLegs)
+        {
+            int race = GetWork(4) + MountModels.ChocoboRaceFirst;
+            // Retail's look fields from hair: hair, head, body, hands, legs, feet, main, sub, ranged.
+            var fields = new int[EventAppearanceChange.SlotCount];
+            fields[2] = GetWork(6);
+            fields[1] = GetWork(8);
+            fields[5] = GetWork(10);
+            fields[3] = GetWork(12);
+            if (withLegs) fields[4] = GetWork(14);
+            return new EventAppearanceChange(race, 0, fields);
         }
 
         /// <summary>0x59 sub 0 / 1: an entity's body turn speed, for its event turns here and for its drawing.</summary>

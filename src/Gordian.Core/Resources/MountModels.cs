@@ -11,7 +11,8 @@ using Gordian.Core.World;
 namespace Gordian.Core.Resources
 {
     /// <summary>
-    /// The models a mounted player is drawn with (#87): the mount itself and the rider's riding motions.
+    /// The models a mounted player is drawn with (#87): the mount itself and the rider's riding motions. NPCs drawn as a
+    /// chocobo (#716) use the same chocobo model (<see cref="ChocoboLook"/>).
     /// <list type="bullet">
     /// <item>A mount other than the chocobo is one model DAT at file id <see cref="MountFileBase"/> + its client mount id
     /// (xi-tools <c>docs/mounts/mechanism.md</c>, after xim <c>ActorMountEvent</c>). Checked on the retail files
@@ -20,12 +21,14 @@ namespace Gordian.Core.Resources
     /// 102705 (id 0) is byte-identical to 102706: the chocobo (id 0) is drawn from the chocobo race instead, and so is the
     /// Noble Chocobo (id 33, no file).</item>
     /// <item>The chocobo is the chocobo race: skeleton and motions <c>ROM/169/11</c> (58 joints, clips <c>chi</c> idle, <c>wlk</c>,
-    /// <c>run</c>, <c>mvb</c>, <c>chh</c>, <c>ch1</c>; routines <c>chor</c>, <c>coff</c>, <c>cdam</c>) with a body, feet, head and tail
-    /// DAT per colour (xi-model-viewer / xi-tools <c>mv/lists/characters.json</c>, race "Mount: Chocobo"). Each part is a pair
-    /// of files; the body's first one carries the saddle (textures <c>bdy_kura</c>, <c>kura</c>: <i>kura</i> = saddle), the
-    /// second is bare. Inference: the second head / feet / tail (more vertices, textures <c>2head</c>, <c>2fot</c>, <c>2o</c>) are
-    /// the large beak, large talons and full tail of a raised chocobo (LandSandBoat <c>ChocoboCustomProperties</c> bits 0, 3,
-    /// 6); the colour is bits 9-11 (yellow, black, blue, red, green: LandSandBoat <c>xi.chocoboRaising.color</c>).</item>
+    /// <c>run</c>, <c>mvb</c>, <c>chh</c>, <c>ch1</c>; routines <c>chor</c>, <c>coff</c>, <c>cdam</c>) with a body, feet, head, tail
+    /// and armour DAT per colour (xi-model-viewer / xi-tools <c>mv/lists/characters.json</c>, race "Mount: Chocobo";
+    /// <see cref="ChocoboPartFileIds"/>). Each of the first four is a pair of files; the body's first one carries the saddle
+    /// (textures <c>bdy_kura</c>, <c>kura</c>: <i>kura</i> = saddle), the second is bare. The second head / feet / tail (more
+    /// vertices, textures <c>2head</c>, <c>2fot</c>, <c>2o</c>) are the large beak, large talons and full tail of a raised
+    /// chocobo (seen on retail NPCs, #716). Inference: a personal chocobo has them by LandSandBoat
+    /// <c>ChocoboCustomProperties</c> bits 0, 3, 6; the colour is bits 9-11 (yellow, black, blue, red, green: LandSandBoat
+    /// <c>xi.chocoboRaising.color</c>).</item>
     /// <item>The rider plays its race's chocobo riding pack in folder 90 (xi-tools <c>characters.json</c> "Chocobo General":
     /// Hume male <c>ROM/90/14</c>, then every 6 files per race, the waist part 2 files on): clips <c>chi</c> (idle), <c>wlk</c>,
     /// <c>run</c>, <c>mvb</c>, <c>chh</c>, <c>ch1</c> / <c>ch2</c> and routines <c>chor</c> (plays <c>chh</c>, 168 ticks, with the
@@ -53,14 +56,68 @@ namespace Gordian.Core.Resources
         /// <summary>The colours of <see cref="ChocoboColorOf"/>, in LandSandBoat's <c>xi.chocoboRaising.color</c> order.</summary>
         public enum ChocoboColor : byte { Yellow = 0, Black, Blue, Red, Green }
 
-        // (folder, file) of the first file of each part pair, per colour: body, feet, head, tail.
-        private static readonly (int Folder, int File)[][] ChocoboParts =
+        /// <summary>
+        /// The first chocobo race (#716): an NPC drawn as a chocobo carries race 32 + its <see cref="ChocoboColor"/> (S2C 0x00E
+        /// SubKind 7's <c>GrapIDTbl[0]</c>, and the race 0xB6 sub 0x0D / 0x0E gives, XiEvents OpCodes/0x00B6). The retail client
+        /// on LandSandBoat draws 32 yellow (Southern San d'Oria), 33 black, 34 blue (Bastok Markets [S]).
+        /// </summary>
+        public const int ChocoboRaceFirst = 32;
+
+        /// <summary>The colour of chocobo race <paramref name="race"/> (<see cref="ChocoboRaceFirst"/> + colour); false for any other race.</summary>
+        public static bool TryGetChocoboColor(int race, out ChocoboColor color)
         {
-            new[] { (169, 12), (169, 14), (169, 16), (169, 18) },
-            new[] { (169, 21), (169, 23), (169, 25), (169, 27) },
-            new[] { (169, 30), (169, 32), (169, 34), (169, 36) },
-            new[] { (170, 41), (170, 43), (170, 45), (170, 47) },
-            new[] { (170, 49), (170, 51), (170, 53), (170, 55) },
+            int index = race - ChocoboRaceFirst;
+            color = index is >= 0 and <= (int)ChocoboColor.Green ? (ChocoboColor)index : ChocoboColor.Yellow;
+            return index is >= 0 and <= (int)ChocoboColor.Green;
+        }
+
+        /// <summary>
+        /// A chocobo's look (#716): its colour and the value of each part. A part's value picks a file of that part's block
+        /// in the colour's file ids (<see cref="ChocoboPartFileIds"/>): body 0 saddled, 1 bare; head, feet and tail 0 small,
+        /// 1 the large beak, large talons, full tail; armour 0 none, 1 the barding. The look fields of an entity's look go to
+        /// the parts as body, head, feet, hands = tail, legs = armour. Retail on LandSandBoat, 2026-11-30: Bastok Markets [S]
+        /// 0x010571DC (blue, legs 1 alone) wears the barding on head, neck and saddle; Southern San d'Oria [S] 0x010501F9 (yellow,
+        /// head, body, hands and feet 1) is bare with the large beak, full tail and large talons. **Differs from xi-tools**,
+        /// which lists the armour under hands and the tail under legs.
+        /// </summary>
+        public readonly record struct ChocoboLook(ChocoboColor Color, int Body, int Head, int Feet, int Tail, int Armour)
+        {
+            /// <summary>
+            /// A rental or personal chocobo: the saddled body, and the large beak, large talons and full tail where a personal
+            /// chocobo has them (PROVISIONAL, see <see cref="MountModels"/>' remarks). No armour (#602).
+            /// </summary>
+            public static ChocoboLook Of(in MountAppearance mount)
+            {
+                uint traits = mount.IsPersonalChocobo ? mount.CustomProperty : 0;
+                return new ChocoboLook(ChocoboColorOf(mount), 0, Bit(traits, LargeBeakBit), Bit(traits, LargeTalonsBit), Bit(traits, FullTailBit), 0);
+            }
+
+            /// <summary>
+            /// The look of an entity of chocobo race <paramref name="race"/> with the look fields' model ids (the low 12 bits;
+            /// head, body, hands, legs, feet); false for any other race.
+            /// </summary>
+            public static bool TryOf(int race, int head, int body, int hands, int legs, int feet, out ChocoboLook look)
+            {
+                bool chocobo = TryGetChocoboColor(race, out var color);
+                look = new ChocoboLook(color, body, head, feet, hands, legs);
+                return chocobo;
+            }
+
+            private static int Bit(uint traits, uint bit) => (traits & bit) != 0 ? 1 : 0;
+        }
+
+        // Each colour's file ids are a block of 34 from 55295 (yellow), 55329 (black) ... 55431 (green): the skeleton twice
+        // (ROM/169/11), then each part's values in turn. Read from the retail file table, 2026-11-30; the part bases are
+        // xi-tools' fileIds (body yellow 55297, feet 55305, head 55313, tail 55321, armour 55326 = value 1).
+        private const int ChocoboFileBase = 55295;
+        private const int ChocoboColorStride = 34;
+        private static readonly (int Offset, int Count)[] ChocoboPartBlocks =
+        {
+            (2, 8),  // body: 0 saddled (169/12), 1 bare (169/13)
+            (10, 8), // feet: 0 / 1 (169/14, 15)
+            (18, 8), // head: 0 / 1 (169/16, 17)
+            (26, 4), // tail: 0 / 1 (169/18, 19)
+            (30, 4), // armour: 0 an empty file (188/68), 1 the barding (188/69, mesh hh_a, texture choarm)
         };
 
         private const uint LargeBeakBit = 1u << 0, LargeTalonsBit = 1u << 3, FullTailBit = 1u << 6;
@@ -74,68 +131,78 @@ namespace Gordian.Core.Resources
         {
             if (!mount.IsPersonalChocobo) return ChocoboColor.Yellow;
             uint color = (mount.CustomProperty >> 9) & 0x7;
-            return color < ChocoboParts.Length ? (ChocoboColor)color : ChocoboColor.Yellow;
+            return color <= (uint)ChocoboColor.Green ? (ChocoboColor)color : ChocoboColor.Yellow;
         }
 
         /// <summary>
-        /// The chocobo's part DATs (body, feet, head, tail) for a rental or personal chocobo: the saddled body, and the
-        /// large beak, large talons and full tail where a personal chocobo has them (PROVISIONAL, see the type's remarks).
+        /// The file ids of <paramref name="look"/>'s parts: body, feet, head, tail and armour. A value past its part's block
+        /// is read as 0 (PROVISIONAL: values 2-7 are copies of 0 and 1 in the table, and no retail look sends more).
         /// </summary>
-        public static IReadOnlyList<string> ChocoboPartPaths(in MountAppearance mount)
+        public static int[] ChocoboPartFileIds(in ChocoboLook look)
         {
-            var parts = ChocoboParts[(int)ChocoboColorOf(mount)];
-            uint traits = mount.IsPersonalChocobo ? mount.CustomProperty : 0;
-            string Part(int index, bool alternate) =>
-                Path.Combine("ROM", parts[index].Folder.ToString(), $"{parts[index].File + (alternate ? 1 : 0)}.DAT");
-            return new[]
+            int colorBase = ChocoboFileBase + ChocoboColorStride * (int)look.Color;
+            int[] values = { look.Body, look.Feet, look.Head, look.Tail, look.Armour };
+            var ids = new int[ChocoboPartBlocks.Length];
+            for (int i = 0; i < ids.Length; i++)
             {
-                Part(0, false),
-                Part(1, (traits & LargeTalonsBit) != 0),
-                Part(2, (traits & LargeBeakBit) != 0),
-                Part(3, (traits & FullTailBit) != 0),
-            };
+                var (offset, count) = ChocoboPartBlocks[i];
+                int value = values[i] >= 0 && values[i] < count ? values[i] : 0;
+                ids[i] = colorBase + offset + value;
+            }
+            return ids;
         }
 
         /// <summary>The cache key of a mount's model: one per mount id, one per chocobo look.</summary>
         public static string CacheKey(in MountAppearance mount)
         {
             if (!mount.RidesChocobo) return $"Mount_{mount.MountId}";
-            uint traits = mount.IsPersonalChocobo ? mount.CustomProperty & (LargeBeakBit | LargeTalonsBit | FullTailBit) : 0;
-            return $"Mount_Chocobo_{ChocoboColorOf(mount)}_{traits}";
+            var look = ChocoboLook.Of(mount);
+            return $"Mount_Chocobo_{look.Color}_{look.Head}{look.Feet}{look.Tail}";
         }
 
         /// <summary>
-        /// Assembles the ridden model: the chocobo race with its parts, or the mount's own DAT. Its idle (<c>chi</c>) is also
-        /// filed as <c>idl</c>, which the stance resolver plays at rest. Null when not mounted or the files are missing.
+        /// Assembles the ridden model: the chocobo race with its parts (<see cref="LoadChocobo"/>), or the mount's own DAT.
+        /// Null when not mounted or the files are missing.
         /// </summary>
         public static EntityModel? LoadMount(in MountAppearance mount, Func<string, byte[]?> datByPath, Func<int, byte[]?> datByFileId)
         {
             if (!mount.IsMounted) return null;
-            EntityModel? model;
-            if (mount.RidesChocobo)
+            if (mount.RidesChocobo) return LoadChocobo(ChocoboLook.Of(mount), CacheKey(mount), datByPath, datByFileId);
+            int fileId = MountFileId(mount.MountId);
+            byte[]? dat = datByFileId(fileId);
+            if (dat == null || dat.Length == 0) return null;
+            var model = EntityModelLoader.AssembleModel(dat, null, CacheKey(mount), gearOcclusion: new GearOcclusion(),
+                primarySource: DecodedTexture.FileLabel(fileId));
+            return WithIdle(model);
+        }
+
+        /// <summary>
+        /// The chocobo race (<see cref="ChocoboSkeletonPath"/>) with <paramref name="look"/>'s parts, for a ridden chocobo and
+        /// for an NPC drawn as one (#716). Not a character model, so it is drawn at its <c>info</c> scale for the entity's
+        /// size class (100 / 125 / 100 / 100: retail draws Southern San d'Oria [S]'s GraphSize 1 chocobo larger than its two
+        /// GraphSize 0 ones of the same look, 2026-11-30). Its idle (<c>chi</c>) is also filed as <c>idl</c>, which the stance
+        /// resolver plays at rest. Null when the files are missing.
+        /// </summary>
+        public static EntityModel? LoadChocobo(in ChocoboLook look, string name, Func<string, byte[]?> datByPath, Func<int, byte[]?> datByFileId)
+        {
+            byte[]? skeleton = datByPath(ChocoboSkeletonPath);
+            if (skeleton == null || skeleton.Length == 0) return null;
+            var parts = new List<ReadOnlyMemory<byte>>();
+            var sources = new List<string?>();
+            foreach (int fileId in ChocoboPartFileIds(look))
             {
-                byte[]? skeleton = datByPath(ChocoboSkeletonPath);
-                if (skeleton == null || skeleton.Length == 0) return null;
-                var parts = new List<ReadOnlyMemory<byte>>();
-                var sources = new List<string?>();
-                foreach (var path in ChocoboPartPaths(mount))
-                {
-                    byte[]? part = datByPath(path);
-                    if (part == null || part.Length == 0) continue;
-                    parts.Add(part);
-                    sources.Add(path);
-                }
-                model = EntityModelLoader.AssembleModel(skeleton, parts, CacheKey(mount), gearOcclusion: new GearOcclusion(),
-                    primarySource: ChocoboSkeletonPath, extraSources: sources);
+                byte[]? part = datByFileId(fileId);
+                if (part == null || part.Length == 0) continue;
+                parts.Add(part);
+                sources.Add(DecodedTexture.FileLabel(fileId));
             }
-            else
-            {
-                int fileId = MountFileId(mount.MountId);
-                byte[]? dat = datByFileId(fileId);
-                if (dat == null || dat.Length == 0) return null;
-                model = EntityModelLoader.AssembleModel(dat, null, CacheKey(mount), gearOcclusion: new GearOcclusion(),
-                    primarySource: DecodedTexture.FileLabel(fileId));
-            }
+            var model = EntityModelLoader.AssembleModel(skeleton, parts, name, gearOcclusion: new GearOcclusion(),
+                primarySource: ChocoboSkeletonPath, extraSources: sources);
+            return WithIdle(model);
+        }
+
+        private static EntityModel? WithIdle(EntityModel model)
+        {
             if (model.AnimatedMeshGroups.Count == 0) return null;
             if (model.Animations.TryGetValue("chi", out var idle)) model.Animations["idl"] = idle;
             return model;

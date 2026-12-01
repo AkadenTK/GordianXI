@@ -206,22 +206,37 @@ namespace Gordian.Engine.Tests.World
         [Fact]
         public void ChocoboParts_TheSaddledBodyAndAPersonalChocobosColourAndTraits()
         {
+            // File ids: body, feet, head, tail, armour (55297 = ROM/169/12 ... 55325 = ROM/188/68, the empty armour file).
             var rental = MountAppearance.FromWire(5, 0, 1, 0xFFFFFFFF); // a rental ignores the properties
-            Assert.Equal(new[] { "169/12", "169/14", "169/16", "169/18" }, MountModels.ChocoboPartPaths(rental).Select(Short));
+            Assert.Equal(new[] { 55297, 55305, 55313, 55321, 55325 }, MountModels.ChocoboPartFileIds(MountModels.ChocoboLook.Of(rental)));
             // Personal, blue (colour 2 in bits 9-11), large beak (bit 0) and full tail (bit 6).
             var blue = MountAppearance.FromWire(5, 0, 2, (2u << 9) | 1u | (1u << 6));
             Assert.Equal(MountModels.ChocoboColor.Blue, MountModels.ChocoboColorOf(blue));
-            Assert.Equal(new[] { "169/30", "169/32", "169/35", "169/37" }, MountModels.ChocoboPartPaths(blue).Select(Short));
+            Assert.Equal(new[] { 55365, 55373, 55382, 55390, 55393 }, MountModels.ChocoboPartFileIds(MountModels.ChocoboLook.Of(blue)));
             var green = MountAppearance.FromWire(5, 0, 2, 4u << 9);
-            Assert.Equal(new[] { "170/49", "170/51", "170/53", "170/55" }, MountModels.ChocoboPartPaths(green).Select(Short));
+            Assert.Equal(new[] { 55433, 55441, 55449, 55457, 55461 }, MountModels.ChocoboPartFileIds(MountModels.ChocoboLook.Of(green)));
             Assert.NotEqual(MountModels.CacheKey(rental), MountModels.CacheKey(blue));
             Assert.Equal(MountModels.CacheKey(rental), MountModels.CacheKey(MountAppearance.FromWire(5, 34, 4)));
+        }
 
-            static string Short(string path)
-            {
-                var parts = path.Split(Path.DirectorySeparatorChar);
-                return $"{parts[1]}/{Path.GetFileNameWithoutExtension(parts[2])}";
-            }
+        /// <summary>
+        /// An NPC chocobo's look (#716): race 32 + colour, hands the tail and legs the armour. Bastok Markets [S] 0x010571DC
+        /// (blue, legs 1) wears the barding (ROM/188/69); a value past its part's block reads as 0.
+        /// </summary>
+        [Fact]
+        public void ChocoboLook_FromALook_RaceIsTheColour_HandsTheTail_LegsTheArmour()
+        {
+            Assert.False(MountModels.ChocoboLook.TryOf(31, 0, 0, 0, 0, 0, out _));
+            Assert.False(MountModels.ChocoboLook.TryOf(37, 0, 0, 0, 0, 0, out _));
+            Assert.True(MountModels.ChocoboLook.TryOf(34, 0, 0, 0, 1, 0, out var armoured));
+            Assert.Equal(new MountModels.ChocoboLook(MountModels.ChocoboColor.Blue, 0, 0, 0, 0, 1), armoured);
+            Assert.Equal(new[] { 55365, 55373, 55381, 55389, 55394 }, MountModels.ChocoboPartFileIds(armoured));
+
+            Assert.True(MountModels.ChocoboLook.TryOf(32, head: 1, body: 1, hands: 1, legs: 0, feet: 1, out var raised));
+            Assert.Equal(new[] { 55298, 55306, 55314, 55322, 55325 }, MountModels.ChocoboPartFileIds(raised));
+
+            Assert.True(MountModels.ChocoboLook.TryOf(36, 0, 9, 0, 4, 0, out var outOfRange));
+            Assert.Equal(new[] { 55433, 55441, 55449, 55457, 55461 }, MountModels.ChocoboPartFileIds(outOfRange));
         }
 
         private static ResourceManager? Retail()
@@ -250,6 +265,25 @@ namespace Gordian.Engine.Tests.World
             Assert.Same(raptor.Animations["chi"], raptor.Animations["idl"]);
             Assert.True(rm.TryLoadMountModel(MountAppearance.FromWire(85, 2, 2), out var again));
             Assert.Same(raptor, again);
+        }
+
+        /// <summary>
+        /// An NPC chocobo (#716): Bastok Markets [S]'s blue chocobo in barding (look 34, legs 1) is the chocobo race with the
+        /// armour's texture, not a character, so it is drawn at its info scale (GraphSize 1: 1.25).
+        /// </summary>
+        [Fact]
+        public void RetailNpcChocobo_IsTheChocoboModelWithItsParts()
+        {
+            var rm = Retail();
+            if (rm == null) return;
+            var npc = new WorldEntity(0x010571DC, 476, EntityType.Npc);
+            npc.Appearance.CopyFrom(new ushort[] { 34 << 8, 0, 0, 0, 1, 0, 0, 0, 0 });
+            Assert.True(rm.TryLoadEntityModel(npc, out var model));
+            Assert.Equal(58, model!.Skeleton!.Count);
+            Assert.False(model.IsCharacter);
+            Assert.Contains(model.Textures.Keys, t => t.Contains("choa", StringComparison.OrdinalIgnoreCase)); // the barding
+            Assert.Same(model.Animations["chi"], model.Animations["idl"]);
+            Assert.Equal(1.25f, model.SizeScaleFor(1), 3);
         }
 
         /// <summary>

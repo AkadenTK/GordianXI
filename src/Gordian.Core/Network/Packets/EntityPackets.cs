@@ -975,6 +975,10 @@ namespace Gordian.Core.Network.Packets
         /// zero but for the SubKind (Port Windurst, 2026-11-12, #532); read as a look, that zero race became the Hume male.
         /// LandSandBoat writes the look into every update but spawns gear looks with send flags 0x57, so it always sets
         /// the flag where the look matters.
+        /// SubKind 7 is the chocobo (#716): its <c>GrapIDTbl[0]</c> is the whole race, 32 + the colour (<c>MountModels.ChocoboRaceFirst</c>),
+        /// with no face, so it is read as that race and face 0. LandSandBoat writes it as face 32-36 and race 0 (Southern
+        /// San d'Oria 0x010E6122: <c>[0x20, 0, 1, 0, ...]</c>). **Beyond XiPackets**, which calls SubKind 7 an unknown
+        /// entity with gear: the retail client on LandSandBoat draws these as chocobos (2026-11-29/30).
         /// Protocol specification referenced from LandSandBoat (https://github.com/LandSandBoat/server) entity_update.cpp
         /// and XiPackets (https://github.com/atom0s/XiPackets/tree/main/world/server/0x000E) SubKind 1 / 7.
         /// </summary>
@@ -982,9 +986,17 @@ namespace Gordian.Core.Network.Packets
         {
             if (IsEquippedLook && HasModel && _payload.Length >= 0x40)
             {
-                face = _payload[0x2E];
-                race = _payload[0x2F];
-                if (race == 0 && LookSize == 1) race = GearLookDefaultRace;
+                if (SubKind == EntitySubKind.Chocobo)
+                {
+                    face = 0;
+                    race = (byte)BinaryPrimitives.ReadUInt16LittleEndian(_payload.Slice(0x2E, 2));
+                }
+                else
+                {
+                    face = _payload[0x2E];
+                    race = _payload[0x2F];
+                    if (race == 0) race = GearLookDefaultRace;
+                }
                 grapIdTable = new ushort[9];
                 grapIdTable[0] = (ushort)((race << 8) | face);
                 for (int i = 0; i < 8; i++)

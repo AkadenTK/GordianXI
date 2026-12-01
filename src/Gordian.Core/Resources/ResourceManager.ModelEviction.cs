@@ -132,6 +132,7 @@ namespace Gordian.Core.Resources
         /// <summary>
         /// A player or equipped NPC's look: race, face and the model id of each gear slot (head through ranged, the low 12
         /// bits of its grap id, which is all the build reads). Two characters share a model only when they look exactly alike.
+        /// A chocobo race (32-36) is a chocobo's look, built by <see cref="MountModels.LoadChocobo"/> (#716).
         /// </summary>
         internal readonly record struct CharacterLookKey(
             CharacterRace Race, byte Face, ushort Head, ushort Body, ushort Hands, ushort Legs, ushort Feet, ushort Main, ushort Sub, ushort Ranged)
@@ -184,6 +185,12 @@ namespace Gordian.Core.Resources
         private CachedEntityModel CharacterEntry(CharacterLookKey look)
         {
             if (_characterModels.TryGetValue(look, out var entry)) return entry;
+            if (MountModels.ChocoboLook.TryOf((int)look.Race, look.Head, look.Body, look.Hands, look.Legs, look.Feet, out var chocobo))
+            {
+                // A chocobo race (#716) is the chocobo model, not a character built from gear.
+                return _characterModels.GetOrAdd(look, k => new CachedEntityModel(() =>
+                    MountModels.LoadChocobo(chocobo, k.ToString(), LoadDatBytes, LoadDatBytesByFileId), k.ToString(), _pendingBuilds));
+            }
             var builder = CharacterBuilder;
             return _characterModels.GetOrAdd(look, k => new CachedEntityModel(() =>
                 builder.Build(k.Race, k.Face, k.ToGrapTable()), k.ToString(), _pendingBuilds));
