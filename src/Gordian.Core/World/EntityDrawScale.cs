@@ -53,7 +53,8 @@ namespace Gordian.Core.World
         /// chair pack already hold. 1 for a fixed model or a race model with no <c>info</c>.
         /// Retail (Windurst Waters, 2026-12-01): a medium Tarutaru's chocobo stands about 0.95 of a medium Hume's, the race
         /// factor alone (0.955), and the Tarutaru, drawn at 0.87, sits deep in its saddle; the #87 raptor video's heights
-        /// against the Mithra's (Tarutaru 0.96, Galka and Elvaan 1.25) fit the race factors alone too.
+        /// against the Mithra's (Tarutaru 0.96, Galka and Elvaan 1.25) fit the race factors alone too. A medium Tarutaru's chair 0 is the
+        /// chair's own size in retail (same session: 0.616 of its collar-to-floor height, 0.604 drawn so).
         /// </summary>
         public static float MountShareOf(EntityModel? rider) =>
             rider is { IsCharacter: true } && rider.SizeScaleFor(MediumBuild) is var medium && medium > 0 ? 1f / medium : 1f;
