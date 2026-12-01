@@ -179,6 +179,7 @@ namespace Gordian.Core.Resources
             _characterModels.Clear();
             _monsterModels.Clear();
             _characterBuilder = null;
+            ModelBodies.Clear();
         }
 
         private CachedEntityModel CharacterEntry(CharacterLookKey look)
@@ -220,7 +221,8 @@ namespace Gordian.Core.Resources
         /// <summary>
         /// Resolves the entity's model entry, building it on this thread when <paramref name="wait"/>, else starting a worker
         /// build. A monster id comes first; an unregistered one (3193-3499) draws nothing, a costumed player included (#83);
-        /// a monster whose file is missing falls back to the character look.
+        /// a monster whose file is missing falls back to the character look. The bump picks a character's body the same way
+        /// (<see cref="ModelBodyCache.TryGet"/>, #713): a change to this rule goes there too.
         /// </summary>
         private CachedEntityModel? ResolveEntry(uint modelId, CharacterLookKey? look, bool wait, out bool pending)
         {

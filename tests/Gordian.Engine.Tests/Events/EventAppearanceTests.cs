@@ -198,10 +198,10 @@ namespace Gordian.Engine.Tests.Events
 
             parser.Progression.StartEvent(StandIn, 0x60, 0, 155, 0);
             for (int i = 0; i < 2; i++) controller.Tick(Frame);
-            Assert.Equal(0.87f, EntityDrawScale.Of(standIn, null), 3);
+            Assert.Equal(0.87f, EntityDrawScale.Of(standIn), 3);
 
             for (int i = 0; i < 60 && controller.IsActive; i++) controller.Tick(Frame);
-            Assert.Equal(1f, EntityDrawScale.Of(standIn, null));
+            Assert.Equal(1f, EntityDrawScale.Of(standIn));
         }
 
         [Fact]

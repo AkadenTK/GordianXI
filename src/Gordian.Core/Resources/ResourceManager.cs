@@ -94,7 +94,14 @@ namespace Gordian.Core.Resources
             // A VFS reload (hot reload, a pack toggled, the VFS switched off) can change what any DAT resolves to.
             _vfs.OnReloaded += ClearCache;
             _furniture = new Lazy<Dictionary<ushort, Tables.FurnitureInfo>>(LoadFurnitureTable);
+            ModelBodies = new ModelBodyCache(LoadDatBytesByFileId, LoadDatBytes);
         }
+
+        /// <summary>
+        /// The body of every character's model for the bump (#713), read from this install's DATs whether or not anything
+        /// draws it; cleared with the entity models (<see cref="ClearCache"/>). The same instance for the manager's life.
+        /// </summary>
+        public ModelBodyCache ModelBodies { get; }
 
         /// <summary>
         /// Initializes the master file table resolver by reading FTABLE.DAT and VTABLE.DAT,

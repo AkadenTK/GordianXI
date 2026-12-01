@@ -2418,6 +2418,10 @@ namespace Gordian.App.ViewModels
                 ProfileId = profile.Id,
             };
 
+            // The bump sizes characters from the install's model bodies, read whether or not a viewport shows this session (#713).
+            // The install cannot switch while a character is logged in (#665), so the session keeps this one.
+            session.World.ModelBodies = AppResourceManager.Instance?.ModelBodies;
+
             // The profile's saved camera zoom comes back before the first frame; a settled zoom is saved on it (#550).
             session.Locomotion.RestoreZoom(profile.CameraZoom);
             session.Locomotion.ZoomSettled += zoom => Avalonia.Threading.Dispatcher.UIThread.Post(() => SaveCameraZoom(profile, zoom));

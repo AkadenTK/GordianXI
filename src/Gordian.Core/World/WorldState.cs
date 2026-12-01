@@ -76,6 +76,13 @@ namespace Gordian.Core.World
             }
         }
 
+        /// <summary>
+        /// Where the bump between characters (<see cref="Collision.EntityBumpCollision"/>) finds the body of each character's
+        /// model (#713): the install's <see cref="Resources.ModelBodyCache"/>, set by the App for every session, displayed or
+        /// not. Null without game resources, in which case every character takes the bump's fallback radius.
+        /// </summary>
+        public Resources.ModelBodyCache? ModelBodies { get; set; }
+
         /// <summary>The zone's own collision mesh, without building interiors.</summary>
         public Collision.ZoneCollisionMesh? ZoneCollision => _collision;
 
@@ -653,6 +660,33 @@ namespace Gordian.Core.World
         /// Gets an enumerable sequence of all active entities.
         /// </summary>
         public IEnumerable<WorldEntity> Entities => GetAllEntities();
+
+        // The characters AdvanceRemoteMotion plays back, copied under the lock each tick; only the session tick uses it.
+        private readonly List<WorldEntity> _motionSnapshot = new();
+
+        /// <summary>
+        /// The session tick's part in remote motion (#713): plays every spawned remote character's motion back to
+        /// <paramref name="now"/> (<see cref="WorldEntity.AdvanceMotionTo"/>), except the local player (the session moves it)
+        /// and characters a running event places, whether or not a viewport draws them. Then it puts every character still in
+        /// the world in the spatial grid cell of the position it is at, which the playback moves without telling the grid, so
+        /// <see cref="GetEntitiesInRadius"/> and the bump between characters find a character the server warps (LandSandBoat
+        /// <c>setPos</c>, 2026-11-29) where it now is. The grid pass holds the world's lock, as <see cref="UpsertEntity"/> and
+        /// <see cref="RemoveEntity"/> do, so a character the network thread removes meanwhile is not put back.
+        /// </summary>
+        public void AdvanceRemoteMotion(uint localPlayerServerId, double now)
+        {
+            _motionSnapshot.Clear();
+            lock (_syncRoot) _motionSnapshot.AddRange(_byServerId.Values);
+            foreach (var entity in _motionSnapshot)
+            {
+                if (entity.IsSpawned && entity.ServerId != localPlayerServerId && entity.EventPose == null) entity.AdvanceMotionTo(now);
+            }
+            _motionSnapshot.Clear();
+            lock (_syncRoot)
+            {
+                foreach (var entity in _byServerId.Values) _grid.InsertOrUpdate(entity);
+            }
+        }
 
         /// <summary>
         /// Retrieves all entities within a 3D radius.

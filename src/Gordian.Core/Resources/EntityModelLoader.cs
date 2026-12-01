@@ -1131,6 +1131,85 @@ namespace Gordian.Core.Resources
         /// </summary>
         public static EntityModel? LoadMonsterModel(uint modelId, Func<int, byte[]?> datByFileId)
         {
+            if (ReadMonsterDats(modelId, datByFileId) is not { } dats) return null;
+            var (primary, primaryFile, parts) = dats;
+
+            if (parts.Count > 0)
+            {
+                GordianLog.Debug(LogCategories.Res, $"Monster_{modelId}: built on {DecodedTexture.FileLabel(primaryFile)} with {parts.Count} part DAT(s) (#608).");
+                return AssembleModel(primary, parts.ConvertAll(p => (ReadOnlyMemory<byte>)p.Dat), $"Monster_{modelId}",
+                    gearOcclusion: new GearOcclusion(), primarySource: DecodedTexture.FileLabel(primaryFile),
+                    extraSources: parts.ConvertAll(p => (string?)DecodedTexture.FileLabel(p.FileId)));
+            }
+
+            return AssembleModel(primary, null, $"Monster_{modelId}", gearOcclusion: new GearOcclusion(), primarySource: DecodedTexture.FileLabel(primaryFile));
+        }
+
+        /// <summary>
+        /// The body of a monster-table model (#713): its skeleton's reference 44 reach and its <c>info</c> scales, read from
+        /// the DATs <see cref="LoadMonsterModel"/> builds it from (the base a part model names, #608) without decoding meshes,
+        /// textures or motions. The skeleton and scales come from the same DATs the built model takes them from. Null when
+        /// the model's file is missing.
+        /// </summary>
+        internal static ModelBody? ReadMonsterBody(uint modelId, Func<int, byte[]?> datByFileId)
+        {
+            if (ReadMonsterDats(modelId, datByFileId) is not { } dats) return null;
+            var skeleton = ReadSkeleton(dats.Primary, DecodedTexture.FileLabel(dats.PrimaryFile));
+            for (int i = 0; skeleton == null && i < dats.Parts.Count; i++) skeleton = ReadSkeleton(dats.Parts[i].Dat, DecodedTexture.FileLabel(dats.Parts[i].FileId));
+            return new ModelBody(skeleton?.BodyReach, ReadSizeScales(dats.Primary), IsCharacter: false);
+        }
+
+        /// <summary>
+        /// The body of a race model (#713): the reach of the race's base skeleton (<see cref="CharacterEquipmentResolver.GetBaseSkeletonPath"/>),
+        /// the skeleton every look of that race is built on. No scales: a race model is drawn at its build scale. Null when
+        /// the race has no base DAT or it is missing.
+        /// </summary>
+        internal static ModelBody? ReadRaceBody(CharacterRace race, Func<string, byte[]?> datByPath)
+        {
+            string path = CharacterEquipmentResolver.GetBaseSkeletonPath(race);
+            if (string.IsNullOrEmpty(path)) return null;
+            if (datByPath(path) is not { Length: > 0 } dat)
+            {
+                GordianLog.Warn(LogCategories.Res, $"Could not load base skeleton DAT for {race} at '{path}': its characters bump at a Hume's radius.");
+                return null;
+            }
+            return new ModelBody(ReadSkeleton(dat, path)?.BodyReach, null, IsCharacter: true);
+        }
+
+        /// <summary>
+        /// The skeleton of a DAT's first Skeleton section (0x29) that decodes, decoding nothing else; null without one. A
+        /// malformed section is skipped, as <see cref="ParseDatContainer"/> skips it (#310), so the read and the built model
+        /// take the same skeleton.
+        /// </summary>
+        /// <param name="source">The DAT's label or path, for the log line.</param>
+        internal static Skeleton? ReadSkeleton(ReadOnlySpan<byte> dat, string source)
+        {
+            var headers = DatSectionWalker.ReadHeaders(dat);
+            foreach (var h in headers)
+            {
+                if (h.TypeCode != DatSectionType.Skeleton || h.DataOffset + h.DataSizeBytes > dat.Length) continue;
+                Skeleton? skeleton;
+                try
+                {
+                    skeleton = SkeletonDecoder.DecodeSkeleton(dat.Slice(h.DataOffset, h.DataSizeBytes));
+                }
+                catch (Exception ex) when (ex is ArgumentException or IndexOutOfRangeException or InvalidOperationException or OverflowException)
+                {
+                    GordianLog.Warn(LogCategories.Res, $"{source}: body read skipped malformed skeleton section '{h.DatId}' at 0x{h.Offset:X}: {ex.GetType().Name}.");
+                    continue;
+                }
+                if (skeleton != null) return skeleton;
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// The DATs a monster-table model is built from: its own file, or for a part model (#608) the base it names
+        /// (<see cref="FindBaseModel"/>, followed up to <see cref="MaxBaseModelDepth"/> times) as the primary and the part DATs
+        /// after it, base first. Null for model 0 or a missing file.
+        /// </summary>
+        private static (byte[] Primary, int PrimaryFile, List<(byte[] Dat, int FileId)> Parts)? ReadMonsterDats(uint modelId, Func<int, byte[]?> datByFileId)
+        {
             if (modelId == 0) return null;
 
             int fileId = CharacterEquipmentResolver.GetMonsterFileId(modelId);
@@ -1153,16 +1232,7 @@ namespace Gordian.Core.Resources
                 primary = baseDat;
                 primaryFile = baseFile;
             }
-
-            if (parts.Count > 0)
-            {
-                GordianLog.Debug(LogCategories.Res, $"Monster_{modelId}: built on {DecodedTexture.FileLabel(primaryFile)} with {parts.Count} part DAT(s) (#608).");
-                return AssembleModel(primary, parts.ConvertAll(p => (ReadOnlyMemory<byte>)p.Dat), $"Monster_{modelId}",
-                    gearOcclusion: new GearOcclusion(), primarySource: DecodedTexture.FileLabel(primaryFile),
-                    extraSources: parts.ConvertAll(p => (string?)DecodedTexture.FileLabel(p.FileId)));
-            }
-
-            return AssembleModel(dat, null, $"Monster_{modelId}", gearOcclusion: new GearOcclusion(), primarySource: DecodedTexture.FileLabel(fileId));
+            return (primary, primaryFile, parts);
         }
 
         /// <summary>How many base models a part model may chain through (<see cref="FindBaseModel"/>).</summary>

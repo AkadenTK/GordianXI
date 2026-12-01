@@ -586,6 +586,10 @@ namespace Gordian.App.Graphics
                     continue;
                 }
 
+                // Where and facing which way the character is drawn: its own fields, except a remote one between ticks (below).
+                Vector3 shownPosition = entity.Position;
+                float? shownHeading = null;
+
                 // A running event (cutscene) may place the entity itself (retail CopyAllPosEvent) or hide it.
                 // The local player's own position stays the controller's (it is what the client reports to the server).
                 var eventPose = entity.EventPose;
@@ -596,7 +600,9 @@ namespace Gordian.App.Graphics
                     {
                         // From the heading it is drawn with: an NPC turning to face the player as a talk starts eases round.
                         float drawnHeading = (entity.RenderHeadingRadians != 0f || entity.Direction != 0) ? entity.RenderHeadingRadians : entity.HeadingRadians;
-                        smoother = EventPoseSmoother.Start(entity.Position, drawnHeading, eventPose);
+                        // From where it was drawn: a remote character's pose this frame (#713), the player its own position.
+                        var startPosition = entity.ServerId != localPlayerServerId ? entity.PoseAt(WorldEntity.ClockSeconds).Position : entity.Position;
+                        smoother = EventPoseSmoother.Start(startPosition, drawnHeading, eventPose);
                         _eventPoses[entity.ServerId] = smoother;
                     }
                     smoother.Advance(eventPose, deltaSeconds, entity.EventTurnSpeed);
@@ -604,19 +610,21 @@ namespace Gordian.App.Graphics
                     if (entity.ServerId != localPlayerServerId) entity.Position = eventPose.Position;
                     entity.RenderHeadingRadians = eventPose.Heading;
                 }
-                // For remote entities, smoothly interpolate render position towards target network position
+                // A remote character is drawn where its playback is at this frame's time (#713): the session's tick plays the
+                // motion back and alone writes it; the drawing reads it, smooth at any frame rate.
                 else if (entity.ServerId != localPlayerServerId)
                 {
+                    (shownPosition, float poseHeading) = entity.PoseAt(WorldEntity.ClockSeconds);
+                    shownHeading = poseHeading;
                     // After an event that only turned the entity (Deraquien facing the player), it turns back to its server
                     // heading at the event turn's ease, as retail blends it; one the event moved away is put back at once.
-                    bool putBack = entity.SnapToTargetPending;
-                    entity.InterpolatePosition(deltaSeconds);
                     if (_eventPoses.TryGetValue(entity.ServerId, out var returning))
                     {
-                        returning.Advance(new EventPose(entity.Position, entity.HeadingRadians, 0f), deltaSeconds);
+                        bool putBack = Vector3.DistanceSquared(returning.Position, shownPosition) > EventPoseSmoother.PlacementDistance * EventPoseSmoother.PlacementDistance;
+                        returning.Advance(new EventPose(shownPosition, entity.HeadingRadians, 0f), deltaSeconds);
                         float left = MathF.Abs(MathF.IEEERemainder(entity.HeadingRadians - returning.Heading, MathF.Tau));
                         if (putBack || left < 0.01f) _eventPoses.Remove(entity.ServerId);
-                        else entity.RenderHeadingRadians = returning.Heading;
+                        else shownHeading = returning.Heading;
                     }
                 }
                 else
@@ -651,16 +659,16 @@ namespace Gordian.App.Graphics
                         eventPose.Position.Z)
                     : (entity.ServerId == localPlayerServerId && localPlayerDisplayPos.HasValue)
                     ? localPlayerDisplayPos.Value
-                    : new Vector3(-entity.Position.X, -EntityGrounding.GetDisplayHeight(entity, collision, platforms), entity.Position.Z);
+                    : new Vector3(-shownPosition.X, -EntityGrounding.GetDisplayHeight(entity, shownPosition, collision, platforms), shownPosition.Z);
                 Vector3 minBox = pos + new Vector3(-1.0f, -0.2f, -1.0f);
                 Vector3 maxBox = pos + new Vector3(1.0f, 2.2f, 1.0f);
 
                 // Heading angle is the wire convention: 0=East(+X), 64=South(-Z), 128=West(-X), 192=North(+Z).
                 // In display space (pos = (-x, -y, z)), entity model at rest faces (+1, 0, 0),
                 // so rotating by (-headingRad - MathF.PI) aligns the model's front facing vector with the travel vector.
-                float headingRad = (entity.RenderHeadingRadians != 0f || entity.Direction != 0)
+                float headingRad = shownHeading ?? ((entity.RenderHeadingRadians != 0f || entity.Direction != 0)
                     ? entity.RenderHeadingRadians
-                    : entity.HeadingRadians;
+                    : entity.HeadingRadians);
                 var headingRot = Matrix4x4.CreateRotationY(-headingRad - MathF.PI);
                 // A player's size (small / medium / large) scales the whole model (PlayerSizeScale; guessed values); mounted, the
                 // rider and its mount together (#87; retail-confirmed in round 7: a Large Elvaan's Fenrir is larger than a Small one's).
@@ -671,7 +679,7 @@ namespace Gordian.App.Graphics
                         isLocalPlayer: entity.ServerId == localPlayerServerId)
                     : MountFrame.None;
                 bool mounted = mountFrame.Mount.IsMounted;
-                var sizeScale = Matrix4x4.CreateScale(EntityDrawScale.Of(entity, null));
+                var sizeScale = Matrix4x4.CreateScale(EntityDrawScale.Of(entity));
 
                 // Actor effects follow the entity even while its body is off screen; the pose is the last one drawn.
                 _actorAnchors.TryGetValue(entity.ServerId, out var previousAnchor);
@@ -881,7 +889,7 @@ namespace Gordian.App.Graphics
                     // Weapons sit in the hands while engaged; the draw and sheathe move them partway through.
                     bool weaponsInHands = entity.Animation.WeaponGripOverride ?? engaged;
                     var palette = _jointPaletteByEntity.GetOrAdd(entity.ServerId, _ => new JointPaletteEntry());
-                    var headTurn = HeadTurn(entity, eventPose?.Position ?? entity.Position, headingRad, deltaSeconds);
+                    var headTurn = HeadTurn(entity, eventPose?.Position ?? shownPosition, headingRad, deltaSeconds);
                     var face = Face(entity, skinnedModel, category, deltaSeconds);
                     palette.Set = UpdateJointPalette(skinnedModel, entity.Animation, weaponsInHands ? skinnedModel.ParentOverrides : null, headTurn, face, out var pose);
                     _actorAnchors[entity.ServerId] = _actorAnchors[entity.ServerId] with { Skeleton = skinnedModel.Skeleton, Pose = pose };
@@ -1081,7 +1089,8 @@ namespace Gordian.App.Graphics
             else if (FaceTargetOf(entity) is { } faced) other = faced;
             if (other != null)
             {
-                var otherPosition = other.EventPose?.Position ?? other.Position;
+                // Where the target is drawn this frame (#713; PoseAt is its own position for the player or an event's actor).
+                var otherPosition = other.EventPose?.Position ?? (other.ServerId == LocalPlayerServerId ? other.Position : other.PoseAt(WorldEntity.ClockSeconds).Position);
                 bool self = other.ServerId == entity.ServerId;
                 // The point looked at (display space): the target's skeleton reference its speech frame names (#555; the
                 // server's face target uses the default), else its root. A self-look at a point on its own head is not

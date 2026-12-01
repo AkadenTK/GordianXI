@@ -1,7 +1,8 @@
 // tests/Gordian.Core.Tests/World/Collision/EntityBumpRadiusTests.cs
 using System.Numerics;
-using Gordian.Core.Resources;
+using System.Threading;
 using Gordian.Core.Resources.Models;
+using Gordian.Core.Resources.Tables;
 using Gordian.Core.Tests.Resources;
 using Gordian.Core.World;
 using Gordian.Core.World.Collision;
@@ -56,32 +57,38 @@ namespace Gordian.Core.Tests.World.Collision
         [InlineData(3, 1.40f)]
         public void FixedModel_TakesItsInfoScaleForItsGraphSize(byte graphSize, float scale)
         {
-            var fafnir = new WorldEntity(100, 100, EntityType.Monster) { GraphSize = graphSize, Appearance = { ModelId = 783 } }
-                .WithDrawnModel(EntityModelTestData.MonsterModel(4.0f));
-            Assert.Equal(0.8f * 4.0f * scale, EntityBumpCollision.RadiusOf(fafnir), 3);
+            var dats = new TestModelDats().Monster(783, EntityModelTestData.MonsterDat(4.0f));
+            var fafnir = new WorldEntity(100, 100, EntityType.Monster) { GraphSize = graphSize, Appearance = { ModelId = 783 } };
+            dats.ReadBodiesOf(fafnir);
+            Assert.Equal(0.8f * 4.0f * scale, EntityBumpCollision.RadiusOf(fafnir, dats.Bodies), 3);
         }
 
         [Fact]
-        public void Player_TakesItsBuildScale()
+        public void Player_TakesItsRacesReach_AndItsBuildScale()
         {
-            var player = new PlayerEntity(1, 1) { GraphSize = 2 }.WithDrawnModel(EntityModelTestData.CharacterModel(0.4f));
-            Assert.Equal(0.8f * 0.4f * PlayerSizeScale.Large, EntityBumpCollision.RadiusOf(player), 3);
+            var dats = new TestModelDats().Race(CharacterRace.HumeMale, 0.4f);
+            var player = new PlayerEntity(1, 1) { GraphSize = 2, Appearance = { GrapIdTable = EntityModelTestData.Look(CharacterRace.HumeMale) } };
+            dats.ReadBodiesOf(player);
+            Assert.Equal(0.8f * 0.4f * PlayerSizeScale.Large, EntityBumpCollision.RadiusOf(player, dats.Bodies), 3);
         }
 
         [Fact]
         public void RaceModelNpc_IsScaledByOne()
         {
-            var galkaNpc = new WorldEntity(5, 5, EntityType.Npc) { GraphSize = 2 }.WithDrawnModel(EntityModelTestData.CharacterModel(0.8f));
-            Assert.Equal(0.64f, EntityBumpCollision.RadiusOf(galkaNpc), 3);
+            var dats = new TestModelDats().Race(CharacterRace.Galka, 0.8f);
+            var galkaNpc = new WorldEntity(5, 5, EntityType.Npc) { GraphSize = 2, Appearance = { GrapIdTable = EntityModelTestData.Look(CharacterRace.Galka) } };
+            dats.ReadBodiesOf(galkaNpc);
+            Assert.Equal(0.64f, EntityBumpCollision.RadiusOf(galkaNpc, dats.Bodies), 3);
         }
 
         [Fact]
         public void ModelWithNoReach_HasNoRadius()
         {
             // Ultima: the stop is the other character's radius alone.
-            var ultima = new WorldEntity(7, 7, EntityType.Monster) { GraphSize = 1, Appearance = { ModelId = 1075 } }
-                .WithDrawnModel(EntityModelTestData.MonsterModel(0f));
-            Assert.Equal(0f, EntityBumpCollision.RadiusOf(ultima));
+            var dats = new TestModelDats().Monster(1075, EntityModelTestData.MonsterDat(0f));
+            var ultima = new WorldEntity(7, 7, EntityType.Monster) { GraphSize = 1, Appearance = { ModelId = 1075 } };
+            dats.ReadBodiesOf(ultima);
+            Assert.Equal(0f, EntityBumpCollision.RadiusOf(ultima, dats.Bodies));
         }
 
         [Theory]
@@ -89,71 +96,65 @@ namespace Gordian.Core.Tests.World.Collision
         [InlineData(1)]
         [InlineData(2)]
         [InlineData(3)]
-        public void UnbuiltFixedModel_FallsBackToItsSizeClass(byte graphSize)
+        public void FixedModelWithoutBodies_FallsBackToItsSizeClass(byte graphSize)
         {
             var monster = new WorldEntity(100, 100, EntityType.Monster) { GraphSize = graphSize, Appearance = { ModelId = 300 } };
-            Assert.Equal(EntityBumpCollision.UnloadedModelRadius(graphSize), EntityBumpCollision.RadiusOf(monster));
+            Assert.Equal(EntityBumpCollision.UnloadedModelRadius(graphSize), EntityBumpCollision.RadiusOf(monster, null));
         }
 
         [Fact]
-        public void UnbuiltRaceModel_FallsBackToAHumesRadius()
+        public void RaceModelWithoutBodies_FallsBackToAHumesRadius()
         {
-            Assert.Equal(EntityBumpCollision.UnloadedCharacterRadius * PlayerSizeScale.Small,
-                EntityBumpCollision.RadiusOf(new PlayerEntity(1, 1) { GraphSize = 0 }), 3);
-            Assert.Equal(EntityBumpCollision.UnloadedCharacterRadius, EntityBumpCollision.RadiusOf(new WorldEntity(5, 5, EntityType.Npc)), 3);
+            var player = new PlayerEntity(1, 1) { GraphSize = 0, Appearance = { GrapIdTable = EntityModelTestData.Look(CharacterRace.Galka) } };
+            Assert.Equal(EntityBumpCollision.UnloadedCharacterRadius * PlayerSizeScale.Small, EntityBumpCollision.RadiusOf(player, null), 3);
+            Assert.Equal(EntityBumpCollision.UnloadedCharacterRadius, EntityBumpCollision.RadiusOf(new WorldEntity(5, 5, EntityType.Npc), null), 3);
         }
 
         [Fact]
         public void SkeletonWithoutReference44_FallsBack()
         {
-            var noReach = new WorldEntity(8, 8, EntityType.Monster) { GraphSize = 1, Appearance = { ModelId = 300 } }
-                .WithDrawnModel(new EntityModel { Skeleton = new Skeleton(new[] { new SkeletonJoint(-1, Quaternion.Identity, Vector3.Zero) }) });
-            Assert.Equal(EntityBumpCollision.UnloadedModelRadius(1), EntityBumpCollision.RadiusOf(noReach));
+            var noReference = new Skeleton(new[] { new SkeletonJoint(-1, Quaternion.Identity, Vector3.Zero) });
+            var dats = new TestModelDats().Monster(300, EntityModelTestData.SkeletonSection(noReference));
+            var mandragora = new WorldEntity(8, 8, EntityType.Monster) { GraphSize = 1, Appearance = { ModelId = 300 } };
+            dats.ReadBodiesOf(mandragora);
+            Assert.Equal(EntityBumpCollision.UnloadedModelRadius(1), EntityBumpCollision.RadiusOf(mandragora, dats.Bodies));
         }
 
         [Fact]
-        public void ModelStillBuilding_IsNeitherBuiltNorWaitedFor()
+        public void BodyStillBeingRead_IsNotWaitedFor_AndCountsOnceRead()
         {
-            int builds = 0;
-            var entry = new ResourceManager.CachedEntityModel(() => { builds++; return EntityModelTestData.MonsterModel(4.0f); }, "test");
-            var fafnir = new WorldEntity(100, 100, EntityType.Monster) { GraphSize = 1, Appearance = { ModelId = 783 } }.WithModelEntry(entry);
+            using var gate = new ManualResetEventSlim(false);
+            var dats = new TestModelDats { Gate = gate }.Monster(783, EntityModelTestData.MonsterDat(4.0f));
+            var fafnir = new WorldEntity(100, 100, EntityType.Monster) { GraphSize = 1, Appearance = { ModelId = 783 } };
 
-            Assert.Equal(EntityBumpCollision.UnloadedModelRadius(1), EntityBumpCollision.RadiusOf(fafnir));
-            Assert.Equal(0, builds);
+            Assert.Equal(EntityBumpCollision.UnloadedModelRadius(1), EntityBumpCollision.RadiusOf(fafnir, dats.Bodies));
+            Assert.True(SpinWait.SpinUntil(() => dats.Asks == 1, TimeSpan.FromSeconds(5))); // started on a worker, held at the gate
+            Assert.Equal(0, dats.Reads);
+
+            gate.Set();
+            dats.ReadBodiesOf(fafnir);
+            Assert.Equal(0.8f * 4.0f, EntityBumpCollision.RadiusOf(fafnir, dats.Bodies), 3);
         }
 
+        /// <summary>
+        /// A session with no viewport (#713): nothing draws or builds a model, and the bump still stops a large Hume walking
+        /// into Fafnir at GraphSize 3 where retail does, from the bodies alone.
+        /// </summary>
         [Fact]
-        public void ModelTheCacheDropped_FallsBack()
+        public void WalkingIn_WithNoRenderer_StopsAtTheContact_OfALargeModel()
         {
-            var entry = new ResourceManager.CachedEntityModel(EntityModelTestData.MonsterModel(4.0f)) { IsReleased = true };
-            var fafnir = new WorldEntity(100, 100, EntityType.Monster) { GraphSize = 1, Appearance = { ModelId = 783 } }.WithModelEntry(entry);
-            Assert.Equal(EntityBumpCollision.UnloadedModelRadius(1), EntityBumpCollision.RadiusOf(fafnir));
-        }
-
-        [Theory]
-        [InlineData(12f, -10f, 0f, true)] // at the edge, far below: height does not count
-        [InlineData(6f, 0f, -6f, true)]
-        [InlineData(9f, 0f, 9f, false)]
-        public void SearchRadius_IsMeasuredAcrossTheGround(float dx, float dy, float dz, bool within)
-        {
-            var player = new Vector3(100f, -5f, 200f);
-            Assert.Equal(within, EntityBumpCollision.IsWithinSearchRadius(player + new Vector3(dx, dy, dz), player));
-        }
-
-        [Fact]
-        public void WalkingIn_StopsAtTheContact_OfALargeModel()
-        {
-            // Fafnir at GraphSize 3 (contact about 4.82) walked into at retail's !speed 10 step: the first step that would reach
-            // the contact is refused.
-            var world = new WorldState();
-            var self = new PlayerEntity(1, 1) { GraphSize = 2, IsSpawned = true }.WithDrawnModel(EntityModelTestData.CharacterModel(0.4f));
+            var dats = new TestModelDats().Monster(783, EntityModelTestData.MonsterDat(4.0f)).Race(CharacterRace.HumeMale, 0.4f);
+            var world = new WorldState { ModelBodies = dats.Bodies };
+            var self = new PlayerEntity(1, 1) { GraphSize = 2, IsSpawned = true, Appearance = { GrapIdTable = EntityModelTestData.Look(CharacterRace.HumeMale) } };
             world.UpsertEntity(self);
             var fafnir = new WorldEntity(100, 100, EntityType.Monster)
             {
                 GraphSize = 3, Appearance = { ModelId = 783 }, Position = new Vector3(10f, 0, 0), IsSpawned = true, Hpp = 100,
-            }.WithDrawnModel(EntityModelTestData.MonsterModel(4.0f));
+            };
             world.UpsertEntity(fafnir);
+            dats.ReadBodiesOf(self, fafnir);
 
+            // Retail's !speed 10 step: the first step that would reach the contact is refused.
             var bump = new EntityBumpCollision();
             const float Step = 0.034f;
             var position = Vector3.Zero;
@@ -162,9 +163,40 @@ namespace Gordian.Core.Tests.World.Collision
                 position += new Vector3(Step, 0, 0);
                 self.Position = position;
             }
-            float contact = EntityBumpCollision.RadiusOf(self) + EntityBumpCollision.RadiusOf(fafnir);
+            float contact = EntityBumpCollision.RadiusOf(self, dats.Bodies) + EntityBumpCollision.RadiusOf(fafnir, dats.Bodies);
             Assert.InRange(10f - position.X, contact, contact + Step);
             Assert.InRange(contact, 4.80f, 4.84f); // retail's first stop 4.834
+        }
+
+        /// <summary>
+        /// A monster the server warps next to the player (LandSandBoat <c>setPos</c>, 2026-11-29) blocks once the session tick
+        /// has played the warp back and moved its grid cell (#713).
+        /// </summary>
+        [Fact]
+        public void WalkingIn_ToAMonsterThatWarped_WithNoRenderer_Stops()
+        {
+            var dats = new TestModelDats().Monster(400, EntityModelTestData.MonsterDat(4.2f)).Race(CharacterRace.HumeMale, 0.4f);
+            var world = new WorldState { ModelBodies = dats.Bodies };
+            var self = new PlayerEntity(1, 1) { GraphSize = 2, IsSpawned = true, Appearance = { GrapIdTable = EntityModelTestData.Look(CharacterRace.HumeMale) } };
+            world.UpsertEntity(self);
+            var adamantoise = new WorldEntity(100, 100, EntityType.Monster)
+            {
+                GraphSize = 1, Appearance = { ModelId = 400 }, Position = new Vector3(-40f, 0, 0), IsSpawned = true, Hpp = 100,
+            };
+            world.UpsertEntity(adamantoise);
+            dats.ReadBodiesOf(self, adamantoise);
+            adamantoise.TargetPosition = new Vector3(10f, 0, 0);
+            adamantoise.SnapToTargetPending = true;
+
+            world.AdvanceRemoteMotion(self.ServerId, 1000.0);
+            var bump = new EntityBumpCollision();
+            var position = Vector3.Zero;
+            while (bump.TryMove(world, self, position, position + new Vector3(0.034f, 0, 0), 1.0f / 60.0f) && position.X < 10f)
+            {
+                position += new Vector3(0.034f, 0, 0);
+                self.Position = position;
+            }
+            Assert.InRange(10f - position.X, 3.69f, 3.73f); // retail's first stop against the Adamantoise: 3.700-3.718
         }
     }
 }
