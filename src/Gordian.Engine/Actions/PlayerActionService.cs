@@ -553,6 +553,7 @@ namespace Gordian.Engine.Actions
                 // The command menu is about the target it was opened on; it closes with it.
                 if (Menus.CommandMenuTarget is { } open && open.TargetServerId != target?.ServerId) Menus.CloseCommandMenu();
                 CurrentTarget = target;
+                _localPlayer.MainTargetIndex = target?.TargetIndex ?? 0; // C2S 0x015 facetarget (#723)
                 if (target == null)
                 {
                     SetLockOn(false);
@@ -1394,7 +1395,6 @@ namespace Gordian.Engine.Actions
             }
 
             byte dir = 0;
-            ushort targetIndex = 0;
             float dist = 0f;
 
             // Update local entity coordinates in WorldState if present
@@ -1445,8 +1445,10 @@ namespace Gordian.Engine.Actions
                     y: targetPos.Y,
                     z: targetPos.Z,
                     dir: dir,
-                    targetIndex: targetIndex,
-                    moveFrame: slideFrames);
+                    faceTarget: _localPlayer.MainTargetIndex,
+                    moveFrame: slideFrames,
+                    targetMode: _localPlayer.ServerTargetMode,
+                    runMode: _localPlayer.ServerRunMode);
 
                 await _sendChunkCallback(posPacket, false).ConfigureAwait(false);
                 return PlayerActionResult.Ok(

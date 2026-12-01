@@ -281,6 +281,43 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal(32, _sentChunks[0].Length);
         }
 
+        /// <summary>
+        /// #723: the main target's index is what C2S 0x015 sends as facetarget, so the server sees the target, not the player.
+        /// </summary>
+        [Fact]
+        public void SetTarget_RecordsTheTargetIndexForThePositionPacket_AndClearingResetsIt()
+        {
+            Assert.Equal(0, _localPlayer.MainTargetIndex);
+
+            _actionService.SetTargetByName("Forest_Hare");
+            Assert.Equal(25, _localPlayer.MainTargetIndex);
+
+            _actionService.ClearTarget();
+            Assert.Equal(0, _localPlayer.MainTargetIndex);
+        }
+
+        [Fact]
+        public void TargetDespawning_ResetsTheTargetIndexForThePositionPacket()
+        {
+            _actionService.SetTargetByName("Forest_Hare");
+            _world.RemoveEntity(0x02020202);
+
+            Assert.Equal(0, _localPlayer.MainTargetIndex);
+        }
+
+        [Fact]
+        public async Task ExecuteCommand_MoveTo_SendsTheMainTargetAsFaceTarget()
+        {
+            _actionService.SetTargetByName("Forest_Hare");
+
+            var res = await _actionService.ExecuteCommandAsync("/moveto 55.5 12.3 88.0");
+
+            Assert.True(res.Success);
+            byte[] pos = _sentChunks.Find(c => (System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(c) & 0x1FF) == 0x015)!;
+            Assert.Equal(0, pos[21]);
+            Assert.Equal(25, System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(pos.AsSpan(22, 2)));
+        }
+
         [Fact]
         public async Task ExecuteCommand_MoveTo_TakesTheServerOrderWithHeightSecond()
         {
