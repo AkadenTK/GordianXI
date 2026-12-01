@@ -107,9 +107,11 @@ namespace Gordian.App.Graphics
             bool riding = rider != null && !ReferenceEquals(rider, character);
             var race = RaceOf(entity);
             // Every mount takes the chocobo's race factor (round 7: retail's Fenrir grows from the Tarutaru to the Galka,
-            // image-13.png); the straddling pack's chocobo is scaled by it alone.
-            float raceFactor = riding && frame.Mount.RidesChocobo ? resources.GetMountScale(rider!)
-                : character is { IsCharacter: true } ? resources.GetRaceMountScale(character, race) : 1f;
+            // image-13.png); the straddling pack's chocobo is scaled by it alone. The mount is drawn at the rider's draw scale
+            // times this, so it also takes the rider's build but not its race's own size (#717, EntityDrawScale.MountShareOf);
+            // the seat below follows, and a straddling rider sits where its pack puts it.
+            float raceFactor = (riding && frame.Mount.RidesChocobo ? resources.GetMountScale(rider!)
+                : character is { IsCharacter: true } ? resources.GetRaceMountScale(character, race) : 1f) * EntityDrawScale.MountShareOf(character);
             if (frame.Departing)
             {
                 // Leaving after a dismount: at the rider's origin, run forward and faded by its coff; the rider is not moved.
