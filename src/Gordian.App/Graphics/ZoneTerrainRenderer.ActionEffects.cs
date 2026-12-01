@@ -297,15 +297,14 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// One end of a spanning generator's line on an actor, in its raw model space: the joint reference, or the actor's
-        /// centre (reference 21) for the hit point references 49 and 50 (<see cref="ActionEffectPlayer.SpansToTheOtherActor"/>);
-        /// the origin for an actor not drawn.
+        /// One end of a spanning generator's line on an actor, in its raw model space: its joint reference, the actor's
+        /// centre for references 49 and 50 (<see cref="ActionEffectPlayer.SpanEndReference"/>); the origin for an actor not drawn.
         /// </summary>
         private static Vector3 SpanEnd(ActorAnchor? actor, int reference)
         {
             if (actor is not { } posed) return Vector3.Zero;
-            if (Skeleton.IsHitPoint(reference)) reference = Skeleton.CentreReferenceIndex;
-            return Skeleton.ResolveJointReference(posed.Skeleton, posed.Pose.Translations, posed.Pose.Rotations, posed.Pose.Scales, reference);
+            return Skeleton.ResolveJointReference(posed.Skeleton, posed.Pose.Translations, posed.Pose.Rotations, posed.Pose.Scales,
+                ActionEffectPlayer.SpanEndReference(reference));
         }
 
         /// <summary>

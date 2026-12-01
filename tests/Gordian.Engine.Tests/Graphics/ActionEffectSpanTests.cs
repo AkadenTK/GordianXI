@@ -40,6 +40,19 @@ namespace Gordian.Engine.Tests.Graphics
         }
 
         /// <summary>
+        /// The hit point references end a span at the actor's centre (retail Spirits Within on Fafnir, 2026-12-01); any other
+        /// reference is its own end.
+        /// </summary>
+        [Theory]
+        [InlineData(49, 21)]
+        [InlineData(50, 21)]
+        [InlineData(1, 1)]
+        [InlineData(21, 21)]
+        [InlineData(48, 48)]
+        public void TheHitPointReferences_EndAtTheCentre(int reference, int expected) =>
+            Assert.Equal(expected, ActionEffectPlayer.SpanEndReference(reference));
+
+        /// <summary>
         /// The other actor 5 yalms straight ahead: the frame stays the carrier's, and a particle that has moved one unit along
         /// +X (Spirits Within's <c>g010</c>: 0.032 a frame for 30 frames) reaches it.
         /// </summary>

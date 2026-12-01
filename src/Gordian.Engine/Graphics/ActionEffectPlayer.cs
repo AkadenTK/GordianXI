@@ -161,6 +161,13 @@ namespace Gordian.Engine.Graphics
             generator.AttachType == ParticleAttachType.TargetToSourceBasis ? generator.AttachedJoint0 : generator.AttachedJoint1;
 
         /// <summary>
+        /// The reference a <see cref="SpansToTheOtherActor"/> generator's line ends at on an actor: the actor's centre
+        /// (<see cref="Skeleton.CentreReferenceIndex"/>) for the hit point references 49 and 50 (<see cref="Skeleton.IsHitPoint"/>),
+        /// whose run-time place lies on the near edge rather than on the line retail draws, else the reference itself.
+        /// </summary>
+        public static int SpanEndReference(int reference) => Skeleton.IsHitPoint(reference) ? Skeleton.CentreReferenceIndex : reference;
+
+        /// <summary>
         /// The frame a <see cref="SpansToTheOtherActor"/> generator is authored in, in its carrier's raw model space (+X ahead,
         /// Y down, +Z on the left): <c>Rotation</c> turns the generator's +X toward the other actor's end of the line (its Y
         /// stays as near the carrier's down as that allows), and <c>Length</c>, the line's length, stretches its particles'

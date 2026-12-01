@@ -2704,8 +2704,9 @@ namespace Gordian.App.Graphics
                 }
                 if (textureFactor.W <= 0.001f) continue;
 
-                // A spanning action effect's positions stretch along +X to the other actor (#731).
+                // A spanning action effect's positions, and so its travel, stretch along +X to the other actor (#731).
                 Vector3 spanned = particle.WorldPosition with { X = particle.WorldPosition.X * spanLength };
+                Vector3 movement = particle.LastMovement with { X = particle.LastMovement.X * spanLength };
                 // Particle rotation is in raw DAT axes; the (-x, -y, z) display flip negates X and Y rotations. It applies Z,
                 // Y, then X, or X, Y, then Z with setup flag 0x0200 (StandardParticleSetup.RotationOrderZyx, #40).
                 Vector3 rotation = particle.NegateRotationY ? particle.Rotation with { Y = -particle.Rotation.Y } : particle.Rotation;
@@ -2725,8 +2726,8 @@ namespace Gordian.App.Graphics
                 // Camera billboards toward the eye; batched particles ignore movement orientation.
                 Vector3? direction = billboard switch
                 {
-                    ParticleBillBoardType.Movement when particle.SubOffsets == null => particle.LastMovement,
-                    ParticleBillBoardType.MovementHorizontal when particle.SubOffsets == null => particle.LastMovement with { Y = 0.0f },
+                    ParticleBillBoardType.Movement when particle.SubOffsets == null => movement,
+                    ParticleBillBoardType.MovementHorizontal when particle.SubOffsets == null => movement with { Y = 0.0f },
                     ParticleBillBoardType.Camera => ToDisplay(eye) - spanned,
                     _ => null
                 };
