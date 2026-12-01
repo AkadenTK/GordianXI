@@ -13,8 +13,9 @@ namespace Gordian.Core.World.Collision
     /// or monster stops the player, but pressing on for a moment passes through it. Once passed through, another player
     /// never blocks again until it drops out of render distance or the player changes zone, so a crowd of players (auction
     /// house, zone line) never traps the player twice; NPCs and monsters block every time. Something the player already
-    /// overlaps never blocks, so it can always walk out. Hidden, invisible and server-flagged non-blocking entities are
-    /// skipped, as the client skips them in its actor contact check, and so are untargetable ones (the server's TargetOff
+    /// overlaps never blocks, so it can always walk out. Characters that are not drawn (hidden or made invisible by the
+    /// server, or hidden by a running event) and server-flagged non-blocking entities are skipped, as the client skips them
+    /// in its actor contact check, and so are untargetable ones (the server's TargetOff
     /// flag): scenery the server spawns as NPCs, such as the campfires and fences of Yahse Hunting Grounds' camps (#425).
     /// <para>
     /// The stop distance is the sum of the two characters' radii, and a radius is <see cref="BodyReachShare"/> times the
@@ -229,12 +230,14 @@ namespace Gordian.Core.World.Collision
         /// which LandSandBoat spawns as nameless NPCs with <c>entityFlags</c> 0x81B (<c>untargetable</c> 0x800), while every
         /// character that stopped the player in Collision_Bump.mp4 (Nunana, Castoff Point, Pollinating Swarm, a PC) is
         /// targetable. Those props do not carry the documented non-blocking bit (Flags3 bit 28; their name byte is 0x68,
-        /// bits 27, 29 and 30). *Inference*: the client's contact check is not documented beyond that bit.
+        /// bits 27, 29 and 30). Only a character the renderer draws blocks (<see cref="WorldEntity.IsDrawnToOthers"/>, #715):
+        /// one a running event hides never does, and one the server hides or makes invisible but the event shows does.
+        /// *Inference*: the client's contact check is not documented beyond the non-blocking bit.
         /// </summary>
         private static bool Blocks(WorldEntity other, WorldEntity self)
         {
             if (ReferenceEquals(other, self) || other.ServerId == self.ServerId) return false;
-            if (!other.IsSpawned || other.IsHidden || other.IsInvisible || other.IsSleeping || other.IsAutoTargetOnly || other.IsNonBlocking || other.IsTargetOff) return false;
+            if (!other.IsSpawned || !other.IsDrawnToOthers || other.IsNonBlocking || other.IsTargetOff) return false;
             if (other.Type is not (EntityType.Player or EntityType.Npc or EntityType.Monster or EntityType.Pet or EntityType.Trust)) return false;
             return !(other.Type == EntityType.Monster && other.Hpp == 0); // defeated monsters
         }
