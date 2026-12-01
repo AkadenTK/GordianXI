@@ -105,6 +105,22 @@ namespace Gordian.Core.Tests.Animation
             Assert.True(state.LoopsCurrentClip);
         }
 
+        /// <summary>
+        /// Shown again where it stopped under the ground, the worm's drawn position catches up and the classifier reads a walk
+        /// for a few frames (#710 round 1: it then blended straight to idle in 0.3 s). Its <c>init</c> keeps the body.
+        /// </summary>
+        [Fact]
+        public void Worm_ShownAgainWhileItsPositionCatchesUp_KeepsComingUp()
+        {
+            var worm = Worm();
+            var state = Burrowed(worm);
+
+            state.NoteShownAgain();
+            for (int i = 0; i < 10; i++) state.Advance(Tick, AnimationCategory.Walk, 1, worm);
+            Run(state, worm, 1, 1);
+            Assert.Equal("init", state.ActiveRoutine?.Name);
+        }
+
         [Fact]
         public void Worm_BackToZeroWhileShown_ComesUp()
         {

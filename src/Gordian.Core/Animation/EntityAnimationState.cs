@@ -294,6 +294,13 @@ namespace Gordian.Core.Animation
         private byte _lastSub;
 
         /// <summary>
+        /// Whether the playing action is a state routine (#710). It keeps the body while the entity moves: a worm shown again
+        /// where it stopped under the ground reads as walking while its drawn position catches up, and came up in 0.3 s
+        /// through the walk instead of its <c>init</c> (round 1).
+        /// </summary>
+        private bool _isStateRoutine;
+
+        /// <summary>
         /// Whether the playing action is a state routine for a state with no stance of its own (<c>ini1</c> of a worm, #710):
         /// it ends on its last pose instead of returning to the stance.
         /// </summary>
@@ -762,6 +769,7 @@ namespace Gordian.Core.Animation
             _isPresentation = false;
             _holdsLastClip = false;
             _isWorkSchedule = false;
+            _isStateRoutine = false;
             _holdsStateRoutineEnd = false;
             _weaponMotion = WeaponMotion.None;
             _actionSpeed = 1f;
@@ -931,14 +939,15 @@ namespace Gordian.Core.Animation
         /// <summary>
         /// Whether the playing action keeps the body while the entity moves (#511 round 1): a weapon draw or sheathe, an
         /// action presentation's <c>main</c>, a finish routine (a release, an item use's finish, a job ability stand-in), or an
-        /// action that asks for it (<see cref="ActionRequest.KeepsBodyWhileMoving"/>, the chocobo dig). Swings (which pick their moving variants), start routines and chants (moving interrupts them, server-side),
+        /// action that asks for it (<see cref="ActionRequest.KeepsBodyWhileMoving"/>, the chocobo dig), or a state routine (#710: a worm
+        /// coming up). Swings (which pick their moving variants), start routines and chants (moving interrupts them, server-side),
         /// sustained routines and event gestures give way to the walk or run.
         /// </summary>
         private bool SlidesWhileMoving
         {
             get
             {
-                if (_weaponMotion != WeaponMotion.None || _isPresentation) return true;
+                if (_weaponMotion != WeaponMotion.None || _isPresentation || _isStateRoutine) return true;
                 if (_actionRequest is not { } request || ActiveRoutine is not { } routine) return false;
                 if (request.KeepsBodyWhileMoving) return true;
                 if (request.Motion is ActionMotion.Swing or ActionMotion.EventMotion or ActionMotion.None) return false;
@@ -990,6 +999,7 @@ namespace Gordian.Core.Animation
             EventMotionBank? bank = null)
         {
             _isWorkSchedule = false;
+            _isStateRoutine = false;
             _holdsStateRoutineEnd = false;
             _restsOnStateRoutine = false;
             _blendingOutOfUnderlay = false;
@@ -1214,6 +1224,7 @@ namespace Gordian.Core.Animation
             _isPresentation = false;
             _holdsLastClip = false;
             _isWorkSchedule = false;
+            _isStateRoutine = false;
             _holdsStateRoutineEnd = false;
             _segmentIndex = -1;
             _weaponMotion = WeaponMotion.None;
@@ -1772,6 +1783,7 @@ namespace Gordian.Core.Animation
         {
             if (ActiveRoutine != null) EndAction(model, blend: true, keepPose: true);
             StartAction(model, null, routine, allowsLocomotion: false, WeaponMotion.None, now);
+            _isStateRoutine = true;
             _holdsStateRoutineEnd = holdsEnd;
         }
 

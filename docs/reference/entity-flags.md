@@ -99,13 +99,13 @@ LandSandBoat writes packet 0x27 (bits 24-31) from the NPC's or mob's name prefix
 | 24 | MentorFlag | 0x00D: mentor "M". 0x00E: A.M.A.N. Liaison "i" | 0x00D: `playerConfig.MentorFlg` (General updates only). 0x00E: name visibility 0x01 (icon) lands here | 0x00D `NamePlateFlags.Mentor` → `fontshp` 130, 0x00E `NamePlateFlags.InfoNpc` → 145. `/mentor [on|off]` (retail's command, help text in `ROM/119/65.DAT`) sends C2S 0x0DC `MentorFlg` when 0x0B4 says mentor status is unlocked (#557) |
 | 25 | | alternative animations (for example how the entity sits) | | |
 | 26 | | sub-animation is 3 bits; also used at spawn | | |
-| 27 | | entity-dependent: untargetable, off the compass, name hidden | name visibility 0x08 (`hide_name`) lands here | not applied ([ui/stock-ui.md](../ui/stock-ui.md#name-plates-28) lists it as open) |
+| 27 | | entity-dependent: untargetable, off the compass, name hidden | name visibility 0x08 (`hide_name`) lands here; LandSandBoat sets it on a burrowing worm (`HideName`) | on a monster, `NamePlateFlags.NameHidden` ([#710](https://github.com/jimmy58663/GordianXI/issues/710): retail drops a burrowing Tunnel Worm's name with the update that sets it and shows it with the one that clears it, West Ronfaure, 2026-12-01). Not applied to other entity types ([ui/stock-ui.md](../ui/stock-ui.md#name-plates-28) lists them as open) |
 | 28 | | non-blocking: skipped by the client's actor contact check | | `IsNonBlocking`: skipped by `EntityBumpCollision` |
 | 29 | | the HP bar and the overhead name are not drawn | name visibility 0x20 lands here (Port Jeuno's Synthesis Focuser II has name_vis 0x60, bits 29 and 30) | 0x00E `NamePlateFlags.NameHidden` → `NamePlateStyle.ShowsName` and `ShowsTargetHealthBar` (no name plate, no target HP gauge; retail check 2026-10-04, #259) |
 | 30 | | off the compass | | |
 | 31 | | half-transparent (alpha 0.5 by distance) | name visibility 0x80 (`ghost_phase`) lands here | 0x00E `IsHalfTransparent`: `EntityRenderer` draws the entity through the event fade path at alpha 0.5 (at most; an event fade lower still wins), after the opaque entities (#334). 0x00D: unused for players (XiPackets) |
 
-**Differs from LandSandBoat:** LandSandBoat's `hide_name` name visibility bit reaches the client as Flags3 bit 27, while GordianXI hides names on bit 29 (the XiPackets "no HP bar, no name" bit). An NPC that LandSandBoat marks `hide_name` still shows its name in GordianXI. Whether retail hides the name for bit 27 on every entity type is open (XiPackets says it depends on the entity).
+**Differs from LandSandBoat:** LandSandBoat's `hide_name` name visibility bit reaches the client as Flags3 bit 27, while GordianXI hides names on bit 29 (the XiPackets "no HP bar, no name" bit) and on bit 27 for monsters only (#710). An NPC that LandSandBoat marks `hide_name` still shows its name in GordianXI. Whether retail hides the name for bit 27 on other entity types is open (XiPackets says it depends on the entity).
 
 ## 0x00D Flags4 and 0x00E SubKind
 
