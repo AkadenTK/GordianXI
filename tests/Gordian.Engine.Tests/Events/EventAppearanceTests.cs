@@ -122,7 +122,7 @@ namespace Gordian.Engine.Tests.Events
 
             Assert.Equal(new ushort[] { 0x2100, 0x1001, 0x2000, 0x3002, 0x4001, 0x5003, 0x6000, 0x7000, 0x8000 }, chocobo.GrapIdTable);
             var key = Assert.NotNull(ResourceManager.CharacterLookKey.Of(chocobo));
-            Assert.True(MountModels.ChocoboLook.TryOf((int)key.Race, key.Head, key.Body, key.Hands, key.Legs, key.Feet, out var parts));
+            Assert.True(MountModels.ChocoboLook.TryOf(key, out var parts));
             Assert.Equal(new MountModels.ChocoboLook(MountModels.ChocoboColor.Black,
                 Body: 0, Feet: 3, Head: 1, Tail: 2, Armour: 1), parts);
         }

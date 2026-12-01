@@ -185,11 +185,11 @@ namespace Gordian.Core.Resources
         private CachedEntityModel CharacterEntry(CharacterLookKey look)
         {
             if (_characterModels.TryGetValue(look, out var entry)) return entry;
-            if (MountModels.ChocoboLook.TryOf((int)look.Race, look.Head, look.Body, look.Hands, look.Legs, look.Feet, out var chocobo))
+            if (MountModels.ChocoboLook.TryOf(look, out var chocobo))
             {
                 // A chocobo race (#716) is the chocobo model, not a character built from gear.
-                return _characterModels.GetOrAdd(look, k => new CachedEntityModel(() =>
-                    MountModels.LoadChocobo(chocobo, k.ToString(), LoadDatBytes, LoadDatBytesByFileId), k.ToString(), _pendingBuilds));
+                return _characterModels.GetOrAdd(look, _ => new CachedEntityModel(() =>
+                    MountModels.LoadChocobo(chocobo, chocobo.ToString(), LoadDatBytes, LoadDatBytesByFileId), chocobo.ToString(), _pendingBuilds));
             }
             var builder = CharacterBuilder;
             return _characterModels.GetOrAdd(look, k => new CachedEntityModel(() =>

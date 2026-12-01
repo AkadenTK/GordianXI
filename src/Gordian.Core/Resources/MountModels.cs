@@ -86,22 +86,28 @@ namespace Gordian.Core.Resources
             }
 
             /// <summary>
-            /// The look of an entity of chocobo race <paramref name="race"/> with the look fields' model ids (the low 12 bits;
-            /// head, body, hands, legs, feet); false for any other race (<see cref="ChocoboRaceFirst"/> + colour).
+            /// The chocobo look of <paramref name="key"/> when its race is a chocobo race (<see cref="ChocoboRaceFirst"/> +
+            /// colour): body, head and feet from those fields, the tail from hands and the armour from legs; false for any
+            /// other race.
             /// </summary>
-            public static bool TryOf(int race, int head, int body, int hands, int legs, int feet, out ChocoboLook look)
+            internal static bool TryOf(in ResourceManager.CharacterLookKey key, out ChocoboLook look)
             {
-                int color = race - ChocoboRaceFirst;
+                int color = (int)key.Race - ChocoboRaceFirst;
                 bool chocobo = color is >= 0 and <= (int)ChocoboColor.Green;
-                look = chocobo ? new ChocoboLook((ChocoboColor)color, body, feet, head, hands, legs) : default;
+                look = chocobo ? new ChocoboLook((ChocoboColor)color, key.Body, key.Feet, key.Head, key.Hands, key.Legs) : default;
                 return chocobo;
             }
+
+            /// <summary>The model's name: its colour and part values, body to armour.</summary>
+            public override string ToString() => $"Chocobo_{Color}_{Body}{Feet}{Head}{Tail}{Armour}";
 
             private static int Bit(uint traits, uint bit) => (traits & bit) != 0 ? 1 : 0;
         }
 
-        // Each colour's file ids are a block of 34 from 55295 (yellow), 55329 (black) ... 55431 (green): the skeleton twice
-        // (ROM/169/11), then each part's values in turn. Read from the retail file table, 2026-11-30; the part bases are
+        // Each colour's file ids are a block of 34 from 55295 (yellow), 55329 (black) ... 55431 (green): two skeleton slots
+        // (ROM/169/11; yellow's second is ROM/372/29), then each part's values in turn. A value past its part's block is read
+        // as 0. PROVISIONAL past 0 / 1, which are all any retail look sends: values 2-7 mostly repeat 0 and 1, but yellow's 3
+        // is a second set (ROM/372/30-34) and armour 2 is the colour's small tail file. Read from the retail file table, 2026-11-30; the part bases are
         // xi-tools' fileIds (body yellow 55297, feet 55305, head 55313, tail 55321, armour 55326 = value 1).
         private const int ChocoboFileBase = 55295;
         private const int ChocoboColorStride = 34;
@@ -126,20 +132,6 @@ namespace Gordian.Core.Resources
             if (!mount.IsPersonalChocobo) return ChocoboColor.Yellow;
             uint color = (mount.CustomProperty >> 9) & 0x7;
             return color <= (uint)ChocoboColor.Green ? (ChocoboColor)color : ChocoboColor.Yellow;
-        }
-
-        /// <summary>
-        /// The file id of part <paramref name="part"/> (an index into the part blocks: body, feet, head, tail, armour) of
-        /// <paramref name="look"/>. A value past its part's block is read as 0. PROVISIONAL past 0 / 1, which are all any
-        /// retail look sends: values 2-7 mostly repeat 0 and 1, but yellow's 3 is a second set (ROM/372/30-34) and armour 2
-        /// is the colour's small tail file.
-        /// </summary>
-        private static int ChocoboPartFileId(in ChocoboLook look, int part, out bool pastBlock)
-        {
-            var (_, offset, count, valueOf) = ChocoboPartBlocks[part];
-            int value = valueOf(look);
-            pastBlock = value < 0 || value >= count;
-            return ChocoboFileBase + ChocoboColorStride * (int)look.Color + offset + (pastBlock ? 0 : value);
         }
 
         /// <summary>The cache key of a mount's model: one per mount id, one per chocobo look.</summary>
@@ -183,11 +175,16 @@ namespace Gordian.Core.Resources
             }
             var parts = new List<ReadOnlyMemory<byte>>();
             var sources = new List<string?>();
-            for (int i = 0; i < ChocoboPartBlocks.Length; i++)
+            int colorBase = ChocoboFileBase + ChocoboColorStride * (int)look.Color;
+            foreach (var block in ChocoboPartBlocks)
             {
-                var block = ChocoboPartBlocks[i];
-                int fileId = ChocoboPartFileId(look, i, out bool pastBlock);
-                if (pastBlock) GordianLog.Debug(LogCategories.Res, $"{name}: chocobo {block.Name} {block.Value(look)} is past its {block.Count} files, read as 0.");
+                int value = block.Value(look);
+                if (value < 0 || value >= block.Count)
+                {
+                    GordianLog.Debug(LogCategories.Res, $"{name}: chocobo {block.Name} {value} is past its {block.Count} files, read as 0.");
+                    value = 0;
+                }
+                int fileId = colorBase + block.Offset + value;
                 byte[]? part = datByFileId(fileId);
                 if (part == null || part.Length == 0)
                 {

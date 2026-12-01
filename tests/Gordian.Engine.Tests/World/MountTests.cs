@@ -226,16 +226,16 @@ namespace Gordian.Engine.Tests.World
         [Fact]
         public void ChocoboLook_FromALook_RaceIsTheColour_HandsTheTail_LegsTheArmour()
         {
-            Assert.False(MountModels.ChocoboLook.TryOf(31, 0, 0, 0, 0, 0, out _));
-            Assert.False(MountModels.ChocoboLook.TryOf(37, 0, 0, 0, 0, 0, out _));
-            Assert.True(MountModels.ChocoboLook.TryOf(34, 0, 0, 0, 1, 0, out var armoured));
+            Assert.False(MountModels.ChocoboLook.TryOf(Key(31, 0, 0, 0, 0, 0), out _));
+            Assert.False(MountModels.ChocoboLook.TryOf(Key(37, 0, 0, 0, 0, 0), out _));
+            Assert.True(MountModels.ChocoboLook.TryOf(Key(34, 0, 0, 0, 1, 0), out var armoured));
             Assert.Equal(new MountModels.ChocoboLook(MountModels.ChocoboColor.Blue, 0, 0, 0, 0, 1), armoured);
             Assert.Equal(new[] { 55365, 55373, 55381, 55389, 55394 }, PartFileIds(armoured));
 
-            Assert.True(MountModels.ChocoboLook.TryOf(32, head: 1, body: 1, hands: 1, legs: 0, feet: 1, out var raised));
+            Assert.True(MountModels.ChocoboLook.TryOf(Key(32, head: 1, body: 1, hands: 1, legs: 0, feet: 1), out var raised));
             Assert.Equal(new[] { 55298, 55306, 55314, 55322, 55325 }, PartFileIds(raised));
 
-            Assert.True(MountModels.ChocoboLook.TryOf(36, 0, 9, 0, 4, 0, out var outOfRange));
+            Assert.True(MountModels.ChocoboLook.TryOf(Key(36, 0, 9, 0, 4, 0), out var outOfRange));
             Assert.Equal(new[] { 55433, 55441, 55449, 55457, 55461 }, PartFileIds(outOfRange));
         }
 
@@ -246,7 +246,7 @@ namespace Gordian.Engine.Tests.World
         [Fact]
         public void LoadChocobo_ReadsTheSkeletonThenTheLooksFiveParts()
         {
-            Assert.True(MountModels.ChocoboLook.TryOf(34, head: 1, body: 0, hands: 0, legs: 1, feet: 0, out var look));
+            Assert.True(MountModels.ChocoboLook.TryOf(Key(34, head: 1, body: 0, hands: 0, legs: 1, feet: 0), out var look));
             var asked = new List<int>();
             Assert.Null(MountModels.LoadChocobo(look, "test", _ => null, id => { asked.Add(id); return null; }));
             Assert.Empty(asked);
@@ -256,6 +256,10 @@ namespace Gordian.Engine.Tests.World
             Assert.Equal(new[] { MountModels.ChocoboSkeletonPath }, paths);
             Assert.Equal(new[] { 55365, 55373, 55382, 55389, 55394 }, asked);
         }
+
+        /// <summary>A look key of race <paramref name="race"/> with those gear slots, face and weapons 0.</summary>
+        private static ResourceManager.CharacterLookKey Key(int race, int head, int body, int hands, int legs, int feet) =>
+            new((CharacterRace)race, 0, (ushort)head, (ushort)body, (ushort)hands, (ushort)legs, (ushort)feet, 0, 0, 0);
 
         /// <summary>The part file ids <see cref="MountModels.LoadChocobo"/> asks for, in order, given a skeleton.</summary>
         private static int[] PartFileIds(MountModels.ChocoboLook look)
