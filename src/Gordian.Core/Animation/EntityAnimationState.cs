@@ -628,6 +628,9 @@ namespace Gordian.Core.Animation
                 TransitionClip = null;
                 _statePhase = StateRoutinePhase.None;
                 _resurfaced = false;
+                // First sight: the entity rests in the state it was sent, without its routine. This is the only place the spawn
+                // bit (NpcStanceResolver.StateWithoutTransitionBit) holds: a casket that comes into range open on 5 rests open,
+                // a worm on 5 rests under (#707, #710).
                 if (newCategory != AnimationCategory.Death && RestingStateRoutine(model, subAnimation) is { } under)
                 {
                     // First seen in a state with no stance of its own: shown again just now, it comes up; else it is under.
@@ -1737,17 +1740,22 @@ namespace Gordian.Core.Animation
         /// <summary>
         /// Follows a change of the server's state (#710) on a model seen before. A state-driven model (caskets, furnaces) plays
         /// its <c>sp&lt;from&gt;&lt;to&gt;</c> as its stance changes. Any other model plays <c>ini&lt;n&gt;</c> as its state (the
-        /// low two bits) becomes n and <c>init</c> as it returns to 0, unless the sub-animation carries
-        /// <see cref="NpcStanceResolver.StateWithoutTransitionBit"/>; in a state with no stance of its own (a worm on 1) it
+        /// low two bits) becomes n and <c>init</c> as it returns to 0; in a state with no stance of its own (a worm on 1) it
         /// rests on the routine's last pose. Shown again in such a state (<paramref name="shownAgain"/>), it comes up with
         /// <c>init</c> at once, and its later return to 0 plays nothing.
+        /// <para>
+        /// <see cref="NpcStanceResolver.StateWithoutTransitionBit"/> is not read here: it is honoured only on first sight, where
+        /// the new-model path rests in the state without a routine. On an entity already in view it says nothing, so a change
+        /// of state with it still plays its routine (#707: a casket in view sent 4, then 5 as it is opened, played no opening
+        /// and no sound). A change of the bit alone is no change of state.
+        /// </para>
         /// </summary>
         private void FollowStateChange(EntityModel model, AnimationCategory newCategory, byte previousSub, byte subAnimation, byte targetStance,
             bool stanceChanged, bool shownAgain, long now)
         {
             if (NpcStanceResolver.IsStateDriven(model))
             {
-                if (stanceChanged && NpcStanceResolver.ResolveStateTransitionRoutine(model, CurrentStance, targetStance, subAnimation) is { } transition)
+                if (stanceChanged && NpcStanceResolver.ResolveStateTransitionRoutine(model, CurrentStance, targetStance) is { } transition)
                 {
                     StartStateRoutine(model, transition, holdsEnd: false, now);
                 }
@@ -1766,9 +1774,7 @@ namespace Gordian.Core.Animation
 
             bool resurfaced = _resurfaced;
             _resurfaced = false;
-            var routine = (subAnimation & NpcStanceResolver.StateWithoutTransitionBit) == 0 && !(state == 0 && resurfaced)
-                ? NpcStanceResolver.ResolveStateEntryRoutine(model, state)
-                : null;
+            var routine = state == 0 && resurfaced ? null : NpcStanceResolver.ResolveStateEntryRoutine(model, state);
             if (routine != null)
             {
                 StartStateRoutine(model, routine, holdsEnd: restingEntry != null, now);

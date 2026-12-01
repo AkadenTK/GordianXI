@@ -23,9 +23,13 @@ namespace Gordian.Core.Animation
         public static bool IsStateDriven(EntityModel model) => model.RawMotionRoutines.ContainsKey(Gordian.Core.Resources.Graphics.ActorEffectSet.IdleStateRoutine);
 
         /// <summary>
-        /// Bit 2 of the sub-animation (MonStat 4-7): the state is set without its transition. LandSandBoat's spawn update
-        /// writes 4 into packet byte 0x2A whenever the entity has a sub-animation, then ORs the sub-animation in
-        /// (entity_update.cpp), so an entity that appears in a state carries the bit; a later change of state does not.
+        /// Bit 2 of the sub-animation (MonStat 4-7), the spawn bit: the state is set without its transition. LandSandBoat's
+        /// spawn update writes 4 into packet byte 0x2A whenever the entity has a sub-animation, then ORs the sub-animation in
+        /// (entity_update.cpp), so an entity that appears in a state carries the bit. It is honoured only there: an entity
+        /// first seen in a state rests in it (<c>EntityAnimationState</c>'s new-model path plays no routine). On an entity
+        /// already in view the bit says nothing, and a change of state plays its routine with or without it: the maintainer's
+        /// local LandSandBoat log (2026-12-01, Treasure Casket 0x0107428D) shows 4, 5 as it is opened and 6, and the retail
+        /// log of #582 round 3 carries the bit on every casket update (#707).
         /// </summary>
         public const byte StateWithoutTransitionBit = 0x04;
 
@@ -42,8 +46,11 @@ namespace Gordian.Core.Animation
         /// through <c>sp00</c>, which plays the 15-key opening clip <c>op0</c> for 93 ticks with the glow <c>ef00</c>, while
         /// <c>mse2</c> goes straight to <c>ids2</c>. Retail (the maintainer's log, 2026-11-15, Valkurm casket 0x01073201) sends
         /// 4 as the casket appears, 5 as it is first opened and 6 once that event ends, and the casket stays open for the
-        /// next event. LandSandBoat (scripts/globals/caskets.lua) sends 4, then 1 when it is opened and 0 as it despawns: its
-        /// casket never reaches state 2. The first rule (state 2 without a <c>2dl</c> rests closed) shut the lid at 6.
+        /// next event. LandSandBoat's script (scripts/globals/caskets.lua) sets 4, then 1 when it is opened and 0 as it
+        /// despawns, yet on the wire the maintainer's local LandSandBoat log (2026-12-01, Treasure Casket 0x0107428D) shows
+        /// the same 4, 5, 6 as retail. The first rule (state 2 without a <c>2dl</c> rests closed) shut the lid at 6. The
+        /// casket is in view when it opens, so 5 plays <c>sp00</c> although it carries <see cref="StateWithoutTransitionBit"/>
+        /// (#707); one that comes into range already open rests open without it.
         /// </para>
         /// <para>
         /// The Synergy Furnace (model 2348, file 52643) rests with its cap raised in retail (the maintainer's Whitegate capture,
@@ -72,11 +79,12 @@ namespace Gordian.Core.Animation
         /// links <c>sp01</c>, <c>sp21</c>, <c>sp31</c>), so <c>sp&lt;from&gt;&lt;to&gt;</c> is taken first; a casket's <c>mse1</c>
         /// links only <c>sp00</c>, taken when it is the only one. It plays as a routine, so its sounds and linked effects come
         /// with it: the casket's <c>sp00</c> plays sound 8245 at tick 0 and the glow <c>ef00</c> at tick 24 (#710, #707). Null
-        /// when the sub-animation carries <see cref="StateWithoutTransitionBit"/> or the model has no such routine.
+        /// when the model has no such routine. Only a change on an entity already in view asks for it, whatever
+        /// <see cref="StateWithoutTransitionBit"/> says.
         /// </summary>
-        internal static MotionRoutine? ResolveStateTransitionRoutine(EntityModel model, byte fromStance, byte toStance, byte animationSub)
+        internal static MotionRoutine? ResolveStateTransitionRoutine(EntityModel model, byte fromStance, byte toStance)
         {
-            if (fromStance == toStance || (animationSub & StateWithoutTransitionBit) != 0) return null;
+            if (fromStance == toStance) return null;
             if (!model.RawMotionRoutines.TryGetValue($"mse{toStance}", out var select)) return null;
 
             var links = new List<string>();

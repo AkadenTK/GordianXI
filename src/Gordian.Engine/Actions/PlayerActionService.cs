@@ -481,8 +481,8 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// The engaged target died: end the engagement and drop it as the target. A selected target that died is dropped too
         /// (#327). A selected or engaged target the server no longer lets be targeted (TargetOff, HideFlag, SleepFlag,
-        /// auto-target only; #334) is let go as retail does for TargetOff (#710, <see cref="LetGoOfUntargetableTarget"/>). One taking part
-        /// in the running event is kept.
+        /// auto-target only; #334) is let go (#710, <see cref="LetGoOfUntargetableTarget"/>), and a sub-target cursor on it is
+        /// cancelled (<see cref="CancelSubTargetOnUntargetable"/>). One taking part in the running event is kept.
         /// </summary>
         private void OnEntityUpdated(WorldEntity entity)
         {
@@ -493,37 +493,58 @@ namespace Gordian.Engine.Actions
                 EndEngagement();
                 return;
             }
+            if (entity.IsInEvent) return;
+            // WorldEntity.IsServerTargetable's flags without InvisFlag: a party member under the Invisible spell can still be
+            // targeted (for a cure), and retail keeps such a target (the maintainer's check, 2026-12-01).
+            bool untargetable = entity.IsTargetOff || entity.IsHidden || entity.IsSleeping || entity.IsAutoTargetOnly;
             bool selected = CurrentTarget?.ServerId == entity.ServerId;
-            if (entity.IsInEvent || !(engagedOnIt || selected)) return;
             if (entity.IsDeadBattleEntity)
             {
                 if (selected) ClearTarget();
             }
-            else if (entity.IsTargetOff || entity.IsHidden || entity.IsSleeping || entity.IsAutoTargetOnly)
+            else if (untargetable && (engagedOnIt || selected))
             {
-                // WorldEntity.IsServerTargetable's flags without InvisFlag: a party member under the Invisible spell can
-                // still be targeted (for a cure), so it is not let go.
                 LetGoOfUntargetableTarget(entity, engagedOnIt);
             }
+            // After the let-go, so the lock-on the cursor set aside does not come back on a target just dropped.
+            if (untargetable) CancelSubTargetOnUntargetable(entity);
         }
 
         /// <summary>
-        /// The selected or engaged target can no longer be targeted (a worm burrowing turns TargetOff, then hidden; #710). Retail
-        /// on LandSandBoat (West Ronfaure, 2026-12-01, Ashita's packet log): 0.37 s after the TargetOff update of a worm it was
-        /// engaged on from range, the client sent C2S 0x01A attack-off (action 4) naming itself, sheathed and dropped the
-        /// target; it sent the same attack-off for a worm it only had selected. The server answered with an empty S2C 0x058.
-        /// Only TargetOff was captured; that HideFlag, SleepFlag and auto-target only do the same is an *Inference* from
-        /// their taking the entity out of targeting too (#334).
-        /// Without it the client stayed engaged on a target the server never fought, and every new target became a target
-        /// switch the server ignored. While fighting another monster only the selection is dropped: an attack-off would end
-        /// that fight too (no retail capture of this case).
+        /// The selected or engaged target can no longer be targeted (a worm burrowing turns TargetOff, then hidden; #710): the
+        /// target is dropped, and C2S 0x01A attack-off is sent only where retail was seen to need it, when engaged on the target
+        /// or when it is a monster. Retail on LandSandBoat (West Ronfaure, 2026-12-01, Ashita's packet log): 0.37 s after the
+        /// TargetOff update of a worm it was engaged on from range, the client sent attack-off (action 4) naming itself,
+        /// sheathed and dropped the target; it sent the same attack-off for a worm it only had selected. The server answered
+        /// with an empty S2C 0x058. Without it the client stayed engaged on a target the server never fought, and every new
+        /// target became a target switch the server ignored.
+        /// <para>
+        /// A selected NPC or player is only dropped, without a packet (round 5: the attack-off went out for a Treasure Casket
+        /// turning TargetOff while selected). The maintainer's retail check with a second character (2026-12-01): under the
+        /// Invisible spell the target stays (InvisFlag is not read), under a GM <c>!hide</c> it goes away. While fighting
+        /// another monster a selected monster is only dropped too: an attack-off would end that fight (no retail capture of
+        /// this case). Only TargetOff was captured; that HideFlag, SleepFlag and auto-target only do the same is an
+        /// *Inference* from their taking the entity out of targeting too (#334).
+        /// </para>
         /// </summary>
         private void LetGoOfUntargetableTarget(WorldEntity entity, bool engagedOnIt)
         {
-            bool fightingAnother = !engagedOnIt && Combat is { IsEngaged: true };
-            GordianLog.Info(LogCategories.Action, $"Target 0x{entity.ServerId:X8} can no longer be targeted (targetOff={entity.IsTargetOff} hidden={entity.IsHidden} sleeping={entity.IsSleeping} autoTargetOnly={entity.IsAutoTargetOnly}){(fightingAnother ? ", dropping it while fighting another." : ", sending C2S 0x01A attack-off.")}");
+            bool sendsAttackOff = engagedOnIt || (entity.Type == EntityType.Monster && Combat is not { IsEngaged: true });
+            GordianLog.Info(LogCategories.Action, $"Target 0x{entity.ServerId:X8} can no longer be targeted (targetOff={entity.IsTargetOff} hidden={entity.IsHidden} sleeping={entity.IsSleeping} autoTargetOnly={entity.IsAutoTargetOnly}){(sendsAttackOff ? ", sending C2S 0x01A attack-off." : ", dropping it.")}");
             if (CurrentTarget?.ServerId == entity.ServerId) ClearTarget();
-            if (!fightingAnother) _ = SendAttackOffAsync();
+            if (sendsAttackOff) _ = SendAttackOffAsync();
+        }
+
+        /// <summary>
+        /// The entity under the sub-target cursor can no longer be targeted (a Tunnel Worm burrowing under a spell's cursor,
+        /// #710 round 5): the cursor is cancelled, as on a despawn, and the target window goes back to the main target. Before,
+        /// the arrow went away while the cursor stayed open and the target window kept the worm.
+        /// </summary>
+        private void CancelSubTargetOnUntargetable(WorldEntity entity)
+        {
+            if (_subTarget is not { } picking || picking.Current.ServerId != entity.ServerId) return;
+            GordianLog.Info(LogCategories.Action, $"Sub-target 0x{entity.ServerId:X8} can no longer be targeted, cancelling the {picking.Name} cursor.");
+            CancelSubTarget();
         }
 
         /// <summary>Sends C2S 0x01A attack-off naming the local player, as retail does when it lets go of a target (#710).</summary>

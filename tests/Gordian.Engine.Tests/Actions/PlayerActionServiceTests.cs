@@ -728,6 +728,110 @@ namespace Gordian.Engine.Tests.Actions
             _world.UpsertEntity(npc);
 
             Assert.Null(_actionService.CurrentTarget);
+            Assert.Empty(_sentChunks);
+        }
+
+        /// <summary>
+        /// #710 round 5: a selected Treasure Casket (an NPC) turning TargetOff is dropped without an attack-off; the client sent
+        /// one, though it was neither engaged nor on a monster.
+        /// </summary>
+        [Fact]
+        public void SelectedNpcTurnsTargetOff_IsDroppedWithoutAttackOff()
+        {
+            var casket = new WorldEntity(0x0107428D, 653, EntityType.Npc) { Name = "Treasure_Casket", Hpp = 100 };
+            _world.UpsertEntity(casket);
+            _actionService.SetTargetByServerId(0x0107428D);
+
+            casket.IsTargetOff = true;
+            _world.UpsertEntity(casket);
+
+            Assert.Null(_actionService.CurrentTarget);
+            Assert.Empty(_sentChunks);
+        }
+
+        /// <summary>
+        /// The maintainer's retail check with a second character (2026-12-01): a selected player under a GM <c>!hide</c>
+        /// (HideFlag) is dropped, and nothing is sent; under the Invisible spell (InvisFlag) the target stays.
+        /// </summary>
+        [Fact]
+        public void SelectedPlayerUnderHide_IsDroppedWithoutAttackOff_UnderInvisible_IsKept()
+        {
+            var friend = new WorldEntity(0x01030303, 11, EntityType.Player) { Name = "Tarudrake", Hpp = 100 };
+            _world.UpsertEntity(friend);
+            _actionService.SetTargetByServerId(0x01030303);
+
+            friend.IsInvisible = true;
+            _world.UpsertEntity(friend);
+            Assert.Same(friend, _actionService.CurrentTarget);
+
+            friend.IsHidden = true;
+            _world.UpsertEntity(friend);
+            Assert.Null(_actionService.CurrentTarget);
+            Assert.Empty(_sentChunks);
+        }
+
+        /// <summary>
+        /// #710 round 5: fighting a monster with a spell's sub-target cursor moved onto a Tunnel Worm, the worm burrows. The
+        /// cursor is cancelled and the target window goes back to the main target; the fight goes on and nothing is sent.
+        /// </summary>
+        [Fact]
+        public void SubTargetOnAnotherMonsterThatBurrows_IsCancelled_BackToTheMainTarget()
+        {
+            var worm = new WorldEntity(0x02020203, 26, EntityType.Monster) { Name = "Tunnel_Worm", Position = new Vector3(14.0f, 5.0f, 21.0f), Hpp = 100 };
+            _world.UpsertEntity(worm);
+            EngageHare();
+            Assert.True(_actionService.BeginSubTarget("Thunder", ActionTargetFlags.Enemy, _ => Task.FromResult(PlayerActionResult.Ok("cast"))).Success);
+            Assert.True(_actionService.MoveSubTarget(0x02020203));
+            Assert.Same(worm, _actionService.DisplayedTarget);
+
+            worm.IsTargetOff = true;
+            _world.UpsertEntity(worm);
+
+            Assert.Null(_actionService.SubTargeting);
+            Assert.Equal(0x02020202u, _actionService.DisplayedTarget?.ServerId);
+            Assert.True(_combatState.IsEngaged);
+            Assert.Empty(_sentChunks);
+        }
+
+        /// <summary>
+        /// The sub-target cursor on the selected monster itself: the monster burrowing cancels the cursor and lets go of the
+        /// target, with the attack-off retail sends for a selected worm.
+        /// </summary>
+        [Fact]
+        public void SubTargetOnTheSelectedMonsterThatBurrows_IsCancelled_AndTheTargetLetGo()
+        {
+            _actionService.SetTargetByServerId(0x02020202);
+            Assert.True(_actionService.BeginSubTarget("Thunder", ActionTargetFlags.Enemy, _ => Task.FromResult(PlayerActionResult.Ok("cast"))).Success);
+            Assert.True(_world.TryGetByServerId(0x02020202, out var worm));
+            Assert.Same(worm, _actionService.SubTargeting?.Current);
+
+            worm!.IsHidden = true;
+            _world.UpsertEntity(worm);
+
+            Assert.Null(_actionService.SubTargeting);
+            Assert.Null(_actionService.CurrentTarget);
+            Assert.Null(_actionService.DisplayedTarget);
+            Assert.False(_actionService.IsLockedOn);
+            Assert.Equal((ushort)CliActionId.AttackOff, ActionIdOf(Assert.Single(_sentChunks)));
+        }
+
+        /// <summary>Another entity turning untargetable, or the one under the cursor turning invisible, keeps the cursor.</summary>
+        [Fact]
+        public void SubTarget_KeptWhenAnotherEntityOrInvisibilityChanges()
+        {
+            var worm = new WorldEntity(0x02020203, 26, EntityType.Monster) { Name = "Tunnel_Worm", Hpp = 100 };
+            _world.UpsertEntity(worm);
+            _actionService.SetTargetByServerId(0x02020202);
+            Assert.True(_actionService.BeginSubTarget("Thunder", ActionTargetFlags.Enemy, _ => Task.FromResult(PlayerActionResult.Ok("cast"))).Success);
+
+            worm.IsTargetOff = true;
+            _world.UpsertEntity(worm);
+            Assert.True(_world.TryGetByServerId(0x02020202, out var hare));
+            hare!.IsInvisible = true;
+            _world.UpsertEntity(hare);
+
+            Assert.Same(hare, _actionService.SubTargeting?.Current);
+            Assert.Empty(_sentChunks);
         }
 
         /// <summary>#710: the attack-off failing to send (a lost connection) still ends the engagement and drops the target.</summary>

@@ -205,12 +205,12 @@ namespace Gordian.Core.Tests.Animation
 
         /// <summary>
         /// With the guard pose, the spawn bit alone changes the stance the Uragnite rule reads (5 is stance 1, 1 is 0): first
-        /// seen on 5 and then sent 1, or seen up and then sent 5, the worm stays under (#710 round 4: it played its sink or
+        /// seen under on 5 and then sent 1, or on 1 and then sent 5, the worm stays under (#710 round 4: it played its sink or
         /// rise clip as a stance transition and stood up).
         /// </summary>
         [Theory]
         [InlineData((byte)5, (byte)1)]
-        [InlineData((byte)0, (byte)5)]
+        [InlineData((byte)1, (byte)5)]
         public void Worm_WithAGuardPose_SpawnBitChange_StaysUnder(byte first, byte then)
         {
             var worm = Worm();
@@ -238,16 +238,51 @@ namespace Gordian.Core.Tests.Animation
             Assert.True(state.LoopsCurrentClip);
         }
 
+        /// <summary>
+        /// The spawn bit is honoured only on first sight (#707): on a worm already in view, 5 is a change to state 1 and sinks it,
+        /// and 4 is a change back to 0 and brings it up. LandSandBoat can carry the bit on later updates too: its casket goes
+        /// 4, 5, 6 on the wire (the maintainer's local log, 2026-12-01).
+        /// </summary>
         [Fact]
-        public void Worm_StateWithoutTransition_GoesUnderWithoutSinking()
+        public void Worm_SpawnBitOnALaterChange_StillPlaysItsRoutines()
         {
             var worm = Worm();
             var state = new EntityAnimationState();
             Run(state, worm, 0, 10);
 
             Run(state, worm, 5, 1);
+            Assert.Equal("ini1", state.ActiveRoutine?.Name);
+            Run(state, worm, 5, 200);
             Assert.Null(state.ActiveRoutine);
             Assert.Same(worm.Animations["sp1"], state.CurrentClip);
+            Assert.False(state.LoopsCurrentClip);
+
+            Run(state, worm, 4, 1);
+            Assert.Equal("init", state.ActiveRoutine?.Name);
+        }
+
+        /// <summary>
+        /// With the guard pose, a worm seen up and then sent 5 sinks with its <c>ini1</c> as a routine, never through the
+        /// guard pose's stance transition (#710 round 4: it played its sink clip as a transition and stood up), and rests under.
+        /// </summary>
+        [Fact]
+        public void Worm_WithAGuardPose_SentFiveWhileUp_SinksAndStaysUnder()
+        {
+            var worm = Worm();
+            worm.Animations["gud0"] = Clip("gud0", 0.03f);
+            var state = new EntityAnimationState();
+            Run(state, worm, 0, 5);
+
+            Run(state, worm, 5, 1);
+            Assert.Equal("ini1", state.ActiveRoutine?.Name);
+            for (int i = 0; i < 200; i++)
+            {
+                Run(state, worm, 5, 1);
+                Assert.False(state.IsPlayingTransition);
+            }
+            Assert.Null(state.ActiveRoutine);
+            Assert.Same(worm.Animations["sp1"], state.CurrentClip);
+            Assert.False(state.LoopsCurrentClip);
         }
 
         /// <summary>First seen while it is shown again (it came into range under, then surfaced before being drawn): it comes up.</summary>
@@ -403,17 +438,38 @@ namespace Gordian.Core.Tests.Animation
             Assert.Same(casket.Animations["1dl0"], state.CurrentClip);
         }
 
-        /// <summary>Set without its transition (5: an open casket coming into range), it rests open at once.</summary>
+        /// <summary>
+        /// #707: a casket in view goes 4, then 5 as it is opened (the maintainer's local LandSandBoat log, 2026-12-01, Treasure
+        /// Casket 0x0107428D). The spawn bit on 5 does not hold for an entity already in view: it opens through <c>sp00</c>,
+        /// whose sound and glow come with it.
+        /// </summary>
         [Fact]
-        public void StateDriven_SetWithoutTransition_RestsOpenWithoutTheRoutine()
+        public void StateDriven_OpenedOnFiveWhileInView_PlaysItsTransitionRoutine()
         {
             var casket = Casket();
             var state = new EntityAnimationState();
             Run(state, casket, 4, 5);
+            Assert.Same(casket.Animations["idl0"], state.CurrentClip);
+
+            Run(state, casket, 5, 1);
+            Assert.Equal("sp00", state.ActiveRoutine?.Name);
+            Run(state, casket, 5, 200);
+            Assert.Null(state.ActiveRoutine);
+            Assert.Equal(1, state.CurrentStance);
+            Assert.Same(casket.Animations["1dl0"], state.CurrentClip);
+        }
+
+        /// <summary>First seen on 5 (an open casket coming into range), it rests open at once, without its opening.</summary>
+        [Fact]
+        public void StateDriven_FirstSeenOnFive_RestsOpenWithoutTheRoutine()
+        {
+            var casket = Casket();
+            var state = new EntityAnimationState();
 
             Run(state, casket, 5, 1);
             Assert.Null(state.ActiveRoutine);
             Run(state, casket, 5, 30);
+            Assert.Null(state.ActiveRoutine);
             Assert.Same(casket.Animations["1dl0"], state.CurrentClip);
         }
 
