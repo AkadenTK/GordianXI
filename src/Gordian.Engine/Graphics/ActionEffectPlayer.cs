@@ -1,6 +1,7 @@
 // src/Gordian.Engine/Graphics/ActionEffectPlayer.cs
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 using Gordian.Core.Animation;
 using Gordian.Core.Resources.Events;
 using Gordian.Core.Resources.Graphics;
@@ -95,6 +96,39 @@ namespace Gordian.Engine.Graphics
         /// <summary>Whether a generator rides the action's target rather than its actor.</summary>
         public static bool IsTargetSide(ParticleGeneratorDefinition generator) => generator.AttachType is
             ParticleAttachType.TargetActor or ParticleAttachType.TargetActorSourceFacing or ParticleAttachType.TargetToSourceBasis;
+
+        /// <summary>
+        /// Whether a generator is authored in the frame that faces the other actor (<see cref="FacingBasis"/>) rather than in
+        /// its carrier's own heading: attach type <see cref="ParticleAttachType.SourceActorTargetFacing"/>, which only the
+        /// spikes' rings use (<c>sb00</c>-<c>sb09</c>'s <c>gs??</c> in <c>ROM/0/0</c>, 18 generators). Retail capture (LSB,
+        /// West Ronfaure, 2026-11-30, #718): Fafnir hitting a Hume female with Blaze Spikes up, seen from behind her and
+        /// from her side, shows <c>sb00</c>'s rings standing side-on to the line toward Fafnir and a little to her left;
+        /// in her heading's frame they faced Fafnir and sat on her. <see cref="ParticleAttachType.TargetActorSourceFacing"/>
+        /// keeps its carrier's heading: no retail view has told its frame yet. <b>Beyond xi-tools and xi-model-viewer</b>,
+        /// which name the attach type but place it in the actor's heading.
+        /// </summary>
+        public static bool FacesTheOtherActor(ParticleGeneratorDefinition generator) =>
+            generator.AttachType == ParticleAttachType.SourceActorTargetFacing;
+
+        /// <summary>
+        /// The frame a <see cref="FacesTheOtherActor"/> generator is authored in, as a rotation in its carrier's raw model
+        /// space (+X ahead, Y down, +Z on the left: the face, reference 6, lies at +X and the right hand, reference 127, at
+        /// -Z): +Z points along the ground toward the other actor, +X to the carrier's right of that line, Y stays. So
+        /// <c>gs00</c>'s ring, turned to face +X and placed 0.3 along -X, stands side-on to the line and 0.3 to the
+        /// carrier's left. An other actor straight above or on the carrier faces it ahead.
+        /// </summary>
+        /// <param name="otherInCarrier">The other actor's origin in the carrier's raw model space.</param>
+        public static Matrix4x4 FacingBasis(Vector3 otherInCarrier)
+        {
+            var across = new Vector2(otherInCarrier.X, otherInCarrier.Z);
+            var ahead = across.LengthSquared() > 1e-6f ? Vector2.Normalize(across) : Vector2.UnitX;
+            // Rows: where the generator's +X (the carrier's right), +Y and +Z (toward the other actor) land.
+            return new Matrix4x4(
+                ahead.Y, 0f, -ahead.X, 0f,
+                0f, 1f, 0f, 0f,
+                ahead.X, 0f, ahead.Y, 0f,
+                0f, 0f, 0f, 1f);
+        }
 
         /// <summary>
         /// Runs the commands due in the next <paramref name="frames"/> 60 Hz frames and advances the generators, each in its
