@@ -65,7 +65,7 @@ namespace Gordian.App.Tests.Graphics
         {
             Assert.Equal(StockUiVitalsWindow.TpGaugeAt(999, 0), StockUiVitalsWindow.TpGaugeAt(999, StockUiVitalsWindow.TpFlashPeriod / 2));
 
-            // Half a cycle in, each part has eased to its dim colour: the fill to the next lighter layer's, the rest to empty.
+            // Half a cycle in, each part has eased to its dim colour: the fill to the next colour down, the rest to empty.
             var dim = StockUiVitalsWindow.TpGaugeAt(1500, StockUiVitalsWindow.TpFlashPeriod / 2);
             Assert.Equal(StockUiVitalsWindow.TpTeal, dim.Fill);
             Assert.Equal(StockUiPartyWindow.EmptyGaugeColor, dim.Rest);

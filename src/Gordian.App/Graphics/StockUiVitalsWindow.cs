@@ -62,14 +62,15 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// The TP gauge's layers by <c>tp / 1000</c>: the fill's colour and the colour it dims to, and the colour of the part
-        /// not yet filled (the full layer under it), which dims to the empty colour. The 0-999 layer is steady.
+        /// not yet filled (the full layer under it), which dims to the empty colour. The 0-999 layer is steady; the 3000 bar is
+        /// always full, so its rest is never drawn.
         /// </summary>
         private static readonly (UiColor Fill, UiColor FillDim, UiColor Under)[] TpLayers =
         {
             (TpBlue, TpBlue, StockUiPartyWindow.EmptyGaugeColor),
             (TpCyan, TpTeal, TpBlue),
             (TpPale, TpLavender, TpTeal),
-            (TpLavender, StockUiPartyWindow.EmptyGaugeColor, TpLavender),
+            (TpLavender, StockUiPartyWindow.EmptyGaugeColor, StockUiPartyWindow.EmptyGaugeColor),
         };
 
         /// <summary>What the TP gauge shows: the filled share (0-100), its colour, and the colour of the rest of the strip.</summary>
