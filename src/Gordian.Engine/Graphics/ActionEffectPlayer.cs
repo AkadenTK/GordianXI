@@ -99,9 +99,11 @@ namespace Gordian.Engine.Graphics
 
         /// <summary>
         /// Whether a generator is authored in the frame that faces the other actor (<see cref="FacingBasis"/>) rather than in
-        /// its carrier's own heading: attach type <see cref="ParticleAttachType.SourceActorTargetFacing"/>, which the
-        /// spikes' rings use (<c>sb00</c>-<c>sb09</c>'s <c>gs??</c> in <c>ROM/0/0</c>, 18 generators; in a zone DAT the type
-        /// rides the viewer instead, Phanauet Channel's clouds). Retail capture (LSB,
+        /// its carrier's own heading: attach type <see cref="ParticleAttachType.SourceActorTargetFacing"/>, 25 generators of
+        /// <c>ROM/0/0</c> and none in the presentation files 2800-5199: the spikes' (<c>sb00</c>-<c>sb09</c>'s <c>gs??</c> and
+        /// the routines they start, <c>dmmg</c>, <c>igi0</c>...), <c>hi26</c>'s <c>gs26</c> and <c>hov1</c>'s (in a zone DAT
+        /// the type rides the viewer instead, Phanauet Channel's clouds). Only <c>sb00</c> was checked in retail; the rest
+        /// follow it (PROVISIONAL). Retail capture (LSB,
         /// West Ronfaure, 2026-11-30, #718): Fafnir hitting a Hume female with Blaze Spikes up, seen from behind her and
         /// from her side, shows <c>sb00</c>'s rings standing side-on to the line toward Fafnir and a little to her left;
         /// in her heading's frame they faced Fafnir and sat on her. <see cref="ParticleAttachType.TargetActorSourceFacing"/>
