@@ -182,6 +182,8 @@ namespace Gordian.Engine.Tests.World.Collision
             var marks = new Action<WorldEntity>[]
             {
                 e => e.IsHidden = true,
+                e => e.IsSleeping = true,
+                e => e.IsAutoTargetOnly = true,
                 e => e.IsInvisible = true,
                 e => e.IsNonBlocking = true,
                 e => e.IsTargetOff = true, // scenery props such as zone 260's campfires and fences (#425)
@@ -194,6 +196,22 @@ namespace Gordian.Engine.Tests.World.Collision
                 mark(npc!);
                 Assert.True(new EntityBumpCollision().TryMove(w, s, new Vector3(0.2f, 0, 0), new Vector3(0.45f, 0, 0), 0.016f));
             }
+        }
+
+        [Fact]
+        public void Bump_EventHiddenCharacterDoesNotBlock()
+        {
+            // #715: an NPC a running event hides (opcodes 0x22 / 0x4E, or 0x38's NO_NPCS) is not drawn, so the player walks through.
+            var (world, self, _) = Pair(new WorldEntity(100, 100, EntityType.Npc) { IsEventHidden = true });
+            Assert.True(new EntityBumpCollision().TryMove(world, self, new Vector3(0.2f, 0, 0), new Vector3(0.45f, 0, 0), Tick));
+        }
+
+        [Fact]
+        public void Bump_ServerHiddenCharacterInTheEventBlocks()
+        {
+            // #715: a cutscene-only NPC the server hides but the running event shows is drawn, so it stops the player.
+            var (world, self, _) = Pair(new WorldEntity(100, 100, EntityType.Npc) { IsHidden = true, IsInEvent = true });
+            Assert.False(new EntityBumpCollision().TryMove(world, self, new Vector3(0.2f, 0, 0), new Vector3(0.45f, 0, 0), Tick));
         }
 
         [Fact]
