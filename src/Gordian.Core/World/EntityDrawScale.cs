@@ -47,9 +47,10 @@ namespace Gordian.Core.World
         }
 
         /// <summary>
-        /// How much a rider's mount is scaled against the rider's draw scale (#717): one over the rider's race's medium size, so
-        /// the mount follows the rider's build (small, medium, large) but not its race's own size, which the race factor
-        /// (<see cref="MountModels.MountScale"/>) already holds. 1 for a fixed model or a race model with no <c>info</c>.
+        /// How much a rider's mount, or a seated character's <c>/sitchair</c> chair, is scaled against the character's draw
+        /// scale (#717): one over its race's medium size, so the mount or chair follows the character's build (small, medium,
+        /// large) but not its race's own size, which a mount's race factor (<see cref="MountModels.MountScale"/>) and a race's
+        /// chair pack already hold. 1 for a fixed model or a race model with no <c>info</c>.
         /// Retail (Windurst Waters, 2026-12-01): a medium Tarutaru's chocobo stands about 0.95 of a medium Hume's, the race
         /// factor alone (0.955), and the Tarutaru, drawn at 0.87, sits deep in its saddle; the #87 raptor video's heights
         /// against the Mithra's (Tarutaru 0.96, Galka and Elvaan 1.25) fit the race factors alone too.

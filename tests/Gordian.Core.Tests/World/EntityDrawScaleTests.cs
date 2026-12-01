@@ -7,7 +7,7 @@ namespace Gordian.Core.Tests.World
 {
     /// <summary>
     /// The scale a character is drawn at (#717): its model's <c>info</c> byte for its size class, a player's race model by its
-    /// build, a race-model NPC's at its race's medium size, an event's size over all of them; and its mount's share of it.
+    /// build, a race-model NPC's at its race's medium size, an event's size over all of them; and its mount's or chair's share of it.
     /// </summary>
     public class EntityDrawScaleTests
     {
@@ -56,14 +56,27 @@ namespace Gordian.Core.Tests.World
             Assert.Equal(1f, EntityDrawScale.Of(player, new ModelBody(0.4f, null, IsCharacter: true)));
         }
 
+        /// <summary>A Tarutaru's built model, as <see cref="Tarutaru"/>.</summary>
+        private static EntityModel TarutaruModel() => new() { IsCharacter = true, SizeScales = new[] { 0.82f, 0.87f, 0.92f, 1f } };
+
         [Fact]
-        public void Mount_TakesTheRidersBuild_ButNotItsRacesSize()
+        public void MountShare_IsOneOverTheRacesMediumSize()
         {
             // A medium Tarutaru drawn at 0.87 rides a mount scaled by 1 / 0.87 against it: the race factor alone (#717).
-            var tarutaru = new EntityModel { IsCharacter = true, SizeScales = new[] { 0.82f, 0.87f, 0.92f, 1f } };
+            Assert.Equal(1f / 0.87f, EntityDrawScale.MountShareOf(TarutaruModel()), 4);
+        }
+
+        [Fact]
+        public void Mount_TakesTheRidersBuild()
+        {
             var player = new PlayerEntity(1, 1) { GraphSize = 2 };
-            Assert.Equal(1f / 0.87f, EntityDrawScale.MountShareOf(tarutaru), 4);
+            var tarutaru = TarutaruModel();
             Assert.Equal(0.92f / 0.87f, EntityDrawScale.Of(player, tarutaru) * EntityDrawScale.MountShareOf(tarutaru), 4);
+        }
+
+        [Fact]
+        public void MountShare_IsOne_ForAFixedModel_NoInfo_OrNoModel()
+        {
             Assert.Equal(1f, EntityDrawScale.MountShareOf(new EntityModel { SizeScales = new[] { 0.75f, 0.75f, 0.75f, 0.75f } }));
             Assert.Equal(1f, EntityDrawScale.MountShareOf(new EntityModel { IsCharacter = true }));
             Assert.Equal(1f, EntityDrawScale.MountShareOf(null));
