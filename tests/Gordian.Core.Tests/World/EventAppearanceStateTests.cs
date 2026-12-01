@@ -1,5 +1,4 @@
 // tests/Gordian.Core.Tests/World/EventAppearanceStateTests.cs
-using Gordian.Core.Resources.Models;
 using Gordian.Core.World;
 using Xunit;
 
@@ -28,13 +27,11 @@ namespace Gordian.Core.Tests.World
         public void EventModelScale_ReplacesTheBuildScale()
         {
             var player = new PlayerEntity(0x01000002, 0x401) { GraphSize = 2 };
-            var hume = new ModelBody(0.4f, new[] { 0.95f, 1f, 1.05f, 1f }, IsCharacter: true);
-            Assert.Equal(1.05f, EntityDrawScale.Of(player, hume));
+            Assert.Equal(1f, EntityDrawScale.Of(player));
             player.EventModelScale = 0.95f;
-            Assert.Equal(0.95f, EntityDrawScale.Of(player, hume));
             Assert.Equal(0.95f, EntityDrawScale.Of(player));
             player.EventModelScale = 0;
-            Assert.Equal(1.05f, EntityDrawScale.Of(player, hume));
+            Assert.Equal(1f, EntityDrawScale.Of(player));
         }
     }
 }

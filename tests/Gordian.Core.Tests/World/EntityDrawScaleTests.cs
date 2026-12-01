@@ -21,6 +21,7 @@ namespace Gordian.Core.Tests.World
         [InlineData(0, 0.82f)]
         [InlineData(1, 0.87f)]
         [InlineData(2, 0.92f)]
+        [InlineData(3, 0.87f)] // past large: the race DAT's byte 13 is no size
         public void Player_TakesItsRacesSizeForItsBuild(byte graphSize, float scale)
         {
             var player = new PlayerEntity(1, 1) { GraphSize = graphSize };
