@@ -103,6 +103,14 @@ namespace Gordian.Core.Tests.Animation
             Assert.Null(state.ActiveRoutine);
             Assert.Same(worm.Animations["idl"], state.CurrentClip);
             Assert.True(state.LoopsCurrentClip);
+
+            // The next burrow and surfacing play again (LandSandBoat repeats the cycle every minute or so).
+            Run(state, worm, 1, 1);
+            Assert.Equal("ini1", state.ActiveRoutine?.Name);
+            Run(state, worm, 1, 200);
+            state.NoteShownAgain();
+            Run(state, worm, 1, 1);
+            Assert.Equal("init", state.ActiveRoutine?.Name);
         }
 
         /// <summary>

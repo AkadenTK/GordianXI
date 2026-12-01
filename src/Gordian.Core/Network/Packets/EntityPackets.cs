@@ -835,7 +835,7 @@ namespace Gordian.Core.Network.Packets
         /// The name plate flags an NPC or monster carries: flags1 YellFlag (13, orange name), flags1 PlayOnelineFlag (16,
         /// on 0x00E the health bar is hidden when targeted), flags3 MentorFlag (24, the A.M.A.N. Liaison's tutorial "i")
         /// and flags3 <c>unknown_3_5</c> (29, health bar and name not drawn). On a monster, flags3 <c>unknown_3_3</c> (27,
-        /// LandSandBoat's name visibility <c>hide_name</c>) hides the name too: retail on LandSandBoat (West Ronfaure's Tunnel
+        /// LandSandBoat's name visibility <c>hide_name</c>) hides the name alone (<see cref="NamePlateFlags.MonsterNameHidden"/>): retail on LandSandBoat (West Ronfaure's Tunnel
         /// Worms, 2026-12-01) drops a burrowing worm's name with the update that sets it and shows it again with the one that
         /// clears it (#710). **Beyond XiPackets**, which calls the bit entity-dependent; other entity types are not checked.
         /// Layout referenced from XiPackets (https://github.com/atom0s/XiPackets) world/server/0x000E flags1_t / flags3_t.
@@ -848,7 +848,8 @@ namespace Gordian.Core.Network.Packets
                 if ((Flags1 & (1u << 13)) != 0) flags |= NamePlateFlags.CalledForHelp;
                 if ((Flags1 & (1u << 16)) != 0) flags |= NamePlateFlags.HealthBarHidden;
                 if ((Flags3 & (1u << 24)) != 0) flags |= NamePlateFlags.InfoNpc;
-                if ((Flags3 & (1u << 29)) != 0 || (IsMonster && (Flags3 & (1u << 27)) != 0)) flags |= NamePlateFlags.NameHidden;
+                if ((Flags3 & (1u << 29)) != 0) flags |= NamePlateFlags.NameHidden;
+                if (IsMonster && (Flags3 & (1u << 27)) != 0) flags |= NamePlateFlags.MonsterNameHidden;
                 return flags;
             }
         }

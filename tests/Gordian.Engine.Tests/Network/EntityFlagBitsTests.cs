@@ -36,7 +36,7 @@ namespace Gordian.Engine.Tests.Network
         [Fact]
         public void CharNpc_Bit27HidesAMonstersName_NotAnNpcs()
         {
-            Assert.Equal(NamePlateFlags.NameHidden, new S2C_0x00E_CharNpc(NpcPayload(flags1: 1u, flags3: 0x08010000u)).NamePlate);
+            Assert.Equal(NamePlateFlags.MonsterNameHidden, new S2C_0x00E_CharNpc(NpcPayload(flags1: 1u, flags3: 0x08010000u)).NamePlate);
             Assert.Equal(NamePlateFlags.None, new S2C_0x00E_CharNpc(NpcPayload(flags1: 1u, flags3: 0x00010000u)).NamePlate);
             Assert.Equal(NamePlateFlags.None, new S2C_0x00E_CharNpc(NpcPayload(flags3: 0x08000000u)).NamePlate);
         }

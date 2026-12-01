@@ -81,6 +81,7 @@ namespace Gordian.Core.Animation
         internal long Now => Clock?.Invoke() ?? Stopwatch.GetTimestamp();
 
         public AnimationCategory Current { get; private set; } = AnimationCategory.Idle;
+        /// <summary>The sub-animation the last <c>Advance</c> was given: the server's state, whose changes start state routines (#710).</summary>
         public byte SubAnimation { get; private set; }
         public byte CurrentStance { get; private set; }
 
@@ -181,7 +182,7 @@ namespace Gordian.Core.Animation
             {
                 if (IsPlayingTransition) return false;
                 if (ActiveRoutine != null) return _segmentIndex >= 0 && ActiveRoutine.Segments[_segmentIndex].Loops != 1;
-                return Current != AnimationCategory.Death && !_restsOnStateRoutine;
+                return Current != AnimationCategory.Death && _statePhase != StateRoutinePhase.Resting;
             }
         }
 
@@ -290,26 +291,30 @@ namespace Gordian.Core.Animation
         /// <summary>Whether the playing action is the model's work schedule (<see cref="WorkScheduleRoutine"/>), which loops.</summary>
         private bool _isWorkSchedule;
 
-        /// <summary>The sub-animation the last <c>Advance</c> with a model saw, to tell when the state changes (#710).</summary>
-        private byte _lastSub;
+        /// <summary>Where the body is with a state routine (#710).</summary>
+        private enum StateRoutinePhase : byte
+        {
+            /// <summary>No state routine plays or holds.</summary>
+            None,
 
-        /// <summary>
-        /// Whether the playing action is a state routine (#710). It keeps the body while the entity moves: a worm shown again
-        /// where it stopped under the ground reads as walking while its drawn position catches up, and came up in 0.3 s
-        /// through the walk instead of its <c>init</c> (round 1).
-        /// </summary>
-        private bool _isStateRoutine;
+            /// <summary>
+            /// A state routine plays. It keeps the body while the entity moves: a worm shown again where it stopped under the
+            /// ground reads as walking while its drawn position catches up, and came up in 0.3 s through the walk instead of
+            /// its <c>init</c> (round 1).
+            /// </summary>
+            Playing,
 
-        /// <summary>
-        /// Whether the playing action is a state routine for a state with no stance of its own (<c>ini1</c> of a worm, #710):
-        /// it ends on its last pose instead of returning to the stance.
-        /// </summary>
-        private bool _holdsStateRoutineEnd;
+            /// <summary>
+            /// A state routine for a state with no stance of its own plays (<c>ini1</c> of a worm): it ends on its last pose
+            /// instead of returning to the stance.
+            /// </summary>
+            PlayingToHold,
 
-        /// <summary>
-        /// Whether the body rests on the held end of a state routine (a worm underground, #710), until something else plays.
-        /// </summary>
-        private bool _restsOnStateRoutine;
+            /// <summary>The body rests on the held end of a state routine (a worm under the ground), until something else plays.</summary>
+            Resting,
+        }
+
+        private StateRoutinePhase _statePhase;
 
         /// <summary>
         /// Whether the entity already came back up (<c>init</c>) when it was shown again, so its return to state 0 plays
@@ -566,8 +571,8 @@ namespace Gordian.Core.Animation
             }
 
             // A change of state plays its state routine (#710), which replaces the playing action.
-            byte previousSub = _lastSub;
-            _lastSub = subAnimation;
+            byte previousSub = SubAnimation;
+            SubAnimation = subAnimation;
             bool shownAgain = TakeShownAgain(now);
             if (!modelChanged && newCategory != AnimationCategory.Death)
             {
@@ -594,7 +599,6 @@ namespace Gordian.Core.Animation
                 {
                     // The stance the action returns to follows the entity meanwhile.
                     Current = newCategory;
-                    SubAnimation = subAnimation;
                     CurrentStance = targetStance;
                     AdvanceUnderlay(dt, model);
                     AdvanceAction(dt, model);
@@ -608,7 +612,6 @@ namespace Gordian.Core.Animation
             {
                 _lastModel = model;
                 Current = newCategory;
-                SubAnimation = subAnimation;
                 CurrentStance = targetStance;
                 AnimationClip? targetClip = NpcStanceResolver.ResolveTargetClip(model, newCategory, targetStance);
                 CurrentClip = targetClip;
@@ -617,7 +620,7 @@ namespace Gordian.Core.Animation
                 ElapsedSeconds = 0f;
                 IsPlayingTransition = false;
                 TransitionClip = null;
-                _restsOnStateRoutine = false;
+                _statePhase = StateRoutinePhase.None;
                 _resurfaced = false;
                 if (newCategory != AnimationCategory.Death && RestingStateRoutine(model, subAnimation, targetStance) is { } under)
                 {
@@ -638,7 +641,6 @@ namespace Gordian.Core.Animation
                 // Said before the category changes, so a reader on another thread never sees neither seated nor standing up.
                 if (standingUp) _standingUp = true;
                 Current = newCategory;
-                SubAnimation = subAnimation;
                 CurrentStance = targetStance;
 
                 // Check for dedicated stance transition clip if not interrupted by locomotion/death
@@ -772,8 +774,7 @@ namespace Gordian.Core.Animation
             _isPresentation = false;
             _holdsLastClip = false;
             _isWorkSchedule = false;
-            _isStateRoutine = false;
-            _holdsStateRoutineEnd = false;
+            _statePhase = StateRoutinePhase.None;
             _weaponMotion = WeaponMotion.None;
             _actionSpeed = 1f;
             ClearLayers();
@@ -950,7 +951,7 @@ namespace Gordian.Core.Animation
         {
             get
             {
-                if (_weaponMotion != WeaponMotion.None || _isPresentation || _isStateRoutine) return true;
+                if (_weaponMotion != WeaponMotion.None || _isPresentation || _statePhase is StateRoutinePhase.Playing or StateRoutinePhase.PlayingToHold) return true;
                 if (_actionRequest is not { } request || ActiveRoutine is not { } routine) return false;
                 if (request.KeepsBodyWhileMoving) return true;
                 if (request.Motion is ActionMotion.Swing or ActionMotion.EventMotion or ActionMotion.None) return false;
@@ -1002,9 +1003,7 @@ namespace Gordian.Core.Animation
             EventMotionBank? bank = null)
         {
             _isWorkSchedule = false;
-            _isStateRoutine = false;
-            _holdsStateRoutineEnd = false;
-            _restsOnStateRoutine = false;
+            _statePhase = StateRoutinePhase.None;
             _blendingOutOfUnderlay = false;
             _actionBank = bank;
             _isPresentation = request?.Asset?.Motion is { } motion && ReferenceEquals(motion, bank);
@@ -1188,11 +1187,11 @@ namespace Gordian.Core.Animation
             {
                 // The work schedule starts over at once, without a pass through the idle stance.
                 if (_isWorkSchedule) TryStartWorkSchedule(model, Now);
-                else if (_holdsStateRoutineEnd)
+                else if (_statePhase == StateRoutinePhase.PlayingToHold)
                 {
                     // A state with no stance of its own rests on the routine's last pose (a worm stays under, #710).
                     EndAction(model, blend: true, keepPose: true);
-                    _restsOnStateRoutine = true;
+                    _statePhase = StateRoutinePhase.Resting;
                 }
                 else EndAction(model, blend: true);
             }
@@ -1227,8 +1226,7 @@ namespace Gordian.Core.Animation
             _isPresentation = false;
             _holdsLastClip = false;
             _isWorkSchedule = false;
-            _isStateRoutine = false;
-            _holdsStateRoutineEnd = false;
+            _statePhase = StateRoutinePhase.None;
             _segmentIndex = -1;
             _weaponMotion = WeaponMotion.None;
             if (request != null && hitStillAhead && request.Sink != null && !request.HitsDelivered)
@@ -1766,13 +1764,13 @@ namespace Gordian.Core.Animation
             // returns to it, also when the last state's routine is still playing.
             if (ActiveRoutine != null)
             {
-                if (restingEntry == null) _holdsStateRoutineEnd = false;
+                if (restingEntry == null && _statePhase == StateRoutinePhase.PlayingToHold) _statePhase = StateRoutinePhase.Playing;
             }
             else if (restingEntry != null)
             {
                 RestOnStateRoutineEnd(model, restingEntry);
             }
-            else if (_restsOnStateRoutine)
+            else if (_statePhase == StateRoutinePhase.Resting)
             {
                 SwitchToClip(NpcStanceResolver.ResolveTargetClip(model, newCategory, targetStance), BlendDuration, previousLoops: false);
             }
@@ -1803,8 +1801,7 @@ namespace Gordian.Core.Animation
         {
             if (ActiveRoutine != null) EndAction(model, blend: true, keepPose: true);
             StartAction(model, null, routine, allowsLocomotion: false, WeaponMotion.None, now);
-            _isStateRoutine = true;
-            _holdsStateRoutineEnd = holdsEnd;
+            _statePhase = holdsEnd ? StateRoutinePhase.PlayingToHold : StateRoutinePhase.Playing;
         }
 
         /// <summary>Puts the body on the last pose of <paramref name="routine"/> and holds it there (a worm already under, #710).</summary>
@@ -1818,12 +1815,12 @@ namespace Gordian.Core.Animation
             BlendWeight = 1.0f;
             CurrentClip = clip;
             ElapsedSeconds = clip.DurationSeconds;
-            _restsOnStateRoutine = true;
+            _statePhase = StateRoutinePhase.Resting;
         }
 
         private void StartTransition(AnimationClip transClip)
         {
-            _restsOnStateRoutine = false;
+            if (_statePhase == StateRoutinePhase.Resting) _statePhase = StateRoutinePhase.None;
             IsPlayingTransition = true;
             TransitionClip = transClip;
             _transitionIsStandUp = false;
@@ -1850,7 +1847,7 @@ namespace Gordian.Core.Animation
         private void SwitchToClip(AnimationClip? targetClip, float blendSeconds, bool previousLoops, bool restart = false)
         {
             if (targetClip == null) return;
-            _restsOnStateRoutine = false;
+            if (_statePhase == StateRoutinePhase.Resting) _statePhase = StateRoutinePhase.None;
 
             if (CurrentClip != null && (CurrentClip != targetClip || restart) && blendSeconds > 0.001f)
             {

@@ -27,6 +27,9 @@ namespace Gordian.Engine.Tests.Actions
         private readonly EntityPacketModule _entityModule;
         private readonly LifecyclePacketModule _lifecycleModule;
         private readonly List<byte[]> _sentChunks = new List<byte[]>();
+
+        /// <summary>When set, every send fails as on a lost connection.</summary>
+        private bool _sendFails;
         private readonly PlayerActionService _actionService;
 
         public PlayerActionServiceTests()
@@ -39,6 +42,7 @@ namespace Gordian.Engine.Tests.Actions
 
             Task CaptureChunk(ReadOnlyMemory<byte> mem, bool urgent)
             {
+                if (_sendFails) return Task.FromException(new InvalidOperationException("Disconnected."));
                 _sentChunks.Add(mem.ToArray());
                 return Task.CompletedTask;
             }
@@ -724,6 +728,22 @@ namespace Gordian.Engine.Tests.Actions
             _world.UpsertEntity(npc);
 
             Assert.Null(_actionService.CurrentTarget);
+        }
+
+        /// <summary>#710: the attack-off failing to send (a lost connection) still ends the engagement and drops the target.</summary>
+        [Fact]
+        public void EngagedTargetTurnsTargetOff_WhenTheSendFails_StillLetsGo()
+        {
+            EngageHare();
+            Assert.True(_world.TryGetByServerId(0x02020202, out var worm));
+            _sendFails = true;
+
+            worm!.IsTargetOff = true;
+            _world.UpsertEntity(worm);
+
+            Assert.False(_combatState.IsEngaged);
+            Assert.Null(_actionService.CurrentTarget);
+            Assert.Empty(_sentChunks);
         }
 
         /// <summary>An unrelated monster turning untargetable sends nothing.</summary>
