@@ -77,29 +77,38 @@ namespace Gordian.Engine.Tests.Events
             Assert.True(vm.IsFinished);
         }
 
+        /// <summary>Southern San d'Oria 0x010E6122's <c>B6 0D</c> (#716): flag 8, colour 0, then body, head, feet and hands.</summary>
         [Fact]
-        public void ChocoboLook_0x0D_GivesRacePlus32AndTheFourParts_0x0E_AlsoLegs()
+        public void ChocoboLook_0x0D_GivesRacePlus32_EachOperandItsField_AndClearsTheRest()
         {
-            // Southern San d'Oria event 820: B6 0D flag 8, colour 0, body 1, head 0, feet 0, hands 0 (#716). Then 0x0E with
-            // colour 2, the large beak, talons and tail, and legs 1 (the barding).
-            var code = new byte[] { 0xB6, 0x0D }.Concat(new[] { 0, 1, 2, 1, 1, 1 }.SelectMany(Ref))
-                .Concat(new byte[] { 0xB6, 0x0E }).Concat(new[] { 0, 3, 2, 2, 2, 2, 2 }.SelectMany(Ref))
-                .Concat(new byte[] { 0x00 }).ToArray();
+            // B6 0D flag colour body head feet hands ; 00. References: 8, 2 (blue), then 1-4, one per part.
+            var code = new byte[] { 0xB6, 0x0D }.Concat(new[] { 0, 1, 2, 3, 4, 5 }.SelectMany(Ref)).Concat(new byte[] { 0x00 }).ToArray();
             var host = new RecordingHost();
-            var vm = Make(code, host, new uint[] { 8, 0, 1, 2 });
+            var vm = Make(code, host, new uint[] { 8, 2, 1, 2, 3, 4 });
             for (int i = 0; i < 10 && !vm.IsFinished; i++) vm.Tick(Frame);
 
             Assert.True(vm.IsFinished);
             Assert.Empty(host.Skipped);
-            Assert.Equal(2, host.Appearances.Count);
-            var yellow = host.Appearances[0].Change;
-            Assert.Equal(32, yellow.Race);
-            Assert.Equal(0, yellow.FirstSlot);
+            var change = Assert.Single(host.Appearances).Change;
+            Assert.Equal(34, change.Race);
+            Assert.Equal(0, change.FirstSlot);
             // hair, head, body, hands, legs, feet, main, sub, ranged: hair, legs and the weapons cleared.
-            Assert.Equal(new[] { 0, 0, 1, 0, 0, 0, 0, 0, 0 }, yellow.Values);
-            var blue = host.Appearances[1].Change;
-            Assert.Equal(34, blue.Race);
-            Assert.Equal(new[] { 0, 1, 1, 1, 1, 1, 0, 0, 0 }, blue.Values);
+            Assert.Equal(new[] { 0, 2, 1, 4, 0, 3, 0, 0, 0 }, change.Values);
+        }
+
+        /// <summary>0x0E takes legs (the chocobo's armour) after the four parts of 0x0D.</summary>
+        [Fact]
+        public void ChocoboLook_0x0E_AlsoGivesLegs()
+        {
+            var code = new byte[] { 0xB6, 0x0E }.Concat(new[] { 0, 1, 2, 3, 4, 5, 6 }.SelectMany(Ref)).Concat(new byte[] { 0x00 }).ToArray();
+            var host = new RecordingHost();
+            var vm = Make(code, host, new uint[] { 0, 4, 1, 2, 3, 4, 5 });
+            for (int i = 0; i < 10 && !vm.IsFinished; i++) vm.Tick(Frame);
+
+            Assert.True(vm.IsFinished);
+            var change = Assert.Single(host.Appearances).Change;
+            Assert.Equal(36, change.Race);
+            Assert.Equal(new[] { 0, 2, 1, 4, 5, 3, 0, 0, 0 }, change.Values);
         }
 
         [Fact]
@@ -107,12 +116,14 @@ namespace Gordian.Engine.Tests.Events
         {
             var look = new EntityAppearance();
             look.CopyFrom(new ushort[] { 0x0108, 0x1010, 0x2020, 0x3030, 0x4040, 0x5050, 0x6060, 0x7070, 0x8080 });
-            var chocobo = new EventAppearanceChange(33, 0, new[] { 0, 1, 0, 1, 1, 1, 0, 0, 0 }).ApplyTo(look);
+            // head 1, body 0, hands 2, legs 1, feet 3
+            var chocobo = new EventAppearanceChange(33, 0, new[] { 0, 1, 0, 2, 1, 3, 0, 0, 0 }).ApplyTo(look);
 
-            Assert.Equal(new ushort[] { 0x2100, 0x1001, 0x2000, 0x3001, 0x4001, 0x5001, 0x6000, 0x7000, 0x8000 }, chocobo.GrapIdTable);
-            Assert.True(Gordian.Core.Resources.MountModels.ChocoboLook.TryOf(chocobo.FaceModel >> 8, chocobo.Head & 0xFFF,
-                chocobo.Body & 0xFFF, chocobo.Hands & 0xFFF, chocobo.Legs & 0xFFF, chocobo.Feet & 0xFFF, out var parts));
-            Assert.Equal(new Gordian.Core.Resources.MountModels.ChocoboLook(Gordian.Core.Resources.MountModels.ChocoboColor.Black, 0, 1, 1, 1, 1), parts);
+            Assert.Equal(new ushort[] { 0x2100, 0x1001, 0x2000, 0x3002, 0x4001, 0x5003, 0x6000, 0x7000, 0x8000 }, chocobo.GrapIdTable);
+            var key = Assert.NotNull(Gordian.Core.Resources.ResourceManager.CharacterLookKey.Of(chocobo));
+            Assert.True(Gordian.Core.Resources.MountModels.ChocoboLook.TryOf((int)key.Race, key.Head, key.Body, key.Hands, key.Legs, key.Feet, out var parts));
+            Assert.Equal(new Gordian.Core.Resources.MountModels.ChocoboLook(Gordian.Core.Resources.MountModels.ChocoboColor.Black,
+                Body: 0, Feet: 3, Head: 1, Tail: 2, Armour: 1), parts);
         }
 
         [Fact]

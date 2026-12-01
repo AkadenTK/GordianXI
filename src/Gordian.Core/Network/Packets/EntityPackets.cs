@@ -989,7 +989,7 @@ namespace Gordian.Core.Network.Packets
                 if (SubKind == EntitySubKind.Chocobo)
                 {
                     face = 0;
-                    race = (byte)BinaryPrimitives.ReadUInt16LittleEndian(_payload.Slice(0x2E, 2));
+                    race = _payload[0x2E]; // LandSandBoat writes the race in the face byte; 0x2F stays 0
                 }
                 else
                 {

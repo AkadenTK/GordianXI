@@ -326,7 +326,7 @@ namespace Gordian.Engine.Events
         /// the five look fields take their values, and hair (the face), legs (on 0x0D), main, sub and ranged are cleared. On
         /// a chocobo, hands is its tail and legs its armour (<see cref="MountModels.ChocoboLook"/>). The flag operand sets
         /// <c>Render.Flags0</c> bit 30 when it is 3, 4 or 8 and clears bits 30 and 31 otherwise; what the bit does is not
-        /// known (every 0x0D in the corpus passes 8), so it is not kept. Event VM opcode referenced from XiEvents
+        /// known, so it is not kept (Southern San d'Oria 0x010E6122 passes 8, 0x010E616F 0). Event VM opcode referenced from XiEvents
         /// (https://github.com/atom0s/XiEvents, OpCodes/0x00B6).
         /// </summary>
         private EventAppearanceChange ChocoboLookChange(bool withLegs)
