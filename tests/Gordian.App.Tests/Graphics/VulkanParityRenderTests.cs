@@ -62,6 +62,8 @@ namespace Gordian.App.Tests.Graphics
                 env.WeatherId = "fine";
                 renderer.SkyDomeRenderer?.UpdateDome(env);
                 foreach (var e in entities) rm.TryLoadEntityModel(e, out _);
+                // Drawn as they are, not fading in as newly seen entities do (#575).
+                renderer.EntityRenderer!.ShowWithoutFadeIn();
                 // More frames than the ring has slots, so every slot has been used and reused.
                 for (int i = 0; i < FrameUploadRing.FramesInFlight + 2; i++)
                     renderer.Render(camera, env, 0f, Width, Height, entities: entities, resourceManager: rm, present: false, targetFramebuffer: framebuffer);
