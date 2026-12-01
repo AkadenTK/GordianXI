@@ -268,9 +268,9 @@ namespace Gordian.App.Graphics
         /// (<see cref="JointFrame"/>), turned to face the other actor for a target-facing one
         /// (<see cref="ActionEffectPlayer.FacesTheOtherActor"/>, #718). A generator that spans the two actors
         /// (<see cref="ActionEffectPlayer.SpansToTheOtherActor"/>, #731) sits on its carrier's end of the line, turned along it,
-        /// and <paramref name="spanLength"/> is the line's length, which stretches its particles' positions along +X. With no
-        /// other actor drawn (the target out of view, or the action on the actor itself) there is no line, and it is placed at
-        /// its joint as authored.
+        /// and <paramref name="spanLength"/> is the line's length, which stretches its particles' positions along +X. Unless both
+        /// actors are drawn and differ (the target out of view, or the action on the actor itself) there is no line, and it is
+        /// placed at its joint as authored.
         /// </summary>
         private Matrix4x4 ActionJointFrame(ParticleGeneratorDefinition definition, uint carrierId, ActorAnchor? carrier, Matrix4x4 carrierToWorld,
             uint otherId, Matrix4x4 otherToWorld, out float spanLength)
@@ -282,9 +282,9 @@ namespace Gordian.App.Graphics
             if ((faces || spans) && !Matrix4x4.Invert(carrierToWorld, out worldToCarrier)) faces = spans = false;
             // The other actor's points come into the carrier's raw model space through the two placements, as for the hit point.
             var otherToCarrier = otherToWorld * worldToCarrier;
-            if (spans && otherId != carrierId && _entityRenderer!.ActorAnchors.TryGetValue(otherId, out var other))
+            if (spans && carrier is { } posed && otherId != carrierId && _entityRenderer!.ActorAnchors.TryGetValue(otherId, out var other))
             {
-                Vector3 from = SpanEnd(carrier, ActorEffectInstance.GetJointReference(definition));
+                Vector3 from = SpanEnd(posed, ActorEffectInstance.GetJointReference(definition));
                 Vector3 to = Vector3.Transform(SpanEnd(other, ActionEffectPlayer.OtherJointReference(definition)), otherToCarrier);
                 var (rotation, length) = ActionEffectPlayer.SpanBasis(to - from);
                 spanLength = length;
@@ -299,14 +299,11 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// One end of a spanning generator's line on an actor, in its raw model space: its joint reference, the actor's
-        /// centre for references 49 and 50 (<see cref="ActionEffectPlayer.SpanEndReference"/>); the origin for an actor not drawn.
+        /// centre for references 49 and 50 (<see cref="ActionEffectPlayer.SpanEndReference"/>).
         /// </summary>
-        private static Vector3 SpanEnd(ActorAnchor? actor, int reference)
-        {
-            if (actor is not { } posed) return Vector3.Zero;
-            return Skeleton.ResolveJointReference(posed.Skeleton, posed.Pose.Translations, posed.Pose.Rotations, posed.Pose.Scales,
+        private static Vector3 SpanEnd(ActorAnchor actor, int reference) =>
+            Skeleton.ResolveJointReference(actor.Skeleton, actor.Pose.Translations, actor.Pose.Rotations, actor.Pose.Scales,
                 ActionEffectPlayer.SpanEndReference(reference));
-        }
 
         /// <summary>
         /// The frame of the hit point (references 49 and 50, <see cref="Skeleton.ResolveHitPoint(Skeleton?, in SkeletonPoseEvaluator.EvaluatedPose, Matrix4x4, Skeleton?, in SkeletonPoseEvaluator.EvaluatedPose)"/>,
