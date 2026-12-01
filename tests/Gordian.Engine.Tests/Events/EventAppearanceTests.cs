@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Gordian.Core.Resources;
 using Gordian.Core.Resources.Events;
 using Gordian.Core.World;
 using Gordian.Engine.Events;
@@ -77,7 +78,7 @@ namespace Gordian.Engine.Tests.Events
             Assert.True(vm.IsFinished);
         }
 
-        /// <summary>Southern San d'Oria 0x010E6122's <c>B6 0D</c> (#716): flag 8, colour 0, then body, head, feet and hands.</summary>
+        /// <summary><c>B6 0D</c> as Southern San d'Oria 0x010E6122 lays it out (#716): flag, colour, then body, head, feet and hands, each part a different value.</summary>
         [Fact]
         public void ChocoboLook_0x0D_GivesRacePlus32_EachOperandItsField_AndClearsTheRest()
         {
@@ -120,9 +121,9 @@ namespace Gordian.Engine.Tests.Events
             var chocobo = new EventAppearanceChange(33, 0, new[] { 0, 1, 0, 2, 1, 3, 0, 0, 0 }).ApplyTo(look);
 
             Assert.Equal(new ushort[] { 0x2100, 0x1001, 0x2000, 0x3002, 0x4001, 0x5003, 0x6000, 0x7000, 0x8000 }, chocobo.GrapIdTable);
-            var key = Assert.NotNull(Gordian.Core.Resources.ResourceManager.CharacterLookKey.Of(chocobo));
-            Assert.True(Gordian.Core.Resources.MountModels.ChocoboLook.TryOf((int)key.Race, key.Head, key.Body, key.Hands, key.Legs, key.Feet, out var parts));
-            Assert.Equal(new Gordian.Core.Resources.MountModels.ChocoboLook(Gordian.Core.Resources.MountModels.ChocoboColor.Black,
+            var key = Assert.NotNull(ResourceManager.CharacterLookKey.Of(chocobo));
+            Assert.True(MountModels.ChocoboLook.TryOf((int)key.Race, key.Head, key.Body, key.Hands, key.Legs, key.Feet, out var parts));
+            Assert.Equal(new MountModels.ChocoboLook(MountModels.ChocoboColor.Black,
                 Body: 0, Feet: 3, Head: 1, Tail: 2, Armour: 1), parts);
         }
 

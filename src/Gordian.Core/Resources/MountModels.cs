@@ -130,9 +130,10 @@ namespace Gordian.Core.Resources
 
         /// <summary>
         /// The file ids of <paramref name="look"/>'s parts: body, feet, head, tail and armour. A value past its part's block
-        /// is read as 0 (PROVISIONAL: values 2-7 are copies of 0 and 1 in the table, and no retail look sends more).
+        /// is read as 0. PROVISIONAL past 0 / 1, which are all any retail look sends: values 2-7 mostly repeat 0 and 1, but
+        /// yellow's 3 is a second set (ROM/372/30-34) and armour 2 is the colour's small tail file.
         /// </summary>
-        public static int[] ChocoboPartFileIds(in ChocoboLook look)
+        internal static int[] ChocoboPartFileIds(in ChocoboLook look)
         {
             var ids = new int[ChocoboPartBlocks.Length];
             for (int i = 0; i < ids.Length; i++) ids[i] = ChocoboPartFileId(look, i, out _);

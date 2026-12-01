@@ -239,6 +239,25 @@ namespace Gordian.Engine.Tests.World
             Assert.Equal(new[] { 55433, 55441, 55449, 55457, 55461 }, MountModels.ChocoboPartFileIds(outOfRange));
         }
 
+        /// <summary>
+        /// <see cref="MountModels.LoadChocobo"/> reads the chocobo skeleton by path and each part by its file id (#716); without
+        /// the skeleton it reads no part and gives no model, and with one it asks for exactly the look's five parts.
+        /// </summary>
+        [Fact]
+        public void LoadChocobo_ReadsTheSkeletonThenTheLooksFiveParts()
+        {
+            Assert.True(MountModels.ChocoboLook.TryOf(34, head: 1, body: 0, hands: 0, legs: 1, feet: 0, out var look));
+            var asked = new List<int>();
+            Assert.Null(MountModels.LoadChocobo(look, "test", _ => null, id => { asked.Add(id); return null; }));
+            Assert.Empty(asked);
+
+            var paths = new List<string>();
+            MountModels.LoadChocobo(look, "test", path => { paths.Add(path); return new byte[64]; }, id => { asked.Add(id); return null; });
+            Assert.Equal(new[] { MountModels.ChocoboSkeletonPath }, paths);
+            Assert.Equal(MountModels.ChocoboPartFileIds(look), asked);
+            Assert.Equal(new[] { 55365, 55373, 55382, 55389, 55394 }, asked);
+        }
+
         private static ResourceManager? Retail()
         {
             if (!Directory.Exists(GameDirectory)) return null;
