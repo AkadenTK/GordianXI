@@ -329,10 +329,10 @@ The terrain of a collision triangle, from bit 3 of each of its four index words'
 | 0x0 | None | placed in the zone | the actor's origin |
 | 0x1 | SourceActor | rides the routine's caster (else target) | source joint reference (bits 4-9) |
 | 0x2 | TargetActor | rides the target (else caster) | target joint reference (bits 10-15); the action's target |
-| 0x3 | SourceToTargetBasis | rides the caster | source joint |
+| 0x3 | SourceToTargetBasis | rides the caster | source joint; in an action effect +X runs along the line to the target's target joint, one unit the whole way (positions only; references 49 / 50 at either end are the centre, 21), `ActionEffectPlayer.SpanBasis`, #731 (Spirits Within checked in retail, the rest PROVISIONAL). **Beyond xi-tools and xi-model-viewer** |
 | 0x4 | TargetActorSourceFacing | **placed in the zone** (its bases are zone positions; **Beyond xi-tools**, *inference*) | target joint; the action's target; keeps the carrier's heading (not checked against retail) |
 | 0x5 | SourceActorTargetFacing | rides the caster (weather sky layers: the camera) | source joint; in an action effect turned to face the other actor (+Z toward it along the ground, +X on the carrier's right, `ActionEffectPlayer.FacingBasis`; the spikes' rings, retail capture of `sb00` 2026-11-30, #718; the other 24 of `ROM/0/0` PROVISIONAL). **Beyond xi-tools and xi-model-viewer**, which place it in the actor's heading |
-| 0x6 | TargetToSourceBasis | rides the target | target joint |
+| 0x6 | TargetToSourceBasis | rides the target | target joint; in an action effect the action's target, +X along the line to the actor's source joint, as for 0x3 (not checked against retail) |
 | 0x9 | SourceActorWeapon | rides the caster | source joint |
 | 0xA-0xC | ZoneActor0xA-0xC | rides the caster: the door for a door's routines, else the entity the map scheduler or 0x2D names (*inference*) | source joint |
 | 0xE / 0xF | Sun / Moon | the sky | not drawn |

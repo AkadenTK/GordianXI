@@ -153,8 +153,9 @@ namespace Gordian.Engine.Graphics
 
         /// <summary>
         /// The skeleton joint reference a generator attaches to: the source reference (attach bits 4-9) for source-side
-        /// attach types, the target reference (bits 10-15) for target-side ones. Until actions bind a separate target,
-        /// target-side generators ride this actor too.
+        /// attach types, the target reference (bits 10-15) for target-side ones. An instance has one actor, so a model's or
+        /// worn weapon's target-side generators ride it too; an action's effects (<see cref="ActionEffectPlayer"/>) place them
+        /// on the action's target, the weapon skills' included (#731).
         /// </summary>
         public static int GetJointReference(ParticleGeneratorDefinition generator) => generator.AttachType switch
         {
