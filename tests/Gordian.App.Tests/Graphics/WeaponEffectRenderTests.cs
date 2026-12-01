@@ -80,6 +80,8 @@ namespace Gordian.App.Tests.Graphics
                 {
                     // Other players' models build on a worker in the live renderer (#573); build them here first.
                     foreach (var e in drawn) rm.TryLoadEntityModel(e, out _);
+                    // Drawn as they are, not fading in as newly seen entities do (#575).
+                    renderer.EntityRenderer!.ShowWithoutFadeIn();
                     for (int i = 0; i < frames; i++) renderer.Render(camera, env, 1 / 60f, Width, Height, entities: drawn, resourceManager: rm, present: false, targetFramebuffer: fb);
                     cl.Begin(); cl.CopyTexture(rtColor, staging); cl.End(); gd.SubmitCommands(cl); gd.WaitForIdle();
                     var map = gd.Map(staging, NeoVeldrid.MapMode.Read);

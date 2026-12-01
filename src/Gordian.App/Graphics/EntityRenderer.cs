@@ -95,10 +95,22 @@ namespace Gordian.App.Graphics
         private GpuEntityModel? _fallbackPlayerProxy;
 
         /// <summary>
-        /// Leaves out the placeholder models of entities whose model has not loaded (set while the zoning screen is not
-        /// clear, #36), so the player never shows as the placeholder before its look arrives.
+        /// How far the zoning screen covers the view (0 clear, 1 black; #36). While it is not clear, the placeholder models of
+        /// entities whose model has not loaded are left out, so the player never shows as the placeholder before its look
+        /// arrives. While it is black, entities first drawn with a model are shown without a fade-in (#575): the zone's
+        /// entities are there when it lifts. One first drawn while it lifts fades in, as it would on a clear screen.
         /// </summary>
-        public bool HideFallbackProxies { get; set; }
+        public float LoadingScreenOpacity { get; set; }
+
+        // Each entity's fade-in when it is first drawn with a model (#575).
+        private readonly EntityFadeIn _fadeIn = new();
+
+        /// <summary>
+        /// Shows the entities drawn from now on without a fade-in until a frame has every model built (at most
+        /// <see cref="EntityFadeIn.HoldSeconds"/>): the view now draws another world, a character switch (#322) or the
+        /// return from the lobby, whose surroundings are simply there (#575). Call it on the render thread.
+        /// </summary>
+        public void ShowWithoutFadeIn() => _fadeIn.HoldOff(ActorColorTrack.Now);
 
         /// <summary>
         /// Leaves out the local player's body (set in first person, #305: the camera is at its eyes, inside the head). Its
@@ -400,12 +412,13 @@ namespace Gordian.App.Graphics
             });
 
         /// <summary>
-        /// Whether an event has faded the entity (0x6C, <see cref="WorldEntity.EventAlpha"/> under opaque). A faded entity is
-        /// drawn after the others, first into depth only and then blended over what is behind it, so it shows as one see-through
-        /// body rather than its inner layers.
+        /// Whether an event has faded the entity (0x6C, <see cref="WorldEntity.EventAlpha"/> under opaque), or it is fading in
+        /// (#575). A faded entity is drawn after the others, first into depth only and then blended over what is behind it,
+        /// so it shows as one see-through body rather than its inner layers.
         /// </summary>
-        private static bool IsFaded(WorldEntity entity, uint localPlayerServerId) =>
-            entity.EventAlpha < WorldEntity.OpaqueEventAlpha || entity.IsHalfTransparent || DrawsSeeThroughAsSelf(entity, localPlayerServerId);
+        private bool IsFaded(WorldEntity entity, uint localPlayerServerId, bool fadeIn, double nowSeconds) =>
+            entity.EventAlpha < WorldEntity.OpaqueEventAlpha || entity.IsHalfTransparent || DrawsSeeThroughAsSelf(entity, localPlayerServerId)
+            || (fadeIn && _fadeIn.IsFading(entity.ServerId, nowSeconds));
 
         /// <summary>
         /// The local player under the server's InvisFlag: retail draws it to itself at half alpha, keeping its shadow
@@ -413,6 +426,20 @@ namespace Gordian.App.Graphics
         /// </summary>
         private static bool DrawsSeeThroughAsSelf(WorldEntity entity, uint localPlayerServerId) =>
             entity.IsInvisible && !entity.IsInEvent && localPlayerServerId != 0 && entity.ServerId == localPlayerServerId;
+
+        /// <summary>
+        /// Whether this frame fades in the entities it draws for the first time (#575): not for the lobby's preview, while
+        /// fade-ins are held off after the view changed worlds (<see cref="ShowWithoutFadeIn"/>), or while the loading
+        /// screen is black.
+        /// </summary>
+        internal static bool FrameFadesIn(bool fadeIn, bool heldOff, float loadingScreenOpacity) =>
+            fadeIn && !heldOff && loadingScreenOpacity < 1f;
+
+        /// <summary>
+        /// Whether the entity, first drawn this frame, fades in (#575): not for an event's actor, which the script
+        /// fades itself (0x6C).
+        /// </summary>
+        internal static bool FadesIn(bool frameFadesIn, WorldEntity entity) => frameFadesIn && !entity.IsInEvent;
 
         /// <summary>The local player of the last <see cref="RenderEntities"/> call (0 before one).</summary>
         public uint LocalPlayerServerId { get; private set; }
@@ -469,6 +496,11 @@ namespace Gordian.App.Graphics
             _shadowGrounds.Clear();
         }
 
+        /// <summary>Draws the entities this frame, the see-through ones after the others, and queues their shadows.</summary>
+        /// <param name="fadeIn">
+        /// Whether an entity first drawn with a model fades in (#575). The lobby's character preview passes false: retail's
+        /// character select was not measured.
+        /// </param>
         public void RenderEntities(
             CommandList cl,
             ViewportCamera camera,
@@ -484,12 +516,19 @@ namespace Gordian.App.Graphics
             ZoneGeometry? zone = null,
             IReadOnlyDictionary<string, ActorLighting>? subEnvironments = null,
             string localPlayerRidingPlatformId = "",
-            float? localPlayerDisplayHeading = null)
+            float? localPlayerDisplayHeading = null,
+            bool fadeIn = true)
         {
             _shadowDraws.Clear(); // drawn later by DrawQueuedShadows; a frame that never drew them must not pile up
             _shadowCollision = collision;
             if (_disposed || cl == null || entities == null) return;
             LocalPlayerServerId = localPlayerServerId;
+            // Fade-ins (#575) run on wall time, so an entity off screen for part of its fade comes back further in.
+            double now = ActorColorTrack.Now;
+            bool frameFadesIn = FrameFadesIn(fadeIn, _fadeIn.IsHeldOff(now), LoadingScreenOpacity);
+            bool modelsPending = false;
+            // The lobby's preview leaves the fade-ins alone: it shares this renderer with the zone it covers.
+            if (fadeIn) _fadeIn.Retain(entities);
 
             if (resourceManager != null && resourceManager.CacheGeneration != _shared.EntityModelGeneration)
             {
@@ -527,11 +566,11 @@ namespace Gordian.App.Graphics
             _drawOrder.Clear();
             foreach (var entity in entities)
             {
-                if (!IsFaded(entity, localPlayerServerId)) _drawOrder.Add(entity);
+                if (!IsFaded(entity, localPlayerServerId, fadeIn, now)) _drawOrder.Add(entity);
             }
             foreach (var entity in entities)
             {
-                if (IsFaded(entity, localPlayerServerId)) _drawOrder.Add(entity);
+                if (IsFaded(entity, localPlayerServerId, fadeIn, now)) _drawOrder.Add(entity);
             }
 
             foreach (var entity in _drawOrder)
@@ -638,18 +677,34 @@ namespace Gordian.App.Graphics
                 _actorAnchors.TryGetValue(entity.ServerId, out var previousAnchor);
                 _actorAnchors[entity.ServerId] = previousAnchor with { ModelToWorld = EntityRotMatrix * sizeScale * headingRot * Matrix4x4.CreateTranslation(pos) };
 
+                // Resolve the model, on screen or off. The local player's model is built here if it has to be; everyone else's
+                // is built on a worker (#573), so a newly seen player appears a few frames later instead of stalling the frame.
+                // Off screen it still times the fade-in (#575) and binds the model the bump reads (#470, WorldEntity.DrawnModel).
+                EntityModel? entityModel = null;
+                if (resourceManager != null)
+                {
+                    if (entity.ServerId == localPlayerServerId) resourceManager.TryLoadEntityModel(entity, out entityModel);
+                    // An entity changing gear keeps its old look until the new one is built, then swaps without a fade (the
+                    // maintainer's choice on #575: retail blanks it for about 0.8 s, fades the new look in and drops a target
+                    // on it). A newly seen one has no model meanwhile and draws nothing.
+                    else if (resourceManager.RequestEntityModel(entity, out entityModel) == EntityModelRequest.Pending && entityModel == null)
+                    {
+                        modelsPending = true;
+                        continue;
+                    }
+                }
+                // An entity drawn with a model for the first time fades in (#575), timed from its first frame on or off
+                // screen: turning to an entity that came into range behind the camera shows it as it is by now.
+                float fadeInOpacity = entityModel != null && fadeIn
+                    ? _fadeIn.Opacity(entity.ServerId, FadesIn(frameFadesIn, entity), now)
+                    : 1f;
+
                 // An event's actors are never culled by their placement: a held event motion can carry the body far from it
                 // (#459: Lower Delkfutt's Tower event 37's Bahamut ends hou0 22 yalms ahead of his placement, where camera d002
                 // looks, with the placement itself behind the camera). A scene has few actors.
                 if (eventPose == null && !frustum.IntersectsBox(minBox, maxBox))
                 {
                     culled++;
-                    // The bump reads the model the renderer bound (#470, WorldEntity.DrawnModel), so a character the player could
-                    // walk into gets its model off screen too: requested without waiting, as for any other entity.
-                    if (resourceManager != null && localPlayerDisplayPos is { } self && EntityBumpCollision.IsWithinSearchRadius(pos, self))
-                    {
-                        resourceManager.RequestEntityModel(entity, out _);
-                    }
                     continue;
                 }
 
@@ -673,18 +728,8 @@ namespace Gordian.App.Graphics
                 if (DrawsSeeThroughAsSelf(entity, localPlayerServerId)) eventAlpha = Math.Min(eventAlpha, WorldEntity.OpaqueEventAlpha / 2);
                 bool faded = eventAlpha < WorldEntity.OpaqueEventAlpha;
 
-                // Resolve the model, then its GPU copy. The local player's model is built here if it has to be; everyone
-                // else's is built on a worker (#573), so a newly seen player appears a few frames later instead of
-                // stalling the frame, and one changing gear keeps the old look until the new one is ready.
-                GpuEntityModel? gpuModel = null;
-                EntityModel? entityModel = null;
-                bool modelPending = false;
-                if (resourceManager != null)
-                {
-                    if (entity.ServerId == localPlayerServerId) resourceManager.TryLoadEntityModel(entity, out entityModel);
-                    else modelPending = resourceManager.RequestEntityModel(entity, out entityModel) == EntityModelRequest.Pending;
-                    if (entityModel != null) gpuModel = GetOrUploadGpuModel(entityModel);
-                }
+                // The model's GPU copy.
+                GpuEntityModel? gpuModel = entityModel != null ? GetOrUploadGpuModel(entityModel) : null;
 
                 if (gpuModel == null || gpuModel.Submeshes.Count == 0)
                 {
@@ -700,9 +745,8 @@ namespace Gordian.App.Graphics
                         continue;
                     }
 
-                    // A model still being built, or any model while the loading screen is fading, is drawn as nothing, not
-                    // the placeholder.
-                    if (modelPending || HideFallbackProxies) continue;
+                    // A model that failed to load while the loading screen is fading is drawn as nothing, not the placeholder.
+                    if (LoadingScreenOpacity > 0f) continue;
                     gpuModel = entity.Type switch
                     {
                         EntityType.Player => _fallbackPlayerProxy,
@@ -720,6 +764,12 @@ namespace Gordian.App.Graphics
                                   ReferenceEquals(gpuModel, _fallbackNpcProxy) ||
                                   ReferenceEquals(gpuModel, _fallbackMonsterProxy);
                 var rotMatrix = isFallback ? Matrix4x4.Identity : EntityRotMatrix;
+                if (!isFallback && fadeInOpacity < 1f)
+                {
+                    // Fading in (#575). Its shadow stays as it was: retail's shadow appears with the first faded frame.
+                    eventAlpha = Math.Min(eventAlpha, (int)MathF.Ceiling(fadeInOpacity * WorldEntity.OpaqueEventAlpha));
+                    faded = eventAlpha < WorldEntity.OpaqueEventAlpha;
+                }
                 // The scale the character is drawn at (EntityDrawScale): a running event's model size (0xB6 sub 0x0F, #704), a
                 // player's build (both already in sizeScale), or a fixed model's info scale for its size class (#82 round 5:
                 // Fenrir at 0.75, Garuda at 0.9; EntityModel.SizeScaleFor).
@@ -865,6 +915,12 @@ namespace Gordian.App.Graphics
                     draws += DrawSubmeshes(cl, gpuModel, hiddenWeapons, uniform);
                 }
                 if (ride is { } drawnRide && !isFallback) draws += DrawMount(cl, entity, drawnRide, uniform, sizeScale * headingRot, pos, faded, isLocalEntity, deltaSeconds);
+            }
+
+            // The hold after a change of world ends once every model is built, or at its time limit.
+            if (fadeIn && _fadeIn.EndFrame(modelsPending, now))
+            {
+                GordianLog.Debug(LogCategories.Graphics, $"Entity fade-ins resume with models still being built, {EntityFadeIn.HoldSeconds} s after the view changed worlds (#575).");
             }
 
             draws += DrawBlurAuras(cl, deltaSeconds);
