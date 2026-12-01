@@ -8,7 +8,8 @@ namespace Gordian.Engine.Events
     /// <summary>
     /// One look change of opcode 0xB6 on the event's own entity: its race, and retail's look fields from
     /// <see cref="FirstSlot"/> on, in retail's order (0 hair, 1 head, 2 body, 3 hands, 4 legs, 5 feet, 6 main, 7 sub,
-    /// 8 ranged). Sub 0x0B gives the race and fields 0-7, subs 0x00 and 0x02-0x0A one field, sub 0x01 the race alone.
+    /// 8 ranged). Sub 0x0B gives the race and fields 0-7, subs 0x00 and 0x02-0x0A one field, sub 0x01 the race alone,
+    /// subs 0x0D / 0x0E a chocobo race (32 + colour) and all nine fields (#716).
     /// Event VM opcode referenced from XiEvents (https://github.com/atom0s/XiEvents, OpCodes/0x00B6).
     /// </summary>
     /// <param name="Race">The race to give the entity, or null to keep its own.</param>

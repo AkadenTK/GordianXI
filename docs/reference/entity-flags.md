@@ -203,7 +203,7 @@ These are not wire fields. They are the retail client's per-entity `Render.Flags
 | 19 | 0x80000 | 0x2F (`op value actor`) | | unknown; the scripts pair it with the 0x4E hide | stepped over without a diagnostic (`EventVm`) |
 | 20 | 0x100000 | | 0x36, 0x37, 0x1F, 0x31, 0xBA: the placement is put on the floor (VCalibrate) only while bits 20 and 21 and Flags2 bit 14 are all clear | keep the scripted height (*inference*) | |
 | 21 | 0x200000 | 0x33 (own), 0x59 sub 5 (actor) | same as bit 20 | keep the scripted height (*inference*) | 0x33 and 0x59 sub 5 run: `WorldEntity.KeepsEventHeight` (held until the entity arrives, cleared at the event's end), and `EntityRenderer` then draws the event pose at its placed height (#192, Port Jeuno 324's sky marker). **Beyond XiEvents:** this is the switch between floor-snapped and floating event placements; without the bit GordianXI draws event poses on the floor below (`EntityGrounding.GetDisplayHeight`, up to `EventStepUpHeight`); only the head look reads the placed height of a target more than 2 yalms above its drawn place (`EntityRenderer`, see [world/entities-and-animation.md](../world/entities-and-animation.md)). Which scripts set the bit is not checked |
-| 30 | 0x40000000 | 0xB6 subs 0x0D / 0x0E (set for some look kinds, bit 31 cleared at the same time) | | unknown | not run |
+| 30 | 0x40000000 | 0xB6 subs 0x0D / 0x0E (set for some look kinds, bit 31 cleared at the same time) | | unknown | not kept: 0x0D / 0x0E run their look only ([#716](https://github.com/jimmy58663/GordianXI/issues/716), [opcodes.md](../events/opcodes.md#0xb6)) |
 
 ### Render.Flags1
 
@@ -248,7 +248,7 @@ These are not wire fields. They are the retail client's per-entity `Render.Flags
 | Word | Bit | Set / cleared by | GordianXI |
 |---|---|---|---|
 | Flags4 | 1 | 0xAB sub 0x0D sets, 0x0E clears | kept as `EventRenderFlags.Flags4Bit1` (#198), nothing reads it |
-| Flags4 | 17 | 0xB6 look sub-cases set it after changing a look field | not kept; 0xB6 subs 0x00-0x0B and 0x0F run ([#704](https://github.com/jimmy58663/GordianXI/issues/704)) |
+| Flags4 | 17 | 0xB6 look sub-cases set it after changing a look field | not kept; 0xB6 subs 0x00-0x0B, 0x0D / 0x0E and 0x0F run ([#704](https://github.com/jimmy58663/GordianXI/issues/704), [#716](https://github.com/jimmy58663/GordianXI/issues/716)) |
 | Flags5 | (unspecified) | 0x95's attachment clean-up | not run |
 | Flags6 | 31 | 0xAC sub 2 sets, sub 3 clears; while clear and the actor is missing, the client asks for it (C2S 0x016) and yields | not run |
 | Flags7 | 0-1 | 0xAC sub 4 ORs in a work value's low 2 bits | not run |

@@ -803,6 +803,25 @@ namespace Gordian.Engine.Tests.Network
             Assert.Equal(0x2011, grapTable[2]);
         }
 
+        /// <summary>
+        /// A chocobo (#716): Bastok Markets [S] 0x010571DC as the retail client received it from LandSandBoat (2026-11-30),
+        /// SubKind 7 with <c>GrapIDTbl</c> 34, 0, 0, 0, 1: race 34 (blue), legs 1 (the barding), no face.
+        /// </summary>
+        [Fact]
+        public void S2C_0x00E_CharNpc_ChocoboLook_IsTheRaceWhole()
+        {
+            byte[] payload = Convert.FromHexString(
+                "DC710501DC0157FEDBB980C377BE7FBF4CB76642150000003232640000190000000000200000000000000000070022000000000000000100000000000000000000000000");
+            var npc = new S2C_0x00E_CharNpc(payload);
+            Assert.Equal(EntitySubKind.Chocobo, npc.SubKind);
+            Assert.True(npc.IsEquippedLook);
+            Assert.Equal(0u, npc.GetModelId());
+            Assert.True(npc.TryGetEquippedLook(out byte race, out byte face, out ushort[] grapTable));
+            Assert.Equal(34, race);
+            Assert.Equal(0, face);
+            Assert.Equal(new ushort[] { 34 << 8, 0, 0, 0, 1, 0, 0, 0, 0 }, grapTable);
+        }
+
         [Fact]
         public void S2C_0x00E_CharNpc_DecodesStandardMonsterModelId()
         {
@@ -1139,29 +1158,6 @@ namespace Gordian.Engine.Tests.Network
             Assert.Equal(2, npc.LookSize);
             Assert.False(npc.IsEquippedLook);
             Assert.Equal(0u, npc.GetModelId()); // Must return 0, not 9999
-        }
-
-        [Fact]
-        public void S2C_0x00E_CharNpc_ChocoboEntity_IsEquippedLook()
-        {
-            // MODEL_CHOCOBO has LookSize == 7 — uses the full look_t equipped format
-            byte[] payload = new byte[0x44];
-            BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(0, 4), 0x01000006);
-            BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(4, 2), 201);
-            payload[6] = (byte)EntityUpdateFlags.Model;
-
-            // look_t: size = 7 (MODEL_CHOCOBO), face = 1, race = 4
-            BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(0x2C, 2), 7);
-            payload[0x2E] = 1; // face
-            payload[0x2F] = 4; // race
-
-            var npc = new S2C_0x00E_CharNpc(payload);
-            Assert.Equal(7, npc.LookSize);
-            Assert.True(npc.IsEquippedLook); // Chocobo uses equipped look format
-            Assert.Equal(0u, npc.GetModelId()); // Not a monster model ID
-            Assert.True(npc.TryGetEquippedLook(out byte race, out byte face, out _));
-            Assert.Equal(4, race);
-            Assert.Equal(1, face);
         }
 
         [Fact]

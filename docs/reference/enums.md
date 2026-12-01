@@ -238,7 +238,7 @@ Values not listed (the fishing family 38-62, numbered unknowns) are not read.
 | 4 | Ship | Ship | FourCC, leg start |
 | 5 | Unknown5 | as 0 | simple model id |
 | 6 | Automaton | Pet | simple model id; also Mamool Ja, Lamia and Troll NPCs. Their DATs are part models that `EntityModelLoader.LoadMonsterModel` builds on the base their `init` names (routine op 0x98, [#608](https://github.com/jimmy58663/GordianXI/issues/608), [entities-and-animation.md](../world/entities-and-animation.md#part-models-subkind-6-608)) |
-| 7 | Chocobo | as 0 | full look, read only with the Model send flag |
+| 7 | Chocobo | as 0 | full look, read only with the Model send flag; `GrapIDTbl[0]` is the race, 32 + the chocobo's colour (32 yellow, 33 black, 34 blue, 35 red, 36 green), and the slots its parts: body, head, feet, hands (tail), legs (armour) ([#716](https://github.com/jimmy58663/GordianXI/issues/716), **Beyond XiPackets**) |
 
 `EntityType` itself (Player 0, Npc 1, Monster 2, Pet 3, Trust 4, Elevator 5, Ship 6, Door 7) is internal, not a wire value.
 
@@ -282,7 +282,7 @@ Modes: 0 the area entered from, 1-4 the city area above (offered by `MogHouseExi
 
 ## Races, look slots and jobs
 
-`CharacterRace` (the look's race byte; `Resources/Tables/CharacterEquipmentResolver.cs`): 1 Hume male, 2 Hume female, 3 Elvaan male, 4 Elvaan female, 5 Tarutaru male, 6 Tarutaru female, 7 Mithra, 8 Galka; NPC-only children 29 Mithra kitten, 30 girl, 31 boy. Female races (2, 4, 6, 7) choose the `[his/her]` words of event text.
+`CharacterRace` (the look's race byte; `Resources/Tables/CharacterEquipmentResolver.cs`): 1 Hume male, 2 Hume female, 3 Elvaan male, 4 Elvaan female, 5 Tarutaru male, 6 Tarutaru female, 7 Mithra, 8 Galka; NPC-only children 29 Mithra kitten, 30 girl, 31 boy; 32-36 a chocobo, 32 + its colour (`MountModels.ChocoboRaceFirst`, not a `CharacterRace` member: S2C 0x00E SubKind 7 and 0xB6 0x0D / 0x0E, [#716](https://github.com/jimmy58663/GordianXI/issues/716)). Female races (2, 4, 6, 7) choose the `[his/her]` words of event text.
 
 `CharacterSlot` (grap table index, 0x00D / 0x051 / 0x00A): 0 race and face, 1 head, 2 body, 3 hands, 4 legs, 5 feet, 6 main, 7 sub, 8 ranged.
 
