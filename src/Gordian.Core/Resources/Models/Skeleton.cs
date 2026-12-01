@@ -83,6 +83,21 @@ namespace Gordian.Core.Resources.Models
         public const int HitPointReferenceIndex = 49;
 
         /// <summary>
+        /// Reference 50, empty like <see cref="HitPointReferenceIndex"/> and placed with it (#718): the hit effects' lead
+        /// generators ride it (<c>hit2</c>'s <c>g023</c>, <c>hi12</c>'s <c>g124</c>, <c>hit6</c>, <c>hit8</c>,
+        /// <c>hi15</c>... on the target), as do the spikes <c>sb00</c>-<c>sb09</c> on the spiked actor, aimed at the
+        /// attacker's reference 49. Read from the retail client (LSB, West Ronfaure, 2026-11-30, Fafnir hitting a Hume
+        /// female, 30 fps): <c>hit2</c>'s orange dots (<c>g023</c>, one frame before the flash) appear at her chest on
+        /// Fafnir's side and spread from there, where the flash at reference 49 follows. Reference 48, empty too, needs
+        /// nothing: as data it is joint 0, the carrier's feet, and the area spells that ride it (Curaga's star 2.5 above
+        /// it) draw there in retail as well. <b>Beyond xi-model-viewer.</b>
+        /// </summary>
+        public const int HitEffectReferenceIndex = 50;
+
+        /// <summary>Whether reference <paramref name="referenceIndex"/> is placed at the hit point (<see cref="ResolveHitPoint(Skeleton?, ReadOnlySpan{Vector3}, ReadOnlySpan{Quaternion}, ReadOnlySpan{Vector3}, Vector3, float?)"/>).</summary>
+        public static bool IsHitPoint(int referenceIndex) => referenceIndex is HitPointReferenceIndex or HitEffectReferenceIndex;
+
+        /// <summary>
         /// Where <see cref="HitPointReferenceIndex"/> lies on a posed carrier, in its model space: on the edge of its body
         /// (<see cref="BodyReach"/>) toward the other actor, at the lower of the two bodies' centres
         /// (<see cref="CentreReferenceIndex"/>), so a small attacker's hit sparks low on a large target and a large
