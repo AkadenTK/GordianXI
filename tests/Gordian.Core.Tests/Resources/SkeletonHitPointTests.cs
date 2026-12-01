@@ -8,8 +8,8 @@ using Xunit;
 namespace Gordian.Core.Tests.Resources
 {
     /// <summary>
-    /// The hit point, skeleton reference 49 (#699): empty in the data, placed at run time on the body's edge toward the
-    /// other actor, at the lower of the two bodies' centres (reference 21).
+    /// The hit point, skeleton references 49 (#699) and 50 (#718): empty in the data, placed at run time on the body's
+    /// edge toward the other actor, at the lower of the two bodies' centres (reference 21).
     /// </summary>
     public class SkeletonHitPointTests
     {
@@ -80,6 +80,18 @@ namespace Gordian.Core.Tests.Resources
             Near(new Vector3(0, -0.9f, 0), Resolve(shortSkeleton, new Vector3(0, 0, -3f), 0.9f));
             Near(new Vector3(0, -0.9f, 0), Skeleton.ResolveHitPoint(null, [], [], [], new Vector3(0, 0, -3f), 0.9f));
         }
+
+        /// <summary>
+        /// References 49 and 50 are placed at the hit point (#718: <c>hit2</c>'s <c>g023</c> at 50 shows at the target's
+        /// chest in retail); 48 stays joint 0, the feet, where retail draws the area spells; 21 is the centre.
+        /// </summary>
+        [Theory]
+        [InlineData(49, true)]
+        [InlineData(50, true)]
+        [InlineData(48, false)]
+        [InlineData(21, false)]
+        public void TheHitPoint_IsReferences49And50(int reference, bool expected) =>
+            Assert.Equal(expected, Skeleton.IsHitPoint(reference));
 
         [Fact]
         public void ASkeletonWithoutACentre_TakesTheOtherActors() =>

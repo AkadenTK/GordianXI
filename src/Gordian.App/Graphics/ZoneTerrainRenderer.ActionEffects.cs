@@ -263,18 +263,25 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// The joint frame of an action effect's generator on its carrier: the hit point (reference 49) toward the other
-        /// actor for an attached generator, else its joint reference (<see cref="JointFrame"/>).
+        /// The joint frame of an action effect's generator on its carrier: the hit point (references 49 and 50,
+        /// <see cref="Skeleton.IsHitPoint"/>) toward the other actor for an attached generator, else its joint reference
+        /// (<see cref="JointFrame"/>), turned to face the other actor for a target-facing one
+        /// (<see cref="ActionEffectPlayer.FacesTheOtherActor"/>, #718).
         /// </summary>
         private Matrix4x4 ActionJointFrame(ParticleGeneratorDefinition definition, ActorAnchor? carrier, Matrix4x4 carrierToWorld,
-            uint otherId, Matrix4x4 otherToWorld) =>
-            ActorEffectInstance.GetJointReference(definition) == Skeleton.HitPointReferenceIndex
-            && definition.AttachType is not (ParticleAttachType.None or ParticleAttachType.SourceActorWeapon)
-                ? HitPointFrame(carrier, carrierToWorld, otherId, otherToWorld)
-                : JointFrame(definition, carrier);
+            uint otherId, Matrix4x4 otherToWorld)
+        {
+            var joint = Skeleton.IsHitPoint(ActorEffectInstance.GetJointReference(definition))
+                && definition.AttachType is not (ParticleAttachType.None or ParticleAttachType.SourceActorWeapon)
+                    ? HitPointFrame(carrier, carrierToWorld, otherId, otherToWorld)
+                    : JointFrame(definition, carrier);
+            if (!ActionEffectPlayer.FacesTheOtherActor(definition) || !Matrix4x4.Invert(carrierToWorld, out var worldToCarrier)) return joint;
+            // The other actor's origin comes into the carrier's raw model space through the two placements, as for the hit point.
+            return ActionEffectPlayer.FacingBasis(Vector3.Transform(Vector3.Zero, otherToWorld * worldToCarrier)) * joint;
+        }
 
         /// <summary>
-        /// The frame of the hit point (reference 49, <see cref="Skeleton.ResolveHitPoint(Skeleton?, in SkeletonPoseEvaluator.EvaluatedPose, Matrix4x4, Skeleton?, in SkeletonPoseEvaluator.EvaluatedPose)"/>,
+        /// The frame of the hit point (references 49 and 50, <see cref="Skeleton.ResolveHitPoint(Skeleton?, in SkeletonPoseEvaluator.EvaluatedPose, Matrix4x4, Skeleton?, in SkeletonPoseEvaluator.EvaluatedPose)"/>,
         /// #699) on the carrier: its body's edge toward the other actor, at the lower of their centres. A placement takes a
         /// skeleton's joint positions to the world as they are (<see cref="JointFrame"/>'s translation goes after
         /// <c>DisplayFlip</c>, which turns only the particles), so the other actor comes into the carrier's skeleton space
