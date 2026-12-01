@@ -305,10 +305,10 @@ A finish packet's result carries the presentation to play in its 12-bit `sub_kin
 - **Not done.**
   - *Sounds.* The sound commands of the presentation's `main` play on its clock (Fast Blade's 0x0A at the hit; `EventMotionBank.GetSoundsOnModel`), and so do its audio generators (#328, `ActionAsset.GeneratorSounds`: Fire's `gs00`, Berserk's `g00s`), also after the body is free ([audio.md](../design/audio.md#combat-and-action-sounds-41)).
   - [ ] *Cast effect variants*: only the chants and releases of the routines read above were checked; monster chants (`cast`) and their releases go through the same links.
-  - [ ] *Source-to-target generators* (attach type 3, a spell's travel) are drawn at the actor, not along the line to the target; weapon traces (op 0x2C) are not drawn.
+  - [ ] *Weapon traces* (op 0x2C) are not drawn. Generators that span the two actors (attach types 3 and 6, a spell's travel) lie along the line since #731, but only Spirits Within was compared with retail ([particles.md](../rendering/particles.md#hit-sparks-699)); a spell's travel is PROVISIONAL.
   - [ ] *Monster moves above animation 1791* (the ranges at 60729 and 86791) and *item uses* (`cmd_no` 5, whose animation is the use motion, not an effect file).
   - [ ] *Waist companion B*: the body's Info byte 9 picks it (2 takes B, as for the battle and locomotion waist packs, *Battle skirt* above), but weapon skills still always use A.
-  - [ ] *In-game check* against retail captures: a weapon skill, a job ability and a spell (start, interrupt, finish), and a monster TP move.
+  - [ ] *In-game check* against retail captures: a job ability and a spell (start, interrupt, finish), and a monster TP move. Weapon skills: Wasp Sting, Viper Bite and Spirits Within's effects were compared on Fafnir (2026-12-01, #731).
 
 ### Level up and level down effects (#581)
 
