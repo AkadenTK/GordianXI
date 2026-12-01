@@ -37,7 +37,7 @@ namespace Gordian.Core.World.Collision
         public const float BodyReachShare = 0.8f;
 
         /// <summary>
-        /// Body radius (yalms, before the build scale) of a character drawn from a race model whose body is not read yet
+        /// Body radius (yalms, before the draw scale, <see cref="EntityDrawScale"/>) of a character drawn from a race model whose body is not read yet
         /// (<see cref="ModelBodyCache"/>): a Hume's, whose skeleton reference 44 lies 0.4 from the origin, as Elvaan's and
         /// Mithra's do (#470). Tarutaru (reach 0.3) and Galka (reach 0.8) take their own once it is read. PROVISIONAL: a Hume's
         /// radius stands in for every race until then.
@@ -93,7 +93,8 @@ namespace Gordian.Core.World.Collision
         /// model, so a session with no viewport stops where a drawn one does. Until the body is read (or without
         /// <paramref name="bodies"/>) it falls back to <see cref="UnloadedModelRadius"/> for a fixed model and
         /// <see cref="UnloadedCharacterRadius"/> for a race model. A race model's scale is its race DAT's <c>info</c> byte for
-        /// its build (Hume 95 / 100 / 105, Tarutaru 82 / 87 / 92, Mithra 89 / 93 / 97, Galka 92 / 96 / 100; #717).
+        /// a player's build, or for medium on an NPC (Hume 95 / 100 / 105, Tarutaru 82 / 87 / 92, Mithra 89 / 93 / 97, Galka
+        /// 92 / 96 / 100; #717).
         /// </summary>
         public static float RadiusOf(WorldEntity entity, ModelBodyCache? bodies)
         {
