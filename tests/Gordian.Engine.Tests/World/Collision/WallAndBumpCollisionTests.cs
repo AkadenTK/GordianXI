@@ -184,6 +184,7 @@ namespace Gordian.Engine.Tests.World.Collision
                 e => e.IsHidden = true,
                 e => e.IsSleeping = true,
                 e => e.IsAutoTargetOnly = true,
+                e => e.IsEventHidden = true, // opcodes 0x22 / 0x4E, or 0x38's NO_NPCS (#715)
                 e => e.IsInvisible = true,
                 e => e.IsNonBlocking = true,
                 e => e.IsTargetOff = true, // scenery props such as zone 260's campfires and fences (#425)
@@ -198,27 +199,14 @@ namespace Gordian.Engine.Tests.World.Collision
             }
         }
 
-        [Fact]
-        public void Bump_EventHiddenCharacterDoesNotBlock()
+        [Theory]
+        [InlineData(true, false)] // a cutscene-only NPC the server hides (HideFlag)
+        [InlineData(false, true)] // an NPC the server makes invisible (InvisFlag)
+        public void Bump_CharacterTheEventShowsBlocks(bool hidden, bool invisible)
         {
-            // #715: an NPC a running event hides (opcodes 0x22 / 0x4E, or 0x38's NO_NPCS) is not drawn, so the player walks through.
-            var (world, self, _) = Pair(new WorldEntity(100, 100, EntityType.Npc) { IsEventHidden = true });
-            Assert.True(new EntityBumpCollision().TryMove(world, self, new Vector3(0.2f, 0, 0), new Vector3(0.45f, 0, 0), Tick));
-        }
-
-        [Fact]
-        public void Bump_ServerHiddenCharacterInTheEventBlocks()
-        {
-            // #715: a cutscene-only NPC the server hides but the running event shows is drawn, so it stops the player.
-            var (world, self, _) = Pair(new WorldEntity(100, 100, EntityType.Npc) { IsHidden = true, IsInEvent = true });
-            Assert.False(new EntityBumpCollision().TryMove(world, self, new Vector3(0.2f, 0, 0), new Vector3(0.45f, 0, 0), Tick));
-        }
-
-        [Fact]
-        public void Bump_InvisibleCharacterInTheEventBlocks()
-        {
-            // #715: the renderer draws an invisible character that takes part in the running event, so it stops the player.
-            var (world, self, _) = Pair(new WorldEntity(100, 100, EntityType.Npc) { IsInvisible = true, IsInEvent = true });
+            // #715: the renderer draws a character that takes part in the running event whatever the server's flags say,
+            // so it stops the player.
+            var (world, self, _) = Pair(new WorldEntity(100, 100, EntityType.Npc) { IsHidden = hidden, IsInvisible = invisible, IsInEvent = true });
             Assert.False(new EntityBumpCollision().TryMove(world, self, new Vector3(0.2f, 0, 0), new Vector3(0.45f, 0, 0), Tick));
         }
 
