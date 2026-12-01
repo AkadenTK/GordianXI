@@ -1173,7 +1173,9 @@ namespace Gordian.Core.Resources
                 GordianLog.Warn(LogCategories.Res, $"Could not load base skeleton DAT for {race} at '{path}': its characters bump at a Hume's radius.");
                 return null;
             }
-            return new ModelBody(ReadSkeleton(dat, path)?.BodyReach, ReadSizeScales(dat), IsCharacter: true);
+            var scales = ReadSizeScales(dat);
+            if (scales == null) GordianLog.Warn(LogCategories.Res, $"Base skeleton DAT for {race} at '{path}' has no info sizes: its characters are drawn at 1.");
+            return new ModelBody(ReadSkeleton(dat, path)?.BodyReach, scales, IsCharacter: true);
         }
 
         /// <summary>
