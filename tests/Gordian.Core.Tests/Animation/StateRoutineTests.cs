@@ -184,6 +184,25 @@ namespace Gordian.Core.Tests.Animation
             Assert.Equal("init", state.ActiveRoutine?.Name);
         }
 
+        /// <summary>
+        /// The worm models carry a guard pose <c>gud0</c>, which the Uragnite rule takes for a stance on 5 (#710 round 3: a
+        /// worm first seen on 5 stood in its guard pose, where retail draws it under). The state's stance is judged without
+        /// the spawn bit.
+        /// </summary>
+        [Fact]
+        public void Worm_WithAGuardPose_FirstSeenOnFive_RestsUnder()
+        {
+            var worm = Worm();
+            worm.Animations["gud0"] = Clip("gud0", 0.03f);
+            var state = new EntityAnimationState();
+            Run(state, worm, 5, 5);
+            Assert.Same(worm.Animations["sp1"], state.CurrentClip);
+            Assert.False(state.LoopsCurrentClip);
+
+            Run(state, worm, 0, 1);
+            Assert.Equal("init", state.ActiveRoutine?.Name);
+        }
+
         [Fact]
         public void Worm_StateWithoutTransition_GoesUnderWithoutSinking()
         {

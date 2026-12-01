@@ -622,7 +622,7 @@ namespace Gordian.Core.Animation
                 TransitionClip = null;
                 _statePhase = StateRoutinePhase.None;
                 _resurfaced = false;
-                if (newCategory != AnimationCategory.Death && RestingStateRoutine(model, subAnimation, targetStance) is { } under)
+                if (newCategory != AnimationCategory.Death && RestingStateRoutine(model, subAnimation) is { } under)
                 {
                     // First seen in a state with no stance of its own: shown again just now, it comes up; else it is under.
                     if (shownAgain && TryComeUp(model, now))
@@ -1740,7 +1740,7 @@ namespace Gordian.Core.Animation
                 return;
             }
 
-            var restingEntry = RestingStateRoutine(model, subAnimation, targetStance);
+            var restingEntry = RestingStateRoutine(model, subAnimation);
             if (shownAgain && restingEntry != null)
             {
                 TryComeUp(model, now);
@@ -1778,12 +1778,14 @@ namespace Gordian.Core.Animation
 
         /// <summary>
         /// The routine whose last pose a model that is not state-driven rests on in a state with no stance of its own (a worm
-        /// on 1, under the ground; #710), or null.
+        /// on 1, under the ground; #710), or null. The state's stance is judged without
+        /// <see cref="NpcStanceResolver.StateWithoutTransitionBit"/>: the worms' guard pose <c>gud0</c> makes the Uragnite
+        /// rule read 5 as a stance, and a worm first seen on 5 stood in it where retail draws it under (round 3).
         /// </summary>
-        private static MotionRoutine? RestingStateRoutine(EntityModel model, byte subAnimation, byte targetStance)
+        private static MotionRoutine? RestingStateRoutine(EntityModel model, byte subAnimation)
         {
-            int state = subAnimation & 0x03;
-            if (state == 0 || targetStance != 0 || NpcStanceResolver.IsStateDriven(model)) return null;
+            byte state = (byte)(subAnimation & 0x03);
+            if (state == 0 || NpcStanceResolver.IsStateDriven(model) || NpcStanceResolver.ResolveEffectiveStance(model, state) != 0) return null;
             return NpcStanceResolver.ResolveStateEntryRoutine(model, state);
         }
 
