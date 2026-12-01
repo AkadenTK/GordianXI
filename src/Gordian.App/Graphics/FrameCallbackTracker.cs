@@ -20,7 +20,7 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// How long a callback may go unanswered before the surface counts as not shown. A shown surface's callback comes
         /// with the compositor's next repaint (17 ms at 60 Hz, 33 ms at 30 Hz); the margin keeps a compositor stall from
-        /// dropping the full rate, and with it VSync, which rebuilds the swapchain. Guessed (#694), not calibrated.
+        /// dropping the full rate. Guessed (#694), not calibrated.
         /// </summary>
         public static readonly TimeSpan Timeout = TimeSpan.FromMilliseconds(250);
 

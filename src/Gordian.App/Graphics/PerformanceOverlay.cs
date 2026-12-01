@@ -7,9 +7,13 @@ using Hexa.NET.ImGui;
 
 namespace Gordian.App.Graphics
 {
-    /// <summary>What the overlay says about the device and view, gathered by the viewport each frame.</summary>
+    /// <summary>
+    /// What the overlay says about the device and view, gathered by the viewport each frame. <see cref="Vsync"/> is
+    /// whether the swapchain presents on the vertical blank, <see cref="Paced"/> whether the frame instead waits for its
+    /// Wayland frame callback (#694, #702), shown as <c>vsync paced</c>.
+    /// </summary>
     public readonly record struct PerformanceOverlayInfo(PerformanceOverlayMode Mode, ViewportPerformanceStats Stats,
-        string Backend, string Device, uint Width, uint Height, bool Vsync);
+        string Backend, string Device, uint Width, uint Height, bool Vsync, bool Paced);
 
     /// <summary>
     /// The viewport performance overlay (#30), drawn with ImGui in the top-right corner: in <see cref="PerformanceOverlayMode.Fps"/>
@@ -111,7 +115,7 @@ namespace Gordian.App.Graphics
             var shared = stats.GpuZoneModels;
             Line(buffer, Inv, $"Ships/interiors/furniture {shared.Count} on GPU ({shared.Bytes / (1024.0 * 1024.0):0.0} MB)   {shared.Uploads} uploads");
             ImGui.PushStyleColor(ImGuiCol.Text, Dim);
-            Line(buffer, Inv, $"{info.Backend}  {info.Width}x{info.Height}  vsync {(info.Vsync ? "on" : "off")}");
+            Line(buffer, Inv, $"{info.Backend}  {info.Width}x{info.Height}  vsync {(info.Paced ? "paced" : info.Vsync ? "on" : "off")}");
             Line(buffer, Inv, $"{info.Device}");
             ImGui.PopStyleColor();
         }
