@@ -185,6 +185,7 @@ namespace Gordian.Engine.Tests.World.Collision
                 e => e.IsSleeping = true,
                 e => e.IsAutoTargetOnly = true,
                 e => e.IsEventHidden = true, // opcodes 0x22 / 0x4E, or 0x38's NO_NPCS (#715)
+                e => { e.IsHidden = true; e.IsInEvent = true; e.IsEventHidden = true; }, // an actor the event hides until it shows it (#715)
                 e => e.IsInvisible = true,
                 e => e.IsNonBlocking = true,
                 e => e.IsTargetOff = true, // scenery props such as zone 260's campfires and fences (#425)
