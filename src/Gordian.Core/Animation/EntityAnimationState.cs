@@ -182,7 +182,7 @@ namespace Gordian.Core.Animation
             {
                 if (IsPlayingTransition) return false;
                 if (ActiveRoutine != null) return _segmentIndex >= 0 && ActiveRoutine.Segments[_segmentIndex].Loops != 1;
-                return Current != AnimationCategory.Death && _statePhase != StateRoutinePhase.Resting;
+                return _statePhase == StateRoutinePhase.Resting ? _restLoops : Current != AnimationCategory.Death;
             }
         }
 
@@ -315,6 +315,12 @@ namespace Gordian.Core.Animation
         }
 
         private StateRoutinePhase _statePhase;
+
+        /// <summary>
+        /// Whether the clip the body rests on loops: the routine loops its last clip (282's <c>ini3</c> into <c>3tl</c>), where
+        /// the worm's sink plays once and holds (#710 round 4: a looping rest froze on one frame).
+        /// </summary>
+        private bool _restLoops;
 
         /// <summary>
         /// Whether the entity already came back up (<c>init</c>) when it was shown again, so its return to state 0 plays
@@ -1197,6 +1203,7 @@ namespace Gordian.Core.Animation
                 else if (_statePhase == StateRoutinePhase.PlayingToHold)
                 {
                     // A state with no stance of its own rests on the routine's last pose (a worm stays under, #710).
+                    _restLoops = routine.Segments[^1].Loops != 1;
                     EndAction(model, blend: true, keepPose: true);
                     _statePhase = StateRoutinePhase.Resting;
                 }
@@ -1814,7 +1821,10 @@ namespace Gordian.Core.Animation
             _statePhase = holdsEnd ? StateRoutinePhase.PlayingToHold : StateRoutinePhase.Playing;
         }
 
-        /// <summary>Puts the body on the last pose of <paramref name="routine"/> and holds it there (a worm already under, #710).</summary>
+        /// <summary>
+        /// Puts the body on the last clip of <paramref name="routine"/>: its last pose held (a worm already under, #710), or
+        /// looping from the start when the routine loops it.
+        /// </summary>
         private void RestOnStateRoutineEnd(EntityModel model, MotionRoutine routine)
         {
             var last = routine.Segments[^1];
@@ -1824,7 +1834,8 @@ namespace Gordian.Core.Animation
             PreviousClip = null;
             BlendWeight = 1.0f;
             CurrentClip = clip;
-            ElapsedSeconds = clip.DurationSeconds;
+            _restLoops = last.Loops != 1;
+            ElapsedSeconds = _restLoops ? 0f : clip.DurationSeconds;
             _statePhase = StateRoutinePhase.Resting;
         }
 

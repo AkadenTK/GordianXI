@@ -70,7 +70,7 @@ GordianXI type: `CliActionId`; every request goes through `CombatPacketBuilder.B
 | 0x00 | Talk | Confirm on an NPC (`PlayerActionService.TalkToTargetAsync`); `/refa` releases Trusts with it |
 | 0x02 | Attack | `/attack`, command menu Attack |
 | 0x03 | CastMagic | `/magic` (adds the ground-target offset) |
-| 0x04 | AttackOff | `/attackoff` |
+| 0x04 | AttackOff | `/attackoff`; the let-go of a selected or engaged target that turns untargetable, naming the character itself (`PlayerActionService.LetGoOfUntargetableTarget`, [#710](https://github.com/jimmy58663/GordianXI/issues/710)) |
 | 0x05 | Help | `/callforhelp` (`/cfh`) |
 | 0x07 | Weaponskill | `/ws` |
 | 0x09 | JobAbility | `/ja` |

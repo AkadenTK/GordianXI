@@ -126,7 +126,7 @@ namespace Gordian.Core.Animation
             return model.MotionRoutines.TryGetValue(StateEntryRoutines[state], out var routine) && routine.Segments.Count > 0 ? routine : null;
         }
 
-        /// <summary>The state routines by state: read every frame, so the names are not built each time.</summary>
+        /// <summary>The state routines by state, so the names are not built on each state change.</summary>
         private static readonly string[] StateEntryRoutines = { "init", "ini1", "ini2", "ini3" };
 
         /// <summary>

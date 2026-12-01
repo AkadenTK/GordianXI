@@ -340,6 +340,33 @@ namespace Gordian.Core.Tests.Animation
         }
 
         /// <summary>
+        /// A state whose routine ends in a looping clip (282's <c>ini3</c> into <c>3tl</c>, 322's <c>ini2</c> into <c>1dl</c>)
+        /// rests on that clip looping, not frozen on one frame (#710 round 4); first seen in the state, it loops from the start.
+        /// </summary>
+        [Fact]
+        public void StateRoutineEndingInALoop_RestsLooping()
+        {
+            var model = Worm();
+            model.Animations["lp2"] = Clip("lp2", 1f);
+            model.RawMotionRoutines["ini2"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(60, MotionRoutineBuilder.PlayClip("lp2?", 0, 60, 10, 10, 0)), "ini2")!;
+            model.RebuildMotionRoutines();
+            var state = new EntityAnimationState();
+            Run(state, model, 0, 10);
+
+            Run(state, model, 2, 1);
+            Assert.Equal("ini2", state.ActiveRoutine?.Name);
+            Run(state, model, 2, 120);
+            Assert.Null(state.ActiveRoutine);
+            Assert.Same(model.Animations["lp2"], state.CurrentClip);
+            Assert.True(state.LoopsCurrentClip);
+
+            var fresh = new EntityAnimationState();
+            Run(fresh, model, 6, 1);
+            Assert.Same(model.Animations["lp2"], fresh.CurrentClip);
+            Assert.True(fresh.LoopsCurrentClip);
+        }
+
+        /// <summary>
         /// A casket's shape (#582): state-driven (<c>ids0</c>), <c>mse1</c> links its opening routine <c>sp00</c> (op 0x57),
         /// which plays <c>op0</c>; it rests closed on <c>idl0</c> and open on <c>1dl0</c>.
         /// </summary>

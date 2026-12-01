@@ -521,9 +521,7 @@ namespace Gordian.Engine.Actions
         private void LetGoOfUntargetableTarget(WorldEntity entity, bool engagedOnIt)
         {
             bool fightingAnother = !engagedOnIt && Combat is { IsEngaged: true };
-            GordianLog.Info(LogCategories.Action, $"Target 0x{entity.ServerId:X8} can no longer be targeted (targetOff={entity.IsTargetOff} " +
-                $"hidden={entity.IsHidden} sleeping={entity.IsSleeping} autoTargetOnly={entity.IsAutoTargetOnly})" +
-                (fightingAnother ? ", dropping it while fighting another." : ", sending C2S 0x01A attack-off."));
+            GordianLog.Info(LogCategories.Action, $"Target 0x{entity.ServerId:X8} can no longer be targeted (targetOff={entity.IsTargetOff} hidden={entity.IsHidden} sleeping={entity.IsSleeping} autoTargetOnly={entity.IsAutoTargetOnly}){(fightingAnother ? ", dropping it while fighting another." : ", sending C2S 0x01A attack-off.")}");
             if (CurrentTarget?.ServerId == entity.ServerId) ClearTarget();
             if (!fightingAnother) _ = SendAttackOffAsync();
         }
