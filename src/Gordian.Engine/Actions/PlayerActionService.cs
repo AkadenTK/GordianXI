@@ -1439,16 +1439,7 @@ namespace Gordian.Engine.Actions
 
             try
             {
-                byte[] posPacket = LifecycleOutboundPackets.BuildPos(
-                    sequenceId: 0,
-                    x: targetPos.X,
-                    y: targetPos.Y,
-                    z: targetPos.Z,
-                    dir: dir,
-                    faceTarget: _localPlayer.MainTargetIndex,
-                    moveFrame: slideFrames,
-                    targetMode: _localPlayer.ServerTargetMode,
-                    runMode: _localPlayer.ServerRunMode);
+                byte[] posPacket = LifecycleOutboundPackets.BuildPos(sequenceId: 0, targetPos.X, targetPos.Y, targetPos.Z, dir, slideFrames, _localPlayer);
 
                 await _sendChunkCallback(posPacket, false).ConfigureAwait(false);
                 return PlayerActionResult.Ok(

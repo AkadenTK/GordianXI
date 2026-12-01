@@ -4,6 +4,7 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Gordian.Core.Network;
+using Gordian.Core.Network.Compression;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.World;
 using Xunit;
@@ -88,19 +89,48 @@ namespace Gordian.Core.Tests.Network
         }
 
         /// <summary>
+        /// Polls until the network loop (250 ms tick) has produced the expected output; the assertion that follows reports a
+        /// timeout.
+        /// </summary>
+        private static async Task<bool> WaitUntilAsync(Func<bool> condition, int timeoutMs = 5000)
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (!condition())
+            {
+                if (clock.ElapsedMilliseconds >= timeoutMs) return false;
+                await Task.Delay(25, TestContext.Current.CancellationToken);
+            }
+            return true;
+        }
+
+        private static int FaceTargetOf(PacketLogEntry e) => BinaryPrimitives.ReadUInt16LittleEndian(e.RawBytes.AsSpan(22, 2));
+
+        /// <summary>A session whose outbound C2S 0x015 packets are collected in <paramref name="sent"/>.</summary>
+        private static SessionNetworkManager PosSession(int port, List<PacketLogEntry> sent)
+        {
+            var mgr = new SessionNetworkManager("127.0.0.1", port);
+            mgr.PacketInspected += (s, e) =>
+            {
+                if (e.Direction != PacketDirection.Outbound || e.PacketId != 0x015) return;
+                lock (sent) sent.Add(e);
+            };
+            return mgr;
+        }
+
+        private static bool LastMatches(List<PacketLogEntry> sent, Func<PacketLogEntry, bool> match)
+        {
+            lock (sent) return sent.Count > 0 && match(sent[^1]);
+        }
+
+        /// <summary>
         /// The heartbeat sends the main target's index, not the player's own (the bug: LandSandBoat's <c>getCursorTarget()</c>
         /// returned the player), and 0 once the target is gone.
         /// </summary>
         [Fact]
         public async Task Heartbeat_SendsTheMainTargetIndex_NotThePlayersOwn()
         {
-            var inspected = new List<PacketLogEntry>();
-            using var mgr = new SessionNetworkManager("127.0.0.1", 59995);
-            mgr.PacketInspected += (s, e) =>
-            {
-                if (e.Direction != PacketDirection.Outbound || e.PacketId != 0x015) return;
-                lock (inspected) inspected.Add(e);
-            };
+            var sent = new List<PacketLogEntry>();
+            using var mgr = PosSession(59995, sent);
             mgr.LocalActorIndex = 0x400;
             mgr.Parser.LocalPlayer.MainTargetIndex = 113;
 
@@ -108,36 +138,58 @@ namespace Gordian.Core.Tests.Network
             try
             {
                 mgr.CurrentState = SessionState.ActiveInWorld;
-                Assert.True(await SentAsync(113));
+                Assert.True(await WaitUntilAsync(() => LastMatches(sent, e => FaceTargetOf(e) == 113)));
 
                 mgr.Parser.LocalPlayer.MainTargetIndex = 0;
-                Assert.True(await SentAsync(0));
+                Assert.True(await WaitUntilAsync(() => LastMatches(sent, e => FaceTargetOf(e) == 0)));
             }
             finally
             {
                 mgr.Disconnect();
             }
 
-            lock (inspected)
+            lock (sent)
             {
-                Assert.DoesNotContain(inspected, e => FaceTargetOf(e) == 0x400);
-                Assert.All(inspected, e => Assert.Equal(0, e.RawBytes[21]));
+                Assert.DoesNotContain(sent, e => FaceTargetOf(e) == 0x400);
+                Assert.All(sent, e => Assert.Equal(0, e.RawBytes[21]));
             }
+        }
 
-            static int FaceTargetOf(PacketLogEntry e) => BinaryPrimitives.ReadUInt16LittleEndian(e.RawBytes.AsSpan(22, 2));
+        /// <summary>
+        /// The server's TargetMode bit in the player's own S2C 0x00D comes back in the heartbeat's byte 21 bit 0 (RunMode,
+        /// bit 1, stays clear), going in through the session's parser and out through its send loop.
+        /// </summary>
+        [Fact]
+        public async Task Heartbeat_ReflectsTheModeBitsOfTheOwnCharPc()
+        {
+            var sent = new List<PacketLogEntry>();
+            using var mgr = PosSession(59994, sent);
+            mgr.Parser.LocalPlayer.ServerId = LocalId;
 
-            async Task<bool> SentAsync(int faceTarget)
+            byte[] sub = new byte[4 + 0x70];
+            BinaryPrimitives.WriteUInt16LittleEndian(sub.AsSpan(0, 2), (ushort)(S2C_0x00D_CharPc.PacketId | ((sub.Length / 4) << 9)));
+            BinaryPrimitives.WriteUInt32LittleEndian(sub.AsSpan(4, 4), LocalId);
+            BinaryPrimitives.WriteUInt16LittleEndian(sub.AsSpan(8, 2), 1025);
+            sub[10] = (byte)EntityUpdateFlags.Position;
+            BinaryPrimitives.WriteUInt32LittleEndian(sub.AsSpan(24, 4), 1u << 14); // Flags0 bit 14, TargetMode
+            byte[] compressed = new byte[512];
+            int compressedBytes = FfxiCodec.Default.Compress(sub, compressed);
+            byte[] datagram = new byte[28 + compressedBytes + 16];
+            BinaryPrimitives.WriteUInt16LittleEndian(datagram.AsSpan(0, 2), 1);
+            BinaryPrimitives.WriteUInt16LittleEndian(datagram.AsSpan(2, 2), 1);
+            compressed.AsSpan(0, compressedBytes).CopyTo(datagram.AsSpan(28));
+            mgr.Parser.ProcessIncomingChunk(datagram);
+            Assert.True(mgr.Parser.LocalPlayer.ServerTargetMode);
+
+            await mgr.ConnectAsync();
+            try
             {
-                var clock = System.Diagnostics.Stopwatch.StartNew();
-                while (clock.ElapsedMilliseconds < 5000)
-                {
-                    lock (inspected)
-                    {
-                        if (inspected.Count > 0 && FaceTargetOf(inspected[^1]) == faceTarget) return true;
-                    }
-                    await Task.Delay(25);
-                }
-                return false;
+                mgr.CurrentState = SessionState.ActiveInWorld;
+                Assert.True(await WaitUntilAsync(() => LastMatches(sent, e => e.RawBytes[21] == 0x01)));
+            }
+            finally
+            {
+                mgr.Disconnect();
             }
         }
     }

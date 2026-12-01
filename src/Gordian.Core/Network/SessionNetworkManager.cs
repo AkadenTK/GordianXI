@@ -998,16 +998,11 @@ namespace Gordian.Core.Network
 
         /// <summary>
         /// Writes C2S 0x015 for the player's current state into <paramref name="destination"/>: position, heading,
-        /// <paramref name="moveFrame"/>, the main target's index as <c>facetarget</c> and the server's mode bits reflected back
-        /// (<see cref="LocalPlayerState.MainTargetIndex"/>, <see cref="LocalPlayerState.ServerTargetMode"/>,
-        /// <see cref="LocalPlayerState.ServerRunMode"/>; #723).
+        /// <paramref name="moveFrame"/>, and from <see cref="LocalPlayerState"/> the main target as <c>facetarget</c> and the
+        /// server's mode bits reflected back (#723).
         /// </summary>
-        private void WritePos(Span<byte> destination, ushort sequenceId, ushort moveFrame)
-        {
-            var player = _parser.LocalPlayer;
-            LifecycleOutboundPackets.BuildPos(destination, sequenceId, PositionX, PositionY, PositionZ, Direction,
-                faceTarget: player.MainTargetIndex, moveFrame: moveFrame, targetMode: player.ServerTargetMode, runMode: player.ServerRunMode);
-        }
+        private void WritePos(Span<byte> destination, ushort sequenceId, ushort moveFrame) =>
+            LifecycleOutboundPackets.BuildPos(destination, sequenceId, PositionX, PositionY, PositionZ, Direction, moveFrame, _parser.LocalPlayer);
 
         private async Task TriggerImmediatePosUpdateAsync()
         {

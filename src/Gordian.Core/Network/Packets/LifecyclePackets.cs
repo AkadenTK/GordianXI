@@ -851,6 +851,28 @@ namespace Gordian.Core.Network.Packets
             return packet;
         }
 
+        /// <summary>
+        /// Builds the local player's C2S 0x015 into a destination span: <paramref name="player"/> gives <c>facetarget</c>
+        /// (<see cref="LocalPlayerState.MainTargetIndex"/>) and the mode bits reflected back
+        /// (<see cref="LocalPlayerState.ServerTargetMode"/>, <see cref="LocalPlayerState.ServerRunMode"/>; #723).
+        /// </summary>
+        public static void BuildPos(Span<byte> destination, ushort sequenceId, float x, float y, float z, byte dir, ushort moveFrame,
+            LocalPlayerState player)
+        {
+            ArgumentNullException.ThrowIfNull(player);
+            BuildPos(destination, sequenceId, x, y, z, dir, player.MainTargetIndex, moveFrame, player.ServerTargetMode, player.ServerRunMode);
+        }
+
+        /// <summary>
+        /// Builds the local player's C2S 0x015, with <c>facetarget</c> and the mode bits from <paramref name="player"/> (#723).
+        /// </summary>
+        public static byte[] BuildPos(ushort sequenceId, float x, float y, float z, byte dir, ushort moveFrame, LocalPlayerState player)
+        {
+            byte[] packet = new byte[PosSubPacketSize];
+            BuildPos(packet.AsSpan(), sequenceId, x, y, z, dir, moveFrame, player);
+            return packet;
+        }
+
         public static void BuildMapRect(
             Span<byte> destination,
             uint rectId,
