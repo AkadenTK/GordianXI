@@ -481,26 +481,27 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// The engaged target died: end the engagement and drop it as the target. A selected target that died is dropped too
         /// (#327). A selected or engaged target the server no longer lets be targeted (TargetOff, HideFlag, SleepFlag,
-        /// auto-target only; #334) is let go as retail does (#710): the client sends an attack-off, ends the engagement and
-        /// drops the target. One taking part in the running event is kept.
+        /// auto-target only; #334) is let go as retail does (#710, <see cref="LetGoOfUntargetableTarget"/>). One taking part
+        /// in the running event is kept.
         /// </summary>
         private void OnEntityUpdated(WorldEntity entity)
         {
             if (entity.Type == EntityType.Player && entity.ServerId == _localPlayer.ServerId) return;
             bool engagedOnIt = Combat is { IsEngaged: true } engaged && engaged.TargetServerId == entity.ServerId;
-            if (entity.Hpp == 0 || entity.AnimationState is StatusDead or StatusDespawning)
+            if (engagedOnIt && (entity.Hpp == 0 || entity.AnimationState is StatusDead or StatusDespawning))
             {
-                if (engagedOnIt) EndEngagement();
-            }
-            else if (!entity.IsInEvent && (engagedOnIt || CurrentTarget?.ServerId == entity.ServerId)
-                && (entity.IsTargetOff || entity.IsHidden || entity.IsSleeping || entity.IsAutoTargetOnly))
-            {
-                LetGoOfUntargetableTarget(entity, engagedOnIt);
+                EndEngagement();
                 return;
             }
-            if (CurrentTarget != null && CurrentTarget.ServerId == entity.ServerId && !entity.IsInEvent && entity.IsDeadBattleEntity)
+            bool selected = CurrentTarget?.ServerId == entity.ServerId;
+            if (entity.IsInEvent || !(engagedOnIt || selected)) return;
+            if (entity.IsDeadBattleEntity)
             {
-                ClearTarget();
+                if (selected) ClearTarget();
+            }
+            else if (entity.IsTargetOff || entity.IsHidden || entity.IsSleeping || entity.IsAutoTargetOnly)
+            {
+                LetGoOfUntargetableTarget(entity, engagedOnIt);
             }
         }
 
@@ -510,15 +511,17 @@ namespace Gordian.Engine.Actions
         /// engaged on from range, the client sent C2S 0x01A attack-off (action 4) naming itself, sheathed and dropped the
         /// target; it sent the same attack-off for a worm it only had selected. The server answered with an empty S2C 0x058.
         /// Without it the client stayed engaged on a target the server never fought, and every new target became a target
-        /// switch the server ignored.
+        /// switch the server ignored. While fighting another monster only the selection is dropped: an attack-off would end
+        /// that fight too (no retail capture of this case).
         /// </summary>
         private void LetGoOfUntargetableTarget(WorldEntity entity, bool engagedOnIt)
         {
-            GordianLog.Info(LogCategories.Action, $"Target 0x{entity.ServerId:X8} can no longer be targeted " +
-                $"(targetOff={entity.IsTargetOff} hidden={entity.IsHidden}){(engagedOnIt ? ": disengaging" : string.Empty)}");
-            if (engagedOnIt) Combat?.Disengage();
-            if (CurrentTarget != null) ClearTarget();
-            _ = SendAttackOffAsync();
+            bool fightingAnother = !engagedOnIt && Combat is { IsEngaged: true };
+            GordianLog.Info(LogCategories.Action, $"Target 0x{entity.ServerId:X8} can no longer be targeted (targetOff={entity.IsTargetOff} " +
+                $"hidden={entity.IsHidden} sleeping={entity.IsSleeping} autoTargetOnly={entity.IsAutoTargetOnly})" +
+                (fightingAnother ? ", dropping it while fighting another." : ", sending C2S 0x01A attack-off."));
+            if (CurrentTarget?.ServerId == entity.ServerId) ClearTarget();
+            if (!fightingAnother) _ = SendAttackOffAsync();
         }
 
         /// <summary>Sends C2S 0x01A attack-off naming the local player, as retail does when it lets go of a target (#710).</summary>
@@ -526,8 +529,8 @@ namespace Gordian.Engine.Actions
         {
             try
             {
-                ushort selfIndex = _world.TryGetByServerId(_localPlayer.ServerId, out var self) && self != null ? self.TargetIndex : (ushort)0;
-                await _combatModule.RequestAttackOffAsync(_localPlayer.ServerId, selfIndex).ConfigureAwait(false);
+                // Ends the engagement too (RequestAttackOffAsync), before its first await.
+                await _combatModule.RequestAttackOffAsync(_localPlayer.ServerId, SelfIndex).ConfigureAwait(false);
             }
             catch (Exception ex)
             {

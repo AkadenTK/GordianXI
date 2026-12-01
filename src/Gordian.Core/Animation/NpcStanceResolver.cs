@@ -122,9 +122,12 @@ namespace Gordian.Core.Animation
         /// </summary>
         internal static MotionRoutine? ResolveStateEntryRoutine(EntityModel model, int state)
         {
-            string name = state == 0 ? "init" : $"ini{state}";
-            return model.MotionRoutines.TryGetValue(name, out var routine) && routine.Segments.Count > 0 ? routine : null;
+            if (state is < 0 or > 3) return null;
+            return model.MotionRoutines.TryGetValue(StateEntryRoutines[state], out var routine) && routine.Segments.Count > 0 ? routine : null;
         }
+
+        /// <summary>The state routines by state: read every frame, so the names are not built each time.</summary>
+        private static readonly string[] StateEntryRoutines = { "init", "ini1", "ini2", "ini3" };
 
         /// <summary>
         /// Resolves the effective stance index (0 = default, 1 = alternate/standing/defense, 2 = submerged/specialized)

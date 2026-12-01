@@ -633,21 +633,97 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal((ushort)CliActionId.Attack, ActionIdOf(_sentChunks[^1]));
         }
 
-        /// <summary>#710: retail lets go of a merely selected target that turns untargetable or hidden with the same attack-off.</summary>
+        /// <summary>
+        /// #710: retail lets go of a merely selected target that turns untargetable or hidden with the same attack-off; the
+        /// client does the same for SleepFlag and auto-target only, which take it out of targeting too (#334).
+        /// </summary>
         [Theory]
-        [InlineData(true, false)]
-        [InlineData(false, true)]
-        public void SelectedTargetTurnsTargetOffOrHidden_SendsAttackOffAndDropsTarget(bool targetOff, bool hidden)
+        [InlineData("targetOff")]
+        [InlineData("hidden")]
+        [InlineData("sleeping")]
+        [InlineData("autoTargetOnly")]
+        public void SelectedTargetTurnsUntargetable_SendsAttackOffAndDropsTarget(string flag)
         {
             _actionService.SetTargetByServerId(0x02020202);
             Assert.True(_world.TryGetByServerId(0x02020202, out var worm));
 
-            worm!.IsTargetOff = targetOff;
-            worm.IsHidden = hidden;
+            worm!.IsTargetOff = flag == "targetOff";
+            worm.IsHidden = flag == "hidden";
+            worm.IsSleeping = flag == "sleeping";
+            worm.IsAutoTargetOnly = flag == "autoTargetOnly";
             _world.UpsertEntity(worm);
 
             Assert.Null(_actionService.CurrentTarget);
             Assert.Equal((ushort)CliActionId.AttackOff, ActionIdOf(Assert.Single(_sentChunks)));
+        }
+
+        /// <summary>An engaged target taking part in the running event that turns TargetOff is kept, and nothing is sent.</summary>
+        [Fact]
+        public void EngagedTargetInTheRunningEventTurnsTargetOff_IsKept()
+        {
+            EngageHare();
+            Assert.True(_world.TryGetByServerId(0x02020202, out var hare));
+
+            hare!.IsInEvent = true;
+            hare.IsTargetOff = true;
+            _world.UpsertEntity(hare);
+
+            Assert.True(_combatState.IsEngaged);
+            Assert.NotNull(_actionService.CurrentTarget);
+            Assert.Empty(_sentChunks);
+        }
+
+        /// <summary>
+        /// Fighting one monster with another selected: the selected one turning untargetable drops only the selection; an
+        /// attack-off would end the fight too.
+        /// </summary>
+        [Fact]
+        public void SelectedTargetTurnsTargetOffWhileFightingAnother_DropsOnlyTheSelection()
+        {
+            var worm = new WorldEntity(0x02020203, 26, EntityType.Monster) { Name = "Tunnel_Worm", Hpp = 100 };
+            _world.UpsertEntity(worm);
+            EngageHare();
+            _actionService.SetTargetByServerId(0x02020203);
+
+            worm.IsTargetOff = true;
+            _world.UpsertEntity(worm);
+
+            Assert.Null(_actionService.CurrentTarget);
+            Assert.True(_combatState.IsEngaged);
+            Assert.Equal(0x02020202u, _combatState.TargetServerId);
+            Assert.Empty(_sentChunks);
+        }
+
+        /// <summary>The engaged monster burrowing ends the fight but keeps another selected target.</summary>
+        [Fact]
+        public void EngagedTargetTurnsTargetOffWithAnotherSelected_KeepsTheSelection()
+        {
+            var rabbit = new WorldEntity(0x02020203, 26, EntityType.Monster) { Name = "Wild_Rabbit", Hpp = 100 };
+            _world.UpsertEntity(rabbit);
+            EngageHare();
+            _actionService.SetTargetByServerId(0x02020203);
+            Assert.True(_world.TryGetByServerId(0x02020202, out var worm));
+
+            worm!.IsTargetOff = true;
+            _world.UpsertEntity(worm);
+
+            Assert.False(_combatState.IsEngaged);
+            Assert.Same(rabbit, _actionService.CurrentTarget);
+            Assert.Equal((ushort)CliActionId.AttackOff, ActionIdOf(Assert.Single(_sentChunks)));
+        }
+
+        /// <summary>A selected entity whose updates carry 0 % HP (an NPC) and that turns TargetOff is still let go.</summary>
+        [Fact]
+        public void SelectedNpcWithZeroHpTurnsTargetOff_IsDropped()
+        {
+            var npc = new WorldEntity(0x01064100, 256, EntityType.Npc) { Name = "Door", Hpp = 0 };
+            _world.UpsertEntity(npc);
+            _actionService.SetTargetByServerId(0x01064100);
+
+            npc.IsTargetOff = true;
+            _world.UpsertEntity(npc);
+
+            Assert.Null(_actionService.CurrentTarget);
         }
 
         /// <summary>An unrelated monster turning untargetable sends nothing.</summary>

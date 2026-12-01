@@ -566,9 +566,13 @@ namespace Gordian.Core.Animation
             }
 
             // A change of state plays its state routine (#710), which replaces the playing action.
-            var firstSightRest = NextStateRoutine(model, newCategory, subAnimation, targetStance, modelChanged, stanceChanged, now,
-                out var stateRoutine, out bool holdsStateEnd, out bool comesUpNow);
-            if (stateRoutine != null) StartStateRoutine(model, stateRoutine, holdsStateEnd, now);
+            byte previousSub = _lastSub;
+            _lastSub = subAnimation;
+            bool shownAgain = TakeShownAgain(now);
+            if (!modelChanged && newCategory != AnimationCategory.Death)
+            {
+                FollowStateChange(model, newCategory, previousSub, subAnimation, targetStance, stanceChanged, shownAgain, now);
+            }
 
             AdvanceReactions(dt, model, now);
 
@@ -614,17 +618,16 @@ namespace Gordian.Core.Animation
                 IsPlayingTransition = false;
                 TransitionClip = null;
                 _restsOnStateRoutine = false;
-                if (firstSightRest != null)
+                _resurfaced = false;
+                if (newCategory != AnimationCategory.Death && RestingStateRoutine(model, subAnimation, targetStance) is { } under)
                 {
                     // First seen in a state with no stance of its own: shown again just now, it comes up; else it is under.
-                    if (comesUpNow && NpcStanceResolver.ResolveStateEntryRoutine(model, 0) is { } comingUp)
+                    if (shownAgain && TryComeUp(model, now))
                     {
-                        _resurfaced = true;
-                        StartStateRoutine(model, comingUp, holdsEnd: false, now);
                         AdvanceAction(dt, model);
                         return;
                     }
-                    RestOnStateRoutineEnd(model, firstSightRest);
+                    RestOnStateRoutineEnd(model, under);
                 }
             }
             else if (categoryChanged || stanceChanged)
@@ -1720,62 +1723,79 @@ namespace Gordian.Core.Animation
         #endregion
 
         /// <summary>
-        /// The state routine this <c>Advance</c> starts (#710), from the sub-animation the server sends. A state-driven model
-        /// (caskets, furnaces) plays its <c>sp&lt;from&gt;&lt;to&gt;</c> as its stance changes. Any other model plays
-        /// <c>ini&lt;n&gt;</c> as its state (the low two bits) becomes n and <c>init</c> as it returns to 0, unless the
-        /// sub-animation carries <see cref="NpcStanceResolver.StateWithoutTransitionBit"/>. A state with no stance of its own
-        /// (<paramref name="holdsEnd"/>: a worm on 1) rests on its routine's last pose; shown again in such a state, the entity
-        /// comes up with <c>init</c> at once (<paramref name="comesUpNow"/>) and its later return to 0 plays nothing.
-        /// Returns the routine whose end a model seen for the first time rests on, or null.
+        /// Follows a change of the server's state (#710) on a model seen before. A state-driven model (caskets, furnaces) plays
+        /// its <c>sp&lt;from&gt;&lt;to&gt;</c> as its stance changes. Any other model plays <c>ini&lt;n&gt;</c> as its state (the
+        /// low two bits) becomes n and <c>init</c> as it returns to 0, unless the sub-animation carries
+        /// <see cref="NpcStanceResolver.StateWithoutTransitionBit"/>; in a state with no stance of its own (a worm on 1) it
+        /// rests on the routine's last pose. Shown again in such a state (<paramref name="shownAgain"/>), it comes up with
+        /// <c>init</c> at once, and its later return to 0 plays nothing.
         /// </summary>
-        private MotionRoutine? NextStateRoutine(EntityModel model, AnimationCategory newCategory, byte subAnimation, byte targetStance,
-            bool modelChanged, bool stanceChanged, long now, out MotionRoutine? routine, out bool holdsEnd, out bool comesUpNow)
+        private void FollowStateChange(EntityModel model, AnimationCategory newCategory, byte previousSub, byte subAnimation, byte targetStance,
+            bool stanceChanged, bool shownAgain, long now)
         {
-            routine = null;
-            holdsEnd = false;
-            byte previousSub = _lastSub;
-            _lastSub = subAnimation;
-            comesUpNow = TakeShownAgain(now);
-            if (newCategory == AnimationCategory.Death) return null;
-
             if (NpcStanceResolver.IsStateDriven(model))
             {
-                if (!modelChanged && stanceChanged) routine = NpcStanceResolver.ResolveStateTransitionRoutine(model, CurrentStance, targetStance, subAnimation);
-                return null;
+                if (stanceChanged && NpcStanceResolver.ResolveStateTransitionRoutine(model, CurrentStance, targetStance, subAnimation) is { } transition)
+                {
+                    StartStateRoutine(model, transition, holdsEnd: false, now);
+                }
+                return;
             }
 
+            var restingEntry = RestingStateRoutine(model, subAnimation, targetStance);
+            if (shownAgain && restingEntry != null)
+            {
+                TryComeUp(model, now);
+                return;
+            }
             int state = subAnimation & 0x03;
-            // The routine whose end is the pose for a state with no stance of its own (a worm under the ground).
-            var restingEntry = state != 0 && targetStance == 0 ? NpcStanceResolver.ResolveStateEntryRoutine(model, state) : null;
-            if (modelChanged)
-            {
-                _resurfaced = false;
-                return restingEntry;
-            }
-
-            if (comesUpNow && restingEntry != null)
-            {
-                routine = NpcStanceResolver.ResolveStateEntryRoutine(model, 0);
-                _resurfaced = routine != null;
-                return null;
-            }
-            if ((previousSub & 0x03) == state) return null;
+            if ((previousSub & 0x03) == state) return;
 
             bool resurfaced = _resurfaced;
             _resurfaced = false;
-            if ((subAnimation & NpcStanceResolver.StateWithoutTransitionBit) == 0 && !(state == 0 && resurfaced))
+            var routine = (subAnimation & NpcStanceResolver.StateWithoutTransitionBit) == 0 && !(state == 0 && resurfaced)
+                ? NpcStanceResolver.ResolveStateEntryRoutine(model, state)
+                : null;
+            if (routine != null)
             {
-                routine = NpcStanceResolver.ResolveStateEntryRoutine(model, state);
-                holdsEnd = routine != null && restingEntry != null;
+                StartStateRoutine(model, routine, holdsEnd: restingEntry != null, now);
+                return;
             }
-            if (routine == null && ActiveRoutine == null)
+
+            // No routine to play. Into a state with no stance it is there at once; back in a state with a stance, the body
+            // returns to it, also when the last state's routine is still playing.
+            if (ActiveRoutine != null)
             {
-                // No routine to play: set without its transition into a state with no stance, it is there at once; back in a
-                // state with a stance, the body returns to it.
-                if (restingEntry != null) RestOnStateRoutineEnd(model, restingEntry);
-                else if (_restsOnStateRoutine) SwitchToClip(NpcStanceResolver.ResolveTargetClip(model, newCategory, targetStance), BlendDuration, previousLoops: false);
+                if (restingEntry == null) _holdsStateRoutineEnd = false;
             }
-            return null;
+            else if (restingEntry != null)
+            {
+                RestOnStateRoutineEnd(model, restingEntry);
+            }
+            else if (_restsOnStateRoutine)
+            {
+                SwitchToClip(NpcStanceResolver.ResolveTargetClip(model, newCategory, targetStance), BlendDuration, previousLoops: false);
+            }
+        }
+
+        /// <summary>
+        /// The routine whose last pose a model that is not state-driven rests on in a state with no stance of its own (a worm
+        /// on 1, under the ground; #710), or null.
+        /// </summary>
+        private static MotionRoutine? RestingStateRoutine(EntityModel model, byte subAnimation, byte targetStance)
+        {
+            int state = subAnimation & 0x03;
+            if (state == 0 || targetStance != 0 || NpcStanceResolver.IsStateDriven(model)) return null;
+            return NpcStanceResolver.ResolveStateEntryRoutine(model, state);
+        }
+
+        /// <summary>Brings the entity up with its <c>init</c> (#710: a worm shown again); false when the model has none.</summary>
+        private bool TryComeUp(EntityModel model, long now)
+        {
+            if (NpcStanceResolver.ResolveStateEntryRoutine(model, 0) is not { } comingUp) return false;
+            _resurfaced = true;
+            StartStateRoutine(model, comingUp, holdsEnd: false, now);
+            return true;
         }
 
         /// <summary>Starts a state routine (#710), ending the playing action where its pose is.</summary>

@@ -252,6 +252,82 @@ namespace Gordian.Core.Tests.Animation
             Assert.Same(model.Animations["sp00"], state.TransitionClip);
         }
 
+        /// <summary>A worm whose state 1 has a routine but whose 0 has none (no <c>init</c>).</summary>
+        private static EntityModel WormWithoutInit()
+        {
+            var model = Worm();
+            model.RawMotionRoutines.Remove("init");
+            model.RebuildMotionRoutines();
+            return model;
+        }
+
+        /// <summary>Back on 0 while its sink still plays, with nothing to play for 0: the body returns to the stance, not the sink's end.</summary>
+        [Fact]
+        public void BackToZeroWhileSinkingWithNoInit_ReturnsToTheStance()
+        {
+            var worm = WormWithoutInit();
+            var state = new EntityAnimationState();
+            Run(state, worm, 0, 10);
+            Run(state, worm, 1, 20);
+            Assert.Equal("ini1", state.ActiveRoutine?.Name);
+
+            Run(state, worm, 0, 200);
+            Assert.Null(state.ActiveRoutine);
+            Assert.Same(worm.Animations["idl"], state.CurrentClip);
+            Assert.True(state.LoopsCurrentClip);
+        }
+
+        /// <summary>
+        /// A casket's shape (#582): state-driven (<c>ids0</c>), <c>mse1</c> links its opening routine <c>sp00</c> (op 0x57),
+        /// which plays <c>op0</c>; it rests closed on <c>idl0</c> and open on <c>1dl0</c>.
+        /// </summary>
+        private static EntityModel Casket()
+        {
+            var model = new EntityModel { Name = "Casket" };
+            foreach (var name in new[] { "idl0", "1dl0" }) model.Animations[name] = Clip(name, 1f);
+            model.Animations["op0"] = Clip("op0", 1.56f);
+            model.RawMotionRoutines["ids0"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(2, MotionRoutineBuilder.Link(0x03, "kill", 0)), "ids0")!;
+            model.RawMotionRoutines["ids1"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(2, MotionRoutineBuilder.Link(0x03, "kill", 0)), "ids1")!;
+            model.RawMotionRoutines["mse1"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(8, MotionRoutineBuilder.Link(0x57, "sp00", 6)), "mse1")!;
+            model.RawMotionRoutines["sp00"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(120, MotionRoutineBuilder.PlayClip("op0?", 0, 93, 0, 0, 1)), "sp00")!;
+            model.RebuildMotionRoutines();
+            return model;
+        }
+
+        /// <summary>A state-driven model opens through its transition routine, as a routine (#710, #707: its sound comes with it).</summary>
+        [Fact]
+        public void StateDriven_OpensThroughItsTransitionRoutine_ThenRestsOpen()
+        {
+            var casket = Casket();
+            Assert.True(NpcStanceResolver.IsStateDriven(casket));
+            var state = new EntityAnimationState();
+            Run(state, casket, 4, 5);
+            Assert.Same(casket.Animations["idl0"], state.CurrentClip);
+
+            Run(state, casket, 1, 1);
+            Assert.Equal("sp00", state.ActiveRoutine?.Name);
+            Assert.False(state.IsPlayingTransition);
+
+            Run(state, casket, 1, 200);
+            Assert.Null(state.ActiveRoutine);
+            Assert.Equal(1, state.CurrentStance);
+            Assert.Same(casket.Animations["1dl0"], state.CurrentClip);
+        }
+
+        /// <summary>Set without its transition (5: an open casket coming into range), it rests open at once.</summary>
+        [Fact]
+        public void StateDriven_SetWithoutTransition_RestsOpenWithoutTheRoutine()
+        {
+            var casket = Casket();
+            var state = new EntityAnimationState();
+            Run(state, casket, 4, 5);
+
+            Run(state, casket, 5, 1);
+            Assert.Null(state.ActiveRoutine);
+            Run(state, casket, 5, 30);
+            Assert.Same(casket.Animations["1dl0"], state.CurrentClip);
+        }
+
         /// <summary>The worm models' routines in the retail data. Skipped without the game install.</summary>
         [Theory]
         [InlineData(424u)]
