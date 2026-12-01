@@ -203,6 +203,41 @@ namespace Gordian.Core.Tests.Animation
             Assert.Equal("init", state.ActiveRoutine?.Name);
         }
 
+        /// <summary>
+        /// With the guard pose, the spawn bit alone changes the stance the Uragnite rule reads (5 is stance 1, 1 is 0): first
+        /// seen on 5 and then sent 1, or seen up and then sent 5, the worm stays under (#710 round 4: it played its sink or
+        /// rise clip as a stance transition and stood up).
+        /// </summary>
+        [Theory]
+        [InlineData((byte)5, (byte)1)]
+        [InlineData((byte)0, (byte)5)]
+        public void Worm_WithAGuardPose_SpawnBitChange_StaysUnder(byte first, byte then)
+        {
+            var worm = Worm();
+            worm.Animations["gud0"] = Clip("gud0", 0.03f);
+            var state = new EntityAnimationState();
+            Run(state, worm, first, 5);
+
+            Run(state, worm, then, 60);
+            Assert.False(state.IsPlayingTransition);
+            Assert.Null(state.ActiveRoutine);
+            Assert.Same(worm.Animations["sp1"], state.CurrentClip);
+            Assert.False(state.LoopsCurrentClip);
+        }
+
+        /// <summary>A worm with no <c>init</c> resting under returns to its stance on 0.</summary>
+        [Fact]
+        public void BurrowedWormWithNoInit_BackToZero_ReturnsToTheStance()
+        {
+            var worm = WormWithoutInit();
+            var state = Burrowed(worm);
+            Assert.Same(worm.Animations["sp1"], state.CurrentClip);
+
+            Run(state, worm, 0, 30);
+            Assert.Same(worm.Animations["idl"], state.CurrentClip);
+            Assert.True(state.LoopsCurrentClip);
+        }
+
         [Fact]
         public void Worm_StateWithoutTransition_GoesUnderWithoutSinking()
         {
@@ -379,6 +414,13 @@ namespace Gordian.Core.Tests.Animation
             Run(state, worm, 1, 200);
             Assert.Null(state.ActiveRoutine);
             Assert.StartsWith("sp1", state.CurrentClip!.Name);
+
+            // First seen on 5: under, though its guard pose gud0 makes the Uragnite rule read 5 as a stance (round 3).
+            var fresh = new EntityAnimationState();
+            Run(fresh, worm, 5, 5);
+            Assert.StartsWith("sp1", fresh.CurrentClip!.Name);
+            Run(fresh, worm, 1, 60);
+            Assert.StartsWith("sp1", fresh.CurrentClip!.Name);
         }
     }
 }

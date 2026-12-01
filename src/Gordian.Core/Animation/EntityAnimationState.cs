@@ -633,6 +633,13 @@ namespace Gordian.Core.Animation
                     RestOnStateRoutineEnd(model, under);
                 }
             }
+            else if (stanceChanged && !categoryChanged && _statePhase == StateRoutinePhase.Resting && RestingStateRoutine(model, subAnimation) != null)
+            {
+                // Still under the ground: the spawn bit alone changes the stance the Uragnite rule reads off the worms' guard
+                // pose gud0 (5 is stance 1, 1 is 0), which played the sink or rise clip as a transition and stood the worm up
+                // (#710 round 4).
+                CurrentStance = targetStance;
+            }
             else if (categoryChanged || stanceChanged)
             {
                 byte fromStance = CurrentStance;
@@ -1740,13 +1747,14 @@ namespace Gordian.Core.Animation
                 return;
             }
 
+            int state = subAnimation & 0x03;
+            if (!shownAgain && (previousSub & 0x03) == state) return;
             var restingEntry = RestingStateRoutine(model, subAnimation);
             if (shownAgain && restingEntry != null)
             {
                 TryComeUp(model, now);
                 return;
             }
-            int state = subAnimation & 0x03;
             if ((previousSub & 0x03) == state) return;
 
             bool resurfaced = _resurfaced;

@@ -481,7 +481,7 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// The engaged target died: end the engagement and drop it as the target. A selected target that died is dropped too
         /// (#327). A selected or engaged target the server no longer lets be targeted (TargetOff, HideFlag, SleepFlag,
-        /// auto-target only; #334) is let go as retail does (#710, <see cref="LetGoOfUntargetableTarget"/>). One taking part
+        /// auto-target only; #334) is let go as retail does for TargetOff (#710, <see cref="LetGoOfUntargetableTarget"/>). One taking part
         /// in the running event is kept.
         /// </summary>
         private void OnEntityUpdated(WorldEntity entity)
@@ -501,6 +501,8 @@ namespace Gordian.Engine.Actions
             }
             else if (entity.IsTargetOff || entity.IsHidden || entity.IsSleeping || entity.IsAutoTargetOnly)
             {
+                // WorldEntity.IsServerTargetable's flags without InvisFlag: a party member under the Invisible spell can
+                // still be targeted (for a cure), so it is not let go.
                 LetGoOfUntargetableTarget(entity, engagedOnIt);
             }
         }
@@ -510,6 +512,8 @@ namespace Gordian.Engine.Actions
         /// on LandSandBoat (West Ronfaure, 2026-12-01, Ashita's packet log): 0.37 s after the TargetOff update of a worm it was
         /// engaged on from range, the client sent C2S 0x01A attack-off (action 4) naming itself, sheathed and dropped the
         /// target; it sent the same attack-off for a worm it only had selected. The server answered with an empty S2C 0x058.
+        /// Only TargetOff was captured; that HideFlag, SleepFlag and auto-target only do the same is an *Inference* from
+        /// their taking the entity out of targeting too (#334).
         /// Without it the client stayed engaged on a target the server never fought, and every new target became a target
         /// switch the server ignored. While fighting another monster only the selection is dropped: an attack-off would end
         /// that fight too (no retail capture of this case).
