@@ -215,6 +215,27 @@ namespace Gordian.Engine.Tests.World.Collision
         }
 
         [Fact]
+        public void Bump_InvisibleCharacterInTheEventBlocks()
+        {
+            // #715: the renderer draws an invisible character that takes part in the running event, so it stops the player.
+            var (world, self, _) = Pair(new WorldEntity(100, 100, EntityType.Npc) { IsInvisible = true, IsInEvent = true });
+            Assert.False(new EntityBumpCollision().TryMove(world, self, new Vector3(0.2f, 0, 0), new Vector3(0.45f, 0, 0), Tick));
+        }
+
+        [Fact]
+        public void Bump_EventPlacedCharacterBlocksWhereItIsDrawn()
+        {
+            // #715: an event pose moves where the character is drawn, and the bump with it; its server position no longer blocks.
+            var placed = new WorldEntity(100, 100, EntityType.Npc) { IsInEvent = true };
+            var (world, self, _) = Pair(placed, x: 6.0f);
+            placed.EventPose = new EventPose(new Vector3(1.0f, 0, 0), 0.0f, 0.0f);
+            Assert.False(new EntityBumpCollision().TryMove(world, self, new Vector3(0.2f, 0, 0), new Vector3(0.45f, 0, 0), Tick));
+
+            placed.EventPose = new EventPose(new Vector3(-6.0f, 0, 0), 0.0f, 0.0f);
+            Assert.True(new EntityBumpCollision().TryMove(world, self, new Vector3(5.2f, 0, 0), new Vector3(5.45f, 0, 0), Tick));
+        }
+
+        [Fact]
         public void Locomotion_LiftedPlayerHoldsHeightThenWalksOntoALedge()
         {
             // A 2-yalm ledge at x >= 5 (internal -Y up): too high to step onto from the floor.

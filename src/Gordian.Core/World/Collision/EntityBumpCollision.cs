@@ -12,9 +12,9 @@ namespace Gordian.Core.World.Collision
     /// or monster stops the player, but pressing on for a moment passes through it. Once passed through, another player
     /// never blocks again until it drops out of render distance or the player changes zone, so a crowd of players (auction
     /// house, zone line) never traps the player twice; NPCs and monsters block every time. Something the player already
-    /// overlaps never blocks, so it can always walk out. Characters that are not drawn (hidden by the server or by a running
-    /// event), invisible and server-flagged non-blocking entities are skipped, as the client skips them in its actor contact
-    /// check, and so are untargetable ones (the server's TargetOff
+    /// overlaps never blocks, so it can always walk out. Characters that are not drawn (hidden or made invisible by the
+    /// server, or hidden by a running event) and server-flagged non-blocking entities are skipped, as the client skips them
+    /// in its actor contact check, and so are untargetable ones (the server's TargetOff
     /// flag): scenery the server spawns as NPCs, such as the campfires and fences of Yahse Hunting Grounds' camps (#425).
     /// <para>
     /// The stop distance is the sum of the two characters' radii, and a radius is <see cref="BodyReachShare"/> times the
@@ -154,7 +154,7 @@ namespace Gordian.Core.World.Collision
                 var (theirs, theirSource) = Measure(blocker);
                 var (own, ownSource) = Measure(self);
                 GordianLog.Debug(LogCategories.Collision,
-                    $"Bump: stopped by 0x{blocker.ServerId:X8} at {DistanceXZ(from, blocker.Position):F3} (its radius {theirs:F3} by {theirSource}, own {own:F3} by {ownSource}).");
+                    $"Bump: stopped by 0x{blocker.ServerId:X8} at {DistanceXZ(from, DrawnPosition(blocker)):F3} (its radius {theirs:F3} by {theirSource}, own {own:F3} by {ownSource}).");
             }
             _pressSeconds += deltaSeconds;
             _sincePress = 0.0f;
@@ -205,7 +205,7 @@ namespace Gordian.Core.World.Collision
             foreach (var other in world.GetEntitiesInRadius(to, SearchRadius))
             {
                 if (!Blocks(other, self) || _passedThrough.ContainsKey(other.ServerId)) continue;
-                var position = other.Position;
+                var position = DrawnPosition(other);
                 if (MathF.Abs(position.Y - from.Y) > MaxHeightDifference) continue;
 
                 float contact = ownRadius + RadiusOf(other);
@@ -227,14 +227,14 @@ namespace Gordian.Core.World.Collision
         /// which LandSandBoat spawns as nameless NPCs with <c>entityFlags</c> 0x81B (<c>untargetable</c> 0x800), while every
         /// character that stopped the player in Collision_Bump.mp4 (Nunana, Castoff Point, Pollinating Swarm, a PC) is
         /// targetable. Those props do not carry the documented non-blocking bit (Flags3 bit 28; their name byte is 0x68,
-        /// bits 27, 29 and 30). Only a drawn character blocks (<see cref="WorldEntity.IsDrawn"/>, #715): one a running event
-        /// hides never does, and one the server hides but the event shows does. *Inference*: the client's contact check is
-        /// not documented beyond the non-blocking bit.
+        /// bits 27, 29 and 30). Only a character the renderer draws blocks (<see cref="WorldEntity.IsDrawnToOthers"/>, #715):
+        /// one a running event hides never does, and one the server hides or makes invisible but the event shows does.
+        /// *Inference*: the client's contact check is not documented beyond the non-blocking bit.
         /// </summary>
         private static bool Blocks(WorldEntity other, WorldEntity self)
         {
             if (ReferenceEquals(other, self) || other.ServerId == self.ServerId) return false;
-            if (!other.IsSpawned || !other.IsDrawn || other.IsInvisible || other.IsNonBlocking || other.IsTargetOff) return false;
+            if (!other.IsSpawned || !other.IsDrawnToOthers || other.IsNonBlocking || other.IsTargetOff) return false;
             if (other.Type is not (EntityType.Player or EntityType.Npc or EntityType.Monster or EntityType.Pet or EntityType.Trust)) return false;
             return !(other.Type == EntityType.Monster && other.Hpp == 0); // defeated monsters
         }
@@ -246,6 +246,13 @@ namespace Gordian.Core.World.Collision
         /// bound model (#470). Either space works (world, or display with X and Y negated).
         /// </summary>
         public static bool IsWithinSearchRadius(Vector3 position, Vector3 player) => DistanceXZ(position, player) <= SearchRadius;
+
+        /// <summary>
+        /// Where the character is drawn, and so where it stops the player: the place a running event has put it
+        /// (<see cref="WorldEntity.EventPose"/>), else its server position (#715). The search still finds characters by
+        /// their server position, so one an event has placed more than <see cref="SearchRadius"/> from it is not found.
+        /// </summary>
+        private static Vector3 DrawnPosition(WorldEntity entity) => entity.EventPose?.Position ?? entity.Position;
 
         private static float DistanceXZ(Vector3 a, Vector3 b)
         {
