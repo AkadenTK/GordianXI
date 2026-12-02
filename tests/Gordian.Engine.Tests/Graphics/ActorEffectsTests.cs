@@ -102,9 +102,9 @@ namespace Gordian.Engine.Tests.Graphics
         }
 
         /// <summary>
-        /// A model DAT with two target-side generators drawing <c>umi1</c>: <c>idl0</c>, auto-running (idle, as model 1916's
-        /// <c>yr01</c>), and <c>act0</c>, which the routine <c>bind</c> starts; <c>act0</c> emits only with the camera
-        /// within 10 of it, and its particles spawn the child-only <c>kid1</c>, which names no attach.
+        /// A model DAT with two target-side generators drawing <c>umi1</c>, both started by the routine <c>bind</c>:
+        /// <c>idl0</c>, auto-running (idle, as model 1916's <c>yr01</c>, which its <c>eff0</c> also starts), and <c>act0</c>,
+        /// which emits only with the camera within 10 of it and whose particles spawn the child-only <c>kid1</c> (no attach).
         /// </summary>
         private static ActorEffectSet TargetSideModel()
         {
@@ -119,14 +119,14 @@ namespace Gordian.Engine.Tests.Graphics
                 ZoneWaterGeneratorTests.BuildChunk(DatSectionType.ParticleGenerator,
                     ZoneWaterGeneratorTests.BuildSyntheticWaterGeneratorPayload("kid1", "umi1", Vector3.Zero, Vector2.Zero, maxLifeSpan: 20), "kid1"),
                 ZoneWaterGeneratorTests.BuildChunk(DatSectionType.EffectRoutine,
-                    EffectRoutineBuilder.BuildRoutinePayload(40, ("act0", 0, 5)), "bind")))!;
+                    EffectRoutineBuilder.BuildRoutinePayload(40, ("act0", 0, 5), ("idl0", 0, 5)), "bind")))!;
             effects.Layers.Single(l => l.Name == "act0").Emitter!.Definition.MaxEmitDistance = 10f;
             return effects;
         }
 
         /// <summary>
-        /// #750: the generators a routine starts toward a target ride it; the idle ones and those a routine started without
-        /// a target stay on the actor.
+        /// #750: the generators a routine starts toward a target ride it; an idle one stays on the actor even when the
+        /// routine starts it too.
         /// </summary>
         [Fact]
         public void TargetOf_IsTheTargetOfTheRoutineThatStartedTheGenerator()

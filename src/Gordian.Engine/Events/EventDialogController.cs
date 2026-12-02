@@ -2089,7 +2089,6 @@ namespace Gordian.Engine.Events
             {
                 GordianLog.Info(LogCategories.Event, $"Event gesture {routine} on 0x{serverId:X8} ({entity.Name}) plays through its MotStopFlag (#583).");
             }
-            if (targetServerId == 0) targetServerId = serverId;
             entity.Animation.EnqueueAction(new ActionRequest
             {
                 ActorId = serverId,

@@ -127,16 +127,16 @@ namespace Gordian.Engine.Tests.Events
             Assert.Equal(("open", Player), (crystal.Animation.ActiveRequest?.Routine, crystal.Animation.ActiveRequest?.TargetId ?? 0));
         }
 
-        /// <summary>A routine with no target plays toward its own actor.</summary>
+        /// <summary>A routine with no target posts its effects with none, so its target-side generators stay on the actor.</summary>
         [Fact]
-        public void HostMotion_WithoutATarget_PlaysOnTheActor()
+        public void HostMotion_WithoutATarget_PostsNoTarget()
         {
             var (controller, parser, _) = Attached("bind");
 
             ((IEventVmHost)controller).PlayEntityMotion(Crystal, EventMotionSource.Own, 0, "bind", 0);
 
             var effect = Assert.Single(Taken(parser.World));
-            Assert.Equal((Crystal, Crystal), (effect.ActorServerId, effect.TargetServerId));
+            Assert.Equal((Crystal, 0u), (effect.ActorServerId, effect.TargetServerId));
         }
 
         /// <summary>A gesture from an event motion bank (0x5B) plays the bank's routine and posts none of the model's effects.</summary>

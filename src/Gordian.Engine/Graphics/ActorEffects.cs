@@ -125,8 +125,9 @@ namespace Gordian.Engine.Graphics
         /// target-side generator (<see cref="ActionEffectPlayer.IsTargetSide"/>, by its placement, <see cref="PlacementOf"/>)
         /// that the last routine to start it played toward a target. The Home Point's <c>bind</c>, played toward the player
         /// who sets it (#750), starts <c>pou1</c> on the crystal and <c>tub0</c> / <c>pou0</c> / <c>sil2</c>
-        /// (<c>TargetActor</c>) on the player. Generators no routine started (the idle ones, which 32 models have on the
-        /// target side, e.g. model 1916's <c>yr01</c>) and those started without a target stay on the actor. A generator
+        /// (<c>TargetActor</c>) on the player. The idle ones (auto-running from spawn, which 32 models have on the target
+        /// side, e.g. model 1916's <c>yr01</c>, also started by its <c>eff0</c>) and those started without a target stay on
+        /// the actor. A generator
         /// started again toward another actor (or none) takes its live particles there too: one emitter holds them all.
         /// </summary>
         public uint TargetOf(ZoneEmitterTemplate template) => _targetOf.TryGetValue(PlacingTemplate(template), out uint target) ? target : 0;
@@ -185,7 +186,10 @@ namespace Gordian.Engine.Graphics
                 if (!_byTemplate.TryGetValue(spawn.Template, out var emitter)) continue;
                 if (endingOnly && (emitter.StartsOnTrigger || emitter.LivesForever)) continue;
                 emitter.Trigger(delayFrames + spawn.StartFrame, spawn.Duration);
-                if (targetId != 0 && ActionEffectPlayer.IsTargetSide(PlacementOf(spawn.Template))) _targetOf[spawn.Template] = targetId;
+                // An idle generator (auto-running from spawn) stays on the actor whatever starts it: models 1916-1919's eff0
+                // starts their idle target-side yr01 / gl01 / sen8.
+                bool idle = spawn.Template.Definition.AutoRun && !emitter.StartsOnTrigger;
+                if (targetId != 0 && !idle && ActionEffectPlayer.IsTargetSide(PlacementOf(spawn.Template))) _targetOf[spawn.Template] = targetId;
                 else _targetOf.Remove(spawn.Template);
             }
         }
