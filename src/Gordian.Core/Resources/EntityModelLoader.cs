@@ -749,7 +749,7 @@ namespace Gordian.Core.Resources
         /// </summary>
         internal static float[]? ReadSizeScales(ReadOnlySpan<byte> dat)
         {
-            int offset = InfoOffset(dat);
+            int offset = InfoOffset(dat, "info", 14);
             if (offset < 0) return null;
             var scales = new float[4];
             for (int i = 0; i < 4; i++)
@@ -769,17 +769,20 @@ namespace Gordian.Core.Resources
         /// </summary>
         internal static byte ReadMountSizeClass(ReadOnlySpan<byte> dat)
         {
-            int offset = InfoOffset(dat);
+            int offset = InfoOffset(dat, "info", 14);
             return offset >= 0 && dat[offset + 13] == 1 ? (byte)1 : (byte)0;
         }
 
-        /// <summary>Where the data of the DAT's first <c>info</c> section with bytes 10-13 starts; -1 without one.</summary>
-        private static int InfoOffset(ReadOnlySpan<byte> dat)
+        /// <summary>
+        /// Where the data of the DAT's first Info section (0x45) named <paramref name="id"/> with at least
+        /// <paramref name="minBytes"/> bytes starts (<c>info</c>, a mount's <c>moun</c>); -1 without one.
+        /// </summary>
+        internal static int InfoOffset(ReadOnlySpan<byte> dat, string id, int minBytes)
         {
             foreach (var head in DatSectionWalker.ReadHeaders(dat))
             {
-                if (head.TypeCode == DatSectionType.Info && head.DatId.StartsWith("info", StringComparison.Ordinal)
-                    && head.DataSizeBytes >= 14 && head.DataOffset + 14 <= dat.Length) return head.DataOffset;
+                if (head.TypeCode == DatSectionType.Info && head.DatId.StartsWith(id, StringComparison.Ordinal)
+                    && head.DataSizeBytes >= minBytes && head.DataOffset + minBytes <= dat.Length) return head.DataOffset;
             }
             return -1;
         }

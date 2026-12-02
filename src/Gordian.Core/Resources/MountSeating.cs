@@ -81,16 +81,12 @@ namespace Gordian.Core.Resources
         /// <summary>Reads a mount model's ride data; null when it has no <c>moun</c> section (the chocobo race has none).</summary>
         public static RideData? Read(ReadOnlySpan<byte> dat)
         {
-            foreach (var header in DatSectionWalker.ReadHeaders(dat))
-            {
-                if (header.TypeCode != DatSectionType.Info || !header.DatId.StartsWith("moun", StringComparison.Ordinal)
-                    || header.DataSizeBytes < 16 || header.DataOffset + 16 > dat.Length) continue;
-                var body = dat.Slice(header.DataOffset, 16);
-                var yaws = new sbyte[8];
-                for (int i = 0; i < 8; i++) yaws[i] = (sbyte)body[i];
-                return new RideData(body.Slice(8, 8).ToArray(), yaws);
-            }
-            return null;
+            int offset = EntityModelLoader.InfoOffset(dat, "moun", 16);
+            if (offset < 0) return null;
+            var body = dat.Slice(offset, 16);
+            var yaws = new sbyte[8];
+            for (int i = 0; i < 8; i++) yaws[i] = (sbyte)body[i];
+            return new RideData(body.Slice(8, 8).ToArray(), yaws);
         }
 
         /// <summary>The race's mount rider pack: its motions and first waist part (<c>ROM/351/61</c> and <c>62</c> for Hume male).</summary>
