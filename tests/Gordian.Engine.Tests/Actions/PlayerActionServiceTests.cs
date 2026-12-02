@@ -240,14 +240,13 @@ namespace Gordian.Engine.Tests.Actions
 
         /// <summary>
         /// #739: retail refuses an attack on another player, itself, an NPC and its own Trust with "Cannot attack target." and
-        /// sends no 0x01A (LandSandBoat, Ashita packet log, 2026-12-02); doors and pets are refused the same way.
+        /// sends no 0x01A (LandSandBoat, Ashita packet log, 2026-12-02); doors are refused the same way.
         /// </summary>
         [Theory]
         [InlineData(EntityType.Player)]
         [InlineData(EntityType.Npc)]
         [InlineData(EntityType.Trust)]
         [InlineData(EntityType.Door)]
-        [InlineData(EntityType.Pet)]
         public async Task ExecuteCommand_Attack_OnAnythingButAMonster_IsRefusedWithoutAPacket(EntityType type)
         {
             _world.UpsertEntity(new WorldEntity(0x01A00700, 1792, type) { Name = "Somebody", Hpp = 100 });
@@ -258,6 +257,40 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal(PlayerActionService.CannotAttackTarget, res.Message);
             Assert.Empty(_sentChunks);
             Assert.False(_combatState.IsEngaged);
+        }
+
+        /// <summary>
+        /// #739 review: a pet entity (S2C 0x00E SubKind 6) goes to the server, since Mamool Ja, Lamia and Troll monsters arrive
+        /// that way as well as automatons.
+        /// </summary>
+        [Fact]
+        public async Task ExecuteCommand_Attack_OnAPetEntityThatIsNotYours_SendsAttack()
+        {
+            _world.UpsertEntity(new WorldEntity(0x01A00700, 1792, EntityType.Pet) { Name = "Mamool_Ja_Hunter", Hpp = 100 });
+
+            var res = await _actionService.ExecuteCommandAsync("/attack Mamool_Ja_Hunter");
+
+            Assert.True(res.Success);
+            Assert.Equal((ushort)CliActionId.Attack, ActionIdOf(Assert.Single(_sentChunks)));
+        }
+
+        /// <summary>
+        /// #739 review: the server's 0x058 moves a switch even within 5 s of an <c>/assist</c> it never answered, which would
+        /// otherwise take that 0x058 for the assist's answer and only move the cursor.
+        /// </summary>
+        [Fact]
+        public async Task ExecuteCommand_Attack_SwitchAfterAnUnansweredAssist_StillMovesTheEngagement()
+        {
+            _world.UpsertEntity(new WorldEntity(0x02020203, 26, EntityType.Monster) { Name = "Wild_Rabbit", Hpp = 100 });
+            await _actionService.ExecuteCommandAsync("/attack Forest_Hare");
+            SendServerStatus(1);
+            await _actionService.ExecuteCommandAsync("/assist TestPlayer");
+
+            await _actionService.ExecuteCommandAsync("/attack Wild_Rabbit");
+            Assert.Equal((ushort)CliActionId.ChangeTarget, ActionIdOf(_sentChunks[^1]));
+            _combatState.ApplyAssistTarget(0x02020203);
+
+            Assert.Equal(0x02020203u, _combatState.TargetServerId);
         }
 
         [Fact]
