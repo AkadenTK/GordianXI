@@ -92,7 +92,7 @@ namespace Gordian.Engine.Tests.Graphics
             Assert.True(Vector3.Distance(new Vector3(-1f, 0f, 0f), down.LevelRight) < 1e-5f);
         }
 
-        /// <summary>A set view's lens is held to 1 degree at the narrowest (it was 0.1 radian, 5.7 degrees).</summary>
+        /// <summary>A set view's lens is held to 1 degree at the narrowest.</summary>
         [Theory]
         [InlineData(0.001f, ViewportCamera.MinViewFieldOfView)]
         [InlineData(0.05f, 0.05f)]
@@ -101,6 +101,25 @@ namespace Gordian.Engine.Tests.Graphics
             var camera = new ViewportCamera();
             camera.SetEventView(Vector3.Zero, new Vector3(0f, 0f, 10f), requested, 0f, Width / Height);
             Assert.Equal(drawn, camera.ViewFieldOfView, 6);
+        }
+
+        /// <summary>
+        /// The Mog House layout's view (<see cref="ViewportCamera.SetLookAt"/> with its own up) reports the roll of that up
+        /// and the camera's own lens, and its basis stays finite looking straight down.
+        /// </summary>
+        [Fact]
+        public void SetLookAt_ReportsItsUpsRoll_AndTheCamerasLens()
+        {
+            var camera = new ViewportCamera();
+            camera.SetLookAt(new Vector3(0f, 10f, 0f), Vector3.Zero, Vector3.UnitZ); // straight down, north up
+            Assert.Equal(0f, camera.ViewRoll, 5);
+            Assert.Equal(camera.FieldOfView, camera.ViewFieldOfView);
+            Assert.True(float.IsFinite(camera.Right.X) && float.IsFinite(camera.Up.Z));
+
+            // Looking north with the up turned toward west (display +X): the picture turns clockwise, a positive roll.
+            var tilted = Vector3.Normalize(new Vector3(0.5f, 1f, 0f));
+            camera.SetLookAt(Vector3.Zero, new Vector3(0f, 0f, 10f), tilted);
+            Assert.Equal(MathF.Atan2(0.5f, 1f), camera.ViewRoll, 4);
         }
 
         [Fact]

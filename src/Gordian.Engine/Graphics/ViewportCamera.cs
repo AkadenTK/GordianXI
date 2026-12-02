@@ -133,7 +133,7 @@ namespace Gordian.Engine.Graphics
             get
             {
                 var dir = _target - _position;
-                return dir.LengthSquared() > 0.0001f ? Vector3.Normalize(dir) : -Vector3.UnitZ;
+                return dir.LengthSquared() >= MinViewDistance * MinViewDistance ? Vector3.Normalize(dir) : -Vector3.UnitZ;
             }
         }
 
@@ -152,8 +152,11 @@ namespace Gordian.Engine.Graphics
         /// </summary>
         public Vector3 LevelRight => Vector3.Normalize(Vector3.Cross(Forward, LevelUp(Forward)));
 
-        /// <summary>The shortest eye to look-at distance a set view draws (yalms); a closer one has no direction and is ignored.</summary>
-        public const float MinViewDistance = 1e-4f;
+        /// <summary>
+        /// The shortest eye to look-at distance with a direction (yalms): <see cref="Forward"/> has none closer, a set view
+        /// that close is ignored and <c>/campose look</c> refuses it.
+        /// </summary>
+        public const float MinViewDistance = 0.01f;
 
         public ViewportCamera()
         {
