@@ -2,7 +2,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using Gordian.Core.Resources.Containers;
 using Gordian.Core.Resources.Models;
 using Gordian.Core.Resources.Tables;
 
