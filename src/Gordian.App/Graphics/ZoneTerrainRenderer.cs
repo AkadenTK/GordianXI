@@ -3227,7 +3227,7 @@ namespace Gordian.App.Graphics
                         _effectTargetFrames[targetId] = new ZoneParticleFrame(Vector3.Transform(camera.Position, worldToTarget), dayFraction, daylight,
                             Vector3.Normalize(Vector3.TransformNormal(camera.Forward, worldToTarget)), dayOfWeek, moonPhase);
                     }
-                    instance.Update(frames, frame, _effectTargetFrames);
+                    instance.Update(frames, frame, _effectTargetFrames.Count > 0 ? _effectTargetFrames : null);
                 }
             }
 

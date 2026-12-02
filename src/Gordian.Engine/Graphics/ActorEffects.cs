@@ -192,16 +192,11 @@ namespace Gordian.Engine.Graphics
 
         /// <summary>
         /// Advances every emitter by <paramref name="frames"/> 60 Hz effect frames. <paramref name="frame"/> carries the
-        /// camera in the actor's model space.
+        /// camera in the actor's model space; the generators that ride another actor (<see cref="TargetOf"/>) advance in
+        /// its model space, from <paramref name="targetFrames"/> by server id, or in the actor's when it has none there
+        /// (the target is not drawn).
         /// </summary>
-        public void Update(float frames, in ZoneParticleFrame frame) => Update(frames, frame, null);
-
-        /// <summary>
-        /// As <see cref="Update(float, in ZoneParticleFrame)"/>, with the generators that ride another actor
-        /// (<see cref="TargetOf"/>) advanced in its model space, from <paramref name="targetFrames"/> by server id; one
-        /// whose target has no frame there (not drawn) stays in the actor's.
-        /// </summary>
-        public void Update(float frames, in ZoneParticleFrame frame, IReadOnlyDictionary<uint, ZoneParticleFrame>? targetFrames)
+        public void Update(float frames, in ZoneParticleFrame frame, IReadOnlyDictionary<uint, ZoneParticleFrame>? targetFrames = null)
         {
             foreach (var loop in _loops)
             {
@@ -226,8 +221,9 @@ namespace Gordian.Engine.Graphics
         /// attach types, the target reference (bits 10-15) for target-side ones, on the actor they ride
         /// (<see cref="TargetOf"/>). A target-side generator whose target reference is 0 takes its source reference
         /// (PROVISIONAL, #750): the Home Point's <c>pou0</c> (<c>TargetActor</c>, bits 4-9 = 21, bits 10-15 = 0) glows at
-        /// the player's chest in retail, not at the feet, and Protectra's crystal (file 2927) forms around the body centre. Evidence and counts: docs/rendering/particles.md (*A target-side
-        /// generator with no target reference*). <b>Beyond xi-model-viewer.</b>
+        /// the player's chest in retail, not at the feet, and Protectra's crystal (file 2927) forms around the body centre.
+        /// Evidence and counts: docs/rendering/particles.md (*A target-side generator with no target reference*).
+        /// <b>Beyond xi-model-viewer.</b>
         /// </summary>
         public static int GetJointReference(ParticleGeneratorDefinition generator) => generator.AttachType switch
         {
