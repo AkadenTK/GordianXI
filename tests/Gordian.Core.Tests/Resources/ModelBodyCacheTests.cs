@@ -36,16 +36,16 @@ namespace Gordian.Core.Tests.Resources
         }
 
         [Fact]
-        public void RaceModel_HasItsRacesReach_AndNoScales()
+        public void RaceModel_HasItsRacesReach_AndItsRacesScales()
         {
-            var dats = new TestModelDats().Race(CharacterRace.TaruFemale, 0.3f);
+            var dats = new TestModelDats().Race(CharacterRace.TaruFemale, 0.3f, EntityModelTestData.TarutaruScales);
             var taru = new WorldEntity(5, 5, EntityType.Npc) { Appearance = { GrapIdTable = EntityModelTestData.Look(CharacterRace.TaruFemale) } };
             dats.ReadBodiesOf(taru);
 
             Assert.True(dats.Bodies.TryGet(taru, out var body));
             Assert.Equal(0.3f, body.Reach!.Value, 3);
             Assert.True(body.IsCharacter);
-            Assert.Null(body.SizeScales);
+            Assert.Equal(new[] { 0.82f, 0.87f, 0.92f, 1f }, body.SizeScales);
         }
 
         [Fact]
