@@ -68,7 +68,7 @@ namespace Gordian.Core.Tests.Resources
         [InlineData(CharacterRace.Galka, 92, 96, 100)]
         public void RaceDats_CarryTheirRacesSizes(CharacterRace race, int small, int medium, int large)
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var scales = EntityModelLoader.ReadSizeScales(rm.LoadDatBytes(CharacterEquipmentResolver.GetBaseSkeletonPath(race))!)!;
