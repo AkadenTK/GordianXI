@@ -1137,6 +1137,7 @@ namespace Gordian.App.Graphics
                 }
                 UpdateSwapchainSync(mode);
                 RecordPerformanceFrame(frameStart, mode);
+                ApplyRenderScale();
 
                 // The character lobby takes the viewport while it is open (#32): its screens and the preview model.
                 if (Lobby is { } lobby)
@@ -1212,6 +1213,8 @@ namespace Gordian.App.Graphics
                         // The gear part memory limit from Settings (#573) applies at that sweep.
                         if (ResourceManager is { } partBudgetResources) partBudgetResources.EntityPartBudgetBytes = (long)ViewportRenderSettings.EntityPartBudgetMb << 20;
                         _renderer.SharedResources.SweepEntityModels(ResourceManager, LiveEntities);
+                        // Texture sampling from Settings and the main viewport's render scale (#743): rebinds only on a change.
+                        _renderer.SharedResources.ApplyTextureSampling(ViewportRenderSettings.TextureSampling);
                         _renderer.World = _activeSession?.World ?? WorldState;
                         _renderer.EventPresentation = _activeSession?.Events.Presentation;
                         _renderer.LocalPlayerRidingPlatformId = _activeSession?.Locomotion?.RidingPlatformId ?? string.Empty;
@@ -1354,7 +1357,7 @@ namespace Gordian.App.Graphics
                                 _deviceManager.CurrentWidth,
                                 _deviceManager.CurrentHeight,
                                 _presentationHeld ? HeldPoseEntities(drawnWorld, localPlayerServerId)
-                                    : (_activeSession?.World ?? drawnWorld)?.EventZoneId is > 0 ? SceneZoneEntities(drawnWorld) : drawnWorld?.Entities,
+                                    : (_activeSession?.World ?? drawnWorld)?.EventZoneId is > 0 ? SceneZoneEntities(drawnWorld) : FrameEntities(drawnWorld),
                                 ResourceManager,
                                 localPlayerServerId,
                                 isLocalPlayerEngaged,
@@ -1797,6 +1800,31 @@ namespace Gordian.App.Graphics
         /// </summary>
         public bool IsThumbnail { get; set; }
 
+        private volatile bool _isMainViewport = true;
+
+        /// <summary>
+        /// Whether this is the main viewport window (#410): only it draws at the render scale from Settings; pop-out windows
+        /// and PiP thumbnails draw at Native. Set by <c>ViewportWindow</c> from its view model.
+        /// </summary>
+        public bool IsMainViewport
+        {
+            get => _isMainViewport;
+            set => _isMainViewport = value;
+        }
+
+        /// <summary>
+        /// Gives the renderer this frame's render scale (#410), read from Settings each frame so a change applies on the next
+        /// frame, and reports the main viewport's window and scene sizes (from the last frame) for Settings' readout.
+        /// </summary>
+        private void ApplyRenderScale()
+        {
+            if (_renderer is not { } renderer) return;
+            bool main = IsMainViewport && !IsThumbnail;
+            renderer.RenderScale = main ? ViewportRenderSettings.EffectiveRenderScale : 1.0f;
+            if (main && renderer.LastRenderSize.Width != 0)
+                ViewportRenderSettings.ReportMainRenderSize(_deviceManager.CurrentWidth, _deviceManager.CurrentHeight, renderer.LastRenderSize);
+        }
+
         /// <summary>
         /// How often this viewport draws (#301), set by its window from focus and window state
         /// (<see cref="ViewportRenderPolicy.Resolve"/>). A background window that other windows fully cover pauses too.
@@ -2123,6 +2151,16 @@ namespace Gordian.App.Graphics
         /// </summary>
         /// <summary>This frame's entities while an event shows another zone (render thread only).</summary>
         private readonly System.Collections.Generic.List<WorldEntity> _sceneZoneEntities = new();
+
+        /// <summary>The drawn world's entities, refilled each frame into one list (#724); null without a world.</summary>
+        private System.Collections.Generic.List<WorldEntity>? FrameEntities(WorldState? world)
+        {
+            if (world == null) return null;
+            world.GetAllEntities(_frameEntities);
+            return _frameEntities;
+        }
+
+        private readonly System.Collections.Generic.List<WorldEntity> _frameEntities = new();
 
         /// <summary>
         /// The entities drawn while an event shows another zone (0x34 / 0x35): only those the event has placed. Retail deletes

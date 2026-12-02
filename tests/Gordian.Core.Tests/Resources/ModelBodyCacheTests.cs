@@ -17,7 +17,7 @@ namespace Gordian.Core.Tests.Resources
     /// </summary>
     public class ModelBodyCacheTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         private static WorldEntity Monster(uint modelId) =>
             new WorldEntity(100, 100, EntityType.Monster) { Appearance = { ModelId = modelId } };
@@ -36,16 +36,16 @@ namespace Gordian.Core.Tests.Resources
         }
 
         [Fact]
-        public void RaceModel_HasItsRacesReach_AndNoScales()
+        public void RaceModel_HasItsRacesReach_AndItsRacesScales()
         {
-            var dats = new TestModelDats().Race(CharacterRace.TaruFemale, 0.3f);
+            var dats = new TestModelDats().Race(CharacterRace.TaruFemale, 0.3f, EntityModelTestData.TarutaruScales);
             var taru = new WorldEntity(5, 5, EntityType.Npc) { Appearance = { GrapIdTable = EntityModelTestData.Look(CharacterRace.TaruFemale) } };
             dats.ReadBodiesOf(taru);
 
             Assert.True(dats.Bodies.TryGet(taru, out var body));
             Assert.Equal(0.3f, body.Reach!.Value, 3);
             Assert.True(body.IsCharacter);
-            Assert.Null(body.SizeScales);
+            Assert.Equal(new[] { 0.82f, 0.87f, 0.92f, 1f }, body.SizeScales);
         }
 
         [Fact]
@@ -191,7 +191,7 @@ namespace Gordian.Core.Tests.Resources
         [InlineData(1977u)]
         public void RetailMonsters_ReadAsTheBuiltModel(uint modelId)
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             using var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var built = ModelBody.Of(EntityModelLoader.LoadMonsterModel(modelId, rm.LoadDatBytesByFileId)!);
@@ -208,7 +208,7 @@ namespace Gordian.Core.Tests.Resources
         [InlineData(CharacterRace.Galka, 0.8f)]
         public void RetailRaces_ReadTheMeasuredReach(CharacterRace race, float expected)
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             using var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             Assert.Equal(expected, EntityModelLoader.ReadRaceBody(race, rm.LoadDatBytes)!.Value.Reach!.Value, 3);

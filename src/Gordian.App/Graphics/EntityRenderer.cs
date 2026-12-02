@@ -169,6 +169,9 @@ namespace Gordian.App.Graphics
 
         private readonly Dictionary<uint, ActorAnchor> _actorAnchors = new();
 
+        /// <summary>The entities handed to <see cref="RenderEntities"/>, copied once per frame (render thread only, #724).</summary>
+        private readonly List<WorldEntity> _frameEntities = new();
+
         /// <summary>Where each event-posed entity is drawn (render thread only; see <see cref="EventPoseSmoother"/>).</summary>
         private readonly Dictionary<uint, EventPoseSmoother> _eventPoses = new();
 
@@ -278,7 +281,13 @@ namespace Gordian.App.Graphics
         private sealed class JointPaletteEntry
         {
             public ResourceSet Set { get; set; } = null!;
+
+            /// <summary>The arrays the character is posed into each frame (#724).</summary>
+            public AnimationPoseBuffers Poses { get; } = new();
         }
+
+        /// <summary>The palette factory, one delegate for every lookup (#724).</summary>
+        private static readonly Func<uint, JointPaletteEntry> NewJointPalette = static _ => new JointPaletteEntry();
 
         [StructLayout(LayoutKind.Sequential)]
         private struct SkinnedGpuVertex
@@ -550,12 +559,20 @@ namespace Gordian.App.Graphics
             var frustum = camera.Frustum;
             var outdoorLights = ActorLighting.From(environment);
 
+            // One copy into a reused list, then struct-enumerated loops: a foreach over the interface boxed an enumerator
+            // per loop per frame (#724).
+            var frameEntities = _frameEntities;
+            frameEntities.Clear();
+            if (entities is List<WorldEntity> entityList) frameEntities.AddRange(entityList);
+            else if (entities is IReadOnlyList<WorldEntity> indexed) { for (int i = 0; i < indexed.Count; i++) frameEntities.Add(indexed[i]); }
+            else frameEntities.AddRange(entities);
+
             _lookTargets.Clear();
             _lookTargetsByIndex.Clear();
-            foreach (var entity in entities)
+            foreach (var entity in frameEntities)
             {
                 if (entity.EventLook == null && entity.FaceTargetIndex == 0) continue;
-                foreach (var other in entities)
+                foreach (var other in frameEntities)
                 {
                     _lookTargets[other.ServerId] = other;
                     if (other.IsSpawned && other.TargetIndex != 0) _lookTargetsByIndex[other.TargetIndex] = other;
@@ -564,11 +581,11 @@ namespace Gordian.App.Graphics
             }
 
             _drawOrder.Clear();
-            foreach (var entity in entities)
+            foreach (var entity in frameEntities)
             {
                 if (!IsFaded(entity, localPlayerServerId, fadeIn, now)) _drawOrder.Add(entity);
             }
-            foreach (var entity in entities)
+            foreach (var entity in frameEntities)
             {
                 if (IsFaded(entity, localPlayerServerId, fadeIn, now)) _drawOrder.Add(entity);
             }
@@ -670,8 +687,6 @@ namespace Gordian.App.Graphics
                     ? entity.RenderHeadingRadians
                     : entity.HeadingRadians);
                 var headingRot = Matrix4x4.CreateRotationY(-headingRad - MathF.PI);
-                // A player's size (small / medium / large) scales the whole model (PlayerSizeScale; guessed values); mounted, the
-                // rider and its mount together (#87; retail-confirmed in round 7: a Large Elvaan's Fenrir is larger than a Small one's).
                 // The mount drawn this frame: the one ridden, or one leaving after a dismount (#437, MountTransitions).
                 var mountFrame = entity.Type == EntityType.Player
                     ? MountTransitions.Observe(entity, moving: entity.Animation.Current is not (AnimationCategory.Idle or AnimationCategory.Combat
@@ -679,7 +694,9 @@ namespace Gordian.App.Graphics
                         isLocalPlayer: entity.ServerId == localPlayerServerId)
                     : MountFrame.None;
                 bool mounted = mountFrame.Mount.IsMounted;
-                var sizeScale = Matrix4x4.CreateScale(EntityDrawScale.Of(entity));
+                // Until the model is known the character is drawn at an event's size or 1 (EntityDrawScale).
+                float anchorScale = EntityDrawScale.Of(entity);
+                var sizeScale = Matrix4x4.CreateScale(anchorScale);
 
                 // Actor effects follow the entity even while its body is off screen; the pose is the last one drawn.
                 _actorAnchors.TryGetValue(entity.ServerId, out var previousAnchor);
@@ -700,6 +717,18 @@ namespace Gordian.App.Graphics
                         modelsPending = true;
                         continue;
                     }
+                }
+                // The scale the character is drawn at (EntityDrawScale) scales the whole model, and the anchor its effects
+                // follow on screen or off: a running event's model size (0xB6 sub 0x0F, #704), else its model's info scale
+                // (EntityModel.SizeScaleFor): a fixed model's for its size class (#82 round 5: Fenrir at 0.75, Garuda at 0.9),
+                // a race model's for the player's build or an NPC's medium (#717: a medium Tarutaru at 0.87). Mounted, the
+                // rider and its mount together (#87; retail-confirmed in round 7: a Large Elvaan's Fenrir is larger than a
+                // Small one's).
+                float drawScale = EntityDrawScale.Of(entity, entityModel);
+                if (drawScale != anchorScale)
+                {
+                    sizeScale = Matrix4x4.CreateScale(drawScale);
+                    _actorAnchors[entity.ServerId] = _actorAnchors[entity.ServerId] with { ModelToWorld = EntityRotMatrix * sizeScale * headingRot * Matrix4x4.CreateTranslation(pos) };
                 }
                 // An entity drawn with a model for the first time fades in (#575), timed from its first frame on or off
                 // screen: turning to an entity that came into range behind the camera shows it as it is by now.
@@ -778,16 +807,6 @@ namespace Gordian.App.Graphics
                     eventAlpha = Math.Min(eventAlpha, (int)MathF.Ceiling(fadeInOpacity * WorldEntity.OpaqueEventAlpha));
                     faded = eventAlpha < WorldEntity.OpaqueEventAlpha;
                 }
-                // The scale the character is drawn at (EntityDrawScale): a running event's model size (0xB6 sub 0x0F, #704), a
-                // player's build (both already in sizeScale), or a fixed model's info scale for its size class (#82 round 5:
-                // Fenrir at 0.75, Garuda at 0.9; EntityModel.SizeScaleFor).
-                float drawScale = isFallback ? 1f : EntityDrawScale.Of(entity, entityModel);
-                if (entity.Type != EntityType.Player && drawScale != 1f)
-                {
-                    sizeScale = Matrix4x4.CreateScale(drawScale);
-                    _actorAnchors[entity.ServerId] = _actorAnchors[entity.ServerId] with { ModelToWorld = EntityRotMatrix * sizeScale * headingRot * Matrix4x4.CreateTranslation(pos) };
-                }
-
                 // A rider sits on its mount's seat (#87): the mount is posed first, scaled for the rider's race, and the rider
                 // follows its seat (round 2: the bob, idle included). A mount left from the last frame frees its palette.
                 bool isLocalEntity = entity.ServerId == localPlayerServerId;
@@ -888,10 +907,10 @@ namespace Gordian.App.Graphics
 
                     // Weapons sit in the hands while engaged; the draw and sheathe move them partway through.
                     bool weaponsInHands = entity.Animation.WeaponGripOverride ?? engaged;
-                    var palette = _jointPaletteByEntity.GetOrAdd(entity.ServerId, _ => new JointPaletteEntry());
+                    var palette = _jointPaletteByEntity.GetOrAdd(entity.ServerId, NewJointPalette);
                     var headTurn = HeadTurn(entity, eventPose?.Position ?? shownPosition, headingRad, deltaSeconds);
                     var face = Face(entity, skinnedModel, category, deltaSeconds);
-                    palette.Set = UpdateJointPalette(skinnedModel, entity.Animation, weaponsInHands ? skinnedModel.ParentOverrides : null, headTurn, face, out var pose);
+                    palette.Set = UpdateJointPalette(skinnedModel, entity.Animation, weaponsInHands ? skinnedModel.ParentOverrides : null, headTurn, face, palette.Poses, out var pose);
                     _actorAnchors[entity.ServerId] = _actorAnchors[entity.ServerId] with { Skeleton = skinnedModel.Skeleton, Pose = pose };
                     cl.SetGraphicsResourceSet(2, palette.Set);
                     paletteSet = palette.Set;
@@ -1210,10 +1229,16 @@ namespace Gordian.App.Graphics
         /// Poses a skeleton and writes its joint palette (vec4 uRot[N], uTrans[N], uScale[N]) to the frame's upload ring;
         /// returns the set to bind at slot 2.
         /// </summary>
-        private ResourceSet UpdateJointPalette(EntityModel model, EntityAnimationState animState, IReadOnlyDictionary<int, int>? parentOverrides, Vector2 headTurn, FaceMotion? face, out SkeletonPoseEvaluator.EvaluatedPose pose)
+        /// <remarks>
+        /// The pose is evaluated into <paramref name="poses"/>, the character's own buffers (#724), so it stays valid (and is
+        /// kept in <see cref="ActorAnchors"/>) until the character is posed again next frame. Every reader of an anchor's pose
+        /// (head look, look points, actor and weapon effects, foot effects, blur auras) runs on the render thread.
+        /// </remarks>
+        private ResourceSet UpdateJointPalette(EntityModel model, EntityAnimationState animState, IReadOnlyDictionary<int, int>? parentOverrides, Vector2 headTurn, FaceMotion? face,
+            AnimationPoseBuffers poses, out SkeletonPoseEvaluator.EvaluatedPose pose)
         {
             var skeleton = model.Skeleton!;
-            pose = animState.EvaluatePose(skeleton, parentOverrides);
+            pose = animState.EvaluatePose(skeleton, parentOverrides, poses);
             // The talking mouth and the blink move the face joints, then an event's head look (0x1E / 0x4A / 0x79) turns
             // the head joint and what hangs from it.
             face?.Apply(model, pose);

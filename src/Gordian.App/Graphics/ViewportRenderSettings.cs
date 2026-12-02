@@ -40,6 +40,73 @@ namespace Gordian.App.Graphics
             set => s_drawDistancePreset = Enum.IsDefined(value) ? (int)value : (int)Gordian.Engine.Graphics.ZoneDrawPreset.Retail;
         }
 
+        private static volatile int s_renderScaleMode = (int)RenderScaleMode.Native;
+        private static volatile float s_simpleRenderScale = 1.0f;
+
+        /// <summary>The main viewport's render scale mode (#410); Native by default. Pop-outs and PiP thumbnails draw at Native.</summary>
+        public static RenderScaleMode RenderScaleMode
+        {
+            get => (RenderScaleMode)s_renderScaleMode;
+            set => s_renderScaleMode = Enum.IsDefined(value) ? (int)value : (int)RenderScaleMode.Native;
+        }
+
+        /// <summary>The Simple mode's scale (#410), snapped to 0.5-2.0 in 0.05 steps.</summary>
+        public static float SimpleRenderScale
+        {
+            get => s_simpleRenderScale;
+            set => s_simpleRenderScale = RenderScale.SnapSimple(value);
+        }
+
+        /// <summary>The scale the main viewport draws at this frame: 1.0 for Native, the Simple scale otherwise.</summary>
+        public static float EffectiveRenderScale => RenderScale.For(RenderScaleMode, SimpleRenderScale);
+
+        private static volatile int s_anisotropy = TextureSampling.DefaultAnisotropy;
+        private static volatile int s_mipLevels = TextureSampling.DefaultMipLevels;
+
+        /// <summary>The anisotropic filtering level of zone and entity textures (#743): 1, 2, 4 (default), 8 or 16.</summary>
+        public static int Anisotropy
+        {
+            get => s_anisotropy;
+            set => s_anisotropy = TextureSampling.SnapAnisotropy(value);
+        }
+
+        /// <summary>
+        /// Retail's mip mapping level (#743): 0 off, 1-6 as retail's config (registry 0000), or
+        /// <see cref="TextureSampling.FullMipChain"/>; the number of levels below the base the sampler may use.
+        /// </summary>
+        public static int MipLevels
+        {
+            get => s_mipLevels;
+            set => s_mipLevels = TextureSampling.ClampMipLevels(value);
+        }
+
+        /// <summary>
+        /// The texture sampling every viewport draws with this frame: Settings' levels, and an LOD bias that follows the
+        /// main viewport's Simple render scale below 1.0 (#743). The texture caches are shared by every window, so pop-outs
+        /// (always Native) take the main viewport's bias too.
+        /// </summary>
+        public static TextureSampling TextureSampling => new(Anisotropy, MipLevels, TextureSampling.LodBiasFor(EffectiveRenderScale));
+
+        private static long s_mainRenderSize;
+
+        /// <summary>
+        /// The main viewport's window size and the scene size it last drew at (#410), for Settings' readout; zero before the
+        /// first frame. Written by the main viewport's render thread when it changes, then <see cref="MainRenderSizeChanged"/>.
+        /// </summary>
+        public static (uint WindowWidth, uint WindowHeight, RenderSize Scene) MainRenderSize { get; private set; }
+
+        /// <summary>Raised on the render thread after <see cref="MainRenderSize"/> changes.</summary>
+        public static event Action? MainRenderSizeChanged;
+
+        /// <summary>Records the main viewport's sizes; raises <see cref="MainRenderSizeChanged"/> only on a change.</summary>
+        public static void ReportMainRenderSize(uint windowWidth, uint windowHeight, RenderSize scene)
+        {
+            long key = HashCode.Combine(windowWidth, windowHeight, scene.Width, scene.Height, scene.Scale);
+            if (System.Threading.Interlocked.Exchange(ref s_mainRenderSize, key) == key) return;
+            MainRenderSize = (windowWidth, windowHeight, scene);
+            MainRenderSizeChanged?.Invoke();
+        }
+
         /// <summary>
         /// What the performance overlay shows in every viewport window (#30); hidden by default. Setting a new value raises
         /// <see cref="PerformanceOverlayChanged"/> on the setting thread (the shortcut, <c>/perf</c> or Settings), which
@@ -157,6 +224,10 @@ namespace Gordian.App.Graphics
             SoftTerrainHighlights = settings.SoftTerrainHighlights;
             ZoneBackFaceCulling = settings.ZoneBackFaceCulling;
             DrawDistancePreset = settings.DrawDistancePreset;
+            RenderScaleMode = settings.RenderScaleMode;
+            SimpleRenderScale = settings.SimpleRenderScale;
+            Anisotropy = settings.Anisotropy;
+            MipLevels = settings.MipLevels;
         }
     }
 }

@@ -95,6 +95,8 @@ namespace Gordian.Core.Resources
                             if (tex != null)
                             {
                                 tex.Source = DecodedTexture.SourceOf(datSource, h.Offset);
+                                // Mips are built on the loader's thread; the render thread only uploads them (#743).
+                                tex.EnsureMipChain();
                                 if (!textures.ContainsKey(tex.Name))
                                 {
                                     textures[tex.Name] = tex;
@@ -1161,8 +1163,8 @@ namespace Gordian.Core.Resources
 
         /// <summary>
         /// The body of a race model (#713): the reach of the race's base skeleton (<see cref="CharacterEquipmentResolver.GetBaseSkeletonPath"/>),
-        /// the skeleton every look of that race is built on. No scales: a race model is drawn at its build scale. Null when
-        /// the race has no base DAT or it is missing.
+        /// the skeleton every look of that race is built on, and that DAT's <c>info</c> scales, the race's size per build
+        /// (#717). Null when the race has no base DAT or it is missing.
         /// </summary>
         internal static ModelBody? ReadRaceBody(CharacterRace race, Func<string, byte[]?> datByPath)
         {
@@ -1173,7 +1175,9 @@ namespace Gordian.Core.Resources
                 GordianLog.Warn(LogCategories.Res, $"Could not load base skeleton DAT for {race} at '{path}': its characters bump at a Hume's radius.");
                 return null;
             }
-            return new ModelBody(ReadSkeleton(dat, path)?.BodyReach, null, IsCharacter: true);
+            var scales = ReadSizeScales(dat);
+            if (scales == null) GordianLog.Warn(LogCategories.Res, $"Base skeleton DAT for {race} at '{path}' has no info sizes: its characters are drawn at 1.");
+            return new ModelBody(ReadSkeleton(dat, path)?.BodyReach, scales, IsCharacter: true);
         }
 
         /// <summary>

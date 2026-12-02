@@ -24,14 +24,14 @@ namespace Gordian.Core.Tests.World
         }
 
         [Fact]
-        public void EventModelScale_ReplacesTheBuildScale()
+        public void EventModelScale_ReplacesTheScaleBeforeTheModelIsKnown()
         {
             var player = new PlayerEntity(0x01000002, 0x401) { GraphSize = 2 };
-            Assert.Equal(PlayerSizeScale.Large, EntityDrawScale.Of(player));
+            Assert.Equal(1f, EntityDrawScale.Of(player));
             player.EventModelScale = 0.95f;
             Assert.Equal(0.95f, EntityDrawScale.Of(player));
             player.EventModelScale = 0;
-            Assert.Equal(PlayerSizeScale.Large, EntityDrawScale.Of(player));
+            Assert.Equal(1f, EntityDrawScale.Of(player));
         }
     }
 }

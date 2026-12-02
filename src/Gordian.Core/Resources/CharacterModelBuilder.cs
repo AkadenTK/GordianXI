@@ -55,6 +55,9 @@ namespace Gordian.Core.Resources
             public Skeleton? Skeleton => Container.Skeleton;
             public BlurAura? BlurAura { get; init; }
 
+            /// <summary>The race DAT's <c>info</c> scales, the race's size per build (#717, <see cref="EntityModel.SizeScales"/>).</summary>
+            public float[]? SizeScales { get; init; }
+
             /// <summary>The race DAT's own mesh pieces (PC race DATs carry none), less the weapons its <c>init</c> hides.</summary>
             public required IReadOnlyList<AnimatedMeshGroup> Groups { get; init; }
             public required IReadOnlyList<byte> OccludeTypes { get; init; }
@@ -171,6 +174,7 @@ namespace Gordian.Core.Resources
                 Name = $"{race}_Face{faceId}",
                 Skeleton = raceBase.Skeleton,
                 BlurAura = raceBase.BlurAura,
+                SizeScales = raceBase.SizeScales,
                 IsCharacter = true,
             };
             if (!partRoutines)
@@ -284,6 +288,7 @@ namespace Gordian.Core.Resources
                 Path = path,
                 Container = container,
                 BlurAura = BlurAura.Find(dat),
+                SizeScales = EntityModelLoader.ReadSizeScales(dat),
                 Groups = groups,
                 OccludeTypes = occludeTypes,
             };
