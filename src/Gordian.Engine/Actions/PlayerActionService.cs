@@ -822,7 +822,8 @@ namespace Gordian.Engine.Actions
         /// (#437 round 1): the retail client offers no attack from a mount, and LandSandBoat would knock the rider off for it
         /// (its C2S 0x01A Attack removes the mount), which only the client can prevent. Anything but a monster or a pet
         /// entity, and your own pet, is refused without a packet (<see cref="CanBeAttacked"/>). The engagement starts when the server confirms it
-        /// (<see cref="ConfirmEngagement"/>, #739), so nothing is printed here: a refusal is the server's message.
+        /// (<see cref="ConfirmEngagement"/>, #739), so a send prints nothing: a server refusal is the server's message. The
+        /// client's own refusal is an <see cref="PlayerActionResultKind.Error"/> result.
         /// </summary>
         public async Task<PlayerActionResult> AttackAsync(uint targetId = 0, ushort targetIndex = 0)
         {
@@ -839,7 +840,7 @@ namespace Gordian.Engine.Actions
             {
                 string why = target == null ? "not in the world" : IsOwnPet(target) ? "your own pet" : target.Type.ToString();
                 GordianLog.Info(LogCategories.Action, $"Not attacking 0x{resolvedId:X8} ({why}): only monsters and pet entities other than your own pet can be attacked.");
-                return PlayerActionResult.Warn(CannotAttackTarget, ChatCommandResultKind.CombatAttack);
+                return PlayerActionResult.Fail(CannotAttackTarget, ChatCommandResultKind.CombatAttack);
             }
 
             try
@@ -859,6 +860,7 @@ namespace Gordian.Engine.Actions
                     _attackRequest = new AttackRequest(resolvedId, System.Diagnostics.Stopwatch.GetTimestamp());
                     await _combatModule.RequestAttackAsync(resolvedId, resolvedIdx).ConfigureAwait(false);
                 }
+                GordianLog.Info(LogCategories.Action, $"Sent C2S 0x01A {(switchTarget ? "change-target" : "attack")} on 0x{resolvedId:X8}; engaged when the server confirms.");
                 SetTarget(target);
                 return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.CombatAttack);
             }

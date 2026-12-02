@@ -211,6 +211,9 @@ namespace Gordian.Engine.Tests.Actions
             Assert.False(_combatState.IsEngaged);
             Assert.Equal(0x02020202u, _actionService.CurrentTarget?.ServerId);
 
+            // LandSandBoat's answer: S2C 0x058 naming the target, then the 0x037 status (2026-12-02). The 0x058 alone does not engage.
+            _combatState.ApplyAssistTarget(0x02020202);
+            Assert.False(_combatState.IsEngaged);
             SendServerStatus(1);
 
             Assert.True(_combatState.IsEngaged);
