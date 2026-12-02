@@ -1941,22 +1941,31 @@ namespace Gordian.Engine.Events
             PlaySceneMotion(fileId, routine, casterServerId);
             // The routine's colour commands (0x29 fades, 0x2E holds: the battlefield warps wp00 / wp01) fade its actor (#206),
             // with those of the routines it starts (Iroha's kie0 / eff0, #237).
-            SceneRoutine? Resolve(string name) => resource.TryGetRoutine(name, out var started) ? started : null;
-            if (_world != null && _world.TryGetByServerId(casterServerId, out var colored) && HasActorColor(scene, Resolve, 0))
+            if (_world != null && _world.TryGetByServerId(casterServerId, out var colored))
             {
-                // Retail's 0x6C (CodeTRANSPAR) and a routine's 0x29 write the same actor colour alpha (#238): Northern San
-                // d'Oria 898 makes the Trust Mumor invisible with 0x6C and brings her in only with 70612's main. The routine
-                // takes the alpha over from where 0x6C left it. *Inferred from that scene.*
-                double now = ActorColorTrack.Now;
-                if (colored.EventAlpha < WorldEntity.OpaqueEventAlpha)
-                {
-                    colored.ActorColor.FadeTo(now, 0, ActorColorTrack.AsDrawn with { W = Math.Max(0, colored.EventAlpha) / (float)WorldEntity.OpaqueEventAlpha });
-                    colored.EventAlpha = WorldEntity.OpaqueEventAlpha;
-                }
-                colored.ActorColor.Schedule(scene, now, Resolve);
-                if (!_colored.Contains(colored)) _colored.Add(colored);
+                ScheduleActorColor(colored, scene, name => resource.TryGetRoutine(name, out var started) ? started : null);
             }
             return scene.TotalFrames;
+        }
+
+        /// <summary>
+        /// Puts the colour commands of <paramref name="routine"/> and the routines it starts (0x29 fades, 0x2E holds) on
+        /// <paramref name="entity"/> until the event ends; nothing when it has none.
+        /// </summary>
+        private void ScheduleActorColor(WorldEntity entity, SceneRoutine routine, Func<string, SceneRoutine?> resolve)
+        {
+            if (!HasActorColor(routine, resolve, 0)) return;
+            // Retail's 0x6C (CodeTRANSPAR) and a routine's 0x29 write the same actor colour alpha (#238): Northern San
+            // d'Oria 898 makes the Trust Mumor invisible with 0x6C and brings her in only with 70612's main. The routine
+            // takes the alpha over from where 0x6C left it. *Inferred from that scene.*
+            double now = ActorColorTrack.Now;
+            if (entity.EventAlpha < WorldEntity.OpaqueEventAlpha)
+            {
+                entity.ActorColor.FadeTo(now, 0, ActorColorTrack.AsDrawn with { W = Math.Max(0, entity.EventAlpha) / (float)WorldEntity.OpaqueEventAlpha });
+                entity.EventAlpha = WorldEntity.OpaqueEventAlpha;
+            }
+            entity.ActorColor.Schedule(routine, now, resolve);
+            if (!_colored.Contains(entity)) _colored.Add(entity);
         }
 
         /// <summary>
@@ -2078,7 +2087,32 @@ namespace Gordian.Engine.Events
                 Routine = routine,
                 ReceivedTimestamp = System.Diagnostics.Stopwatch.GetTimestamp(),
             });
+            if (source == EventMotionSource.Own) PlayRoutineEffects(entity, targetServerId != 0 ? targetServerId : serverId, routine);
             return entity.Animation.GetRoutineFrames(routine);
+        }
+
+        /// <summary>The shared effects DAT <c>ROM/0/0</c>, whose routines an actor's own routine name can also name.</summary>
+        private const int SharedEffectsFileId = 0;
+
+        /// <summary>
+        /// The effects of 0x2C's routine, as an S2C 0x038's (#750, <see cref="SchedulerPlayback.PlayActor"/>): the viewport
+        /// plays the model's own generators of that routine toward the target (the Home Point crystal's <c>bind</c>: a flash
+        /// on the crystal, then a ring on the player) and the shared <c>ROM/0/0</c> routine of that name. Its colour commands
+        /// (<c>kesu</c> fades the actor out, <c>deru</c> in) start here rather than in the viewport, so that the end of the
+        /// event takes them off however soon it comes.
+        /// </summary>
+        private void PlayRoutineEffects(WorldEntity entity, uint targetServerId, string routine)
+        {
+            if (LoadSceneResource(SharedEffectsFileId) is { } shared && shared.TryGetRoutine(routine, out var scene))
+            {
+                ScheduleActorColor(entity, scene, name => shared.TryGetRoutine(name, out var started) ? started : null);
+            }
+            _world!.PostActorEffect(new ActorEffectRequest(entity.ServerId, targetServerId, routine)
+            {
+                PlaysAsMotion = SchedulerPlayback.BodyPlaysModelRoutine(entity.Animation, routine),
+                FromEvent = true,
+            });
+            GordianLog.Debug(LogCategories.Event, $"Event routine '{routine}' on 0x{entity.ServerId:X8} toward 0x{targetServerId:X8}: effects posted.");
         }
 
         int IEventVmHost.PlayEntityEmote(uint serverId, int emote, int variant)

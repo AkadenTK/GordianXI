@@ -100,6 +100,30 @@ namespace Gordian.Engine.Tests.Graphics
         }
 
         /// <summary>
+        /// #750: a routine played toward a target puts its target-side generators on it (act0, <c>TargetActor</c>, advanced
+        /// in the target's frame); the idle ones and a routine with no target stay on the actor.
+        /// </summary>
+        [Fact]
+        public void Play_TowardATarget_PutsTheTargetSideGeneratorsOnIt()
+        {
+            var instance = new ActorEffectInstance(ActorEffectLoader.Load(BuildModelDat())!);
+            var idle = instance.Emitters.Single(e => e.Layer.Name == "idl0").Emitter;
+            var action = instance.Emitters.Single(e => e.Layer.Name == "act0").Emitter;
+
+            Assert.True(instance.Play("bind"));
+            Assert.Equal(0u, instance.TargetId);
+            Assert.False(instance.RidesTarget(action.Template));
+
+            Assert.True(instance.Play("bind", 0x01000001));
+            Assert.Equal(0x01000001u, instance.TargetId);
+            Assert.True(instance.RidesTarget(action.Template));
+            Assert.False(instance.RidesTarget(idle.Template));
+
+            Assert.True(instance.PlayEnding("bind", 0x01000002));
+            Assert.Equal(0x01000002u, instance.TargetId);
+        }
+
+        /// <summary>
         /// A state-driven model DAT (it has <c>ids0</c>) whose routine <c>ef00</c> starts three generators: <c>end0</c>, which
         /// ends by itself; <c>lop0</c>, auto-running and so one of its state generators, which emits until killed; and
         /// <c>fix0</c>, whose particles never expire (life span 0).
@@ -270,6 +294,30 @@ namespace Gordian.Engine.Tests.Graphics
             var instance = new ActorEffectInstance(effects);
             for (int i = 0; i < 30; i++) instance.Update(1f, RetailFrame);
             Assert.Contains(instance.Emitters, e => e.Layer.Name == "bnd0" && e.Emitter.Particles.Count > 0);
+        }
+
+        /// <summary>
+        /// #750: the Home Point's <c>bind</c> (58 frames), which event 8702 plays toward the player who sets the home point,
+        /// flashes <c>pou1</c> on the crystal at once and, 24 frames on, <c>tub0</c>, <c>pou0</c> and <c>sil2</c> on the
+        /// player. It starts none of the idle layers (<c>aper</c> does).
+        /// </summary>
+        [Fact]
+        public void HomePoint_Bind_FlashesTheCrystal_ThenThePlayer()
+        {
+            if (RetailEffects(1351) is not { } effects) return;
+            var bind = effects.Routines["bind"];
+            Assert.Equal(58, bind.TotalFrames);
+            Assert.Equal(new[] { ("pou1", 0), ("tub0", 24), ("pou0", 24), ("sil2", 24) },
+                bind.Spawns.Select(s => (s.Template.Definition.DatId, s.StartFrame)).ToArray());
+            Assert.DoesNotContain(bind.Spawns, s => s.Template.Definition.AutoRun);
+
+            var instance = new ActorEffectInstance(effects);
+            Assert.True(instance.PlayEnding("bind", 0x01000001));
+            var riders = instance.Emitters.Where(e => instance.RidesTarget(e.Emitter.Template)).Select(e => e.Layer.Name).OrderBy(n => n);
+            Assert.Equal(new[] { "pou0", "sil2", "tub0" }, riders.ToArray());
+            for (int i = 0; i < 30; i++) instance.Update(1f, RetailFrame, RetailFrame);
+            Assert.All(new[] { "pou1", "tub0", "pou0", "sil2" },
+                name => Assert.Contains(instance.Emitters, e => e.Layer.Name == name && e.Emitter.Particles.Count > 0));
         }
     
         /// <summary>

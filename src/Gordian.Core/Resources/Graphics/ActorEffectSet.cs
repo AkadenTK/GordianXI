@@ -37,7 +37,8 @@ namespace Gordian.Core.Resources.Graphics
         public IReadOnlyList<WeatherSkyLayer> Layers { get; }
 
         /// <summary>
-        /// The model's routines by FourCC (e.g. <c>aper</c> idle, <c>bind</c> Home Point activation).
+        /// The model's routines by FourCC (e.g. the Home Point's <c>aper</c>, its idle layers, and <c>bind</c>, played
+        /// toward the player who sets it as their home point, #750).
         /// </summary>
         public IReadOnlyDictionary<string, WeatherRoutineVariant> Routines { get; }
 
@@ -60,8 +61,10 @@ namespace Gordian.Core.Resources.Graphics
         /// <c>s013</c> and kills the rest (<c>0kil</c>). Drawn from spawn, all three colours of orbs showed at once on an
         /// idle focuser, where the maintainer's retail capture of an idle furnace (Aht Urhgan Whitegate, 2026-10-17) shows
         /// no effect at all. A scan of models 1-3499 (2026-10-18) finds 437 models with auto-running drawn generators, 412
-        /// of them started by a routine as well, 153 of those with <c>ids0</c>; the others (the Home Point's idle
-        /// <c>bind</c> layers, which its <c>aper</c> also starts; the elementals' <c>aper</c>) keep emitting from spawn.
+        /// of them started by a routine as well, 153 of those with <c>ids0</c>; the others (the Home Point's eight idle
+        /// layers, which its <c>aper</c> also starts; the elementals' <c>aper</c>) keep emitting from spawn. The Home
+        /// Point's <c>bind</c> starts none of them: its <c>pou1</c>, <c>tub0</c>, <c>pou0</c> and <c>sil2</c> are not
+        /// auto-running (read 2026-12-02, #750).
         /// *Inference* from the data; which state values select which routine is not known.
         /// </para>
         /// </summary>

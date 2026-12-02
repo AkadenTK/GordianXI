@@ -64,7 +64,7 @@ When a change makes an opcode run, update its row and detail section in the same
 | 0x29 | `CodeREQEW` | 7 | runs | 10,036 | Queues the event at a slot of another entity and waits until the entity has finished it. |
 | 0x2A | | 6 | runs | 2,716 | Waits until another entity has no request at or above a priority. |
 | 0x2B | | 7 | runs | 6,344 | Prints a dialog message with a named actor as the speaker. |
-| 0x2C | `CodeSCHEDULOR` | 13 | runs | 3,340 | Plays one of the actor's own motion routines toward a target ([#165](https://github.com/jimmy58663/GordianXI/issues/165)). |
+| 0x2C | `CodeSCHEDULOR` | 13 | runs | 3,340 | Plays one of the actor's own motion routines toward a target ([#165](https://github.com/jimmy58663/GordianXI/issues/165)), with its effects as S2C 0x038's: the model's generators (target-side ones on the target) and the shared `ROM/0/0` routine of that name ([#750](https://github.com/jimmy58663/GordianXI/issues/750): the Home Point's `bind`, `kesu` fades). |
 | 0x2D | `CodeMAPSCHEDULOR` | 13 | runs | 464 | Plays a routine of the zone DAT on two actors, as an S2C 0x039 map scheduler does (doors and set pieces; [#226](https://github.com/jimmy58663/GordianXI/issues/226)). |
 | 0x2E | | 1 | runs | 1,044 | Arms the event cancel data flag (and the cancel flag when cancelling is allowed): Cancel on a message may cut the event short ([#413](https://github.com/jimmy58663/GordianXI/issues/413), see [0x23](#0x23-codemeswait)). |
 | 0x2F | | 6 | ignored | 10,668 | Sets or clears `Render.Flags0` bit 19 of an actor. |
