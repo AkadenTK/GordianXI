@@ -21,11 +21,11 @@ Sources: XiPackets `world/server/0x000D`, `0x000E`, `0x0037` (bit names and docu
 | Bits | XiPackets name | Meaning | GordianXI use |
 |---|---|---|---|
 | 0-12 | MovTime | movement counter, 60 per second since the move began | 0x00D: `S2C_0x00D_CharPc.MovTime` drives remote movement playback (`WorldEntity.AddServerSample`). 0x00E: ignored; LandSandBoat writes NPC database flags in the low bits (`EntityPacketModule`) |
-| 13 | RunMode | used by events | not decoded |
-| 14 | (PS2 TargetMode) | unknown | not decoded |
+| 13 | RunMode | used by events | 0x00D: `RunMode`; the local player's own is kept (`LocalPlayerState.ServerRunMode`) and reflected back in C2S 0x015 byte 21 bit 1 (#723). LandSandBoat always sends 0 |
+| 14 | (PS2 TargetMode) | unknown | 0x00D: `TargetMode`; the local player's own is kept (`LocalPlayerState.ServerTargetMode`) and reflected back in C2S 0x015 byte 21 bit 0 (#723). LandSandBoat always sends 0 |
 | 15 | GroundFlag | the entity ignores world collision | `IgnoresWorldCollision`: `EntityGrounding` keeps the reported height instead of the floor |
 | 16 | KingFlag | the client waits at zone-in until the 0x00A `SendCount` number of "king" entities have arrived | 0x00E decoded (`IsKing`), not used (no zone-in wait) |
-| 17-31 | facetarget | target index the entity's head turns toward | `FaceTargetIndex` (both packets, taken only with the Position send flag, which is when LandSandBoat writes it: the u16 at packet 0x1A holding `m_TargID << 1`; an NPC's database `LookAt`, or whom a script has it look at; a player's current target). `EntityRenderer.HeadTurn` turns the head toward that entity with the event look's limits and ease (`HeadLook`: 60 degrees, tilt 45, 8 per second, not measured) whenever no event look is set, the entity is not in the running event and is not dead (#334). The local player's own is ignored. Frozen by MotStopFlag |
+| 17-31 | facetarget | target index the entity's head turns toward | `FaceTargetIndex` (both packets, taken only with the Position send flag, which is when LandSandBoat writes it: the u16 at packet 0x1A holding `m_TargID << 1`; an NPC's database `LookAt`, or whom a script has it look at; a player's current target, from its C2S 0x015 `facetarget`; a GordianXI player sent its own index there until #723). `EntityRenderer.HeadTurn` turns the head toward that entity with the event look's limits and ease (`HeadLook`: 60 degrees, tilt 45, 8 per second, not measured) whenever no event look is set, the entity is not in the running event and is not dead (#334). The local player's own is ignored. Frozen by MotStopFlag |
 
 ## Flags1 (0x00D / 0x00E payload 28, packet 0x20)
 

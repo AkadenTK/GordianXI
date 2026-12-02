@@ -247,6 +247,20 @@ namespace Gordian.Core.Network.Packets
         public ushort FaceTargetIndex => (ushort)(Flags0 >> 17);
 
         /// <summary>
+        /// <c>RunMode</c> (Flags0 bit 13): used within events; for the local player the client reflects it back in C2S 0x015
+        /// (#723). LandSandBoat always sends 0. Referenced from XiPackets (https://github.com/atom0s/XiPackets) world/server/0x000D
+        /// flags0_t.
+        /// </summary>
+        public bool RunMode => ((Flags0 >> 13) & 0x01) != 0;
+
+        /// <summary>
+        /// PS2 <c>TargetMode</c> (Flags0 bit 14, XiPackets <c>unknown_1_6</c>): meaning unknown; for the local player the client
+        /// reflects it back in C2S 0x015 (#723). LandSandBoat always sends 0. Referenced from XiPackets
+        /// (https://github.com/atom0s/XiPackets) world/server/0x000D flags0_t.
+        /// </summary>
+        public bool TargetMode => ((Flags0 >> 14) & 0x01) != 0;
+
+        /// <summary>
         /// <c>SleepFlag</c> (Flags1 bit 2): the player's scheduler is suspended; the client neither draws nor targets it
         /// (not the Sleep status). Referenced from XiPackets (https://github.com/atom0s/XiPackets) world/server/0x000D flags1_t.
         /// </summary>

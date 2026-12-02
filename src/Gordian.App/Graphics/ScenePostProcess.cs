@@ -73,6 +73,9 @@ void main()
 }";
 
         private readonly GraphicsDevice _gd;
+        // Disposes replaced targets once the frames that may still use them are finished (FrameUploadRing.DisposeLater):
+        // under the render scale (#410) the scene's size, and these targets with it, change while the slider moves.
+        private readonly Action<IDisposable> _retire;
         private readonly ResourceLayout _layout;
         private readonly Pipeline _pipeline;
         private readonly Shader[] _shaders;
@@ -97,9 +100,10 @@ void main()
         private bool _dissolveValid;
         private int _dissolveSequence;
 
-        public ScenePostProcess(GraphicsDevice gd, OutputDescription outputs)
+        public ScenePostProcess(GraphicsDevice gd, OutputDescription outputs, Action<IDisposable>? retire = null)
         {
             _gd = gd;
+            _retire = retire ?? (static resource => resource.Dispose());
             var factory = gd.ResourceFactory;
             _layout = factory.CreateResourceLayout(new ResourceLayoutDescription(
                 new ResourceLayoutElementDescription("PostParams", ResourceKind.UniformBuffer, ShaderStages.Vertex | ShaderStages.Fragment),
@@ -142,7 +146,7 @@ void main()
             if (!ReferenceEquals(depth, _sceneDepth))
             {
                 // The swapchain's depth texture is replaced on a resize.
-                _sceneFramebuffer?.Dispose();
+                Retire(_sceneFramebuffer);
                 _sceneFramebuffer = _gd.ResourceFactory.CreateFramebuffer(new FramebufferDescription(depth, _sceneColor!));
                 _sceneDepth = depth;
             }
@@ -163,11 +167,17 @@ void main()
         }
 
         /// <summary>
-        /// Records the composite of the scene drawn into <see cref="BeginScene"/>'s framebuffer, with the blur and the
-        /// dissolve, into <paramref name="target"/>. <paramref name="frames"/> (60 Hz frames since the last one) keeps the
-        /// blur's trail the same length at any frame rate.
+        /// The composited frame (this frame's history target) after <see cref="Composite"/>: the render scale's resample
+        /// reads it directly when the composite is not copied (#410), so a scaled cutscene costs one copy, not two.
         /// </summary>
-        public void Composite(CommandList commandList, Framebuffer target, Gordian.Engine.Events.SceneBlur blur, (int Sequence, float Opacity) dissolve, float frames)
+        public Texture? Result => _historyValid ? _history[_current] : null;
+
+        /// <summary>
+        /// Records the composite of the scene drawn into <see cref="BeginScene"/>'s framebuffer, with the blur and the
+        /// dissolve, and copies it into <paramref name="target"/>; with no target the result stays in <see cref="Result"/>.
+        /// <paramref name="frames"/> (60 Hz frames since the last one) keeps the blur's trail the same length at any frame rate.
+        /// </summary>
+        public void Composite(CommandList commandList, Framebuffer? target, Gordian.Engine.Events.SceneBlur blur, (int Sequence, float Opacity) dissolve, float frames)
         {
             int previous = _current;
             int next = 1 - _current;
@@ -197,9 +207,12 @@ void main()
             commandList.SetGraphicsResourceSet(0, _compositeSets[previous]!);
             commandList.Draw(3);
 
-            commandList.SetFramebuffer(target);
-            commandList.SetGraphicsResourceSet(0, _copySets[next]!);
-            commandList.Draw(3);
+            if (target != null)
+            {
+                commandList.SetFramebuffer(target);
+                commandList.SetGraphicsResourceSet(0, _copySets[next]!);
+                commandList.Draw(3);
+            }
 
             _current = next;
             _historyValid = true;
@@ -240,19 +253,19 @@ void main()
         {
             for (int i = 0; i < 2; i++)
             {
-                _compositeSets[i]?.Dispose();
-                _copySets[i]?.Dispose();
-                _historyFramebuffers[i]?.Dispose();
-                _history[i]?.Dispose();
+                Retire(_compositeSets[i]);
+                Retire(_copySets[i]);
+                Retire(_historyFramebuffers[i]);
+                Retire(_history[i]);
                 _compositeSets[i] = null;
                 _copySets[i] = null;
                 _historyFramebuffers[i] = null;
                 _history[i] = null;
             }
-            _sceneFramebuffer?.Dispose();
-            _sceneColor?.Dispose();
-            _depth?.Dispose();
-            _dissolveFrame?.Dispose();
+            Retire(_sceneFramebuffer);
+            Retire(_sceneColor);
+            Retire(_depth);
+            Retire(_dissolveFrame);
             _sceneFramebuffer = null;
             _sceneDepth = null;
             _sceneColor = null;
@@ -263,11 +276,16 @@ void main()
         public void Dispose()
         {
             DisposeTargets();
-            _pipeline.Dispose();
-            foreach (var shader in _shaders) shader.Dispose();
-            _layout.Dispose();
-            _compositeParams.Dispose();
-            _copyParams.Dispose();
+            Retire(_pipeline);
+            foreach (var shader in _shaders) Retire(shader);
+            Retire(_layout);
+            Retire(_compositeParams);
+            Retire(_copyParams);
+        }
+
+        private void Retire(IDisposable? resource)
+        {
+            if (resource != null) _retire(resource);
         }
     }
 }
