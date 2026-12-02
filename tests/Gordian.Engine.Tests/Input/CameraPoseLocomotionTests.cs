@@ -68,6 +68,21 @@ namespace Gordian.Engine.Tests.Input
             Assert.NotEqual(0f, controller.CameraYaw);
         }
 
+        /// <summary>Running with the camera off the heading swings the third-person camera in behind, except while posed.</summary>
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void RunningCharacter_IsFollowedByTheCamera_OnlyWithoutAPose(bool posed)
+        {
+            var (controller, input, _) = CreateHarness();
+            controller.CameraYaw = 90f; // the character faces east (0)
+            if (posed) controller.CameraOverride.Look(Vector3.Zero, Vector3.UnitZ, 0f);
+            input.AutorunActive = true;
+            controller.Update(TimeSpan.FromSeconds(0.5));
+            if (posed) Assert.Equal(90f, controller.CameraYaw);
+            else Assert.True(controller.CameraYaw < 89f);
+        }
+
         [Theory]
         [InlineData(CameraMode.ThirdPersonOrbital)]
         [InlineData(CameraMode.FreeCam)]

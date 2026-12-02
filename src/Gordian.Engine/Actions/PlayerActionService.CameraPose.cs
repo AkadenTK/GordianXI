@@ -19,7 +19,7 @@ namespace Gordian.Engine.Actions
 
         internal const string CameraPoseUsage =
             "Usage: /campose look EX EY EZ TX TY TZ [ROLL] | fov DEG | off | get - Holds the camera at eye E looking at T (server coordinates, as !pos), " +
-            "rolled ROLL degrees; fov sets its vertical field of view (default 60); off gives the camera back; get logs the view the next frame is drawn with.";
+            "rolled ROLL degrees; fov sets its vertical field of view (default 60); off gives the camera back; get logs the view of the next frame drawn.";
 
         /// <summary>
         /// Handles <c>/campose</c> (#766). <c>look EX EY EZ TX TY TZ [ROLL]</c> holds the camera at eye E looking at T
@@ -71,7 +71,7 @@ namespace Gordian.Engine.Actions
 
                 case "get" when parts.Length == 1:
                     camera.RequestReport();
-                    return PlayerActionResult.Info("Camera pose: the next frame's view goes to the log.", Kind);
+                    return PlayerActionResult.Info("Camera pose: the view of the next frame drawn of this character goes to the log.", Kind);
 
                 default:
                     return PlayerActionResult.Warn(CameraPoseUsage, Kind);

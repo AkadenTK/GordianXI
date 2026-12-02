@@ -1188,7 +1188,11 @@ namespace Gordian.App.Graphics
                     : UpdateSessionCamera(view, _activeSession, WorldState, snap ? 0.0f : deltaSeconds, aspect);
                 _heldCameraFrame = cameraFrame;
                 // /campose get (#766): the view this frame is drawn with, once asked for.
-                if (!IsThumbnail && _activeSession?.Locomotion is { } reportLocomotion) reportLocomotion.CameraOverride.Drawn(Camera, CameraViewName(_activeSession));
+                if (!IsThumbnail && _activeSession is { Locomotion.CameraOverride: { ReportPending: true } report } reportSession)
+                {
+                    report.Drawn(Camera, CameraPoseOverride.ViewName(_view.Posed, reportSession.ActionService.Menus.MogHouseCamera.InUse,
+                        reportSession.Events.Presentation.TryGetCamera(out _), Camera.Mode));
+                }
                 Vector3 playerPos = cameraFrame.PlayerPosition;
                 bool hasPlayerPos = cameraFrame.HasPlayerPosition;
                 Vector3? displayPlayerPos = cameraFrame.DisplayPlayerPosition;
@@ -1708,8 +1712,7 @@ namespace Gordian.App.Graphics
             else if (session?.Events.Presentation is { } presentation && presentation.TryGetCamera(out var shot))
             {
                 // An event's cutscene camera (#165) holds the view; the orbit camera keeps its state for afterwards.
-                camera.SetEventView(new Vector3(-shot.Eye.X, -shot.Eye.Y, shot.Eye.Z), new Vector3(-shot.LookAt.X, -shot.LookAt.Y, shot.LookAt.Z),
-                    shot.FieldOfView, shot.Roll, aspect);
+                camera.SetEventView(ViewportCamera.ServerToDisplay(shot.Eye), ViewportCamera.ServerToDisplay(shot.LookAt), shot.FieldOfView, shot.Roll, aspect);
             }
             else if (camera.Mode == CameraMode.FreeCam && session?.Locomotion is { } freeLocomotion)
             {
@@ -1762,20 +1765,6 @@ namespace Gordian.App.Graphics
 
             view.LastUpdate = Stopwatch.GetTimestamp();
             return new CameraFrame(playerPos, hasPlayerPos, displayPlayerPos, displayHeading);
-        }
-
-        /// <summary>The camera the displayed view of <paramref name="session"/> is drawn with, for a <c>/campose get</c> report (#766).</summary>
-        private string CameraViewName(CharacterSession session)
-        {
-            if (_view.Posed) return "posed";
-            if (session.Events.Presentation.TryGetCamera(out _)) return "event camera";
-            if (session.ActionService.Menus.MogHouseCamera.InUse) return "Mog House layout";
-            return Camera.Mode switch
-            {
-                CameraMode.FirstPerson => "first person",
-                CameraMode.FreeCam => "free camera",
-                _ => "third person",
-            };
         }
 
         /// <summary>

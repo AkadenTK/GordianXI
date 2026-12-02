@@ -1893,7 +1893,8 @@ namespace Gordian.App.Graphics
                 : Matrix4x4.Identity;
             sceneUniform.World = _sceneryTransform;
             ResolveShownInteriors();
-            UpdateZoneVisibility(camera.Position, environment, camera.FieldOfView, height);
+            // The lens the frame is drawn with: an event's or a /campose pose's own, not the orbit's (#766).
+            UpdateZoneVisibility(camera.Position, environment, camera.ViewFieldOfView, height);
 
             // 2. Select submesh list (loaded zone or fallback scene)
             // A cutscene stage zone draws only what it places (#459: stage zone 542, Lower Delkfutt's Tower event 37, places

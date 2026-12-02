@@ -1474,6 +1474,26 @@ namespace Gordian.Engine.Tests.Input
         /// The aim at the tick's sample of the target and a render delay that jumped with the tick intervals made the view
         /// yaw rate jump from frame to frame.
         /// </summary>
+        /// <summary>
+        /// A /campose pose (#766) holds the camera: strafing round a locked-on target carries the camera along the arc's
+        /// edge, except while posed.
+        /// </summary>
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void LockOnArc_CarriesTheCamera_OnlyWithoutAPose(bool posed)
+        {
+            var (controller, input, _, _, _, _) = EngagedHarness(lockOn: true); // the mob is 10 yalms north
+            controller.CameraYaw = NorthYaw;
+            controller.Update(TimeSpan.FromMilliseconds(16));
+            float before = controller.CameraYaw;
+            if (posed) controller.CameraOverride.Look(Vector3.Zero, Vector3.UnitZ, 0f);
+            input.SetKeyDown(GordianKey.D); // strafe right round the mob
+            for (int i = 0; i < 60; i++) controller.Update(TimeSpan.FromMilliseconds(33));
+            if (posed) Assert.Equal(before, controller.CameraYaw);
+            else Assert.NotEqual(before, controller.CameraYaw);
+        }
+
         [Fact]
         public void LockOnCircling_ViewTurnsEvenly()
         {

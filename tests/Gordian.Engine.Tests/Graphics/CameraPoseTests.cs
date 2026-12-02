@@ -75,6 +75,39 @@ namespace Gordian.Engine.Tests.Graphics
             Assert.Equal(0f, camera.ViewRoll, 5);
         }
 
+        /// <summary>The billboard basis follows the drawn up: finite looking straight down, turned with the roll.</summary>
+        [Fact]
+        public void RightAndUp_FollowTheDrawnView()
+        {
+            var down = Posed(new Vector3(10f, -30f, 10f), new Vector3(10f, 0f, 10f));
+            Assert.Equal(new Vector3(0f, 0f, 1f), down.Up); // north (display +Z) at the top
+            Assert.True(Vector3.Distance(new Vector3(-1f, 0f, 0f), down.Right) < 1e-5f); // east (display -X) to the right
+
+            var rolled = Posed(new Vector3(0f, 0f, 0f), new Vector3(0f, 0f, 10f), roll: 90f);
+            // The picture turns clockwise, so the camera's up points west (display +X) and its right up.
+            Assert.True(Vector3.Distance(new Vector3(1f, 0f, 0f), rolled.Up) < 1e-5f);
+            Assert.True(Vector3.Distance(Vector3.UnitY, rolled.Right) < 1e-5f);
+        }
+
+        [Fact]
+        public void EventCamera_StraightDown_PutsNorthAtTheTop()
+        {
+            var camera = new ViewportCamera();
+            camera.SetEventView(new Vector3(0f, 10f, 0f), Vector3.Zero, MathF.PI / 3f, 0f, Width / Height); // display space: looking down
+            AssertFinite(camera.ViewProjectionMatrix);
+            Assert.True(PixelOf(camera, new Vector3(0f, 0f, 2f)).Y < Height / 2f - 10f);
+        }
+
+        [Theory]
+        [InlineData(true, true, true, CameraMode.FreeCam, "posed")]
+        [InlineData(false, true, true, CameraMode.FreeCam, "Mog House layout")]
+        [InlineData(false, false, true, CameraMode.FirstPerson, "event camera")]
+        [InlineData(false, false, false, CameraMode.ThirdPersonOrbital, "third person")]
+        [InlineData(false, false, false, CameraMode.FirstPerson, "first person")]
+        [InlineData(false, false, false, CameraMode.FreeCam, "free camera")]
+        public void ViewName_FollowsWhichCameraDrawsOverWhich(bool posed, bool layout, bool eventCamera, CameraMode mode, string name)
+            => Assert.Equal(name, CameraPoseOverride.ViewName(posed, layout, eventCamera, mode));
+
         [Fact]
         public void StraightUp_PutsNorthAtTheTop()
         {

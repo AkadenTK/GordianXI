@@ -21,10 +21,10 @@ namespace Gordian.Engine.Graphics
     public sealed class CameraPoseOverride
     {
         /// <summary>The posed camera's vertical field of view until <c>/campose fov</c> sets one: the viewport's own 60 degrees.</summary>
-        public const float DefaultFieldOfViewDegrees = 60.0f;
+        public const float DefaultFieldOfViewDegrees = ViewportCamera.DefaultFieldOfViewDegrees;
 
-        /// <summary>The narrowest field of view <c>/campose fov</c> takes (degrees; <see cref="ViewportCamera.MinViewFieldOfView"/>).</summary>
-        public const float MinFieldOfViewDegrees = 1.0f;
+        /// <summary>The narrowest field of view <c>/campose fov</c> takes (degrees): the narrowest a set view draws.</summary>
+        public const float MinFieldOfViewDegrees = ViewportCamera.MinViewFieldOfViewDegrees;
 
         /// <summary>The widest field of view <c>/campose fov</c> takes (degrees).</summary>
         public const float MaxFieldOfViewDegrees = 170.0f;
@@ -75,6 +75,24 @@ namespace Gordian.Engine.Graphics
         /// <summary>Asks for the next frame drawn of this character to be reported (<c>/campose get</c>, <see cref="Drawn"/>).</summary>
         public void RequestReport() => Interlocked.Exchange(ref _reportPending, 1);
 
+        /// <summary>Whether a report waits for the next frame drawn (the viewport names the camera only then).</summary>
+        public bool ReportPending => Volatile.Read(ref _reportPending) != 0;
+
+        /// <summary>
+        /// The camera a frame is drawn with, for a report: a pose over everything; else the Mog House layout's camera,
+        /// which the viewport sets over an event's; else an event's; else the character's own mode.
+        /// </summary>
+        public static string ViewName(bool posed, bool mogHouseLayout, bool eventCamera, CameraMode mode) =>
+            posed ? "posed"
+            : mogHouseLayout ? "Mog House layout"
+            : eventCamera ? "event camera"
+            : mode switch
+            {
+                CameraMode.FirstPerson => "first person",
+                CameraMode.FreeCam => "free camera",
+                _ => "third person",
+            };
+
         /// <summary>
         /// The viewport drew a frame of this character with <paramref name="camera"/> (<paramref name="view"/> names the
         /// camera: posed, third person, ...). After <see cref="RequestReport"/> it writes the frame's eye, look-at point
@@ -85,9 +103,8 @@ namespace Gordian.Engine.Graphics
         {
             ArgumentNullException.ThrowIfNull(camera);
             if (Volatile.Read(ref _reportPending) == 0 || Interlocked.Exchange(ref _reportPending, 0) == 0) return;
-            const float RadiansToDegrees = 180.0f / MathF.PI;
             var drawn = new CameraPose(ViewportCamera.ServerToDisplay(camera.Position), ViewportCamera.ServerToDisplay(camera.Target),
-                camera.ViewRoll * RadiansToDegrees, camera.ViewFieldOfView * RadiansToDegrees);
+                camera.ViewRoll * ViewportCamera.RadiansToDegrees, camera.ViewFieldOfView * ViewportCamera.RadiansToDegrees);
             string line = $"Camera pose ({view}): {Describe(drawn)}";
             GordianLog.Info(LogCategories.Graphics, line);
             Reported?.Invoke(line);

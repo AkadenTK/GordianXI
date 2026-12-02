@@ -80,6 +80,17 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal(30f, camera.Pose!.FieldOfViewDegrees);
         }
 
+        [Theory]
+        [InlineData("1", 1f)]
+        [InlineData("170", 170f)]
+        [InlineData("12.5", 12.5f)]
+        public void Fov_TakesItsWholeRange(string text, float degrees)
+        {
+            var camera = new CameraPoseOverride();
+            Assert.True(CreateService(camera).ApplyCameraPoseCommand("fov " + text).Success);
+            Assert.Equal(degrees, camera.FieldOfViewDegrees);
+        }
+
         [Fact]
         public void Off_LetsTheCameraGo()
         {
@@ -103,8 +114,8 @@ namespace Gordian.Engine.Tests.Actions
             var get = service.ApplyCameraPoseCommand("get");
             Assert.True(get.Success);
             Assert.Null(reported);
-            camera.Drawn(new ViewportCamera(), "third person");
-            Assert.StartsWith("Camera pose (third person): look ", reported);
+            camera.Drawn(new ViewportCamera(), "third person"); // a fresh camera: eye (0, 5, -10) in display space at the origin
+            Assert.Equal("Camera pose (third person): look 0.000 -5.000 -10.000 0.000 0.000 0.000 0.000, fov 60.000", reported);
         }
 
         [Theory]
