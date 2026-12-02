@@ -1,5 +1,4 @@
 // src/Gordian.Core/World/EntityDrawScale.cs
-using Gordian.Core.Resources;
 using Gordian.Core.Resources.Models;
 
 namespace Gordian.Core.World
@@ -45,19 +44,5 @@ namespace Gordian.Core.World
             byte size = model.IsCharacter && (entity.Type != EntityType.Player || entity.GraphSize > 2) ? MediumBuild : entity.GraphSize;
             return model.SizeScaleFor(size);
         }
-
-        /// <summary>
-        /// How much a rider's mount, or a seated character's <c>/sitchair</c> chair, is scaled against the character's draw
-        /// scale (#717): one over its race's medium size, so the mount or chair follows the character's build (small, medium,
-        /// large) but not its race's own size, which a mount's race factor (<see cref="MountModels.MountScale"/>) and a race's
-        /// chair pack already hold. 1 for a fixed model or a race model with no <c>info</c>.
-        /// Retail (Windurst Waters, 2026-12-01): a medium Tarutaru's chocobo stands about 0.95 of a medium Hume's, the race
-        /// factor alone (0.955), and the Tarutaru, drawn at 0.87, sits deep in its saddle; the #87 raptor video's heights
-        /// against the Mithra's (Tarutaru 0.96, Galka and Elvaan 1.25) fit the race factors alone too. A medium Tarutaru's chair 0 is the
-        /// chair's own size in retail (same session: 0.616 of its collar-to-floor height, 0.604 drawn so). PROVISIONAL: checked
-        /// against retail for a medium Tarutaru only; the other races follow their race factors.
-        /// </summary>
-        public static float MountShareOf(EntityModel? character) =>
-            character is { IsCharacter: true } ? 1f / character.SizeScaleFor(MediumBuild) : 1f;
     }
 }

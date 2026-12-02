@@ -802,7 +802,7 @@ namespace Gordian.App.Graphics
                     ? ChairTransitions.Observe(entity)
                     : ChairFrame.None;
                 var ride = chairFrame.IsShown
-                    ? PrepareChair(cl, entity, chairFrame, entityModel, resourceManager, frameSeconds)
+                    ? PrepareChair(cl, entity, chairFrame, resourceManager, frameSeconds)
                     : mounted || _jointPaletteByEntity.ContainsKey(MountPaletteKey(entity.ServerId))
                         ? PrepareMount(cl, entity, mountFrame, isFallback ? null : entityModel, resourceManager, engagedNow, isLocalEntity, frameSeconds)
                         : null;

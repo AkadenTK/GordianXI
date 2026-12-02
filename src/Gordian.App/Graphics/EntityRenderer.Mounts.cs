@@ -107,27 +107,25 @@ namespace Gordian.App.Graphics
             bool riding = rider != null && !ReferenceEquals(rider, character);
             var race = RaceOf(entity);
             // Every mount takes the chocobo's race factor (round 7: retail's Fenrir grows from the Tarutaru to the Galka,
-            // image-13.png) and the rider's share (#717, EntityDrawScale.MountShareOf): the mount is drawn at the rider's draw
-            // scale times this, so it takes the rider's build but not its race's own size. The straddling pack's chocobo is
-            // scaled by this alone; the seat below follows it, and a straddling rider sits where its pack puts it.
-            float mountScale = (riding && frame.Mount.RidesChocobo ? resources.GetMountScale(rider!)
-                : character is { IsCharacter: true } ? resources.GetRaceMountScale(character, race) : 1f) * EntityDrawScale.MountShareOf(character);
+            // image-13.png); the straddling pack's chocobo is scaled by it alone.
+            float raceFactor = riding && frame.Mount.RidesChocobo ? resources.GetMountScale(rider!)
+                : character is { IsCharacter: true } ? resources.GetRaceMountScale(character, race) : 1f;
             if (frame.Departing)
             {
                 // Leaving after a dismount: at the rider's origin, run forward and faded by its coff; the rider is not moved.
-                float departScale = frame.Mount.RidesChocobo ? mountScale : (resources.GetRideData(frame.Mount)?.BaseScale ?? 1f) * mountScale;
+                float departScale = frame.Mount.RidesChocobo ? raceFactor : (resources.GetRideData(frame.Mount)?.BaseScale ?? 1f) * raceFactor;
                 return new MountRide(mount, gpuModel, palette, key, departScale, Matrix4x4.Identity, 0f, frame.ForwardYalms, frame.Alpha);
             }
             if (frame.Mount.RidesChocobo)
             {
                 // The name plate: the rider's own overhead point raised with its seated head (round 9).
                 float plate = riding ? resources.GetRiderHeadRise(rider!) + StraddlePlateMargin : 0f;
-                return new MountRide(mount, gpuModel, palette, key, mountScale, Matrix4x4.Identity, plate);
+                return new MountRide(mount, gpuModel, palette, key, raceFactor, Matrix4x4.Identity, plate);
             }
 
-            // Any other mount is drawn at its own size (Info byte 10) times the race factor and the rider's share.
+            // Any other mount is drawn at its own size (Info byte 10) times the race factor.
             var data = resources.GetRideData(frame.Mount);
-            float scale = (data?.BaseScale ?? 1f) * mountScale;
+            float scale = (data?.BaseScale ?? 1f) * raceFactor;
             byte riderPose = data?.PoseFor(race) ?? MountSeating.StraddlePose;
             int seatReference = MountSeating.SeatReference(race);
             var seat = scale * (MountModels.HasReference(mount, seatReference)
@@ -152,14 +150,12 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// The chair <c>/sitchair</c> draws under a seated player (#379, <see cref="ChairTransitions"/>), posed with its own idle
-        /// and drawn as a mount is (<see cref="DrawMount"/>): at the entity's origin and heading, at the character's build but not
-        /// its race's own size (<see cref="EntityDrawScale.MountShareOf"/> of <paramref name="character"/>, #717), faded in and
-        /// out by its routines. The character keeps its own origin; its race's chair pack seats it on the chair
+        /// and drawn as a mount is (<see cref="DrawMount"/>): at the entity's origin and heading, at the character's size, faded
+        /// in and out by its routines. The character keeps its own origin; its race's chair pack seats it on the chair
         /// (<c>RestPosture</c>, <c>chi0</c>-<c>chi2</c>). Uses the mount's palette slot, as a mounted player sits in no chair.
         /// Null (freeing the palette) when no chair is shown.
         /// </summary>
-        private MountRide? PrepareChair(CommandList cl, WorldEntity entity, in ChairFrame frame, EntityModel? character, ResourceManager? resources,
-            float frameSeconds)
+        private MountRide? PrepareChair(CommandList cl, WorldEntity entity, in ChairFrame frame, ResourceManager? resources, float frameSeconds)
         {
             uint key = MountPaletteKey(entity.ServerId);
             if (!frame.IsShown || resources == null || !resources.TryLoadChairModel(frame.Chair, out var chair)
@@ -173,7 +169,7 @@ namespace Gordian.App.Graphics
             entity.MountAnimation.Advance(frameSeconds, AnimationCategory.Idle, 0, chair);
             var palette = _jointPaletteByEntity.GetOrAdd(key, _ => new JointPaletteEntry());
             palette.Set = UpdateJointPalette(chair, entity.MountAnimation, null, Vector2.Zero, null, out var pose);
-            return new MountRide(chair, gpuModel, palette, key, EntityDrawScale.MountShareOf(character), Matrix4x4.Identity, 0f, 0f, frame.Alpha) { Pose = pose };
+            return new MountRide(chair, gpuModel, palette, key, 1f, Matrix4x4.Identity, 0f, 0f, frame.Alpha) { Pose = pose };
         }
 
         /// <summary>
