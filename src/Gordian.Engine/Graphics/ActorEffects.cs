@@ -127,8 +127,8 @@ namespace Gordian.Engine.Graphics
         /// who sets it (#750), starts <c>pou1</c> on the crystal and <c>tub0</c> / <c>pou0</c> / <c>sil2</c>
         /// (<c>TargetActor</c>) on the player. The idle ones (auto-running from spawn, which 32 models have on the target
         /// side, e.g. model 1916's <c>yr01</c>, also started by its <c>eff0</c>) and those started without a target stay on
-        /// the actor. A generator
-        /// started again toward another actor (or none) takes its live particles there too: one emitter holds them all.
+        /// the actor. A generator started again toward another actor (or none) takes its live particles there too: one
+        /// emitter holds them all.
         /// </summary>
         public uint TargetOf(ZoneEmitterTemplate template) => _targetOf.TryGetValue(PlacingTemplate(template), out uint target) ? target : 0;
 

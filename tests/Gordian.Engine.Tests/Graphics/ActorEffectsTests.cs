@@ -102,9 +102,10 @@ namespace Gordian.Engine.Tests.Graphics
         }
 
         /// <summary>
-        /// A model DAT with two target-side generators drawing <c>umi1</c>, both started by the routine <c>bind</c>:
-        /// <c>idl0</c>, auto-running (idle, as model 1916's <c>yr01</c>, which its <c>eff0</c> also starts), and <c>act0</c>,
-        /// which emits only with the camera within 10 of it and whose particles spawn the child-only <c>kid1</c> (no attach).
+        /// A model DAT whose routine <c>bind</c> starts, all drawing <c>umi1</c>: the source-side <c>src0</c>, and two target-side
+        /// generators, <c>idl0</c>, auto-running (idle, as model 1916's <c>yr01</c>, which its <c>eff0</c> also starts), and
+        /// <c>act0</c>, which emits only with the camera within 10 of it and whose particles spawn the child-only <c>kid1</c>
+        /// (no attach).
         /// </summary>
         private static ActorEffectSet TargetSideModel()
         {
@@ -118,15 +119,18 @@ namespace Gordian.Engine.Tests.Graphics
                         maxLifeSpan: 30, onceChildId: "kid1", attach: ParticleAttachType.TargetActor), "act0"),
                 ZoneWaterGeneratorTests.BuildChunk(DatSectionType.ParticleGenerator,
                     ZoneWaterGeneratorTests.BuildSyntheticWaterGeneratorPayload("kid1", "umi1", Vector3.Zero, Vector2.Zero, maxLifeSpan: 20), "kid1"),
+                ZoneWaterGeneratorTests.BuildChunk(DatSectionType.ParticleGenerator,
+                    ZoneWaterGeneratorTests.BuildSyntheticWaterGeneratorPayload("src0", "umi1", Vector3.Zero, Vector2.Zero,
+                        maxLifeSpan: 30, attach: ParticleAttachType.SourceActor), "src0"),
                 ZoneWaterGeneratorTests.BuildChunk(DatSectionType.EffectRoutine,
-                    EffectRoutineBuilder.BuildRoutinePayload(40, ("act0", 0, 5), ("idl0", 0, 5)), "bind")))!;
+                    EffectRoutineBuilder.BuildRoutinePayload(40, ("act0", 0, 5), ("idl0", 0, 5), ("src0", 0, 5)), "bind")))!;
             effects.Layers.Single(l => l.Name == "act0").Emitter!.Definition.MaxEmitDistance = 10f;
             return effects;
         }
 
         /// <summary>
-        /// #750: the generators a routine starts toward a target ride it; an idle one stays on the actor even when the
-        /// routine starts it too.
+        /// #750: the target-side generators a routine starts toward a target ride it; a source-side one, and an idle one the
+        /// routine starts too, stay on the actor.
         /// </summary>
         [Fact]
         public void TargetOf_IsTheTargetOfTheRoutineThatStartedTheGenerator()
@@ -139,6 +143,21 @@ namespace Gordian.Engine.Tests.Graphics
             Assert.True(instance.Play("bind", 0x01000001));
             Assert.Equal(0x01000001u, instance.TargetOf(action));
             Assert.Equal(0u, instance.TargetOf(idle));
+            Assert.Equal(0u, instance.TargetOf(instance.Emitters.Single(e => e.Layer.Name == "src0").Emitter.Template));
+        }
+
+        /// <summary>#750: an actor routine request (an event's 0x2C, a 0x038) plays toward the request's target.</summary>
+        [Fact]
+        public void PlayRequest_PlaysTowardItsTarget()
+        {
+            var instance = new ActorEffectInstance(TargetSideModel());
+            var action = instance.Emitters.Single(e => e.Layer.Name == "act0").Emitter.Template;
+
+            Assert.True(instance.Play(new ActorEffectRequest(0x01000010, 0x01000001, "bind") { FromEvent = true }, "bind"));
+            Assert.Equal(0x01000001u, instance.TargetOf(action));
+
+            Assert.True(instance.Play(new ActorEffectRequest(0x01000010, 0x01000002, "bind"), "bind"));
+            Assert.Equal(0x01000002u, instance.TargetOf(action));
         }
 
         /// <summary>#750: a later start of the routine moves the generator to its own target, or back onto the actor without one.</summary>

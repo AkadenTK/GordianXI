@@ -1959,11 +1959,11 @@ namespace Gordian.Engine.Events
 
         /// <summary>
         /// Puts the colour commands of <paramref name="routine"/> and the routines it starts (0x29 fades, 0x2E holds) on
-        /// <paramref name="entity"/> until the event ends; nothing when it has none.
+        /// <paramref name="entity"/> until the event ends; nothing when it has none. Returns whether it had any.
         /// </summary>
-        private void ScheduleActorColor(WorldEntity entity, SceneRoutine routine, Func<string, SceneRoutine?> resolve)
+        private bool ScheduleActorColor(WorldEntity entity, SceneRoutine routine, Func<string, SceneRoutine?> resolve)
         {
-            if (!HasActorColor(routine, resolve, 0)) return;
+            if (!HasActorColor(routine, resolve, 0)) return false;
             // Retail's 0x6C (CodeTRANSPAR) and a routine's 0x29 write the same actor colour alpha (#238): Northern San
             // d'Oria 898 makes the Trust Mumor invisible with 0x6C and brings her in only with 70612's main. The routine
             // takes the alpha over from where 0x6C left it. *Inferred from that scene.*
@@ -1975,6 +1975,7 @@ namespace Gordian.Engine.Events
             }
             entity.ActorColor.Schedule(routine, now, resolve);
             if (!_colored.Contains(entity)) _colored.Add(entity);
+            return true;
         }
 
         /// <summary>
@@ -2111,16 +2112,14 @@ namespace Gordian.Engine.Events
         /// </summary>
         private void PlayRoutineEffects(WorldState world, WorldEntity entity, uint targetServerId, string routine)
         {
-            if ((_sharedRoutines ?? SharedRoutines)?.Invoke() is { } shared && shared.TryGetRoutine(routine, out var scene))
-            {
-                ScheduleActorColor(entity, scene, name => shared.TryGetRoutine(name, out var started) ? started : null);
-            }
+            bool coloured = (_sharedRoutines ?? SharedRoutines)?.Invoke() is { } shared && shared.TryGetRoutine(routine, out var scene)
+                && ScheduleActorColor(entity, scene, name => shared.TryGetRoutine(name, out var started) ? started : null);
             world.PostActorEffect(new ActorEffectRequest(entity.ServerId, targetServerId, routine)
             {
                 PlaysAsMotion = SchedulerPlayback.BodyPlaysModelRoutine(entity.Animation, routine),
                 FromEvent = true,
             });
-            GordianLog.Debug(LogCategories.Event, $"Event routine '{routine}' on 0x{entity.ServerId:X8} toward 0x{targetServerId:X8}: effects posted.");
+            GordianLog.Debug(LogCategories.Event, $"Event routine '{routine}' on 0x{entity.ServerId:X8} toward 0x{targetServerId:X8}: effects posted, actor colour {(coloured ? "scheduled" : "none")}.");
         }
 
         int IEventVmHost.PlayEntityEmote(uint serverId, int emote, int variant)
