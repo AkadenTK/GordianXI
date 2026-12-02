@@ -57,9 +57,10 @@ namespace Gordian.Engine.Tests.Events
 
         private static (EventDialogController Controller, Gordian.Core.Network.PacketParser Parser, WorldEntity Crystal) Attached(string routine)
         {
-            byte[] script = Script(routine), shared = SharedEffects();
+            byte[] script = Script(routine);
+            var shared = EventSceneResource.Parse(SharedEffects());
             var parser = new Gordian.Core.Network.PacketParser(new Gordian.Core.Config.SessionProfile(), (_, _) => System.Threading.Tasks.Task.CompletedTask);
-            var controller = new EventDialogController(id => id == ZoneEventScript.GetFileId(0) ? script : id == 0 ? shared : null);
+            var controller = new EventDialogController(id => id == ZoneEventScript.GetFileId(0) ? script : null, () => shared);
             controller.Attach(parser.Progression, parser.ProgressionModule, parser.World, parser.LocalPlayer, new Gordian.Engine.Ui.StockUiChat(),
                 new Gordian.Engine.Ui.StockUiMenuController(), () => "Akaden");
             parser.LocalPlayer.ServerId = Player;
@@ -104,6 +105,21 @@ namespace Gordian.Engine.Tests.Events
             for (int i = 0; i < 60 && controller.IsActive; i++) controller.Tick(Frame);
             Assert.False(controller.IsActive);
             Assert.False(crystal.ActorColor.IsActive);
+        }
+
+        /// <summary>A routine with no target plays toward its own actor; a gesture from an event motion bank (0x5B) posts no effects.</summary>
+        [Fact]
+        public void HostMotion_WithoutATarget_PlaysOnTheActor_AndABankGesturePostsNone()
+        {
+            var (controller, parser, _) = Attached("bind");
+            var host = (IEventVmHost)controller;
+
+            host.PlayEntityMotion(Crystal, EventMotionSource.Own, 0, "bind", 0);
+            var effect = Assert.Single(Taken(parser.World));
+            Assert.Equal((Crystal, Crystal), (effect.ActorServerId, effect.TargetServerId));
+
+            host.PlayEntityMotion(Crystal, EventMotionSource.Bank, 70, "tlk0", Player);
+            Assert.Empty(Taken(parser.World));
         }
     }
 }

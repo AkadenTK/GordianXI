@@ -42,7 +42,14 @@ namespace Gordian.Engine.Events
         /// <summary>Names an item / key item / zone by id for the 0x01 codes of the text; null names show as &lt;#id&gt;.</summary>
         public static Func<byte, int, string?>? NameResolver { get; set; }
 
+        /// <summary>
+        /// The routines of the shared effects DAT <c>ROM/0/0</c> (the app's resource manager reads them once), whose colour
+        /// commands an event 0x2C of the same name puts on its actor (#750); null while they are not loaded.
+        /// </summary>
+        public static Func<EventSceneResource?>? SharedRoutines { get; set; }
+
         private readonly Func<int, byte[]?>? _datLoader;
+        private readonly Func<EventSceneResource?>? _sharedRoutines;
 
         /// <summary>A controller that reads its DATs through the static <see cref="DatLoader"/> (the app's).</summary>
         public EventDialogController()
@@ -50,12 +57,14 @@ namespace Gordian.Engine.Events
         }
 
         /// <summary>
-        /// A controller that reads its DATs by file id through <paramref name="datLoader"/> instead of the static
-        /// <see cref="DatLoader"/>, so tests running in parallel do not share (and race on) one global loader.
+        /// A controller that reads its DATs by file id through <paramref name="datLoader"/> and the shared routines through
+        /// <paramref name="sharedRoutines"/> instead of the static <see cref="DatLoader"/> and <see cref="SharedRoutines"/>,
+        /// so tests running in parallel do not share (and race on) one global loader.
         /// </summary>
-        public EventDialogController(Func<int, byte[]?> datLoader)
+        public EventDialogController(Func<int, byte[]?> datLoader, Func<EventSceneResource?>? sharedRoutines = null)
         {
             _datLoader = datLoader;
+            _sharedRoutines = sharedRoutines;
         }
 
         /// <summary>This controller's DAT loader: its own when one was given, else the static <see cref="DatLoader"/>.</summary>
@@ -2080,19 +2089,19 @@ namespace Gordian.Engine.Events
             {
                 GordianLog.Info(LogCategories.Event, $"Event gesture {routine} on 0x{serverId:X8} ({entity.Name}) plays through its MotStopFlag (#583).");
             }
+            if (targetServerId == 0) targetServerId = serverId;
             entity.Animation.EnqueueAction(new ActionRequest
             {
                 ActorId = serverId,
                 Motion = ActionMotion.EventMotion,
                 Routine = routine,
+                // Where the model's generators the motion brings play their target side (ActionEffectTracker), as 0x038's.
+                TargetId = targetServerId,
                 ReceivedTimestamp = System.Diagnostics.Stopwatch.GetTimestamp(),
             });
-            if (source == EventMotionSource.Own) PlayRoutineEffects(entity, targetServerId != 0 ? targetServerId : serverId, routine);
+            if (source == EventMotionSource.Own) PlayRoutineEffects(entity, targetServerId, routine);
             return entity.Animation.GetRoutineFrames(routine);
         }
-
-        /// <summary>The shared effects DAT <c>ROM/0/0</c>, whose routines an actor's own routine name can also name.</summary>
-        private const int SharedEffectsFileId = 0;
 
         /// <summary>
         /// The effects of 0x2C's routine, as an S2C 0x038's (#750, <see cref="SchedulerPlayback.PlayActor"/>): the viewport
@@ -2103,7 +2112,7 @@ namespace Gordian.Engine.Events
         /// </summary>
         private void PlayRoutineEffects(WorldEntity entity, uint targetServerId, string routine)
         {
-            if (LoadSceneResource(SharedEffectsFileId) is { } shared && shared.TryGetRoutine(routine, out var scene))
+            if ((_sharedRoutines ?? SharedRoutines)?.Invoke() is { } shared && shared.TryGetRoutine(routine, out var scene))
             {
                 ScheduleActorColor(entity, scene, name => shared.TryGetRoutine(name, out var started) ? started : null);
             }

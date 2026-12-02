@@ -217,20 +217,14 @@ namespace Gordian.App.Graphics
                 }
                 // A routine the body plays brings its model's generators with it (ActionEffectTracker, #710 round 5).
                 _actorEffects.TryGetValue(request.ActorServerId, out var instance);
-                bool modelPlayed = instance != null && !request.PlaysAsMotion && (request.FromEvent
-                    ? instance.PlayEnding(request.Routine, request.TargetServerId)
-                    : instance.Play(request.Routine, request.TargetServerId));
+                bool modelPlayed = instance != null && !request.PlaysAsMotion && instance.Play(request, request.Routine);
                 bool sharedPlayed = false;
                 if (resourceManager.GetSharedRoutineEffects() is { } files && files.Routines.TryGetRoutine(request.Routine, out var shared))
                 {
                     if (!request.FromEvent && World.TryGetByServerId(request.ActorServerId, out var actor)) actor.ActorColor.Schedule(shared, ActorColorTrack.Now);
                     foreach (var command in shared.Commands)
                     {
-                        if (command.Kind == Gordian.Core.Resources.Events.SceneCommandKind.LinkActorRoutine && instance != null)
-                        {
-                            if (request.FromEvent) instance.PlayEnding(command.Reference, request.TargetServerId);
-                            else instance.Play(command.Reference, request.TargetServerId);
-                        }
+                        if (command.Kind == Gordian.Core.Resources.Events.SceneCommandKind.LinkActorRoutine && instance != null) instance.Play(request, command.Reference);
                     }
                     if (shared.HasEffects) StartActionEffect(effect with { Kind = ActionEffectEventKind.SharedRoutine, Routine = request.Routine }, resourceManager);
                     sharedPlayed = true;

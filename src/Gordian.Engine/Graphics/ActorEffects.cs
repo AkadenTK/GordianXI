@@ -6,6 +6,7 @@ using Gordian.Core.Resources;
 using Gordian.Core.Resources.Containers;
 using Gordian.Core.Resources.Graphics;
 using Gordian.Core.Resources.Models;
+using Gordian.Core.World;
 
 namespace Gordian.Engine.Graphics
 {
@@ -105,28 +106,40 @@ namespace Gordian.Engine.Graphics
         /// (https://github.com/vekien/xi-model-viewer, ui/js/particle/runtime.js: a child takes its creator's associated
         /// position, <c>useParentAssociatedPositionOnly</c>).
         /// </summary>
-        public ParticleGeneratorDefinition PlacementOf(ZoneEmitterTemplate template)
+        public ParticleGeneratorDefinition PlacementOf(ZoneEmitterTemplate template) => PlacingTemplate(template).Definition;
+
+        /// <summary>The template <see cref="PlacementOf"/> reads: <paramref name="template"/>, or its parent up the chain for a child-only one.</summary>
+        private ZoneEmitterTemplate PlacingTemplate(ZoneEmitterTemplate template)
         {
             ArgumentNullException.ThrowIfNull(template);
             var current = template;
             for (int depth = 0; depth < 8 && current.ChildOnly && _parentOf.TryGetValue(current, out var parent); depth++) current = parent;
-            return current.Definition;
+            return current;
         }
 
-        /// <summary>
-        /// The actor the last routine played toward (server id; 0 = none): the target-side generators ride it
-        /// (<see cref="RidesTarget"/>). The Home Point's <c>bind</c>, played toward the player who sets it (#750), starts
-        /// <c>pou1</c> on the crystal and, 24 frames on, <c>tub0</c> / <c>pou0</c> / <c>sil2</c> (<c>TargetActor</c>) on
-        /// the player. A later routine toward another actor takes the live target-side particles with it.
-        /// </summary>
-        public uint TargetId { get; private set; }
+        /// <summary>The actor each generator a routine started toward one rides, when it is target-side (#750).</summary>
+        private readonly Dictionary<ZoneEmitterTemplate, uint> _targetOf = new(ReferenceEqualityComparer.Instance);
 
         /// <summary>
-        /// Whether <paramref name="template"/>'s particles ride <see cref="TargetId"/> rather than the actor: a target-side
-        /// generator (<see cref="ActionEffectPlayer.IsTargetSide"/>, by its placement, <see cref="PlacementOf"/>) while a
-        /// routine has a target. Without one they ride the actor.
+        /// The actor <paramref name="template"/>'s particles ride instead of this one (server id), or 0 for this actor: a
+        /// target-side generator (<see cref="ActionEffectPlayer.IsTargetSide"/>, by its placement, <see cref="PlacementOf"/>)
+        /// that the last routine to start it played toward a target. The Home Point's <c>bind</c>, played toward the player
+        /// who sets it (#750), starts <c>pou1</c> on the crystal and <c>tub0</c> / <c>pou0</c> / <c>sil2</c>
+        /// (<c>TargetActor</c>) on the player. Generators no routine started (the idle ones, which 32 models have on the
+        /// target side, e.g. model 1916's <c>yr01</c>) and those started without a target stay on the actor.
         /// </summary>
-        public bool RidesTarget(ZoneEmitterTemplate template) => TargetId != 0 && ActionEffectPlayer.IsTargetSide(PlacementOf(template));
+        public uint TargetOf(ZoneEmitterTemplate template)
+        {
+            var placing = PlacingTemplate(template);
+            return ActionEffectPlayer.IsTargetSide(placing.Definition) && _targetOf.TryGetValue(placing, out uint target) ? target : 0;
+        }
+
+        /// <summary>Adds the actors the target-side generators ride (<see cref="TargetOf"/>) to <paramref name="into"/>.</summary>
+        public void CollectTargets(ISet<uint> into)
+        {
+            ArgumentNullException.ThrowIfNull(into);
+            foreach (uint target in _targetOf.Values) into.Add(target);
+        }
 
         /// <summary>
         /// Plays one of the model's routines on the actor toward <paramref name="targetId"/> (starts its generators at their
@@ -135,8 +148,7 @@ namespace Gordian.Engine.Graphics
         public bool Play(string routineId, uint targetId = 0)
         {
             if (string.IsNullOrEmpty(routineId) || !Effects.Routines.TryGetValue(routineId, out var routine)) return false;
-            TargetId = targetId;
-            PlayAt(routine, 0);
+            PlayAt(routine, 0, targetId: targetId);
             return true;
         }
 
@@ -153,18 +165,31 @@ namespace Gordian.Engine.Graphics
         public bool PlayEnding(string routineId, uint targetId = 0)
         {
             if (string.IsNullOrEmpty(routineId) || !Effects.Routines.TryGetValue(routineId, out var routine)) return false;
-            TargetId = targetId;
-            PlayAt(routine, 0, endingOnly: true);
+            PlayAt(routine, 0, endingOnly: true, targetId);
             return true;
         }
 
-        private void PlayAt(WeatherRoutineVariant routine, int delayFrames, bool endingOnly = false)
+        /// <summary>
+        /// Plays routine <paramref name="routineId"/> as <paramref name="request"/> asks (an S2C 0x038's or an event 0x2C's
+        /// routine, or one the shared routine of its name links): toward its target, and for an event's only the generators
+        /// that end by themselves (<see cref="ActorEffectRequest.FromEvent"/>, <see cref="PlayEnding"/>). Returns false when
+        /// the model has no routine of that name.
+        /// </summary>
+        public bool Play(ActorEffectRequest request, string routineId)
+        {
+            ArgumentNullException.ThrowIfNull(request);
+            return request.FromEvent ? PlayEnding(routineId, request.TargetServerId) : Play(routineId, request.TargetServerId);
+        }
+
+        private void PlayAt(WeatherRoutineVariant routine, int delayFrames, bool endingOnly = false, uint targetId = 0)
         {
             foreach (var spawn in routine.Spawns)
             {
                 if (!_byTemplate.TryGetValue(spawn.Template, out var emitter)) continue;
                 if (endingOnly && (emitter.StartsOnTrigger || emitter.LivesForever)) continue;
                 emitter.Trigger(delayFrames + spawn.StartFrame, spawn.Duration);
+                if (targetId != 0) _targetOf[spawn.Template] = targetId;
+                else _targetOf.Remove(spawn.Template);
             }
         }
 
@@ -172,13 +197,14 @@ namespace Gordian.Engine.Graphics
         /// Advances every emitter by <paramref name="frames"/> 60 Hz effect frames. <paramref name="frame"/> carries the
         /// camera in the actor's model space.
         /// </summary>
-        public void Update(float frames, in ZoneParticleFrame frame) => Update(frames, frame, frame);
+        public void Update(float frames, in ZoneParticleFrame frame) => Update(frames, frame, null);
 
         /// <summary>
-        /// As <see cref="Update(float, in ZoneParticleFrame)"/>, with the generators that ride the target
-        /// (<see cref="RidesTarget"/>) advanced in its model space (<paramref name="targetFrame"/>).
+        /// As <see cref="Update(float, in ZoneParticleFrame)"/>, with the generators that ride another actor
+        /// (<see cref="TargetOf"/>) advanced in its model space, from <paramref name="targetFrames"/> by server id; one
+        /// whose target has no frame there (not drawn) stays in the actor's.
         /// </summary>
-        public void Update(float frames, in ZoneParticleFrame frame, in ZoneParticleFrame targetFrame)
+        public void Update(float frames, in ZoneParticleFrame frame, IReadOnlyDictionary<uint, ZoneParticleFrame>? targetFrames)
         {
             foreach (var loop in _loops)
             {
@@ -190,19 +216,21 @@ namespace Gordian.Engine.Graphics
                     loop.UntilNext += loop.Routine.TotalFrames;
                 }
             }
-            foreach (var (_, emitter) in _emitters) emitter.Update(frames, RidesTarget(emitter.Template) ? targetFrame : frame);
+            foreach (var (_, emitter) in _emitters)
+            {
+                uint target = targetFrames == null ? 0 : TargetOf(emitter.Template);
+                if (target != 0 && targetFrames!.TryGetValue(target, out var targetFrame)) emitter.Update(frames, targetFrame);
+                else emitter.Update(frames, frame);
+            }
         }
 
         /// <summary>
         /// The skeleton joint reference a generator attaches to: the source reference (attach bits 4-9) for source-side
         /// attach types, the target reference (bits 10-15) for target-side ones, on the actor they ride
-        /// (<see cref="RidesTarget"/>). A target-side generator whose target reference is 0 takes its source reference:
-        /// the Home Point's <c>pou0</c> (<c>TargetActor</c>, bits 4-9 = 21, bits 10-15 = 0) glows at the player's chest
-        /// (reference 21, <see cref="Skeleton.CentreReferenceIndex"/>) in the retail client on LandSandBoat
-        /// (Southern San d'Oria, Galka, 2026-12-02, #750), not at the feet. PROVISIONAL: that generator is the only one
-        /// checked. Of the target-side generators, 580 of 17,630 in the presentation files 2800-5199 (<c>cri1</c>,
-        /// <c>pik4</c>-<c>pik8</c>, <c>kir1</c> at 21) and 76 of 957 in models 1-3000 set only bits 4-9; none in
-        /// <c>ROM/0/0</c>, whose hit sparks (#699) name the target's reference 49 in bits 10-15. <b>Beyond xi-model-viewer.</b>
+        /// (<see cref="TargetOf"/>). A target-side generator whose target reference is 0 takes its source reference
+        /// (PROVISIONAL, #750): the Home Point's <c>pou0</c> (<c>TargetActor</c>, bits 4-9 = 21, bits 10-15 = 0) glows at
+        /// the player's chest in retail, not at the feet, and Protectra's crystal (file 2927) forms around the body centre. Evidence and counts: docs/rendering/particles.md (*A target-side
+        /// generator with no target reference*). <b>Beyond xi-model-viewer.</b>
         /// </summary>
         public static int GetJointReference(ParticleGeneratorDefinition generator) => generator.AttachType switch
         {

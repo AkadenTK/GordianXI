@@ -40,6 +40,8 @@ public partial class App : Application
         // Event dialog (NPC talk): the zone's scripts and dialog table, and the names its text refers to.
         Gordian.Engine.Events.EventDialogController.DatLoader = fileId => AppResourceManager.Instance?.LoadDatBytesByFileId(fileId);
         Gordian.Engine.Events.EventDialogController.DatPathLoader = path => AppResourceManager.Instance?.LoadDatBytes(path);
+        // The shared ROM/0/0 routines an event's 0x2C names (kesu, deru), for their colour (#750).
+        Gordian.Engine.Events.EventDialogController.SharedRoutines = () => AppResourceManager.Instance?.GetSharedRoutineEffects()?.Routines;
         // Weapon skill / ability / spell effects (#132): decoded on the network thread when the action arrives, so the
         // renderer finds them cached instead of parsing the DAT mid-frame.
         Gordian.Core.Animation.ActionMotionLibrary.EffectsPreloader = fileId => AppResourceManager.Instance?.GetSceneEffects(fileId);

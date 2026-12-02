@@ -229,6 +229,8 @@ namespace Gordian.App.Graphics
         // across zones, and one running instance per spawned actor, dropped on zone change or despawn.
         private readonly Dictionary<ActorEffectSet, Dictionary<WeatherSkyLayer, List<GpuWeatherSkySubmesh>>> _actorEffectMeshes = new(ReferenceEqualityComparer.Instance);
         private readonly Dictionary<uint, ActorEffectInstance> _actorEffects = new();
+        private readonly HashSet<uint> _effectTargets = new();
+        private readonly Dictionary<uint, ZoneParticleFrame> _effectTargetFrames = new();
         private readonly HashSet<uint> _liveEffectActors = new();
 
         /// <summary>
@@ -3215,15 +3217,17 @@ namespace Gordian.App.Graphics
                         Vector3.Normalize(Vector3.TransformNormal(camera.Forward, worldToModel)), dayOfWeek, moonPhase);
                     // The generators that ride a routine's target run in its model space (#750); with the target out of
                     // view they stay on the actor.
-                    var targetFrame = frame;
-                    if (instance.TargetId != 0 && instance.TargetId != entity.ServerId
-                        && _entityRenderer.ActorAnchors.TryGetValue(instance.TargetId, out var target)
-                        && Matrix4x4.Invert(target.ModelToWorld, out var worldToTarget))
+                    _effectTargets.Clear();
+                    _effectTargetFrames.Clear();
+                    instance.CollectTargets(_effectTargets);
+                    foreach (uint targetId in _effectTargets)
                     {
-                        targetFrame = new ZoneParticleFrame(Vector3.Transform(camera.Position, worldToTarget), dayFraction, daylight,
+                        if (targetId == entity.ServerId || !_entityRenderer.ActorAnchors.TryGetValue(targetId, out var target)
+                            || !Matrix4x4.Invert(target.ModelToWorld, out var worldToTarget)) continue;
+                        _effectTargetFrames[targetId] = new ZoneParticleFrame(Vector3.Transform(camera.Position, worldToTarget), dayFraction, daylight,
                             Vector3.Normalize(Vector3.TransformNormal(camera.Forward, worldToTarget)), dayOfWeek, moonPhase);
                     }
-                    instance.Update(frames, frame, targetFrame);
+                    instance.Update(frames, frame, _effectTargetFrames);
                 }
             }
 
@@ -3260,19 +3264,18 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// Queues one actor-effect instance's live particle layers, placed on the actor <paramref name="serverId"/>, or on
-        /// the target of its routine for those that ride it (<see cref="ActorEffectInstance.RidesTarget"/>, #750) while the
+        /// the target of their routine for those that ride it (<see cref="ActorEffectInstance.TargetOf"/>, #750) while the
         /// target is drawn.
         /// </summary>
         private void AddActorInstanceDraws(ViewportCamera camera, uint serverId, ActorEffectInstance instance)
         {
             if (_entityRenderer == null || !_entityRenderer.ActorAnchors.TryGetValue(serverId, out var actor) ||
                 !_actorEffectMeshes.TryGetValue(instance.Effects, out var byLayer)) return;
-            bool targetDrawn = instance.TargetId != 0 && instance.TargetId != serverId
-                && _entityRenderer.ActorAnchors.TryGetValue(instance.TargetId, out _);
             foreach (var (layer, emitter) in instance.Emitters)
             {
                 if (emitter.Particles.Count == 0 || !byLayer.TryGetValue(layer, out var meshes)) continue;
-                var anchor = targetDrawn && instance.RidesTarget(emitter.Template) ? _entityRenderer.ActorAnchors[instance.TargetId] : actor;
+                uint targetId = instance.TargetOf(emitter.Template);
+                var anchor = targetId != 0 && targetId != serverId && _entityRenderer.ActorAnchors.TryGetValue(targetId, out var target) ? target : actor;
                 var pose = anchor.Pose;
                 // A child generator rides its parent's attachment, not its own header's (#593).
                 Vector3 joint = Skeleton.ResolveJointReference(anchor.Skeleton, pose.Translations, pose.Rotations, pose.Scales,
