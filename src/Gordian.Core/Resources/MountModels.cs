@@ -297,8 +297,8 @@ namespace Gordian.Core.Resources
         /// 0.985, Elvaan male 1.261. Each race's chocobo riding pack then sits its seat (reference 107) 0.12-0.27 over the
         /// chocobo's reference 1, in the chocobo's units. The pack's hip height over the Hume male's (#87 round 2, Tarutaru
         /// 0.955, Galka 1.298) left the Tarutaru floating over the saddle and the Galka's chocobo too large. Fenrir follows the
-        /// same bytes: against a medium Elvaan in retail's own view it is about 1/1.2 as wide as the old race factor (1.233)
-        /// drew it.</para>
+        /// same bytes: in the rider's own view, side-on, its height over the rider's chocobo's is 0.885 under a medium Hume and
+        /// 0.643 / 0.655 under a medium Elvaan / Galka (the bytes give 0.80 of the Hume's ratio, the old race factor 1.0).</para>
         /// *Inference* that the class is byte 13: it splits the races as the retail sizes do. **Beyond xi-tools /
         /// xi-model-viewer.**
         /// </summary>
