@@ -2957,7 +2957,7 @@ namespace Gordian.App.Graphics
                 Matrix4x4 facing = billboard switch
                 {
                     ParticleBillBoardType.XYZ => CreateBillboardBasis(camera.Right, camera.Up, camera.Forward),
-                    ParticleBillBoardType.XZ => CreateBillboardBasis(camera.Right, Vector3.UnitY, camera.Forward),
+                    ParticleBillBoardType.XZ => CreateBillboardBasis(camera.LevelRight, Vector3.UnitY, camera.Forward),
                     _ => Matrix4x4.Identity
                 };
                 // Movement billboards turn toward the particle's travel (horizontal travel only for MovementHorizontal),

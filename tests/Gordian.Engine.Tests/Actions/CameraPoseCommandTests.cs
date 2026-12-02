@@ -149,7 +149,7 @@ namespace Gordian.Engine.Tests.Actions
         public void Look_RefusesAnEyeOnTheLookAtPoint()
         {
             var camera = new CameraPoseOverride();
-            var result = CreateService(camera).ApplyCameraPoseCommand("look 1 2 3 1 2 3");
+            var result = CreateService(camera).ApplyCameraPoseCommand("look 1 2 3 1 2.00001 3"); // closer than a view can draw
             Assert.False(result.Success);
             Assert.Contains("must differ", result.Message);
             Assert.False(camera.IsPosed);

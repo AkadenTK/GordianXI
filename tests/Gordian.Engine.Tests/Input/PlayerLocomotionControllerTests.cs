@@ -1468,32 +1468,41 @@ namespace Gordian.Engine.Tests.Input
             Assert.True(camera.AimBlend > 0.99f);
         }
 
+        /// <summary>Strafing round a locked-on target carries the camera along the arc's edge.</summary>
+        [Fact]
+        public void LockOnArc_CarriesTheCamera()
+        {
+            var (before, after) = LockOnStrafeYaw(posed: false);
+            Assert.NotEqual(before, after);
+        }
+
+        /// <summary>A /campose pose (#766) holds the camera: the arc does not carry it.</summary>
+        [Fact]
+        public void LockOnArc_DoesNotCarryAPosedCamera()
+        {
+            var (before, after) = LockOnStrafeYaw(posed: true);
+            Assert.Equal(before, after);
+        }
+
+        /// <summary>The camera yaw before and after strafing right round a locked-on mob 10 yalms north for 2 s.</summary>
+        private (float Before, float After) LockOnStrafeYaw(bool posed)
+        {
+            var (controller, input, _, _, _, _) = EngagedHarness(lockOn: true);
+            controller.CameraYaw = NorthYaw;
+            controller.Update(TimeSpan.FromMilliseconds(16));
+            float before = controller.CameraYaw;
+            if (posed) controller.CameraOverride.Look(Vector3.Zero, Vector3.UnitZ, 0f);
+            input.SetKeyDown(GordianKey.D);
+            for (int i = 0; i < 60; i++) controller.Update(TimeSpan.FromMilliseconds(33));
+            return (before, controller.CameraYaw);
+        }
+
         /// <summary>
         /// Locked on and strafing round a mob that moves (#547), with input ticks of 16 ms and an occasional 31 ms, drawn at
         /// 144 fps through the viewport's path (tick smoothers, orbit camera, lock-on aim): the view turns at an even rate.
         /// The aim at the tick's sample of the target and a render delay that jumped with the tick intervals made the view
         /// yaw rate jump from frame to frame.
         /// </summary>
-        /// <summary>
-        /// A /campose pose (#766) holds the camera: strafing round a locked-on target carries the camera along the arc's
-        /// edge, except while posed.
-        /// </summary>
-        [Theory]
-        [InlineData(false)]
-        [InlineData(true)]
-        public void LockOnArc_CarriesTheCamera_OnlyWithoutAPose(bool posed)
-        {
-            var (controller, input, _, _, _, _) = EngagedHarness(lockOn: true); // the mob is 10 yalms north
-            controller.CameraYaw = NorthYaw;
-            controller.Update(TimeSpan.FromMilliseconds(16));
-            float before = controller.CameraYaw;
-            if (posed) controller.CameraOverride.Look(Vector3.Zero, Vector3.UnitZ, 0f);
-            input.SetKeyDown(GordianKey.D); // strafe right round the mob
-            for (int i = 0; i < 60; i++) controller.Update(TimeSpan.FromMilliseconds(33));
-            if (posed) Assert.Equal(before, controller.CameraYaw);
-            else Assert.NotEqual(before, controller.CameraYaw);
-        }
-
         [Fact]
         public void LockOnCircling_ViewTurnsEvenly()
         {

@@ -1188,11 +1188,7 @@ namespace Gordian.App.Graphics
                     : UpdateSessionCamera(view, _activeSession, WorldState, snap ? 0.0f : deltaSeconds, aspect);
                 _heldCameraFrame = cameraFrame;
                 // /campose get (#766): the view this frame is drawn with, once asked for.
-                if (!IsThumbnail && _activeSession is { Locomotion.CameraOverride: { ReportPending: true } report } reportSession)
-                {
-                    report.Drawn(Camera, CameraPoseOverride.ViewName(_view.Posed, reportSession.ActionService.Menus.MogHouseCamera.InUse,
-                        reportSession.Events.Presentation.TryGetCamera(out _), Camera.Mode));
-                }
+                if (!IsThumbnail && _activeSession?.Locomotion is { } reportLocomotion) reportLocomotion.CameraOverride.Drawn(Camera, _view.CameraName);
                 Vector3 playerPos = cameraFrame.PlayerPosition;
                 bool hasPlayerPos = cameraFrame.HasPlayerPosition;
                 Vector3? displayPlayerPos = cameraFrame.DisplayPlayerPosition;
@@ -1466,6 +1462,9 @@ namespace Gordian.App.Graphics
             /// <summary>Whether the last update drew a <c>/campose</c> pose (#766): the first update after it places the camera outright.</summary>
             public bool Posed { get; set; }
 
+            /// <summary>The camera the last update drew with, named where it was chosen, for a <c>/campose get</c> report (#766).</summary>
+            public string CameraName { get; set; } = "third person";
+
             /// <summary>The camera mode of the last frame drawn outside the free camera (where a free camera is entered from).</summary>
             public CameraMode ViewModeBeforeFreeCam { get; set; } = CameraMode.ThirdPersonOrbital;
             public Vector3 FreeCamStart { get; set; }
@@ -1708,11 +1707,13 @@ namespace Gordian.App.Graphics
             {
                 // The pose overrides every other camera, an event's included; the others keep their state for afterwards.
                 camera.SetPose(pose, aspect);
+                view.CameraName = "posed";
             }
             else if (session?.Events.Presentation is { } presentation && presentation.TryGetCamera(out var shot))
             {
                 // An event's cutscene camera (#165) holds the view; the orbit camera keeps its state for afterwards.
                 camera.SetEventView(ViewportCamera.ServerToDisplay(shot.Eye), ViewportCamera.ServerToDisplay(shot.LookAt), shot.FieldOfView, shot.Roll, aspect);
+                view.CameraName = "event camera";
             }
             else if (camera.Mode == CameraMode.FreeCam && session?.Locomotion is { } freeLocomotion)
             {
@@ -1733,12 +1734,14 @@ namespace Gordian.App.Graphics
                 }
                 var look = freeLocomotion.FreeCamLook;
                 camera.SetFreeCamPose(view.FreeCamStart + (controllerEye - view.FreeCamControllerStart), look.Pitch, look.Yaw, aspect);
+                view.CameraName = "free camera";
             }
             else if (camera.Mode != CameraMode.FreeCam)
             {
                 view.FreeCamActive = false;
                 view.ViewModeBeforeFreeCam = camera.Mode;
                 camera.FirstPersonEyeHeight = camera.Mode == CameraMode.FirstPerson ? FirstPersonEyeHeight(cameraEntity) : null;
+                view.CameraName = camera.Mode == CameraMode.FirstPerson ? "first person" : "third person";
                 if (displayPlayerPos.HasValue)
                 {
                     camera.Update(displayPlayerPos.Value, camera.Pitch, camera.Yaw, camera.Distance, aspect, deltaSeconds);
@@ -1756,6 +1759,7 @@ namespace Gordian.App.Graphics
                 {
                     var (eye, target, up) = layoutMenus.MogHouseCamera.View(camera.Position, camera.Target);
                     camera.SetLookAt(eye, target, up);
+                    view.CameraName = "Mog House layout";
                 }
             }
             else

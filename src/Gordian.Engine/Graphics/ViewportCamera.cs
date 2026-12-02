@@ -146,6 +146,15 @@ namespace Gordian.Engine.Graphics
         /// <inheritdoc cref="Right"/>
         public Vector3 Up => Vector3.Normalize(Vector3.Cross(Right, Forward));
 
+        /// <summary>
+        /// The picture's right without the roll, kept level (display space): for cards that keep world up and turn only
+        /// about it (XZ billboards), which a rolled <see cref="Right"/> would shear (#766).
+        /// </summary>
+        public Vector3 LevelRight => Vector3.Normalize(Vector3.Cross(Forward, LevelUp(Forward)));
+
+        /// <summary>The shortest eye to look-at distance a set view draws (yalms); a closer one has no direction and is ignored.</summary>
+        public const float MinViewDistance = 1e-4f;
+
         public ViewportCamera()
         {
             UpdateMatrices();
@@ -422,7 +431,7 @@ namespace Gordian.Engine.Graphics
         public void SetEventView(Vector3 eye, Vector3 target, float fieldOfView, float roll, float aspectRatio)
         {
             var forward = target - eye;
-            if (forward.LengthSquared() < 1e-8f) return;
+            if (forward.LengthSquared() < MinViewDistance * MinViewDistance) return;
             _aspectRatio = Math.Max(0.1f, aspectRatio);
             _position = eye;
             _target = target;

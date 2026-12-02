@@ -87,6 +87,9 @@ namespace Gordian.Engine.Tests.Graphics
             // The picture turns clockwise, so the camera's up points west (display +X) and its right up.
             Assert.True(Vector3.Distance(new Vector3(1f, 0f, 0f), rolled.Up) < 1e-5f);
             Assert.True(Vector3.Distance(Vector3.UnitY, rolled.Right) < 1e-5f);
+            // Cards that keep world up take the level right, so the roll does not shear them.
+            Assert.True(Vector3.Distance(new Vector3(-1f, 0f, 0f), rolled.LevelRight) < 1e-5f);
+            Assert.True(Vector3.Distance(new Vector3(-1f, 0f, 0f), down.LevelRight) < 1e-5f);
         }
 
         [Fact]
@@ -97,16 +100,6 @@ namespace Gordian.Engine.Tests.Graphics
             AssertFinite(camera.ViewProjectionMatrix);
             Assert.True(PixelOf(camera, new Vector3(0f, 0f, 2f)).Y < Height / 2f - 10f);
         }
-
-        [Theory]
-        [InlineData(true, true, true, CameraMode.FreeCam, "posed")]
-        [InlineData(false, true, true, CameraMode.FreeCam, "Mog House layout")]
-        [InlineData(false, false, true, CameraMode.FirstPerson, "event camera")]
-        [InlineData(false, false, false, CameraMode.ThirdPersonOrbital, "third person")]
-        [InlineData(false, false, false, CameraMode.FirstPerson, "first person")]
-        [InlineData(false, false, false, CameraMode.FreeCam, "free camera")]
-        public void ViewName_FollowsWhichCameraDrawsOverWhich(bool posed, bool layout, bool eventCamera, CameraMode mode, string name)
-            => Assert.Equal(name, CameraPoseOverride.ViewName(posed, layout, eventCamera, mode));
 
         [Fact]
         public void StraightUp_PutsNorthAtTheTop()

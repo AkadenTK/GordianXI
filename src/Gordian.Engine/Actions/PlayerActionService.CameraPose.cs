@@ -47,7 +47,8 @@ namespace Gordian.Engine.Actions
                     }
                     var eye = new Vector3(numbers[0], numbers[1], numbers[2]);
                     var lookAt = new Vector3(numbers[3], numbers[4], numbers[5]);
-                    if (eye == lookAt) return PlayerActionResult.Warn("The eye and the look-at point must differ.", Kind);
+                    if (Vector3.DistanceSquared(eye, lookAt) < ViewportCamera.MinViewDistance * ViewportCamera.MinViewDistance)
+                        return PlayerActionResult.Warn("The eye and the look-at point must differ.", Kind);
                     var pose = camera.Look(eye, lookAt, numbers[6]);
                     return PlayerActionResult.Ok($"Camera posed: {CameraPoseOverride.Describe(pose)}. /campose off gives it back.", Kind);
 

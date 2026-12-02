@@ -75,24 +75,6 @@ namespace Gordian.Engine.Graphics
         /// <summary>Asks for the next frame drawn of this character to be reported (<c>/campose get</c>, <see cref="Drawn"/>).</summary>
         public void RequestReport() => Interlocked.Exchange(ref _reportPending, 1);
 
-        /// <summary>Whether a report waits for the next frame drawn (the viewport names the camera only then).</summary>
-        public bool ReportPending => Volatile.Read(ref _reportPending) != 0;
-
-        /// <summary>
-        /// The camera a frame is drawn with, for a report: a pose over everything; else the Mog House layout's camera,
-        /// which the viewport sets over an event's; else an event's; else the character's own mode.
-        /// </summary>
-        public static string ViewName(bool posed, bool mogHouseLayout, bool eventCamera, CameraMode mode) =>
-            posed ? "posed"
-            : mogHouseLayout ? "Mog House layout"
-            : eventCamera ? "event camera"
-            : mode switch
-            {
-                CameraMode.FirstPerson => "first person",
-                CameraMode.FreeCam => "free camera",
-                _ => "third person",
-            };
-
         /// <summary>
         /// The viewport drew a frame of this character with <paramref name="camera"/> (<paramref name="view"/> names the
         /// camera: posed, third person, ...). After <see cref="RequestReport"/> it writes the frame's eye, look-at point
