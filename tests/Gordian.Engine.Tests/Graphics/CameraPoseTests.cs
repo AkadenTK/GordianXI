@@ -92,6 +92,17 @@ namespace Gordian.Engine.Tests.Graphics
             Assert.True(Vector3.Distance(new Vector3(-1f, 0f, 0f), down.LevelRight) < 1e-5f);
         }
 
+        /// <summary>A set view's lens is held to 1 degree at the narrowest (it was 0.1 radian, 5.7 degrees).</summary>
+        [Theory]
+        [InlineData(0.001f, ViewportCamera.MinViewFieldOfView)]
+        [InlineData(0.05f, 0.05f)]
+        public void EventCamera_NarrowestLens_IsOneDegree(float requested, float drawn)
+        {
+            var camera = new ViewportCamera();
+            camera.SetEventView(Vector3.Zero, new Vector3(0f, 0f, 10f), requested, 0f, Width / Height);
+            Assert.Equal(drawn, camera.ViewFieldOfView, 6);
+        }
+
         [Fact]
         public void EventCamera_StraightDown_PutsNorthAtTheTop()
         {

@@ -1188,7 +1188,10 @@ namespace Gordian.App.Graphics
                     : UpdateSessionCamera(view, _activeSession, WorldState, snap ? 0.0f : deltaSeconds, aspect);
                 _heldCameraFrame = cameraFrame;
                 // /campose get (#766): the view this frame is drawn with, once asked for.
-                if (!IsThumbnail && _activeSession?.Locomotion is { } reportLocomotion) reportLocomotion.CameraOverride.Drawn(Camera, _view.CameraName);
+                if (!IsThumbnail && _activeSession is { Locomotion: { } reportLocomotion } reportSession)
+                {
+                    using (GordianLog.BeginScope(reportSession.LogScope)) reportLocomotion.CameraOverride.Drawn(Camera, _view.CameraName);
+                }
                 Vector3 playerPos = cameraFrame.PlayerPosition;
                 bool hasPlayerPos = cameraFrame.HasPlayerPosition;
                 Vector3? displayPlayerPos = cameraFrame.DisplayPlayerPosition;
