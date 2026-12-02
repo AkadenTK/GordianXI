@@ -853,6 +853,26 @@ namespace Gordian.Engine.Tests.Input
             Assert.False(actionService.Combat!.IsEngaged);
         }
 
+        /// <summary>#739: the attack key with nothing targeted is a warning, which the key path does not print.</summary>
+        [Fact]
+        public async Task AttackKey_WithNothingTargeted_PrintsNothing()
+        {
+            var (controller, input, _, _, _, actionService) = CreateTestHarnessWithActionService();
+            controller.Profile.Bind(InputAction.ToggleAttack, new InputChord(GordianKey.A, InputModifiers.Control));
+            actionService.ClearTarget();
+            var posted = new List<string>();
+            actionService.Menus.ErrorPosted += message => { lock (posted) posted.Add(message); };
+            actionService.Menus.NoticePosted += message => { lock (posted) posted.Add(message); };
+
+            input.SetKeyDown(GordianKey.A);
+            input.SetModifiers(InputModifiers.Control);
+            controller.Update(TimeSpan.FromMilliseconds(16));
+            var result = await actionService.AttackAsync();
+
+            Assert.Equal(PlayerActionResultKind.Warning, result.Kind);
+            Assert.Empty(posted);
+        }
+
         // Retail recording 2026-10-03 (docs/input/console-and-input.md): lock-on neither turns the character nor
         // moves the camera; the character runs in its input direction and the camera stays where the player put it.
         private (PlayerLocomotionController c, InputState i, WorldState w, WorldEntity me, PlayerActionService a, WorldEntity mob) EngagedHarness(bool lockOn)

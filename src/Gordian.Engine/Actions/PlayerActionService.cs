@@ -435,6 +435,7 @@ namespace Gordian.Engine.Actions
             if (answersAssist || combat == null) return;
             if (!combat.IsEngaged && _localPlayer.ServerStatus != StatusEngaged) return;
             if (combat.IsEngaged && combat.TargetServerId == serverId) return; // the engage's own 0x058
+            GordianLog.Info(LogCategories.Action, $"Server moved the engagement to 0x{serverId:X8} (S2C 0x058).");
             combat.Engage(serverId, entity.TargetIndex);
             if (_relockAfterTargetDied != 0 && System.Diagnostics.Stopwatch.GetElapsedTime(_relockAfterTargetDied) < ServerAnswerWindow)
                 SetLockOn(true);
@@ -860,12 +861,16 @@ namespace Gordian.Engine.Actions
                     _attackRequest = new AttackRequest(resolvedId, System.Diagnostics.Stopwatch.GetTimestamp());
                     await _combatModule.RequestAttackAsync(resolvedId, resolvedIdx).ConfigureAwait(false);
                 }
-                GordianLog.Info(LogCategories.Action, $"Sent C2S 0x01A {(switchTarget ? "change-target" : "attack")} on 0x{resolvedId:X8}; engaged when the server confirms.");
+                GordianLog.Info(LogCategories.Action, switchTarget
+                    ? $"Sent C2S 0x01A change-target on 0x{resolvedId:X8}; the engagement moves when the server names it (S2C 0x058)."
+                    : $"Sent C2S 0x01A attack on 0x{resolvedId:X8}; engaged when the server confirms (S2C 0x037).");
                 SetTarget(target);
                 return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.CombatAttack);
             }
             catch (Exception ex)
             {
+                // An Attack that never went out answers no engaged status.
+                _attackRequest = null;
                 GordianLog.Error(LogCategories.Action, $"Attack failed: {ex.Message}", ex);
                 return PlayerActionResult.Fail($"Attack failed: {ex.Message}", ChatCommandResultKind.CombatAttack);
             }

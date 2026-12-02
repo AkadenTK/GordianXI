@@ -321,7 +321,6 @@ namespace Gordian.Engine.Tests.Actions
 
             Assert.True(_combatState.IsEngaged);
             Assert.Equal(0x02020202u, _combatState.TargetServerId);
-            Assert.Empty(_actionService.Menus.OpenMenus); // the engaged menu opens only for our own attack
         }
 
         [Fact]

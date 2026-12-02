@@ -660,6 +660,21 @@ namespace Gordian.Engine.Tests.Actions
             Assert.True(menus.Top!.IsCommandMenu);
         }
 
+        /// <summary>#739: an engagement the server starts without an Attack of ours (S2C 0x058, then 0x037) opens no menu.</summary>
+        [Fact]
+        public void CommandMenu_StaysClosedForAnEngagementTheServerStarts()
+        {
+            LoadMenus();
+            _combat.ApplyAssistTarget(HareId);
+
+            var status = new byte[0x60];
+            status[44] = 1; // engaged
+            _localPlayer.UpdateFromCharStatus(new S2C_0x037_CharStatus(status));
+
+            Assert.True(_combat.IsEngaged);
+            Assert.Empty(_service.Menus.OpenMenus);
+        }
+
         [Fact]
         public void CommandMenu_TrustReleaseRow_CombatLock_AndTheMainMenuOverIt()
         {
