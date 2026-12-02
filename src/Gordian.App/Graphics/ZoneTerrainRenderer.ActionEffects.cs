@@ -324,6 +324,36 @@ namespace Gordian.App.Graphics
                 other?.Skeleton, other?.Pose ?? default));
         }
 
+        /// <summary>
+        /// The world centre of an action effect generator's live particles, placed as <see cref="DrawEmitterParticles"/>
+        /// places them, which sorts its draw. An action's generators on one actor share its placement, so sorted by that
+        /// they tied and drew in an arbitrary order; additive and reverse-subtract draws do not commute once the colour
+        /// clamps at black. Spirits Within's rainbow crescents (<c>g006</c> / <c>g007</c>, additive, 0.9 toward the
+        /// attacker) drew before the black orb (<c>g002</c>, reverse subtract) and were erased; retail draws them over it
+        /// (LSB, West Sarutabaruta, 2026-12-01, #731, <c>ffxi rig</c>). xi-model-viewer
+        /// (https://github.com/vekien/xi-model-viewer, ui/js/particleDrawer.js) sorts each particle by its own view
+        /// distance; GordianXI draws a generator's particles together, so they sort by their centre.
+        /// </summary>
+        private static Vector3 ParticleCentre(ZoneParticleEmitter emitter, Matrix4x4 frame, float spanLength)
+        {
+            Vector3 sum = Vector3.Zero;
+            int count = 0;
+            foreach (var particle in emitter.Particles)
+            {
+                if (particle.IsExpired) continue;
+                sum += particle.WorldPosition;
+                count++;
+            }
+            return ParticleCentre(count > 0 ? sum / count : Vector3.Zero, frame, spanLength);
+        }
+
+        /// <summary>
+        /// Where a particle at <paramref name="raw"/> (its generator's raw DAT space, as simulated) is drawn: stretched
+        /// along +X by a span's length, flipped to display space and placed by the draw's <paramref name="frame"/>.
+        /// </summary>
+        internal static Vector3 ParticleCentre(Vector3 raw, Matrix4x4 frame, float spanLength) =>
+            Vector3.Transform(ToDisplay(raw with { X = raw.X * spanLength }), frame);
+
         private void AddActionEffectDraws(ViewportCamera camera, ActionEffectSlot slot, Matrix4x4 cameraToWorld)
         {
             var player = slot.Player;
@@ -349,7 +379,7 @@ namespace Gordian.App.Graphics
                     ActorAnchor? anchor = _entityRenderer!.ActorAnchors.TryGetValue(carrier, out var posed) ? posed : null;
                     frame = DisplayFlip * ActionJointFrame(definition, carrier, anchor, placement,
                         onTarget ? player.ActorId : player.TargetId, onTarget ? slot.ActorToWorld : slot.TargetToWorld, out spanLength) * placement;
-                    distance = Vector3.Distance(camera.Position, placement.Translation);
+                    distance = Vector3.Distance(camera.Position, ParticleCentre(emitter, frame, spanLength));
                 }
                 foreach (var mesh in meshes) _effectDrawList.Add(new EffectDraw(mesh, distance, emitter, frame, PullDepth: true, SpanLength: spanLength));
             }
