@@ -108,12 +108,48 @@ namespace Gordian.Engine.Graphics
         /// from her side, shows <c>sb00</c>'s rings standing side-on to the line toward Fafnir and a little to her left;
         /// in her heading's frame they faced Fafnir and sat on her. Turned 90 degrees away from Fafnir (facing east, Fafnir
         /// north of her), the ring still stood side-on to the line toward him (round from behind her), so the frame follows
-        /// the other actor, not her heading. <see cref="ParticleAttachType.TargetActorSourceFacing"/>
-        /// keeps its carrier's heading: no retail view has told its frame yet. <b>Beyond xi-tools and xi-model-viewer</b>,
-        /// which name the attach type but place it in the actor's heading.
+        /// the other actor, not her heading. <see cref="ParticleAttachType.TargetActorSourceFacing"/> has its own frame
+        /// (<see cref="FacesAlongTheAction"/>). <b>Beyond xi-tools and xi-model-viewer</b>, which name the attach type but
+        /// place it in the actor's heading.
         /// </summary>
         public static bool FacesTheOtherActor(ParticleGeneratorDefinition generator) =>
             generator.AttachType == ParticleAttachType.SourceActorTargetFacing;
+
+        /// <summary>
+        /// Whether a generator is authored in the frame of the action's direction (<see cref="AlongTheActionBasis"/>) rather
+        /// than its carrier's heading: attach type <see cref="ParticleAttachType.TargetActorSourceFacing"/> on the target (the
+        /// melee sparks <c>hit1</c>'s <c>g012</c> and <c>hit2</c>'s <c>g022</c>, Wasp Sting's and Viper Bite's sting, Spirits
+        /// Within's <c>g006</c> / <c>g007</c>). Retail (LSB, West Sarutabaruta, 2026-12-01, #731; <c>ffxi rig</c> cameras in
+        /// front of and beside a goblin facing a Hume male): Spirits Within's rainbow crescents (mesh <c>0815</c>, based 0.9
+        /// along -X from reference 49) stand between the hit point and the Hume in both views. In the goblin's heading
+        /// they lay 0.9 behind the hit point. The frame's +X therefore runs from the source toward the target. Wasp Sting's
+        /// flash and ring (based (0, 0.2, -0.2)) sat about 0.3 yalm off retail's in the goblin's heading and match it in
+        /// this frame (same rig, before and after). PROVISIONAL: whether it follows the line or the source's heading is not told apart (the Hume faced
+        /// the goblin). <b>Beyond xi-tools and xi-model-viewer</b>, which place the type in the carrier's heading.
+        /// </summary>
+        public static bool FacesAlongTheAction(ParticleGeneratorDefinition generator) =>
+            generator.AttachType == ParticleAttachType.TargetActorSourceFacing;
+
+        /// <summary>
+        /// The frame a <see cref="FacesAlongTheAction"/> generator is authored in, as a rotation in its carrier's raw model
+        /// space (+X ahead, Y down, +Z on the left): +X along the ground away from the other actor (the action's direction,
+        /// from the source through the target), Y stays, +Z on that direction's left. A carrier facing the other actor gets
+        /// its frame turned half round; one facing away keeps its own. An other actor straight above or on the carrier
+        /// leaves the carrier's heading.
+        /// </summary>
+        /// <param name="otherInCarrier">The other actor's origin in the carrier's raw model space.</param>
+        public static Matrix4x4 AlongTheActionBasis(Vector3 otherInCarrier)
+        {
+            var across = new Vector2(otherInCarrier.X, otherInCarrier.Z);
+            if (across.LengthSquared() <= 1e-6f) return Matrix4x4.Identity;
+            var ahead = -Vector2.Normalize(across);
+            // Rows: where the generator's +X (away from the other actor), +Y and +Z (that direction's left) land.
+            return new Matrix4x4(
+                ahead.X, 0f, ahead.Y, 0f,
+                0f, 1f, 0f, 0f,
+                -ahead.Y, 0f, ahead.X, 0f,
+                0f, 0f, 0f, 1f);
+        }
 
         /// <summary>
         /// The frame a <see cref="FacesTheOtherActor"/> generator is authored in, as a rotation in its carrier's raw model
