@@ -3265,7 +3265,8 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// Queues one actor-effect instance's live particle layers, placed on the actor <paramref name="serverId"/>, or on
         /// the target of their routine for those that ride it (<see cref="ActorEffectInstance.TargetOf"/>, #750) while the
-        /// target is drawn.
+        /// target is drawn, there at the joint frame an action effect's target-side generator takes (the hit point toward
+        /// the actor for references 49 / 50, <c>ActionJointFrame</c>).
         /// </summary>
         private void AddActorInstanceDraws(ViewportCamera camera, uint serverId, ActorEffectInstance instance)
         {
@@ -3274,13 +3275,23 @@ namespace Gordian.App.Graphics
             foreach (var (layer, emitter) in instance.Emitters)
             {
                 if (emitter.Particles.Count == 0 || !byLayer.TryGetValue(layer, out var meshes)) continue;
-                uint targetId = instance.TargetOf(emitter.Template);
-                var anchor = targetId != 0 && targetId != serverId && _entityRenderer.ActorAnchors.TryGetValue(targetId, out var target) ? target : actor;
-                var pose = anchor.Pose;
                 // A child generator rides its parent's attachment, not its own header's (#593).
-                Vector3 joint = Skeleton.ResolveJointReference(anchor.Skeleton, pose.Translations, pose.Rotations, pose.Scales,
-                    ActorEffectInstance.GetJointReference(instance.PlacementOf(emitter.Template)));
-                Matrix4x4 frame = DisplayFlip * Matrix4x4.CreateTranslation(joint) * anchor.ModelToWorld;
+                var definition = instance.PlacementOf(emitter.Template);
+                uint targetId = instance.TargetOf(emitter.Template);
+                var anchor = actor;
+                Matrix4x4 joint;
+                if (targetId != 0 && targetId != serverId && _entityRenderer.ActorAnchors.TryGetValue(targetId, out var target))
+                {
+                    anchor = target;
+                    joint = ActionJointFrame(definition, target, target.ModelToWorld, serverId, actor.ModelToWorld);
+                }
+                else
+                {
+                    var pose = actor.Pose;
+                    joint = Matrix4x4.CreateTranslation(Skeleton.ResolveJointReference(actor.Skeleton, pose.Translations, pose.Rotations, pose.Scales,
+                        ActorEffectInstance.GetJointReference(definition)));
+                }
+                Matrix4x4 frame = DisplayFlip * joint * anchor.ModelToWorld;
                 float distance = Vector3.Distance(camera.Position, anchor.ModelToWorld.Translation);
                 foreach (var mesh in meshes) _effectDrawList.Add(new EffectDraw(mesh, distance, emitter, frame, OnModel: true));
             }

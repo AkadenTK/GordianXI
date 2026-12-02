@@ -63,6 +63,18 @@ namespace Gordian.Tests.Shared
             return result;
         }
 
+        /// <summary>A four-dword colour command (op 0x29 fade): op, size 4, delay, duration, then the B G R A colour at +8.</summary>
+        internal static byte[] ColorCommand(byte op, ushort delay, ushort duration, uint bgra)
+        {
+            var cmd = new byte[16];
+            cmd[0] = op;
+            cmd[1] = 0x04;
+            BinaryPrimitives.WriteUInt16LittleEndian(cmd.AsSpan(4), delay);
+            BinaryPrimitives.WriteUInt16LittleEndian(cmd.AsSpan(6), duration);
+            BinaryPrimitives.WriteUInt32LittleEndian(cmd.AsSpan(8), bgra);
+            return cmd;
+        }
+
         /// <summary>A three-dword command: op, size 3, delay, duration, FourCC.</summary>
         internal static byte[] Command(byte op, ushort delay, ushort duration, string reference)
         {

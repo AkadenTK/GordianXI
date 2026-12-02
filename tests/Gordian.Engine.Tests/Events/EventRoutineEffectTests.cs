@@ -3,7 +3,10 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
+using Gordian.Core.Animation;
 using Gordian.Core.Resources.Containers;
+using Gordian.Core.Resources.Graphics;
+using Gordian.Core.Resources.Models;
 using Gordian.Core.Resources.Events;
 using Gordian.Core.World;
 using Gordian.Engine.Events;
@@ -47,11 +50,7 @@ namespace Gordian.Engine.Tests.Events
         /// <summary>A shared effects DAT (<c>ROM/0/0</c>) whose <c>kesu</c> fades its actor out over 90 frames (op 0x29).</summary>
         private static byte[] SharedEffects()
         {
-            var fade = new byte[16];
-            fade[0] = 0x29;
-            fade[1] = 0x04;
-            BinaryPrimitives.WriteUInt16LittleEndian(fade.AsSpan(6), 90);
-            BinaryPrimitives.WriteUInt32LittleEndian(fade.AsSpan(8), 0x00808080);
+            var fade = EffectRoutineBuilder.ColorCommand(0x29, 0, 90, 0x00808080);
             return ZoneWaterGeneratorTests.BuildChunk(DatSectionType.EffectRoutine, EffectRoutineBuilder.BuildPayload(90, new List<byte[]> { fade }), "kesu");
         }
 
@@ -105,6 +104,27 @@ namespace Gordian.Engine.Tests.Events
             for (int i = 0; i < 60 && controller.IsActive; i++) controller.Tick(Frame);
             Assert.False(controller.IsActive);
             Assert.False(crystal.ActorColor.IsActive);
+        }
+
+        /// <summary>
+        /// A 0x2C routine the body plays (the model's own <c>open</c>) carries its target on the gesture, where the motion's
+        /// own generators play their target side, and tells the viewport not to start them a second time.
+        /// </summary>
+        [Fact]
+        public void OwnRoutineTheBodyPlays_CarriesTheTarget_AndLeavesTheModelsEffectsToTheMotion()
+        {
+            var (controller, parser, crystal) = Attached("open");
+            var model = new EntityModel { Name = "Crate" };
+            model.Animations["op0"] = new AnimationClip { Name = "op0", KeyFrameDuration = 1f, NumFrames = 47 };
+            model.RawMotionRoutines["open"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(93, MotionRoutineBuilder.PlayClip("op0?", 0, 93, 0, 0, 1)), "open")!;
+            model.RebuildMotionRoutines();
+            crystal.Animation.Advance(0f, AnimationCategory.Idle, 0, model);
+
+            ((IEventVmHost)controller).PlayEntityMotion(Crystal, EventMotionSource.Own, 0, "open", Player);
+
+            Assert.True(Assert.Single(Taken(parser.World)).PlaysAsMotion);
+            crystal.Animation.Advance(1f / 60f, AnimationCategory.Idle, 0, model);
+            Assert.Equal(("open", Player), (crystal.Animation.ActiveRequest?.Routine, crystal.Animation.ActiveRequest?.TargetId ?? 0));
         }
 
         /// <summary>A routine with no target plays toward its own actor; a gesture from an event motion bank (0x5B) posts no effects.</summary>

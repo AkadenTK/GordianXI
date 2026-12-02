@@ -2099,7 +2099,7 @@ namespace Gordian.Engine.Events
                 TargetId = targetServerId,
                 ReceivedTimestamp = System.Diagnostics.Stopwatch.GetTimestamp(),
             });
-            if (source == EventMotionSource.Own) PlayRoutineEffects(entity, targetServerId, routine);
+            if (source == EventMotionSource.Own) PlayRoutineEffects(_world, entity, targetServerId, routine);
             return entity.Animation.GetRoutineFrames(routine);
         }
 
@@ -2110,13 +2110,13 @@ namespace Gordian.Engine.Events
         /// (<c>kesu</c> fades the actor out, <c>deru</c> in) start here rather than in the viewport, so that the end of the
         /// event takes them off however soon it comes.
         /// </summary>
-        private void PlayRoutineEffects(WorldEntity entity, uint targetServerId, string routine)
+        private void PlayRoutineEffects(WorldState world, WorldEntity entity, uint targetServerId, string routine)
         {
             if ((_sharedRoutines ?? SharedRoutines)?.Invoke() is { } shared && shared.TryGetRoutine(routine, out var scene))
             {
                 ScheduleActorColor(entity, scene, name => shared.TryGetRoutine(name, out var started) ? started : null);
             }
-            _world!.PostActorEffect(new ActorEffectRequest(entity.ServerId, targetServerId, routine)
+            world.PostActorEffect(new ActorEffectRequest(entity.ServerId, targetServerId, routine)
             {
                 PlaysAsMotion = SchedulerPlayback.BodyPlaysModelRoutine(entity.Animation, routine),
                 FromEvent = true,
