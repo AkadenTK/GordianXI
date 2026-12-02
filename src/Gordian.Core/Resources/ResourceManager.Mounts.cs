@@ -105,7 +105,7 @@ namespace Gordian.Core.Resources
             return rider != null;
         }
 
-        /// <summary>A mount's ride data (size, pose per race; #87 round 5, <see cref="MountSeating.Read"/>), read once per mount; null for the chocobo.</summary>
+        /// <summary>A mount's ride data (pose and turn per race; #87 round 5, <see cref="MountSeating.Read"/>), read once per mount; null for the chocobo.</summary>
         public MountSeating.RideData? GetRideData(in MountAppearance mount)
         {
             if (!mount.IsMounted || mount.RidesChocobo) return null;

@@ -49,7 +49,6 @@ namespace Gordian.Core.Resources
         /// </summary>
         public sealed record RideData(byte[] Poses, sbyte[] Yaws)
         {
-
             /// <summary>
             /// How far <paramref name="race"/>'s rider is turned on the mount about its seat, in radians clockwise seen from above
             /// (#87 round 8). <c>moun</c> bytes 0-7 are signed, in 256ths of a turn like the wire heading. Most mounts carry zeros.

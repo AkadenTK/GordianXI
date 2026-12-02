@@ -62,6 +62,22 @@ namespace Gordian.Core.Tests.Resources
         }
 
         [Theory]
+        [InlineData(CharacterRace.Galka, 1)]
+        [InlineData(CharacterRace.TaruMale, 0)]
+        public void Character_TakesItsRaceDatsMountSizeClass(CharacterRace race, int sizeClass)
+        {
+            // The race DAT's info byte 13 reaches the assembled character (#768); the face and gear DATs carry none.
+            string racePath = CharacterEquipmentResolver.GetBaseSkeletonPath(race);
+            byte[] raceDat = EntityModelTestData.RaceDat(0.3f, new byte[] { 92, 96, 100, (byte)sizeClass });
+            byte[] partDat = EntityModelTestData.SkeletonSection(EntityModelTestData.BodySkeleton(-0.3f));
+            var model = EntityModelLoader.AssembleCharacter(race, 0, new ushort[9],
+                path => path == racePath ? raceDat : partDat, _ => partDat)!;
+
+            Assert.Equal(sizeClass, model.MountSizeClass);
+            Assert.Equal(sizeClass, MountModels.BuildRider(model, Array.Empty<AnimationClip>(), Array.Empty<RawMotionRoutine>()).MountSizeClass);
+        }
+
+        [Theory]
         [InlineData(CharacterRace.HumeMale, 95, 100, 105)]
         [InlineData(CharacterRace.ElvaanFemale, 95, 100, 105)]
         [InlineData(CharacterRace.TaruMale, 82, 87, 92)]
