@@ -213,6 +213,15 @@ namespace Gordian.Core.Resources.Models
         /// <c>_</c> (doors) or <c>@</c> (elevators)); see xi-tools docs/zone/format.md, "Generator-bound objects".
         /// </summary>
         public bool IsGeneratorBound => BlockId.Length > 0 && BlockId[0] != '@' && BlockId[0] != '_';
+
+        /// <summary>
+        /// True for a placement no culling table hides: any BlockID takes the record out of the client's quad-tree pass
+        /// (RenderType 0), the pass the tables gate. Door leaves and lift parts are drawn by their door or lift, the rest
+        /// by their generator. Referenced from xi-tools (https://github.com/vekien/xi-tools, docs/zone/format.md, record
+        /// <c>+0x34</c> "BlockID"). The tables do not list many door leaves (#751): Northern San d'Oria's street table
+        /// leaves out the embassy doors, and Western Adoulin's tables list none of its 32 leaves.
+        /// </summary>
+        public bool IgnoresCullingTables => BlockId.Length > 0;
     }
 
     /// <summary>
