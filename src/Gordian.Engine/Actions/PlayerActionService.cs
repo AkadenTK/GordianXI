@@ -426,7 +426,7 @@ namespace Gordian.Engine.Actions
         private void OnAssistTargetReceived(uint serverId)
         {
             bool answersAssist = _assistRequestedAt != 0
-                && System.Diagnostics.Stopwatch.GetElapsedTime(_assistRequestedAt) < AssistAnswerWindow;
+                && System.Diagnostics.Stopwatch.GetElapsedTime(_assistRequestedAt) < ServerAnswerWindow;
             if (serverId == 0 || serverId == _localPlayer.ServerId) return;
             if (!_world.TryGetByServerId(serverId, out var entity) || entity == null) return;
             _assistRequestedAt = 0;
@@ -436,14 +436,18 @@ namespace Gordian.Engine.Actions
             if (!combat.IsEngaged && _localPlayer.ServerStatus != StatusEngaged) return;
             if (combat.IsEngaged && combat.TargetServerId == serverId) return; // the engage's own 0x058
             combat.Engage(serverId, entity.TargetIndex);
-            if (_relockAfterTargetDied != 0 && System.Diagnostics.Stopwatch.GetElapsedTime(_relockAfterTargetDied) < AssistAnswerWindow)
+            if (_relockAfterTargetDied != 0 && System.Diagnostics.Stopwatch.GetElapsedTime(_relockAfterTargetDied) < ServerAnswerWindow)
                 SetLockOn(true);
             _relockAfterTargetDied = 0;
             if (Menus.OpenMenus.Count == 0) OpenTargetCommandMenu();
         }
 
-        /// <summary>How long after our <c>/assist</c> (or the engaged target's death) a 0x058 counts as its answer (or swap).</summary>
-        private static readonly TimeSpan AssistAnswerWindow = TimeSpan.FromSeconds(5);
+        /// <summary>
+        /// How long after our <c>/assist</c> (or the engaged target's death) a 0x058 counts as its answer (or swap), and after
+        /// our Attack an engaged status does (#739; retail on LandSandBoat was answered in 0.44 s, 2026-12-02), so a refused
+        /// attack's request is not taken for an engagement the server starts later on its own.
+        /// </summary>
+        private static readonly TimeSpan ServerAnswerWindow = TimeSpan.FromSeconds(5);
 
         /// <summary>When we last sent <c>/assist</c> (a Stopwatch timestamp), 0 once answered.</summary>
         private long _assistRequestedAt;
@@ -474,12 +478,6 @@ namespace Gordian.Engine.Actions
         /// <summary>The last Attack sent (<see cref="AttackAsync"/>), until the server confirms an engagement; null for none.</summary>
         private AttackRequest? _attackRequest;
 
-        /// <summary>
-        /// How long after an Attack an engaged status counts as its answer. Retail on LandSandBoat was answered in 0.44 s
-        /// (2026-12-02); a refused attack's request is not taken for an engagement the server starts later on its own.
-        /// </summary>
-        private static readonly TimeSpan AttackAnswerWindow = TimeSpan.FromSeconds(5);
-
         /// <summary>Whether <paramref name="entity"/> is the character's own pet (S2C 0x068), which is a monster on the wire.</summary>
         private bool IsOwnPet(WorldEntity entity) => PetSnapshot?.Invoke() is { } pet && pet.ServerId == entity.ServerId;
 
@@ -507,7 +505,7 @@ namespace Gordian.Engine.Actions
             var combat = Combat;
             if (combat == null || combat.IsEngaged) return;
             var request = Interlocked.Exchange(ref _attackRequest, null);
-            if (request != null && System.Diagnostics.Stopwatch.GetElapsedTime(request.RequestedAt) >= AttackAnswerWindow) request = null;
+            if (request != null && System.Diagnostics.Stopwatch.GetElapsedTime(request.RequestedAt) >= ServerAnswerWindow) request = null;
             uint serverId = request?.ServerId ?? combat.AssistTargetServerId;
             if (serverId == 0 || !_world.TryGetByServerId(serverId, out var target) || target == null)
             {
@@ -822,8 +820,8 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// Asks to engage (or switch to) a target: <c>/attack</c>, the target menu's Attack, macros. Refused while mounted
         /// (#437 round 1): the retail client offers no attack from a mount, and LandSandBoat would knock the rider off for it
-        /// (its C2S 0x01A Attack removes the mount), which only the client can prevent. Anything but a monster is refused
-        /// without a packet (<see cref="CanBeAttacked"/>). The engagement starts when the server confirms it
+        /// (its C2S 0x01A Attack removes the mount), which only the client can prevent. Anything but a monster or a pet
+        /// entity, and your own pet, is refused without a packet (<see cref="CanBeAttacked"/>). The engagement starts when the server confirms it
         /// (<see cref="ConfirmEngagement"/>, #739), so nothing is printed here: a refusal is the server's message.
         /// </summary>
         public async Task<PlayerActionResult> AttackAsync(uint targetId = 0, ushort targetIndex = 0)
@@ -840,7 +838,7 @@ namespace Gordian.Engine.Actions
             if (!_world.TryGetByServerId(resolvedId, out var target) || target == null || !CanBeAttacked(target))
             {
                 string why = target == null ? "not in the world" : IsOwnPet(target) ? "your own pet" : target.Type.ToString();
-                GordianLog.Info(LogCategories.Action, $"Not attacking 0x{resolvedId:X8} ({why}): only monsters other than your own pet can be attacked.");
+                GordianLog.Info(LogCategories.Action, $"Not attacking 0x{resolvedId:X8} ({why}): only monsters and pet entities other than your own pet can be attacked.");
                 return PlayerActionResult.Warn(CannotAttackTarget, ChatCommandResultKind.CombatAttack);
             }
 

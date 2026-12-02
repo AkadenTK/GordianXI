@@ -318,6 +318,7 @@ namespace Gordian.Engine.Tests.Actions
 
             Assert.True(_combatState.IsEngaged);
             Assert.Equal(0x02020202u, _combatState.TargetServerId);
+            Assert.Empty(_actionService.Menus.OpenMenus); // the engaged menu opens only for our own attack
         }
 
         [Fact]
@@ -1051,7 +1052,7 @@ namespace Gordian.Engine.Tests.Actions
         [Fact]
         public void StatusWithoutPriorBattle_DoesNotEndAFreshEngagement()
         {
-            // An engagement the 0x058 path started before the server's 0x037 says so: a stale idle status must not undo it.
+            // An engagement already recorded locally while the server's status is idle: a stale idle status must not undo it.
             EngageHare();
 
             SendServerStatus(0);

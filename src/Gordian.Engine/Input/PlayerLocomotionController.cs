@@ -2073,14 +2073,13 @@ namespace Gordian.Engine.Input
         }
 
         /// <summary>
-        /// The attack key's <c>/attack</c>: a refusal ("Cannot attack target.", #739) goes to the log in the error colour, as
-        /// a typed one does.
+        /// The attack key's <c>/attack</c>: the client's own refusal ("Cannot attack target.", #739) goes to the log in the
+        /// error colour, as a typed one does. Other results print nothing, as before.
         /// </summary>
         private static async Task AttackByKeyAsync(PlayerActionService service)
         {
             var result = await service.AttackAsync().ConfigureAwait(false);
-            if (result.Kind is PlayerActionResultKind.Warning or PlayerActionResultKind.Error && !string.IsNullOrEmpty(result.Message))
-                service.Menus.PostError(result.Message);
+            if (result.Message == PlayerActionService.CannotAttackTarget) service.Menus.PostError(result.Message);
         }
 
         private void UpdateActionTriggers()
