@@ -290,20 +290,19 @@ namespace Gordian.Core.Resources
         /// The scale <paramref name="mount"/> is drawn at under <paramref name="character"/>, within the rider's own draw scale
         /// (#768): the mount's <c>info</c> size for the rider's mount size class (<see cref="EntityModel.MountSizeClass"/>,
         /// race DAT byte 13: 1 for the Elvaan and the Galka, else 0). The chocobo race carries 100 / 125, the raptor 85 / 100,
-        /// Fenrir 60 / 60, the Magic Pot 50 / 50, the Beetle 130 / 130. Class 0 for a rider that is not a player character.
+        /// Fenrir 60 / 60, the Magic Pot 50 / 50, the Beetle 130 / 130. Class 0 without a character model.
         /// <para>Retail, on local LSB (Windurst Waters, 2026-12-02; chocobo crest-to-talon heights at one depth, against a
         /// medium Hume male's): Tarutaru 0.807 / 0.868 / 0.919 small / medium / large, its own sizes 0.82 / 0.87 / 0.92 times
         /// 0.98-1.00; Galka 1.151 / 1.203 / 1.242, its 0.92 / 0.96 / 1.00 times 1.24-1.25; medium Mithra 0.930, Hume female
         /// 0.985, Elvaan male 1.261. Each race's chocobo riding pack then sits its seat (reference 107) 0.12-0.27 over the
-        /// chocobo's reference 1, in the chocobo's units. The pack's hip height over the Hume male's (#87 round 2, Tarutaru
-        /// 0.955, Galka 1.298) left the Tarutaru floating over the saddle and the Galka's chocobo too large. Fenrir follows the
-        /// same bytes: in the rider's own view, side-on, its height over the rider's chocobo's is 0.885 under a medium Hume and
-        /// 0.643 / 0.655 under a medium Elvaan / Galka (the bytes give 0.80 of the Hume's ratio, the old race factor 1.0).</para>
+        /// chocobo's reference 1, in the chocobo's units. Fenrir, side-on in the rider's own view, is 0.643 / 0.655 of its
+        /// chocobo's height under a medium Elvaan / Galka and 0.885 under a medium Hume (GordianXI draws 0.65 and 0.82);
+        /// see docs/world/entities-and-animation.md for the open class 0 reading.</para>
         /// *Inference* that the class is byte 13: it splits the races as the retail sizes do. **Beyond xi-tools /
         /// xi-model-viewer.**
         /// </summary>
         public static float MountScale(EntityModel mount, EntityModel? character) =>
-            mount.SizeScaleFor(character is { IsCharacter: true } rider ? rider.MountSizeClass : (byte)0);
+            mount.SizeScaleFor(character?.MountSizeClass ?? 0);
 
         /// <summary>The chocobo's body joint reference (r1), under the straddling rider's seat.</summary>
         public const int ChocoboSeatReference = 1;

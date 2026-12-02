@@ -110,8 +110,7 @@ namespace Gordian.Core.Tests.Resources
             var chocobo = new EntityModel { SizeScales = new[] { 1f, 1.25f, 1f, 1f } };
             Assert.Equal(1.25f, MountModels.MountScale(chocobo, new EntityModel { IsCharacter = true, MountSizeClass = 1 }));
             Assert.Equal(1f, MountModels.MountScale(chocobo, new EntityModel { IsCharacter = true }));
-            // A rider that is not a player character (a costume) or no model yet: class 0.
-            Assert.Equal(1f, MountModels.MountScale(chocobo, new EntityModel { MountSizeClass = 1 }));
+            // No model yet: class 0.
             Assert.Equal(0.85f, MountModels.MountScale(new EntityModel { SizeScales = new[] { 0.85f, 1f, 1.15f, 1.4f } }, null));
         }
 
