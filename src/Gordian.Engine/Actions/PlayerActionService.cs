@@ -482,7 +482,8 @@ namespace Gordian.Engine.Actions
         /// The engaged target died: end the engagement and drop it as the target. A selected target that died is dropped too
         /// (#327). A selected or engaged target the server no longer lets be targeted (TargetOff, HideFlag, SleepFlag,
         /// auto-target only; #334) is let go (#710, <see cref="LetGoOfUntargetableTarget"/>), and a sub-target cursor on it is
-        /// cancelled (<see cref="CancelSubTargetOnUntargetable"/>). One taking part in the running event is kept.
+        /// cancelled as on a despawn, so the target window goes back to the main target (#710 round 5: a Thunder cursor on a
+        /// burrowing Tunnel Worm stayed open). One taking part in the running event is kept.
         /// </summary>
         private void OnEntityUpdated(WorldEntity entity)
         {
@@ -507,7 +508,11 @@ namespace Gordian.Engine.Actions
                 LetGoOfUntargetableTarget(entity, engagedOnIt);
             }
             // After the let-go, so the lock-on the cursor set aside does not come back on a target just dropped.
-            if (untargetable) CancelSubTargetOnUntargetable(entity);
+            if (untargetable && _subTarget is { } picking && picking.Current.ServerId == entity.ServerId)
+            {
+                GordianLog.Info(LogCategories.Action, $"Sub-target 0x{entity.ServerId:X8} can no longer be targeted, cancelling the {picking.Name} cursor.");
+                CancelSubTarget();
+            }
         }
 
         /// <summary>
@@ -533,18 +538,6 @@ namespace Gordian.Engine.Actions
             GordianLog.Info(LogCategories.Action, $"Target 0x{entity.ServerId:X8} can no longer be targeted (targetOff={entity.IsTargetOff} hidden={entity.IsHidden} sleeping={entity.IsSleeping} autoTargetOnly={entity.IsAutoTargetOnly}){(sendsAttackOff ? ", sending C2S 0x01A attack-off." : ", dropping it.")}");
             if (CurrentTarget?.ServerId == entity.ServerId) ClearTarget();
             if (sendsAttackOff) _ = SendAttackOffAsync();
-        }
-
-        /// <summary>
-        /// The entity under the sub-target cursor can no longer be targeted (a Tunnel Worm burrowing under a spell's cursor,
-        /// #710 round 5): the cursor is cancelled, as on a despawn, and the target window goes back to the main target. Before,
-        /// the arrow went away while the cursor stayed open and the target window kept the worm.
-        /// </summary>
-        private void CancelSubTargetOnUntargetable(WorldEntity entity)
-        {
-            if (_subTarget is not { } picking || picking.Current.ServerId != entity.ServerId) return;
-            GordianLog.Info(LogCategories.Action, $"Sub-target 0x{entity.ServerId:X8} can no longer be targeted, cancelling the {picking.Name} cursor.");
-            CancelSubTarget();
         }
 
         /// <summary>Sends C2S 0x01A attack-off naming the local player, as retail does when it lets go of a target (#710).</summary>

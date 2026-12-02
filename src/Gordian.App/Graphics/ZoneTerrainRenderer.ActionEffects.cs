@@ -178,8 +178,9 @@ namespace Gordian.App.Graphics
                     break;
 
                 case ActionEffectEventKind.ModelRoutine:
-                    // The actor's own generators run on its effect instance (UpdateActorEffects), as a 0x038 routine's do.
-                    if (!_actorEffects.TryGetValue(effect.ActorId, out var own) || !own.Play(effect.Routine))
+                    // The actor's own generators run on its effect instance (UpdateActorEffects), as a 0x038 routine's do; only
+                    // those that end by themselves, as no kill routine is played on actors (ActorEffectInstance.PlayEnding).
+                    if (!_actorEffects.TryGetValue(effect.ActorId, out var own) || !own.PlayEnding(effect.Routine))
                     {
                         GordianLog.Debug(LogCategories.Graphics, $"Model effect routine '{effect.Routine}' on {effect.ActorId:X8}: not in its model's effects.");
                     }

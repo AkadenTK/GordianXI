@@ -936,7 +936,24 @@ namespace Gordian.Core.World
         public byte SpeedBase { get; set; }
         public ushort LastMovTime { get; set; }
         public byte AnimationState { get; set; }
-        public byte AnimationSub { get; set; }
+
+        /// <summary>
+        /// The sub-animation (MonStat). A change tells <see cref="Animation"/> when it arrived
+        /// (<see cref="EntityAnimationState.NoteStateChanged"/>): one the renderer only sees later, off screen meanwhile,
+        /// plays no state routine (#710).
+        /// </summary>
+        public byte AnimationSub
+        {
+            get => _animationSub;
+            set
+            {
+                if (_animationSub != value) Animation.NoteStateChanged();
+                _animationSub = value;
+            }
+        }
+
+        private byte _animationSub;
+
         public byte Hpp { get; set; }
         public uint ClaimServerId { get; set; }
 

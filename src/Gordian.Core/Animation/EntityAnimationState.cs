@@ -332,6 +332,12 @@ namespace Gordian.Core.Animation
         private long _shownAgainAt;
 
         /// <summary>
+        /// When the server first changed the sub-animation since the last <c>Advance</c> (<see cref="NoteStateChanged"/>, on
+        /// <see cref="Clock"/>), or 0.
+        /// </summary>
+        private long _stateChangedAt;
+
+        /// <summary>
         /// The routine an idle fixed-model NPC loops while the server sends it <see cref="WorkScheduleSubAnimation"/> (#455): the
         /// guild crafters at work (Orechiniel, model 202, and Tek Lengyon, 217, in Southern San d'Oria's Leathercraft guild).
         /// 60 retail models carry it (scan of model ids 1-3192, 2026-11-02); it chains the work loop <c>l000</c> one, three
@@ -420,6 +426,22 @@ namespace Gordian.Core.Animation
         {
             long at = Interlocked.Exchange(ref _shownAgainAt, 0);
             return at != 0 && Seconds(at, now) <= StaleActionSeconds;
+        }
+
+        /// <summary>
+        /// Notes that the server changed the sub-animation (called from any thread; the first change since the last
+        /// <c>Advance</c> counts). The renderer advances only the entities it draws, so a change the next <c>Advance</c> sees
+        /// more than <see cref="StaleActionSeconds"/> later happened off screen: it is followed without its state routine, as
+        /// on first sight. A casket opened behind the camera is open when the player turns to it, without playing its
+        /// opening, chime and glow then, and a worm that burrowed out of view is under (#710 round 6).
+        /// </summary>
+        public void NoteStateChanged() => Interlocked.CompareExchange(ref _stateChangedAt, Now, 0);
+
+        /// <summary>Whether a change of state noted since the last call is too old to play its routine now.</summary>
+        private bool TakeStaleStateChange(long now)
+        {
+            long at = Interlocked.Exchange(ref _stateChangedAt, 0);
+            return at != 0 && Seconds(at, now) > StaleActionSeconds;
         }
 
         /// <summary>Actions waiting for the next <c>Advance</c> (at most <see cref="MaxIncoming"/>).</summary>
@@ -580,9 +602,10 @@ namespace Gordian.Core.Animation
             byte previousSub = SubAnimation;
             SubAnimation = subAnimation;
             bool shownAgain = TakeShownAgain(now);
+            bool staleChange = TakeStaleStateChange(now);
             if (!modelChanged && newCategory != AnimationCategory.Death)
             {
-                FollowStateChange(model, newCategory, previousSub, subAnimation, targetStance, stanceChanged, shownAgain, now);
+                FollowStateChange(model, newCategory, previousSub, subAnimation, targetStance, stanceChanged, shownAgain, staleChange, now);
             }
 
             AdvanceReactions(dt, model, now);
@@ -1742,7 +1765,8 @@ namespace Gordian.Core.Animation
         /// its <c>sp&lt;from&gt;&lt;to&gt;</c> as its stance changes. Any other model plays <c>ini&lt;n&gt;</c> as its state (the
         /// low two bits) becomes n and <c>init</c> as it returns to 0; in a state with no stance of its own (a worm on 1) it
         /// rests on the routine's last pose. Shown again in such a state (<paramref name="shownAgain"/>), it comes up with
-        /// <c>init</c> at once, and its later return to 0 plays nothing.
+        /// <c>init</c> at once, and its later return to 0 plays nothing. A change that happened off screen
+        /// (<paramref name="staleChange"/>, <see cref="NoteStateChanged"/>) plays no routine: the entity is in its new state.
         /// <para>
         /// <see cref="NpcStanceResolver.StateWithoutTransitionBit"/> is not read here: it is honoured only on first sight, where
         /// the new-model path rests in the state without a routine. On an entity already in view it says nothing, so a change
@@ -1751,11 +1775,11 @@ namespace Gordian.Core.Animation
         /// </para>
         /// </summary>
         private void FollowStateChange(EntityModel model, AnimationCategory newCategory, byte previousSub, byte subAnimation, byte targetStance,
-            bool stanceChanged, bool shownAgain, long now)
+            bool stanceChanged, bool shownAgain, bool staleChange, long now)
         {
             if (NpcStanceResolver.IsStateDriven(model))
             {
-                if (stanceChanged && NpcStanceResolver.ResolveStateTransitionRoutine(model, CurrentStance, targetStance) is { } transition)
+                if (stanceChanged && !staleChange && NpcStanceResolver.ResolveStateTransitionRoutine(model, CurrentStance, targetStance) is { } transition)
                 {
                     StartStateRoutine(model, transition, holdsEnd: false, now);
                 }
@@ -1774,7 +1798,7 @@ namespace Gordian.Core.Animation
 
             bool resurfaced = _resurfaced;
             _resurfaced = false;
-            var routine = state == 0 && resurfaced ? null : NpcStanceResolver.ResolveStateEntryRoutine(model, state);
+            var routine = staleChange || (state == 0 && resurfaced) ? null : NpcStanceResolver.ResolveStateEntryRoutine(model, state);
             if (routine != null)
             {
                 StartStateRoutine(model, routine, holdsEnd: restingEntry != null, now);

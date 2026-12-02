@@ -487,25 +487,6 @@ namespace Gordian.Engine.Tests.Animation
         }
 
         /// <summary>
-        /// A treasure casket (#710 round 5): state-driven, <c>mse1</c> links its opening <c>sp00</c>, which plays <c>op0</c>
-        /// and links the glow <c>ef00</c> at tick 24, a routine of its own DAT that starts a generator (op 0x02).
-        /// </summary>
-        private static EntityModel Casket()
-        {
-            var model = new EntityModel { Name = "Casket" };
-            foreach (var name in new[] { "idl0", "1dl0" }) model.Animations[name] = Clip(name, 1f);
-            model.Animations["op0"] = Clip("op0", 1.56f);
-            void Add(string name, byte[] payload) => model.RawMotionRoutines[name] = MotionRoutineDecoder.Decode(payload, name)!;
-            Add("ids0", MotionRoutineBuilder.Routine(2, MotionRoutineBuilder.Link(0x03, "kill", 0)));
-            Add("ids1", MotionRoutineBuilder.Routine(2, MotionRoutineBuilder.Link(0x03, "kill", 0)));
-            Add("mse1", MotionRoutineBuilder.Routine(8, MotionRoutineBuilder.Link(0x57, "sp00", 6)));
-            Add("sp00", MotionRoutineBuilder.Routine(120, MotionRoutineBuilder.PlayClip("op0?", 24, 93, 0, 0, 1), MotionRoutineBuilder.Link(0x03, "ef00", 0)));
-            Add("ef00", MotionRoutineBuilder.Routine(60, MotionRoutineBuilder.Command(0x02, 4, 10, 50, "gl00")));
-            model.RebuildMotionRoutines();
-            return model;
-        }
-
-        /// <summary>
         /// #710 round 5: a casket opened in view plays <c>sp00</c> as its state routine, and its glow <c>ef00</c> (the model's
         /// own generators) is asked for on the casket when the routine's clock reaches tick 24, once. Before, the link was
         /// followed only for its sound and nothing was reported, so the glow was never drawn.
@@ -513,23 +494,58 @@ namespace Gordian.Engine.Tests.Animation
         [Fact]
         public void Tracker_StartsTheModelsOwnEffectRoutine_ThatAStateRoutineLinks()
         {
-            var casket = Casket();
+            var casket = StateModelBuilder.Casket();
             var entity = new WorldEntity(0x0106428A, 1, EntityType.Npc);
             var tracker = new ActionEffectTracker();
             for (int i = 0; i < 5; i++) entity.Animation.Advance(Tick, AnimationCategory.Idle, 4, casket);
             Assert.Empty(Step(tracker, entity));
 
-            var events = new List<ActionEffectEvent>();
-            for (int tick = 0; tick < 40; tick++)
+            var beforeTick24 = new List<ActionEffectEvent>();
+            for (int i = 0; i < 20; i++)
             {
                 entity.Animation.Advance(Tick, AnimationCategory.Idle, 1, casket);
-                var step = Step(tracker, entity);
-                if (step.Count > 0) Assert.True(entity.Animation.ActionTicks >= 24, $"started at tick {entity.Animation.ActionTicks}");
-                events.AddRange(step);
+                beforeTick24.AddRange(Step(tracker, entity));
+            }
+            Assert.True(entity.Animation.ActionTicks < 24);
+            Assert.Empty(beforeTick24);
+
+            var events = new List<ActionEffectEvent>();
+            for (int i = 0; i < 20; i++)
+            {
+                entity.Animation.Advance(Tick, AnimationCategory.Idle, 1, casket);
+                events.AddRange(Step(tracker, entity));
             }
             Assert.Equal("sp00", entity.Animation.ActiveRoutine?.Name);
             var glow = Assert.Single(events);
             Assert.Equal((ActionEffectEventKind.ModelRoutine, "ef00", 0x0106428Au), (glow.Kind, glow.Routine, glow.ActorId));
+        }
+
+        /// <summary>
+        /// An S2C 0x038 routine the body plays as a motion (<see cref="ActorEffectRequest.PlaysAsMotion"/>) brings its model's
+        /// own generators with it (#710 round 5): the viewport leaves them to the tracker, which names the routine as the
+        /// model's own once the motion starts.
+        /// </summary>
+        [Fact]
+        public void Tracker_StartsTheModelsOwnGenerators_OfAnEventMotionItPlays()
+        {
+            var model = Model();
+            model.Animations["op0"] = Clip("op0", 1.56f);
+            model.RawMotionRoutines["open"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(93,
+                MotionRoutineBuilder.PlayClip("op0?", 0, 93, 0, 0, 1),
+                MotionRoutineBuilder.Command(0x02, 4, 0, 30, "gl00")), "open")!;
+            model.RebuildMotionRoutines();
+            var entity = new WorldEntity(0x0106428B, 2, EntityType.Npc);
+            var tracker = new ActionEffectTracker();
+            entity.Animation.Advance(Tick, AnimationCategory.Idle, 0, model);
+            Assert.Empty(Step(tracker, entity));
+
+            entity.Animation.EnqueueAction(new ActionRequest { Motion = ActionMotion.EventMotion, Routine = "open", ReceivedTimestamp = Stopwatch.GetTimestamp() });
+            entity.Animation.Advance(Tick, AnimationCategory.Idle, 0, model);
+            var events = Step(tracker, entity);
+
+            Assert.Equal("open", entity.Animation.ActiveRoutine?.Name);
+            var own = Assert.Single(events);
+            Assert.Equal((ActionEffectEventKind.ModelRoutine, "open"), (own.Kind, own.Routine));
         }
 
         /// <summary>

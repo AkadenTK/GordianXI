@@ -402,29 +402,6 @@ namespace Gordian.Core.Tests.Animation
         }
 
         /// <summary>
-        /// A casket's shape (#582): state-driven (<c>ids0</c>), <c>mse1</c> links its opening routine <c>sp00</c> (op 0x57),
-        /// which plays <c>op0</c> and links the glow <c>ef00</c> at tick 24 (op 0x03), a routine of its own DAT that starts
-        /// a generator (op 0x02) and plays the chime; it rests closed on <c>idl0</c> and open on <c>1dl0</c>.
-        /// </summary>
-        private static EntityModel Casket()
-        {
-            var model = new EntityModel { Name = "Casket" };
-            foreach (var name in new[] { "idl0", "1dl0" }) model.Animations[name] = Clip(name, 1f);
-            model.Animations["op0"] = Clip("op0", 1.56f);
-            model.RawMotionRoutines["ids0"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(2, MotionRoutineBuilder.Link(0x03, "kill", 0)), "ids0")!;
-            model.RawMotionRoutines["ids1"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(2, MotionRoutineBuilder.Link(0x03, "kill", 0)), "ids1")!;
-            model.RawMotionRoutines["mse1"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(8, MotionRoutineBuilder.Link(0x57, "sp00", 6)), "mse1")!;
-            model.RawMotionRoutines["sp00"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(120,
-                MotionRoutineBuilder.PlayClip("op0?", 24, 93, 0, 0, 1),
-                MotionRoutineBuilder.Link(0x03, "ef00", 0)), "sp00")!;
-            model.RawMotionRoutines["ef00"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(60,
-                MotionRoutineBuilder.Command(0x0A, 3, 0, 0, "6037"),
-                MotionRoutineBuilder.Command(0x02, 4, 10, 50, "gl00")), "ef00")!;
-            model.RebuildMotionRoutines();
-            return model;
-        }
-
-        /// <summary>
         /// #710 round 5: the opening's glow is a routine of the casket's own DAT (<c>ef00</c>, its generators in Section
         /// 0x05), so the effects of <c>sp00</c> name it, at the tick <c>sp00</c> links it, for the viewport to play on the
         /// casket. Before, the link was followed for its sound and the glow was never drawn.
@@ -432,7 +409,7 @@ namespace Gordian.Core.Tests.Animation
         [Fact]
         public void StateDriven_TransitionRoutine_NamesTheGlowOfItsOwnDat()
         {
-            var casket = Casket();
+            var casket = StateModelBuilder.Casket();
             Assert.Equal(new[] { new RoutineEffectCue(24, "ef00", IsModelRoutine: true) }, casket.GetRoutineEffects("sp00"));
             Assert.True(casket.RawMotionRoutines["ef00"].StartsGenerators);
             Assert.False(casket.RawMotionRoutines["sp00"].StartsGenerators);
@@ -442,7 +419,7 @@ namespace Gordian.Core.Tests.Animation
         [Fact]
         public void StateDriven_OpensThroughItsTransitionRoutine_ThenRestsOpen()
         {
-            var casket = Casket();
+            var casket = StateModelBuilder.Casket();
             Assert.True(NpcStanceResolver.IsStateDriven(casket));
             var state = new EntityAnimationState();
             Run(state, casket, 4, 5);
@@ -466,7 +443,7 @@ namespace Gordian.Core.Tests.Animation
         [Fact]
         public void StateDriven_OpenedOnFiveWhileInView_PlaysItsTransitionRoutine()
         {
-            var casket = Casket();
+            var casket = StateModelBuilder.Casket();
             var state = new EntityAnimationState();
             Run(state, casket, 4, 5);
             Assert.Same(casket.Animations["idl0"], state.CurrentClip);
@@ -479,11 +456,99 @@ namespace Gordian.Core.Tests.Animation
             Assert.Same(casket.Animations["1dl0"], state.CurrentClip);
         }
 
+        /// <summary>
+        /// #582 round 3 on the wire (retail, and local LandSandBoat 2026-12-01): 4, then 5 as the casket is opened, then 6 once
+        /// the event ends, which arrives while <c>sp00</c> still plays. <c>ids2</c> sets the open stance, so 6 changes nothing:
+        /// the opening plays on and the casket rests open.
+        /// </summary>
+        [Fact]
+        public void StateDriven_SixWhileOpening_PlaysOnAndRestsOpen()
+        {
+            var casket = StateModelBuilder.Casket();
+            var state = new EntityAnimationState();
+            Run(state, casket, 4, 5);
+            Run(state, casket, 5, 40);
+            var opening = state.ActiveRoutine;
+            Assert.Equal("sp00", opening?.Name);
+
+            Run(state, casket, 6, 10);
+            Assert.Same(opening, state.ActiveRoutine);
+            Run(state, casket, 6, 200);
+            Assert.Null(state.ActiveRoutine);
+            Assert.Equal(1, state.CurrentStance);
+            Assert.Same(casket.Animations["1dl0"], state.CurrentClip);
+        }
+
+        /// <summary>
+        /// #710 round 6: a casket opened while off screen (the renderer advances only what it draws) is followed more than
+        /// <see cref="EntityAnimationState.StaleActionSeconds"/> after the change arrived, when the player turns to it: it is
+        /// open, without playing its opening then.
+        /// </summary>
+        [Fact]
+        public void StateDriven_OpenedWhileOffScreen_RestsOpenWithoutTheRoutine()
+        {
+            var casket = StateModelBuilder.Casket();
+            var state = new EntityAnimationState();
+            long now = Stopwatch.GetTimestamp();
+            state.Clock = () => now;
+            Run(state, casket, 4, 5);
+
+            state.NoteStateChanged();
+            now += (long)((EntityAnimationState.StaleActionSeconds + 1f) * Stopwatch.Frequency);
+            Run(state, casket, 5, 1);
+            Assert.Null(state.ActiveRoutine);
+            Run(state, casket, 5, 30);
+            Assert.Null(state.ActiveRoutine);
+            Assert.Equal(1, state.CurrentStance);
+            Assert.Same(casket.Animations["1dl0"], state.CurrentClip);
+        }
+
+        /// <summary>A change noted just now (the casket in view) still plays its routine.</summary>
+        [Fact]
+        public void StateDriven_OpenedInViewWithTheChangeNoted_PlaysItsTransitionRoutine()
+        {
+            var casket = StateModelBuilder.Casket();
+            var state = new EntityAnimationState();
+            Run(state, casket, 4, 5);
+
+            state.NoteStateChanged();
+            Run(state, casket, 5, 1);
+            Assert.Equal("sp00", state.ActiveRoutine?.Name);
+        }
+
+        /// <summary>
+        /// #710 round 6: a worm that burrowed while off screen is under when the player turns to it, without sinking then, and
+        /// one that came up meanwhile is up.
+        /// </summary>
+        [Fact]
+        public void Worm_StateChangedWhileOffScreen_IsInTheNewStateWithoutItsRoutine()
+        {
+            var worm = Worm();
+            var state = new EntityAnimationState();
+            long now = Stopwatch.GetTimestamp();
+            state.Clock = () => now;
+            Run(state, worm, 0, 10);
+
+            state.NoteStateChanged();
+            now += (long)((EntityAnimationState.StaleActionSeconds + 1f) * Stopwatch.Frequency);
+            Run(state, worm, 1, 1);
+            Assert.Null(state.ActiveRoutine);
+            Assert.Same(worm.Animations["sp1"], state.CurrentClip);
+            Assert.False(state.LoopsCurrentClip);
+
+            state.NoteStateChanged();
+            now += (long)((EntityAnimationState.StaleActionSeconds + 1f) * Stopwatch.Frequency);
+            Run(state, worm, 0, 1);
+            Assert.Null(state.ActiveRoutine);
+            Run(state, worm, 0, 30);
+            Assert.Same(worm.Animations["idl"], state.CurrentClip);
+        }
+
         /// <summary>First seen on 5 (an open casket coming into range), it rests open at once, without its opening.</summary>
         [Fact]
         public void StateDriven_FirstSeenOnFive_RestsOpenWithoutTheRoutine()
         {
-            var casket = Casket();
+            var casket = StateModelBuilder.Casket();
             var state = new EntityAnimationState();
 
             Run(state, casket, 5, 1);
