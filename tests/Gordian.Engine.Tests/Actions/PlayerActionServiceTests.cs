@@ -170,25 +170,121 @@ namespace Gordian.Engine.Tests.Actions
         }
 
         [Fact]
-        public async Task ExecuteCommand_Attack_WhileEngagedOnAnother_SendsChangeTarget()
+        public async Task ExecuteCommand_Attack_WhileEngagedOnAnother_SendsChangeTarget_AndTheServersTargetMovesTheEngagement()
         {
             _world.UpsertEntity(new WorldEntity(0x02020203, 26, EntityType.Monster) { Name = "Wild_Rabbit", Hpp = 100 });
             await _actionService.ExecuteCommandAsync("/attack Forest_Hare");
             Assert.Equal((ushort)CliActionId.Attack, ActionIdOf(_sentChunks[^1]));
+            SendServerStatus(1);
 
             var res = await _actionService.ExecuteCommandAsync("/attack Wild_Rabbit");
 
             Assert.True(res.Success);
+            Assert.Equal(string.Empty, res.Message);
             byte[] packet = _sentChunks[^1];
             Assert.Equal((ushort)CliActionId.ChangeTarget, ActionIdOf(packet));
             Assert.Equal(0x02020203u, System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(packet.AsSpan(4, 4)));
             Assert.Equal(26, System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(8, 2)));
+            // #739: a switch the server refuses keeps the old target; its S2C 0x058 for the new one moves it.
+            Assert.Equal(0x02020202u, _combatState.TargetServerId);
+            _combatState.ApplyAssistTarget(0x02020203);
             Assert.True(_combatState.IsEngaged);
             Assert.Equal(0x02020203u, _combatState.TargetServerId);
 
             // Attacking the engaged target again is a plain Attack.
             await _actionService.ExecuteCommandAsync("/attack Wild_Rabbit");
             Assert.Equal((ushort)CliActionId.Attack, ActionIdOf(_sentChunks[^1]));
+        }
+
+        /// <summary>
+        /// #739: the client is engaged only once the server's S2C 0x037 status says so, and prints nothing of its own for the
+        /// Attack (retail prints nothing either).
+        /// </summary>
+        [Fact]
+        public async Task ExecuteCommand_Attack_EngagesWhenTheServerConfirms()
+        {
+            var res = await _actionService.ExecuteCommandAsync("/attack Forest_Hare");
+
+            Assert.True(res.Success);
+            Assert.Equal(string.Empty, res.Message);
+            Assert.Equal((ushort)CliActionId.Attack, ActionIdOf(Assert.Single(_sentChunks)));
+            Assert.False(_combatState.IsEngaged);
+            Assert.Equal(0x02020202u, _actionService.CurrentTarget?.ServerId);
+
+            SendServerStatus(1);
+
+            Assert.True(_combatState.IsEngaged);
+            Assert.Equal(0x02020202u, _combatState.TargetServerId);
+            Assert.Equal((ushort)25, _combatState.TargetIndex);
+        }
+
+        /// <summary>
+        /// #739: the server refuses the attack ("You cannot attack that target.", "already claimed") and its status stays idle;
+        /// the client never engaged, so the next <c>/attack</c> is a fresh Attack, not a target switch the server ignores.
+        /// </summary>
+        [Fact]
+        public async Task ExecuteCommand_Attack_RefusedByTheServer_LeavesTheClientNotEngaged_AndTheNextAttackIsFresh()
+        {
+            _world.UpsertEntity(new WorldEntity(0x02020203, 26, EntityType.Monster) { Name = "Wild_Rabbit", Hpp = 100 });
+            await _actionService.ExecuteCommandAsync("/attack Forest_Hare");
+            _combatState.RecordBattleMessage(new CombatMessageRecord { CasterId = 0x01020304, TargetId = 0x02020202, MessageId = 12 });
+
+            Assert.False(_combatState.IsEngaged);
+            await _actionService.ExecuteCommandAsync("/attack Wild_Rabbit");
+            Assert.Equal((ushort)CliActionId.Attack, ActionIdOf(_sentChunks[^1]));
+
+            // The status that answers the second attack engages its target, not the refused one.
+            SendServerStatus(1);
+            Assert.Equal(0x02020203u, _combatState.TargetServerId);
+        }
+
+        /// <summary>
+        /// #739: retail refuses an attack on another player, itself, an NPC and its own Trust with "Cannot attack target." and
+        /// sends no 0x01A (LandSandBoat, Ashita packet log, 2026-12-02); doors and pets are refused the same way.
+        /// </summary>
+        [Theory]
+        [InlineData(EntityType.Player)]
+        [InlineData(EntityType.Npc)]
+        [InlineData(EntityType.Trust)]
+        [InlineData(EntityType.Door)]
+        [InlineData(EntityType.Pet)]
+        public async Task ExecuteCommand_Attack_OnAnythingButAMonster_IsRefusedWithoutAPacket(EntityType type)
+        {
+            _world.UpsertEntity(new WorldEntity(0x01A00700, 1792, type) { Name = "Somebody", Hpp = 100 });
+
+            var res = await _actionService.ExecuteCommandAsync("/attack Somebody");
+
+            Assert.False(res.Success);
+            Assert.Equal(PlayerActionService.CannotAttackTarget, res.Message);
+            Assert.Empty(_sentChunks);
+            Assert.False(_combatState.IsEngaged);
+        }
+
+        [Fact]
+        public async Task ExecuteCommand_Attack_OnYourselfOrYourOwnPet_IsRefusedWithoutAPacket()
+        {
+            var self = await _actionService.ExecuteCommandAsync("/attack TestPlayer");
+            Assert.Equal(PlayerActionService.CannotAttackTarget, self.Message);
+
+            // Your own pet is a monster on the wire (S2C 0x068 says it is yours).
+            _actionService.PetSnapshot = () => new LocalPet(0x02020202, 25, 10, 100, 100, 0, 0, "Forest_Hare");
+            var pet = await _actionService.ExecuteCommandAsync("/attack Forest_Hare");
+            Assert.Equal(PlayerActionService.CannotAttackTarget, pet.Message);
+
+            Assert.Empty(_sentChunks);
+        }
+
+        /// <summary>A status turning engaged with no Attack of ours engages the target the server last named (S2C 0x058).</summary>
+        [Fact]
+        public void ServerStatusTurnsEngaged_WithoutOurAttack_EngagesTheServersTarget()
+        {
+            _combatState.ApplyAssistTarget(0x02020202);
+            Assert.False(_combatState.IsEngaged);
+
+            SendServerStatus(1);
+
+            Assert.True(_combatState.IsEngaged);
+            Assert.Equal(0x02020202u, _combatState.TargetServerId);
         }
 
         [Fact]
@@ -922,7 +1018,7 @@ namespace Gordian.Engine.Tests.Actions
         [Fact]
         public void StatusWithoutPriorBattle_DoesNotEndAFreshEngagement()
         {
-            // Engaging sets the local state before the server's 0x037 says so; a stale idle status must not undo it.
+            // An engagement the 0x058 path started before the server's 0x037 says so: a stale idle status must not undo it.
             EngageHare();
 
             SendServerStatus(0);

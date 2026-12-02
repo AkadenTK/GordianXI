@@ -68,7 +68,7 @@ GordianXI type: `CliActionId`; every request goes through `CombatPacketBuilder.B
 | Value | Name | GordianXI caller |
 |---|---|---|
 | 0x00 | Talk | Confirm on an NPC (`PlayerActionService.TalkToTargetAsync`); `/refa` releases Trusts with it |
-| 0x02 | Attack | `/attack`, command menu Attack |
+| 0x02 | Attack | `/attack`, command menu Attack; only on a monster that is not your own pet, and the engagement starts with the server's 0x037 ([#739](https://github.com/jimmy58663/GordianXI/issues/739)) |
 | 0x03 | CastMagic | `/magic` (adds the ground-target offset) |
 | 0x04 | AttackOff | `/attackoff`; the let-go of an engaged target, or a selected monster, that turns untargetable, naming the character itself (`PlayerActionService.LetGoOfUntargetableTarget`, [#710](https://github.com/jimmy58663/GordianXI/issues/710)) |
 | 0x05 | Help | `/callforhelp` (`/cfh`) |
@@ -78,7 +78,7 @@ GordianXI type: `CliActionId`; every request goes through `CombatPacketBuilder.B
 | 0x0C | Assist | `/assist` |
 | 0x0D | RaiseMenu | the Raise prompt, `/acceptraise [decline]`; `ActionBuf[0]` = `ReviveMenuAnswer` 0 accept, 1 decline (#103) |
 | 0x0E | Fish | `/fish` |
-| 0x0F | ChangeTarget | `/attack` on another target while engaged |
+| 0x0F | ChangeTarget | `/attack` on another target while engaged; the server's 0x058 moves the engagement (#739) |
 | 0x10 | Shoot | `/shoot` |
 | 0x11 | ChocoboDig | `/dig` (then S2C 0x02F and C2S 0x063) |
 | 0x12 | Dismount | the mounted command menu's Dismount (after "Dismount?"), `/dismount` ([#87](https://github.com/jimmy58663/GordianXI/issues/87)) |
@@ -189,7 +189,7 @@ Two LandSandBoat enumerations are both called "status"; they travel in different
 | Value | LandSandBoat name | GordianXI use |
 |---|---|---|
 | 0 | none | |
-| 1 | attack (engaged) | `PlayerActionService.StatusEngaged`: leaving it ends the local engagement (#67); `EntityRenderer` / `WorldEntity` treat 1 as engaged for the battle stance |
+| 1 | attack (engaged) | `PlayerActionService.StatusEngaged`: entering it starts the local engagement (#739), leaving it ends it (#67); `EntityRenderer` / `WorldEntity` treat 1 as engaged for the battle stance |
 | 2 | despawn | `PlayerActionService.StatusDespawning`: the engaged target is dropped. **Differs from LandSandBoat:** retail sends the player's own character 2 for a death out of battle (Windower `res/statuses.lua`: 2 "Dead", 3 "Engaged dead"; a dead login's S2C 0x00A, [#578](https://github.com/jimmy58663/GordianXI/issues/578) round 4), so with 0% HP it is dead like 3 (`LocalPlayerState.StatusDeadUnengaged`, `IsDeathStatus`): home point window, death music, no movement |
 | 3 | death | `PlayerActionService.StatusDead`; `LocalPlayerState.StatusDead` (with 0% HP: dead, `IsDead`; the player cannot move or turn); `AnimationStateClassifier` plays death; a monster, pet or Trust at 3 is dead (`WorldEntity.IsDeadBattleEntity`): grey name, untargetable, dropped as the target ([entity-flags.md](entity-flags.md#dead-monsters-327), #327) |
 | 4 | event | |
