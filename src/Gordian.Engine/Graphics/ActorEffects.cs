@@ -196,12 +196,18 @@ namespace Gordian.Engine.Graphics
         /// <summary>
         /// The skeleton joint reference a generator attaches to: the source reference (attach bits 4-9) for source-side
         /// attach types, the target reference (bits 10-15) for target-side ones, on the actor they ride
-        /// (<see cref="RidesTarget"/>).
+        /// (<see cref="RidesTarget"/>). A target-side generator whose target reference is 0 takes its source reference:
+        /// the Home Point's <c>pou0</c> (<c>TargetActor</c>, bits 4-9 = 21, bits 10-15 = 0) glows at the player's chest
+        /// (reference 21, <see cref="Skeleton.CentreReferenceIndex"/>) in the retail client on LandSandBoat
+        /// (Southern San d'Oria, Galka, 2026-12-02, #750), not at the feet. PROVISIONAL: that generator is the only one
+        /// checked. Of the target-side generators, 580 of 17,630 in the presentation files 2800-5199 (<c>cri1</c>,
+        /// <c>pik4</c>-<c>pik8</c>, <c>kir1</c> at 21) and 76 of 957 in models 1-3000 set only bits 4-9; none in
+        /// <c>ROM/0/0</c>, whose hit sparks (#699) name the target's reference 49 in bits 10-15. <b>Beyond xi-model-viewer.</b>
         /// </summary>
         public static int GetJointReference(ParticleGeneratorDefinition generator) => generator.AttachType switch
         {
             ParticleAttachType.TargetActor or ParticleAttachType.TargetActorSourceFacing or ParticleAttachType.TargetToSourceBasis
-                => generator.AttachedJoint1,
+                => generator.AttachedJoint1 != 0 ? generator.AttachedJoint1 : generator.AttachedJoint0,
             _ => generator.AttachedJoint0
         };
     }

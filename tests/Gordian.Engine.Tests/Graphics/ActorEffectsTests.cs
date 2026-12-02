@@ -184,6 +184,21 @@ namespace Gordian.Engine.Tests.Graphics
             Assert.Equal(expected, ActorEffectInstance.GetJointReference(generator));
         }
 
+        /// <summary>
+        /// #750: a target-side generator with no target reference takes its source one (the Home Point's <c>pou0</c>, 21
+        /// in bits 4-9, at the player's chest in retail); a source-side one keeps its own.
+        /// </summary>
+        [Theory]
+        [InlineData(ParticleAttachType.TargetActor, 21)]
+        [InlineData(ParticleAttachType.TargetToSourceBasis, 21)]
+        [InlineData(ParticleAttachType.SourceActor, 21)]
+        public void GetJointReference_OfATargetSideGeneratorWithNoTargetReference_TakesTheSourceOne(ParticleAttachType attach, int expected)
+        {
+            var generator = new ParticleGeneratorDefinition { AttachType = attach, AttachedJoint0 = 21, AttachedJoint1 = 0 };
+
+            Assert.Equal(expected, ActorEffectInstance.GetJointReference(generator));
+        }
+
         [Fact]
         public void ResolveJointReference_OffsetsTheJointByItsPose()
         {
