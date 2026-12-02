@@ -11,7 +11,8 @@ namespace Gordian.Core.Tests.Resources
 {
     /// <summary>
     /// A model's render scale per size class: its <c>info</c> section bytes 10-13 over 100 (#82 round 5, Fenrir drawn too
-    /// large against retail's <c>Fenrir_AvatarSize_Retail_2026-11-19.png</c>), a race model's from its race DAT (#717).
+    /// large against retail's <c>Fenrir_AvatarSize_Retail_2026-11-19.png</c>), a race model's from its race DAT (#717), and
+    /// a mount's for its rider's mount size class (#768).
     /// </summary>
     public class ModelSizeScaleTests
     {
@@ -73,6 +74,48 @@ namespace Gordian.Core.Tests.Resources
             rm.InitializeFileTable();
             var scales = EntityModelLoader.ReadSizeScales(rm.LoadDatBytes(CharacterEquipmentResolver.GetBaseSkeletonPath(race))!)!;
             Assert.Equal(new[] { small / 100f, medium / 100f, large / 100f }, scales[..3]);
+        }
+
+        [Fact]
+        public void MountSizeClass_IsInfoByte13_ZeroOrOne()
+        {
+            // A player race DAT's byte 13 is its mount size class (#768): 1 for the Elvaan and Galka, 0 for the others.
+            Assert.Equal(1, EntityModelLoader.ReadMountSizeClass(InfoDat(92, 96, 100, 1)));
+            Assert.Equal(0, EntityModelLoader.ReadMountSizeClass(InfoDat(82, 87, 92, 0)));
+            // An NPC child race carries a size there, a fixed model its fourth size: neither is a class.
+            Assert.Equal(0, EntityModelLoader.ReadMountSizeClass(InfoDat(77, 84, 90, 100)));
+            Assert.Equal(0, EntityModelLoader.ReadMountSizeClass(new byte[8]));
+        }
+
+        [Fact]
+        public void Mount_TakesItsInfoSizeForTheRidersClass()
+        {
+            // The chocobo race's 100 / 125: a class 1 rider (Elvaan, Galka) gets 1.25, any other 1 (#768).
+            var chocobo = new EntityModel { SizeScales = new[] { 1f, 1.25f, 1f, 1f } };
+            Assert.Equal(1.25f, MountModels.MountScale(chocobo, new EntityModel { IsCharacter = true, MountSizeClass = 1 }));
+            Assert.Equal(1f, MountModels.MountScale(chocobo, new EntityModel { IsCharacter = true }));
+            // A rider that is not a player character (a costume) or no model yet: class 0.
+            Assert.Equal(1f, MountModels.MountScale(chocobo, new EntityModel { MountSizeClass = 1 }));
+            Assert.Equal(0.85f, MountModels.MountScale(new EntityModel { SizeScales = new[] { 0.85f, 1f, 1.15f, 1.4f } }, null));
+        }
+
+        [Theory]
+        [InlineData(CharacterRace.HumeMale, 0)]
+        [InlineData(CharacterRace.HumeFemale, 0)]
+        [InlineData(CharacterRace.ElvaanMale, 1)]
+        [InlineData(CharacterRace.ElvaanFemale, 1)]
+        [InlineData(CharacterRace.TaruMale, 0)]
+        [InlineData(CharacterRace.TaruFemale, 0)]
+        [InlineData(CharacterRace.Mithra, 0)]
+        [InlineData(CharacterRace.Galka, 1)]
+        public void RaceDats_CarryTheirMountSizeClass(CharacterRace race, int expected)
+        {
+            RetailData.SkipIfMissing();
+            var rm = new ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            Assert.Equal(expected, EntityModelLoader.ReadMountSizeClass(rm.LoadDatBytes(CharacterEquipmentResolver.GetBaseSkeletonPath(race))!));
+            var character = EntityModelLoader.AssembleCharacter(race, 1, new ushort[9], rm.LoadDatBytes, rm.LoadDatBytesByFileId)!;
+            Assert.Equal(expected, character.MountSizeClass);
         }
 
         [Theory]
