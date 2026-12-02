@@ -32,7 +32,7 @@ namespace Gordian.Core.Tests.Resources
         /// outside while the room's table, which lists them, showed it from inside.
         /// </summary>
         [Fact]
-        public void NorthernSandOriaEmbassyDoor_IsInNoCullingTable()
+        public void NorthernSandOriaEmbassyDoor_IsHiddenByNoCullingTable()
         {
             RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);

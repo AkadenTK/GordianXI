@@ -1,6 +1,5 @@
 // tests/Gordian.App.Tests/Graphics/ZoneDoorRenderTests.cs
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Numerics;
 using Gordian.App.Graphics;
@@ -24,34 +23,14 @@ namespace Gordian.App.Tests.Graphics
         private readonly ITestOutputHelper _out;
         public ZoneDoorRenderTests(ITestOutputHelper o) => _out = o;
 
-        public static IEnumerable<object[]> Backends()
-        {
-            if (OperatingSystem.IsWindows()) yield return new object[] { GraphicsBackend.Direct3D11 };
-            yield return new object[] { GraphicsBackend.Vulkan };
-        }
-
-        private static GraphicsDevice? TryCreateDevice(GraphicsBackend backend)
-        {
-            var options = SharedGraphicsDevice.CreateOptions(debug: false, vsync: false);
-            try
-            {
-                if (!GraphicsDevice.IsBackendSupported(backend)) return null;
-                return backend == GraphicsBackend.Vulkan ? GraphicsDevice.CreateVulkan(options) : GraphicsDevice.CreateD3D11(options);
-            }
-            catch
-            {
-                return null; // no driver for it here
-            }
-        }
-
         [Theory]
-        [MemberData(nameof(Backends))]
+        [MemberData(nameof(FrameUploadRingTests.Backends), MemberType = typeof(FrameUploadRingTests))]
         public void NorthernSandOriaEmbassyDoor_ShowsFromTheStreet(GraphicsBackend backend)
         {
             RetailData.SkipIfMissing();
             var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
             rm.InitializeFileTable();
-            var gd = TryCreateDevice(backend);
+            var gd = FrameUploadRingTests.TryCreateDevice(backend);
             Assert.SkipWhen(gd is null, $"No {backend} device here.");
             try
             {
