@@ -405,9 +405,11 @@ namespace Gordian.Engine.Graphics
 
         /// <summary>
         /// Shows an event's cutscene camera (display space): eye, look-at point, vertical field of view (radians) and roll
-        /// around the view direction (radians). The camera's own field of view and orbit are left as they were, so the
-        /// player's view comes back unchanged when the event lets go. A look straight up or down has north at the top of
-        /// the picture before the roll (<see cref="LevelUp"/>). <see cref="SetPose"/> shows a <c>/campose</c> pose with it.
+        /// around the view direction (radians; positive turns the camera's up about the view direction by the right-hand
+        /// rule, so the picture turns anticlockwise: the opposite sign to <see cref="ViewRoll"/>). The camera's own field
+        /// of view and orbit are left as they were, so the player's view comes back unchanged when the event lets go. A
+        /// look straight up or down has north at the top of the picture before the roll (<see cref="LevelUp"/>).
+        /// <see cref="SetPose"/> shows a <c>/campose</c> pose with it.
         /// </summary>
         public void SetEventView(Vector3 eye, Vector3 target, float fieldOfView, float roll, float aspectRatio)
         {
@@ -424,20 +426,21 @@ namespace Gordian.Engine.Graphics
             _projectionMatrix = Matrix4x4.CreatePerspectiveFieldOfView(fov, _aspectRatio, _nearClip, _farClip);
             _viewProjectionMatrix = Matrix4x4.Multiply(_viewMatrix, _projectionMatrix);
             _frustum.Update(_viewProjectionMatrix);
-            ViewRoll = roll;
+            ViewRoll = -roll;
             ViewFieldOfView = fov;
         }
 
         /// <summary>
         /// Shows a <c>/campose</c> pose (#766): <paramref name="pose"/>'s eye and look-at point are server coordinates,
-        /// converted to display space as entities are (<see cref="ServerToDisplay"/>), with its roll and vertical field of
-        /// view in degrees. Like an event's camera it leaves the orbit and the camera's own field of view as they were.
+        /// converted to display space as entities are (<see cref="ServerToDisplay"/>), with its roll (<see cref="ViewRoll"/>'s
+        /// sign) and vertical field of view in degrees. Like an event's camera it leaves the orbit and the camera's own field
+        /// of view as they were.
         /// </summary>
         public void SetPose(CameraPose pose, float aspectRatio)
         {
             ArgumentNullException.ThrowIfNull(pose);
             SetEventView(ServerToDisplay(pose.Eye), ServerToDisplay(pose.LookAt), pose.FieldOfViewDegrees * DegreesToRadians,
-                pose.RollDegrees * DegreesToRadians, aspectRatio);
+                -pose.RollDegrees * DegreesToRadians, aspectRatio);
         }
 
         /// <summary>
@@ -450,8 +453,10 @@ namespace Gordian.Engine.Graphics
 
         /// <summary>
         /// The roll about the line of sight (radians) the last view was drawn with: 0 for the orbit, first-person and free
-        /// cameras, an event's or a <c>/campose</c> pose's own roll. Positive turns the camera clockwise as seen from behind
-        /// it, so the picture turns anticlockwise.
+        /// cameras, an event's or a <c>/campose</c> pose's own roll. Positive turns the picture clockwise (the camera turns
+        /// anticlockwise as seen from behind it), the sign <c>/campose</c> takes: the retail side's pose tool uses it, and
+        /// with it the same numbers give the same picture in both clients (#766, measured: 20 degrees in each overlaid
+        /// within 0.1 degree, where the event camera's sign left them 40 degrees apart).
         /// </summary>
         public float ViewRoll { get; private set; }
 
@@ -480,8 +485,9 @@ namespace Gordian.Engine.Graphics
         private const float VerticalLookTolerance = 1e-6f;
 
         /// <summary>
-        /// The roll (radians, as <see cref="ViewRoll"/>) of a view along <paramref name="forward"/> drawn with
-        /// <paramref name="up"/>: the angle about the line of sight from <see cref="LevelUp"/> to it.
+        /// The roll (radians, as <see cref="ViewRoll"/>: positive turns the picture clockwise) of a view along
+        /// <paramref name="forward"/> drawn with <paramref name="up"/>: the angle about the line of sight from
+        /// <paramref name="up"/> back to <see cref="LevelUp"/>.
         /// </summary>
         public static float RollOf(Vector3 forward, Vector3 up)
         {
@@ -491,7 +497,7 @@ namespace Gordian.Engine.Graphics
             level -= Vector3.Dot(level, f) * f;
             up -= Vector3.Dot(up, f) * f;
             if (level.LengthSquared() < 1e-12f || up.LengthSquared() < 1e-12f) return 0f;
-            return MathF.Atan2(Vector3.Dot(Vector3.Cross(level, up), f), Vector3.Dot(level, up));
+            return MathF.Atan2(Vector3.Dot(Vector3.Cross(up, level), f), Vector3.Dot(level, up));
         }
 
         private float EaseFollowHeight(float height, float deltaSeconds)

@@ -86,17 +86,22 @@ namespace Gordian.Engine.Tests.Graphics
         }
 
         /// <summary>
-        /// A positive roll turns the camera clockwise about the line of sight, as an event camera's does, so the picture
-        /// turns anticlockwise: at 90 degrees what was to the right is at the top.
+        /// A positive roll turns the picture clockwise, as the retail side's pose tool does (an event camera's roll turns it
+        /// the other way): at 90 degrees what was to the right is at the bottom.
         /// </summary>
         [Fact]
-        public void Roll_TurnsThePictureAnticlockwise()
+        public void Roll_TurnsThePictureClockwise()
         {
             var camera = Posed(new Vector3(0f, 0f, 0f), new Vector3(0f, 0f, 10f), roll: 90f);
             var east = PixelOf(camera, new Vector3(1f, 0f, 10f));
             Assert.Equal(Width / 2f, east.X, 2);
-            Assert.True(east.Y < Height / 2f - 10f);
+            Assert.True(east.Y > Height / 2f + 10f);
             Assert.Equal(MathF.PI / 2f, camera.ViewRoll, 5);
+
+            var eventCamera = new ViewportCamera();
+            eventCamera.SetEventView(Vector3.Zero, new Vector3(0f, 0f, 10f), MathF.PI / 3f, MathF.PI / 2f, Width / Height);
+            Assert.True(PixelOf(eventCamera, new Vector3(1f, 0f, 10f)).Y < Height / 2f - 10f);
+            Assert.Equal(-MathF.PI / 2f, eventCamera.ViewRoll, 5);
         }
 
         [Theory]
@@ -107,7 +112,7 @@ namespace Gordian.Engine.Tests.Graphics
         {
             var forward = Vector3.Normalize(new Vector3(0.3f, -0.4f, 0.8f));
             float roll = rollDegrees * MathF.PI / 180f;
-            var up = Vector3.Transform(ViewportCamera.LevelUp(forward), Quaternion.CreateFromAxisAngle(forward, roll));
+            var up = Vector3.Transform(ViewportCamera.LevelUp(forward), Quaternion.CreateFromAxisAngle(forward, -roll));
             Assert.Equal(roll, ViewportCamera.RollOf(forward, up), 4);
         }
 
