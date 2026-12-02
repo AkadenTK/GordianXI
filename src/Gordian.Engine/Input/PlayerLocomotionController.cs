@@ -29,6 +29,13 @@ namespace Gordian.Engine.Input
 
         public ViewportCamera Camera => _camera;
 
+        /// <summary>
+        /// The character's <c>/campose</c> override (#766). While it holds a pose the camera takes no input (look, zoom,
+        /// view changes, the lock-on swing and the follow behind a runner all wait), so turning it off shows the view the
+        /// character had; movement keeps driving the character, in the free camera too.
+        /// </summary>
+        public CameraPoseOverride CameraOverride { get; } = new();
+
         public CameraMode CameraMode
         {
             get => _camera.Mode;
@@ -656,7 +663,7 @@ namespace Gordian.Engine.Input
             //     UpdateCamera ran before the move, so riding the arc limit the yaw trailed the player by a tick: it was
             //     stamped with this tick's time but took the previous tick's step, which after a long tick (31 ms) left
             //     the view behind and then caught it up double, a visible jerk at the edge of the arc while strafing.
-            if (ClampLockOnCamera()) CameraUpdated?.Invoke(CameraPitch, CameraYaw, CameraDistance);
+            if (!CameraOverride.IsPosed && ClampLockOnCamera()) CameraUpdated?.Invoke(CameraPitch, CameraYaw, CameraDistance);
 
             // 4b. Lock-on works with a stock menu open too (the command menu stays up while engaged in retail, 2026-10-03
             //     recording); before #137 it sat behind the menu gate below, so T / NumPad * did nothing while it was open.
@@ -809,6 +816,13 @@ namespace Gordian.Engine.Input
 
         private void UpdateCamera(TimeSpan elapsed)
         {
+            if (CameraOverride.IsPosed)
+            {
+                // A /campose pose holds the view (#766): drop the mouse movement so it does not turn the camera afterwards.
+                _inputState.ConsumeMouseDeltas(out _, out _, out _);
+                _cameraYawInputThisFrame = false;
+                return;
+            }
             float dt = (float)elapsed.TotalSeconds;
             bool cameraChanged = false;
             TrackZoomForSave(dt);
@@ -1110,9 +1124,10 @@ namespace Gordian.Engine.Input
         private void UpdateLocomotion(TimeSpan elapsed)
         {
             UpdateHealCancel();
-            if (_camera.Mode == CameraMode.FreeCam)
+            if (_camera.Mode == CameraMode.FreeCam && !CameraOverride.IsPosed)
             {
-                // In FreeCam, player entity remains stationary while camera flies
+                // In FreeCam, player entity remains stationary while camera flies (a /campose pose holds the free camera,
+                // so the character moves, #766)
                 return;
             }
 
@@ -1885,7 +1900,7 @@ namespace Gordian.Engine.Input
 
         private void FollowHeadingWithCamera(WorldEntity localEnt, float dt)
         {
-            if (_cameraYawInputThisFrame || _camera.Mode != CameraMode.ThirdPersonOrbital) return;
+            if (_cameraYawInputThisFrame || _camera.Mode != CameraMode.ThirdPersonOrbital || CameraOverride.IsPosed) return;
 
             float headingDeg = LocalHeadingDegrees(localEnt);
             float diff = WrapDegrees(headingDeg - CameraYaw);

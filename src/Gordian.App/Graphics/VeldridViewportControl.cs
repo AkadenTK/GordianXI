@@ -1187,6 +1187,8 @@ namespace Gordian.App.Graphics
                     ? held
                     : UpdateSessionCamera(view, _activeSession, WorldState, snap ? 0.0f : deltaSeconds, aspect);
                 _heldCameraFrame = cameraFrame;
+                // /campose get (#766): the view this frame is drawn with, once asked for.
+                if (!IsThumbnail && _activeSession?.Locomotion is { } reportLocomotion) reportLocomotion.CameraOverride.Drawn(Camera, CameraViewName(_activeSession));
                 Vector3 playerPos = cameraFrame.PlayerPosition;
                 bool hasPlayerPos = cameraFrame.HasPlayerPosition;
                 Vector3? displayPlayerPos = cameraFrame.DisplayPlayerPosition;
@@ -1341,8 +1343,10 @@ namespace Gordian.App.Graphics
                                 }
                                 // First person looks out of the character's eyes, so its own body is not drawn (#305), except
                                 // while an event's camera holds the view.
+                                // A /campose pose hides it too: the posed camera usually stands where the character does (#766).
                                 fadeEntities.HideLocalPlayer = (Camera.Mode == CameraMode.FirstPerson
                                     && !(_activeSession?.Events.Presentation.TryGetCamera(out _) ?? false))
+                                    || _view.Posed
                                     // The Layout's view of the room has no character in it (video, #93).
                                     || _activeSession?.ActionService.Menus.MogHouseCamera.InUse == true;
                             }
@@ -1455,6 +1459,9 @@ namespace Gordian.App.Graphics
             public bool HasYaw { get; set; }
             public bool FreeCamActive { get; set; }
 
+            /// <summary>Whether the last update drew a <c>/campose</c> pose (#766): the first update after it places the camera outright.</summary>
+            public bool Posed { get; set; }
+
             /// <summary>The camera mode of the last frame drawn outside the free camera (where a free camera is entered from).</summary>
             public CameraMode ViewModeBeforeFreeCam { get; set; } = CameraMode.ThirdPersonOrbital;
             public Vector3 FreeCamStart { get; set; }
@@ -1513,6 +1520,11 @@ namespace Gordian.App.Graphics
         private CameraFrame UpdateSessionCamera(SessionView view, CharacterSession? session, WorldState? world, float deltaSeconds, float aspect)
         {
             var camera = view.Camera;
+            // A /campose pose (#766) holds the view; once it lets go the character's own camera is placed outright where it
+            // now is (no follow-height ease or collision release from where it stood when the pose was set).
+            var pose = session?.Locomotion?.CameraOverride.Pose;
+            if (view.Posed && pose == null) deltaSeconds = 0.0f;
+            view.Posed = pose != null;
             bool snap = deltaSeconds <= 0.0f;
             // A zone-in settled onto the floor (#350): take the new height at once rather than easing the drop into view.
             if (session?.Locomotion is { } arrivalLocomotion && arrivalLocomotion.ArrivalSettleCount != view.ArrivalSettleCount)
@@ -1688,7 +1700,12 @@ namespace Gordian.App.Graphics
             // The far clip is the zone environment's draw distance, as the client's (#70).
             camera.FarClip = ZoneVisibility.GlobalDrawDistance(Environment.DrawDistance, Environment.DrawDistanceMultiplier);
 
-            if (session?.Events.Presentation is { } presentation && presentation.TryGetCamera(out var shot))
+            if (pose != null)
+            {
+                // The pose overrides every other camera, an event's included; the others keep their state for afterwards.
+                camera.SetPose(pose, aspect);
+            }
+            else if (session?.Events.Presentation is { } presentation && presentation.TryGetCamera(out var shot))
             {
                 // An event's cutscene camera (#165) holds the view; the orbit camera keeps its state for afterwards.
                 camera.SetEventView(new Vector3(-shot.Eye.X, -shot.Eye.Y, shot.Eye.Z), new Vector3(-shot.LookAt.X, -shot.LookAt.Y, shot.LookAt.Z),
@@ -1732,7 +1749,7 @@ namespace Gordian.App.Graphics
             if (session?.ActionService.Menus is { } layoutMenus)
             {
                 if (!IsThumbnail) session.UpdateMogHouseView(deltaSeconds);
-                if (layoutMenus.MogHouseCamera.InUse)
+                if (layoutMenus.MogHouseCamera.InUse && pose == null)
                 {
                     var (eye, target, up) = layoutMenus.MogHouseCamera.View(camera.Position, camera.Target);
                     camera.SetLookAt(eye, target, up);
@@ -1745,6 +1762,20 @@ namespace Gordian.App.Graphics
 
             view.LastUpdate = Stopwatch.GetTimestamp();
             return new CameraFrame(playerPos, hasPlayerPos, displayPlayerPos, displayHeading);
+        }
+
+        /// <summary>The camera the displayed view of <paramref name="session"/> is drawn with, for a <c>/campose get</c> report (#766).</summary>
+        private string CameraViewName(CharacterSession session)
+        {
+            if (_view.Posed) return "posed";
+            if (session.Events.Presentation.TryGetCamera(out _)) return "event camera";
+            if (session.ActionService.Menus.MogHouseCamera.InUse) return "Mog House layout";
+            return Camera.Mode switch
+            {
+                CameraMode.FirstPerson => "first person",
+                CameraMode.FreeCam => "free camera",
+                _ => "third person",
+            };
         }
 
         /// <summary>
