@@ -264,13 +264,14 @@ namespace Gordian.App.Graphics
         /// generator z offset is drawn as a depth push behind the wearer (<see cref="WeatherSkyLayer.DepthOffset"/>, #8).
         /// <paramref name="Surface"/> marks a zone layer drawn as a static mesh (no emitter): a river or sea surface, a cave
         /// mouth's fog gradient, a lamp's light overlay (<see cref="EffectDrawOrder"/>).
-        /// <paramref name="PullDepth"/> marks an action effect, whose negative generator z offset is depth-tested that many
-        /// yalms nearer the eye (<see cref="MaxPullDepth"/>), so the actor it plays on does not hide it (#581 round 2).
+        /// <paramref name="Action"/> marks an action effect, whose negative generator z offset is depth-tested that many
+        /// yalms nearer the eye (<see cref="MaxPullDepth"/>), so the actor it plays on does not hide it (#581 round 2), and
+        /// whose alpha-blended meshes keep their alpha (<see cref="SnapsOpaque"/>, #731).
         /// <paramref name="SpanLength"/> stretches the particles' positions (not their size) along the generator's +X before the
         /// anchor: the line's length for an action effect generator that spans the two actors
         /// (<see cref="ActionEffectPlayer.SpansToTheOtherActor"/>, #731).
         /// </summary>
-        internal readonly record struct EffectDraw(GpuWeatherSkySubmesh Mesh, float Distance, ZoneParticleEmitter? Emitter, Matrix4x4? Anchor, bool OnModel = false, bool Surface = false, bool PullDepth = false, float SpanLength = 1f);
+        internal readonly record struct EffectDraw(GpuWeatherSkySubmesh Mesh, float Distance, ZoneParticleEmitter? Emitter, Matrix4x4? Anchor, bool OnModel = false, bool Surface = false, bool Action = false, float SpanLength = 1f);
 
         /// <summary>
         /// The largest negative generator z offset (op 0x30) drawn as a pull toward the eye, in yalms. The level up text
@@ -281,6 +282,17 @@ namespace Gordian.App.Graphics
         /// many yalms along the view ray instead (*inference*), leaving the drawn position alone.
         /// </summary>
         internal const float MaxPullDepth = 1.0f;
+
+        /// <summary>
+        /// The client's opaque snap: an alpha-blended particle mesh at half alpha or more draws fully opaque (xi-model-viewer,
+        /// https://github.com/vekien/xi-model-viewer, ui/js/particle/runtime.js, after xim on Bibiki Bay's sea), except a
+        /// spell's or ability's, which keeps its alpha (xi-model-viewer's Utsusemi shell, keyframed to half alpha, turned
+        /// solid). Spirits Within's ground swirl (<c>g001</c>, mesh <c>0813</c>, a dark blue caustic texture at half alpha)
+        /// drew as an opaque dark ring around the attacker where retail shows a faint blue swirl (LSB, West Sarutabaruta,
+        /// 2026-12-01, #731, <c>ffxi rig</c>).
+        /// </summary>
+        internal static bool SnapsOpaque(WeatherSkyLayer layer, float alpha, bool action) =>
+            !action && layer.IsParticleMesh && layer.BlendFunc == ParticleBlendFunc.SrcInvSrcAdd && alpha >= 127.0f / 255.0f;
 
         /// <summary>
         /// Whether a generator layer is drawn with the decal depth bias, so it wins the depth test against the zone surface it
@@ -2169,12 +2181,12 @@ namespace Gordian.App.Graphics
 
 
                 Pipeline? currentEffectPipeline = null;
-                foreach (var (effectMesh, _, emitter, anchor, onModel, _, pullDepth, spanLength) in _effectDrawList)
+                foreach (var (effectMesh, _, emitter, anchor, onModel, _, action, spanLength) in _effectDrawList)
                 {
                     var effectUniform = EffectSceneUniform(effectMesh.Layer, sceneUniform);
                     if (emitter != null)
                     {
-                        draws += DrawEmitterParticles(effectMesh, emitter, camera, effectUniform, ref currentEffectPipeline, anchor, onModel, pullDepth, spanLength);
+                        draws += DrawEmitterParticles(effectMesh, emitter, camera, effectUniform, ref currentEffectPipeline, anchor, onModel, action, spanLength);
                         visible++;
                     }
                     else if (DrawSkyGenerator(effectMesh, camera, effectSunDir, effectUniform, effectDayOfWeek, effectMoonPhase, effectDayFraction, ref currentEffectPipeline))
@@ -2681,7 +2693,7 @@ namespace Gordian.App.Graphics
         /// Draws every live particle of a surf / wave-crest emitter with its own transform, texture factor and UV offset.
         /// Returns the number of draw calls issued.
         /// </summary>
-        private int DrawEmitterParticles(GpuWeatherSkySubmesh skyMesh, ZoneParticleEmitter emitter, ViewportCamera camera, ZoneSceneUniform sceneUniform, ref Pipeline? currentPipeline, Matrix4x4? anchor = null, bool onModel = false, bool pullDepth = false, float spanLength = 1f)
+        private int DrawEmitterParticles(GpuWeatherSkySubmesh skyMesh, ZoneParticleEmitter emitter, ViewportCamera camera, ZoneSceneUniform sceneUniform, ref Pipeline? currentPipeline, Matrix4x4? anchor = null, bool onModel = false, bool action = false, float spanLength = 1f)
         {
             var layer = skyMesh.Layer;
             int drawn = 0;
@@ -2698,10 +2710,7 @@ namespace Gordian.App.Graphics
                 if (particle.IsExpired || particle.IsOcclusionProbe) continue;
                 if (skyMesh.CardIndex >= 0 && skyMesh.CardIndex != particle.SpriteIndex) continue;
                 Vector4 textureFactor = Vector4.Clamp(particle.TextureFactor, Vector4.Zero, Vector4.One);
-                if (layer.IsParticleMesh && layer.BlendFunc == ParticleBlendFunc.SrcInvSrcAdd && textureFactor.W >= 127.0f / 255.0f)
-                {
-                    textureFactor.W = 1.0f;
-                }
+                if (SnapsOpaque(layer, textureFactor.W, action)) textureFactor.W = 1.0f;
                 if (textureFactor.W <= 0.001f) continue;
 
                 // A spanning action effect's positions, and so its travel, stretch along +X to the other actor (#731).
@@ -2756,7 +2765,7 @@ namespace Gordian.App.Graphics
                         world = worldFacing ? oriented * Matrix4x4.CreateTranslation(center) : world * actorFrame;
                     }
                     if (!frustum.IntersectsSphere(center, radius)) continue;
-                    if (SubmitGeneratorDraw(skyMesh, world, particle.TexCoordTranslate, 3.0f, textureFactor, sceneUniform, ref currentPipeline, pushDepth: onModel, pullDepth: pullDepth, vertices: blended))
+                    if (SubmitGeneratorDraw(skyMesh, world, particle.TexCoordTranslate, 3.0f, textureFactor, sceneUniform, ref currentPipeline, pushDepth: onModel, pullDepth: action, vertices: blended))
                     {
                         drawn++;
                     }

@@ -381,7 +381,7 @@ namespace Gordian.App.Graphics
                         onTarget ? player.ActorId : player.TargetId, onTarget ? slot.ActorToWorld : slot.TargetToWorld, out spanLength) * placement;
                     distance = Vector3.Distance(camera.Position, ParticleCentre(emitter, frame, spanLength));
                 }
-                foreach (var mesh in meshes) _effectDrawList.Add(new EffectDraw(mesh, distance, emitter, frame, PullDepth: true, SpanLength: spanLength));
+                foreach (var mesh in meshes) _effectDrawList.Add(new EffectDraw(mesh, distance, emitter, frame, Action: true, SpanLength: spanLength));
             }
         }
     }

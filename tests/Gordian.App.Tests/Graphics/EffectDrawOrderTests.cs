@@ -61,6 +61,21 @@ namespace Gordian.App.Tests.Graphics
             Assert.Equal(new[] { "orb", "crescent" }, draws.ConvertAll(d => d.Mesh.Name));
         }
 
+        /// <summary>
+        /// The opaque snap (#731): a zone's alpha-blended particle mesh at half alpha or more draws opaque, an action
+        /// effect's keeps its alpha (Spirits Within's ground swirl drew as a solid dark ring).
+        /// </summary>
+        [Theory]
+        [InlineData(false, 0.5f, true)]
+        [InlineData(true, 0.5f, false)]
+        [InlineData(false, 0.4f, false)]
+        public void OnlyAZonesBlendedMesh_SnapsOpaque(bool action, float alpha, bool expected)
+        {
+            var mesh = new WeatherSkyLayer { IsParticleMesh = true, BlendFunc = ParticleBlendFunc.SrcInvSrcAdd };
+            Assert.Equal(expected, ZoneTerrainRenderer.SnapsOpaque(mesh, alpha, action));
+            Assert.False(ZoneTerrainRenderer.SnapsOpaque(new WeatherSkyLayer { IsParticleMesh = true }, 0.5f, action: false));
+        }
+
         [Fact]
         public void ASpansParticles_StretchAlongItBeforeTheyArePlaced() =>
             Assert.Equal(-2.5f, ZoneTerrainRenderer.ParticleCentre(new Vector3(0.5f, 0f, 0f), Matrix4x4.Identity, 5f).X, 3);
