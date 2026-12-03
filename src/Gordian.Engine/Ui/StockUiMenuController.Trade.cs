@@ -103,7 +103,7 @@ namespace Gordian.Engine.Ui
         private void RunTradeCommand(StockUiOpenMenu from)
         {
             // A request waiting for us: Trade opens it whatever is targeted (round 1, 2026-10-31), even with ours still
-            // pending: a 0x033 Cancel first would decline theirs. PROVISIONAL: retail's order here is not captured.
+            // pending: retail sends C2S 0x033 Start for theirs, not a Cancel for ours (local LSB, 2026-12-03, #756).
             if (TradeWindow == null && Inventory is { TradeRequesterServerId: > 0 } inventory)
             {
                 uint requester = inventory.TradeRequesterServerId;

@@ -427,7 +427,7 @@ namespace Gordian.Engine.Tests.Ui
         [Fact]
         public void Trade_WithTheirRequestWaitingAndYoursPending_AcceptsTheirs()
         {
-            // A 0x033 Cancel first would decline the waiting request, so Trade accepts it as when nothing of ours is pending.
+            // Retail on local LSB (2026-12-03): with ours pending and theirs waiting, Trade sends 0x033 Start for theirs.
             var h = new Harness();
             h.MainMenuTrade(h.Known[0x0103_0000]);
             h.Inventory.ReceiveTradeRequest(PartnerId, PartnerIndex);
