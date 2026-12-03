@@ -124,7 +124,7 @@ namespace Gordian.Core.Animation
                     switch (command.Kind)
                     {
                         case SceneCommandKind.LinkActorRoutine when command.Waits && actorWait != null:
-                            shift += actorWait(command.Reference);
+                            shift += Math.Max(0, actorWait(command.Reference));
                             break;
                         case SceneCommandKind.SpawnGenerator when resource.TryGetGeneratorSound(command.Reference, out var spawned):
                             cues.Add(new RoutineSoundCue(at, [spawned.SoundId], 0x02));

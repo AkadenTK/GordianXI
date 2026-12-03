@@ -241,16 +241,20 @@ namespace Gordian.App.Graphics
                 GordianLog.Debug(LogCategories.Graphics, $"{asset} on {effect.ActorId:X8}: no generator this client draws.");
                 return;
             }
+            bool severalTargets = effect.Request?.HasSeveralTargets == true;
             var player = new ActionEffectPlayer(asset, effects, effect.ActorId, effect.TargetId,
                 unchecked(asset.FileId * 31 + (int)effect.ActorId + _actionEffects.Count), _findActor(effect.ActorId)?.Animation.Model,
-                effect.Request?.HasSeveralTargets == true);
+                severalTargets);
             if (!player.Start()) return;
             UploadActorEffectMeshes(effects);
             if (_actionEffects.Count >= MaxActionEffects) _actionEffects.RemoveAt(0);
             var slot = new ActionEffectSlot { Player = player };
             PlaceActionEffect(slot);
             _actionEffects.Add(slot);
-            GordianLog.Debug(LogCategories.Graphics, $"Effects of {asset} on {effect.ActorId:X8} (target {player.TargetId:X8}, {(_entityRenderer?.ActorAnchors.ContainsKey(player.TargetId) == true ? "drawn" : "not drawn")}).");
+            // Whether its waiting links (a spell's on the caster's release, #772) hold its later stages back.
+            string waits = player.Player.ActorRoutineFrames != null ? "waits on the actor's routines"
+                : severalTargets ? "several targets: no wait" : "no actor model: no wait";
+            GordianLog.Debug(LogCategories.Graphics, $"Effects of {asset} on {effect.ActorId:X8} (target {player.TargetId:X8}, {(_entityRenderer?.ActorAnchors.ContainsKey(player.TargetId) == true ? "drawn" : "not drawn")}, {waits}).");
         }
 
         /// <summary>Takes the actor's and target's current placement when they are drawn; otherwise keeps the last one.</summary>

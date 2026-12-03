@@ -55,8 +55,11 @@ namespace Gordian.Core.Resources.Graphics
         private const byte OpPlayClip = 0x05;
         private const byte OpLink = 0x03;
         private const byte OpLinkWait = 0x3B;
-        private const byte OpLinkActor = 0x57;
-        private const byte OpLinkActorWait = 0x3C;
+        /// <summary>Op 0x57: run the actor's own routine without waiting.</summary>
+        internal const byte OpLinkActor = 0x57;
+
+        /// <summary>Op 0x3C: run the actor's own routine and wait for it to end (<see cref="WaitTicks"/>).</summary>
+        internal const byte OpLinkActorWait = 0x3C;
         private const byte OpFlinchSource = 0x21;
         private const byte OpFlinchTarget = 0x25;
         private const byte OpPoseFlash = 0x5A;
