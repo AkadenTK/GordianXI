@@ -167,6 +167,18 @@ namespace Gordian.Core.Animation
             return cues;
         }
 
+        /// <summary>
+        /// How long a blocking link (0x3B / 0x3C) to routine <paramref name="name"/> waits on an actor, its links reaching the
+        /// bank's routines first, then the actor's (<see cref="MotionRoutineDecoder.WaitTicks"/>): a spell's <c>main</c> waits
+        /// 61 ticks on Hume male's release <c>shwh</c> (#772). 0 when neither has it.
+        /// </summary>
+        public int GetWaitTicksOnModel(EntityModel model, string name)
+        {
+            ArgumentNullException.ThrowIfNull(model);
+            var lookup = new LayeredRoutines(_raw, model.RawMotionRoutines);
+            return lookup.TryGetValue(name, out var routine) ? MotionRoutineDecoder.WaitTicks(routine, lookup) : 0;
+        }
+
         /// <summary>Two routine sets read as one, the first winning a name both have.</summary>
         private sealed class LayeredRoutines : IReadOnlyDictionary<string, RawMotionRoutine>
         {

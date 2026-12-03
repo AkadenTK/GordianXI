@@ -1,4 +1,6 @@
 // tests/Gordian.Engine.Tests/Graphics/SceneEffectPlayerTests.cs
+using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
@@ -6,6 +8,9 @@ using Gordian.Engine.Graphics;
 using Gordian.Core.Resources.Graphics;
 using Gordian.Core.Resources;
 using Gordian.Core.Resources.Events;
+using Gordian.Core.Resources.Containers;
+using Gordian.Engine.Tests.Resources;
+using Gordian.Tests.Shared;
 using Xunit;
 
 namespace Gordian.Engine.Tests.Graphics
@@ -38,6 +43,45 @@ namespace Gordian.Engine.Tests.Graphics
         private static void Run(SceneEffectPlayer player, int frames)
         {
             for (int i = 0; i < frames; i += 5) player.Update(5, ActorFrame, CameraFrame);
+        }
+
+        /// <summary>
+        /// #772: a spell's <c>main</c> waits (0x3C) on the caster's release before its target stage. Its later commands run
+        /// once the actor's routine has run its frames (61 for Hume male's <c>shwh</c>): <c>tgt0</c>, 4 frames after the link,
+        /// starts at frame 65, where it started at frame 4 before. Synthetic file, no game data.
+        /// </summary>
+        [Fact]
+        public void ActorLinkThatWaits_HoldsTheRestOfTheRoutineUntilTheActorsRoutineEnds()
+        {
+            var main = EffectRoutineBuilder.BuildPayload(200, new List<byte[]>
+            {
+                EffectRoutineBuilder.Command(0x3C, 4, 0, "shwh"),
+                EffectRoutineBuilder.Command(0x03, 0, 0, "tgt0"),
+            });
+            var tgt0 = EffectRoutineBuilder.BuildPayload(100, new List<byte[]> { EffectRoutineBuilder.Command(0x3C, 0, 0, "mark") });
+            var resource = EventSceneResource.Parse(ZoneWaterGeneratorTests.Concat(
+                ZoneWaterGeneratorTests.BuildChunk(DatSectionType.EffectRoutine, main, "main"),
+                ZoneWaterGeneratorTests.BuildChunk(DatSectionType.EffectRoutine, tgt0, "tgt0")));
+            var none = new ActorEffectSet(Array.Empty<WeatherSkyLayer>(), Array.Empty<WeatherRoutineVariant>(), new Dictionary<string, DecodedTexture>());
+
+            List<(string, int)> Asked(Func<string, int>? frames)
+            {
+                var asked = new List<(string, int)>();
+                int frame = 0;
+                var player = new SceneEffectPlayer(resource, none);
+                player.ActorRoutineFrames = frames == null ? null : name =>
+                {
+                    asked.Add((name, frame));
+                    return frames(name);
+                };
+                Assert.True(player.Start(0, "main"));
+                for (frame = 1; frame <= 100; frame++) player.Advance(1f);
+                Assert.Equal(0, player.RunningCount);
+                return asked;
+            }
+
+            Assert.Equal(new[] { ("shwh", 1), ("mark", 65) }, Asked(name => name == "shwh" ? 61 : 0));
+            Assert.Equal(new[] { ("shwh", 1), ("mark", 4) }, Asked(_ => 0));
         }
 
         [Fact]

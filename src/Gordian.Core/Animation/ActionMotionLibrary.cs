@@ -87,31 +87,42 @@ namespace Gordian.Core.Animation
         /// <summary>
         /// Everything the presentation plays on an actor: the sound commands of <see cref="MainRoutine"/> through the DAT's
         /// and the actor's routines (<see cref="EventMotionBank.GetSoundsOnModel"/>) and the <see cref="GeneratorSounds"/>,
-        /// by tick; cached per model.
+        /// those after a blocking link to the actor's routine held back until it ends (a spell's 0x3C to the caster's release,
+        /// <see cref="EventMotionBank.GetWaitTicksOnModel"/>, #772), by tick; cached per model.
         /// </summary>
         public IReadOnlyList<RoutineSoundCue> GetSoundsOnModel(EntityModel model)
         {
             ArgumentNullException.ThrowIfNull(model);
             if (_soundsOnModel.TryGetValue(model, out var cached)) return cached;
             var commands = Motion?.GetSoundsOnModel(model, MainRoutine) ?? Array.Empty<RoutineSoundCue>();
-            var generators = GeneratorSounds;
+            var motion = Motion;
+            var generators = motion == null ? GeneratorSounds : CollectGeneratorSounds(Effects, name => motion.GetWaitTicksOnModel(model, name));
             IReadOnlyList<RoutineSoundCue> all = generators.Count == 0 ? commands
                 : [.. System.Linq.Enumerable.OrderBy(System.Linq.Enumerable.Concat(commands, generators), c => c.Tick)];
             _soundsOnModel.AddOrUpdate(model, all);
             return all;
         }
 
-        internal static IReadOnlyList<RoutineSoundCue> CollectGeneratorSounds(EventSceneResource? resource)
+        /// <param name="resource">The presentation's effect routines.</param>
+        /// <param name="actorWait">
+        /// How long a blocking link (0x3C) to the actor's routine of that name waits, which holds the rest of its routine back
+        /// (<c>SceneEffectPlayer</c> does the same); null for none.
+        /// </param>
+        internal static IReadOnlyList<RoutineSoundCue> CollectGeneratorSounds(EventSceneResource? resource, Func<string, int>? actorWait = null)
         {
             if (resource == null || !resource.TryGetRoutine(MainRoutine, out var main)) return Array.Empty<RoutineSoundCue>();
             var cues = new List<RoutineSoundCue>();
             void Walk(SceneRoutine routine, int start, int depth)
             {
+                int shift = 0;
                 foreach (var command in routine.Commands)
                 {
-                    int at = start + command.StartFrame;
+                    int at = start + command.StartFrame + shift;
                     switch (command.Kind)
                     {
+                        case SceneCommandKind.LinkActorRoutine when command.Waits && actorWait != null:
+                            shift += actorWait(command.Reference);
+                            break;
                         case SceneCommandKind.SpawnGenerator when resource.TryGetGeneratorSound(command.Reference, out var spawned):
                             cues.Add(new RoutineSoundCue(at, [spawned.SoundId], 0x02));
                             break;
