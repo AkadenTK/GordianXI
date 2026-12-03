@@ -27,7 +27,9 @@ namespace Gordian.Engine.Ui
     /// <summary>A label sprite of the command menus: the DAT menu and button that carry it.</summary>
     /// <param name="Sprite">An image of <paramref name="SpriteGroup"/> (<c>windowps</c> unless given) to draw instead of a DAT button's label, for labels no menu button carries (Release, #668; Call for Help, <c>keytops3</c> 23); -1 for none.</param>
     /// <param name="SpriteGroup">The element group <paramref name="Sprite"/> is in.</param>
-    public readonly record struct StockUiCommandLabel(string Text, string Menu, int Button, int Sprite = -1, string SpriteGroup = "menu    windowps");
+    /// <param name="HelpTextId">The help line (menu help, ROM/165/75) retail shows for the row where it is not the DAT button's own; -1 for the button's.</param>
+    public readonly record struct StockUiCommandLabel(string Text, string Menu, int Button, int Sprite = -1, string SpriteGroup = "menu    windowps",
+        int HelpTextId = -1);
 
     /// <summary>One row of a composed command menu: its label sprite, what it does, and whether it is greyed.</summary>
     public readonly record struct StockUiCommandRow(StockUiCommandLabel Label, StockUiMenuEntry Entry, bool Greyed = false);
@@ -72,7 +74,11 @@ namespace Gordian.Engine.Ui
         public static readonly StockUiCommandLabel Trust = new("Trust", Template, 9);
         public static readonly StockUiCommandLabel Request = new("Request", Template, 10);
         public static readonly StockUiCommandLabel Attack = new("Attack", "battlemo", 1);
-        public static readonly StockUiCommandLabel SwitchTarget = new("Switch Target", "attackmo", 1);
+        /// <summary>
+        /// Switch Target: <c>attackmo</c> 1's label, with help 37 "Select a target to auto-attack." as retail shows it (local LSB,
+        /// 2026-12-03, #770), not the button's own 513 "Change auto-attack target.".
+        /// </summary>
+        public static readonly StockUiCommandLabel SwitchTarget = new("Switch Target", "attackmo", 1, HelpTextId: 37);
         public static readonly StockUiCommandLabel Disengage = new("Disengage", "attackmo", 5); // retail draws the arrowed sprite; "mp_pmode" 6 is the plain one
 
         /// <summary>The mounted list's labels (#87): the DAT's <c>choconor</c> list (Chat ▶, Dig, Treasure, Dismount).</summary>
@@ -236,7 +242,7 @@ namespace Gordian.Engine.Ui
                     NavRight = (sbyte)(i + 1),
                     Shapes = label.Sprite >= 0 ? new[] { new UiShapeReference(0, (ushort)label.Sprite, label.SpriteGroup) }
                         : source?.Shapes ?? Array.Empty<UiShapeReference>(),
-                    HelpTextId = label.Sprite >= 0 ? -1 : source?.HelpTextId ?? -1,
+                    HelpTextId = label.HelpTextId >= 0 ? label.HelpTextId : label.Sprite >= 0 ? -1 : source?.HelpTextId ?? -1,
                 });
             }
 

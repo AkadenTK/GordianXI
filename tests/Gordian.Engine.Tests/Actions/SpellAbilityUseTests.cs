@@ -679,6 +679,8 @@ namespace Gordian.Engine.Tests.Actions
             var menus = _service.Menus;
             Assert.Equal("Switch Target", menus.Top!.CommandRows[0].Label.Text);
             Assert.Equal(1, menus.Top.SelectedButtonId);
+            // Retail's help line for the row, "Select a target to auto-attack." (not attackmo 1's own 513).
+            Assert.Equal(37, menus.Top.Menu.Buttons[0].HelpTextId);
             menus.Activate();
             for (int i = 0; i < 100 && _service.SubTargeting == null; i++) await Task.Delay(10, TestContext.Current.CancellationToken);
         }
