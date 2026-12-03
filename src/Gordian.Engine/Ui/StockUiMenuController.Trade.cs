@@ -115,9 +115,7 @@ namespace Gordian.Engine.Ui
             // (retail on local LSB, 2026-12-03, #756: C2S 0x033 Cancel and no line, whatever was targeted, 98 s after).
             if (TradeWindow == null && _tradeRequestedTo != 0)
             {
-                _tradeRequestedTo = 0;
-                GordianLog.Info(LogCategories.Trade, "Withdrawing our pending trade request (C2S 0x033 Cancel).");
-                _ = SendTradeAsync(() => TradeRespond?.Invoke(TradeClientKind.Cancel, 0));
+                _ = WithdrawRequestAsync(_tradeRequestedTo);
                 return;
             }
             uint? serverId = from.IsCommandMenu && CommandMenuTarget is { } context ? context.TargetServerId : null;
@@ -199,6 +197,17 @@ namespace Gordian.Engine.Ui
             GordianLog.Info(LogCategories.Trade, $"Asking {target.Name} ({target.ServerId}, index {target.Index}) to trade.");
             if (await SendTradeAsync(() => TradeRequest?.Invoke(target.ServerId, target.Index)).ConfigureAwait(false)) NoticePosted?.Invoke(OfferText(target.Name));
             else _tradeRequestedTo = 0; // it never reached the server, so there is nothing to withdraw
+        }
+
+        /// <summary>
+        /// Withdraws our pending request (C2S 0x033 Cancel). A send that fails leaves the request pending, as it still is on
+        /// the server, so the next Trade tries the withdrawal again rather than asking anew (which LSB would refuse).
+        /// </summary>
+        private async Task WithdrawRequestAsync(uint pending)
+        {
+            _tradeRequestedTo = 0;
+            GordianLog.Info(LogCategories.Trade, "Withdrawing our pending trade request (C2S 0x033 Cancel).");
+            if (!await SendTradeAsync(() => TradeRespond?.Invoke(TradeClientKind.Cancel, 0)).ConfigureAwait(false)) _tradeRequestedTo = pending;
         }
 
         /// <summary>"You offer to trade with {name}." (ROM/165/73 #20, its <c>%s</c> the name), or the same line typed here when the table is not loaded.</summary>

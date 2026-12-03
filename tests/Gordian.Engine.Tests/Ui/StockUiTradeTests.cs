@@ -270,22 +270,32 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public void Trade_FromYourOwnCommandMenu_StartsTheCursorOnYou_AndConfirmTradesWithThePick()
+        public void Trade_FromYourOwnCommandMenu_StartsTheCursorOnYou()
         {
             // The issue's way (#756): target yourself, Confirm, Trade, then pick the partner with the cursor.
             var h = new Harness();
-            var menu = h.CommandMenuTrade(StockUiTargetKind.Self, SelfId);
-            var pick = Assert.Single(h.Picks);
-            Assert.Equal(SelfId, pick.Start);
+            h.CommandMenuTrade(StockUiTargetKind.Self, SelfId);
+            Assert.Equal(SelfId, Assert.Single(h.Picks).Start);
             Assert.Empty(h.Errors);
+            Assert.Empty(h.Sent);
+        }
 
-            // Confirm on yourself: refused, as retail does, and nothing goes out.
-            pick.Confirm(SelfId);
+        [Fact]
+        public void Trade_CursorConfirmedOnYourself_IsRefused()
+        {
+            var h = new Harness();
+            h.CommandMenuTrade(StockUiTargetKind.Self, SelfId);
+            h.Picks.Single().Confirm(SelfId);
             Assert.Equal("You cannot trade with that target.", h.Errors.Last());
             Assert.Empty(h.Sent);
+        }
 
-            // Confirm on a player: the request goes out, the client prints the offer, and the menu stays.
-            pick.Confirm(PartnerId);
+        [Fact]
+        public void Trade_CursorConfirmedOnAPlayer_AsksThem_AndKeepsTheMenu()
+        {
+            var h = new Harness();
+            var menu = h.CommandMenuTrade(StockUiTargetKind.Self, SelfId);
+            h.Picks.Single().Confirm(PartnerId);
             Assert.Equal(new[] { "0x032 01020304 405" }, h.Sent);
             Assert.Equal("You offer to trade with Cybin.", h.Notices.Last());
             Assert.Same(menu, h.Menus.Top);
@@ -372,7 +382,7 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public void Trade_OnAnotherPlayerOrYourselfWhileYourRequestIsPending_OnlyWithdrawsIt()
+        public void Trade_OnAnotherPlayerWhileYourRequestIsPending_OnlyWithdrawsIt()
         {
             // LandSandBoat refuses a new request while ours is open (S2C 0x022 ErrYouTrade, both sides "cannot trade at this
             // time"; #756 live test, 4.5 minutes after the first), so the first Trade withdraws it, as retail's does.
@@ -382,12 +392,36 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(new[] { "0x032 01020304 405", "0x033 Cancel 0" }, h.Sent);
             h.MainMenuTrade(h.Known[0x0103_0000]);
             Assert.Equal("0x032 01030000 406", h.Sent.Last());
-            // With yourself targeted the withdrawal comes before the cursor.
+        }
+
+        [Fact]
+        public void Trade_WithYourselfTargetedWhileYourRequestIsPending_WithdrawsBeforeAnyCursor()
+        {
+            var h = new Harness();
+            h.MainMenuTrade(h.Known[PartnerId]);
             h.MainMenuTrade(h.Known[SelfId]);
             Assert.Equal("0x033 Cancel 0", h.Sent.Last());
             Assert.Empty(h.Picks);
             h.MainMenuTrade(h.Known[SelfId]);
             Assert.Single(h.Picks);
+        }
+
+        [Fact]
+        public void AWithdrawalThatFailedToSend_LeavesTheRequestPending()
+        {
+            // The server still holds it, so the next Trade withdraws again rather than asking (which LSB would refuse).
+            var h = new Harness();
+            h.MainMenuTrade(h.Known[PartnerId]);
+            h.Menus.TradeRespond = (_, _) => throw new InvalidOperationException("offline");
+            h.MainMenuTrade(h.Known[PartnerId]);
+            Assert.Equal("Trade failed: offline", h.Notices.Last());
+            h.Menus.TradeRespond = (kind, counter) =>
+            {
+                lock (h.Sent) h.Sent.Add($"0x033 {kind} {counter}");
+                return Task.CompletedTask;
+            };
+            h.MainMenuTrade(h.Known[PartnerId]);
+            Assert.Equal(new[] { "0x032 01020304 405", "0x033 Cancel 0" }, h.Sent);
         }
 
         [Fact]

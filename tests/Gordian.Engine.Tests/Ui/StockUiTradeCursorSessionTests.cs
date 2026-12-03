@@ -7,6 +7,7 @@ using Gordian.Core.Network;
 using Gordian.Core.Resources.Ui;
 using Gordian.Core.World;
 using Gordian.Engine.Actions;
+using Gordian.Engine.Graphics;
 using Gordian.Engine.Sessions;
 using Gordian.Engine.Ui;
 using Xunit;
@@ -35,68 +36,6 @@ namespace Gordian.Engine.Tests.Ui
             return session;
         }
 
-        [Fact]
-        public async Task OnYourself_TheCursorStartsOnYou_TakesPlayersAndNpcs_AndConfirmHandsBackThePick()
-        {
-            using var session = NewSession();
-            var actions = session.ActionService;
-            var picked = new List<uint>();
-            Assert.True(actions.Menus.TradeSubTarget!(SelfId, StockUiTrade.SelectTargetHelp, picked.Add));
-            var cursor = actions.SubTargeting;
-            Assert.NotNull(cursor);
-            Assert.Equal(SelfId, cursor!.Current.ServerId); // retail starts on yourself, though Confirm refuses you
-            Assert.Equal(StockUiTrade.Title, cursor.Name);
-            Assert.Equal(StockUiTrade.SelectTargetHelp, cursor.Help);
-            Assert.Equal(ActionTargetFlags.Player | ActionTargetFlags.Npc, cursor.Allowed);
-            Assert.False(actions.MoveSubTarget(RabbitId)); // a monster is not a trade partner
-            Assert.False(actions.MoveSubTarget(TrustId)); // nor a trust, a pet or a door
-            Assert.False(actions.MoveSubTarget(PetId));
-            Assert.False(actions.MoveSubTarget(DoorId));
-            Assert.True(actions.MoveSubTarget(PlayerId));
-            Assert.True(actions.MoveSubTarget(NpcId));
-            Assert.False(actions.MoveSubTarget(SelfId)); // once left, yourself is not in the ring (retail)
-
-            await actions.ConfirmSubTargetAsync();
-            Assert.Equal(new[] { NpcId }, picked);
-            Assert.Null(actions.SubTargeting);
-        }
-
-        [Fact]
-        public async Task AZoneChange_EndsYourPendingRequest()
-        {
-            // The session wires the world's zone change to the menus; without it the first Trade after zoning would only
-            // withdraw a request the server has already dropped.
-            using var session = NewSession();
-            var menus = session.ActionService.Menus;
-            var sent = new List<string>();
-            menus.TradeRequest = (id, _) =>
-            {
-                lock (sent) sent.Add($"0x032 {id:X8}");
-                return Task.CompletedTask;
-            };
-            menus.TradeRespond = (kind, _) =>
-            {
-                lock (sent) sent.Add($"0x033 {kind}");
-                return Task.CompletedTask;
-            };
-            menus.Library = MainMenuLibrary();
-            Assert.True(session.ActionService.SetTargetByServerId(PlayerId));
-            void MainMenuTrade()
-            {
-                menus.CloseAll();
-                Assert.True(menus.OpenMainMenu());
-                menus.Top!.SelectedButtonId = 7; // Trade
-                menus.Activate();
-            }
-            MainMenuTrade();
-            await WaitFor(() => sent.Count == 1);
-            session.World.CurrentZoneId = 230;
-            session.World.CurrentZoneId = 231; // zoning
-            MainMenuTrade();
-            await WaitFor(() => sent.Count == 2);
-            Assert.Equal(new[] { "0x032 01030000", "0x032 01030000" }, sent);
-        }
-
         /// <summary>A main menu of twelve rows (Trade is the eighth, button 7 in the controller's map).</summary>
         private static UiResourceLibrary MainMenuLibrary()
         {
@@ -120,10 +59,99 @@ namespace Gordian.Engine.Tests.Ui
             });
         }
 
-        private static async Task WaitFor(Func<bool> condition)
+        /// <summary>Starts Trade's cursor on yourself, as Trade from your own command menu does.</summary>
+        private static SubTargetSelection StartOnYourself(CharacterSession session, Action<uint>? onConfirm = null)
         {
-            for (int i = 0; i < 200 && !condition(); i++) await Task.Delay(5);
-            Assert.True(condition());
+            Assert.True(session.ActionService.Menus.TradeSubTarget!(SelfId, StockUiTrade.SelectTargetHelp, onConfirm ?? (_ => { })));
+            return session.ActionService.SubTargeting!;
+        }
+
+        [Fact]
+        public void OnYourself_TheCursorStartsOnYou_WithTradesNameAndHelpLine()
+        {
+            using var session = NewSession();
+            var cursor = StartOnYourself(session);
+            Assert.Equal(SelfId, cursor.Current.ServerId); // retail starts on yourself, though Confirm refuses you
+            Assert.Equal(StockUiTrade.Title, cursor.Name);
+            Assert.Equal(StockUiTrade.SelectTargetHelp, cursor.Help);
+            Assert.Equal(ActionTargetFlags.Player | ActionTargetFlags.Npc, cursor.Allowed);
+        }
+
+        [Theory]
+        [InlineData(RabbitId)]
+        [InlineData(TrustId)]
+        [InlineData(PetId)]
+        [InlineData(DoorId)]
+        [InlineData(SelfId)] // once left, yourself is not in the ring (retail)
+        public void TheCursorCannotMoveOntoWhatCannotTrade(uint serverId)
+        {
+            using var session = NewSession();
+            StartOnYourself(session);
+            Assert.True(session.ActionService.MoveSubTarget(PlayerId));
+            Assert.False(session.ActionService.MoveSubTarget(serverId));
+        }
+
+        [Fact]
+        public void TheTargetKeysRing_HoldsPlayersAndNpcsOnly()
+        {
+            // The entities stand in a line east of you; a camera behind you looking east sees them all.
+            using var session = NewSession();
+            StartOnYourself(session);
+            var camera = new ViewportCamera();
+            camera.SetPose(new CameraPose(new Vector3(-10f, 3f, 0f), new Vector3(5f, 0f, 0f), 0f, 60f), 16f / 9f);
+            var ring = session.ActionService.SubTargetCandidates(camera).ConvertAll(c => c.ServerId);
+            Assert.Contains(NpcId, ring);
+            Assert.Contains(PlayerId, ring);
+            Assert.DoesNotContain(RabbitId, ring);
+            Assert.DoesNotContain(TrustId, ring);
+            Assert.DoesNotContain(PetId, ring);
+            Assert.DoesNotContain(DoorId, ring);
+        }
+
+        [Fact]
+        public async Task Confirm_HandsThePickBack_AndEndsTheCursor()
+        {
+            using var session = NewSession();
+            var picked = new List<uint>();
+            StartOnYourself(session, picked.Add);
+            Assert.True(session.ActionService.MoveSubTarget(NpcId));
+            await session.ActionService.ConfirmSubTargetAsync();
+            Assert.Equal(new[] { NpcId }, picked);
+            Assert.Null(session.ActionService.SubTargeting);
+        }
+
+        [Fact]
+        public void AZoneChange_EndsYourPendingRequest()
+        {
+            // The session wires the world's zone change to the menus; without it the first Trade after zoning would only
+            // withdraw a request the server has already dropped. The senders complete at once, so Trade sends before it returns.
+            using var session = NewSession();
+            var menus = session.ActionService.Menus;
+            var sent = new List<string>();
+            menus.TradeRequest = (id, _) =>
+            {
+                sent.Add($"0x032 {id:X8}");
+                return Task.CompletedTask;
+            };
+            menus.TradeRespond = (kind, _) =>
+            {
+                sent.Add($"0x033 {kind}");
+                return Task.CompletedTask;
+            };
+            menus.Library = MainMenuLibrary();
+            Assert.True(session.ActionService.SetTargetByServerId(PlayerId));
+            void MainMenuTrade()
+            {
+                menus.CloseAll();
+                Assert.True(menus.OpenMainMenu());
+                menus.Top!.SelectedButtonId = 7; // Trade
+                menus.Activate();
+            }
+            MainMenuTrade();
+            session.World.CurrentZoneId = 230;
+            session.World.CurrentZoneId = 231; // zoning
+            MainMenuTrade();
+            Assert.Equal(new[] { "0x032 01030000", "0x032 01030000" }, sent);
         }
 
         [Fact]
