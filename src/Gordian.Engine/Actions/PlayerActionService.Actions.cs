@@ -445,6 +445,10 @@ namespace Gordian.Engine.Actions
             return affected;
         }
 
+        /// <summary>Whether the sub-target cursor may land on an entity: its target bits, narrowed by its filter when it has one.</summary>
+        private bool CursorTakes(ActionTargetFlags allowed, Func<WorldEntity, bool>? filter, WorldEntity entity) =>
+            AcceptsTarget(allowed, entity) && (filter?.Invoke(entity) ?? true);
+
         /// <summary>
         /// Whether an action with these target bits may land on an entity: yourself (Self), members of your party
         /// (Party; your trusts and pets count, PROVISIONAL) or alliance (Alliance), other players (Player), NPCs (Npc) and
@@ -477,7 +481,7 @@ namespace Gordian.Engine.Actions
 
         /// <summary>
         /// Starts the sub-target cursor for a typed action (<c>&lt;st&gt;</c>, or no target given): see
-        /// <see cref="BeginSubTarget(string, ActionTargetFlags, Func{WorldEntity, Task{PlayerActionResult}}, WorldEntity?, bool, bool, string?)"/>.
+        /// <see cref="BeginSubTarget(string, ActionTargetFlags, Func{WorldEntity, Task{PlayerActionResult}}, WorldEntity?, bool, bool, string?, Func{WorldEntity, bool}?)"/>.
         /// </summary>
         public PlayerActionResult BeginSubTarget(ActionKind kind, ushort id, string name, ActionTargetFlags allowed) =>
             StartSubTarget(name, allowed, entity => UseActionAsync(kind, id, entity), null, false, kind, id, default, 0);
@@ -509,7 +513,7 @@ namespace Gordian.Engine.Actions
         {
             ArgumentNullException.ThrowIfNull(onConfirm);
             var self = LocalEntity();
-            bool Takes(WorldEntity entity) => AcceptsTarget(allowed, entity) && (filter?.Invoke(entity) ?? true);
+            bool Takes(WorldEntity entity) => CursorTakes(allowed, filter, entity);
             bool selfAllowed = self != null && Takes(self);
             WorldEntity? start = null;
             if (preferred != null && (startOnPreferred || StartsOn(preferred))) start = preferred;
@@ -572,7 +576,7 @@ namespace Gordian.Engine.Actions
                 if (!IsPartyOnly(selection.Allowed) || OwnPartyMembers().FirstOrDefault(m => m.ServerId == serverId) is not { } member) return false;
                 entity = PartyMemberEntity(member);
             }
-            if (!selection.Takes(this, entity) || entity.ServerId == selection.Current.ServerId) return false;
+            if (!CursorTakes(selection.Allowed, selection.Filter, entity) || entity.ServerId == selection.Current.ServerId) return false;
             selection.Current = entity;
             SubTargetChanged?.Invoke();
             return true;
@@ -662,10 +666,10 @@ namespace Gordian.Engine.Actions
             var selection = _subTarget;
             var self = LocalEntity();
             if (selection == null || self == null) return new List<TargetCycling.Candidate>();
-            var nearby = _world.GetEntitiesInRadius(self.Position, TargetCycling.Range).Where(e => selection.Takes(this, e)).ToList();
+            var nearby = _world.GetEntitiesInRadius(self.Position, TargetCycling.Range).Where(e => CursorTakes(selection.Allowed, selection.Filter, e)).ToList();
             if (!nearby.Contains(selection.Current)) nearby.Add(selection.Current);
             var candidates = TargetCycling.Gather(nearby, _localPlayer.ServerId, selection.Current.ServerId, self.Position, camera);
-            if (selection.Takes(this, self) && !candidates.Exists(c => c.ServerId == self.ServerId))
+            if (CursorTakes(selection.Allowed, selection.Filter, self) && !candidates.Exists(c => c.ServerId == self.ServerId))
             {
                 candidates.Add(new TargetCycling.Candidate(self.ServerId, 0.0f, 0.0f, true));
             }
@@ -685,7 +689,7 @@ namespace Gordian.Engine.Actions
             var order = new List<uint>();
             foreach (var member in OwnPartyMembers())
             {
-                if (member.ServerId != 0 && selection.Takes(this, PartyMemberEntity(member))) order.Add(member.ServerId);
+                if (member.ServerId != 0 && CursorTakes(selection.Allowed, selection.Filter, PartyMemberEntity(member))) order.Add(member.ServerId);
             }
             if (order.Count == 0) return 0;
             int index = order.IndexOf(selection.Current.ServerId);

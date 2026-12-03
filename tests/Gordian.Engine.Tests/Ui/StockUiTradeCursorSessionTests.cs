@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using System.Threading.Tasks;
 using Gordian.Core.Network;
+using Gordian.Core.Resources.Ui;
 using Gordian.Core.World;
 using Gordian.Engine.Actions;
 using Gordian.Engine.Sessions;
@@ -58,6 +59,71 @@ namespace Gordian.Engine.Tests.Ui
             await actions.ConfirmSubTargetAsync();
             Assert.Equal(new[] { NpcId }, picked);
             Assert.Null(actions.SubTargeting);
+        }
+
+        [Fact]
+        public async Task AZoneChange_EndsYourPendingRequest()
+        {
+            // The session wires the world's zone change to the menus; without it the first Trade after zoning would only
+            // withdraw a request the server has already dropped.
+            using var session = NewSession();
+            var menus = session.ActionService.Menus;
+            var sent = new List<string>();
+            menus.TradeRequest = (id, _) =>
+            {
+                lock (sent) sent.Add($"0x032 {id:X8}");
+                return Task.CompletedTask;
+            };
+            menus.TradeRespond = (kind, _) =>
+            {
+                lock (sent) sent.Add($"0x033 {kind}");
+                return Task.CompletedTask;
+            };
+            menus.Library = MainMenuLibrary();
+            Assert.True(session.ActionService.SetTargetByServerId(PlayerId));
+            void MainMenuTrade()
+            {
+                menus.CloseAll();
+                Assert.True(menus.OpenMainMenu());
+                menus.Top!.SelectedButtonId = 7; // Trade
+                menus.Activate();
+            }
+            MainMenuTrade();
+            await WaitFor(() => sent.Count == 1);
+            session.World.CurrentZoneId = 230;
+            session.World.CurrentZoneId = 231; // zoning
+            MainMenuTrade();
+            await WaitFor(() => sent.Count == 2);
+            Assert.Equal(new[] { "0x032 01030000", "0x032 01030000" }, sent);
+        }
+
+        /// <summary>A main menu of twelve rows (Trade is the eighth, button 7 in the controller's map).</summary>
+        private static UiResourceLibrary MainMenuLibrary()
+        {
+            var buttons = new List<UiMenuButton>();
+            for (int i = 1; i <= 12; i++)
+            {
+                buttons.Add(new UiMenuButton
+                {
+                    ButtonId = (short)i, X = 16, Y = (short)(6 + 16 * (i - 1)), Width = 88, Height = 16,
+                    NavUp = (sbyte)(i == 1 ? 12 : i - 1), NavDown = (sbyte)(i == 12 ? 1 : i + 1), NavLeft = (sbyte)i, NavRight = (sbyte)i,
+                });
+            }
+            return UiResourceLibrary.FromDefinitions(new[]
+            {
+                new UiMenuDefinition
+                {
+                    Name = StockUiMenuEntries.MainMenu,
+                    Frame = new UiMenuFrame { X = 384, Y = 48, Width = 112, Height = 202, Anchor = UiAnchor.TopRight },
+                    Buttons = buttons,
+                },
+            });
+        }
+
+        private static async Task WaitFor(Func<bool> condition)
+        {
+            for (int i = 0; i < 200 && !condition(); i++) await Task.Delay(5);
+            Assert.True(condition());
         }
 
         [Fact]

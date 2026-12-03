@@ -71,10 +71,6 @@ namespace Gordian.Engine.Actions
         /// </summary>
         public Func<WorldEntity, bool>? Filter { get; init; }
 
-        /// <summary>Whether the cursor may land on <paramref name="entity"/>: <see cref="Allowed"/> and <see cref="Filter"/>.</summary>
-        internal bool Takes(PlayerActionService service, WorldEntity entity) =>
-            service.AcceptsTarget(Allowed, entity) && (Filter?.Invoke(entity) ?? true);
-
         /// <summary>Runs once when the cursor ends, after Confirm (the use sent) or Cancel: Lane B's Items list comes back through it.</summary>
         public Action? OnFinished { get; init; }
 
