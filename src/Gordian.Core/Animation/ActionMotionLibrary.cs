@@ -75,6 +75,7 @@ namespace Gordian.Core.Animation
 
         private IReadOnlyList<RoutineSoundCue>? _generatorSounds;
         private readonly System.Runtime.CompilerServices.ConditionalWeakTable<EntityModel, IReadOnlyList<RoutineSoundCue>> _soundsOnModel = new();
+        private readonly System.Runtime.CompilerServices.ConditionalWeakTable<EntityModel, IReadOnlyList<RoutineSoundCue>> _soundsOnModelForSeveral = new();
 
         /// <summary>
         /// The sounds of the presentation's audio generators (#328): the generators <see cref="MainRoutine"/> and the
@@ -88,18 +89,21 @@ namespace Gordian.Core.Animation
         /// Everything the presentation plays on an actor: the sound commands of <see cref="MainRoutine"/> through the DAT's
         /// and the actor's routines (<see cref="EventMotionBank.GetSoundsOnModel"/>) and the <see cref="GeneratorSounds"/>,
         /// those after a blocking link to the actor's routine held back until it ends (a spell's 0x3C to the caster's release,
-        /// <see cref="EventMotionBank.GetWaitTicksOnModel"/>, #772), by tick; cached per model.
+        /// <see cref="EventMotionBank.GetWaitTicksOnModel"/>, #772) unless the action has <paramref name="severalTargets"/>
+        /// (<see cref="ActionRequest.HasSeveralTargets"/>), by tick; cached per model.
         /// </summary>
-        public IReadOnlyList<RoutineSoundCue> GetSoundsOnModel(EntityModel model)
+        public IReadOnlyList<RoutineSoundCue> GetSoundsOnModel(EntityModel model, bool severalTargets = false)
         {
             ArgumentNullException.ThrowIfNull(model);
-            if (_soundsOnModel.TryGetValue(model, out var cached)) return cached;
-            var commands = Motion?.GetSoundsOnModel(model, MainRoutine) ?? Array.Empty<RoutineSoundCue>();
+            var cache = severalTargets ? _soundsOnModelForSeveral : _soundsOnModel;
+            if (cache.TryGetValue(model, out var cached)) return cached;
+            var commands = Motion?.GetSoundsOnModel(model, MainRoutine, severalTargets) ?? Array.Empty<RoutineSoundCue>();
             var motion = Motion;
-            var generators = motion == null ? GeneratorSounds : CollectGeneratorSounds(Effects, name => motion.GetWaitTicksOnModel(model, name));
+            var generators = motion == null || severalTargets ? GeneratorSounds
+                : CollectGeneratorSounds(Effects, name => motion.GetWaitTicksOnModel(model, name));
             IReadOnlyList<RoutineSoundCue> all = generators.Count == 0 ? commands
                 : [.. System.Linq.Enumerable.OrderBy(System.Linq.Enumerable.Concat(commands, generators), c => c.Tick)];
-            _soundsOnModel.AddOrUpdate(model, all);
+            cache.AddOrUpdate(model, all);
             return all;
         }
 

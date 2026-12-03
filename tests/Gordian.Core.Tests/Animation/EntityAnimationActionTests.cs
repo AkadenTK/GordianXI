@@ -92,6 +92,35 @@ namespace Gordian.Core.Tests.Animation
         }
 
         /// <summary>
+        /// #772: a spell's <c>main</c> waits (0x3C) on the caster's release <c>shwh</c> (1 tick, then the shared <c>wash</c>'s 60)
+        /// before its target stage <c>tgt0</c>, so the result <c>tgt0</c> shows at once lands at 4 + 61. An action on several
+        /// targets runs the release without waiting: the result lands at 4, and the release's own clip is the same either way.
+        /// </summary>
+        [Fact]
+        public void Presentation_WaitsOnTheReleaseForOneTarget_AndNotForSeveral()
+        {
+            var model = Model([("mw1", 1f)],
+                ("shwh", MotionRoutineBuilder.Routine(1, MotionRoutineBuilder.Link(0x03, "sswh", 1), MotionRoutineBuilder.Link(0x3B, "wash", 0))),
+                ("sswh", MotionRoutineBuilder.Routine(60, MotionRoutineBuilder.PlayClip("mw1?", 60, 60, 10, 20, 1))));
+            var main = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(200,
+                MotionRoutineBuilder.Link(0x3C, "shwh", 4), MotionRoutineBuilder.Link(0x03, "tgt0", 0)), "main")!;
+            var tgt0 = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(20, MotionRoutineBuilder.Link(0x03, "mdam", 0)), "tgt0")!;
+            var bank = new EventMotionBank(2801, [], [main, tgt0]);
+
+            var one = bank.BuildOnModel(model, ActionAsset.MainRoutine)!;
+            var several = bank.BuildOnModel(model, ActionAsset.MainRoutine, severalTargets: true)!;
+            Assert.Equal(new[] { 65 }, one.HitTicks);
+            Assert.Equal(new[] { 4 }, several.HitTicks);
+            Assert.Equal(one.Segments, several.Segments);
+            Assert.Same(one, bank.BuildOnModel(model, ActionAsset.MainRoutine));
+            Assert.Same(several, bank.BuildOnModel(model, ActionAsset.MainRoutine, severalTargets: true));
+
+            var hit = new ActionHit(2, default);
+            Assert.False(new ActionRequest { Hits = [hit] }.HasSeveralTargets);
+            Assert.True(new ActionRequest { Hits = [hit, hit with { TargetId = 3 }] }.HasSeveralTargets);
+        }
+
+        /// <summary>
         /// A gesture named before the bank that holds it is loaded waits for that bank (#459 round 3: Jade Sepulcher's event
         /// 4 plays the Wivre's <c>hil2</c> through bank 57383 and loads 57384, which has it, 12 frames later); one that never
         /// turns up is dropped after <see cref="EntityAnimationState.EventMotionBankWaitSeconds"/>.
