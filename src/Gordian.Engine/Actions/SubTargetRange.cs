@@ -78,7 +78,7 @@ namespace Gordian.Engine.Actions
                 ActionKind.Spell => catalog.GetSpell(selection.Id)?.Range,
                 ActionKind.JobAbility => catalog.GetJobAbility(selection.Id)?.Range,
                 ActionKind.WeaponSkill => catalog.GetWeaponSkill(selection.Id)?.Range,
-                _ => null, // an item
+                _ => null, // an item, an attack target
             };
             return index is { } i ? RangeYalms(i) : null;
         }

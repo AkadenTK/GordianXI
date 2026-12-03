@@ -56,6 +56,11 @@ namespace Gordian.Engine.Actions
         WeaponSkill,
         /// <summary>An item used on a target (C2S 0x037), through the sub-target cursor.</summary>
         Item,
+        /// <summary>
+        /// A monster to fight, picked with the engaged command menu's Switch Target (#770): no range to colour the cursor by
+        /// and no area guide (PROVISIONAL: retail's cursor stayed violet at the 10 yalms of the check).
+        /// </summary>
+        Attack,
     }
 
     /// <summary>

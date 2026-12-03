@@ -701,6 +701,9 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal(("Switch Target", HareId, SubTargetMenus.Stay), (picking.Name, picking.Current.ServerId, picking.Menus));
             Assert.True(menus.Top!.IsCommandMenu);
             Assert.False(menus.Suspended);
+            Assert.True(menus.InputHeld); // on screen, but the cursor has the keys and the mouse
+            Assert.False(menus.OnMouseMove(0, 0));
+            Assert.Null(SubTargetRange.RangeOf(picking, _service.Catalog)); // no range colour (not spell 0's 20 yalms)
             Assert.False(_service.MoveSubTarget(SelfId));
             Assert.False(_service.MoveSubTarget(GuardId));
             Assert.False(_service.MoveSubTarget(FriendId));
@@ -710,6 +713,7 @@ namespace Gordian.Engine.Tests.Actions
             var result = await _service.ConfirmSubTargetAsync();
 
             Assert.True(result.Success, result.Message);
+            Assert.False(menus.InputHeld);
             Assert.Equal(before + 1, SentCount);
             Assert.Equal((RabbitId, RabbitIndex, CliActionId.ChangeTarget), (LastAction().Target, LastAction().Index, LastAction().Action));
             Assert.Equal(RabbitId, _service.CurrentTarget!.ServerId);
@@ -748,6 +752,50 @@ namespace Gordian.Engine.Tests.Actions
 
             Assert.Equal((HareId, HareIndex, CliActionId.ChangeTarget), (LastAction().Target, LastAction().Index, LastAction().Action));
             Assert.True(Assert.Single(_service.Menus.OpenMenus).IsCommandMenu);
+        }
+
+        /// <summary>#770: the engagement ended while the cursor was up (the hare died); Confirm then engages the pick afresh.</summary>
+        [Fact]
+        public async Task SwitchTarget_AfterTheEngagementEnded_ConfirmSendsAnAttack()
+        {
+            await OpenSwitchTargetAsync();
+            Assert.True(_service.MoveSubTarget(RabbitId));
+            _localPlayer.UpdateFromCharStatus(new S2C_0x037_CharStatus(new byte[0x60])); // status idle: the engagement ends
+            Assert.False(_combat.IsEngaged);
+
+            await _service.ConfirmSubTargetAsync();
+
+            Assert.Equal((RabbitId, RabbitIndex, CliActionId.Attack), (LastAction().Target, LastAction().Index, LastAction().Action));
+        }
+
+        /// <summary>
+        /// #770: the engaged menu opened on yourself (one list for any target while engaged) starts the cursor on the monster
+        /// being fought, not on you (PROVISIONAL, not captured).
+        /// </summary>
+        [Fact]
+        public async Task SwitchTarget_FromTheEngagedMenuOnYourself_StartsOnTheEngagedMonster()
+        {
+            await OpenSwitchTargetAsync();
+            _service.CancelSubTarget();
+            _service.SetTargetByName("Gemini"); // closes the hare's menu
+            Assert.True(_service.OpenTargetCommandMenu());
+            Assert.Equal(StockUiTargetKind.Self, _service.Menus.CommandMenuTarget!.Value.Kind);
+
+            _service.Menus.Activate();
+            for (int i = 0; i < 100 && _service.SubTargeting == null; i++) await Task.Delay(10, TestContext.Current.CancellationToken);
+
+            Assert.Equal(HareId, _service.SubTargeting!.Current.ServerId);
+        }
+
+        /// <summary>#770: your own pet is a monster on the wire, but not a monster to switch to.</summary>
+        [Fact]
+        public async Task SwitchTarget_PassesOverYourOwnPet()
+        {
+            _service.PetSnapshot = () => new LocalPet(RabbitId, RabbitIndex, 10, 100, 100, 0, 0, "Wild_Rabbit");
+            await OpenSwitchTargetAsync();
+
+            Assert.False(_service.MoveSubTarget(RabbitId));
+            Assert.True(_service.AcceptsTarget(ActionTargetFlags.Party, _world.TryGetByServerId(RabbitId, out var pet) ? pet! : null!));
         }
 
         /// <summary>#739: an engagement the server starts without an Attack of ours (S2C 0x058, then 0x037) opens no menu.</summary>
@@ -854,7 +902,7 @@ namespace Gordian.Engine.Tests.Actions
             _party.UpsertMember(new PartyMember { ServerId = 0x01050505, Name = "Gordian", MemberNumber = 1, ZoneId = 250 });
             WorldEntity? picked = null;
             _service.BeginSubTarget("Rmv. Member", ActionTargetFlags.Self | ActionTargetFlags.Party,
-                entity => { picked = entity; return Task.FromResult(PlayerActionResult.Ok("")); }, resumeMenus: true);
+                entity => { picked = entity; return Task.FromResult(PlayerActionResult.Ok("")); }, menus: SubTargetMenus.StepAside);
             Assert.Equal(SelfId, _service.SubTargeting!.Current.ServerId);
             uint next = _service.StepPartySubTarget(1);
             Assert.Equal(0x01050505u, next);

@@ -903,7 +903,7 @@ namespace Gordian.Engine.Actions
             WorldEntity? engaged = null;
             if (Combat is { IsEngaged: true } combat) _world.TryGetByServerId(combat.TargetServerId, out engaged);
             return StartSubTarget(StockUiCommandMenu.SwitchTarget.Text, ActionTargetFlags.Enemy, SwitchEngagedTargetAsync, engaged,
-                SubTargetMenus.Stay, ActionKind.Spell, 0, default, 0);
+                SubTargetMenus.Stay, ActionKind.Attack, 0, default, 0);
         }
 
         /// <summary>
@@ -915,11 +915,6 @@ namespace Gordian.Engine.Actions
         private async Task<PlayerActionResult> SwitchEngagedTargetAsync(WorldEntity target)
         {
             if (Combat is not { IsEngaged: true }) return await AttackAsync(target.ServerId, target.TargetIndex).ConfigureAwait(false);
-            if (!CanBeAttacked(target))
-            {
-                GordianLog.Info(LogCategories.Action, $"Not switching to 0x{target.ServerId:X8} ({(IsOwnPet(target) ? "your own pet" : target.Type.ToString())}).");
-                return PlayerActionResult.Fail(CannotAttackTarget, ChatCommandResultKind.CombatAttack);
-            }
             var result = await ChangeTargetAsync(target).ConfigureAwait(false);
             // Moving the target closed the menu about the old one: it opens again on the new one, its cursor on the top row
             // (Switch Target), so it reads as retail's menu staying up.

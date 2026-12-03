@@ -78,6 +78,18 @@ namespace Gordian.Engine.Ui
             }
         }
 
+        private volatile bool _inputHeld;
+
+        /// <summary>
+        /// The open menus stay on screen but take no keys, buttons or mouse input: the sub-target cursor drawn over them has
+        /// it (the engaged command menu's Switch Target, #770; retail on local LSB, 2026-12-03).
+        /// </summary>
+        public bool InputHeld
+        {
+            get => _inputHeld;
+            set => _inputHeld = value;
+        }
+
         /// <summary>
         /// Opens a spell, job ability, weapon skill, trait, pet command or mount list over <paramref name="parent"/>. An
         /// empty list opens with its "No ... available." text. Returns the list, or null without the window or the tables.

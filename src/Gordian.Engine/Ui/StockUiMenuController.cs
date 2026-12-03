@@ -1239,7 +1239,7 @@ namespace Gordian.Engine.Ui
         {
             if (ProcessGamepadCapture(input, elapsed)) return true;
             if (ProcessKeyboardCapture(input, elapsed)) return true;
-            if (_suspended) return true; // the sub-target cursor has the input
+            if (_suspended || _inputHeld) return true; // the sub-target cursor has the input
             if (ProcessAuctionPrice(input)) return true; // the Auction House's Price Set (#90)
             if (ProcessMacroField(input)) return true; // a macro title or line being typed (#339)
             if (ProcessMogHouseLayout(input, elapsed)) return true; // the Mog House layout grid (#93)
@@ -2671,6 +2671,7 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public bool OnMouseMove(float x, float y)
         {
+            if (_suspended || _inputHeld) return false; // the sub-target cursor has the input
             (StockUiSettingKey Key, int Value)? edit = null;
             bool changed = false, over;
             lock (_sync)
@@ -2701,7 +2702,7 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public bool OnMouseDown(MouseButton mouseButton, float x, float y)
         {
-            if (mouseButton is not (MouseButton.Left or MouseButton.Right)) return false;
+            if (mouseButton is not (MouseButton.Left or MouseButton.Right) || _suspended || _inputHeld) return false;
             StockUiOpenMenu[] closed = Array.Empty<StockUiOpenMenu>();
             (StockUiSettingKey Key, int Value)? edit = null;
             bool activate = false, changed = false;
@@ -2799,6 +2800,7 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public bool OnMouseWheel(float x, float y, float delta)
         {
+            if (_suspended || _inputHeld) return false; // the sub-target cursor has the input
             bool changed = false;
             lock (_sync)
             {

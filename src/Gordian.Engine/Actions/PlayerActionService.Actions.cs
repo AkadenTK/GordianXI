@@ -448,13 +448,16 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// Whether an action with these target bits may land on an entity: yourself (Self), members of your party
         /// (Party; your trusts and pets count, PROVISIONAL) or alliance (Alliance), other players (Player), NPCs (Npc) and
-        /// monsters (Enemy).
+        /// monsters (Enemy). Your own pet is a monster entity on the wire (S2C 0x068 says it is yours) and counts as a pet,
+        /// never as an enemy (#770: it is not a target to switch the attack to; an *Inference* for the other enemy actions).
         /// </summary>
         public bool AcceptsTarget(ActionTargetFlags flags, WorldEntity entity)
         {
             if (entity.ServerId == _localPlayer.ServerId) return (flags & ActionTargetFlags.Self) != 0;
             switch (entity.Type)
             {
+                case EntityType.Monster when IsOwnPet(entity):
+                    return (flags & (ActionTargetFlags.Party | ActionTargetFlags.Player)) != 0;
                 case EntityType.Monster:
                     return (flags & ActionTargetFlags.Enemy) != 0;
                 case EntityType.Npc:
@@ -477,7 +480,7 @@ namespace Gordian.Engine.Actions
 
         /// <summary>
         /// Starts the sub-target cursor for a typed action (<c>&lt;st&gt;</c>, or no target given): see
-        /// <see cref="BeginSubTarget(string, ActionTargetFlags, Func{WorldEntity, Task{PlayerActionResult}}, WorldEntity?, bool)"/>.
+        /// <see cref="BeginSubTarget(string, ActionTargetFlags, Func{WorldEntity, Task{PlayerActionResult}}, WorldEntity?, SubTargetMenus)"/>.
         /// </summary>
         public PlayerActionResult BeginSubTarget(ActionKind kind, ushort id, string name, ActionTargetFlags allowed) =>
             StartSubTarget(name, allowed, entity => UseActionAsync(kind, id, entity), null, SubTargetMenus.Close, kind, id, default, 0);
@@ -488,14 +491,14 @@ namespace Gordian.Engine.Actions
         /// callback that sends the use). <paramref name="allowed"/> filters what the cursor may land on;
         /// <paramref name="onConfirm"/> runs on the picked entity. The cursor starts on <paramref name="preferred"/> (a
         /// command menu's target) when allowed, else on the current target, else on yourself, else on the nearest allowed
-        /// entity; a monster is passed over when the action may land on yourself (#562). With <paramref name="resumeMenus"/>
-        /// the open menus step aside (<see cref="StockUiMenuController.Suspended"/>) and come back when the cursor ends, as
-        /// retail's do; otherwise they close. Warns when nothing around may be the
-        /// target.
+        /// entity; a monster is passed over when the action may land on yourself (#562). <paramref name="menus"/> says what
+        /// the open menus do meanwhile: close, step aside (<see cref="StockUiMenuController.Suspended"/>) and come back when
+        /// the cursor ends, as retail's do for an action chosen in them, or stay on screen without input
+        /// (<see cref="StockUiMenuController.InputHeld"/>). Warns when nothing around may be the target.
         /// </summary>
         public PlayerActionResult BeginSubTarget(string name, ActionTargetFlags allowed, Func<WorldEntity, Task<PlayerActionResult>> onConfirm,
-            WorldEntity? preferred = null, bool resumeMenus = false) =>
-            StartSubTarget(name, allowed, onConfirm, preferred, resumeMenus ? SubTargetMenus.StepAside : SubTargetMenus.Close, ActionKind.Spell, 0, default, 0);
+            WorldEntity? preferred = null, SubTargetMenus menus = SubTargetMenus.Close) =>
+            StartSubTarget(name, allowed, onConfirm, preferred, menus, ActionKind.Spell, 0, default, 0);
 
         private PlayerActionResult StartSubTarget(string name, ActionTargetFlags allowed, Func<WorldEntity, Task<PlayerActionResult>> onConfirm,
             WorldEntity? preferred, SubTargetMenus menus, ActionKind kind, ushort id, ContainerId container, byte slot, Action? onFinished = null)
@@ -531,7 +534,8 @@ namespace Gordian.Engine.Actions
 
             CancelSubTarget();
             if (menus == SubTargetMenus.StepAside && Menus.IsOpen) Menus.Suspended = true;
-            else if (menus != SubTargetMenus.Stay) Menus.CloseAll();
+            else if (menus == SubTargetMenus.Stay) Menus.InputHeld = true;
+            else Menus.CloseAll();
             // A lock-on lets go while the player picks, and comes back after (retail note C3, 2026-10-12); the engagement
             // and auto-attacks are not touched: the cursor never changes the battle target.
             WorldEntity? relock = IsLockedOn ? CurrentTarget : null;
@@ -582,6 +586,7 @@ namespace Gordian.Engine.Actions
         private void EndSubTarget(SubTargetSelection selection)
         {
             if (selection.Menus == SubTargetMenus.StepAside) Menus.Suspended = false;
+            else if (selection.Menus == SubTargetMenus.Stay) Menus.InputHeld = false;
             if (selection.RestoreLockOn is { } relock && CurrentTarget?.ServerId == relock.ServerId) SetLockOn(true);
             SubTargetChanged?.Invoke();
         }
