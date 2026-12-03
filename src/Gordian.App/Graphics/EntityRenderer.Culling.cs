@@ -66,8 +66,14 @@ namespace Gordian.App.Graphics
         /// <summary>Poses sampled across a model's idle loop (<see cref="SampleIdleMotion"/>).</summary>
         private const int IdleSamples = 32;
 
-        /// <summary>Each skinned model's <see cref="IdleMotion"/>, sampled the first time it is needed.</summary>
+        /// <summary>Each skinned model's <see cref="IdleMotion"/>, looked up the first time it is needed.</summary>
         private readonly ConditionalWeakTable<EntityModel, StrongBox<IdleMotion>> _idleMotionByModel = new();
+
+        /// <summary>
+        /// The <see cref="IdleMotion"/>s sampled for each skeleton, by idle clip: every look of a race (each gear set its own
+        /// model) shares its race's skeleton and clips, so one sampling serves them all. Usually one entry per skeleton.
+        /// </summary>
+        private readonly ConditionalWeakTable<Skeleton, List<(AnimationClip? Idle, IdleMotion Motion)>> _idleMotionBySkeleton = new();
 
         /// <summary>The pose the idle loop is sampled into (render thread only).</summary>
         private readonly SkeletonPoseEvaluator.PoseBuffer _idlePose = new();
@@ -82,10 +88,21 @@ namespace Gordian.App.Graphics
         private IdleMotion IdleMotionOf(EntityModel model)
         {
             if (_idleMotionByModel.TryGetValue(model, out var cached)) return cached.Value;
+            var skeleton = model.Skeleton!;
             var idle = NpcStanceResolver.ResolveTargetClip(model, AnimationCategory.Idle);
-            var motion = SampleIdleMotion(model.Skeleton!, idle, _idlePose);
-            _idleMotionByModel.AddOrUpdate(model, new StrongBox<IdleMotion>(motion));
-            return motion;
+            var sampled = _idleMotionBySkeleton.GetOrCreateValue(skeleton);
+            IdleMotion? motion = null;
+            foreach (var (clip, known) in sampled)
+            {
+                if (ReferenceEquals(clip, idle)) motion = known;
+            }
+            if (motion == null)
+            {
+                motion = SampleIdleMotion(skeleton, idle, _idlePose);
+                sampled.Add((idle, motion.Value));
+            }
+            _idleMotionByModel.AddOrUpdate(model, new StrongBox<IdleMotion>(motion.Value));
+            return motion.Value;
         }
 
         /// <summary>
@@ -162,10 +179,10 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// The ride box to keep for an entity's next frames after drawing it: none when it doesn't ride; else the ride drawn
         /// (<paramref name="drawnRide"/>), or, for a ride that could not be posed (its mount didn't load), the rider's own
-        /// box, or for a placeholder rider (no model) the empty box, which leaves the minimum box.
+        /// box (none for a rider without a model, which <see cref="CullBoxFor"/> tests against the minimum box).
         /// </summary>
         internal static ModelBox? RideBoxToKeep(bool rides, ModelBox? drawnRide, ModelBox? riderBox) =>
-            !rides ? null : drawnRide ?? riderBox ?? default(ModelBox);
+            rides ? drawnRide ?? riderBox : null;
 
         /// <summary>
         /// Where an entity's cull box lies in display space: <paramref name="box"/> through its model-to-display transform

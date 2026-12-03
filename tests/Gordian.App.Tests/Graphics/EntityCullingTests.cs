@@ -241,23 +241,31 @@ namespace Gordian.App.Tests.Graphics
             Assert.Equal(((EntityRenderer.ModelBox?)null, false), EntityRenderer.CullBoxFor(rides: true, departing: true, rideBox: null, modelBox: null));
         }
 
-        [Theory]
-        [InlineData(false, true, true, "none")]
-        [InlineData(true, true, true, "ride")]
-        [InlineData(true, false, true, "own")]
-        [InlineData(true, false, false, "empty")]
-        public void RideBoxToKeep_KeepsTheRideDrawnElseTheRiderAlone(bool rides, bool drawn, bool hasModel, string kept)
-        {
-            var box = EntityRenderer.RideBoxToKeep(rides, drawn ? RideBox : null, hasModel ? OwnBox : null);
+        [Fact]
+        public void RideBoxToKeep_OnFoot_KeepsNone() =>
+            Assert.Null(EntityRenderer.RideBoxToKeep(rides: false, RideBox, OwnBox));
 
-            EntityRenderer.ModelBox? expected = kept switch
-            {
-                "ride" => RideBox,
-                "own" => OwnBox,
-                "empty" => default(EntityRenderer.ModelBox),
-                _ => null,
-            };
-            Assert.Equal(expected, box);
+        [Fact]
+        public void RideBoxToKeep_TheRideDrawn_KeepsIt() =>
+            Assert.Equal(RideBox, EntityRenderer.RideBoxToKeep(rides: true, RideBox, OwnBox));
+
+        [Fact]
+        public void RideBoxToKeep_ARideNotPosed_KeepsTheRidersOwnBox() =>
+            Assert.Equal(OwnBox, EntityRenderer.RideBoxToKeep(rides: true, drawnRide: null, OwnBox));
+
+        [Fact]
+        public void RideBoxToKeep_ARiderWithoutAModel_KeepsNone() =>
+            Assert.Null(EntityRenderer.RideBoxToKeep(rides: true, drawnRide: null, riderBox: null));
+
+        [Fact]
+        public void IdleInsideTheBindPose_DoesNotShrinkTheBox()
+        {
+            // An idle that crouches: its joints stay inside their bind-pose extent on every side.
+            var motion = new EntityRenderer.IdleMotion(new Vector3(-1f, -2f, -1f), new Vector3(1f, 0f, 1f),
+                new Vector3(-0.5f, -1f, -0.5f), new Vector3(0.5f, -0.5f, 0.5f));
+            var tree = Tree();
+
+            Assert.Equal(BoxOf(tree), EntityRenderer.ModelCullBox(tree, motion));
         }
     }
 }
