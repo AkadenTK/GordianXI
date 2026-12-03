@@ -603,18 +603,6 @@ namespace Gordian.Core.World
             TradeChanged?.Invoke();
         }
 
-        /// <summary>Forgets an unanswered trade request (the client cancelled it).</summary>
-        public void ClearTradeRequest()
-        {
-            lock (_lock)
-            {
-                TradeRequesterServerId = 0;
-                TradeRequesterIndex = 0;
-            }
-
-            TradeChanged?.Invoke();
-        }
-
         /// <summary>Opens the trade window with a partner (S2C 0x022 Start): both offers empty, nobody's OK pressed.</summary>
         public void StartTrade(uint targetServerId, ushort targetIndex)
         {

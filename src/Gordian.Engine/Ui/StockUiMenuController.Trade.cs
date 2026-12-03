@@ -104,13 +104,7 @@ namespace Gordian.Engine.Ui
         {
             // A request waiting for us: Trade opens it whatever is targeted (round 1, 2026-10-31), even with ours still
             // pending: retail sends C2S 0x033 Start for theirs, not a Cancel for ours (local LSB, 2026-12-03, #756).
-            if (TradeWindow == null && Inventory is { TradeRequesterServerId: > 0 } inventory)
-            {
-                uint requester = inventory.TradeRequesterServerId;
-                var asker = TradeTargetOf?.Invoke(requester) ?? new StockUiTradeTarget(requester, inventory.TradeRequesterIndex, string.Empty, StockUiTradeTargetKind.Player);
-                _ = RequestTradeAsync(asker with { ServerId = requester });
-                return;
-            }
+            if (TryAcceptWaitingRequest()) return;
             // Otherwise our own request still pending: Trade withdraws it and does nothing else; the next Trade asks again
             // (retail on local LSB, 2026-12-03, #756: C2S 0x033 Cancel and no line, whatever was targeted, 98 s after).
             if (TradeWindow == null && _tradeRequestedTo != 0)
@@ -149,9 +143,15 @@ namespace Gordian.Engine.Ui
             NoticePosted?.Invoke(TradeText(StockUiTrade.SelectTarget));
         }
 
-        /// <summary>Trade with a resolved target: a player is asked, an NPC gets the hand-over window, anyone else is refused.</summary>
+        /// <summary>
+        /// Trade with a resolved target: a request waiting for us is accepted whoever the target is, else a player is asked,
+        /// an NPC gets the hand-over window and anyone else is refused.
+        /// </summary>
         private void TradeWith(StockUiOpenMenu from, StockUiTradeTarget target)
         {
+            // A request that arrived while the cursor was up wins over the pick (retail on local LSB, 2026-12-03, #756, the
+            // cursor confirmed on a third player; PROVISIONAL: confirmed on an NPC or yourself).
+            if (TryAcceptWaitingRequest()) return;
             switch (target.Kind)
             {
                 case StockUiTradeTargetKind.Npc:
@@ -176,22 +176,28 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// Asks a player to trade (C2S 0x032), or, with anyone's request waiting, accepts that one instead (C2S 0x033 Start),
-        /// whoever <paramref name="target"/> is: retail on local LSB (2026-12-03, #756) accepted the waiting request both
-        /// from a third player's command menu and from the sub-target cursor confirmed on a third player, with no prompt.
-        /// The menus stay open; the trade window opens over them (<see cref="OnTradeResult"/>). Our own pending request
-        /// never reaches here: Trade withdraws it first (<see cref="RunTradeCommand"/>).
+        /// Accepts the request waiting for us (C2S 0x033 Start), with no prompt, whoever Trade was aimed at: retail on local
+        /// LSB (2026-12-03, #756) accepted it from a third player's command menu and from the cursor confirmed on a third
+        /// player. False when no request waits or a trade window is open. The menus stay open; the trade window opens over
+        /// them (<see cref="OnTradeResult"/>).
+        /// </summary>
+        private bool TryAcceptWaitingRequest()
+        {
+            if (TradeWindow != null || Inventory is not { TradeRequesterServerId: > 0 and var requester }) return false;
+            string asker = TradeTargetOf?.Invoke(requester)?.Name ?? string.Empty;
+            GordianLog.Info(LogCategories.Trade, $"Accepting the trade request of {asker} ({requester}).");
+            _ = SendTradeAsync(() => TradeRespond?.Invoke(TradeClientKind.Start, 0));
+            return true;
+        }
+
+        /// <summary>
+        /// Asks a player to trade (C2S 0x032) and prints the offer. A request waiting for us and our own pending request
+        /// never reach here: Trade accepts the one (<see cref="TryAcceptWaitingRequest"/>) and withdraws the other
+        /// (<see cref="RunTradeCommand"/>) first.
         /// </summary>
         public async Task RequestTradeAsync(StockUiTradeTarget target)
         {
             if (TradeWindow != null) return;
-            if (Inventory is { TradeRequesterServerId: > 0 and var requester })
-            {
-                string asker = requester == target.ServerId ? target.Name : TradeTargetOf?.Invoke(requester)?.Name ?? string.Empty;
-                GordianLog.Info(LogCategories.Trade, $"Accepting the trade request of {asker} ({requester}).");
-                await SendTradeAsync(() => TradeRespond?.Invoke(TradeClientKind.Start, 0)).ConfigureAwait(false);
-                return;
-            }
             // The menus stay open and the client prints the offer itself (retail on local LSB, 2026-12-03, #756: "You offer
             // to trade with Caliper." with the command menu still up; no server packet carries the line).
             _tradeRequestedTo = target.ServerId;
@@ -234,6 +240,7 @@ namespace Gordian.Engine.Ui
             {
                 _tradeRequestedTo = 0;
                 var partner = TradeTargetOf?.Invoke(serverId) ?? new StockUiTradeTarget(serverId, index, string.Empty, StockUiTradeTargetKind.Player);
+                _closeMenusAfterTrade = false;
                 var over = Top is { IsCommandMenu: true } or { Name: StockUiMenuEntries.MainMenu or StockUiMenuEntries.MainMenuPage2 } ? Top : null;
                 if (over == null) CloseAll();
                 OpenTradeWindow(over, partner with { ServerId = serverId, Index = index }, npc: false);
@@ -247,7 +254,7 @@ namespace Gordian.Engine.Ui
             if (serverId == _tradeRequestedTo) _tradeRequestedTo = 0;
             var window = TradeWindow;
             string name = window?.TradePartner.Name is { Length: > 0 } open ? open : TradeTargetOf?.Invoke(serverId)?.Name ?? string.Empty;
-            if (window != null && !window.IsNpcTrade) CloseMenu(window);
+            if (window != null && !window.IsNpcTrade) CloseTradeWindow(window);
             int message = StockUiTrade.ResultMessage(kind);
             // The partner's client cancelled for the distance before ours saw it: the same line as ours (round 3, B3).
             if (kind == TradeResultKind.Cancel && OutOfTradeRange(serverId))
@@ -278,7 +285,7 @@ namespace Gordian.Engine.Ui
             if (TradeWindow is not { IsNpcTrade: false } window || !OutOfTradeRange(window.TradePartner.ServerId)) return;
             // Our movement and the partner's updates arrive on different threads: one cancel per window.
             if (System.Threading.Interlocked.Exchange(ref _rangeCancelled, window) == window) return;
-            CloseMenu(window);
+            CloseTradeWindow(window);
             GordianLog.Info(LogCategories.Trade, $"{window.TradePartner.Name} is out of range; cancelling the trade (C2S 0x033 Cancel).");
             ErrorPosted?.Invoke(TradeText(StockUiTrade.OutOfRange));
             _ = SendTradeAsync(() => TradeRespond?.Invoke(TradeClientKind.Cancel, 0));
@@ -290,7 +297,29 @@ namespace Gordian.Engine.Ui
         public void CloseTrade()
         {
             _tradeRequestedTo = 0;
-            if (TradeWindow is { } window) CloseMenu(window);
+            if (TradeWindow is { } window) CloseTradeWindow(window);
+        }
+
+        /// <summary>
+        /// Set when the command menu under a player trade window lost its target: the window stays (closing it would leave
+        /// the server's trade open, as nothing would send C2S 0x033 Cancel), and the command menu closes with it.
+        /// </summary>
+        private volatile bool _closeMenusAfterTrade;
+
+        /// <summary>
+        /// Closes a trade window, bringing back the menu under it, unless that menu's target changed while the trade was open
+        /// (<see cref="CloseCommandMenu"/>), in which case every menu closes. Returns whether the window was still open.
+        /// </summary>
+        private bool CloseTradeWindow(StockUiOpenMenu window)
+        {
+            bool open = Array.IndexOf(_open, window) >= 0;
+            CloseMenu(window);
+            if (_closeMenusAfterTrade)
+            {
+                _closeMenusAfterTrade = false;
+                CloseAll();
+            }
+            return open;
         }
 
         /// <summary>Opens a trade window over <paramref name="parent"/> (null = as the root), the cursor on the first slot.</summary>
@@ -466,10 +495,10 @@ namespace Gordian.Engine.Ui
         /// The Cancel button: closes the window, bringing back the menu under it, and with a player sends C2S 0x033 Cancel at
         /// once, with no prompt (retail on local LSB, 2026-12-03, #756; it used to ask "Cancel trade transaction?").
         /// </summary>
-        private async Task CancelTradeAsync(StockUiOpenMenu window)
+        internal async Task CancelTradeAsync(StockUiOpenMenu window)
         {
-            CloseMenu(window);
-            if (window.IsNpcTrade) return;
+            // Already closed by the server's answer (S2C 0x022) on the network thread: nothing left to cancel.
+            if (!CloseTradeWindow(window) || window.IsNpcTrade) return;
             GordianLog.Info(LogCategories.Trade, $"Cancelling the trade with {window.TradePartner.Name} (C2S 0x033 Cancel).");
             await SendTradeAsync(() => TradeRespond?.Invoke(TradeClientKind.Cancel, 0)).ConfigureAwait(false);
         }

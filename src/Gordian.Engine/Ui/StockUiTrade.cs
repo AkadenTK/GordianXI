@@ -101,7 +101,6 @@ namespace Gordian.Engine.Ui
         /// <summary>The help bar's line while the sub-target cursor picks whom to trade with (ROM/165/75 #45).</summary>
         public const string SelectTargetHelp = "Select target to trade with.";
 
-
         /// <summary>
         /// How far apart the two sides may be, in yalms. LandSandBoat checks it (3D, <c>withinTradeRange</c> in
         /// <c>player_trade.cpp</c>) only when the trade starts and when it commits, never while it is open, so the client

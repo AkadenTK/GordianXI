@@ -641,10 +641,19 @@ namespace Gordian.Engine.Ui
             }
         }
 
-        /// <summary>Closes the command menu and everything opened from it (the target changed or went away).</summary>
+        /// <summary>
+        /// Closes the command menu and everything opened from it (the target changed or went away). A player trade window
+        /// over it stays open until the trade ends, and the command menu closes with it (#756).
+        /// </summary>
         public void CloseCommandMenu()
         {
-            if (CommandMenuTarget != null) CloseAll();
+            if (CommandMenuTarget == null) return;
+            if (TradeWindow is { IsNpcTrade: false })
+            {
+                _closeMenusAfterTrade = true;
+                return;
+            }
+            CloseAll();
         }
 
         /// <summary>Opens the main menu on the page it was last on; false when the UI resources are not loaded.</summary>

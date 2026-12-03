@@ -719,6 +719,45 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Same(menu, h.Menus.Top);
         }
 
+        [Fact]
+        public void CommandMenuTargetLost_DuringATrade_KeepsTheWindow_AndClosesTheMenuWithIt()
+        {
+            // The command menu's target despawning must not close the trade window: nothing would cancel the server's trade.
+            var h = new Harness();
+            h.Inventory.ReceiveTradeRequest(PartnerId, PartnerIndex);
+            h.CommandMenuTrade(StockUiTargetKind.Player, 0x0103_0000);
+            var window = h.Open();
+            h.Menus.CloseCommandMenu();
+            Assert.Same(window, h.Menus.TradeWindow);
+            window.SelectedButtonId = StockUiTrade.CancelButton;
+            h.Menus.Activate();
+            Assert.Equal("0x033 Cancel 0", h.Sent.Last());
+            Assert.False(h.Menus.IsOpen); // the stale command menu does not come back
+        }
+
+        [Fact]
+        public void CursorConfirmedOnAnNpc_WithARequestWaiting_AcceptsTheRequest()
+        {
+            var h = new Harness();
+            h.MainMenuTrade(h.Known[SelfId]);
+            h.Inventory.ReceiveTradeRequest(PartnerId, PartnerIndex);
+            h.Picks.Single().Confirm(NpcId);
+            Assert.Equal(new[] { "0x033 Start 0" }, h.Sent);
+            Assert.Null(h.Menus.OpenMenus.FirstOrDefault(m => m.Name == StockUiTrade.NpcMenu));
+        }
+
+        [Fact]
+        public async Task CancelButton_AfterTheServerClosedTheWindow_SendsNothing()
+        {
+            // The server's S2C 0x022 End closes the window on the network thread between the Cancel press reading the top
+            // window and the cancel running: no 0x033 Cancel for a trade already over.
+            var h = new Harness();
+            var window = h.Open();
+            h.Inventory.SetTradeStatus(TradeResultKind.End, PartnerId, PartnerIndex);
+            await h.Menus.CancelTradeAsync(window);
+            Assert.Empty(h.Sent);
+        }
+
         [Theory]
         [InlineData(5.9f, true)]
         [InlineData(6.0f, false)]
