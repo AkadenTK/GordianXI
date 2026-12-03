@@ -23,11 +23,21 @@ namespace Gordian.Engine.Graphics
     public sealed class ActionEffectPlayer
     {
         /// <summary>A player for one presentation DAT (<see cref="Start()"/> plays its <c>main</c>).</summary>
-        public ActionEffectPlayer(ActionAsset asset, ActorEffectSet effects, uint actorId, uint targetId, int seed = 0)
+        /// <param name="asset">The presentation.</param>
+        /// <param name="effects">Its generators.</param>
+        /// <param name="actorId">The actor performing the action.</param>
+        /// <param name="targetId">The action's first target.</param>
+        /// <param name="seed">The particles' random seed.</param>
+        /// <param name="actor">
+        /// The actor's model, whose routines the presentation's waiting links run (a spell's <c>main</c> waits on the caster's
+        /// release before its target stages, #772: <see cref="SceneEffectPlayer.ActorRoutineFrames"/>); null waits for none.
+        /// </param>
+        public ActionEffectPlayer(ActionAsset asset, ActorEffectSet effects, uint actorId, uint targetId, int seed = 0, EntityModel? actor = null)
             : this((asset ?? throw new ArgumentNullException(nameof(asset))).Effects
                    ?? throw new ArgumentException("The presentation has no effect routines.", nameof(asset)), effects, actorId, targetId, seed)
         {
             Asset = asset;
+            if (actor != null && asset.Motion is { } motion) Player.ActorRoutineFrames = name => motion.GetWaitTicksOnModel(actor, name);
         }
 
         /// <summary>

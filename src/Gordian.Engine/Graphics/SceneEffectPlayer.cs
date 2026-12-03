@@ -57,6 +57,14 @@ namespace Gordian.Engine.Graphics
 
         public ActorEffectInstance Instance { get; }
 
+        /// <summary>
+        /// How many frames the actor's own routine of a name runs, for a link that waits on it (op 0x3C,
+        /// <see cref="SceneCommand.Waits"/>): the routine that links it starts nothing more until then. A spell's <c>main</c>
+        /// waits on the caster's release (Hume male's <c>shwh</c>: 61 frames) before its target stages (#772). Null, or 0 for
+        /// a routine the actor lacks, waits for nothing.
+        /// </summary>
+        public Func<string, int>? ActorRoutineFrames { get; set; }
+
         /// <summary>Routines still running (looping ones until they are stopped).</summary>
         public int RunningCount => _running.Count;
 
@@ -228,6 +236,10 @@ namespace Gordian.Engine.Graphics
                     {
                         Add(-1, routine, command.Kind == SceneCommandKind.LoopRoutine);
                     }
+                    break;
+                case SceneCommandKind.LinkActorRoutine when command.Waits && ActorRoutineFrames != null:
+                    // The routine's clock holds while the actor's routine runs: its later commands come that much later.
+                    run.Clock -= Math.Max(0, ActorRoutineFrames(command.Reference));
                     break;
                 case SceneCommandKind.StopRoutine:
                     foreach (var other in _running)

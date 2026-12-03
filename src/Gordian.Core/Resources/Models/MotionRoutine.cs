@@ -158,8 +158,9 @@ namespace Gordian.Core.Resources.Models
     /// <summary>
     /// The control locks (op 0x2E) of the shared <c>ROM/0/0.DAT</c> routines the actors' own routines link: <c>wash</c> and
     /// <c>waso</c>, which every spell release (<c>shbk</c>, <c>shwh</c>...), item use finish (<c>shit</c>) and ranged finish
-    /// (<c>shlg</c>) waits on (op 0x3B), each lock the caster for 60 ticks from its start. Read from the retail
-    /// <c>ROM/0/0.DAT</c> (2026-11-12, #511; <c>SharedControlLocks_MatchTheRetailDat</c>).
+    /// (<c>shlg</c>) waits on (op 0x3B), each lock the caster for 60 ticks from its start. Each routine is as long as its
+    /// lock, so a release lasts until it ends (<see cref="MotionRoutineDecoder.WaitTicks"/>, #772). Read from the
+    /// retail <c>ROM/0/0.DAT</c> (2026-11-12, #511; <c>SharedControlLocks_MatchTheRetailDat</c>).
     /// </summary>
     public static class SharedControlLocks
     {

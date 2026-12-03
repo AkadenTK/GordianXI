@@ -207,6 +207,8 @@ namespace Gordian.Core.Tests.Animation
                 var routine = raw.Single(r => r.Name == name);
                 var built = MotionRoutineDecoder.Build(new Dictionary<string, RawMotionRoutine> { [name] = routine }, name, _ => false)!;
                 Assert.Equal(new[] { new ControlLock(0, ticks) }, built.ControlLocks);
+                // The routine is as long as its lock, which is what a release waiting on it waits (#772).
+                Assert.Equal(ticks, routine.TotalTicks);
             }
         }
 

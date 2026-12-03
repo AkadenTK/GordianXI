@@ -699,8 +699,8 @@ namespace Gordian.Engine.Tests.Animation
 
         /// <summary>
         /// Berserk (job ability animation 0, ROM/15/89) plays Hume male's own <c>cm0</c> / <c>cm1</c>; Cure (spell 1,
-        /// ROM/10/9) links the caster's release <c>shwh</c> (<c>mw1?</c>, <c>mw2?</c>) and shows its result at tick 205,
-        /// after the body is free (121).
+        /// ROM/10/9) links the caster's release <c>shwh</c> (<c>mw1?</c>, <c>mw2?</c>) and shows its result at tick 265,
+        /// after the body is free (121): its <c>tgt0</c> starts 4 ticks after the release's 61 (#772) and lands 200 later.
         /// </summary>
         [Fact]
         public void Retail_AbilityAndSpell_UseTheActorsOwnMotions()
@@ -713,8 +713,40 @@ namespace Gordian.Engine.Tests.Animation
 
             var cure = library.Resolve(ActionCategory.MagicFinish, 1, CharacterRace.HumeMale)!.Motion!.BuildOnModel(model, ActionAsset.MainRoutine)!;
             Assert.Equal(new[] { "mw1", "mw2" }, cure.Segments.Select(s => s.ClipName).ToArray());
-            Assert.Equal(new[] { 205 }, cure.HitTicks);
-            Assert.True(EntityAnimationState.BodyEndTick(cure) < 205);
+            Assert.Equal(new[] { 265 }, cure.HitTicks);
+            Assert.True(EntityAnimationState.BodyEndTick(cure) < 265);
+        }
+
+        /// <summary>
+        /// #772: a spell's <c>main</c> waits (0x3C) on Hume male's release, 1 tick and then the shared <c>wash</c> / <c>waso</c>
+        /// (60), before what follows. Cure (spell 1) starts <c>tgt0</c> at tick 65 and its first generator <c>kr11</c> with it,
+        /// not at 4; Fire (144) plays its audio generator <c>gs00</c> (sound 3032) at 62, not 1, and lands at 111, not 50.
+        /// Retail plays those stages about a second after the release's ring (LSB, West Sarutabaruta, 2026-12-02).
+        /// </summary>
+        [Fact]
+        public void Retail_SpellsWaitOnTheCastersReleaseBeforeTheirTargetStages()
+        {
+            if (Retail() is not { } rm || HumeMale(rm) is not { } model) return;
+            var library = new ActionMotionLibrary(rm.LoadDatBytesByFileId);
+            var cure = library.Resolve(ActionCategory.MagicFinish, 1, CharacterRace.HumeMale)!;
+            var fire = library.Resolve(ActionCategory.MagicFinish, 144, CharacterRace.HumeMale)!;
+            foreach (var release in new[] { "shwh", "shbk", "shbl", "shso", "shnj", "shge" })
+            {
+                Assert.Equal(61, cure.Motion!.GetWaitTicksOnModel(model, release));
+            }
+
+            var player = new ActionEffectPlayer(cure, rm.GetSceneEffects(cure.FileId)!, 1, 2, actor: model);
+            Assert.True(player.Start());
+            var frame = new ZoneParticleFrame(new Vector3(0, -2, -5), 0.5f, Vector3.One, Vector3.UnitZ, 0, 0);
+            bool Emitting(string name) => player.Player.Instance.Emitters.Any(e => e.Layer.Name == name && e.Emitter.Particles.Count > 0);
+            for (int i = 0; i < 60; i++) player.Update(1f, frame, frame, frame);
+            Assert.False(Emitting("kr11"));
+            for (int i = 0; i < 10; i++) player.Update(1f, frame, frame, frame);
+            Assert.True(Emitting("kr11"));
+
+            Assert.Equal(1, Assert.Single(fire.GeneratorSounds, c => c.Choices.Contains(3032)).Tick);
+            Assert.Equal(62, Assert.Single(fire.GetSoundsOnModel(model), c => c.Choices.Contains(3032)).Tick);
+            Assert.Equal(new[] { 111 }, fire.Motion!.BuildOnModel(model, ActionAsset.MainRoutine)!.HitTicks);
         }
 
         /// <summary>
