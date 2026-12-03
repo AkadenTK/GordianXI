@@ -50,6 +50,7 @@ namespace Gordian.Engine.Events
 
         private readonly Func<int, byte[]?>? _datLoader;
         private readonly Func<EventSceneResource?>? _sharedRoutines;
+        private readonly Func<Gordian.Engine.Actions.ActionCatalog?>? _actionCatalog;
 
         /// <summary>A controller that reads its DATs through the static <see cref="DatLoader"/> (the app's).</summary>
         public EventDialogController()
@@ -57,14 +58,17 @@ namespace Gordian.Engine.Events
         }
 
         /// <summary>
-        /// A controller that reads its DATs by file id through <paramref name="datLoader"/> and the shared routines through
-        /// <paramref name="sharedRoutines"/> instead of the static <see cref="DatLoader"/> and <see cref="SharedRoutines"/>,
+        /// A controller that reads its DATs by file id through <paramref name="datLoader"/>, the shared routines through
+        /// <paramref name="sharedRoutines"/> and the spell names through <paramref name="actionCatalog"/> instead of the
+        /// static <see cref="DatLoader"/>, <see cref="SharedRoutines"/> and <see cref="Gordian.Engine.Actions.ActionCatalog.Provider"/>,
         /// so tests running in parallel do not share (and race on) one global loader.
         /// </summary>
-        public EventDialogController(Func<int, byte[]?> datLoader, Func<EventSceneResource?>? sharedRoutines = null)
+        public EventDialogController(Func<int, byte[]?> datLoader, Func<EventSceneResource?>? sharedRoutines = null,
+            Func<Gordian.Engine.Actions.ActionCatalog?>? actionCatalog = null)
         {
             _datLoader = datLoader;
             _sharedRoutines = sharedRoutines;
+            _actionCatalog = actionCatalog;
         }
 
         /// <summary>This controller's DAT loader: its own when one was given, else the static <see cref="DatLoader"/>.</summary>
@@ -1201,11 +1205,12 @@ namespace Gordian.Engine.Events
         /// {11 01}!", which retail prints as "You learned Trust: Valaineral!" (#757; retail on local LSB, 2026-12-03).
         /// Null for other codes, or when the name is not known.
         /// </summary>
-        internal static string? DialogActionName(byte code, int id) => DialogActionName(code, id, Gordian.Engine.Actions.ActionCatalog.Provider?.Invoke());
-
-        /// <summary>The action-name codes of the zone dialog lines, named from <paramref name="catalog"/> (see the overload above).</summary>
         internal static string? DialogActionName(byte code, int id, Gordian.Engine.Actions.ActionCatalog? catalog) =>
             code == EventSpellNameCode ? catalog?.SpellName(id) : null;
+
+        /// <summary><see cref="DialogActionName(byte, int, Gordian.Engine.Actions.ActionCatalog?)"/> with this controller's catalog.</summary>
+        private string? DialogActionName(byte code, int id) =>
+            DialogActionName(code, id, (_actionCatalog ?? Gordian.Engine.Actions.ActionCatalog.Provider)?.Invoke());
 
         /// <summary>Prints the lines of a message; the first carries the speaker's name when there is one.</summary>
         /// <summary>
@@ -2287,7 +2292,7 @@ namespace Gordian.Engine.Events
 
             public string? ResolveName(byte kind, int id) => EventDialogController.ResolveName(kind, id);
 
-            public string? ResolveActionName(byte code, int id) => DialogActionName(code, id);
+            public string? ResolveActionName(byte code, int id) => _owner.DialogActionName(code, id);
         }
     }
 }
