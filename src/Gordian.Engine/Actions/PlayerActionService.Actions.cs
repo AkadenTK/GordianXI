@@ -549,7 +549,7 @@ namespace Gordian.Engine.Actions
                 ItemContainer = container,
                 ItemSlot = slot,
             };
-            GordianLog.Info(LogCategories.Action, $"Sub-target cursor for {name} (targets 0x{(int)allowed:X2}) on {start.Name}.");
+            GordianLog.Info(LogCategories.Action, $"Sub-target cursor for {name} ({(accepts != null ? "its own filter" : $"targets 0x{(int)allowed:X2}")}) on {start.Name}.");
             SubTargetChanged?.Invoke();
             return PlayerActionResult.Info($"{name}: select a target.");
         }
@@ -587,7 +587,7 @@ namespace Gordian.Engine.Actions
             selection.OnFinished?.Invoke();
         }
 
-        /// <summary>The cursor is over: menus set aside come back, an unlocked lock-on locks again.</summary>
+        /// <summary>The cursor is over: menus set aside come back, menus held on screen take input again, an unlocked lock-on locks again.</summary>
         private void EndSubTarget(SubTargetSelection selection)
         {
             if (selection.Menus == SubTargetMenus.StepAside) Menus.Suspended = false;
@@ -596,7 +596,10 @@ namespace Gordian.Engine.Actions
             SubTargetChanged?.Invoke();
         }
 
-        /// <summary>Confirm on the sub-target cursor: the action runs on the entity under it, and menus set aside for it come back.</summary>
+        /// <summary>
+        /// Confirm on the sub-target cursor: the action runs on the entity under it, menus set aside for it come back and menus
+        /// held on screen take input again.
+        /// </summary>
         public async Task<PlayerActionResult> ConfirmSubTargetAsync()
         {
             var selection = _subTarget;

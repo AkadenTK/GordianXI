@@ -667,8 +667,13 @@ namespace Gordian.Engine.Actions
                 // Retail cannot target anything else while a check window is open (in-game check 2026-10-07); clearing
                 // the target (it went away) still goes through.
                 if (target != null && Menus.IsCheckOpen) return;
-                // The command menu is about the target it was opened on; it closes with it.
-                if (Menus.CommandMenuTarget is { } open && open.TargetServerId != target?.ServerId) Menus.CloseCommandMenu();
+                // The command menu is about the target it was opened on; it closes with it, and so does a Switch Target cursor held
+                // over it (#770: the engaged monster died, or the server moved the fight to another).
+                if (Menus.CommandMenuTarget is { } open && open.TargetServerId != target?.ServerId)
+                {
+                    Menus.CloseCommandMenu();
+                    if (_subTarget is { Menus: SubTargetMenus.Stay }) CancelSubTarget();
+                }
                 CurrentTarget = target;
                 _localPlayer.MainTargetIndex = target?.TargetIndex ?? 0; // C2S 0x015 facetarget (#723)
                 if (target == null)
@@ -911,8 +916,9 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// Confirm on the Switch Target cursor: change-target on the picked monster (<see cref="ChangeTargetAsync"/>), the one
         /// already fought included (retail sent it for that too; LandSandBoat answered no 0x058), and the command menu stays up
-        /// with its cursor on Switch Target, now about the new target (retail). An engagement that ended while the cursor was
-        /// up makes it a fresh Attack.
+        /// with its cursor on Switch Target, now about the new target (retail). The cursor closes with the menu when the
+        /// target changes (the engaged monster died: <see cref="SetTarget"/>); an engagement that ended with the menu still up
+        /// (it was opened on yourself) makes it a fresh Attack. PROVISIONAL: both, not captured.
         /// </summary>
         private async Task<PlayerActionResult> SwitchEngagedTargetAsync(WorldEntity target)
         {

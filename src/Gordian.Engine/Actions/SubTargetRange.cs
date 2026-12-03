@@ -67,7 +67,8 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// The range in yalms of the action the cursor is for, or null when it has none to check. An item has none: the
         /// maintainer knows of no item in the game that can be used on anyone but yourself (2026-11-15 test round, D2.6), so
-        /// there is no distance to colour, and the item DAT carries no range to read.
+        /// there is no distance to colour, and the item DAT carries no range to read. Nor has Switch Target's cursor
+        /// (<see cref="ActionKind.Attack"/>, #770).
         /// </summary>
         public static float? RangeOf(SubTargetSelection selection, ActionCatalog? catalog)
         {

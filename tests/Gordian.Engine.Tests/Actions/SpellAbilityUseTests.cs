@@ -762,6 +762,7 @@ namespace Gordian.Engine.Tests.Actions
             _service.CancelSubTarget();
 
             Assert.Null(_service.SubTargeting);
+            Assert.False(_service.Menus.InputHeld); // the menu takes its keys again
             Assert.Equal(before, SentCount);
             var menu = Assert.Single(_service.Menus.OpenMenus);
             Assert.Equal((true, HareId, 1), (menu.IsCommandMenu, menu.Target!.Value.TargetServerId, menu.SelectedButtonId));
@@ -780,15 +781,40 @@ namespace Gordian.Engine.Tests.Actions
             Assert.True(Assert.Single(_service.Menus.OpenMenus).IsCommandMenu);
         }
 
-        /// <summary>#770: the engagement ended while the cursor was up (the hare died); Confirm then engages the pick afresh.</summary>
+        /// <summary>#770: the engaged monster dies while the cursor is up; the cursor closes with the menu, nothing is sent.</summary>
         [Fact]
-        public async Task SwitchTarget_AfterTheEngagementEnded_ConfirmSendsAnAttack()
+        public async Task SwitchTarget_TheEngagedMonsterDies_ClosesTheCursorWithTheMenu()
         {
             await OpenSwitchTargetAsync();
             Assert.True(_service.MoveSubTarget(RabbitId));
-            _localPlayer.UpdateFromCharStatus(new S2C_0x037_CharStatus(new byte[0x60])); // status idle: the engagement ends
-            Assert.False(_combat.IsEngaged);
+            int before = SentCount;
 
+            _localPlayer.UpdateFromCharStatus(new S2C_0x037_CharStatus(new byte[0x60])); // status idle: the engagement ends
+
+            Assert.False(_combat.IsEngaged);
+            Assert.Null(_service.SubTargeting);
+            Assert.False(_service.Menus.InputHeld);
+            Assert.Empty(_service.Menus.OpenMenus);
+            Assert.Equal(before, SentCount);
+        }
+
+        /// <summary>
+        /// #770: the engagement ends while the cursor is up over the engaged menu opened on yourself (the menu stays, it is
+        /// about you); Confirm then engages the pick afresh (PROVISIONAL, not captured).
+        /// </summary>
+        [Fact]
+        public async Task SwitchTarget_EngagementEndsUnderTheMenuOnYourself_ConfirmSendsAnAttack()
+        {
+            await OpenSwitchTargetAsync();
+            _service.CancelSubTarget();
+            _service.SetTargetByName("Gemini");
+            Assert.True(_service.OpenTargetCommandMenu());
+            _service.Menus.Activate();
+            for (int i = 0; i < 100 && _service.SubTargeting == null; i++) await Task.Delay(10, TestContext.Current.CancellationToken);
+            Assert.True(_service.MoveSubTarget(RabbitId));
+
+            _localPlayer.UpdateFromCharStatus(new S2C_0x037_CharStatus(new byte[0x60])); // status idle: the engagement ends
+            Assert.NotNull(_service.SubTargeting);
             await _service.ConfirmSubTargetAsync();
 
             Assert.Equal((RabbitId, RabbitIndex, CliActionId.Attack), (LastAction().Target, LastAction().Index, LastAction().Action));
