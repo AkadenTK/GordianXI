@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Threading;
 using System.Threading.Tasks;
 using Gordian.Engine.Actions;
 using Gordian.Core.Config;
@@ -33,11 +34,16 @@ namespace Gordian.Engine.Tests.Macros
         private readonly StockUiChat _chat = new();
         private readonly List<ushort> _icons = new() { 56, 13 };
         private readonly List<ushort> _cancelled = new();
+        private int _sent;
 
         public MacroCombatTests()
         {
             var profile = new SessionProfile();
-            Task Capture(ReadOnlyMemory<byte> mem, bool urgent) => Task.CompletedTask;
+            Task Capture(ReadOnlyMemory<byte> mem, bool urgent)
+            {
+                Interlocked.Increment(ref _sent);
+                return Task.CompletedTask;
+            }
             _service = new PlayerActionService(profile, _world, _player,
                 new CombatPacketModule(_combat, _player, Capture), new ChatPacketModule(Capture),
                 new PartyPacketModule(new PartyState(), Capture), new EntityPacketModule(_world, _player, Capture),
@@ -80,7 +86,7 @@ namespace Gordian.Engine.Tests.Macros
 
         /// <summary>
         /// The retail flow with the retail menu DAT (when installed): target, Confirm opens the command menu, Attack sends the
-        /// attack and re-opens the menu (the engaged list), the server engages; then every gate is checked.
+        /// attack, the server engages (S2C 0x037) and the menu opens again as the engaged list (#739); then every gate is checked.
         /// </summary>
         [Fact]
         public async Task RetailFlow_AttackFromTheCommandMenuThenMacros()
@@ -94,8 +100,11 @@ namespace Gordian.Engine.Tests.Macros
             Assert.True(_service.SetTargetByServerId(0x01000022));
             Assert.True(_service.OpenTargetCommandMenu());
             _service.Menus.Activate(); // Attack (the first row)
-            for (int i = 0; i < 100 && !_service.Menus.IsOpen; i++) await Task.Delay(10, TestContext.Current.CancellationToken);
-            _combat.Engage(0x01000022, 34);
+            for (int i = 0; i < 100 && Volatile.Read(ref _sent) == 0; i++) await Task.Delay(10, TestContext.Current.CancellationToken);
+            var status = new byte[0x60];
+            status[44] = 1; // engaged
+            _player.UpdateFromCharStatus(new S2C_0x037_CharStatus(status));
+            Assert.True(_combat.IsEngaged);
             Assert.True(_service.Menus.Top!.IsCommandMenu);
             Assert.Single(_service.Menus.OpenMenus);
             Tick();

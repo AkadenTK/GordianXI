@@ -295,13 +295,16 @@ namespace Gordian.Core.Network.Packets
             await _sendChunkCallback(buffer.AsMemory(0, length), SendActionsAtOnce).ConfigureAwait(false);
         }
 
+        /// <summary>
+        /// Asks to engage a target (0x01A Attack). The engagement is not recorded here: the server may refuse it (#739), and
+        /// <c>PlayerActionService</c> engages when the character's S2C 0x037 status turns engaged.
+        /// </summary>
         public async Task RequestAttackAsync(uint targetId, ushort targetIndex)
         {
             byte[] buffer = new byte[28];
             ushort seq = ++_sequenceNumber;
             int length = CombatPacketBuilder.BuildAttackRequest(buffer, seq, targetId, targetIndex);
 
-            _combatState.Engage(targetId, targetIndex);
             LogOutbound(0x01A, seq, buffer.AsSpan(4, length - 4));
             await _sendChunkCallback(buffer.AsMemory(0, length), SendActionsAtOnce).ConfigureAwait(false);
         }
@@ -414,8 +417,8 @@ namespace Gordian.Core.Network.Packets
 
         /// <summary>
         /// Sends a C2S 0x01A action of any kind with ActionBuf[0] = <paramref name="param"/> (see
-        /// <see cref="CombatPacketBuilder.BuildAction"/>). <see cref="CliActionId.ChangeTarget"/> also moves the
-        /// engagement to the new target.
+        /// <see cref="CombatPacketBuilder.BuildAction"/>). <see cref="CliActionId.ChangeTarget"/> does not move the
+        /// engagement itself: the server's S2C 0x058 for the new target does (#739), and a refused switch keeps the old one.
         /// </summary>
         public async Task RequestActionAsync(CliActionId action, uint targetId = 0, ushort targetIndex = 0, uint param = 0)
         {
@@ -423,7 +426,6 @@ namespace Gordian.Core.Network.Packets
             ushort seq = ++_sequenceNumber;
             int length = CombatPacketBuilder.BuildAction(buffer, seq, action, targetId, targetIndex, param);
 
-            if (action == CliActionId.ChangeTarget) _combatState.Engage(targetId, targetIndex);
             LogOutbound(0x01A, seq, buffer.AsSpan(4, length - 4));
             await _sendChunkCallback(buffer.AsMemory(0, length), SendActionsAtOnce).ConfigureAwait(false);
         }

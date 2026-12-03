@@ -2065,8 +2065,21 @@ namespace Gordian.Engine.Input
         {
             if (_actionService == null) return;
             if (_inputState.WasActionTriggered(InputAction.ToggleAttack))
-                _ = _actionService.Combat is { IsEngaged: true } ? _actionService.DisengageAsync() : _actionService.AttackAsync();
+            {
+                if (_actionService.Combat is { IsEngaged: true }) _ = _actionService.DisengageAsync();
+                else _ = AttackByKeyAsync(_actionService);
+            }
             if (_inputState.WasActionTriggered(InputAction.CheckTarget)) _ = _actionService.CheckAsync();
+        }
+
+        /// <summary>
+        /// The attack key's <c>/attack</c>: an error result (the client's own "Cannot attack target.", #739, or a failed send)
+        /// goes to the log in the error colour, as a typed one does. Warnings (nothing targeted, mounted) print nothing.
+        /// </summary>
+        private static async Task AttackByKeyAsync(PlayerActionService service)
+        {
+            var result = await service.AttackAsync().ConfigureAwait(false);
+            if (result.Kind == PlayerActionResultKind.Error && !string.IsNullOrEmpty(result.Message)) service.Menus.PostError(result.Message);
         }
 
         private void UpdateActionTriggers()

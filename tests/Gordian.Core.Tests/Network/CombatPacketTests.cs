@@ -480,14 +480,13 @@ namespace Gordian.Core.Tests.Network
                     return Task.CompletedTask;
                 });
 
-            // Request attack
+            // Request attack: the server's answer engages (#739), not the request.
             await module.RequestAttackAsync(0x20000001, 100);
-            Assert.True(combatState.IsEngaged);
-            Assert.Equal(0x20000001u, combatState.TargetServerId);
-            Assert.Equal(100, combatState.TargetIndex);
+            Assert.False(combatState.IsEngaged);
             Assert.False(lastSent.IsEmpty);
 
             // Request attack off
+            combatState.Engage(0x20000001, 100);
             await module.RequestAttackOffAsync(0x20000001, 100);
             Assert.False(combatState.IsEngaged);
 

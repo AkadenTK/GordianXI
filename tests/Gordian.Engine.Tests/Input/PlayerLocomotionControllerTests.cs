@@ -1,5 +1,6 @@
 // tests/Gordian.Engine.Tests/Input/PlayerLocomotionControllerTests.cs
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using System.Threading.Tasks;
 using Gordian.Engine.Actions;
@@ -826,6 +827,50 @@ namespace Gordian.Engine.Tests.Input
             input.SetGamepadState(Pad(GamepadButton.DPadLeft));
             controller.Update(TimeSpan.FromMilliseconds(16));
             Assert.Equal(0x30u, actionService.CurrentTarget?.ServerId);
+        }
+
+        /// <summary>
+        /// #739: the attack key on an NPC is refused by the client, as a typed <c>/attack</c> is: "Cannot attack target." in the
+        /// error colour, and nothing else from the key path.
+        /// </summary>
+        [Fact]
+        public async Task AttackKey_OnAnNpc_PostsTheRefusalInTheErrorColour()
+        {
+            var (controller, input, world, _, _, actionService) = CreateTestHarnessWithActionService();
+            controller.Profile.Bind(InputAction.ToggleAttack, new InputChord(GordianKey.A, InputModifiers.Control));
+            var npc = new WorldEntity(0x01000100, 0x100, EntityType.Npc) { Name = "Guard", Position = new Vector3(0f, 0f, 3f), IsSpawned = true };
+            world.UpsertEntity(npc);
+            actionService.SetTarget(npc);
+            var errors = new List<string>();
+            actionService.Menus.ErrorPosted += message => { lock (errors) errors.Add(message); };
+
+            input.SetKeyDown(GordianKey.A);
+            input.SetModifiers(InputModifiers.Control);
+            controller.Update(TimeSpan.FromMilliseconds(16));
+            for (int i = 0; i < 100 && errors.Count == 0; i++) await Task.Delay(10, TestContext.Current.CancellationToken);
+
+            Assert.Equal(new[] { PlayerActionService.CannotAttackTarget }, errors);
+            Assert.False(actionService.Combat!.IsEngaged);
+        }
+
+        /// <summary>#739: the attack key with nothing targeted is a warning, which the key path does not print.</summary>
+        [Fact]
+        public async Task AttackKey_WithNothingTargeted_PrintsNothing()
+        {
+            var (controller, input, _, _, _, actionService) = CreateTestHarnessWithActionService();
+            controller.Profile.Bind(InputAction.ToggleAttack, new InputChord(GordianKey.A, InputModifiers.Control));
+            actionService.ClearTarget();
+            var posted = new List<string>();
+            actionService.Menus.ErrorPosted += message => { lock (posted) posted.Add(message); };
+            actionService.Menus.NoticePosted += message => { lock (posted) posted.Add(message); };
+
+            input.SetKeyDown(GordianKey.A);
+            input.SetModifiers(InputModifiers.Control);
+            controller.Update(TimeSpan.FromMilliseconds(16));
+            var result = await actionService.AttackAsync();
+
+            Assert.Equal(PlayerActionResultKind.Warning, result.Kind);
+            Assert.Empty(posted);
         }
 
         // Retail recording 2026-10-03 (docs/input/console-and-input.md): lock-on neither turns the character nor

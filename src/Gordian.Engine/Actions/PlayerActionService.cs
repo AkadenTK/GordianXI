@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Numerics;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Gordian.Core.Animation;
 using Gordian.Core.Config;
@@ -425,7 +426,7 @@ namespace Gordian.Engine.Actions
         private void OnAssistTargetReceived(uint serverId)
         {
             bool answersAssist = _assistRequestedAt != 0
-                && System.Diagnostics.Stopwatch.GetElapsedTime(_assistRequestedAt) < AssistAnswerWindow;
+                && System.Diagnostics.Stopwatch.GetElapsedTime(_assistRequestedAt) < ServerAnswerWindow;
             if (serverId == 0 || serverId == _localPlayer.ServerId) return;
             if (!_world.TryGetByServerId(serverId, out var entity) || entity == null) return;
             _assistRequestedAt = 0;
@@ -434,15 +435,20 @@ namespace Gordian.Engine.Actions
             if (answersAssist || combat == null) return;
             if (!combat.IsEngaged && _localPlayer.ServerStatus != StatusEngaged) return;
             if (combat.IsEngaged && combat.TargetServerId == serverId) return; // the engage's own 0x058
+            GordianLog.Info(LogCategories.Action, $"Server moved the engagement to 0x{serverId:X8} (S2C 0x058).");
             combat.Engage(serverId, entity.TargetIndex);
-            if (_relockAfterTargetDied != 0 && System.Diagnostics.Stopwatch.GetElapsedTime(_relockAfterTargetDied) < AssistAnswerWindow)
+            if (_relockAfterTargetDied != 0 && System.Diagnostics.Stopwatch.GetElapsedTime(_relockAfterTargetDied) < ServerAnswerWindow)
                 SetLockOn(true);
             _relockAfterTargetDied = 0;
             if (Menus.OpenMenus.Count == 0) OpenTargetCommandMenu();
         }
 
-        /// <summary>How long after our <c>/assist</c> (or the engaged target's death) a 0x058 counts as its answer (or swap).</summary>
-        private static readonly TimeSpan AssistAnswerWindow = TimeSpan.FromSeconds(5);
+        /// <summary>
+        /// How long after our <c>/assist</c> (or the engaged target's death) a 0x058 counts as its answer (or swap), and after
+        /// our Attack an engaged status does (#739; retail on LandSandBoat was answered in 0.44 s, 2026-12-02), so a refused
+        /// attack's request is not taken for an engagement the server starts later on its own.
+        /// </summary>
+        private static readonly TimeSpan ServerAnswerWindow = TimeSpan.FromSeconds(5);
 
         /// <summary>When we last sent <c>/assist</c> (a Stopwatch timestamp), 0 once answered.</summary>
         private long _assistRequestedAt;
@@ -462,6 +468,58 @@ namespace Gordian.Engine.Actions
             if (CurrentTarget != null) SetLockOn(true);
         }
 
+        #region Engagement Start
+
+        /// <summary>The text retail prints, in the error colour, for an attack it refuses itself (LandSandBoat, Ashita, 2026-12-02).</summary>
+        public const string CannotAttackTarget = "Cannot attack target.";
+
+        /// <summary>An Attack sent and not yet answered: its target's server id and when it was sent (a Stopwatch timestamp).</summary>
+        private sealed record AttackRequest(uint ServerId, long RequestedAt);
+
+        /// <summary>The last Attack sent (<see cref="AttackAsync"/>), until the server confirms an engagement; null for none.</summary>
+        private AttackRequest? _attackRequest;
+
+        /// <summary>Whether <paramref name="entity"/> is the character's own pet (S2C 0x068), which is a monster on the wire.</summary>
+        private bool IsOwnPet(WorldEntity entity) => PetSnapshot?.Invoke() is { } pet && pet.ServerId == entity.ServerId;
+
+        /// <summary>
+        /// Whether <c>/attack</c> may ask the server to engage <paramref name="target"/>: a monster or a pet entity, not your
+        /// own pet. The retail client refuses another player, itself, an NPC and its own Trust with "Cannot attack target."
+        /// and sends no 0x01A (LandSandBoat, Ashita packet log, 2026-12-02, #739); doors and your own pet are refused the same
+        /// way as an *Inference*. Pet entities (S2C 0x00E SubKind 6) go to the server: Mamool Ja, Lamia and Troll monsters
+        /// arrive that way as well as automatons, and the server refuses another player's pet. Ballista and other
+        /// player-versus-player fights are not handled.
+        /// </summary>
+        private bool CanBeAttacked(WorldEntity target) => target.Type is EntityType.Monster or EntityType.Pet && !IsOwnPet(target);
+
+        /// <summary>
+        /// The server took an attack (the character's S2C 0x037 status turned engaged): the engagement starts on the target
+        /// of the last Attack sent, or else the target the server last named (S2C 0x058, which LandSandBoat sends just
+        /// before the status), and the engaged command menu opens if no menu is up, as retail does after <c>/attack</c>
+        /// (2026-12-02). Until then the client is not engaged (#739): a refused attack (a monster another party claimed, one
+        /// out of reach, LandSandBoat's silent refusals while resting or crafting) leaves nothing to undo, and the next
+        /// <c>/attack</c> is a fresh Attack rather than a switch the server ignores. Retail on LandSandBoat drew no weapon
+        /// for an attack refused as already claimed (30 fps recording, 2026-12-02; round trip 33 ms).
+        /// </summary>
+        private void ConfirmEngagement()
+        {
+            var combat = Combat;
+            if (combat == null || combat.IsEngaged) return;
+            var request = Interlocked.Exchange(ref _attackRequest, null);
+            if (request != null && System.Diagnostics.Stopwatch.GetElapsedTime(request.RequestedAt) >= ServerAnswerWindow) request = null;
+            uint serverId = request?.ServerId ?? combat.AssistTargetServerId;
+            if (serverId == 0 || !_world.TryGetByServerId(serverId, out var target) || target == null)
+            {
+                GordianLog.Warn(LogCategories.Action, $"Server status turned engaged, but its target 0x{serverId:X8} is not known; not engaging.");
+                return;
+            }
+            GordianLog.Info(LogCategories.Action, $"Server confirmed the engagement on 0x{serverId:X8} ({(request != null ? "our attack" : "the server's target")}).");
+            combat.Engage(target.ServerId, target.TargetIndex);
+            if (request != null && Menus.OpenMenus.Count == 0) OpenTargetCommandMenu();
+        }
+
+        #endregion
+
         #region Engagement End
 
         // LandSandBoat xi.animation status values (data/enums/animation.yaml).
@@ -470,12 +528,14 @@ namespace Gordian.Engine.Actions
         private const byte StatusDead = 3;
 
         /// <summary>
-        /// The server ended the character's battle status (S2C 0x037 leaving "engaged", e.g. after the target died): the
-        /// weapon goes away (the renderer plays the sheathe) and the engaged target is dropped, as the legacy client does.
+        /// The character's S2C 0x037 status turned engaged: the server took the attack, and the engagement starts
+        /// (<see cref="ConfirmEngagement"/>). It left "engaged" (e.g. after the target died): the weapon goes away (the
+        /// renderer plays the sheathe) and the engaged target is dropped, as the legacy client does.
         /// </summary>
         private void OnLocalServerStatusChanged(byte previous, byte current)
         {
-            if (previous == StatusEngaged && current != StatusEngaged) EndEngagement();
+            if (current == StatusEngaged && previous != StatusEngaged) ConfirmEngagement();
+            else if (previous == StatusEngaged && current != StatusEngaged) EndEngagement();
         }
 
         /// <summary>
@@ -759,9 +819,12 @@ namespace Gordian.Engine.Actions
         #region Combat & Action Pipeline
 
         /// <summary>
-        /// Engages (or switches to) a target: <c>/attack</c>, the target menu's Attack, macros. Refused while mounted (#437
-        /// round 1): the retail client offers no attack from a mount, and LandSandBoat would knock the rider off for it
-        /// (its C2S 0x01A Attack removes the mount), which only the client can prevent.
+        /// Asks to engage (or switch to) a target: <c>/attack</c>, the target menu's Attack, macros. Refused while mounted
+        /// (#437 round 1): the retail client offers no attack from a mount, and LandSandBoat would knock the rider off for it
+        /// (its C2S 0x01A Attack removes the mount), which only the client can prevent. Anything but a monster or a pet
+        /// entity, and your own pet, is refused without a packet (<see cref="CanBeAttacked"/>). The engagement starts when the server confirms it
+        /// (<see cref="ConfirmEngagement"/>, #739), so a send prints nothing: a server refusal is the server's message. The
+        /// client's own refusal is an <see cref="PlayerActionResultKind.Error"/> result.
         /// </summary>
         public async Task<PlayerActionResult> AttackAsync(uint targetId = 0, ushort targetIndex = 0)
         {
@@ -769,35 +832,45 @@ namespace Gordian.Engine.Actions
             {
                 return PlayerActionResult.Warn("You cannot attack while mounted.", ChatCommandResultKind.CombatAttack);
             }
-            var (resolvedId, resolvedIdx, resolvedName) = ResolveTarget(targetId, targetIndex, string.Empty);
+            var (resolvedId, resolvedIdx, _) = ResolveTarget(targetId, targetIndex, string.Empty);
             if (resolvedId == 0)
             {
                 return PlayerActionResult.Warn("Cannot attack: No target selected.", ChatCommandResultKind.CombatAttack);
+            }
+            if (!_world.TryGetByServerId(resolvedId, out var target) || target == null || !CanBeAttacked(target))
+            {
+                string why = target == null ? "not in the world" : IsOwnPet(target) ? "your own pet" : target.Type.ToString();
+                GordianLog.Info(LogCategories.Action, $"Not attacking 0x{resolvedId:X8} ({why}): only monsters and pet entities other than your own pet can be attacked.");
+                return PlayerActionResult.Fail(CannotAttackTarget, ChatCommandResultKind.CombatAttack);
             }
 
             try
             {
                 // Retail: attacking another monster while engaged switches the engaged target (0x01A ChangeTarget)
-                // rather than engaging anew.
+                // rather than engaging anew. The server's 0x058 for the new target moves the engagement (OnAssistTargetReceived).
                 bool switchTarget = Combat is { IsEngaged: true } combat && combat.TargetServerId != resolvedId;
                 if (switchTarget)
                 {
+                    // The 0x058 that answers the switch is not an unanswered /assist's answer, which would only move the cursor.
+                    _assistRequestedAt = 0;
                     await _combatModule.RequestActionAsync(CliActionId.ChangeTarget, resolvedId, resolvedIdx).ConfigureAwait(false);
                 }
                 else
                 {
+                    // Before the send, so a quick confirmation finds it.
+                    _attackRequest = new AttackRequest(resolvedId, System.Diagnostics.Stopwatch.GetTimestamp());
                     await _combatModule.RequestAttackAsync(resolvedId, resolvedIdx).ConfigureAwait(false);
                 }
-                if (resolvedId != 0 && _world.TryGetByServerId(resolvedId, out var tgtEnt) && tgtEnt != null)
-                {
-                    SetTarget(tgtEnt);
-                }
-                return switchTarget
-                    ? PlayerActionResult.Ok($"Switched target to {resolvedName} [ID: 0x{resolvedId:X8}].", ChatCommandResultKind.CombatAttack)
-                    : PlayerActionResult.Ok($"Engaged in combat with {resolvedName} [ID: 0x{resolvedId:X8}].", ChatCommandResultKind.CombatAttack);
+                GordianLog.Info(LogCategories.Action, switchTarget
+                    ? $"Sent C2S 0x01A change-target on 0x{resolvedId:X8}; the engagement moves when the server names it (S2C 0x058)."
+                    : $"Sent C2S 0x01A attack on 0x{resolvedId:X8}; engaged when the server confirms (S2C 0x037).");
+                SetTarget(target);
+                return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.CombatAttack);
             }
             catch (Exception ex)
             {
+                // An Attack that never went out answers no engaged status.
+                _attackRequest = null;
                 GordianLog.Error(LogCategories.Action, $"Attack failed: {ex.Message}", ex);
                 return PlayerActionResult.Fail($"Attack failed: {ex.Message}", ChatCommandResultKind.CombatAttack);
             }
@@ -867,7 +940,7 @@ namespace Gordian.Engine.Actions
                 EntityType.Player => target.ServerId == _localPlayer.ServerId ? StockUiTargetKind.Self : StockUiTargetKind.Player,
                 // Your own pet (an avatar, a jug or charmed pet, a wyvern) is an ordinary monster entity on the wire; the pet
                 // sync (S2C 0x068) says which one is yours, and retail gives all of them the pet list.
-                EntityType.Monster => PetSnapshot?.Invoke() is { } pet && pet.ServerId == target.ServerId ? StockUiTargetKind.Pet : StockUiTargetKind.Monster,
+                EntityType.Monster => IsOwnPet(target) ? StockUiTargetKind.Pet : StockUiTargetKind.Monster,
                 EntityType.Pet => StockUiTargetKind.Pet,
                 EntityType.Trust => StockUiTargetKind.Trust,
                 _ => StockUiTargetKind.None,
@@ -923,10 +996,8 @@ namespace Gordian.Engine.Actions
             switch (command)
             {
                 case StockUiMenuCommand.Attack:
-                    var attack = await AttackAsync(entity.ServerId, entity.TargetIndex).ConfigureAwait(false);
-                    // Retail re-opens the menu at once, now the engaged list (in-game check 2026-09-28).
-                    if (attack.Success) OpenTargetCommandMenu();
-                    return attack;
+                    // The engaged list opens when the server confirms the engagement (ConfirmEngagement).
+                    return await AttackAsync(entity.ServerId, entity.TargetIndex).ConfigureAwait(false);
                 case StockUiMenuCommand.Disengage:
                     return await DisengageAsync().ConfigureAwait(false);
                 case StockUiMenuCommand.CallForHelp:
