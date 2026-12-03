@@ -90,19 +90,26 @@ namespace Gordian.App.Graphics
             if (_idleMotionByModel.TryGetValue(model, out var cached)) return cached.Value;
             var skeleton = model.Skeleton!;
             var idle = NpcStanceResolver.ResolveTargetClip(model, AnimationCategory.Idle);
-            var sampled = _idleMotionBySkeleton.GetOrCreateValue(skeleton);
-            IdleMotion? motion = null;
+            var motion = SharedIdleMotion(_idleMotionBySkeleton.GetOrCreateValue(skeleton), skeleton, idle, _idlePose);
+            _idleMotionByModel.AddOrUpdate(model, new StrongBox<IdleMotion>(motion));
+            return motion;
+        }
+
+        /// <summary>
+        /// <paramref name="skeleton"/>'s <see cref="IdleMotion"/> over <paramref name="idle"/>: the one already in
+        /// <paramref name="sampled"/> (the skeleton's samplings, by idle clip), else sampled into <paramref name="pose"/> and
+        /// added to it.
+        /// </summary>
+        internal static IdleMotion SharedIdleMotion(List<(AnimationClip? Idle, IdleMotion Motion)> sampled, Skeleton skeleton,
+            AnimationClip? idle, SkeletonPoseEvaluator.PoseBuffer pose)
+        {
             foreach (var (clip, known) in sampled)
             {
-                if (ReferenceEquals(clip, idle)) motion = known;
+                if (ReferenceEquals(clip, idle)) return known;
             }
-            if (motion == null)
-            {
-                motion = SampleIdleMotion(skeleton, idle, _idlePose);
-                sampled.Add((idle, motion.Value));
-            }
-            _idleMotionByModel.AddOrUpdate(model, new StrongBox<IdleMotion>(motion.Value));
-            return motion.Value;
+            var motion = SampleIdleMotion(skeleton, idle, pose);
+            sampled.Add((idle, motion));
+            return motion;
         }
 
         /// <summary>

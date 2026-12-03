@@ -129,27 +129,33 @@ namespace Gordian.App.Tests.Graphics
             Assert.Equal(16f, max.X - min.X, 3);
         }
 
+        /// <summary>A one-joint skeleton at its origin.</summary>
+        private static Skeleton OneJoint() => new(new List<SkeletonJoint> { new(-1, Quaternion.Identity, Vector3.Zero) });
+
+        /// <summary>An idle loop that holds joint 0 <paramref name="lift"/> yalms up (raw model space is Y down).</summary>
+        private static AnimationClip Hover(float lift) => new()
+        {
+            Name = "idl0",
+            NumFrames = 2,
+            KeyFrameDuration = 1f,
+            Tracks = new Dictionary<int, BoneAnimationTrack>
+            {
+                [0] = new BoneAnimationTrack
+                {
+                    JointIndex = 0,
+                    Rotations = new[] { Quaternion.Identity, Quaternion.Identity },
+                    Translations = new[] { new Vector3(0f, -lift, 0f), new Vector3(0f, -lift, 0f) },
+                    Scales = new[] { Vector3.One, Vector3.One },
+                },
+            },
+        };
+
         [Fact]
         public void IdleLift_GrowsTheBox()
         {
-            // One joint the idle loop lifts 3 yalms (Y down: -3), as a flyer hovers.
-            var skeleton = new Skeleton(new List<SkeletonJoint> { new(-1, Quaternion.Identity, Vector3.Zero) });
-            var idle = new AnimationClip
-            {
-                Name = "idl0",
-                NumFrames = 2,
-                KeyFrameDuration = 1f,
-                Tracks = new Dictionary<int, BoneAnimationTrack>
-                {
-                    [0] = new BoneAnimationTrack
-                    {
-                        JointIndex = 0,
-                        Rotations = new[] { Quaternion.Identity, Quaternion.Identity },
-                        Translations = new[] { new Vector3(0f, -3f, 0f), new Vector3(0f, -3f, 0f) },
-                        Scales = new[] { Vector3.One, Vector3.One },
-                    },
-                },
-            };
+            // One joint the idle loop lifts 3 yalms, as a flyer hovers.
+            var skeleton = OneJoint();
+            var idle = Hover(3f);
             var bird = Model(new Vector3(-0.5f, -1f, -0.5f), new Vector3(0.5f, 0f, 0.5f), skeleton);
 
             var motion = EntityRenderer.SampleIdleMotion(skeleton, idle, new SkeletonPoseEvaluator.PoseBuffer());
@@ -266,6 +272,38 @@ namespace Gordian.App.Tests.Graphics
             var tree = Tree();
 
             Assert.Equal(BoxOf(tree), EntityRenderer.ModelCullBox(tree, motion));
+        }
+
+        [Fact]
+        public void SharedIdleMotion_SamplesASkeletonAndIdleOnce()
+        {
+            // Two gear looks of one race: the same skeleton and idle clip.
+            var skeleton = OneJoint();
+            var idle = Hover(3f);
+            var sampled = new List<(AnimationClip? Idle, EntityRenderer.IdleMotion Motion)>();
+            var pose = new SkeletonPoseEvaluator.PoseBuffer();
+
+            var first = EntityRenderer.SharedIdleMotion(sampled, skeleton, idle, pose);
+            var second = EntityRenderer.SharedIdleMotion(sampled, skeleton, idle, pose);
+
+            Assert.Single(sampled);
+            Assert.Equal(first, second);
+            Assert.Equal(-3f, first.IdleMin.Y, 4);
+        }
+
+        [Fact]
+        public void SharedIdleMotion_ADifferentIdle_IsSampledOnItsOwn()
+        {
+            var skeleton = OneJoint();
+            var sampled = new List<(AnimationClip? Idle, EntityRenderer.IdleMotion Motion)>();
+            var pose = new SkeletonPoseEvaluator.PoseBuffer();
+
+            var hover = EntityRenderer.SharedIdleMotion(sampled, skeleton, Hover(3f), pose);
+            var still = EntityRenderer.SharedIdleMotion(sampled, skeleton, idle: null, pose);
+
+            Assert.Equal(2, sampled.Count);
+            Assert.Equal(-3f, hover.IdleMin.Y, 4);
+            Assert.Equal(0f, still.IdleMin.Y, 4);
         }
     }
 }
