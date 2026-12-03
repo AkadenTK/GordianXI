@@ -114,8 +114,13 @@ namespace Gordian.Core.Tests.Animation
             Assert.Equal(one.Segments, several.Segments);
             Assert.Same(one, bank.BuildOnModel(model, ActionAsset.MainRoutine));
             Assert.Same(several, bank.BuildOnModel(model, ActionAsset.MainRoutine, severalTargets: true));
+        }
 
+        [Fact]
+        public void Request_HasSeveralTargets_WhenItsResultsLandOnMoreThanOne()
+        {
             var hit = new ActionHit(2, default);
+            Assert.False(new ActionRequest().HasSeveralTargets);
             Assert.False(new ActionRequest { Hits = [hit] }.HasSeveralTargets);
             Assert.True(new ActionRequest { Hits = [hit, hit with { TargetId = 3 }] }.HasSeveralTargets);
         }

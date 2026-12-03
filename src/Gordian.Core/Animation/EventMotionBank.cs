@@ -228,6 +228,18 @@ namespace Gordian.Core.Animation
             return lookup.TryGetValue(name, out var routine) ? MotionRoutineDecoder.WaitTicks(routine, lookup) : 0;
         }
 
+        /// <summary>
+        /// How long the bank's effect routines wait on a link (op 0x3C) to the actor's routine of a name, for the walkers of
+        /// its scene routines (the effect player, the audio generators): <see cref="GetWaitTicksOnModel"/> on
+        /// <paramref name="model"/>, or null when the action has <paramref name="severalTargets"/>, whose links do not wait
+        /// (<see cref="SeveralTargets"/>).
+        /// </summary>
+        public Func<string, int>? ActorWaitOnModel(EntityModel model, bool severalTargets)
+        {
+            ArgumentNullException.ThrowIfNull(model);
+            return severalTargets ? null : name => GetWaitTicksOnModel(model, name);
+        }
+
         /// <summary>Two routine sets read as one, the first winning a name both have.</summary>
         private sealed class LayeredRoutines : IReadOnlyDictionary<string, RawMotionRoutine>
         {
