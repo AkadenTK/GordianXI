@@ -162,7 +162,9 @@ namespace Gordian.Core.Network
         ServerCommand,
         Unrecognized,
         /// <summary><c>/coords [on|off]</c>: the viewport's position overlay (your X, height, Y and the distance to your target); client only.</summary>
-        PositionOverlay
+        PositionOverlay,
+        /// <summary><c>/campose look|fov|off|get ...</c>: holds the viewport camera at an exact eye, aim and field of view (#766); client only, <see cref="ChatCommandResult.Message"/> is the arguments.</summary>
+        CameraPose
     }
 
     public sealed class ChatCommandResult
@@ -338,6 +340,7 @@ namespace Gordian.Core.Network
                     "stockui" => new ChatCommandResult { Kind = ChatCommandResultKind.StockUiVisibility, Message = args },
                     "perf" => new ChatCommandResult { Kind = ChatCommandResultKind.PerformanceOverlay, Message = args },
                     "coords" => new ChatCommandResult { Kind = ChatCommandResultKind.PositionOverlay, Message = args },
+                    "campose" => new ChatCommandResult { Kind = ChatCommandResultKind.CameraPose, Message = args },
 
                     // Equipment appearance
                     "lockstyle" => new ChatCommandResult { Kind = ChatCommandResultKind.Lockstyle, Message = args },

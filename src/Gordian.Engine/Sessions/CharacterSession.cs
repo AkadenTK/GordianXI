@@ -379,6 +379,9 @@ namespace Gordian.Engine.Sessions
                 if (!string.IsNullOrEmpty(msg.LinkshellName)) Party.SetLinkshellEquipped(msg.Slot == LinkshellSlot.LS1 ? 1 : 2, true);
             };
             Locomotion.Chat = Chat;
+            // /campose (#766): the command sets the character's camera override; its reports print to the chat log too.
+            ActionService.CameraOverride = Locomotion.CameraOverride;
+            Locomotion.CameraOverride.Reported += line => Chat.Log.Add(Ui.ChatLogChannel.Notice, line);
             // Macros (#339, #362): the character's own books, run through the chat's submit so each line acts as typed.
             ActionService.Macros = Macros.Library;
             ActionService.Menus.Macros = Macros.Library;

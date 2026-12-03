@@ -206,6 +206,8 @@ namespace Gordian.App.Graphics
         private readonly List<(GpuWeatherSkySubmesh Mesh, ZoneSceneUniform Uniform, ResourceSet Texture)> _pendingLensFlares = new();
         private readonly Dictionary<ParticleAttachType, (Vector3 Eye, Vector3 Direction, bool Visible)> _lightSourceVisibility = new();
         private CommandList _commandList = null!;
+        /// <summary>Whether <c>_commandList</c> is recording: still true after a frame threw before ending it (<see cref="FrameRecording"/>).</summary>
+        private bool _recording;
         private GpuTextureCache _textureCache = null!;
         private EntityRenderer? _entityRenderer;
         public EntityRenderer? EntityRenderer => _entityRenderer;
@@ -1910,7 +1912,8 @@ namespace Gordian.App.Graphics
                 : Matrix4x4.Identity;
             sceneUniform.World = _sceneryTransform;
             ResolveShownInteriors();
-            UpdateZoneVisibility(camera.Position, environment, camera.FieldOfView, height);
+            // The lens the frame is drawn with: an event's or a /campose pose's own, not the orbit's (#766).
+            UpdateZoneVisibility(camera.Position, environment, camera.ViewFieldOfView, height);
 
             // 2. Select submesh list (loaded zone or fallback scene)
             // A cutscene stage zone draws only what it places (#459: stage zone 542, Lower Delkfutt's Tower event 37, places
@@ -1957,7 +1960,7 @@ namespace Gordian.App.Graphics
             // the frame is submitted: no buffer is updated inside the scene pass (#695). The point-light table, shared by
             // the windows, is the one update left in the command list, before the pass begins.
             _uploads.BeginFrame();
-            _commandList.Begin();
+            FrameRecording.Begin(_gd, _commandList, ref _recording);
             var renderTarget = scaled ? _scaler!.Begin(finalTarget, renderSize) : finalTarget;
             var sceneTarget = postProcess ? _postProcess!.BeginScene(renderTarget) : renderTarget;
 
@@ -2426,7 +2429,7 @@ namespace Gordian.App.Graphics
                 draws++;
             }
 
-            _commandList.End();
+            FrameRecording.End(_commandList, ref _recording);
 
             // 4. Upload the frame's slices, submit & present
             BeforeSubmit?.Invoke();
@@ -2973,7 +2976,7 @@ namespace Gordian.App.Graphics
                 Matrix4x4 facing = billboard switch
                 {
                     ParticleBillBoardType.XYZ => CreateBillboardBasis(camera.Right, camera.Up, camera.Forward),
-                    ParticleBillBoardType.XZ => CreateBillboardBasis(camera.Right, Vector3.UnitY, camera.Forward),
+                    ParticleBillBoardType.XZ => CreateBillboardBasis(camera.LevelRight, Vector3.UnitY, camera.Forward),
                     _ => Matrix4x4.Identity
                 };
                 // Movement billboards turn toward the particle's travel (horizontal travel only for MovementHorizontal),

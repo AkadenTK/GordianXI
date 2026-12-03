@@ -19,12 +19,13 @@ namespace Gordian.Engine.Graphics
         private float _pitch = 15.0f;                 // degrees (-80 to +80)
         private float _yaw = 0.0f;                     // degrees (0 to 360)
         private float _distance = 6.0f;                // yalms (1.5 to 25.0)
-        private float _fov = MathF.PI / 3.0f;          // 60 degrees in radians
+        private float _fov = DefaultFieldOfViewDegrees * DegreesToRadians;
         private float _nearClip = 0.1f;
         private float _farClip = 5000.0f;
         private float _aspectRatio = 16.0f / 9.0f;
 
         private Matrix4x4 _viewMatrix = Matrix4x4.Identity;
+        private Vector3 _viewUp = Vector3.UnitY; // the up the view matrix was built with (rolled, or north looking straight down)
         private Matrix4x4 _projectionMatrix = Matrix4x4.Identity;
         private Matrix4x4 _viewProjectionMatrix = Matrix4x4.Identity;
         private readonly BoundingFrustum _frustum = new();
@@ -132,12 +133,30 @@ namespace Gordian.Engine.Graphics
             get
             {
                 var dir = _target - _position;
-                return dir.LengthSquared() > 0.0001f ? Vector3.Normalize(dir) : -Vector3.UnitZ;
+                return dir.LengthSquared() >= MinViewDistance * MinViewDistance ? Vector3.Normalize(dir) : -Vector3.UnitZ;
             }
         }
 
-        public Vector3 Right => Vector3.Normalize(Vector3.Cross(Forward, Vector3.UnitY));
+        /// <summary>
+        /// The picture's right and up in display space: they follow the up the view was built with, so billboards and
+        /// particles turn with an event's or a <c>/campose</c> pose's roll and stay finite looking straight down (#766).
+        /// </summary>
+        public Vector3 Right => Vector3.Normalize(Vector3.Cross(Forward, _viewUp));
+
+        /// <inheritdoc cref="Right"/>
         public Vector3 Up => Vector3.Normalize(Vector3.Cross(Right, Forward));
+
+        /// <summary>
+        /// The picture's right without the roll, kept level (display space): for cards that keep world up and turn only
+        /// about it (XZ billboards), which a rolled <see cref="Right"/> would shear (#766).
+        /// </summary>
+        public Vector3 LevelRight => Vector3.Normalize(Vector3.Cross(Forward, LevelUp(Forward)));
+
+        /// <summary>
+        /// The shortest eye to look-at distance with a direction (yalms): <see cref="Forward"/> has none closer, a set view
+        /// that close is ignored and <c>/campose look</c> refuses it.
+        /// </summary>
+        public const float MinViewDistance = 0.01f;
 
         public ViewportCamera()
         {
@@ -399,27 +418,116 @@ namespace Gordian.Engine.Graphics
             _projectionMatrix = Matrix4x4.CreatePerspectiveFieldOfView(_fov, _aspectRatio, _nearClip, _farClip);
             _viewProjectionMatrix = Matrix4x4.Multiply(_viewMatrix, _projectionMatrix);
             _frustum.Update(_viewProjectionMatrix);
+            _viewUp = upVec;
+            ViewRoll = RollOf(_target - _position, upVec);
+            ViewFieldOfView = _fov;
         }
 
         /// <summary>
         /// Shows an event's cutscene camera (display space): eye, look-at point, vertical field of view (radians) and roll
-        /// around the view direction (radians). The camera's own field of view and orbit are left as they were, so the
-        /// player's view comes back unchanged when the event lets go.
+        /// around the view direction (radians; positive turns the camera's up about the view direction by the right-hand
+        /// rule, so the picture turns anticlockwise: the opposite sign to <see cref="ViewRoll"/>). The camera's own field
+        /// of view and orbit are left as they were, so the player's view comes back unchanged when the event lets go. A
+        /// look straight up or down has north at the top of the picture before the roll (<see cref="LevelUp"/>).
+        /// <see cref="SetPose"/> shows a <c>/campose</c> pose with it.
         /// </summary>
         public void SetEventView(Vector3 eye, Vector3 target, float fieldOfView, float roll, float aspectRatio)
         {
             var forward = target - eye;
-            if (forward.LengthSquared() < 1e-8f) return;
+            if (forward.LengthSquared() < MinViewDistance * MinViewDistance) return;
             _aspectRatio = Math.Max(0.1f, aspectRatio);
             _position = eye;
             _target = target;
-            var up = Vector3.UnitY;
-            if (roll != 0f && float.IsFinite(roll)) up = Vector3.Transform(up, Quaternion.CreateFromAxisAngle(Vector3.Normalize(forward), roll));
-            float fov = Math.Clamp(float.IsFinite(fieldOfView) ? fieldOfView : _fov, 0.1f, MathF.PI - 0.1f);
+            var up = LevelUp(forward);
+            if (!float.IsFinite(roll)) roll = 0f;
+            if (roll != 0f) up = Vector3.Transform(up, Quaternion.CreateFromAxisAngle(Vector3.Normalize(forward), roll));
+            float fov = Math.Clamp(float.IsFinite(fieldOfView) ? fieldOfView : _fov, MinViewFieldOfView, MathF.PI - 0.1f);
             _viewMatrix = Matrix4x4.CreateLookAt(_position, _target, up);
             _projectionMatrix = Matrix4x4.CreatePerspectiveFieldOfView(fov, _aspectRatio, _nearClip, _farClip);
             _viewProjectionMatrix = Matrix4x4.Multiply(_viewMatrix, _projectionMatrix);
             _frustum.Update(_viewProjectionMatrix);
+            _viewUp = up;
+            ViewRoll = -roll;
+            ViewFieldOfView = fov;
+        }
+
+        /// <summary>
+        /// Shows a <c>/campose</c> pose (#766): <paramref name="pose"/>'s eye and look-at point are server coordinates,
+        /// converted to display space as entities are (<see cref="ServerToDisplay"/>), with its roll (<see cref="ViewRoll"/>'s
+        /// sign) and vertical field of view in degrees. Like an event's camera it leaves the orbit and the camera's own field
+        /// of view as they were.
+        /// </summary>
+        public void SetPose(CameraPose pose, float aspectRatio)
+        {
+            ArgumentNullException.ThrowIfNull(pose);
+            SetEventView(ServerToDisplay(pose.Eye), ServerToDisplay(pose.LookAt), pose.FieldOfViewDegrees * DegreesToRadians,
+                -pose.RollDegrees * DegreesToRadians, aspectRatio);
+        }
+
+        /// <summary>The camera's own vertical field of view, in degrees (the viewport's lens).</summary>
+        public const float DefaultFieldOfViewDegrees = 60.0f;
+
+        /// <summary>
+        /// The smallest vertical field of view a set view takes (degrees): narrow enough for a camera far from what it
+        /// films (<c>/campose fov</c>, #766).
+        /// </summary>
+        public const float MinViewFieldOfViewDegrees = 1.0f;
+
+        /// <summary><see cref="MinViewFieldOfViewDegrees"/> in radians.</summary>
+        public const float MinViewFieldOfView = MinViewFieldOfViewDegrees * DegreesToRadians;
+
+        /// <summary>Degrees to radians.</summary>
+        public const float DegreesToRadians = MathF.PI / 180.0f;
+
+        /// <summary>Radians to degrees.</summary>
+        public const float RadiansToDegrees = 180.0f / MathF.PI;
+
+        /// <summary>
+        /// The roll about the line of sight (radians) the last view was drawn with: 0 for the orbit, first-person and free
+        /// cameras, an event's or a <c>/campose</c> pose's own roll. Positive turns the picture clockwise (the camera turns
+        /// anticlockwise as seen from behind it), the sign <c>/campose</c> takes, as the retail side's pose tool does, so the
+        /// same numbers give the same picture in both clients (#766).
+        /// </summary>
+        public float ViewRoll { get; private set; }
+
+        /// <summary>The vertical field of view (radians) the last view was drawn with: <see cref="FieldOfView"/>, or an event's or pose's own.</summary>
+        public float ViewFieldOfView { get; private set; }
+
+        /// <summary>
+        /// Display space (what the renderer draws in) from server coordinates (<c>!pos</c>, packet positions: x east, y
+        /// down, z north): the renderer negates x and y (#766; the same as the entities' <c>(-x, -y, z)</c>). The conversion
+        /// is its own inverse, so it also turns a display point back into server coordinates.
+        /// </summary>
+        public static Vector3 ServerToDisplay(Vector3 server) => new(-server.X, -server.Y, server.Z);
+
+        /// <summary>
+        /// The up direction (display space) of an unrolled view along <paramref name="forward"/>: world up, or north (+Z)
+        /// for a look straight up or down, which has no up of its own (#766: the top of the picture is north, as a pose
+        /// nudged a hair north of vertical would show looking down).
+        /// </summary>
+        public static Vector3 LevelUp(Vector3 forward)
+        {
+            float horizontal = MathF.Sqrt((forward.X * forward.X) + (forward.Z * forward.Z));
+            return horizontal <= VerticalLookTolerance * forward.Length() ? Vector3.UnitZ : Vector3.UnitY;
+        }
+
+        /// <summary>How close to vertical (horizontal part over length) a look counts as straight up or down.</summary>
+        private const float VerticalLookTolerance = 1e-6f;
+
+        /// <summary>
+        /// The roll (radians, as <see cref="ViewRoll"/>: positive turns the picture clockwise) of a view along
+        /// <paramref name="forward"/> drawn with <paramref name="up"/>: the angle about the line of sight from
+        /// <paramref name="up"/> back to <see cref="LevelUp"/>.
+        /// </summary>
+        public static float RollOf(Vector3 forward, Vector3 up)
+        {
+            if (forward.LengthSquared() < 1e-8f) return 0f;
+            var f = Vector3.Normalize(forward);
+            var level = LevelUp(f);
+            level -= Vector3.Dot(level, f) * f;
+            up -= Vector3.Dot(up, f) * f;
+            if (level.LengthSquared() < 1e-12f || up.LengthSquared() < 1e-12f) return 0f;
+            return MathF.Atan2(Vector3.Dot(Vector3.Cross(up, level), f), Vector3.Dot(level, up));
         }
 
         private float EaseFollowHeight(float height, float deltaSeconds)
@@ -440,6 +548,9 @@ namespace Gordian.Engine.Graphics
             _projectionMatrix = Matrix4x4.CreatePerspectiveFieldOfView(_fov, _aspectRatio, _nearClip, _farClip);
             _viewProjectionMatrix = Matrix4x4.Multiply(_viewMatrix, _projectionMatrix);
             _frustum.Update(_viewProjectionMatrix);
+            _viewUp = Vector3.UnitY;
+            ViewRoll = 0f;
+            ViewFieldOfView = _fov;
         }
 
         private static float NormalizeDegrees(float deg)
