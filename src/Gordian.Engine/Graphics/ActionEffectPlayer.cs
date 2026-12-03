@@ -59,6 +59,19 @@ namespace Gordian.Engine.Graphics
             Player = new SceneEffectPlayer(routines, effects, seed);
         }
 
+        /// <summary>
+        /// The player for an action's presentation (<paramref name="effect"/>: the tracker's or a scheduler's): it waits on the
+        /// actor's routines through the actor's model (<paramref name="findActor"/>), unless the action has several targets
+        /// (<see cref="ActionRequest.HasSeveralTargets"/>, #772) or the actor has no model.
+        /// </summary>
+        public static ActionEffectPlayer ForAction(ActionAsset asset, ActorEffectSet effects, in ActionEffectEvent effect,
+            Func<uint, WorldEntity?> findActor, int seed = 0)
+        {
+            ArgumentNullException.ThrowIfNull(findActor);
+            return new ActionEffectPlayer(asset, effects, effect.ActorId, effect.TargetId, seed, findActor(effect.ActorId)?.Animation.Model,
+                effect.Request?.HasSeveralTargets == true);
+        }
+
         /// <summary>The presentation this player was made for, or null for a shared effects player.</summary>
         public ActionAsset? Asset { get; }
 

@@ -84,6 +84,27 @@ namespace Gordian.Engine.Tests.Graphics
             Assert.Equal(new[] { ("shwh", 1), ("mark", 4) }, Asked(_ => 0));
         }
 
+        /// <summary>Op 0x57 runs the actor's routine without waiting: what follows it starts on the routine's own clock.</summary>
+        [Fact]
+        public void ActorLinkThatDoesNotWait_HoldsNothing()
+        {
+            var main = EffectRoutineBuilder.BuildPayload(200, new List<byte[]>
+            {
+                EffectRoutineBuilder.Command(0x57, 4, 0, "shwh"),
+                EffectRoutineBuilder.Command(0x3C, 0, 0, "mark"),
+            });
+            var resource = EventSceneResource.Parse(ZoneWaterGeneratorTests.BuildChunk(DatSectionType.EffectRoutine, main, "main"));
+            var none = new ActorEffectSet(Array.Empty<WeatherSkyLayer>(), Array.Empty<WeatherRoutineVariant>(), new Dictionary<string, DecodedTexture>());
+            var asked = new List<(string, int)>();
+            int frame = 0;
+            var player = new SceneEffectPlayer(resource, none) { ActorRoutineFrames = name => { asked.Add((name, frame)); return 61; } };
+
+            Assert.True(player.Start(0, "main"));
+            for (frame = 1; frame <= 10; frame++) player.Advance(1f);
+
+            Assert.Equal(new[] { ("mark", 4) }, asked);
+        }
+
         [Fact]
         public void Blink_BlackCardHoldsUntilOpenReplacesIt_ThenKillClearsTheScreen()
         {

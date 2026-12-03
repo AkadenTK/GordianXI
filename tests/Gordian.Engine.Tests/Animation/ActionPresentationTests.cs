@@ -6,7 +6,6 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Numerics;
-using System.Text;
 using Gordian.Core.Animation;
 using Gordian.Engine.Animation;
 using Gordian.Engine.Graphics;
@@ -101,7 +100,6 @@ namespace Gordian.Engine.Tests.Animation
 
         // --- A synthetic job ability DAT -----------------------------------------------------------------------------
 
-        /// <summary>A DAT section: a 16-byte header (id, type | 16-byte units &lt;&lt; 7) and the padded payload.</summary>
         /// <summary>
         /// A job ability DAT as retail lays it out (Sneak Attack, file 4429): <c>main</c> plays the actor's own
         /// <c>cm0?</c> and <c>cm1?</c>, starts <c>hit0</c> and shows the result through <c>mdam</c> at tick 90.
@@ -818,6 +816,28 @@ namespace Gordian.Engine.Tests.Animation
             Assert.Equal(61, new ActionEffectPlayer(spell, none, 1, 2, actor: caster).Player.ActorRoutineFrames!("shwh"));
             Assert.Null(new ActionEffectPlayer(spell, none, 1, 2, actor: caster, severalTargets: true).Player.ActorRoutineFrames);
             Assert.Null(new ActionEffectPlayer(spell, none, 1, 2).Player.ActorRoutineFrames);
+        }
+
+        /// <summary>
+        /// #772, synthetic: the player for an action's effect finds the actor's model and waits on its release for one target,
+        /// not for two, and not when the actor is not found.
+        /// </summary>
+        [Fact]
+        public void EffectPlayerForAction_WaitsForOneTargetWithTheActorsModel()
+        {
+            byte[] dat = PresentationDatBuilder.Dat(PresentationDatBuilder.SpellMain());
+            var spell = new ActionMotionLibrary(id => id == 2801 ? dat : null).Resolve(ActionCategory.MagicFinish, 1, CharacterRace.Unknown)!;
+            var none = new ActorEffectSet(Array.Empty<WeatherSkyLayer>(), Array.Empty<WeatherRoutineVariant>(), new Dictionary<string, DecodedTexture>());
+            var caster = new WorldEntity(1, 1, EntityType.Player);
+            caster.Animation.Advance(0f, AnimationCategory.Idle, 0, PresentationDatBuilder.Caster());
+            Func<uint, WorldEntity?> find = id => id == 1 ? caster : null;
+            var hit = new ActionHit(2, default);
+            ActionEffectEvent Effect(uint actor, int targets) => new(ActionEffectEventKind.Presentation, actor, 2,
+                Request: new ActionRequest { Asset = spell, Hits = Enumerable.Repeat(hit, targets).ToArray() });
+
+            Assert.Equal(61, ActionEffectPlayer.ForAction(spell, none, Effect(1, 1), find).Player.ActorRoutineFrames!("shwh"));
+            Assert.Null(ActionEffectPlayer.ForAction(spell, none, Effect(1, 2), find).Player.ActorRoutineFrames);
+            Assert.Null(ActionEffectPlayer.ForAction(spell, none, Effect(9, 1), find).Player.ActorRoutineFrames);
         }
 
         /// <summary>
