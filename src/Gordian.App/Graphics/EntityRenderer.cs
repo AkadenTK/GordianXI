@@ -501,6 +501,7 @@ namespace Gordian.App.Graphics
         {
             _entityEnvironments.Clear();
             _actorAnchors.Clear();
+            _rideCullBoxes.Clear();
             _shadowLights.Clear();
             _shadowGrounds.Clear();
         }
@@ -600,6 +601,7 @@ namespace Gordian.App.Graphics
                     _actorAnchors.Remove(entity.ServerId);
                     _actorAnchors.Remove(MountModels.ActorKey(entity.ServerId));
                     _faces.Remove(entity.ServerId);
+                    _rideCullBoxes.Remove(entity.ServerId);
                     continue;
                 }
 
@@ -677,8 +679,6 @@ namespace Gordian.App.Graphics
                     : (entity.ServerId == localPlayerServerId && localPlayerDisplayPos.HasValue)
                     ? localPlayerDisplayPos.Value
                     : new Vector3(-shownPosition.X, -EntityGrounding.GetDisplayHeight(entity, shownPosition, collision, platforms), shownPosition.Z);
-                Vector3 minBox = pos + new Vector3(-1.0f, -0.2f, -1.0f);
-                Vector3 maxBox = pos + new Vector3(1.0f, 2.2f, 1.0f);
 
                 // Heading angle is the wire convention: 0=East(+X), 64=South(-Z), 128=West(-X), 192=North(+Z).
                 // In display space (pos = (-x, -y, z)), entity model at rest faces (+1, 0, 0),
@@ -738,7 +738,11 @@ namespace Gordian.App.Graphics
 
                 // An event's actors are never culled by their placement: a held event motion can carry the body far from it
                 // (#459: Lower Delkfutt's Tower event 37's Bahamut ends hou0 22 yalms ahead of his placement, where camera d002
-                // looks, with the placement itself behind the camera). A scene has few actors.
+                // looks, with the placement itself behind the camera). A scene has few actors. Anyone else is culled against its
+                // model's own box (#752), with its mount or chair while it rides or sits.
+                ModelBox? cullBox = _rideCullBoxes.TryGetValue(entity.ServerId, out var rideBox) ? rideBox
+                    : entityModel != null ? CullBox(entityModel) : null;
+                var (minBox, maxBox) = WorldCullBox(cullBox, _actorAnchors[entity.ServerId].ModelToWorld, pos);
                 if (eventPose == null && !frustum.IntersectsBox(minBox, maxBox))
                 {
                     culled++;
@@ -826,6 +830,8 @@ namespace Gordian.App.Graphics
                 var seatShift = ride is { } seated && !isFallback ? seated.RiderShift : Matrix4x4.Identity;
                 if (ride != null) _actorAnchors[entity.ServerId] = _actorAnchors[entity.ServerId] with { ModelToWorld = seatShift * EntityRotMatrix * sizeScale * headingRot * Matrix4x4.CreateTranslation(pos) };
                 else _actorAnchors.Remove(MountModels.ActorKey(entity.ServerId));
+                if (ride is { } culledRide && !isFallback && entityModel != null) _rideCullBoxes[entity.ServerId] = RideCullBox(entityModel, culledRide, drawScale);
+                else _rideCullBoxes.Remove(entity.ServerId);
                 var worldMatrix = seatShift * rotMatrix * (isFallback ? Matrix4x4.Identity : sizeScale) * headingRot * Matrix4x4.CreateTranslation(pos);
 
                 var uniform = new ZoneSceneUniform
@@ -917,7 +923,9 @@ namespace Gordian.App.Graphics
                     hiddenWeapons = entity.Animation.HiddenWeaponSlots;
                 }
 
-                float overheadHeight = isSkinned ? CursorHeight(entityModel!) * drawScale : maxBox.Y - pos.Y;
+                // A model without a skeleton (a fallback proxy) keeps the overhead point it had before #752: the top of the
+                // minimum cull box.
+                float overheadHeight = isSkinned ? CursorHeight(entityModel!) * drawScale : MinimumCullBoxMax.Y;
                 // A rider's name plate (#87, round 2 H12): its own overhead point over the mount's seat, about a yalm over the
                 // seated head as in retail (image-9.png), not over the head itself.
                 if (ride is { } plated && isSkinned) overheadHeight += plated.PlateLift * drawScale;
