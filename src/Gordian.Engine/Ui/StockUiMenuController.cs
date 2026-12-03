@@ -2671,7 +2671,8 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public bool OnMouseMove(float x, float y)
         {
-            if (CursorHasInput) return false;
+            // Held menus still follow the pointer (retail on local LSB, 2026-12-03, #770); set-aside ones are not drawn.
+            if (_suspended) return false;
             (StockUiSettingKey Key, int Value)? edit = null;
             bool changed = false, over;
             lock (_sync)

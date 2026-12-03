@@ -799,11 +799,11 @@ namespace Gordian.Engine.Tests.Actions
         }
 
         /// <summary>
-        /// #770: the engagement ends while the cursor is up over the engaged menu opened on yourself (the menu stays, it is
-        /// about you); Confirm then engages the pick afresh (PROVISIONAL, not captured).
+        /// #770: the engagement ends while the cursor is up over the engaged menu opened on yourself (that menu stays, it is
+        /// about you); the cursor, which is the engaged menu's, closes and nothing is sent (PROVISIONAL, not captured).
         /// </summary>
         [Fact]
-        public async Task SwitchTarget_EngagementEndsUnderTheMenuOnYourself_ConfirmSendsAnAttack()
+        public async Task SwitchTarget_EngagementEndsUnderTheMenuOnYourself_ClosesTheCursor()
         {
             await OpenSwitchTargetAsync();
             _service.CancelSubTarget();
@@ -811,13 +811,34 @@ namespace Gordian.Engine.Tests.Actions
             Assert.True(_service.OpenTargetCommandMenu());
             _service.Menus.Activate();
             for (int i = 0; i < 100 && _service.SubTargeting == null; i++) await Task.Delay(10, TestContext.Current.CancellationToken);
-            Assert.True(_service.MoveSubTarget(RabbitId));
+            Assert.NotNull(_service.SubTargeting);
+            int before = SentCount;
 
             _localPlayer.UpdateFromCharStatus(new S2C_0x037_CharStatus(new byte[0x60])); // status idle: the engagement ends
-            Assert.NotNull(_service.SubTargeting);
-            await _service.ConfirmSubTargetAsync();
 
-            Assert.Equal((RabbitId, RabbitIndex, CliActionId.Attack), (LastAction().Target, LastAction().Index, LastAction().Action));
+            Assert.Null(_service.SubTargeting);
+            Assert.False(_service.Menus.InputHeld);
+            Assert.Equal(before, SentCount);
+        }
+
+        /// <summary>
+        /// #770: the server moves the fight to another monster while the cursor is up (an unasked-for S2C 0x058, #439); the
+        /// cursor closes with the old menu, nothing is sent, and the engaged menu opens on the new target.
+        /// </summary>
+        [Fact]
+        public async Task SwitchTarget_TheServerMovesTheFight_ClosesTheCursor_AndTheMenuOpensOnTheNewTarget()
+        {
+            await OpenSwitchTargetAsync();
+            int before = SentCount;
+
+            _combat.ApplyAssistTarget(RabbitId);
+
+            Assert.Null(_service.SubTargeting);
+            Assert.False(_service.Menus.InputHeld);
+            Assert.Equal(before, SentCount);
+            Assert.Equal(RabbitId, _combat.TargetServerId);
+            var menu = Assert.Single(_service.Menus.OpenMenus);
+            Assert.Equal((true, RabbitId), (menu.IsCommandMenu, menu.Target!.Value.TargetServerId));
         }
 
         /// <summary>

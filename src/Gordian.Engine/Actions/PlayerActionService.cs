@@ -459,10 +459,17 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// Engaging locks on when the player enabled <see cref="StockUiSettingKey.AutoLockOnEngage"/> (#137). PROVISIONAL:
         /// retail has no confirmed auto-lock option; the turn toward the target is gradual (never on the engage frame).
+        /// The engagement ending closes a Switch Target cursor, which is the engaged menu's (#770: the engaged monster died
+        /// with the menu opened on yourself, which stays up; PROVISIONAL, not captured).
         /// </summary>
         private void OnEngagementChanged()
         {
             var combat = Combat;
+            if (combat is not { IsEngaged: true } && _subTarget is { Menus: SubTargetMenus.Stay } held)
+            {
+                GordianLog.Info(LogCategories.Action, $"The engagement ended: closing the {held.Name} cursor.");
+                CancelSubTarget();
+            }
             if (combat is not { IsEngaged: true } || !_uiSettings.IsOn(StockUiSettingKey.AutoLockOnEngage)) return;
             if (CurrentTarget == null && _world.TryGetByServerId(combat.TargetServerId, out var fought) && fought != null) SetTarget(fought);
             if (CurrentTarget != null) SetLockOn(true);
@@ -672,7 +679,11 @@ namespace Gordian.Engine.Actions
                 if (Menus.CommandMenuTarget is { } open && open.TargetServerId != target?.ServerId)
                 {
                     Menus.CloseCommandMenu();
-                    if (_subTarget is { Menus: SubTargetMenus.Stay }) CancelSubTarget();
+                    if (_subTarget is { Menus: SubTargetMenus.Stay } held)
+                    {
+                        GordianLog.Info(LogCategories.Action, $"The target changed to 0x{target?.ServerId ?? 0:X8}: closing the {held.Name} cursor with the command menu.");
+                        CancelSubTarget();
+                    }
                 }
                 CurrentTarget = target;
                 _localPlayer.MainTargetIndex = target?.TargetIndex ?? 0; // C2S 0x015 facetarget (#723)
@@ -916,13 +927,12 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// Confirm on the Switch Target cursor: change-target on the picked monster (<see cref="ChangeTargetAsync"/>), the one
         /// already fought included (retail sent it for that too; LandSandBoat answered no 0x058), and the command menu stays up
-        /// with its cursor on Switch Target, now about the new target (retail). The cursor closes with the menu when the
-        /// target changes (the engaged monster died: <see cref="SetTarget"/>); an engagement that ended with the menu still up
-        /// (it was opened on yourself) makes it a fresh Attack. PROVISIONAL: both, not captured.
+        /// with its cursor on Switch Target, now about the new target (retail). The cursor closes, without a packet, when the
+        /// target changes under it (<see cref="SetTarget"/>: the server moved the fight) or the engagement ends
+        /// (<see cref="OnEngagementChanged"/>: the engaged monster died). PROVISIONAL: both, not captured.
         /// </summary>
         private async Task<PlayerActionResult> SwitchEngagedTargetAsync(WorldEntity target)
         {
-            if (Combat is not { IsEngaged: true }) return await AttackAsync(target.ServerId, target.TargetIndex).ConfigureAwait(false);
             var result = await ChangeTargetAsync(target).ConfigureAwait(false);
             // Moving the target closed the menu about the old one: it opens again on the new one, its cursor on the top row
             // (Switch Target), so it reads as retail's menu staying up.

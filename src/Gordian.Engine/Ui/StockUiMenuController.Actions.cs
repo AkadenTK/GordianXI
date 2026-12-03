@@ -81,8 +81,10 @@ namespace Gordian.Engine.Ui
         private volatile bool _inputHeld;
 
         /// <summary>
-        /// The open menus stay on screen but take no keys, buttons or mouse input: the sub-target cursor drawn over them has
-        /// it (the engaged command menu's Switch Target, #770; retail on local LSB, 2026-12-03).
+        /// The open menus stay on screen but take no keys, buttons, clicks or wheel: the sub-target cursor drawn over them has
+        /// them, and a click on a row confirms the cursor (the engaged command menu's Switch Target, #770). The pointer still
+        /// moves their highlight, and the help bar with it (retail on local LSB, 2026-12-03: hovering Disengage showed
+        /// "Cancel auto-attack.", and the click then sent change-target, not Disengage).
         /// </summary>
         public bool InputHeld
         {
@@ -91,8 +93,9 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// The sub-target cursor has the keys, buttons and mouse: the menus are set aside (<see cref="Suspended"/>) or held on
-        /// screen (<see cref="InputHeld"/>). Mouse input to set-aside menus is refused too: their last placements are stale.
+        /// The sub-target cursor has the keys, buttons, clicks and wheel: the menus are set aside (<see cref="Suspended"/>) or
+        /// held on screen (<see cref="InputHeld"/>). Mouse input to set-aside menus is refused too: their last placements are
+        /// stale.
         /// </summary>
         private bool CursorHasInput => _suspended || _inputHeld;
 
