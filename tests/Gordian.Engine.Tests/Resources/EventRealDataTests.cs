@@ -139,6 +139,26 @@ namespace Gordian.Engine.Tests.Resources
             Assert.Equal("You will be able to use the Assist Channel until 10/9/2026 at 20:00 (JST).", Line(channel, 6380, 781790400));
         }
 
+        /// <summary>
+        /// YOU_LEARNED_TRUST (Southern San d'Oria 6502, "You learned Trust: {11 01}!"), with the numbers LandSandBoat's
+        /// Gondebaud sends after a Valaineral cipher (0, 910), reads as retail prints it on local LSB (2026-12-03, #757).
+        /// </summary>
+        [Fact]
+        public void YouLearnedTrust_NamesTheTrustFromTheSpellTable()
+        {
+            var rm = Open();
+            if (rm == null) return;
+            var catalog = Gordian.Engine.Actions.ActionCatalog.Load(rm);
+            Assert.NotNull(catalog);
+            var table = ZoneDialogTable.Parse(rm.LoadDatBytesByFileId(ZoneDialogTable.GetFileId(SouthernSandoria))!)!;
+            var context = new Gordian.Engine.Events.SimpleMessageContext(new[] { 0, 910 })
+            {
+                ActionNames = (code, id) => code == Gordian.Engine.Events.EventDialogController.EventSpellNameCode ? catalog!.SpellName(id) : null,
+            };
+            var lines = Gordian.Engine.Events.EventMessageFormatter.FormatLines(table.GetMessage(6502)!, context);
+            Assert.Equal("You learned Trust: Valaineral!", Assert.Single(lines));
+        }
+
         [Fact]
         public void ZoneNames_ComeFromTheZoneNameTable()
         {

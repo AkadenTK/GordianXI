@@ -1191,6 +1191,19 @@ namespace Gordian.Engine.Events
 
         private static string? ResolveName(byte kind, int id) => NameResolver?.Invoke(kind, id);
 
+        /// <summary>The code of a spell's name from a number parameter in the zone dialog tables (xi-tools EVENT_SPELL_NAME).</summary>
+        public const byte EventSpellNameCode = 0x11;
+
+        /// <summary>
+        /// Names the action-name codes of the zone dialog lines: <see cref="EventSpellNameCode"/> n, the spell whose id is
+        /// number n, from the client's spell name table (<see cref="Gordian.Engine.Actions.ActionCatalog.SpellName"/>).
+        /// LandSandBoat's trust NPCs send the trust's spell id as number 1 of YOU_LEARNED_TRUST, "You learned Trust:
+        /// {11 01}!", which retail prints as "You learned Trust: Valaineral!" (#757; retail on local LSB, 2026-12-03).
+        /// Null for other codes, or when the name is not known.
+        /// </summary>
+        internal static string? DialogActionName(byte code, int id) =>
+            code == EventSpellNameCode ? Gordian.Engine.Actions.ActionCatalog.Provider?.Invoke()?.SpellName(id) : null;
+
         /// <summary>Prints the lines of a message; the first carries the speaker's name when there is one.</summary>
         /// <summary>
         /// How many lines each log window had received (<see cref="StockUiChatLog.AddedCount"/>) before the event line now waiting
@@ -1231,6 +1244,7 @@ namespace Gordian.Engine.Events
             var context = new SimpleMessageContext(message.Numbers, _playerName(), speaker, ResolveName, PartyMemberName, EntityNameById)
             {
                 Strings = message.Strings,
+                ActionNames = DialogActionName,
             };
             var lines = EventMessageFormatter.FormatLines(decoded, context);
             PrintLines(lines, speaker, message.HideName ? ChatLogChannel.Message : ChatLogChannel.Dialog);
@@ -2269,6 +2283,8 @@ namespace Gordian.Engine.Events
                 _strings != null && index >= 0 && index < _strings.Length && !string.IsNullOrEmpty(_strings[index]) ? _strings[index] : null;
 
             public string? ResolveName(byte kind, int id) => EventDialogController.ResolveName(kind, id);
+
+            public string? ResolveActionName(byte code, int id) => DialogActionName(code, id);
         }
     }
 }

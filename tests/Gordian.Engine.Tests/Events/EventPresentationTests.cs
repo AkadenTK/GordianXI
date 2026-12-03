@@ -277,6 +277,43 @@ namespace Gordian.Engine.Tests.Events
             Assert.False(c[6].IsEffect);
         }
 
+        /// <summary>A 0x3D sound pointer section's payload: the magic, then the sound id.</summary>
+        private static byte[] SoundPointer(int soundId)
+        {
+            var payload = new byte[16];
+            System.Text.Encoding.ASCII.GetBytes("SeSep").CopyTo(payload, 0);
+            BinaryPrimitives.WriteInt32LittleEndian(payload.AsSpan(8), soundId);
+            return payload;
+        }
+
+        /// <summary>
+        /// The event's end drops the sounds still to come, but hands out a sound command already due (#757: 30905
+        /// <c>qstc</c>, the quest-complete jingle, starts on the cipher event's last tick).
+        /// </summary>
+        [Fact]
+        public void Reset_KeepsADueSoundCommand_AndDropsLaterOnes()
+        {
+            var dat = SceneDat(
+                (0x3D, "0008", SoundPointer(8)),
+                (0x3D, "0009", SoundPointer(9)),
+                (0x07, "qstc", RoutinePayload(0, Command(0x60, 8, 0, 0, Name("0008", 24)))),
+                (0x07, "late", RoutinePayload(60,
+                    Command(0x72, 3, 30, 0, new byte[] { 0, 0, 0, 0x80 }), // a delay applies to the commands after it
+                    Command(0x60, 8, 0, 0, Name("0009", 24)))));
+            var resource = EventSceneResource.Parse(dat);
+            double now = 0;
+            var presentation = new EventPresentation { Clock = () => now };
+            presentation.Play(1, resource, resource.Routines["late"], Vector3.Zero, 1, 1, 1, 0f);
+            presentation.Play(2, resource, resource.Routines["qstc"], Vector3.Zero, 1, 1, 1, 0f);
+            int resets = presentation.SoundResets;
+            presentation.Reset();
+            Assert.Equal(resets + 1, presentation.SoundResets);
+            now = 10;
+            var sounds = new List<EventPresentation.SceneSound>();
+            presentation.TakeDueSounds(sounds);
+            Assert.Equal(8, Assert.Single(sounds).SoundId); // 0009 was half a second away
+        }
+
         [Fact]
         public void WhiteFade_AddsWhiteOverTheScene_AndFadesBack()
         {

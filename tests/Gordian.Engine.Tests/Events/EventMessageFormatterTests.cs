@@ -210,6 +210,25 @@ namespace Gordian.Engine.Tests.Events
             public string? GetEntityNameById(uint serverId) => $"Entity{serverId:X8}";
         }
 
+        /// <summary>
+        /// "You learned Trust: {11 01}!" (#757): 0x11 n names the spell whose id is number n (xi-tools EVENT_SPELL_NAME), as
+        /// the other action-name codes do. Without a name it prints nothing, as retail's dropped code did here before.
+        /// </summary>
+        [Fact]
+        public void EventSpellName_NamesTheSpellFromItsNumber()
+        {
+            // Southern San d'Oria message 6502, as the retail table writes it.
+            var raw = Ascii("You learned Trust: ").Concat(new byte[] { 0x11, 0x01 }).Concat(Ascii("!")).Concat(new byte[] { 0x00, 0x07 }).ToArray();
+            var message = EventMessageDecoder.Decode(raw);
+            Assert.Contains(message.Segments, s => s.Kind == EventMessageSegmentKind.ActionName && s.Code == 0x11 && s.Argument == 1);
+            var context = new SimpleMessageContext(new[] { 0, 910 })
+            {
+                ActionNames = (code, id) => code == EventDialogController.EventSpellNameCode && id == 910 ? "Valaineral" : null,
+            };
+            Assert.Equal("You learned Trust: Valaineral!", Assert.Single(EventMessageFormatter.FormatLines(message, context)));
+            Assert.Equal("You learned Trust: !", Assert.Single(EventMessageFormatter.FormatLines(message, new SimpleMessageContext(new[] { 0, 910 }))));
+        }
+
         [Fact]
         public void FormatLines_DropsTheEmptyLineAfterAFinalBreak()
         {
