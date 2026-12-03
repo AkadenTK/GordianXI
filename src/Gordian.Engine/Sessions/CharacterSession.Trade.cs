@@ -1,5 +1,6 @@
 // src/Gordian.Engine/Sessions/CharacterSession.Trade.cs
 using System;
+using System.Threading.Tasks;
 using Gordian.Core.World;
 using Gordian.Engine.Actions;
 using Gordian.Engine.Ui;
@@ -37,10 +38,10 @@ namespace Gordian.Engine.Sessions
             {
                 WorldEntity? start = startServerId != 0 && World.TryGetByServerId(startServerId, out var entity) ? entity : null;
                 string help = menus.MenuHelpText?.Invoke(StockUiTrade.HelpSelectTarget) is { Length: > 0 } text ? text : StockUiTrade.SelectTargetHelp;
-                var result = ActionService.BeginSubTarget(StockUiTrade.Title, ActionTargetFlags.Player | ActionTargetFlags.Npc, async picked =>
+                var result = ActionService.BeginSubTarget(StockUiTrade.Title, ActionTargetFlags.Player | ActionTargetFlags.Npc, picked =>
                 {
-                    await onConfirm(picked.ServerId).ConfigureAwait(false);
-                    return PlayerActionResult.Ok(string.Empty);
+                    onConfirm(picked.ServerId);
+                    return Task.FromResult(PlayerActionResult.Ok(string.Empty));
                 }, start, resumeMenus: true, startOnPreferred: start != null, help: help);
                 return result.Success;
             };

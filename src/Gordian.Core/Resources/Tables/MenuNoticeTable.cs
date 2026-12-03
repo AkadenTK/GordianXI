@@ -1,6 +1,7 @@
 // src/Gordian.Core/Resources/Tables/MenuNoticeTable.cs
 using System;
 using System.IO;
+using Gordian.Core.Diagnostics;
 
 namespace Gordian.Core.Resources.Tables
 {
@@ -17,12 +18,25 @@ namespace Gordian.Core.Resources.Tables
         /// <summary>"You offer to trade with %s."</summary>
         public const int OfferToTrade = 20;
 
-        /// <summary>Reads the table through <paramref name="loadDat"/> (a game-relative path to bytes); null when it is missing or not an <c>XISTRING</c> table.</summary>
+        /// <summary>
+        /// Reads the table through <paramref name="loadDat"/> (a game-relative path to bytes); null when it is missing,
+        /// unreadable or not an <c>XISTRING</c> table, logged once here: the menus then print their typed fallbacks.
+        /// </summary>
         public static XiStringTable? Load(Func<string, byte[]?> loadDat)
         {
             ArgumentNullException.ThrowIfNull(loadDat);
-            try { return loadDat(TablePath) is { } bytes ? XiStringTable.Parse(bytes) : null; }
-            catch { return null; }
+            XiStringTable? table = null;
+            try
+            {
+                if (loadDat(TablePath) is { } bytes) table = XiStringTable.Parse(bytes);
+            }
+            catch (Exception ex)
+            {
+                GordianLog.Warn(LogCategories.Res, $"Menu notices ({TablePath}) could not be read: {ex.Message}");
+                return null;
+            }
+            if (table == null) GordianLog.Warn(LogCategories.Res, $"Menu notices ({TablePath}) not found or not an XISTRING table; the menus use their own texts.");
+            return table;
         }
     }
 }

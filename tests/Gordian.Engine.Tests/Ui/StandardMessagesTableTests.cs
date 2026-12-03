@@ -21,8 +21,6 @@ namespace Gordian.Engine.Tests.Ui
     [Collection(StandardMessagesTableCollection.Name)]
     public sealed class StandardMessagesTableTests
     {
-        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
-
         [Fact]
         public void StyleLockMessages_PrintFromTheSystemMessageTable()
         {
@@ -37,10 +35,13 @@ namespace Gordian.Engine.Tests.Ui
             {
                 StandardMessages.TableText = previous;
             }
+        }
 
+        [Fact]
+        public void StyleLockMessages_AreInTheRetailSystemMessageTable()
+        {
             // The retail table (ROM/27/76, file 7031) holds MsgStd 267-270 (round 1 printed them as "Msg#267" / "Msg#268").
-            string path = Path.Combine(GameDirectory, "ROM", "27", "76.DAT");
-            if (!File.Exists(path)) return;
+            string path = Path.Combine(RetailData.SkipIfMissing(), "ROM", "27", "76.DAT");
             var tables = new Gordian.Core.Resources.Tables.ClientMessageTables(id => id == Gordian.Core.Resources.Tables.ClientMessageTables.SystemMessagesFileId ? File.ReadAllBytes(path) : null);
             Assert.Equal("Style lock mode enabled.", tables.SystemMessages!.GetPlainText(267).Trim());
             Assert.Equal("Style lock mode disabled.", tables.SystemMessages!.GetPlainText(268).Trim());

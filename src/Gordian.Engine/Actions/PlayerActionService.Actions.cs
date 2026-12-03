@@ -477,7 +477,7 @@ namespace Gordian.Engine.Actions
 
         /// <summary>
         /// Starts the sub-target cursor for a typed action (<c>&lt;st&gt;</c>, or no target given): see
-        /// <see cref="BeginSubTarget(string, ActionTargetFlags, Func{WorldEntity, Task{PlayerActionResult}}, WorldEntity?, bool)"/>.
+        /// <see cref="BeginSubTarget(string, ActionTargetFlags, Func{WorldEntity, Task{PlayerActionResult}}, WorldEntity?, bool, bool, string?)"/>.
         /// </summary>
         public PlayerActionResult BeginSubTarget(ActionKind kind, ushort id, string name, ActionTargetFlags allowed) =>
             StartSubTarget(name, allowed, entity => UseActionAsync(kind, id, entity), null, false, kind, id, default, 0);

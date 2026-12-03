@@ -117,7 +117,7 @@ namespace Gordian.Engine.Tests.Ui
             };
 
             /// <summary>The sub-target cursors Trade started (#756): where each started (0 = the cursor's pick) and its Confirm.</summary>
-            public readonly List<(uint Start, Func<uint, Task> Confirm)> Picks = new();
+            public readonly List<(uint Start, Action<uint> Confirm)> Picks = new();
 
             /// <summary>Whether the cursor can start (false: no one around it could land on).</summary>
             public bool CursorStarts = true;
@@ -265,7 +265,7 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public async Task Trade_FromYourOwnCommandMenu_StartsTheCursorOnYou_AndConfirmTradesWithThePick()
+        public void Trade_FromYourOwnCommandMenu_StartsTheCursorOnYou_AndConfirmTradesWithThePick()
         {
             // The issue's way (#756): target yourself, Confirm, Trade, then pick the partner with the cursor.
             var h = new Harness();
@@ -275,12 +275,12 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Empty(h.Errors);
 
             // Confirm on yourself: refused, as retail does, and nothing goes out.
-            await pick.Confirm(SelfId);
+            pick.Confirm(SelfId);
             Assert.Equal("You cannot trade with that target.", h.Errors.Last());
             Assert.Empty(h.Sent);
 
             // Confirm on a player: the request goes out, the client prints the offer, and the menu stays.
-            await pick.Confirm(PartnerId);
+            pick.Confirm(PartnerId);
             Assert.Equal(new[] { "0x032 01020304 405" }, h.Sent);
             Assert.Equal("You offer to trade with Cybin.", h.Notices.Last());
             Assert.Same(menu, h.Menus.Top);
@@ -293,7 +293,7 @@ namespace Gordian.Engine.Tests.Ui
             // brings the command menu back.
             var h = new Harness();
             var menu = h.CommandMenuTrade(StockUiTargetKind.Self, SelfId);
-            await h.Picks.Single().Confirm(NpcId);
+            h.Picks.Single().Confirm(NpcId);
             var window = h.Menus.Top!;
             Assert.Equal(StockUiTrade.NpcMenu, window.Name);
             Assert.Equal("Rycharde", window.TradePartner.Name);
@@ -306,14 +306,14 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public async Task Trade_FromTheMainMenuWithYourselfTargeted_StartsOnYou_AndAnNpcOpensOverTheMainMenu()
+        public void Trade_FromTheMainMenuWithYourselfTargeted_StartsOnYou_AndAnNpcOpensOverTheMainMenu()
         {
             var h = new Harness();
             h.MainMenuTrade(h.Known[SelfId]);
             var pick = Assert.Single(h.Picks);
             Assert.Equal(SelfId, pick.Start);
             var main = h.Menus.Top!;
-            await pick.Confirm(NpcId);
+            pick.Confirm(NpcId);
             Assert.Equal(StockUiTrade.NpcMenu, h.Menus.Top!.Name);
             Assert.Same(main, h.Menus.Top!.Parent);
         }
@@ -377,6 +377,33 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
+        public void Trade_WithTheirRequestWaitingAndYoursPending_AcceptsTheirs()
+        {
+            // A 0x033 Cancel first would decline the waiting request, so Trade accepts it as when nothing of ours is pending.
+            var h = new Harness();
+            h.MainMenuTrade(h.Known[0x0103_0000]);
+            h.Inventory.ReceiveTradeRequest(PartnerId, PartnerIndex);
+            h.MainMenuTrade(null);
+            Assert.Equal(new[] { "0x032 01030000 406", "0x033 Start 0" }, h.Sent);
+        }
+
+        [Fact]
+        public void ARequestThatFailedToSend_IsNotPending()
+        {
+            var h = new Harness();
+            h.Menus.TradeRequest = (_, _) => throw new InvalidOperationException("offline");
+            h.MainMenuTrade(h.Known[PartnerId]);
+            Assert.Equal("Trade failed: offline", h.Notices.Last());
+            h.Menus.TradeRequest = (id, index) =>
+            {
+                lock (h.Sent) h.Sent.Add($"0x032 {id:X8} {index:X}");
+                return Task.CompletedTask;
+            };
+            h.MainMenuTrade(h.Known[PartnerId]);
+            Assert.Equal(new[] { "0x032 01020304 405" }, h.Sent); // asked, not a 0x033 Cancel for a request never sent
+        }
+
+        [Fact]
         public void TheServerAnsweringYourRequest_EndsIt()
         {
             var h = new Harness();
@@ -394,7 +421,7 @@ namespace Gordian.Engine.Tests.Ui
             var h = new Harness();
             h.MainMenuTrade(h.Known[SelfId]);
             h.Inventory.ReceiveTradeRequest(PartnerId, PartnerIndex);
-            await h.Picks.Single().Confirm(0x0103_0000);
+            h.Picks.Single().Confirm(0x0103_0000);
             await h.AnswerPromptAsync(yes: true);
             await WaitFor(() => h.Sent.Count == 2);
             Assert.Equal(new[] { "0x033 Cancel 0", "0x032 01030000 406" }, h.Sent);
@@ -674,6 +701,17 @@ namespace Gordian.Engine.Tests.Ui
             h.Open();
             h.Menus.CloseTrade();
             Assert.Null(h.Menus.TradeWindow);
+        }
+
+        [Fact]
+        public void ZoneChange_EndsYourPendingRequest()
+        {
+            // The server drops a request across a zone change, so the next Trade asks again rather than withdrawing.
+            var h = new Harness();
+            h.MainMenuTrade(h.Known[PartnerId]);
+            h.Menus.CloseTrade();
+            h.MainMenuTrade(h.Known[PartnerId]);
+            Assert.Equal(new[] { "0x032 01020304 405", "0x032 01020304 405" }, h.Sent);
         }
 
         [Fact]

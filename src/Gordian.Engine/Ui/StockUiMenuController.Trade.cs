@@ -77,7 +77,7 @@ namespace Gordian.Engine.Ui
         /// Starts the sub-target cursor for Trade (#756) on the given entity (server id, 0 = where the cursor picks), with
         /// the callback Confirm runs on the picked entity's server id; returns whether the cursor started.
         /// </summary>
-        public Func<uint, Func<uint, Task>, bool>? TradeSubTarget { get; set; }
+        public Func<uint, Action<uint>, bool>? TradeSubTarget { get; set; }
 
         /// <summary>A notice of the menus' table (ROM/165/73, <c>Gordian.Core.Resources.Tables.MenuNoticeTable</c>); null when not loaded.</summary>
         public Func<int, string?>? MenuNoticeText { get; set; }
@@ -102,21 +102,22 @@ namespace Gordian.Engine.Ui
         /// </summary>
         private void RunTradeCommand(StockUiOpenMenu from)
         {
-            // Our own request still pending: Trade withdraws it and does nothing else; the next Trade asks again (retail on
-            // local LSB, 2026-12-03, #756: C2S 0x033 Cancel and no line, whatever was targeted, 98 s after the request).
-            if (TradeWindow == null && _tradeRequestedTo != 0)
-            {
-                _tradeRequestedTo = 0;
-                GordianLog.Info(LogCategories.Trade, "Withdrawing our pending trade request (C2S 0x033 Cancel).");
-                _ = SendTradeAsync(() => TradeRespond?.Invoke(TradeClientKind.Cancel, 0));
-                return;
-            }
-            // A request waiting for us: Trade opens it whatever is targeted (round 1, 2026-10-31).
+            // A request waiting for us: Trade opens it whatever is targeted (round 1, 2026-10-31), even with ours still
+            // pending: a 0x033 Cancel first would decline theirs. PROVISIONAL: retail's order here is not captured.
             if (TradeWindow == null && Inventory is { TradeRequesterServerId: > 0 } inventory)
             {
                 uint requester = inventory.TradeRequesterServerId;
                 var asker = TradeTargetOf?.Invoke(requester) ?? new StockUiTradeTarget(requester, inventory.TradeRequesterIndex, string.Empty, StockUiTradeTargetKind.Player);
                 _ = RequestTradeAsync(asker with { ServerId = requester });
+                return;
+            }
+            // Otherwise our own request still pending: Trade withdraws it and does nothing else; the next Trade asks again
+            // (retail on local LSB, 2026-12-03, #756: C2S 0x033 Cancel and no line, whatever was targeted, 98 s after).
+            if (TradeWindow == null && _tradeRequestedTo != 0)
+            {
+                _tradeRequestedTo = 0;
+                GordianLog.Info(LogCategories.Trade, "Withdrawing our pending trade request (C2S 0x033 Cancel).");
+                _ = SendTradeAsync(() => TradeRespond?.Invoke(TradeClientKind.Cancel, 0));
                 return;
             }
             uint? serverId = from.IsCommandMenu && CommandMenuTarget is { } context ? context.TargetServerId : null;
@@ -140,12 +141,8 @@ namespace Gordian.Engine.Ui
         private void PickTradeTarget(StockUiOpenMenu from, StockUiTradeTarget? self)
         {
             uint start = self is { Kind: StockUiTradeTargetKind.Self } me ? me.ServerId : 0;
-            Task Confirm(uint picked)
-            {
-                var target = TradeTargetOf?.Invoke(picked) ?? new StockUiTradeTarget(picked, 0, string.Empty, StockUiTradeTargetKind.Other);
-                TradeWith(from, target);
-                return Task.CompletedTask;
-            }
+            void Confirm(uint picked) =>
+                TradeWith(from, TradeTargetOf?.Invoke(picked) ?? new StockUiTradeTarget(picked, 0, string.Empty, StockUiTradeTargetKind.Other));
             if (TradeSubTarget?.Invoke(start, Confirm) != true) NoticePosted?.Invoke(TradeText(StockUiTrade.SelectTarget));
         }
 
@@ -196,6 +193,7 @@ namespace Gordian.Engine.Ui
             _tradeRequestedTo = target.ServerId;
             GordianLog.Info(LogCategories.Trade, $"Asking {target.Name} ({target.ServerId}, index {target.Index}) to trade.");
             if (await SendTradeAsync(() => TradeRequest?.Invoke(target.ServerId, target.Index)).ConfigureAwait(false)) NoticePosted?.Invoke(OfferText(target.Name));
+            else _tradeRequestedTo = 0; // it never reached the server, so there is nothing to withdraw
         }
 
         /// <summary>"You offer to trade with {name}." (ROM/165/73 #20, its <c>%s</c> the name), or the same line typed here when the table is not loaded.</summary>

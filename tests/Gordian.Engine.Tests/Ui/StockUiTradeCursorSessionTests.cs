@@ -35,13 +35,7 @@ namespace Gordian.Engine.Tests.Ui
             using var session = NewSession();
             var actions = session.ActionService;
             var picked = new List<uint>();
-            Task Confirm(uint id)
-            {
-                picked.Add(id);
-                return Task.CompletedTask;
-            }
-
-            Assert.True(actions.Menus.TradeSubTarget!(SelfId, Confirm));
+            Assert.True(actions.Menus.TradeSubTarget!(SelfId, picked.Add));
             var cursor = actions.SubTargeting;
             Assert.NotNull(cursor);
             Assert.Equal(SelfId, cursor!.Current.ServerId); // retail starts on yourself, though Confirm refuses you
@@ -61,7 +55,7 @@ namespace Gordian.Engine.Tests.Ui
         public void WithNothingTargeted_TheCursorStartsOnTheNearestPlayerOrNpc()
         {
             using var session = NewSession();
-            Assert.True(session.ActionService.Menus.TradeSubTarget!(0, _ => Task.CompletedTask));
+            Assert.True(session.ActionService.Menus.TradeSubTarget!(0, _ => { }));
             Assert.Equal(NpcId, session.ActionService.SubTargeting!.Current.ServerId); // the rabbit is nearer, but no partner
         }
     }
