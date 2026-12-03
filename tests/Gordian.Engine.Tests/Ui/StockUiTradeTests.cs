@@ -119,6 +119,9 @@ namespace Gordian.Engine.Tests.Ui
             /// <summary>The sub-target cursors Trade started (#756): where each started (0 = the cursor's pick) and its Confirm.</summary>
             public readonly List<(uint Start, Action<uint> Confirm)> Picks = new();
 
+            /// <summary>The help bar line each of those cursors got.</summary>
+            public readonly List<string> Helps = new();
+
             /// <summary>Whether the cursor can start (false: no one around it could land on).</summary>
             public bool CursorStarts = true;
 
@@ -134,10 +137,11 @@ namespace Gordian.Engine.Tests.Ui
                 Menus.TradeRespond = (kind, counter) => Record($"0x033 {kind} {counter}");
                 Menus.TradeOffer = (count, item, slot, index) => Record($"0x034 {count} {item} {slot} {index}");
                 Menus.NpcTrade = (id, index, items) => Record($"0x036 {id:X8} {index:X} {string.Join(" ", items.Select(e => $"{e.Slot}:{e.Count}"))}");
-                Menus.TradeSubTarget = (start, confirm) =>
+                Menus.TradeSubTarget = (start, help, confirm) =>
                 {
                     if (!CursorStarts) return false;
                     Picks.Add((start, confirm));
+                    Helps.Add(help);
                     return true;
                 };
                 Inventory.TradeRequested += Menus.OnTradeRequested;
@@ -255,6 +259,7 @@ namespace Gordian.Engine.Tests.Ui
             h.MainMenuTrade(null);
             var pick = Assert.Single(h.Picks);
             Assert.Equal(0u, pick.Start); // the cursor's own pick: the nearest player or NPC
+            Assert.Equal("Select target to trade with.", h.Helps.Single()); // typed when the help table is not loaded
             Assert.Empty(h.Notices);
             Assert.Empty(h.Sent);
             // No one around for the cursor: the client's "Select a target to trade with."
@@ -328,6 +333,15 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(new[] { "0x032 01020304 405" }, h.Sent);
             Assert.Equal("You offer to trade with Cybin.", h.Notices.Last());
             Assert.Same(menu, h.Menus.Top);
+        }
+
+        [Fact]
+        public void CursorHelpLine_ComesFromTheMenuHelpTable()
+        {
+            var h = new Harness();
+            h.Menus.MenuHelpText = id => id == StockUiTrade.HelpSelectTarget ? "Help row 45." : null;
+            h.MainMenuTrade(null);
+            Assert.Equal("Help row 45.", h.Helps.Single());
         }
 
         [Fact]
@@ -747,7 +761,7 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public void RetailTable_OfferLineMatchesTheFallback()
+        public void RetailTables_OfferAndCursorHelpLinesMatchTheFallbacks()
         {
             RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
@@ -755,6 +769,9 @@ namespace Gordian.Engine.Tests.Ui
             var table = Gordian.Core.Resources.Tables.MenuNoticeTable.Load(rm.LoadDatBytes);
             Assert.NotNull(table);
             Assert.Equal(StockUiTrade.OfferFallback("Cybin"), table![StockUiTrade.OfferToTrade].Replace("%s", "Cybin", StringComparison.Ordinal));
+            // The cursor's help line (ROM/165/75), typed the same way for when that table is not loaded.
+            Assert.True(rm.TryGetString(DMsgCategory.MenuHelp, StockUiTrade.HelpSelectTarget, out var help));
+            Assert.Equal(StockUiTrade.SelectTargetHelp, help.Trim());
         }
 
         [Fact]

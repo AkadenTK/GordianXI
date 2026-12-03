@@ -74,10 +74,10 @@ namespace Gordian.Engine.Ui
         public Func<uint, float?>? TradeDistanceTo { get; set; }
 
         /// <summary>
-        /// Starts the sub-target cursor for Trade (#756) on the given entity (server id, 0 = where the cursor picks), with
-        /// the callback Confirm runs on the picked entity's server id; returns whether the cursor started.
+        /// Starts the sub-target cursor for Trade (#756) on the given entity (server id, 0 = where the cursor picks), with its
+        /// help bar line and the callback Confirm runs on the picked entity's server id; returns whether the cursor started.
         /// </summary>
-        public Func<uint, Action<uint>, bool>? TradeSubTarget { get; set; }
+        public Func<uint, string, Action<uint>, bool>? TradeSubTarget { get; set; }
 
         /// <summary>A notice of the menus' table (ROM/165/73, <c>Gordian.Core.Resources.Tables.MenuNoticeTable</c>); null when not loaded.</summary>
         public Func<int, string?>? MenuNoticeText { get; set; }
@@ -143,7 +143,12 @@ namespace Gordian.Engine.Ui
             uint start = self is { Kind: StockUiTradeTargetKind.Self } me ? me.ServerId : 0;
             void Confirm(uint picked) =>
                 TradeWith(from, TradeTargetOf?.Invoke(picked) ?? new StockUiTradeTarget(picked, 0, string.Empty, StockUiTradeTargetKind.Other));
-            if (TradeSubTarget?.Invoke(start, Confirm) != true) NoticePosted?.Invoke(TradeText(StockUiTrade.SelectTarget));
+            string help = MenuHelpText?.Invoke(StockUiTrade.HelpSelectTarget) is { Length: > 0 } text ? text : StockUiTrade.SelectTargetHelp;
+            if (TradeSubTarget?.Invoke(start, help, Confirm) == true) return;
+            GordianLog.Info(LogCategories.Trade, TradeSubTarget == null
+                ? "Trade has no target and no cursor in this session; posting \"Select a target to trade with.\"."
+                : "No player or NPC around for Trade's cursor; posting \"Select a target to trade with.\".");
+            NoticePosted?.Invoke(TradeText(StockUiTrade.SelectTarget));
         }
 
         /// <summary>Trade with a resolved target: a player is asked, an NPC gets the hand-over window, anyone else is refused.</summary>

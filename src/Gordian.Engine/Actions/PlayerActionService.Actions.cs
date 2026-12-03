@@ -493,19 +493,24 @@ namespace Gordian.Engine.Actions
         /// retail's do; otherwise they close. Warns when nothing around may be the
         /// target. <paramref name="startOnPreferred"/> starts the cursor on <paramref name="preferred"/> even when the action
         /// may not land on it: retail's Trade starts on yourself, whom the target keys then leave and Confirm refuses (#756).
-        /// <paramref name="help"/> replaces the help bar's "Select target of spell." line.
+        /// <paramref name="help"/> replaces the help bar's "Select target of spell." line. <paramref name="filter"/> narrows
+        /// what <paramref name="allowed"/> lets through (Trade: players and NPCs, not the pets, trusts and doors the flags
+        /// also take, #756).
         /// </summary>
         public PlayerActionResult BeginSubTarget(string name, ActionTargetFlags allowed, Func<WorldEntity, Task<PlayerActionResult>> onConfirm,
-            WorldEntity? preferred = null, bool resumeMenus = false, bool startOnPreferred = false, string? help = null) =>
-            StartSubTarget(name, allowed, onConfirm, preferred, resumeMenus, ActionKind.Spell, 0, default, 0, startOnPreferred: startOnPreferred, help: help);
+            WorldEntity? preferred = null, bool resumeMenus = false, bool startOnPreferred = false, string? help = null,
+            Func<WorldEntity, bool>? filter = null) =>
+            StartSubTarget(name, allowed, onConfirm, preferred, resumeMenus, ActionKind.Spell, 0, default, 0, startOnPreferred: startOnPreferred, help: help,
+                filter: filter);
 
         private PlayerActionResult StartSubTarget(string name, ActionTargetFlags allowed, Func<WorldEntity, Task<PlayerActionResult>> onConfirm,
             WorldEntity? preferred, bool resumeMenus, ActionKind kind, ushort id, ContainerId container, byte slot, Action? onFinished = null,
-            bool startOnPreferred = false, string? help = null)
+            bool startOnPreferred = false, string? help = null, Func<WorldEntity, bool>? filter = null)
         {
             ArgumentNullException.ThrowIfNull(onConfirm);
             var self = LocalEntity();
-            bool selfAllowed = self != null && AcceptsTarget(allowed, self);
+            bool Takes(WorldEntity entity) => AcceptsTarget(allowed, entity) && (filter?.Invoke(entity) ?? true);
+            bool selfAllowed = self != null && Takes(self);
             WorldEntity? start = null;
             if (preferred != null && (startOnPreferred || StartsOn(preferred))) start = preferred;
             else if (CurrentTarget is { } current && StartsOn(current) && TargetCycling.IsTargetable(current)) start = current;
@@ -515,7 +520,7 @@ namespace Gordian.Engine.Actions
                 float best = float.MaxValue;
                 foreach (var entity in _world.GetEntitiesInRadius(self.Position, TargetCycling.Range))
                 {
-                    if (!TargetCycling.IsTargetable(entity) || !AcceptsTarget(allowed, entity)) continue;
+                    if (!TargetCycling.IsTargetable(entity) || !Takes(entity)) continue;
                     float d = System.Numerics.Vector3.DistanceSquared(self.Position, entity.Position);
                     if (d < best)
                     {
@@ -530,7 +535,7 @@ namespace Gordian.Engine.Actions
             // (Cure, which hurts the undead): retail starts Cure on yourself with a mob targeted, also from that mob's
             // command menu (local LSB 2026-11-15, #562).
             bool StartsOn(WorldEntity entity) =>
-                AcceptsTarget(allowed, entity) && !(selfAllowed && entity.Type == EntityType.Monster && entity.ServerId != _localPlayer.ServerId);
+                Takes(entity) && !(selfAllowed && entity.Type == EntityType.Monster && entity.ServerId != _localPlayer.ServerId);
 
             CancelSubTarget();
             if (resumeMenus && Menus.IsOpen) Menus.Suspended = true;
@@ -547,6 +552,7 @@ namespace Gordian.Engine.Actions
                 Kind = kind,
                 Id = id,
                 Help = help,
+                Filter = filter,
                 ItemContainer = container,
                 ItemSlot = slot,
             };
@@ -566,7 +572,7 @@ namespace Gordian.Engine.Actions
                 if (!IsPartyOnly(selection.Allowed) || OwnPartyMembers().FirstOrDefault(m => m.ServerId == serverId) is not { } member) return false;
                 entity = PartyMemberEntity(member);
             }
-            if (!AcceptsTarget(selection.Allowed, entity) || entity.ServerId == selection.Current.ServerId) return false;
+            if (!selection.Takes(this, entity) || entity.ServerId == selection.Current.ServerId) return false;
             selection.Current = entity;
             SubTargetChanged?.Invoke();
             return true;
@@ -656,10 +662,10 @@ namespace Gordian.Engine.Actions
             var selection = _subTarget;
             var self = LocalEntity();
             if (selection == null || self == null) return new List<TargetCycling.Candidate>();
-            var nearby = _world.GetEntitiesInRadius(self.Position, TargetCycling.Range).Where(e => AcceptsTarget(selection.Allowed, e)).ToList();
+            var nearby = _world.GetEntitiesInRadius(self.Position, TargetCycling.Range).Where(e => selection.Takes(this, e)).ToList();
             if (!nearby.Contains(selection.Current)) nearby.Add(selection.Current);
             var candidates = TargetCycling.Gather(nearby, _localPlayer.ServerId, selection.Current.ServerId, self.Position, camera);
-            if (AcceptsTarget(selection.Allowed, self) && !candidates.Exists(c => c.ServerId == self.ServerId))
+            if (selection.Takes(this, self) && !candidates.Exists(c => c.ServerId == self.ServerId))
             {
                 candidates.Add(new TargetCycling.Candidate(self.ServerId, 0.0f, 0.0f, true));
             }
@@ -679,7 +685,7 @@ namespace Gordian.Engine.Actions
             var order = new List<uint>();
             foreach (var member in OwnPartyMembers())
             {
-                if (member.ServerId != 0 && AcceptsTarget(selection.Allowed, PartyMemberEntity(member))) order.Add(member.ServerId);
+                if (member.ServerId != 0 && selection.Takes(this, PartyMemberEntity(member))) order.Add(member.ServerId);
             }
             if (order.Count == 0) return 0;
             int index = order.IndexOf(selection.Current.ServerId);

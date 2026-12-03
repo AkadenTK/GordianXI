@@ -34,15 +34,16 @@ namespace Gordian.Engine.Sessions
             };
             // Trade with yourself or nothing targeted picks whom to trade with on screen (#756): players and NPCs, the menus
             // set aside and back after; the cursor starts on yourself when you are the target, as retail's does.
-            menus.TradeSubTarget = (startServerId, onConfirm) =>
+            // The flags also take pets, trusts and doors, which cannot trade: the filter keeps the cursor to players and NPCs.
+            menus.TradeSubTarget = (startServerId, help, onConfirm) =>
             {
                 WorldEntity? start = startServerId != 0 && World.TryGetByServerId(startServerId, out var entity) ? entity : null;
-                string help = menus.MenuHelpText?.Invoke(StockUiTrade.HelpSelectTarget) is { Length: > 0 } text ? text : StockUiTrade.SelectTargetHelp;
                 var result = ActionService.BeginSubTarget(StockUiTrade.Title, ActionTargetFlags.Player | ActionTargetFlags.Npc, picked =>
                 {
                     onConfirm(picked.ServerId);
                     return Task.FromResult(PlayerActionResult.Ok(string.Empty));
-                }, start, resumeMenus: true, startOnPreferred: start != null, help: help);
+                }, start, resumeMenus: true, startOnPreferred: start != null, help: help,
+                    filter: candidate => candidate.Type is EntityType.Player or EntityType.Npc);
                 return result.Success;
             };
             menus.TradeOwnName = () => CharacterName;
