@@ -151,9 +151,9 @@ namespace Gordian.Engine.Ui
             switch (target.Kind)
             {
                 case StockUiTradeTargetKind.Npc:
-                    // The hand-over window alone (retail, 2026-12-03: the command menu is gone while it is open).
-                    if (from.IsCommandMenu) CloseAll();
-                    OpenNpcTrade(from.IsCommandMenu ? null : from, target);
+                    // Over the menu Trade came from: it covers the command menu, which comes back when the window is
+                    // cancelled (retail, 2026-12-03, #756: gone while the hand-over is open, back after Cancel).
+                    OpenNpcTrade(from, target);
                     return;
                 case StockUiTradeTargetKind.Player:
                     _ = RequestTradeAsync(target);

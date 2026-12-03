@@ -288,15 +288,22 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public async Task Trade_FromYourOwnCommandMenu_OnAnNpc_OpensTheHandOverWindowAlone()
+        public async Task Trade_FromYourOwnCommandMenu_OnAnNpc_HandOverCoversTheMenu_AndCancelBringsItBack()
         {
-            // Retail (2026-12-03, Ceraule): the hand-over window comes up with the command menu gone.
+            // Retail (2026-12-03, Ceraule): the hand-over window comes up with the command menu gone, and Cancel on it
+            // brings the command menu back.
             var h = new Harness();
-            h.CommandMenuTrade(StockUiTargetKind.Self, SelfId);
+            var menu = h.CommandMenuTrade(StockUiTargetKind.Self, SelfId);
             await h.Picks.Single().Confirm(NpcId);
-            var window = Assert.Single(h.Menus.OpenMenus);
+            var window = h.Menus.Top!;
             Assert.Equal(StockUiTrade.NpcMenu, window.Name);
             Assert.Equal("Rycharde", window.TradePartner.Name);
+            Assert.Same(menu, window.Parent);
+            Assert.True(window.OverlapsAuthored(menu)); // the HUD leaves the command menu out while the window is up
+            window.SelectedButtonId = StockUiTrade.CancelButton;
+            h.Menus.Activate();
+            await WaitFor(() => ReferenceEquals(h.Menus.Top, menu));
+            Assert.Empty(h.Sent);
         }
 
         [Fact]
