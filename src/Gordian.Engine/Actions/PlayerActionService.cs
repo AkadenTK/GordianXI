@@ -896,14 +896,16 @@ namespace Gordian.Engine.Actions
         /// Retail on local LSB (2026-12-03, Ashita, two level-1 dummies in West Ronfaure): the cursor starts on the engaged
         /// monster and steps between the monsters only, never onto yourself or a guard NPC on screen; the menu stays drawn
         /// with its cursor on Switch Target and its own help bar ("Select a target to auto-attack."), and Esc leaves it as it
-        /// was. PROVISIONAL: other players and pet entities were not on screen in the check (the cursor takes monsters only).
+        /// was. The cursor takes what <c>/attack</c> may engage (<see cref="CanBeAttacked"/>): monsters and pet entities (Mamool
+        /// Ja, Lamia and Troll monsters arrive as those), not your own pet. PROVISIONAL: no player or pet entity was on screen
+        /// in the check, and another player's pet entity is offered (the server refuses it, as for <c>/attack</c>).
         /// </summary>
         public PlayerActionResult BeginSwitchTarget()
         {
             WorldEntity? engaged = null;
             if (Combat is { IsEngaged: true } combat) _world.TryGetByServerId(combat.TargetServerId, out engaged);
             return StartSubTarget(StockUiCommandMenu.SwitchTarget.Text, ActionTargetFlags.Enemy, SwitchEngagedTargetAsync, engaged,
-                SubTargetMenus.Stay, ActionKind.Attack, 0, default, 0);
+                SubTargetMenus.Stay, ActionKind.Attack, 0, default, 0, accepts: CanBeAttacked);
         }
 
         /// <summary>

@@ -448,16 +448,13 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// Whether an action with these target bits may land on an entity: yourself (Self), members of your party
         /// (Party; your trusts and pets count, PROVISIONAL) or alliance (Alliance), other players (Player), NPCs (Npc) and
-        /// monsters (Enemy). Your own pet is a monster entity on the wire (S2C 0x068 says it is yours) and counts as a pet,
-        /// never as an enemy (#770: it is not a target to switch the attack to; an *Inference* for the other enemy actions).
+        /// monsters (Enemy).
         /// </summary>
         public bool AcceptsTarget(ActionTargetFlags flags, WorldEntity entity)
         {
             if (entity.ServerId == _localPlayer.ServerId) return (flags & ActionTargetFlags.Self) != 0;
             switch (entity.Type)
             {
-                case EntityType.Monster when IsOwnPet(entity):
-                    return (flags & (ActionTargetFlags.Party | ActionTargetFlags.Player)) != 0;
                 case EntityType.Monster:
                     return (flags & ActionTargetFlags.Enemy) != 0;
                 case EntityType.Npc:
@@ -501,11 +498,12 @@ namespace Gordian.Engine.Actions
             StartSubTarget(name, allowed, onConfirm, preferred, menus, ActionKind.Spell, 0, default, 0);
 
         private PlayerActionResult StartSubTarget(string name, ActionTargetFlags allowed, Func<WorldEntity, Task<PlayerActionResult>> onConfirm,
-            WorldEntity? preferred, SubTargetMenus menus, ActionKind kind, ushort id, ContainerId container, byte slot, Action? onFinished = null)
+            WorldEntity? preferred, SubTargetMenus menus, ActionKind kind, ushort id, ContainerId container, byte slot, Action? onFinished = null,
+            Func<WorldEntity, bool>? accepts = null)
         {
             ArgumentNullException.ThrowIfNull(onConfirm);
             var self = LocalEntity();
-            bool selfAllowed = self != null && AcceptsTarget(allowed, self);
+            bool selfAllowed = self != null && Takes(allowed, accepts, self);
             WorldEntity? start = null;
             if (preferred != null && StartsOn(preferred)) start = preferred;
             else if (CurrentTarget is { } current && StartsOn(current) && TargetCycling.IsTargetable(current)) start = current;
@@ -515,7 +513,7 @@ namespace Gordian.Engine.Actions
                 float best = float.MaxValue;
                 foreach (var entity in _world.GetEntitiesInRadius(self.Position, TargetCycling.Range))
                 {
-                    if (!TargetCycling.IsTargetable(entity) || !AcceptsTarget(allowed, entity)) continue;
+                    if (!TargetCycling.IsTargetable(entity) || !Takes(allowed, accepts, entity)) continue;
                     float d = System.Numerics.Vector3.DistanceSquared(self.Position, entity.Position);
                     if (d < best)
                     {
@@ -530,7 +528,7 @@ namespace Gordian.Engine.Actions
             // (Cure, which hurts the undead): retail starts Cure on yourself with a mob targeted, also from that mob's
             // command menu (local LSB 2026-11-15, #562).
             bool StartsOn(WorldEntity entity) =>
-                AcceptsTarget(allowed, entity) && !(selfAllowed && entity.Type == EntityType.Monster && entity.ServerId != _localPlayer.ServerId);
+                Takes(allowed, accepts, entity) && !(selfAllowed && entity.Type == EntityType.Monster && entity.ServerId != _localPlayer.ServerId);
 
             CancelSubTarget();
             if (menus == SubTargetMenus.StepAside && Menus.IsOpen) Menus.Suspended = true;
@@ -543,6 +541,7 @@ namespace Gordian.Engine.Actions
             _subTarget = new SubTargetSelection(name, allowed, start, onConfirm)
             {
                 Menus = menus,
+                Accepts = accepts,
                 OnFinished = onFinished,
                 RestoreLockOn = relock,
                 Kind = kind,
@@ -555,6 +554,12 @@ namespace Gordian.Engine.Actions
             return PlayerActionResult.Info($"{name}: select a target.");
         }
 
+        /// <summary>Whether a cursor may land on an entity: its own filter when it has one (<paramref name="accepts"/>), else its target bits.</summary>
+        private bool Takes(ActionTargetFlags allowed, Func<WorldEntity, bool>? accepts, WorldEntity entity) =>
+            accepts?.Invoke(entity) ?? AcceptsTarget(allowed, entity);
+
+        private bool Takes(SubTargetSelection selection, WorldEntity entity) => Takes(selection.Allowed, selection.Accepts, entity);
+
         /// <summary>Moves the sub-target cursor to an entity (one the action may land on).</summary>
         public bool MoveSubTarget(uint serverId)
         {
@@ -566,7 +571,7 @@ namespace Gordian.Engine.Actions
                 if (!IsPartyOnly(selection.Allowed) || OwnPartyMembers().FirstOrDefault(m => m.ServerId == serverId) is not { } member) return false;
                 entity = PartyMemberEntity(member);
             }
-            if (!AcceptsTarget(selection.Allowed, entity) || entity.ServerId == selection.Current.ServerId) return false;
+            if (!Takes(selection, entity) || entity.ServerId == selection.Current.ServerId) return false;
             selection.Current = entity;
             SubTargetChanged?.Invoke();
             return true;
@@ -657,10 +662,10 @@ namespace Gordian.Engine.Actions
             var selection = _subTarget;
             var self = LocalEntity();
             if (selection == null || self == null) return new List<TargetCycling.Candidate>();
-            var nearby = _world.GetEntitiesInRadius(self.Position, TargetCycling.Range).Where(e => AcceptsTarget(selection.Allowed, e)).ToList();
+            var nearby = _world.GetEntitiesInRadius(self.Position, TargetCycling.Range).Where(e => Takes(selection, e)).ToList();
             if (!nearby.Contains(selection.Current)) nearby.Add(selection.Current);
             var candidates = TargetCycling.Gather(nearby, _localPlayer.ServerId, selection.Current.ServerId, self.Position, camera);
-            if (AcceptsTarget(selection.Allowed, self) && !candidates.Exists(c => c.ServerId == self.ServerId))
+            if (Takes(selection, self) && !candidates.Exists(c => c.ServerId == self.ServerId))
             {
                 candidates.Add(new TargetCycling.Candidate(self.ServerId, 0.0f, 0.0f, true));
             }
@@ -680,7 +685,7 @@ namespace Gordian.Engine.Actions
             var order = new List<uint>();
             foreach (var member in OwnPartyMembers())
             {
-                if (member.ServerId != 0 && AcceptsTarget(selection.Allowed, PartyMemberEntity(member))) order.Add(member.ServerId);
+                if (member.ServerId != 0 && Takes(selection, PartyMemberEntity(member))) order.Add(member.ServerId);
             }
             if (order.Count == 0) return 0;
             int index = order.IndexOf(selection.Current.ServerId);

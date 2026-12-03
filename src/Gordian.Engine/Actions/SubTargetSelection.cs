@@ -63,6 +63,13 @@ namespace Gordian.Engine.Actions
         /// <summary>The entity kinds the cursor may land on.</summary>
         public ActionTargetFlags Allowed { get; }
 
+        /// <summary>
+        /// When set, what the cursor may land on in place of <see cref="Allowed"/>'s kinds: Switch Target takes whatever
+        /// <c>/attack</c> may engage, Mamool Ja, Lamia and Troll monsters (pet entities on the wire) included, not your own
+        /// pet (#770).
+        /// </summary>
+        public Func<WorldEntity, bool>? Accepts { get; init; }
+
         /// <summary>The entity under the cursor.</summary>
         public WorldEntity Current { get; internal set; }
 
@@ -72,7 +79,10 @@ namespace Gordian.Engine.Actions
         /// <summary>What the open stock menus do while the cursor is up.</summary>
         public SubTargetMenus Menus { get; init; }
 
-        /// <summary>What waits: a spell, ability or weapon skill (<see cref="Id"/>), or an item (<see cref="ItemContainer"/> / <see cref="ItemSlot"/>).</summary>
+        /// <summary>
+        /// What waits: a spell, ability or weapon skill (<see cref="Id"/>), an item (<see cref="ItemContainer"/> /
+        /// <see cref="ItemSlot"/>), or a monster to fight (<see cref="ActionKind.Attack"/>, Switch Target).
+        /// </summary>
         public ActionKind Kind { get; init; }
 
         /// <summary>The spell, ability or weapon skill id, or the item id for an item.</summary>

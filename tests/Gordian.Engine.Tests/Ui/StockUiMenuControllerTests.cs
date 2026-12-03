@@ -900,6 +900,41 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(menus.OnMouseUp(MouseButton.Left, config.X, config.Y)); // the release is the menu's too
         }
 
+        /// <summary>
+        /// While the sub-target cursor has the input, menus held on screen under it (Switch Target, #770) or set aside for it
+        /// take no hover, click, wheel or key, and take them again once it ends.
+        /// </summary>
+        [Theory]
+        [InlineData(false)] // InputHeld
+        [InlineData(true)]  // Suspended
+        public void MouseAndKeys_DoNothingWhileTheSubTargetCursorHasTheInput(bool suspended)
+        {
+            var menus = Controller();
+            menus.OpenMainMenu();
+            menus.Move(InputAction.MenuRight); // page 2: 1, 2, 7 (Config), 12
+            Place(menus, (200, 100));
+            var (name, before) = (menus.Top!.Name, menus.Top.SelectedButtonId);
+            if (suspended) menus.Suspended = true;
+            else menus.InputHeld = true;
+            var config = Row(200, 100, 2);
+            var profile = InputProfile.CreateCompact();
+            var input = new InputState { MenuContext = true };
+            input.SetKeyDown(GordianKey.Down);
+            input.Update(profile, TimeSpan.FromMilliseconds(20));
+
+            Assert.False(menus.OnMouseMove(config.X, config.Y));
+            Assert.False(menus.OnMouseDown(MouseButton.Left, config.X, config.Y));
+            Assert.False(menus.OnMouseUp(MouseButton.Left, config.X, config.Y));
+            Assert.False(menus.OnMouseWheel(config.X, config.Y, 1));
+            Assert.True(menus.ProcessInput(input, TimeSpan.FromMilliseconds(20)));
+            Assert.Equal((name, before), (menus.Top!.Name, menus.Top.SelectedButtonId));
+
+            menus.Suspended = false;
+            menus.InputHeld = false;
+            Assert.True(menus.OnMouseMove(config.X, config.Y));
+            Assert.Equal(7, menus.Top!.SelectedButtonId);
+        }
+
         [Fact]
         public void Mouse_ClickOutsideMenusIsGameInput_ClickOnBodyIsSwallowed()
         {

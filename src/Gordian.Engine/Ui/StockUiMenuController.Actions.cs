@@ -91,6 +91,12 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
+        /// The sub-target cursor has the keys, buttons and mouse: the menus are set aside (<see cref="Suspended"/>) or held on
+        /// screen (<see cref="InputHeld"/>). Mouse input to set-aside menus is refused too: their last placements are stale.
+        /// </summary>
+        private bool CursorHasInput => _suspended || _inputHeld;
+
+        /// <summary>
         /// Opens a spell, job ability, weapon skill, trait, pet command or mount list over <paramref name="parent"/>. An
         /// empty list opens with its "No ... available." text. Returns the list, or null without the window or the tables.
         /// </summary>

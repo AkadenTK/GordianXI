@@ -687,12 +687,10 @@ namespace Gordian.Engine.Tests.Actions
 
         /// <summary>
         /// #770, retail on local LSB (2026-12-03): Switch Target opens the sub-target cursor on the monster being fought, over
-        /// the command menu, which stays on screen; the cursor takes monsters only (never yourself or an NPC); Confirm sends
-        /// C2S 0x01A change-target on the picked monster, and the menu stays up, now about it, its cursor on Switch Target.
-        /// The engagement moves when the server names the new target (S2C 0x058).
+        /// the command menu, which stays on screen without input; the cursor has no range colour.
         /// </summary>
         [Fact]
-        public async Task SwitchTarget_OpensTheCursorOverTheMenu_AndConfirmSendsChangeTarget()
+        public async Task SwitchTarget_OpensTheCursorOnTheEngagedMonster_OverTheMenu()
         {
             await OpenSwitchTargetAsync();
             var menus = _service.Menus;
@@ -702,28 +700,56 @@ namespace Gordian.Engine.Tests.Actions
             Assert.True(menus.Top!.IsCommandMenu);
             Assert.False(menus.Suspended);
             Assert.True(menus.InputHeld); // on screen, but the cursor has the keys and the mouse
-            Assert.False(menus.OnMouseMove(0, 0));
             Assert.Null(SubTargetRange.RangeOf(picking, _service.Catalog)); // no range colour (not spell 0's 20 yalms)
+        }
+
+        /// <summary>#770, retail: the cursor steps between monsters only, never onto yourself, a player or an NPC.</summary>
+        [Fact]
+        public async Task SwitchTarget_TakesMonstersOnly()
+        {
+            await OpenSwitchTargetAsync();
+
             Assert.False(_service.MoveSubTarget(SelfId));
             Assert.False(_service.MoveSubTarget(GuardId));
             Assert.False(_service.MoveSubTarget(FriendId));
+            Assert.True(_service.MoveSubTarget(RabbitId));
+        }
+
+        /// <summary>
+        /// #770, retail: Confirm sends C2S 0x01A change-target on the picked monster, and the menu stays up, now about it, its
+        /// cursor on Switch Target. The engagement stays until the server names the new target.
+        /// </summary>
+        [Fact]
+        public async Task SwitchTarget_Confirm_SendsChangeTarget_AndKeepsTheMenuOnTheNewTarget()
+        {
+            await OpenSwitchTargetAsync();
             Assert.True(_service.MoveSubTarget(RabbitId));
             int before = SentCount;
 
             var result = await _service.ConfirmSubTargetAsync();
 
             Assert.True(result.Success, result.Message);
-            Assert.False(menus.InputHeld);
+            Assert.False(_service.Menus.InputHeld);
             Assert.Equal(before + 1, SentCount);
             Assert.Equal((RabbitId, RabbitIndex, CliActionId.ChangeTarget), (LastAction().Target, LastAction().Index, LastAction().Action));
             Assert.Equal(RabbitId, _service.CurrentTarget!.ServerId);
-            Assert.Equal(HareId, _combat.TargetServerId); // until the server names the new target
-            var menu = Assert.Single(menus.OpenMenus);
+            Assert.Equal(HareId, _combat.TargetServerId);
+            var menu = Assert.Single(_service.Menus.OpenMenus);
             Assert.Equal((true, RabbitId, 1), (menu.IsCommandMenu, menu.Target!.Value.TargetServerId, menu.SelectedButtonId));
+        }
+
+        /// <summary>#770 (#739): the server's S2C 0x058 for the picked monster moves the engagement; the menu stays on it.</summary>
+        [Fact]
+        public async Task SwitchTarget_TheServersTargetMovesTheEngagement()
+        {
+            await OpenSwitchTargetAsync();
+            Assert.True(_service.MoveSubTarget(RabbitId));
+            await _service.ConfirmSubTargetAsync();
 
             _combat.ApplyAssistTarget(RabbitId);
+
             Assert.Equal(RabbitId, _combat.TargetServerId);
-            Assert.Equal(RabbitId, Assert.Single(menus.OpenMenus).Target!.Value.TargetServerId);
+            Assert.Equal(RabbitId, Assert.Single(_service.Menus.OpenMenus).Target!.Value.TargetServerId);
         }
 
         /// <summary>#770, retail: Esc drops the cursor and leaves the menu as it was; nothing is sent.</summary>
@@ -787,7 +813,7 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal(HareId, _service.SubTargeting!.Current.ServerId);
         }
 
-        /// <summary>#770: your own pet is a monster on the wire, but not a monster to switch to.</summary>
+        /// <summary>#770: your own pet is a monster on the wire, but not one to switch to (<c>/attack</c> refuses it too).</summary>
         [Fact]
         public async Task SwitchTarget_PassesOverYourOwnPet()
         {
@@ -795,7 +821,23 @@ namespace Gordian.Engine.Tests.Actions
             await OpenSwitchTargetAsync();
 
             Assert.False(_service.MoveSubTarget(RabbitId));
-            Assert.True(_service.AcceptsTarget(ActionTargetFlags.Party, _world.TryGetByServerId(RabbitId, out var pet) ? pet! : null!));
+        }
+
+        /// <summary>
+        /// #770: Mamool Ja, Lamia and Troll monsters arrive as pet entities (S2C 0x00E SubKind 6); the cursor takes them, as
+        /// <c>/attack</c> does.
+        /// </summary>
+        [Fact]
+        public async Task SwitchTarget_TakesAMonsterThatArrivesAsAPetEntity()
+        {
+            const uint MamoolId = 0x01A00700;
+            await OpenSwitchTargetAsync();
+            _world.UpsertEntity(new WorldEntity(MamoolId, 1792, EntityType.Pet) { Name = "Mamool_Ja_Hunter", Position = new Vector3(13, 5, 21), Hpp = 100 });
+
+            Assert.True(_service.MoveSubTarget(MamoolId));
+            await _service.ConfirmSubTargetAsync();
+
+            Assert.Equal((MamoolId, CliActionId.ChangeTarget), (LastAction().Target, LastAction().Action));
         }
 
         /// <summary>#739: an engagement the server starts without an Attack of ours (S2C 0x058, then 0x037) opens no menu.</summary>
