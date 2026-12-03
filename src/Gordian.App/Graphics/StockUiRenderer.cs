@@ -135,6 +135,8 @@ void main()
         private readonly ResourceSet _uniformSet;
         private readonly Sampler _sampler;
         private readonly CommandList _commandList;
+        /// <summary>Whether <c>_commandList</c> is recording: still true after a frame threw before ending it (<see cref="FrameRecording"/>).</summary>
+        private bool _recording;
         private readonly Shader[] _shaders;
         private DeviceBuffer _vertexBuffer;
         private uint _vertexCapacity;
@@ -723,7 +725,7 @@ void main()
             float yOffset = _gd.IsClipSpaceYInverted ? -1.0f : 1.0f;
             _gd.UpdateBuffer(_uniformBuffer, 0, new Vector4(2.0f / width, yScale, -1.0f, yOffset));
 
-            _commandList.Begin();
+            FrameRecording.Begin(_gd, _commandList, ref _recording);
             _commandList.SetFramebuffer(framebuffer);
             _commandList.SetFullViewports();
             _commandList.SetFullScissorRects();
@@ -756,7 +758,7 @@ void main()
                 _commandList.SetGraphicsResourceSet(1, batch.Texture);
                 _commandList.Draw((uint)batch.VertexCount, 1, (uint)batch.FirstVertex, 0);
             }
-            _commandList.End();
+            FrameRecording.End(_commandList, ref _recording);
             BeforeSubmit?.Invoke();
             _gd.SubmitCommands(_commandList);
         }

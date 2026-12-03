@@ -415,6 +415,9 @@ namespace Gordian.App.Graphics
         // to a resident zone meanwhile) does not replace it.
         private int _zoneLoadSerial;
 
+        /// <summary>The message of the error the last frame threw, or null after a frame drawn: a new error is logged with its stack trace.</summary>
+        private string? _lastFrameError;
+
         /// <summary>A zone loaded while the screen was still fading out, waiting for full black (under <see cref="_renderLock"/>).</summary>
         private (ushort Zone, ZoneGeometry Geometry, ZoneTerrainRenderer.ResidentZone Resident, int Generation, int Serial)? _deferredZone;
 
@@ -906,6 +909,7 @@ namespace Gordian.App.Graphics
                 DisposeOverlays();
                 _blackCommands?.Dispose();
                 _blackCommands = null;
+                _blackRecording = false;
                 _screenshot.Dispose();
             }
             // This window's swapchain; the last window to close also disposes the shared device. Outside the render lock,
@@ -1387,10 +1391,14 @@ namespace Gordian.App.Graphics
 
                             // Final composite present
                             PresentFrame();
+                            _lastFrameError = null;
                         }
                         catch (Exception ex)
                         {
-                            GordianLog.Warn(LogCategories.Graphics, $"Frame render error: {ex.Message}");
+                            // A new error is logged with where it was thrown; the same one again on the next frames, by its message.
+                            bool repeated = ex.Message == _lastFrameError;
+                            _lastFrameError = ex.Message;
+                            GordianLog.Warn(LogCategories.Graphics, $"Frame render error: {(repeated ? ex.Message : ex.ToString())}");
                         }
                     }
                 }
@@ -2105,10 +2113,10 @@ namespace Gordian.App.Graphics
                 try
                 {
                     _blackCommands ??= gd.ResourceFactory.CreateCommandList();
-                    _blackCommands.Begin();
+                    FrameRecording.Begin(gd, _blackCommands, ref _blackRecording);
                     _blackCommands.SetFramebuffer(framebuffer);
                     _blackCommands.ClearColorTarget(0, RgbaFloat.Black);
-                    _blackCommands.End();
+                    FrameRecording.End(_blackCommands, ref _blackRecording);
                     gd.SubmitCommands(_blackCommands);
                     PresentFrame();
                 }
@@ -2119,6 +2127,8 @@ namespace Gordian.App.Graphics
             }
         }
         private CommandList? _blackCommands;
+        /// <summary>Whether <c>_blackCommands</c> is recording: still true after a frame threw before ending it (<see cref="FrameRecording"/>).</summary>
+        private bool _blackRecording;
 
         /// <summary>The viewport's size in rendering-surface pixels (for the lobby's mouse hit tests).</summary>
         public (uint Width, uint Height) SurfaceSize => (_deviceManager.CurrentWidth, _deviceManager.CurrentHeight);

@@ -206,6 +206,8 @@ namespace Gordian.App.Graphics
         private readonly List<(GpuWeatherSkySubmesh Mesh, ZoneSceneUniform Uniform, ResourceSet Texture)> _pendingLensFlares = new();
         private readonly Dictionary<ParticleAttachType, (Vector3 Eye, Vector3 Direction, bool Visible)> _lightSourceVisibility = new();
         private CommandList _commandList = null!;
+        /// <summary>Whether <c>_commandList</c> is recording: still true after a frame threw before ending it (<see cref="FrameRecording"/>).</summary>
+        private bool _recording;
         private GpuTextureCache _textureCache = null!;
         private EntityRenderer? _entityRenderer;
         public EntityRenderer? EntityRenderer => _entityRenderer;
@@ -1941,7 +1943,7 @@ namespace Gordian.App.Graphics
             // the frame is submitted: no buffer is updated inside the scene pass (#695). The point-light table, shared by
             // the windows, is the one update left in the command list, before the pass begins.
             _uploads.BeginFrame();
-            _commandList.Begin();
+            FrameRecording.Begin(_gd, _commandList, ref _recording);
             var renderTarget = scaled ? _scaler!.Begin(finalTarget, renderSize) : finalTarget;
             var sceneTarget = postProcess ? _postProcess!.BeginScene(renderTarget) : renderTarget;
 
@@ -2410,7 +2412,7 @@ namespace Gordian.App.Graphics
                 draws++;
             }
 
-            _commandList.End();
+            FrameRecording.End(_commandList, ref _recording);
 
             // 4. Upload the frame's slices, submit & present
             BeforeSubmit?.Invoke();
