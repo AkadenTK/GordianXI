@@ -16,13 +16,6 @@ namespace Gordian.App.Tests.Graphics
     /// </summary>
     public class EntityCullingTests
     {
-        /// <summary>The renderer's raw model space (Y down) to display space (Y up) flip.</summary>
-        private static readonly Matrix4x4 EntityRotMatrix = new(
-            1.0f, 0.0f, 0.0f, 0.0f,
-            0.0f, -1.0f, 0.0f, 0.0f,
-            0.0f, 0.0f, -1.0f, 0.0f,
-            0.0f, 0.0f, 0.0f, 1.0f);
-
         /// <summary>A model whose one mesh spans <paramref name="min"/> to <paramref name="max"/> in raw model space.</summary>
         private static EntityModel Model(Vector3 min, Vector3 max, Skeleton? skeleton = null)
         {
@@ -42,10 +35,17 @@ namespace Gordian.App.Tests.Graphics
         private static EntityModel Tree() => Model(new Vector3(-3f, -10f, -3f), new Vector3(3f, 0f, 3f));
 
         private static Matrix4x4 ModelToWorld(Vector3 position, float scale = 1f, float headingRadians = 0f) =>
-            EntityRotMatrix * Matrix4x4.CreateScale(scale) * Matrix4x4.CreateRotationY(-headingRadians - MathF.PI) * Matrix4x4.CreateTranslation(position);
+            EntityRenderer.EntityRotMatrix * Matrix4x4.CreateScale(scale) * Matrix4x4.CreateRotationY(-headingRadians - MathF.PI) * Matrix4x4.CreateTranslation(position);
+
+        private static void AssertNear(Vector3 expected, Vector3 actual)
+        {
+            Assert.Equal(expected.X, actual.X, 3);
+            Assert.Equal(expected.Y, actual.Y, 3);
+            Assert.Equal(expected.Z, actual.Z, 3);
+        }
 
         private static EntityRenderer.ModelBox BoxOf(EntityModel model) =>
-            EntityRenderer.ModelCullBox(model, idle: null, new SkeletonPoseEvaluator.PoseBuffer());
+            EntityRenderer.ModelCullBox(model, motion: null);
 
         /// <summary>An eye 9 yalms up looking level along +Z: the ground within a few yalms ahead is below the view.</summary>
         private static BoundingFrustum LevelView()
@@ -159,7 +159,8 @@ namespace Gordian.App.Tests.Graphics
             };
             var bird = Model(new Vector3(-0.5f, -1f, -0.5f), new Vector3(0.5f, 0f, 0.5f), skeleton);
 
-            var box = EntityRenderer.ModelCullBox(bird, idle, new SkeletonPoseEvaluator.PoseBuffer());
+            var motion = EntityRenderer.SampleIdleMotion(skeleton, idle, new SkeletonPoseEvaluator.PoseBuffer());
+            var box = EntityRenderer.ModelCullBox(bird, motion);
 
             // The mesh's top at 1 yalm rises with the joint to 4 and its feet stay, plus a tenth of the 4 yalms.
             Assert.Equal(-4.4f, box.Min.Y, 3);
@@ -167,29 +168,47 @@ namespace Gordian.App.Tests.Graphics
         }
 
         [Fact]
-        public void TransformBox_HoldsATurnedBox()
+        public void IdleMotion_WithoutAnIdle_IsTheBindPose()
         {
-            var turn = Matrix4x4.CreateRotationY(MathF.PI / 4f) * Matrix4x4.CreateTranslation(1f, 2f, 3f);
+            var skeleton = new Skeleton(new List<SkeletonJoint>
+            {
+                new(-1, Quaternion.Identity, Vector3.Zero),
+                new(0, Quaternion.Identity, new Vector3(0f, -2f, 0f)),
+            });
 
-            var (min, max) = EntityRenderer.TransformBox(new Vector3(-1f, 0f, -1f), new Vector3(1f, 1f, 1f), turn);
+            var motion = EntityRenderer.SampleIdleMotion(skeleton, idle: null, new SkeletonPoseEvaluator.PoseBuffer());
 
-            float diagonal = MathF.Sqrt(2f);
-            Assert.Equal(1f - diagonal, min.X, 4);
-            Assert.Equal(2f, min.Y, 4);
-            Assert.Equal(3f - diagonal, min.Z, 4);
-            Assert.Equal(1f + diagonal, max.X, 4);
-            Assert.Equal(3f, max.Y, 4);
+            Assert.Equal((new Vector3(0f, -2f, 0f), Vector3.Zero), (motion.BindMin, motion.BindMax));
+            Assert.Equal((motion.BindMin, motion.BindMax), (motion.IdleMin, motion.IdleMax));
         }
 
         [Fact]
-        public void ModelBox_Transform_MovesARiderOntoItsSeat()
+        public void RideBox_HoldsTheMountWhereItIsDrawn()
         {
+            // A rider raised 1.2 yalms onto its seat, and a mount 3 long and 2.5 tall at ride scale 1.2, leaving 3 yalms ahead,
+            // on an entity drawn at scale 2 facing heading 0.3.
             var rider = new EntityRenderer.ModelBox(new Vector3(-0.5f, -2f, -0.5f), new Vector3(0.5f, 0f, 0.5f));
+            var mount = new EntityRenderer.ModelBox(new Vector3(-1.5f, -2.5f, -0.5f), new Vector3(1.5f, 0f, 0.5f));
+            var seat = Matrix4x4.CreateTranslation(0f, -1.2f, 0f);
+            const float mountScale = 1.2f, forward = 3f, drawScale = 2f, heading = 0.3f;
+            var position = new Vector3(10f, 0f, 20f);
 
-            var seated = rider.Transform(Matrix4x4.CreateTranslation(0f, -1.2f, 0f));
+            var ride = EntityRenderer.RideCullBox(rider, mount, seat, mountScale, forward, drawScale);
+            var (min, max) = EntityRenderer.WorldCullBox(ride, ModelToWorld(position, drawScale, heading), position);
 
-            Assert.Equal(-3.2f, seated.Min.Y, 4);
-            Assert.Equal(-1.2f, seated.Max.Y, 4);
+            // DrawMount: the mount at its ride scale through the entity's flip, size and heading, run ahead along the heading.
+            var sizeHeading = Matrix4x4.CreateScale(drawScale) * Matrix4x4.CreateRotationY(-heading - MathF.PI);
+            var ahead = Vector3.Normalize(Vector3.TransformNormal(Vector3.UnitX, sizeHeading)) * forward;
+            var drawn = Matrix4x4.CreateScale(mountScale) * EntityRenderer.EntityRotMatrix * sizeHeading * Matrix4x4.CreateTranslation(position + ahead);
+            var (mountMin, mountMax) = BoxBounds.Transform(mount.Min, mount.Max, drawn);
+            var (riderMin, riderMax) = BoxBounds.Transform(rider.Min, rider.Max, seat * ModelToWorld(position, drawScale, heading));
+
+            // It holds the drawn rider and mount, and, turned as one box, is at most a quarter yalm larger on any side.
+            var drawnMin = Vector3.Min(Vector3.Min(mountMin, riderMin), position + EntityRenderer.MinimumCullBoxMin);
+            var drawnMax = Vector3.Max(Vector3.Max(mountMax, riderMax), position + EntityRenderer.MinimumCullBoxMax);
+            Assert.Equal(min, Vector3.Min(min, drawnMin));
+            Assert.Equal(max, Vector3.Max(max, drawnMax));
+            Assert.True(Vector3.Distance(min, drawnMin) < 0.25f && Vector3.Distance(max, drawnMax) < 0.25f, $"{min} {max} against {drawnMin} {drawnMax}");
         }
     }
 }

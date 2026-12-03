@@ -65,7 +65,7 @@ namespace Gordian.App.Graphics
 
         // FFXI Entity DAT -> Screen transform: 180-degree turn about X axis: diag(1, -1, -1, 1).
         // Entity geometry is authored Y-down; this maps it to Y-up without reflection or mirroring.
-        private static readonly Matrix4x4 EntityRotMatrix = new(
+        internal static readonly Matrix4x4 EntityRotMatrix = new(
             1.0f,  0.0f,  0.0f, 0.0f,
             0.0f, -1.0f,  0.0f, 0.0f,
             0.0f,  0.0f, -1.0f, 0.0f,
@@ -216,8 +216,14 @@ namespace Gordian.App.Graphics
         /// </summary>
         private readonly ConditionalWeakTable<EntityModel, StrongBox<float>> _cursorHeightByModel = new();
 
-        /// <summary>Poses sampled across the idle loop for the fallback in <see cref="CursorHeight"/>.</summary>
-        private const int CursorHeightSamples = 32;
+        /// <summary>Poses sampled across a model's idle loop (<see cref="SampleIdleMotion"/>).</summary>
+        private const int IdleSamples = 32;
+
+        /// <summary>
+        /// The overhead point of a model drawn without a skeleton (a fallback proxy), in yalms above the feet: the top of the
+        /// minimum cull box.
+        /// </summary>
+        private const float ProxyOverheadHeight = 2.2f;
 
         internal sealed class GpuSubmesh : IDisposable
         {
@@ -739,11 +745,16 @@ namespace Gordian.App.Graphics
                 // An event's actors are never culled by their placement: a held event motion can carry the body far from it
                 // (#459: Lower Delkfutt's Tower event 37's Bahamut ends hou0 22 yalms ahead of his placement, where camera d002
                 // looks, with the placement itself behind the camera). A scene has few actors. Anyone else is culled against its
-                // model's own box (#752), with its mount or chair while it rides or sits.
-                ModelBox? cullBox = _rideCullBoxes.TryGetValue(entity.ServerId, out var rideBox) ? rideBox
-                    : entityModel != null ? CullBox(entityModel) : null;
+                // model's own box (#752), with its mount while it rides. A rider whose ride has no box yet (just seen, or
+                // mounted while culled) is drawn once to make one, so its mount can't pop at the screen edge.
+                bool rides = mounted || mountFrame.Departing;
+                bool rideUnboxed = false;
+                ModelBox? cullBox = null;
+                if (rides && _rideCullBoxes.TryGetValue(entity.ServerId, out var rideBox)) cullBox = rideBox;
+                else if (rides && entityModel != null) rideUnboxed = true;
+                else if (entityModel != null) cullBox = CullBox(entityModel);
                 var (minBox, maxBox) = WorldCullBox(cullBox, _actorAnchors[entity.ServerId].ModelToWorld, pos);
-                if (eventPose == null && !frustum.IntersectsBox(minBox, maxBox))
+                if (eventPose == null && !rideUnboxed && !frustum.IntersectsBox(minBox, maxBox))
                 {
                     culled++;
                     continue;
@@ -830,8 +841,6 @@ namespace Gordian.App.Graphics
                 var seatShift = ride is { } seated && !isFallback ? seated.RiderShift : Matrix4x4.Identity;
                 if (ride != null) _actorAnchors[entity.ServerId] = _actorAnchors[entity.ServerId] with { ModelToWorld = seatShift * EntityRotMatrix * sizeScale * headingRot * Matrix4x4.CreateTranslation(pos) };
                 else _actorAnchors.Remove(MountModels.ActorKey(entity.ServerId));
-                if (ride is { } culledRide && !isFallback && entityModel != null) _rideCullBoxes[entity.ServerId] = RideCullBox(entityModel, culledRide, drawScale);
-                else _rideCullBoxes.Remove(entity.ServerId);
                 var worldMatrix = seatShift * rotMatrix * (isFallback ? Matrix4x4.Identity : sizeScale) * headingRot * Matrix4x4.CreateTranslation(pos);
 
                 var uniform = new ZoneSceneUniform
@@ -872,6 +881,16 @@ namespace Gordian.App.Graphics
                 // Mounted, the same meshes play the riding pack (#87).
                 if (skinnedModel != null && mounted) skinnedModel = RiderOrSelf(entity, mountFrame, skinnedModel, resourceManager);
                 bool isSkinned = skinnedModel != null;
+                // The ride's cull box for the next frames: the rider model drawn (its riding pack) on its seat, with its mount.
+                if (rides && ride is { } boxedRide && skinnedModel != null)
+                {
+                    _rideCullBoxes[entity.ServerId] = RideCullBox(CullBox(skinnedModel), CullBox(boxedRide.Mount), boxedRide.RiderShift,
+                        boxedRide.Scale, boxedRide.ForwardYalms, drawScale);
+                }
+                // A ride that could not be posed (its mount didn't load) is culled as the rider alone, a placeholder rider
+                // (no model, the empty box) against the minimum box.
+                else if (rides) _rideCullBoxes[entity.ServerId] = entityModel != null ? CullBox(entityModel) : default;
+                else _rideCullBoxes.Remove(entity.ServerId);
 
                 cl.SetPipeline(faded ? (isSkinned ? _skinnedDepthPipeline : _depthPipeline) : (isSkinned ? _skinnedPipeline : _pipeline));
                 ResourceSet? paletteSet = null;
@@ -923,9 +942,7 @@ namespace Gordian.App.Graphics
                     hiddenWeapons = entity.Animation.HiddenWeaponSlots;
                 }
 
-                // A model without a skeleton (a fallback proxy) keeps the overhead point it had before #752: the top of the
-                // minimum cull box.
-                float overheadHeight = isSkinned ? CursorHeight(entityModel!) * drawScale : MinimumCullBoxMax.Y;
+                float overheadHeight = isSkinned ? CursorHeight(entityModel!) * drawScale : ProxyOverheadHeight;
                 // A rider's name plate (#87, round 2 H12): its own overhead point over the mount's seat, about a yalm over the
                 // seated head as in retail (image-9.png), not over the head itself.
                 if (ride is { } plated && isSkinned) overheadHeight += plated.PlateLift * drawScale;
@@ -1077,16 +1094,7 @@ namespace Gordian.App.Graphics
                 }
             }
 
-            var idle = NpcStanceResolver.ResolveTargetClip(model, AnimationCategory.Idle);
-            float top = 0.0f;
-            int samples = idle != null ? CursorHeightSamples : 1;
-            for (int i = 0; i < samples; i++)
-            {
-                var pose = idle != null
-                    ? SkeletonPoseEvaluator.EvaluatePose(skeleton, idle, i * idle.DurationSeconds / samples, loop: true)
-                    : SkeletonPoseEvaluator.ComputeBindPose(skeleton);
-                foreach (var t in pose.Translations) top = Math.Max(top, -t.Y);
-            }
+            float top = MathF.Max(0.0f, -IdleMotionOf(model).IdleMin.Y);
             top += TargetAnchorClearance;
             _cursorHeightByModel.AddOrUpdate(model, new StrongBox<float>(top));
             return top;
