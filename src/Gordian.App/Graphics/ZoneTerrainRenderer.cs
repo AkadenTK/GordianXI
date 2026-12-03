@@ -229,6 +229,8 @@ namespace Gordian.App.Graphics
         // across zones, and one running instance per spawned actor, dropped on zone change or despawn.
         private readonly Dictionary<ActorEffectSet, Dictionary<WeatherSkyLayer, List<GpuWeatherSkySubmesh>>> _actorEffectMeshes = new(ReferenceEqualityComparer.Instance);
         private readonly Dictionary<uint, ActorEffectInstance> _actorEffects = new();
+        private readonly HashSet<uint> _effectTargets = new();
+        private readonly Dictionary<uint, ZoneParticleFrame> _effectTargetFrames = new();
         private readonly HashSet<uint> _liveEffectActors = new();
 
         /// <summary>
@@ -3228,7 +3230,19 @@ namespace Gordian.App.Graphics
                     if (!Matrix4x4.Invert(anchor.ModelToWorld, out var worldToModel)) continue;
                     var frame = new ZoneParticleFrame(Vector3.Transform(camera.Position, worldToModel), dayFraction, daylight,
                         Vector3.Normalize(Vector3.TransformNormal(camera.Forward, worldToModel)), dayOfWeek, moonPhase);
-                    instance.Update(frames, frame);
+                    // The generators that ride a routine's target run in its model space (#750); with the target out of
+                    // view they stay on the actor.
+                    _effectTargets.Clear();
+                    _effectTargetFrames.Clear();
+                    instance.CollectTargets(_effectTargets);
+                    foreach (uint targetId in _effectTargets)
+                    {
+                        if (targetId == entity.ServerId || !_entityRenderer.ActorAnchors.TryGetValue(targetId, out var target)
+                            || !Matrix4x4.Invert(target.ModelToWorld, out var worldToTarget)) continue;
+                        _effectTargetFrames[targetId] = new ZoneParticleFrame(Vector3.Transform(camera.Position, worldToTarget), dayFraction, daylight,
+                            Vector3.Normalize(Vector3.TransformNormal(camera.Forward, worldToTarget)), dayOfWeek, moonPhase);
+                    }
+                    instance.Update(frames, frame, _effectTargetFrames.Count > 0 ? _effectTargetFrames : null);
                 }
             }
 
@@ -3263,21 +3277,39 @@ namespace Gordian.App.Graphics
             foreach (var (serverId, instance) in _actorEffects) AddActorInstanceDraws(camera, serverId, instance);
         }
 
-        /// <summary>Queues one actor-effect instance's live particle layers, placed on the actor <paramref name="serverId"/>.</summary>
+        /// <summary>
+        /// Queues one actor-effect instance's live particle layers, placed on the actor <paramref name="serverId"/>, or on
+        /// the target of their routine for those that ride it (<see cref="ActorEffectInstance.TargetOf"/>, #750) while the
+        /// target is drawn, there at the joint frame an action effect's target-side generator takes (the hit point toward
+        /// the actor for references 49 / 50, <c>ActionJointFrame</c>).
+        /// </summary>
         private void AddActorInstanceDraws(ViewportCamera camera, uint serverId, ActorEffectInstance instance)
         {
-            if (_entityRenderer == null || !_entityRenderer.ActorAnchors.TryGetValue(serverId, out var anchor) ||
+            if (_entityRenderer == null || !_entityRenderer.ActorAnchors.TryGetValue(serverId, out var actor) ||
                 !_actorEffectMeshes.TryGetValue(instance.Effects, out var byLayer)) return;
-            float distance = Vector3.Distance(camera.Position, anchor.ModelToWorld.Translation);
-            var pose = anchor.Pose;
             foreach (var (layer, emitter) in instance.Emitters)
             {
                 if (emitter.Particles.Count == 0 || !byLayer.TryGetValue(layer, out var meshes)) continue;
                 // A child generator rides its parent's attachment, not its own header's (#593).
-                Vector3 joint = Skeleton.ResolveJointReference(anchor.Skeleton, pose.Translations, pose.Rotations, pose.Scales,
-                    ActorEffectInstance.GetJointReference(instance.PlacementOf(emitter.Template)));
-                Matrix4x4 frame = DisplayFlip * Matrix4x4.CreateTranslation(joint) * anchor.ModelToWorld;
-                foreach (var mesh in meshes) _effectDrawList.Add(new EffectDraw(mesh, distance, emitter, frame, OnModel: true));
+                var definition = instance.PlacementOf(emitter.Template);
+                uint targetId = instance.TargetOf(emitter.Template);
+                var anchor = actor;
+                Matrix4x4 joint;
+                float spanLength = 1f;
+                if (targetId != 0 && targetId != serverId && _entityRenderer.ActorAnchors.TryGetValue(targetId, out var target))
+                {
+                    anchor = target;
+                    joint = ActionJointFrame(definition, targetId, target, target.ModelToWorld, serverId, actor.ModelToWorld, out spanLength);
+                }
+                else
+                {
+                    var pose = actor.Pose;
+                    joint = Matrix4x4.CreateTranslation(Skeleton.ResolveJointReference(actor.Skeleton, pose.Translations, pose.Rotations, pose.Scales,
+                        ActorEffectInstance.GetJointReference(definition)));
+                }
+                Matrix4x4 frame = DisplayFlip * joint * anchor.ModelToWorld;
+                float distance = Vector3.Distance(camera.Position, anchor.ModelToWorld.Translation);
+                foreach (var mesh in meshes) _effectDrawList.Add(new EffectDraw(mesh, distance, emitter, frame, OnModel: true, SpanLength: spanLength));
             }
         }
 

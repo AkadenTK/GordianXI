@@ -1,5 +1,6 @@
 // tests/Gordian.Engine.Tests/Graphics/ActorEffectsTests.cs
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Gordian.Engine.Graphics;
@@ -8,6 +9,7 @@ using Gordian.Core.Resources.Containers;
 using Gordian.Core.Resources.Graphics;
 using Gordian.Core.Resources.Models;
 using Gordian.Core.Resources.Tables;
+using Gordian.Core.World;
 using Gordian.Tests.Shared;
 using Gordian.Engine.Tests.Resources;
 using Xunit;
@@ -100,6 +102,152 @@ namespace Gordian.Engine.Tests.Graphics
         }
 
         /// <summary>
+        /// A model DAT whose routine <c>bind</c> starts, all drawing <c>umi1</c>: the source-side <c>src0</c>, and two target-side
+        /// generators, <c>idl0</c>, auto-running (idle, as model 1916's <c>yr01</c>, which its <c>eff0</c> also starts), and
+        /// <c>act0</c>, which emits only with the camera within 10 of it and whose particles spawn the child-only <c>kid1</c>
+        /// (no attach).
+        /// </summary>
+        private static ActorEffectSet TargetSideModel()
+        {
+            var effects = ActorEffectLoader.Load(ZoneWaterGeneratorTests.Concat(
+                ZoneWaterGeneratorTests.BuildChunk(DatSectionType.ParticleMesh, ParticleMeshBuilder.BuildParticleMeshPayload("effect  umi1", 0x40), "umi1"),
+                ZoneWaterGeneratorTests.BuildChunk(DatSectionType.ParticleGenerator,
+                    ZoneWaterGeneratorTests.BuildSyntheticWaterGeneratorPayload("idl0", "umi1", Vector3.Zero, Vector2.Zero,
+                        maxLifeSpan: 120, autoRun: true, attach: ParticleAttachType.TargetActor), "idl0"),
+                ZoneWaterGeneratorTests.BuildChunk(DatSectionType.ParticleGenerator,
+                    ZoneWaterGeneratorTests.BuildSyntheticWaterGeneratorPayload("act0", "umi1", Vector3.Zero, Vector2.Zero,
+                        maxLifeSpan: 30, onceChildId: "kid1", attach: ParticleAttachType.TargetActor), "act0"),
+                ZoneWaterGeneratorTests.BuildChunk(DatSectionType.ParticleGenerator,
+                    ZoneWaterGeneratorTests.BuildSyntheticWaterGeneratorPayload("kid1", "umi1", Vector3.Zero, Vector2.Zero, maxLifeSpan: 20), "kid1"),
+                ZoneWaterGeneratorTests.BuildChunk(DatSectionType.ParticleGenerator,
+                    ZoneWaterGeneratorTests.BuildSyntheticWaterGeneratorPayload("src0", "umi1", Vector3.Zero, Vector2.Zero,
+                        maxLifeSpan: 30, attach: ParticleAttachType.SourceActor), "src0"),
+                ZoneWaterGeneratorTests.BuildChunk(DatSectionType.EffectRoutine,
+                    EffectRoutineBuilder.BuildRoutinePayload(40, ("act0", 0, 5), ("idl0", 0, 5), ("src0", 0, 5)), "bind")))!;
+            effects.Layers.Single(l => l.Name == "act0").Emitter!.Definition.MaxEmitDistance = 10f;
+            return effects;
+        }
+
+        /// <summary>
+        /// #750: the target-side generators a routine starts toward a target ride it; a source-side one, and an idle one the
+        /// routine starts too, stay on the actor.
+        /// </summary>
+        [Fact]
+        public void TargetOf_IsTheTargetOfTheRoutineThatStartedTheGenerator()
+        {
+            var instance = new ActorEffectInstance(TargetSideModel());
+            var idle = instance.Emitters.Single(e => e.Layer.Name == "idl0").Emitter.Template;
+            var action = instance.Emitters.Single(e => e.Layer.Name == "act0").Emitter.Template;
+            Assert.Equal(0u, instance.TargetOf(action));
+
+            Assert.True(instance.Play("bind", 0x01000001));
+            Assert.Equal(0x01000001u, instance.TargetOf(action));
+            Assert.Equal(0u, instance.TargetOf(idle));
+            Assert.Equal(0u, instance.TargetOf(instance.Emitters.Single(e => e.Layer.Name == "src0").Emitter.Template));
+        }
+
+        /// <summary>#750: an actor routine request (an event's 0x2C, a 0x038) plays toward the request's target.</summary>
+        [Fact]
+        public void PlayRequest_PlaysTowardItsTarget()
+        {
+            var instance = new ActorEffectInstance(TargetSideModel());
+            var action = instance.Emitters.Single(e => e.Layer.Name == "act0").Emitter.Template;
+
+            Assert.True(instance.Play(new ActorEffectRequest(0x01000010, 0x01000001, "bind") { FromEvent = true }, "bind"));
+            Assert.Equal(0x01000001u, instance.TargetOf(action));
+
+            Assert.True(instance.Play(new ActorEffectRequest(0x01000010, 0x01000002, "bind"), "bind"));
+            Assert.Equal(0x01000002u, instance.TargetOf(action));
+        }
+
+        /// <summary>#750: a later start of the routine moves the generator to its own target, or back onto the actor without one.</summary>
+        [Fact]
+        public void TargetOf_FollowsTheLatestStart()
+        {
+            var instance = new ActorEffectInstance(TargetSideModel());
+            var action = instance.Emitters.Single(e => e.Layer.Name == "act0").Emitter.Template;
+
+            Assert.True(instance.Play("bind", 0x01000001));
+            Assert.True(instance.PlayEnding("bind", 0x01000002));
+            Assert.Equal(0x01000002u, instance.TargetOf(action));
+
+            Assert.True(instance.Play("bind"));
+            Assert.Equal(0u, instance.TargetOf(action));
+        }
+
+        /// <summary>#750: a child-only generator rides the target its parent was started toward, as it takes its placement (#593).</summary>
+        [Fact]
+        public void TargetOf_OfAChildOnlyGenerator_IsItsParents()
+        {
+            var instance = new ActorEffectInstance(TargetSideModel());
+            var child = instance.Emitters.Single(e => e.Layer.Name == "kid1" && e.Emitter.Template.ChildOnly).Emitter;
+
+            Assert.True(instance.Play("bind", 0x01000001));
+            Assert.Equal(0x01000001u, instance.TargetOf(child.Template));
+        }
+
+        /// <summary>#750: the renderer asks for the frames of the actors the target-side generators ride, each once.</summary>
+        [Fact]
+        public void CollectTargets_NamesTheActorsRidden()
+        {
+            var instance = new ActorEffectInstance(TargetSideModel());
+            var targets = new HashSet<uint>();
+            instance.CollectTargets(targets);
+            Assert.Empty(targets);
+
+            Assert.True(instance.Play("bind", 0x01000001));
+            instance.CollectTargets(targets);
+            Assert.Equal(new[] { 0x01000001u }, targets.ToArray());
+        }
+
+        /// <summary>
+        /// #750: a generator riding a target is advanced in the target's frame. With the camera far from the actor and near
+        /// the target, <c>act0</c> emits when <c>bind</c> plays toward the target and not when it plays toward none.
+        /// </summary>
+        [Fact]
+        public void Update_AdvancesTheGeneratorsRidingATargetInItsFrame()
+        {
+            var far = new ZoneParticleFrame(new Vector3(0f, -1f, 50f), 0.5f, Vector3.One);
+            var near = new ZoneParticleFrame(new Vector3(0f, -1f, 5f), 0.5f, Vector3.One);
+            var frames = new Dictionary<uint, ZoneParticleFrame> { [0x01000001] = near };
+            ZoneParticleEmitter Action(ActorEffectInstance instance) => instance.Emitters.Single(e => e.Layer.Name == "act0").Emitter;
+
+            var toward = new ActorEffectInstance(TargetSideModel());
+            Assert.True(toward.Play("bind", 0x01000001));
+            toward.Update(2f, far, frames);
+            Assert.NotEmpty(Action(toward).Particles);
+
+            var alone = new ActorEffectInstance(TargetSideModel());
+            Assert.True(alone.Play("bind"));
+            alone.Update(2f, far, frames);
+            Assert.Empty(Action(alone).Particles);
+        }
+
+        /// <summary>
+        /// #750: an actor routine request starts the routine toward its target; an event's (0x2C) only the generators that
+        /// end by themselves, as no kill routine runs on actors.
+        /// </summary>
+        [Fact]
+        public void PlayRequest_FromAnEvent_StartsOnlyTheGeneratorsThatEndByThemselves()
+        {
+            var effects = ActorEffectLoader.Load(BuildStateModelDat())!;
+            var frame = new ZoneParticleFrame(new Vector3(0f, -1f, 5f), 0.5f, Vector3.One);
+            ZoneParticleEmitter Emitter(ActorEffectInstance instance, string name) => instance.Emitters.Single(e => e.Layer.Name == name).Emitter;
+
+            var fromEvent = new ActorEffectInstance(effects);
+            Assert.True(fromEvent.Play(new ActorEffectRequest(0x01000010, 0x01000001, "ef00") { FromEvent = true }, "ef00"));
+            fromEvent.Update(2f, frame);
+            Assert.NotEmpty(Emitter(fromEvent, "end0").Particles);
+            Assert.Empty(Emitter(fromEvent, "lop0").Particles);
+
+            var fromServer = new ActorEffectInstance(effects);
+            Assert.True(fromServer.Play(new ActorEffectRequest(0x01000010, 0x01000001, "ef00"), "ef00"));
+            fromServer.Update(2f, frame);
+            Assert.NotEmpty(Emitter(fromServer, "lop0").Particles);
+            Assert.False(fromServer.Play(new ActorEffectRequest(0x01000010, 0, "aper"), "aper"));
+        }
+
+        /// <summary>
         /// A state-driven model DAT (it has <c>ids0</c>) whose routine <c>ef00</c> starts three generators: <c>end0</c>, which
         /// ends by itself; <c>lop0</c>, auto-running and so one of its state generators, which emits until killed; and
         /// <c>fix0</c>, whose particles never expire (life span 0).
@@ -156,6 +304,22 @@ namespace Gordian.Engine.Tests.Graphics
         public void GetJointReference_PicksTheSideOfTheAttachType(ParticleAttachType attach, int expected)
         {
             var generator = new ParticleGeneratorDefinition { AttachType = attach, AttachedJoint0 = 5, AttachedJoint1 = 9 };
+
+            Assert.Equal(expected, ActorEffectInstance.GetJointReference(generator));
+        }
+
+        /// <summary>
+        /// #750: a target-side generator with no target reference takes its source one (the Home Point's <c>pou0</c>, 21
+        /// in bits 4-9, at the player's chest in retail). Source-side ones: <see cref="GetJointReference_PicksTheSideOfTheAttachType"/>.
+        /// </summary>
+        [Theory]
+        [InlineData(ParticleAttachType.TargetActor)]
+        [InlineData(ParticleAttachType.TargetActorSourceFacing)]
+        [InlineData(ParticleAttachType.TargetToSourceBasis)]
+        public void GetJointReference_OfATargetSideGeneratorWithNoTargetReference_TakesTheSourceOne(ParticleAttachType attach)
+        {
+            var generator = new ParticleGeneratorDefinition { AttachType = attach, AttachedJoint0 = 21, AttachedJoint1 = 0 };
+            const int expected = 21;
 
             Assert.Equal(expected, ActorEffectInstance.GetJointReference(generator));
         }
@@ -270,6 +434,30 @@ namespace Gordian.Engine.Tests.Graphics
             var instance = new ActorEffectInstance(effects);
             for (int i = 0; i < 30; i++) instance.Update(1f, RetailFrame);
             Assert.Contains(instance.Emitters, e => e.Layer.Name == "bnd0" && e.Emitter.Particles.Count > 0);
+        }
+
+        /// <summary>
+        /// #750: the Home Point's <c>bind</c> (58 frames), which event 8702 plays toward the player who sets the home point,
+        /// flashes <c>pou1</c> on the crystal at once and, 24 frames on, <c>tub0</c>, <c>pou0</c> and <c>sil2</c> on the
+        /// player. It starts none of the idle layers (<c>aper</c> does).
+        /// </summary>
+        [Fact]
+        public void HomePoint_Bind_FlashesTheCrystal_ThenThePlayer()
+        {
+            if (RetailEffects(1351) is not { } effects) return;
+            var bind = effects.Routines["bind"];
+            Assert.Equal(58, bind.TotalFrames);
+            Assert.Equal(new[] { ("pou1", 0), ("tub0", 24), ("pou0", 24), ("sil2", 24) },
+                bind.Spawns.Select(s => (s.Template.Definition.DatId, s.StartFrame)).ToArray());
+            Assert.DoesNotContain(bind.Spawns, s => s.Template.Definition.AutoRun);
+
+            var instance = new ActorEffectInstance(effects);
+            Assert.True(instance.PlayEnding("bind", 0x01000001));
+            var riders = instance.Emitters.Where(e => instance.TargetOf(e.Emitter.Template) != 0).Select(e => e.Layer.Name).OrderBy(n => n);
+            Assert.Equal(new[] { "pou0", "sil2", "tub0" }, riders.ToArray());
+            for (int i = 0; i < 30; i++) instance.Update(1f, RetailFrame);
+            Assert.All(new[] { "pou1", "tub0", "pou0", "sil2" },
+                name => Assert.Contains(instance.Emitters, e => e.Layer.Name == name && e.Emitter.Particles.Count > 0));
         }
     
         /// <summary>

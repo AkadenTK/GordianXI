@@ -919,12 +919,6 @@ namespace Gordian.Core.World
     public readonly record struct MapSchedulerRequest(ushort ZoneId, string Routine, uint CasterServerId, uint TargetServerId, bool Stop = false);
 
     /// <summary>
-    /// An effect the viewport plays on actor <paramref name="ActorServerId"/> toward <paramref name="TargetServerId"/>
-    /// (#311): the effects of the actor's routine <paramref name="Routine"/> (an S2C 0x038 actor scheduler: the model's own
-    /// generators and the shared <c>ROM/0/0</c> routine of that name), or of the presentation file
-    /// <paramref name="Asset"/> (an S2C 0x03A magic scheduler).
-    /// </summary>
-    /// <summary>
     /// A sound generator <paramref name="Generator"/> that a zone routine of <paramref name="Directory"/> started on
     /// <paramref name="CasterServerId"/> / <paramref name="TargetServerId"/> (0 = none), for the audio side.
     /// </summary>
@@ -934,6 +928,12 @@ namespace Gordian.Core.World
         public ushort ZoneId { get; init; }
     }
 
+    /// <summary>
+    /// An effect the viewport plays on actor <paramref name="ActorServerId"/> toward <paramref name="TargetServerId"/>
+    /// (#311): the effects of the actor's routine <paramref name="Routine"/> (an S2C 0x038 actor scheduler or an event's
+    /// 0x2C, #750: the model's own generators, target-side ones on the target, and the shared <c>ROM/0/0</c> routine of
+    /// that name), or of the presentation file <paramref name="Asset"/> (an S2C 0x03A magic scheduler).
+    /// </summary>
     public sealed record ActorEffectRequest(uint ActorServerId, uint TargetServerId, string Routine, Animation.ActionAsset? Asset = null)
     {
         /// <summary>The zone the request was queued in (set by <see cref="WorldState.PostActorEffect"/>).</summary>
@@ -949,5 +949,13 @@ namespace Gordian.Core.World
         /// routine of that name. Started twice, a one-burst generator would emit twice.
         /// </summary>
         public bool PlaysAsMotion { get; init; }
+
+        /// <summary>
+        /// Whether an event's 0x2C asked for it (#750) rather than the server. The event has already put the shared
+        /// routine's colour commands on the actor (<c>kesu</c> fades it out), so that the end of the event can take them off
+        /// again, and of the model's own generators only those that end by themselves start: no kill routine runs on an
+        /// actor's effects, so one that emits until killed (an <c>efon</c> an <c>efof</c> would stop) would never stop.
+        /// </summary>
+        public bool FromEvent { get; init; }
     }
 }

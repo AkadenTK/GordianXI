@@ -27,17 +27,6 @@ namespace Gordian.Engine.Tests.Animation
         private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private const uint Caster = 0x01000010, Target = 0x01000020;
 
-        private static byte[] ColorCommand(byte op, ushort delay, ushort duration, uint bgra)
-        {
-            var cmd = new byte[16];
-            cmd[0] = op;
-            cmd[1] = 0x04;
-            BinaryPrimitives.WriteUInt16LittleEndian(cmd.AsSpan(4), delay);
-            BinaryPrimitives.WriteUInt16LittleEndian(cmd.AsSpan(6), duration);
-            BinaryPrimitives.WriteUInt32LittleEndian(cmd.AsSpan(8), bgra);
-            return cmd;
-        }
-
         private static byte[] Hold(ushort delay, ushort duration)
         {
             var cmd = new byte[8];
@@ -53,12 +42,12 @@ namespace Gordian.Engine.Tests.Animation
 
         /// <summary>wp00 as in file 5013: white over 0-60, a 150-frame hold, then alpha 0 over 90-150.</summary>
         private static SceneRoutine Wp00() => Routine(150,
-            ColorCommand(0x29, 0, 60, 0x80FFFFFF), Hold(0, 150), EffectRoutineBuilder.Command(0x02, 90, 0, "g006"), ColorCommand(0x29, 0, 60, 0x00808080));
+            EffectRoutineBuilder.ColorCommand(0x29, 0, 60, 0x80FFFFFF), Hold(0, 150), EffectRoutineBuilder.Command(0x02, 90, 0, "g006"), EffectRoutineBuilder.ColorCommand(0x29, 0, 60, 0x00808080));
 
         [Fact]
         public void Decode_ReadsColourHoldAndActorLinks()
         {
-            var routine = Routine(90, ColorCommand(0x29, 90, 90, 0x00808080), Hold(0, 120), EffectRoutineBuilder.Command(0x57, 0, 0, "eflg"));
+            var routine = Routine(90, EffectRoutineBuilder.ColorCommand(0x29, 90, 90, 0x00808080), Hold(0, 120), EffectRoutineBuilder.Command(0x57, 0, 0, "eflg"));
             // The payload opens with the 0x01 every routine starts with.
             Assert.Equal(0x01, routine.Commands[0].Opcode);
             routine = new SceneRoutine { Name = routine.Name, TotalFrames = routine.TotalFrames, Commands = routine.Commands.Skip(1).ToList() };
@@ -76,7 +65,7 @@ namespace Gordian.Engine.Tests.Animation
         public void Kesu_FadesTheActorOutOverNinetyFrames_AndStaysOut()
         {
             var track = new ActorColorTrack();
-            Assert.True(track.Schedule(Routine(90, ColorCommand(0x29, 90, 90, 0x00808080)), 10.0));
+            Assert.True(track.Schedule(Routine(90, EffectRoutineBuilder.ColorCommand(0x29, 90, 90, 0x00808080)), 10.0));
             Assert.Equal(1f, track.Sample(10.0).W, 3);
             Assert.Equal(0.5f, track.Sample(10.75).W, 3);
             Assert.Equal(0f, track.Sample(11.5).W, 3);
@@ -102,8 +91,8 @@ namespace Gordian.Engine.Tests.Animation
         {
             // 5014: 80808000 at once, FFFFFF80 over 20-60, 80808080 over 60-120, held 120.
             var track = new ActorColorTrack();
-            track.Schedule(Routine(170, ColorCommand(0x29, 0, 0, 0x00808080), Hold(20, 120), ColorCommand(0x29, 40, 40, 0x80FFFFFF),
-                ColorCommand(0x29, 110, 60, 0x80808080)), 0.0);
+            track.Schedule(Routine(170, EffectRoutineBuilder.ColorCommand(0x29, 0, 0, 0x00808080), Hold(20, 120), EffectRoutineBuilder.ColorCommand(0x29, 40, 40, 0x80FFFFFF),
+                EffectRoutineBuilder.ColorCommand(0x29, 110, 60, 0x80808080)), 0.0);
             Assert.Equal(0f, track.Sample(0.1).W, 3);
             Assert.Equal(1f, track.Sample(1.0).W, 3);
             Assert.Equal(255f / 128f, track.Sample(1.0).X, 3);

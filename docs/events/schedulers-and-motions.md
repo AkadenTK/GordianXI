@@ -117,7 +117,7 @@ The scene DAT layout (`evte`, Route sections 0x06, routine sections 0x07, genera
 
 | name / id | what it is | where it lives | used by | GordianXI | source |
 |---|---|---|---|---|---|
-| own routines | a routine of the actor's loaded model (`dead` 675 uses, `corp` 594, `tlk0` 469, `clp0` 405, `bind` 353, `tlk1` 332, `hap0` 260, `cabk` 222...) | the model's DATs | 0x2C (8,340) | `EventMotionSource.Own`, `ActionMotion.EventMotion` | XiEvents OpCodes/0x002C; xi-tools docs/cutscene_authoring.md |
+| own routines | a routine of the actor's loaded model (`dead` 675 uses, `corp` 594, `tlk0` 469, `clp0` 405, `bind` 353, `tlk1` 332, `hap0` 260, `cabk` 222...) | the model's DATs | 0x2C (8,340) | `EventMotionSource.Own`, `ActionMotion.EventMotion`; its effects as S2C 0x038's (`ActorEffectRequest.FromEvent`, #750): the model's generators of that name (`bind`), the shared `ROM/0/0` routine of that name (`kesu` 100 uses, `deru` 5) | XiEvents OpCodes/0x002C; xi-tools docs/cutscene_authoring.md |
 | event motion bank `n` (`mot_`) | gesture routines and their clips loaded onto the actor first | `32104 + n` (n < 512), `49135 + n` (< 1024), `56345 + n` (< 2048), `59739 + n` (< 3072), `66339 + n` | 0x5B (57,189 uses of 2,505 banks: 20,522 / 7,327 / 9,509 / 12,194 / 7,557 per band; 80 from a work value) | `EventVm.MotionBankFileId`, `EventMotionBank`, `EventMotionSource.Bank` | XiEvents OpCodes/0x005B (ReadEventMotionRes) |
 | bank 0 | `tlk0` / `tlk1`, `thk1` / `thk2`, `pas0` | 32104 (ROM/68/76) | 0x5B | as above | retail DAT, 2026-10-01 |
 | bank 70 | `tlk0` / `tlk1`, `tla0-1`, `tlb0-1`, `tlc0-1`, `thk0-2`, `oti0-1`, `oro0-1`, `pas0`, `std0` | 32174 (ROM/69/18) | 0x5B | as above | retail DAT |
