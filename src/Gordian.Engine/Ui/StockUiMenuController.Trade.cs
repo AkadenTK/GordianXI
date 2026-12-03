@@ -82,23 +82,18 @@ namespace Gordian.Engine.Ui
         /// <summary>A notice of the menus' table (ROM/165/73, <c>Gordian.Core.Resources.Tables.MenuNoticeTable</c>); null when not loaded.</summary>
         public Func<int, string?>? MenuNoticeText { get; set; }
 
+        /// <summary>
+        /// The player our trade request went to, 0 for none. It stays pending until the server answers it (S2C 0x022), we
+        /// zone or we withdraw it: LandSandBoat keeps an unanswered request open (4.5 minutes in the #756 test, never
+        /// timed out), and refuses a new one while it is (S2C 0x022 ErrYouTrade).
+        /// </summary>
         private uint _tradeRequestedTo;
-        private DateTime _tradeRequestedAt;
         private StockUiOpenMenu? _rangeCancelled;
-
-        /// <summary>The clock outgoing requests time out on (tests replace it).</summary>
-        public Func<DateTime> TradeClock { get; set; } = () => DateTime.UtcNow;
 
         /// <summary>The open trade window, if any.</summary>
         public StockUiOpenMenu? TradeWindow => Array.Find(_open, m => m.IsTradeWindow);
 
         private string TradeText(int message, string name = "") => SystemMessageText?.Invoke(message, name) ?? StockUiTrade.FallbackText(message, name);
-
-        private bool HasPendingRequest(out uint serverId)
-        {
-            serverId = _tradeRequestedTo;
-            return serverId != 0 && TradeClock() - _tradeRequestedAt < StockUiTrade.RequestTimeout;
-        }
 
         /// <summary>
         /// The main menu's Trade ("Trade items or money with current target.") and the command menu's: a player is asked to
@@ -107,6 +102,15 @@ namespace Gordian.Engine.Ui
         /// </summary>
         private void RunTradeCommand(StockUiOpenMenu from)
         {
+            // Our own request still pending: Trade withdraws it and does nothing else; the next Trade asks again (retail on
+            // local LSB, 2026-12-03, #756: C2S 0x033 Cancel and no line, whatever was targeted, 98 s after the request).
+            if (TradeWindow == null && _tradeRequestedTo != 0)
+            {
+                _tradeRequestedTo = 0;
+                GordianLog.Info(LogCategories.Trade, "Withdrawing our pending trade request (C2S 0x033 Cancel).");
+                _ = SendTradeAsync(() => TradeRespond?.Invoke(TradeClientKind.Cancel, 0));
+                return;
+            }
             // A request waiting for us: Trade opens it whatever is targeted (round 1, 2026-10-31).
             if (TradeWindow == null && Inventory is { TradeRequesterServerId: > 0 } inventory)
             {
@@ -165,9 +169,9 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// Asks a player to trade (C2S 0x032), or accepts their request (C2S 0x033 Start) when they asked first. A request
-        /// to someone else still pending asks "Cancel trade transaction?" and is withdrawn (C2S 0x033 Cancel) first, as
-        /// LandSandBoat expects of the client; asking the same player again posts "You have already sent a trade request".
+        /// Asks a player to trade (C2S 0x032), or accepts their request (C2S 0x033 Start) when they asked first. With
+        /// another player's request waiting, asks "Cancel trade transaction?" and declines it (C2S 0x033 Cancel) first. Our
+        /// own pending request never reaches here: Trade withdraws it first (<see cref="RunTradeCommand"/>).
         /// </summary>
         public async Task RequestTradeAsync(StockUiTradeTarget target)
         {
@@ -180,24 +184,16 @@ namespace Gordian.Engine.Ui
                 await SendTradeAsync(() => TradeRespond?.Invoke(TradeClientKind.Start, 0)).ConfigureAwait(false);
                 return;
             }
-            bool pending = HasPendingRequest(out uint pendingTo);
-            if (pending && pendingTo == target.ServerId)
-            {
-                ErrorPosted?.Invoke(TradeText(StockUiTrade.AlreadyRequested, target.Name));
-                return;
-            }
-            if (pending || inventory?.TradeRequesterServerId is > 0)
+            if (inventory?.TradeRequesterServerId is > 0)
             {
                 if (!await PromptYesNoAsync(StockUiTrade.CancelQuestion, defaultYes: false).ConfigureAwait(false)) return;
-                _tradeRequestedTo = 0;
-                inventory?.ClearTradeRequest();
-                GordianLog.Info(LogCategories.Trade, "Withdrawing the pending trade request (C2S 0x033 Cancel).");
+                inventory.ClearTradeRequest();
+                GordianLog.Info(LogCategories.Trade, "Declining the waiting trade request (C2S 0x033 Cancel).");
                 await SendTradeAsync(() => TradeRespond?.Invoke(TradeClientKind.Cancel, 0)).ConfigureAwait(false);
             }
             // The menus stay open and the client prints the offer itself (retail on local LSB, 2026-12-03, #756: "You offer
             // to trade with Caliper." with the command menu still up; no server packet carries the line).
             _tradeRequestedTo = target.ServerId;
-            _tradeRequestedAt = TradeClock();
             GordianLog.Info(LogCategories.Trade, $"Asking {target.Name} ({target.ServerId}, index {target.Index}) to trade.");
             if (await SendTradeAsync(() => TradeRequest?.Invoke(target.ServerId, target.Index)).ConfigureAwait(false)) NoticePosted?.Invoke(OfferText(target.Name));
         }

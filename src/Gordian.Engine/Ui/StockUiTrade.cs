@@ -102,9 +102,6 @@ namespace Gordian.Engine.Ui
         /// <summary>The prompt before cancelling a trade (ROM/165/77 #45).</summary>
         public const string CancelQuestion = "Cancel trade transaction?";
 
-        /// <summary>A request stays pending this long on the server (LandSandBoat: a new invite to the target is refused within 60 s).</summary>
-        public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(60);
-
         /// <summary>
         /// How far apart the two sides may be, in yalms. LandSandBoat checks it (3D, <c>withinTradeRange</c> in
         /// <c>player_trade.cpp</c>) only when the trade starts and when it commits, never while it is open, so the client
