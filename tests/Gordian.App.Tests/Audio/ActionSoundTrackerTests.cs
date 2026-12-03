@@ -273,5 +273,35 @@ namespace Gordian.App.Tests.Audio
             Assert.Equal(0f, AudioMixer.Attenuation(30f, GameAudioService.ActionSoundRange.Near, GameAudioService.ActionSoundRange.Far));
             Assert.InRange(AudioMixer.Attenuation(15f, GameAudioService.ActionSoundRange.Near, GameAudioService.ActionSoundRange.Far), 0.1f, 0.9f);
         }
+
+        /// <summary>
+        /// #772: an actor playing a spell on several targets is matched to that view of the presentation, so its sounds are
+        /// found and the target sound after the release plays at once (tick 4); on one target it waits the release out (65).
+        /// </summary>
+        [Theory]
+        [InlineData(1, 65)]
+        [InlineData(2, 4)]
+        public void Snapshot_FindsThePresentationsSounds_ForTheRequestsTargetCount(int targets, int tick)
+        {
+            byte[] dat = PresentationDatBuilder.Dat(PresentationDatBuilder.SpellMain(), PresentationDatBuilder.SoundPointer("0303", 3037));
+            var spell = new ActionMotionLibrary(id => id == 2801 ? dat : null).Resolve(ActionCategory.MagicFinish, 1, Gordian.Core.Resources.Tables.CharacterRace.Unknown)!;
+            var caster = PresentationDatBuilder.Caster();
+            var entity = new WorldEntity(1, 1, EntityType.Player);
+            entity.Animation.Advance(0f, AnimationCategory.Idle, 0, caster);
+            entity.Animation.EnqueueAction(new ActionRequest
+            {
+                Motion = ActionMotion.CastRelease,
+                Category = ActionCategory.MagicFinish,
+                Asset = spell,
+                Hits = Enumerable.Range(2, targets).Select(id => new ActionHit((uint)id, default)).ToArray(),
+                ReceivedTimestamp = System.Diagnostics.Stopwatch.GetTimestamp(),
+            });
+            entity.Animation.Advance(1f / 60f, AnimationCategory.Idle, 0, caster);
+
+            var cues = ActionSoundTracker.Snapshot(entity).Cues;
+
+            Assert.NotNull(cues);
+            Assert.Equal(tick, Assert.Single(cues!, c => c.Choices.Contains(3037)).Tick);
+        }
     }
 }

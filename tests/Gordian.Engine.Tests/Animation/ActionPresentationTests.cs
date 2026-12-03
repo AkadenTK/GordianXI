@@ -102,27 +102,17 @@ namespace Gordian.Engine.Tests.Animation
         // --- A synthetic job ability DAT -----------------------------------------------------------------------------
 
         /// <summary>A DAT section: a 16-byte header (id, type | 16-byte units &lt;&lt; 7) and the padded payload.</summary>
-        private static byte[] Section(string datId, byte type, byte[] payload)
-        {
-            int size = 16 + ((payload.Length + 15) & ~15);
-            byte[] section = new byte[size];
-            Encoding.ASCII.GetBytes(datId).CopyTo(section, 0);
-            BinaryPrimitives.WriteUInt32LittleEndian(section.AsSpan(4), (uint)type | ((uint)(size / 16) << 7));
-            payload.CopyTo(section, 16);
-            return section;
-        }
-
         /// <summary>
         /// A job ability DAT as retail lays it out (Sneak Attack, file 4429): <c>main</c> plays the actor's own
         /// <c>cm0?</c> and <c>cm1?</c>, starts <c>hit0</c> and shows the result through <c>mdam</c> at tick 90.
         /// </summary>
         private static byte[] JobAbilityDat() =>
-            Section("main", 0x07, MotionRoutineBuilder.Routine(120,
+            PresentationDatBuilder.Section("main", 0x07, MotionRoutineBuilder.Routine(120,
                     MotionRoutineBuilder.PlayClip("cm0?", 40, 40, 10, 10, 1),
                     MotionRoutineBuilder.PlayClip("cm1?", 0, 80, 10, 20, 1),
                     MotionRoutineBuilder.Link(0x03, "hit0", 50),
                     MotionRoutineBuilder.Link(0x03, "mdam", 30)))
-                .Concat(Section("hit0", 0x07, MotionRoutineBuilder.Routine(75)))
+                .Concat(PresentationDatBuilder.Section("hit0", 0x07, MotionRoutineBuilder.Routine(75)))
                 .ToArray();
 
         private static AnimationClip Clip(string name, float seconds) => new()
@@ -243,7 +233,7 @@ namespace Gordian.Engine.Tests.Animation
         [Fact]
         public void Presentation_EndingBeforeItsHit_LeavesTheHitToTheTimer()
         {
-            byte[] dat = Section("main", 0x07, MotionRoutineBuilder.Routine(240,
+            byte[] dat = PresentationDatBuilder.Section("main", 0x07, MotionRoutineBuilder.Routine(240,
                     MotionRoutineBuilder.PlayClip("cm0?", 200, 60, 10, 10, 1),
                     MotionRoutineBuilder.Link(0x03, "mdam", 40)));
             var library = new ActionMotionLibrary(id => id == 2801 ? dat : null);
@@ -267,6 +257,36 @@ namespace Gordian.Engine.Tests.Animation
             Assert.Equal(0, sink.Deliveries);
             Assert.True(request.HitsDetached);
             Assert.Equal(200, request.HitTick);
+        }
+
+        /// <summary>
+        /// #772: the body plays a spell on one target with its result after the caster's release (tick 65 of
+        /// <see cref="PresentationDatBuilder.SpellMain"/>), and on several targets without the wait (tick 4).
+        /// </summary>
+        [Theory]
+        [InlineData(1, 65)]
+        [InlineData(2, 4)]
+        public void Presentation_HitWaitsOnTheRelease_ForOneTargetOnly(int targets, int hitTick)
+        {
+            byte[] dat = PresentationDatBuilder.Dat(PresentationDatBuilder.SpellMain());
+            var asset = new ActionMotionLibrary(id => id == 2801 ? dat : null).Resolve(ActionCategory.MagicFinish, 1, CharacterRace.Unknown)!;
+            var caster = PresentationDatBuilder.Caster();
+            var state = new EntityAnimationState();
+            state.Advance(0f, AnimationCategory.Combat, 0, caster);
+            var request = new ActionRequest
+            {
+                Motion = ActionMotion.CastRelease,
+                Category = ActionCategory.MagicFinish,
+                Asset = asset,
+                Hits = Enumerable.Range(2, targets).Select(id => new ActionHit((uint)id, default)).ToArray(),
+                Sink = new CountingSink(),
+                ReceivedTimestamp = Stopwatch.GetTimestamp()
+            };
+            state.EnqueueAction(request);
+            state.Advance(Tick, AnimationCategory.Combat, 0, caster);
+
+            Assert.Same(asset.Motion!.BuildOnModel(caster, ActionAsset.MainRoutine, targets > 1), state.ActiveRoutine);
+            Assert.Equal(hitTick, request.HitTick);
         }
 
         [Fact]
@@ -556,11 +576,11 @@ namespace Gordian.Engine.Tests.Animation
         [Fact]
         public void PresentationEffects_NameTheActorsOwnRoutines_NotThePresentations()
         {
-            byte[] dat = Section("main", 0x07, MotionRoutineBuilder.Routine(120,
+            byte[] dat = PresentationDatBuilder.Section("main", 0x07, MotionRoutineBuilder.Routine(120,
                     MotionRoutineBuilder.PlayClip("cm0?", 40, 40, 10, 10, 1),
                     MotionRoutineBuilder.Link(0x03, "hit0", 0),
                     MotionRoutineBuilder.Link(0x03, "glw0", 0)))
-                .Concat(Section("hit0", 0x07, MotionRoutineBuilder.Routine(75, MotionRoutineBuilder.Command(0x02, 4, 0, 30, "gp00"))))
+                .Concat(PresentationDatBuilder.Section("hit0", 0x07, MotionRoutineBuilder.Routine(75, MotionRoutineBuilder.Command(0x02, 4, 0, 30, "gp00"))))
                 .ToArray();
             var asset = new ActionMotionLibrary(id => id == 4429 ? dat : null).Resolve(ActionCategory.AbilityFinish, 17, CharacterRace.Unknown)!;
             var model = Model();
@@ -727,7 +747,7 @@ namespace Gordian.Engine.Tests.Animation
         {
             if (Retail() is not { } rm || HumeMale(rm) is not { } model) return;
             var cure = new ActionMotionLibrary(rm.LoadDatBytesByFileId).Resolve(ActionCategory.MagicFinish, 1, CharacterRace.HumeMale)!;
-            foreach (var release in new[] { "shwh", "shbk", "shbl", "shso", "shnj", "shge" })
+            foreach (var release in new[] { "shwh", "shbk", "shbl", "shso", "shnj", "shge", "shsm", "shfa", "shit" })
             {
                 Assert.Equal(61, cure.Motion!.GetWaitTicksOnModel(model, release));
             }

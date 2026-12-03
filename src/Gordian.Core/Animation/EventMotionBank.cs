@@ -123,7 +123,7 @@ namespace Gordian.Core.Animation
         /// The routines as an action on several targets plays them: the bank's own op 0x3C links to the actor's routines run
         /// them without waiting (as op 0x57 does). A spell's <c>main</c> waits on the caster's release before its target stages
         /// when it has one target, and starts them on its own clock when it has several (#772: in retail on LSB, West
-        /// Sarutabaruta, 2026-12-03, Curaga III's stage on Ledger came 0.9-1.0 s sooner cast in a party of two than solo,
+        /// Sarutabaruta, 2026-12-03, Curaga III's stage on its caster came 0.9-1.0 s sooner cast in a party of two than solo,
         /// at both camera angles; GordianXI waiting both times matched the solo cast within 0.1-0.4 s. The issue's filming of
         /// 2026-12-02 shows it too: the party AoE spells, which hit two players, played close to GordianXI's no-wait timing,
         /// while Diaga and Banishga on the one dummy kept the full second). *Inference* from those captures: no reference
@@ -135,18 +135,15 @@ namespace Gordian.Core.Animation
             foreach (var (name, routine) in raw)
             {
                 bool waits = false;
-                foreach (var command in routine.Commands) waits |= command.Op == ActorLinkWait;
+                foreach (var command in routine.Commands) waits |= command.Op == MotionRoutineDecoder.OpLinkActorWait;
                 result[name] = !waits ? routine : routine with
                 {
-                    Commands = routine.Commands.Select(c => c.Op == ActorLinkWait ? c with { Op = ActorLink } : c).ToArray(),
-                    SoundCommands = routine.SoundCommands.Select(c => c.Op == ActorLinkWait ? c with { Op = ActorLink } : c).ToArray(),
+                    Commands = routine.Commands.Select(c => c.Op == MotionRoutineDecoder.OpLinkActorWait ? c with { Op = MotionRoutineDecoder.OpLinkActor } : c).ToArray(),
+                    SoundCommands = routine.SoundCommands.Select(c => c.Op == MotionRoutineDecoder.OpLinkActorWait ? c with { Op = MotionRoutineDecoder.OpLinkActor } : c).ToArray(),
                 };
             }
             return result;
         }
-
-        private const byte ActorLink = 0x57;
-        private const byte ActorLinkWait = 0x3C;
 
         /// <summary>
         /// Routine <paramref name="name"/> flattened for one actor: links reach the bank's routines first, then the actor's

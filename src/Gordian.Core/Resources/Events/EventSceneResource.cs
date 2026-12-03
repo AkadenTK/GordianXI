@@ -323,7 +323,7 @@ namespace Gordian.Core.Resources.Events
         /// ends: op 0x3C (<see cref="SceneCommandKind.LinkActorRoutine"/>; 0x57 does not wait). A spell's <c>main</c> waits on
         /// the caster's release this way (#772).
         /// </summary>
-        public bool Waits => Kind == SceneCommandKind.LinkActorRoutine && Opcode == 0x3C;
+        public bool Waits => Kind == SceneCommandKind.LinkActorRoutine && Opcode == Graphics.MotionRoutineDecoder.OpLinkActorWait;
     }
 
     /// <summary>
