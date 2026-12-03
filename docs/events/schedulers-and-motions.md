@@ -78,11 +78,11 @@ Two files hold the tasks most scripts share. Frame counts are 60 Hz frames (rout
 
 | name / id | what it is | where it lives | used by | GordianXI | source |
 |---|---|---|---|---|---|
-| `who0`-`who3` | fade to white (op 0x72 to FF FF FF), 15 / 60 / 120 / 180 frames; `who0` / `who1` also name a sound (op 0x60 `8159` / `8158`) | 30905 (`who1` also 57004, 57163) | 0x45 (`who#` 3,786) | played: `SceneCommandKind.ScreenFlash`, white added over the scene (`EventPresentation.SceneFlash`); the sound is not ([#167](https://github.com/jimmy58663/GordianXI/issues/167)) | retail DAT, 2026-10-01; #192 |
+| `who0`-`who3` | fade to white (op 0x72 to FF FF FF), 15 / 60 / 120 / 180 frames; `who0` / `who1` also name a sound (op 0x60 `8159` / `8158`) | 30905 (`who1` also 57004, 57163) | 0x45 (`who#` 3,786) | played: `SceneCommandKind.ScreenFlash`, white added over the scene (`EventPresentation.SceneFlash`), and the sound ([#167](https://github.com/jimmy58663/GordianXI/issues/167)) | retail DAT, 2026-10-01; #192 |
 | `whi0` / `whi1` | back from white (0x72 to 00 00 00), 15 / 60 frames | 30905 | 0x45 (`whi#` 2,987) | played | same |
 | `qstc` | single op 0x60 command, 0 frames: sound `0008` (sound 8, `se000008.spw`), the quest-complete jingle; xi-tools reads it as the cue that closes a quest scene. The trust NPCs' cipher events start it on their last tick (Southern San d'Oria 3503, Port Bastok 437) | 30905 | 0x45 (1,656) | played: the jingle plays to its end after the event ([#757](https://github.com/jimmy58663/GordianXI/issues/757)) | xi-tools docs/events/maat_93_study.md; retail DAT; retail on local LSB, 2026-12-03 (about 4 s from the event's end) |
-| `chco` | op 0x60, 40 frames | 30905 | 0x45 (68) | not played | retail DAT |
-| `blon` | op 0x60 only (unlike the 30904 `blon`) | 30905 | 0x45 | not played | retail DAT |
+| `chco` | op 0x60 `8225` (sound 8225), 40 frames | 30905 | 0x45 (68) | played (the sound, [#167](https://github.com/jimmy58663/GordianXI/issues/167)) | retail DAT |
+| `blon` | op 0x60 `8160` only (unlike the 30904 `blon`) | 30905 | 0x45 | played (the sound, [#167](https://github.com/jimmy58663/GordianXI/issues/167)) | retail DAT |
 
 **Port Jeuno event 324** (Abyssea "A Journey Begins"; read 2026-10-02 for [#192](https://github.com/jimmy58663/GordianXI/issues/192), timings from the maintainer's retail recording of 2026-10-02). Generators named in the routines live in the same file.
 

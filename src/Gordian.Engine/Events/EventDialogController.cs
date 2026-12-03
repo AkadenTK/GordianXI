@@ -1201,8 +1201,11 @@ namespace Gordian.Engine.Events
         /// {11 01}!", which retail prints as "You learned Trust: Valaineral!" (#757; retail on local LSB, 2026-12-03).
         /// Null for other codes, or when the name is not known.
         /// </summary>
-        internal static string? DialogActionName(byte code, int id) =>
-            code == EventSpellNameCode ? Gordian.Engine.Actions.ActionCatalog.Provider?.Invoke()?.SpellName(id) : null;
+        internal static string? DialogActionName(byte code, int id) => DialogActionName(code, id, Gordian.Engine.Actions.ActionCatalog.Provider?.Invoke());
+
+        /// <summary>The action-name codes of the zone dialog lines, named from <paramref name="catalog"/> (see the overload above).</summary>
+        internal static string? DialogActionName(byte code, int id, Gordian.Engine.Actions.ActionCatalog? catalog) =>
+            code == EventSpellNameCode ? catalog?.SpellName(id) : null;
 
         /// <summary>Prints the lines of a message; the first carries the speaker's name when there is one.</summary>
         /// <summary>

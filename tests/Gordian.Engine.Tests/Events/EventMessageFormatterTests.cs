@@ -212,7 +212,7 @@ namespace Gordian.Engine.Tests.Events
 
         /// <summary>
         /// "You learned Trust: {11 01}!" (#757): 0x11 n names the spell whose id is number n (xi-tools EVENT_SPELL_NAME), as
-        /// the other action-name codes do. Without a name it prints nothing, as retail's dropped code did here before.
+        /// the other action-name codes do. Without a name (no spell table) it prints nothing.
         /// </summary>
         [Fact]
         public void EventSpellName_NamesTheSpellFromItsNumber()

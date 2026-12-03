@@ -153,7 +153,7 @@ namespace Gordian.Engine.Tests.Resources
             var table = ZoneDialogTable.Parse(rm.LoadDatBytesByFileId(ZoneDialogTable.GetFileId(SouthernSandoria))!)!;
             var context = new Gordian.Engine.Events.SimpleMessageContext(new[] { 0, 910 })
             {
-                ActionNames = (code, id) => code == Gordian.Engine.Events.EventDialogController.EventSpellNameCode ? catalog!.SpellName(id) : null,
+                ActionNames = (code, id) => Gordian.Engine.Events.EventDialogController.DialogActionName(code, id, catalog),
             };
             var lines = Gordian.Engine.Events.EventMessageFormatter.FormatLines(table.GetMessage(6502)!, context);
             Assert.Equal("You learned Trust: Valaineral!", Assert.Single(lines));
