@@ -3,6 +3,7 @@ using System;
 using System.Buffers.Binary;
 using System.Linq;
 using System.Text;
+using Gordian.Core.Resources.Containers;
 using Gordian.Core.Resources.Graphics;
 using Gordian.Core.Resources.Models;
 
@@ -15,7 +16,7 @@ namespace Gordian.Tests.Shared
     internal static class PresentationDatBuilder
     {
         /// <summary>One DAT section: a 16-byte header (FourCC, type in the low 7 bits, size in 16-byte units above) and its payload.</summary>
-        internal static byte[] Section(string datId, byte type, byte[] payload)
+        internal static byte[] Section(string datId, DatSectionType type, byte[] payload)
         {
             int size = 16 + ((payload.Length + 15) & ~15);
             byte[] section = new byte[size];
@@ -27,7 +28,7 @@ namespace Gordian.Tests.Shared
 
         /// <summary>A routine section (type 0x07) from <see cref="MotionRoutineBuilder"/> commands.</summary>
         internal static byte[] Routine(string name, int totalTicks, params byte[][] commands) =>
-            Section(name, 0x07, MotionRoutineBuilder.Routine(totalTicks, commands));
+            Section(name, DatSectionType.EffectRoutine, MotionRoutineBuilder.Routine(totalTicks, commands));
 
         /// <summary>A sound pointer section (type 0x3D): the <c>SeSep</c> magic and the sound id at +8.</summary>
         internal static byte[] SoundPointer(string name, int soundId)
@@ -35,7 +36,7 @@ namespace Gordian.Tests.Shared
             var payload = new byte[16];
             Encoding.ASCII.GetBytes("SeSep").CopyTo(payload, 0);
             BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(8), (uint)soundId);
-            return Section(name, 0x3D, payload);
+            return Section(name, DatSectionType.SoundEffectPointer, payload);
         }
 
         /// <summary>A sound command (op 0x0B, at the target) naming sound pointer <paramref name="pointer"/>.</summary>

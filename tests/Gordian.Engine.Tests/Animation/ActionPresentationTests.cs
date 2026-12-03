@@ -11,6 +11,7 @@ using Gordian.Engine.Animation;
 using Gordian.Engine.Graphics;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources;
+using Gordian.Core.Resources.Containers;
 using Gordian.Core.Resources.Graphics;
 using Gordian.Core.Resources.Models;
 using Gordian.Core.Resources.Tables;
@@ -105,12 +106,12 @@ namespace Gordian.Engine.Tests.Animation
         /// <c>cm0?</c> and <c>cm1?</c>, starts <c>hit0</c> and shows the result through <c>mdam</c> at tick 90.
         /// </summary>
         private static byte[] JobAbilityDat() =>
-            PresentationDatBuilder.Section("main", 0x07, MotionRoutineBuilder.Routine(120,
+            PresentationDatBuilder.Section("main", DatSectionType.EffectRoutine, MotionRoutineBuilder.Routine(120,
                     MotionRoutineBuilder.PlayClip("cm0?", 40, 40, 10, 10, 1),
                     MotionRoutineBuilder.PlayClip("cm1?", 0, 80, 10, 20, 1),
                     MotionRoutineBuilder.Link(0x03, "hit0", 50),
                     MotionRoutineBuilder.Link(0x03, "mdam", 30)))
-                .Concat(PresentationDatBuilder.Section("hit0", 0x07, MotionRoutineBuilder.Routine(75)))
+                .Concat(PresentationDatBuilder.Section("hit0", DatSectionType.EffectRoutine, MotionRoutineBuilder.Routine(75)))
                 .ToArray();
 
         private static AnimationClip Clip(string name, float seconds) => new()
@@ -231,7 +232,7 @@ namespace Gordian.Engine.Tests.Animation
         [Fact]
         public void Presentation_EndingBeforeItsHit_LeavesTheHitToTheTimer()
         {
-            byte[] dat = PresentationDatBuilder.Section("main", 0x07, MotionRoutineBuilder.Routine(240,
+            byte[] dat = PresentationDatBuilder.Section("main", DatSectionType.EffectRoutine, MotionRoutineBuilder.Routine(240,
                     MotionRoutineBuilder.PlayClip("cm0?", 200, 60, 10, 10, 1),
                     MotionRoutineBuilder.Link(0x03, "mdam", 40)));
             var library = new ActionMotionLibrary(id => id == 2801 ? dat : null);
@@ -443,9 +444,10 @@ namespace Gordian.Engine.Tests.Animation
         }
 
         /// <summary>
-        /// A caster as retail authors one: the chant <c>cawh</c> plays <c>mw0?</c> looping and links the shared circle
+        /// A caster's effect links, after retail's: the chant <c>cawh</c> plays <c>mw0?</c> looping and links the shared circle
         /// <c>ner2</c>; the release <c>shwh</c> links the shared stop <c>stwh</c> and flash <c>eis4</c>, and the local
-        /// <c>sswh</c> that plays the clips; <c>spop</c> plays spell effect 921 (a Trust appearing).
+        /// <c>sswh</c> that plays the clips (without retail's wait on <c>wash</c>: <see cref="PresentationDatBuilder.Caster"/>
+        /// has it); <c>spop</c> plays spell effect 921 (a Trust appearing).
         /// </summary>
         private static EntityModel Caster()
         {
@@ -574,11 +576,11 @@ namespace Gordian.Engine.Tests.Animation
         [Fact]
         public void PresentationEffects_NameTheActorsOwnRoutines_NotThePresentations()
         {
-            byte[] dat = PresentationDatBuilder.Section("main", 0x07, MotionRoutineBuilder.Routine(120,
+            byte[] dat = PresentationDatBuilder.Section("main", DatSectionType.EffectRoutine, MotionRoutineBuilder.Routine(120,
                     MotionRoutineBuilder.PlayClip("cm0?", 40, 40, 10, 10, 1),
                     MotionRoutineBuilder.Link(0x03, "hit0", 0),
                     MotionRoutineBuilder.Link(0x03, "glw0", 0)))
-                .Concat(PresentationDatBuilder.Section("hit0", 0x07, MotionRoutineBuilder.Routine(75, MotionRoutineBuilder.Command(0x02, 4, 0, 30, "gp00"))))
+                .Concat(PresentationDatBuilder.Section("hit0", DatSectionType.EffectRoutine, MotionRoutineBuilder.Routine(75, MotionRoutineBuilder.Command(0x02, 4, 0, 30, "gp00"))))
                 .ToArray();
             var asset = new ActionMotionLibrary(id => id == 4429 ? dat : null).Resolve(ActionCategory.AbilityFinish, 17, CharacterRace.Unknown)!;
             var model = Model();
@@ -833,7 +835,7 @@ namespace Gordian.Engine.Tests.Animation
             Func<uint, WorldEntity?> find = id => id == 1 ? caster : null;
             var hit = new ActionHit(2, default);
             ActionEffectEvent Effect(uint actor, int targets) => new(ActionEffectEventKind.Presentation, actor, 2,
-                Request: new ActionRequest { Asset = spell, Hits = Enumerable.Repeat(hit, targets).ToArray() });
+                Request: new ActionRequest { Asset = spell, Hits = Enumerable.Range(2, targets).Select(id => new ActionHit((uint)id, default)).ToArray() });
 
             Assert.Equal(61, ActionEffectPlayer.ForAction(spell, none, Effect(1, 1), find).Player.ActorRoutineFrames!("shwh"));
             Assert.Null(ActionEffectPlayer.ForAction(spell, none, Effect(1, 2), find).Player.ActorRoutineFrames);
