@@ -122,7 +122,7 @@ namespace Gordian.Engine.Actions
             if (request.Type == StockUiActionType.RangedAttack)
             {
                 return Task.FromResult(StartSubTarget(request.Name, ActionTargetFlags.Enemy,
-                    entity => ShootAsync(entity.ServerId, entity.TargetIndex), preferred, true, ActionKind.WeaponSkill, 0, default, 0));
+                    entity => ShootAsync(entity.ServerId, entity.TargetIndex), preferred, SubTargetMenus.StepAside, ActionKind.WeaponSkill, 0, default, 0));
             }
             var kind = request.Type switch
             {
@@ -132,7 +132,7 @@ namespace Gordian.Engine.Actions
             };
             ushort id = request.Id;
             var allowed = WithPianissimo(kind, id, request.TargetFlags == ActionTargetFlags.None ? ActionTargetFlags.Self : request.TargetFlags);
-            return Task.FromResult(StartSubTarget(request.Name, allowed, entity => UseActionAsync(kind, id, entity), preferred, true, kind, id, default, 0));
+            return Task.FromResult(StartSubTarget(request.Name, allowed, entity => UseActionAsync(kind, id, entity), preferred, SubTargetMenus.StepAside, kind, id, default, 0));
         }
 
         /// <summary>
@@ -480,7 +480,7 @@ namespace Gordian.Engine.Actions
         /// <see cref="BeginSubTarget(string, ActionTargetFlags, Func{WorldEntity, Task{PlayerActionResult}}, WorldEntity?, bool)"/>.
         /// </summary>
         public PlayerActionResult BeginSubTarget(ActionKind kind, ushort id, string name, ActionTargetFlags allowed) =>
-            StartSubTarget(name, allowed, entity => UseActionAsync(kind, id, entity), null, false, kind, id, default, 0);
+            StartSubTarget(name, allowed, entity => UseActionAsync(kind, id, entity), null, SubTargetMenus.Close, kind, id, default, 0);
 
         /// <summary>
         /// Starts the sub-target cursor: the entry point for anything that needs a target picked on screen (spells,
@@ -495,10 +495,10 @@ namespace Gordian.Engine.Actions
         /// </summary>
         public PlayerActionResult BeginSubTarget(string name, ActionTargetFlags allowed, Func<WorldEntity, Task<PlayerActionResult>> onConfirm,
             WorldEntity? preferred = null, bool resumeMenus = false) =>
-            StartSubTarget(name, allowed, onConfirm, preferred, resumeMenus, ActionKind.Spell, 0, default, 0);
+            StartSubTarget(name, allowed, onConfirm, preferred, resumeMenus ? SubTargetMenus.StepAside : SubTargetMenus.Close, ActionKind.Spell, 0, default, 0);
 
         private PlayerActionResult StartSubTarget(string name, ActionTargetFlags allowed, Func<WorldEntity, Task<PlayerActionResult>> onConfirm,
-            WorldEntity? preferred, bool resumeMenus, ActionKind kind, ushort id, ContainerId container, byte slot, Action? onFinished = null)
+            WorldEntity? preferred, SubTargetMenus menus, ActionKind kind, ushort id, ContainerId container, byte slot, Action? onFinished = null)
         {
             ArgumentNullException.ThrowIfNull(onConfirm);
             var self = LocalEntity();
@@ -530,15 +530,15 @@ namespace Gordian.Engine.Actions
                 AcceptsTarget(allowed, entity) && !(selfAllowed && entity.Type == EntityType.Monster && entity.ServerId != _localPlayer.ServerId);
 
             CancelSubTarget();
-            if (resumeMenus && Menus.IsOpen) Menus.Suspended = true;
-            else Menus.CloseAll();
+            if (menus == SubTargetMenus.StepAside && Menus.IsOpen) Menus.Suspended = true;
+            else if (menus != SubTargetMenus.Stay) Menus.CloseAll();
             // A lock-on lets go while the player picks, and comes back after (retail note C3, 2026-10-12); the engagement
             // and auto-attacks are not touched: the cursor never changes the battle target.
             WorldEntity? relock = IsLockedOn ? CurrentTarget : null;
             if (relock != null) SetLockOn(false);
             _subTarget = new SubTargetSelection(name, allowed, start, onConfirm)
             {
-                ResumesMenus = resumeMenus,
+                Menus = menus,
                 OnFinished = onFinished,
                 RestoreLockOn = relock,
                 Kind = kind,
@@ -581,7 +581,7 @@ namespace Gordian.Engine.Actions
         /// <summary>The cursor is over: menus set aside come back, an unlocked lock-on locks again.</summary>
         private void EndSubTarget(SubTargetSelection selection)
         {
-            if (selection.ResumesMenus) Menus.Suspended = false;
+            if (selection.Menus == SubTargetMenus.StepAside) Menus.Suspended = false;
             if (selection.RestoreLockOn is { } relock && CurrentTarget?.ServerId == relock.ServerId) SetLockOn(true);
             SubTargetChanged?.Invoke();
         }
@@ -621,7 +621,7 @@ namespace Gordian.Engine.Actions
             if (allowed == ActionTargetFlags.None) allowed = ActionTargetFlags.Self;
             string name = Menus.ItemLookup?.Invoke(itemId)?.Name is { Length: > 0 } itemName ? itemName : $"Item #{itemId}";
             var result = StartSubTarget(name, allowed, entity => UseItemOnAsync(container, slot, itemId, entity), preferred,
-                resumeMenus: true, ActionKind.Item, itemId, container, slot, onFinished);
+                SubTargetMenus.StepAside, ActionKind.Item, itemId, container, slot, onFinished);
             if (!result.Success) Menus.PostNotice(result.Message);
             return result.Success;
         }

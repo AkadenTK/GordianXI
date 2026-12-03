@@ -97,12 +97,8 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public static readonly StockUiCommandLabel Release = new("Release", Template, 0, Sprite: 668);
 
-        private static readonly StockUiMenuEntry NotAvailable = new(string.Empty, Command: StockUiMenuCommand.NotAvailable);
-
         private static StockUiCommandRow Row(StockUiCommandLabel label, StockUiMenuCommand command, bool greyed = false) =>
             new(label, new StockUiMenuEntry(label.Text, Command: command), greyed);
-
-        private static StockUiCommandRow Unavailable(StockUiCommandLabel label) => Row(label, StockUiMenuCommand.NotAvailable);
 
         /// <summary>
         /// Treasure (help 27 "Distribute currently pooled treasure among party members."), offered while the treasure pool
@@ -144,10 +140,11 @@ namespace Gordian.Engine.Ui
                 return rows;
             }
             // Engaged = one menu (retail captures 2026-10-16/17, #63): whatever is targeted (yourself, a player, a
-            // monster), the engaged list shows. Pets and trusts keep their own lists.
+            // monster), the engaged list shows. Pets and trusts keep their own lists. Switch Target opens the sub-target
+            // cursor over the menu (#770).
             if (context.Engaged && context.Kind is StockUiTargetKind.Self or StockUiTargetKind.Player or StockUiTargetKind.Monster)
             {
-                rows.Add(Unavailable(SwitchTarget));
+                rows.Add(Row(SwitchTarget, StockUiMenuCommand.SwitchTarget));
                 rows.Add(MagicRow);
                 rows.Add(AbilitiesRow);
                 rows.Add(TrustRow);

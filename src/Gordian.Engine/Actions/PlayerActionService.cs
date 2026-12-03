@@ -844,26 +844,15 @@ namespace Gordian.Engine.Actions
                 return PlayerActionResult.Fail(CannotAttackTarget, ChatCommandResultKind.CombatAttack);
             }
 
+            // Retail: attacking another monster while engaged switches the engaged target (0x01A ChangeTarget) rather than
+            // engaging anew.
+            if (Combat is { IsEngaged: true } combat && combat.TargetServerId != resolvedId) return await ChangeTargetAsync(target).ConfigureAwait(false);
             try
             {
-                // Retail: attacking another monster while engaged switches the engaged target (0x01A ChangeTarget)
-                // rather than engaging anew. The server's 0x058 for the new target moves the engagement (OnAssistTargetReceived).
-                bool switchTarget = Combat is { IsEngaged: true } combat && combat.TargetServerId != resolvedId;
-                if (switchTarget)
-                {
-                    // The 0x058 that answers the switch is not an unanswered /assist's answer, which would only move the cursor.
-                    _assistRequestedAt = 0;
-                    await _combatModule.RequestActionAsync(CliActionId.ChangeTarget, resolvedId, resolvedIdx).ConfigureAwait(false);
-                }
-                else
-                {
-                    // Before the send, so a quick confirmation finds it.
-                    _attackRequest = new AttackRequest(resolvedId, System.Diagnostics.Stopwatch.GetTimestamp());
-                    await _combatModule.RequestAttackAsync(resolvedId, resolvedIdx).ConfigureAwait(false);
-                }
-                GordianLog.Info(LogCategories.Action, switchTarget
-                    ? $"Sent C2S 0x01A change-target on 0x{resolvedId:X8}; the engagement moves when the server names it (S2C 0x058)."
-                    : $"Sent C2S 0x01A attack on 0x{resolvedId:X8}; engaged when the server confirms (S2C 0x037).");
+                // Before the send, so a quick confirmation finds it.
+                _attackRequest = new AttackRequest(resolvedId, System.Diagnostics.Stopwatch.GetTimestamp());
+                await _combatModule.RequestAttackAsync(resolvedId, resolvedIdx).ConfigureAwait(false);
+                GordianLog.Info(LogCategories.Action, $"Sent C2S 0x01A attack on 0x{resolvedId:X8}; engaged when the server confirms (S2C 0x037).");
                 SetTarget(target);
                 return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.CombatAttack);
             }
@@ -874,6 +863,68 @@ namespace Gordian.Engine.Actions
                 GordianLog.Error(LogCategories.Action, $"Attack failed: {ex.Message}", ex);
                 return PlayerActionResult.Fail($"Attack failed: {ex.Message}", ChatCommandResultKind.CombatAttack);
             }
+        }
+
+        /// <summary>
+        /// Sends C2S 0x01A change-target (action 0x0F) on <paramref name="target"/> while engaged: <c>/attack</c> on another
+        /// monster, and the engaged command menu's Switch Target (#770). The engagement moves when the server names the new
+        /// target (S2C 0x058, <see cref="OnAssistTargetReceived"/>), so a switch the server refuses keeps the old one (#739);
+        /// the target cursor moves at once (retail on local LSB, 2026-12-03: the 0x058 came 0.44 s after the send).
+        /// </summary>
+        private async Task<PlayerActionResult> ChangeTargetAsync(WorldEntity target)
+        {
+            try
+            {
+                // The 0x058 that answers the switch is not an unanswered /assist's answer, which would only move the cursor.
+                _assistRequestedAt = 0;
+                await _combatModule.RequestActionAsync(CliActionId.ChangeTarget, target.ServerId, target.TargetIndex).ConfigureAwait(false);
+                GordianLog.Info(LogCategories.Action, $"Sent C2S 0x01A change-target on 0x{target.ServerId:X8}; the engagement moves when the server names it (S2C 0x058).");
+                SetTarget(target);
+                return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.CombatAttack);
+            }
+            catch (Exception ex)
+            {
+                GordianLog.Error(LogCategories.Action, $"Switching target failed: {ex.Message}", ex);
+                return PlayerActionResult.Fail($"Switching target failed: {ex.Message}", ChatCommandResultKind.CombatAttack);
+            }
+        }
+
+        /// <summary>
+        /// The engaged command menu's Switch Target (#770): the sub-target cursor over monsters, starting on the one being
+        /// fought, with the command menu left on screen (<see cref="SubTargetMenus.Stay"/>). Confirm switches the engagement to
+        /// the monster under the cursor (<see cref="SwitchEngagedTargetAsync"/>); Cancel goes back to the menu and sends nothing.
+        /// Retail on local LSB (2026-12-03, Ashita, two level-1 dummies in West Ronfaure): the cursor starts on the engaged
+        /// monster and steps between the monsters only, never onto yourself or a guard NPC on screen; the menu stays drawn
+        /// with its cursor on Switch Target and its own help bar ("Select a target to auto-attack."), and Esc leaves it as it
+        /// was. PROVISIONAL: other players and pet entities were not on screen in the check (the cursor takes monsters only).
+        /// </summary>
+        public PlayerActionResult BeginSwitchTarget()
+        {
+            WorldEntity? engaged = null;
+            if (Combat is { IsEngaged: true } combat) _world.TryGetByServerId(combat.TargetServerId, out engaged);
+            return StartSubTarget(StockUiCommandMenu.SwitchTarget.Text, ActionTargetFlags.Enemy, SwitchEngagedTargetAsync, engaged,
+                SubTargetMenus.Stay, ActionKind.Spell, 0, default, 0);
+        }
+
+        /// <summary>
+        /// Confirm on the Switch Target cursor: change-target on the picked monster (<see cref="ChangeTargetAsync"/>), the one
+        /// already fought included (retail sent it for that too; LandSandBoat answered no 0x058), and the command menu stays up
+        /// with its cursor on Switch Target, now about the new target (retail). An engagement that ended while the cursor was
+        /// up makes it a fresh Attack.
+        /// </summary>
+        private async Task<PlayerActionResult> SwitchEngagedTargetAsync(WorldEntity target)
+        {
+            if (Combat is not { IsEngaged: true }) return await AttackAsync(target.ServerId, target.TargetIndex).ConfigureAwait(false);
+            if (!CanBeAttacked(target))
+            {
+                GordianLog.Info(LogCategories.Action, $"Not switching to 0x{target.ServerId:X8} ({(IsOwnPet(target) ? "your own pet" : target.Type.ToString())}).");
+                return PlayerActionResult.Fail(CannotAttackTarget, ChatCommandResultKind.CombatAttack);
+            }
+            var result = await ChangeTargetAsync(target).ConfigureAwait(false);
+            // Moving the target closed the menu about the old one: it opens again on the new one, its cursor on the top row
+            // (Switch Target), so it reads as retail's menu staying up.
+            OpenTargetCommandMenu();
+            return result;
         }
 
         /// <summary>
@@ -998,6 +1049,8 @@ namespace Gordian.Engine.Actions
                 case StockUiMenuCommand.Attack:
                     // The engaged list opens when the server confirms the engagement (ConfirmEngagement).
                     return await AttackAsync(entity.ServerId, entity.TargetIndex).ConfigureAwait(false);
+                case StockUiMenuCommand.SwitchTarget:
+                    return BeginSwitchTarget();
                 case StockUiMenuCommand.Disengage:
                     return await DisengageAsync().ConfigureAwait(false);
                 case StockUiMenuCommand.CallForHelp:

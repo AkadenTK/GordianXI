@@ -402,6 +402,8 @@ namespace Gordian.App.Graphics
             var actions = session.ActionService;
             if (actions.SubTargeting is { } picking)
             {
+                // A cursor over menus left on screen (Switch Target, #770) keeps the menu's own help bar (retail, 2026-12-03).
+                if (picking.Menus == Gordian.Engine.Actions.SubTargetMenus.Stay) return;
                 // All three lines confirmed as retail's (the maintainer's round 2 check, 2026-10-12).
                 string line = picking.Kind switch
                 {

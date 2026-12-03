@@ -660,6 +660,94 @@ namespace Gordian.Engine.Tests.Actions
             Assert.True(menus.Top!.IsCommandMenu);
         }
 
+        private const uint RabbitId = 0x02020203, GuardId = 0x01100101;
+        private const ushort RabbitIndex = 26, GuardIndex = 257;
+
+        /// <summary>
+        /// Engaged on the hare (an Attack the server took) with a rabbit and a guard NPC about, the engaged command menu up on
+        /// the hare, then Confirm on its first row, Switch Target. Returns once the sub-target cursor is up.
+        /// </summary>
+        private async Task OpenSwitchTargetAsync()
+        {
+            LoadMenus();
+            _world.UpsertEntity(new WorldEntity(RabbitId, RabbitIndex, EntityType.Monster) { Name = "Wild_Rabbit", Position = new Vector3(14, 5, 18), Hpp = 100 });
+            _world.UpsertEntity(new WorldEntity(GuardId, GuardIndex, EntityType.Npc) { Name = "Colmaie", Position = new Vector3(12, 5, 24) });
+            await _service.ExecuteCommandAsync("/attack Forest_Hare");
+            var status = new byte[0x60];
+            status[44] = 1; // engaged
+            _localPlayer.UpdateFromCharStatus(new S2C_0x037_CharStatus(status));
+            var menus = _service.Menus;
+            Assert.Equal("Switch Target", menus.Top!.CommandRows[0].Label.Text);
+            Assert.Equal(1, menus.Top.SelectedButtonId);
+            menus.Activate();
+            for (int i = 0; i < 100 && _service.SubTargeting == null; i++) await Task.Delay(10, TestContext.Current.CancellationToken);
+        }
+
+        /// <summary>
+        /// #770, retail on local LSB (2026-12-03): Switch Target opens the sub-target cursor on the monster being fought, over
+        /// the command menu, which stays on screen; the cursor takes monsters only (never yourself or an NPC); Confirm sends
+        /// C2S 0x01A change-target on the picked monster, and the menu stays up, now about it, its cursor on Switch Target.
+        /// The engagement moves when the server names the new target (S2C 0x058).
+        /// </summary>
+        [Fact]
+        public async Task SwitchTarget_OpensTheCursorOverTheMenu_AndConfirmSendsChangeTarget()
+        {
+            await OpenSwitchTargetAsync();
+            var menus = _service.Menus;
+
+            var picking = _service.SubTargeting!;
+            Assert.Equal(("Switch Target", HareId, SubTargetMenus.Stay), (picking.Name, picking.Current.ServerId, picking.Menus));
+            Assert.True(menus.Top!.IsCommandMenu);
+            Assert.False(menus.Suspended);
+            Assert.False(_service.MoveSubTarget(SelfId));
+            Assert.False(_service.MoveSubTarget(GuardId));
+            Assert.False(_service.MoveSubTarget(FriendId));
+            Assert.True(_service.MoveSubTarget(RabbitId));
+            int before = SentCount;
+
+            var result = await _service.ConfirmSubTargetAsync();
+
+            Assert.True(result.Success, result.Message);
+            Assert.Equal(before + 1, SentCount);
+            Assert.Equal((RabbitId, RabbitIndex, CliActionId.ChangeTarget), (LastAction().Target, LastAction().Index, LastAction().Action));
+            Assert.Equal(RabbitId, _service.CurrentTarget!.ServerId);
+            Assert.Equal(HareId, _combat.TargetServerId); // until the server names the new target
+            var menu = Assert.Single(menus.OpenMenus);
+            Assert.Equal((true, RabbitId, 1), (menu.IsCommandMenu, menu.Target!.Value.TargetServerId, menu.SelectedButtonId));
+
+            _combat.ApplyAssistTarget(RabbitId);
+            Assert.Equal(RabbitId, _combat.TargetServerId);
+            Assert.Equal(RabbitId, Assert.Single(menus.OpenMenus).Target!.Value.TargetServerId);
+        }
+
+        /// <summary>#770, retail: Esc drops the cursor and leaves the menu as it was; nothing is sent.</summary>
+        [Fact]
+        public async Task SwitchTarget_Cancel_SendsNothing_AndKeepsTheMenu()
+        {
+            await OpenSwitchTargetAsync();
+            int before = SentCount;
+
+            _service.CancelSubTarget();
+
+            Assert.Null(_service.SubTargeting);
+            Assert.Equal(before, SentCount);
+            var menu = Assert.Single(_service.Menus.OpenMenus);
+            Assert.Equal((true, HareId, 1), (menu.IsCommandMenu, menu.Target!.Value.TargetServerId, menu.SelectedButtonId));
+            Assert.Equal(HareId, _service.CurrentTarget!.ServerId);
+        }
+
+        /// <summary>#770, retail: Confirm on the monster already fought still sends change-target on it (LandSandBoat answered no 0x058).</summary>
+        [Fact]
+        public async Task SwitchTarget_ConfirmOnTheEngagedMonster_SendsChangeTargetOnIt()
+        {
+            await OpenSwitchTargetAsync();
+
+            await _service.ConfirmSubTargetAsync();
+
+            Assert.Equal((HareId, HareIndex, CliActionId.ChangeTarget), (LastAction().Target, LastAction().Index, LastAction().Action));
+            Assert.True(Assert.Single(_service.Menus.OpenMenus).IsCommandMenu);
+        }
+
         /// <summary>#739: an engagement the server starts without an Attack of ours (S2C 0x058, then 0x037) opens no menu.</summary>
         [Fact]
         public void CommandMenu_StaysClosedForAnEngagementTheServerStarts()

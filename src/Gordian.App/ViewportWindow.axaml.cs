@@ -988,13 +988,15 @@ namespace Gordian.App
             // pointer known only from the raw moves.
             Point? point = _lastRawMouse;
             if (point == null && TryGetViewportPoint(e, out var routed)) point = routed;
-            if (point is { } p && session.ActionService.Menus.OnMouseWheel((float)p.X, (float)p.Y, (float)e.Delta.Y)) return;
+            // Menus left on screen under the sub-target cursor (Switch Target, #770) take no mouse input; the cursor has it.
+            if (point is { } p && session.ActionService.SubTargeting == null && session.ActionService.Menus.OnMouseWheel((float)p.X, (float)p.Y, (float)e.Delta.Y)) return;
             session.InputState.AddMouseWheel((float)e.Delta.Y);
         }
 
         /// <summary>
         /// Offers a mouse press to the stock UI: the unlocked UI's drag (left button), then an open menu under the
-        /// pointer. Returns true when the stock UI took it, so it is not game input.
+        /// pointer (not while the sub-target cursor is up: menus left on screen under it, Switch Target's, take no clicks, #770).
+        /// Returns true when the stock UI took it, so it is not game input.
         /// </summary>
         private bool TryStockUiPress(string path, CharacterSession session, Gordian.Engine.Input.MouseButton button, Point point)
         {
@@ -1005,7 +1007,7 @@ namespace Gordian.App
                 if (drag.Unlocked) LogUnlockedPress(path, drag, x, y);
                 if (drag.OnMouseDown(x, y)) return true;
             }
-            if (session.ActionService.Menus.OnMouseDown(button, x, y)) return true;
+            if (session.ActionService.SubTargeting == null && session.ActionService.Menus.OnMouseDown(button, x, y)) return true;
             if (button == Gordian.Engine.Input.MouseButton.Left)
             {
                 // A left click confirms the sub-target cursor and an NPC's waiting line, as Enter does (the maintainer's
@@ -1047,7 +1049,7 @@ namespace Gordian.App
             float x = (float)point.X, y = (float)point.Y;
             session.ActionService.UiPointer.MoveTo(x, y);
             session.ActionService.UiDrag.OnMouseMove(x, y);
-            session.ActionService.Menus.OnMouseMove(x, y);
+            if (session.ActionService.SubTargeting == null) session.ActionService.Menus.OnMouseMove(x, y);
         }
 
         private void OnViewportPointerExited(object? sender, PointerEventArgs e) => _viewModel?.ActiveTab?.Session?.ActionService.UiPointer.Leave();

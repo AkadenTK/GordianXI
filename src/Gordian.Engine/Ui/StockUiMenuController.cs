@@ -2207,6 +2207,11 @@ namespace Gordian.Engine.Ui
                     _ = RunTargetCommandAsync(entry, checkTarget);
                     break;
 
+                case StockUiMenuCommand.SwitchTarget when CommandMenuTarget is { } switchFrom:
+                    // The sub-target cursor opens over the menu, which stays on screen (retail, #770).
+                    _ = RunTargetCommandAsync(entry, switchFrom);
+                    break;
+
                 case StockUiMenuCommand.Attack:
                 case StockUiMenuCommand.Disengage:
                 case StockUiMenuCommand.CallForHelp:

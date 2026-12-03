@@ -8,6 +8,25 @@ using Gordian.Core.World;
 
 namespace Gordian.Engine.Actions
 {
+    /// <summary>What the open stock menus do while the sub-target cursor is up.</summary>
+    public enum SubTargetMenus
+    {
+        /// <summary>They close (a typed command's cursor).</summary>
+        Close,
+
+        /// <summary>
+        /// They leave the screen and take no input, and come back as they were when the cursor ends (an action chosen in a
+        /// menu: retail video 2026-10-11).
+        /// </summary>
+        StepAside,
+
+        /// <summary>
+        /// They stay on screen, with their own help bar, while the cursor takes the input (the engaged command menu's Switch
+        /// Target, #770: retail on local LSB, 2026-12-03).
+        /// </summary>
+        Stay,
+    }
+
     /// <summary>
     /// The sub-target cursor (retail's <c>&lt;st&gt;</c>, and what every spell or ability chosen in a menu opens): an
     /// action waiting for its target. The cursor starts on the preferred entity (the command menu's target) when the
@@ -50,8 +69,8 @@ namespace Gordian.Engine.Actions
         /// <summary>Runs the action on the picked entity (Confirm).</summary>
         public Func<WorldEntity, Task<PlayerActionResult>> Run { get; }
 
-        /// <summary>Whether the stock menus were set aside for the cursor and come back when it ends (a menu choice).</summary>
-        public bool ResumesMenus { get; init; }
+        /// <summary>What the open stock menus do while the cursor is up.</summary>
+        public SubTargetMenus Menus { get; init; }
 
         /// <summary>What waits: a spell, ability or weapon skill (<see cref="Id"/>), or an item (<see cref="ItemContainer"/> / <see cref="ItemSlot"/>).</summary>
         public ActionKind Kind { get; init; }
