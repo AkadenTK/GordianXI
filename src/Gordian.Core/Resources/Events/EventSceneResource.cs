@@ -319,11 +319,11 @@ namespace Gordian.Core.Resources.Events
             or SceneCommandKind.StartRoutine or SceneCommandKind.LoopRoutine or SceneCommandKind.StopRoutine or SceneCommandKind.StopGenerator;
 
         /// <summary>
-        /// Whether the command is a link that holds the rest of its routine back until the linked routine ends: op 0x3C
-        /// (<see cref="SceneCommandKind.LinkActorRoutine"/>, the actor's routine; 0x57 does not wait) or 0x3B
-        /// (<see cref="SceneCommandKind.LinkWait"/>). A spell's <c>main</c> waits on the caster's release this way (#772).
+        /// Whether the command is a link to the actor's routine that holds the rest of its routine back until that routine
+        /// ends: op 0x3C (<see cref="SceneCommandKind.LinkActorRoutine"/>; 0x57 does not wait). A spell's <c>main</c> waits on
+        /// the caster's release this way (#772).
         /// </summary>
-        public bool Waits => Kind is SceneCommandKind.LinkActorRoutine or SceneCommandKind.LinkWait && Opcode is 0x3B or 0x3C;
+        public bool Waits => Kind == SceneCommandKind.LinkActorRoutine && Opcode == 0x3C;
     }
 
     /// <summary>

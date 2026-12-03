@@ -42,7 +42,7 @@ namespace Gordian.Engine.Graphics
                    ?? throw new ArgumentException("The presentation has no effect routines.", nameof(asset)), effects, actorId, targetId, seed)
         {
             Asset = asset;
-            if (actor != null && !severalTargets && asset.Motion is { } motion) Player.ActorRoutineFrames = name => motion.GetWaitTicksOnModel(actor, name);
+            if (actor != null) Player.ActorRoutineFrames = asset.Motion?.ActorWaitOnModel(actor, severalTargets);
         }
 
         /// <summary>

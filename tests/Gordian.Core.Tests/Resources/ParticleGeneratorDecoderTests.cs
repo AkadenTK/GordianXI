@@ -10,14 +10,15 @@ namespace Gordian.Core.Tests.Resources
 {
     public class ParticleGeneratorDecoderTests
     {
-        private static byte[] BuildSyntheticGeneratorPayload(
+        internal static byte[] BuildSyntheticGeneratorPayload(
             ParticleAttachType attachType = ParticleAttachType.None,
             bool continuousSingleton = false,
             bool autoRun = true,
             bool batched = false,
             string linkedMeshId = "clod",
             Vector2 uvScroll = default,
-            Vector3 basePos = default)
+            Vector3 basePos = default,
+            ParticleLinkedDataType linkedDataType = ParticleLinkedDataType.StaticMesh)
         {
             // Section 0x05 payload layout (starts at offset 16 from section start)
             // Minimum header size: 0x80 (128 bytes)
@@ -90,7 +91,7 @@ namespace Gordian.Core.Tests.Resources
             BinaryPrimitives.WriteSingleLittleEndian(payload.AsSpan(0xB8, 4), basePos.Y);
             BinaryPrimitives.WriteSingleLittleEndian(payload.AsSpan(0xBC, 4), basePos.Z);
             // LinkedDataType (+33)
-            payload[0xC1] = (byte)ParticleLinkedDataType.StaticMesh;
+            payload[0xC1] = (byte)linkedDataType;
             // MaxLifeSpan (+34)
             BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(0xC2, 2), 300);
 
