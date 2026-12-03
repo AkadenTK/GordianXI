@@ -674,7 +674,7 @@ namespace Gordian.Engine.Ui
         /// <summary>Closes the top menu (a prompt closes as "No").</summary>
         public void CloseTop()
         {
-            if (TryCancelTrade()) return; // the trade window asks "Cancel trade transaction?" (#486)
+            if (TryCancelTrade()) return; // on a trade window the key only moves the cursor to Cancel (#756)
             StockUiOpenMenu? closed;
             lock (_sync)
             {

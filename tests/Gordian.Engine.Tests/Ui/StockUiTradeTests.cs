@@ -463,16 +463,26 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public async Task Trade_OnAnotherPlayerWhileTheirRequestWaits_AsksToDeclineItFirst()
+        public void Trade_CursorConfirmedOnAThirdPlayer_AcceptsTheRequestThatArrivedMeanwhile()
         {
-            // Unchanged by #756: someone else's request waiting, picked away from with the cursor.
+            // Retail on local LSB (2026-12-03): the request arrived while the cursor was up, the cursor was confirmed on a
+            // third player, and the client sent 0x033 Start for the waiting request, with no prompt.
             var h = new Harness();
             h.MainMenuTrade(h.Known[SelfId]);
             h.Inventory.ReceiveTradeRequest(PartnerId, PartnerIndex);
             h.Picks.Single().Confirm(0x0103_0000);
-            await h.AnswerPromptAsync(yes: true);
-            await WaitFor(() => h.Sent.Count == 2);
-            Assert.Equal(new[] { "0x033 Cancel 0", "0x032 01030000 406" }, h.Sent);
+            Assert.Equal(new[] { "0x033 Start 0" }, h.Sent);
+            Assert.Null(h.Menus.OpenMenus.FirstOrDefault(m => m.Name == StockUiMenuEntries.MessageYesNoMenu));
+        }
+
+        [Fact]
+        public void Trade_FromAThirdPlayersCommandMenu_AcceptsTheWaitingRequest()
+        {
+            // Retail on local LSB (2026-12-03): Divider's request waiting, Trade from Caliper's command menu traded with Divider.
+            var h = new Harness();
+            h.Inventory.ReceiveTradeRequest(PartnerId, PartnerIndex);
+            h.CommandMenuTrade(StockUiTargetKind.Player, 0x0103_0000);
+            Assert.Equal(new[] { "0x033 Start 0" }, h.Sent);
         }
 
         [Fact]
@@ -486,11 +496,30 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public void Start_OpensTheTradeWindowAsTheRoot_WithTheInventoryBeside()
+        public void Start_OpensTheTradeWindowOverTheMenuTradeCameFrom()
         {
+            // The menu stays open after asking, so the partner's accept opens the window over it; it comes back on Cancel.
             var h = new Harness();
             h.MainMenuTrade(h.Known[PartnerId]);
-            Assert.True(h.Menus.OpenMainMenu());
+            var main = h.Menus.Top!;
+            var window = h.Open();
+            Assert.Same(main, window.Parent);
+            Assert.True(window.OverlapsAuthored(main)); // covered while the trade is open
+        }
+
+        [Fact]
+        public void Start_WithNoTradeMenuOpen_OpensTheWindowAsTheRoot_ClosingOtherMenus()
+        {
+            var h = new Harness();
+            Assert.True(h.Menus.Open(StockUiItems.ListMenu));
+            var window = h.Open();
+            Assert.Same(window, h.Menus.OpenMenus.Single());
+        }
+
+        [Fact]
+        public void Start_OpensTheTradeWindow_WithTheInventoryBeside()
+        {
+            var h = new Harness();
             var window = h.Open();
             Assert.Same(window, h.Menus.OpenMenus.Single());
             Assert.Equal(StockUiTrade.Menu, window.Name);
@@ -662,21 +691,46 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public async Task Cancel_AsksFirst_ThenSendsCancelAndCloses()
+        public void CancelKey_OnlyMovesTheCursorToCancel_AndAgainDoesNothing()
         {
+            // Retail on local LSB (2026-12-03): Escape put the cursor on Cancel; a second Escape left the window open.
             var h = new Harness();
             var window = h.Open();
             h.Menus.CloseTop();
-            await h.AnswerPromptAsync(yes: false);
-            await WaitFor(() => ReferenceEquals(h.Menus.Top, window));
+            Assert.Equal(StockUiTrade.CancelButton, window.SelectedButtonId);
+            h.Menus.CloseTop();
+            Assert.Same(window, h.Menus.TradeWindow);
             Assert.Empty(h.Sent);
+        }
 
+        [Fact]
+        public void CancelButton_SendsCancelAtOnce_NoPrompt_AndTheMenuComesBack()
+        {
+            // Retail on local LSB (2026-12-03): 0x033 Cancel straight away, and the command menu back with its cursor on Trade.
+            var h = new Harness();
+            h.Inventory.ReceiveTradeRequest(PartnerId, PartnerIndex);
+            var menu = h.CommandMenuTrade(StockUiTargetKind.Player, PartnerId);
+            var window = h.Open();
+            Assert.Same(menu, window.Parent);
             window.SelectedButtonId = StockUiTrade.CancelButton;
             h.Menus.Activate();
-            await h.AnswerPromptAsync(yes: true);
-            await WaitFor(() => h.Sent.Count == 1);
-            Assert.Equal("0x033 Cancel 0", h.Sent.Single());
+            Assert.Equal(new[] { "0x033 Start 0", "0x033 Cancel 0" }, h.Sent);
             Assert.Null(h.Menus.TradeWindow);
+            Assert.Same(menu, h.Menus.Top);
+        }
+
+        [Theory]
+        [InlineData(5.9f, true)]
+        [InlineData(6.0f, false)]
+        [InlineData(9.7f, false)]
+        public void NpcTrade_SixYalmsOrMore_IsOutOfRange(float distance, bool opens)
+        {
+            // Retail on local LSB (2026-12-03, Ceraule): the hand-over at 5.9 yalms, "Target out of range." at 6.0 and 9.7.
+            var h = new Harness();
+            h.Menus.TradeDistanceTo = id => id == NpcId ? distance : null;
+            h.MainMenuTrade(h.Known[NpcId]);
+            Assert.Equal(opens, h.Menus.Top?.Name == StockUiTrade.NpcMenu);
+            Assert.Equal(opens ? Array.Empty<string>() : new[] { "Target out of range." }, h.Errors);
         }
 
         [Fact]
