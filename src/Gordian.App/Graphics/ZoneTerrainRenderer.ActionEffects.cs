@@ -242,7 +242,8 @@ namespace Gordian.App.Graphics
                 return;
             }
             var player = new ActionEffectPlayer(asset, effects, effect.ActorId, effect.TargetId,
-                unchecked(asset.FileId * 31 + (int)effect.ActorId + _actionEffects.Count), _findActor(effect.ActorId)?.Animation.Model);
+                unchecked(asset.FileId * 31 + (int)effect.ActorId + _actionEffects.Count), _findActor(effect.ActorId)?.Animation.Model,
+                effect.Request?.HasSeveralTargets == true);
             if (!player.Start()) return;
             UploadActorEffectMeshes(effects);
             if (_actionEffects.Count >= MaxActionEffects) _actionEffects.RemoveAt(0);

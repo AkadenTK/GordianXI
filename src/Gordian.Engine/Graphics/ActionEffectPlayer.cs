@@ -32,12 +32,17 @@ namespace Gordian.Engine.Graphics
         /// The actor's model, whose routines the presentation's waiting links run (a spell's <c>main</c> waits on the caster's
         /// release before its target stages, #772: <see cref="SceneEffectPlayer.ActorRoutineFrames"/>); null waits for none.
         /// </param>
-        public ActionEffectPlayer(ActionAsset asset, ActorEffectSet effects, uint actorId, uint targetId, int seed = 0, EntityModel? actor = null)
+        /// <param name="severalTargets">
+        /// Whether the action shows results on several targets (<see cref="ActionRequest.HasSeveralTargets"/>): its links do not
+        /// wait then, as its body and sounds do not (<see cref="EventMotionBank.BuildOnModel"/>).
+        /// </param>
+        public ActionEffectPlayer(ActionAsset asset, ActorEffectSet effects, uint actorId, uint targetId, int seed = 0, EntityModel? actor = null,
+            bool severalTargets = false)
             : this((asset ?? throw new ArgumentNullException(nameof(asset))).Effects
                    ?? throw new ArgumentException("The presentation has no effect routines.", nameof(asset)), effects, actorId, targetId, seed)
         {
             Asset = asset;
-            if (actor != null && asset.Motion is { } motion) Player.ActorRoutineFrames = name => motion.GetWaitTicksOnModel(actor, name);
+            if (actor != null && !severalTargets && asset.Motion is { } motion) Player.ActorRoutineFrames = name => motion.GetWaitTicksOnModel(actor, name);
         }
 
         /// <summary>
@@ -461,9 +466,9 @@ namespace Gordian.Engine.Graphics
         /// </summary>
         internal static IReadOnlyList<RoutineEffectCue> CuesOf(EntityModel model, MotionRoutine routine, ActionRequest? request)
         {
-            if (request?.Asset?.Motion is { } bank && ReferenceEquals(bank.BuildOnModel(model, ActionAsset.MainRoutine), routine))
+            if (request?.Asset?.Motion is { } bank && ReferenceEquals(bank.BuildOnModel(model, ActionAsset.MainRoutine, request.HasSeveralTargets), routine))
             {
-                return bank.GetEffectsOnModel(model, ActionAsset.MainRoutine);
+                return bank.GetEffectsOnModel(model, ActionAsset.MainRoutine, request.HasSeveralTargets);
             }
             return model.MotionRoutines.TryGetValue(routine.Name, out var own) && ReferenceEquals(own, routine)
                 ? model.GetRoutineEffects(routine.Name)

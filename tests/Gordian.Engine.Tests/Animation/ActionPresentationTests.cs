@@ -721,7 +721,8 @@ namespace Gordian.Engine.Tests.Animation
         /// #772: a spell's <c>main</c> waits (0x3C) on Hume male's release, 1 tick and then the shared <c>wash</c> / <c>waso</c>
         /// (60), before what follows. Cure (spell 1) starts <c>tgt0</c> at tick 65 and its first generator <c>kr11</c> with it,
         /// not at 4; Fire (144) plays its audio generator <c>gs00</c> (sound 3032) at 62, not 1, and lands at 111, not 50.
-        /// Retail plays those stages about a second after the release's ring (LSB, West Sarutabaruta, 2026-12-02).
+        /// Retail plays those stages about a second after the release's ring (LSB, West Sarutabaruta, 2026-12-02). On several
+        /// targets the release does not hold them: Curaga III (9) lands at 79 + 131 and Cure's <c>kr11</c> starts at once.
         /// </summary>
         [Fact]
         public void Retail_SpellsWaitOnTheCastersReleaseBeforeTheirTargetStages()
@@ -746,7 +747,17 @@ namespace Gordian.Engine.Tests.Animation
 
             Assert.Equal(1, Assert.Single(fire.GeneratorSounds, c => c.Choices.Contains(3032)).Tick);
             Assert.Equal(62, Assert.Single(fire.GetSoundsOnModel(model), c => c.Choices.Contains(3032)).Tick);
+            Assert.Equal(1, Assert.Single(fire.GetSoundsOnModel(model, severalTargets: true), c => c.Choices.Contains(3032)).Tick);
             Assert.Equal(new[] { 111 }, fire.Motion!.BuildOnModel(model, ActionAsset.MainRoutine)!.HitTicks);
+
+            var curaga = library.Resolve(ActionCategory.MagicFinish, 9, CharacterRace.HumeMale)!.Motion!;
+            Assert.Equal(new[] { 79 + 61 + 131 }, curaga.BuildOnModel(model, ActionAsset.MainRoutine)!.HitTicks);
+            Assert.Equal(new[] { 79 + 131 }, curaga.BuildOnModel(model, ActionAsset.MainRoutine, severalTargets: true)!.HitTicks);
+
+            var several = new ActionEffectPlayer(cure, rm.GetSceneEffects(cure.FileId)!, 1, 2, actor: model, severalTargets: true);
+            Assert.True(several.Start());
+            for (int i = 0; i < 10; i++) several.Update(1f, frame, frame, frame);
+            Assert.Contains(several.Player.Instance.Emitters, e => e.Layer.Name == "kr11" && e.Emitter.Particles.Count > 0);
         }
 
         /// <summary>
