@@ -2,6 +2,7 @@
 using System.Linq;
 using Gordian.Core.Animation;
 using Gordian.Core.Network.Packets;
+using Gordian.Core.Resources.Containers;
 using Gordian.Core.Resources.Graphics;
 using Gordian.Core.Resources.Models;
 using Gordian.Core.Resources.Tables;
@@ -24,7 +25,7 @@ namespace Gordian.Core.Tests.Animation
         {
             byte[] dat = PresentationDatBuilder.Dat(
                 PresentationDatBuilder.SpellMain(MotionRoutineBuilder.Command(0x02, 4, 0, 30, "gs00")),
-                PresentationDatBuilder.Section("gs00", 0x05, ParticleGeneratorDecoderTests.BuildSyntheticGeneratorPayload(
+                PresentationDatBuilder.Section("gs00", DatSectionType.ParticleGenerator, ParticleGeneratorDecoderTests.BuildSyntheticGeneratorPayload(
                     autoRun: false, linkedMeshId: "gsnd", linkedDataType: ParticleLinkedDataType.Audio)),
                 PresentationDatBuilder.SoundPointer("gsnd", 3032),
                 PresentationDatBuilder.SoundPointer("0303", 3037));
