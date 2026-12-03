@@ -1,7 +1,10 @@
 // tests/Gordian.App.Tests/Graphics/EffectDrawOrderTests.cs
+using System;
 using System.Collections.Generic;
+using System.Numerics;
 using Gordian.App.Graphics;
 using Gordian.Core.Resources.Graphics;
+using Gordian.Engine.Graphics;
 using Xunit;
 
 namespace Gordian.App.Tests.Graphics
@@ -30,6 +33,52 @@ namespace Gordian.App.Tests.Graphics
             draws.Sort(ZoneTerrainRenderer.EffectDrawOrder);
             Assert.Equal(new[] { "sea", "cave fog", "river", "spirit far", "spirit near" }, draws.ConvertAll(d => d.Mesh.Name));
         }
+
+        /// <summary>
+        /// #731: an action's generators on one target sort by where their particles are, not by the target's placement.
+        /// Spirits Within's crescent, 0.9 toward the attacker of the hit point in the frame along the action, is nearer a
+        /// camera on the attacker's side than the black orb at the hit point, so it draws after the orb and stays visible.
+        /// </summary>
+        [Fact]
+        public void AnActionsGenerators_SortByTheirParticles()
+        {
+            // Target at (10, 0, 0) facing -X toward the attacker at the origin; the camera stands beside the attacker.
+            Matrix4x4 placement = Matrix4x4.CreateRotationY(MathF.PI) * Matrix4x4.CreateTranslation(10f, 0f, 0f);
+            Matrix4x4 alongTheAction = ActionEffectPlayer.AlongTheActionBasis(new Vector3(10f, 0f, 0f));
+            Matrix4x4 frame = Matrix4x4.CreateScale(-1f, -1f, 1f) * alongTheAction * placement; // the renderer's display flip
+            var camera = new Vector3(2f, 1.5f, 3f);
+
+            Vector3 orb = ZoneTerrainRenderer.ParticleCentre(Vector3.Zero, frame, 1f);
+            Vector3 crescent = ZoneTerrainRenderer.ParticleCentre(new Vector3(-0.9f, 0f, 0f), frame, 1f);
+            Assert.Equal(10f - 0.9f, crescent.X, 3);
+
+            var draws = new List<ZoneTerrainRenderer.EffectDraw>
+            {
+                Draw("crescent", Vector3.Distance(camera, crescent)),
+                Draw("orb", Vector3.Distance(camera, orb)),
+            };
+            draws.Sort(ZoneTerrainRenderer.EffectDrawOrder);
+            Assert.Equal(new[] { "orb", "crescent" }, draws.ConvertAll(d => d.Mesh.Name));
+        }
+
+        /// <summary>
+        /// The opaque snap (#731): a zone's alpha-blended particle mesh at half alpha or more draws opaque, an action
+        /// effect's keeps its alpha (Spirits Within's ground swirl drew as a solid dark ring).
+        /// </summary>
+        [Theory]
+        [InlineData(false, 0.5f, true)]
+        [InlineData(true, 0.5f, false)]
+        [InlineData(false, 0.4f, false)]
+        public void OnlyAZonesBlendedMesh_SnapsOpaque(bool action, float alpha, bool expected)
+        {
+            var mesh = new WeatherSkyLayer { IsParticleMesh = true, BlendFunc = ParticleBlendFunc.SrcInvSrcAdd };
+            Assert.Equal(expected, ZoneTerrainRenderer.SnapsOpaque(mesh, alpha, action));
+            Assert.False(ZoneTerrainRenderer.SnapsOpaque(new WeatherSkyLayer { IsParticleMesh = true }, 0.5f, action: false));
+        }
+
+        [Fact]
+        public void ASpansParticles_StretchAlongItBeforeTheyArePlaced() =>
+            Assert.Equal(-2.5f, ZoneTerrainRenderer.ParticleCentre(new Vector3(0.5f, 0f, 0f), Matrix4x4.Identity, 5f).X, 3);
 
         [Fact]
         public void StaticOverlayWithNegativeZOffset_IsPulledAFixedDistance_NotDecalBiased()

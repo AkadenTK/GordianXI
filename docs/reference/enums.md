@@ -68,7 +68,7 @@ GordianXI type: `CliActionId`; every request goes through `CombatPacketBuilder.B
 | Value | Name | GordianXI caller |
 |---|---|---|
 | 0x00 | Talk | Confirm on an NPC (`PlayerActionService.TalkToTargetAsync`); `/refa` releases Trusts with it |
-| 0x02 | Attack | `/attack`, command menu Attack |
+| 0x02 | Attack | `/attack`, command menu Attack; not on a player, NPC, door, Trust or your own pet, and the engagement starts with the server's 0x037 ([#739](https://github.com/jimmy58663/GordianXI/issues/739)) |
 | 0x03 | CastMagic | `/magic` (adds the ground-target offset) |
 | 0x04 | AttackOff | `/attackoff`; the let-go of an engaged target, or a selected monster, that turns untargetable, naming the character itself (`PlayerActionService.LetGoOfUntargetableTarget`, [#710](https://github.com/jimmy58663/GordianXI/issues/710)) |
 | 0x05 | Help | `/callforhelp` (`/cfh`) |
@@ -78,7 +78,7 @@ GordianXI type: `CliActionId`; every request goes through `CombatPacketBuilder.B
 | 0x0C | Assist | `/assist` |
 | 0x0D | RaiseMenu | the Raise prompt, `/acceptraise [decline]`; `ActionBuf[0]` = `ReviveMenuAnswer` 0 accept, 1 decline (#103) |
 | 0x0E | Fish | `/fish` |
-| 0x0F | ChangeTarget | `/attack` on another target while engaged |
+| 0x0F | ChangeTarget | `/attack` on another target while engaged; the server's 0x058 moves the engagement (#739) |
 | 0x10 | Shoot | `/shoot` |
 | 0x11 | ChocoboDig | `/dig` (then S2C 0x02F and C2S 0x063) |
 | 0x12 | Dismount | the mounted command menu's Dismount (after "Dismount?"), `/dismount` ([#87](https://github.com/jimmy58663/GordianXI/issues/87)) |
@@ -189,7 +189,7 @@ Two LandSandBoat enumerations are both called "status"; they travel in different
 | Value | LandSandBoat name | GordianXI use |
 |---|---|---|
 | 0 | none | |
-| 1 | attack (engaged) | `PlayerActionService.StatusEngaged`: leaving it ends the local engagement (#67); `EntityRenderer` / `WorldEntity` treat 1 as engaged for the battle stance |
+| 1 | attack (engaged) | `PlayerActionService.StatusEngaged`: entering it starts the local engagement (#739), leaving it ends it (#67); `EntityRenderer` / `WorldEntity` treat 1 as engaged for the battle stance |
 | 2 | despawn | `PlayerActionService.StatusDespawning`: the engaged target is dropped. **Differs from LandSandBoat:** retail sends the player's own character 2 for a death out of battle (Windower `res/statuses.lua`: 2 "Dead", 3 "Engaged dead"; a dead login's S2C 0x00A, [#578](https://github.com/jimmy58663/GordianXI/issues/578) round 4), so with 0% HP it is dead like 3 (`LocalPlayerState.StatusDeadUnengaged`, `IsDeathStatus`): home point window, death music, no movement |
 | 3 | death | `PlayerActionService.StatusDead`; `LocalPlayerState.StatusDead` (with 0% HP: dead, `IsDead`; the player cannot move or turn); `AnimationStateClassifier` plays death; a monster, pet or Trust at 3 is dead (`WorldEntity.IsDeadBattleEntity`): grey name, untargetable, dropped as the target ([entity-flags.md](entity-flags.md#dead-monsters-327), #327) |
 | 4 | event | |
@@ -329,10 +329,10 @@ The terrain of a collision triangle, from bit 3 of each of its four index words'
 | 0x0 | None | placed in the zone | the actor's origin |
 | 0x1 | SourceActor | rides the routine's caster (else target) | source joint reference (bits 4-9) |
 | 0x2 | TargetActor | rides the target (else caster) | target joint reference (bits 10-15, or bits 4-9 when those are 0: #750, PROVISIONAL, [particles](../rendering/particles.md)); the action's or the model routine's target |
-| 0x3 | SourceToTargetBasis | rides the caster | source joint |
-| 0x4 | TargetActorSourceFacing | **placed in the zone** (its bases are zone positions; **Beyond xi-tools**, *inference*) | target joint (as 0x2); the action's or the model routine's target; keeps the carrier's heading (not checked against retail) |
+| 0x3 | SourceToTargetBasis | rides the caster | source joint; in an action effect +X runs along the line to the target's target joint, one unit the whole way (positions only; references 49 / 50 at either end are the centre, 21), `ActionEffectPlayer.SpanBasis`, #731 (Spirits Within checked in retail, the rest PROVISIONAL). **Beyond xi-tools and xi-model-viewer** |
+| 0x4 | TargetActorSourceFacing | **placed in the zone** (its bases are zone positions; **Beyond xi-tools**, *inference*) | target joint (as 0x2); the action's or the model routine's target; +X along the action, from the source through the target (`AlongTheActionBasis`, #731, PROVISIONAL; **Beyond xi-tools**, which keep the carrier's heading) |
 | 0x5 | SourceActorTargetFacing | rides the caster (weather sky layers: the camera) | source joint; in an action effect turned to face the other actor (+Z toward it along the ground, +X on the carrier's right, `ActionEffectPlayer.FacingBasis`; the spikes' rings, retail capture of `sb00` 2026-11-30, #718; the other 24 of `ROM/0/0` PROVISIONAL). **Beyond xi-tools and xi-model-viewer**, which place it in the actor's heading |
-| 0x6 | TargetToSourceBasis | rides the target | target joint (as 0x2); the action's or the model routine's target |
+| 0x6 | TargetToSourceBasis | rides the target | target joint (as 0x2); the action's or the model routine's target; in an action effect +X along the line to the actor's source joint, as for 0x3 (not checked against retail) |
 | 0x9 | SourceActorWeapon | rides the caster | source joint |
 | 0xA-0xC | ZoneActor0xA-0xC | rides the caster: the door for a door's routines, else the entity the map scheduler or 0x2D names (*inference*) | source joint |
 | 0xE / 0xF | Sun / Moon | the sky | not drawn |

@@ -90,8 +90,9 @@ namespace Gordian.Core.Resources.Models
         /// other presentations (Hume male Spirits Within, Wasp Sting, Viper Bite, the Final Heaven family), which set
         /// their reference 50 generators beside reference 49 ones at the same offsets. Read from the retail client (LSB, West Ronfaure, 2026-11-30, Fafnir hitting a Hume
         /// female, 30 fps): <c>hit2</c>'s orange dots (<c>g023</c>, one frame before the flash) appear at her chest on
-        /// Fafnir's side and spread from there, where the flash at reference 49 follows. PROVISIONAL for the weapon
-        /// skills, which were not checked in retail. Reference 48, empty too, needs
+        /// Fafnir's side and spread from there, where the flash at reference 49 follows. The weapon skills agree: Wasp Sting's,
+        /// Viper Bite's and Spirits Within's generators at 49 and 50 sit at Fafnir's foreleg on the Hume's side in both
+        /// clients (LSB, 2026-12-01, #731). Reference 48, empty too, needs
         /// nothing: as data it is joint 0, the carrier's feet, and the area spells that ride it (Curaga's star 2.5 above
         /// it) draw there in retail as well. <b>Beyond xi-model-viewer.</b>
         /// </summary>

@@ -135,6 +135,21 @@ namespace Gordian.Core.Tests.Resources
             Assert.True(gen.IsCelestial);
         }
 
+        /// <summary>Render-state bit 0x0010 marks a heat-haze mesh (Spirits Within's <c>g001</c>, #731).</summary>
+        [Theory]
+        [InlineData((ushort)0x0010, true)]
+        [InlineData((ushort)0x0000, false)]
+        [InlineData((ushort)0x1000, false)]
+        public void DecodeGenerator_RenderStateBit0x0010_IsAHazeMesh(ushort renderState, bool expected)
+        {
+            var payload = BuildSyntheticGeneratorPayload(attachType: ParticleAttachType.SourceActor, linkedMeshId: "0813");
+            BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(0xA6, 2), renderState);
+
+            var gen = ParticleGeneratorDecoder.DecodeGenerator(payload, "g001");
+
+            Assert.Equal(expected, gen!.Setup!.HazeEffect);
+        }
+
         [Fact]
         public void DecodeGenerator_StandardSetupAndUVScroll_ExtractsCorrectly()
         {

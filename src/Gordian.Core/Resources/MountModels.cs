@@ -263,6 +263,7 @@ namespace Gordian.Core.Resources
                 DefaultHiddenWeaponSlots = character.DefaultHiddenWeaponSlots,
                 IsDualWielding = character.IsDualWielding,
                 IsCharacter = character.IsCharacter,
+                SizeScales = character.SizeScales,
                 BlurAura = character.BlurAura,
             };
             rider.AnimatedMeshGroups.AddRange(character.AnimatedMeshGroups);

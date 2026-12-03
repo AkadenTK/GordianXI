@@ -10,6 +10,8 @@ namespace Gordian.Core.Resources.Graphics
     /// u32 table count, then that many tables, each a u32 count followed by that many u32 placement record indices. The
     /// collision floor under the camera picks one table (its collision transform's culling-group field at +0xA8 points at
     /// the table's count word), and only the placements that table lists are drawn; a floor with no table draws everything.
+    /// Placements with a BlockID (doors, lifts, generator-bound objects) are never hidden by a table
+    /// (<see cref="Gordian.Core.Resources.Models.ZonePlacement.IgnoresCullingTables"/>, #751).
     /// A placement record's own +0x48 holds the same pointer for the table of the floor it is part of.
     /// Table layout referenced from xi-tools (docs/zone/format.md "Visibility", src/xi/zone/xi_zonedef.py
     /// add_to_culling_tables, https://github.com/vekien/xi-tools). Checked on the retail data (2026-10-31, #70): record

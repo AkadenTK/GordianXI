@@ -1351,9 +1351,9 @@ namespace Gordian.Core.Resources
                     for (int s = 0; s < templateSubmeshes.Count; s++)
                     {
                         var instantiated = ZoneDefDecoder.InstantiateSubmesh(templateSubmeshes[s], trsMatrix, placement.MeshId);
-                        // Generator-bound records leave the quad-tree pass, which is what the culling tables gate (xi-tools
-                        // docs/zone/format.md "BlockID"): they keep their distance and detail level but no table hides them.
-                        instantiated.Visibility = new PlacementVisibility(placement.IsGeneratorBound ? -1 : placement.RecordIndex, origin,
+                        // Records with a BlockID (doors, lifts, generator-bound objects) keep their distance and detail
+                        // level, but no culling table hides them (ZonePlacement.IgnoresCullingTables).
+                        instantiated.Visibility = new PlacementVisibility(placement.IgnoresCullingTables ? -1 : placement.RecordIndex, origin,
                                                                           ownDistance, slots, placement.LodNear, placement.LodMid);
                         instantiated.EnvironmentId = placement.EnvironmentId;
                         // A placement flagged at +0x46 bit 0 takes no point lights, even where it references some;
@@ -1849,7 +1849,8 @@ namespace Gordian.Core.Resources
                 ApplyGeneratorRenderState(effect, gen, genWeather, envData, authoredOrder);
                 if (!string.IsNullOrEmpty(genWeather)) effect.WeatherIds.Add(genWeather);
                 if (isSprite) effect.IsSpriteSheet = true;
-                if (isDistortion)
+                // An action's or model's heat-haze mesh (setup render-state bit 0x0010) refracts in its own shape (#731).
+                if (isDistortion || (actorEffects && setup.HazeEffect))
                 {
                     effect.IsDistortion = true;
                     effect.HazeOffset = HazeOffsetOf(gen);

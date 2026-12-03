@@ -152,9 +152,6 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(2, preview.Entity!.GraphSize);
             preview.Show(new LobbyCharacterCreation("Big", 8, 0, 0, 1, Size: 0, 0)); // a size change rebuilds the preview
             Assert.Equal(0, preview.Entity!.GraphSize);
-            Assert.True(Gordian.Core.World.PlayerSizeScale.For(0) < Gordian.Core.World.PlayerSizeScale.For(1));
-            Assert.True(Gordian.Core.World.PlayerSizeScale.For(2) > Gordian.Core.World.PlayerSizeScale.For(1));
-            Assert.Equal(1f, Gordian.Core.World.PlayerSizeScale.For(7));
         }
 
         [Fact]

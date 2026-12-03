@@ -10,8 +10,8 @@ using Xunit;
 namespace Gordian.Core.Tests.Resources
 {
     /// <summary>
-    /// A fixed model's render scale per size class: its <c>info</c> section bytes 10-13 over 100 (#82 round 5, Fenrir drawn
-    /// too large against retail's <c>Fenrir_AvatarSize_Retail_2026-11-19.png</c>).
+    /// A model's render scale per size class: its <c>info</c> section bytes 10-13 over 100 (#82 round 5, Fenrir drawn too
+    /// large against retail's <c>Fenrir_AvatarSize_Retail_2026-11-19.png</c>), a race model's from its race DAT (#717).
     /// </summary>
     public class ModelSizeScaleTests
     {
@@ -44,6 +44,35 @@ namespace Gordian.Core.Tests.Resources
             Assert.Equal(new[] { 1f, 1f, 0.92f, 1f }, EntityModelLoader.ReadSizeScales(InfoDat(0xFF, 0, 92, 1)));
             Assert.Null(EntityModelLoader.ReadSizeScales(new byte[8]));
             Assert.Equal(1f, new EntityModel().SizeScaleFor(1));
+        }
+
+        [Fact]
+        public void Character_TakesItsRaceDatsSizes()
+        {
+            // A race model's sizes are its race DAT's info bytes (#717); the face and gear DATs carry none.
+            string racePath = CharacterEquipmentResolver.GetBaseSkeletonPath(CharacterRace.TaruMale);
+            byte[] raceDat = EntityModelTestData.RaceDat(0.3f, EntityModelTestData.TarutaruScales);
+            byte[] partDat = EntityModelTestData.SkeletonSection(EntityModelTestData.BodySkeleton(-0.3f));
+            var model = EntityModelLoader.AssembleCharacter(CharacterRace.TaruMale, 0, new ushort[9],
+                path => path == racePath ? raceDat : partDat, _ => partDat)!;
+
+            Assert.True(model.IsCharacter);
+            Assert.Equal(new[] { 0.82f, 0.87f, 0.92f, 1f }, model.SizeScales);
+        }
+
+        [Theory]
+        [InlineData(CharacterRace.HumeMale, 95, 100, 105)]
+        [InlineData(CharacterRace.ElvaanFemale, 95, 100, 105)]
+        [InlineData(CharacterRace.TaruMale, 82, 87, 92)]
+        [InlineData(CharacterRace.Mithra, 89, 93, 97)]
+        [InlineData(CharacterRace.Galka, 92, 96, 100)]
+        public void RaceDats_CarryTheirRacesSizes(CharacterRace race, int small, int medium, int large)
+        {
+            RetailData.SkipIfMissing();
+            var rm = new ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            var scales = EntityModelLoader.ReadSizeScales(rm.LoadDatBytes(CharacterEquipmentResolver.GetBaseSkeletonPath(race))!)!;
+            Assert.Equal(new[] { small / 100f, medium / 100f, large / 100f }, scales[..3]);
         }
 
         [Theory]

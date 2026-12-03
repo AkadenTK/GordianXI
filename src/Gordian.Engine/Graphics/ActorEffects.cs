@@ -223,10 +223,11 @@ namespace Gordian.Engine.Graphics
         /// <summary>
         /// The skeleton joint reference a generator attaches to: the source reference (attach bits 4-9) for source-side
         /// attach types, the target reference (bits 10-15) for target-side ones, on the actor they ride
-        /// (<see cref="TargetOf"/>). A target-side generator whose target reference is 0 takes its source reference
-        /// (PROVISIONAL, #750): the Home Point's <c>pou0</c> (<c>TargetActor</c>, bits 4-9 = 21, bits 10-15 = 0) glows at
-        /// the player's chest in retail, not at the feet, and Protectra's crystal (file 2927) forms around the body centre.
-        /// Evidence and counts: docs/rendering/particles.md (*A target-side generator with no target reference*).
+        /// (<see cref="TargetOf"/>). An action's effects (<see cref="ActionEffectPlayer"/>) place target-side ones on the
+        /// action's target, the weapon skills' included (#731). A target-side generator whose target reference is 0 takes its
+        /// source reference (PROVISIONAL, #750): the Home Point's <c>pou0</c> (<c>TargetActor</c>, bits 4-9 = 21, bits 10-15 = 0)
+        /// glows at the player's chest in retail, not at the feet, and Protectra's crystal (file 2927) forms around the body
+        /// centre. Evidence and counts: docs/rendering/particles.md (*A target-side generator with no target reference*).
         /// <b>Beyond xi-model-viewer.</b>
         /// </summary>
         public static int GetJointReference(ParticleGeneratorDefinition generator) => generator.AttachType switch

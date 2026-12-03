@@ -108,12 +108,48 @@ namespace Gordian.Engine.Graphics
         /// from her side, shows <c>sb00</c>'s rings standing side-on to the line toward Fafnir and a little to her left;
         /// in her heading's frame they faced Fafnir and sat on her. Turned 90 degrees away from Fafnir (facing east, Fafnir
         /// north of her), the ring still stood side-on to the line toward him (round from behind her), so the frame follows
-        /// the other actor, not her heading. <see cref="ParticleAttachType.TargetActorSourceFacing"/>
-        /// keeps its carrier's heading: no retail view has told its frame yet. <b>Beyond xi-tools and xi-model-viewer</b>,
-        /// which name the attach type but place it in the actor's heading.
+        /// the other actor, not her heading. <see cref="ParticleAttachType.TargetActorSourceFacing"/> has its own frame
+        /// (<see cref="FacesAlongTheAction"/>). <b>Beyond xi-tools and xi-model-viewer</b>, which name the attach type but
+        /// place it in the actor's heading.
         /// </summary>
         public static bool FacesTheOtherActor(ParticleGeneratorDefinition generator) =>
             generator.AttachType == ParticleAttachType.SourceActorTargetFacing;
+
+        /// <summary>
+        /// Whether a generator is authored in the frame of the action's direction (<see cref="AlongTheActionBasis"/>) rather
+        /// than its carrier's heading: attach type <see cref="ParticleAttachType.TargetActorSourceFacing"/> on the target (the
+        /// melee sparks <c>hit1</c>'s <c>g012</c> and <c>hit2</c>'s <c>g022</c>, Wasp Sting's and Viper Bite's sting, Spirits
+        /// Within's <c>g006</c> / <c>g007</c>). Retail (LSB, West Sarutabaruta, 2026-12-01, #731; <c>ffxi rig</c> cameras in
+        /// front of and beside a goblin facing a Hume male): Spirits Within's rainbow crescents (mesh <c>0815</c>, based 0.9
+        /// along -X from reference 49) stand between the hit point and the Hume in both views. In the goblin's heading
+        /// they lay 0.9 behind the hit point. The frame's +X therefore runs from the source toward the target. Wasp Sting's
+        /// flash and ring (based (0, 0.2, -0.2)) sat about 0.3 yalm off retail's in the goblin's heading and match it in
+        /// this frame (same rig, before and after). PROVISIONAL: whether it follows the line or the source's heading is not told apart (the Hume faced
+        /// the goblin). <b>Beyond xi-tools and xi-model-viewer</b>, which place the type in the carrier's heading.
+        /// </summary>
+        public static bool FacesAlongTheAction(ParticleGeneratorDefinition generator) =>
+            generator.AttachType == ParticleAttachType.TargetActorSourceFacing;
+
+        /// <summary>
+        /// The frame a <see cref="FacesAlongTheAction"/> generator is authored in, as a rotation in its carrier's raw model
+        /// space (+X ahead, Y down, +Z on the left): +X along the ground away from the other actor (the action's direction,
+        /// from the source through the target), Y stays, +Z on that direction's left. A carrier facing the other actor gets
+        /// its frame turned half round; one facing away keeps its own. An other actor straight above or on the carrier
+        /// leaves the carrier's heading.
+        /// </summary>
+        /// <param name="otherInCarrier">The other actor's origin in the carrier's raw model space.</param>
+        public static Matrix4x4 AlongTheActionBasis(Vector3 otherInCarrier)
+        {
+            var across = new Vector2(otherInCarrier.X, otherInCarrier.Z);
+            if (across.LengthSquared() <= 1e-6f) return Matrix4x4.Identity;
+            var ahead = -Vector2.Normalize(across);
+            // Rows: where the generator's +X (away from the other actor), +Y and +Z (that direction's left) land.
+            return new Matrix4x4(
+                ahead.X, 0f, ahead.Y, 0f,
+                0f, 1f, 0f, 0f,
+                -ahead.Y, 0f, ahead.X, 0f,
+                0f, 0f, 0f, 1f);
+        }
 
         /// <summary>
         /// The frame a <see cref="FacesTheOtherActor"/> generator is authored in, as a rotation in its carrier's raw model
@@ -133,6 +169,64 @@ namespace Gordian.Engine.Graphics
                 0f, 1f, 0f, 0f,
                 ahead.X, 0f, ahead.Y, 0f,
                 0f, 0f, 0f, 1f);
+        }
+
+        /// <summary>
+        /// Whether a generator is authored on the line between the two actors (<see cref="SpanBasis"/>) rather than around its
+        /// carrier: attach types <see cref="ParticleAttachType.SourceToTargetBasis"/> (on the actor, toward the target) and
+        /// <see cref="ParticleAttachType.TargetToSourceBasis"/> (on the target, toward the actor). Of the 331 such generators
+        /// with a start velocity in the presentation files 2800-5199 and the weapon skill banks 33200-33799 / 36000-36699
+        /// (scan of 2026-12-01, #731), nearly all move along +X, and about 150 of them travel 1.00-1.09 over their life
+        /// (86 more travel 1.41): one unit of +X is the whole way to the other actor. Across the line the units stay yalms:
+        /// Spirits Within's <c>g010</c> (SourceToTargetBasis, reference 1 to 49) moves 0.86 along +X while its child <c>g000</c>'s
+        /// sparks spread up to 1.1 across it. Retail (LSB, West Ronfaure, 2026-12-01, a Hume male's Spirits Within on Fafnir,
+        /// watched from a second retail character): those sparks cross from him over Fafnir's flank and back, where GordianXI
+        /// drew them within a yalm of him; the line ends at Fafnir's centre, not at the hit point on his near flank, so a
+        /// span's ends at references 49 and 50 are the actors' centres (reference 21, which 151 of the 525 name at one end
+        /// outright). <b>Beyond xi-tools and xi-model-viewer</b>, which name the types but place them as their carrier's own
+        /// joint. PROVISIONAL: only Spirits Within was compared.
+        /// </summary>
+        public static bool SpansToTheOtherActor(ParticleGeneratorDefinition generator) =>
+            generator.AttachType is ParticleAttachType.SourceToTargetBasis or ParticleAttachType.TargetToSourceBasis;
+
+        /// <summary>
+        /// The joint reference a <see cref="SpansToTheOtherActor"/> generator names on the other actor: the target reference
+        /// (attach bits 10-15) for one on the actor, the source reference (bits 4-9) for one on the target.
+        /// </summary>
+        public static int OtherJointReference(ParticleGeneratorDefinition generator) =>
+            generator.AttachType == ParticleAttachType.TargetToSourceBasis ? generator.AttachedJoint0 : generator.AttachedJoint1;
+
+        /// <summary>
+        /// The reference a <see cref="SpansToTheOtherActor"/> generator's line ends at on an actor: the actor's centre
+        /// (<see cref="Skeleton.CentreReferenceIndex"/>) for the hit point references 49 and 50 (<see cref="Skeleton.IsHitPoint"/>),
+        /// whose run-time place lies on the near edge rather than on the line retail draws, else the reference itself.
+        /// </summary>
+        public static int SpanEndReference(int reference) => Skeleton.IsHitPoint(reference) ? Skeleton.CentreReferenceIndex : reference;
+
+        /// <summary>
+        /// The frame a <see cref="SpansToTheOtherActor"/> generator is authored in, in its carrier's raw model space (+X ahead,
+        /// Y down, +Z on the left): <c>Rotation</c> turns the generator's +X toward the other actor's end of the line (its Y
+        /// stays as near the carrier's down as that allows), and <c>Length</c>, the line's length, stretches its particles'
+        /// positions along +X, so +X 1 lands on the other end. Their size and their offsets across the line stay as authored.
+        /// Two ends on the same spot leave the generator as authored.
+        /// </summary>
+        /// <param name="toOther">From the carrier's end of the line to the other actor's, in the carrier's raw model space.</param>
+        public static (Matrix4x4 Rotation, float Length) SpanBasis(Vector3 toOther)
+        {
+            float length = toOther.Length();
+            if (length < 1e-3f) return (Matrix4x4.Identity, 1f);
+            var ahead = toOther / length;
+            var down = Vector3.UnitY - Vector3.Dot(Vector3.UnitY, ahead) * ahead;
+            // The other actor straight above or below: any down across the line does.
+            if (down.LengthSquared() < 1e-6f) down = Vector3.Cross(Vector3.UnitZ, ahead);
+            down = Vector3.Normalize(down);
+            var side = Vector3.Cross(ahead, down);
+            // Rows: where the generator's +X (toward the other actor), +Y and +Z land.
+            return (new Matrix4x4(
+                ahead.X, ahead.Y, ahead.Z, 0f,
+                down.X, down.Y, down.Z, 0f,
+                side.X, side.Y, side.Z, 0f,
+                0f, 0f, 0f, 1f), length);
         }
 
         /// <summary>

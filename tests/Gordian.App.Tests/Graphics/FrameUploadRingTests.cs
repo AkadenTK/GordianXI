@@ -24,7 +24,7 @@ namespace Gordian.App.Tests.Graphics
         }
 
         /// <summary>A headless device for <paramref name="backend"/>, or null where it is not available.</summary>
-        private static GraphicsDevice? TryCreateDevice(GraphicsBackend backend)
+        internal static GraphicsDevice? TryCreateDevice(GraphicsBackend backend)
         {
             var options = SharedGraphicsDevice.CreateOptions(debug: false, vsync: false);
             try

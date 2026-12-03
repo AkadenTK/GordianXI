@@ -639,6 +639,42 @@ namespace Gordian.Engine.Tests.Actions
             _service.CancelSubTarget();
         }
 
+        /// <summary>
+        /// #739: retail opens the engaged command menu after <c>/attack</c>; it opens when the server confirms the engagement
+        /// (S2C 0x037 status engaged), not when the Attack is sent, and a refused attack opens nothing.
+        /// </summary>
+        [Fact]
+        public async Task CommandMenu_OpensWhenTheServerConfirmsAnAttack()
+        {
+            LoadMenus();
+            var menus = _service.Menus;
+
+            await _service.ExecuteCommandAsync("/attack Forest_Hare");
+            Assert.Empty(menus.OpenMenus);
+
+            var status = new byte[0x60];
+            status[44] = 1; // engaged
+            _localPlayer.UpdateFromCharStatus(new S2C_0x037_CharStatus(status));
+
+            Assert.True(_combat.IsEngaged);
+            Assert.True(menus.Top!.IsCommandMenu);
+        }
+
+        /// <summary>#739: an engagement the server starts without an Attack of ours (S2C 0x058, then 0x037) opens no menu.</summary>
+        [Fact]
+        public void CommandMenu_StaysClosedForAnEngagementTheServerStarts()
+        {
+            LoadMenus();
+            _combat.ApplyAssistTarget(HareId);
+
+            var status = new byte[0x60];
+            status[44] = 1; // engaged
+            _localPlayer.UpdateFromCharStatus(new S2C_0x037_CharStatus(status));
+
+            Assert.True(_combat.IsEngaged);
+            Assert.Empty(_service.Menus.OpenMenus);
+        }
+
         [Fact]
         public void CommandMenu_TrustReleaseRow_CombatLock_AndTheMainMenuOverIt()
         {
