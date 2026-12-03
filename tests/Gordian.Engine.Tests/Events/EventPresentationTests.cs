@@ -287,16 +287,18 @@ namespace Gordian.Engine.Tests.Events
         }
 
         /// <summary>
-        /// The event's end drops the sounds still to come, but hands out a sound command already due (#757: 30905
-        /// <c>qstc</c>, the quest-complete jingle, starts on the cipher event's last tick).
+        /// The event's end drops the sounds still to come and a held sound that is due (it would loop on after the audio
+        /// stopped the scene's loops), but hands out a sound command already due (#757: 30905 <c>qstc</c>, the
+        /// quest-complete jingle, starts on the cipher event's last tick).
         /// </summary>
         [Fact]
-        public void Reset_KeepsADueSoundCommand_AndDropsLaterOnes()
+        public void Reset_KeepsADueSoundCommand_AndDropsLaterOnesAndHeldSounds()
         {
             var dat = SceneDat(
                 (0x3D, "0008", SoundPointer(8)),
                 (0x3D, "0009", SoundPointer(9)),
-                (0x07, "qstc", RoutinePayload(0, Command(0x60, 8, 0, 0, Name("0008", 24)))),
+                (0x3D, "2088", SoundPointer(2088)),
+                (0x07, "qstc", RoutinePayload(0, Command(0x60, 8, 0, 0, Name("0008", 24)), Command(0x8A, 4, 0, 0, Name("2088")))),
                 (0x07, "late", RoutinePayload(60,
                     Command(0x72, 3, 30, 0, new byte[] { 0, 0, 0, 0x80 }), // a delay applies to the commands after it
                     Command(0x60, 8, 0, 0, Name("0009", 24)))));

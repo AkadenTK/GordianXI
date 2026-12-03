@@ -1192,7 +1192,7 @@ namespace Gordian.Engine.Events
         private static string? ResolveName(byte kind, int id) => NameResolver?.Invoke(kind, id);
 
         /// <summary>The code of a spell's name from a number parameter in the zone dialog tables (xi-tools EVENT_SPELL_NAME).</summary>
-        public const byte EventSpellNameCode = 0x11;
+        internal const byte EventSpellNameCode = 0x11;
 
         /// <summary>
         /// Names the action-name codes of the zone dialog lines: <see cref="EventSpellNameCode"/> n, the spell whose id is

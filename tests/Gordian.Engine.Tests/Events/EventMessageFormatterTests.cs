@@ -221,12 +221,15 @@ namespace Gordian.Engine.Tests.Events
             var raw = Ascii("You learned Trust: ").Concat(new byte[] { 0x11, 0x01 }).Concat(Ascii("!")).Concat(new byte[] { 0x00, 0x07 }).ToArray();
             var message = EventMessageDecoder.Decode(raw);
             Assert.Contains(message.Segments, s => s.Kind == EventMessageSegmentKind.ActionName && s.Code == 0x11 && s.Argument == 1);
-            var context = new SimpleMessageContext(new[] { 0, 910 })
+            var catalog = Gordian.Engine.Tests.Actions.TestCatalog.Build();
+            int[] numbers = { 0, Gordian.Engine.Tests.Actions.TestCatalog.Shantotto };
+            var context = new SimpleMessageContext(numbers)
             {
-                ActionNames = (code, id) => code == EventDialogController.EventSpellNameCode && id == 910 ? "Valaineral" : null,
+                ActionNames = (code, id) => EventDialogController.DialogActionName(code, id, catalog),
             };
-            Assert.Equal("You learned Trust: Valaineral!", Assert.Single(EventMessageFormatter.FormatLines(message, context)));
-            Assert.Equal("You learned Trust: !", Assert.Single(EventMessageFormatter.FormatLines(message, new SimpleMessageContext(new[] { 0, 910 }))));
+            Assert.Equal("You learned Trust: Shantotto!", Assert.Single(EventMessageFormatter.FormatLines(message, context)));
+            Assert.Null(EventDialogController.DialogActionName(0x10, numbers[1], catalog)); // only 0x11 is a zone-line spell name
+            Assert.Equal("You learned Trust: !", Assert.Single(EventMessageFormatter.FormatLines(message, new SimpleMessageContext(numbers))));
         }
 
         [Fact]
