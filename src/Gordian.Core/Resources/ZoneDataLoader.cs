@@ -1849,7 +1849,8 @@ namespace Gordian.Core.Resources
                 ApplyGeneratorRenderState(effect, gen, genWeather, envData, authoredOrder);
                 if (!string.IsNullOrEmpty(genWeather)) effect.WeatherIds.Add(genWeather);
                 if (isSprite) effect.IsSpriteSheet = true;
-                if (isDistortion)
+                // An action's or model's heat-haze mesh (setup render-state bit 0x0010) refracts in its own shape (#731).
+                if (isDistortion || (actorEffects && setup.HazeEffect))
                 {
                     effect.IsDistortion = true;
                     effect.HazeOffset = HazeOffsetOf(gen);

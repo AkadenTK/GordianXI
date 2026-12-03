@@ -132,6 +132,17 @@ namespace Gordian.Core.Resources.Graphics
         /// </summary>
         public bool IgnoreTextureAlpha { get; set; }
 
+        /// <summary>
+        /// Render-state bit 0x0010: the mesh is a heat haze, refracting the scene behind it in its own shape rather than
+        /// drawing its colour. Named <c>hazeEffect</c> by xi-model-viewer (https://github.com/vekien/xi-model-viewer,
+        /// ui/js/particle/ops/initializers.js), which reads but does not draw it. Of the presentation files 2800-5199 and
+        /// the weapon skill banks 33200-33799 / 36000-36699, 606 generators set it (2026-12-01): all carry op 0x32's haze
+        /// offset, 604 are alpha-blended meshes and many are named <c>dis0</c>-<c>dis2</c>. Spirits Within's <c>g001</c>
+        /// (mesh <c>0813</c>, a ring) drew as a dark ring around the attacker where retail shows none (#731).
+        /// <b>Beyond xi-model-viewer.</b>
+        /// </summary>
+        public bool HazeEffect { get; set; }
+
         public string LinkedDataId { get; set; } = string.Empty;
         public ParticleLinkedDataType LinkedDataType { get; set; } = ParticleLinkedDataType.Unknown;
         public Vector3 BasePosition { get; set; } = Vector3.Zero;
@@ -569,6 +580,7 @@ namespace Gordian.Core.Resources.Graphics
                         setup.CameraAttachedBasePosition = (renderStateFlags & 0x0400) != 0;
                         setup.LowPriorityDraw = (renderStateFlags & 0x0800) != 0;
                         setup.IgnoreTextureAlpha = (renderStateFlags & 0x1000) != 0;
+                        setup.HazeEffect = (renderStateFlags & 0x0010) != 0;
 
                         setup.LinkedDataId = ReadDatId(opPayload.Slice(12, 4));
 

@@ -279,19 +279,48 @@ namespace Gordian.App.Graphics
         /// The joint frame of an action effect's generator on its carrier: the hit point (references 49 and 50,
         /// <see cref="Skeleton.IsHitPoint"/>) toward the other actor for an attached generator, else its joint reference
         /// (<see cref="JointFrame"/>), turned to face the other actor for a target-facing one
-        /// (<see cref="ActionEffectPlayer.FacesTheOtherActor"/>, #718).
+        /// (<see cref="ActionEffectPlayer.FacesTheOtherActor"/>, #718) and along the action for a source-facing one
+        /// (<see cref="ActionEffectPlayer.FacesAlongTheAction"/>, #731). A generator that spans the two actors
+        /// (<see cref="ActionEffectPlayer.SpansToTheOtherActor"/>, #731) sits on its carrier's end of the line, turned along it,
+        /// and <paramref name="spanLength"/> is the line's length, which stretches its particles' positions along +X. Unless both
+        /// actors are drawn and differ (the target out of view, or the action on the actor itself) there is no line, and it is
+        /// placed at its joint as authored.
         /// </summary>
-        private Matrix4x4 ActionJointFrame(ParticleGeneratorDefinition definition, ActorAnchor? carrier, Matrix4x4 carrierToWorld,
-            uint otherId, Matrix4x4 otherToWorld)
+        private Matrix4x4 ActionJointFrame(ParticleGeneratorDefinition definition, uint carrierId, ActorAnchor? carrier, Matrix4x4 carrierToWorld,
+            uint otherId, Matrix4x4 otherToWorld, out float spanLength)
         {
+            spanLength = 1f;
+            bool faces = ActionEffectPlayer.FacesTheOtherActor(definition);
+            bool along = ActionEffectPlayer.FacesAlongTheAction(definition);
+            bool spans = ActionEffectPlayer.SpansToTheOtherActor(definition);
+            Matrix4x4 worldToCarrier = Matrix4x4.Identity;
+            if ((faces || along || spans) && !Matrix4x4.Invert(carrierToWorld, out worldToCarrier)) faces = along = spans = false;
+            // The other actor's points come into the carrier's raw model space through the two placements, as for the hit point.
+            var otherToCarrier = otherToWorld * worldToCarrier;
+            if (spans && carrier is { } posed && otherId != carrierId && _entityRenderer!.ActorAnchors.TryGetValue(otherId, out var other))
+            {
+                Vector3 from = SpanEnd(posed, ActorEffectInstance.GetJointReference(definition));
+                Vector3 to = Vector3.Transform(SpanEnd(other, ActionEffectPlayer.OtherJointReference(definition)), otherToCarrier);
+                var (rotation, length) = ActionEffectPlayer.SpanBasis(to - from);
+                spanLength = length;
+                return rotation * Matrix4x4.CreateTranslation(from);
+            }
             var joint = Skeleton.IsHitPoint(ActorEffectInstance.GetJointReference(definition))
                 && definition.AttachType is not (ParticleAttachType.None or ParticleAttachType.SourceActorWeapon)
                     ? HitPointFrame(carrier, carrierToWorld, otherId, otherToWorld)
                     : JointFrame(definition, carrier);
-            if (!ActionEffectPlayer.FacesTheOtherActor(definition) || !Matrix4x4.Invert(carrierToWorld, out var worldToCarrier)) return joint;
-            // The other actor's origin comes into the carrier's raw model space through the two placements, as for the hit point.
-            return ActionEffectPlayer.FacingBasis(Vector3.Transform(Vector3.Zero, otherToWorld * worldToCarrier)) * joint;
+            Vector3 otherInCarrier = Vector3.Transform(Vector3.Zero, otherToCarrier);
+            if (faces) return ActionEffectPlayer.FacingBasis(otherInCarrier) * joint;
+            return along ? ActionEffectPlayer.AlongTheActionBasis(otherInCarrier) * joint : joint;
         }
+
+        /// <summary>
+        /// One end of a spanning generator's line on an actor, in its raw model space: its joint reference, the actor's
+        /// centre for references 49 and 50 (<see cref="ActionEffectPlayer.SpanEndReference"/>).
+        /// </summary>
+        private static Vector3 SpanEnd(ActorAnchor actor, int reference) =>
+            Skeleton.ResolveJointReference(actor.Skeleton, actor.Pose.Translations, actor.Pose.Rotations, actor.Pose.Scales,
+                ActionEffectPlayer.SpanEndReference(reference));
 
         /// <summary>
         /// The frame of the hit point (references 49 and 50, <see cref="Skeleton.ResolveHitPoint(Skeleton?, in SkeletonPoseEvaluator.EvaluatedPose, Matrix4x4, Skeleton?, in SkeletonPoseEvaluator.EvaluatedPose)"/>,
@@ -308,6 +337,36 @@ namespace Gordian.App.Graphics
                 other?.Skeleton, other?.Pose ?? default));
         }
 
+        /// <summary>
+        /// The world centre of an action effect generator's live particles, placed as <see cref="DrawEmitterParticles"/>
+        /// places them, which sorts its draw. An action's generators on one actor share its placement, so sorted by that
+        /// they tied and drew in an arbitrary order; additive and reverse-subtract draws do not commute once the colour
+        /// clamps at black. Spirits Within's rainbow crescents (<c>g006</c> / <c>g007</c>, additive, 0.9 toward the
+        /// attacker) drew before the black orb (<c>g002</c>, reverse subtract) and were erased; retail draws them over it
+        /// (LSB, West Sarutabaruta, 2026-12-01, #731, <c>ffxi rig</c>). xi-model-viewer
+        /// (https://github.com/vekien/xi-model-viewer, ui/js/particleDrawer.js) sorts each particle by its own view
+        /// distance; GordianXI draws a generator's particles together, so they sort by their centre.
+        /// </summary>
+        private static Vector3 ParticleCentre(ZoneParticleEmitter emitter, Matrix4x4 frame, float spanLength)
+        {
+            Vector3 sum = Vector3.Zero;
+            int count = 0;
+            foreach (var particle in emitter.Particles)
+            {
+                if (particle.IsExpired) continue;
+                sum += particle.WorldPosition;
+                count++;
+            }
+            return ParticleCentre(count > 0 ? sum / count : Vector3.Zero, frame, spanLength);
+        }
+
+        /// <summary>
+        /// Where a particle at <paramref name="raw"/> (its generator's raw DAT space, as simulated) is drawn: stretched
+        /// along +X by a span's length, flipped to display space and placed by the draw's <paramref name="frame"/>.
+        /// </summary>
+        internal static Vector3 ParticleCentre(Vector3 raw, Matrix4x4 frame, float spanLength) =>
+            Vector3.Transform(ToDisplay(raw with { X = raw.X * spanLength }), frame);
+
         private void AddActionEffectDraws(ViewportCamera camera, ActionEffectSlot slot, Matrix4x4 cameraToWorld)
         {
             var player = slot.Player;
@@ -319,6 +378,7 @@ namespace Gordian.App.Graphics
                 var definition = player.Player.Instance.PlacementOf(emitter.Template);
                 Matrix4x4 frame;
                 float distance;
+                float spanLength = 1f;
                 if (SceneEffectPlayer.IsCameraSpace(emitter.Template))
                 {
                     frame = cameraToWorld;
@@ -330,11 +390,11 @@ namespace Gordian.App.Graphics
                     uint carrier = onTarget ? player.TargetId : player.ActorId;
                     Matrix4x4 placement = onTarget ? slot.TargetToWorld : slot.ActorToWorld;
                     ActorAnchor? anchor = _entityRenderer!.ActorAnchors.TryGetValue(carrier, out var posed) ? posed : null;
-                    frame = DisplayFlip * ActionJointFrame(definition, anchor, placement,
-                        onTarget ? player.ActorId : player.TargetId, onTarget ? slot.ActorToWorld : slot.TargetToWorld) * placement;
-                    distance = Vector3.Distance(camera.Position, placement.Translation);
+                    frame = DisplayFlip * ActionJointFrame(definition, carrier, anchor, placement,
+                        onTarget ? player.ActorId : player.TargetId, onTarget ? slot.ActorToWorld : slot.TargetToWorld, out spanLength) * placement;
+                    distance = Vector3.Distance(camera.Position, ParticleCentre(emitter, frame, spanLength));
                 }
-                foreach (var mesh in meshes) _effectDrawList.Add(new EffectDraw(mesh, distance, emitter, frame, PullDepth: true));
+                foreach (var mesh in meshes) _effectDrawList.Add(new EffectDraw(mesh, distance, emitter, frame, Action: true, SpanLength: spanLength));
             }
         }
     }

@@ -56,5 +56,45 @@ namespace Gordian.Engine.Tests.Graphics
             Near(new Vector3(1, 0, 0), Vector3.TransformNormal(Vector3.UnitZ, basis));
             Assert.Equal(1f, basis.GetDeterminant(), 3);
         }
+
+        [Theory]
+        [InlineData(ParticleAttachType.TargetActorSourceFacing, true)]
+        [InlineData(ParticleAttachType.SourceActorTargetFacing, false)]
+        [InlineData(ParticleAttachType.TargetActor, false)]
+        [InlineData(ParticleAttachType.TargetToSourceBasis, false)]
+        public void OnlyTheTargetSideSourceFacingType_FacesAlongTheAction(ParticleAttachType attach, bool expected) =>
+            Assert.Equal(expected, ActionEffectPlayer.FacesAlongTheAction(new ParticleGeneratorDefinition { AttachType = attach }));
+
+        /// <summary>
+        /// A target facing its attacker (the rig's goblin before a Hume, #731): the frame turns half round, so Spirits
+        /// Within's crescent, based 0.9 along -X, lands toward the attacker instead of behind the target.
+        /// </summary>
+        [Fact]
+        public void ASourceAhead_TurnsTheFrameHalfRound()
+        {
+            var basis = ActionEffectPlayer.AlongTheActionBasis(new Vector3(2f, -1f, 0f));
+            Near(new Vector3(-1, 0, 0), Vector3.TransformNormal(Vector3.UnitX, basis));
+            Near(Vector3.UnitY, Vector3.TransformNormal(Vector3.UnitY, basis));
+            Near(new Vector3(0, 0, -1), Vector3.TransformNormal(Vector3.UnitZ, basis));
+            Near(new Vector3(0.9f, 0, 0), Vector3.Transform(new Vector3(-0.9f, 0, 0), basis));
+            Assert.Equal(1f, basis.GetDeterminant(), 3);
+        }
+
+        [Fact]
+        public void ASourceOnTheLeft_PointsXToTheRight()
+        {
+            var basis = ActionEffectPlayer.AlongTheActionBasis(new Vector3(0f, 0f, 3f));
+            Near(new Vector3(0, 0, -1), Vector3.TransformNormal(Vector3.UnitX, basis));
+            Near(new Vector3(1, 0, 0), Vector3.TransformNormal(Vector3.UnitZ, basis));
+            Assert.Equal(1f, basis.GetDeterminant(), 3);
+        }
+
+        [Fact]
+        public void ASourceBehind_KeepsTheCarriersHeading() =>
+            Assert.True(ActionEffectPlayer.AlongTheActionBasis(new Vector3(-4f, 0f, 0f)).IsIdentity);
+
+        [Fact]
+        public void ASourceOnTheCarrier_KeepsTheCarriersHeading() =>
+            Assert.True(ActionEffectPlayer.AlongTheActionBasis(new Vector3(0f, -2f, 0f)).IsIdentity);
     }
 }
