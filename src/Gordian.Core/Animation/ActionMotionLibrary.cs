@@ -106,6 +106,11 @@ namespace Gordian.Core.Animation
             return all;
         }
 
+        /// <summary>
+        /// The audio generators <see cref="MainRoutine"/> and the routines it starts spawn or swap in, each at its start tick
+        /// (<see cref="GeneratorSounds"/>), held back by the waiting links to the actor's routines when <paramref name="actorWait"/>
+        /// is given.
+        /// </summary>
         /// <param name="resource">The presentation's effect routines.</param>
         /// <param name="actorWait">
         /// How long a blocking link (0x3C) to the actor's routine of that name waits, which holds the rest of its routine back
