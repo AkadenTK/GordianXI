@@ -73,6 +73,15 @@ namespace Gordian.Engine.Ui
         /// <summary>The distance in yalms from the character to an entity (server id); null when either is not known.</summary>
         public Func<uint, float?>? TradeDistanceTo { get; set; }
 
+        /// <summary>
+        /// Starts the sub-target cursor for Trade (#756) on the given entity (server id, 0 = where the cursor picks), with
+        /// the callback Confirm runs on the picked entity's server id; returns whether the cursor started.
+        /// </summary>
+        public Func<uint, Func<uint, Task>, bool>? TradeSubTarget { get; set; }
+
+        /// <summary>A notice of the menus' table (ROM/165/73, <c>Gordian.Core.Resources.Tables.MenuNoticeTable</c>); null when not loaded.</summary>
+        public Func<int, string?>? MenuNoticeText { get; set; }
+
         private uint _tradeRequestedTo;
         private DateTime _tradeRequestedAt;
         private StockUiOpenMenu? _rangeCancelled;
@@ -93,7 +102,8 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The main menu's Trade ("Trade items or money with current target.") and the command menu's: a player is asked to
-        /// trade (or, when they asked first, accepted), an NPC opens the hand-over window; anything else is refused.
+        /// trade (or, when they asked first, accepted), an NPC opens the hand-over window, a monster or pet is refused. With
+        /// yourself or nothing as the target, the sub-target cursor picks whom to trade with (#756).
         /// </summary>
         private void RunTradeCommand(StockUiOpenMenu from)
         {
@@ -107,17 +117,46 @@ namespace Gordian.Engine.Ui
             }
             uint? serverId = from.IsCommandMenu && CommandMenuTarget is { } context ? context.TargetServerId : null;
             var target = TradeTargetOf?.Invoke(serverId);
-            switch (target?.Kind ?? StockUiTradeTargetKind.None)
+            if (target?.Kind is null or StockUiTradeTargetKind.None or StockUiTradeTargetKind.Self)
             {
-                case StockUiTradeTargetKind.None:
-                    NoticePosted?.Invoke(TradeText(StockUiTrade.SelectTarget));
-                    return;
+                PickTradeTarget(from, target);
+                return;
+            }
+            TradeWith(from, target.Value);
+        }
+
+        /// <summary>
+        /// Trade with yourself or nothing as the target: the menus step aside for the sub-target cursor, which starts on
+        /// yourself (when you are the target) or on the nearest player or NPC, and the target keys move it through the
+        /// other players and NPCs; Confirm trades with the one under it as if it had been the target, and either way the
+        /// menus come back. Retail on local LSB (2026-12-03, #756): the help bar reads "Trade" / "Select target to trade
+        /// with.", Confirm on yourself prints "You cannot trade with that target.", Cancel brings the menu back with its
+        /// cursor on Trade. Without the cursor (no session), or with no one around, posts "Select a target to trade with."
+        /// </summary>
+        private void PickTradeTarget(StockUiOpenMenu from, StockUiTradeTarget? self)
+        {
+            uint start = self is { Kind: StockUiTradeTargetKind.Self } me ? me.ServerId : 0;
+            Task Confirm(uint picked)
+            {
+                var target = TradeTargetOf?.Invoke(picked) ?? new StockUiTradeTarget(picked, 0, string.Empty, StockUiTradeTargetKind.Other);
+                TradeWith(from, target);
+                return Task.CompletedTask;
+            }
+            if (TradeSubTarget?.Invoke(start, Confirm) != true) NoticePosted?.Invoke(TradeText(StockUiTrade.SelectTarget));
+        }
+
+        /// <summary>Trade with a resolved target: a player is asked, an NPC gets the hand-over window, anyone else is refused.</summary>
+        private void TradeWith(StockUiOpenMenu from, StockUiTradeTarget target)
+        {
+            switch (target.Kind)
+            {
                 case StockUiTradeTargetKind.Npc:
+                    // The hand-over window alone (retail, 2026-12-03: the command menu is gone while it is open).
                     if (from.IsCommandMenu) CloseAll();
-                    OpenNpcTrade(from.IsCommandMenu ? null : from, target!.Value);
+                    OpenNpcTrade(from.IsCommandMenu ? null : from, target);
                     return;
                 case StockUiTradeTargetKind.Player:
-                    _ = RequestTradeAsync(target!.Value);
+                    _ = RequestTradeAsync(target);
                     return;
                 default:
                     ErrorPosted?.Invoke(TradeText(StockUiTrade.CannotTradeTarget));
@@ -155,12 +194,17 @@ namespace Gordian.Engine.Ui
                 GordianLog.Info(LogCategories.Trade, "Withdrawing the pending trade request (C2S 0x033 Cancel).");
                 await SendTradeAsync(() => TradeRespond?.Invoke(TradeClientKind.Cancel, 0)).ConfigureAwait(false);
             }
-            CloseAll();
+            // The menus stay open and the client prints the offer itself (retail on local LSB, 2026-12-03, #756: "You offer
+            // to trade with Caliper." with the command menu still up; no server packet carries the line).
             _tradeRequestedTo = target.ServerId;
             _tradeRequestedAt = TradeClock();
             GordianLog.Info(LogCategories.Trade, $"Asking {target.Name} ({target.ServerId}, index {target.Index}) to trade.");
-            await SendTradeAsync(() => TradeRequest?.Invoke(target.ServerId, target.Index)).ConfigureAwait(false);
+            if (await SendTradeAsync(() => TradeRequest?.Invoke(target.ServerId, target.Index)).ConfigureAwait(false)) NoticePosted?.Invoke(OfferText(target.Name));
         }
+
+        /// <summary>"You offer to trade with {name}." (ROM/165/73 #20, its <c>%s</c> the name), or the same line typed here when the table is not loaded.</summary>
+        private string OfferText(string name) =>
+            MenuNoticeText?.Invoke(StockUiTrade.OfferToTrade) is { Length: > 0 } format ? format.Replace("%s", name, StringComparison.Ordinal) : StockUiTrade.OfferFallback(name);
 
         /// <summary>S2C 0x021: "{name} wishes to trade with you."; Trade on that player accepts.</summary>
         public void OnTradeRequested(uint serverId, ushort index)
@@ -432,7 +476,8 @@ namespace Gordian.Engine.Ui
             return true;
         }
 
-        private async Task SendTradeAsync(Func<Task?> send)
+        /// <summary>Sends a trade packet; false (with a notice posted) when the session has no sender or the send failed.</summary>
+        private async Task<bool> SendTradeAsync(Func<Task?> send)
         {
             try
             {
@@ -440,14 +485,16 @@ namespace Gordian.Engine.Ui
                 if (task == null)
                 {
                     NoticePosted?.Invoke("Trade is not available in this session.");
-                    return;
+                    return false;
                 }
                 await task.ConfigureAwait(false);
+                return true;
             }
             catch (Exception ex)
             {
                 GordianLog.Warn(LogCategories.Trade, $"Trade packet failed: {ex.Message}");
                 NoticePosted?.Invoke($"Trade failed: {ex.Message}");
+                return false;
             }
         }
     }

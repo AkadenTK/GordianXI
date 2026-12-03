@@ -192,6 +192,9 @@ namespace Gordian.App.Graphics
                 menus.MenuTitleText = i => strings.TryGetString(DMsgCategory.MenuTitles, i, out var title) ? title : null;
                 // The menus' own texts (ROM/165/72): "Examine %s?", "Remove piece.", the equipment set prompts (#91, #92).
                 menus.MenuMessageText = i => strings.TryGetString(DMsgCategory.MenuMessages, i, out var text) ? text : null;
+                // The menus' notices (ROM/165/73, XISTRING): "You offer to trade with %s." (#756).
+                var notices = Gordian.Core.Resources.Tables.MenuNoticeTable.Load(strings.LoadDatBytes);
+                menus.MenuNoticeText = i => notices?[i] is { Length: > 0 } notice ? notice : null;
                 // The Status window's currency names (ROM/165/77, #487).
                 menus.MenuStringText = i => strings.TryGetString(DMsgCategory.MenuStrings, i, out var text) ? text : null;
                 // Job Points' and Alter Ego Points' names and info lines (ROM/314/62, ROM/384/121; #487 round 1).
@@ -402,8 +405,9 @@ namespace Gordian.App.Graphics
             var actions = session.ActionService;
             if (actions.SubTargeting is { } picking)
             {
-                // All three lines confirmed as retail's (the maintainer's round 2 check, 2026-10-12).
-                string line = picking.Kind switch
+                // All three lines confirmed as retail's (the maintainer's round 2 check, 2026-10-12); Trade brings its own
+                // "Select target to trade with." (retail on local LSB, 2026-12-03, #756).
+                string line = picking.Help ?? picking.Kind switch
                 {
                     Gordian.Engine.Actions.ActionKind.Spell => "Select target of spell.",
                     Gordian.Engine.Actions.ActionKind.Item => "Select target of item.",

@@ -1,6 +1,7 @@
 // src/Gordian.Engine/Sessions/CharacterSession.Trade.cs
 using System;
 using Gordian.Core.World;
+using Gordian.Engine.Actions;
 using Gordian.Engine.Ui;
 
 namespace Gordian.Engine.Sessions
@@ -29,6 +30,19 @@ namespace Gordian.Engine.Sessions
                     _ => StockUiTradeTargetKind.Other,
                 };
                 return new StockUiTradeTarget(entity.ServerId, entity.TargetIndex, entity.Name, kind);
+            };
+            // Trade with yourself or nothing targeted picks whom to trade with on screen (#756): players and NPCs, the menus
+            // set aside and back after; the cursor starts on yourself when you are the target, as retail's does.
+            menus.TradeSubTarget = (startServerId, onConfirm) =>
+            {
+                WorldEntity? start = startServerId != 0 && World.TryGetByServerId(startServerId, out var entity) ? entity : null;
+                string help = menus.MenuHelpText?.Invoke(StockUiTrade.HelpSelectTarget) is { Length: > 0 } text ? text : StockUiTrade.SelectTargetHelp;
+                var result = ActionService.BeginSubTarget(StockUiTrade.Title, ActionTargetFlags.Player | ActionTargetFlags.Npc, async picked =>
+                {
+                    await onConfirm(picked.ServerId).ConfigureAwait(false);
+                    return PlayerActionResult.Ok(string.Empty);
+                }, start, resumeMenus: true, startOnPreferred: start != null, help: help);
+                return result.Success;
             };
             menus.TradeOwnName = () => CharacterName;
             menus.TradeRequest = (serverId, index) => InventoryModule.RequestTradeAsync(serverId, index);

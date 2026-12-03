@@ -90,6 +90,15 @@ namespace Gordian.Engine.Ui
         public const int WishesToTrade = 24, AlreadyRequested = 25, CannotTradeNow = 26, CannotTradeItem = 27,
             CannotTradeTarget = 28, SelectTarget = 29, TradeComplete = 30, AlreadyInWindow = 104, OutOfRange = 9;
 
+        /// <summary>"You offer to trade with %s." in the menus' notices (ROM/165/73, <see cref="Gordian.Core.Resources.Tables.MenuNoticeTable"/>).</summary>
+        public const int OfferToTrade = Gordian.Core.Resources.Tables.MenuNoticeTable.OfferToTrade;
+
+        /// <summary>The line retail prints when it asks a player to trade (#756), for when ROM/165/73 is not loaded.</summary>
+        public static string OfferFallback(string name) => $"You offer to trade with {name}.";
+
+        /// <summary>The help bar's line while the sub-target cursor picks whom to trade with (ROM/165/75 #45).</summary>
+        public const string SelectTargetHelp = "Select target to trade with.";
+
         /// <summary>The prompt before cancelling a trade (ROM/165/77 #45).</summary>
         public const string CancelQuestion = "Cancel trade transaction?";
 

@@ -491,20 +491,23 @@ namespace Gordian.Engine.Actions
         /// entity; a monster is passed over when the action may land on yourself (#562). With <paramref name="resumeMenus"/>
         /// the open menus step aside (<see cref="StockUiMenuController.Suspended"/>) and come back when the cursor ends, as
         /// retail's do; otherwise they close. Warns when nothing around may be the
-        /// target.
+        /// target. <paramref name="startOnPreferred"/> starts the cursor on <paramref name="preferred"/> even when the action
+        /// may not land on it: retail's Trade starts on yourself, whom the target keys then leave and Confirm refuses (#756).
+        /// <paramref name="help"/> replaces the help bar's "Select target of spell." line.
         /// </summary>
         public PlayerActionResult BeginSubTarget(string name, ActionTargetFlags allowed, Func<WorldEntity, Task<PlayerActionResult>> onConfirm,
-            WorldEntity? preferred = null, bool resumeMenus = false) =>
-            StartSubTarget(name, allowed, onConfirm, preferred, resumeMenus, ActionKind.Spell, 0, default, 0);
+            WorldEntity? preferred = null, bool resumeMenus = false, bool startOnPreferred = false, string? help = null) =>
+            StartSubTarget(name, allowed, onConfirm, preferred, resumeMenus, ActionKind.Spell, 0, default, 0, startOnPreferred: startOnPreferred, help: help);
 
         private PlayerActionResult StartSubTarget(string name, ActionTargetFlags allowed, Func<WorldEntity, Task<PlayerActionResult>> onConfirm,
-            WorldEntity? preferred, bool resumeMenus, ActionKind kind, ushort id, ContainerId container, byte slot, Action? onFinished = null)
+            WorldEntity? preferred, bool resumeMenus, ActionKind kind, ushort id, ContainerId container, byte slot, Action? onFinished = null,
+            bool startOnPreferred = false, string? help = null)
         {
             ArgumentNullException.ThrowIfNull(onConfirm);
             var self = LocalEntity();
             bool selfAllowed = self != null && AcceptsTarget(allowed, self);
             WorldEntity? start = null;
-            if (preferred != null && StartsOn(preferred)) start = preferred;
+            if (preferred != null && (startOnPreferred || StartsOn(preferred))) start = preferred;
             else if (CurrentTarget is { } current && StartsOn(current) && TargetCycling.IsTargetable(current)) start = current;
             else if (selfAllowed) start = self;
             else if (self != null)
@@ -543,6 +546,7 @@ namespace Gordian.Engine.Actions
                 RestoreLockOn = relock,
                 Kind = kind,
                 Id = id,
+                Help = help,
                 ItemContainer = container,
                 ItemSlot = slot,
             };

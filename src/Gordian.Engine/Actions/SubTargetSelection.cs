@@ -59,6 +59,12 @@ namespace Gordian.Engine.Actions
         /// <summary>The spell, ability or weapon skill id, or the item id for an item.</summary>
         public ushort Id { get; init; }
 
+        /// <summary>
+        /// The help bar's line under <see cref="Name"/>, for a cursor that is not a spell, ability or item (Trade's "Select
+        /// target to trade with.", #756); null for the line <see cref="Kind"/> picks.
+        /// </summary>
+        public string? Help { get; init; }
+
         /// <summary>Runs once when the cursor ends, after Confirm (the use sent) or Cancel: Lane B's Items list comes back through it.</summary>
         public Action? OnFinished { get; init; }
 

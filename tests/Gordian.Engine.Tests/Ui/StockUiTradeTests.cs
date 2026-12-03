@@ -21,7 +21,7 @@ namespace Gordian.Engine.Tests.Ui
         private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         private const ushort FireCrystal = 4096, Seashell = 1193, BronzeCap = 12448, Signet = 9999, Chestnut = 639;
-        private const uint PartnerId = 0x0102_0304, NpcId = 0x0110_0042, MonsterId = 0x0110_0099;
+        private const uint PartnerId = 0x0102_0304, NpcId = 0x0110_0042, MonsterId = 0x0110_0099, SelfId = 0x0101_0101;
         private const ushort PartnerIndex = 0x405, NpcIndex = 0x42;
 
         private static readonly Dictionary<ushort, ItemRecord> Records = new()
@@ -84,6 +84,7 @@ namespace Gordian.Engine.Tests.Ui
         private static UiResourceLibrary Library() => UiResourceLibrary.FromDefinitions(new[]
         {
             List(StockUiMenuEntries.MainMenu, 384, 48, UiAnchor.TopRight, 12),
+            List(StockUiCommandMenu.Template, 16, 128, UiAnchor.BottomLeft, 10),
             ItemList(),
             TradeFrame(StockUiTrade.Menu),
             TradeFrame(StockUiTrade.NpcMenu),
@@ -113,7 +114,14 @@ namespace Gordian.Engine.Tests.Ui
                 [0x0103_0000] = new StockUiTradeTarget(0x0103_0000, 0x406, "Tarudrake", StockUiTradeTargetKind.Player),
                 [NpcId] = new StockUiTradeTarget(NpcId, NpcIndex, "Rycharde", StockUiTradeTargetKind.Npc),
                 [MonsterId] = new StockUiTradeTarget(MonsterId, 0x99, "Wild Rabbit", StockUiTradeTargetKind.Other),
+                [SelfId] = new StockUiTradeTarget(SelfId, 0x400, "Gordian", StockUiTradeTargetKind.Self),
             };
+
+            /// <summary>The sub-target cursors Trade started (#756): where each started (0 = the cursor's pick) and its Confirm.</summary>
+            public readonly List<(uint Start, Func<uint, Task> Confirm)> Picks = new();
+
+            /// <summary>Whether the cursor can start (false: no one around it could land on).</summary>
+            public bool CursorStarts = true;
 
             public Harness()
             {
@@ -128,6 +136,12 @@ namespace Gordian.Engine.Tests.Ui
                 Menus.TradeRespond = (kind, counter) => Record($"0x033 {kind} {counter}");
                 Menus.TradeOffer = (count, item, slot, index) => Record($"0x034 {count} {item} {slot} {index}");
                 Menus.NpcTrade = (id, index, items) => Record($"0x036 {id:X8} {index:X} {string.Join(" ", items.Select(e => $"{e.Slot}:{e.Count}"))}");
+                Menus.TradeSubTarget = (start, confirm) =>
+                {
+                    if (!CursorStarts) return false;
+                    Picks.Add((start, confirm));
+                    return true;
+                };
                 Inventory.TradeRequested += Menus.OnTradeRequested;
                 Inventory.TradeResultReceived += Menus.OnTradeResult;
                 Inventory.TradeChanged += Menus.OnTradeChanged;
@@ -154,6 +168,16 @@ namespace Gordian.Engine.Tests.Ui
                 Assert.True(Menus.OpenMainMenu());
                 Menus.Top!.SelectedButtonId = 7; // Trade
                 Menus.Activate();
+            }
+
+            /// <summary>The command menu on <paramref name="kind"/> (yourself or a player) &gt; Trade.</summary>
+            public StockUiOpenMenu CommandMenuTrade(StockUiTargetKind kind, uint serverId)
+            {
+                Assert.True(Menus.OpenCommandMenu(new StockUiTargetContext(kind, serverId, Known[serverId].Name)));
+                var menu = Menus.Top!;
+                Menus.Top!.SelectedButtonId = menu.CommandRows.ToList().FindIndex(r => r.Entry.Command == StockUiMenuCommand.Trade) + 1;
+                Menus.Activate();
+                return menu;
             }
 
             /// <summary>The server opens the trade (S2C 0x022 Start) and the window comes up.</summary>
@@ -215,15 +239,98 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public void Trade_WithNoTargetOrAMonster_IsRefusedWithRetailLines()
+        public void Trade_OnAMonster_IsRefusedWithTheRetailLine()
         {
             var h = new Harness();
-            h.MainMenuTrade(null);
-            Assert.Equal("Select a target to trade with.", h.Notices.Last());
-            h.Menus.CloseAll();
             h.MainMenuTrade(h.Known[MonsterId]);
             Assert.Equal("You cannot trade with that target.", h.Errors.Last());
             Assert.Empty(h.Sent);
+            Assert.Empty(h.Picks);
+        }
+
+        [Fact]
+        public void Trade_WithNothingTargeted_PicksWhomToTradeWithOnScreen()
+        {
+            // Retail on local LSB (2026-12-03, #756): the main menu's Trade with no target opens the sub-target cursor.
+            var h = new Harness();
+            h.MainMenuTrade(null);
+            var pick = Assert.Single(h.Picks);
+            Assert.Equal(0u, pick.Start); // the cursor's own pick: the nearest player or NPC
+            Assert.Empty(h.Notices);
+            Assert.Empty(h.Sent);
+            // No one around for the cursor: the client's "Select a target to trade with."
+            h.Menus.CloseAll();
+            h.CursorStarts = false;
+            h.MainMenuTrade(null);
+            Assert.Equal("Select a target to trade with.", h.Notices.Last());
+        }
+
+        [Fact]
+        public async Task Trade_FromYourOwnCommandMenu_StartsTheCursorOnYou_AndConfirmTradesWithThePick()
+        {
+            // The issue's way (#756): target yourself, Confirm, Trade, then pick the partner with the cursor.
+            var h = new Harness();
+            var menu = h.CommandMenuTrade(StockUiTargetKind.Self, SelfId);
+            var pick = Assert.Single(h.Picks);
+            Assert.Equal(SelfId, pick.Start);
+            Assert.Empty(h.Errors);
+
+            // Confirm on yourself: refused, as retail does, and nothing goes out.
+            await pick.Confirm(SelfId);
+            Assert.Equal("You cannot trade with that target.", h.Errors.Last());
+            Assert.Empty(h.Sent);
+
+            // Confirm on a player: the request goes out, the client prints the offer, and the menu stays.
+            await pick.Confirm(PartnerId);
+            Assert.Equal(new[] { "0x032 01020304 405" }, h.Sent);
+            Assert.Equal("You offer to trade with Cybin.", h.Notices.Last());
+            Assert.Same(menu, h.Menus.Top);
+        }
+
+        [Fact]
+        public async Task Trade_FromYourOwnCommandMenu_OnAnNpc_OpensTheHandOverWindowAlone()
+        {
+            // Retail (2026-12-03, Ceraule): the hand-over window comes up with the command menu gone.
+            var h = new Harness();
+            h.CommandMenuTrade(StockUiTargetKind.Self, SelfId);
+            await h.Picks.Single().Confirm(NpcId);
+            var window = Assert.Single(h.Menus.OpenMenus);
+            Assert.Equal(StockUiTrade.NpcMenu, window.Name);
+            Assert.Equal("Rycharde", window.TradePartner.Name);
+        }
+
+        [Fact]
+        public async Task Trade_FromTheMainMenuWithYourselfTargeted_StartsOnYou_AndAnNpcOpensOverTheMainMenu()
+        {
+            var h = new Harness();
+            h.MainMenuTrade(h.Known[SelfId]);
+            var pick = Assert.Single(h.Picks);
+            Assert.Equal(SelfId, pick.Start);
+            var main = h.Menus.Top!;
+            await pick.Confirm(NpcId);
+            Assert.Equal(StockUiTrade.NpcMenu, h.Menus.Top!.Name);
+            Assert.Same(main, h.Menus.Top!.Parent);
+        }
+
+        [Fact]
+        public void Trade_FromAPlayersCommandMenu_AsksAtOnce_AndKeepsTheMenu()
+        {
+            // Retail (2026-12-03): no cursor; "You offer to trade with Caliper." with the command menu still up.
+            var h = new Harness();
+            var menu = h.CommandMenuTrade(StockUiTargetKind.Player, PartnerId);
+            Assert.Empty(h.Picks);
+            Assert.Equal(new[] { "0x032 01020304 405" }, h.Sent);
+            Assert.Equal("You offer to trade with Cybin.", h.Notices.Last());
+            Assert.Same(menu, h.Menus.Top);
+        }
+
+        [Fact]
+        public void OfferLine_ComesFromTheMenuNoticeTable()
+        {
+            var h = new Harness();
+            h.Menus.MenuNoticeText = id => id == StockUiTrade.OfferToTrade ? "Offer to %s (table)." : null;
+            h.MainMenuTrade(h.Known[PartnerId]);
+            Assert.Equal("Offer to Cybin (table).", h.Notices.Last());
         }
 
         [Fact]
@@ -232,7 +339,8 @@ namespace Gordian.Engine.Tests.Ui
             var h = new Harness();
             h.MainMenuTrade(h.Known[PartnerId]);
             Assert.Equal(new[] { "0x032 01020304 405" }, h.Sent);
-            Assert.Empty(h.Menus.OpenMenus);
+            Assert.Equal("You offer to trade with Cybin.", h.Notices.Last());
+            Assert.Equal(StockUiMenuEntries.MainMenu, h.Menus.Top!.Name); // the menu stays (retail, #756)
             h.MainMenuTrade(h.Known[PartnerId]);
             Assert.Equal("You have already sent a trade request to Cybin.", h.Errors.Last());
             Assert.Single(h.Sent);
@@ -559,6 +667,17 @@ namespace Gordian.Engine.Tests.Ui
                 Assert.NotNull(lines);
                 Assert.Equal(StockUiTrade.FallbackText(id, "Cybin"), string.Join(" ", lines!).Trim());
             }
+        }
+
+        [Fact]
+        public void RetailTable_OfferLineMatchesTheFallback()
+        {
+            RetailData.SkipIfMissing();
+            var rm = new ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            var table = Gordian.Core.Resources.Tables.MenuNoticeTable.Load(rm.LoadDatBytes);
+            Assert.NotNull(table);
+            Assert.Equal(StockUiTrade.OfferFallback("Cybin"), table![StockUiTrade.OfferToTrade].Replace("%s", "Cybin", StringComparison.Ordinal));
         }
 
         [Fact]
