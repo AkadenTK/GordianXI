@@ -12,7 +12,7 @@ namespace Gordian.App.Tests.Graphics
 {
     /// <summary>
     /// The box an entity is frustum-culled against (#752): its model's own box, turned, scaled and placed as the model is
-    /// drawn, never smaller than the fixed box every entity used before.
+    /// drawn, never smaller than the minimum box at its feet (<c>MinimumCullBoxMin</c>).
     /// </summary>
     public class EntityCullingTests
     {
@@ -36,13 +36,6 @@ namespace Gordian.App.Tests.Graphics
 
         private static Matrix4x4 ModelToWorld(Vector3 position, float scale = 1f, float headingRadians = 0f) =>
             EntityRenderer.EntityRotMatrix * Matrix4x4.CreateScale(scale) * Matrix4x4.CreateRotationY(-headingRadians - MathF.PI) * Matrix4x4.CreateTranslation(position);
-
-        private static void AssertNear(Vector3 expected, Vector3 actual)
-        {
-            Assert.Equal(expected.X, actual.X, 3);
-            Assert.Equal(expected.Y, actual.Y, 3);
-            Assert.Equal(expected.Z, actual.Z, 3);
-        }
 
         private static EntityRenderer.ModelBox BoxOf(EntityModel model) =>
             EntityRenderer.ModelCullBox(model, motion: null);
@@ -196,10 +189,9 @@ namespace Gordian.App.Tests.Graphics
             var ride = EntityRenderer.RideCullBox(rider, mount, seat, mountScale, forward, drawScale);
             var (min, max) = EntityRenderer.WorldCullBox(ride, ModelToWorld(position, drawScale, heading), position);
 
-            // DrawMount: the mount at its ride scale through the entity's flip, size and heading, run ahead along the heading.
+            // Where DrawMount draws it: given the entity's size scale and heading.
             var sizeHeading = Matrix4x4.CreateScale(drawScale) * Matrix4x4.CreateRotationY(-heading - MathF.PI);
-            var ahead = Vector3.Normalize(Vector3.TransformNormal(Vector3.UnitX, sizeHeading)) * forward;
-            var drawn = Matrix4x4.CreateScale(mountScale) * EntityRenderer.EntityRotMatrix * sizeHeading * Matrix4x4.CreateTranslation(position + ahead);
+            var (drawn, _) = EntityRenderer.MountPlacement(mountScale, forward, sizeHeading, position);
             var (mountMin, mountMax) = BoxBounds.Transform(mount.Min, mount.Max, drawn);
             var (riderMin, riderMax) = BoxBounds.Transform(rider.Min, rider.Max, seat * ModelToWorld(position, drawScale, heading));
 
@@ -209,6 +201,63 @@ namespace Gordian.App.Tests.Graphics
             Assert.Equal(min, Vector3.Min(min, drawnMin));
             Assert.Equal(max, Vector3.Max(max, drawnMax));
             Assert.True(Vector3.Distance(min, drawnMin) < 0.25f && Vector3.Distance(max, drawnMax) < 0.25f, $"{min} {max} against {drawnMin} {drawnMax}");
+        }
+
+        [Fact]
+        public void MountPlacement_RunsALeavingMountAheadAlongItsHeading()
+        {
+            // Heading 0 faces display -X (the renderer's turn of -heading - pi); a size scale of 2 doesn't scale the run.
+            var sizeHeading = Matrix4x4.CreateScale(2f) * Matrix4x4.CreateRotationY(-MathF.PI);
+
+            var (_, position) = EntityRenderer.MountPlacement(1.2f, 3f, sizeHeading, new Vector3(10f, 0f, 20f));
+
+            Assert.Equal(7f, position.X, 4);
+            Assert.Equal(20f, position.Z, 4);
+        }
+
+        private static readonly EntityRenderer.ModelBox RideBox = new(new Vector3(-2f), new Vector3(2f));
+        private static readonly EntityRenderer.ModelBox OwnBox = new(new Vector3(-1f), new Vector3(1f));
+
+        [Fact]
+        public void CullBoxFor_ARiderWithARideBox_TakesIt() =>
+            Assert.Equal(((EntityRenderer.ModelBox?)RideBox, false), EntityRenderer.CullBoxFor(rides: true, departing: false, RideBox, OwnBox));
+
+        [Fact]
+        public void CullBoxFor_ARiderWithoutARideBox_IsDrawnUntested() =>
+            Assert.Equal(((EntityRenderer.ModelBox?)null, true), EntityRenderer.CullBoxFor(rides: true, departing: false, rideBox: null, OwnBox));
+
+        [Fact]
+        public void CullBoxFor_ALeavingMount_IsDrawnUntestedWhateverItsRideBox() =>
+            Assert.Equal(((EntityRenderer.ModelBox?)null, true), EntityRenderer.CullBoxFor(rides: true, departing: true, RideBox, OwnBox));
+
+        [Fact]
+        public void CullBoxFor_OnFoot_TakesItsOwnBoxWhateverRideBoxIsLeft() =>
+            Assert.Equal(((EntityRenderer.ModelBox?)OwnBox, false), EntityRenderer.CullBoxFor(rides: false, departing: false, RideBox, OwnBox));
+
+        [Fact]
+        public void CullBoxFor_NoModel_TakesTheMinimumBox()
+        {
+            Assert.Equal(((EntityRenderer.ModelBox?)null, false), EntityRenderer.CullBoxFor(rides: false, departing: false, rideBox: null, modelBox: null));
+            Assert.Equal(((EntityRenderer.ModelBox?)null, false), EntityRenderer.CullBoxFor(rides: true, departing: true, rideBox: null, modelBox: null));
+        }
+
+        [Theory]
+        [InlineData(false, true, true, "none")]
+        [InlineData(true, true, true, "ride")]
+        [InlineData(true, false, true, "own")]
+        [InlineData(true, false, false, "empty")]
+        public void RideBoxToKeep_KeepsTheRideDrawnElseTheRiderAlone(bool rides, bool drawn, bool hasModel, string kept)
+        {
+            var box = EntityRenderer.RideBoxToKeep(rides, drawn ? RideBox : null, hasModel ? OwnBox : null);
+
+            EntityRenderer.ModelBox? expected = kept switch
+            {
+                "ride" => RideBox,
+                "own" => OwnBox,
+                "empty" => default(EntityRenderer.ModelBox),
+                _ => null,
+            };
+            Assert.Equal(expected, box);
         }
     }
 }

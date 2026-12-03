@@ -216,13 +216,7 @@ namespace Gordian.App.Graphics
         /// </summary>
         private readonly ConditionalWeakTable<EntityModel, StrongBox<float>> _cursorHeightByModel = new();
 
-        /// <summary>Poses sampled across a model's idle loop (<see cref="SampleIdleMotion"/>).</summary>
-        private const int IdleSamples = 32;
-
-        /// <summary>
-        /// The overhead point of a model drawn without a skeleton (a fallback proxy), in yalms above the feet: the top of the
-        /// minimum cull box.
-        /// </summary>
+        /// <summary>The overhead point of a model drawn without a skeleton (a fallback proxy), in yalms above the feet.</summary>
         private const float ProxyOverheadHeight = 2.2f;
 
         internal sealed class GpuSubmesh : IDisposable
@@ -745,14 +739,13 @@ namespace Gordian.App.Graphics
                 // An event's actors are never culled by their placement: a held event motion can carry the body far from it
                 // (#459: Lower Delkfutt's Tower event 37's Bahamut ends hou0 22 yalms ahead of his placement, where camera d002
                 // looks, with the placement itself behind the camera). A scene has few actors. Anyone else is culled against its
-                // model's own box (#752), with its mount while it rides. A rider whose ride has no box yet (just seen, or
-                // mounted while culled) is drawn once to make one, so its mount can't pop at the screen edge.
+                // model's own box (#752), with its mount while it rides (CullBoxFor).
                 bool rides = mounted || mountFrame.Departing;
-                bool rideUnboxed = false;
-                ModelBox? cullBox = null;
-                if (rides && _rideCullBoxes.TryGetValue(entity.ServerId, out var rideBox)) cullBox = rideBox;
-                else if (rides && entityModel != null) rideUnboxed = true;
-                else if (entityModel != null) cullBox = CullBox(entityModel);
+                ModelBox? ownBox = entityModel != null ? CullBox(entityModel) : null;
+                // A ride box belongs to the ride it was drawn with: it goes as soon as the entity is on foot.
+                if (!rides) _rideCullBoxes.Remove(entity.ServerId);
+                var (cullBox, rideUnboxed) = CullBoxFor(rides, mountFrame.Departing,
+                    _rideCullBoxes.TryGetValue(entity.ServerId, out var rideBox) ? rideBox : null, ownBox);
                 var (minBox, maxBox) = WorldCullBox(cullBox, _actorAnchors[entity.ServerId].ModelToWorld, pos);
                 if (eventPose == null && !rideUnboxed && !frustum.IntersectsBox(minBox, maxBox))
                 {
@@ -882,14 +875,10 @@ namespace Gordian.App.Graphics
                 if (skinnedModel != null && mounted) skinnedModel = RiderOrSelf(entity, mountFrame, skinnedModel, resourceManager);
                 bool isSkinned = skinnedModel != null;
                 // The ride's cull box for the next frames: the rider model drawn (its riding pack) on its seat, with its mount.
-                if (rides && ride is { } boxedRide && skinnedModel != null)
-                {
-                    _rideCullBoxes[entity.ServerId] = RideCullBox(CullBox(skinnedModel), CullBox(boxedRide.Mount), boxedRide.RiderShift,
-                        boxedRide.Scale, boxedRide.ForwardYalms, drawScale);
-                }
-                // A ride that could not be posed (its mount didn't load) is culled as the rider alone, a placeholder rider
-                // (no model, the empty box) against the minimum box.
-                else if (rides) _rideCullBoxes[entity.ServerId] = entityModel != null ? CullBox(entityModel) : default;
+                ModelBox? rideDrawn = rides && ride is { } boxedRide && skinnedModel != null
+                    ? RideCullBox(CullBox(skinnedModel), CullBox(boxedRide.Mount), boxedRide.RiderShift, boxedRide.Scale, boxedRide.ForwardYalms, drawScale)
+                    : null;
+                if (RideBoxToKeep(rides, rideDrawn, ownBox) is { } keptRide) _rideCullBoxes[entity.ServerId] = keptRide;
                 else _rideCullBoxes.Remove(entity.ServerId);
 
                 cl.SetPipeline(faded ? (isSkinned ? _skinnedDepthPipeline : _depthPipeline) : (isSkinned ? _skinnedPipeline : _pipeline));

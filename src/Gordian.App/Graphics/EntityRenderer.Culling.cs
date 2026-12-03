@@ -63,6 +63,9 @@ namespace Gordian.App.Graphics
         /// </summary>
         internal const float CullMarginShare = 0.1f;
 
+        /// <summary>Poses sampled across a model's idle loop (<see cref="SampleIdleMotion"/>).</summary>
+        private const int IdleSamples = 32;
+
         /// <summary>Each skinned model's <see cref="IdleMotion"/>, sampled the first time it is needed.</summary>
         private readonly ConditionalWeakTable<EntityModel, StrongBox<IdleMotion>> _idleMotionByModel = new();
 
@@ -139,6 +142,30 @@ namespace Gordian.App.Graphics
             var mountPlacement = Matrix4x4.CreateScale(mountScale) * Matrix4x4.CreateTranslation(forwardYalms / drawScale, 0f, 0f);
             return rider.Transform(riderShift).Union(mount.Transform(mountPlacement));
         }
+
+        /// <summary>
+        /// The box an entity is culled against this frame, from its kept ride box (<paramref name="rideBox"/>) and its own
+        /// model's (<paramref name="modelBox"/>): a rider its ride box, a model its own, no model the minimum box (null). An
+        /// entity with a model is drawn without the test (<c>DrawUntested</c>) while its mount leaves after a dismount
+        /// (<paramref name="departing"/>: it runs up to 10 yalms ahead in a few seconds, <c>MountTransitions</c>), and while
+        /// it rides with no ride box yet (just seen, or mounted while culled), which makes one, so its mount can't pop at the
+        /// screen edge.
+        /// </summary>
+        internal static (ModelBox? Box, bool DrawUntested) CullBoxFor(bool rides, bool departing, ModelBox? rideBox, ModelBox? modelBox)
+        {
+            if (departing && modelBox != null) return (null, true);
+            if (rides && rideBox != null) return (rideBox, false);
+            if (rides && modelBox != null) return (null, true);
+            return (modelBox, false);
+        }
+
+        /// <summary>
+        /// The ride box to keep for an entity's next frames after drawing it: none when it doesn't ride; else the ride drawn
+        /// (<paramref name="drawnRide"/>), or, for a ride that could not be posed (its mount didn't load), the rider's own
+        /// box, or for a placeholder rider (no model) the empty box, which leaves the minimum box.
+        /// </summary>
+        internal static ModelBox? RideBoxToKeep(bool rides, ModelBox? drawnRide, ModelBox? riderBox) =>
+            !rides ? null : drawnRide ?? riderBox ?? default(ModelBox);
 
         /// <summary>
         /// Where an entity's cull box lies in display space: <paramref name="box"/> through its model-to-display transform

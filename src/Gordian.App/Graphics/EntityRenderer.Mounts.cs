@@ -173,6 +173,21 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
+        /// Where a mount is drawn: at <paramref name="scale"/> through the entity's <paramref name="headingRot"/> (its size scale
+        /// and heading) at <paramref name="pos"/>, and a mount leaving after a dismount <paramref name="forwardYalms"/> ahead
+        /// along the heading (the model faces +X before its heading turn). Returns its model-to-display transform and origin.
+        /// </summary>
+        internal static (Matrix4x4 World, Vector3 Position) MountPlacement(float scale, float forwardYalms, in Matrix4x4 headingRot, Vector3 pos)
+        {
+            if (forwardYalms > 0f)
+            {
+                var forward = Vector3.TransformNormal(Vector3.UnitX, headingRot);
+                if (forward.LengthSquared() > 1e-6f) pos += Vector3.Normalize(forward) * forwardYalms;
+            }
+            return (Matrix4x4.CreateScale(scale) * EntityRotMatrix * headingRot * Matrix4x4.CreateTranslation(pos), pos);
+        }
+
+        /// <summary>
         /// Draws a prepared mount at the entity's origin and heading, scaled for its rider, with event fades, its shadow and
         /// its blur aura (only Fenrir has one). Returns the draw calls made.
         /// </summary>
@@ -181,12 +196,7 @@ namespace Gordian.App.Graphics
         {
             var uniform = riderUniform;
             if (ride.Alpha <= 0f) return 0;
-            if (ride.ForwardYalms > 0f)
-            {
-                // A leaving mount runs ahead along the heading (the model faces +X before its heading turn).
-                var forward = Vector3.TransformNormal(Vector3.UnitX, headingRot);
-                if (forward.LengthSquared() > 1e-6f) pos += Vector3.Normalize(forward) * ride.ForwardYalms;
-            }
+            (var world, pos) = MountPlacement(ride.Scale, ride.ForwardYalms, headingRot, pos);
             if (ride.Alpha < 1f)
             {
                 // Its coff fades it out (op 0x29): drawn through the event fade path, as a fading rider is.
@@ -194,7 +204,7 @@ namespace Gordian.App.Graphics
                 uniform.SkyLayerParams.W = 1f - (riderOpacity * ride.Alpha);
                 faded = true;
             }
-            uniform.World = Matrix4x4.CreateScale(ride.Scale) * EntityRotMatrix * headingRot * Matrix4x4.CreateTranslation(pos);
+            uniform.World = world;
             var mountSet = SceneSet(uniform);
             cl.SetPipeline(faded ? _skinnedDepthPipeline : _skinnedPipeline);
             cl.SetGraphicsResourceSet(0, mountSet);
