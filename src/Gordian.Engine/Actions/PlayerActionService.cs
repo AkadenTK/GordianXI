@@ -459,17 +459,10 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// Engaging locks on when the player enabled <see cref="StockUiSettingKey.AutoLockOnEngage"/> (#137). PROVISIONAL:
         /// retail has no confirmed auto-lock option; the turn toward the target is gradual (never on the engage frame).
-        /// The engagement ending closes a Switch Target cursor, which is the engaged menu's (#770: the engaged monster died
-        /// with the menu opened on yourself, which stays up; PROVISIONAL, not captured).
         /// </summary>
         private void OnEngagementChanged()
         {
             var combat = Combat;
-            if (combat is not { IsEngaged: true } && _subTarget is { Menus: SubTargetMenus.Stay } held)
-            {
-                GordianLog.Info(LogCategories.Action, $"The engagement ended: closing the {held.Name} cursor.");
-                CancelSubTarget();
-            }
             if (combat is not { IsEngaged: true } || !_uiSettings.IsOn(StockUiSettingKey.AutoLockOnEngage)) return;
             if (CurrentTarget == null && _world.TryGetByServerId(combat.TargetServerId, out var fought) && fought != null) SetTarget(fought);
             if (CurrentTarget != null) SetLockOn(true);
@@ -498,6 +491,22 @@ namespace Gordian.Engine.Actions
         /// player-versus-player fights are not handled.
         /// </summary>
         private bool CanBeAttacked(WorldEntity target) => target.Type is EntityType.Monster or EntityType.Pet && !IsOwnPet(target);
+
+        /// <summary>
+        /// Whether <paramref name="entity"/> is a player's pet: yours, or the one another player's S2C 0x00D names
+        /// (<c>PetActorIndex</c>). Retail's Switch Target cursor passes over another player's avatar (local LSB, 2026-12-03,
+        /// #770: Carbuncle summoned by a second character beside two monsters).
+        /// </summary>
+        private bool IsAPlayersPet(WorldEntity entity)
+        {
+            if (IsOwnPet(entity)) return true;
+            if (entity.TargetIndex == 0) return false;
+            foreach (var other in _world.GetAllEntities())
+            {
+                if (other is PlayerEntity player && player.PetActorIndex == entity.TargetIndex) return true;
+            }
+            return false;
+        }
 
         /// <summary>
         /// The server took an attack (the character's S2C 0x037 status turned engaged): the engagement starts on the target
@@ -674,17 +683,9 @@ namespace Gordian.Engine.Actions
                 // Retail cannot target anything else while a check window is open (in-game check 2026-10-07); clearing
                 // the target (it went away) still goes through.
                 if (target != null && Menus.IsCheckOpen) return;
-                // The command menu is about the target it was opened on; it closes with it, and so does a Switch Target cursor held
-                // over it (#770: the engaged monster died, or the server moved the fight to another).
-                if (Menus.CommandMenuTarget is { } open && open.TargetServerId != target?.ServerId)
-                {
-                    Menus.CloseCommandMenu();
-                    if (_subTarget is { Menus: SubTargetMenus.Stay } held)
-                    {
-                        GordianLog.Info(LogCategories.Action, $"The target changed to 0x{target?.ServerId ?? 0:X8}: closing the {held.Name} cursor with the command menu.");
-                        CancelSubTarget();
-                    }
-                }
+                // The command menu is about the target it was opened on; it closes with it. A Switch Target cursor over it stays
+                // up (#770, retail on local LSB 2026-12-03: the engaged monster died, the menu closed, the cursor stayed).
+                if (Menus.CommandMenuTarget is { } open && open.TargetServerId != target?.ServerId) Menus.CloseCommandMenu();
                 CurrentTarget = target;
                 _localPlayer.MainTargetIndex = target?.TargetIndex ?? 0; // C2S 0x015 facetarget (#723)
                 if (target == null)
@@ -913,26 +914,29 @@ namespace Gordian.Engine.Actions
         /// monster and steps between the monsters only, never onto yourself or a guard NPC on screen; the menu stays drawn
         /// with its cursor on Switch Target and its own help bar ("Select a target to auto-attack."), and Esc leaves it as it
         /// was. The cursor takes what <c>/attack</c> may engage (<see cref="CanBeAttacked"/>): monsters and pet entities (Mamool
-        /// Ja, Lamia and Troll monsters arrive as those), not your own pet. PROVISIONAL: no player or pet entity was on screen
-        /// in the check, and another player's pet entity is offered (the server refuses it, as for <c>/attack</c>).
+        /// Ja, Lamia and Troll monsters arrive as those), but no player's pet (<see cref="IsAPlayersPet"/>; retail passed over
+        /// another character, its Carbuncle and a guard NPC). It is violet up to 25 yalms and red beyond
+        /// (<see cref="SubTargetRange.AttackRangeYalms"/>).
         /// </summary>
         public PlayerActionResult BeginSwitchTarget()
         {
             WorldEntity? engaged = null;
             if (Combat is { IsEngaged: true } combat) _world.TryGetByServerId(combat.TargetServerId, out engaged);
             return StartSubTarget(StockUiCommandMenu.SwitchTarget.Text, ActionTargetFlags.Enemy, SwitchEngagedTargetAsync, engaged,
-                SubTargetMenus.Stay, ActionKind.Attack, 0, default, 0, accepts: CanBeAttacked);
+                SubTargetMenus.Stay, ActionKind.Attack, 0, default, 0, accepts: e => CanBeAttacked(e) && !IsAPlayersPet(e));
         }
 
         /// <summary>
         /// Confirm on the Switch Target cursor: change-target on the picked monster (<see cref="ChangeTargetAsync"/>), the one
         /// already fought included (retail sent it for that too; LandSandBoat answered no 0x058), and the command menu stays up
-        /// with its cursor on Switch Target, now about the new target (retail). The cursor closes, without a packet, when the
-        /// target changes under it (<see cref="SetTarget"/>: the server moved the fight) or the engagement ends
-        /// (<see cref="OnEngagementChanged"/>: the engaged monster died). PROVISIONAL: both, not captured.
+        /// with its cursor on Switch Target, now about the new target (retail). When the engagement ended while the cursor was
+        /// up, Confirm engages the pick afresh with an Attack (retail on local LSB, 2026-12-03: the engaged monster died, the
+        /// menu closed and the weapon was put away, the cursor stayed; Confirm sent C2S 0x01A Attack, and the engaged menu
+        /// came back once the server took it).
         /// </summary>
         private async Task<PlayerActionResult> SwitchEngagedTargetAsync(WorldEntity target)
         {
+            if (Combat is not { IsEngaged: true }) return await AttackAsync(target.ServerId, target.TargetIndex).ConfigureAwait(false);
             var result = await ChangeTargetAsync(target).ConfigureAwait(false);
             // Moving the target closed the menu about the old one: it opens again on the new one, its cursor on the top row
             // (Switch Target), so it reads as retail's menu staying up.
