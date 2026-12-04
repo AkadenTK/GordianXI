@@ -249,14 +249,22 @@ namespace Gordian.App.Graphics
         /// (<paramref name="x"/>, <paramref name="y"/>): the Profile's and the people rows' (#489 round 4). The crest's quad is
         /// bigger than that box, so it is scaled down; false when the emblem is not loaded.
         /// </summary>
-        internal static bool DrawNationEmblem(StockUiRenderer renderer, UiResourceLibrary library, int nation, float x, float y, float box, float s)
+        internal static bool DrawNationEmblem(StockUiRenderer renderer, UiResourceLibrary library, int nation, float x, float y, float box, float s) =>
+            nation >= 0 && DrawImageInBox(renderer, library, EmblemGroup, FirstEmblemImage + nation, x, y, box, s);
+
+        /// <summary>
+        /// A group's image's first part scaled to <paramref name="box"/> px wide, its top left at (<paramref name="x"/>,
+        /// <paramref name="y"/>): a 32-px <c>keytops3</c> icon drawn at a list row's size, without the caption some carry in
+        /// their other parts (#96's "Invisible", #642). False when the image is not loaded.
+        /// </summary>
+        internal static bool DrawImageInBox(StockUiRenderer renderer, UiResourceLibrary library, string group, int index, float x, float y, float box, float s)
         {
-            if (nation < 0 || !library.TryGetGroup(EmblemGroup, out var names) || FirstEmblemImage + nation >= names.Images.Count) return false;
-            var emblem = names.Images[FirstEmblemImage + nation];
-            if (emblem.Parts.Length == 0) return false;
-            var part = emblem.Parts[0];
+            if (!library.TryGetGroup(group, out var images) || index >= images.Images.Count) return false;
+            var image = images.Images[index];
+            if (image.Parts.Length == 0) return false;
+            var part = image.Parts[0];
             float size = Math.Max(1f, part.TopRight.X - part.TopLeft.X), k = box / size;
-            renderer.DrawImage(emblem, x - part.TopLeft.X * k * s, y - part.TopLeft.Y * k * s, s * k);
+            renderer.DrawPart(part, x - part.TopLeft.X * k * s, y - part.TopLeft.Y * k * s, s * k);
             return true;
         }
 

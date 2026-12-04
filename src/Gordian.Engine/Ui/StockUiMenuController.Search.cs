@@ -224,11 +224,11 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// <c>/sea</c> (#495): retail's command opens the same results window as the main menu's Search (<c>scresult</c>),
         /// over whatever is open, or on its own; the command's arguments are only the query's filters. A search that finds
-        /// nobody posts the Search menu's notice instead.
+        /// nobody opens the empty "[0]" window. The bar counts the server's total (#643).
         /// </summary>
-        public void OpenSearchResults(IReadOnlyList<StockUiPerson> people)
+        public void OpenSearchResults(StockUiPeopleResult result)
         {
-            lock (_sync) OpenPeopleList(StockUiPeoplePurpose.SearchResults, people, Top, opensEmpty: true);
+            lock (_sync) OpenPeopleList(StockUiPeoplePurpose.SearchResults, result.People, Top, opensEmpty: true, total: result.Total);
         }
 
         private void Search(StockUiOpenMenu from, SearchQuery query)
