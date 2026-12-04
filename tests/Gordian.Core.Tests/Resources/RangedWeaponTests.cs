@@ -128,8 +128,7 @@ namespace Gordian.Core.Tests.Resources
 
         /// <summary>
         /// #804: the song chant <c>caso</c> (0x76 kind 1, then the notes <c>ner5</c>) and geomancy's <c>cage</c> (kind 2) play
-        /// their routines without a ranged weapon, as retail's race base reads; before, neither played anything, so the
-        /// release that followed was the last spell's.
+        /// their routines without a ranged weapon, as retail's race base reads.
         /// </summary>
         [Fact]
         public void SongAndGeomancyChants_PlayWithoutARangedWeapon()

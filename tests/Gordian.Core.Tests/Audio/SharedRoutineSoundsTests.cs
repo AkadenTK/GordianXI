@@ -73,6 +73,20 @@ namespace Gordian.Core.Tests.Audio
             Assert.Empty(RoutineSoundCollector.CollectScene(file, "none", commands: true));
         }
 
+        /// <summary>A shared routine's viewer variants of one target sound (0x0B, 0x4A, 0x53 at one tick) play once.</summary>
+        [Fact]
+        public void TargetSoundVariants_PlayOnce()
+        {
+            var file = SharedFile();
+            file.AddRoutine(new SceneRoutine
+            {
+                Name = "hitv",
+                TotalFrames = 40,
+                Commands = new[] { Command(SceneCommandKind.Sound, 0x53, 2, "5051"), Command(SceneCommandKind.Sound, 0x0B, 2, "5051") },
+            });
+            Assert.Single(new SharedRoutineSounds(file).Of("hitv"));
+        }
+
         [Fact]
         public void AddSharedSounds_PlacesThemAtTheirCueTicks_AfterTheRoutinesOwn()
         {
@@ -125,7 +139,7 @@ namespace Gordian.Core.Tests.Audio
         [Fact]
         public void Retail_SongChant_HasNoSound() => Assert.Empty(RetailSounds("caso"));
 
-        /// <summary>A presentation's own long routines are not held: only the shared routines' are (#804, round 1 review).</summary>
+        /// <summary>A presentation's own long routines are not held: only the shared routines' are (#804).</summary>
         [Fact]
         public void PresentationRoutines_AreNotHeld()
         {

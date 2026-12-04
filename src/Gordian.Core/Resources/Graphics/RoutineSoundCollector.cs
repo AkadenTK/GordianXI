@@ -188,15 +188,17 @@ namespace Gordian.Core.Resources.Graphics
                     }
                     else if (IsLinkOp(command.Op) && command.Name != routine.Name)
                     {
-                        if (depth < MaxLinkDepth && Resolve(command.Name) is { } child)
+                        var child = Resolve(command.Name);
+                        if (depth < MaxLinkDepth && child != null)
                         {
                             Walk(child, at, depth + 1);
                         }
 
-                        // A blocking link holds the rest back by what it waits for, as for the clips (#804: a shared release).
+                        // A blocking link holds the rest back by what it waits for, as for the clips: the routine it reached (an
+                        // off-hand link the sub weapon's), else a shared release (#804).
                         if (command.Op is OpLinkWait or OpLinkActorWait)
                         {
-                            shift += MotionRoutineDecoder.LinkWaitTicks(command.Name, routines);
+                            shift += child != null ? MotionRoutineDecoder.WaitTicks(child, routines) : MotionRoutineDecoder.LinkWaitTicks(command.Name, routines);
                         }
                     }
                 }
@@ -251,7 +253,8 @@ namespace Gordian.Core.Resources.Graphics
             Walk(root, 0, 0);
             if (cues.Count == 0) return Array.Empty<RoutineSoundCue>();
             cues.Sort((a, b) => a.Tick.CompareTo(b.Tick));
-            return cues;
+            // The viewer variants of a target sound play once, as in the motion routines.
+            return DropTargetSoundVariants(cues);
 
             void Walk(SceneRoutine routine, int start, int depth)
             {

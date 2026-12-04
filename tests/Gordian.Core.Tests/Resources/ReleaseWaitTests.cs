@@ -47,7 +47,7 @@ namespace Gordian.Core.Tests.Resources
 
         /// <summary>
         /// Commands after a direct blocking link to the shared <c>wash</c> wait for it in every walk: the clips, the sounds
-        /// and the effect cues (#804, round 3 review).
+        /// and the effect cues (#804).
         /// </summary>
         [Fact]
         public void CommandsAfterASharedWait_StartAfterItInEveryWalk()

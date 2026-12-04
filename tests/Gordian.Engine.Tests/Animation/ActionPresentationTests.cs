@@ -720,9 +720,9 @@ namespace Gordian.Engine.Tests.Animation
 
         /// <summary>
         /// #804: a song's release (Valor Minuet, spell animation 393) links the caster's <c>shso</c>, whose 0x77 kind 1 plays
-        /// the singing <c>ls00</c> (<c>sk2?</c>) and whose flash is <c>eis6</c>; before, it played no clip and the stand-in played
-        /// the last chant's release. Cure's <c>main</c> on the actor starts its own <c>tgt0</c> after the release's 61-tick
-        /// wait (<see cref="ActionAsset.MainOnModel"/>), so its effects and audio generators come with the heal, not a second early.
+        /// the singing <c>ls00</c> (<c>sk2?</c>) and whose flash is <c>eis6</c>. Cure's <c>main</c> on the actor starts its own
+        /// <c>tgt0</c> after the release's 61-tick wait (<see cref="ActionAsset.MainOnModel"/>), so its effects and audio
+        /// generators come with the heal.
         /// </summary>
         [Fact]
         public void Retail_SongRelease_AndSpellMainAfterTheRelease()

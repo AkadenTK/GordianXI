@@ -78,7 +78,8 @@ namespace Gordian.Core.Resources.Graphics
                     }
                     if (command.ChoiceGroup >= 0 || command.Op is not (0x03 or 0x3B or 0x57 or 0x3C) || command.Name == routine.Name) continue;
                     int at = baseTick + command.StartTick + shift;
-                    if (RoutineSoundCollector.ResolveLink(routines, command.Name, offHand) is { } child)
+                    var child = RoutineSoundCollector.ResolveLink(routines, command.Name, offHand);
+                    if (child != null)
                     {
                         if (depth < MaxLinkDepth) Walk(child, at, depth + 1);
                     }
@@ -86,8 +87,12 @@ namespace Gordian.Core.Resources.Graphics
                     {
                         cues.Add(new RoutineEffectCue(at, command.Name));
                     }
-                    // A blocking link holds the rest back by what it waits for, as for the clips (#804: a shared release).
-                    if (command.Op is 0x3B or 0x3C) shift += MotionRoutineDecoder.LinkWaitTicks(command.Name, routines);
+                    // A blocking link holds the rest back by what it waits for, as for the clips: the routine it reached (an
+                    // off-hand link the sub weapon's), else a shared release (#804).
+                    if (command.Op is 0x3B or 0x3C)
+                    {
+                        shift += child != null ? MotionRoutineDecoder.WaitTicks(child, routines) : MotionRoutineDecoder.LinkWaitTicks(command.Name, routines);
+                    }
                 }
             }
         }
