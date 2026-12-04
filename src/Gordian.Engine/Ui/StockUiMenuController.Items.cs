@@ -245,14 +245,14 @@ namespace Gordian.Engine.Ui
                     if (!ReferenceEquals(_partnerAugment.Offer, PartnerSlots) || _partnerAugment.Slot != described.Slot)
                     {
                         byte kind = inventory != null && inventory.SnapshotTrade().Partner.TryGetValue(described.Slot, out var theirs) && theirs.ItemId == described.ItemId
-                            ? StockUiItemDescription.AugmentKindOf(theirs.ExtData) : (byte)0;
+                            ? StockUiItems.AugmentKindOf(theirs.ExtData) : (byte)0;
                         _partnerAugment = (PartnerSlots, described.Slot, kind);
                     }
                     return _partnerAugment.Kind;
                 case DescribedOrigin.Own:
                     // The item must still be the one described (a slot can change under a window between refreshes).
                     return inventory != null && ItemAt(inventory, described.Container, described.Slot) is { } item && item.ItemId == described.ItemId
-                        ? StockUiItemDescription.AugmentKindOf(item.ExtData) : (byte)0;
+                        ? StockUiItems.AugmentKindOf(item.ExtData) : (byte)0;
                 default:
                     return 0;
             }

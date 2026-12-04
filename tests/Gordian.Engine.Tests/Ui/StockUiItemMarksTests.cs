@@ -73,8 +73,8 @@ namespace Gordian.Engine.Tests.Ui
         {
             Assert.Equal(None, StockUiItemDescription.Marks(General(0x0000), augmentKind: 2));
             Assert.Equal(None, StockUiItemDescription.Marks(Armor(0x0000), augmentKind: 1));
-            Assert.Equal(2, StockUiItemDescription.AugmentKindOf(new byte[] { 2, 3, 1, 0x18 }));
-            Assert.Equal(0, StockUiItemDescription.AugmentKindOf(default));
+            Assert.Equal(2, StockUiItems.AugmentKindOf(ItemExtDataBuilder.OneAugment()));
+            Assert.Equal(0, StockUiItems.AugmentKindOf(default));
         }
 
         /// <summary>Every mark's left edge in the window, as the 1:1 retail captures place them (template-matched to the pixel).</summary>

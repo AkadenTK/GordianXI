@@ -333,8 +333,7 @@ namespace Gordian.Engine.Tests.Ui
         public void DescribedItemMarks_ReadBothSidesAugments()
         {
             var h = new Harness();
-            var augmented = new byte[24];
-            augmented[0] = 2; augmented[1] = 3; augmented[2] = 0x01; augmented[3] = 0x18;
+            var augmented = ItemExtDataBuilder.OneAugment();
             h.Inventory.SetItemAttributes(ContainerId.Inventory, 3, BronzeCap, 1, 0, ItemLockFlag.Normal, augmented);
             var window = h.Open();
             h.Inventory.SetMyTradeItem(1, BronzeCap, 1, 3);

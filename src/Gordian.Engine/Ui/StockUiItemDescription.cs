@@ -267,7 +267,7 @@ namespace Gordian.Engine.Ui
         /// The marks an item's description shows (#657). Laid out after the retail client on local LSB (2026-12-03, 25 items
         /// checked against their item DAT flags): Alt for flag 0x0010, Rare for 0x8000, Ex for 0x4000, Tmp for an item in
         /// the Temporary Items bag (<paramref name="temporary"/>), and Aug for equipment whose extra data says it carries
-        /// augments (<see cref="IsAugmentKind"/> on <paramref name="augmentKind"/>, the extra data's first byte). An
+        /// augments (<see cref="StockUiItems.IsAugmentKind"/> on <paramref name="augmentKind"/>, the extra data's first byte). An
         /// augmented item of our own (<paramref name="own"/>) also shows Ex, whatever its flags (a Bronze Knife, flags 0x0824,
         /// augmented: Aug, Ex); another player's does not (checking a player who wears an augmented Giant's Earring shows Aug,
         /// Rare, where the same earring in our own bag shows Aug, Rare, Ex).
@@ -279,7 +279,7 @@ namespace Gordian.Engine.Ui
             if ((record.Flags & StockUiItems.AltFlag) != 0) marks |= StockUiItemMarks.Alt;
             if ((record.Flags & StockUiItems.RareFlag) != 0) marks |= StockUiItemMarks.Rare;
             if ((record.Flags & StockUiItems.ExclusiveFlag) != 0) marks |= StockUiItemMarks.Exclusive;
-            if (StockUiItems.IsEquipment(record) && IsAugmentKind(augmentKind))
+            if (StockUiItems.IsEquipment(record) && StockUiItems.IsAugmentKind(augmentKind))
             {
                 marks |= StockUiItemMarks.Augmented;
                 if (own) marks |= StockUiItemMarks.Exclusive;
@@ -287,17 +287,6 @@ namespace Gordian.Engine.Ui
             if (temporary) marks |= StockUiItemMarks.Temporary;
             return marks;
         }
-
-        /// <summary>
-        /// Whether an equipment piece's augment kind (its extra data's first byte) marks it augmented: 2 (augments: standard,
-        /// Magian trial, serialized, crafting shield, evolith) or 3 (bundled: Odyssey, Dynamis-Divergence necks), LandSandBoat
-        /// <c>Exdata::AugmentKindFlags</c> (https://github.com/LandSandBoat/server/blob/base/src/map/enums/exdata.h). PROVISIONAL:
-        /// only kind 2 with standard augments was seen in retail (2026-12-03).
-        /// </summary>
-        public static bool IsAugmentKind(byte augmentKind) => augmentKind is 2 or 3;
-
-        /// <summary>An item's augment kind: the first byte of its extra data, 0 without any.</summary>
-        public static byte AugmentKindOf(ReadOnlySpan<byte> extData) => extData.IsEmpty ? (byte)0 : extData[0];
 
         /// <summary>
         /// The left edge of <paramref name="mark"/> among <paramref name="marks"/>, in layout px from the window's left:

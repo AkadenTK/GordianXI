@@ -478,7 +478,7 @@ namespace Gordian.Engine.Tests.Ui
         public void Mannequin_DescribesTheWornPiecesMarks()
         {
             var h = new Harness();
-            h.Inventory.SetItemAttributes(ContainerId.Storage, 3, BronzeCap, 1, 0, ItemLockFlag.Mannequin, new byte[] { 2, 3, 0x01, 0x18, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 });
+            h.Inventory.SetItemAttributes(ContainerId.Storage, 3, BronzeCap, 1, 0, ItemLockFlag.Mannequin, ItemExtDataBuilder.OneAugment());
             h.Moogle(5);
             h.Menus.MoveLayoutCursor(1, 0);
             h.Menus.ConfirmLayoutCell();

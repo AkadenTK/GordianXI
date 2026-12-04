@@ -207,9 +207,7 @@ namespace Gordian.Engine.Tests.Ui
             var h = WithTemporaryItems();
             var rareChestnut = new ItemRecord { ItemId = Chestnut, Name = "Ronfaure Chestnut", StackSize = 12, Flags = StockUiItems.RareFlag | StockUiItems.ExclusiveFlag };
             h.Menus.ItemLookup = id => id == Chestnut ? rareChestnut : Records.TryGetValue(id, out var r) ? r : null;
-            var ext = new byte[24];
-            ext[0] = 2; ext[1] = 3; ext[2] = 0x01; ext[3] = 0x18; // one standard augment, as LandSandBoat writes it
-            h.Inventory.SetItemAttributes(ContainerId.Inventory, 4, BronzeCap, 1, 0, ItemLockFlag.Normal, ext);
+            h.Inventory.SetItemAttributes(ContainerId.Inventory, 4, BronzeCap, 1, 0, ItemLockFlag.Normal, ItemExtDataBuilder.OneAugment());
             h.Inventory.SetEquip(EquipSlotId.Head, ContainerId.Inventory, 4);
 
             var list = h.OpenFromMainMenu(4);

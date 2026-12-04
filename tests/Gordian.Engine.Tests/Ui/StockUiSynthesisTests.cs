@@ -284,10 +284,10 @@ namespace Gordian.Engine.Tests.Ui
             grid.SynthesisSlots[0] = new StockUiSynthesisSlot(Seashell, 1, 5);
             grid.SelectedButtonId = 1;
             Assert.Equal(StockUiItemMarks.None, grid.DescribedItemMarks);
-            h.Inventory.SetItemAttributes(ContainerId.Inventory, 5, Seashell, 14, 0, ItemLockFlag.Normal, new byte[] { 2, 3, 0x01, 0x18, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 });
+            h.Inventory.SetItemAttributes(ContainerId.Inventory, 5, Seashell, 14, 0, ItemLockFlag.Normal, ItemExtDataBuilder.OneAugment());
             Assert.Equal(StockUiItemMarks.Augmented | StockUiItemMarks.Exclusive, grid.DescribedItemMarks);
             // The slot's inventory item changed under the grid: its extra data is not the placed item's.
-            h.Inventory.SetItemAttributes(ContainerId.Inventory, 5, ZincOre, 1, 0, ItemLockFlag.Normal, new byte[] { 2, 3, 0x01, 0x18, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 });
+            h.Inventory.SetItemAttributes(ContainerId.Inventory, 5, ZincOre, 1, 0, ItemLockFlag.Normal, ItemExtDataBuilder.OneAugment());
             Assert.Equal(Seashell, grid.DescribedItem);
             Assert.Equal(StockUiItemMarks.None, grid.DescribedItemMarks);
         }

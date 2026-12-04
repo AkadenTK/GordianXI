@@ -1130,6 +1130,28 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(0, list.DescriptionPage);
         }
 
+        /// <summary>
+        /// #657: a shop knows its rows by id, so their marks come from the flags alone: Alt, Rare, Ex, and no Aug even when an
+        /// augmented copy of the item sits in the inventory.
+        /// </summary>
+        [Fact]
+        public void Shop_RowMarksComeFromTheFlagsAlone()
+        {
+            var h = new ShopHarness();
+            var water = new ItemRecord
+            {
+                ItemId = 4389, Name = "Distilled Water", EquipSlotsMask = 1 << (int)EquipSlotId.Head,
+                Flags = StockUiItems.AltFlag | StockUiItems.RareFlag | StockUiItems.ExclusiveFlag,
+            };
+            h.Menus.ItemLookup = id => id == 4389 ? water : null;
+            h.Inventory.SetItemAttributes(ContainerId.Inventory, 1, 4389, 1, 0, ItemLockFlag.Normal, ItemExtDataBuilder.OneAugment());
+            h.OpenCapturedShop();
+            h.Menus.Activate(); // Buy
+            var list = h.Menus.Top!;
+            Assert.Equal(4389, list.DescribedItem);
+            Assert.Equal(StockUiItemMarks.Alt | StockUiItemMarks.Rare | StockUiItemMarks.Exclusive, list.DescribedItemMarks);
+        }
+
         [Fact]
         public void Shop_OpensOnShopOpen_AndBuySendsCountShopNoAndSlot()
         {

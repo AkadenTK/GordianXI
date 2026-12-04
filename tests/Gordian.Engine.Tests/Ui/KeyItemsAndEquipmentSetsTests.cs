@@ -582,7 +582,7 @@ namespace Gordian.Engine.Tests.Ui
         public void EquipSets_GridDescribesTheSetItemsMarks()
         {
             var h = new SetHarness();
-            h.Inventory.SetItemAttributes(ContainerId.Inventory, 5, Shield, 1, 0, ItemLockFlag.Normal, new byte[] { 2, 3, 0x01, 0x18, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 });
+            h.Inventory.SetItemAttributes(ContainerId.Inventory, 5, Shield, 1, 0, ItemLockFlag.Normal, ItemExtDataBuilder.OneAugment());
             h.Book.Set(1, new EquipmentSet("Tank").WithPiece(EquipSlotId.Sub, EquipmentSetPiece.Item(ContainerId.Inventory, 5, Shield)));
             h.OpenOptions(1);
             h.Choose(StockUiEquipSets.EditButton);

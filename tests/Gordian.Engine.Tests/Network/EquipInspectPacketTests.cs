@@ -91,7 +91,7 @@ namespace Gordian.Engine.Tests.Network
         public void Mode3_KeepsTheAugmentKind_AndTheCheckWindowMarksIt()
         {
             var p = Equipment((16385, EquipSlotId.Main), (23407, EquipSlotId.Head));
-            p[8 + 4] = 0x02; p[8 + 5] = 0x03; p[8 + 6] = 0x01; p[8 + 7] = 0x18; // the Cesti: one augment
+            ItemExtDataBuilder.OneAugment().CopyTo(p.AsSpan(8 + 4)); // the Cesti's extra data: one augment
             Span<EquipInspectItem> items = stackalloc EquipInspectItem[8];
             int count = new S2C_0x0C9_EquipInspect(p).ReadItems(items);
             Assert.Equal(2, count);
@@ -110,6 +110,19 @@ namespace Gordian.Engine.Tests.Network
             Assert.Equal(StockUiItemMarks.Augmented, menu.DescribedItemMarks);
             menu.SelectedButtonId = StockUiCheck.ButtonOf(EquipSlotId.Head);
             Assert.Equal(StockUiItemMarks.None, menu.DescribedItemMarks);
+        }
+
+        /// <summary>#657: an entry cut off before its extra data reads as no augment kind, not past the payload.</summary>
+        [Fact]
+        public void Mode3_EntryCutBeforeItsExtraData_HasNoAugmentKind()
+        {
+            var full = Equipment((16385, EquipSlotId.Main));
+            ItemExtDataBuilder.OneAugment().CopyTo(full.AsSpan(8 + 4));
+            Span<EquipInspectItem> items = stackalloc EquipInspectItem[8];
+            Assert.Equal(1, new S2C_0x0C9_EquipInspect(full.AsSpan(0, 8 + 4)).ReadItems(items));
+            Assert.Equal(new EquipInspectItem(16385, EquipSlotId.Main), items[0]);
+            Assert.Equal(1, new S2C_0x0C9_EquipInspect(full.AsSpan(0, 8 + 5)).ReadItems(items));
+            Assert.Equal(2, items[0].AugmentKind);
         }
 
         [Fact]
@@ -329,18 +342,18 @@ namespace Gordian.Engine.Tests.Network
             Assert.True(controller.IsCheckOpen);
             // Retail (2026-10-07 screenshot): the cursor starts on View Wares, where the bazaar comment shows.
             Assert.Equal(StockUiCheck.ViewWaresButton, menu.SelectedButtonId);
-            Assert.Equal(0, menu.SelectedCheckItem);
+            Assert.Equal(0, menu.DescribedItem);
             Assert.False(menu.IsGreyed(StockUiCheck.ViewWaresButton));
             Assert.Equal(new[] { "Selling crystals", "Cheap!" }, menu.Check!.CommentLines);
             Assert.Equal("Lv.99 Bard / Lv.49 White Mage", menu.Check.JobText);
 
             controller.Move(Gordian.Engine.Input.InputAction.MenuDown); // View Wares -> Main
             Assert.Equal(1, menu.SelectedButtonId);
-            Assert.Equal(16385, menu.SelectedCheckItem);
+            Assert.Equal(16385, menu.DescribedItem);
             controller.Move(Gordian.Engine.Input.InputAction.MenuDown);
-            Assert.Equal(23407, menu.SelectedCheckItem); // Head
+            Assert.Equal(23407, menu.DescribedItem); // Head
             controller.Move(Gordian.Engine.Input.InputAction.MenuDown);
-            Assert.Equal(0, menu.SelectedCheckItem); // Body: empty
+            Assert.Equal(0, menu.DescribedItem); // Body: empty
 
             // A second check replaces the window; nothing for sale greys View Wares.
             var again = controller.OpenCheck(Data(bazaar: false));
