@@ -319,7 +319,8 @@ namespace Gordian.Engine.Graphics
 
         /// <summary>
         /// The routine a Trust runs as it leaves (Trust model 3000: op 0x19, spell animation 922, whose file 3722 plays sound
-        /// 16163; #793). Only its sounds play so far (<c>GameAudioService</c>); its effects are not drawn.
+        /// 16163; #793), started by the server's S2C 0x038 <c>kesu</c> on it. Only its sounds play so far
+        /// (<c>GameAudioService</c>); its effects are not drawn.
         /// </summary>
         public const string DepartedRoutine = "sdep";
 
