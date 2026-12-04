@@ -3963,7 +3963,7 @@ namespace Gordian.App.Graphics
                 // A vessel's doors stay in the passengers' frame (#403 round 2); the scenery's move with it.
                 bool vesselDoor = LoadedZone?.Vessel?.DoorLeaves.ContainsKey(submesh.DoorId) == true;
                 if (!PassesZoneVisibility(submesh, sceneryFrame: !vesselDoor)) continue;
-                TransformBounds(submesh.MinBounds, submesh.MaxBounds, world, out var min, out var max);
+                var (min, max) = BoxBounds.Transform(submesh.MinBounds, submesh.MaxBounds, world);
                 if (!(vesselDoor ? _cameraFrustum ?? frustum : frustum).IntersectsBox(min, max))
                 {
                     culled++;
@@ -4007,7 +4007,7 @@ namespace Gordian.App.Graphics
                 var meshes = model.Submeshes;
                 foreach (var submesh in meshes)
                 {
-                    TransformBounds(submesh.MinBounds, submesh.MaxBounds, piece.World, out var min, out var max);
+                    var (min, max) = BoxBounds.Transform(submesh.MinBounds, submesh.MaxBounds, piece.World);
                     if (!frustum.IntersectsBox(min, max))
                     {
                         culled++;
@@ -4059,25 +4059,6 @@ namespace Gordian.App.Graphics
             foreach (var model in _furnitureMeshes.Values) _shared.ZoneModels.Release(model);
             _furnitureMeshes.Clear();
             _furnitureLoads.Clear();
-        }
-
-        /// <summary>The axis-aligned bounds of a box after a transform (its eight corners).</summary>
-        private static void TransformBounds(Vector3 min, Vector3 max, in Matrix4x4 transform, out Vector3 outMin, out Vector3 outMax)
-        {
-            if (transform.IsIdentity)
-            {
-                outMin = min;
-                outMax = max;
-                return;
-            }
-            outMin = new Vector3(float.MaxValue);
-            outMax = new Vector3(float.MinValue);
-            for (int corner = 0; corner < 8; corner++)
-            {
-                var point = Vector3.Transform(new Vector3((corner & 1) != 0 ? max.X : min.X, (corner & 2) != 0 ? max.Y : min.Y, (corner & 4) != 0 ? max.Z : min.Z), transform);
-                outMin = Vector3.Min(outMin, point);
-                outMax = Vector3.Max(outMax, point);
-            }
         }
 
         /// <summary>The frame's scene uniform set for a zone submesh: its sub-environment's, else the zone's.</summary>

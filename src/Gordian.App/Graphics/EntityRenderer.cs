@@ -65,7 +65,7 @@ namespace Gordian.App.Graphics
 
         // FFXI Entity DAT -> Screen transform: 180-degree turn about X axis: diag(1, -1, -1, 1).
         // Entity geometry is authored Y-down; this maps it to Y-up without reflection or mirroring.
-        private static readonly Matrix4x4 EntityRotMatrix = new(
+        internal static readonly Matrix4x4 EntityRotMatrix = new(
             1.0f,  0.0f,  0.0f, 0.0f,
             0.0f, -1.0f,  0.0f, 0.0f,
             0.0f,  0.0f, -1.0f, 0.0f,
@@ -215,8 +215,8 @@ namespace Gordian.App.Graphics
         /// </summary>
         private readonly ConditionalWeakTable<EntityModel, StrongBox<float>> _cursorHeightByModel = new();
 
-        /// <summary>Poses sampled across the idle loop for the fallback in <see cref="CursorHeight"/>.</summary>
-        private const int CursorHeightSamples = 32;
+        /// <summary>The overhead point of a model drawn without a skeleton (a fallback proxy), in yalms above the feet.</summary>
+        private const float ProxyOverheadHeight = 2.2f;
 
         internal sealed class GpuSubmesh : IDisposable
         {
@@ -529,6 +529,7 @@ namespace Gordian.App.Graphics
         {
             _entityEnvironments.Clear();
             _actorAnchors.Clear();
+            _rideCullBoxes.Clear();
             _shadowLights.Clear();
             _shadowGrounds.Clear();
         }
@@ -628,6 +629,7 @@ namespace Gordian.App.Graphics
                     _actorAnchors.Remove(entity.ServerId);
                     _actorAnchors.Remove(MountModels.ActorKey(entity.ServerId));
                     _faces.Remove(entity.ServerId);
+                    _rideCullBoxes.Remove(entity.ServerId);
                     continue;
                 }
 
@@ -705,8 +707,6 @@ namespace Gordian.App.Graphics
                     : (entity.ServerId == localPlayerServerId && localPlayerDisplayPos.HasValue)
                     ? localPlayerDisplayPos.Value
                     : new Vector3(-shownPosition.X, -EntityGrounding.GetDisplayHeight(entity, shownPosition, collision, platforms), shownPosition.Z);
-                Vector3 minBox = pos + new Vector3(-1.0f, -0.2f, -1.0f);
-                Vector3 maxBox = pos + new Vector3(1.0f, 2.2f, 1.0f);
 
                 // Heading angle is the wire convention: 0=East(+X), 64=South(-Z), 128=West(-X), 192=North(+Z).
                 // In display space (pos = (-x, -y, z)), entity model at rest faces (+1, 0, 0),
@@ -766,8 +766,16 @@ namespace Gordian.App.Graphics
 
                 // An event's actors are never culled by their placement: a held event motion can carry the body far from it
                 // (#459: Lower Delkfutt's Tower event 37's Bahamut ends hou0 22 yalms ahead of his placement, where camera d002
-                // looks, with the placement itself behind the camera). A scene has few actors.
-                if (eventPose == null && !frustum.IntersectsBox(minBox, maxBox))
+                // looks, with the placement itself behind the camera). A scene has few actors. Anyone else is culled against its
+                // model's own box (#752), with its mount while it rides (CullBoxFor).
+                bool rides = mounted || mountFrame.Departing;
+                ModelBox? ownBox = entityModel != null ? CullBox(entityModel) : null;
+                // A ride box belongs to the ride it was drawn with: it goes as soon as the entity is on foot.
+                if (!rides) _rideCullBoxes.Remove(entity.ServerId);
+                var (cullBox, rideUnboxed) = CullBoxFor(rides, mountFrame.Departing,
+                    _rideCullBoxes.TryGetValue(entity.ServerId, out var rideBox) ? rideBox : null, ownBox);
+                var (minBox, maxBox) = WorldCullBox(cullBox, _actorAnchors[entity.ServerId].ModelToWorld, pos);
+                if (eventPose == null && !rideUnboxed && !frustum.IntersectsBox(minBox, maxBox))
                 {
                     culled++;
                     continue;
@@ -894,6 +902,12 @@ namespace Gordian.App.Graphics
                 // Mounted, the same meshes play the riding pack (#87).
                 if (skinnedModel != null && mounted) skinnedModel = RiderOrSelf(entity, mountFrame, skinnedModel, resourceManager);
                 bool isSkinned = skinnedModel != null;
+                // The ride's cull box for the next frames: the rider model drawn (its riding pack) on its seat, with its mount.
+                ModelBox? rideDrawn = rides && ride is { } boxedRide && skinnedModel != null
+                    ? RideCullBox(CullBox(skinnedModel), CullBox(boxedRide.Mount), boxedRide.RiderShift, boxedRide.Scale, boxedRide.ForwardYalms, drawScale)
+                    : null;
+                if (RideBoxToKeep(rides, rideDrawn, ownBox) is { } keptRide) _rideCullBoxes[entity.ServerId] = keptRide;
+                else _rideCullBoxes.Remove(entity.ServerId);
 
                 cl.SetPipeline(faded ? (isSkinned ? _skinnedDepthPipeline : _depthPipeline) : (isSkinned ? _skinnedPipeline : _pipeline));
                 ResourceSet? paletteSet = null;
@@ -945,7 +959,7 @@ namespace Gordian.App.Graphics
                     hiddenWeapons = entity.Animation.HiddenWeaponSlots;
                 }
 
-                float overheadHeight = isSkinned ? CursorHeight(entityModel!) * drawScale : maxBox.Y - pos.Y;
+                float overheadHeight = isSkinned ? CursorHeight(entityModel!) * drawScale : ProxyOverheadHeight;
                 // A rider's name plate (#87, round 2 H12): its own overhead point over the mount's seat, about a yalm over the
                 // seated head as in retail (image-9.png), not over the head itself.
                 if (ride is { } plated && isSkinned) overheadHeight += plated.PlateLift * drawScale;
@@ -1108,16 +1122,7 @@ namespace Gordian.App.Graphics
                 }
             }
 
-            var idle = NpcStanceResolver.ResolveTargetClip(model, AnimationCategory.Idle);
-            float top = 0.0f;
-            int samples = idle != null ? CursorHeightSamples : 1;
-            for (int i = 0; i < samples; i++)
-            {
-                var pose = idle != null
-                    ? SkeletonPoseEvaluator.EvaluatePose(skeleton, idle, i * idle.DurationSeconds / samples, loop: true)
-                    : SkeletonPoseEvaluator.ComputeBindPose(skeleton);
-                foreach (var t in pose.Translations) top = Math.Max(top, -t.Y);
-            }
+            float top = MathF.Max(0.0f, -IdleMotionOf(model).IdleMin.Y);
             top += TargetAnchorClearance;
             _cursorHeightByModel.AddOrUpdate(model, new StrongBox<float>(top));
             return top;
