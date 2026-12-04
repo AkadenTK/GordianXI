@@ -8,11 +8,16 @@ using Gordian.Core.Resources;
 using Gordian.Core.Resources.Graphics;
 using Gordian.Core.Resources.Models;
 using Gordian.Core.World;
+using Gordian.Engine.Graphics;
 
 namespace Gordian.App.Audio
 {
-    /// <summary>A combat or action sound to play: which sound, where.</summary>
-    public readonly record struct ActionSoundEvent(int SoundId, Vector3 Position);
+    /// <summary>
+    /// A combat or action sound to play: which sound, where. <paramref name="HeldBy"/>: the actor whose action holds it, so
+    /// it stops when that action ends (#804: a chant's sound). <paramref name="Stop"/>: no sound, but the end of
+    /// <paramref name="HeldBy"/>'s action, whose held sounds stop.
+    /// </summary>
+    public readonly record struct ActionSoundEvent(int SoundId, Vector3 Position, uint HeldBy = 0, bool Stop = false);
 
     /// <summary>What <see cref="ActionSoundTracker"/> needs of an actor each frame.</summary>
     /// <param name="Id">Server id.</param>
@@ -30,9 +35,13 @@ namespace Gordian.App.Audio
     /// The sounds of a playing action presentation (#132: a weapon skill's <c>main</c>, through its DAT's routines and the
     /// actor's), played instead of <paramref name="Routine"/>'s; null otherwise.
     /// </param>
+    /// <param name="Effects">
+    /// The effects the playing routine or presentation starts (<see cref="ActionEffectTracker.CuesOf"/>), whose shared
+    /// <c>ROM/0/0</c> routines carry the chant and release sounds (#804); null for none.
+    /// </param>
     public readonly record struct ActorSoundState(uint Id, Vector3 Position, EntityModel? Model, string? Routine, int ActionSerial,
         float ActionTicks, int ReactionSerial, HitReaction LastReaction, bool IsDead, bool IsAttackRound = false, bool OffHand = false,
-        IReadOnlyList<RoutineSoundCue>? Cues = null);
+        IReadOnlyList<RoutineSoundCue>? Cues = null, IReadOnlyList<RoutineEffectCue>? Effects = null);
 
     /// <summary>
     /// Combat and action sounds (#41): plays the sounds an actor's motion routines carry, on the routine clock, so they
@@ -40,6 +49,10 @@ namespace Gordian.App.Audio
     /// draw / sheathe, the attack cry (<c>atk0</c>), a hit's sounds (the target's <c>damg</c>, which runs the attacker's
     /// <c>chit</c>: its weapon's or its own hit sound), guard / parry / block, and the death cry of <c>dead</c>. Which
     /// routine holds which sound is documented on <see cref="Gordian.Core.Resources.Graphics.RoutineSoundCollector"/>.
+    /// The shared <c>ROM/0/0</c> routines an action links play their sounds with it (#804, <see cref="SharedRoutineSounds"/>):
+    /// a chant's circle (white magic <c>ner2</c>: 5032) and a release's flash (<c>eis4</c>: 5017). A chant's sound is
+    /// held: it stops when the chant's action ends (the release starts, or the chant is interrupted or replaced), as the
+    /// release's stop routine kills it in retail (<c>stwh</c>: op 0x1E on <c>gn2s</c>).
     /// </summary>
     /// <remarks>
     /// Retail runs <c>atk0</c> for every melee attack: it links the cry <c>vatk</c> and picks the swing with op 0x24, which
@@ -68,7 +81,9 @@ namespace Gordian.App.Audio
         private readonly Func<int, int> _random;
         private readonly Func<EntityModel, string, bool, IReadOnlyList<RoutineSoundCue>> _sounds;
         private readonly Func<HitReaction, IReadOnlyList<int>>? _sharedHitSounds;
+        private readonly Func<string, IReadOnlyList<RoutineSoundCue>>? _sharedSounds;
         private readonly Func<double> _clock;
+        private readonly HashSet<uint> _holding = new();
         private readonly Dictionary<uint, Tail> _tails = new();
         private readonly List<Detached> _detached = new();
 
@@ -99,13 +114,19 @@ namespace Gordian.App.Audio
         /// The sounds the shared <c>ROM/0/0</c> hit routines play for a melee or ranged hit (#328, <see cref="SharedHitRoutines.HitSounds"/>:
         /// additional effect, critical hit, spikes), or null for none.
         /// </param>
+        /// <param name="clock">Wall time in seconds; the <see cref="System.Diagnostics.Stopwatch"/> by default.</param>
+        /// <param name="sharedSounds">
+        /// A shared <c>ROM/0/0</c> routine's sounds by name (#804, <see cref="SharedRoutineSounds.Of"/>), or null for none.
+        /// </param>
         public ActionSoundTracker(Func<int, int>? random = null, Func<EntityModel, string, bool, IReadOnlyList<RoutineSoundCue>>? sounds = null,
-            Func<HitReaction, IReadOnlyList<int>>? sharedHitSounds = null, Func<double>? clock = null)
+            Func<HitReaction, IReadOnlyList<int>>? sharedHitSounds = null, Func<double>? clock = null,
+            Func<string, IReadOnlyList<RoutineSoundCue>>? sharedSounds = null)
         {
             _clock = clock ?? (() => System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency);
             _random = random ?? Random.Shared.Next;
             _sounds = sounds ?? ((model, name, offHand) => model.GetRoutineSounds(name, offHand));
             _sharedHitSounds = sharedHitSounds;
+            _sharedSounds = sharedSounds;
         }
 
         /// <summary>
@@ -128,8 +149,10 @@ namespace Gordian.App.Audio
                 cues = asset.GetSoundsOnModel(actorModel);
             }
             bool attack = cues == null && request is { Motion: ActionMotion.Swing or ActionMotion.Counter };
+            IReadOnlyList<RoutineEffectCue>? effects = (routine != null || cues != null) && active is not null && a.Model is { } effectModel
+                ? ActionEffectTracker.CuesOf(effectModel, active, request) : null;
             return new ActorSoundState(entity.ServerId, entity.Position, a.Model, routine, a.ActionSerial, a.ActionTicks,
-                a.ReactionSerial, a.LastReaction, a.Current == AnimationCategory.Death, attack, attack && a.IsOffHandAttack, cues);
+                a.ReactionSerial, a.LastReaction, a.Current == AnimationCategory.Death, attack, attack && a.IsOffHandAttack, cues, effects);
         }
 
         /// <summary>
@@ -161,7 +184,7 @@ namespace Gordian.App.Audio
                 }
             }
 
-            Forget();
+            Forget(into);
             PlayDetached(lookup, into);
         }
 
@@ -198,7 +221,7 @@ namespace Gordian.App.Audio
                     continue;
                 }
 
-                Play(running.Cues, running.Ticks, ticks, actor.Position, into);
+                Play(running.Cues, running.Ticks, ticks, actor, into);
                 running.Ticks = ticks;
                 if (ticks >= running.Cues[^1].Tick)
                 {
@@ -214,16 +237,26 @@ namespace Gordian.App.Audio
             if (!_actors.TryGetValue(actor.Id, out Tracked last))
             {
                 // First seen: nothing replays from before it came into range.
-                _actors[actor.Id] = new Tracked(actor.ActionSerial, actor.ActionTicks, actor.ReactionSerial, actor.IsDead);
+                _actors[actor.Id] = new Tracked(actor.ActionSerial, actor.ActionTicks, actor.ReactionSerial, actor.IsDead, null);
                 return;
             }
 
             EntityModel? model = actor.Model;
             double now = _clock();
+            bool started = actor.ActionSerial != last.ActionSerial;
+            bool playing = actor.Cues != null || actor.Routine is { Length: > 0 };
+            if ((started || !playing) && _holding.Remove(actor.Id))
+            {
+                // The action that held a sound (a chant's) is over: the release started, or it was interrupted or replaced.
+                into.Add(new ActionSoundEvent(0, actor.Position, actor.Id, Stop: true));
+            }
+
+            // The action's sounds with its shared routines' (#804), worked out once when it starts.
+            IReadOnlyList<RoutineSoundCue>? sounds = !playing ? null : !started && last.Sounds is { } known ? known : ActionSounds(actor);
             if (actor.Cues is null && _tails.TryGetValue(actor.Id, out Tail? tail))
             {
                 float ticks = tail.Ticks + (float)((now - tail.Seconds) * EntityAnimationState.RoutineTicksPerSecond);
-                Play(tail.Cues, tail.Ticks, ticks, actor.Position, into);
+                Play(tail.Cues, tail.Ticks, ticks, actor, into);
                 tail.Ticks = ticks;
                 tail.Seconds = now;
                 if (tail.Cues.Count == 0 || ticks >= tail.Cues[^1].Tick)
@@ -232,10 +265,9 @@ namespace Gordian.App.Audio
                 }
             }
 
-            if (actor.Cues is { } presentation)
+            if (actor.Cues != null && sounds is { } presentation)
             {
-                bool started = actor.ActionSerial != last.ActionSerial;
-                Play(presentation, started ? -1f : last.ActionTicks, actor.ActionTicks, actor.Position, into);
+                Play(presentation, started ? -1f : last.ActionTicks, actor.ActionTicks, actor, into);
                 if (presentation.Count > 0 && actor.ActionTicks < presentation[^1].Tick)
                 {
                     if (!_tails.TryGetValue(actor.Id, out Tail? running) || running.Serial != actor.ActionSerial || !ReferenceEquals(running.Cues, presentation))
@@ -251,14 +283,13 @@ namespace Gordian.App.Audio
                     _tails.Remove(actor.Id);
                 }
             }
-            else if (model is not null && actor.Routine is { Length: > 0 } routine)
+            else if (model is not null && sounds is { } routineSounds)
             {
-                bool started = actor.ActionSerial != last.ActionSerial;
                 float from = started ? -1f : last.ActionTicks;
-                Play(_sounds(model, routine, actor.OffHand), from, actor.ActionTicks, actor.Position, into);
+                Play(routineSounds, from, actor.ActionTicks, actor, into);
                 if (started && actor.IsAttackRound)
                 {
-                    Play(_sounds(model, AttackRoundRoutine, actor.OffHand), float.NegativeInfinity, float.PositiveInfinity, actor.Position, into);
+                    Play(_sounds(model, AttackRoundRoutine, actor.OffHand), float.NegativeInfinity, float.PositiveInfinity, actor, into);
                 }
             }
 
@@ -269,7 +300,7 @@ namespace Gordian.App.Audio
                 {
                     if (!cue.IsTargetLink)
                     {
-                        Emit(cue, actor.Position, into);
+                        Emit(cue, actor, into);
                     }
                     else if (lookup(actor.LastReaction.AttackerId) is { Model: { } attackerModel } attacker)
                     {
@@ -279,7 +310,7 @@ namespace Gordian.App.Audio
                         {
                             if (!hit.IsTargetLink)
                             {
-                                Emit(hit, actor.Position, into);
+                                Emit(hit, actor, into);
                             }
                         }
                     }
@@ -296,10 +327,24 @@ namespace Gordian.App.Audio
 
             if (model is not null && actor.IsDead && !last.IsDead)
             {
-                Play(_sounds(model, "dead", false), float.NegativeInfinity, float.PositiveInfinity, actor.Position, into);
+                Play(_sounds(model, "dead", false), float.NegativeInfinity, float.PositiveInfinity, actor, into);
             }
 
-            _actors[actor.Id] = new Tracked(actor.ActionSerial, actor.ActionTicks, actor.ReactionSerial, actor.IsDead);
+            _actors[actor.Id] = new Tracked(actor.ActionSerial, actor.ActionTicks, actor.ReactionSerial, actor.IsDead, sounds);
+        }
+
+        /// <summary>
+        /// The sounds of the actor's playing action: a presentation's <see cref="ActorSoundState.Cues"/>, else its model
+        /// routine's, with the sounds of the shared routines it starts (#804: a chant's circle, a release's flash); null when
+        /// no action plays.
+        /// </summary>
+        private IReadOnlyList<RoutineSoundCue>? ActionSounds(ActorSoundState actor)
+        {
+            IReadOnlyList<RoutineSoundCue>? own = actor.Cues
+                ?? (actor.Model is { } model && actor.Routine is { Length: > 0 } routine ? _sounds(model, routine, actor.OffHand) : null);
+            return own != null && _sharedSounds != null && actor.Effects is { Count: > 0 } effects
+                ? RoutineSoundCollector.AddSharedSounds(own, effects, _sharedSounds)
+                : own;
         }
 
         /// <summary>
@@ -313,11 +358,16 @@ namespace Gordian.App.Audio
             _tails.Clear();
             _seen.Clear();
             _detached.Clear();
+            _holding.Clear();
         }
 
-        /// <summary>Drops the actors not stepped since the last call.</summary>
-        public void Forget()
+        /// <summary>
+        /// Drops the actors not stepped since the last call; a dropped actor's held sounds stop (it went out of range or out
+        /// of sight).
+        /// </summary>
+        public void Forget(List<ActionSoundEvent> into)
         {
+            ArgumentNullException.ThrowIfNull(into);
             if (_actors.Count > _seen.Count)
             {
                 var stale = new List<uint>();
@@ -333,24 +383,26 @@ namespace Gordian.App.Audio
                 {
                     _actors.Remove(id);
                     _tails.Remove(id);
+                    if (_holding.Remove(id)) into.Add(new ActionSoundEvent(0, default, id, Stop: true));
                 }
             }
 
             _seen.Clear();
         }
 
-        private void Play(IReadOnlyList<RoutineSoundCue> cues, float after, float upTo, Vector3 position, List<ActionSoundEvent> into)
+        private void Play(IReadOnlyList<RoutineSoundCue> cues, float after, float upTo, in ActorSoundState actor, List<ActionSoundEvent> into)
         {
             foreach (RoutineSoundCue cue in cues)
             {
                 if (cue.Tick > after && cue.Tick <= upTo && !cue.IsTargetLink)
                 {
-                    Emit(cue, position, into);
+                    Emit(cue, actor, into);
                 }
             }
         }
 
-        private void Emit(RoutineSoundCue cue, Vector3 position, List<ActionSoundEvent> into)
+        /// <summary>Plays one cue at <paramref name="actor"/>; a held cue is held by the actor's action.</summary>
+        private void Emit(RoutineSoundCue cue, in ActorSoundState actor, List<ActionSoundEvent> into)
         {
             if (cue.Choices.Count == 0)
             {
@@ -358,12 +410,23 @@ namespace Gordian.App.Audio
             }
 
             int id = cue.Choices.Count == 1 ? cue.Choices[0] : cue.Choices[Math.Clamp(_random(cue.Choices.Count), 0, cue.Choices.Count - 1)];
-            if (id > 0)
+            if (id <= 0)
             {
-                into.Add(new ActionSoundEvent(id, position));
+                return;
+            }
+
+            if (cue.Held)
+            {
+                _holding.Add(actor.Id);
+                into.Add(new ActionSoundEvent(id, actor.Position, actor.Id));
+            }
+            else
+            {
+                into.Add(new ActionSoundEvent(id, actor.Position));
             }
         }
 
-        private readonly record struct Tracked(int ActionSerial, float ActionTicks, int ReactionSerial, bool IsDead);
+        /// <summary>An actor as last stepped; <see cref="Sounds"/> are its action's (<see cref="ActionSounds"/>).</summary>
+        private readonly record struct Tracked(int ActionSerial, float ActionTicks, int ReactionSerial, bool IsDead, IReadOnlyList<RoutineSoundCue>? Sounds);
     }
 }

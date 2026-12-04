@@ -242,8 +242,10 @@ namespace Gordian.Core.Resources.Models
     /// A sound a motion routine plays (#41), flattened through the actor's own links: at <see cref="Tick"/>, one of
     /// <see cref="Choices"/> (a 0 choice is silence), or, for <see cref="TargetRoutine"/>, the named routine of the
     /// action's other actor (op 0x09, e.g. <c>damg</c> runs the attacker's <c>chit</c>, its weapon's hit sound).
+    /// <see cref="Held"/>: the sound lasts until the action that started it ends (#804: a chant's 25-second sound, which the
+    /// release's stop routine kills).
     /// </summary>
-    public sealed record RoutineSoundCue(int Tick, IReadOnlyList<int> Choices, byte Op, string TargetRoutine = "")
+    public sealed record RoutineSoundCue(int Tick, IReadOnlyList<int> Choices, byte Op, string TargetRoutine = "", bool Held = false)
     {
         /// <summary>Whether this cue runs a routine on the other actor rather than playing a sound.</summary>
         public bool IsTargetLink => TargetRoutine.Length > 0;

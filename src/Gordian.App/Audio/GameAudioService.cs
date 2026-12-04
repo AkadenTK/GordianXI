@@ -257,6 +257,7 @@ namespace Gordian.App.Audio
                 _doorStatuses.Clear();
                 // A new zone is a new set of actors (#579), as a session switch is (#377): nothing carries over from the last one.
                 _actionSounds.Clear();
+                StopAllHeldSounds();
                 _footsteps.Clear();
             }
 
@@ -342,6 +343,7 @@ namespace Gordian.App.Audio
             StopSceneLoops(1f);
             _engine.Mixer.StopCategory(AudioCategory.Effects, 0.5f);
             _actionSounds.Clear();
+            StopAllHeldSounds();
             _footsteps.Clear();
             _zoneId = 0;
             if (session is not null)
@@ -630,9 +632,103 @@ namespace Gordian.App.Audio
 
         private ActionSoundTracker? _actionSoundTracker;
 
-        /// <summary>The combat sound tracker, with the shared hit routines read from the game's <c>ROM/0/0</c> (#328).</summary>
-        private ActionSoundTracker _actionSounds => _actionSoundTracker ??= new ActionSoundTracker(sharedHitSounds: reaction =>
-            _resources?.GetSharedHitRoutines()?.HitSounds(reaction.Category, reaction.Result, reaction.AttackerId) ?? Array.Empty<int>());
+        /// <summary>
+        /// The combat sound tracker, with the shared hit routines (#328) and the shared routines' sounds (#804: chants and
+        /// releases) read from the game's <c>ROM/0/0</c>.
+        /// </summary>
+        private ActionSoundTracker _actionSounds => _actionSoundTracker ??= new ActionSoundTracker(
+            sharedHitSounds: reaction =>
+                _resources?.GetSharedHitRoutines()?.HitSounds(reaction.Category, reaction.Result, reaction.AttackerId) ?? Array.Empty<int>(),
+            sharedSounds: routine => _resources?.GetSharedRoutineSounds()?.Of(routine) ?? Array.Empty<RoutineSoundCue>());
+
+        /// <summary>
+        /// How long a held sound fades out when the action holding it ends (#804: a chant's, as the release starts).
+        /// PROVISIONAL: the scene generators' kill fade (<see cref="PlaySceneSounds"/>), until a retail capture says otherwise.
+        /// </summary>
+        public const float HeldSoundFadeSeconds = 0.3f;
+
+        private readonly Dictionary<uint, List<int>> _heldSounds = new();
+        private readonly Dictionary<uint, int> _heldStops = new();
+        private int _heldEpoch;
+
+        /// <summary>
+        /// Plays a sound an actor's action holds (#804: a chant's 25-second sound) and keeps its handle, so the end of the
+        /// action stops it (<see cref="StopHeldSounds"/>). One whose action ended while it was being decoded stops at once.
+        /// </summary>
+        private async Task PlayHeldAsync(uint actor, int soundId, AudioEmitter emitter)
+        {
+            int stops, epoch;
+            lock (_heldSounds)
+            {
+                stops = _heldStops.GetValueOrDefault(actor);
+                epoch = _heldEpoch;
+            }
+
+            int handle = await PlayEffectAsync(soundId, AudioCategory.Effects, 1f, emitter, loop: false).ConfigureAwait(false);
+            if (handle == 0)
+            {
+                return;
+            }
+
+            lock (_heldSounds)
+            {
+                if (_heldEpoch == epoch && _heldStops.GetValueOrDefault(actor) == stops)
+                {
+                    if (!_heldSounds.TryGetValue(actor, out List<int>? handles))
+                    {
+                        _heldSounds[actor] = handles = new List<int>();
+                    }
+
+                    handles.Add(handle);
+                    return;
+                }
+            }
+
+            _engine.Mixer.Stop(handle, HeldSoundFadeSeconds);
+        }
+
+        /// <summary>Stops the sounds <paramref name="actor"/>'s action held: the action is over.</summary>
+        private void StopHeldSounds(uint actor)
+        {
+            List<int>? handles;
+            lock (_heldSounds)
+            {
+                _heldStops[actor] = _heldStops.GetValueOrDefault(actor) + 1;
+                _heldSounds.Remove(actor, out handles);
+            }
+
+            if (handles == null)
+            {
+                return;
+            }
+
+            foreach (int handle in handles)
+            {
+                _engine.Mixer.Stop(handle, HeldSoundFadeSeconds);
+            }
+        }
+
+        /// <summary>Stops every held sound (a zone change or session switch: a new set of actors).</summary>
+        private void StopAllHeldSounds()
+        {
+            var handles = new List<int>();
+            lock (_heldSounds)
+            {
+                _heldEpoch++;
+                _heldStops.Clear();
+                foreach (List<int> held in _heldSounds.Values)
+                {
+                    handles.AddRange(held);
+                }
+
+                _heldSounds.Clear();
+            }
+
+            foreach (int handle in handles)
+            {
+                _engine.Mixer.Stop(handle, HeldSoundFadeSeconds);
+            }
+        }
         private readonly List<ActionSoundEvent> _actionEvents = new();
 
         private readonly System.Collections.Concurrent.ConcurrentQueue<(uint Actor, IReadOnlyList<RoutineSoundCue> Cues, double Start)> _startedEffects = new();
@@ -660,7 +756,19 @@ namespace Gordian.App.Audio
                 id => world.TryGetByServerId(id, out WorldEntity? e) ? ActionSoundTracker.Snapshot(e) : null, _actionEvents);
             foreach (ActionSoundEvent sound in _actionEvents)
             {
-                PlayEffect(sound.SoundId, AudioCategory.Effects, 1f, new AudioEmitter(sound.Position, ActionSoundRange.Near, ActionSoundRange.Far));
+                var emitter = new AudioEmitter(sound.Position, ActionSoundRange.Near, ActionSoundRange.Far);
+                if (sound.Stop)
+                {
+                    StopHeldSounds(sound.HeldBy);
+                }
+                else if (sound.HeldBy != 0)
+                {
+                    _ = PlayHeldAsync(sound.HeldBy, sound.SoundId, emitter);
+                }
+                else
+                {
+                    PlayEffect(sound.SoundId, AudioCategory.Effects, 1f, emitter);
+                }
             }
         }
 
