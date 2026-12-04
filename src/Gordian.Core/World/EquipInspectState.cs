@@ -63,6 +63,12 @@ namespace Gordian.Core.World
         /// <summary>The item in a slot, or 0 when the slot is empty.</summary>
         public ushort ItemIn(EquipSlotId slot) => Equipment.TryGetValue(slot, out ushort id) ? id : (ushort)0;
 
+        /// <summary>The augment kind of the items that have one (<see cref="EquipInspectItem.AugmentKind"/>, not 0), by slot.</summary>
+        public IReadOnlyDictionary<EquipSlotId, byte> AugmentKinds { get; init; } = new Dictionary<EquipSlotId, byte>();
+
+        /// <summary>The augment kind of the item in a slot (<see cref="EquipInspectItem.AugmentKind"/>), 0 for none.</summary>
+        public byte AugmentKindIn(EquipSlotId slot) => AugmentKinds.TryGetValue(slot, out byte kind) ? kind : (byte)0;
+
         /// <summary>
         /// The linkshell colour's 4-bit channels widened as the entity updates carry them ((c &lt;&lt; 4) + 15, LandSandBoat
         /// <c>char_update.cpp</c>), so the check window's pearl takes the same tint as the name plates' pearl. (XiPackets
@@ -83,6 +89,7 @@ namespace Gordian.Core.World
     {
         private readonly object _sync = new();
         private readonly Dictionary<EquipSlotId, ushort> _pending = new();
+        private readonly Dictionary<EquipSlotId, byte> _pendingAugments = new();
         private uint _pendingId;
         private EquipInspectInfo? _last;
 
@@ -103,9 +110,15 @@ namespace Gordian.Core.World
                 if (serverId != _pendingId)
                 {
                     _pending.Clear();
+                    _pendingAugments.Clear();
                     _pendingId = serverId;
                 }
-                foreach (var item in items) _pending[item.Slot] = item.ItemId;
+                foreach (var item in items)
+                {
+                    _pending[item.Slot] = item.ItemId;
+                    if (item.AugmentKind != 0) _pendingAugments[item.Slot] = item.AugmentKind;
+                    else _pendingAugments.Remove(item.Slot);
+                }
             }
         }
 
@@ -120,11 +133,17 @@ namespace Gordian.Core.World
             EquipInspectInfo info;
             lock (_sync)
             {
-                var equipment = serverId == _pendingId ? new Dictionary<EquipSlotId, ushort>(_pending) : new Dictionary<EquipSlotId, ushort>();
+                bool same = serverId == _pendingId;
+                var equipment = same ? new Dictionary<EquipSlotId, ushort>(_pending) : new Dictionary<EquipSlotId, ushort>();
+                var augments = same ? new Dictionary<EquipSlotId, byte>(_pendingAugments) : new Dictionary<EquipSlotId, byte>();
                 info = new EquipInspectInfo(serverId, targetIndex, equipment, mainJob, mainLevel, subJob, subLevel, masteryJob, masteryLevel,
-                    masteryFlags, linkshellItemId, linkshellName ?? string.Empty, linkshellColor, message);
+                    masteryFlags, linkshellItemId, linkshellName ?? string.Empty, linkshellColor, message)
+                {
+                    AugmentKinds = augments,
+                };
                 _last = info;
                 _pending.Clear();
+                _pendingAugments.Clear();
                 _pendingId = 0;
             }
             Completed?.Invoke(info);
@@ -137,6 +156,7 @@ namespace Gordian.Core.World
             lock (_sync)
             {
                 _pending.Clear();
+                _pendingAugments.Clear();
                 _pendingId = 0;
             }
         }

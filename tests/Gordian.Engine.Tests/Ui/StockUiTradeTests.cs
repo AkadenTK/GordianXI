@@ -325,6 +325,30 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Null(window.PartnerSlots[2]);
         }
 
+        /// <summary>#657: both sides' items show their marks; Aug comes from our item's extra data or the partner's.</summary>
+        [Fact]
+        public void DescribedItemMarks_ReadBothSidesAugments()
+        {
+            var h = new Harness();
+            var augmented = new byte[24];
+            augmented[0] = 2; augmented[1] = 3; augmented[2] = 0x01; augmented[3] = 0x18;
+            h.Inventory.SetItemAttributes(ContainerId.Inventory, 3, BronzeCap, 1, 0, ItemLockFlag.Normal, augmented);
+            var window = h.Open();
+            h.Inventory.SetMyTradeItem(1, BronzeCap, 1, 3);
+            h.Inventory.SetMyTradeItem(2, Signet, 1, 4);
+            h.Inventory.SetPartnerTradeItem(3, BronzeCap, 1, augmented, 7);
+            h.Inventory.SetPartnerTradeItem(4, BronzeCap, 1, ReadOnlySpan<byte>.Empty, 8);
+            window.SelectedButtonId = 1;
+            Assert.Equal(StockUiItemMarks.Augmented | StockUiItemMarks.Exclusive, window.DescribedItemMarks);
+            window.SelectedButtonId = 2;
+            Assert.Equal(StockUiItemMarks.Exclusive, window.DescribedItemMarks);
+            window.SelectedButtonId = StockUiTrade.PartnerSlotBase + 2;
+            Assert.Equal(BronzeCap, window.DescribedItem);
+            Assert.Equal(StockUiItemMarks.Augmented | StockUiItemMarks.Exclusive, window.DescribedItemMarks);
+            window.SelectedButtonId = StockUiTrade.PartnerSlotBase + 3;
+            Assert.Equal(StockUiItemMarks.None, window.DescribedItemMarks);
+        }
+
         [Fact]
         public void Cursor_GoesDownIntoThePartnersSlots_ToDescribeTheirItems()
         {

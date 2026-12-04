@@ -102,6 +102,46 @@ namespace Gordian.App.Tests.Graphics
             Assert.InRange(left, 126, 136);
         }
 
+        /// <summary>
+        /// #657: the Hume M Boots' Alt and Ex marks (retail on local LSB, 2026-12-03) are the <c>windowps</c> orbs at the
+        /// window's top right: Alt from x 298, Ex from 314, both from y 4, 16 x 16 each, the Ex orb green (GORDIAN_UI_DUMP
+        /// writes gpu_item_info_marks.png).
+        /// </summary>
+        [Fact]
+        public void ItemInfo_DrawsTheMarksAtTheTopRight()
+        {
+            using var screen = StockUiOffscreen.TryCreate();
+            if (screen == null || screen.LogFont is not { } logFont) return;
+            Assert.True(screen.Resources.TryGetItem(13005, out var boots));
+            var marks = StockUiItemDescription.Marks(boots!);
+            Assert.Equal(StockUiItemMarks.Alt | StockUiItemMarks.Exclusive, marks);
+            var page = StockUiItemDescription.Pages(boots!).First();
+            ItemRecord? Lookup(ushort id) => screen.Resources.TryGetItem(id, out var record) ? record : null;
+            var at = new StockUiPlacement(100, 100, 1, false);
+            byte[] pixels = screen.Render(r => StockUiItemInfoWindow.Draw(r, screen.Library, screen.Font, logFont, Lookup, 13005, page, at, 0, marks: marks),
+                "gpu_item_info_marks.png");
+            byte[] plain = screen.Render(r => StockUiItemInfoWindow.Draw(r, screen.Library, screen.Font, logFont, Lookup, 13005, page, at, 0));
+
+            int left = int.MaxValue, right = -1, top = int.MaxValue, bottom = -1;
+            bool green = false;
+            for (int y = 100; y < 140; y++)
+            {
+                for (int x = 380; x < 466; x++)
+                {
+                    var c = screen.Pixel(pixels, x, y);
+                    if (c == screen.Pixel(plain, x, y)) continue;
+                    left = Math.Min(left, x); right = Math.Max(right, x); top = Math.Min(top, y); bottom = Math.Max(bottom, y);
+                    if (x >= 414 && c.G > c.R + 30 && c.G > c.B) green = true;
+                }
+            }
+            Assert.True(right >= 0, "no marks drawn");
+            Assert.InRange(left, 398, 401);
+            Assert.InRange(right, 427, 429);
+            Assert.InRange(top, 104, 106);
+            Assert.InRange(bottom, 117, 119);
+            Assert.True(green, "no green Ex orb on the right");
+        }
+
         [Fact]
         public void ElementIcons_DrawAsTheirSpritesInTheLine()
         {

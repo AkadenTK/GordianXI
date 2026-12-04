@@ -19,8 +19,10 @@ namespace Gordian.Core.Network.Packets
     /// <summary>
     /// One equipped item of a checked character (S2C 0x0C9): its id and slot. The slot numbers are the client's
     /// <c>SAVE_EQUIP_KIND</c>, the same order as <see cref="EquipSlotId"/> (11-14 = Ear1, Ear2, Ring1, Ring2).
+    /// <see cref="AugmentKind"/> is the first byte of the item's extra data (mode 3 only, else 0): 2 or 3 for augmented
+    /// equipment (LandSandBoat <c>Exdata::AugmentKindFlags</c>), which the item info window marks "Aug" (#657).
     /// </summary>
-    public readonly record struct EquipInspectItem(ushort ItemId, EquipSlotId Slot);
+    public readonly record struct EquipInspectItem(ushort ItemId, EquipSlotId Slot, byte AugmentKind = 0);
 
     /// <summary>
     /// S2C 0x0C9 (GP_SERV_COMMAND_EQUIP_INSPECT): the reply to checking another player (C2S 0x0DD kind 0). LandSandBoat
@@ -100,7 +102,8 @@ namespace Gordian.Core.Network.Packets
                         if (id == 0) break;
                         byte slot = _payload[at + 2];
                         if (slot > (byte)EquipSlotId.Back) continue;
-                        destination[count++] = new EquipInspectItem(id, (EquipSlotId)slot);
+                        byte augmentKind = at + 4 < _payload.Length ? _payload[at + 4] : (byte)0;
+                        destination[count++] = new EquipInspectItem(id, (EquipSlotId)slot, augmentKind);
                     }
                     break;
                 }

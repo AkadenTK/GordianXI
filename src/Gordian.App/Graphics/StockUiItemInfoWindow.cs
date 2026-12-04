@@ -22,6 +22,8 @@ namespace Gordian.App.Graphics
     /// stack of Fire crystals, round 2 of the 2026-10-24 test, image-27, #464);</item>
     /// <item>the footer ("&lt;Item Level:119&gt;") right-aligned 8 px from the right edge under the lines, with the log's
     /// page-wait arrow (<c>kaipage</c>) after it while another page follows;</item>
+    /// <item>the Alt / Aug / Rare / Ex / Tmp marks at the top right (<see cref="StockUiItemDescription.MarkX"/>, #657), the
+    /// menu DAT's <c>windowps</c> orbs, on every page;</item>
     /// <item>without an item (an empty grid slot, the guild Sell list's "Select from your inventory.") the empty
     /// <c>iteminfo</c> window with its bare slot box (the synthesis video and the guild shop's image-5, 2026-10-16).</item>
     /// </list>
@@ -46,6 +48,20 @@ namespace Gordian.App.Graphics
         /// <summary>The count's colour, (226, 226, 134) at the 0x80 half scale.</summary>
         internal static readonly UiColor CountTint = new(0x71, 0x71, 0x43, 0x80);
 
+        /// <summary>The element group that holds the marks' orbs (the English menu DAT, ROM/119/51).</summary>
+        internal const string MarkGroup = "windowps";
+
+        /// <summary>
+        /// Each mark's image in <see cref="MarkGroup"/>, each one 16 x 16 part: 293 Aug, 294 Rare, 295 Ex and 296 Tmp from the
+        /// <c>itemgenr</c> texture, 842 Alt from <c>itm2genr</c> (the only images that use either texture; found by listing every
+        /// <c>windowps</c> image's parts, 2026-12-03). <c>itm2genr</c> also holds Rare, Ex and Tmp, which no image uses.
+        /// </summary>
+        internal static readonly (StockUiItemMarks Mark, int Image)[] MarkImages =
+        {
+            (StockUiItemMarks.Alt, 842), (StockUiItemMarks.Augmented, 293), (StockUiItemMarks.Rare, 294),
+            (StockUiItemMarks.Exclusive, 295), (StockUiItemMarks.Temporary, 296),
+        };
+
         /// <summary>The window for a page (sized to its lines), or the empty <c>iteminfo</c> window without one; null when the UI DAT lacks it.</summary>
         public static UiMenuDefinition? FrameOf(UiResourceLibrary library, StockUiItemDescriptionPage? page)
         {
@@ -61,11 +77,12 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// Draws the item info window with its top left at <paramref name="at"/>: the item's icon (with
         /// <paramref name="stackCount"/> over it when given) and the page's lines, footer and page arrow, or the empty window
-        /// when <paramref name="page"/> is null. A linkshell item's icon takes its <paramref name="linkshellColor"/> (#490 round 6).
+        /// when <paramref name="page"/> is null. A linkshell item's icon takes its <paramref name="linkshellColor"/> (#490 round 6);
+        /// <paramref name="marks"/> are drawn at the top right (#657).
         /// </summary>
         public static void Draw(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont,
             Func<ushort, ItemRecord?>? itemLookup, ushort itemId, StockUiItemDescriptionPage? page, StockUiPlacement at, long timestamp,
-            int? stackCount = null, ushort linkshellColor = 0, string? footer = null)
+            int? stackCount = null, ushort linkshellColor = 0, string? footer = null, StockUiItemMarks marks = StockUiItemMarks.None)
         {
             if (FrameOf(library, page) is not { } info) return;
             float s = at.Scale;
@@ -86,6 +103,7 @@ namespace Gordian.App.Graphics
             // The text box: from (48,4) to 8 px before the right edge, the window's height (StockUiTextBoxes clips to it).
             StockUiTextBoxes.DrawLines(renderer, font, logFont, page.Lines, at.X + TextX * s, at.Y + TextY * s,
                 info.Frame.Width - TextX - RightInset, info.Frame.Height - TextY, s);
+            DrawMarks(renderer, library, marks, at);
             // Enchanted equipment's live footer (its countdown) in place of the page's (#624 round 3).
             footer ??= page.Footer;
             if (footer.Length == 0 && !page.HasMore) return;
@@ -115,7 +133,20 @@ namespace Gordian.App.Graphics
             var page = menu.ShownDescriptionPage;
             if (page == null && !emptyWhenNone) return;
             Draw(renderer, library, font, logFont, menu.ItemLookup, menu.DescribedItem, page, at, timestamp, menu.DescribedStackCount, menu.DescribedLinkshellColor,
-                menu.DescribedUseFooter(DateTime.UtcNow));
+                menu.DescribedUseFooter(DateTime.UtcNow), page != null ? menu.DescribedItemMarks : StockUiItemMarks.None);
+        }
+
+        /// <summary>The item's marks over the window's top right, each at its <see cref="StockUiItemDescription.MarkX"/>.</summary>
+        private static void DrawMarks(StockUiRenderer renderer, UiResourceLibrary library, StockUiItemMarks marks, StockUiPlacement at)
+        {
+            if (marks == StockUiItemMarks.None || !library.TryGetGroup(MarkGroup, out var group)) return;
+            float s = at.Scale;
+            foreach (var (mark, image) in MarkImages)
+            {
+                if ((marks & mark) == 0 || image >= group.Images.Count) continue;
+                float x = StockUiItemDescription.MarkX(marks, mark);
+                renderer.DrawImage(group.Images[image], at.X + x * s, at.Y + StockUiItemDescription.MarkY * s, s);
+            }
         }
 
         /// <summary>The stack count right-aligned on the icon's bottom right, in <c>fontshp</c> with its own outline.</summary>

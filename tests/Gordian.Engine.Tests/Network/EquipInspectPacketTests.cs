@@ -45,7 +45,6 @@ namespace Gordian.Engine.Tests.Network
             {
                 BinaryPrimitives.WriteUInt16LittleEndian(p.AsSpan(8 + i * 28), items[i].Id);
                 p[8 + i * 28 + 2] = (byte)items[i].Slot;
-                p[8 + i * 28 + 4] = 0x02; // augment type byte in Data: ignored
             }
             return p;
         }
@@ -81,6 +80,35 @@ namespace Gordian.Engine.Tests.Network
             Assert.Equal(new EquipInspectItem(16385, EquipSlotId.Main), items[0]);
             Assert.Equal(new EquipInspectItem(12511, EquipSlotId.Head), items[1]);
             Assert.Equal(new EquipInspectItem(13469, EquipSlotId.Ring2), items[2]);
+        }
+
+        /// <summary>
+        /// #657: each mode-3 entry's extra data starts with the augment kind (LandSandBoat writes 02 03 and the augments for
+        /// an augmented piece); the check keeps it per slot and the check window marks the piece Aug and Ex.
+        /// </summary>
+        [Fact]
+        public void Mode3_KeepsTheAugmentKind_AndTheCheckWindowMarksIt()
+        {
+            var p = Equipment((16385, EquipSlotId.Main), (23407, EquipSlotId.Head));
+            p[8 + 4] = 0x02; p[8 + 5] = 0x03; p[8 + 6] = 0x01; p[8 + 7] = 0x18; // the Cesti: one augment
+            Span<EquipInspectItem> items = stackalloc EquipInspectItem[8];
+            int count = new S2C_0x0C9_EquipInspect(p).ReadItems(items);
+            Assert.Equal(2, count);
+            Assert.Equal(new EquipInspectItem(16385, EquipSlotId.Main, 2), items[0]);
+            Assert.Equal(new EquipInspectItem(23407, EquipSlotId.Head), items[1]);
+
+            var state = new EquipInspectState();
+            state.AddItems(CheckedId, items[..count]);
+            var info = state.Complete(CheckedId, CheckedIndex, 10, 99, 3, 49, 10, 0, 0, 0, string.Empty, 0, null);
+            Assert.Equal(2, info.AugmentKindIn(EquipSlotId.Main));
+            Assert.Equal(0, info.AugmentKindIn(EquipSlotId.Head));
+
+            var controller = Controller();
+            var menu = controller.OpenCheck(new StockUiCheckData("Cybin", info))!;
+            menu.SelectedButtonId = StockUiCheck.ButtonOf(EquipSlotId.Main);
+            Assert.Equal(StockUiItemMarks.Augmented | StockUiItemMarks.Exclusive, menu.DescribedItemMarks);
+            menu.SelectedButtonId = StockUiCheck.ButtonOf(EquipSlotId.Head);
+            Assert.Equal(StockUiItemMarks.None, menu.DescribedItemMarks);
         }
 
         [Fact]

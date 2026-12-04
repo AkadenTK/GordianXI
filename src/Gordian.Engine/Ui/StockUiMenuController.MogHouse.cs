@@ -616,11 +616,14 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>What a mannequin wears in an equipment slot, by item id.</summary>
-        internal ushort MannequinItem(FurniturePlacement mannequin, EquipSlotId slot)
+        internal ushort MannequinItem(FurniturePlacement mannequin, EquipSlotId slot) => MannequinStorageItem(mannequin, slot)?.ItemId ?? 0;
+
+        /// <summary>The Storage item a mannequin wears in an equipment slot, or null.</summary>
+        internal InventoryItem? MannequinStorageItem(FurniturePlacement mannequin, EquipSlotId slot)
         {
             int index = StockUiMogHouse.MannequinIndex(slot);
             byte storageSlot = index >= 0 ? MannequinGearOf(mannequin)[index] : (byte)0;
-            return storageSlot != 0 && StorageItem(storageSlot) is { } item ? item.ItemId : (ushort)0;
+            return storageSlot != 0 ? StorageItem(storageSlot) : null;
         }
 
         /// <summary>Greys the Mog Safes' placed furniture in a View House list: it cannot leave the safe while it stands in the room (round 2).</summary>

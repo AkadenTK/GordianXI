@@ -152,6 +152,80 @@ namespace Gordian.Engine.Ui
         public ushort DescribedLinkshellColor => IsItemList && SelectedItemRow is { IsStorageOptions: false } row ? row.LinkshellColor : (ushort)0;
 
         /// <summary>
+        /// The marks the item info window draws for <see cref="DescribedItem"/> (#657, <see cref="StockUiItemDescription.Marks"/>):
+        /// Alt, Rare and Ex from its flags in every window; Tmp for an item list's temporary row; Aug where the window shows
+        /// one of our own items or the checked player's (its extra data: item lists, Equipment, Equipment Sets, the
+        /// mannequins, the synthesis grid, both sides of a trade and the check window). The Treasure Pool, shops and the
+        /// Auction House describe an item by id only, so they show no Aug.
+        /// </summary>
+        public StockUiItemMarks DescribedItemMarks
+        {
+            get
+            {
+                ushort id = DescribedItem;
+                if (id == 0 || ItemLookup?.Invoke(id) is not { } record) return StockUiItemMarks.None;
+                bool temporary = IsItemList && SelectedItemRow is { IsTemporary: true };
+                return StockUiItemDescription.Marks(record, DescribedAugmentKind(), temporary);
+            }
+        }
+
+        /// <summary>The augment kind of the item instance <see cref="DescribedItem"/> stands for, where the window knows it; 0 otherwise.</summary>
+        private byte DescribedAugmentKind()
+        {
+            if (IsCheck)
+            {
+                return Check is { } check && StockUiCheck.TryGetSlot(SelectedButtonId, out var checkedSlot) ? check.Info.AugmentKindIn(checkedSlot) : (byte)0;
+            }
+            if ((ItemOwner?.Inventory ?? Inventory) is not { } inventory) return 0;
+            InventoryItem? item = null;
+            if (IsItemList)
+            {
+                if (SelectedItemRow is { IsStorageOptions: false } row) item = ItemAt(inventory, row.Container, row.Slot);
+            }
+            else if (IsSynthesisGrid)
+            {
+                if (SelectedButtonId is >= 1 and <= StockUiSynthesis.SlotCount && SynthesisSlots[SelectedButtonId - 1] is { } s)
+                {
+                    item = ItemAt(inventory, ContainerId.Inventory, s.InventorySlot);
+                }
+            }
+            else if (IsTradeWindow)
+            {
+                if (SelectedButtonId is >= 1 and <= StockUiTrade.SlotCount && TradeSlots[SelectedButtonId - 1] is { } mine)
+                {
+                    item = ItemAt(inventory, ContainerId.Inventory, mine.InventorySlot);
+                }
+                else if (StockUiTrade.IsPartnerSlot(SelectedButtonId, out int i) && inventory.PartnerTradeItems.TryGetValue((byte)(i + 1), out var theirs))
+                {
+                    return StockUiItemDescription.AugmentKindOf(theirs.ExtData);
+                }
+            }
+            else if (IsEquipSetGrid)
+            {
+                if (StockUiCheck.TryGetSlot(SelectedButtonId, out var setSlot) && EquipSet is { } set && set[setSlot].HasItem)
+                {
+                    item = ItemAt(inventory, set[setSlot].Container, set[setSlot].Index);
+                }
+            }
+            else if (IsEquipment)
+            {
+                if (StockUiCheck.TryGetSlot(SelectedButtonId, out var slot)) item = StockUiItems.EquippedItem(inventory, slot);
+            }
+            else if (IsMannequinWindow)
+            {
+                if (Mannequin is { } mannequin && ItemOwner != null && StockUiCheck.TryGetSlot(SelectedButtonId, out var worn))
+                {
+                    item = ItemOwner.MannequinStorageItem(mannequin, worn);
+                }
+            }
+            // The item must still be the one described (a slot can change under a window between refreshes).
+            return item != null && item.ItemId == DescribedItem ? StockUiItemDescription.AugmentKindOf(item.ExtData) : (byte)0;
+        }
+
+        private static InventoryItem? ItemAt(InventoryState inventory, ContainerId container, byte slot) =>
+            inventory.GetContainer(container).TryGetItem(slot, out var item) ? item : null;
+
+        /// <summary>
         /// The live footer of the described enchanted equipment (<see cref="StockUiItems.UseFooter"/>: charges left and the
         /// countdown), for an item list's row or the Equipment grid's slot; null for anything else (the page's own footer).
         /// </summary>
