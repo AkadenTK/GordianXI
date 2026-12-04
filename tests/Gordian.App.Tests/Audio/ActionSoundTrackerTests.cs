@@ -307,7 +307,8 @@ namespace Gordian.App.Tests.Audio
         /// <summary>#804: the shared ROM/0/0 routines a chant and a release link: the circle's held sound, the flash's.</summary>
         private static readonly Dictionary<string, RoutineSoundCue[]> SharedSounds = new()
         {
-            ["ner2"] = new[] { new RoutineSoundCue(0, new[] { 5032 }, 0x02, Held: true) },
+            ["ner2"] = new[] { new RoutineSoundCue(0, new[] { 5032 }, 0x02, Held: true, Generator: "gn2s") },
+            ["stwh"] = new[] { new RoutineSoundCue(0, System.Array.Empty<int>(), 0x1E, Generator: "gn2s") },
             ["eis4"] = new[] { new RoutineSoundCue(0, new[] { 5017 }, 0x02) },
         };
 
@@ -335,12 +336,12 @@ namespace Gordian.App.Tests.Audio
         {
             var tracker = NewCastTracker();
             StepEvents(tracker, Actor(1, Fighter));
-            Assert.Equal(new[] { new ActionSoundEvent(5032, new Vector3(1, 0, 0), 1) },
+            Assert.Equal(new[] { new ActionSoundEvent(5032, new Vector3(1, 0, 0), 1, Generator: "gn2s") },
                 StepEvents(tracker, Actor(1, Fighter, "cawh", 1, 1) with { Effects = ChantEffects }));
             Assert.Empty(StepEvents(tracker, Actor(1, Fighter, "cawh", 1, 120) with { Effects = ChantEffects }));
 
             var release = Actor(1, Fighter, serial: 2, ticks: 1) with { Cues = System.Array.Empty<RoutineSoundCue>(), Effects = ReleaseEffects };
-            Assert.Equal(new[] { new ActionSoundEvent(0, new Vector3(1, 0, 0), 1, Stop: true), new ActionSoundEvent(5017, new Vector3(1, 0, 0)) },
+            Assert.Equal(new[] { new ActionSoundEvent(0, new Vector3(1, 0, 0), 1, Stop: true, Generator: "gn2s"), new ActionSoundEvent(5017, new Vector3(1, 0, 0)) },
                 StepEvents(tracker, release));
             Assert.Empty(StepEvents(tracker, release with { ActionTicks = 60 }));
         }
@@ -358,7 +359,7 @@ namespace Gordian.App.Tests.Audio
             StepEvents(tracker, Actor(1, Fighter, "cawh", 1, 1) with { Effects = ChantEffects });
             Assert.Empty(StepEvents(tracker, Actor(1, Fighter, serial: 1)));
             now = ActionSoundTracker.HeldIdleGraceSeconds;
-            Assert.Equal(new[] { new ActionSoundEvent(0, new Vector3(1, 0, 0), 1, Stop: true) }, StepEvents(tracker, Actor(1, Fighter, serial: 1)));
+            Assert.Equal(new[] { new ActionSoundEvent(0, new Vector3(1, 0, 0), 1, Stop: true, Generator: "gn2s") }, StepEvents(tracker, Actor(1, Fighter, serial: 1)));
             Assert.Empty(StepEvents(tracker, Actor(1, Fighter, serial: 1)));
         }
 
@@ -371,7 +372,7 @@ namespace Gordian.App.Tests.Audio
             StepEvents(tracker, Actor(1, Fighter, "cawh", 1, 1) with { Effects = ChantEffects });
             var into = new List<ActionSoundEvent>();
             tracker.Forget(into);
-            Assert.Equal(new[] { new ActionSoundEvent(0, default, 1, Stop: true) }, into);
+            Assert.Equal(new[] { new ActionSoundEvent(0, default, 1, Stop: true, Generator: "gn2s") }, into);
         }
 
         /// <summary>Without the shared routines (not read yet) a chant plays only its own sounds, as before.</summary>
@@ -408,7 +409,22 @@ namespace Gordian.App.Tests.Audio
 
             var release = Actor(1, Fighter, serial: 2, ticks: 1) with { Cues = new[] { new RoutineSoundCue(60, System.Array.Empty<int>(), 0x1E, Generator: "vsng") } };
             Assert.Empty(StepEvents(tracker, release));
-            Assert.Equal(new[] { new ActionSoundEvent(0, pos, 1, Stop: true, Generator: "vsng") }, StepEvents(tracker, release with { ActionTicks = 61 }));
+            Assert.Empty(StepEvents(tracker, release with { ActionTicks = 29 }));
+            // Retail stops it about 0.5 s into the release even when the release kills it later (HeldLingerTicks).
+            Assert.Equal(new[] { new ActionSoundEvent(0, pos, 1, Stop: true, Generator: "vsng") }, StepEvents(tracker, release with { ActionTicks = 31 }));
+            Assert.Empty(StepEvents(tracker, release with { ActionTicks = 61 }));
+        }
+
+        /// <summary>#805: a release that kills the held sound before the linger (the flute's sefl at tick 25) stops it there.</summary>
+        [Fact]
+        public void ChantInstrument_StopsAtTheReleasesEarlierKill()
+        {
+            var tracker = NewSingerTracker();
+            StepEvents(tracker, Actor(1, Fighter));
+            StepEvents(tracker, Actor(1, Fighter, "caso", 1, 61) with { IsSustained = true });
+            var release = Actor(1, Fighter, serial: 2, ticks: 1) with { Cues = new[] { new RoutineSoundCue(25, System.Array.Empty<int>(), 0x1E, Generator: "vsng") } };
+            Assert.Empty(StepEvents(tracker, release));
+            Assert.Equal(new[] { new ActionSoundEvent(0, new Vector3(1, 0, 0), 1, Stop: true, Generator: "vsng") }, StepEvents(tracker, release with { ActionTicks = 26 }));
         }
 
         /// <summary>

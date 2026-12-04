@@ -90,6 +90,14 @@ namespace Gordian.App.Audio
         /// </summary>
         public const double HeldIdleGraceSeconds = 0.25;
 
+        /// <summary>
+        /// How long, in routine ticks, a held sound plays on into the action after the one that held it when that action
+        /// kills it later or not at all (#805). Retail (rig, LSB, 2026-12-04): a bard's singing voice stops about 0.5 s
+        /// into the song's release for an Elvaan female, whose release kills nothing, and for a Hume male, whose release
+        /// kills it at tick 60; the flute stops at its release's kill, tick 25. PROVISIONAL: 30 ticks from those two voices.
+        /// </summary>
+        public const float HeldLingerTicks = 30f;
+
         /// <summary>The routine retail runs for each melee attack (its sounds: the attack cry).</summary>
         public const string AttackRoundRoutine = "atk0";
 
@@ -318,7 +326,7 @@ namespace Gordian.App.Audio
                 // The action that held sounds (a chant) is over: the release started, or it was replaced. A held sound the new
                 // action kills later plays on until then (the release's ksng silences the singing voice, #805).
                 _idleSince.Remove(actor.Id);
-                StopHeld(actor.Id, actor.Position, playing ? sounds : null, into);
+                sounds = StopHeld(actor.Id, actor.Position, playing ? sounds : null, into) is { } kept && playing ? kept : sounds;
             }
             else if (!playing && _holding.ContainsKey(actor.Id))
             {
@@ -460,31 +468,47 @@ namespace Gordian.App.Audio
         }
 
         /// <summary>
-        /// Stops the sounds <paramref name="actorId"/> holds, but those whose generator <paramref name="next"/> (the new
-        /// action's sounds) kills later: those stop at the kill.
+        /// Stops the sounds <paramref name="actorId"/> holds when the action holding them ends. With <paramref name="next"/>
+        /// (the new action's sounds) each plays on until the new action kills it or <see cref="HeldLingerTicks"/>, whichever
+        /// comes first: a kill at tick 0 (a release's stop routine, <c>stwh</c>) stops it at once, the others get a kill cue
+        /// added at their tick in the returned sounds. Without <paramref name="next"/> they all stop now.
         /// </summary>
-        private void StopHeld(uint actorId, Vector3 position, IReadOnlyList<RoutineSoundCue>? next, List<ActionSoundEvent> into)
+        private IReadOnlyList<RoutineSoundCue>? StopHeld(uint actorId, Vector3 position, IReadOnlyList<RoutineSoundCue>? next, List<ActionSoundEvent> into)
         {
             if (!_holding.TryGetValue(actorId, out HashSet<string>? generators))
             {
-                return;
+                return next;
             }
 
+            List<RoutineSoundCue>? added = null;
             foreach (string generator in System.Linq.Enumerable.ToArray(generators))
             {
-                if (next != null && System.Linq.Enumerable.Any(next, c => c.IsKill && c.Generator == generator))
+                float until = HeldLingerTicks;
+                if (next != null)
                 {
-                    continue;
+                    foreach (var cue in next)
+                    {
+                        if (cue.IsKill && cue.Generator == generator) until = Math.Min(until, cue.Tick);
+                    }
                 }
 
-                generators.Remove(generator);
-                into.Add(new ActionSoundEvent(0, position, actorId, Stop: true, Generator: generator));
+                if (next == null || until <= 0f)
+                {
+                    generators.Remove(generator);
+                    into.Add(new ActionSoundEvent(0, position, actorId, Stop: true, Generator: generator));
+                }
+                else
+                {
+                    (added ??= new List<RoutineSoundCue>()).Add(new RoutineSoundCue((int)until, Array.Empty<int>(), 0x1E, Generator: generator));
+                }
             }
 
             if (generators.Count == 0)
             {
                 _holding.Remove(actorId);
             }
+
+            return added == null ? next : [.. System.Linq.Enumerable.Concat(next!, added)];
         }
 
         /// <summary>

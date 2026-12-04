@@ -294,6 +294,10 @@ namespace Gordian.Core.Resources.Graphics
                         case SceneCommandKind.ReplaceGenerator when resource.TryGetGeneratorSound(command.Reference2, out var replacement):
                             cues.Add(new RoutineSoundCue(at, new[] { replacement.SoundId }, 0x02, Held: held, Generator: command.Reference2));
                             break;
+                        case SceneCommandKind.KillGenerator when resource.TryGetGeneratorSound(command.Reference, out _):
+                            // A release's stop routine kills its chant's sound (stwh: gn2s, #804).
+                            cues.Add(new RoutineSoundCue(at, Array.Empty<int>(), 0x1E, Generator: command.Reference));
+                            break;
                         case SceneCommandKind.Sound when commands && resource.TryGetSound(command.Reference, out int sound):
                             cues.Add(new RoutineSoundCue(at, new[] { sound }, command.Opcode, Held: held));
                             break;
