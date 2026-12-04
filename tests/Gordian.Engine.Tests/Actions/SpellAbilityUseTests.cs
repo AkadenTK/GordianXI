@@ -806,6 +806,45 @@ namespace Gordian.Engine.Tests.Actions
         }
 
         /// <summary>
+        /// #770 (the maintainer's retail check on local LSB, 2026-12-04): the engaged monster dies with the cursor on it; the
+        /// cursor goes at once, nothing is sent, and the target is dropped.
+        /// </summary>
+        [Fact]
+        public async Task SwitchTarget_TheMonsterUnderTheCursorDies_CancelsTheCursor()
+        {
+            await OpenSwitchTargetAsync();
+            Assert.Equal(HareId, _service.SubTargeting!.Current.ServerId);
+            int before = SentCount;
+            Assert.True(_world.TryGetByServerId(HareId, out var hare));
+
+            hare!.Hpp = 0;
+            hare.AnimationState = 3; // dead
+            _world.UpsertEntity(hare);
+
+            Assert.Null(_service.SubTargeting);
+            Assert.False(_service.Menus.InputHeld);
+            Assert.Null(_service.CurrentTarget);
+            Assert.Equal(before, SentCount);
+        }
+
+        /// <summary>#770: a monster that is not being fought dies with the cursor on it; the cursor goes at once too.</summary>
+        [Fact]
+        public async Task SwitchTarget_AnotherMonsterDiesUnderTheCursor_CancelsTheCursor()
+        {
+            await OpenSwitchTargetAsync();
+            Assert.True(_service.MoveSubTarget(RabbitId));
+            Assert.True(_world.TryGetByServerId(RabbitId, out var rabbit));
+
+            rabbit!.Hpp = 0;
+            rabbit.AnimationState = 3; // dead
+            _world.UpsertEntity(rabbit);
+
+            Assert.Null(_service.SubTargeting);
+            Assert.True(_combat.IsEngaged);
+            Assert.True(Assert.Single(_service.Menus.OpenMenus).IsCommandMenu);
+        }
+
+        /// <summary>
         /// #770: the server moves the fight to another monster while the cursor is up (an unasked-for S2C 0x058, #439); the
         /// engaged menu opens on the new target under the cursor, which stays (PROVISIONAL: LandSandBoat did not do this in the
         /// retail check).

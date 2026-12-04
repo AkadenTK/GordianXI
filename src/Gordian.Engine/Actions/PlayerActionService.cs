@@ -501,12 +501,25 @@ namespace Gordian.Engine.Actions
         {
             if (IsOwnPet(entity)) return true;
             if (entity.TargetIndex == 0) return false;
-            foreach (var other in _world.GetAllEntities())
+            // Called for every candidate on each cursor step: the world is copied into a list this thread owns, not a new array.
+            var entities = t_petScan ??= new List<WorldEntity>();
+            _world.GetAllEntities(entities);
+            try
             {
-                if (other is PlayerEntity player && player.PetActorIndex == entity.TargetIndex) return true;
+                foreach (var other in entities)
+                {
+                    if (other is PlayerEntity player && player.PetActorIndex == entity.TargetIndex) return true;
+                }
+                return false;
             }
-            return false;
+            finally
+            {
+                entities.Clear();
+            }
         }
+
+        /// <summary>The entity list <see cref="IsAPlayersPet"/> reuses: the cursor runs on the input and network threads, one each.</summary>
+        [ThreadStatic] private static List<WorldEntity>? t_petScan;
 
         /// <summary>
         /// The server took an attack (the character's S2C 0x037 status turned engaged): the engagement starts on the target
@@ -565,7 +578,15 @@ namespace Gordian.Engine.Actions
         {
             if (entity.Type == EntityType.Player && entity.ServerId == _localPlayer.ServerId) return;
             bool engagedOnIt = Combat is { IsEngaged: true } engaged && engaged.TargetServerId == entity.ServerId;
-            if (engagedOnIt && (entity.Hpp == 0 || entity.AnimationState is StatusDead or StatusDespawning))
+            bool engagedDied = engagedOnIt && (entity.Hpp == 0 || entity.AnimationState is StatusDead or StatusDespawning);
+            // A sub-target cursor on a monster that dies goes at once, as the target does (#770, the maintainer's retail check on
+            // local LSB, 2026-12-04): before, it stayed on the corpse until the despawn, and Confirm sent an Attack on it.
+            if ((engagedDied || entity.IsDeadBattleEntity) && _subTarget is { } onCorpse && onCorpse.Current.ServerId == entity.ServerId)
+            {
+                GordianLog.Info(LogCategories.Action, $"Sub-target 0x{entity.ServerId:X8} died, cancelling the {onCorpse.Name} cursor.");
+                CancelSubTarget();
+            }
+            if (engagedDied)
             {
                 EndEngagement();
                 return;
@@ -684,7 +705,8 @@ namespace Gordian.Engine.Actions
                 // the target (it went away) still goes through.
                 if (target != null && Menus.IsCheckOpen) return;
                 // The command menu is about the target it was opened on; it closes with it. A Switch Target cursor over it stays
-                // up (#770, retail on local LSB 2026-12-03: the engaged monster died, the menu closed, the cursor stayed).
+                // up (#770, retail on local LSB 2026-12-03: the engaged monster died, the menu closed, the cursor on another
+                // monster stayed; one on the monster that died goes with it, OnEntityUpdated).
                 if (Menus.CommandMenuTarget is { } open && open.TargetServerId != target?.ServerId) Menus.CloseCommandMenu();
                 CurrentTarget = target;
                 _localPlayer.MainTargetIndex = target?.TargetIndex ?? 0; // C2S 0x015 facetarget (#723)
@@ -931,8 +953,9 @@ namespace Gordian.Engine.Actions
         /// already fought included (retail sent it for that too; LandSandBoat answered no 0x058), and the command menu stays up
         /// with its cursor on Switch Target, now about the new target (retail). When the engagement ended while the cursor was
         /// up, Confirm engages the pick afresh with an Attack (retail on local LSB, 2026-12-03: the engaged monster died, the
-        /// menu closed and the weapon was put away, the cursor stayed; Confirm sent C2S 0x01A Attack, and the engaged menu
-        /// came back once the server took it).
+        /// menu closed and the weapon was put away, the cursor on another monster stayed; Confirm sent C2S 0x01A Attack, and
+        /// the engaged menu came back once the server took it). A cursor on the monster that died is cancelled with it
+        /// (<see cref="OnEntityUpdated"/>).
         /// </summary>
         private async Task<PlayerActionResult> SwitchEngagedTargetAsync(WorldEntity target)
         {
