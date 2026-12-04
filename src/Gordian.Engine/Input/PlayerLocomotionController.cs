@@ -579,7 +579,12 @@ namespace Gordian.Engine.Input
             string? macroBlock = Gordian.Engine.Macros.MacroController.BlockReason(menus, chat, subTargeting);
             Macros?.Update(_inputState, blocked: macroBlock != null, _profile, macroBlock);
 
-            // 1b. The stock chat. While the input line is open the keyboard is its own (the window feeds it directly):
+            // 1b. A running event's dialog advances on the game tick, also while the chat line or a selected log has the
+            //     input below (Space opens the line during a dialog, #780); its Confirm/Cancel are taken at 1d.
+            var events = Events;
+            events?.Tick(elapsed);
+
+            // 1c. The stock chat. While the input line is open the keyboard is its own (the window feeds it directly):
             //     the gamepad's cancel button drops it as Escape does, and Tab / Shift+Tab still cycle targets. The
             //     chat button opens it; keypad + (gamepad Y) cycles the log window selected for scrolling.
             if (chat != null)
@@ -625,15 +630,9 @@ namespace Gordian.Engine.Input
                 }
             }
 
-            // 1c. A running event: its dialog advances on the game tick; a waiting line takes Confirm/Cancel. Its
-            //     query window is an open menu and takes the menu input below.
-            var events = Events;
-            bool inEvent = false;
-            if (events != null)
-            {
-                events.Tick(elapsed);
-                inEvent = !menuOpen && events.ProcessInput(_inputState);
-            }
+            // 1d. A running event: a waiting line takes Confirm/Cancel. Its query window is an open menu and takes the
+            //     menu input below.
+            bool inEvent = events != null && !menuOpen && events.ProcessInput(_inputState);
 
             // 2. Feed the stock menus: with one open, Confirm/Cancel and targeting belong to it (movement keys and
             //    the left stick still move the character, as in retail).

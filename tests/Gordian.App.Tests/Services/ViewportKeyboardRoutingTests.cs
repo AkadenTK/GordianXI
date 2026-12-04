@@ -4,7 +4,9 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Gordian.App.ViewModels;
 using Gordian.Core.Network;
+using Gordian.Core.World;
 using Gordian.Core.Resources.Ui;
+using Gordian.Engine.Events;
 using Gordian.Engine.Input;
 using Gordian.Engine.Sessions;
 using Gordian.Engine.Ui;
@@ -124,71 +126,68 @@ public class ViewportKeyboardRoutingTests
         Up(window, Key.W, PhysicalKey.W);
     });
 
-    public enum SpaceState { Menu, Target, SelectedLog, FullLog }
-
     [Theory]
-    [InlineData(KeyboardMode.Compact1, SpaceState.Menu)]
-    [InlineData(KeyboardMode.Compact2, SpaceState.Menu)]
-    [InlineData(KeyboardMode.Compact1, SpaceState.Target)]
-    [InlineData(KeyboardMode.Compact2, SpaceState.Target)]
-    [InlineData(KeyboardMode.Compact1, SpaceState.SelectedLog)]
-    [InlineData(KeyboardMode.Compact1, SpaceState.FullLog)]
-    public Task CompactSpace_OpensChatWithoutConfirming(KeyboardMode mode, SpaceState state) => Run(() =>
+    [InlineData(KeyboardMode.Compact1)]
+    [InlineData(KeyboardMode.Compact2)]
+    public Task CompactSpace_OpensChatOverAnOpenMenu(KeyboardMode mode) => Run(() =>
     {
-        // Retail opens the chat line on Space over the engaged command menu and every other menu, a target or the
-        // (full-screen) log, which stay as they were (#780). Space must not reach the Compact layouts' Confirm.
-        var profile = InputProfile.CreateDefault();
-        profile.KeyboardLayout!.Mode = mode;
-        using var session = Session(new InputProfileHub(profile));
+        // Retail opens the chat line on Space over the engaged command menu and every other menu, which stays as it
+        // was (#780). Space must not reach the Compact layouts' Confirm.
+        using var session = Session(new InputProfileHub(Compact(mode)));
         using var shell = new Shell(session);
-        var window = shell.Window;
         var menus = session.ActionService.Menus;
-        var chat = session.Chat;
-        var target = new Gordian.Core.World.WorldEntity(0x01000101, 0x101, Gordian.Core.World.EntityType.Npc);
-        switch (state)
+        menus.Library = UiResourceLibrary.FromDefinitions(new[]
         {
-            case SpaceState.Menu:
-                menus.Library = UiResourceLibrary.FromDefinitions(new[]
-                {
-                    new UiMenuDefinition { Name = StockUiConfigPages.Misc2Page,
-                        Frame = new UiMenuFrame { Width = 366, Height = 312 },
-                        Buttons = new List<UiMenuButton> { new() { ButtonId = 1, Width = 256, Height = 16 } } },
-                });
-                Assert.True(menus.Open(StockUiConfigPages.Misc2Page));
-                break;
-            case SpaceState.Target:
-                session.ActionService.SetTarget(target);
-                break;
-            case SpaceState.SelectedLog:
-                chat.CycleLogWindow();
-                Assert.True(chat.IsLogSelected);
-                break;
-            case SpaceState.FullLog:
-                chat.CycleLogWindow();
-                chat.OpenFullLog();
-                Assert.True(chat.FullLogOpen);
-                break;
-        }
+            new UiMenuDefinition { Name = StockUiConfigPages.Misc2Page,
+                Frame = new UiMenuFrame { Width = 366, Height = 312 },
+                Buttons = new List<UiMenuButton> { new() { ButtonId = 1, Width = 256, Height = 16 } } },
+        });
+        Assert.True(menus.Open(StockUiConfigPages.Misc2Page));
         var top = menus.Top;
 
-        var press = Down(window, Key.Space, PhysicalKey.Space, " ");
-        Assert.True(press.Handled);
-        Text(window, " "); // the opening Space is not typed
-        Pump(session);
-        Assert.True(chat.Input.IsOpen);
-        Assert.Equal(string.Empty, chat.Input.Text);
-        Assert.False(session.InputState.IsKeyHeld(GordianKey.Space));
-        Assert.False(session.InputState.IsActionHeld(InputAction.Confirm));
-        Up(window, Key.Space, PhysicalKey.Space);
-
-        // Escape closes the line first; what was up is still there under it.
-        Down(window, Key.Escape, PhysicalKey.Escape, "\u001b");
-        Pump(session);
-        Assert.False(chat.Input.IsOpen);
+        SpaceOpensChatThenEscapeClosesIt(session, shell.Window);
         Assert.Same(top, menus.Top);
-        Assert.Equal(state == SpaceState.Target ? target : null, session.ActionService.CurrentTarget);
-        Assert.Equal(state is SpaceState.SelectedLog or SpaceState.FullLog, chat.IsLogSelected);
-        Assert.Equal(state == SpaceState.FullLog, chat.FullLogOpen);
+    });
+
+    [Theory]
+    [InlineData(KeyboardMode.Compact1)]
+    [InlineData(KeyboardMode.Compact2)]
+    public Task CompactSpace_OpensChatWithATarget(KeyboardMode mode) => Run(() =>
+    {
+        // The issue's case: engaged, the target selected (#780).
+        using var session = Session(new InputProfileHub(Compact(mode)));
+        using var shell = new Shell(session);
+        var target = new WorldEntity(0x01000101, 0x101, EntityType.Npc);
+        session.ActionService.SetTarget(target);
+
+        SpaceOpensChatThenEscapeClosesIt(session, shell.Window);
+        Assert.Same(target, session.ActionService.CurrentTarget);
+    });
+
+    [Fact]
+    public Task CompactSpace_OpensChatWithTheLogSelected() => Run(() =>
+    {
+        using var session = Session(new InputProfileHub(Compact(KeyboardMode.Compact1)));
+        using var shell = new Shell(session);
+        session.Chat.CycleLogWindow();
+        Assert.True(session.Chat.IsLogSelected);
+
+        SpaceOpensChatThenEscapeClosesIt(session, shell.Window);
+        Assert.True(session.Chat.IsLogSelected);
+        Assert.False(session.Chat.FullLogOpen);
+    });
+
+    [Fact]
+    public Task CompactSpace_OpensChatOverTheFullLog() => Run(() =>
+    {
+        using var session = Session(new InputProfileHub(Compact(KeyboardMode.Compact1)));
+        using var shell = new Shell(session);
+        session.Chat.CycleLogWindow();
+        session.Chat.OpenFullLog();
+        Assert.True(session.Chat.FullLogOpen);
+
+        SpaceOpensChatThenEscapeClosesIt(session, shell.Window);
+        Assert.True(session.Chat.FullLogOpen);
     });
 
     [Fact]
@@ -196,12 +195,10 @@ public class ViewportKeyboardRoutingTests
     {
         // In an event's message mode (0x67) the log, and the input line drawn on it, shows only while a line waits for
         // Confirm (#369): Space opens no line it could not show (#780), and opens it again once the mode ends.
-        var profile = InputProfile.CreateDefault();
-        profile.KeyboardLayout!.Mode = KeyboardMode.Compact1;
-        using var session = Session(new InputProfileHub(profile));
+        using var session = Session(new InputProfileHub(Compact(KeyboardMode.Compact1)));
         using var shell = new Shell(session);
         var window = shell.Window;
-        var host = (Gordian.Engine.Events.IEventVmHost)session.Events;
+        var host = (IEventVmHost)session.Events;
 
         host.SetEventMessageMode(true, 80, 340);
         Assert.True(session.Events.HidesLog);
@@ -217,6 +214,31 @@ public class ViewportKeyboardRoutingTests
         Assert.True(session.Chat.Input.IsOpen);
         Up(window, Key.Space, PhysicalKey.Space);
     });
+
+    private static InputProfile Compact(KeyboardMode mode)
+    {
+        var profile = InputProfile.CreateDefault();
+        profile.KeyboardLayout!.Mode = mode;
+        return profile;
+    }
+
+    /// <summary>Space opens the line, untyped and without Confirm; Escape then closes only the line.</summary>
+    private static void SpaceOpensChatThenEscapeClosesIt(CharacterSession session, ViewportWindow window)
+    {
+        var press = Down(window, Key.Space, PhysicalKey.Space, " ");
+        Assert.True(press.Handled);
+        Text(window, " "); // the opening Space is not typed
+        Pump(session);
+        Assert.True(session.Chat.Input.IsOpen);
+        Assert.Equal(string.Empty, session.Chat.Input.Text);
+        Assert.False(session.InputState.IsKeyHeld(GordianKey.Space));
+        Assert.False(session.InputState.IsActionHeld(InputAction.Confirm));
+        Up(window, Key.Space, PhysicalKey.Space);
+
+        Down(window, Key.Escape, PhysicalKey.Escape, "\u001b");
+        Pump(session);
+        Assert.False(session.Chat.Input.IsOpen);
+    }
 
     private static CharacterSession Session(InputProfileHub hub) => new(
         "Routing_" + Guid.NewGuid().ToString("N"), 1, "fixture",

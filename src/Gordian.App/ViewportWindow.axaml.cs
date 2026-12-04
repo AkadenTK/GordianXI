@@ -754,8 +754,8 @@ namespace Gordian.App
                 return;
             }
             // Space opens the input line over a target, a menu (the engaged command menu included), an event or a
-            // selected log, as retail does (#780), but not while an event's message mode hides the log it is drawn on.
-            // Enter is never a chat key (#673).
+            // selected log, as retail does (#780). No chat key opens it while an event's message mode hides the log it is
+            // drawn on (Space is then Confirm). Enter is never a chat key (#673).
             if (gKey != GordianKey.None && !chatHidden && !session.Events.HidesLog
                 && chat.TryOpen(gKey, mods, session.Locomotion.Profile, e.KeySymbol))
             {

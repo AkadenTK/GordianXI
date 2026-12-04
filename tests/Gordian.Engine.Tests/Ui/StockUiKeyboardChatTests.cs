@@ -56,7 +56,7 @@ public class StockUiKeyboardChatTests
     public void CompactSpace_OpensChatAndIsNotTyped(KeyboardMode mode)
     {
         // Space is also Confirm in the Compact layouts, but the chat line takes it first wherever the line can
-        // open (retail, #780); Confirm keeps it only while the stock chat is hidden.
+        // open (retail, #780); Confirm keeps it only while the stock chat or the log is hidden.
         var profile = KeyboardLayout.Resolve(InputProfile.CreateDefault(), mode);
         Assert.True(profile.TryGetAction(new InputChord(GordianKey.Space), out var action));
         Assert.Equal(InputAction.Confirm, action);
