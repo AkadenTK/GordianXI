@@ -210,6 +210,28 @@ namespace Gordian.Engine.Tests.Events
             public string? GetEntityNameById(uint serverId) => $"Entity{serverId:X8}";
         }
 
+        /// <summary>
+        /// "You learned Trust: {11 01}!" (#757): 0x11 n names the spell whose id is number n (xi-tools EVENT_SPELL_NAME), as
+        /// the other action-name codes do. Without a name (no spell table) it prints nothing.
+        /// </summary>
+        [Fact]
+        public void EventSpellName_NamesTheSpellFromItsNumber()
+        {
+            // Southern San d'Oria message 6502, as the retail table writes it.
+            var raw = Ascii("You learned Trust: ").Concat(new byte[] { 0x11, 0x01 }).Concat(Ascii("!")).Concat(new byte[] { 0x00, 0x07 }).ToArray();
+            var message = EventMessageDecoder.Decode(raw);
+            Assert.Contains(message.Segments, s => s.Kind == EventMessageSegmentKind.ActionName && s.Code == 0x11 && s.Argument == 1);
+            var catalog = Gordian.Engine.Tests.Actions.TestCatalog.Build();
+            int[] numbers = { 0, Gordian.Engine.Tests.Actions.TestCatalog.Shantotto };
+            var context = new SimpleMessageContext(numbers)
+            {
+                ActionNames = (code, id) => EventDialogController.DialogActionName(code, id, catalog),
+            };
+            Assert.Equal("You learned Trust: Shantotto!", Assert.Single(EventMessageFormatter.FormatLines(message, context)));
+            Assert.Null(EventDialogController.DialogActionName(0x10, numbers[1], catalog)); // only 0x11 is a zone-line spell name
+            Assert.Equal("You learned Trust: !", Assert.Single(EventMessageFormatter.FormatLines(message, new SimpleMessageContext(numbers))));
+        }
+
         [Fact]
         public void FormatLines_DropsTheEmptyLineAfterAFinalBreak()
         {

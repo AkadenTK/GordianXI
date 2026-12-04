@@ -900,6 +900,58 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(menus.OnMouseUp(MouseButton.Left, config.X, config.Y)); // the release is the menu's too
         }
 
+        /// <summary>The main menu's page 2 placed at (200, 100), and a held Down key.</summary>
+        private static (StockUiMenuController Menus, (float X, float Y) Config, InputState Down) PlacedPage2()
+        {
+            var menus = Controller();
+            menus.OpenMainMenu();
+            menus.Move(InputAction.MenuRight); // page 2: 1, 2, 7 (Config), 12
+            Place(menus, (200, 100));
+            var down = new InputState { MenuContext = true };
+            down.SetKeyDown(GordianKey.Down);
+            down.Update(InputProfile.CreateCompact(), TimeSpan.FromMilliseconds(20));
+            return (menus, Row(200, 100, 2), down);
+        }
+
+        /// <summary>
+        /// #770, retail on local LSB (2026-12-03): menus held on screen under Switch Target's cursor take no key, click or
+        /// wheel (a click falls through to the cursor), but the pointer still moves their highlight.
+        /// </summary>
+        [Fact]
+        public void HeldMenus_FollowThePointer_ButTakeNoClickWheelOrKey()
+        {
+            var (menus, config, down) = PlacedPage2();
+            var (name, first) = (menus.Top!.Name, menus.Top.SelectedButtonId);
+            menus.InputHeld = true;
+
+            Assert.True(menus.ProcessInput(down, TimeSpan.FromMilliseconds(20)));
+            Assert.Equal(first, menus.Top!.SelectedButtonId);
+            Assert.False(menus.OnMouseDown(MouseButton.Left, config.X, config.Y));
+            Assert.False(menus.OnMouseUp(MouseButton.Left, config.X, config.Y));
+            Assert.False(menus.OnMouseWheel(config.X, config.Y, 1));
+            Assert.True(menus.OnMouseMove(config.X, config.Y));
+            Assert.Equal((name, 7), (menus.Top!.Name, menus.Top.SelectedButtonId));
+        }
+
+        /// <summary>Menus set aside for a sub-target cursor (not drawn) take no pointer, click, wheel or key until it ends.</summary>
+        [Fact]
+        public void SetAsideMenus_TakeNoMouseOrKey_UntilTheCursorEnds()
+        {
+            var (menus, config, down) = PlacedPage2();
+            var (name, first) = (menus.Top!.Name, menus.Top.SelectedButtonId);
+            menus.Suspended = true;
+
+            Assert.True(menus.ProcessInput(down, TimeSpan.FromMilliseconds(20)));
+            Assert.False(menus.OnMouseMove(config.X, config.Y));
+            Assert.False(menus.OnMouseDown(MouseButton.Left, config.X, config.Y));
+            Assert.False(menus.OnMouseWheel(config.X, config.Y, 1));
+            Assert.Equal((name, first), (menus.Top!.Name, menus.Top.SelectedButtonId));
+
+            menus.Suspended = false;
+            Assert.True(menus.OnMouseMove(config.X, config.Y));
+            Assert.Equal(7, menus.Top!.SelectedButtonId);
+        }
+
         [Fact]
         public void Mouse_ClickOutsideMenusIsGameInput_ClickOnBodyIsSwallowed()
         {

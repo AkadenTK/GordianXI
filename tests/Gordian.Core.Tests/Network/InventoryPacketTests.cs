@@ -951,6 +951,22 @@ namespace Gordian.Core.Tests.Network
         }
 
         [Fact]
+        public void InventoryState_ClearTradeRequest_ForgetsTheWaitingRequestOnce()
+        {
+            var state = new InventoryState();
+            int changes = 0;
+            state.TradeChanged += () => changes++;
+            state.ReceiveTradeRequest(0x1234, 0x405);
+            changes = 0;
+            state.ClearTradeRequest();
+            Assert.Equal(0u, state.TradeRequesterServerId);
+            Assert.Equal(0, state.TradeRequesterIndex);
+            Assert.Equal(1, changes);
+            state.ClearTradeRequest(); // nothing waiting: no change raised
+            Assert.Equal(1, changes);
+        }
+
+        [Fact]
         public void InventoryState_PlayerTradeLifecycle_FollowsLandSandBoat()
         {
             var state = new InventoryState();

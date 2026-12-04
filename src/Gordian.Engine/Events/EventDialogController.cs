@@ -50,6 +50,7 @@ namespace Gordian.Engine.Events
 
         private readonly Func<int, byte[]?>? _datLoader;
         private readonly Func<EventSceneResource?>? _sharedRoutines;
+        private readonly Func<Gordian.Engine.Actions.ActionCatalog?>? _actionCatalog;
 
         /// <summary>A controller that reads its DATs through the static <see cref="DatLoader"/> (the app's).</summary>
         public EventDialogController()
@@ -57,14 +58,17 @@ namespace Gordian.Engine.Events
         }
 
         /// <summary>
-        /// A controller that reads its DATs by file id through <paramref name="datLoader"/> and the shared routines through
-        /// <paramref name="sharedRoutines"/> instead of the static <see cref="DatLoader"/> and <see cref="SharedRoutines"/>,
+        /// A controller that reads its DATs by file id through <paramref name="datLoader"/>, the shared routines through
+        /// <paramref name="sharedRoutines"/> and the spell names through <paramref name="actionCatalog"/> instead of the
+        /// static <see cref="DatLoader"/>, <see cref="SharedRoutines"/> and <see cref="Gordian.Engine.Actions.ActionCatalog.Provider"/>,
         /// so tests running in parallel do not share (and race on) one global loader.
         /// </summary>
-        public EventDialogController(Func<int, byte[]?> datLoader, Func<EventSceneResource?>? sharedRoutines = null)
+        public EventDialogController(Func<int, byte[]?> datLoader, Func<EventSceneResource?>? sharedRoutines = null,
+            Func<Gordian.Engine.Actions.ActionCatalog?>? actionCatalog = null)
         {
             _datLoader = datLoader;
             _sharedRoutines = sharedRoutines;
+            _actionCatalog = actionCatalog;
         }
 
         /// <summary>This controller's DAT loader: its own when one was given, else the static <see cref="DatLoader"/>.</summary>
@@ -119,6 +123,13 @@ namespace Gordian.Engine.Events
         /// the event's lines show on the screen (<see cref="EventText"/>) instead of the log.
         /// </summary>
         public bool IsCutsceneHud => _cutsceneHud;
+
+        /// <summary>
+        /// Whether the event message mode hides the log windows now: in that mode the log, and the chat input line over it,
+        /// is drawn only while a line waits for Confirm (#369) or a chat line is open on it, so the line never takes the keys
+        /// unseen; no chat key opens the line while the log is hidden (#780).
+        /// </summary>
+        public bool HidesLog => _cutsceneHud && !IsWaitingForConfirm && !(_chat?.Input.IsOpen ?? false);
 
         /// <summary>
         /// The line the event shows on the screen in its event message mode while it is open, or null. Read by the
@@ -1191,6 +1202,23 @@ namespace Gordian.Engine.Events
 
         private static string? ResolveName(byte kind, int id) => NameResolver?.Invoke(kind, id);
 
+        /// <summary>The code of a spell's name from a number parameter in the zone dialog tables (xi-tools EVENT_SPELL_NAME).</summary>
+        internal const byte EventSpellNameCode = 0x11;
+
+        /// <summary>
+        /// Names the action-name codes of the zone dialog lines: <see cref="EventSpellNameCode"/> n, the spell whose id is
+        /// number n, from the client's spell name table (<see cref="Gordian.Engine.Actions.ActionCatalog.SpellName"/>).
+        /// LandSandBoat's trust NPCs send the trust's spell id as number 1 of YOU_LEARNED_TRUST, "You learned Trust:
+        /// {11 01}!", which retail prints as "You learned Trust: Valaineral!" (#757; retail on local LSB, 2026-12-03).
+        /// Null for other codes, or when the name is not known.
+        /// </summary>
+        internal static string? DialogActionName(byte code, int id, Gordian.Engine.Actions.ActionCatalog? catalog) =>
+            code == EventSpellNameCode ? catalog?.SpellName(id) : null;
+
+        /// <summary><see cref="DialogActionName(byte, int, Gordian.Engine.Actions.ActionCatalog?)"/> with this controller's catalog.</summary>
+        private string? DialogActionName(byte code, int id) =>
+            DialogActionName(code, id, (_actionCatalog ?? Gordian.Engine.Actions.ActionCatalog.Provider)?.Invoke());
+
         /// <summary>Prints the lines of a message; the first carries the speaker's name when there is one.</summary>
         /// <summary>
         /// How many lines each log window had received (<see cref="StockUiChatLog.AddedCount"/>) before the event line now waiting
@@ -1231,6 +1259,7 @@ namespace Gordian.Engine.Events
             var context = new SimpleMessageContext(message.Numbers, _playerName(), speaker, ResolveName, PartyMemberName, EntityNameById)
             {
                 Strings = message.Strings,
+                ActionNames = DialogActionName,
             };
             var lines = EventMessageFormatter.FormatLines(decoded, context);
             PrintLines(lines, speaker, message.HideName ? ChatLogChannel.Message : ChatLogChannel.Dialog);
@@ -2269,6 +2298,8 @@ namespace Gordian.Engine.Events
                 _strings != null && index >= 0 && index < _strings.Length && !string.IsNullOrEmpty(_strings[index]) ? _strings[index] : null;
 
             public string? ResolveName(byte kind, int id) => EventDialogController.ResolveName(kind, id);
+
+            public string? ResolveActionName(byte code, int id) => _owner.DialogActionName(code, id);
         }
     }
 }
