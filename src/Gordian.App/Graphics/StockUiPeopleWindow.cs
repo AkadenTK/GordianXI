@@ -130,10 +130,10 @@ namespace Gordian.App.Graphics
                 {
                     // The search's bar: its title, the count and "more...".
                     var header = menu.Rows[i];
-                    UiColor? tint = i == selected ? StockUiMenuWindow.SelectedGlyphTint : HeaderTint;
+                    UiColor tint = i == selected ? StockUiMenuWindow.SelectedGlyphTint : HeaderTint;
                     renderer.DrawText(font, header.Text, areaX + HeaderTitleX * s, ry + fontY, s, tint);
                     if (header.Value is { Length: > 0 } count) renderer.DrawText(font, count, areaX + HeaderCountX * s, ry + fontY, s, tint);
-                    DrawHeaderArrow(renderer, library, areaX + HeaderArrowX * s, ry, firstRow.Height, s, tint ?? StockUiMenuWindow.White);
+                    DrawHeaderArrow(renderer, library, areaX + HeaderArrowX * s, ry, firstRow.Height, s, tint);
                     renderer.DrawText(font, "more...", areaX + HeaderMoreX * s, ry + fontY, s, tint);
                     continue;
                 }
@@ -163,7 +163,7 @@ namespace Gordian.App.Graphics
                 float iconY = ry + ((firstRow.Height - IconSize * SeekIconScale) * 0.5f + SeekIconDrop) * s;
                 if (person.IsSeeking) DrawSeekIcon(renderer, font, areaX + SeekIconX * s, iconY, s * SeekIconScale);
                 else if (person.IsAnonymous && person.LinkshellRank == 0) // a linkshell member's rank icon has that place
-                    StockUiStatusWindow.DrawImageInBox(renderer, library, AnonymousIconGroup, AnonymousIconImage, areaX + SeekIconX * s, iconY, IconSize * SeekIconScale, s);
+                    StockUiMenuWindow.DrawImageInBox(renderer, library, AnonymousIconGroup, AnonymousIconImage, areaX + SeekIconX * s, iconY, IconSize * SeekIconScale, s);
                 if (person.Jobs is { Length: > 0 } jobs)
                 {
                     if (logFont != null) DrawJobs(renderer, logFont, jobs, areaX + JobsX * s, ry + (firstRow.Height - StockUiLogFont.CellHeight * JobsScale) * 0.5f * s, s);

@@ -1014,6 +1014,23 @@ namespace Gordian.Engine.Tests.Network
         }
 
         [Fact]
+        public async Task SocialSearch_ATotalBelowTheListedPlayers_CountsTheList()
+        {
+            // A short header reads a total of 0 (SearchAnswerHeader): the bar and the line count the players listed instead.
+            var session = NewSession(_ => new[]
+            {
+                (EntityAnswer(0, 0, true, false, ("Ayame", 230, 3, 4, 75, 37, 0, 1, 0), ("Hidden", 230, 0, 0, 0, 0, 0x4000, 2, 0)), 0)
+            });
+            session.Actions.SearchService = session.Parser.Search;
+            var social = new Gordian.Engine.Ui.StockUiSocialActions(session.Actions, session.Parser.Party, session.Parser.PartyModule,
+                session.Parser.ChatModule, () => 1, () => "Cybin", () => 230);
+
+            var result = await social.SearchAsync(new SearchQuery { AllAreas = true });
+
+            Assert.Equal((2, 2, false), (result.Total, result.People.Count, result.IsTruncated));
+        }
+
+        [Fact]
         public async Task SeaCommand_ATargetThatIsNoPlayer_OpensTheEmptyWindow()
         {
             // Retail client on local LSB, 2026-11-06: nothing targeted opens the "[0]" window with this line.
