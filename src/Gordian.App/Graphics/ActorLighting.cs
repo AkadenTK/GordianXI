@@ -23,7 +23,8 @@ namespace Gordian.App.Graphics
     /// bare Hume F skin against the retail client at the same eye, aim and lens (West Sarutabaruta on LSB, 2026-12-03,
     /// noon, 06:20 in mist and 22:05, two angles each; lighting.md, "Actor sun and moon"): at their converted strength
     /// every skin quantile is within about 7 % of retail's, where 1.1x and 1.2x stay high at night and lowering the cap
-    /// alone leaves night untouched. Interiors, caves and the avatars' multiplier were not compared.
+    /// alone leaves night untouched. In Garlaige Citadel's dungeon light lit skin is 1.05x retail's (1.35-1.41x doubled).
+    /// Lamp-lit interiors, caves and the avatars' multiplier were not compared.
     /// </para>
     /// <para>
     /// The summed light is capped at <see cref="MaxLight"/> before the modulate-2x. The cap was 0.75 (an estimate) until
