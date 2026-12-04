@@ -445,8 +445,9 @@ namespace Gordian.Engine.Tests.World.Collision
         /// them where its 40-42 degree sand triangles meet the stone ones above (round 3: the edges drawn on their
         /// screenshot), about a yalm up; retail's stop points from seven headings later climbed 1.2-3.5 yalms (#629). With
         /// Stone's own limit (43, #748) runs from around the spot climb at most 3.79 yalms (5.3 with one 46-degree limit,
-        /// 10.9 with 55); its stopping faces are in no plane, so the plane exemption (round 5) leaves them alone. Bastok Mines' Path ramp (zone 234) is still walked up onto its landing, 4.35 yalms up, which its
-        /// 45-degree top face kept a 46-degree limit from. City stairs modelled as smooth Stone planes are walked up (round 5):
+        /// 10.9 with 55); its stopping faces are in no plane, so the plane exemption (round 5) leaves them alone. Bastok
+        /// Mines' Path ramp (zone 234) is still walked up onto its landing, 4.35 yalms up, which its 45-degree top face kept
+        /// a 46-degree limit from. City stairs modelled as smooth Stone planes are walked up (round 5):
         /// Bastok Mines' 45-degree flight at server (-40, 7.6, -112), a plane of 17.7 square yalms, 4 yalms up, and Northern
         /// San d'Oria's 27-degree ramp at server (-197, -8, 153), 26.6-degree faces under Stone's limit, 5 yalms up.
         /// </summary>

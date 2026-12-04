@@ -81,8 +81,9 @@ namespace Gordian.Core.World.Collision
         /// at server (-40, 7.6, -112) is one quad, two triangles of 17.7 together, the smallest built flight found. In the
         /// open world 70-74 % of steep Stone faces stand alone and the rest form pieces of up to 64 square yalms; 17 keeps
         /// that flight climbable and, of runs straight up steep stone (351 in Valkurm Dunes, 329 in Konschtat Highlands, 348
-        /// in Jugner Forest), lets 0, 13 and 16 climb 2 yalms or more higher than with no exemption (any plane: 10, 19 and
-        /// 50). The Valkurm rock's stopping faces have no coplanar partner. Provisional.
+        /// in Jugner Forest), let 0, 13 and 16 climb 2 yalms or more higher than with no exemption (any plane: 10, 19 and
+        /// 50), counted with Stone's limit at 27. Since #748 (Stone at 43) only Stone planes of 43-55 degrees, such as the
+        /// 45-degree flight, rely on it. The Valkurm rock's stopping faces have no coplanar partner. Provisional.
         /// </summary>
         public const float MinStonePlaneArea = 17.0f;
 
