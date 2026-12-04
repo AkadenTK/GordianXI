@@ -155,8 +155,8 @@ namespace Gordian.Engine.Ui
         /// The marks the item info window draws for <see cref="DescribedItem"/> (#657, <see cref="StockUiItemDescription.Marks"/>):
         /// Alt, Rare and Ex from its flags in every window; Tmp for an item list's temporary row; Aug where the window shows
         /// one of our own items or the checked player's (its extra data: item lists, Equipment, Equipment Sets, the
-        /// mannequins, the synthesis grid, both sides of a trade and the check window). The Treasure Pool, shops and the
-        /// Auction House describe an item by id only, so they show no Aug.
+        /// mannequins, the synthesis grid, both sides of a trade and the check window; another player's augmented item shows
+        /// no added Ex). The Treasure Pool, shops and the Auction House describe an item by id only, so they show no Aug.
         /// </summary>
         public StockUiItemMarks DescribedItemMarks
         {
@@ -165,18 +165,22 @@ namespace Gordian.Engine.Ui
                 ushort id = DescribedItem;
                 if (id == 0 || ItemLookup?.Invoke(id) is not { } record) return StockUiItemMarks.None;
                 bool temporary = IsItemList && SelectedItemRow is { IsTemporary: true };
-                return StockUiItemDescription.Marks(record, DescribedAugmentKind(), temporary);
+                var (augmentKind, own) = DescribedAugmentKind();
+                return StockUiItemDescription.Marks(record, augmentKind, temporary, own);
             }
         }
 
-        /// <summary>The augment kind of the item instance <see cref="DescribedItem"/> stands for, where the window knows it; 0 otherwise.</summary>
-        private byte DescribedAugmentKind()
+        /// <summary>
+        /// The augment kind of the item instance <see cref="DescribedItem"/> stands for, where the window knows it (0
+        /// otherwise), and whether that item is ours (not the checked player's or the trade partner's).
+        /// </summary>
+        private (byte AugmentKind, bool Own) DescribedAugmentKind()
         {
             if (IsCheck)
             {
-                return Check is { } check && StockUiCheck.TryGetSlot(SelectedButtonId, out var checkedSlot) ? check.Info.AugmentKindIn(checkedSlot) : (byte)0;
+                return (Check is { } check && StockUiCheck.TryGetSlot(SelectedButtonId, out var checkedSlot) ? check.Info.AugmentKindIn(checkedSlot) : (byte)0, false);
             }
-            if ((ItemOwner?.Inventory ?? Inventory) is not { } inventory) return 0;
+            if ((ItemOwner?.Inventory ?? Inventory) is not { } inventory) return (0, true);
             InventoryItem? item = null;
             if (IsItemList)
             {
@@ -197,7 +201,7 @@ namespace Gordian.Engine.Ui
                 }
                 else if (StockUiTrade.IsPartnerSlot(SelectedButtonId, out int i) && inventory.PartnerTradeItems.TryGetValue((byte)(i + 1), out var theirs))
                 {
-                    return StockUiItemDescription.AugmentKindOf(theirs.ExtData);
+                    return (StockUiItemDescription.AugmentKindOf(theirs.ExtData), false);
                 }
             }
             else if (IsEquipSetGrid)
@@ -219,7 +223,7 @@ namespace Gordian.Engine.Ui
                 }
             }
             // The item must still be the one described (a slot can change under a window between refreshes).
-            return item != null && item.ItemId == DescribedItem ? StockUiItemDescription.AugmentKindOf(item.ExtData) : (byte)0;
+            return (item != null && item.ItemId == DescribedItem ? StockUiItemDescription.AugmentKindOf(item.ExtData) : (byte)0, true);
         }
 
         private static InventoryItem? ItemAt(InventoryState inventory, ContainerId container, byte slot) =>

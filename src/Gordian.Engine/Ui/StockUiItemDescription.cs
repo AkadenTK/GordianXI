@@ -273,16 +273,22 @@ namespace Gordian.Engine.Ui
         /// checked against their item DAT flags): Alt for flag 0x0010, Rare for 0x8000, Ex for 0x4000, Tmp for an item in
         /// the Temporary Items bag (<paramref name="temporary"/>), and Aug for equipment whose extra data says it carries
         /// augments (<see cref="IsAugmentKind"/> on <paramref name="augmentKind"/>, the extra data's first byte). An
-        /// augmented item also shows Ex, whatever its flags (a Bronze Knife, flags 0x0824, augmented: Aug, Ex).
+        /// augmented item of our own (<paramref name="own"/>) also shows Ex, whatever its flags (a Bronze Knife, flags 0x0824,
+        /// augmented: Aug, Ex); another player's does not (checking a player who wears an augmented Giant's Earring shows Aug,
+        /// Rare, where the same earring in our own bag shows Aug, Rare, Ex).
         /// </summary>
-        public static StockUiItemMarks Marks(ItemRecord record, byte augmentKind = 0, bool temporary = false)
+        public static StockUiItemMarks Marks(ItemRecord record, byte augmentKind = 0, bool temporary = false, bool own = true)
         {
             ArgumentNullException.ThrowIfNull(record);
             var marks = StockUiItemMarks.None;
             if ((record.Flags & AltFlag) != 0) marks |= StockUiItemMarks.Alt;
             if ((record.Flags & StockUiItems.RareFlag) != 0) marks |= StockUiItemMarks.Rare;
             if ((record.Flags & StockUiItems.ExclusiveFlag) != 0) marks |= StockUiItemMarks.Exclusive;
-            if (StockUiItems.IsEquipment(record) && IsAugmentKind(augmentKind)) marks |= StockUiItemMarks.Augmented | StockUiItemMarks.Exclusive;
+            if (StockUiItems.IsEquipment(record) && IsAugmentKind(augmentKind))
+            {
+                marks |= StockUiItemMarks.Augmented;
+                if (own) marks |= StockUiItemMarks.Exclusive;
+            }
             if (temporary) marks |= StockUiItemMarks.Temporary;
             return marks;
         }

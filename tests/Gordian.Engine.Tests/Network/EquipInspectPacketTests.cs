@@ -84,7 +84,8 @@ namespace Gordian.Engine.Tests.Network
 
         /// <summary>
         /// #657: each mode-3 entry's extra data starts with the augment kind (LandSandBoat writes 02 03 and the augments for
-        /// an augmented piece); the check keeps it per slot and the check window marks the piece Aug and Ex.
+        /// an augmented piece); the check keeps it per slot and the check window marks the piece Aug, without the Ex an
+        /// augmented item of our own gets (retail checking a player who wears an augmented Giant's Earring: Aug, Rare).
         /// </summary>
         [Fact]
         public void Mode3_KeepsTheAugmentKind_AndTheCheckWindowMarksIt()
@@ -106,7 +107,7 @@ namespace Gordian.Engine.Tests.Network
             var controller = Controller();
             var menu = controller.OpenCheck(new StockUiCheckData("Cybin", info))!;
             menu.SelectedButtonId = StockUiCheck.ButtonOf(EquipSlotId.Main);
-            Assert.Equal(StockUiItemMarks.Augmented | StockUiItemMarks.Exclusive, menu.DescribedItemMarks);
+            Assert.Equal(StockUiItemMarks.Augmented, menu.DescribedItemMarks);
             menu.SelectedButtonId = StockUiCheck.ButtonOf(EquipSlotId.Head);
             Assert.Equal(StockUiItemMarks.None, menu.DescribedItemMarks);
         }

@@ -325,7 +325,10 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Null(window.PartnerSlots[2]);
         }
 
-        /// <summary>#657: both sides' items show their marks; Aug comes from our item's extra data or the partner's.</summary>
+        /// <summary>
+        /// #657: both sides' items show their marks; Aug comes from our item's extra data or the partner's, and only ours
+        /// adds Ex (as the check window shows another player's augmented item).
+        /// </summary>
         [Fact]
         public void DescribedItemMarks_ReadBothSidesAugments()
         {
@@ -344,7 +347,7 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(StockUiItemMarks.Exclusive, window.DescribedItemMarks);
             window.SelectedButtonId = StockUiTrade.PartnerSlotBase + 2;
             Assert.Equal(BronzeCap, window.DescribedItem);
-            Assert.Equal(StockUiItemMarks.Augmented | StockUiItemMarks.Exclusive, window.DescribedItemMarks);
+            Assert.Equal(StockUiItemMarks.Augmented, window.DescribedItemMarks);
             window.SelectedButtonId = StockUiTrade.PartnerSlotBase + 3;
             Assert.Equal(StockUiItemMarks.None, window.DescribedItemMarks);
         }

@@ -136,7 +136,12 @@ namespace Gordian.App.Graphics
                 menu.DescribedUseFooter(DateTime.UtcNow), page != null ? menu.DescribedItemMarks : StockUiItemMarks.None);
         }
 
-        /// <summary>The item's marks over the window's top right, each at its <see cref="StockUiItemDescription.MarkX"/>.</summary>
+        /// <summary>
+        /// The item's marks over the window's top right, each at its <see cref="StockUiItemDescription.MarkX"/>, added onto the
+        /// window rather than blended over it. The DAT gives the parts the plain alpha blend of any button, but retail's orbs
+        /// are the texture plus the window behind them: on the 2026-12-03 captures that predicts retail's pixels to 9-16
+        /// levels on average where the alpha blend is 46-56 levels too dark, and the "Tmp" letters (alpha 0) show the window.
+        /// </summary>
         private static void DrawMarks(StockUiRenderer renderer, UiResourceLibrary library, StockUiItemMarks marks, StockUiPlacement at)
         {
             if (marks == StockUiItemMarks.None || !library.TryGetGroup(MarkGroup, out var group)) return;
@@ -145,7 +150,7 @@ namespace Gordian.App.Graphics
             {
                 if ((marks & mark) == 0 || image >= group.Images.Count) continue;
                 float x = StockUiItemDescription.MarkX(marks, mark);
-                renderer.DrawImage(group.Images[image], at.X + x * s, at.Y + StockUiItemDescription.MarkY * s, s);
+                renderer.DrawImage(group.Images[image], at.X + x * s, at.Y + StockUiItemDescription.MarkY * s, s, blend: UiBlendMode.Add);
             }
         }
 

@@ -61,6 +61,14 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
+        public void AnotherPlayersAugmentedItem_ShowsAugWithoutTheAddedEx()
+        {
+            // Retail checking a player who wears an augmented Giant's Earring (0x8804): Aug, Rare.
+            Assert.Equal(Aug | Rare, StockUiItemDescription.Marks(Armor(0x8804), 2, own: false));
+            Assert.Equal(Aug | Rare | Ex, StockUiItemDescription.Marks(Armor(0xC804), 2, own: false)); // a flag-Ex item keeps it
+        }
+
+        [Fact]
         public void AugmentKind_MarksOnlyEquipment()
         {
             Assert.Equal(None, StockUiItemDescription.Marks(General(0x0000), augmentKind: 2));
