@@ -115,9 +115,14 @@ namespace Gordian.Core.Animation
         private View? _oneTarget;
         private View? _severalTargets;
 
+        /// <summary>
+        /// The view an action plays, made once per bank: the render thread and the network thread (the level-change sounds,
+        /// <c>GameAudioService</c>) both ask, and a second view would hold second copies of the cached routines, which the
+        /// sound and effect trackers match by reference.
+        /// </summary>
         private View ViewFor(bool severalTargets) => severalTargets
-            ? _severalTargets ??= new View { Raw = SeveralTargets(_raw) }
-            : _oneTarget ??= new View { Raw = _raw };
+            ? System.Threading.LazyInitializer.EnsureInitialized(ref _severalTargets, () => new View { Raw = SeveralTargets(_raw) })
+            : System.Threading.LazyInitializer.EnsureInitialized(ref _oneTarget, () => new View { Raw = _raw });
 
         /// <summary>
         /// The routines as an action on several targets plays them: the bank's own op 0x3C links to the actor's routines run
@@ -156,14 +161,16 @@ namespace Gordian.Core.Animation
         {
             ArgumentNullException.ThrowIfNull(model);
             var view = ViewFor(severalTargets);
-            bool cache = name == ActionAsset.MainRoutine;
-            if (cache && view.OnModel.TryGetValue(model, out var cached)) return cached[0];
+            // GetValue hands every thread the one stored routine: the trackers match the playing routine by reference.
+            return name == ActionAsset.MainRoutine ? view.OnModel.GetValue(model, m => [Build(view, m, name)])[0] : Build(view, model, name);
+        }
+
+        private MotionRoutine? Build(View view, EntityModel model, string name)
+        {
             var lookup = new LayeredRoutines(view.Raw, model.RawMotionRoutines);
             int joints = model.Skeleton?.Joints.Count ?? int.MaxValue;
-            var built = MotionRoutineDecoder.Build(lookup, name,
+            return MotionRoutineDecoder.Build(lookup, name,
                 clip => _clips.TryGetValue(clip, out var own) ? FitsSkeleton(own, joints) : model.Animations.ContainsKey(clip), model.RangedType);
-            if (cache) view.OnModel.AddOrUpdate(model, [built]);
-            return built;
         }
 
         /// <summary>
@@ -189,10 +196,8 @@ namespace Gordian.Core.Animation
         {
             ArgumentNullException.ThrowIfNull(model);
             var view = ViewFor(severalTargets);
-            if (name == ActionAsset.MainRoutine && view.Sounds.TryGetValue(model, out var cached)) return cached;
-            var cues = RoutineSoundCollector.Collect(new LayeredRoutines(view.Raw, model.RawMotionRoutines), name);
-            if (name == ActionAsset.MainRoutine) view.Sounds.AddOrUpdate(model, cues);
-            return cues;
+            IReadOnlyList<RoutineSoundCue> Collect(EntityModel m) => RoutineSoundCollector.Collect(new LayeredRoutines(view.Raw, m.RawMotionRoutines), name);
+            return name == ActionAsset.MainRoutine ? view.Sounds.GetValue(model, Collect) : Collect(model);
         }
 
         /// <summary>
@@ -206,11 +211,9 @@ namespace Gordian.Core.Animation
         {
             ArgumentNullException.ThrowIfNull(model);
             var view = ViewFor(severalTargets);
-            if (name == ActionAsset.MainRoutine && view.Effects.TryGetValue(model, out var cached)) return cached;
-            IReadOnlyList<RoutineEffectCue> cues = RoutineEffectCollector.Collect(new LayeredRoutines(view.Raw, model.RawMotionRoutines), name)
+            IReadOnlyList<RoutineEffectCue> Collect(EntityModel m) => RoutineEffectCollector.Collect(new LayeredRoutines(view.Raw, m.RawMotionRoutines), name)
                 .Where(cue => !(cue.IsModelRoutine && _raw.ContainsKey(cue.Routine))).ToArray();
-            if (name == ActionAsset.MainRoutine) view.Effects.AddOrUpdate(model, cues);
-            return cues;
+            return name == ActionAsset.MainRoutine ? view.Effects.GetValue(model, Collect) : Collect(model);
         }
 
         /// <summary>

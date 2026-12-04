@@ -116,6 +116,31 @@ namespace Gordian.Core.Tests.Animation
             Assert.Same(several, bank.BuildOnModel(model, ActionAsset.MainRoutine, severalTargets: true));
         }
 
+        /// <summary>
+        /// #772: the playing routine is matched by reference (the sound and effect trackers), so threads that build a bank's
+        /// <c>main</c> on a model for the first time at once all get the one cached routine, for each view.
+        /// </summary>
+        [Fact]
+        public void Presentation_FirstBuiltOnSeveralThreadsAtOnce_IsOneRoutine()
+        {
+            var main = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(200,
+                MotionRoutineBuilder.Link(0x3C, "shwh", 4), MotionRoutineBuilder.Link(0x03, "mdam", 0)), "main")!;
+            var bank = new EventMotionBank(2801, [], [main]);
+            var model = PresentationDatBuilder.Caster();
+            using var start = new System.Threading.Barrier(8);
+
+            var built = new MotionRoutine?[16];
+            System.Threading.Tasks.Parallel.For(0, 16, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 8 }, i =>
+            {
+                if (i < 8) start.SignalAndWait();
+                built[i] = bank.BuildOnModel(model, ActionAsset.MainRoutine, severalTargets: i % 2 == 1);
+            });
+
+            Assert.All(built.Where((_, i) => i % 2 == 0), r => Assert.Same(built[0], r));
+            Assert.All(built.Where((_, i) => i % 2 == 1), r => Assert.Same(built[1], r));
+            Assert.NotSame(built[0], built[1]);
+        }
+
         [Fact]
         public void Request_HasSeveralTargets_WhenItsResultsLandOnMoreThanOne()
         {

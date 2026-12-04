@@ -96,14 +96,14 @@ namespace Gordian.Core.Animation
         {
             ArgumentNullException.ThrowIfNull(model);
             var cache = severalTargets ? _soundsOnModelForSeveral : _soundsOnModel;
-            if (cache.TryGetValue(model, out var cached)) return cached;
-            var commands = Motion?.GetSoundsOnModel(model, MainRoutine, severalTargets) ?? Array.Empty<RoutineSoundCue>();
-            var wait = Motion?.ActorWaitOnModel(model, severalTargets);
-            var generators = wait == null ? GeneratorSounds : CollectGeneratorSounds(Effects, wait);
-            IReadOnlyList<RoutineSoundCue> all = generators.Count == 0 ? commands
-                : [.. System.Linq.Enumerable.OrderBy(System.Linq.Enumerable.Concat(commands, generators), c => c.Tick)];
-            cache.AddOrUpdate(model, all);
-            return all;
+            return cache.GetValue(model, m =>
+            {
+                var commands = Motion?.GetSoundsOnModel(m, MainRoutine, severalTargets) ?? Array.Empty<RoutineSoundCue>();
+                var wait = Motion?.ActorWaitOnModel(m, severalTargets);
+                var generators = wait == null ? GeneratorSounds : CollectGeneratorSounds(Effects, wait);
+                return generators.Count == 0 ? commands
+                    : [.. System.Linq.Enumerable.OrderBy(System.Linq.Enumerable.Concat(commands, generators), c => c.Tick)];
+            });
         }
 
         /// <summary>
