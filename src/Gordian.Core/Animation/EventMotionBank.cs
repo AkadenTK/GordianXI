@@ -196,7 +196,8 @@ namespace Gordian.Core.Animation
         {
             ArgumentNullException.ThrowIfNull(model);
             var view = ViewFor(severalTargets);
-            IReadOnlyList<RoutineSoundCue> Collect(EntityModel m) => RoutineSoundCollector.Collect(new LayeredRoutines(view.Raw, m.RawMotionRoutines), name);
+            IReadOnlyList<RoutineSoundCue> Collect(EntityModel m) =>
+                RoutineSoundCollector.Collect(new LayeredRoutines(view.Raw, m.RawMotionRoutines), name, rangeType: m.RangedType);
             return name == ActionAsset.MainRoutine ? view.Sounds.GetValue(model, Collect) : Collect(model);
         }
 
@@ -211,7 +212,7 @@ namespace Gordian.Core.Animation
         {
             ArgumentNullException.ThrowIfNull(model);
             var view = ViewFor(severalTargets);
-            IReadOnlyList<RoutineEffectCue> Collect(EntityModel m) => RoutineEffectCollector.Collect(new LayeredRoutines(view.Raw, m.RawMotionRoutines), name)
+            IReadOnlyList<RoutineEffectCue> Collect(EntityModel m) => RoutineEffectCollector.Collect(new LayeredRoutines(view.Raw, m.RawMotionRoutines), name, rangeType: m.RangedType)
                 .Where(cue => !(cue.IsModelRoutine && _raw.ContainsKey(cue.Routine))).ToArray();
             return name == ActionAsset.MainRoutine ? view.Effects.GetValue(model, Collect) : Collect(model);
         }

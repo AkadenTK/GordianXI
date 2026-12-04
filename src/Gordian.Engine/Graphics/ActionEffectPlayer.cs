@@ -78,12 +78,6 @@ namespace Gordian.Engine.Graphics
         /// <summary>The routines the player runs.</summary>
         public EventSceneResource Routines { get; }
 
-        /// <summary>
-        /// Routines at least this long (60 Hz frames) run until something stops them: the chant circles (1800). They are
-        /// stopped when the action that started them ends (<see cref="ActionEffectEventKind.ActionEnded"/>).
-        /// </summary>
-        public const int SustainedRoutineFrames = 600;
-
         /// <summary>Starts routine <paramref name="routine"/> of the file (again, if it runs); false when the file has none.</summary>
         public bool Start(string routine)
         {
@@ -92,12 +86,13 @@ namespace Gordian.Engine.Graphics
         }
 
         /// <summary>
-        /// Stops routine <paramref name="routine"/> if it runs on until stopped (<see cref="SustainedRoutineFrames"/>); its
+        /// Stops routine <paramref name="routine"/> if it runs on until stopped (<see cref="SceneRoutine.IsSustained"/>: the
+        /// chant circles, stopped when the action that started them ends, <see cref="ActionEffectEventKind.ActionEnded"/>); its
         /// particles live out their life. Returns whether it was one.
         /// </summary>
         public bool StopIfSustained(string routine)
         {
-            if (!Routines.TryGetRoutine(routine, out var found) || found.TotalFrames < SustainedRoutineFrames) return false;
+            if (!Routines.TryGetRoutine(routine, out var found) || !found.IsSustained) return false;
             Player.StopRoutineAndGenerators(routine);
             return true;
         }
@@ -477,7 +472,7 @@ namespace Gordian.Engine.Graphics
         /// (<see cref="EventMotionBank.GetEffectsOnModel"/>), else the model's own routine of that name; none for an event
         /// gesture from a motion bank.
         /// </summary>
-        internal static IReadOnlyList<RoutineEffectCue> CuesOf(EntityModel model, MotionRoutine routine, ActionRequest? request)
+        public static IReadOnlyList<RoutineEffectCue> CuesOf(EntityModel model, MotionRoutine routine, ActionRequest? request)
         {
             if (request?.Asset?.Motion is { } bank && ReferenceEquals(bank.BuildOnModel(model, ActionAsset.MainRoutine, request.HasSeveralTargets), routine))
             {

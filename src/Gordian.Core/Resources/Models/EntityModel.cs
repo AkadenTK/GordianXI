@@ -92,8 +92,8 @@ namespace Gordian.Core.Resources.Models
 
         /// <summary>
         /// <paramref name="motionSet"/> for a character with a ranged weapon of RangeType <paramref name="rangedType"/> (#158,
-        /// #573): the same clips, routines and caches, with the routines flattened for that type (its <c>calg</c> / <c>shlg</c>
-        /// reach <c>lc&lt;NN&gt;</c> / <c>ls&lt;NN&gt;</c>).
+        /// #573): the same clips and routines, flattened for that type (its <c>calg</c> / <c>shlg</c>, and a song's or geomancy
+        /// spell's chant and release, reach <c>lc&lt;NN&gt;</c> / <c>ls&lt;NN&gt;</c>), with its own sound and effect caches.
         /// </summary>
         internal static EntityModel WithRangedType(EntityModel motionSet, int rangedType)
         {
@@ -101,6 +101,11 @@ namespace Gordian.Core.Resources.Models
             variant.ShareMotionsFrom(motionSet);
             variant.RangedType = rangedType;
             variant.MotionRoutines = MotionRoutineDecoder.BuildAll(variant.RawMotionRoutines, clip => variant.Animations.ContainsKey(clip), rangedType);
+            // Its own caches: the sounds and effects of lc / ls routines depend on the RangeType (#804).
+            variant._routineSounds = new(StringComparer.Ordinal);
+            variant._offHandSounds = new(StringComparer.Ordinal);
+            variant._routineEffects = new(StringComparer.Ordinal);
+            variant._offHandEffects = new(StringComparer.Ordinal);
             return variant;
         }
 
@@ -180,8 +185,8 @@ namespace Gordian.Core.Resources.Models
         /// weapon's <c>efhl</c>, as for <see cref="GetRoutineSounds"/>.
         /// </summary>
         public IReadOnlyList<RoutineEffectCue> GetRoutineEffects(string name, bool offHand = false) => offHand
-            ? _offHandEffects.GetOrAdd(name, n => RoutineEffectCollector.Collect(RawMotionRoutines, n, offHand: true))
-            : _routineEffects.GetOrAdd(name, n => RoutineEffectCollector.Collect(RawMotionRoutines, n));
+            ? _offHandEffects.GetOrAdd(name, static (n, m) => RoutineEffectCollector.Collect(m.RawMotionRoutines, n, offHand: true, m.RangedType), this)
+            : _routineEffects.GetOrAdd(name, static (n, m) => RoutineEffectCollector.Collect(m.RawMotionRoutines, n, rangeType: m.RangedType), this);
 
         /// <summary>
         /// The routines routine <paramref name="name"/> runs on the other actor (op 0x09, through the actor's own links), in
@@ -206,8 +211,8 @@ namespace Gordian.Core.Resources.Models
         /// (<see cref="RoutineSoundCollector.OffHandRoutine"/>).
         /// </summary>
         public IReadOnlyList<RoutineSoundCue> GetRoutineSounds(string name, bool offHand = false) => offHand
-            ? _offHandSounds.GetOrAdd(name, n => RoutineSoundCollector.Collect(RawMotionRoutines, n, offHand: true))
-            : _routineSounds.GetOrAdd(name, n => RoutineSoundCollector.Collect(RawMotionRoutines, n));
+            ? _offHandSounds.GetOrAdd(name, static (n, m) => RoutineSoundCollector.Collect(m.RawMotionRoutines, n, offHand: true, m.RangedType), this)
+            : _routineSounds.GetOrAdd(name, static (n, m) => RoutineSoundCollector.Collect(m.RawMotionRoutines, n, rangeType: m.RangedType), this);
 
         /// <summary>
         /// Whether the model has no body: at most one mesh group with at most one triangle. Many fixed NPC models are only

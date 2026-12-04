@@ -127,7 +127,8 @@ namespace Gordian.Core.Resources.Models
         int PoseIndex,
         int ReactionTicks,
         int WeaponSlot = -1,
-        bool HideWeapon = false);
+        bool HideWeapon = false,
+        int RangedKind = 0);
 
     /// <summary>
     /// The weapon show / hide routines of the shared <c>ROM/0/0.DAT</c> that the actors' own routines link (op 0x03), each a
@@ -237,14 +238,17 @@ namespace Gordian.Core.Resources.Models
     /// <param name="Name">The sound pointer's or linked routine's name (empty for 0x50).</param>
     /// <param name="SoundId">The <c>.spw</c> id the sound pointer resolves to in the routine's DAT, or 0.</param>
     /// <param name="ChoiceGroup">The random choice it belongs to, or -1.</param>
-    public readonly record struct RoutineSoundCommand(byte Op, int StartTick, string Name, int SoundId, int ChoiceGroup);
+    /// <param name="RangedKind">For op 0x76 / 0x77, which routines it runs (<see cref="Gordian.Core.Resources.Graphics.MotionRoutineDecoder.RangedRoutineName"/>).</param>
+    public readonly record struct RoutineSoundCommand(byte Op, int StartTick, string Name, int SoundId, int ChoiceGroup, int RangedKind = 0);
 
     /// <summary>
     /// A sound a motion routine plays (#41), flattened through the actor's own links: at <see cref="Tick"/>, one of
     /// <see cref="Choices"/> (a 0 choice is silence), or, for <see cref="TargetRoutine"/>, the named routine of the
     /// action's other actor (op 0x09, e.g. <c>damg</c> runs the attacker's <c>chit</c>, its weapon's hit sound).
+    /// <see cref="Held"/>: the sound lasts until the action that started it ends (#804: a chant's 25-second sound, which the
+    /// release's stop routine kills).
     /// </summary>
-    public sealed record RoutineSoundCue(int Tick, IReadOnlyList<int> Choices, byte Op, string TargetRoutine = "")
+    public sealed record RoutineSoundCue(int Tick, IReadOnlyList<int> Choices, byte Op, string TargetRoutine = "", bool Held = false)
     {
         /// <summary>Whether this cue runs a routine on the other actor rather than playing a sound.</summary>
         public bool IsTargetLink => TargetRoutine.Length > 0;

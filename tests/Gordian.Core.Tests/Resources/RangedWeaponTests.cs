@@ -26,6 +26,8 @@ namespace Gordian.Core.Tests.Resources
         private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private const float Tick = 1f / 60f;
 
+        private static RawMotionRoutine R(string name, byte[] payload) => MotionRoutineDecoder.Decode(payload, name)!;
+
         private static byte[] Op(byte op, int dwords, int delay = 0, string reference = "")
         {
             var command = new byte[dwords * 4];
@@ -47,7 +49,6 @@ namespace Gordian.Core.Tests.Resources
         /// <summary>The Hume male race base's ranged routines, shaped as in <c>ROM/27/82</c>.</summary>
         private static Dictionary<string, RawMotionRoutine> RangedRoutines()
         {
-            RawMotionRoutine R(string name, byte[] payload) => MotionRoutineDecoder.Decode(payload, name)!;
             return new Dictionary<string, RawMotionRoutine>
             {
                 ["init"] = R("init", MotionRoutineBuilder.Routine(0, MotionRoutineBuilder.Link(0x03, "hwpc", 0))),
@@ -95,8 +96,112 @@ namespace Gordian.Core.Tests.Resources
         {
             var built = MotionRoutineDecoder.BuildAll(RangedRoutines(), _ => true);
             Assert.False(built.ContainsKey("calg"));
-            Assert.Equal(string.Empty, MotionRoutineDecoder.RangedRoutineName(false, -1));
-            Assert.Equal("ls11", MotionRoutineDecoder.RangedRoutineName(true, 11));
+            Assert.Equal(string.Empty, MotionRoutineDecoder.RangedRoutineName(false, 0, -1));
+            Assert.Equal("ls11", MotionRoutineDecoder.RangedRoutineName(true, 0, 11));
+        }
+
+        /// <summary>Op 0x76 / 0x77 with its kind at +0x08 (0 a ranged attack, 1 a song, 2 a geomancy spell).</summary>
+        private static byte[] RangedOp(byte op, int kind, int delay = 0)
+        {
+            var command = Op(op, 3, delay);
+            BinaryPrimitives.WriteUInt32LittleEndian(command.AsSpan(8), (uint)kind);
+            return command;
+        }
+
+        /// <summary>
+        /// #804: the kind picks the routines. A song sings <c>lc00</c> without an instrument and plays a wind or string one's
+        /// <c>lc01</c> / <c>lc02</c>; a geomancy spell plays <c>lc10</c> without a handbell, a handbell's <c>lc11</c> with one.
+        /// </summary>
+        [Theory]
+        [InlineData(0, -1, "")]
+        [InlineData(0, 6, "lc06")]
+        [InlineData(1, -1, "lc00")]
+        [InlineData(1, 1, "lc01")]
+        [InlineData(1, 2, "lc02")]
+        [InlineData(1, 6, "lc00")]
+        [InlineData(2, -1, "lc10")]
+        [InlineData(2, 11, "lc11")]
+        [InlineData(2, 2, "lc10")]
+        [InlineData(3, 6, "")]
+        public void RangedOps_KindAndRangeType_PickTheRoutine(int kind, int rangeType, string expected) =>
+            Assert.Equal(expected, MotionRoutineDecoder.RangedRoutineName(false, kind, rangeType));
+
+        /// <summary>
+        /// #804: the song chant <c>caso</c> (0x76 kind 1, then the notes <c>ner5</c>) and geomancy's <c>cage</c> (kind 2) play
+        /// their routines without a ranged weapon, as retail's race base reads.
+        /// </summary>
+        [Fact]
+        public void SongAndGeomancyChants_PlayWithoutARangedWeapon()
+        {
+            var routines = new Dictionary<string, RawMotionRoutine>
+            {
+                ["caso"] = R("caso", MotionRoutineBuilder.Routine(0, RangedOp(0x76, 1), MotionRoutineBuilder.Link(0x03, "ner5", 0))),
+                ["cage"] = R("cage", MotionRoutineBuilder.Routine(0, RangedOp(0x76, 2))),
+                ["shso"] = R("shso", MotionRoutineBuilder.Routine(1, MotionRoutineBuilder.Link(0x03, "eis6", 0), RangedOp(0x77, 1, delay: 1),
+                    MotionRoutineBuilder.Link(0x3B, "waso", 0))),
+                ["lc00"] = R("lc00", MotionRoutineBuilder.Routine(114, MotionRoutineBuilder.PlayClip("sk1?", 114, 114, 0, 0, 8))),
+                ["ls00"] = R("ls00", MotionRoutineBuilder.Routine(104, MotionRoutineBuilder.PlayClip("sk2?", 104, 104, 0, 0, 1))),
+                ["lc10"] = R("lc10", MotionRoutineBuilder.Routine(800, MotionRoutineBuilder.Link(0x03, "negh", 0),
+                    MotionRoutineBuilder.PlayClip("gh1?", 68, 68, 0, 20, 15))),
+            };
+            var built = MotionRoutineDecoder.BuildAll(routines, _ => true);
+            Assert.True(built["caso"].IsSustained);
+            Assert.Equal(["sk1"], built["caso"].Segments.Select(s => s.ClipName));
+            Assert.Equal(["gh1"], built["cage"].Segments.Select(s => s.ClipName));
+            Assert.Equal(["sk2"], built["shso"].Segments.Select(s => s.ClipName));
+
+            // The effects walk follows the same ops: the chant's notes, geomancy's circle.
+            Assert.Contains(RoutineEffectCollector.Collect(routines, "caso"), c => c.Routine == "ner5");
+            Assert.Contains(RoutineEffectCollector.Collect(routines, "cage"), c => c.Routine == "negh");
+            Assert.DoesNotContain(RoutineEffectCollector.Collect(routines, "cage", rangeType: 11), c => c.Routine == "negh");
+        }
+
+        /// <summary>
+        /// The sound walk follows ops 0x76 / 0x77 into the routine their kind and the RangeType pick (#804): a ranged attack's
+        /// bow draw (<c>lc06</c> runs the weapon's <c>lgin</c>), a song's <c>lc00</c>, geomancy's <c>lc10</c>.
+        /// </summary>
+        [Fact]
+        public void SoundWalk_FollowsTheRangedOps()
+        {
+            var sound = MotionRoutineBuilder.Command(0x0A, 4, 0, 0, "snd0");
+            var routines = new Dictionary<string, RawMotionRoutine>
+            {
+                ["calg"] = R("calg", MotionRoutineBuilder.Routine(0, RangedOp(0x76, 0, delay: 4))),
+                ["caso"] = R("caso", MotionRoutineBuilder.Routine(0, RangedOp(0x76, 1))),
+                ["cage"] = R("cage", MotionRoutineBuilder.Routine(0, RangedOp(0x76, 2))),
+                ["lc06"] = R("lc06", MotionRoutineBuilder.Routine(800, MotionRoutineBuilder.Link(0x57, "lgin", 14))),
+                ["lgin"] = RoutineSoundCollector.ResolveSoundIds(R("lgin", MotionRoutineBuilder.Routine(1, sound)), new Dictionary<string, int> { ["snd0"] = 6095 }),
+                ["lc00"] = RoutineSoundCollector.ResolveSoundIds(R("lc00", MotionRoutineBuilder.Routine(114, sound)), new Dictionary<string, int> { ["snd0"] = 21004 }),
+                ["lc10"] = RoutineSoundCollector.ResolveSoundIds(R("lc10", MotionRoutineBuilder.Routine(800, sound)), new Dictionary<string, int> { ["snd0"] = 5053 }),
+            };
+            Assert.Equal(new[] { (0, 6095) }, RoutineSoundCollector.Collect(routines, "calg", rangeType: 6).Select(c => (c.Tick, c.Choices[0])));
+            Assert.Empty(RoutineSoundCollector.Collect(routines, "calg"));
+            Assert.Equal(new[] { 21004 }, RoutineSoundCollector.Collect(routines, "caso").Select(c => c.Choices[0]));
+            Assert.Equal(new[] { 5053 }, RoutineSoundCollector.Collect(routines, "cage").Select(c => c.Choices[0]));
+        }
+
+        /// <summary>
+        /// A model variant per RangeType keeps its own sound and effect caches (#804): the base's song chant sings
+        /// (<c>lc00</c>), a flute player's plays <c>lc01</c>, whichever was asked first.
+        /// </summary>
+        [Fact]
+        public void RangedVariant_KeepsItsOwnSoundsAndEffects()
+        {
+            RawMotionRoutine Sounding(string name, string link, int id) => RoutineSoundCollector.ResolveSoundIds(
+                R(name, MotionRoutineBuilder.Routine(100, MotionRoutineBuilder.Command(0x0A, 4, 0, 0, "snd0"), MotionRoutineBuilder.Link(0x03, link, 0))),
+                new Dictionary<string, int> { ["snd0"] = id });
+            var singer = new EntityModel { Name = "singer" };
+            singer.RawMotionRoutines["caso"] = R("caso", MotionRoutineBuilder.Routine(0, RangedOp(0x76, 1)));
+            singer.RawMotionRoutines["lc00"] = Sounding("lc00", "ner5", 21004);
+            singer.RawMotionRoutines["lc01"] = Sounding("lc01", "sefl", 21001);
+            singer.RebuildMotionRoutines();
+
+            Assert.Equal(new[] { 21004 }, singer.GetRoutineSounds("caso").Select(c => c.Choices[0]));
+            Assert.Equal(new[] { "ner5" }, singer.GetRoutineEffects("caso").Select(c => c.Routine));
+            var flutist = EntityModel.WithRangedType(singer, 1);
+            Assert.Equal(new[] { 21001 }, flutist.GetRoutineSounds("caso").Select(c => c.Choices[0]));
+            Assert.Equal(new[] { "sefl" }, flutist.GetRoutineEffects("caso").Select(c => c.Routine));
+            Assert.Equal(new[] { 21004 }, singer.GetRoutineSounds("caso").Select(c => c.Choices[0]));
         }
 
         [Fact]

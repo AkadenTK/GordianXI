@@ -363,6 +363,15 @@ namespace Gordian.Core.Resources.Events
         /// <summary>The routine's length in 60 Hz frames (header +0x1C, else the sum of its delays).</summary>
         public int TotalFrames { get; init; }
 
+        /// <summary>
+        /// Routines at least this long (60 Hz frames) run until something stops them: the chant circles of <c>ROM/0/0</c>
+        /// (<c>ner2</c>, <c>ner1</c>... 1800 frames), which the release's stop routine (<c>stwh</c>...) ends.
+        /// </summary>
+        public const int SustainedFrames = 600;
+
+        /// <summary>Whether the routine runs until something stops it (<see cref="SustainedFrames"/>).</summary>
+        public bool IsSustained => TotalFrames >= SustainedFrames;
+
         public IReadOnlyList<SceneCommand> Commands { get; init; } = Array.Empty<SceneCommand>();
 
         public static SceneRoutine? Decode(ReadOnlySpan<byte> payload, string name)
@@ -591,6 +600,12 @@ namespace Gordian.Core.Resources.Events
             ArgumentNullException.ThrowIfNull(routine);
             _routines[routine.Name] = routine;
         }
+
+        /// <summary>Adds a sound pointer (tests: a file's 0x3D section <paramref name="name"/> naming sound <paramref name="soundId"/>).</summary>
+        internal void AddSound(string name, int soundId) => _sounds[name] = soundId;
+
+        /// <summary>Adds a sound generator (tests: generator <paramref name="name"/> whose linked data is a sound pointer).</summary>
+        internal void AddGeneratorSound(string name, SceneSoundGenerator generator) => _generatorSounds[name] = generator;
 
         public bool TryGetRoute(string name, out CameraRoute route) => _routes.TryGetValue(name, out route!);
 

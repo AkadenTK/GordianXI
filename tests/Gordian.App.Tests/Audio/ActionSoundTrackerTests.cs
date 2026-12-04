@@ -42,7 +42,7 @@ namespace Gordian.App.Tests.Audio
         {
             var into = new List<ActionSoundEvent>();
             tracker.Step(actor, id => others.Where(o => o.Id == id).Select(o => (ActorSoundState?)o).FirstOrDefault(), into);
-            tracker.Forget();
+            tracker.Forget(into);
             return into.Select(e => e.SoundId).ToList();
         }
 
@@ -302,6 +302,79 @@ namespace Gordian.App.Tests.Audio
 
             Assert.NotNull(cues);
             Assert.Equal(tick, Assert.Single(cues!, c => c.Choices.Contains(3037)).Tick);
+        }
+
+        /// <summary>#804: the shared ROM/0/0 routines a chant and a release link: the circle's held sound, the flash's.</summary>
+        private static readonly Dictionary<string, RoutineSoundCue[]> SharedSounds = new()
+        {
+            ["ner2"] = new[] { new RoutineSoundCue(0, new[] { 5032 }, 0x02, Held: true) },
+            ["eis4"] = new[] { new RoutineSoundCue(0, new[] { 5017 }, 0x02) },
+        };
+
+        private static ActionSoundTracker NewCastTracker() =>
+            new(_ => 0, (_, _, _) => System.Array.Empty<RoutineSoundCue>(),
+                sharedSounds: name => SharedSounds.TryGetValue(name, out var cues) ? cues : System.Array.Empty<RoutineSoundCue>());
+
+        private static readonly RoutineEffectCue[] ChantEffects = { new(0, "ner2") };
+        private static readonly RoutineEffectCue[] ReleaseEffects = { new(0, "stwh"), new(0, "eis4") };
+
+        private static List<ActionSoundEvent> StepEvents(ActionSoundTracker tracker, ActorSoundState actor)
+        {
+            var into = new List<ActionSoundEvent>();
+            tracker.Step(actor, _ => null, into);
+            tracker.Forget(into);
+            return into;
+        }
+
+        /// <summary>
+        /// #804: the white-magic chant plays its circle's sound, held by the caster; the release stops it as it starts and
+        /// plays its flash's, which is not held.
+        /// </summary>
+        [Fact]
+        public void Chant_HoldsItsCircleSound_UntilTheReleaseStarts()
+        {
+            var tracker = NewCastTracker();
+            StepEvents(tracker, Actor(1, Fighter));
+            Assert.Equal(new[] { new ActionSoundEvent(5032, new Vector3(1, 0, 0), 1) },
+                StepEvents(tracker, Actor(1, Fighter, "cawh", 1, 1) with { Effects = ChantEffects }));
+            Assert.Empty(StepEvents(tracker, Actor(1, Fighter, "cawh", 1, 120) with { Effects = ChantEffects }));
+
+            var release = Actor(1, Fighter, serial: 2, ticks: 1) with { Cues = System.Array.Empty<RoutineSoundCue>(), Effects = ReleaseEffects };
+            Assert.Equal(new[] { new ActionSoundEvent(0, new Vector3(1, 0, 0), 1, Stop: true), new ActionSoundEvent(5017, new Vector3(1, 0, 0)) },
+                StepEvents(tracker, release));
+            Assert.Empty(StepEvents(tracker, release with { ActionTicks = 60 }));
+        }
+
+        /// <summary>#804: a chant that ends without its release (interrupted) stops its sound.</summary>
+        [Fact]
+        public void Chant_EndingWithoutItsRelease_StopsItsSound()
+        {
+            var tracker = NewCastTracker();
+            StepEvents(tracker, Actor(1, Fighter));
+            StepEvents(tracker, Actor(1, Fighter, "cawh", 1, 1) with { Effects = ChantEffects });
+            Assert.Equal(new[] { new ActionSoundEvent(0, new Vector3(1, 0, 0), 1, Stop: true) }, StepEvents(tracker, Actor(1, Fighter, serial: 1)));
+            Assert.Empty(StepEvents(tracker, Actor(1, Fighter, serial: 1)));
+        }
+
+        /// <summary>#804: a caster no longer heard (out of range, not drawn) stops its chant's sound.</summary>
+        [Fact]
+        public void Chant_OfAnActorNoLongerHeard_StopsItsSound()
+        {
+            var tracker = NewCastTracker();
+            StepEvents(tracker, Actor(1, Fighter));
+            StepEvents(tracker, Actor(1, Fighter, "cawh", 1, 1) with { Effects = ChantEffects });
+            var into = new List<ActionSoundEvent>();
+            tracker.Forget(into);
+            Assert.Equal(new[] { new ActionSoundEvent(0, default, 1, Stop: true) }, into);
+        }
+
+        /// <summary>Without the shared routines (not read yet) a chant plays only its own sounds, as before.</summary>
+        [Fact]
+        public void Chant_WithoutSharedSounds_PlaysOnlyItsOwn()
+        {
+            var tracker = NewTracker();
+            Step(tracker, Actor(1, Monster));
+            Assert.Equal(new[] { 6062 }, Step(tracker, Actor(1, Monster, "ati0", 1, 2) with { Effects = ChantEffects }));
         }
     }
 }

@@ -34,9 +34,11 @@ namespace Gordian.Core.Resources.Graphics
     /// (<see cref="SharedControlLocks"/>). The swings and the cast chants carry none, so the player moves while attacking or
     /// casting. Named <c>IdleLockCasterControl</c> in xi-tools docs/reference/ps2_beta_2001.md and read as "the player
     /// cannot act" in docs/ability/mixer.md; the routines above were read from the retail DATs (2026-11-12, #511).</item>
-    /// <item>0x76 / 0x77 ranged start / finish (no parameters): the PC <c>calg</c> and <c>shlg</c> run the actor's
-    /// <c>lc&lt;NN&gt;</c> / <c>ls&lt;NN&gt;</c>, NN the ranged weapon's RangeType (xi-tools docs/fx/effect_system.md op list,
-    /// docs/ability/mixer.md "lc&lt;NN&gt; (RangedStart) then ls&lt;NN&gt; (RangedFinish)").</item>
+    /// <item>0x76 / 0x77 ranged start / finish: run the actor's <c>lc&lt;NN&gt;</c> / <c>ls&lt;NN&gt;</c> (xi-tools
+    /// docs/fx/effect_system.md op list, docs/ability/mixer.md "lc&lt;NN&gt; (RangedStart) then ls&lt;NN&gt; (RangedFinish)"),
+    /// NN from the u32 kind at +0x08 and the ranged slot's RangeType (<see cref="RangedRoutineName"/>): the ranged attack's
+    /// <c>calg</c> / <c>shlg</c> carry 0, the song's <c>caso</c> / <c>shso</c> 1, the geomancy spell's <c>cage</c> /
+    /// <c>shge</c> 2 (#804).</item>
     /// </list>
     /// Format referenced from xi-tools (docs/fx/effect_system.md op table, docs/ability/mixer.md link and lock rules) and
     /// xi-model-viewer (https://github.com/vekien/xi-model-viewer, ui/js/dat.js parseRoutine); the op 0x05 blend and loop
@@ -151,7 +153,8 @@ namespace Gordian.Core.Resources.Graphics
                         break;
 
                     case OpRangedStart or OpRangedFinish:
-                        commands.Add(new MotionRoutineCommand(op, start, duration, string.Empty, 0, 0, 1, 1.0f, -1, 0));
+                        commands.Add(new MotionRoutineCommand(op, start, duration, string.Empty, 0, 0, 1, 1.0f, -1, 0,
+                            RangedKind: ReadRangedKind(command)));
                         break;
 
                     case OpPoseFlash when command.Length >= 0x18:
@@ -206,7 +209,7 @@ namespace Gordian.Core.Resources.Graphics
         /// links into the same set (links to routines outside it, such as the shared <c>ROM/0/0</c> ones, are skipped). Clip
         /// references are kept only when <paramref name="clipExists"/> knows them. The weapon show / hide routines of
         /// <c>ROM/0/0</c> (<see cref="SharedWeaponRoutines"/>) are the exception: their changes are taken in. The ranged
-        /// start / finish ops run <c>lc</c> / <c>ls</c> + <paramref name="rangeType"/> (two digits), or nothing when it is negative.
+        /// start / finish ops run the <c>lc</c> / <c>ls</c> routine their kind and <paramref name="rangeType"/> pick (<see cref="RangedRoutineName"/>).
         /// </summary>
         public static Dictionary<string, MotionRoutine> BuildAll(IReadOnlyDictionary<string, RawMotionRoutine> routines, Func<string, bool> clipExists,
             int rangeType = -1)
@@ -258,9 +261,35 @@ namespace Gordian.Core.Resources.Graphics
             return Math.Max(child.TotalTicks + shift, sharedEnd);
         }
 
-        /// <summary>The routine a ranged start (0x76) or finish (0x77) runs for a RangeType: <c>lc06</c> / <c>ls06</c> for a bow.</summary>
-        public static string RangedRoutineName(bool finish, int rangeType) =>
-            rangeType is >= 0 and < 100 ? (finish ? "ls" : "lc") + rangeType.ToString("D2", System.Globalization.CultureInfo.InvariantCulture) : string.Empty;
+        /// <summary>Op 0x76 / 0x77's kind: the u32 at +0x08 (0 when the command is too short to carry it).</summary>
+        internal static int ReadRangedKind(ReadOnlySpan<byte> command) =>
+            command.Length >= 12 ? (int)BinaryPrimitives.ReadUInt32LittleEndian(command.Slice(8)) : 0;
+
+        /// <summary>
+        /// The routine a ranged start (0x76) or finish (0x77) of kind <paramref name="kind"/> runs for a ranged slot of
+        /// RangeType <paramref name="rangeType"/> (-1 for none), or empty:
+        /// <list type="bullet">
+        /// <item>kind 0, a ranged attack: <c>lc</c> / <c>ls</c> + the RangeType, <c>lc06</c> / <c>ls06</c> for a bow (#158);</item>
+        /// <item>kind 1, a song: a wind or string instrument's <c>lc01</c> / <c>lc02</c>, else the singing <c>lc00</c> / <c>ls00</c>;</item>
+        /// <item>kind 2, a geomancy spell: a handbell's <c>lc11</c>, else <c>lc10</c>, every weapon hidden.</item>
+        /// </list>
+        /// The kinds were read from the retail race bases (Hume male <c>ROM/27/82</c>, 2026-12-04): <c>calg</c> / <c>shlg</c>
+        /// carry 0, <c>caso</c> / <c>shso</c> 1, <c>cage</c> / <c>shge</c> 2. Retail (LSB, a Hume male geomancer with no
+        /// handbell casting Indi-Regen, 2026-12-04, #804) plays <c>lc10</c>'s chant sound and <c>ls10</c>'s release sound.
+        /// The song's defaults follow the same rule (PROVISIONAL: a song with an instrument was not compared).
+        /// <b>Beyond xi-tools</b>, which names the ops and the routines by RangeType but not the kind operand.
+        /// </summary>
+        public static string RangedRoutineName(bool finish, int kind, int rangeType)
+        {
+            int number = kind switch
+            {
+                0 => rangeType,
+                1 => rangeType is 1 or 2 ? rangeType : 0,
+                2 => rangeType is 10 or 11 ? rangeType : 10,
+                _ => -1,
+            };
+            return number is >= 0 and < 100 ? (finish ? "ls" : "lc") + number.ToString("D2", System.Globalization.CultureInfo.InvariantCulture) : string.Empty;
+        }
 
         /// <summary>
         /// Flattens one routine (see <see cref="BuildAll"/>); null when it has no clip, hit or reaction.
@@ -312,7 +341,7 @@ namespace Gordian.Core.Resources.Graphics
                             break;
 
                         case OpRangedStart or OpRangedFinish:
-                            string ranged = RangedRoutineName(command.Op == OpRangedFinish, rangeType);
+                            string ranged = RangedRoutineName(command.Op == OpRangedFinish, command.RangedKind, rangeType);
                             if (ranged.Length > 0 && depth < MaxLinkDepth && routines.TryGetValue(ranged, out var rangedChild))
                             {
                                 routineEnd = Math.Max(routineEnd, Flatten(rangedChild, at, depth + 1));

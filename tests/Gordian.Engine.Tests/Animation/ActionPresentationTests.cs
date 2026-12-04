@@ -226,7 +226,7 @@ namespace Gordian.Engine.Tests.Animation
         }
 
         /// <summary>
-        /// A presentation whose result shows after its last clip (Cure: the release ends near tick 121, <c>mdam</c> at 205)
+        /// A presentation whose result shows after its last clip (Cure: the release ends near tick 121, <c>mdam</c> at 265)
         /// gives the body back at the clip's end; the hit stays with the queue's timer instead of landing early.
         /// </summary>
         [Fact]
@@ -863,6 +863,22 @@ namespace Gordian.Engine.Tests.Animation
             Assert.Contains(new RoutineEffectCue(65, "eis9"), oneCues);
             Assert.Contains(new RoutineEffectCue(0, "stwh"), severalCues);
             Assert.Empty(ActionEffectTracker.CuesOf(caster, spell.Motion!.BuildOnModel(caster, ActionAsset.MainRoutine)!, several));
+        }
+
+        /// <summary>
+        /// #804: a song's release (Valor Minuet, spell animation 393) links the caster's <c>shso</c>, whose 0x77 kind 1 plays
+        /// the singing <c>ls00</c> (<c>sk2?</c>) and whose flash is <c>eis6</c>.
+        /// </summary>
+        [Fact]
+        public void Retail_SongRelease_PlaysTheSingingReleaseAndItsFlash()
+        {
+            if (Retail() is not { } rm || HumeMale(rm) is not { } model) return;
+            var library = new ActionMotionLibrary(rm.LoadDatBytesByFileId);
+
+            var song = library.Resolve(ActionCategory.MagicFinish, 393, CharacterRace.HumeMale)!;
+            var release = song.Motion!.BuildOnModel(model, ActionAsset.MainRoutine)!;
+            Assert.Equal(new[] { "sk2" }, release.Segments.Select(s => s.ClipName).ToArray());
+            Assert.Contains(song.Motion.GetEffectsOnModel(model, ActionAsset.MainRoutine), c => c.Routine == "eis6");
         }
 
         /// <summary>
