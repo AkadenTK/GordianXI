@@ -113,8 +113,13 @@ namespace Gordian.Engine.Ui
             || IsSynthesisGrid || IsSynthesisOptions || IsTradeWindow || IsMannequinWindow;
 
         /// <summary>The item worn in the slot a grid button shows (0 when empty or not the Equipment grid).</summary>
-        public ushort EquippedItemIn(int buttonId) =>
-            IsEquipment && StockUiCheck.TryGetSlot(buttonId, out var slot) ? StockUiItems.EquippedItem(Inventory, slot)?.ItemId ?? 0 : (ushort)0;
+        public ushort EquippedItemIn(int buttonId) => IsEquipment ? WornPiece(buttonId).ItemId : (ushort)0;
+
+        /// <summary>The item worn in the slot a grid button shows, and where it is (none when empty).</summary>
+        private DescribedInstance WornPiece(int buttonId) =>
+            StockUiCheck.TryGetSlot(buttonId, out var slot) && StockUiItems.EquippedItem(Inventory, slot) is { } worn
+                ? new(worn.ItemId, DescribedOrigin.Own, worn.Container, worn.Slot)
+                : default;
 
         /// <summary>
         /// The item whose description the window shows in the item info window (#418: one source for every window that has
@@ -155,9 +160,10 @@ namespace Gordian.Engine.Ui
             }
             if (IsSynthesisGrid)
             {
+                // A slot's material, or (History, on OK / Cancel) the recipe's result.
                 return button is >= 1 and <= StockUiSynthesis.SlotCount && SynthesisSlots[button - 1] is { } s
                     ? new(s.ItemId, DescribedOrigin.Own, ContainerId.Inventory, s.InventorySlot)
-                    : new(SynthesisGridItem);
+                    : IsSynthesisHistory && SynthesisRecipe is { } recipe ? new(recipe.ResultItemId) : default;
             }
             if (IsTradeWindow)
             {
@@ -170,24 +176,9 @@ namespace Gordian.Engine.Ui
                     ? new(theirs.ItemId, DescribedOrigin.Partner, Slot: (byte)(i + 1))
                     : default;
             }
-            if (IsEquipSetGrid)
-            {
-                return StockUiCheck.TryGetSlot(button, out var setSlot) && EquipSet is { } set && set[setSlot].HasItem
-                    ? new(EquipSetItemIn(button), DescribedOrigin.Own, set[setSlot].Container, set[setSlot].Index)
-                    : default;
-            }
-            if (IsEquipment)
-            {
-                if (!StockUiCheck.TryGetSlot(button, out var slot) || StockUiItems.EquippedItem(Inventory, slot) is not { } worn) return default;
-                return new(worn.ItemId, DescribedOrigin.Own, worn.Container, worn.Slot);
-            }
-            if (IsMannequinWindow)
-            {
-                return Mannequin is { } mannequin && ItemOwner != null && StockUiCheck.TryGetSlot(button, out var dressed)
-                    && ItemOwner.MannequinStorageItem(mannequin, dressed) is { } item
-                    ? new(item.ItemId, DescribedOrigin.Own, item.Container, item.Slot)
-                    : default;
-            }
+            if (IsEquipSetGrid) return EquipSetPiece(button);
+            if (IsEquipment) return WornPiece(button);
+            if (IsMannequinWindow) return MannequinPiece(button);
             if (IsCheck) return new(SelectedCheckItem, DescribedOrigin.Checked);
             return new(IsTreasureList ? SelectedTreasureRow?.ItemId ?? 0
                 : IsShopList ? SelectedShopRow?.ItemId ?? 0
@@ -232,6 +223,9 @@ namespace Gordian.Engine.Ui
             }
         }
 
+        /// <summary>The trade partner's augment kind last read (<see cref="AugmentKindOf"/>), for the offer and trade slot it was read for.</summary>
+        private (StockUiTradeSlot?[]? Offer, byte Slot, byte Kind) _partnerAugment;
+
         /// <summary>The described item's augment kind (its extra data's first byte), 0 where the window does not know it.</summary>
         private byte AugmentKindOf(DescribedInstance described)
         {
@@ -241,9 +235,15 @@ namespace Gordian.Engine.Ui
                 case DescribedOrigin.Checked:
                     return Check is { } check && StockUiCheck.TryGetSlot(SelectedButtonId, out var slot) ? check.Info.AugmentKindIn(slot) : (byte)0;
                 case DescribedOrigin.Partner:
-                    // A copy taken under the inventory's lock: the network thread changes the offer as S2C 0x023 arrives.
-                    return inventory != null && inventory.SnapshotTrade().Partner.TryGetValue(described.Slot, out var theirs) && theirs.ItemId == described.ItemId
-                        ? StockUiItemDescription.AugmentKindOf(theirs.ExtData) : (byte)0;
+                    // Read once per offer and slot: PartnerSlots is a new array on every trade refresh. The read is a copy
+                    // taken under the inventory's lock, since the network thread changes the offer as S2C 0x023 arrives.
+                    if (!ReferenceEquals(_partnerAugment.Offer, PartnerSlots) || _partnerAugment.Slot != described.Slot)
+                    {
+                        byte kind = inventory != null && inventory.SnapshotTrade().Partner.TryGetValue(described.Slot, out var theirs) && theirs.ItemId == described.ItemId
+                            ? StockUiItemDescription.AugmentKindOf(theirs.ExtData) : (byte)0;
+                        _partnerAugment = (PartnerSlots, described.Slot, kind);
+                    }
+                    return _partnerAugment.Kind;
                 case DescribedOrigin.Own:
                     // The item must still be the one described (a slot can change under a window between refreshes).
                     return inventory != null && ItemAt(inventory, described.Container, described.Slot) is { } item && item.ItemId == described.ItemId

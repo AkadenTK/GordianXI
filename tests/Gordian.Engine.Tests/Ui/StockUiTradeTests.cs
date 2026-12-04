@@ -350,6 +350,10 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(StockUiItemMarks.Augmented, window.DescribedItemMarks);
             window.SelectedButtonId = StockUiTrade.PartnerSlotBase + 3;
             Assert.Equal(StockUiItemMarks.None, window.DescribedItemMarks);
+            // The partner puts a plain cap in the augmented one's place: the marks follow the new offer.
+            h.Inventory.SetPartnerTradeItem(3, BronzeCap, 1, ReadOnlySpan<byte>.Empty, 9);
+            window.SelectedButtonId = StockUiTrade.PartnerSlotBase + 2;
+            Assert.Equal(StockUiItemMarks.None, window.DescribedItemMarks);
         }
 
         [Fact]

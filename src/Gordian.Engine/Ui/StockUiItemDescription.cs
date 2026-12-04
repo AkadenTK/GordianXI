@@ -32,7 +32,7 @@ namespace Gordian.Engine.Ui
         /// <summary>"Rare": one to a character (item flag 0x8000).</summary>
         Rare = 4,
 
-        /// <summary>"Ex": cannot be traded (item flag 0x4000, and every augmented item).</summary>
+        /// <summary>"Ex": cannot be traded (item flag 0x4000, and our own augmented items).</summary>
         Exclusive = 8,
 
         /// <summary>"Tmp": a temporary item (the Temporary Items bag).</summary>

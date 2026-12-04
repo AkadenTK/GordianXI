@@ -27,7 +27,7 @@ namespace Gordian.Core.World
     public sealed record EquipInspectInfo(
         uint ServerId,
         ushort TargetIndex,
-        IReadOnlyDictionary<EquipSlotId, ushort> Equipment,
+        IReadOnlyDictionary<EquipSlotId, EquipInspectItem> Equipment,
         byte MainJob,
         byte MainJobLevel,
         byte SubJob,
@@ -61,13 +61,10 @@ namespace Gordian.Core.World
         };
 
         /// <summary>The item in a slot, or 0 when the slot is empty.</summary>
-        public ushort ItemIn(EquipSlotId slot) => Equipment.TryGetValue(slot, out ushort id) ? id : (ushort)0;
-
-        /// <summary>The augment kind of the items that have one (<see cref="EquipInspectItem.AugmentKind"/>, not 0), by slot.</summary>
-        public IReadOnlyDictionary<EquipSlotId, byte> AugmentKinds { get; init; } = new Dictionary<EquipSlotId, byte>();
+        public ushort ItemIn(EquipSlotId slot) => Equipment.TryGetValue(slot, out var item) ? item.ItemId : (ushort)0;
 
         /// <summary>The augment kind of the item in a slot (<see cref="EquipInspectItem.AugmentKind"/>), 0 for none.</summary>
-        public byte AugmentKindIn(EquipSlotId slot) => AugmentKinds.TryGetValue(slot, out byte kind) ? kind : (byte)0;
+        public byte AugmentKindIn(EquipSlotId slot) => Equipment.TryGetValue(slot, out var item) ? item.AugmentKind : (byte)0;
 
         /// <summary>
         /// The linkshell colour's 4-bit channels widened as the entity updates carry them ((c &lt;&lt; 4) + 15, LandSandBoat
@@ -126,21 +123,9 @@ namespace Gordian.Core.World
             EquipInspectInfo info;
             lock (_sync)
             {
-                var equipment = new Dictionary<EquipSlotId, ushort>();
-                var augments = new Dictionary<EquipSlotId, byte>();
-                if (serverId == _pendingId)
-                {
-                    foreach (var (slot, item) in _pending)
-                    {
-                        equipment[slot] = item.ItemId;
-                        if (item.AugmentKind != 0) augments[slot] = item.AugmentKind;
-                    }
-                }
+                var equipment = serverId == _pendingId ? new Dictionary<EquipSlotId, EquipInspectItem>(_pending) : new Dictionary<EquipSlotId, EquipInspectItem>();
                 info = new EquipInspectInfo(serverId, targetIndex, equipment, mainJob, mainLevel, subJob, subLevel, masteryJob, masteryLevel,
-                    masteryFlags, linkshellItemId, linkshellName ?? string.Empty, linkshellColor, message)
-                {
-                    AugmentKinds = augments,
-                };
+                    masteryFlags, linkshellItemId, linkshellName ?? string.Empty, linkshellColor, message);
                 _last = info;
                 _pending.Clear();
                 _pendingId = 0;

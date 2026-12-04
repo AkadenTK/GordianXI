@@ -18,8 +18,14 @@ namespace Gordian.Engine.Ui
         public bool IsMannequinWindow => Mannequin != null;
 
         /// <summary>The item a mannequin wears in the slot a grid button shows (0 when empty).</summary>
-        public ushort MannequinItemIn(int buttonId) =>
-            Mannequin is { } mannequin && ItemOwner != null && StockUiCheck.TryGetSlot(buttonId, out var slot) ? ItemOwner.MannequinItem(mannequin, slot) : (ushort)0;
+        public ushort MannequinItemIn(int buttonId) => MannequinPiece(buttonId).ItemId;
+
+        /// <summary>The Storage item a mannequin wears in the slot a grid button shows, and where it is (none when empty).</summary>
+        private DescribedInstance MannequinPiece(int buttonId) =>
+            Mannequin is { } mannequin && ItemOwner != null && StockUiCheck.TryGetSlot(buttonId, out var slot)
+                && ItemOwner.MannequinStorageItem(mannequin, slot) is { } item
+                ? new(item.ItemId, DescribedOrigin.Own, item.Container, item.Slot)
+                : default;
 
         /// <summary>Help lines that replace a button's own (the main menu's Mog House); null for none.</summary>
         public IReadOnlyDictionary<int, int>? HelpOverrides { get; internal set; }
@@ -614,9 +620,6 @@ namespace Gordian.Engine.Ui
             }
             return true;
         }
-
-        /// <summary>What a mannequin wears in an equipment slot, by item id.</summary>
-        internal ushort MannequinItem(FurniturePlacement mannequin, EquipSlotId slot) => MannequinStorageItem(mannequin, slot)?.ItemId ?? 0;
 
         /// <summary>The Storage item a mannequin wears in an equipment slot, or null.</summary>
         internal InventoryItem? MannequinStorageItem(FurniturePlacement mannequin, EquipSlotId slot)

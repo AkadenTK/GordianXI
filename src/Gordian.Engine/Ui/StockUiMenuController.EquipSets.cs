@@ -48,8 +48,13 @@ namespace Gordian.Engine.Ui
         public bool IsEquipSetGridOpen => ItemOwner?.HasChild(this, m => m.IsEquipSetGrid) == true;
 
         /// <summary>The item a set's grid button holds (0 when the slot is empty or marked "Remove piece").</summary>
-        public ushort EquipSetItemIn(int buttonId) =>
-            StockUiCheck.TryGetSlot(buttonId, out var slot) && EquipSet is { } set && set[slot].HasItem ? set[slot].ItemId : (ushort)0;
+        public ushort EquipSetItemIn(int buttonId) => EquipSetPiece(buttonId).ItemId;
+
+        /// <summary>The set's item for a grid button and where it is (none when the slot is empty or marked "Remove piece").</summary>
+        private DescribedInstance EquipSetPiece(int buttonId) =>
+            StockUiCheck.TryGetSlot(buttonId, out var slot) && EquipSet is { } set && set[slot].HasItem
+                ? new(set[slot].ItemId, DescribedOrigin.Own, set[slot].Container, set[slot].Index)
+                : default;
 
         /// <summary>Whether a set's grid button is marked "Remove piece".</summary>
         public bool IsEquipSetRemoved(int buttonId) =>
