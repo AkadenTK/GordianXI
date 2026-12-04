@@ -1082,6 +1082,13 @@ namespace Gordian.App.Tests.Graphics
                     }
                 }
                 Assert.True(orange, "selected tab orange");
+
+                // The input line opened over the full log (#780) takes its bottom: the rows end above it.
+                renderer.Begin(library);
+                int typingRows = StockUiChatWindow.DrawFullLog(renderer, library, logFont, chat, 8, height - 8, 600, 1, 2, null,
+                    inputRoom: 23, seeThrough: true);
+                renderer.End(framebuffer, width, height);
+                Assert.Equal(rows - 1, typingRows); // 570 px tall: 34 rows, 33 above the line
                 framebuffer.Dispose(); color.Dispose(); cl.Dispose();
             }
             finally

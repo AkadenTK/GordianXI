@@ -271,16 +271,19 @@ namespace Gordian.App.Graphics
         /// <see cref="FullLogTop"/> down to the log's bottom edge at <paramref name="width"/> (Window 1's width), opaque,
         /// the tab strip over its top edge, the tab's lines from the bottom up (timestamps and colours as the log
         /// windows draw them) and a scrollbar on the right. Returns the rows shown (the page size).
+        /// With the input line open over it, the rows end <paramref name="inputRoom"/> above the bottom edge and the frame is
+        /// drawn see-through (<paramref name="seeThrough"/>), as retail draws it while you type (2026-12-03, #780).
         /// </summary>
         public static int DrawFullLog(StockUiRenderer renderer, UiResourceLibrary library, StockUiLogFont logFont, StockUiChat chat,
-            float x, float bottom, float width, float scale, int timestampMode, StockUiSettings? settings)
+            float x, float bottom, float width, float scale, int timestampMode, StockUiSettings? settings, float inputRoom = 0,
+            bool seeThrough = false)
         {
             if (!library.TryGetMenu(FullLogMenu, out var frame)) return 0;
             float s = scale;
             float top = FullLogTop * s;
             float height = Math.Max(RowTop + RowPitch, (bottom - top) / s);
             var placement = new StockUiPlacement(x, top, s, false);
-            renderer.DrawMenu(frame, placement, includeButtons: false, width, opaqueBody: true, frameHeight: height);
+            renderer.DrawMenu(frame, placement, includeButtons: false, width, opaqueBody: !seeThrough, frameHeight: height);
 
             if (library.TryGetGroup("fep", out var fep))
             {
@@ -295,7 +298,8 @@ namespace Gordian.App.Graphics
                 }
             }
 
-            int rows = Math.Max(1, (int)Math.Floor((height - RowTop - BottomPadding) / RowPitch));
+            float bottomRoom = inputRoom > 0 ? inputRoom : BottomPadding;
+            int rows = Math.Max(1, (int)Math.Floor((height - RowTop - bottomRoom) / RowPitch));
             float textWidth = width - TextLeft - TextRight - ScrollbarRoom;
             int total = chat.Log.CopyTab(chat.FullLogTab, chat.FullLogScroll, rows, FullLogLines);
             var visible = new List<(string Text, ChatLogLine Line, bool FirstRow)>(rows);
