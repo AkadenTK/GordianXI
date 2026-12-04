@@ -127,7 +127,8 @@ namespace Gordian.Core.Resources.Models
         int PoseIndex,
         int ReactionTicks,
         int WeaponSlot = -1,
-        bool HideWeapon = false);
+        bool HideWeapon = false,
+        int RangedKind = 0);
 
     /// <summary>
     /// The weapon show / hide routines of the shared <c>ROM/0/0.DAT</c> that the actors' own routines link (op 0x03), each a
@@ -236,7 +237,8 @@ namespace Gordian.Core.Resources.Models
     /// <param name="Name">The sound pointer's or linked routine's name (empty for 0x50).</param>
     /// <param name="SoundId">The <c>.spw</c> id the sound pointer resolves to in the routine's DAT, or 0.</param>
     /// <param name="ChoiceGroup">The random choice it belongs to, or -1.</param>
-    public readonly record struct RoutineSoundCommand(byte Op, int StartTick, string Name, int SoundId, int ChoiceGroup);
+    /// <param name="RangedKind">For op 0x76 / 0x77, which routines it runs (<see cref="Gordian.Core.Resources.Graphics.MotionRoutineDecoder.RangedRoutineName"/>).</param>
+    public readonly record struct RoutineSoundCommand(byte Op, int StartTick, string Name, int SoundId, int ChoiceGroup, int RangedKind = 0);
 
     /// <summary>
     /// A sound a motion routine plays (#41), flattened through the actor's own links: at <see cref="Tick"/>, one of

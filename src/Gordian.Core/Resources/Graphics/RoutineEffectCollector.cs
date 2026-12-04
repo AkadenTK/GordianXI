@@ -47,7 +47,12 @@ namespace Gordian.Core.Resources.Graphics
         /// An off-hand hit: links to the main weapon's routines go to the sub weapon's left-hand ones where it has them
         /// (<see cref="RoutineSoundCollector.OffHandRoutine"/>: <c>ef h</c> → <c>efhl</c>), as for the sounds.
         /// </param>
-        public static IReadOnlyList<RoutineEffectCue> Collect(IReadOnlyDictionary<string, RawMotionRoutine> routines, string name, bool offHand = false)
+        /// <param name="rangeType">
+        /// The ranged slot's RangeType (-1 for none), which with their kind picks the routine ops 0x76 / 0x77 run (#804: a
+        /// song's <c>lc00</c>, geomancy's <c>lc10</c> and its circle <c>negh</c>), as for the sounds.
+        /// </param>
+        public static IReadOnlyList<RoutineEffectCue> Collect(IReadOnlyDictionary<string, RawMotionRoutine> routines, string name, bool offHand = false,
+            int rangeType = -1)
         {
             ArgumentNullException.ThrowIfNull(routines);
             if (string.IsNullOrEmpty(name) || !routines.TryGetValue(name, out RawMotionRoutine? root)) return Array.Empty<RoutineEffectCue>();
@@ -65,6 +70,12 @@ namespace Gordian.Core.Resources.Graphics
                 foreach (var effect in routine.SpellEffects) cues.Add(new RoutineEffectCue(baseTick + effect.StartTick, string.Empty, effect.Animation));
                 foreach (var command in routine.SoundCommands)
                 {
+                    if (command.ChoiceGroup < 0 && RoutineSoundCollector.IsRangedOp(command.Op))
+                    {
+                        string ranged = MotionRoutineDecoder.RangedRoutineName(command.Op == 0x77, command.RangedKind, rangeType);
+                        if (depth < MaxLinkDepth && routines.TryGetValue(ranged, out var rangedChild)) Walk(rangedChild, baseTick + command.StartTick + shift, depth + 1);
+                        continue;
+                    }
                     if (command.ChoiceGroup >= 0 || command.Op is not (0x03 or 0x3B or 0x57 or 0x3C) || command.Name == routine.Name) continue;
                     int at = baseTick + command.StartTick + shift;
                     if (RoutineSoundCollector.ResolveLink(routines, command.Name, offHand) is { } child)

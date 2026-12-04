@@ -144,7 +144,7 @@ namespace Gordian.Core.Animation
         {
             ArgumentNullException.ThrowIfNull(model);
             if (name == ActionAsset.MainRoutine && _soundsOnModel.TryGetValue(model, out var cached)) return cached;
-            var cues = RoutineSoundCollector.Collect(new LayeredRoutines(_raw, model.RawMotionRoutines), name);
+            var cues = RoutineSoundCollector.Collect(new LayeredRoutines(_raw, model.RawMotionRoutines), name, rangeType: model.RangedType);
             if (name == ActionAsset.MainRoutine) _soundsOnModel.AddOrUpdate(model, cues);
             return cues;
         }
@@ -161,10 +161,21 @@ namespace Gordian.Core.Animation
         {
             ArgumentNullException.ThrowIfNull(model);
             if (name == ActionAsset.MainRoutine && _effectsOnModel.TryGetValue(model, out var cached)) return cached;
-            IReadOnlyList<RoutineEffectCue> cues = RoutineEffectCollector.Collect(new LayeredRoutines(_raw, model.RawMotionRoutines), name)
+            IReadOnlyList<RoutineEffectCue> cues = RoutineEffectCollector.Collect(new LayeredRoutines(_raw, model.RawMotionRoutines), name, rangeType: model.RangedType)
                 .Where(cue => !(cue.IsModelRoutine && _raw.ContainsKey(cue.Routine))).ToArray();
             if (name == ActionAsset.MainRoutine) _effectsOnModel.AddOrUpdate(model, cues);
             return cues;
+        }
+
+        /// <summary>
+        /// How long a blocking link from the bank's routines to <paramref name="name"/> waits on an actor: the routine of that
+        /// name in the bank, else the actor's (<see cref="MotionRoutineDecoder.LinkWaitTicks"/>: a spell's link to the caster's
+        /// release, 61 ticks for Hume male's <c>shwh</c> with its <c>wash</c>, #804).
+        /// </summary>
+        public int LinkWaitTicks(EntityModel model, string name)
+        {
+            ArgumentNullException.ThrowIfNull(model);
+            return MotionRoutineDecoder.LinkWaitTicks(name, new LayeredRoutines(_raw, model.RawMotionRoutines));
         }
 
         /// <summary>Two routine sets read as one, the first winning a name both have.</summary>

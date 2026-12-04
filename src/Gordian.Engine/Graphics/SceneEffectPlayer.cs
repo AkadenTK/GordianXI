@@ -105,6 +105,16 @@ namespace Gordian.Engine.Graphics
         }
 
         /// <summary>
+        /// Starts <paramref name="routine"/> as task <paramref name="taskId"/>: a routine of the file as it runs on an actor
+        /// (<c>ActionAsset.MainOnModel</c>, #804), whose own commands may start later than the file's copy.
+        /// </summary>
+        public void Start(int taskId, SceneRoutine routine)
+        {
+            ArgumentNullException.ThrowIfNull(routine);
+            Add(taskId, routine, loop: false);
+        }
+
+        /// <summary>
         /// Stops the routine task <paramref name="taskId"/> runs (0x52 / 0xA3). Routines it started go on: the scene files
         /// stop those by name (51327's <c>stop</c> ends <c>loop</c> and <c>tama</c>).
         /// </summary>

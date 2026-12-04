@@ -699,8 +699,9 @@ namespace Gordian.Engine.Tests.Animation
 
         /// <summary>
         /// Berserk (job ability animation 0, ROM/15/89) plays Hume male's own <c>cm0</c> / <c>cm1</c>; Cure (spell 1,
-        /// ROM/10/9) links the caster's release <c>shwh</c> (<c>mw1?</c>, <c>mw2?</c>) and shows its result at tick 205,
-        /// after the body is free (121).
+        /// ROM/10/9) links the caster's release <c>shwh</c> (<c>mw1?</c>, <c>mw2?</c>) with 0x3C and shows its result at tick
+        /// 265, after the body is free (121): the release waits on <c>wash</c> for 60 ticks, so <c>main</c>'s <c>tgt0</c> (its
+        /// <c>mdam</c> at 200) starts at 65, not 4 (#804).
         /// </summary>
         [Fact]
         public void Retail_AbilityAndSpell_UseTheActorsOwnMotions()
@@ -713,8 +714,31 @@ namespace Gordian.Engine.Tests.Animation
 
             var cure = library.Resolve(ActionCategory.MagicFinish, 1, CharacterRace.HumeMale)!.Motion!.BuildOnModel(model, ActionAsset.MainRoutine)!;
             Assert.Equal(new[] { "mw1", "mw2" }, cure.Segments.Select(s => s.ClipName).ToArray());
-            Assert.Equal(new[] { 205 }, cure.HitTicks);
-            Assert.True(EntityAnimationState.BodyEndTick(cure) < 205);
+            Assert.Equal(new[] { 265 }, cure.HitTicks);
+            Assert.True(EntityAnimationState.BodyEndTick(cure) < 265);
+        }
+
+        /// <summary>
+        /// #804: a song's release (Valor Minuet, spell animation 393) links the caster's <c>shso</c>, whose 0x77 kind 1 plays
+        /// the singing <c>ls00</c> (<c>sk2?</c>) and whose flash is <c>eis6</c>; before, it played no clip and the stand-in played
+        /// the last chant's release. Cure's <c>main</c> on the actor starts its own <c>tgt0</c> after the release's 61-tick
+        /// wait (<see cref="ActionAsset.MainOnModel"/>), so its effects and audio generators come with the heal, not a second early.
+        /// </summary>
+        [Fact]
+        public void Retail_SongRelease_AndSpellMainAfterTheRelease()
+        {
+            if (Retail() is not { } rm || HumeMale(rm) is not { } model) return;
+            var library = new ActionMotionLibrary(rm.LoadDatBytesByFileId);
+
+            var song = library.Resolve(ActionCategory.MagicFinish, 393, CharacterRace.HumeMale)!;
+            var release = song.Motion!.BuildOnModel(model, ActionAsset.MainRoutine)!;
+            Assert.Equal(new[] { "sk2" }, release.Segments.Select(s => s.ClipName).ToArray());
+            Assert.Contains(song.Motion.GetEffectsOnModel(model, ActionAsset.MainRoutine), c => c.Routine == "eis6");
+
+            var cure = library.Resolve(ActionCategory.MagicFinish, 1, CharacterRace.HumeMale)!;
+            var main = cure.MainOnModel(model)!;
+            Assert.Contains(main.Commands, c => c.Reference == "tgt0" && c.StartFrame == 65);
+            Assert.All(cure.GetSoundsOnModel(model), c => Assert.True(c.Tick >= 61, $"{string.Join("/", c.Choices)} at {c.Tick}"));
         }
 
         /// <summary>

@@ -86,6 +86,35 @@ namespace Gordian.Core.Animation
             ? Resources.Graphics.RoutineSoundCollector.CollectScene(effects, MainRoutine, commands: false)
             : Array.Empty<RoutineSoundCue>();
 
+        private readonly System.Runtime.CompilerServices.ConditionalWeakTable<EntityModel, SceneRoutine> _mainOnModel = new();
+
+        /// <summary>
+        /// The effect file's <see cref="MainRoutine"/> as it runs on an actor (#804): each command after a blocking link
+        /// (0x3C to the actor's routine, 0x3B to the file's) starts that link's wait later
+        /// (<see cref="EventMotionBank.LinkWaitTicks"/>), as the motion flatten does. A spell's <c>main</c> links the caster's
+        /// release with 0x3C at tick 0, and the release waits on <c>wash</c> for 60 frames, so the spell's own effects and
+        /// sounds start 61 ticks in (Cure's heal sparkle and 3037, Utsusemi's image and 15031). Null when the file has no
+        /// <c>main</c>; cached per model.
+        /// </summary>
+        public SceneRoutine? MainOnModel(EntityModel model)
+        {
+            ArgumentNullException.ThrowIfNull(model);
+            if (Effects is not { } effects || !effects.TryGetRoutine(MainRoutine, out var main)) return null;
+            if (Motion is not { } bank) return main;
+            if (_mainOnModel.TryGetValue(model, out var cached)) return cached;
+            var commands = new SceneCommand[main.Commands.Count];
+            int shift = 0;
+            for (int i = 0; i < commands.Length; i++)
+            {
+                var command = main.Commands[i];
+                commands[i] = shift == 0 ? command : command with { StartFrame = command.StartFrame + shift };
+                if (command.Opcode is 0x3B or 0x3C && command.Reference.Length > 0) shift += bank.LinkWaitTicks(model, command.Reference);
+            }
+            var timed = shift == 0 ? main : new SceneRoutine { Name = main.Name, TotalFrames = main.TotalFrames + shift, Commands = commands };
+            _mainOnModel.AddOrUpdate(model, timed);
+            return timed;
+        }
+
         /// <summary>
         /// Everything the presentation plays on an actor: the sound commands of <see cref="MainRoutine"/> through the DAT's
         /// and the actor's routines (<see cref="EventMotionBank.GetSoundsOnModel"/>) and the <see cref="GeneratorSounds"/>,
@@ -96,7 +125,9 @@ namespace Gordian.Core.Animation
             ArgumentNullException.ThrowIfNull(model);
             if (_soundsOnModel.TryGetValue(model, out var cached)) return cached;
             var commands = Motion?.GetSoundsOnModel(model, MainRoutine) ?? Array.Empty<RoutineSoundCue>();
-            var generators = GeneratorSounds;
+            var generators = Effects is { } effects && MainOnModel(model) is { } main
+                ? Resources.Graphics.RoutineSoundCollector.CollectScene(effects, main, commands: false)
+                : GeneratorSounds;
             IReadOnlyList<RoutineSoundCue> all = generators.Count == 0 ? commands
                 : [.. System.Linq.Enumerable.OrderBy(System.Linq.Enumerable.Concat(commands, generators), c => c.Tick)];
             _soundsOnModel.AddOrUpdate(model, all);

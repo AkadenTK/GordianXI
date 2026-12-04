@@ -243,7 +243,8 @@ namespace Gordian.App.Graphics
             }
             var player = new ActionEffectPlayer(asset, effects, effect.ActorId, effect.TargetId,
                 unchecked(asset.FileId * 31 + (int)effect.ActorId + _actionEffects.Count));
-            if (!player.Start()) return;
+            var actorModel = World != null && World.TryGetByServerId(effect.ActorId, out var actor) ? actor.Animation.Model : null;
+            if (!player.Start(actorModel)) return;
             UploadActorEffectMeshes(effects);
             if (_actionEffects.Count >= MaxActionEffects) _actionEffects.RemoveAt(0);
             var slot = new ActionEffectSlot { Player = player };

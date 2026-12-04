@@ -34,6 +34,11 @@ namespace Gordian.Core.Resources.Graphics
         private const byte OpRandomClose = 0x3E;
         private const byte OpEmptyChoice = 0x50;
         private const byte OpLinkActor = 0x57;
+        private const byte OpRangedStart = 0x76;
+        private const byte OpRangedFinish = 0x77;
+
+        /// <summary>Whether an op runs the actor's <c>lc&lt;NN&gt;</c> / <c>ls&lt;NN&gt;</c> (<see cref="MotionRoutineDecoder.RangedRoutineName"/>).</summary>
+        internal static bool IsRangedOp(byte op) => op is OpRangedStart or OpRangedFinish;
 
         /// <summary>Whether an op is a sound command.</summary>
         public static bool IsSoundOp(byte op) => op is 0x0A or 0x0B or 0x4A or 0x53 or 0x60;
@@ -57,6 +62,12 @@ namespace Gordian.Core.Resources.Graphics
                 case OpEmptyChoice when group >= 0:
                     into.Add(new RoutineSoundCommand(op, start, string.Empty, 0, group));
                     return;
+            }
+
+            if (IsRangedOp(op))
+            {
+                into.Add(new RoutineSoundCommand(op, start, string.Empty, 0, group, MotionRoutineDecoder.ReadRangedKind(command)));
+                return;
             }
 
             if ((IsSoundOp(op) || IsLinkOp(op) || op == OpLinkTarget) && command.Length >= 12)
@@ -109,7 +120,12 @@ namespace Gordian.Core.Resources.Graphics
         /// <param name="routines">The actor's routines by name.</param>
         /// <param name="name">The routine.</param>
         /// <param name="offHand">An off-hand action: links follow <see cref="OffHandRoutine"/> where the sub weapon has one.</param>
-        public static IReadOnlyList<RoutineSoundCue> Collect(IReadOnlyDictionary<string, RawMotionRoutine> routines, string name, bool offHand = false)
+        /// <param name="rangeType">
+        /// The ranged slot's RangeType (-1 for none): ops 0x76 / 0x77 run the <c>lc</c> / <c>ls</c> routine it and their kind
+        /// pick (<see cref="MotionRoutineDecoder.RangedRoutineName"/>: a song's singing <c>lc00</c>, geomancy's <c>lc10</c>, #804).
+        /// </param>
+        public static IReadOnlyList<RoutineSoundCue> Collect(IReadOnlyDictionary<string, RawMotionRoutine> routines, string name, bool offHand = false,
+            int rangeType = -1)
         {
             ArgumentNullException.ThrowIfNull(routines);
             if (string.IsNullOrEmpty(name) || !routines.TryGetValue(name, out RawMotionRoutine? root))
@@ -165,6 +181,11 @@ namespace Gordian.Core.Resources.Graphics
                     {
                         cues.Add(new RoutineSoundCue(at, Array.Empty<int>(), command.Op, command.Name));
                     }
+                    else if (IsRangedOp(command.Op) && depth < MaxLinkDepth
+                             && routines.TryGetValue(MotionRoutineDecoder.RangedRoutineName(command.Op == OpRangedFinish, command.RangedKind, rangeType), out var ranged))
+                    {
+                        Walk(ranged, at, depth + 1);
+                    }
                     else if (IsLinkOp(command.Op) && depth < MaxLinkDepth && command.Name != routine.Name
                              && Resolve(command.Name) is { } child)
                     {
@@ -204,7 +225,19 @@ namespace Gordian.Core.Resources.Graphics
         public static IReadOnlyList<RoutineSoundCue> CollectScene(EventSceneResource resource, string name, bool commands)
         {
             ArgumentNullException.ThrowIfNull(resource);
-            if (string.IsNullOrEmpty(name) || !resource.TryGetRoutine(name, out var root)) return Array.Empty<RoutineSoundCue>();
+            return !string.IsNullOrEmpty(name) && resource.TryGetRoutine(name, out var root)
+                ? CollectScene(resource, root, commands)
+                : Array.Empty<RoutineSoundCue>();
+        }
+
+        /// <summary>
+        /// As <see cref="CollectScene(EventSceneResource, string, bool)"/>, from <paramref name="root"/>: a routine of the file as
+        /// it runs on an actor (<c>ActionAsset.MainOnModel</c>, its commands placed after the waits of its blocking links).
+        /// </summary>
+        public static IReadOnlyList<RoutineSoundCue> CollectScene(EventSceneResource resource, SceneRoutine root, bool commands)
+        {
+            ArgumentNullException.ThrowIfNull(resource);
+            ArgumentNullException.ThrowIfNull(root);
             var cues = new List<RoutineSoundCue>();
             Walk(root, 0, 0);
             if (cues.Count == 0) return Array.Empty<RoutineSoundCue>();
