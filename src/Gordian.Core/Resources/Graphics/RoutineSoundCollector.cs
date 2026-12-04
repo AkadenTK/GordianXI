@@ -211,10 +211,10 @@ namespace Gordian.Core.Resources.Graphics
         /// The sounds routine <paramref name="name"/> of an effect file plays (a presentation DAT, or the shared
         /// <c>ROM/0/0</c>), through the routines it starts (0x03, one pass of 0x73, four deep), by tick: its sound
         /// generators (op 0x02, or the one an 0x3F swaps in, whose linked data is a sound pointer) and, with
-        /// <paramref name="commands"/>, its sound commands (0x0A...). A sound from a routine that runs until stopped
-        /// (<see cref="SceneRoutine.IsSustained"/>) is <see cref="RoutineSoundCue.Held"/>: the chant circles' sounds (#804),
-        /// 25-second files the release's stop routine kills (<c>stwh</c>: op 0x1E on <c>gn2s</c>). The walk and the
-        /// generator-to-sound reading are the cutscene scene files' (<c>EventPresentation</c>).
+        /// <paramref name="commands"/>, its sound commands (0x0A...). With <paramref name="holdSustained"/>, a sound from a
+        /// routine that runs until stopped (<see cref="SceneRoutine.IsSustained"/>) is <see cref="RoutineSoundCue.Held"/>: the
+        /// shared chant circles' sounds (#804), 25-second files the release's stop routine kills (<c>stwh</c>: op 0x1E on
+        /// <c>gn2s</c>). The walk and the generator-to-sound reading are the cutscene scene files' (<c>EventPresentation</c>).
         /// </summary>
         /// <param name="resource">The effect file's routines.</param>
         /// <param name="name">The routine.</param>
@@ -222,19 +222,24 @@ namespace Gordian.Core.Resources.Graphics
         /// Whether sound commands count: a presentation's come through its motion routines instead
         /// (<see cref="Gordian.Core.Animation.EventMotionBank.GetSoundsOnModel"/>).
         /// </param>
-        public static IReadOnlyList<RoutineSoundCue> CollectScene(EventSceneResource resource, string name, bool commands)
+        /// <param name="holdSustained">
+        /// Whether sustained routines' sounds are held: only the shared <c>ROM/0/0</c> routines' (<see cref="SharedRoutineSounds"/>).
+        /// A presentation's own long routines are not chant circles (five monster TP moves run 612-795 frames), so their
+        /// sounds play out.
+        /// </param>
+        public static IReadOnlyList<RoutineSoundCue> CollectScene(EventSceneResource resource, string name, bool commands, bool holdSustained = false)
         {
             ArgumentNullException.ThrowIfNull(resource);
             return !string.IsNullOrEmpty(name) && resource.TryGetRoutine(name, out var root)
-                ? CollectScene(resource, root, commands)
+                ? CollectScene(resource, root, commands, holdSustained)
                 : Array.Empty<RoutineSoundCue>();
         }
 
         /// <summary>
-        /// As <see cref="CollectScene(EventSceneResource, string, bool)"/>, from <paramref name="root"/>: a routine of the file as
-        /// it runs on an actor (<c>ActionAsset.MainOnModel</c>, its commands placed after the waits of its blocking links).
+        /// As <see cref="CollectScene(EventSceneResource, string, bool, bool)"/>, from <paramref name="root"/>: a routine of the
+        /// file as it runs on an actor (<c>ActionAsset.MainOnModel</c>, its commands placed after the waits of its blocking links).
         /// </summary>
-        public static IReadOnlyList<RoutineSoundCue> CollectScene(EventSceneResource resource, SceneRoutine root, bool commands)
+        public static IReadOnlyList<RoutineSoundCue> CollectScene(EventSceneResource resource, SceneRoutine root, bool commands, bool holdSustained = false)
         {
             ArgumentNullException.ThrowIfNull(resource);
             ArgumentNullException.ThrowIfNull(root);
@@ -246,7 +251,7 @@ namespace Gordian.Core.Resources.Graphics
 
             void Walk(SceneRoutine routine, int start, int depth)
             {
-                bool held = routine.IsSustained;
+                bool held = holdSustained && routine.IsSustained;
                 foreach (var command in routine.Commands)
                 {
                     int at = start + command.StartFrame;

@@ -364,7 +364,6 @@ namespace Gordian.Core.Resources.Graphics
                             {
                                 int childEnd = Flatten(child, at, depth + 1);
                                 routineEnd = Math.Max(routineEnd, childEnd);
-                                if (command.Op is OpLinkWait or OpLinkActorWait) shift += WaitTicks(child, routines);
                             }
                             else
                             {
@@ -375,9 +374,13 @@ namespace Gordian.Core.Resources.Graphics
                                 if (SharedControlLocks.ByName.TryGetValue(command.Reference, out int lockTicks))
                                 {
                                     controlLocks.Add(new ControlLock(at, lockTicks));
-                                    // The shared releases run their whole lock: a blocking link waits for them (#804).
-                                    if (command.Op is OpLinkWait or OpLinkActorWait) shift += lockTicks;
                                 }
+                            }
+
+                            // A blocking link holds the rest back by what it waits for: its routine, or a shared release (#804).
+                            if (command.Op is OpLinkWait or OpLinkActorWait && command.Reference != routine.Name)
+                            {
+                                shift += LinkWaitTicks(command.Reference, routines);
                             }
                             break;
                     }

@@ -151,10 +151,35 @@ namespace Gordian.Core.Tests.Resources
             Assert.Equal(["gh1"], built["cage"].Segments.Select(s => s.ClipName));
             Assert.Equal(["sk2"], built["shso"].Segments.Select(s => s.ClipName));
 
-            // The effects and sounds walks follow the same ops: the chant's notes, geomancy's circle.
+            // The effects walk follows the same ops: the chant's notes, geomancy's circle.
             Assert.Contains(RoutineEffectCollector.Collect(routines, "caso"), c => c.Routine == "ner5");
             Assert.Contains(RoutineEffectCollector.Collect(routines, "cage"), c => c.Routine == "negh");
             Assert.DoesNotContain(RoutineEffectCollector.Collect(routines, "cage", rangeType: 11), c => c.Routine == "negh");
+        }
+
+        /// <summary>
+        /// The sound walk follows ops 0x76 / 0x77 into the routine their kind and the RangeType pick (#804): a ranged attack's
+        /// bow draw (<c>lc06</c> runs the weapon's <c>lgin</c>), a song's <c>lc00</c>, geomancy's <c>lc10</c>.
+        /// </summary>
+        [Fact]
+        public void SoundWalk_FollowsTheRangedOps()
+        {
+            RawMotionRoutine R(string name, byte[] payload) => MotionRoutineDecoder.Decode(payload, name)!;
+            var sound = MotionRoutineBuilder.Command(0x0A, 4, 0, 0, "snd0");
+            var routines = new Dictionary<string, RawMotionRoutine>
+            {
+                ["calg"] = R("calg", MotionRoutineBuilder.Routine(0, RangedOp(0x76, 0, delay: 4))),
+                ["caso"] = R("caso", MotionRoutineBuilder.Routine(0, RangedOp(0x76, 1))),
+                ["cage"] = R("cage", MotionRoutineBuilder.Routine(0, RangedOp(0x76, 2))),
+                ["lc06"] = R("lc06", MotionRoutineBuilder.Routine(800, MotionRoutineBuilder.Link(0x57, "lgin", 14))),
+                ["lgin"] = RoutineSoundCollector.ResolveSoundIds(R("lgin", MotionRoutineBuilder.Routine(1, sound)), new Dictionary<string, int> { ["snd0"] = 6095 }),
+                ["lc00"] = RoutineSoundCollector.ResolveSoundIds(R("lc00", MotionRoutineBuilder.Routine(114, sound)), new Dictionary<string, int> { ["snd0"] = 21004 }),
+                ["lc10"] = RoutineSoundCollector.ResolveSoundIds(R("lc10", MotionRoutineBuilder.Routine(800, sound)), new Dictionary<string, int> { ["snd0"] = 5053 }),
+            };
+            Assert.Equal(new[] { (0, 6095) }, RoutineSoundCollector.Collect(routines, "calg", rangeType: 6).Select(c => (c.Tick, c.Choices[0])));
+            Assert.Empty(RoutineSoundCollector.Collect(routines, "calg"));
+            Assert.Equal(new[] { 21004 }, RoutineSoundCollector.Collect(routines, "caso").Select(c => c.Choices[0]));
+            Assert.Equal(new[] { 5053 }, RoutineSoundCollector.Collect(routines, "cage").Select(c => c.Choices[0]));
         }
 
         [Fact]

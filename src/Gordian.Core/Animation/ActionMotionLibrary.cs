@@ -117,8 +117,8 @@ namespace Gordian.Core.Animation
 
         /// <summary>
         /// Everything the presentation plays on an actor: the sound commands of <see cref="MainRoutine"/> through the DAT's
-        /// and the actor's routines (<see cref="EventMotionBank.GetSoundsOnModel"/>) and the <see cref="GeneratorSounds"/>,
-        /// by tick; cached per model.
+        /// and the actor's routines (<see cref="EventMotionBank.GetSoundsOnModel"/>) and its audio generators as
+        /// <see cref="MainOnModel"/> places them (after the caster's release and its wait, #804), by tick; cached per model.
         /// </summary>
         public IReadOnlyList<RoutineSoundCue> GetSoundsOnModel(EntityModel model)
         {
@@ -127,7 +127,7 @@ namespace Gordian.Core.Animation
             var commands = Motion?.GetSoundsOnModel(model, MainRoutine) ?? Array.Empty<RoutineSoundCue>();
             var generators = Effects is { } effects && MainOnModel(model) is { } main
                 ? Resources.Graphics.RoutineSoundCollector.CollectScene(effects, main, commands: false)
-                : GeneratorSounds;
+                : Array.Empty<RoutineSoundCue>();
             IReadOnlyList<RoutineSoundCue> all = generators.Count == 0 ? commands
                 : [.. System.Linq.Enumerable.OrderBy(System.Linq.Enumerable.Concat(commands, generators), c => c.Tick)];
             _soundsOnModel.AddOrUpdate(model, all);

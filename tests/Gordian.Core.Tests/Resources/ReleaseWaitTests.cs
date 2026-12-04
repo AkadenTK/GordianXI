@@ -1,6 +1,9 @@
 // tests/Gordian.Core.Tests/Resources/ReleaseWaitTests.cs
+using System;
 using System.Collections.Generic;
 using System.Linq;
+using Gordian.Core.Animation;
+using Gordian.Core.Resources.Events;
 using Gordian.Core.Resources.Graphics;
 using Gordian.Core.Resources.Models;
 using Xunit;
@@ -41,6 +44,50 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void ChainOfLength0_WaitsForEachLink() =>
             Assert.Equal(120, MotionRoutineDecoder.WaitTicks(Routines()["wait"], Routines()));
+
+        /// <summary>A routine whose blocking link to another of the actor's routines runs past its own length waits for the link.</summary>
+        [Fact]
+        public void BlockingLink_PastTheRoutinesLength_ExtendsItsWait()
+        {
+            var routines = new Dictionary<string, RawMotionRoutine>
+            {
+                ["shrt"] = R("shrt", MotionRoutineBuilder.Routine(10, MotionRoutineBuilder.Link(0x3B, "l000", 0))),
+                ["l000"] = R("l000", MotionRoutineBuilder.Routine(60, MotionRoutineBuilder.PlayClip("g20?", 60, 60, 0, 0, 1))),
+            };
+            Assert.Equal(60, MotionRoutineDecoder.WaitTicks(routines["shrt"], routines));
+        }
+
+        /// <summary>
+        /// The effect file's <c>main</c> as it runs on an actor (#804): the commands after the 0x3C link to the release start
+        /// 61 ticks later, so the spell's audio generator and particle effects follow the release; the file's own copy stays.
+        /// </summary>
+        [Fact]
+        public void MainOnModel_PlacesTheSpellsOwnCommandsAfterTheRelease()
+        {
+            var model = new EntityModel { Name = "caster" };
+            model.RawMotionRoutines["shwh"] = Routines()["shwh"];
+            var bank = new EventMotionBank(2801, Array.Empty<AnimationClip>(),
+                [R("main", MotionRoutineBuilder.Routine(200, MotionRoutineBuilder.Link(0x3C, "shwh", 1)))]);
+            var effects = EventSceneResource.Parse(ReadOnlySpan<byte>.Empty);
+            effects.AddRoutine(new SceneRoutine
+            {
+                Name = "main",
+                TotalFrames = 200,
+                Commands = new[]
+                {
+                    new SceneCommand(0x3C, SceneCommandKind.LinkActorRoutine, 0, 0, "shwh", 0),
+                    new SceneCommand(0x02, SceneCommandKind.SpawnGenerator, 1, 0, "gs00", 0),
+                },
+            });
+            effects.AddGeneratorSound("gs00", new SceneSoundGenerator(3032, 0, 0));
+            var asset = new ActionAsset(ActionAssetKind.Spell, 144, 2944, bank, effects);
+
+            var main = asset.MainOnModel(model)!;
+            Assert.Equal(new[] { 0, 62 }, main.Commands.Select(c => c.StartFrame));
+            Assert.Equal(1, effects.Routines["main"].Commands[1].StartFrame);
+            Assert.Contains(asset.GetSoundsOnModel(model), c => c.Tick == 62 && c.Choices.Contains(3032) && !c.Held);
+            Assert.Equal(new[] { 1 }, asset.GeneratorSounds.Select(c => c.Tick));
+        }
 
         [Fact]
         public void SpellMain_RunsItsOwnCommandsAfterTheRelease()

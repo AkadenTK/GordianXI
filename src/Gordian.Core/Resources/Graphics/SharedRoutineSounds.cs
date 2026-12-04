@@ -36,6 +36,6 @@ namespace Gordian.Core.Resources.Graphics
 
         /// <summary>The sounds of shared routine <paramref name="routine"/> from its start, by tick; empty for none.</summary>
         public IReadOnlyList<RoutineSoundCue> Of(string routine) =>
-            _cache.GetOrAdd(routine, name => RoutineSoundCollector.CollectScene(_routines, name, commands: true));
+            _cache.GetOrAdd(routine, static (name, routines) => RoutineSoundCollector.CollectScene(routines, name, commands: true, holdSustained: true), _routines);
     }
 }

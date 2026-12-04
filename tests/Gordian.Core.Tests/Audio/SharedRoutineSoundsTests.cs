@@ -1,5 +1,6 @@
 // tests/Gordian.Core.Tests/Audio/SharedRoutineSoundsTests.cs
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Gordian.Core.Resources;
 using Gordian.Core.Resources.Events;
@@ -114,24 +115,33 @@ namespace Gordian.Core.Tests.Audio
         [InlineData("shso", 5038, false)]
         [InlineData("ls10", 5054, false)]
         [InlineData("ls11", 5056, false)]
-        [InlineData("caso", 0, false)]
         public void Retail_ChantsAndReleases_PlayTheirSharedRoutinesSounds(string routine, int sound, bool held)
+        {
+            var cue = Assert.Single(RetailSounds(routine), c => c.Choices.Contains(sound));
+            Assert.Equal(held, cue.Held);
+        }
+
+        /// <summary>A player's song chant has no chant sound: its notes <c>ner5</c> carry none, and the face's <c>vsng</c> is empty.</summary>
+        [Fact]
+        public void Retail_SongChant_HasNoSound() => Assert.Empty(RetailSounds("caso"));
+
+        /// <summary>A presentation's own long routines are not held: only the shared routines' are (#804, round 1 review).</summary>
+        [Fact]
+        public void PresentationRoutines_AreNotHeld()
+        {
+            var file = SharedFile();
+            Assert.False(Assert.Single(RoutineSoundCollector.CollectScene(file, "ner2", commands: false)).Held);
+        }
+
+        private IReadOnlyList<RoutineSoundCue> RetailSounds(string routine)
         {
             RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var model = EntityModelLoader.AssembleCharacter(CharacterRace.HumeMale, 1, new ushort[9], rm.LoadDatBytes, rm.LoadDatBytesByFileId)!;
-            var shared = rm.GetSharedRoutineSounds()!;
-            var all = RoutineSoundCollector.AddSharedSounds(model.GetRoutineSounds(routine), model.GetRoutineEffects(routine), shared.Of);
+            var all = RoutineSoundCollector.AddSharedSounds(model.GetRoutineSounds(routine), model.GetRoutineEffects(routine), rm.GetSharedRoutineSounds()!.Of);
             _output.WriteLine($"{routine}: {string.Join(", ", all.Select(c => $"{c.Tick}:{string.Join("/", c.Choices)}{(c.Held ? " held" : "")}"))}");
-            if (sound == 0)
-            {
-                Assert.DoesNotContain(all, c => c.Held);
-                return;
-            }
-
-            var cue = Assert.Single(all, c => c.Choices.Contains(sound));
-            Assert.Equal(held, cue.Held);
+            return all;
         }
     }
 }

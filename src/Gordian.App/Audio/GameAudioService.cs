@@ -456,7 +456,7 @@ namespace Gordian.App.Audio
         public static readonly (float Near, float Far) SceneSoundRange = (15f, 60f);
 
         private readonly List<Gordian.Engine.Events.EventPresentation.SceneSound> _sceneSounds = new();
-        private readonly Dictionary<(int FileId, string Generator), int> _sceneLoops = new();
+        private readonly SoundHandles<(int FileId, string Generator)> _sceneLoops = new();
         private int _sceneSoundResets;
 
         /// <summary>
@@ -542,14 +542,7 @@ namespace Gordian.App.Audio
                 var key = (sound.FileId, sound.Generator);
                 if (sound.Opcode == 0x1E)
                 {
-                    lock (_sceneLoops)
-                    {
-                        if (_sceneLoops.Remove(key, out int killed))
-                        {
-                            _engine.Mixer.Stop(killed, 0.3f);
-                        }
-                    }
-
+                    StopHandles(_sceneLoops.Stop(key), 0.3f);
                     continue;
                 }
 
@@ -579,6 +572,7 @@ namespace Gordian.App.Audio
 
         private async Task PlaySceneGenerator((int FileId, string Generator) key, int soundId, AudioEmitter? emitter, double seconds)
         {
+            var ticket = _sceneLoops.Begin(key);
             // loop: null keeps the file's own looping: a looped file loops, a one-shot plays once.
             int handle = await PlayEffectAsync(soundId, AudioCategory.Effects, 1f, emitter, loop: null).ConfigureAwait(false);
             if (handle == 0)
@@ -586,41 +580,23 @@ namespace Gordian.App.Audio
                 return;
             }
 
-            lock (_sceneLoops)
-            {
-                if (_sceneLoops.Remove(key, out int previous))
-                {
-                    _engine.Mixer.Stop(previous, 0.3f);
-                }
-
-                _sceneLoops[key] = handle;
-            }
-
+            // The generator started again replaces its last sound; one killed while this decoded stops it.
+            StopHandles(_sceneLoops.Add(ticket, handle, replace: true), 0.3f);
             if (seconds > 0)
             {
                 await Task.Delay(TimeSpan.FromSeconds(seconds)).ConfigureAwait(false);
-                lock (_sceneLoops)
-                {
-                    if (_sceneLoops.TryGetValue(key, out int current) && current == handle)
-                    {
-                        _sceneLoops.Remove(key);
-                    }
-                }
-
+                _sceneLoops.Forget(key, handle);
                 _engine.Mixer.Stop(handle, 0.3f);
             }
         }
 
-        private void StopSceneLoops(float fadeSeconds)
-        {
-            lock (_sceneLoops)
-            {
-                foreach (int handle in _sceneLoops.Values)
-                {
-                    _engine.Mixer.Stop(handle, fadeSeconds);
-                }
+        private void StopSceneLoops(float fadeSeconds) => StopHandles(_sceneLoops.StopAll(), fadeSeconds);
 
-                _sceneLoops.Clear();
+        private void StopHandles(IReadOnlyList<int> handles, float fadeSeconds)
+        {
+            foreach (int handle in handles)
+            {
+                _engine.Mixer.Stop(handle, fadeSeconds);
             }
         }
         /// <summary>
@@ -648,9 +624,7 @@ namespace Gordian.App.Audio
         /// </summary>
         public const float HeldSoundFadeSeconds = 0.1f;
 
-        private readonly Dictionary<uint, List<int>> _heldSounds = new();
-        private readonly Dictionary<uint, int> _heldStops = new();
-        private int _heldEpoch;
+        private readonly SoundHandles<uint> _heldSounds = new();
 
         /// <summary>
         /// Plays a sound an actor's action holds (#804: a chant's 25-second sound) and keeps its handle, so the end of the
@@ -658,78 +632,20 @@ namespace Gordian.App.Audio
         /// </summary>
         private async Task PlayHeldAsync(uint actor, int soundId, AudioEmitter emitter)
         {
-            int stops, epoch;
-            lock (_heldSounds)
-            {
-                stops = _heldStops.GetValueOrDefault(actor);
-                epoch = _heldEpoch;
-            }
-
+            var ticket = _heldSounds.Begin(actor);
             int handle = await PlayEffectAsync(soundId, AudioCategory.Effects, 1f, emitter, loop: false).ConfigureAwait(false);
-            if (handle == 0)
+            if (handle != 0)
             {
-                return;
+                StopHandles(_heldSounds.Add(ticket, handle, replace: false), HeldSoundFadeSeconds);
             }
-
-            lock (_heldSounds)
-            {
-                if (_heldEpoch == epoch && _heldStops.GetValueOrDefault(actor) == stops)
-                {
-                    if (!_heldSounds.TryGetValue(actor, out List<int>? handles))
-                    {
-                        _heldSounds[actor] = handles = new List<int>();
-                    }
-
-                    handles.Add(handle);
-                    return;
-                }
-            }
-
-            _engine.Mixer.Stop(handle, HeldSoundFadeSeconds);
         }
 
         /// <summary>Stops the sounds <paramref name="actor"/>'s action held: the action is over.</summary>
-        private void StopHeldSounds(uint actor)
-        {
-            List<int>? handles;
-            lock (_heldSounds)
-            {
-                _heldStops[actor] = _heldStops.GetValueOrDefault(actor) + 1;
-                _heldSounds.Remove(actor, out handles);
-            }
-
-            if (handles == null)
-            {
-                return;
-            }
-
-            foreach (int handle in handles)
-            {
-                _engine.Mixer.Stop(handle, HeldSoundFadeSeconds);
-            }
-        }
+        private void StopHeldSounds(uint actor) => StopHandles(_heldSounds.Stop(actor), HeldSoundFadeSeconds);
 
         /// <summary>Stops every held sound (a zone change or session switch: a new set of actors).</summary>
-        private void StopAllHeldSounds()
-        {
-            var handles = new List<int>();
-            lock (_heldSounds)
-            {
-                _heldEpoch++;
-                _heldStops.Clear();
-                foreach (List<int> held in _heldSounds.Values)
-                {
-                    handles.AddRange(held);
-                }
+        private void StopAllHeldSounds() => StopHandles(_heldSounds.StopAll(), HeldSoundFadeSeconds);
 
-                _heldSounds.Clear();
-            }
-
-            foreach (int handle in handles)
-            {
-                _engine.Mixer.Stop(handle, HeldSoundFadeSeconds);
-            }
-        }
         private readonly List<ActionSoundEvent> _actionEvents = new();
 
         private readonly System.Collections.Concurrent.ConcurrentQueue<(uint Actor, IReadOnlyList<RoutineSoundCue> Cues, double Start)> _startedEffects = new();
