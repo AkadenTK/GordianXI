@@ -25,7 +25,10 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public string? Jobs { get; init; }
 
-        /// <summary>The player hides their jobs (<c>SearchFlags.Anonymous</c>): the anonymous icon at the row's left (#642).</summary>
+        /// <summary>
+        /// The player hides their jobs (<c>SearchFlags.Anonymous</c>, or the entry has no main job): the anonymous icon at the
+        /// row's left (#642).
+        /// </summary>
         public bool IsAnonymous { get; init; }
 
         /// <summary>The mission rank drawn on the nation's colour; 0 for none (anonymous, or not from the search server).</summary>
@@ -388,7 +391,7 @@ namespace Gordian.Engine.Ui
         /// A job slot's characters: the job's three letters and a two-digit level ("THF09"). A slot with no job is as many
         /// spaces, so every row's slash, bracket and race stand in the same columns (#642).
         /// </summary>
-        public const int JobSlotLength = 5;
+        private const int JobSlotLength = 5;
 
         /// <summary>
         /// An anonymous player's jobs column: both slots blank and no race, "[     /     ]" (#642; retail client on local LSB,

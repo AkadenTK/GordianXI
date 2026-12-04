@@ -48,15 +48,15 @@ namespace Gordian.App.Graphics
         /// <c>keytop</c> with a clear margin, red by its corner colours) drawn in the bar's colour.
         /// </summary>
         private const float HeaderTitleX = 9, HeaderCountX = 157, HeaderArrowX = 282, HeaderMoreX = 295;
-        private const string HeaderArrowGroup = "numctrl";
-        private const int HeaderArrowImage = 1;
+        internal const string HeaderArrowGroup = "numctrl";
+        internal const int HeaderArrowImage = 1;
 
         /// <summary>
         /// An anonymous player's icon: the blue "?" of <c>keytops3</c> #96 (the friend list's "Invisible"), in the Seek Party
         /// icon's place and size (#642; retail client on local LSB, 2026-12-03, an anonymous Bevel in <c>/sea all</c>).
         /// </summary>
-        private const string AnonymousIconGroup = "keytops3";
-        private const int AnonymousIconImage = 96;
+        internal const string AnonymousIconGroup = "keytops3";
+        internal const int AnonymousIconImage = 96;
         private const float IconX = 3, IconSize = 16, IconClipInset = 2, SeekIconX = 7, SeekIconScale = 0.7f, SeekIconDrop = 1.5f;
 
         /// <summary>The names' colours (half scale): yellow leader, cyan party (round 1 image-28: about FFE070 and 90E8FF).</summary>
@@ -162,7 +162,7 @@ namespace Gordian.App.Graphics
                 }
                 float iconY = ry + ((firstRow.Height - IconSize * SeekIconScale) * 0.5f + SeekIconDrop) * s;
                 if (person.IsSeeking) DrawSeekIcon(renderer, font, areaX + SeekIconX * s, iconY, s * SeekIconScale);
-                else if (person.IsAnonymous)
+                else if (person.IsAnonymous && person.LinkshellRank == 0) // a linkshell member's rank icon has that place
                     StockUiStatusWindow.DrawImageInBox(renderer, library, AnonymousIconGroup, AnonymousIconImage, areaX + SeekIconX * s, iconY, IconSize * SeekIconScale, s);
                 if (person.Jobs is { Length: > 0 } jobs)
                 {
@@ -224,8 +224,14 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// The jobs column in the log font at <see cref="JobsScale"/>, monospaced as retail draws it: each character centred in a
-        /// <see cref="JobsCellWidth"/> cell, the brackets at their own advance.
+        /// A character's cell in the jobs column, in frame pixels: <see cref="JobsCellWidth"/>, or a bracket's own advance at
+        /// <see cref="JobsScale"/> (retail, 2026-12-03).
+        /// </summary>
+        internal static float JobsCellOf(StockUiLogFont logFont, char c) => c is '[' or ']' ? logFont.GetAdvance(c) * JobsScale : JobsCellWidth;
+
+        /// <summary>
+        /// The jobs column in the log font at <see cref="JobsScale"/>, monospaced as retail draws it: each character centred in
+        /// its cell (<see cref="JobsCellOf"/>).
         /// </summary>
         private static void DrawJobs(StockUiRenderer renderer, StockUiLogFont logFont, string jobs, float x, float y, float s)
         {
@@ -234,7 +240,7 @@ namespace Gordian.App.Graphics
             {
                 char c = jobs[i];
                 float advance = logFont.GetAdvance(c) * glyphScale;
-                float cell = c is '[' or ']' ? advance : JobsCellWidth * s;
+                float cell = JobsCellOf(logFont, c) * s;
                 if (c != ' ') logFont.Draw(renderer, jobs.AsSpan(i, 1), x + (cell - advance) * 0.5f, y, glyphScale, StockUiMenuWindow.White);
                 x += cell;
             }
