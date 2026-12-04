@@ -237,7 +237,7 @@ namespace Gordian.Engine.Tests.Animation
         }
 
         /// <summary>
-        /// A presentation whose result shows after its last clip (Cure: the release ends near tick 121, <c>mdam</c> at 205)
+        /// A presentation whose result shows after its last clip (Cure: the release ends near tick 121, <c>mdam</c> at 265)
         /// gives the body back at the clip's end; the hit stays with the queue's timer instead of landing early.
         /// </summary>
         [Fact]

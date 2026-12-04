@@ -182,6 +182,31 @@ namespace Gordian.Core.Tests.Resources
             Assert.Equal(new[] { 5053 }, RoutineSoundCollector.Collect(routines, "cage").Select(c => c.Choices[0]));
         }
 
+        /// <summary>
+        /// A model variant per RangeType keeps its own sound and effect caches (#804): the base's song chant sings
+        /// (<c>lc00</c>), a flute player's plays <c>lc01</c>, whichever was asked first.
+        /// </summary>
+        [Fact]
+        public void RangedVariant_KeepsItsOwnSoundsAndEffects()
+        {
+            RawMotionRoutine R(string name, byte[] payload) => MotionRoutineDecoder.Decode(payload, name)!;
+            RawMotionRoutine Sounding(string name, string link, int id) => RoutineSoundCollector.ResolveSoundIds(
+                R(name, MotionRoutineBuilder.Routine(100, MotionRoutineBuilder.Command(0x0A, 4, 0, 0, "snd0"), MotionRoutineBuilder.Link(0x03, link, 0))),
+                new Dictionary<string, int> { ["snd0"] = id });
+            var singer = new EntityModel { Name = "singer" };
+            singer.RawMotionRoutines["caso"] = R("caso", MotionRoutineBuilder.Routine(0, RangedOp(0x76, 1)));
+            singer.RawMotionRoutines["lc00"] = Sounding("lc00", "ner5", 21004);
+            singer.RawMotionRoutines["lc01"] = Sounding("lc01", "sefl", 21001);
+            singer.RebuildMotionRoutines();
+
+            Assert.Equal(new[] { 21004 }, singer.GetRoutineSounds("caso").Select(c => c.Choices[0]));
+            Assert.Equal(new[] { "ner5" }, singer.GetRoutineEffects("caso").Select(c => c.Routine));
+            var flutist = EntityModel.WithRangedType(singer, 1);
+            Assert.Equal(new[] { 21001 }, flutist.GetRoutineSounds("caso").Select(c => c.Choices[0]));
+            Assert.Equal(new[] { "sefl" }, flutist.GetRoutineEffects("caso").Select(c => c.Routine));
+            Assert.Equal(new[] { 21004 }, singer.GetRoutineSounds("caso").Select(c => c.Choices[0]));
+        }
+
         [Fact]
         public void OwnShowHideOps_AndSharedLinks_AreWeaponChanges()
         {

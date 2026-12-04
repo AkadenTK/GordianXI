@@ -82,16 +82,14 @@ namespace Gordian.Engine.Graphics
         /// <summary>Frames played so far.</summary>
         public float Age { get; private set; }
 
-        /// <summary>Starts the presentation's <c>main</c>; false when it has none.</summary>
-        public bool Start() => Start(ActionAsset.MainRoutine);
-
         /// <summary>
-        /// Starts the presentation's <c>main</c> as it runs on the actor's model (<see cref="ActionAsset.MainOnModel"/>, #804:
-        /// after the caster's release and its wait); false when it has none. Without a model or an asset, as <see cref="Start()"/>.
+        /// Starts the presentation's <c>main</c>, as it runs on <paramref name="actorModel"/> when there is one
+        /// (<see cref="ActionAsset.MainOnModel"/>, #804: after the caster's release and its wait), else the file's own; false
+        /// when it has none.
         /// </summary>
-        public bool Start(EntityModel? actorModel)
+        public bool Start(EntityModel? actorModel = null)
         {
-            if (actorModel == null || Asset?.MainOnModel(actorModel) is not { } main) return Start();
+            if (actorModel == null || Asset?.MainOnModel(actorModel) is not { } main) return Start(ActionAsset.MainRoutine);
             Age = 0f;
             Player.Start(0, main);
             return true;

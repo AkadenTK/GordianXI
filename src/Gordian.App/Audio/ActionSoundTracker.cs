@@ -97,8 +97,8 @@ namespace Gordian.App.Audio
         }
 
         /// <summary>
-        /// A presentation whose body motion ended before its routine (#328): Cure's <c>main</c> runs 245 ticks, the body
-        /// only 121, and the late sounds still play, on wall time from the last routine tick seen.
+        /// A presentation whose body motion ended before its routine (#328): Cure's <c>main</c> runs past its heal at 265 on
+        /// a caster (#804), the body only 121, and the late sounds still play, on wall time from the last routine tick seen.
         /// </summary>
         private sealed class Tail
         {
