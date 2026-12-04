@@ -311,8 +311,8 @@ namespace Gordian.App.Tests.Audio
             ["eis4"] = new[] { new RoutineSoundCue(0, new[] { 5017 }, 0x02) },
         };
 
-        private static ActionSoundTracker NewCastTracker() =>
-            new(_ => 0, (_, _, _) => System.Array.Empty<RoutineSoundCue>(),
+        private static ActionSoundTracker NewCastTracker(System.Func<double>? clock = null) =>
+            new(_ => 0, (_, _, _) => System.Array.Empty<RoutineSoundCue>(), clock: clock,
                 sharedSounds: name => SharedSounds.TryGetValue(name, out var cues) ? cues : System.Array.Empty<RoutineSoundCue>());
 
         private static readonly RoutineEffectCue[] ChantEffects = { new(0, "ner2") };
@@ -345,13 +345,19 @@ namespace Gordian.App.Tests.Audio
             Assert.Empty(StepEvents(tracker, release with { ActionTicks = 60 }));
         }
 
-        /// <summary>#804: a chant that ends without its release (interrupted) stops its sound.</summary>
+        /// <summary>
+        /// #804: a chant that ends without its release (interrupted) stops its sound once the actor has stood without an
+        /// action for <see cref="ActionSoundTracker.HeldIdleGraceSeconds"/> (a release starts on the next frame).
+        /// </summary>
         [Fact]
         public void Chant_EndingWithoutItsRelease_StopsItsSound()
         {
-            var tracker = NewCastTracker();
+            double now = 0;
+            var tracker = NewCastTracker(() => now);
             StepEvents(tracker, Actor(1, Fighter));
             StepEvents(tracker, Actor(1, Fighter, "cawh", 1, 1) with { Effects = ChantEffects });
+            Assert.Empty(StepEvents(tracker, Actor(1, Fighter, serial: 1)));
+            now = ActionSoundTracker.HeldIdleGraceSeconds;
             Assert.Equal(new[] { new ActionSoundEvent(0, new Vector3(1, 0, 0), 1, Stop: true) }, StepEvents(tracker, Actor(1, Fighter, serial: 1)));
             Assert.Empty(StepEvents(tracker, Actor(1, Fighter, serial: 1)));
         }
@@ -378,8 +384,8 @@ namespace Gordian.App.Tests.Audio
         }
 
         /// <summary>#805: a song chant's singing voice, a sound generator of the face (vsng), and the release's kill of it.</summary>
-        private static ActionSoundTracker NewSingerTracker() =>
-            new(_ => 0, (model, name, _) => name switch
+        private static ActionSoundTracker NewSingerTracker(System.Func<double>? clock = null) =>
+            new(_ => 0, clock: clock, sounds: (model, name, _) => name switch
             {
                 "caso" => new[] { new RoutineSoundCue(60, new[] { 21005 }, 0x02, Generator: "vsng") },
                 "atg0" => new[] { new RoutineSoundCue(0, new[] { 7007 }, 0x02, Generator: "gs00") },
@@ -405,15 +411,29 @@ namespace Gordian.App.Tests.Audio
             Assert.Equal(new[] { new ActionSoundEvent(0, pos, 1, Stop: true, Generator: "vsng") }, StepEvents(tracker, release with { ActionTicks = 61 }));
         }
 
-        /// <summary>#805: an interrupted song stops its voice at once.</summary>
+        /// <summary>
+        /// #805: an interrupted song stops its voice after the idle grace; a release that starts within it (the next frame
+        /// after the chant gives way) keeps the voice until its kill.
+        /// </summary>
         [Fact]
-        public void ChantVoice_StopsWhenTheChantIsInterrupted()
+        public void ChantVoice_StopsWhenTheChantIsInterrupted_ButNotInTheGapBeforeItsRelease()
         {
-            var tracker = NewSingerTracker();
+            double now = 0;
+            var tracker = NewSingerTracker(() => now);
             StepEvents(tracker, Actor(1, Fighter));
             StepEvents(tracker, Actor(1, Fighter, "caso", 1, 61) with { IsSustained = true });
+            Assert.Empty(StepEvents(tracker, Actor(1, Fighter, serial: 1)));
+            now = 0.02;
+            var release = Actor(1, Fighter, serial: 2, ticks: 1) with { Cues = new[] { new RoutineSoundCue(60, System.Array.Empty<int>(), 0x1E, Generator: "vsng") } };
+            Assert.Empty(StepEvents(tracker, release));
+
+            var interrupted = NewSingerTracker(() => now);
+            StepEvents(interrupted, Actor(1, Fighter));
+            StepEvents(interrupted, Actor(1, Fighter, "caso", 1, 61) with { IsSustained = true });
+            Assert.Empty(StepEvents(interrupted, Actor(1, Fighter, serial: 1)));
+            now += ActionSoundTracker.HeldIdleGraceSeconds;
             Assert.Equal(new[] { new ActionSoundEvent(0, new Vector3(1, 0, 0), 1, Stop: true, Generator: "vsng") },
-                StepEvents(tracker, Actor(1, Fighter, serial: 1)));
+                StepEvents(interrupted, Actor(1, Fighter, serial: 1)));
         }
 
         /// <summary>A generator sound of an action that is not a chant plays out, held by nothing.</summary>

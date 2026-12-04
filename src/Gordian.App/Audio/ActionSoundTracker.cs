@@ -82,6 +82,14 @@ namespace Gordian.App.Audio
         /// </summary>
         public const float HearingRange = 30f;
 
+        /// <summary>
+        /// How long an actor holding sounds may stand without an action before they stop (#805). A chant with its release
+        /// queued behind it ends one frame and the release starts the next, and the release may kill the held sound later
+        /// (a song's voice at its tick 60): stopping at the first idle frame cut the voice at the release's start, about a
+        /// second before retail. PROVISIONAL: a quarter second, longer than that gap.
+        /// </summary>
+        public const double HeldIdleGraceSeconds = 0.25;
+
         /// <summary>The routine retail runs for each melee attack (its sounds: the attack cry).</summary>
         public const string AttackRoundRoutine = "atk0";
 
@@ -96,6 +104,9 @@ namespace Gordian.App.Audio
         private readonly Func<double> _clock;
         /// <summary>The sound generators each actor holds a sound of (#804, #805).</summary>
         private readonly Dictionary<uint, HashSet<string>> _holding = new();
+
+        /// <summary>When each actor holding sounds was first seen without an action (<see cref="HeldIdleGraceSeconds"/>).</summary>
+        private readonly Dictionary<uint, double> _idleSince = new();
         private readonly Dictionary<uint, Tail> _tails = new();
         private readonly List<Detached> _detached = new();
 
@@ -302,11 +313,25 @@ namespace Gordian.App.Audio
 
             // The action's sounds with its shared routines' (#804), worked out once when it starts.
             IReadOnlyList<RoutineSoundCue>? sounds = !playing ? null : !started && last.Sounds is { } known ? known : ActionSounds(actor);
-            if (started || !playing)
+            if (started)
             {
-                // The action that held sounds (a chant) is over: the release started, or it was interrupted or replaced. A held
-                // sound the new action kills later plays on until then (the release's ksng silences the singing voice, #805).
-                StopHeld(actor.Id, actor.Position, started ? sounds : null, into);
+                // The action that held sounds (a chant) is over: the release started, or it was replaced. A held sound the new
+                // action kills later plays on until then (the release's ksng silences the singing voice, #805).
+                _idleSince.Remove(actor.Id);
+                StopHeld(actor.Id, actor.Position, playing ? sounds : null, into);
+            }
+            else if (!playing && _holding.ContainsKey(actor.Id))
+            {
+                // No action: interrupted, or between a chant and its release. Held sounds stop once that has lasted.
+                if (!_idleSince.TryGetValue(actor.Id, out double since))
+                {
+                    _idleSince[actor.Id] = now;
+                }
+                else if (now - since >= HeldIdleGraceSeconds)
+                {
+                    _idleSince.Remove(actor.Id);
+                    StopHeld(actor.Id, actor.Position, null, into);
+                }
             }
             if (actor.Cues is null && _tails.TryGetValue(actor.Id, out Tail? tail))
             {
@@ -474,6 +499,7 @@ namespace Gordian.App.Audio
             _seen.Clear();
             _detached.Clear();
             _holding.Clear();
+            _idleSince.Clear();
         }
 
         /// <summary>
@@ -499,6 +525,7 @@ namespace Gordian.App.Audio
                     _actors.Remove(id);
                     _tails.Remove(id);
                     StopHeld(id, default, null, into);
+                    _idleSince.Remove(id);
                 }
             }
 
