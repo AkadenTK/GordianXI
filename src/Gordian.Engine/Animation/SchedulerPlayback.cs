@@ -53,7 +53,7 @@ namespace Gordian.Engine.Animation
         /// 0.55 s after the 0x038. *Inference* that the 0x038 starts it: no reference names it. Only Trusts were checked,
         /// so other actors keep the fade alone.
         /// </summary>
-        public event Action<WorldEntity, Gordian.Core.Resources.Models.EntityModel>? TrustDeparting;
+        public event Action<WorldEntity, Gordian.Core.Resources.Models.EntityModel>? TrustDepartureStarted;
 
         /// <summary>The action category whose presentation files a 0x03A type plays, or null when it is not known.</summary>
         public static ActionCategory? CategoryOf(MagicSchedulerType type) => (byte)type switch
@@ -102,7 +102,7 @@ namespace Gordian.Engine.Animation
             GordianLog.Debug(LogCategories.Anim, $"Actor scheduler '{request.Routine}' on {caster.ServerId:X8} toward {target:X8}{(moves ? string.Empty : " (no motion of that name)")}.");
             if (request.Routine == SchedulerKeys.FadeOut && caster.Type == EntityType.Trust && caster.Animation.Model is { } model)
             {
-                TrustDeparting?.Invoke(caster, model);
+                TrustDepartureStarted?.Invoke(caster, model);
             }
         }
 

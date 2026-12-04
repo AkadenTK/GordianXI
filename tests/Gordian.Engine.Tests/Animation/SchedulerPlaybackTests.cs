@@ -202,7 +202,7 @@ namespace Gordian.Engine.Tests.Animation
             var scheduler = new SchedulerState();
             var playback = new SchedulerPlayback(scheduler, world, library: null);
             var departed = new List<(WorldEntity, EntityModel)>();
-            playback.TrustDeparting += (entity, m) => departed.Add((entity, m));
+            playback.TrustDepartureStarted += (entity, m) => departed.Add((entity, m));
 
             // Found by its index alone, as when the server id is not sent.
             scheduler.PostActor(new ActorSchedulerRequest(100, routine, 0, 0, 0, 1, 0));

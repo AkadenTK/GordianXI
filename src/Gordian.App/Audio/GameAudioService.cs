@@ -622,11 +622,11 @@ namespace Gordian.App.Audio
         private readonly System.Collections.Concurrent.ConcurrentQueue<(Vector3 Position, IReadOnlyList<RoutineSoundCue> Cues, double Start)> _departed = new();
 
         /// <summary>
-        /// A Trust is leaving (network thread, <see cref="Gordian.Engine.Animation.SchedulerPlayback.TrustDeparting"/>): its
+        /// A Trust is leaving (network thread, <see cref="Gordian.Engine.Animation.SchedulerPlayback.TrustDepartureStarted"/>): its
         /// departure sounds play from now where it stands, from the next audio update. They are read here, off the render
         /// thread: the first departure loads its spell effect file (922).
         /// </summary>
-        private void OnTrustDeparting(WorldEntity trust, EntityModel model)
+        private void OnTrustDepartureStarted(WorldEntity trust, EntityModel model)
         {
             var cues = ActionMotionLibrary.Shared.GetEffectRoutineSounds(model, ActionEffectTracker.DepartedRoutine);
             if (cues.Count > 0) _departed.Enqueue((trust.Position, cues, ActorColorTrack.Now));
@@ -782,7 +782,7 @@ namespace Gordian.App.Audio
             session.ActionService.DebugAudioCommand = HandleDebugCommand;
             session.ActionService.TargetChanged += OnTargetChanged;
             session.LevelChangeEffects.EffectStarted += OnEffectStarted;
-            session.SchedulerPlayback.TrustDeparting += OnTrustDeparting;
+            session.SchedulerPlayback.TrustDepartureStarted += OnTrustDepartureStarted;
         }
 
         private void DetachSession(CharacterSession? session)
@@ -796,7 +796,7 @@ namespace Gordian.App.Audio
             session.ActionService.DebugAudioCommand = null;
             session.ActionService.TargetChanged -= OnTargetChanged;
             session.LevelChangeEffects.EffectStarted -= OnEffectStarted;
-            session.SchedulerPlayback.TrustDeparting -= OnTrustDeparting;
+            session.SchedulerPlayback.TrustDepartureStarted -= OnTrustDepartureStarted;
             _departed.Clear();
             _startedEffects.Clear();
         }

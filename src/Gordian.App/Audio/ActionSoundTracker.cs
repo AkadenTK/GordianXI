@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using Gordian.Core.Animation;
+using Gordian.Core.Diagnostics;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources;
 using Gordian.Core.Resources.Graphics;
@@ -337,7 +338,7 @@ namespace Gordian.App.Audio
                 // The action that held sounds (a chant) is over: the release started, or it was replaced. A held sound the new
                 // action kills later plays on until then (the release's ksng silences the singing voice, #805).
                 _idleSince.Remove(actor.Id);
-                sounds = StopHeld(actor.Id, actor.Position, sounds, into);
+                sounds = StopHeld(actor.Id, actor.Position, sounds, into, "next action");
             }
             else if (!playing && _holding.ContainsKey(actor.Id))
             {
@@ -349,7 +350,7 @@ namespace Gordian.App.Audio
                 else if (now - since >= HeldIdleGraceSeconds)
                 {
                     _idleSince.Remove(actor.Id);
-                    StopHeld(actor.Id, actor.Position, null, into);
+                    StopHeld(actor.Id, actor.Position, null, into, "no action (interrupted)");
                 }
             }
             if (actor.Cues is null && _tails.TryGetValue(actor.Id, out Tail? tail))
@@ -462,10 +463,11 @@ namespace Gordian.App.Audio
                 : own;
         }
 
-        /// <summary>Stops the sound <paramref name="actorId"/> holds for <paramref name="generator"/>, if it holds one.</summary>
-        private void Release(uint actorId, Vector3 position, string generator, List<ActionSoundEvent> into)
+        /// <summary>Stops the sound <paramref name="actorId"/> holds for <paramref name="generator"/>, if it holds one, and says why.</summary>
+        private void Release(uint actorId, Vector3 position, string generator, List<ActionSoundEvent> into, string reason)
         {
             if (!_holding.TryGetValue(actorId, out HashSet<string>? generators) || !generators.Remove(generator)) return;
+            GordianLog.Debug(LogCategories.Audio, $"Held sound stopped: actor {actorId:X8}, generator {generator}, {reason}.");
             into.Add(new ActionSoundEvent(0, position, actorId, Stop: true, Generator: generator));
             if (generators.Count == 0) _holding.Remove(actorId);
         }
@@ -477,7 +479,8 @@ namespace Gordian.App.Audio
         /// added at their tick in the returned sounds. A new action that holds the same generator itself takes it over, so
         /// the old sound stops now. Without <paramref name="next"/> they all stop now.
         /// </summary>
-        private IReadOnlyList<RoutineSoundCue>? StopHeld(uint actorId, Vector3 position, IReadOnlyList<RoutineSoundCue>? next, List<ActionSoundEvent> into)
+        private IReadOnlyList<RoutineSoundCue>? StopHeld(uint actorId, Vector3 position, IReadOnlyList<RoutineSoundCue>? next, List<ActionSoundEvent> into,
+            string reason)
         {
             if (!_holding.TryGetValue(actorId, out HashSet<string>? generators))
             {
@@ -500,10 +503,11 @@ namespace Gordian.App.Audio
 
                 if (next == null || until <= 0f)
                 {
-                    Release(actorId, position, generator, into);
+                    Release(actorId, position, generator, into, reason);
                 }
                 else
                 {
+                    GordianLog.Debug(LogCategories.Audio, $"Held sound stops at tick {(int)until} of the next action: actor {actorId:X8}, generator {generator}.");
                     (added ??= new List<RoutineSoundCue>()).Add(new RoutineSoundCue((int)until, Array.Empty<int>(), RoutineSoundCue.KillGeneratorOp, Generator: generator));
                 }
             }
@@ -549,7 +553,7 @@ namespace Gordian.App.Audio
                 {
                     _actors.Remove(id);
                     _tails.Remove(id);
-                    StopHeld(id, default, null, into);
+                    StopHeld(id, default, null, into, "out of hearing");
                     _idleSince.Remove(id);
                 }
             }
@@ -569,7 +573,7 @@ namespace Gordian.App.Audio
                 if (cue.IsKill)
                 {
                     // Op 0x1E: the held sound of that generator stops (#805: the release's ksng, the flute's sefl).
-                    Release(actor.Id, actor.Position, cue.Generator, into);
+                    Release(actor.Id, actor.Position, cue.Generator, into, $"killed at tick {cue.Tick}");
                     continue;
                 }
 
