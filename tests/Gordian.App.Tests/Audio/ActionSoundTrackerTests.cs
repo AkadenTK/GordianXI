@@ -376,5 +376,86 @@ namespace Gordian.App.Tests.Audio
             Step(tracker, Actor(1, Monster));
             Assert.Equal(new[] { 6062 }, Step(tracker, Actor(1, Monster, "ati0", 1, 2) with { Effects = ChantEffects }));
         }
+
+        /// <summary>#805: a song chant's singing voice, a sound generator of the face (vsng), and the release's kill of it.</summary>
+        private static ActionSoundTracker NewSingerTracker() =>
+            new(_ => 0, (model, name, _) => name switch
+            {
+                "caso" => new[] { new RoutineSoundCue(60, new[] { 21005 }, 0x02, Generator: "vsng") },
+                "atg0" => new[] { new RoutineSoundCue(0, new[] { 7007 }, 0x02, Generator: "gs00") },
+                _ => System.Array.Empty<RoutineSoundCue>(),
+            });
+
+        /// <summary>
+        /// #805: the voice sounds through the chant and past the release's start, until the release kills it (ls00's ksng at
+        /// tick 60), as in retail; it is not stopped when the release begins.
+        /// </summary>
+        [Fact]
+        public void ChantVoice_SoundsUntilTheReleaseKillsIt()
+        {
+            var tracker = NewSingerTracker();
+            var pos = new Vector3(1, 0, 0);
+            StepEvents(tracker, Actor(1, Fighter));
+            Assert.Empty(StepEvents(tracker, Actor(1, Fighter, "caso", 1, 30) with { IsSustained = true }));
+            Assert.Equal(new[] { new ActionSoundEvent(21005, pos, 1, Generator: "vsng") },
+                StepEvents(tracker, Actor(1, Fighter, "caso", 1, 61) with { IsSustained = true }));
+
+            var release = Actor(1, Fighter, serial: 2, ticks: 1) with { Cues = new[] { new RoutineSoundCue(60, System.Array.Empty<int>(), 0x1E, Generator: "vsng") } };
+            Assert.Empty(StepEvents(tracker, release));
+            Assert.Equal(new[] { new ActionSoundEvent(0, pos, 1, Stop: true, Generator: "vsng") }, StepEvents(tracker, release with { ActionTicks = 61 }));
+        }
+
+        /// <summary>#805: an interrupted song stops its voice at once.</summary>
+        [Fact]
+        public void ChantVoice_StopsWhenTheChantIsInterrupted()
+        {
+            var tracker = NewSingerTracker();
+            StepEvents(tracker, Actor(1, Fighter));
+            StepEvents(tracker, Actor(1, Fighter, "caso", 1, 61) with { IsSustained = true });
+            Assert.Equal(new[] { new ActionSoundEvent(0, new Vector3(1, 0, 0), 1, Stop: true, Generator: "vsng") },
+                StepEvents(tracker, Actor(1, Fighter, serial: 1)));
+        }
+
+        /// <summary>A generator sound of an action that is not a chant plays out, held by nothing.</summary>
+        [Fact]
+        public void GeneratorSound_OfAnActionThatIsNotAChant_IsNotHeld()
+        {
+            var tracker = NewSingerTracker();
+            StepEvents(tracker, Actor(1, Fighter));
+            Assert.Equal(new[] { new ActionSoundEvent(7007, new Vector3(1, 0, 0)) }, StepEvents(tracker, Actor(1, Fighter, "atg0", 1, 1)));
+            Assert.Empty(StepEvents(tracker, Actor(1, Fighter, serial: 1)));
+        }
+
+        /// <summary>#793: a Trust first seen just summoned plays its appearance's sounds; one already standing there does not.</summary>
+        [Fact]
+        public void TrustFirstSeenJustSummoned_PlaysItsAppearance()
+        {
+            double now = 0;
+            var appearance = new[] { new RoutineSoundCue(0, new[] { 16164 }, 0x0A) };
+            var tracker = new ActionSoundTracker(_ => 0, (_, _, _) => System.Array.Empty<RoutineSoundCue>(), clock: () => now,
+                effectRoutineSounds: (_, routine) => routine == "spop" ? appearance : System.Array.Empty<RoutineSoundCue>());
+            var trust = Actor(7, Fighter) with { IsFreshSpawn = true };
+            var into = new List<ActionSoundEvent>();
+            tracker.Step(trust, _ => null, into);
+            tracker.PlayDetached(id => id == 7 ? trust : null, into);
+            Assert.Equal(new[] { 16164 }, into.Select(e => e.SoundId));
+
+            into.Clear();
+            tracker.Step(Actor(8, Fighter), _ => null, into);
+            tracker.PlayDetached(_ => null, into);
+            Assert.Empty(into);
+        }
+
+        /// <summary>#793: a departed Trust's sounds play where it stood, with no actor to follow.</summary>
+        [Fact]
+        public void DetachedAt_PlaysWhereTheActorStood()
+        {
+            double now = 0;
+            var tracker = new ActionSoundTracker(_ => 0, clock: () => now);
+            tracker.StartDetachedAt(new Vector3(3, 0, 4), new[] { new RoutineSoundCue(0, new[] { 16163 }, 0x0A) }, 0);
+            var into = new List<ActionSoundEvent>();
+            tracker.PlayDetached(_ => null, into);
+            Assert.Equal(new[] { new ActionSoundEvent(16163, new Vector3(3, 0, 4)) }, into);
+        }
     }
 }

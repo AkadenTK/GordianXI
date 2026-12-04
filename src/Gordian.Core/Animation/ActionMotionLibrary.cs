@@ -421,6 +421,28 @@ namespace Gordian.Core.Animation
         /// </summary>
         public ActionAsset? ResolveSpellEffect(int animation) => Resolve(ActionCategory.MagicFinish, animation, CharacterRace.Unknown);
 
+        /// <summary>
+        /// The sounds of <paramref name="model"/>'s effect routine <paramref name="routine"/> with those of the spell effects it
+        /// plays (op 0x19), by tick (#793): a Trust's appearance <c>spop</c> plays spell animation 921, whose file 3721 sounds
+        /// 16164, and its departure <c>sdep</c> 922 (file 3722, 16163); read from Trust model 3000 (<c>ROM/309/20</c>) and those
+        /// files, 2026-12-04. Empty when it has none.
+        /// </summary>
+        public IReadOnlyList<RoutineSoundCue> GetEffectRoutineSounds(EntityModel model, string routine)
+        {
+            ArgumentNullException.ThrowIfNull(model);
+            IReadOnlyList<RoutineSoundCue> own = model.GetRoutineSounds(routine);
+            List<RoutineSoundCue>? all = null;
+            foreach (var effect in model.GetRoutineEffects(routine))
+            {
+                if (!effect.IsSpellEffect || ResolveSpellEffect(effect.SpellAnimation) is not { } spell) continue;
+                foreach (var cue in spell.GetSoundsOnModel(model))
+                {
+                    (all ??= new List<RoutineSoundCue>(own)).Add(cue with { Tick = cue.Tick + effect.Tick });
+                }
+            }
+            return all == null ? own : [.. System.Linq.Enumerable.OrderBy(all, c => c.Tick)];
+        }
+
         private static ActionAsset? Load(ActionAssetKind kind, int animation, CharacterRace race, Func<int, byte[]?> loader)
         {
             int fileId = kind switch

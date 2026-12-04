@@ -615,7 +615,24 @@ namespace Gordian.App.Audio
         private ActionSoundTracker _actionSounds => _actionSoundTracker ??= new ActionSoundTracker(
             sharedHitSounds: reaction =>
                 _resources?.GetSharedHitRoutines()?.HitSounds(reaction.Category, reaction.Result, reaction.AttackerId) ?? Array.Empty<int>(),
-            sharedSounds: routine => _resources?.GetSharedRoutineSounds()?.Of(routine) ?? Array.Empty<RoutineSoundCue>());
+            sharedSounds: routine => _resources?.GetSharedRoutineSounds()?.Of(routine) ?? Array.Empty<RoutineSoundCue>(),
+            sharedPointer: name => _resources?.GetSharedRoutineSounds()?.Pointer(name) ?? 0,
+            effectRoutineSounds: ActionMotionLibrary.Shared.GetEffectRoutineSounds);
+
+        private readonly System.Collections.Concurrent.ConcurrentQueue<(Vector3 Position, EntityModel Model)> _departed = new();
+
+        /// <summary>
+        /// An entity left the world (network thread): when its model has a departure routine (a Trust's <c>sdep</c>, #793),
+        /// its sounds play where it stood, on the next audio update. A Trust dismissed or leaving with its master sounds; one
+        /// that only went out of view did so far beyond <see cref="ActionSoundTracker.HearingRange"/>, so it is not heard.
+        /// </summary>
+        private void OnEntityDespawned(WorldEntity entity)
+        {
+            if (entity.Animation.Model is { } model && model.MotionRoutines.Count > 0)
+            {
+                _departed.Enqueue((entity.Position, model));
+            }
+        }
 
         /// <summary>
         /// How long a held sound fades out when the action holding it ends (#804: a chant's, as the release starts).
@@ -624,15 +641,15 @@ namespace Gordian.App.Audio
         /// </summary>
         public const float HeldSoundFadeSeconds = 0.1f;
 
-        private readonly SoundHandles<uint> _heldSounds = new();
+        private readonly SoundHandles<(uint Actor, string Generator)> _heldSounds = new();
 
         /// <summary>
         /// Plays a sound an actor's action holds (#804: a chant's 25-second sound) and keeps its handle, so the end of the
         /// action stops it (<see cref="StopHeldSounds"/>). One whose action ended while it was being decoded stops at once.
         /// </summary>
-        private async Task PlayHeldAsync(uint actor, int soundId, AudioEmitter emitter)
+        private async Task PlayHeldAsync((uint Actor, string Generator) key, int soundId, AudioEmitter emitter)
         {
-            var ticket = _heldSounds.Begin(actor);
+            var ticket = _heldSounds.Begin(key);
             int handle = await PlayEffectAsync(soundId, AudioCategory.Effects, 1f, emitter, loop: false).ConfigureAwait(false);
             if (handle != 0)
             {
@@ -640,8 +657,8 @@ namespace Gordian.App.Audio
             }
         }
 
-        /// <summary>Stops the sounds <paramref name="actor"/>'s action held: the action is over.</summary>
-        private void StopHeldSounds(uint actor) => StopHandles(_heldSounds.Stop(actor), HeldSoundFadeSeconds);
+        /// <summary>Stops a held sound: its generator was killed, or the action holding it is over.</summary>
+        private void StopHeldSounds((uint Actor, string Generator) key) => StopHandles(_heldSounds.Stop(key), HeldSoundFadeSeconds);
 
         /// <summary>Stops every held sound (a zone change or session switch: a new set of actors).</summary>
         private void StopAllHeldSounds() => StopHandles(_heldSounds.StopAll(), HeldSoundFadeSeconds);
@@ -669,6 +686,13 @@ namespace Gordian.App.Audio
                 _actionSounds.StartDetached(started.Actor, started.Cues, started.Start);
             }
 
+            while (_departed.TryDequeue(out var departed))
+            {
+                if (Vector3.DistanceSquared(departed.Position, _listenerPosition) > ActionSoundTracker.HearingRange * ActionSoundTracker.HearingRange) continue;
+                var cues = ActionMotionLibrary.Shared.GetEffectRoutineSounds(departed.Model, Gordian.Engine.Graphics.ActionEffectTracker.DepartedRoutine);
+                _actionSounds.StartDetachedAt(departed.Position, cues, System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency);
+            }
+
             _actionSounds.Update(world.Entities, _listenerPosition,
                 id => world.TryGetByServerId(id, out WorldEntity? e) ? ActionSoundTracker.Snapshot(e) : null, _actionEvents);
             foreach (ActionSoundEvent sound in _actionEvents)
@@ -676,11 +700,11 @@ namespace Gordian.App.Audio
                 var emitter = new AudioEmitter(sound.Position, ActionSoundRange.Near, ActionSoundRange.Far);
                 if (sound.Stop)
                 {
-                    StopHeldSounds(sound.HeldBy);
+                    StopHeldSounds((sound.HeldBy, sound.Generator));
                 }
                 else if (sound.HeldBy != 0)
                 {
-                    _ = PlayHeldAsync(sound.HeldBy, sound.SoundId, emitter);
+                    _ = PlayHeldAsync((sound.HeldBy, sound.Generator), sound.SoundId, emitter);
                 }
                 else
                 {
@@ -762,6 +786,7 @@ namespace Gordian.App.Audio
             session.ActionService.DebugAudioCommand = HandleDebugCommand;
             session.ActionService.TargetChanged += OnTargetChanged;
             session.LevelChangeEffects.EffectStarted += OnEffectStarted;
+            session.World.EntityDespawned += OnEntityDespawned;
         }
 
         private void DetachSession(CharacterSession? session)
@@ -775,6 +800,8 @@ namespace Gordian.App.Audio
             session.ActionService.DebugAudioCommand = null;
             session.ActionService.TargetChanged -= OnTargetChanged;
             session.LevelChangeEffects.EffectStarted -= OnEffectStarted;
+            session.World.EntityDespawned -= OnEntityDespawned;
+            _departed.Clear();
             _startedEffects.Clear();
         }
 

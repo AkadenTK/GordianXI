@@ -73,6 +73,60 @@ namespace Gordian.Core.Tests.Audio
             Assert.Empty(RoutineSoundCollector.CollectScene(file, "none", commands: true));
         }
 
+        /// <summary>
+        /// #805: an actor routine's spawn (op 0x02) of a sound generator plays its pointer's sound: the DAT's own (the face's
+        /// <c>vsng</c>) or, when the pointer is not in the DAT, the shared <c>ROM/0/0</c>'s (the race base's flute
+        /// <c>sefl</c>); its kill (0x1E) is a cue for that generator; a spawn of a generator without a sound is dropped.
+        /// </summary>
+        [Fact]
+        public void ActorGenerators_SpawnAndKillTheirSounds()
+        {
+            RawMotionRoutine R(string name, params byte[][] commands) => MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(100, commands), name)!;
+            var pointers = new Dictionary<string, int> { ["vsng"] = 21005 };
+            var audio = new Dictionary<string, string> { ["vsng"] = "vsng", ["sefl"] = "sefl" };
+            var routines = new Dictionary<string, RawMotionRoutine>
+            {
+                ["vsng"] = RoutineSoundCollector.ResolveSoundIds(R("vsng", MotionRoutineBuilder.Link(0x02, "vsng", 0)), pointers, audio),
+                ["lc01"] = RoutineSoundCollector.ResolveSoundIds(R("lc01",
+                    MotionRoutineBuilder.Link(0x02, "sefl", 0), MotionRoutineBuilder.Link(0x02, "spk0", 5)), pointers, audio),
+                ["ksng"] = RoutineSoundCollector.ResolveSoundIds(R("ksng", MotionRoutineBuilder.Link(0x1E, "vsng", 10)), pointers, audio),
+            };
+
+            var voice = Assert.Single(RoutineSoundCollector.Collect(routines, "vsng"));
+            Assert.Equal((21005, "vsng", false), (voice.Choices[0], voice.Generator, voice.IsKill));
+            var flute = Assert.Single(RoutineSoundCollector.Collect(routines, "lc01"));
+            Assert.Equal(("sefl", 0), (flute.SharedPointer, flute.Choices.Count));
+            var kill = Assert.Single(RoutineSoundCollector.Collect(routines, "ksng"));
+            Assert.Equal((0, "vsng", true), (kill.Tick, kill.Generator, kill.IsKill));
+
+            var file = SharedFile();
+            file.AddSound("sefl", 21001);
+            var resolved = Assert.Single(RoutineSoundCollector.ResolveSharedPointers(RoutineSoundCollector.Collect(routines, "lc01"), new SharedRoutineSounds(file).Pointer));
+            Assert.Equal(21001, resolved.Choices[0]);
+        }
+
+        /// <summary>
+        /// Retail (#805): a song's release kills the singing voice partway in (<c>ls00</c> runs the face's <c>ksng</c> at tick
+        /// 60, which kills <c>vsng</c> at once), and a flute player's chant (<c>lc01</c>) plays the race base's
+        /// <c>sefl</c>, whose pointer is the shared <c>ROM/0/0</c>'s 21001, which its release kills at tick 25.
+        /// </summary>
+        [Fact]
+        public void Retail_SongVoiceAndFlute_SoundUntilTheReleaseKillsThem()
+        {
+            RetailData.SkipIfMissing();
+            var rm = new ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            var singer = EntityModelLoader.AssembleCharacter(CharacterRace.HumeMale, 1, new ushort[9], rm.LoadDatBytes, rm.LoadDatBytesByFileId)!;
+            Assert.Contains(singer.GetRoutineSounds("ls00"), c => c.IsKill && c.Generator == "vsng" && c.Tick == 60);
+
+            var flutist = EntityModel.WithRangedType(singer.MotionSet ?? singer, 1);
+            var shared = rm.GetSharedRoutineSounds()!;
+            var chant = RoutineSoundCollector.ResolveSharedPointers(flutist.GetRoutineSounds("caso"), shared.Pointer);
+            _output.WriteLine("flute caso: " + string.Join(", ", chant.Select(c => $"{c.Tick}:{string.Join("/", c.Choices)}:{c.Generator}")));
+            Assert.Contains(chant, c => c.Generator == "sefl" && c.Choices.Contains(21001));
+            Assert.Contains(flutist.GetRoutineSounds("ls01"), c => c.IsKill && c.Generator == "sefl" && c.Tick == 25);
+        }
+
         /// <summary>A shared routine's viewer variants of one target sound (0x0B, 0x4A, 0x53 at one tick) play once.</summary>
         [Fact]
         public void TargetSoundVariants_PlayOnce()
@@ -135,9 +189,17 @@ namespace Gordian.Core.Tests.Audio
             Assert.Equal(held, cue.Held);
         }
 
-        /// <summary>A player's song chant has no chant sound: its notes <c>ner5</c> carry none, and the face's <c>vsng</c> is empty.</summary>
+        /// <summary>
+        /// A player's song chant (<c>caso</c> → <c>lc00</c>) sings with the face's voice (#805): <c>lc00</c> runs the face's
+        /// <c>vsng</c> (op 0x57) at tick 60, which spawns its sound generator <c>vsng</c> (Hume male face 1: 21005); its notes
+        /// <c>ner5</c> carry no sound. Retail plays 21005 about 1.1 s into the chant (rig, 2026-12-04).
+        /// </summary>
         [Fact]
-        public void Retail_SongChant_HasNoSound() => Assert.Empty(RetailSounds("caso"));
+        public void Retail_SongChant_SingsWithTheFacesVoice()
+        {
+            var cue = Assert.Single(RetailSounds("caso"));
+            Assert.Equal((60, 21005, "vsng"), (cue.Tick, cue.Choices[0], cue.Generator));
+        }
 
         /// <summary>A presentation's own long routines are not held: only the shared routines' are (#804).</summary>
         [Fact]

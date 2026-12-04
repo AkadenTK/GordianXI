@@ -318,6 +318,12 @@ namespace Gordian.Engine.Graphics
         public const string SummonedRoutine = "spop";
 
         /// <summary>
+        /// The routine a Trust runs as it leaves (Trust model 3000: op 0x19, spell animation 922, whose file 3722 plays sound
+        /// 16163; #793). Only its sounds play so far (<c>GameAudioService</c>); its effects are not drawn.
+        /// </summary>
+        public const string DepartedRoutine = "sdep";
+
+        /// <summary>
         /// A pet or Trust first drawn more than this long after its spawn flag arrived (#377: the viewport switched to a
         /// character who saw it appear while not on screen, or it came into view later) shows no appearance effect. Covers
         /// its model's first load. GordianXI's limit (provisional).

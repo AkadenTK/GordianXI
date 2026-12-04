@@ -34,6 +34,9 @@ namespace Gordian.Core.Resources.Graphics
         public SharedRoutineSounds(EventSceneResource routines) =>
             _routines = routines ?? throw new ArgumentNullException(nameof(routines));
 
+        /// <summary>The sound id of shared sound pointer <paramref name="name"/> (#805: <c>sefl</c> 21001), or 0.</summary>
+        public int Pointer(string name) => _routines.TryGetSound(name, out int id) ? id : 0;
+
         /// <summary>The sounds of shared routine <paramref name="routine"/> from its start, by tick; empty for none.</summary>
         public IReadOnlyList<RoutineSoundCue> Of(string routine) =>
             _cache.GetOrAdd(routine, static (name, routines) => RoutineSoundCollector.CollectScene(routines, name, commands: true, holdSustained: true), _routines);

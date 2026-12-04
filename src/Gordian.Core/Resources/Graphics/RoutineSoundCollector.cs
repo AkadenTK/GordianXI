@@ -34,6 +34,8 @@ namespace Gordian.Core.Resources.Graphics
         private const byte OpRandomClose = 0x3E;
         private const byte OpEmptyChoice = 0x50;
         private const byte OpLinkActor = 0x57;
+        private const byte OpSpawnGenerator = 0x02;
+        private const byte OpKillGenerator = 0x1E;
         private const byte OpRangedStart = 0x76;
         private const byte OpRangedFinish = 0x77;
 
@@ -70,7 +72,8 @@ namespace Gordian.Core.Resources.Graphics
                 return;
             }
 
-            if ((IsSoundOp(op) || IsLinkOp(op) || op == OpLinkTarget) && command.Length >= 12)
+            // Generator spawns and kills are kept until ResolveSoundIds knows which generators play a sound (#805).
+            if ((IsSoundOp(op) || IsLinkOp(op) || op is OpLinkTarget or OpSpawnGenerator or OpKillGenerator) && command.Length >= 12)
             {
                 string name = ReadName(command.Slice(8, 4));
                 if (name.Length > 0)
@@ -82,29 +85,48 @@ namespace Gordian.Core.Resources.Graphics
 
         /// <summary>
         /// Resolves the sound pointer names of a DAT's routines against that DAT's Section 0x3D pointers
-        /// (<paramref name="pointers"/>: name to sound id). Returns the routine itself when nothing changes.
+        /// (<paramref name="pointers"/>: name to sound id), and its generator spawns (op 0x02) and kills (0x1E) against its
+        /// sound generators (<paramref name="audioGenerators"/>: generator name to the name of the sound pointer it links,
+        /// #805): a spawn of one plays that pointer's sound, from this DAT or, when the pointer is not here, from the shared
+        /// <c>ROM/0/0</c> (<see cref="RoutineSoundCommand.Pointer"/>); a spawn or kill of any other generator is dropped, as it
+        /// plays no sound. Returns the routine itself when nothing changes.
         /// </summary>
-        public static RawMotionRoutine ResolveSoundIds(RawMotionRoutine routine, IReadOnlyDictionary<string, int> pointers)
+        public static RawMotionRoutine ResolveSoundIds(RawMotionRoutine routine, IReadOnlyDictionary<string, int> pointers,
+            IReadOnlyDictionary<string, string>? audioGenerators = null)
         {
             ArgumentNullException.ThrowIfNull(routine);
             ArgumentNullException.ThrowIfNull(pointers);
-            if (routine.SoundCommands.Count == 0 || pointers.Count == 0)
+            if (routine.SoundCommands.Count == 0)
             {
                 return routine;
             }
 
-            var resolved = new RoutineSoundCommand[routine.SoundCommands.Count];
+            var resolved = new List<RoutineSoundCommand>(routine.SoundCommands.Count);
             bool changed = false;
-            for (int i = 0; i < resolved.Length; i++)
+            foreach (RoutineSoundCommand original in routine.SoundCommands)
             {
-                RoutineSoundCommand command = routine.SoundCommands[i];
-                if (IsSoundOp(command.Op) && command.SoundId == 0 && pointers.TryGetValue(command.Name, out int id))
+                RoutineSoundCommand command = original;
+                if (command.Op is OpSpawnGenerator or OpKillGenerator)
+                {
+                    if (audioGenerators == null || !audioGenerators.TryGetValue(command.Name, out string? pointer))
+                    {
+                        changed = true;
+                        continue;
+                    }
+
+                    if (command.Op == OpSpawnGenerator)
+                    {
+                        command = pointers.TryGetValue(pointer, out int own) ? command with { SoundId = own } : command with { Pointer = pointer };
+                        changed = true;
+                    }
+                }
+                else if (IsSoundOp(command.Op) && command.SoundId == 0 && pointers.TryGetValue(command.Name, out int id))
                 {
                     command = command with { SoundId = id };
                     changed = true;
                 }
 
-                resolved[i] = command;
+                resolved.Add(command);
             }
 
             return changed
@@ -180,6 +202,16 @@ namespace Gordian.Core.Resources.Graphics
                     else if (command.Op == OpLinkTarget)
                     {
                         cues.Add(new RoutineSoundCue(at, Array.Empty<int>(), command.Op, command.Name));
+                    }
+                    else if (command.Op == OpSpawnGenerator && (command.SoundId > 0 || command.Pointer.Length > 0))
+                    {
+                        // A sound generator of the actor's (#805: the face's singing voice vsng, the race base's flute sefl).
+                        cues.Add(new RoutineSoundCue(at, command.SoundId > 0 ? new[] { command.SoundId } : Array.Empty<int>(), command.Op,
+                            Generator: command.Name, SharedPointer: command.SoundId > 0 ? string.Empty : command.Pointer));
+                    }
+                    else if (command.Op == OpKillGenerator)
+                    {
+                        cues.Add(new RoutineSoundCue(at, Array.Empty<int>(), command.Op, Generator: command.Name));
                     }
                     else if (IsRangedOp(command.Op) && depth < MaxLinkDepth
                              && routines.TryGetValue(MotionRoutineDecoder.RangedRoutineName(command.Op == OpRangedFinish, command.RangedKind, rangeType), out var ranged))
@@ -257,10 +289,10 @@ namespace Gordian.Core.Resources.Graphics
                             shift += Math.Max(0, actorWait(command.Reference));
                             break;
                         case SceneCommandKind.SpawnGenerator when resource.TryGetGeneratorSound(command.Reference, out var spawned):
-                            cues.Add(new RoutineSoundCue(at, new[] { spawned.SoundId }, 0x02, Held: held));
+                            cues.Add(new RoutineSoundCue(at, new[] { spawned.SoundId }, 0x02, Held: held, Generator: command.Reference));
                             break;
                         case SceneCommandKind.ReplaceGenerator when resource.TryGetGeneratorSound(command.Reference2, out var replacement):
-                            cues.Add(new RoutineSoundCue(at, new[] { replacement.SoundId }, 0x02, Held: held));
+                            cues.Add(new RoutineSoundCue(at, new[] { replacement.SoundId }, 0x02, Held: held, Generator: command.Reference2));
                             break;
                         case SceneCommandKind.Sound when commands && resource.TryGetSound(command.Reference, out int sound):
                             cues.Add(new RoutineSoundCue(at, new[] { sound }, command.Opcode, Held: held));
@@ -272,6 +304,29 @@ namespace Gordian.Core.Resources.Graphics
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// <paramref name="sounds"/> with each generator sound whose pointer is in the shared <c>ROM/0/0</c>
+        /// (<see cref="RoutineSoundCue.SharedPointer"/>) given that pointer's sound (#805: the race base's flute <c>sefl</c>
+        /// plays 21001, the harp <c>sehp</c> 21002). Returns <paramref name="sounds"/> itself when none needs it.
+        /// </summary>
+        /// <param name="sounds">The routine's sounds.</param>
+        /// <param name="pointer">A shared sound pointer's sound id by name, 0 when there is none (<see cref="SharedRoutineSounds.Pointer"/>).</param>
+        public static IReadOnlyList<RoutineSoundCue> ResolveSharedPointers(IReadOnlyList<RoutineSoundCue> sounds, Func<string, int> pointer)
+        {
+            ArgumentNullException.ThrowIfNull(sounds);
+            ArgumentNullException.ThrowIfNull(pointer);
+            RoutineSoundCue[]? resolved = null;
+            for (int i = 0; i < sounds.Count; i++)
+            {
+                if (sounds[i].SharedPointer.Length == 0) continue;
+                resolved ??= System.Linq.Enumerable.ToArray(sounds);
+                int id = pointer(sounds[i].SharedPointer);
+                resolved[i] = sounds[i] with { Choices = id > 0 ? new[] { id } : Array.Empty<int>(), SharedPointer = string.Empty };
+            }
+
+            return resolved ?? sounds;
         }
 
         /// <summary>

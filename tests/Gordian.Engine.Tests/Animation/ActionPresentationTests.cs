@@ -882,6 +882,20 @@ namespace Gordian.Engine.Tests.Animation
         }
 
         /// <summary>
+        /// #793: a Trust's appearance <c>spop</c> plays spell effect 921, whose file sounds 16164, and its departure <c>sdep</c>
+        /// spell effect 922, 16163 (Trust model 3000).
+        /// </summary>
+        [Fact]
+        public void Retail_TrustAppearanceAndDeparture_PlayTheirSpellEffectsSounds()
+        {
+            if (Retail() is not { } rm) return;
+            var library = new ActionMotionLibrary(rm.LoadDatBytesByFileId);
+            var trust = EntityModelLoader.LoadMonsterModel(3000, rm.LoadDatBytesByFileId)!;
+            Assert.Contains(library.GetEffectRoutineSounds(trust, ActionEffectTracker.SummonedRoutine), c => c.Choices.Contains(16164));
+            Assert.Contains(library.GetEffectRoutineSounds(trust, ActionEffectTracker.DepartedRoutine), c => c.Choices.Contains(16163));
+        }
+
+        /// <summary>
         /// Hume male's chant <c>cawh</c> links the shared circle <c>ner2</c>, its release <c>shwh</c> the stop <c>stwh</c> and
         /// flash <c>eis4</c>; Fast Blade's <c>main</c> links <c>eis1</c>; Trust model 3000's <c>spop</c> plays spell effect 921;
         /// <c>ROM/0/0</c> holds those routines and their generators.
