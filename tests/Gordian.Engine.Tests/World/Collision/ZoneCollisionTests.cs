@@ -314,7 +314,7 @@ namespace Gordian.Engine.Tests.World.Collision
         /// <summary>
         /// #610: a face steeper than its terrain's limit stops the player at its foot; shallower ramps are still walked up.
         /// Most terrain climbs to <see cref="CollisionSettings.MaxClimbSlopeDegrees"/> (55, under the 60-degree wall
-        /// limit), Stone only to <see cref="CollisionSettings.StoneClimbSlopeDegrees"/> (27) unless it is part of a
+        /// limit), Stone only to <see cref="CollisionSettings.StoneClimbSlopeDegrees"/> (43, #748) unless it is part of a
         /// flat plane of <see cref="CollisionSettings.MinStonePlaneArea"/> or more (a built stair or ramp, round 5),
         /// and a face with the wall bit not at all.
         /// </summary>
@@ -323,8 +323,9 @@ namespace Gordian.Engine.Tests.World.Collision
         [InlineData(50.0f, CollisionTerrain.Sand, false, false, true)]
         [InlineData(58.0f, CollisionTerrain.Grass, false, false, false)]
         [InlineData(20.0f, CollisionTerrain.Stone, false, true, true)]
-        [InlineData(32.0f, CollisionTerrain.Stone, false, true, false)]
-        [InlineData(32.0f, CollisionTerrain.Stone, false, false, true)]
+        [InlineData(32.0f, CollisionTerrain.Stone, false, true, true)]
+        [InlineData(46.0f, CollisionTerrain.Stone, false, true, false)]
+        [InlineData(46.0f, CollisionTerrain.Stone, false, false, true)]
         [InlineData(50.0f, CollisionTerrain.Stone, false, false, true)]
         [InlineData(58.0f, CollisionTerrain.Stone, false, false, false)]
         [InlineData(20.0f, CollisionTerrain.Grass, true, false, false)]
@@ -347,16 +348,16 @@ namespace Gordian.Engine.Tests.World.Collision
         }
 
         /// <summary>
-        /// #610: the fixed climb limits: 55 degrees, Stone 27 outside a flat plane of 17 square yalms or more (round 5); a
-        /// lone face (plane area 0) is never a plane.
+        /// #610: the fixed climb limits: 55 degrees, Stone 43 (#748) outside a flat plane of 17 square yalms or more (round 5);
+        /// a lone face (plane area 0) is never a plane.
         /// </summary>
         [Fact]
         public void ClimbLimits_ByTerrainAndPlane()
         {
             Assert.Equal(55.0f, CollisionSettings.ClimbSlopeDegrees(CollisionTerrain.Sand, 0.0f));
             Assert.Equal(55.0f, CollisionSettings.ClimbSlopeDegrees(CollisionTerrain.Grass, 100.0f));
-            Assert.Equal(27.0f, CollisionSettings.ClimbSlopeDegrees(CollisionTerrain.Stone, 0.0f));
-            Assert.Equal(27.0f, CollisionSettings.ClimbSlopeDegrees(CollisionTerrain.Stone, 16.9f));
+            Assert.Equal(43.0f, CollisionSettings.ClimbSlopeDegrees(CollisionTerrain.Stone, 0.0f));
+            Assert.Equal(43.0f, CollisionSettings.ClimbSlopeDegrees(CollisionTerrain.Stone, 16.9f));
             Assert.Equal(55.0f, CollisionSettings.ClimbSlopeDegrees(CollisionTerrain.Stone, 17.7f));
         }
 

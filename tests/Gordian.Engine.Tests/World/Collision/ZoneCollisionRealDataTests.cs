@@ -443,15 +443,15 @@ namespace Gordian.Engine.Tests.World.Collision
         /// <summary>
         /// #610: the maintainer climbed a rock in Valkurm Dunes from server position (86.78, -0.98, -103.80); retail stops
         /// them where its 40-42 degree sand triangles meet the stone ones above (round 3: the edges drawn on their
-        /// screenshot), about a yalm up. With Stone's own limit runs from around the spot stay on the sand (they reached 5.3
-        /// yalms with one 46-degree limit, 10.9 with 55); its stopping faces are in no plane, so the plane exemption (round 5)
-        /// leaves them alone. Bastok Mines' Path ramp (zone 234) is still walked up onto its landing, 4.35 yalms up, which its
+        /// screenshot), about a yalm up; retail's stop points from seven headings later climbed 1.2-3.5 yalms (#629). With
+        /// Stone's own limit (43, #748) runs from around the spot climb at most 3.79 yalms (5.3 with one 46-degree limit,
+        /// 10.9 with 55); its stopping faces are in no plane, so the plane exemption (round 5) leaves them alone. Bastok Mines' Path ramp (zone 234) is still walked up onto its landing, 4.35 yalms up, which its
         /// 45-degree top face kept a 46-degree limit from. City stairs modelled as smooth Stone planes are walked up (round 5):
         /// Bastok Mines' 45-degree flight at server (-40, 7.6, -112), a plane of 17.7 square yalms, 4 yalms up, and Northern
-        /// San d'Oria's 27-degree ramp at server (-197, -8, 153), 26.6-degree faces under Stone's 27, 5 yalms up.
+        /// San d'Oria's 27-degree ramp at server (-197, -8, 153), 26.6-degree faces under Stone's limit, 5 yalms up.
         /// </summary>
         [Theory]
-        [InlineData(103, 86.78f, -0.98f, -103.80f, 0.0f, 3.0f)]
+        [InlineData(103, 86.78f, -0.98f, -103.80f, 0.0f, 4.0f)]
         [InlineData(234, -146.0f, -1.9f, -44.0f, 4.0f, 100.0f)]
         [InlineData(234, -40.0f, -7.6f, -112.0f, 3.5f, 100.0f)]
         [InlineData(231, -196.9f, 8.0f, 152.8f, 4.5f, 100.0f)]
@@ -491,6 +491,34 @@ namespace Gordian.Engine.Tests.World.Collision
             }
             _output.WriteLine($"Zone {zoneId}: highest climb {best:F2} yalms");
             Assert.InRange(best, minRise, maxRise);
+        }
+
+        /// <summary>
+        /// #748: Sea Serpent Grotto's floor is Stone, and its slopes are lone faces and small quads. Retail on LandSandBoat
+        /// (2026-12-04) walks east up the 32-degree slope at the reported spot (46.3, 8.0, 222.0) from (43.97, 9.24, 220.85)
+        /// to (49.43, 6.59, 222.01), 2.65 yalms up, and from (7.97, 1.77, 133.85) up a 42.1-degree face to (6.64, 0.22,
+        /// 132.83), 1.55 yalms up. With Stone's limit at 27 the player stopped after 1.0 and 0.43 yalms.
+        /// </summary>
+        [Theory]
+        [InlineData(43.97f, 9.24f, 220.85f, 0.0f, 2.6f)]
+        [InlineData(7.97f, 1.77f, 133.85f, 157.5f, 1.5f)]
+        public void ClimbLimit_SeaSerpentGrottoSlopes_AreWalkedUp(float x, float height, float y, float yaw, float minRise)
+        {
+            RetailData.SkipIfMissing();
+            var rm = new ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            var collision = rm.TryLoadZoneCollision(176);
+            if (collision == null) return;
+
+            var (controller, me) = StartWalk(collision, x, height, y, yaw);
+            float start = me.Position.Y, highest = start;
+            for (int i = 0; i < 180; i++)
+            {
+                controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+                highest = MathF.Min(highest, me.Position.Y); // internal -Y is up
+            }
+            _output.WriteLine($"from ({x}, {height}, {y}) yaw {yaw}: to {me.Position}, {start - highest:F2} yalms up");
+            Assert.True(start - highest >= minRise, $"climbed {start - highest:F2} yalms, stopped at {me.Position}");
         }
     }
 }
