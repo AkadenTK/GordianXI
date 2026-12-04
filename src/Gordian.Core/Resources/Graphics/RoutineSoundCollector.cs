@@ -346,23 +346,32 @@ namespace Gordian.Core.Resources.Graphics
         public static IReadOnlyList<RoutineSoundCue> AddSharedSounds(IReadOnlyList<RoutineSoundCue> sounds, IReadOnlyList<RoutineEffectCue> effects,
             Func<string, IReadOnlyList<RoutineSoundCue>> shared)
         {
+            ArgumentNullException.ThrowIfNull(shared);
+            return AddEffectSounds(sounds, effects, effect => effect.IsModelRoutine || effect.IsSpellEffect ? Array.Empty<RoutineSoundCue>() : shared(effect.Routine));
+        }
+
+        /// <summary>
+        /// <paramref name="sounds"/> with the sounds <paramref name="soundsOf"/> gives each of <paramref name="effects"/>, at
+        /// the effect's tick plus their own, by tick; <paramref name="sounds"/> itself when none adds any. A stable sort: the
+        /// routine's own sounds stay ahead of the added ones at the same tick.
+        /// </summary>
+        public static IReadOnlyList<RoutineSoundCue> AddEffectSounds(IReadOnlyList<RoutineSoundCue> sounds, IReadOnlyList<RoutineEffectCue> effects,
+            Func<RoutineEffectCue, IReadOnlyList<RoutineSoundCue>> soundsOf)
+        {
             ArgumentNullException.ThrowIfNull(sounds);
             ArgumentNullException.ThrowIfNull(effects);
-            ArgumentNullException.ThrowIfNull(shared);
+            ArgumentNullException.ThrowIfNull(soundsOf);
             List<RoutineSoundCue>? all = null;
             foreach (var effect in effects)
             {
-                if (effect.IsModelRoutine || effect.IsSpellEffect) continue;
-                foreach (var cue in shared(effect.Routine))
+                foreach (var cue in soundsOf(effect))
                 {
                     all ??= new List<RoutineSoundCue>(sounds);
                     all.Add(cue with { Tick = effect.Tick + cue.Tick });
                 }
             }
 
-            if (all == null) return sounds;
-            // A stable sort: the routine's own sounds stay ahead of shared ones at the same tick.
-            return System.Linq.Enumerable.ToArray(System.Linq.Enumerable.OrderBy(all, c => c.Tick));
+            return all == null ? sounds : System.Linq.Enumerable.ToArray(System.Linq.Enumerable.OrderBy(all, c => c.Tick));
         }
 
         /// <summary>

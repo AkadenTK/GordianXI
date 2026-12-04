@@ -897,5 +897,31 @@ namespace Gordian.Core.Tests.Resources
             Assert.NotNull(model);
             Assert.Contains(model!.AnimatedMeshGroups, g => g.WeaponSlot == 0 && g.TextureName.Contains("hf_sti1_"));
         }
+
+        /// <summary>
+        /// #805: a DAT's routines spawn and kill its sound generators by name. A spawn of one whose linked data is a sound
+        /// pointer plays that pointer: the DAT's own (the face's <c>vsng</c>), or the shared file's when the DAT has no pointer
+        /// of that name (the race base's flute <c>sefl</c>); spawns and kills of other generators are dropped, as in a DAT with
+        /// no sound generator.
+        /// </summary>
+        [Fact]
+        public void ParseDatContainer_ResolvesTheRoutinesSoundGenerators()
+        {
+            static byte[] Generator(string name, string linked, ParticleLinkedDataType type) => PresentationDatBuilder.Section(name,
+                DatSectionType.ParticleGenerator, ParticleGeneratorDecoderTests.BuildSyntheticGeneratorPayload(linkedMeshId: linked, linkedDataType: type));
+            byte[] routine = PresentationDatBuilder.Routine("lc01", 60,
+                MotionRoutineBuilder.Link(0x02, "vsng", 0), MotionRoutineBuilder.Link(0x02, "sefl", 5),
+                MotionRoutineBuilder.Link(0x02, "spk0", 10), MotionRoutineBuilder.Link(0x1E, "spk0", 20), MotionRoutineBuilder.Link(0x1E, "vsng", 30));
+            byte[] dat = PresentationDatBuilder.Dat(routine,
+                Generator("vsng", "vsng", ParticleLinkedDataType.Audio), PresentationDatBuilder.SoundPointer("vsng", 21005),
+                Generator("sefl", "sefl", ParticleLinkedDataType.Audio), Generator("spk0", "clod", ParticleLinkedDataType.StaticMesh));
+
+            var commands = Assert.Single(EntityModelLoader.ParseDatContainer(dat).Routines).SoundCommands;
+
+            Assert.Equal(new[] { (0x02, "vsng", 21005, ""), (0x02, "sefl", 0, "sefl"), (0x1E, "vsng", 0, "") },
+                commands.Select(c => ((int)c.Op, c.Name, c.SoundId, c.Pointer)));
+            var bare = Assert.Single(EntityModelLoader.ParseDatContainer(PresentationDatBuilder.Dat(routine)).Routines);
+            Assert.DoesNotContain(bare.SoundCommands, c => c.Op is 0x02 or 0x1E);
+        }
     }
 }

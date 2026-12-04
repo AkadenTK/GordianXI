@@ -595,8 +595,10 @@ namespace Gordian.Engine.Tests.Animation
         {
             var model = Caster();
             var trust = new WorldEntity(9, 9, EntityType.Trust) { IsPetSpawning = true };
-            trust.Animation.Advance(0f, AnimationCategory.Idle, 0, model);
             var tracker = new ActionEffectTracker();
+            // Its model loads a few frames after the spawn (#793): not seen until then, so its appearance still plays.
+            Assert.Empty(Step(tracker, trust));
+            trust.Animation.Advance(0f, AnimationCategory.Idle, 0, model);
             var appear = Assert.Single(Step(tracker, trust));
             Assert.Equal((ActionEffectEventKind.SpellEffect, 921, 9u), (appear.Kind, appear.SpellAnimation, appear.ActorId));
             Assert.Empty(Step(tracker, trust)); // once, when first seen

@@ -10,7 +10,6 @@ using Gordian.Core.Animation;
 using Gordian.Core.Diagnostics;
 using Gordian.Engine.Graphics;
 using Gordian.Core.Network;
-using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources;
 using Gordian.Core.Resources.Containers;
 using Gordian.Core.Resources.Models;
@@ -621,29 +620,12 @@ namespace Gordian.App.Audio
             effectRoutineSounds: ActionMotionLibrary.Shared.GetEffectRoutineSounds);
 
         private readonly System.Collections.Concurrent.ConcurrentQueue<(Vector3 Position, EntityModel Model)> _departed = new();
-        private Action<ActorSchedulerRequest>? _schedulerHandler;
 
         /// <summary>
-        /// A Trust is leaving (network thread): the server's S2C 0x038 <c>kesu</c> on it (LandSandBoat sends it about 3 s
-        /// before the despawn) plays its model's departure routine <c>sdep</c> (#793), whose sounds play where it stands on
-        /// the next audio update. Retail capture (LSB, West Sarutabaruta, 2026-12-04, Excenmille and Kupipi dismissed with
-        /// <c>/refa</c>): its departure sound 16163 starts with the 0x038, about 2.9 s before the 0x00E despawn. *Inference*
-        /// that the 0x038 starts it: no reference names it. Only Trusts were checked, so other actors keep the fade alone.
+        /// A Trust is leaving (network thread, <see cref="Gordian.Engine.Animation.SchedulerPlayback.TrustDeparting"/>): its
+        /// departure sounds play where it stands on the next audio update.
         /// </summary>
-        private void OnActorScheduler(CharacterSession session, ActorSchedulerRequest request)
-        {
-            if (request.Routine != SchedulerKeys.FadeOut) return;
-            var world = session.World;
-            WorldEntity? actor = null;
-            if (request.CasterServerId == 0 || !world.TryGetByServerId(request.CasterServerId, out actor))
-            {
-                world.TryGetByTargetIndex(request.CasterIndex, out actor);
-            }
-            if (actor?.Type == EntityType.Trust && actor.Animation.Model is { } model)
-            {
-                _departed.Enqueue((actor.Position, model));
-            }
-        }
+        private void OnTrustDeparting(WorldEntity trust, EntityModel model) => _departed.Enqueue((trust.Position, model));
 
         /// <summary>
         /// How long a held sound fades out when the action holding it ends (#804: a chant's, as the release starts).
@@ -700,7 +682,7 @@ namespace Gordian.App.Audio
             while (_departed.TryDequeue(out var departed))
             {
                 if (Vector3.DistanceSquared(departed.Position, _listenerPosition) > ActionSoundTracker.HearingRange * ActionSoundTracker.HearingRange) continue;
-                var cues = ActionMotionLibrary.Shared.GetEffectRoutineSounds(departed.Model, Gordian.Engine.Graphics.ActionEffectTracker.DepartedRoutine);
+                var cues = ActionMotionLibrary.Shared.GetEffectRoutineSounds(departed.Model, ActionEffectTracker.DepartedRoutine);
                 _actionSounds.StartDetachedAt(departed.Position, cues, System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency);
             }
 
@@ -797,8 +779,7 @@ namespace Gordian.App.Audio
             session.ActionService.DebugAudioCommand = HandleDebugCommand;
             session.ActionService.TargetChanged += OnTargetChanged;
             session.LevelChangeEffects.EffectStarted += OnEffectStarted;
-            _schedulerHandler = request => OnActorScheduler(session, request);
-            session.Scheduler.ActorSchedulerPosted += _schedulerHandler;
+            session.SchedulerPlayback.TrustDeparting += OnTrustDeparting;
         }
 
         private void DetachSession(CharacterSession? session)
@@ -812,8 +793,7 @@ namespace Gordian.App.Audio
             session.ActionService.DebugAudioCommand = null;
             session.ActionService.TargetChanged -= OnTargetChanged;
             session.LevelChangeEffects.EffectStarted -= OnEffectStarted;
-            if (_schedulerHandler != null) session.Scheduler.ActorSchedulerPosted -= _schedulerHandler;
-            _schedulerHandler = null;
+            session.SchedulerPlayback.TrustDeparting -= OnTrustDeparting;
             _departed.Clear();
             _startedEffects.Clear();
         }

@@ -138,21 +138,11 @@ namespace Gordian.Core.Resources
                 }
             }
 
+            // Spawns and kills of generators without a sound are dropped here.
             var audioGenerators = AudioGenerators(datBytes, routines, generators, sourceName);
-            if (soundPointers != null || audioGenerators != null)
+            for (int i = 0; i < routines.Count; i++)
             {
-                for (int i = 0; i < routines.Count; i++)
-                {
-                    routines[i] = RoutineSoundCollector.ResolveSoundIds(routines[i], soundPointers ?? EmptyPointers, audioGenerators);
-                }
-            }
-            else
-            {
-                // No sound generator here: drop the generator spawns and kills the routines recorded for sound.
-                for (int i = 0; i < routines.Count; i++)
-                {
-                    routines[i] = RoutineSoundCollector.ResolveSoundIds(routines[i], EmptyPointers);
-                }
+                routines[i] = RoutineSoundCollector.ResolveSoundIds(routines[i], soundPointers ?? EmptyPointers, audioGenerators);
             }
 
             return new RawDatContainer(skeleton, meshes, textures, animations, routines);
@@ -172,12 +162,13 @@ namespace Gordian.Core.Resources
         {
             if (generators == null) return null;
             Dictionary<string, string>? audio = null;
+            var read = new HashSet<string>(StringComparer.Ordinal);
             foreach (var routine in routines)
             {
                 foreach (var command in routine.SoundCommands)
                 {
-                    if (command.Op is not (0x02 or 0x1E) || audio?.ContainsKey(command.Name) == true
-                        || !generators.TryGetValue(command.Name, out var section)) continue;
+                    // Each generator is decoded (and a malformed one logged) once, whichever routines name it.
+                    if (command.Op is not (0x02 or 0x1E) || !generators.TryGetValue(command.Name, out var section) || !read.Add(command.Name)) continue;
                     try
                     {
                         if (ParticleGeneratorDecoder.DecodeGenerator(datBytes.Slice(section.Offset, section.Size), command.Name) is

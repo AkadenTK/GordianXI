@@ -5,6 +5,7 @@ using System.Numerics;
 using Gordian.App.Audio;
 using Gordian.Core.Animation;
 using Gordian.Core.Network.Packets;
+using Gordian.Core.Resources.Graphics;
 using Gordian.Core.Resources.Models;
 using Gordian.Core.World;
 using Xunit;
@@ -373,6 +374,85 @@ namespace Gordian.App.Tests.Audio
             var into = new List<ActionSoundEvent>();
             tracker.Forget(into);
             Assert.Equal(new[] { new ActionSoundEvent(0, default, 1, Stop: true, Generator: "gn2s") }, into);
+        }
+
+        /// <summary>
+        /// A caster that left while another actor in range had no model yet (still loading, or a door) is still found stale,
+        /// and its chant's sound stops.
+        /// </summary>
+        [Fact]
+        public void Chant_OfAnActorNoLongerHeard_StopsItsSound_WhileAnotherHasNoModel()
+        {
+            var tracker = NewCastTracker();
+            StepEvents(tracker, Actor(1, Fighter));
+            StepEvents(tracker, Actor(1, Fighter, "cawh", 1, 1) with { Effects = ChantEffects });
+            var into = new List<ActionSoundEvent>();
+            tracker.Step(Actor(2, Fighter) with { Model = null }, _ => null, into);
+            tracker.Forget(into);
+            Assert.Equal(new[] { new ActionSoundEvent(0, default, 1, Stop: true, Generator: "gn2s") }, into);
+        }
+
+        /// <summary>
+        /// A chant replaced at once by another that holds the same generator stops the old sound and keeps the new one: the
+        /// old one's late stop would cut the new chant's sound too.
+        /// </summary>
+        [Fact]
+        public void Chant_ReplacedByAChantOnTheSameGenerator_KeepsTheNewSound()
+        {
+            var tracker = NewCastTracker();
+            var pos = new Vector3(1, 0, 0);
+            StepEvents(tracker, Actor(1, Fighter));
+            StepEvents(tracker, Actor(1, Fighter, "cawh", 1, 1) with { Effects = ChantEffects });
+            Assert.Equal(new[] { new ActionSoundEvent(0, pos, 1, Stop: true, Generator: "gn2s"), new ActionSoundEvent(5032, pos, 1, Generator: "gn2s") },
+                StepEvents(tracker, Actor(1, Fighter, "cawh", 2, 1) with { Effects = ChantEffects }));
+            Assert.Empty(StepEvents(tracker, Actor(1, Fighter, "cawh", 2, 40) with { Effects = ChantEffects }));
+        }
+
+        /// <summary>
+        /// The frame's snapshot carries what the chant sounds come from: a model routine's shared effects and whether it runs
+        /// until replaced, and a presentation's shared effects.
+        /// </summary>
+        [Fact]
+        public void Snapshot_CarriesTheEffectsAndWhetherTheRoutineIsSustained()
+        {
+            var model = new EntityModel { Name = "Caster" };
+            foreach (var name in new[] { "idl", "btl", "wlk", "run", "mw0" })
+            {
+                model.Animations[name] = new AnimationClip { Name = name, KeyFrameDuration = 1f / 30f, NumFrames = 31 };
+            }
+            model.RawMotionRoutines["cawh"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(93,
+                MotionRoutineBuilder.PlayClip("mw0?", 0, 93, 10, 10, 23), MotionRoutineBuilder.Link(0x03, "ner2", 0)), "cawh")!;
+            model.RebuildMotionRoutines();
+            var entity = new WorldEntity(1, 1, EntityType.Player);
+            entity.Animation.Advance(0f, AnimationCategory.Idle, 0, model);
+            entity.Animation.EnqueueAction(new ActionRequest { Motion = ActionMotion.Routine, Routine = "cawh", ReceivedTimestamp = System.Diagnostics.Stopwatch.GetTimestamp() });
+            entity.Animation.Advance(1f / 60f, AnimationCategory.Idle, 0, model);
+
+            var chant = ActionSoundTracker.Snapshot(entity);
+
+            Assert.Equal("cawh", chant.Routine);
+            Assert.True(chant.IsSustained);
+            Assert.Equal(new[] { new RoutineEffectCue(0, "ner2") }, chant.Effects);
+
+            byte[] dat = PresentationDatBuilder.Dat(PresentationDatBuilder.SpellMain(), PresentationDatBuilder.SoundPointer("0303", 3037));
+            var spell = new ActionMotionLibrary(id => id == 2801 ? dat : null).Resolve(ActionCategory.MagicFinish, 1, Gordian.Core.Resources.Tables.CharacterRace.Unknown)!;
+            var caster = PresentationDatBuilder.Caster();
+            var casting = new WorldEntity(2, 2, EntityType.Player);
+            casting.Animation.Advance(0f, AnimationCategory.Idle, 0, caster);
+            casting.Animation.EnqueueAction(new ActionRequest
+            {
+                Motion = ActionMotion.CastRelease,
+                Category = ActionCategory.MagicFinish,
+                Asset = spell,
+                Hits = new[] { new ActionHit(3, default) },
+                ReceivedTimestamp = System.Diagnostics.Stopwatch.GetTimestamp(),
+            });
+            casting.Animation.Advance(1f / 60f, AnimationCategory.Idle, 0, caster);
+
+            var release = ActionSoundTracker.Snapshot(casting);
+
+            Assert.False(release.IsSustained);
+            Assert.Contains(release.Effects!, e => e.Routine == "eis9");
         }
 
         /// <summary>Without the shared routines (not read yet) a chant plays only its own sounds, as before.</summary>

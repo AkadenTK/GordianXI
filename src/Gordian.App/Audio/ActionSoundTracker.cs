@@ -301,15 +301,16 @@ namespace Gordian.App.Audio
         /// <summary>Advances one actor (tests drive this directly); call <see cref="Forget"/> after a frame's steps.</summary>
         public void Step(ActorSoundState actor, Func<uint, ActorSoundState?> lookup, List<ActionSoundEvent> into)
         {
-            _seen.Add(actor.Id);
             if (!_actors.TryGetValue(actor.Id, out Tracked last))
             {
                 if (actor.Model == null)
                 {
-                    // First seen once its model is there, as for its effects (a Trust's appearance, #793).
+                    // First seen once its model is there, as for its effects (a Trust's appearance, #793). Not counted as seen
+                    // either: Forget looks for stale actors only while more are tracked than seen.
                     return;
                 }
 
+                _seen.Add(actor.Id);
                 // First seen: nothing replays from before it came into range, but a pet or Trust just summoned plays its
                 // appearance (#793), as its effects do (ActionEffectTracker).
                 _actors[actor.Id] = new Tracked(actor.ActionSerial, actor.ActionTicks, actor.ReactionSerial, actor.IsDead, null);
@@ -320,6 +321,7 @@ namespace Gordian.App.Audio
                 return;
             }
 
+            _seen.Add(actor.Id);
             EntityModel? model = actor.Model;
             double now = _clock();
             bool started = actor.ActionSerial != last.ActionSerial;
@@ -332,7 +334,7 @@ namespace Gordian.App.Audio
                 // The action that held sounds (a chant) is over: the release started, or it was replaced. A held sound the new
                 // action kills later plays on until then (the release's ksng silences the singing voice, #805).
                 _idleSince.Remove(actor.Id);
-                sounds = StopHeld(actor.Id, actor.Position, playing ? sounds : null, into) is { } kept && playing ? kept : sounds;
+                sounds = StopHeld(actor.Id, actor.Position, sounds, into);
             }
             else if (!playing && _holding.ContainsKey(actor.Id))
             {
@@ -477,7 +479,8 @@ namespace Gordian.App.Audio
         /// Stops the sounds <paramref name="actorId"/> holds when the action holding them ends. With <paramref name="next"/>
         /// (the new action's sounds) each plays on until the new action kills it or <see cref="HeldLingerTicks"/>, whichever
         /// comes first: a kill at tick 0 (a release's stop routine, <c>stwh</c>) stops it at once, the others get a kill cue
-        /// added at their tick in the returned sounds. Without <paramref name="next"/> they all stop now.
+        /// added at their tick in the returned sounds. A new action that holds the same generator itself takes it over, so
+        /// the old sound stops now. Without <paramref name="next"/> they all stop now.
         /// </summary>
         private IReadOnlyList<RoutineSoundCue>? StopHeld(uint actorId, Vector3 position, IReadOnlyList<RoutineSoundCue>? next, List<ActionSoundEvent> into)
         {
@@ -494,7 +497,9 @@ namespace Gordian.App.Audio
                 {
                     foreach (var cue in next)
                     {
-                        if (cue.IsKill && cue.Generator == generator) until = Math.Min(until, cue.Tick);
+                        // A kill ends it there; an action that holds the same generator itself (a chant replaced by a chant)
+                        // takes it over now, or the late kill would stop the new sound too.
+                        if (cue.Generator == generator && (cue.IsKill || cue.Held)) until = Math.Min(until, cue.IsKill ? cue.Tick : 0);
                     }
                 }
 

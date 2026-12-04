@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Gordian.Core.Resources;
+using Gordian.Core.Resources.Containers;
 using Gordian.Core.Resources.Events;
 using Gordian.Core.Resources.Graphics;
 using Gordian.Core.Resources.Models;
@@ -22,10 +23,20 @@ namespace Gordian.Core.Tests.Audio
         private static SceneCommand Command(SceneCommandKind kind, byte op, int start, string reference) =>
             new(op, kind, start, 0, reference, 0);
 
-        /// <summary>A small shared file: a chant circle, its release flash, a flash with a sound command, a parent routine.</summary>
+        /// <summary>A sound generator section: a generator whose linked data is sound pointer <paramref name="pointer"/>.</summary>
+        internal static byte[] SoundGenerator(string name, string pointer) => PresentationDatBuilder.Section(name, DatSectionType.ParticleGenerator,
+            Resources.ParticleGeneratorDecoderTests.BuildSyntheticGeneratorPayload(linkedMeshId: pointer, linkedDataType: ParticleLinkedDataType.Audio));
+
+        /// <summary>
+        /// A small shared file: a chant circle, its release stop and flash, a flash with a sound command, a parent routine;
+        /// its sound generators and pointers read from sections as the file's are, and the flute's shared pointer.
+        /// </summary>
         private static EventSceneResource SharedFile()
         {
-            var file = EventSceneResource.Parse(ReadOnlySpan<byte>.Empty);
+            var file = EventSceneResource.Parse(PresentationDatBuilder.Dat(
+                SoundGenerator("gn2s", "5032"), PresentationDatBuilder.SoundPointer("5032", 5032),
+                SoundGenerator("ge4s", "5017"), PresentationDatBuilder.SoundPointer("5017", 5017),
+                PresentationDatBuilder.SoundPointer("5051", 5051), PresentationDatBuilder.SoundPointer("sefl", 21001)));
             file.AddRoutine(new SceneRoutine
             {
                 Name = "ner2",
@@ -36,13 +47,28 @@ namespace Gordian.Core.Tests.Audio
                     Command(SceneCommandKind.SpawnGenerator, 0x02, 0, "gn20"),
                 },
             });
+            file.AddRoutine(new SceneRoutine
+            {
+                Name = "stwh",
+                TotalFrames = 1,
+                Commands = new[]
+                {
+                    Command(SceneCommandKind.KillGenerator, 0x1E, 0, "gn2s"),
+                    Command(SceneCommandKind.KillGenerator, 0x1E, 0, "gn20"),
+                },
+            });
             file.AddRoutine(new SceneRoutine { Name = "eis4", TotalFrames = 110, Commands = new[] { Command(SceneCommandKind.SpawnGenerator, 0x02, 0, "ge4s") } });
             file.AddRoutine(new SceneRoutine { Name = "shao", TotalFrames = 150, Commands = new[] { Command(SceneCommandKind.Sound, 0x0A, 0, "5051") } });
             file.AddRoutine(new SceneRoutine { Name = "pare", TotalFrames = 20, Commands = new[] { Command(SceneCommandKind.StartRoutine, 0x03, 12, "eis4") } });
-            file.AddGeneratorSound("gn2s", new SceneSoundGenerator(5032, 0, 0));
-            file.AddGeneratorSound("ge4s", new SceneSoundGenerator(5017, 0, 0));
-            file.AddSound("5051", 5051);
             return file;
+        }
+
+        /// <summary>A release's stop routine kills the chant's sound generator at its tick; a kill of a generator without a sound is no cue.</summary>
+        [Fact]
+        public void StopRoutine_KillsTheChantsSoundGenerator()
+        {
+            var kill = Assert.Single(new SharedRoutineSounds(SharedFile()).Of("stwh"));
+            Assert.Equal((0, "gn2s", true), (kill.Tick, kill.Generator, kill.IsKill));
         }
 
         [Fact]
@@ -100,7 +126,6 @@ namespace Gordian.Core.Tests.Audio
             Assert.Equal((0, "vsng", true), (kill.Tick, kill.Generator, kill.IsKill));
 
             var file = SharedFile();
-            file.AddSound("sefl", 21001);
             var resolved = Assert.Single(RoutineSoundCollector.ResolveSharedPointers(RoutineSoundCollector.Collect(routines, "lc01"), new SharedRoutineSounds(file).Pointer));
             Assert.Equal(21001, resolved.Choices[0]);
         }
@@ -151,13 +176,16 @@ namespace Gordian.Core.Tests.Audio
             Assert.Equal(new[] { (0, 5032), (5, 6000), (5, 5017), (40, 6001) }, all.Select(c => (c.Tick, c.Choices[0])));
         }
 
-        /// <summary>Model routines and spell effects are not shared routines; with nothing to add the list is the same one.</summary>
+        /// <summary>
+        /// Model routines and spell effects are not shared routines, and an unknown routine has no sounds; with nothing to
+        /// add the list is the same one.
+        /// </summary>
         [Fact]
         public void AddSharedSounds_IgnoresModelRoutinesAndSpellEffects()
         {
             var shared = new SharedRoutineSounds(SharedFile());
             var own = new[] { new RoutineSoundCue(0, new[] { 6000 }, 0x0A) };
-            var effects = new[] { new RoutineEffectCue(0, "ner2", IsModelRoutine: true), new RoutineEffectCue(0, string.Empty, 921), new RoutineEffectCue(0, "stwh") };
+            var effects = new[] { new RoutineEffectCue(0, "ner2", IsModelRoutine: true), new RoutineEffectCue(0, string.Empty, 921), new RoutineEffectCue(0, "none") };
             Assert.Same(own, RoutineSoundCollector.AddSharedSounds(own, effects, shared.Of));
         }
 

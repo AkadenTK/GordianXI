@@ -985,9 +985,15 @@ namespace Gordian.Core.Resources
         public Gordian.Core.Resources.Graphics.SharedRoutineSounds? GetSharedRoutineSounds()
         {
             if (Volatile.Read(ref _sharedRoutineSounds) is { } sounds) return sounds;
-            if (GetSharedRoutineEffects() is not { } shared) return null;
-            Interlocked.CompareExchange(ref _sharedRoutineSounds, new Gordian.Core.Resources.Graphics.SharedRoutineSounds(shared.Routines), null);
-            return _sharedRoutineSounds;
+            lock (_lock)
+            {
+                // Under the lock a reload takes to clear it, so it is never built from the previous install's routines.
+                if (_sharedRoutineSounds == null && GetSharedRoutineEffects() is { } shared)
+                {
+                    _sharedRoutineSounds = new Gordian.Core.Resources.Graphics.SharedRoutineSounds(shared.Routines);
+                }
+                return _sharedRoutineSounds;
+            }
         }
 
         // Generations are drawn from one counter for the whole process, so no two resource managers (or two states of one)

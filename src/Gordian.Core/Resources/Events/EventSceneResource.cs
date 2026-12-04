@@ -601,12 +601,6 @@ namespace Gordian.Core.Resources.Events
             _routines[routine.Name] = routine;
         }
 
-        /// <summary>Adds a sound pointer (tests: a file's 0x3D section <paramref name="name"/> naming sound <paramref name="soundId"/>).</summary>
-        internal void AddSound(string name, int soundId) => _sounds[name] = soundId;
-
-        /// <summary>Adds a sound generator (tests: generator <paramref name="name"/> whose linked data is a sound pointer).</summary>
-        internal void AddGeneratorSound(string name, SceneSoundGenerator generator) => _generatorSounds[name] = generator;
-
         public bool TryGetRoute(string name, out CameraRoute route) => _routes.TryGetValue(name, out route!);
 
         /// <summary>Reads the routes and routines of a scene resource DAT (sections of other kinds are skipped).</summary>

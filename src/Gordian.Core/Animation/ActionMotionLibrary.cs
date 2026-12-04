@@ -430,17 +430,8 @@ namespace Gordian.Core.Animation
         public IReadOnlyList<RoutineSoundCue> GetEffectRoutineSounds(EntityModel model, string routine)
         {
             ArgumentNullException.ThrowIfNull(model);
-            IReadOnlyList<RoutineSoundCue> own = model.GetRoutineSounds(routine);
-            List<RoutineSoundCue>? all = null;
-            foreach (var effect in model.GetRoutineEffects(routine))
-            {
-                if (!effect.IsSpellEffect || ResolveSpellEffect(effect.SpellAnimation) is not { } spell) continue;
-                foreach (var cue in spell.GetSoundsOnModel(model))
-                {
-                    (all ??= new List<RoutineSoundCue>(own)).Add(cue with { Tick = cue.Tick + effect.Tick });
-                }
-            }
-            return all == null ? own : [.. System.Linq.Enumerable.OrderBy(all, c => c.Tick)];
+            return Resources.Graphics.RoutineSoundCollector.AddEffectSounds(model.GetRoutineSounds(routine), model.GetRoutineEffects(routine), effect =>
+                effect.IsSpellEffect && ResolveSpellEffect(effect.SpellAnimation) is { } spell ? spell.GetSoundsOnModel(model) : Array.Empty<RoutineSoundCue>());
         }
 
         private static ActionAsset? Load(ActionAssetKind kind, int animation, CharacterRace race, Func<int, byte[]?> loader)
