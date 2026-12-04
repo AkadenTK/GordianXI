@@ -62,6 +62,9 @@ namespace Gordian.Engine.Ui
         /// <summary>The command menu's Attack: engages the target.</summary>
         Attack,
 
+        /// <summary>The engaged command menu's Switch Target: the sub-target cursor picks the monster to fight instead (#770).</summary>
+        SwitchTarget,
+
         /// <summary>The command menu's Disengage.</summary>
         Disengage,
 

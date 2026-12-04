@@ -8,6 +8,25 @@ using Gordian.Core.World;
 
 namespace Gordian.Engine.Actions
 {
+    /// <summary>What the open stock menus do while the sub-target cursor is up.</summary>
+    public enum SubTargetMenus
+    {
+        /// <summary>They close (a typed command's cursor).</summary>
+        Close,
+
+        /// <summary>
+        /// They leave the screen and take no input, and come back as they were when the cursor ends (an action chosen in a
+        /// menu: retail video 2026-10-11).
+        /// </summary>
+        StepAside,
+
+        /// <summary>
+        /// They stay on screen, with their own help bar, while the cursor takes the input (the engaged command menu's Switch
+        /// Target, #770: retail on local LSB, 2026-12-03).
+        /// </summary>
+        Stay,
+    }
+
     /// <summary>
     /// The sub-target cursor (retail's <c>&lt;st&gt;</c>, and what every spell or ability chosen in a menu opens): an
     /// action waiting for its target. The cursor starts on the preferred entity (the command menu's target) when the
@@ -44,16 +63,26 @@ namespace Gordian.Engine.Actions
         /// <summary>The entity kinds the cursor may land on.</summary>
         public ActionTargetFlags Allowed { get; }
 
+        /// <summary>
+        /// When set, what the cursor may land on in place of <see cref="Allowed"/>'s kinds: Switch Target takes whatever
+        /// <c>/attack</c> may engage, Mamool Ja, Lamia and Troll monsters (pet entities on the wire) included, not your own
+        /// pet (#770).
+        /// </summary>
+        public Func<WorldEntity, bool>? Accepts { get; init; }
+
         /// <summary>The entity under the cursor.</summary>
         public WorldEntity Current { get; internal set; }
 
         /// <summary>Runs the action on the picked entity (Confirm).</summary>
         public Func<WorldEntity, Task<PlayerActionResult>> Run { get; }
 
-        /// <summary>Whether the stock menus were set aside for the cursor and come back when it ends (a menu choice).</summary>
-        public bool ResumesMenus { get; init; }
+        /// <summary>What the open stock menus do while the cursor is up.</summary>
+        public SubTargetMenus Menus { get; init; }
 
-        /// <summary>What waits: a spell, ability or weapon skill (<see cref="Id"/>), or an item (<see cref="ItemContainer"/> / <see cref="ItemSlot"/>).</summary>
+        /// <summary>
+        /// What waits: a spell, ability or weapon skill (<see cref="Id"/>), an item (<see cref="ItemContainer"/> /
+        /// <see cref="ItemSlot"/>), or a monster to fight (<see cref="ActionKind.Attack"/>, Switch Target).
+        /// </summary>
         public ActionKind Kind { get; init; }
 
         /// <summary>The spell, ability or weapon skill id, or the item id for an item.</summary>
