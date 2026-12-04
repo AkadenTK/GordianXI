@@ -271,11 +271,12 @@ namespace Gordian.App.Graphics
         /// <see cref="FullLogTop"/> down to the log's bottom edge at <paramref name="width"/> (Window 1's width), opaque,
         /// the tab strip over its top edge, the tab's lines from the bottom up (timestamps and colours as the log
         /// windows draw them) and a scrollbar on the right. Returns the rows shown (the page size).
-        /// With the input line open over it, the rows end <paramref name="inputRoom"/> above the bottom edge and the frame is
-        /// drawn see-through (<paramref name="seeThrough"/>), as retail draws it while you type (2026-12-03, #780).
+        /// The rows end <paramref name="bottomRoom"/> above the bottom edge (<see cref="BottomPadding"/>, or the input line's
+        /// room when it is open over the log). With the line open the frame is drawn see-through (<paramref name="seeThrough"/>),
+        /// as retail draws it while you type (2026-12-03, #780).
         /// </summary>
         public static int DrawFullLog(StockUiRenderer renderer, UiResourceLibrary library, StockUiLogFont logFont, StockUiChat chat,
-            float x, float bottom, float width, float scale, int timestampMode, StockUiSettings? settings, float inputRoom = 0,
+            float x, float bottom, float width, float scale, int timestampMode, StockUiSettings? settings, float bottomRoom = BottomPadding,
             bool seeThrough = false)
         {
             if (!library.TryGetMenu(FullLogMenu, out var frame)) return 0;
@@ -298,7 +299,6 @@ namespace Gordian.App.Graphics
                 }
             }
 
-            float bottomRoom = inputRoom > 0 ? inputRoom : BottomPadding;
             int rows = Math.Max(1, (int)Math.Floor((height - RowTop - bottomRoom) / RowPitch));
             float textWidth = width - TextLeft - TextRight - ScrollbarRoom;
             int total = chat.Log.CopyTab(chat.FullLogTab, chat.FullLogScroll, rows, FullLogLines);

@@ -23,7 +23,12 @@ namespace Gordian.Engine.Ui
         public StockUiChat()
         {
             Input.RichSubmitted += (line, mode) => _ = SubmitAsync(line, mode);
-            Input.ScrollRequested += (window, amount, pages) => Log.Scroll(window, pages ? amount * Math.Max(1, PageSize(window) - 1) : amount);
+            // Over the full-screen log the line's Page Up / Page Down scroll it a page, not the hidden windows (#780).
+            Input.ScrollRequested += (window, amount, pages) =>
+            {
+                if (FullLogOpen) ScrollFullLog(pages ? amount * Math.Max(1, FullLogPageLines - 1) : amount);
+                else Log.Scroll(window, pages ? amount * Math.Max(1, PageSize(window) - 1) : amount);
+            };
             Input.OpenChanged += open =>
             {
                 if (!open) Log.ScrollToNewest();
@@ -116,9 +121,10 @@ namespace Gordian.Engine.Ui
         /// key types (<paramref name="keySymbol"/>, the slash) starts the new line; Space's is not typed.
         /// Space opens the line whatever else is up: a target, the engaged command menu or any other menu, the
         /// sub-target cursor, an event dialog, a selected log or the full-screen log all stay as they were under it
-        /// (retail Compact layout on LSB, 2026-12-03, #780). The Compact layouts' Space Confirm is reached only while
-        /// the stock chat is hidden or an event's message mode hides the log (the caller does not ask then). Enter never opens the line: in every layout it is Confirm, which targets the
-        /// closest thing when nothing is targeted (retail, #673).
+        /// (retail Compact layout on LSB, 2026-12-03, #780). The Compact layouts' Space Confirm is reached only while the
+        /// stock chat is hidden or an event's message mode hides the log (the caller does not ask then). Enter never opens
+        /// the line: in every layout it is Confirm, which targets the closest thing when nothing is targeted (retail,
+        /// #673).
         /// A layout that overrides <see cref="InputAction.OpenChat"/>, or the action the pressed key carries, turns the
         /// built-in Space off (a migrated legacy profile keeps exactly its own chat keys, #669).
         /// </summary>

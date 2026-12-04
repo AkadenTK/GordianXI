@@ -122,9 +122,10 @@ namespace Gordian.Engine.Events
 
         /// <summary>
         /// Whether the event message mode hides the log windows now: in that mode the log, and the chat input line over it,
-        /// is drawn only while a line waits for Confirm (#369), so the input line does not open in between (#780).
+        /// is drawn only while a line waits for Confirm (#369) or a chat line is open on it, so the line never takes the keys
+        /// unseen; no chat key opens the line while the log is hidden (#780).
         /// </summary>
-        public bool HidesLog => _cutsceneHud && !IsWaitingForConfirm;
+        public bool HidesLog => _cutsceneHud && !IsWaitingForConfirm && !(_chat?.Input.IsOpen ?? false);
 
         /// <summary>
         /// The line the event shows on the screen in its event message mode while it is open, or null. Read by the

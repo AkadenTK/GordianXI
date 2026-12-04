@@ -572,6 +572,33 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
+        public void FullLog_TheChatLinesPageKeysScrollIt()
+        {
+            // Space opens the chat line over the full-screen log (#780): Page Up / Page Down in the line scroll the full
+            // log a page, not the log windows hidden under it.
+            var chat = new StockUiChat { FullLogPageLines = 11 };
+            for (int i = 0; i < 40; i++) chat.Log.Add(ChatLogChannel.Say, $"say {i}");
+            chat.CycleLogWindow();
+            chat.OpenFullLog();
+            chat.Input.Open();
+
+            chat.Input.HandleKey(GordianKey.PageUp, InputModifiers.None);
+            Assert.Equal(10, chat.FullLogScroll);
+            chat.Input.HandleKey(GordianKey.PageDown, InputModifiers.None);
+            Assert.Equal(0, chat.FullLogScroll);
+            Assert.True(chat.Input.IsOpen);
+
+            // Without the full log the same keys scroll Window 1, as before.
+            chat.Input.Close();
+            chat.CloseFullLog();
+            chat.ReleaseLogWindow();
+            chat.Input.Open();
+            chat.Input.HandleKey(GordianKey.PageUp, InputModifiers.None);
+            Assert.Equal(0, chat.FullLogScroll);
+            Assert.True(chat.Log.ScrollOffset(1) > 0);
+        }
+
+        [Fact]
         public void Log_KeepsALongBoundedHistoryPerChatTab()
         {
             var log = new StockUiChatLog();

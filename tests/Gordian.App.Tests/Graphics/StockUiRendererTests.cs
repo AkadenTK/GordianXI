@@ -1092,7 +1092,7 @@ namespace Gordian.App.Tests.Graphics
                 gd.SubmitCommands(cl);
                 renderer.Begin(library);
                 int typingRows = StockUiChatWindow.DrawFullLog(renderer, library, logFont, chat, 8, height - 8, 600, 1, 2, null,
-                    inputRoom: 23, seeThrough: true);
+                    bottomRoom: 23, seeThrough: true);
                 renderer.End(framebuffer, width, height);
                 Assert.Equal(rows - 1, typingRows); // 570 px tall: 34 rows, 33 above the line
                 var typing = ReadBack(gd, color, width, height);

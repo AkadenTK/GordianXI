@@ -35,7 +35,8 @@ namespace Gordian.Engine.Tests.Events
             var dialog = ZoneDialogTableTests.BuildDialogDat(Encoding.ASCII.GetBytes("Halt!").Concat(new byte[] { 0x7F, 0x31, 0x00 }).ToArray());
             var parser = new Gordian.Core.Network.PacketParser(new Gordian.Core.Config.SessionProfile(), (_, _) => System.Threading.Tasks.Task.CompletedTask);
             var controller = new EventDialogController(id => id == ZoneEventScript.GetFileId(0) ? script : id == ZoneDialogTable.GetFileId(0) ? dialog : null);
-            controller.Attach(parser.Progression, parser.ProgressionModule, parser.World, parser.LocalPlayer, new Gordian.Engine.Ui.StockUiChat(),
+            var chat = new Gordian.Engine.Ui.StockUiChat();
+            controller.Attach(parser.Progression, parser.ProgressionModule, parser.World, parser.LocalPlayer, chat,
                 new Gordian.Engine.Ui.StockUiMenuController(), () => "Akaden");
             parser.World.UpsertEntity(new WorldEntity(Actor, (ushort)(Actor & 0x3FF), EntityType.Npc));
             Assert.False(controller.HidesLog);
@@ -45,6 +46,10 @@ namespace Gordian.Engine.Tests.Events
             Assert.True(controller.IsCutsceneHud);
             Assert.False(controller.IsWaitingForConfirm);
             Assert.True(controller.HidesLog); // between lines: no log, so no chat line either
+            chat.Input.Open();
+            Assert.False(controller.HidesLog); // a chat line already open keeps its log up
+            chat.Input.Close();
+            Assert.True(controller.HidesLog);
 
             for (int i = 0; i < 60 && !controller.IsWaitingForConfirm; i++) controller.Tick(Frame);
             Assert.True(controller.IsWaitingForConfirm);
