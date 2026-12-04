@@ -35,12 +35,10 @@ namespace Gordian.Core.Resources.Graphics
         private const byte OpEmptyChoice = 0x50;
         private const byte OpLinkActor = 0x57;
         private const byte OpSpawnGenerator = 0x02;
-        private const byte OpKillGenerator = 0x1E;
-        private const byte OpRangedStart = 0x76;
-        private const byte OpRangedFinish = 0x77;
+        private const byte OpKillGenerator = RoutineSoundCue.KillGeneratorOp;
 
         /// <summary>Whether an op runs the actor's <c>lc&lt;NN&gt;</c> / <c>ls&lt;NN&gt;</c> (<see cref="MotionRoutineDecoder.RangedRoutineName"/>).</summary>
-        internal static bool IsRangedOp(byte op) => op is OpRangedStart or OpRangedFinish;
+        internal static bool IsRangedOp(byte op) => op is MotionRoutineDecoder.OpRangedStart or MotionRoutineDecoder.OpRangedFinish;
 
         /// <summary>Whether an op is a sound command.</summary>
         public static bool IsSoundOp(byte op) => op is 0x0A or 0x0B or 0x4A or 0x53 or 0x60;
@@ -214,7 +212,7 @@ namespace Gordian.Core.Resources.Graphics
                         cues.Add(new RoutineSoundCue(at, Array.Empty<int>(), command.Op, Generator: command.Name));
                     }
                     else if (IsRangedOp(command.Op) && depth < MaxLinkDepth
-                             && routines.TryGetValue(MotionRoutineDecoder.RangedRoutineName(command.Op == OpRangedFinish, command.RangedKind, rangeType), out var ranged))
+                             && routines.TryGetValue(MotionRoutineDecoder.RangedRoutineName(command.Op == MotionRoutineDecoder.OpRangedFinish, command.RangedKind, rangeType), out var ranged))
                     {
                         Walk(ranged, at, depth + 1);
                     }
@@ -289,14 +287,24 @@ namespace Gordian.Core.Resources.Graphics
                             shift += Math.Max(0, actorWait(command.Reference));
                             break;
                         case SceneCommandKind.SpawnGenerator when resource.TryGetGeneratorSound(command.Reference, out var spawned):
-                            cues.Add(new RoutineSoundCue(at, new[] { spawned.SoundId }, 0x02, Held: held, Generator: command.Reference));
+                            cues.Add(new RoutineSoundCue(at, new[] { spawned.SoundId }, OpSpawnGenerator, Held: held, Generator: command.Reference));
                             break;
-                        case SceneCommandKind.ReplaceGenerator when resource.TryGetGeneratorSound(command.Reference2, out var replacement):
-                            cues.Add(new RoutineSoundCue(at, new[] { replacement.SoundId }, 0x02, Held: held, Generator: command.Reference2));
+                        case SceneCommandKind.ReplaceGenerator:
+                            // The outgoing generator is killed, as in a cutscene (EventPresentation.AddSounds).
+                            if (resource.TryGetGeneratorSound(command.Reference, out _))
+                            {
+                                cues.Add(new RoutineSoundCue(at, Array.Empty<int>(), OpKillGenerator, Generator: command.Reference));
+                            }
+
+                            if (resource.TryGetGeneratorSound(command.Reference2, out var replacement))
+                            {
+                                cues.Add(new RoutineSoundCue(at, new[] { replacement.SoundId }, OpSpawnGenerator, Held: held, Generator: command.Reference2));
+                            }
+
                             break;
                         case SceneCommandKind.KillGenerator when resource.TryGetGeneratorSound(command.Reference, out _):
                             // A release's stop routine kills its chant's sound (stwh: gn2s, #804).
-                            cues.Add(new RoutineSoundCue(at, Array.Empty<int>(), 0x1E, Generator: command.Reference));
+                            cues.Add(new RoutineSoundCue(at, Array.Empty<int>(), OpKillGenerator, Generator: command.Reference));
                             break;
                         case SceneCommandKind.Sound when commands && resource.TryGetSound(command.Reference, out int sound):
                             cues.Add(new RoutineSoundCue(at, new[] { sound }, command.Opcode, Held: held));

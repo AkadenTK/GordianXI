@@ -66,8 +66,11 @@ namespace Gordian.Core.Resources.Graphics
         private const byte OpFlinchTarget = 0x25;
         private const byte OpPoseFlash = 0x5A;
         private const byte OpShowHideWeapon = 0x75;
-        private const byte OpRangedStart = 0x76;
-        private const byte OpRangedFinish = 0x77;
+        /// <summary>Op 0x76: run the actor's ranged chant <c>lc&lt;NN&gt;</c> (<see cref="RangedRoutineName"/>).</summary>
+        internal const byte OpRangedStart = 0x76;
+
+        /// <summary>Op 0x77: run the actor's ranged release <c>ls&lt;NN&gt;</c> (<see cref="RangedRoutineName"/>).</summary>
+        internal const byte OpRangedFinish = 0x77;
         private const byte OpSpellEffect = 0x19;
         private const byte OpControlLock = 0x2E;
         private const byte OpSetStance = 0x8C;

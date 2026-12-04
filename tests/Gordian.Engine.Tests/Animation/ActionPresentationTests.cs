@@ -884,6 +884,27 @@ namespace Gordian.Engine.Tests.Animation
         }
 
         /// <summary>
+        /// #793: a model routine's sounds include those of the spell effects it plays (op 0x19): a Trust's departure
+        /// <c>sdep</c> plays spell effect 922, whose file's <c>main</c> sounds its jingle.
+        /// </summary>
+        [Fact]
+        public void EffectRoutineSounds_IncludeTheSpellEffectsSounds()
+        {
+            byte[] jingle = PresentationDatBuilder.Dat(
+                PresentationDatBuilder.Routine("main", 80, MotionRoutineBuilder.Command(0x0A, 8, 0, 0, "jngl")),
+                PresentationDatBuilder.SoundPointer("jngl", 16163));
+            var library = new ActionMotionLibrary(id => id == 2800 + 922 ? jingle : null);
+            var trust = Caster();
+            trust.RawMotionRoutines["sdep"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(0, SpellEffectCommand(922)), "sdep")!;
+            trust.RebuildMotionRoutines();
+
+            var cue = Assert.Single(library.GetEffectRoutineSounds(trust, ActionEffectTracker.DepartedRoutine));
+
+            Assert.Equal((0, 16163), (cue.Tick, cue.Choices[0]));
+            Assert.Empty(library.GetEffectRoutineSounds(trust, ActionEffectTracker.SummonedRoutine)); // 921 has no file here
+        }
+
+        /// <summary>
         /// #793: a Trust's appearance <c>spop</c> plays spell effect 921, whose file sounds 16164, and its departure <c>sdep</c>
         /// spell effect 922, 16163 (Trust model 3000).
         /// </summary>

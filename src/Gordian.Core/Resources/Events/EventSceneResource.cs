@@ -630,7 +630,8 @@ namespace Gordian.Core.Resources.Events
                 {
                     try
                     {
-                        if (Graphics.ParticleGeneratorDecoder.DecodeGenerator(payload, header.DatId) is { Setup: { LinkedDataType: Graphics.ParticleLinkedDataType.Audio } setup } def)
+                        var def = Graphics.ParticleGeneratorDecoder.DecodeGenerator(payload, header.DatId);
+                        if (Graphics.ParticleGeneratorDecoder.SoundPointerOf(def) is { } pointer)
                         {
                             float far = 0f, near = 0f;
                             foreach (var op in def.Initializers)
@@ -642,7 +643,7 @@ namespace Gordian.Core.Resources.Events
                                 }
                             }
 
-                            soundGenerators.TryAdd(header.DatId, (setup.LinkedDataId, float.IsFinite(far) ? far : 0f, float.IsFinite(near) ? near : 0f));
+                            soundGenerators.TryAdd(header.DatId, (pointer, float.IsFinite(far) ? far : 0f, float.IsFinite(near) ? near : 0f));
                         }
                     }
                     catch (Exception)

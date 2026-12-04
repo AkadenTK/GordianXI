@@ -171,8 +171,7 @@ namespace Gordian.Core.Resources
                     if (command.Op is not (0x02 or 0x1E) || !generators.TryGetValue(command.Name, out var section) || !read.Add(command.Name)) continue;
                     try
                     {
-                        if (ParticleGeneratorDecoder.DecodeGenerator(datBytes.Slice(section.Offset, section.Size), command.Name) is
-                            { Setup: { LinkedDataType: ParticleLinkedDataType.Audio, LinkedDataId: { Length: > 0 } pointer } })
+                        if (ParticleGeneratorDecoder.SoundPointerOf(ParticleGeneratorDecoder.DecodeGenerator(datBytes.Slice(section.Offset, section.Size), command.Name)) is { } pointer)
                         {
                             (audio ??= new Dictionary<string, string>(StringComparer.Ordinal))[command.Name] = pointer;
                         }

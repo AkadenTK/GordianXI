@@ -10,6 +10,11 @@ namespace Gordian.Core.Tests.Resources
 {
     public class ParticleGeneratorDecoderTests
     {
+        /// <summary>A generator section (type 0x05) linking <paramref name="linked"/>: by default a sound generator on that sound pointer.</summary>
+        internal static byte[] GeneratorSection(string name, string linked, ParticleLinkedDataType type = ParticleLinkedDataType.Audio) =>
+            PresentationDatBuilder.Section(name, Gordian.Core.Resources.Containers.DatSectionType.ParticleGenerator,
+                BuildSyntheticGeneratorPayload(linkedMeshId: linked, linkedDataType: type));
+
         internal static byte[] BuildSyntheticGeneratorPayload(
             ParticleAttachType attachType = ParticleAttachType.None,
             bool continuousSingleton = false,

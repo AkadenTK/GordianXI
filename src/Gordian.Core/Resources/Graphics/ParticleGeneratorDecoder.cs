@@ -357,6 +357,13 @@ namespace Gordian.Core.Resources.Graphics
         public const int MinimumHeaderSize = 0x80; // 128 bytes (excluding 16-byte chunk header)
 
         /// <summary>
+        /// The sound pointer (Section 0x3D name) <paramref name="generator"/> plays: its setup's linked data when that is
+        /// audio, as in the zone, cutscene and actor DATs' sound generators; null for any other generator.
+        /// </summary>
+        public static string? SoundPointerOf(ParticleGeneratorDefinition? generator) =>
+            generator?.Setup is { LinkedDataType: ParticleLinkedDataType.Audio, LinkedDataId: { Length: > 0 } pointer } ? pointer : null;
+
+        /// <summary>
         /// Decodes a Section 0x05 payload into a <see cref="ParticleGeneratorDefinition"/>.
         /// </summary>
         /// <param name="payload">Section 0x05 payload excluding the 16-byte chunk header.</param>

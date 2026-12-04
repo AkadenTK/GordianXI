@@ -263,6 +263,9 @@ namespace Gordian.Core.Resources.Models
         public bool IsTargetLink => TargetRoutine.Length > 0;
 
         /// <summary>Whether this cue kills sound generator <see cref="Generator"/> (op 0x1E) rather than playing a sound.</summary>
-        public bool IsKill => Op == 0x1E;
+        public bool IsKill => Op == KillGeneratorOp;
+
+        /// <summary>Op 0x1E: kill a sound generator.</summary>
+        public const byte KillGeneratorOp = 0x1E;
     }
 }

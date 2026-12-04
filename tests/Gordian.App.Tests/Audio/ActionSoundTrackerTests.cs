@@ -408,12 +408,9 @@ namespace Gordian.App.Tests.Audio
             Assert.Empty(StepEvents(tracker, Actor(1, Fighter, "cawh", 2, 40) with { Effects = ChantEffects }));
         }
 
-        /// <summary>
-        /// The frame's snapshot carries what the chant sounds come from: a model routine's shared effects and whether it runs
-        /// until replaced, and a presentation's shared effects.
-        /// </summary>
+        /// <summary>A chant's snapshot carries what its sounds come from: its shared effects, and that it runs until replaced.</summary>
         [Fact]
-        public void Snapshot_CarriesTheEffectsAndWhetherTheRoutineIsSustained()
+        public void Snapshot_OfAChant_CarriesItsEffects_AndThatItIsSustained()
         {
             var model = new EntityModel { Name = "Caster" };
             foreach (var name in new[] { "idl", "btl", "wlk", "run", "mw0" })
@@ -433,7 +430,12 @@ namespace Gordian.App.Tests.Audio
             Assert.Equal("cawh", chant.Routine);
             Assert.True(chant.IsSustained);
             Assert.Equal(new[] { new RoutineEffectCue(0, "ner2") }, chant.Effects);
+        }
 
+        /// <summary>A spell presentation's snapshot carries its shared effects (its flash), and it is not sustained.</summary>
+        [Fact]
+        public void Snapshot_OfAPresentation_CarriesItsEffects()
+        {
             byte[] dat = PresentationDatBuilder.Dat(PresentationDatBuilder.SpellMain(), PresentationDatBuilder.SoundPointer("0303", 3037));
             var spell = new ActionMotionLibrary(id => id == 2801 ? dat : null).Resolve(ActionCategory.MagicFinish, 1, Gordian.Core.Resources.Tables.CharacterRace.Unknown)!;
             var caster = PresentationDatBuilder.Caster();
@@ -495,6 +497,28 @@ namespace Gordian.App.Tests.Audio
             Assert.Empty(StepEvents(tracker, release with { ActionTicks = 61 }));
         }
 
+        /// <summary>
+        /// The linger's stop is merged into the release's sounds in tick order: a release presentation whose body ends before
+        /// its last sound still plays that sound on wall time.
+        /// </summary>
+        [Fact]
+        public void ChantVoice_ReleasesLateSound_StillPlaysAfterItsBodyEnds()
+        {
+            double now = 0;
+            var tracker = NewSingerTracker(() => now);
+            StepEvents(tracker, Actor(1, Fighter));
+            StepEvents(tracker, Actor(1, Fighter, "caso", 1, 61) with { IsSustained = true });
+            var release = Actor(1, Fighter, serial: 2, ticks: 1) with
+            {
+                Cues = new[] { new RoutineSoundCue(60, System.Array.Empty<int>(), 0x1E, Generator: "vsng"), new RoutineSoundCue(100, new[] { 7777 }, 0x0A) },
+            };
+            StepEvents(tracker, release);
+            StepEvents(tracker, release with { ActionTicks = 40 });
+
+            now = 1.0; // 60 ticks on: the body handed back at tick 40, the sound falls at 100
+            Assert.Equal(new[] { 7777 }, StepEvents(tracker, Actor(1, Fighter, serial: 2)).Select(e => e.SoundId));
+        }
+
         /// <summary>#805: a release that kills the held sound before the linger (the flute's sefl at tick 25) stops it there.</summary>
         [Fact]
         public void ChantInstrument_StopsAtTheReleasesEarlierKill()
@@ -508,11 +532,11 @@ namespace Gordian.App.Tests.Audio
         }
 
         /// <summary>
-        /// #805: an interrupted song stops its voice after the idle grace; a release that starts within it (the next frame
-        /// after the chant gives way) keeps the voice until its kill.
+        /// #805: a release that starts within the idle grace (the next frame after the chant gives way) keeps the voice
+        /// until its kill.
         /// </summary>
         [Fact]
-        public void ChantVoice_StopsWhenTheChantIsInterrupted_ButNotInTheGapBeforeItsRelease()
+        public void ChantVoice_KeepsPlaying_InTheGapBeforeItsRelease()
         {
             double now = 0;
             var tracker = NewSingerTracker(() => now);
@@ -522,14 +546,20 @@ namespace Gordian.App.Tests.Audio
             now = 0.02;
             var release = Actor(1, Fighter, serial: 2, ticks: 1) with { Cues = new[] { new RoutineSoundCue(60, System.Array.Empty<int>(), 0x1E, Generator: "vsng") } };
             Assert.Empty(StepEvents(tracker, release));
+        }
 
-            var interrupted = NewSingerTracker(() => now);
-            StepEvents(interrupted, Actor(1, Fighter));
-            StepEvents(interrupted, Actor(1, Fighter, "caso", 1, 61) with { IsSustained = true });
-            Assert.Empty(StepEvents(interrupted, Actor(1, Fighter, serial: 1)));
+        /// <summary>#805: an interrupted song stops its voice once the actor has stood without an action for the idle grace.</summary>
+        [Fact]
+        public void ChantVoice_StopsWhenTheChantIsInterrupted()
+        {
+            double now = 0;
+            var tracker = NewSingerTracker(() => now);
+            StepEvents(tracker, Actor(1, Fighter));
+            StepEvents(tracker, Actor(1, Fighter, "caso", 1, 61) with { IsSustained = true });
+            Assert.Empty(StepEvents(tracker, Actor(1, Fighter, serial: 1)));
             now += ActionSoundTracker.HeldIdleGraceSeconds;
             Assert.Equal(new[] { new ActionSoundEvent(0, new Vector3(1, 0, 0), 1, Stop: true, Generator: "vsng") },
-                StepEvents(interrupted, Actor(1, Fighter, serial: 1)));
+                StepEvents(tracker, Actor(1, Fighter, serial: 1)));
         }
 
         /// <summary>A generator sound of an action that is not a chant plays out, held by nothing.</summary>
@@ -542,32 +572,38 @@ namespace Gordian.App.Tests.Audio
             Assert.Empty(StepEvents(tracker, Actor(1, Fighter, serial: 1)));
         }
 
-        /// <summary>#793: a Trust first seen just summoned plays its appearance's sounds; one already standing there does not.</summary>
+        private static ActionSoundTracker NewTrustTracker() =>
+            new(_ => 0, (_, _, _) => System.Array.Empty<RoutineSoundCue>(), clock: () => 0,
+                effectRoutineSounds: (_, routine) => routine == "spop" ? new[] { new RoutineSoundCue(0, new[] { 16164 }, 0x0A) } : System.Array.Empty<RoutineSoundCue>());
+
+        private static List<int> StepAndPlayDetached(ActionSoundTracker tracker, params ActorSoundState[] frames)
+        {
+            var into = new List<ActionSoundEvent>();
+            foreach (var frame in frames) tracker.Step(frame, _ => null, into);
+            tracker.PlayDetached(id => frames[^1].Id == id ? frames[^1] : null, into);
+            return into.Select(e => e.SoundId).ToList();
+        }
+
+        /// <summary>#793: a Trust first seen just summoned plays its appearance's sounds.</summary>
         [Fact]
         public void TrustFirstSeenJustSummoned_PlaysItsAppearance()
         {
-            double now = 0;
-            var appearance = new[] { new RoutineSoundCue(0, new[] { 16164 }, 0x0A) };
-            var tracker = new ActionSoundTracker(_ => 0, (_, _, _) => System.Array.Empty<RoutineSoundCue>(), clock: () => now,
-                effectRoutineSounds: (_, routine) => routine == "spop" ? appearance : System.Array.Empty<RoutineSoundCue>());
-            var trust = Actor(7, Fighter) with { IsFreshSpawn = true };
-            var into = new List<ActionSoundEvent>();
-            tracker.Step(trust, _ => null, into);
-            tracker.PlayDetached(id => id == 7 ? trust : null, into);
-            Assert.Equal(new[] { 16164 }, into.Select(e => e.SoundId));
+            Assert.Equal(new[] { 16164 }, StepAndPlayDetached(NewTrustTracker(), Actor(7, Fighter) with { IsFreshSpawn = true }));
+        }
 
-            into.Clear();
-            tracker.Step(Actor(8, Fighter), _ => null, into);
-            tracker.PlayDetached(_ => null, into);
-            Assert.Empty(into);
+        /// <summary>#793: an actor already standing there when first seen plays no appearance.</summary>
+        [Fact]
+        public void ActorFirstSeenNotJustSummoned_PlaysNoAppearance()
+        {
+            Assert.Empty(StepAndPlayDetached(NewTrustTracker(), Actor(8, Fighter)));
+        }
 
-            // Its model loads a few frames after the spawn: it is first seen then, and still plays its appearance.
-            into.Clear();
+        /// <summary>#793: a Trust whose model loads a few frames after its spawn is first seen then, and still plays its appearance.</summary>
+        [Fact]
+        public void TrustWhoseModelLoadsLater_StillPlaysItsAppearance()
+        {
             var loading = Actor(9, Fighter) with { IsFreshSpawn = true, Model = null };
-            tracker.Step(loading, _ => null, into);
-            tracker.Step(loading with { Model = Fighter }, _ => null, into);
-            tracker.PlayDetached(id => id == 9 ? loading with { Model = Fighter } : null, into);
-            Assert.Equal(new[] { 16164 }, into.Select(e => e.SoundId));
+            Assert.Equal(new[] { 16164 }, StepAndPlayDetached(NewTrustTracker(), loading, loading with { Model = Fighter }));
         }
 
         /// <summary>#793: a departed Trust's sounds play where it stood, with no actor to follow.</summary>

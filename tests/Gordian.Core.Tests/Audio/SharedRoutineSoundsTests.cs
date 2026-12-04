@@ -3,7 +3,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Gordian.Core.Resources;
-using Gordian.Core.Resources.Containers;
 using Gordian.Core.Resources.Events;
 using Gordian.Core.Resources.Graphics;
 using Gordian.Core.Resources.Models;
@@ -23,10 +22,6 @@ namespace Gordian.Core.Tests.Audio
         private static SceneCommand Command(SceneCommandKind kind, byte op, int start, string reference) =>
             new(op, kind, start, 0, reference, 0);
 
-        /// <summary>A sound generator section: a generator whose linked data is sound pointer <paramref name="pointer"/>.</summary>
-        internal static byte[] SoundGenerator(string name, string pointer) => PresentationDatBuilder.Section(name, DatSectionType.ParticleGenerator,
-            Resources.ParticleGeneratorDecoderTests.BuildSyntheticGeneratorPayload(linkedMeshId: pointer, linkedDataType: ParticleLinkedDataType.Audio));
-
         /// <summary>
         /// A small shared file: a chant circle, its release stop and flash, a flash with a sound command, a parent routine;
         /// its sound generators and pointers read from sections as the file's are, and the flute's shared pointer.
@@ -34,8 +29,8 @@ namespace Gordian.Core.Tests.Audio
         private static EventSceneResource SharedFile()
         {
             var file = EventSceneResource.Parse(PresentationDatBuilder.Dat(
-                SoundGenerator("gn2s", "5032"), PresentationDatBuilder.SoundPointer("5032", 5032),
-                SoundGenerator("ge4s", "5017"), PresentationDatBuilder.SoundPointer("5017", 5017),
+                Resources.ParticleGeneratorDecoderTests.GeneratorSection("gn2s", "5032"), PresentationDatBuilder.SoundPointer("5032", 5032),
+                Resources.ParticleGeneratorDecoderTests.GeneratorSection("ge4s", "5017"), PresentationDatBuilder.SoundPointer("5017", 5017),
                 PresentationDatBuilder.SoundPointer("5051", 5051), PresentationDatBuilder.SoundPointer("sefl", 21001)));
             file.AddRoutine(new SceneRoutine
             {
@@ -61,6 +56,23 @@ namespace Gordian.Core.Tests.Audio
             file.AddRoutine(new SceneRoutine { Name = "shao", TotalFrames = 150, Commands = new[] { Command(SceneCommandKind.Sound, 0x0A, 0, "5051") } });
             file.AddRoutine(new SceneRoutine { Name = "pare", TotalFrames = 20, Commands = new[] { Command(SceneCommandKind.StartRoutine, 0x03, 12, "eis4") } });
             return file;
+        }
+
+        /// <summary>Op 0x3F replaces a generator: the outgoing one's sound is killed and the incoming one's plays, as in a cutscene.</summary>
+        [Fact]
+        public void ReplaceGenerator_KillsTheOutgoingSound_AndPlaysTheIncoming()
+        {
+            var file = SharedFile();
+            file.AddRoutine(new SceneRoutine
+            {
+                Name = "swap",
+                TotalFrames = 20,
+                Commands = new[] { new SceneCommand(0x3F, SceneCommandKind.ReplaceGenerator, 5, 0, "gn2s", 0, "ge4s") },
+            });
+
+            var cues = new SharedRoutineSounds(file).Of("swap");
+
+            Assert.Equal(new[] { (5, "gn2s", true, 0), (5, "ge4s", false, 5017) }, cues.Select(c => (c.Tick, c.Generator, c.IsKill, c.Choices.FirstOrDefault())));
         }
 
         /// <summary>A release's stop routine kills the chant's sound generator at its tick; a kill of a generator without a sound is no cue.</summary>

@@ -907,14 +907,12 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void ParseDatContainer_ResolvesTheRoutinesSoundGenerators()
         {
-            static byte[] Generator(string name, string linked, ParticleLinkedDataType type) => PresentationDatBuilder.Section(name,
-                DatSectionType.ParticleGenerator, ParticleGeneratorDecoderTests.BuildSyntheticGeneratorPayload(linkedMeshId: linked, linkedDataType: type));
             byte[] routine = PresentationDatBuilder.Routine("lc01", 60,
                 MotionRoutineBuilder.Link(0x02, "vsng", 0), MotionRoutineBuilder.Link(0x02, "sefl", 5),
                 MotionRoutineBuilder.Link(0x02, "spk0", 10), MotionRoutineBuilder.Link(0x1E, "spk0", 20), MotionRoutineBuilder.Link(0x1E, "vsng", 30));
             byte[] dat = PresentationDatBuilder.Dat(routine,
-                Generator("vsng", "vsng", ParticleLinkedDataType.Audio), PresentationDatBuilder.SoundPointer("vsng", 21005),
-                Generator("sefl", "sefl", ParticleLinkedDataType.Audio), Generator("spk0", "clod", ParticleLinkedDataType.StaticMesh));
+                ParticleGeneratorDecoderTests.GeneratorSection("vsng", "vsng"), PresentationDatBuilder.SoundPointer("vsng", 21005),
+                ParticleGeneratorDecoderTests.GeneratorSection("sefl", "sefl"), ParticleGeneratorDecoderTests.GeneratorSection("spk0", "clod", ParticleLinkedDataType.StaticMesh));
 
             var commands = Assert.Single(EntityModelLoader.ParseDatContainer(dat).Routines).SoundCommands;
 

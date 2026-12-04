@@ -72,7 +72,7 @@ namespace Gordian.Core.Resources.Graphics
                 {
                     if (command.ChoiceGroup < 0 && RoutineSoundCollector.IsRangedOp(command.Op))
                     {
-                        string ranged = MotionRoutineDecoder.RangedRoutineName(command.Op == 0x77, command.RangedKind, rangeType);
+                        string ranged = MotionRoutineDecoder.RangedRoutineName(command.Op == MotionRoutineDecoder.OpRangedFinish, command.RangedKind, rangeType);
                         if (depth < MaxLinkDepth && routines.TryGetValue(ranged, out var rangedChild)) Walk(rangedChild, baseTick + command.StartTick + shift, depth + 1);
                         continue;
                     }

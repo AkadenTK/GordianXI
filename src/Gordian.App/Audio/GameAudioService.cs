@@ -619,13 +619,18 @@ namespace Gordian.App.Audio
             sharedPointer: name => _resources?.GetSharedRoutineSounds()?.Pointer(name) ?? 0,
             effectRoutineSounds: ActionMotionLibrary.Shared.GetEffectRoutineSounds);
 
-        private readonly System.Collections.Concurrent.ConcurrentQueue<(Vector3 Position, EntityModel Model)> _departed = new();
+        private readonly System.Collections.Concurrent.ConcurrentQueue<(Vector3 Position, IReadOnlyList<RoutineSoundCue> Cues, double Start)> _departed = new();
 
         /// <summary>
         /// A Trust is leaving (network thread, <see cref="Gordian.Engine.Animation.SchedulerPlayback.TrustDeparting"/>): its
-        /// departure sounds play where it stands on the next audio update.
+        /// departure sounds play from now where it stands, from the next audio update. They are read here, off the render
+        /// thread: the first departure loads its spell effect file (922).
         /// </summary>
-        private void OnTrustDeparting(WorldEntity trust, EntityModel model) => _departed.Enqueue((trust.Position, model));
+        private void OnTrustDeparting(WorldEntity trust, EntityModel model)
+        {
+            var cues = ActionMotionLibrary.Shared.GetEffectRoutineSounds(model, ActionEffectTracker.DepartedRoutine);
+            if (cues.Count > 0) _departed.Enqueue((trust.Position, cues, ActorColorTrack.Now));
+        }
 
         /// <summary>
         /// How long a held sound fades out when the action holding it ends (#804: a chant's, as the release starts).
@@ -682,8 +687,7 @@ namespace Gordian.App.Audio
             while (_departed.TryDequeue(out var departed))
             {
                 if (Vector3.DistanceSquared(departed.Position, _listenerPosition) > ActionSoundTracker.HearingRange * ActionSoundTracker.HearingRange) continue;
-                var cues = ActionMotionLibrary.Shared.GetEffectRoutineSounds(departed.Model, ActionEffectTracker.DepartedRoutine);
-                _actionSounds.StartDetachedAt(departed.Position, cues, System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency);
+                _actionSounds.StartDetachedAt(departed.Position, departed.Cues, departed.Start);
             }
 
             _actionSounds.Update(world.Entities, _listenerPosition,

@@ -59,9 +59,11 @@ namespace Gordian.App.Audio
     /// <c>chit</c>: its weapon's or its own hit sound), guard / parry / block, and the death cry of <c>dead</c>. Which
     /// routine holds which sound is documented on <see cref="Gordian.Core.Resources.Graphics.RoutineSoundCollector"/>.
     /// The shared <c>ROM/0/0</c> routines an action links play their sounds with it (#804, <see cref="SharedRoutineSounds"/>):
-    /// a chant's circle (white magic <c>ner2</c>: 5032) and a release's flash (<c>eis4</c>: 5017). A chant's sound is
-    /// held: it stops when the chant's action ends (the release starts, or the chant is interrupted or replaced), as the
-    /// release's stop routine kills it in retail (<c>stwh</c>: op 0x1E on <c>gn2s</c>).
+    /// a chant's circle (white magic <c>ner2</c>: 5032) and a release's flash (<c>eis4</c>: 5017). A chant's sounds are
+    /// held, the circle's and the chant's own generators' (#805: a bard's voice, flute or harp): each stops at the next
+    /// action's kill of its generator (the release's stop routine <c>stwh</c>: op 0x1E on <c>gn2s</c>, at once) or
+    /// <see cref="HeldLingerTicks"/> into that action, whichever comes first, or <see cref="HeldIdleGraceSeconds"/> after
+    /// the actor is left without an action (an interrupted chant).
     /// </summary>
     /// <remarks>
     /// Retail runs <c>atk0</c> for every melee attack: it links the cry <c>vatk</c> and picks the swing with op 0x24, which
@@ -510,7 +512,7 @@ namespace Gordian.App.Audio
                 }
                 else
                 {
-                    (added ??= new List<RoutineSoundCue>()).Add(new RoutineSoundCue((int)until, Array.Empty<int>(), 0x1E, Generator: generator));
+                    (added ??= new List<RoutineSoundCue>()).Add(new RoutineSoundCue((int)until, Array.Empty<int>(), RoutineSoundCue.KillGeneratorOp, Generator: generator));
                 }
             }
 
@@ -519,7 +521,8 @@ namespace Gordian.App.Audio
                 _holding.Remove(actorId);
             }
 
-            return added == null ? next : [.. System.Linq.Enumerable.Concat(next!, added)];
+            // Kept in tick order (stable): the presentation tail reads the last cue as the last tick.
+            return added == null ? next : [.. System.Linq.Enumerable.OrderBy(System.Linq.Enumerable.Concat(next!, added), c => c.Tick)];
         }
 
         /// <summary>
