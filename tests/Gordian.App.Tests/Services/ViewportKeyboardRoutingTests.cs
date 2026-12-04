@@ -4,8 +4,9 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Gordian.App.ViewModels;
 using Gordian.Core.Network;
-using Gordian.Core.World;
+using Gordian.Core.Resources.Events;
 using Gordian.Core.Resources.Ui;
+using Gordian.Core.World;
 using Gordian.Engine.Events;
 using Gordian.Engine.Input;
 using Gordian.Engine.Sessions;
@@ -194,7 +195,7 @@ public class ViewportKeyboardRoutingTests
     public Task Space_DoesNotOpenChatWhileAnEventMessageModeHidesTheLog() => Run(() =>
     {
         // In an event's message mode (0x67) the log, and the input line drawn on it, shows only while a line waits for
-        // Confirm (#369): Space opens no line it could not show (#780), and opens it again once the mode ends.
+        // Confirm (#369): no chat key opens a line it could not show (#780), and Space opens it again once the mode ends.
         using var session = Session(new InputProfileHub(Compact(KeyboardMode.Compact1)));
         using var shell = new Shell(session);
         var window = shell.Window;
@@ -204,15 +205,66 @@ public class ViewportKeyboardRoutingTests
         Assert.True(session.Events.HidesLog);
         Down(window, Key.Space, PhysicalKey.Space, " ");
         Text(window, " ");
+        session.Locomotion.Update(Tick);
         Assert.False(session.Chat.Input.IsOpen);
         Up(window, Key.Space, PhysicalKey.Space);
-        Pump(session);
+        session.Locomotion.Update(Tick);
+        // The slash key (OpenChat in every layout) reaches the game's input as well; it opens nothing either.
+        Down(window, Key.OemQuestion, PhysicalKey.Slash, "/");
+        Text(window, "/");
+        session.Locomotion.Update(Tick);
+        Assert.False(session.Chat.Input.IsOpen);
+        Up(window, Key.OemQuestion, PhysicalKey.Slash);
+        session.Locomotion.Update(Tick);
 
         host.SetEventMessageMode(false, 0, 0);
         Assert.False(session.Events.HidesLog);
         Down(window, Key.Space, PhysicalKey.Space, " ");
         Assert.True(session.Chat.Input.IsOpen);
         Up(window, Key.Space, PhysicalKey.Space);
+    });
+
+    [Fact]
+    public Task CompactSpace_OpensChatOverTheSubTargetCursor() => Run(() =>
+    {
+        using var session = Session(new InputProfileHub(Compact(KeyboardMode.Compact1)));
+        using var shell = new Shell(session);
+        var npc = new WorldEntity(0x01000101, 0x101, EntityType.Npc);
+        session.World.UpsertEntity(npc);
+        session.ActionService.BeginSubTarget("Cure", Gordian.Engine.Actions.ActionTargetFlags.Npc,
+            _ => Task.FromResult(Gordian.Engine.Actions.PlayerActionResult.Ok("Cure")), preferred: npc);
+        var cursor = session.ActionService.SubTargeting;
+        Assert.NotNull(cursor);
+
+        SpaceOpensChatThenEscapeClosesIt(session, shell.Window);
+        Assert.Same(cursor, session.ActionService.SubTargeting);
+    });
+
+    [Fact]
+    public Task CompactSpace_OpensChatWhileAnEventRuns() => Run(() =>
+    {
+        // An NPC's event runs (here a long wait, 1C): Space opens the line and the event goes on under it.
+        const uint Npc = 0x010F0061;
+        byte[] script = EventDatBuilder.Build((Npc, new ushort[] { 155 }, new ushort[] { 0 }, new uint[] { 600 },
+            new byte[] { 0x1C, 0x00, 0x80, 0x21 }));
+        var previous = EventDialogController.DatLoader;
+        EventDialogController.DatLoader = id => id == ZoneEventScript.GetFileId(0) ? script : null;
+        try
+        {
+            using var session = Session(new InputProfileHub(Compact(KeyboardMode.Compact1)));
+            using var shell = new Shell(session);
+            session.World.UpsertEntity(new WorldEntity(Npc, (ushort)(Npc & 0x3FF), EntityType.Npc));
+            session.NetworkManager.Progression.StartEvent(Npc, 0x60, 0, 155, 0);
+            session.Locomotion.Update(Tick);
+            Assert.True(session.Events.IsActive);
+
+            SpaceOpensChatThenEscapeClosesIt(session, shell.Window);
+            Assert.True(session.Events.IsActive);
+        }
+        finally
+        {
+            EventDialogController.DatLoader = previous;
+        }
     });
 
     private static InputProfile Compact(KeyboardMode mode)

@@ -12,7 +12,10 @@ using Xunit;
 
 namespace Gordian.Engine.Tests.Events
 {
-    /// <summary>The event message mode (0x67) and the log it hides between the lines that wait for Confirm (#369, #780).</summary>
+    /// <summary>
+    /// The event message mode (0x67) and the log it hides between the lines that wait for Confirm (#369, #780), and the
+    /// event running on under an open chat line (#780).
+    /// </summary>
     public class EventMessageModeTests
     {
         private static readonly TimeSpan Frame = TimeSpan.FromSeconds(1.0 / 60);
@@ -55,7 +58,7 @@ namespace Gordian.Engine.Tests.Events
         }
 
         [Fact]
-        public void TheEventRunsOn_WhileTheChatLineIsOpen()
+        public void EventTick_ContinuesWhileTheChatLineIsOpen()
         {
             // 1C 30 (wait 30 frames) ; 21 (end). Space opens the chat line during a dialog (#780); the event's waits,
             // timed lines and end must not stop while the player types.

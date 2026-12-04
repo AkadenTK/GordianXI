@@ -597,7 +597,8 @@ namespace Gordian.Engine.Input
                     UpdateLocomotion(elapsed);
                     return;
                 }
-                if (_inputState.WasActionTriggered(InputAction.OpenChat) && !menuOpen)
+                // Not while an event's message mode hides the log the line is drawn on (#780).
+                if (_inputState.WasActionTriggered(InputAction.OpenChat) && !menuOpen && !(events?.HidesLog ?? false))
                 {
                     chat.Input.Open();
                     return;

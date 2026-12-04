@@ -321,8 +321,9 @@ namespace Gordian.App.Graphics
             }
             else
             {
-                // The log stays up while an event line waits for Confirm, even in the event message mode (#369).
-                if (!session.Events.HidesLog) DrawLogWindows(renderer, library, session, null, width, height);
+                // The log stays up while an event line waits for Confirm, even in the event message mode (#369), and while
+                // a chat line opened on it is still open, so the line never takes the keys unseen (#780).
+                if (!session.Events.HidesLog || session.Chat.Input.IsOpen) DrawLogWindows(renderer, library, session, null, width, height);
                 if (session.Events.EventText is { } eventText) DrawEventText(renderer, eventText, width, height);
             }
             if (!zoning)
