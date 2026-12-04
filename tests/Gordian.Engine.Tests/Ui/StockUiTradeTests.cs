@@ -758,6 +758,39 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Empty(h.Sent);
         }
 
+        [Fact]
+        public void Trade_WithTheRequesterGone_SaysOutOfRange_ForgetsTheRequest_AndTheNextTradeWorks()
+        {
+            // Retail on local LSB (2026-12-04, PR review): the asker ran off or zoned; Trade printed "Target out of range.",
+            // sent nothing and kept the menu, and the next Trade opened the cursor.
+            var h = new Harness();
+            h.Menus.TradeEntityPresent = id => id != PartnerId;
+            h.Inventory.ReceiveTradeRequest(PartnerId, PartnerIndex);
+            h.MainMenuTrade(null);
+            Assert.Equal("Target out of range.", h.Errors.Single());
+            Assert.Empty(h.Sent);
+            Assert.Equal(0u, h.Inventory.TradeRequesterServerId);
+            Assert.Equal(StockUiMenuEntries.MainMenu, h.Menus.Top!.Name);
+            Assert.Empty(h.Picks);
+            h.Menus.Activate(); // Trade again
+            Assert.Single(h.Picks);
+            Assert.Empty(h.Sent);
+        }
+
+        [Fact]
+        public void ZoneChange_ForgetsTheWaitingRequest()
+        {
+            // Retail on local LSB (2026-12-04, PR review): we zoned with a request waiting; the next Trade opened the cursor.
+            var h = new Harness();
+            h.Inventory.ReceiveTradeRequest(PartnerId, PartnerIndex);
+            h.Menus.CloseTrade();
+            Assert.Equal(0u, h.Inventory.TradeRequesterServerId);
+            h.MainMenuTrade(null);
+            Assert.Single(h.Picks);
+            Assert.Empty(h.Sent);
+            Assert.Empty(h.Errors);
+        }
+
         [Theory]
         [InlineData(5.9f, true)]
         [InlineData(6.0f, false)]

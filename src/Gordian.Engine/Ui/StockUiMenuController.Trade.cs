@@ -70,6 +70,9 @@ namespace Gordian.Engine.Ui
         /// <summary>A system message of the client's table (ROM/27/76) with a player's name as string 0; null when not loaded.</summary>
         public Func<int, string, string?>? SystemMessageText { get; set; }
 
+        /// <summary>Whether an entity (server id) is in the world around us; null when not wired (then it is taken as present).</summary>
+        public Func<uint, bool>? TradeEntityPresent { get; set; }
+
         /// <summary>The distance in yalms from the character to an entity (server id); null when either is not known.</summary>
         public Func<uint, float?>? TradeDistanceTo { get; set; }
 
@@ -183,7 +186,18 @@ namespace Gordian.Engine.Ui
         /// </summary>
         private bool TryAcceptWaitingRequest()
         {
-            if (TradeWindow != null || Inventory is not { TradeRequesterServerId: > 0 and var requester }) return false;
+            if (TradeWindow != null || Inventory is not { TradeRequesterServerId: > 0 and var requester } inventory) return false;
+            // The requester is gone (out of sight or zoned): "Target out of range.", nothing sent, and the request is forgotten,
+            // so the next Trade works as usual (retail on local LSB, 2026-12-04, #756, after the PR review: Caliper asked
+            // Bevel and then ran 50+ yalms off, or zoned; Bevel's client printed nothing and sent nothing then, and its next
+            // Trade printed the line, sent nothing, and the Trade after opened the cursor).
+            if (TradeEntityPresent?.Invoke(requester) == false)
+            {
+                GordianLog.Info(LogCategories.Trade, $"The trade request of {requester} is from someone no longer here; forgetting it.");
+                inventory.ClearTradeRequest();
+                ErrorPosted?.Invoke(TradeText(StockUiTrade.OutOfRange));
+                return true;
+            }
             string asker = TradeTargetOf?.Invoke(requester)?.Name ?? string.Empty;
             GordianLog.Info(LogCategories.Trade, $"Accepting the trade request of {asker} ({requester}).");
             _ = SendTradeAsync(() => TradeRespond?.Invoke(TradeClientKind.Start, 0));
@@ -297,6 +311,9 @@ namespace Gordian.Engine.Ui
         public void CloseTrade()
         {
             _tradeRequestedTo = 0;
+            // A request waiting for us is forgotten too, silently (retail on local LSB, 2026-12-04, #756: Bevel zoned with
+            // Caliper's request waiting and its first Trade after opened the cursor); LSB sends nothing for it.
+            Inventory?.ClearTradeRequest();
             if (TradeWindow is { } window) CloseTradeWindow(window);
         }
 

@@ -121,6 +121,19 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
+        public void TheSession_ForgetsAWaitingRequest_WhenWeZone_AndKnowsWhoIsStillHere()
+        {
+            using var session = NewSession();
+            var menus = session.ActionService.Menus;
+            Assert.True(menus.TradeEntityPresent!(PlayerId));
+            Assert.False(menus.TradeEntityPresent!(0x0109_9999)); // never seen, or despawned
+            session.Inventory.ReceiveTradeRequest(PlayerId, 1025);
+            session.World.CurrentZoneId = 230;
+            session.World.CurrentZoneId = 231; // zoning
+            Assert.Equal(0u, session.Inventory.TradeRequesterServerId);
+        }
+
+        [Fact]
         public void AZoneChange_EndsYourPendingRequest()
         {
             // The session wires the world's zone change to the menus; without it the first Trade after zoning would only

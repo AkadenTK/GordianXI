@@ -603,6 +603,22 @@ namespace Gordian.Core.World
             TradeChanged?.Invoke();
         }
 
+        /// <summary>
+        /// Forgets the waiting request with no packet: the client's own decision, made when Trade finds the requester gone or
+        /// when we zone (retail on local LSB, 2026-12-04, #756). LandSandBoat sends nothing for either.
+        /// </summary>
+        public void ClearTradeRequest()
+        {
+            lock (_lock)
+            {
+                if (TradeRequesterServerId == 0) return;
+                TradeRequesterServerId = 0;
+                TradeRequesterIndex = 0;
+            }
+
+            TradeChanged?.Invoke();
+        }
+
         /// <summary>Opens the trade window with a partner (S2C 0x022 Start): both offers empty, nobody's OK pressed.</summary>
         public void StartTrade(uint targetServerId, ushort targetIndex)
         {
