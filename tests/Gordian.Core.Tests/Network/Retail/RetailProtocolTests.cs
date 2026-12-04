@@ -370,7 +370,9 @@ namespace Gordian.Core.Tests.Network.Retail
         {
             await using var fake = new FakeCore(silentAfterNick: true);
             var saved = PolCoreSession.Timeout;
-            PolCoreSession.Timeout = TimeSpan.FromSeconds(2);
+            // The budget covers the whole login (gatekeeper, key exchange, NICK), not just the silence after NICK: 2 s ran out
+            // before NICK on a cold, busy windows-latest runner and named an earlier step. The test waits out all of it.
+            PolCoreSession.Timeout = TimeSpan.FromSeconds(10);
             try
             {
                 var ex = await Assert.ThrowsAsync<RetailLoginException>(() => PolCoreSession.LoginAsync("ABCD1234", "password", Ct, "127.0.0.1", fake.GatePort));

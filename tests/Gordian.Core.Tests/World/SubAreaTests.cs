@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Numerics;
 using System.Text;
 using Gordian.Core.Resources;
@@ -12,6 +13,9 @@ namespace Gordian.Core.Tests.World
     public class SubAreaTests
     {
         private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
+
+        /// <summary>How long to wait for the tracker's background load and merge; polling returns as soon as they land.</summary>
+        private static readonly TimeSpan BackgroundWorkTimeout = TimeSpan.FromSeconds(30);
         private readonly ITestOutputHelper _output;
 
         public SubAreaTests(ITestOutputHelper output) => _output = output;
@@ -103,7 +107,10 @@ namespace Gordian.Core.Tests.World
                 world.SubAreas.Update(new Vector3(0, 0, 0));
                 Assert.Equal(new[] { 462 }, world.SubAreas.NearSubAreas);
                 Assert.Equal(462, world.SubAreas.ActiveSubArea);
-                for (int i = 0; i < 200 && ReferenceEquals(world.Collision, street); i++)
+                // The load and the merge are two thread-pool hops: on a busy CI runner they can take seconds to start, so
+                // wait on a generous deadline rather than a fixed number of polls (a 2 s budget failed on windows-latest).
+                var deadline = Stopwatch.StartNew();
+                while (ReferenceEquals(world.Collision, street) && deadline.Elapsed < BackgroundWorkTimeout)
                 {
                     world.SubAreas.Update(new Vector3(0, 0, 0));
                     Thread.Sleep(10);
@@ -120,7 +127,8 @@ namespace Gordian.Core.Tests.World
                 world.SubAreas.Update(new Vector3(-30, 0, 0));
                 Assert.Equal(0, world.SubAreas.ActiveSubArea);
                 Assert.Empty(world.SubAreas.NearSubAreas);
-                for (int i = 0; i < 200 && !ReferenceEquals(world.Collision, street); i++)
+                deadline.Restart();
+                while (!ReferenceEquals(world.Collision, street) && deadline.Elapsed < BackgroundWorkTimeout)
                 {
                     world.SubAreas.Update(new Vector3(-30, 0, 0));
                     Thread.Sleep(10);
