@@ -26,6 +26,8 @@ namespace Gordian.Core.Tests.Resources
         private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private const float Tick = 1f / 60f;
 
+        private static RawMotionRoutine R(string name, byte[] payload) => MotionRoutineDecoder.Decode(payload, name)!;
+
         private static byte[] Op(byte op, int dwords, int delay = 0, string reference = "")
         {
             var command = new byte[dwords * 4];
@@ -47,7 +49,6 @@ namespace Gordian.Core.Tests.Resources
         /// <summary>The Hume male race base's ranged routines, shaped as in <c>ROM/27/82</c>.</summary>
         private static Dictionary<string, RawMotionRoutine> RangedRoutines()
         {
-            RawMotionRoutine R(string name, byte[] payload) => MotionRoutineDecoder.Decode(payload, name)!;
             return new Dictionary<string, RawMotionRoutine>
             {
                 ["init"] = R("init", MotionRoutineBuilder.Routine(0, MotionRoutineBuilder.Link(0x03, "hwpc", 0))),
@@ -133,7 +134,6 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void SongAndGeomancyChants_PlayWithoutARangedWeapon()
         {
-            RawMotionRoutine R(string name, byte[] payload) => MotionRoutineDecoder.Decode(payload, name)!;
             var routines = new Dictionary<string, RawMotionRoutine>
             {
                 ["caso"] = R("caso", MotionRoutineBuilder.Routine(0, RangedOp(0x76, 1), MotionRoutineBuilder.Link(0x03, "ner5", 0))),
@@ -164,7 +164,6 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void SoundWalk_FollowsTheRangedOps()
         {
-            RawMotionRoutine R(string name, byte[] payload) => MotionRoutineDecoder.Decode(payload, name)!;
             var sound = MotionRoutineBuilder.Command(0x0A, 4, 0, 0, "snd0");
             var routines = new Dictionary<string, RawMotionRoutine>
             {
@@ -189,7 +188,6 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void RangedVariant_KeepsItsOwnSoundsAndEffects()
         {
-            RawMotionRoutine R(string name, byte[] payload) => MotionRoutineDecoder.Decode(payload, name)!;
             RawMotionRoutine Sounding(string name, string link, int id) => RoutineSoundCollector.ResolveSoundIds(
                 R(name, MotionRoutineBuilder.Routine(100, MotionRoutineBuilder.Command(0x0A, 4, 0, 0, "snd0"), MotionRoutineBuilder.Link(0x03, link, 0))),
                 new Dictionary<string, int> { ["snd0"] = id });

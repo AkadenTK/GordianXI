@@ -108,7 +108,10 @@ namespace Gordian.Core.Animation
             {
                 var command = main.Commands[i];
                 commands[i] = shift == 0 ? command : command with { StartFrame = command.StartFrame + shift };
-                if (command.Opcode is 0x3B or 0x3C && command.Reference.Length > 0) shift += bank.LinkWaitTicks(model, command.Reference);
+                if (command.Opcode is 0x3B or 0x3C && command.Reference.Length > 0 && command.Reference != main.Name)
+                {
+                    shift += bank.LinkWaitTicks(model, command.Reference);
+                }
             }
             var timed = shift == 0 ? main : new SceneRoutine { Name = main.Name, TotalFrames = main.TotalFrames + shift, Commands = commands };
             _mainOnModel.AddOrUpdate(model, timed);

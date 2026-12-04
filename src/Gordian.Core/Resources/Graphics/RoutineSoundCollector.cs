@@ -186,13 +186,17 @@ namespace Gordian.Core.Resources.Graphics
                     {
                         Walk(ranged, at, depth + 1);
                     }
-                    else if (IsLinkOp(command.Op) && depth < MaxLinkDepth && command.Name != routine.Name
-                             && Resolve(command.Name) is { } child)
+                    else if (IsLinkOp(command.Op) && command.Name != routine.Name)
                     {
-                        Walk(child, at, depth + 1);
+                        if (depth < MaxLinkDepth && Resolve(command.Name) is { } child)
+                        {
+                            Walk(child, at, depth + 1);
+                        }
+
+                        // A blocking link holds the rest back by what it waits for, as for the clips (#804: a shared release).
                         if (command.Op is OpLinkWait or OpLinkActorWait)
                         {
-                            shift += MotionRoutineDecoder.WaitTicks(child, routines);
+                            shift += MotionRoutineDecoder.LinkWaitTicks(command.Name, routines);
                         }
                     }
                 }

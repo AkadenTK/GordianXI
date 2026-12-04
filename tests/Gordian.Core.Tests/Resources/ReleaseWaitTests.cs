@@ -45,6 +45,25 @@ namespace Gordian.Core.Tests.Resources
         public void ChainOfLength0_WaitsForEachLink() =>
             Assert.Equal(120, MotionRoutineDecoder.WaitTicks(Routines()["wait"], Routines()));
 
+        /// <summary>
+        /// Commands after a direct blocking link to the shared <c>wash</c> wait for it in every walk: the clips, the sounds
+        /// and the effect cues (#804, round 3 review).
+        /// </summary>
+        [Fact]
+        public void CommandsAfterASharedWait_StartAfterItInEveryWalk()
+        {
+            var routines = new Dictionary<string, RawMotionRoutine>
+            {
+                ["rel2"] = RoutineSoundCollector.ResolveSoundIds(R("rel2", MotionRoutineBuilder.Routine(1,
+                    MotionRoutineBuilder.Link(0x3B, "wash", 0), MotionRoutineBuilder.Link(0x03, "eis4", 0),
+                    MotionRoutineBuilder.Command(0x0A, 4, 0, 0, "snd0"), MotionRoutineBuilder.PlayClip("mw2?", 30, 30, 0, 0, 1))),
+                    new Dictionary<string, int> { ["snd0"] = 5017 }),
+            };
+            Assert.Equal(new[] { 60 }, MotionRoutineDecoder.Build(routines, "rel2", _ => true)!.Segments.Select(s => s.StartTick));
+            Assert.Equal(new[] { 60 }, RoutineSoundCollector.Collect(routines, "rel2").Select(c => c.Tick));
+            Assert.Equal(new[] { 60 }, RoutineEffectCollector.Collect(routines, "rel2").Where(c => c.Routine == "eis4").Select(c => c.Tick));
+        }
+
         /// <summary>A routine whose blocking link to another of the actor's routines runs past its own length waits for the link.</summary>
         [Fact]
         public void BlockingLink_PastTheRoutinesLength_ExtendsItsWait()

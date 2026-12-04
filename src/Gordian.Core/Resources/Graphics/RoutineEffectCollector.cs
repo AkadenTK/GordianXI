@@ -81,12 +81,13 @@ namespace Gordian.Core.Resources.Graphics
                     if (RoutineSoundCollector.ResolveLink(routines, command.Name, offHand) is { } child)
                     {
                         if (depth < MaxLinkDepth) Walk(child, at, depth + 1);
-                        if (command.Op is 0x3B or 0x3C) shift += MotionRoutineDecoder.WaitTicks(child, routines);
                     }
                     else if (!IsNotAnEffect(command.Name))
                     {
                         cues.Add(new RoutineEffectCue(at, command.Name));
                     }
+                    // A blocking link holds the rest back by what it waits for, as for the clips (#804: a shared release).
+                    if (command.Op is 0x3B or 0x3C) shift += MotionRoutineDecoder.LinkWaitTicks(command.Name, routines);
                 }
             }
         }
