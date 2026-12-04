@@ -606,13 +606,14 @@ namespace Gordian.App.Tests.Audio
             Assert.Equal(new[] { 16164 }, StepAndPlayDetached(NewTrustTracker(), loading, loading with { Model = Fighter }));
         }
 
-        /// <summary>#793: a departed Trust's sounds play where it stood, with no actor to follow.</summary>
+        /// <summary>#793: a departed Trust's sounds play where it stood, with no actor to follow, when the listener is in hearing range.</summary>
         [Fact]
         public void DetachedAt_PlaysWhereTheActorStood()
         {
-            double now = 0;
-            var tracker = new ActionSoundTracker(_ => 0, clock: () => now);
-            tracker.StartDetachedAt(new Vector3(3, 0, 4), new[] { new RoutineSoundCue(0, new[] { 16163 }, 0x0A) }, 0);
+            var tracker = new ActionSoundTracker(_ => 0, clock: () => 0);
+            var jingle = new[] { new RoutineSoundCue(0, new[] { 16163 }, 0x0A) };
+            tracker.StartDetachedAt(new Vector3(3, 0, 4), jingle, 0, listener: default);
+            tracker.StartDetachedAt(new Vector3(40, 0, 0), jingle, 0, listener: default); // beyond hearing range
             var into = new List<ActionSoundEvent>();
             tracker.PlayDetached(_ => null, into);
             Assert.Equal(new[] { new ActionSoundEvent(16163, new Vector3(3, 0, 4)) }, into);

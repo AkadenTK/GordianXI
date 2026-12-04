@@ -112,23 +112,33 @@ namespace Gordian.Core.Tests.Audio
         }
 
         /// <summary>
-        /// #805: an actor routine's spawn (op 0x02) of a sound generator plays its pointer's sound: the DAT's own (the face's
-        /// <c>vsng</c>) or, when the pointer is not in the DAT, the shared <c>ROM/0/0</c>'s (the race base's flute
-        /// <c>sefl</c>); its kill (0x1E) is a cue for that generator; a spawn of a generator without a sound is dropped.
+        /// Actor routines as the loader resolves them: the face's <c>vsng</c> spawns its own voice generator, a flute player's
+        /// <c>lc01</c> the race base's <c>sefl</c> (whose pointer is the shared file's) and a mesh generator, and <c>ksng</c>
+        /// kills the voice.
         /// </summary>
-        [Fact]
-        public void ActorGenerators_SpawnAndKillTheirSounds()
+        private static Dictionary<string, RawMotionRoutine> ActorRoutines()
         {
             RawMotionRoutine R(string name, params byte[][] commands) => MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(100, commands), name)!;
             var pointers = new Dictionary<string, int> { ["vsng"] = 21005 };
             var audio = new Dictionary<string, string> { ["vsng"] = "vsng", ["sefl"] = "sefl" };
-            var routines = new Dictionary<string, RawMotionRoutine>
+            return new Dictionary<string, RawMotionRoutine>
             {
                 ["vsng"] = RoutineSoundCollector.ResolveSoundIds(R("vsng", MotionRoutineBuilder.Link(0x02, "vsng", 0)), pointers, audio),
                 ["lc01"] = RoutineSoundCollector.ResolveSoundIds(R("lc01",
                     MotionRoutineBuilder.Link(0x02, "sefl", 0), MotionRoutineBuilder.Link(0x02, "spk0", 5)), pointers, audio),
                 ["ksng"] = RoutineSoundCollector.ResolveSoundIds(R("ksng", MotionRoutineBuilder.Link(0x1E, "vsng", 10)), pointers, audio),
             };
+        }
+
+        /// <summary>
+        /// #805: an actor routine's spawn (op 0x02) of a sound generator plays its pointer's sound: the DAT's own (the face's
+        /// <c>vsng</c>), or names the pointer when it is not in the DAT (the race base's flute <c>sefl</c>); its kill (0x1E) is
+        /// a cue for that generator; a spawn of a generator without a sound is dropped.
+        /// </summary>
+        [Fact]
+        public void ActorGenerators_SpawnAndKillTheirSounds()
+        {
+            var routines = ActorRoutines();
 
             var voice = Assert.Single(RoutineSoundCollector.Collect(routines, "vsng"));
             Assert.Equal((21005, "vsng", false), (voice.Choices[0], voice.Generator, voice.IsKill));
@@ -136,9 +146,14 @@ namespace Gordian.Core.Tests.Audio
             Assert.Equal(("sefl", 0), (flute.SharedPointer, flute.Choices.Count));
             var kill = Assert.Single(RoutineSoundCollector.Collect(routines, "ksng"));
             Assert.Equal((0, "vsng", true), (kill.Tick, kill.Generator, kill.IsKill));
+        }
 
-            var file = SharedFile();
-            var resolved = Assert.Single(RoutineSoundCollector.ResolveSharedPointers(RoutineSoundCollector.Collect(routines, "lc01"), new SharedRoutineSounds(file).Pointer));
+        /// <summary>#805: a sound naming a pointer of the shared <c>ROM/0/0</c> (the flute's <c>sefl</c>) plays that pointer's sound.</summary>
+        [Fact]
+        public void SharedPointers_ResolveToTheSharedFilesSounds()
+        {
+            var flute = RoutineSoundCollector.Collect(ActorRoutines(), "lc01");
+            var resolved = Assert.Single(RoutineSoundCollector.ResolveSharedPointers(flute, new SharedRoutineSounds(SharedFile()).Pointer));
             Assert.Equal(21001, resolved.Choices[0]);
         }
 

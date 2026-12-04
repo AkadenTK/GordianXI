@@ -921,5 +921,19 @@ namespace Gordian.Core.Tests.Resources
             var bare = Assert.Single(EntityModelLoader.ParseDatContainer(PresentationDatBuilder.Dat(routine)).Routines);
             Assert.DoesNotContain(bare.SoundCommands, c => c.Op is 0x02 or 0x1E);
         }
+
+        /// <summary>A sound generator section too short to decode is skipped: the routine still loads, its spawn dropped.</summary>
+        [Fact]
+        public void ParseDatContainer_SkipsAMalformedSoundGenerator()
+        {
+            byte[] routine = PresentationDatBuilder.Routine("lc00", 60, MotionRoutineBuilder.Link(0x02, "vsng", 0));
+            byte[] truncated = PresentationDatBuilder.Section("vsng", DatSectionType.ParticleGenerator, new byte[16]);
+            byte[] dat = PresentationDatBuilder.Dat(routine, truncated, PresentationDatBuilder.SoundPointer("vsng", 21005));
+
+            var parsed = Assert.Single(EntityModelLoader.ParseDatContainer(dat).Routines);
+
+            Assert.Equal("lc00", parsed.Name);
+            Assert.DoesNotContain(parsed.SoundCommands, c => c.Op == 0x02);
+        }
     }
 }

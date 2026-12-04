@@ -252,12 +252,13 @@ namespace Gordian.App.Audio
 
         /// <summary>
         /// Plays <paramref name="cues"/> at <paramref name="position"/> from <paramref name="startSeconds"/> on wall time, for an
-        /// actor that is gone: a Trust's departure (#793), heard where it stood.
+        /// actor that is gone: a Trust's departure (#793), heard where it stood when within <see cref="HearingRange"/> of
+        /// <paramref name="listener"/>.
         /// </summary>
-        public void StartDetachedAt(Vector3 position, IReadOnlyList<RoutineSoundCue> cues, double startSeconds)
+        public void StartDetachedAt(Vector3 position, IReadOnlyList<RoutineSoundCue> cues, double startSeconds, Vector3 listener)
         {
             ArgumentNullException.ThrowIfNull(cues);
-            if (cues.Count > 0)
+            if (cues.Count > 0 && Vector3.DistanceSquared(position, listener) <= HearingRange * HearingRange)
             {
                 _detached.Add(new Detached { ActorId = 0, Position = position, Cues = cues, Start = startSeconds });
             }
@@ -453,7 +454,7 @@ namespace Gordian.App.Audio
             if (actor.IsSustained)
             {
                 // A chant's own sound generators sound until they are killed or the chant ends (#805: the singing voice, the flute).
-                own = HoldGenerators(own);
+                own = RoutineSoundCollector.HoldGenerators(own);
             }
 
             return _sharedSounds != null && actor.Effects is { Count: > 0 } effects
@@ -461,20 +462,12 @@ namespace Gordian.App.Audio
                 : own;
         }
 
-        /// <summary><paramref name="cues"/> with their generator sounds held; the same list when there are none.</summary>
-        private static IReadOnlyList<RoutineSoundCue> HoldGenerators(IReadOnlyList<RoutineSoundCue> cues)
+        /// <summary>Stops the sound <paramref name="actorId"/> holds for <paramref name="generator"/>, if it holds one.</summary>
+        private void Release(uint actorId, Vector3 position, string generator, List<ActionSoundEvent> into)
         {
-            RoutineSoundCue[]? held = null;
-            for (int i = 0; i < cues.Count; i++)
-            {
-                if (cues[i] is { IsKill: false, Held: false, Generator.Length: > 0 })
-                {
-                    held ??= System.Linq.Enumerable.ToArray(cues);
-                    held[i] = cues[i] with { Held = true };
-                }
-            }
-
-            return held ?? cues;
+            if (!_holding.TryGetValue(actorId, out HashSet<string>? generators) || !generators.Remove(generator)) return;
+            into.Add(new ActionSoundEvent(0, position, actorId, Stop: true, Generator: generator));
+            if (generators.Count == 0) _holding.Remove(actorId);
         }
 
         /// <summary>
@@ -507,18 +500,12 @@ namespace Gordian.App.Audio
 
                 if (next == null || until <= 0f)
                 {
-                    generators.Remove(generator);
-                    into.Add(new ActionSoundEvent(0, position, actorId, Stop: true, Generator: generator));
+                    Release(actorId, position, generator, into);
                 }
                 else
                 {
                     (added ??= new List<RoutineSoundCue>()).Add(new RoutineSoundCue((int)until, Array.Empty<int>(), RoutineSoundCue.KillGeneratorOp, Generator: generator));
                 }
-            }
-
-            if (generators.Count == 0)
-            {
-                _holding.Remove(actorId);
             }
 
             // Kept in tick order (stable): the presentation tail reads the last cue as the last tick.
@@ -582,11 +569,7 @@ namespace Gordian.App.Audio
                 if (cue.IsKill)
                 {
                     // Op 0x1E: the held sound of that generator stops (#805: the release's ksng, the flute's sefl).
-                    if (_holding.TryGetValue(actor.Id, out HashSet<string>? generators) && generators.Remove(cue.Generator))
-                    {
-                        into.Add(new ActionSoundEvent(0, actor.Position, actor.Id, Stop: true, Generator: cue.Generator));
-                        if (generators.Count == 0) _holding.Remove(actor.Id);
-                    }
+                    Release(actor.Id, actor.Position, cue.Generator, into);
                     continue;
                 }
 

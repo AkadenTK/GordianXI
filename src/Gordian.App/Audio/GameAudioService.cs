@@ -686,8 +686,7 @@ namespace Gordian.App.Audio
 
             while (_departed.TryDequeue(out var departed))
             {
-                if (Vector3.DistanceSquared(departed.Position, _listenerPosition) > ActionSoundTracker.HearingRange * ActionSoundTracker.HearingRange) continue;
-                _actionSounds.StartDetachedAt(departed.Position, departed.Cues, departed.Start);
+                _actionSounds.StartDetachedAt(departed.Position, departed.Cues, departed.Start, _listenerPosition);
             }
 
             _actionSounds.Update(world.Entities, _listenerPosition,

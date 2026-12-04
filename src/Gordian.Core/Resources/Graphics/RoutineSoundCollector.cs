@@ -359,6 +359,27 @@ namespace Gordian.Core.Resources.Graphics
         }
 
         /// <summary>
+        /// <paramref name="cues"/> with their sound generators' sounds held (<see cref="RoutineSoundCue.Held"/>): those of a
+        /// routine that runs until replaced (a chant's own: #805, a bard's voice, flute or harp), which sound until a kill or
+        /// the next action. The same list when there are none.
+        /// </summary>
+        public static IReadOnlyList<RoutineSoundCue> HoldGenerators(IReadOnlyList<RoutineSoundCue> cues)
+        {
+            ArgumentNullException.ThrowIfNull(cues);
+            RoutineSoundCue[]? held = null;
+            for (int i = 0; i < cues.Count; i++)
+            {
+                if (cues[i] is { IsKill: false, Held: false, Generator.Length: > 0 })
+                {
+                    held ??= System.Linq.Enumerable.ToArray(cues);
+                    held[i] = cues[i] with { Held = true };
+                }
+            }
+
+            return held ?? cues;
+        }
+
+        /// <summary>
         /// <paramref name="sounds"/> with the sounds <paramref name="soundsOf"/> gives each of <paramref name="effects"/>, at
         /// the effect's tick plus their own, by tick; <paramref name="sounds"/> itself when none adds any. A stable sort: the
         /// routine's own sounds stay ahead of the added ones at the same tick.

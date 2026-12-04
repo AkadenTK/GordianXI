@@ -12,6 +12,7 @@ using Gordian.Core.Resources.Containers;
 using Gordian.Core.Resources.Graphics;
 using Gordian.Core.Resources.Models;
 using Gordian.Core.Resources.Tables;
+using Gordian.Core.Network.Packets;
 using Xunit;
 
 namespace Gordian.Core.Tests.Resources
@@ -202,6 +203,32 @@ namespace Gordian.Core.Tests.Resources
             Assert.Equal(new[] { 21001 }, flutist.GetRoutineSounds("caso").Select(c => c.Choices[0]));
             Assert.Equal(new[] { "sefl" }, flutist.GetRoutineEffects("caso").Select(c => c.Routine));
             Assert.Equal(new[] { 21004 }, singer.GetRoutineSounds("caso").Select(c => c.Choices[0]));
+        }
+
+        /// <summary>
+        /// A song's presentation reaches the caster's release through its <c>main</c>, and the release's op 0x77 picks the
+        /// routine for the caster's RangeType there too: a flute player's <c>ls01</c> (which kills the flute), a bare
+        /// singer's <c>ls00</c>, for the sounds and for the effects.
+        /// </summary>
+        [Fact]
+        public void Presentation_ReachesTheReleaseForTheCastersRangeType()
+        {
+            RawMotionRoutine Sounding(string name, string link, int id) => RoutineSoundCollector.ResolveSoundIds(
+                R(name, MotionRoutineBuilder.Routine(100, MotionRoutineBuilder.Command(0x0A, 4, 0, 0, "snd0"), MotionRoutineBuilder.Link(0x03, link, 0))),
+                new Dictionary<string, int> { ["snd0"] = id });
+            var singer = new EntityModel { Name = "singer" };
+            singer.RawMotionRoutines["shso"] = R("shso", MotionRoutineBuilder.Routine(0, RangedOp(0x77, 1)));
+            singer.RawMotionRoutines["ls00"] = Sounding("ls00", "eis6", 1000);
+            singer.RawMotionRoutines["ls01"] = Sounding("ls01", "stfl", 1001);
+            singer.RebuildMotionRoutines();
+            byte[] dat = PresentationDatBuilder.Dat(PresentationDatBuilder.Routine("main", 100, MotionRoutineBuilder.Link(0x57, "shso", 0)));
+            var song = new ActionMotionLibrary(id => id == 2801 ? dat : null).Resolve(ActionCategory.MagicFinish, 1, CharacterRace.Unknown)!;
+            var flutist = EntityModel.WithRangedType(singer, 1);
+
+            Assert.Equal(new[] { 1000 }, song.Motion!.GetSoundsOnModel(singer, ActionAsset.MainRoutine).Select(c => c.Choices[0]));
+            Assert.Equal(new[] { 1001 }, song.Motion!.GetSoundsOnModel(flutist, ActionAsset.MainRoutine).Select(c => c.Choices[0]));
+            Assert.Equal(new[] { "eis6" }, song.Motion!.GetEffectsOnModel(singer, ActionAsset.MainRoutine).Select(c => c.Routine));
+            Assert.Equal(new[] { "stfl" }, song.Motion!.GetEffectsOnModel(flutist, ActionAsset.MainRoutine).Select(c => c.Routine));
         }
 
         [Fact]
