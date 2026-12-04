@@ -321,8 +321,9 @@ namespace Gordian.App.Graphics
             }
             else
             {
-                // The log stays up while an event line waits for Confirm, even in the event message mode (#369).
-                if (session.Events.IsWaitingForConfirm) DrawLogWindows(renderer, library, session, null, width, height);
+                // The log stays up while an event line waits for Confirm, even in the event message mode (#369), and while
+                // a chat line is open on it (#780).
+                if (!session.Events.HidesLog) DrawLogWindows(renderer, library, session, null, width, height);
                 if (session.Events.EventText is { } eventText) DrawEventText(renderer, eventText, width, height);
             }
             if (!zoning)
@@ -1177,26 +1178,7 @@ namespace Gordian.App.Graphics
             width1 = ApplyWidthSetting(width1, StockUiSettingKey.Window1Width);
             _logTextWidth[0] = width1 - StockUiChatWindow.TextLeft - StockUiChatWindow.TextRight;
 
-            // The full-screen log (Confirm with the log selected) takes the log's place: Window 1's left edge and width,
-            // from near the top of the screen down to the log's bottom edge.
-            if (chat.FullLogOpen && logFont != null)
-            {
-                int pageRows = StockUiChatWindow.DrawFullLog(renderer, library, logFont, chat, placement.X, logBottom, width1, s,
-                    Settings.GetValue(StockUiSettingKey.LogTimestamp), Settings);
-                if (pageRows > 0) chat.FullLogPageLines = pageRows;
-                _window1Top = StockUiChatWindow.FullLogTop * s;
-                _window1Left = (placement.X, s);
-                return;
-            }
-
             var input = chat.Input;
-            string modeLabel = StockUiChatInput.Label(input.Mode);
-            float fullHeight1 = menu1.Frame.Height + StockUiChatWindow.TitleBand;
-            float height1 = Math.Min(fullHeight1, StockUiChatWindow.WindowHeight(display1));
-            float rise1 = (fullHeight1 - height1) / StockUiChatWindow.RowPitch;
-            var window1 = new StockUiPlacement(placement.X, logBottom - height1 * s, s, false);
-            _window1Top = window1.Y;
-            _window1Left = (placement.X, s);
             bool hasInline = library.TryGetMenu("inline", out var inline);
             bool inputOpen = input.IsOpen && hasInline;
 
@@ -1210,7 +1192,32 @@ namespace Gordian.App.Graphics
                 inputPlacement = inputMoved ? chatPlacement : new StockUiPlacement(placement.X, logBottom - inline.Frame.Height * s, s, chatPlacement.Hidden);
             }
             bool inputOnWindow1 = inputOpen && !inputMoved && !inputPlacement.Hidden;
-            float textBottom1 = inputOnWindow1 ? fullHeight1 - inline.Frame.Height - 1 : fullHeight1 - StockUiChatWindow.BottomPadding;
+            // The room below the rows of Window 1 or the full log: the input line and 1 px above it, else the padding.
+            float bottomRoom = inputOnWindow1 ? inline.Frame.Height + 1 : StockUiChatWindow.BottomPadding;
+
+            // The full-screen log (Confirm with the log selected) takes the log's place: Window 1's left edge and width,
+            // from near the top of the screen down to the log's bottom edge. An input line opened over it (Space, the chat
+            // key) takes its bottom as it takes Window 1's, and the log is drawn see-through while the line is open
+            // (retail, 2026-12-03, #780).
+            if (chat.FullLogOpen && logFont != null)
+            {
+                int pageRows = StockUiChatWindow.DrawFullLog(renderer, library, logFont, chat, placement.X, logBottom, width1, s,
+                    Settings.GetValue(StockUiSettingKey.LogTimestamp), Settings, bottomRoom, inputOpen);
+                if (pageRows > 0) chat.FullLogPageLines = pageRows;
+                _window1Top = StockUiChatWindow.FullLogTop * s;
+                _window1Left = (placement.X, s);
+                DrawInputLine();
+                return;
+            }
+
+            string modeLabel = StockUiChatInput.Label(input.Mode);
+            float fullHeight1 = menu1.Frame.Height + StockUiChatWindow.TitleBand;
+            float height1 = Math.Min(fullHeight1, StockUiChatWindow.WindowHeight(display1));
+            float rise1 = (fullHeight1 - height1) / StockUiChatWindow.RowPitch;
+            var window1 = new StockUiPlacement(placement.X, logBottom - height1 * s, s, false);
+            _window1Top = window1.Y;
+            _window1Left = (placement.X, s);
+            float textBottom1 = fullHeight1 - bottomRoom;
             // Minimum lines 0: a quiet log closes entirely (the command menu then sits on its bottom edge).
             if (display1 > 0.01f)
             {
@@ -1238,20 +1245,25 @@ namespace Gordian.App.Graphics
                 Drag.Register(StockUiWindowIds.Log, menu1.Frame, placement, window2.X, window2.Y, width2 * s, height2 * s);
             }
 
-            if (!hasInline || inputPlacement.Hidden) return;
-            float inputWidth = width1;
-            if (inputMoved) inputPlacement = inputPlacement with { X = Math.Clamp(inputPlacement.X, 0, Math.Max(0, width - inputWidth * s)) };
-            if (!inputOpen || logFont == null)
+            DrawInputLine();
+
+            void DrawInputLine()
             {
-                if (Drag.Unlocked)
+                if (!hasInline || inputPlacement.Hidden) return;
+                float inputWidth = width1;
+                if (inputMoved) inputPlacement = inputPlacement with { X = Math.Clamp(inputPlacement.X, 0, Math.Max(0, width - inputWidth * s)) };
+                if (!inputOpen || logFont == null)
                 {
-                    renderer.DrawMenu(inline, inputPlacement, includeButtons: false, inputWidth, opaqueBody: true);
-                    Drag.Register(StockUiWindowIds.ChatInput, inline.Frame, inputPlacement, hitWidth: inputWidth * s, placeholder: true);
+                    if (Drag.Unlocked)
+                    {
+                        renderer.DrawMenu(inline, inputPlacement, includeButtons: false, inputWidth, opaqueBody: true);
+                        Drag.Register(StockUiWindowIds.ChatInput, inline.Frame, inputPlacement, hitWidth: inputWidth * s, placeholder: true);
+                    }
+                    return;
                 }
-                return;
+                StockUiChatWindow.DrawInput(renderer, library, logFont, inline, inputPlacement, inputWidth, input, Stopwatch.GetTimestamp());
+                Drag.Register(StockUiWindowIds.ChatInput, inline.Frame, inputPlacement, hitWidth: inputWidth * s);
             }
-            StockUiChatWindow.DrawInput(renderer, library, logFont, inline, inputPlacement, inputWidth, input, Stopwatch.GetTimestamp());
-            Drag.Register(StockUiWindowIds.ChatInput, inline.Frame, inputPlacement, hitWidth: inputWidth * s);
         }
 
         private void DrawLog(StockUiRenderer renderer, UiResourceLibrary library, StockUiChatLog log, int window,

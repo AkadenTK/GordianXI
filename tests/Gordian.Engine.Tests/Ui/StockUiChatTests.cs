@@ -243,7 +243,7 @@ namespace Gordian.Engine.Tests.Ui
         public void Chat_TheSlashKeyStartsTheLineWithASlash()
         {
             var chat = new StockUiChat();
-            Assert.True(chat.TryOpen(GordianKey.OemSlash, InputModifiers.None, InputProfile.CreateCompact(), menuOpen: false, keySymbol: "/"));
+            Assert.True(chat.TryOpen(GordianKey.OemSlash, InputModifiers.None, InputProfile.CreateCompact(), keySymbol: "/"));
             chat.Input.InsertText("/"); // the platform's text input, if it follows, is not typed twice
             chat.Input.InsertKeySymbol("p");
             Assert.Equal("/p", chat.Input.Text);
@@ -255,21 +255,20 @@ namespace Gordian.Engine.Tests.Ui
             var chat = new StockUiChat();
             var profile = InputProfile.CreateCompact();
 
-            Assert.False(chat.TryOpen(GordianKey.Space, InputModifiers.None, profile, menuOpen: true));
-            Assert.False(chat.TryOpen(GordianKey.W, InputModifiers.None, profile, menuOpen: false));
-            Assert.True(chat.TryOpen(GordianKey.OemSlash, InputModifiers.None, profile, menuOpen: false));
+            Assert.False(chat.TryOpen(GordianKey.W, InputModifiers.None, profile));
+            Assert.True(chat.TryOpen(GordianKey.OemSlash, InputModifiers.None, profile));
             Assert.True(chat.Input.IsOpen);
             chat.Input.Close();
 
             // Enter is Confirm in every layout (#673): it targets the closest thing, it does not open the line.
-            Assert.False(chat.TryOpen(GordianKey.Enter, InputModifiers.None, profile, menuOpen: false));
-            Assert.False(chat.TryOpen(GordianKey.NumPadEnter, InputModifiers.None, profile, menuOpen: false));
+            Assert.False(chat.TryOpen(GordianKey.Enter, InputModifiers.None, profile));
+            Assert.False(chat.TryOpen(GordianKey.NumPadEnter, InputModifiers.None, profile));
             Assert.False(chat.Input.IsOpen);
-            Assert.True(chat.TryOpen(GordianKey.Space, InputModifiers.None, profile, menuOpen: false));
+            Assert.True(chat.TryOpen(GordianKey.Space, InputModifiers.None, profile));
             chat.Input.Close();
 
             // Full layout: Space opens the line and is not typed into it.
-            Assert.True(chat.TryOpen(GordianKey.Space, InputModifiers.None, InputProfile.CreateFullNumpad(), menuOpen: false));
+            Assert.True(chat.TryOpen(GordianKey.Space, InputModifiers.None, InputProfile.CreateFullNumpad()));
             chat.Input.InsertText(" ");
             Assert.Equal(string.Empty, chat.Input.Text);
         }
@@ -570,6 +569,33 @@ namespace Gordian.Engine.Tests.Ui
             chat.CloseFullLog();                       // Cancel: back to the selected log
             Assert.False(chat.FullLogOpen);
             Assert.True(chat.IsLogSelected);
+        }
+
+        [Fact]
+        public void FullLog_TheChatLinesPageKeysScrollIt()
+        {
+            // Space opens the chat line over the full-screen log (#780): Page Up / Page Down in the line scroll the full
+            // log a page, not the log windows hidden under it.
+            var chat = new StockUiChat { FullLogPageLines = 11 };
+            for (int i = 0; i < 40; i++) chat.Log.Add(ChatLogChannel.Say, $"say {i}");
+            chat.CycleLogWindow();
+            chat.OpenFullLog();
+            chat.Input.Open();
+
+            chat.Input.HandleKey(GordianKey.PageUp, InputModifiers.None);
+            Assert.Equal(10, chat.FullLogScroll);
+            chat.Input.HandleKey(GordianKey.PageDown, InputModifiers.None);
+            Assert.Equal(0, chat.FullLogScroll);
+            Assert.True(chat.Input.IsOpen);
+
+            // Without the full log the same keys scroll Window 1, as before.
+            chat.Input.Close();
+            chat.CloseFullLog();
+            chat.ReleaseLogWindow();
+            chat.Input.Open();
+            chat.Input.HandleKey(GordianKey.PageUp, InputModifiers.None);
+            Assert.Equal(0, chat.FullLogScroll);
+            Assert.True(chat.Log.ScrollOffset(1) > 0);
         }
 
         [Fact]

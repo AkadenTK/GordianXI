@@ -28,10 +28,10 @@ public class KeyboardShortcutTests
             chat.OnChatMessage(new ChatMessage(ChatMessageType.Tell, "Incoming", "hello", 0, false, 0, 0, DateTime.UtcNow, false));
             await chat.SubmitAsync("/tell Outgoing hello", ChatInputMode.Say);
             Assert.Equal("Outgoing", chat.Input.TellTarget);
-            Assert.True(chat.TryOpen(GordianKey.R, modifier, KeyboardLayout.Resolve(InputProfile.CreateDefault(), mode), false));
+            Assert.True(chat.TryOpen(GordianKey.R, modifier, KeyboardLayout.Resolve(InputProfile.CreateDefault(), mode)));
             Assert.Equal("/tell Incoming ", chat.Input.Text);
             Assert.Equal(1, sends);
-            Assert.False(chat.TryOpen(GordianKey.R, modifier, KeyboardLayout.Resolve(InputProfile.CreateDefault(), mode), false));
+            Assert.False(chat.TryOpen(GordianKey.R, modifier, KeyboardLayout.Resolve(InputProfile.CreateDefault(), mode)));
             Assert.Equal("/tell Incoming ", chat.Input.Text);
         }
     }
