@@ -304,6 +304,12 @@ namespace Gordian.App.Audio
             _seen.Add(actor.Id);
             if (!_actors.TryGetValue(actor.Id, out Tracked last))
             {
+                if (actor.Model == null)
+                {
+                    // First seen once its model is there, as for its effects (a Trust's appearance, #793).
+                    return;
+                }
+
                 // First seen: nothing replays from before it came into range, but a pet or Trust just summoned plays its
                 // appearance (#793), as its effects do (ActionEffectTracker).
                 _actors[actor.Id] = new Tracked(actor.ActionSerial, actor.ActionTicks, actor.ReactionSerial, actor.IsDead, null);

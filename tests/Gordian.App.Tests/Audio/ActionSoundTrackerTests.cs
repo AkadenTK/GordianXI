@@ -480,6 +480,14 @@ namespace Gordian.App.Tests.Audio
             tracker.Step(Actor(8, Fighter), _ => null, into);
             tracker.PlayDetached(_ => null, into);
             Assert.Empty(into);
+
+            // Its model loads a few frames after the spawn: it is first seen then, and still plays its appearance.
+            into.Clear();
+            var loading = Actor(9, Fighter) with { IsFreshSpawn = true, Model = null };
+            tracker.Step(loading, _ => null, into);
+            tracker.Step(loading with { Model = Fighter }, _ => null, into);
+            tracker.PlayDetached(id => id == 9 ? loading with { Model = Fighter } : null, into);
+            Assert.Equal(new[] { 16164 }, into.Select(e => e.SoundId));
         }
 
         /// <summary>#793: a departed Trust's sounds play where it stood, with no actor to follow.</summary>

@@ -369,6 +369,9 @@ namespace Gordian.Engine.Graphics
             var animation = entity.Animation;
             var model = animation.Model;
             bool known = _entities.TryGetValue(id, out var found);
+            // An entity is first seen once its model is there: a Trust's model loads a few frames after its spawn, and seen
+            // before, it never played its appearance (#793).
+            if (!known && model == null) return;
             var tracked = found ?? new Tracked { Serial = animation.ActionSerial, ReactionSerial = animation.ReactionSerial };
             if (known && animation.ReactionSerial != tracked.ReactionSerial) StepReaction(entity, lookup, hits, into);
             tracked.ReactionSerial = animation.ReactionSerial;
