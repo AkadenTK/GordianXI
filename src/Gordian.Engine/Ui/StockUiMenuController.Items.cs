@@ -123,8 +123,8 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The item whose description the window shows in the item info window (#418: one source for every window that has
-        /// one): an item list's row under the cursor, the Equipment, Equipment Sets or synthesis grid's slot, the check
-        /// window's slot, the Treasure Pool's row or the shop's row; 0 for none.
+        /// one, <see cref="Described"/>): an item list's row under the cursor, the Equipment, Equipment Sets, mannequin, synthesis
+        /// or trade grid's slot, the check window's slot, the Treasure Pool's, shop's or Auction House's row; 0 for none.
         /// </summary>
         public ushort DescribedItem => Described().ItemId;
 
@@ -137,7 +137,7 @@ namespace Gordian.Engine.Ui
             /// <summary>One of our items: <see cref="DescribedInstance.Container"/> and <see cref="DescribedInstance.Slot"/>.</summary>
             Own,
 
-            /// <summary>The checked player's: the check window's selected slot.</summary>
+            /// <summary>The checked player's: equipment slot <see cref="DescribedInstance.Slot"/> of the check.</summary>
             Checked,
 
             /// <summary>The trade partner's: trade slot <see cref="DescribedInstance.Slot"/> of their offer.</summary>
@@ -179,7 +179,12 @@ namespace Gordian.Engine.Ui
             if (IsEquipSetGrid) return EquipSetPiece(button);
             if (IsEquipment) return WornPiece(button);
             if (IsMannequinWindow) return MannequinPiece(button);
-            if (IsCheck) return new(SelectedCheckItem, DescribedOrigin.Checked);
+            if (IsCheck)
+            {
+                return Check is { } check && StockUiCheck.TryGetSlot(button, out var checkedSlot)
+                    ? new(check.Info.ItemIn(checkedSlot), DescribedOrigin.Checked, Slot: (byte)checkedSlot)
+                    : default;
+            }
             return new(IsTreasureList ? SelectedTreasureRow?.ItemId ?? 0
                 : IsShopList ? SelectedShopRow?.ItemId ?? 0
                 : IsAuctionList ? SelectedAuctionRow?.ItemId ?? 0
@@ -233,7 +238,7 @@ namespace Gordian.Engine.Ui
             switch (described.Origin)
             {
                 case DescribedOrigin.Checked:
-                    return Check is { } check && StockUiCheck.TryGetSlot(SelectedButtonId, out var slot) ? check.Info.AugmentKindIn(slot) : (byte)0;
+                    return Check is { } check ? check.Info.AugmentKindIn((EquipSlotId)described.Slot) : (byte)0;
                 case DescribedOrigin.Partner:
                     // Read once per offer and slot: PartnerSlots is a new array on every trade refresh. The read is a copy
                     // taken under the inventory's lock, since the network thread changes the offer as S2C 0x023 arrives.

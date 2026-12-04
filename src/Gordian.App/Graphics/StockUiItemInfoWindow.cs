@@ -23,7 +23,7 @@ namespace Gordian.App.Graphics
     /// <item>the footer ("&lt;Item Level:119&gt;") right-aligned 8 px from the right edge under the lines, with the log's
     /// page-wait arrow (<c>kaipage</c>) after it while another page follows;</item>
     /// <item>the Alt / Aug / Rare / Ex / Tmp marks at the top right (<see cref="StockUiItemDescription.MarkX"/>, #657), the
-    /// menu DAT's <c>windowps</c> orbs, on every page;</item>
+    /// menu DAT's <c>windowps</c> orbs, on every page (PROVISIONAL: only first pages were compared with retail);</item>
     /// <item>without an item (an empty grid slot, the guild Sell list's "Select from your inventory.") the empty
     /// <c>iteminfo</c> window with its bare slot box (the synthesis video and the guild shop's image-5, 2026-10-16).</item>
     /// </list>

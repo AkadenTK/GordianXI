@@ -13,8 +13,7 @@ namespace Gordian.Engine.Ui
         public bool IsCheck => Check != null;
 
         /// <summary>The item in the slot under the cursor of a check window (0 when the cursor is on an empty slot or View Wares).</summary>
-        public ushort SelectedCheckItem =>
-            Check is { } check && StockUiCheck.TryGetSlot(SelectedButtonId, out var slot) ? check.Info.ItemIn(slot) : (ushort)0;
+        public ushort SelectedCheckItem => IsCheck ? Described().ItemId : (ushort)0;
 
     }
 
