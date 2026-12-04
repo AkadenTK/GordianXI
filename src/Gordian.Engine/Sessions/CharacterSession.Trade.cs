@@ -42,7 +42,7 @@ namespace Gordian.Engine.Sessions
                 {
                     onConfirm(picked.ServerId);
                     return Task.FromResult(PlayerActionResult.Ok(string.Empty));
-                }, start, resumeMenus: true, startOnPreferred: start != null, help: help,
+                }, start, SubTargetMenus.StepAside, startOnPreferred: start != null, help: help,
                     filter: candidate => candidate.Type is EntityType.Player or EntityType.Npc);
                 return result.Success;
             };

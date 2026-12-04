@@ -122,7 +122,7 @@ namespace Gordian.Engine.Actions
             if (request.Type == StockUiActionType.RangedAttack)
             {
                 return Task.FromResult(StartSubTarget(request.Name, ActionTargetFlags.Enemy,
-                    entity => ShootAsync(entity.ServerId, entity.TargetIndex), preferred, true, ActionKind.WeaponSkill, 0, default, 0));
+                    entity => ShootAsync(entity.ServerId, entity.TargetIndex), preferred, SubTargetMenus.StepAside, ActionKind.WeaponSkill, 0, default, 0));
             }
             var kind = request.Type switch
             {
@@ -132,7 +132,7 @@ namespace Gordian.Engine.Actions
             };
             ushort id = request.Id;
             var allowed = WithPianissimo(kind, id, request.TargetFlags == ActionTargetFlags.None ? ActionTargetFlags.Self : request.TargetFlags);
-            return Task.FromResult(StartSubTarget(request.Name, allowed, entity => UseActionAsync(kind, id, entity), preferred, true, kind, id, default, 0));
+            return Task.FromResult(StartSubTarget(request.Name, allowed, entity => UseActionAsync(kind, id, entity), preferred, SubTargetMenus.StepAside, kind, id, default, 0));
         }
 
         /// <summary>
@@ -445,10 +445,6 @@ namespace Gordian.Engine.Actions
             return affected;
         }
 
-        /// <summary>Whether the sub-target cursor may land on an entity: its target bits, narrowed by its filter when it has one.</summary>
-        private bool CursorTakes(ActionTargetFlags allowed, Func<WorldEntity, bool>? filter, WorldEntity entity) =>
-            AcceptsTarget(allowed, entity) && (filter?.Invoke(entity) ?? true);
-
         /// <summary>
         /// Whether an action with these target bits may land on an entity: yourself (Self), members of your party
         /// (Party; your trusts and pets count, PROVISIONAL) or alliance (Alliance), other players (Player), NPCs (Npc) and
@@ -481,10 +477,10 @@ namespace Gordian.Engine.Actions
 
         /// <summary>
         /// Starts the sub-target cursor for a typed action (<c>&lt;st&gt;</c>, or no target given): see
-        /// <see cref="BeginSubTarget(string, ActionTargetFlags, Func{WorldEntity, Task{PlayerActionResult}}, WorldEntity?, bool, bool, string?, Func{WorldEntity, bool}?)"/>.
+        /// <see cref="BeginSubTarget(string, ActionTargetFlags, Func{WorldEntity, Task{PlayerActionResult}}, WorldEntity?, SubTargetMenus, bool, string?, Func{WorldEntity, bool}?)"/>.
         /// </summary>
         public PlayerActionResult BeginSubTarget(ActionKind kind, ushort id, string name, ActionTargetFlags allowed) =>
-            StartSubTarget(name, allowed, entity => UseActionAsync(kind, id, entity), null, false, kind, id, default, 0);
+            StartSubTarget(name, allowed, entity => UseActionAsync(kind, id, entity), null, SubTargetMenus.Close, kind, id, default, 0);
 
         /// <summary>
         /// Starts the sub-target cursor: the entry point for anything that needs a target picked on screen (spells,
@@ -492,29 +488,29 @@ namespace Gordian.Engine.Actions
         /// callback that sends the use). <paramref name="allowed"/> filters what the cursor may land on;
         /// <paramref name="onConfirm"/> runs on the picked entity. The cursor starts on <paramref name="preferred"/> (a
         /// command menu's target) when allowed, else on the current target, else on yourself, else on the nearest allowed
-        /// entity; a monster is passed over when the action may land on yourself (#562). With <paramref name="resumeMenus"/>
-        /// the open menus step aside (<see cref="StockUiMenuController.Suspended"/>) and come back when the cursor ends, as
-        /// retail's do; otherwise they close. Warns when nothing around may be the
-        /// target. <paramref name="startOnPreferred"/> starts the cursor on <paramref name="preferred"/> even when the action
+        /// entity; a monster is passed over when the action may land on yourself (#562). <paramref name="menus"/> says what
+        /// the open menus do meanwhile: close, step aside (<see cref="StockUiMenuController.Suspended"/>) and come back when
+        /// the cursor ends, as retail's do for an action chosen in them, or stay on screen without input
+        /// (<see cref="StockUiMenuController.InputHeld"/>). Warns when nothing around may be the target.
+        /// <paramref name="startOnPreferred"/> starts the cursor on <paramref name="preferred"/> even when the action
         /// may not land on it: retail's Trade starts on yourself, whom the target keys then leave and Confirm refuses (#756).
         /// <paramref name="help"/> replaces the help bar's "Select target of spell." line. <paramref name="filter"/> narrows
         /// what <paramref name="allowed"/> lets through (Trade: players and NPCs, not the pets, trusts and doors the flags
         /// also take, #756).
         /// </summary>
         public PlayerActionResult BeginSubTarget(string name, ActionTargetFlags allowed, Func<WorldEntity, Task<PlayerActionResult>> onConfirm,
-            WorldEntity? preferred = null, bool resumeMenus = false, bool startOnPreferred = false, string? help = null,
+            WorldEntity? preferred = null, SubTargetMenus menus = SubTargetMenus.Close, bool startOnPreferred = false, string? help = null,
             Func<WorldEntity, bool>? filter = null) =>
-            StartSubTarget(name, allowed, onConfirm, preferred, resumeMenus, ActionKind.Spell, 0, default, 0, startOnPreferred: startOnPreferred, help: help,
+            StartSubTarget(name, allowed, onConfirm, preferred, menus, ActionKind.Spell, 0, default, 0, startOnPreferred: startOnPreferred, help: help,
                 filter: filter);
 
         private PlayerActionResult StartSubTarget(string name, ActionTargetFlags allowed, Func<WorldEntity, Task<PlayerActionResult>> onConfirm,
-            WorldEntity? preferred, bool resumeMenus, ActionKind kind, ushort id, ContainerId container, byte slot, Action? onFinished = null,
-            bool startOnPreferred = false, string? help = null, Func<WorldEntity, bool>? filter = null)
+            WorldEntity? preferred, SubTargetMenus menus, ActionKind kind, ushort id, ContainerId container, byte slot, Action? onFinished = null,
+            Func<WorldEntity, bool>? accepts = null, bool startOnPreferred = false, string? help = null, Func<WorldEntity, bool>? filter = null)
         {
             ArgumentNullException.ThrowIfNull(onConfirm);
             var self = LocalEntity();
-            bool Takes(WorldEntity entity) => CursorTakes(allowed, filter, entity);
-            bool selfAllowed = self != null && Takes(self);
+            bool selfAllowed = self != null && Takes(allowed, accepts, filter, self);
             WorldEntity? start = null;
             if (preferred != null && (startOnPreferred || StartsOn(preferred))) start = preferred;
             else if (CurrentTarget is { } current && StartsOn(current) && TargetCycling.IsTargetable(current)) start = current;
@@ -524,7 +520,7 @@ namespace Gordian.Engine.Actions
                 float best = float.MaxValue;
                 foreach (var entity in _world.GetEntitiesInRadius(self.Position, TargetCycling.Range))
                 {
-                    if (!TargetCycling.IsTargetable(entity) || !Takes(entity)) continue;
+                    if (!TargetCycling.IsTargetable(entity) || !Takes(allowed, accepts, filter, entity)) continue;
                     float d = System.Numerics.Vector3.DistanceSquared(self.Position, entity.Position);
                     if (d < best)
                     {
@@ -539,10 +535,11 @@ namespace Gordian.Engine.Actions
             // (Cure, which hurts the undead): retail starts Cure on yourself with a mob targeted, also from that mob's
             // command menu (local LSB 2026-11-15, #562).
             bool StartsOn(WorldEntity entity) =>
-                Takes(entity) && !(selfAllowed && entity.Type == EntityType.Monster && entity.ServerId != _localPlayer.ServerId);
+                Takes(allowed, accepts, filter, entity) && !(selfAllowed && entity.Type == EntityType.Monster && entity.ServerId != _localPlayer.ServerId);
 
             CancelSubTarget();
-            if (resumeMenus && Menus.IsOpen) Menus.Suspended = true;
+            if (menus == SubTargetMenus.StepAside && Menus.IsOpen) Menus.Suspended = true;
+            else if (menus == SubTargetMenus.Stay) Menus.InputHeld = true;
             else Menus.CloseAll();
             // A lock-on lets go while the player picks, and comes back after (retail note C3, 2026-10-12); the engagement
             // and auto-attacks are not touched: the cursor never changes the battle target.
@@ -550,7 +547,8 @@ namespace Gordian.Engine.Actions
             if (relock != null) SetLockOn(false);
             _subTarget = new SubTargetSelection(name, allowed, start, onConfirm)
             {
-                ResumesMenus = resumeMenus,
+                Menus = menus,
+                Accepts = accepts,
                 OnFinished = onFinished,
                 RestoreLockOn = relock,
                 Kind = kind,
@@ -560,10 +558,19 @@ namespace Gordian.Engine.Actions
                 ItemContainer = container,
                 ItemSlot = slot,
             };
-            GordianLog.Info(LogCategories.Action, $"Sub-target cursor for {name} (targets 0x{(int)allowed:X2}) on {start.Name}.");
+            GordianLog.Info(LogCategories.Action, $"Sub-target cursor for {name} ({(accepts != null ? "its own filter" : $"targets 0x{(int)allowed:X2}")}) on {start.Name}.");
             SubTargetChanged?.Invoke();
             return PlayerActionResult.Info($"{name}: select a target.");
         }
+
+        /// <summary>
+        /// Whether a cursor may land on an entity: its own test when it has one (<paramref name="accepts"/>, #770), else its
+        /// target bits; narrowed by <paramref name="filter"/> when it has one (#756).
+        /// </summary>
+        private bool Takes(ActionTargetFlags allowed, Func<WorldEntity, bool>? accepts, Func<WorldEntity, bool>? filter, WorldEntity entity) =>
+            (accepts?.Invoke(entity) ?? AcceptsTarget(allowed, entity)) && (filter?.Invoke(entity) ?? true);
+
+        private bool Takes(SubTargetSelection selection, WorldEntity entity) => Takes(selection.Allowed, selection.Accepts, selection.Filter, entity);
 
         /// <summary>Moves the sub-target cursor to an entity (one the action may land on).</summary>
         public bool MoveSubTarget(uint serverId)
@@ -576,7 +583,7 @@ namespace Gordian.Engine.Actions
                 if (!IsPartyOnly(selection.Allowed) || OwnPartyMembers().FirstOrDefault(m => m.ServerId == serverId) is not { } member) return false;
                 entity = PartyMemberEntity(member);
             }
-            if (!CursorTakes(selection.Allowed, selection.Filter, entity) || entity.ServerId == selection.Current.ServerId) return false;
+            if (!Takes(selection, entity) || entity.ServerId == selection.Current.ServerId) return false;
             selection.Current = entity;
             SubTargetChanged?.Invoke();
             return true;
@@ -592,15 +599,19 @@ namespace Gordian.Engine.Actions
             selection.OnFinished?.Invoke();
         }
 
-        /// <summary>The cursor is over: menus set aside come back, an unlocked lock-on locks again.</summary>
+        /// <summary>The cursor is over: menus set aside come back, menus held on screen take input again, an unlocked lock-on locks again.</summary>
         private void EndSubTarget(SubTargetSelection selection)
         {
-            if (selection.ResumesMenus) Menus.Suspended = false;
+            if (selection.Menus == SubTargetMenus.StepAside) Menus.Suspended = false;
+            else if (selection.Menus == SubTargetMenus.Stay) Menus.InputHeld = false;
             if (selection.RestoreLockOn is { } relock && CurrentTarget?.ServerId == relock.ServerId) SetLockOn(true);
             SubTargetChanged?.Invoke();
         }
 
-        /// <summary>Confirm on the sub-target cursor: the action runs on the entity under it, and menus set aside for it come back.</summary>
+        /// <summary>
+        /// Confirm on the sub-target cursor: the action runs on the entity under it, menus set aside for it come back and menus
+        /// held on screen take input again.
+        /// </summary>
         public async Task<PlayerActionResult> ConfirmSubTargetAsync()
         {
             var selection = _subTarget;
@@ -635,7 +646,7 @@ namespace Gordian.Engine.Actions
             if (allowed == ActionTargetFlags.None) allowed = ActionTargetFlags.Self;
             string name = Menus.ItemLookup?.Invoke(itemId)?.Name is { Length: > 0 } itemName ? itemName : $"Item #{itemId}";
             var result = StartSubTarget(name, allowed, entity => UseItemOnAsync(container, slot, itemId, entity), preferred,
-                resumeMenus: true, ActionKind.Item, itemId, container, slot, onFinished);
+                SubTargetMenus.StepAside, ActionKind.Item, itemId, container, slot, onFinished);
             if (!result.Success) Menus.PostNotice(result.Message);
             return result.Success;
         }
@@ -666,10 +677,10 @@ namespace Gordian.Engine.Actions
             var selection = _subTarget;
             var self = LocalEntity();
             if (selection == null || self == null) return new List<TargetCycling.Candidate>();
-            var nearby = _world.GetEntitiesInRadius(self.Position, TargetCycling.Range).Where(e => CursorTakes(selection.Allowed, selection.Filter, e)).ToList();
+            var nearby = _world.GetEntitiesInRadius(self.Position, TargetCycling.Range).Where(e => Takes(selection, e)).ToList();
             if (!nearby.Contains(selection.Current)) nearby.Add(selection.Current);
             var candidates = TargetCycling.Gather(nearby, _localPlayer.ServerId, selection.Current.ServerId, self.Position, camera);
-            if (CursorTakes(selection.Allowed, selection.Filter, self) && !candidates.Exists(c => c.ServerId == self.ServerId))
+            if (Takes(selection, self) && !candidates.Exists(c => c.ServerId == self.ServerId))
             {
                 candidates.Add(new TargetCycling.Candidate(self.ServerId, 0.0f, 0.0f, true));
             }
@@ -689,7 +700,7 @@ namespace Gordian.Engine.Actions
             var order = new List<uint>();
             foreach (var member in OwnPartyMembers())
             {
-                if (member.ServerId != 0 && CursorTakes(selection.Allowed, selection.Filter, PartyMemberEntity(member))) order.Add(member.ServerId);
+                if (member.ServerId != 0 && Takes(selection, PartyMemberEntity(member))) order.Add(member.ServerId);
             }
             if (order.Count == 0) return 0;
             int index = order.IndexOf(selection.Current.ServerId);

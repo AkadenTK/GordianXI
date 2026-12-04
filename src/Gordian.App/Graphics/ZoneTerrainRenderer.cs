@@ -358,6 +358,14 @@ namespace Gordian.App.Graphics
         /// </summary>
         public float RenderScale { get; set; } = 1.0f;
 
+        /// <summary>
+        /// The Sharpness slider (#742): AMD CAS on the 3D scene, 0-1, folded into the render scale's resample
+        /// (<see cref="SceneScaler"/>). At Native and above 0 the scene draws offscreen at the target's size for it (one extra
+        /// pass); 0 (default) keeps Native's pipeline exactly. Set by the main viewport from Settings; pop-outs, PiP
+        /// thumbnails and the offscreen tests leave it at 0. The stock UI and ImGui draw after it, never sharpened.
+        /// </summary>
+        public float Sharpness { get; set; }
+
         /// <summary>The size the last frame's scene was drawn at, and the scale used after the clamps (the overlay shows it).</summary>
         public RenderSize LastRenderSize { get; private set; }
 
@@ -1930,12 +1938,14 @@ namespace Gordian.App.Graphics
                 ? new RenderSize(finalTarget.Width, finalTarget.Height, 1.0f)
                 : Gordian.App.Graphics.RenderScale.RenderSize(finalTarget.Width, finalTarget.Height, RenderScale,
                     _maxTextureSize ??= SceneScaler.MaxTextureSizeOf(_gd));
-            bool scaled = !renderSize.IsNative;
+            // Sharpening (#742) reads the scene offscreen too, through the same resample: at Native a copy plus CAS.
+            float sharpness = SceneScaler.SnapSharpness(Sharpness);
+            bool scaled = !renderSize.IsNative || sharpness > 0f;
             LastRenderSize = renderSize;
             if (scaled) _scaler ??= new SceneScaler(_gd, finalTarget.OutputDescription, _uploads.DisposeLater);
             else if (_scaler != null)
             {
-                // Back at Native nothing of the render scale stays: its targets (up to 265 MB at 2.0 of 4K) are freed once the
+                // Back at Native without sharpening nothing of the render scale stays: its targets (up to 265 MB at 2.0 of 4K) are freed once the
                 // frames still drawing into them are finished.
                 _scaler.Dispose();
                 _scaler = null;
@@ -2425,7 +2435,7 @@ namespace Gordian.App.Graphics
             }
             if (scaled)
             {
-                _scaler!.Resample(_commandList, (postProcess ? _postProcess!.Result : null) ?? _scaler.Color!, finalTarget);
+                _scaler!.Resample(_commandList, (postProcess ? _postProcess!.Result : null) ?? _scaler.Color!, finalTarget, sharpness);
                 draws++;
             }
 
@@ -3953,7 +3963,7 @@ namespace Gordian.App.Graphics
                 // A vessel's doors stay in the passengers' frame (#403 round 2); the scenery's move with it.
                 bool vesselDoor = LoadedZone?.Vessel?.DoorLeaves.ContainsKey(submesh.DoorId) == true;
                 if (!PassesZoneVisibility(submesh, sceneryFrame: !vesselDoor)) continue;
-                TransformBounds(submesh.MinBounds, submesh.MaxBounds, world, out var min, out var max);
+                var (min, max) = BoxBounds.Transform(submesh.MinBounds, submesh.MaxBounds, world);
                 if (!(vesselDoor ? _cameraFrustum ?? frustum : frustum).IntersectsBox(min, max))
                 {
                     culled++;
@@ -3997,7 +4007,7 @@ namespace Gordian.App.Graphics
                 var meshes = model.Submeshes;
                 foreach (var submesh in meshes)
                 {
-                    TransformBounds(submesh.MinBounds, submesh.MaxBounds, piece.World, out var min, out var max);
+                    var (min, max) = BoxBounds.Transform(submesh.MinBounds, submesh.MaxBounds, piece.World);
                     if (!frustum.IntersectsBox(min, max))
                     {
                         culled++;
@@ -4049,25 +4059,6 @@ namespace Gordian.App.Graphics
             foreach (var model in _furnitureMeshes.Values) _shared.ZoneModels.Release(model);
             _furnitureMeshes.Clear();
             _furnitureLoads.Clear();
-        }
-
-        /// <summary>The axis-aligned bounds of a box after a transform (its eight corners).</summary>
-        private static void TransformBounds(Vector3 min, Vector3 max, in Matrix4x4 transform, out Vector3 outMin, out Vector3 outMax)
-        {
-            if (transform.IsIdentity)
-            {
-                outMin = min;
-                outMax = max;
-                return;
-            }
-            outMin = new Vector3(float.MaxValue);
-            outMax = new Vector3(float.MinValue);
-            for (int corner = 0; corner < 8; corner++)
-            {
-                var point = Vector3.Transform(new Vector3((corner & 1) != 0 ? max.X : min.X, (corner & 2) != 0 ? max.Y : min.Y, (corner & 4) != 0 ? max.Z : min.Z), transform);
-                outMin = Vector3.Min(outMin, point);
-                outMax = Vector3.Max(outMax, point);
-            }
         }
 
         /// <summary>The frame's scene uniform set for a zone submesh: its sub-environment's, else the zone's.</summary>

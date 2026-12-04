@@ -70,6 +70,28 @@ namespace Gordian.Engine.Tests.Events
         }
 
         /// <summary>
+        /// The quest-complete jingle (#757): 30905 <c>qstc</c> is one op 0x60 naming sound 8. The trust NPCs' cipher events
+        /// start it on their last tick, so the event ends before the audio takes it; it is still handed out after the end.
+        /// </summary>
+        [Fact]
+        public void Retail_QuestCompleteJingle_PlaysAfterTheEventEnds()
+        {
+            RetailData.SkipIfMissing();
+
+            var rm = new ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            var resource = EventSceneResource.Parse(rm.LoadDatBytesByFileId(30905)!);
+            Assert.True(resource.TryGetRoutine("qstc", out var routine));
+            var presentation = new EventPresentation { Clock = () => 0 };
+            presentation.Play(1, resource, routine, Vector3.Zero, 30905, 1, 1, 0f);
+            presentation.Reset();
+            var sounds = new List<EventPresentation.SceneSound>();
+            presentation.TakeDueSounds(sounds);
+            var jingle = Assert.Single(sounds);
+            Assert.Equal((8, (byte)0x60), (jingle.SoundId, jingle.Opcode));
+        }
+
+        /// <summary>
         /// Held sounds (#206): 30982 (Jade Sepulcher event 4) <c>04se</c> starts its sound <c>0019</c> (10019) with 0x8A at
         /// frame 0 and stops it with 0x8B at frame 35; both go out under the same key, the stop at the right time.
         /// </summary>

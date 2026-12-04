@@ -279,7 +279,11 @@ namespace Gordian.Engine.Events
         /// <param name="Far">The generator's audible range (0x4C), 0 when not a generator.</param>
         /// <param name="Near">The generator's full-volume radius.</param>
         public readonly record struct SceneSound(int TaskId, double Start, int SoundId, byte Opcode, Vector3 Origin, uint CasterServerId,
-            double Duration = 0, int FileId = 0, string Generator = "", float Far = 0f, float Near = 0f);
+            double Duration = 0, int FileId = 0, string Generator = "", float Far = 0f, float Near = 0f)
+        {
+            /// <summary>A sound command, played once (not a sound generator's start or kill, 0x02 / 0x1E).</summary>
+            public bool IsOneShot => Opcode is not (0x02 or 0x1E);
+        }
 
         private readonly List<SceneSound> _sounds = new();
 
@@ -373,12 +377,19 @@ namespace Gordian.Engine.Events
             lock (_lock) _shots.Clear();
         }
 
-        /// <summary>The event ended: the camera goes back to the player and the fades to normal.</summary>
+        /// <summary>
+        /// The event ended: the camera goes back to the player and the fades to normal. Sounds that have not started are
+        /// dropped, but a sound command already due stays to be handed out: a one-shot sound plays to its end after the
+        /// event, as in retail (#757: a trust NPC's cipher event starts 30905 <c>qstc</c>, the quest-complete jingle,
+        /// sound 8, on its last tick, and retail plays all four seconds of it after the event ends). Sound generators and
+        /// held sounds are dropped with the rest (the audio stops the scene's loops at the reset).
+        /// </summary>
         public void Reset()
         {
             _cameraHeld = false;
             lock (_lock)
             {
+                double now = Clock();
                 _shots.Clear();
                 _sceneFades.Clear();
                 _interfaceFades.Clear();
@@ -386,7 +397,7 @@ namespace Gordian.Engine.Events
                 _blurTints.Clear();
                 _blurAmounts.Clear();
                 _dissolves.Clear();
-                _sounds.Clear();
+                _sounds.RemoveAll(s => s.Start > now || !s.IsOneShot);
                 Interlocked.Increment(ref _soundResets);
                 _sceneBase = Vector3.One;
                 _interfaceBase = Vector3.One;
