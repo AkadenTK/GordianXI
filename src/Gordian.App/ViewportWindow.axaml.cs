@@ -754,9 +754,9 @@ namespace Gordian.App
                 return;
             }
             // Space opens the input line over a target, a menu (the engaged command menu included), an event or a
-            // selected log, as retail does (#780). Enter is never a chat key (#673).
-            bool menusShown = !session.ActionService.UiVisibility.IsHidden(StockUiElement.Menus);
-            if (gKey != GordianKey.None && !chatHidden
+            // selected log, as retail does (#780), but not while an event's message mode hides the log it is drawn on.
+            // Enter is never a chat key (#673).
+            if (gKey != GordianKey.None && !chatHidden && !session.Events.HidesLog
                 && chat.TryOpen(gKey, mods, session.Locomotion.Profile, e.KeySymbol))
             {
                 e.Handled = true;
@@ -768,6 +768,7 @@ namespace Gordian.App
             if (!chatHidden && typed && chat.TryOpenForTyping(gKey, mods, session.Locomotion.Profile)) return;
 
             // Escape locks an unlocked stock UI (once no menu is open for it to cancel first).
+            bool menusShown = !session.ActionService.UiVisibility.IsHidden(StockUiElement.Menus);
             if (e.Key == Key.Escape && !(menusShown && session.ActionService.Menus.IsOpen) && session.ActionService.UiDrag.Unlocked)
             {
                 session.ActionService.UiLayout.SetUnlocked(false);

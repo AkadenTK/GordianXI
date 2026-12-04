@@ -322,7 +322,7 @@ namespace Gordian.App.Graphics
             else
             {
                 // The log stays up while an event line waits for Confirm, even in the event message mode (#369).
-                if (session.Events.IsWaitingForConfirm) DrawLogWindows(renderer, library, session, null, width, height);
+                if (!session.Events.HidesLog) DrawLogWindows(renderer, library, session, null, width, height);
                 if (session.Events.EventText is { } eventText) DrawEventText(renderer, eventText, width, height);
             }
             if (!zoning)
@@ -1188,6 +1188,8 @@ namespace Gordian.App.Graphics
                 inputPlacement = inputMoved ? chatPlacement : new StockUiPlacement(placement.X, logBottom - inline.Frame.Height * s, s, chatPlacement.Hidden);
             }
             bool inputOnWindow1 = inputOpen && !inputMoved && !inputPlacement.Hidden;
+            // The room the input line takes at the bottom of Window 1 or the full log, 1 px above it.
+            float inputRoom = inputOnWindow1 ? inline.Frame.Height + 1 : 0;
 
             // The full-screen log (Confirm with the log selected) takes the log's place: Window 1's left edge and width,
             // from near the top of the screen down to the log's bottom edge. An input line opened over it (Space, the chat
@@ -1196,7 +1198,7 @@ namespace Gordian.App.Graphics
             if (chat.FullLogOpen && logFont != null)
             {
                 int pageRows = StockUiChatWindow.DrawFullLog(renderer, library, logFont, chat, placement.X, logBottom, width1, s,
-                    Settings.GetValue(StockUiSettingKey.LogTimestamp), Settings, inputOnWindow1 ? inline.Frame.Height + 1 : 0, inputOpen);
+                    Settings.GetValue(StockUiSettingKey.LogTimestamp), Settings, inputRoom, inputOpen);
                 if (pageRows > 0) chat.FullLogPageLines = pageRows;
                 _window1Top = StockUiChatWindow.FullLogTop * s;
                 _window1Left = (placement.X, s);
@@ -1211,7 +1213,7 @@ namespace Gordian.App.Graphics
             var window1 = new StockUiPlacement(placement.X, logBottom - height1 * s, s, false);
             _window1Top = window1.Y;
             _window1Left = (placement.X, s);
-            float textBottom1 = inputOnWindow1 ? fullHeight1 - inline.Frame.Height - 1 : fullHeight1 - StockUiChatWindow.BottomPadding;
+            float textBottom1 = inputOnWindow1 ? fullHeight1 - inputRoom : fullHeight1 - StockUiChatWindow.BottomPadding;
             // Minimum lines 0: a quiet log closes entirely (the command menu then sits on its bottom edge).
             if (display1 > 0.01f)
             {
