@@ -5,38 +5,41 @@ using Gordian.Engine.Graphics;
 namespace Gordian.App.Graphics
 {
     /// <summary>
-    /// The lights an actor (character, NPC, monster) is drawn with: the 0x2F model lighting block (sun, moon, ambient
-    /// and direction) scaled by <see cref="Scale"/>.
+    /// The lights an actor (character, NPC, monster) is drawn with: the 0x2F model lighting block's ambient scaled by
+    /// <see cref="AmbientScale"/>, and its sun and moon as converted, with the block's direction.
     /// <para>
-    /// The scale is 2 because character meshes carry no vertex colours (we feed the neutral 0x80) while the client
+    /// The ambient is doubled because character meshes carry no vertex colours (we feed the neutral 0x80) while the client
     /// lights actors at full material strength: Windower captures in Bibiki Bay showed retail characters 2-3x brighter
-    /// than the 0x80-scaled result, both at night outdoors (22:46: hair 154 vs 60, skin 73 vs 24; predicted 2.6-2.7x
-    /// with model lights at scale 2) and in the entrance cave (predicted 2x, measured 2-2.5x).
+    /// than the 0x80-scaled result, both at night outdoors (22:46: hair 154 vs 60, skin 73 vs 24) and in the entrance
+    /// cave.
     /// </para>
     /// <para>
-    /// At noon the doubled lights would drive sun-facing surfaces to twice their texel and flatten skin tones, so the
-    /// summed light is capped at <see cref="MaxLight"/>. Night, dusk and cave levels sit below the cap.
+    /// The sun and moon are not doubled (#778). With them doubled, the sides of an actor facing the sun or moon were
+    /// 1.2-1.4x retail's while the sides only the ambient reaches matched, and bright texels such as bare skin clipped
+    /// to a pale yellow-white at dawn. Fitted on bare Hume F skin against the retail client at the same eye, aim and
+    /// lens (West Sarutabaruta on LSB, 2026-12-03, noon, 06:20 in mist and 22:05, two angles each; lighting.md, "Actor
+    /// sun and moon"): the directional light at 0.5x its doubled strength puts every skin quantile within about 5 % of
+    /// retail's, where 0.55x and 0.6x stay high at night and lowering the cap alone leaves night untouched.
     /// </para>
     /// <para>
-    /// The cap was 0.75 (an estimate) until #7's retail capture of two characters at Valkurm Dunes at noon
-    /// (`7-noon-actors.png`, sunshine, 11:44): retail's sun-facing parts were 1.14-1.26x ours (a hat top (158, 117, 123)
-    /// against (125, 94, 97), the gold hat's median (173, 128, 80) against (152, 111, 69)). With the lowered ambient
-    /// (<see cref="ZoneEnvironmentSettings.AmbientToLight"/>) a cap of 0.9 lifts fully lit faces 1.2x over the old
-    /// one and a cap of 1 lifts them 1.33x (offscreen, four characters at that spot, 2026-11-18).
+    /// The summed light is capped at <see cref="MaxLight"/> before the modulate-2x. The cap was 0.75 (an estimate) until
+    /// #7's retail capture of two characters at Valkurm Dunes at noon (`7-noon-actors.png`, sunshine, 11:44) moved it to
+    /// 0.9. With the sun no longer doubled the cap rarely binds: the #778 scenes give the same picture at 0.8, 0.9 or 1.
     /// </para>
     /// </summary>
     public readonly record struct ActorLighting(Vector3 SunDirection, Vector3 SunColor, Vector3 MoonColor, Vector3 AmbientColor)
     {
-        public const float Scale = 2.0f;
+        /// <summary>The factor on the model ambient (character meshes are lit at full material strength, not the 0x80 we feed).</summary>
+        public const float AmbientScale = 2.0f;
 
         /// <summary>Cap on an actor's summed light (vertex colour x lights) before the modulate-2x.</summary>
         public const float MaxLight = 0.9f;
 
         public static ActorLighting From(ZoneEnvironmentSettings environment) => new(
             environment.SunDirection,
-            environment.ModelSunColor * Scale,
-            environment.ModelMoonColor * Scale,
-            environment.ModelAmbientColor * Scale);
+            environment.ModelSunColor,
+            environment.ModelMoonColor,
+            environment.ModelAmbientColor * AmbientScale);
 
         public void ApplyTo(ref ZoneSceneUniform uniform)
         {
