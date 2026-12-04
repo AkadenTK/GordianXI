@@ -202,6 +202,12 @@ namespace Gordian.Engine.Ui
         public const uint RareFlag = 0x8000, ExclusiveFlag = 0x4000;
 
         /// <summary>
+        /// The item flag of items that can be sent to the account's other characters, "Alt" in the item info window (#657;
+        /// LandSandBoat <c>can_send_account</c>, https://github.com/LandSandBoat/server/blob/base/data/enums/item_flag.yaml).
+        /// </summary>
+        public const uint AltFlag = 0x0010;
+
+        /// <summary>
         /// Whether dropping the item asks a second Yes / No: Rare and Ex items (the maintainer, round 3 of 2026-11-07).
         /// </summary>
         public static bool AsksTwiceToDrop(ItemRecord record) => (record.Flags & (RareFlag | ExclusiveFlag)) != 0;

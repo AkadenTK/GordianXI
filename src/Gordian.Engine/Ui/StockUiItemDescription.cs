@@ -49,8 +49,9 @@ namespace Gordian.Engine.Ui
     /// and jobs, and the footer; the next pages repeat the name and slot line and carry up to nine more description lines
     /// (the screenshots' Bihu roundlet +3: eight lines then two).
     /// <para>
-    /// PROVISIONAL (from two screenshots of one item): the race wording other than "All Races". The weapon line ("(Dagger)All Races") and the job list's slashes and wrapping are confirmed by the
-    /// Auction House's Misericorde (round 1 of the 2026-10-24 test, image-11).
+    /// PROVISIONAL (from two screenshots of one item): the race wording other than "All Races". The weapon line
+    /// ("(Dagger)All Races") and the job list's slashes and wrapping are confirmed by the Auction House's Misericorde
+    /// (round 1 of the 2026-10-24 test, image-11).
     /// </para>
     /// <para>
     /// Every line is wrapped to the window's text width (<see cref="TextWidth"/>) by the font's own measure through
@@ -245,12 +246,6 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// The item flag of items that can be sent to the account's other characters (LandSandBoat <c>can_send_account</c>,
-        /// https://github.com/LandSandBoat/server/blob/base/data/enums/item_flag.yaml).
-        /// </summary>
-        public const uint AltFlag = 0x0010;
-
-        /// <summary>
         /// The marks drawn left to right after the Alt mark (<see cref="MarkX"/>), in retail's order: an augmented Rare
         /// item shows Aug, Rare, Ex, a temporary Rare one Rare, Ex, Tmp.
         /// </summary>
@@ -281,7 +276,7 @@ namespace Gordian.Engine.Ui
         {
             ArgumentNullException.ThrowIfNull(record);
             var marks = StockUiItemMarks.None;
-            if ((record.Flags & AltFlag) != 0) marks |= StockUiItemMarks.Alt;
+            if ((record.Flags & StockUiItems.AltFlag) != 0) marks |= StockUiItemMarks.Alt;
             if ((record.Flags & StockUiItems.RareFlag) != 0) marks |= StockUiItemMarks.Rare;
             if ((record.Flags & StockUiItems.ExclusiveFlag) != 0) marks |= StockUiItemMarks.Exclusive;
             if (StockUiItems.IsEquipment(record) && IsAugmentKind(augmentKind))

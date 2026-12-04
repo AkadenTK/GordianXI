@@ -88,8 +88,7 @@ namespace Gordian.Core.World
     public sealed class EquipInspectState
     {
         private readonly object _sync = new();
-        private readonly Dictionary<EquipSlotId, ushort> _pending = new();
-        private readonly Dictionary<EquipSlotId, byte> _pendingAugments = new();
+        private readonly Dictionary<EquipSlotId, EquipInspectItem> _pending = new();
         private uint _pendingId;
         private EquipInspectInfo? _last;
 
@@ -110,15 +109,9 @@ namespace Gordian.Core.World
                 if (serverId != _pendingId)
                 {
                     _pending.Clear();
-                    _pendingAugments.Clear();
                     _pendingId = serverId;
                 }
-                foreach (var item in items)
-                {
-                    _pending[item.Slot] = item.ItemId;
-                    if (item.AugmentKind != 0) _pendingAugments[item.Slot] = item.AugmentKind;
-                    else _pendingAugments.Remove(item.Slot);
-                }
+                foreach (var item in items) _pending[item.Slot] = item;
             }
         }
 
@@ -133,9 +126,16 @@ namespace Gordian.Core.World
             EquipInspectInfo info;
             lock (_sync)
             {
-                bool same = serverId == _pendingId;
-                var equipment = same ? new Dictionary<EquipSlotId, ushort>(_pending) : new Dictionary<EquipSlotId, ushort>();
-                var augments = same ? new Dictionary<EquipSlotId, byte>(_pendingAugments) : new Dictionary<EquipSlotId, byte>();
+                var equipment = new Dictionary<EquipSlotId, ushort>();
+                var augments = new Dictionary<EquipSlotId, byte>();
+                if (serverId == _pendingId)
+                {
+                    foreach (var (slot, item) in _pending)
+                    {
+                        equipment[slot] = item.ItemId;
+                        if (item.AugmentKind != 0) augments[slot] = item.AugmentKind;
+                    }
+                }
                 info = new EquipInspectInfo(serverId, targetIndex, equipment, mainJob, mainLevel, subJob, subLevel, masteryJob, masteryLevel,
                     masteryFlags, linkshellItemId, linkshellName ?? string.Empty, linkshellColor, message)
                 {
@@ -143,7 +143,6 @@ namespace Gordian.Core.World
                 };
                 _last = info;
                 _pending.Clear();
-                _pendingAugments.Clear();
                 _pendingId = 0;
             }
             Completed?.Invoke(info);
@@ -156,7 +155,6 @@ namespace Gordian.Core.World
             lock (_sync)
             {
                 _pending.Clear();
-                _pendingAugments.Clear();
                 _pendingId = 0;
             }
         }
