@@ -643,9 +643,10 @@ namespace Gordian.App.Audio
 
         /// <summary>
         /// How long a held sound fades out when the action holding it ends (#804: a chant's, as the release starts).
-        /// PROVISIONAL: the scene generators' kill fade (<see cref="PlaySceneSounds"/>), until a retail capture says otherwise.
+        /// Estimated from the rig (LSB, West Sarutabaruta, 2026-12-04, Carbuncle and Utsusemi casts): retail's chant sound is
+        /// gone within about 0.1 s of the release flash's onset (0.1 s chunks matched against the chant file).
         /// </summary>
-        public const float HeldSoundFadeSeconds = 0.3f;
+        public const float HeldSoundFadeSeconds = 0.1f;
 
         private readonly Dictionary<uint, List<int>> _heldSounds = new();
         private readonly Dictionary<uint, int> _heldStops = new();

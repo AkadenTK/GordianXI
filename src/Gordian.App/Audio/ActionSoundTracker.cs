@@ -62,8 +62,8 @@ namespace Gordian.App.Audio
     /// Provisional: a random choice (op 0x3D / 0x3E) is uniform, silent members included (a Mandragora's <c>vatk</c>: four
     /// cries, three silent, 57 %, close to the 60-70 % of rounds heard in retail); every sound plays at its actor; the
     /// reaction's routines play from their start when the reaction is applied, with the hand of the attacker's current swing.
-    /// Not done: sounds the shared <c>ROM/0/0</c> hit routines spawn through sound generators (picked by conditional ops on
-    /// the action result, which are not interpreted yet), and the spell, ability and weapon skill effect DATs.
+    /// The shared hit routines' sounds come from <see cref="SharedHitRoutines"/> (#328), a presentation's from its own DAT
+    /// (<see cref="ActorSoundState.Cues"/>), the shared routines an action links from <see cref="SharedRoutineSounds"/> (#804).
     /// </remarks>
     public sealed class ActionSoundTracker
     {
