@@ -995,13 +995,14 @@ namespace Gordian.Engine.Tests.Network
             Assert.Equal("[785]", session.Actions.Menus.Top!.Rows[0].Value);
         }
 
-        [Fact]
-        public async Task SocialSearch_CarriesTheServersTotal()
+        [Theory]
+        [InlineData(785, 785, true)] // #643: LandSandBoat counts every match (answer offset 0x0E) and lists the first 20
+        [InlineData(0, 2, false)] // a short header reads a total of 0 (SearchAnswerHeader): the players listed are counted
+        public async Task SocialSearch_CarriesTheServersTotal(int sent, int total, bool truncated)
         {
-            // #643: LandSandBoat counts every match (answer offset 0x0E) and lists the first 20.
             var session = NewSession(_ => new[]
             {
-                (EntityAnswer(0, 785, true, false, ("Ayame", 230, 3, 4, 75, 37, 0, 1, 0), ("Hidden", 230, 0, 0, 0, 0, 0x4000, 2, 0)), 0)
+                (EntityAnswer(0, sent, true, false, ("Ayame", 230, 3, 4, 75, 37, 0, 1, 0), ("Hidden", 230, 0, 0, 0, 0, 0x4000, 2, 0)), 0)
             });
             session.Actions.SearchService = session.Parser.Search;
             var social = new Gordian.Engine.Ui.StockUiSocialActions(session.Actions, session.Parser.Party, session.Parser.PartyModule,
@@ -1009,25 +1010,8 @@ namespace Gordian.Engine.Tests.Network
 
             var result = await social.SearchAsync(new SearchQuery { AllAreas = true });
 
-            Assert.Equal((785, 2, true), (result.Total, result.People.Count, result.IsTruncated));
+            Assert.Equal((total, 2, truncated), (result.Total, result.People.Count, result.IsTruncated));
             Assert.True(result.People[1].IsAnonymous);
-        }
-
-        [Fact]
-        public async Task SocialSearch_ATotalBelowTheListedPlayers_CountsTheList()
-        {
-            // A short header reads a total of 0 (SearchAnswerHeader): the bar and the line count the players listed instead.
-            var session = NewSession(_ => new[]
-            {
-                (EntityAnswer(0, 0, true, false, ("Ayame", 230, 3, 4, 75, 37, 0, 1, 0), ("Hidden", 230, 0, 0, 0, 0, 0x4000, 2, 0)), 0)
-            });
-            session.Actions.SearchService = session.Parser.Search;
-            var social = new Gordian.Engine.Ui.StockUiSocialActions(session.Actions, session.Parser.Party, session.Parser.PartyModule,
-                session.Parser.ChatModule, () => 1, () => "Cybin", () => 230);
-
-            var result = await social.SearchAsync(new SearchQuery { AllAreas = true });
-
-            Assert.Equal((2, 2, false), (result.Total, result.People.Count, result.IsTruncated));
         }
 
         [Fact]
