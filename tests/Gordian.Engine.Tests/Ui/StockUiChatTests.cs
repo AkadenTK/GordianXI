@@ -243,7 +243,7 @@ namespace Gordian.Engine.Tests.Ui
         public void Chat_TheSlashKeyStartsTheLineWithASlash()
         {
             var chat = new StockUiChat();
-            Assert.True(chat.TryOpen(GordianKey.OemSlash, InputModifiers.None, InputProfile.CreateCompact(), menuOpen: false, keySymbol: "/"));
+            Assert.True(chat.TryOpen(GordianKey.OemSlash, InputModifiers.None, InputProfile.CreateCompact(), keySymbol: "/"));
             chat.Input.InsertText("/"); // the platform's text input, if it follows, is not typed twice
             chat.Input.InsertKeySymbol("p");
             Assert.Equal("/p", chat.Input.Text);
@@ -255,21 +255,20 @@ namespace Gordian.Engine.Tests.Ui
             var chat = new StockUiChat();
             var profile = InputProfile.CreateCompact();
 
-            Assert.False(chat.TryOpen(GordianKey.Space, InputModifiers.None, profile, menuOpen: true));
-            Assert.False(chat.TryOpen(GordianKey.W, InputModifiers.None, profile, menuOpen: false));
-            Assert.True(chat.TryOpen(GordianKey.OemSlash, InputModifiers.None, profile, menuOpen: false));
+            Assert.False(chat.TryOpen(GordianKey.W, InputModifiers.None, profile));
+            Assert.True(chat.TryOpen(GordianKey.OemSlash, InputModifiers.None, profile));
             Assert.True(chat.Input.IsOpen);
             chat.Input.Close();
 
             // Enter is Confirm in every layout (#673): it targets the closest thing, it does not open the line.
-            Assert.False(chat.TryOpen(GordianKey.Enter, InputModifiers.None, profile, menuOpen: false));
-            Assert.False(chat.TryOpen(GordianKey.NumPadEnter, InputModifiers.None, profile, menuOpen: false));
+            Assert.False(chat.TryOpen(GordianKey.Enter, InputModifiers.None, profile));
+            Assert.False(chat.TryOpen(GordianKey.NumPadEnter, InputModifiers.None, profile));
             Assert.False(chat.Input.IsOpen);
-            Assert.True(chat.TryOpen(GordianKey.Space, InputModifiers.None, profile, menuOpen: false));
+            Assert.True(chat.TryOpen(GordianKey.Space, InputModifiers.None, profile));
             chat.Input.Close();
 
             // Full layout: Space opens the line and is not typed into it.
-            Assert.True(chat.TryOpen(GordianKey.Space, InputModifiers.None, InputProfile.CreateFullNumpad(), menuOpen: false));
+            Assert.True(chat.TryOpen(GordianKey.Space, InputModifiers.None, InputProfile.CreateFullNumpad()));
             chat.Input.InsertText(" ");
             Assert.Equal(string.Empty, chat.Input.Text);
         }

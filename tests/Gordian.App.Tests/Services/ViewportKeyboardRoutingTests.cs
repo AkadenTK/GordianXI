@@ -124,6 +124,46 @@ public class ViewportKeyboardRoutingTests
         Up(window, Key.W, PhysicalKey.W);
     });
 
+    [Theory]
+    [InlineData(KeyboardMode.Compact1)]
+    [InlineData(KeyboardMode.Compact2)]
+    public Task CompactSpace_OpensChatOverAnOpenMenuWithoutConfirming(KeyboardMode mode) => Run(() =>
+    {
+        // Retail opens the chat line on Space over the engaged command menu and every other menu, which stays as
+        // it was (#780). Space must not reach the Compact layouts' Confirm.
+        var profile = InputProfile.CreateDefault();
+        profile.KeyboardLayout!.Mode = mode;
+        using var session = Session(new InputProfileHub(profile));
+        using var shell = new Shell(session);
+        var window = shell.Window;
+        var menus = session.ActionService.Menus;
+        menus.Library = UiResourceLibrary.FromDefinitions(new[]
+        {
+            new UiMenuDefinition { Name = StockUiConfigPages.Misc2Page,
+                Frame = new UiMenuFrame { Width = 366, Height = 312 },
+                Buttons = new List<UiMenuButton> { new() { ButtonId = 1, Width = 256, Height = 16 } } },
+        });
+        Assert.True(menus.Open(StockUiConfigPages.Misc2Page));
+        var top = menus.Top;
+
+        var press = Down(window, Key.Space, PhysicalKey.Space, " ");
+        Assert.True(press.Handled);
+        Text(window, " "); // the opening Space is not typed
+        Pump(session);
+        Assert.True(session.Chat.Input.IsOpen);
+        Assert.Equal(string.Empty, session.Chat.Input.Text);
+        Assert.False(session.InputState.IsKeyHeld(GordianKey.Space));
+        Assert.False(session.InputState.IsActionHeld(InputAction.Confirm));
+        Assert.Same(top, menus.Top);
+        Up(window, Key.Space, PhysicalKey.Space);
+
+        // Escape closes the line first; the menu is still there under it.
+        Down(window, Key.Escape, PhysicalKey.Escape, "\u001b");
+        Pump(session);
+        Assert.False(session.Chat.Input.IsOpen);
+        Assert.Same(top, menus.Top);
+    });
+
     private static CharacterSession Session(InputProfileHub hub) => new(
         "Routing_" + Guid.NewGuid().ToString("N"), 1, "fixture",
         new SessionNetworkManager("127.0.0.1", 54230), hub);

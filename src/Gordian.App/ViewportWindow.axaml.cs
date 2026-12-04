@@ -753,12 +753,11 @@ namespace Gordian.App
                 e.Handled = true;
                 return;
             }
-            // A target, the sub-target cursor (#240), an event or a selected log (keypad +) leave Space to the
-            // Compact layouts' Confirm instead of opening the input line. Enter is never a chat key (#673).
-            bool confirmTaken = session.ActionService.CurrentTarget != null || session.ActionService.SubTargeting != null || session.Events.IsActive || chat.IsSelecting;
+            // Space opens the input line over a target, a menu (the engaged command menu included), an event or a
+            // selected log, as retail does (#780). Enter is never a chat key (#673).
             bool menusShown = !session.ActionService.UiVisibility.IsHidden(StockUiElement.Menus);
             if (gKey != GordianKey.None && !chatHidden
-                && chat.TryOpen(gKey, mods, session.Locomotion.Profile, menusShown && session.ActionService.Menus.IsOpen, e.KeySymbol, confirmTaken))
+                && chat.TryOpen(gKey, mods, session.Locomotion.Profile, e.KeySymbol))
             {
                 e.Handled = true;
                 return;

@@ -111,17 +111,18 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Opens the input line for a key pressed in gameplay, returning true when it did (the key is then the
-        /// line's, not the character's): Space outside a menu in every layout, or a key the profile binds to
+        /// line's, not the character's): Space in every layout, or a key the profile binds to
         /// <see cref="InputAction.OpenChat"/> (the slash key, and Space in the Full layout). The character the chat
         /// key types (<paramref name="keySymbol"/>, the slash) starts the new line; Space's is not typed.
-        /// With <paramref name="confirmTaken"/> (a target is selected, or an event dialog runs) the built-in Space is
-        /// left to the Compact layouts' Confirm. Enter never opens the line: in every layout it is Confirm, which
-        /// targets the closest thing when nothing is targeted (retail, #673).
+        /// Space opens the line whatever else is up: a target, the engaged command menu or any other menu, the
+        /// sub-target cursor, an event dialog, a selected log or the full-screen log all stay as they were under it
+        /// (retail Compact layout on LSB, 2026-12-03, #780). The Compact layouts' Space Confirm is reached only while
+        /// the stock chat is hidden. Enter never opens the line: in every layout it is Confirm, which targets the
+        /// closest thing when nothing is targeted (retail, #673).
         /// A layout that overrides <see cref="InputAction.OpenChat"/>, or the action the pressed key carries, turns the
         /// built-in Space off (a migrated legacy profile keeps exactly its own chat keys, #669).
         /// </summary>
-        public bool TryOpen(GordianKey key, InputModifiers modifiers, InputProfile? profile, bool menuOpen, string? keySymbol = null,
-            bool confirmTaken = false)
+        public bool TryOpen(GordianKey key, InputModifiers modifiers, InputProfile? profile, string? keySymbol = null)
         {
             if (Input.IsOpen) return false;
             if (profile != null && profile.TryGetAction(new InputChord(key, modifiers), out var shortcut)
@@ -144,8 +145,7 @@ namespace Gordian.Engine.Ui
                 && (keyboard.Overrides.ContainsKey(nameof(InputAction.OpenChat))
                     || (profile.TryGetAction(new InputChord(key, modifiers), out var custom)
                         && keyboard.Overrides.ContainsKey(custom.ToString())));
-            bool open = !explicitChat && !menuOpen && !confirmTaken && modifiers == InputModifiers.None
-                && key == GordianKey.Space;
+            bool open = !explicitChat && modifiers == InputModifiers.None && key == GordianKey.Space;
             if (!open && profile != null)
             {
                 var chord = new InputChord(key, modifiers);
