@@ -6,7 +6,8 @@ namespace Gordian.Engine.Tests.Ui
 {
     /// <summary>
     /// The augment tables (#800): standard augments against the values the retail client printed on local LSB
-    /// (Astrolabe, 2026-12-04), and the evolith and mezzotint tables against LandSandBoat's data.
+    /// (Astrolabe, 2026-12-04, and the 2026-12-04/05 sweep of every id, four a knife, at 1 and 31), and the evolith and
+    /// mezzotint tables against LandSandBoat's data.
     /// </summary>
     public class StockUiAugmentTablesTests
     {
@@ -17,6 +18,10 @@ namespace Gordian.Engine.Tests.Ui
         [InlineData(142, 2, 142, 3)]    // "Store TP"+3
         [InlineData(320, 3, 320, 4)]    // "Blood Pact" ability delay -4: the string writes the minus
         [InlineData(768, 1, 1, 2)]      // {FIR}+2
+        [InlineData(59, 31, 48, 320)]   // Latent effect: "Regain"+320 (knife 14)
+        [InlineData(353, 1, 353, 100)]  // TP Bonus +100 (knife 88)
+        [InlineData(257, 1, 256, 2)]    // Hand-to-Hand skill +2: 256-319 print the row before (knife 64)
+        [InlineData(928, 1, 592, 1)]    // {FIR} Affinity +1: v (knife 231)
         public void Standard_MatchesRetail(ushort id, int v, ushort text, int value)
         {
             var effects = StockUiAugmentTable.EffectsOf(id);
@@ -64,10 +69,29 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
+        public void Standard_RetailCorrections()
+        {
+            // 149 prints its row's placeholder "150" (knife 37).
+            var placeholder = StockUiAugmentTable.EffectsOf(149);
+            Assert.Equal((ushort)149, placeholder[0].Text);
+            Assert.Equal(0, placeholder[0].ValueAt(31));
+            // 526 at 31: STR+32 DEX-16 VIT-16 (knife 131); LSB lowers the two by as much as it raises the one.
+            var combo = StockUiAugmentTable.EffectsOf(526);
+            Assert.Equal(new[] { 32, -16, -16 }, new[] { combo[0].ValueAt(31), combo[1].ValueAt(31), combo[2].ValueAt(31) });
+            Assert.Equal(-1, combo[1].ValueAt(1));
+            // 117-120 print under "Avatar:" (knife 29); 1588 is Hot Shot (row 692) as 1076 is (knife 396).
+            Assert.Equal(StockUiAugmentTarget.Avatar, StockUiAugmentTable.EffectsOf(117)[0].Target);
+            Assert.Equal((ushort)692, StockUiAugmentTable.EffectsOf(1588)[0].Prefix);
+            Assert.Equal(StockUiAugmentTable.EffectsOf(1076)[0].Prefix, StockUiAugmentTable.EffectsOf(1588)[0].Prefix);
+        }
+
+        [Fact]
         public void Standard_UnknownId_IsEmpty()
         {
             Assert.True(StockUiAugmentTable.EffectsOf(0).IsEmpty);
-            Assert.True(StockUiAugmentTable.EffectsOf(128).IsEmpty);
+            // 384 and 77 print nothing in retail (knives 95 and 19).
+            Assert.True(StockUiAugmentTable.EffectsOf(384).IsEmpty);
+            Assert.True(StockUiAugmentTable.EffectsOf(77).IsEmpty);
         }
 
         [Fact]

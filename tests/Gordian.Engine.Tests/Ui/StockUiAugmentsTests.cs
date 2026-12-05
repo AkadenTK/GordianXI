@@ -21,13 +21,17 @@ namespace Gordian.Engine.Tests.Ui
         private static readonly Dictionary<int, string> Rows = new()
         {
             [1] = "{FIR}%+d ", [6] = "{WTR}%+d ", [9] = "HP%+d ", [10] = "MP%+d ", [11] = "STR%+d ", [12] = "DEX%+d ",
-            [18] = "Accuracy%+d ", [19] = "Attack%+d ", [20] = "Rng. Acc.%+d ", [21] = "Rng. Atk.%+d ", [22] = "Evasion%+d ",
-            [24] = "Mag. Acc.%+d ", [26] = "Critical hit rate %+d%% ", [29] = "Enmity%+d", [30] = "DMG:%+d ",
-            [41] = "Damage taken %+d%%", [47] = "DMG:%+d%%", [128] = "Pet:", [135] = "Avatar:", [142] = "\"Store TP\"%+d ",
-            [320] = "\"Blood Pact\" ability delay -%d", [515] = "Sword enhancement spell damage %+d%%", [697] = "\"Final Heaven\":",
-            [1035] = "Vs. dragons:", [1312] = "Main hand:", [1949] = "For craftsmanship upgrade:",
-            [1951] = "Craft between 6:00 and 17:59", [1998] = "Synthesis success rate %+d", [1999] = "/", [2000] = "%+d",
-            [2002] = "STR", [2003] = "DEX", [2009] = "All Attr.", [2047] = "[Trial %d]",
+            [16] = "MND%+d ", [17] = "CHR%+d ", [18] = "Accuracy%+d ", [19] = "Attack%+d ", [20] = "Rng. Acc.%+d ",
+            [21] = "Rng. Atk.%+d ", [22] = "Evasion%+d ", [24] = "Mag. Acc.%+d ", [26] = "Critical hit rate %+d%% ",
+            [27] = "Enemy crit. hit rate %+d ", [29] = "Enmity%+d", [30] = "DMG:%+d ", [41] = "Damage taken %+d%%",
+            [46] = "Delay:%+d ", [47] = "DMG:%+d%%", [55] = "Damage taken -%d%% ", [128] = "Pet: ", [133] = "\"Mag. Atk. Bns.\"%+d ",
+            [135] = "Avatar:", [142] = "\"Store TP\"%+d ", [145] = "\"Counter\"%+d ", [255] = "256", [320] = "\"Blood Pact\" ability delay -%d",
+            [453] = "Add.eff.:{LTG} Dmg.%+d ", [457] = "Add.eff.:Disease%+d ", [515] = "Sword enhancement spell damage %+d%%",
+            [601] = "{ICE} Affinity: Magic Accuracy+%d ", [602] = "{WND} Affinity: Magic Accuracy+%d ",
+            [625] = "{ICE} Affinity: Recast time -%d%% ", [626] = "{WND} Affinity: Recast time -%d%% ", [697] = "\"Final Heaven\":",
+            [1035] = "Vs. dragons:", [1280] = "Exp. Point %+d%% ", [1281] = "Cap. Point %+d%% ", [1312] = "Main hand:",
+            [1949] = "For craftsmanship upgrade:", [1951] = "Craft between 6:00 and 17:59", [1998] = "Synthesis success rate %+d",
+            [1999] = "/", [2000] = "%+d", [2002] = "STR", [2003] = "DEX", [2009] = "All Attr.", [2047] = "[Trial %d]",
         };
 
         private static string? Row(int row) => Rows.TryGetValue(row, out var text) ? text : null;
@@ -114,10 +118,70 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
+        public void Standard_SummedStatsGoByAugmentId_TheLinesBySlot()
+        {
+            // Retail probes (2026-12-05): slots Counter, Store TP print "Store TP" first; slots crit, Enmity keep their order.
+            Assert.Equal(new[] { "\"Store TP\"+2", "\"Counter\"+2" }, Lines(Describe(Standard(3, (145, 1), (142, 1)))));
+            Assert.Equal(new[] { "\"Store TP\"+2", "Enmity+2" }, Lines(Describe(Standard(3, (39, 1), (142, 1)))));
+            Assert.Equal(new[] { "Critical hit rate +2%", "Enmity+2" }, Lines(Describe(Standard(3, (41, 1), (39, 1)))));
+            Assert.Equal(new[] { "\"Store TP\"+5" }, Lines(Describe(Standard(3, (142, 1), (142, 2)))));
+        }
+
+        [Fact]
         public void Standard_OtherEffectsAreNotAddedUp_AndOnlyTheLastAdditionalEffectShows()
         {
             Assert.Equal(new[] { "Enmity+2", "Enmity-2" }, Lines(Describe(Standard(3, (39, 1), (40, 1)))));
         }
+
+        [Fact]
+        public void Standard_PrintsTheOtherEffectsInSlotOrder_EachAugmentsLinesTogether()
+        {
+            // Retail sweep knife 240 (961-964 at 1): each affinity's two lines together, not sorted by string.
+            Assert.Equal(new[]
+            {
+                Icon(1) + " Affinity: Magic Accuracy+1", Icon(1) + " Affinity: Recast time -4%",
+                Icon(2) + " Affinity: Magic Accuracy+1", Icon(2) + " Affinity: Recast time -4%",
+            }, Lines(Describe(Standard(3, (961, 1), (962, 1)))));
+            // Knife 63: 255 and 256 both print the placeholder "256"; a fixed string is never added into another.
+            Assert.Equal(new[] { "256", "256" }, Lines(Describe(Standard(3, (255, 1), (256, 1)))));
+            // Knives 208-209: only the last additional effect shows.
+            Assert.Equal(new[] { "Add.eff.:Disease+2" }, Lines(Describe(Standard(3, (836, 1), (840, 1)))));
+        }
+
+        [Fact]
+        public void Standard_AnAugmentCanPutAJoinedStatOnALineOfItsOwn_OrJoinAnother()
+        {
+            // Knife 17 (69-72 at 1): 69's ranged stats and 70's are a line each, in slot order.
+            Assert.Equal(new[] { "Rng. Acc.+2", "Rng. Atk.+2", "Mag. Acc.+2", "\"Mag. Atk. Bns.\"+2", "Damage taken -2%", "Exp. Point +2%" },
+                Lines(Describe(Standard(3, (69, 1), (70, 1), (71, 1), (72, 1)))));
+            // Knife 18 (73-76 at 1): 73's "Exp. Point" joins DMG; the Cap. Points add up on the next line.
+            static float Wide(string s) => s.Length * 9.4f;
+            var text = StockUiAugments.Describe(BronzeKnife, Standard(3, (73, 1), (74, 1), (75, 1), (76, 1)), Wide, Row);
+            Assert.Equal(new[] { "DMG:+34 Exp. Point +34%", "Cap. Point +36%" }, Lines(text));
+        }
+
+        [Fact]
+        public void Standard_RangedDmgAndDelay_AddUpApartAfterTheMeleeOnes()
+        {
+            // Knife 186 (745-748 at 1): melee DMG-34, ranged DMG+2+34+66.
+            Assert.Equal(new[] { "DMG:-34 DMG:+102" }, Lines(Describe(Standard(3, (745, 1), (746, 1), (747, 1), (748, 1)))));
+            // Knife 191 (765-768 at 1): ranged Delay before the resistances.
+            Assert.Equal(new[] { "Delay:-198 " + Icon(0) + "+2" }, Lines(Describe(Standard(3, (765, 1), (766, 1), (767, 1), (768, 1)))));
+        }
+
+        [Fact]
+        public void Standard_PetLinesSortByString_BaseStatsJoin_AndAnEmptyAugmentShowsTheHeading()
+        {
+            // Knife 25 (101-104 at 1): "Mag. Atk. Bns." (101) after Enmity (104).
+            Assert.Equal(new[] { "Pet:", "Critical hit rate +2%", "Enemy crit. hit rate -2", "Enmity+2", "\"Mag. Atk. Bns.\"+2" },
+                Lines(Describe(Standard(3, (101, 1), (102, 1), (103, 1), (104, 1)))));
+            // Knife 449 (1797-1800 at 1): the pet's base stats on one line, in the joined order.
+            Assert.Equal(new[] { "Pet: STR-2 DEX-2 MND+2 CHR+2" }, Lines(Describe(Standard(3, (1797, 1), (1798, 1), (1799, 1), (1800, 1)))));
+            // Knife 452 (1809-1812 at 1): "Pet:" alone.
+            Assert.Equal(new[] { "Pet:" }, Lines(Describe(Standard(3, (1809, 1)))));
+        }
+
+        private static string Icon(int element) => ElementGlyphs.IconChar(element).ToString();
 
         [Fact]
         public void Mezzotint_NumbersTheSlots_AndShowsTheRankInTheFooter()
