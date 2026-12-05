@@ -39,14 +39,9 @@ namespace Gordian.App.Graphics
             return backend switch
             {
                 GraphicsBackend.Direct3D11 => swapchain is { } d3dSwapchain ? GraphicsDevice.CreateD3D11(options, d3dSwapchain) : GraphicsDevice.CreateD3D11(options),
-                GraphicsBackend.Vulkan => CreateVulkan(options, swapchain),
+                GraphicsBackend.Vulkan => WithoutGc(() => swapchain is { } vkSwapchain ? GraphicsDevice.CreateVulkan(options, vkSwapchain) : GraphicsDevice.CreateVulkan(options)),
                 _ => throw new PlatformNotSupportedException($"Backend {backend} is not supported.")
             };
-        }
-
-        private static GraphicsDevice CreateVulkan(GraphicsDeviceOptions options, SwapchainDescription? swapchain)
-        {
-            return WithoutGc(() => swapchain is { } vkSwapchain ? GraphicsDevice.CreateVulkan(options, vkSwapchain) : GraphicsDevice.CreateVulkan(options));
         }
 
         /// <summary>
@@ -72,7 +67,10 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// Starts the region; false when none was started. A region something else started already holds collection
-        /// off, and is left alone: asking for a second one fails, and the runtime then ends the open one too.
+        /// off, and is left alone: asking for a second one fails, and the runtime then ends the open one too. The start
+        /// may run a full blocking collection to make room (with 1.5 GB live on server GC, 121 ms for a first 256 MB
+        /// start). Forbidding it (<c>disallowFullBlockingGC</c>) was tried and dropped: the region then started every
+        /// time but ended during the device's creation in two app launches of three (2026-12-05).
         /// </summary>
         private static bool TryStartNoGcRegion()
         {

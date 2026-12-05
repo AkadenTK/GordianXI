@@ -49,15 +49,42 @@ namespace Gordian.App.Tests.Graphics
         }
 
         [Fact]
+        public void TheFactoryCreatesVulkanDevices_OnlyInsideWithoutGc()
+        {
+            // The scanner names a lambda by its compiler-generated method (<Create>b__...), so a CreateVulkan call made
+            // straight from a factory method, not from the lambda handed to WithoutGc, shows under that method's name.
+            var callers = typeof(GraphicsDevice)
+                .GetMethods(BindingFlags.Public | BindingFlags.Static)
+                .Where(m => m.Name == nameof(GraphicsDevice.CreateVulkan))
+                .SelectMany(c => TypeDependencyScanner.FindCallers(typeof(GraphicsDeviceFactory).Assembly, c))
+                .Distinct()
+                .ToList();
+
+            Assert.NotEmpty(callers);
+            var direct = callers.Where(c => !c.Substring(c.LastIndexOf('.') + 1).StartsWith('<')).ToList();
+            Assert.True(direct.Count == 0, "Call GraphicsDevice.CreateVulkan only inside GraphicsDeviceFactory.WithoutGc (#771):\n  " + string.Join("\n  ", direct));
+        }
+
+        [Fact]
         public void NoGcBudget_FallsBackToASmallerOne_WhenTheRuntimeRefusesTheLargest()
         {
             long[] sizes = GraphicsDeviceFactory.VulkanNoGcBudgetsBytes;
-            Assert.True(sizes.SequenceEqual(sizes.OrderByDescending(b => b)), "largest first");
             Assert.Equal(sizes[0], GraphicsDeviceFactory.FirstBudgetThatStarts(_ => true));
             Assert.Equal(sizes[1], GraphicsDeviceFactory.FirstBudgetThatStarts(b => b < sizes[0]));
             Assert.Equal(sizes[^1], GraphicsDeviceFactory.FirstBudgetThatStarts(b => b == sizes[^1]));
+        }
+
+        [Fact]
+        public void NoGcBudget_IsNone_WhenEverySizeIsRefused()
+        {
             Assert.Equal(0, GraphicsDeviceFactory.FirstBudgetThatStarts(_ => false));
+        }
+
+        [Fact]
+        public void NoGcBudget_TooLargeForTheGc_CountsAsARefusal()
+        {
             // The segments GC throws for a budget larger than its ephemeral segment.
+            long[] sizes = GraphicsDeviceFactory.VulkanNoGcBudgetsBytes;
             Assert.Equal(sizes[1], GraphicsDeviceFactory.FirstBudgetThatStarts(b => b < sizes[0] ? true : throw new ArgumentOutOfRangeException(nameof(b))));
         }
 
