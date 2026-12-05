@@ -63,17 +63,15 @@ namespace Gordian.Core.World.Collision
 
         /// <summary>
         /// The steepest <see cref="CollisionTerrain.Stone"/> floor the local player walks up outside built planes
-        /// (<see cref="MinStonePlaneArea"/>; #610 rounds 4 and 5). Round 3 of the 2026-11-20 test: in retail the
-        /// Valkurm Dunes rock at server position (86.78, -0.98, -103.80) stops the player at the edges where its sand
-        /// triangles (40-42 degrees, #83697 / #83700 / #82300) meet the stone ones (#83701 at 29, #85523 at 39), the line
-        /// between the sand and rock textures (the maintainer's screenshot). Neither side carries the wall bit, and the stone
-        /// is gentler than the sand, so only the terrain changes there. 27 degrees sits just above the 1-in-2 grade (26.6
-        /// degrees) city ramps are built at, such as Northern San d'Oria's at server (-197, -8, 153), whose faces are too
-        /// small to count as a plane, and under the rock's gentlest stopping face (29); runs from the spot climb no higher
-        /// than at 25 (2.48 yalms, on the sand). In field zones Stone is the rock and cliff terrain (the steep walls by
-        /// Selbina's gate are all Stone). Provisional.
+        /// (<see cref="MinStonePlaneArea"/>; #610 rounds 4 and 5, #748). Retail on LandSandBoat (2026-12-04, Sea Serpent
+        /// Grotto, zone 176, whose floor is 82 % Stone): walking up its slopes, the player climbs Stone faces of 32 and 42.1
+        /// degrees and stops at the edges of faces of 46.6, 47.2 and 50.4 degrees, so the limit lies between 42.1 and 46.6.
+        /// The earlier 27 (#610 round 3: the maintainer's edges on the Valkurm Dunes rock at server (86.78, -0.98, -103.80),
+        /// where 40-42 degree sand meets 29 and 39 degree stone) blocked a 32-degree slope of the grotto retail walks up (#748)
+        /// and most cave floors with it. At 43 the highest run from around the Valkurm spot climbs 3.79 yalms (2.48 at 27);
+        /// retail's stop points there climb 1.2-3.5 (#629). Provisional.
         /// </summary>
-        public const float StoneClimbSlopeDegrees = 27.0f;
+        public const float StoneClimbSlopeDegrees = 43.0f;
 
         /// <summary>
         /// The smallest flat plane (square yalms, <see cref="ZoneCollisionMesh.GetPlaneArea"/>) whose
@@ -83,8 +81,9 @@ namespace Gordian.Core.World.Collision
         /// at server (-40, 7.6, -112) is one quad, two triangles of 17.7 together, the smallest built flight found. In the
         /// open world 70-74 % of steep Stone faces stand alone and the rest form pieces of up to 64 square yalms; 17 keeps
         /// that flight climbable and, of runs straight up steep stone (351 in Valkurm Dunes, 329 in Konschtat Highlands, 348
-        /// in Jugner Forest), lets 0, 13 and 16 climb 2 yalms or more higher than with no exemption (any plane: 10, 19 and
-        /// 50). The Valkurm rock's stopping faces have no coplanar partner. Provisional.
+        /// in Jugner Forest), let 0, 13 and 16 climb 2 yalms or more higher than with no exemption (any plane: 10, 19 and
+        /// 50), counted with Stone's limit at 27. Since #748 (Stone at 43) only Stone planes of 43-55 degrees, such as the
+        /// 45-degree flight, rely on it. The Valkurm rock's stopping faces have no coplanar partner. Provisional.
         /// </summary>
         public const float MinStonePlaneArea = 17.0f;
 
