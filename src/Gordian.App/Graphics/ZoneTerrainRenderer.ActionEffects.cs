@@ -134,7 +134,8 @@ namespace Gordian.App.Graphics
                 bool advanced = Advance(slot);
                 // Taken before the slot may go: its last pass can come due in the frame it finishes.
                 slot.Player.TakeTargetPasses(_targetPasses);
-                if (!advanced || slot.Player.IsFinished || slot.Player.Age > MaxActionEffectFrames) RemoveActionEffectAt(i);
+                // A player with target passes still to come outlives the age cap: the passes are few and end (#773).
+                if (!advanced || slot.Player.IsFinished || (slot.Player.Age > MaxActionEffectFrames && slot.Player.Player.PendingPassCount == 0)) RemoveActionEffectAt(i);
             }
 
             // The further targets' passes that came due in this frame start in it, as the first target's did in its player.
@@ -279,19 +280,16 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// Makes room for one more action effect (#773: an action on many targets takes a slot per target): drops the oldest
-        /// action's own player with no further target's pass still to come, else the oldest target's pass, else the oldest,
-        /// saying so.
+        /// Makes room for one more action effect (<see cref="ActionEffectPlayer.IndexToDrop"/>), saying so when the one dropped
+        /// still had target passes to come.
         /// </summary>
         private void DropOldestActionEffect()
         {
-            int index = _actionEffects.FindIndex(slot => slot.Player.TargetPass == 0 && slot.Player.Player.PendingPassCount == 0);
-            if (index < 0) index = _actionEffects.FindIndex(slot => slot.Player.TargetPass > 0);
-            if (index < 0)
+            int index = ActionEffectPlayer.IndexToDrop(_actionEffects, slot => slot.Player);
+            var dropped = _actionEffects[index].Player;
+            if (dropped.Player.PendingPassCount > 0)
             {
-                index = 0;
-                var oldest = _actionEffects[0].Player;
-                GordianLog.Debug(LogCategories.Graphics, $"Effects of {oldest.Asset} on {oldest.ActorId:X8} dropped with {oldest.Player.PendingPassCount} target passes to come (at most {MaxActionEffects} play at once).");
+                GordianLog.Debug(LogCategories.Graphics, $"Effects of {dropped.Asset} on {dropped.ActorId:X8} dropped with {dropped.Player.PendingPassCount} target passes to come (at most {MaxActionEffects} play at once).");
             }
             RemoveActionEffectAt(index);
         }

@@ -417,6 +417,34 @@ namespace Gordian.Engine.Tests.Graphics
             Assert.NotSame(followers[0], followers[1]);
         }
 
+        /// <summary>
+        /// The renderer's room-making choice: the oldest action's own player with no pass to come, else the oldest target's
+        /// pass, else the oldest.
+        /// </summary>
+        [Fact]
+        public void IndexToDrop_PrefersAFinishedActionThenAPassThenTheOldest()
+        {
+            var spell = Curaga();
+            ActionEffectPlayer Parent(int targets)
+            {
+                var request = new ActionRequest { Asset = spell, Hits = Enumerable.Range(10, targets).Select(id => new ActionHit((uint)id, default)).ToArray() };
+                var player = ActionEffectPlayer.ForAction(spell, None(), new ActionEffectEvent(ActionEffectEventKind.Presentation, 1, 10, Request: request), _ => null);
+                Assert.True(player.Start());
+                for (int i = 0; i < 12; i++) player.Update(1f, Frame, Frame, Frame); // its block's passes are queued by now
+                return player;
+            }
+            var pending = Parent(3);
+            var follower = new List<ActionEffectPlayer>();
+            pending.TakeTargetPasses(follower);
+            var done = Parent(1);
+            Assert.True(pending.Player.PendingPassCount > 0);
+            Assert.Single(follower);
+
+            Assert.Equal(2, ActionEffectPlayer.IndexToDrop(new[] { pending, follower[0], done }, p => p));
+            Assert.Equal(1, ActionEffectPlayer.IndexToDrop(new[] { pending, follower[0] }, p => p));
+            Assert.Equal(0, ActionEffectPlayer.IndexToDrop(new[] { pending }, p => p));
+        }
+
         [Fact]
         public void Tracker_SendsTheSharedRoutinesOnceToTheFirstTarget()
         {

@@ -113,7 +113,6 @@ namespace Gordian.Core.Animation
                     : [.. System.Linq.Enumerable.OrderBy(System.Linq.Enumerable.Concat(commands, generators), c => c.Tick)];
             }
         }
-
     }
 
     /// <summary>

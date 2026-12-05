@@ -1,6 +1,7 @@
 // src/Gordian.Core/Resources/Models/MotionRoutine.cs
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Gordian.Core.Resources.Graphics;
 
 namespace Gordian.Core.Resources.Models
@@ -134,7 +135,7 @@ namespace Gordian.Core.Resources.Models
                 Name = Name,
                 TotalTicks = TotalTicks,
                 Segments = Segments,
-                HitTicks = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Select(HitTicks, map)),
+                HitTicks = HitTicks.Select(map).ToArray(),
                 HitTargetStepTicks = map(HitTargetStepTicks),
                 FlinchTicks = FlinchTicks,
                 PoseFlashIndex = PoseFlashIndex,

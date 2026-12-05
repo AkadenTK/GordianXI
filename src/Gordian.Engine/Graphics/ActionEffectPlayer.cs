@@ -109,13 +109,9 @@ namespace Gordian.Engine.Graphics
         private void PlayPerTarget(ActionRequest request)
         {
             int count = request.TargetCount;
+            // Pass 0 is this player's own; a follower made with target 0 rides the actor (the constructor's rule).
             _passTargets = new uint[count];
-            _passTargets[0] = TargetId;
-            for (int k = 1; k < count; k++)
-            {
-                uint id = request.TargetIdOf(k);
-                _passTargets[k] = id != 0 ? id : ActorId;
-            }
+            for (int k = 1; k < count; k++) _passTargets[k] = request.TargetIdOf(k);
             _followers = new ActionEffectPlayer?[count];
             Player.TargetCount = count;
             Player.TargetPassDue = RunTargetPass;
@@ -178,6 +174,24 @@ namespace Gordian.Engine.Graphics
         /// <summary>Marks the player dropped by the renderer (<see cref="IsDropped"/>).</summary>
         public void Drop() => IsDropped = true;
 
+        /// <summary>
+        /// Which of <paramref name="items"/> (oldest first) to drop to make room for one more action effect (#773: an action on
+        /// many targets takes a slot per target): the oldest action's own player with no further target's pass still to come,
+        /// else the oldest target's pass, else the oldest (0).
+        /// </summary>
+        public static int IndexToDrop<T>(IReadOnlyList<T> items, Func<T, ActionEffectPlayer> playerOf)
+        {
+            ArgumentNullException.ThrowIfNull(items);
+            ArgumentNullException.ThrowIfNull(playerOf);
+            int follower = -1;
+            for (int i = 0; i < items.Count; i++)
+            {
+                var player = playerOf(items[i]);
+                if (player.TargetPass == 0 && player.Player.PendingPassCount == 0) return i;
+                if (player.TargetPass > 0 && follower < 0) follower = i;
+            }
+            return Math.Max(0, follower);
+        }
 
         /// <summary>The presentation this player was made for, or null for a shared effects player.</summary>
         public ActionAsset? Asset { get; private init; }
