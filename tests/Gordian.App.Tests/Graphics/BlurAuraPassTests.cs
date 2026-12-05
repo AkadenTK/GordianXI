@@ -59,39 +59,51 @@ namespace Gordian.App.Tests.Graphics
             Assert.True(EntityRenderer.ShadowCasterPull < EntityRenderer.ShadowEyePull / 10f);
         }
 
-        [Fact]
-        public void ShadowGate_ABodySunkUnderTheGroundCastsNothing()
-        {
-            // #738: joints as a worm's (model space, +Y down), standing and resting under the ground at sp1's last frame.
-            var standing = new[] { Vector3.Zero, new Vector3(0f, -0.5f, 0f), new Vector3(0f, -0.98f, 0f), new Vector3(0f, 0.17f, 0f) };
-            var under = new[] { Vector3.Zero, new Vector3(0.1f, 0.6f, 0f), new Vector3(0.2f, 1.31f, 0f) };
-            // The model's world as the renderer builds it: Y flipped to display space, then placed at the feet.
-            var feet = new Vector3(3f, 10f, -2f);
-            var world = Matrix4x4.CreateScale(1f, -1f, 1f) * Matrix4x4.CreateTranslation(feet);
-            float level = Vector3.Dot(Vector3.UnitY, feet);
-            float margin = EntityRenderer.ShadowMinBodyAboveGround;
+        // #738: the model's world as the renderer builds it (Y flipped to display space, then placed at the feet), and the
+        // level ground through the feet. Joints are in model space, +Y down.
+        private static readonly Vector3 Feet = new(3f, 10f, -2f);
+        private static readonly Matrix4x4 FeetWorld = Matrix4x4.CreateScale(1f, -1f, 1f) * Matrix4x4.CreateTranslation(Feet);
 
-            Assert.False(EntityRenderer.IsBodyUnderGround(standing, world, Vector3.UnitY, level));
-            Assert.True(EntityRenderer.IsBodyUnderGround(under, world, Vector3.UnitY, level));
-            // A joint within the margin above the ground still leaves the body under; one beyond it is out.
-            var tip = new[] { new Vector3(0f, 1f, 0f), new Vector3(0f, -0.9f * margin, 0f) };
-            Assert.True(EntityRenderer.IsBodyUnderGround(tip, world, Vector3.UnitY, level));
-            tip[1].Y = -1.1f * margin;
-            Assert.False(EntityRenderer.IsBodyUnderGround(tip, world, Vector3.UnitY, level));
-            // Every joint at the feet (the plain chair, models whose idle keeps the joints at the root) has not sunk, nor has
-            // a body with no joints.
-            Assert.False(EntityRenderer.IsBodyUnderGround(new[] { Vector3.Zero, Vector3.Zero }, world, Vector3.UnitY, level));
-            Assert.False(EntityRenderer.IsBodyUnderGround(ReadOnlySpan<Vector3>.Empty, world, Vector3.UnitY, level));
-            // On a slope the height is measured from the tilted plane: a joint above the feet but under ground rising
-            // toward it is under.
-            var slope = Vector3.Normalize(new Vector3(-0.5f, 1f, 0f));
-            var uphill = new[] { new Vector3(1f, -0.3f, 0f) };
-            Assert.False(EntityRenderer.IsBodyUnderGround(uphill, world, Vector3.UnitY, level));
-            Assert.True(EntityRenderer.IsBodyUnderGround(uphill, world, slope, Vector3.Dot(slope, feet)));
+        private static bool UnderLevelGround(params Vector3[] joints) =>
+            EntityRenderer.IsBodyUnderGround(joints, FeetWorld, Vector3.UnitY, Vector3.Dot(Vector3.UnitY, Feet));
+
+        [Fact]
+        public void IsBodyUnderGround_AStandingWormHasNotSunk_AWormRestingUnderHas()
+        {
+            // Joints as model 424's, standing (its tail below the feet) and on sp1's last frame.
+            Assert.False(UnderLevelGround(Vector3.Zero, new Vector3(0f, -0.5f, 0f), new Vector3(0f, -0.98f, 0f), new Vector3(0f, 0.17f, 0f)));
+            Assert.True(UnderLevelGround(Vector3.Zero, new Vector3(0.1f, 0.6f, 0f), new Vector3(0.2f, 1.31f, 0f)));
+        }
+
+        [Theory]
+        [InlineData(0.9f, true)]
+        [InlineData(1.1f, false)]
+        public void IsBodyUnderGround_AJointWithinTheMarginAboveTheGroundStaysUnder(float marginsAbove, bool under)
+        {
+            var joint = new Vector3(0f, -marginsAbove * EntityRenderer.ShadowMinBodyAboveGround, 0f);
+            Assert.Equal(under, UnderLevelGround(new Vector3(0f, 1f, 0f), joint));
         }
 
         [Fact]
-        public void ShadowGate_OnlyASkeletonThatStandsAtRestCanSink()
+        public void IsBodyUnderGround_JointsAtTheFeetOrNoJointsHaveNotSunk()
+        {
+            // The plain chair and the models whose idle keeps every joint at the root.
+            Assert.False(UnderLevelGround(Vector3.Zero, Vector3.Zero));
+            Assert.False(UnderLevelGround());
+        }
+
+        [Fact]
+        public void IsBodyUnderGround_MeasuresFromTheTiltedGroundPlane()
+        {
+            // A joint 0.3 above the feet and a yalm east, where the ground rises 0.5 per yalm: under that slope.
+            var slope = Vector3.Normalize(new Vector3(-0.5f, 1f, 0f));
+            var joint = new Vector3(1f, -0.3f, 0f);
+            Assert.False(UnderLevelGround(joint));
+            Assert.True(EntityRenderer.IsBodyUnderGround(new[] { joint }, FeetWorld, slope, Vector3.Dot(slope, Feet)));
+        }
+
+        [Fact]
+        public void StandsAtRest_AChainStandingFromTheRootCanSink_AFlatSkeletonCannot()
         {
             // #738: a worm-like chain standing up from the root in bind pose (model space, +Y down) can sink; the plain
             // chair's joints all sit at the root, so its idle tells nothing about its mesh and it keeps its shadow.
