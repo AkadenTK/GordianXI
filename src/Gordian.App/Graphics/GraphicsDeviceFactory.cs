@@ -21,10 +21,8 @@ namespace Gordian.App.Graphics
     {
         /// <summary>
         /// What the whole process may allocate while a Vulkan device is created before a collection runs anyway and the
-        /// device is exposed to the race again, largest first. The app's runtime (server GC with dynamic adaptation)
-        /// refused a first 256 MB region in two launches of three with "not enough memory" while 128 MB down to 1 MB
-        /// started right after, and a second 256 MB one did too (Linux, 2026-12-05); the smallest is still about 50 times
-        /// what the device itself allocates.
+        /// device is exposed to the race again, largest first: the runtime refuses a large budget now and then, and a
+        /// smaller one still covers many times what the device itself allocates.
         /// </summary>
         internal static readonly long[] VulkanNoGcBudgetsBytes = { 256L * 1024 * 1024, 64L * 1024 * 1024, 16L * 1024 * 1024 };
 
@@ -68,9 +66,8 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// Starts the region; false when none was started. A region something else started already holds collection
         /// off, and is left alone: asking for a second one fails, and the runtime then ends the open one too. The start
-        /// may run a full blocking collection to make room (with 1.5 GB live on server GC, 121 ms for a first 256 MB
-        /// start). Forbidding it (<c>disallowFullBlockingGC</c>) was tried and dropped: the region then started every
-        /// time but ended during the device's creation in two app launches of three (2026-12-05).
+        /// may run a full blocking collection to make room; that is allowed on purpose, since without it the region
+        /// did not hold through the device's creation.
         /// </summary>
         private static bool TryStartNoGcRegion()
         {
@@ -89,8 +86,7 @@ namespace Gordian.App.Graphics
         /// The first of <see cref="VulkanNoGcBudgetsBytes"/> that <paramref name="tryStart"/> starts a region with, or 0
         /// when it starts none. A refused start leaves no region behind, so the next size can be asked for at once. A
         /// budget can be refused by returning false ("not enough memory") or by throwing
-        /// <see cref="ArgumentOutOfRangeException"/> (larger than the ephemeral segment: the segments GC in workstation
-        /// mode, <c>DOTNET_GCName=libclrgc.so</c>, throws at 256 MB and starts 64 MB, 2026-12-05).
+        /// <see cref="ArgumentOutOfRangeException"/> (larger than the segments GC's ephemeral segment).
         /// </summary>
         internal static long FirstBudgetThatStarts(Func<long, bool> tryStart)
         {

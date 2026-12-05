@@ -22,7 +22,8 @@ namespace Gordian.App.Tests.Graphics
     /// <summary>
     /// Every graphics device is made by <see cref="GraphicsDeviceFactory"/>, which creates a Vulkan device with garbage
     /// collection held off (#771: a collection during NeoVeldrid's <c>vkCreateDevice</c> made the Vulkan loader abort
-    /// the test host). Only the last case needs a Vulkan driver; it is skipped without one.
+    /// the test host). They use a stand-in creation, so they run without a Vulkan driver; the check with real devices
+    /// is the stress run in docs/rendering/viewport-and-terrain.md, "Creating a device (#771)".
     /// </summary>
     [Collection(NoGcRegionCollection.Name)]
     public sealed class GraphicsDeviceFactoryTests
@@ -119,16 +120,6 @@ namespace Gordian.App.Tests.Graphics
             {
                 try { GC.EndNoGCRegion(); } catch (InvalidOperationException) { /* the budget ran out */ }
             }
-        }
-
-        [Fact]
-        public void VulkanDevice_PutsTheModeBack()
-        {
-            var before = GCSettings.LatencyMode;
-            var gd = FrameUploadRingTests.TryCreateDevice(GraphicsBackend.Vulkan);
-            Assert.SkipWhen(gd is null, "No Vulkan device here.");
-            gd!.Dispose();
-            Assert.Equal(before, GCSettings.LatencyMode);
         }
     }
 }
