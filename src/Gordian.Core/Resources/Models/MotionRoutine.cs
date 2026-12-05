@@ -124,7 +124,7 @@ namespace Gordian.Core.Resources.Models
         /// <summary>
         /// A copy whose result ticks (<see cref="HitTicks"/>, <see cref="HitTargetStepTicks"/>) go through
         /// <paramref name="map"/>, everything else as it is: an action on several targets shows its results on a faster clock
-        /// while its clips keep their ticks (<see cref="TargetPasses.SeveralTargetsTimeScale"/>, #773).
+        /// while its clips keep their ticks (<see cref="Animation.TargetPasses.SeveralTargetsTimeScale"/>, #773).
         /// </summary>
         public MotionRoutine WithResultTicks(Func<int, int> map)
         {
@@ -293,7 +293,7 @@ namespace Gordian.Core.Resources.Models
     /// a generator's sound pointer in the shared <c>ROM/0/0</c> rather than the actor's DAT, resolved when the action plays
     /// (<see cref="Gordian.Core.Resources.Graphics.RoutineSoundCollector.ResolveSharedPointers"/>). <see cref="TargetStepTicks"/>:
     /// for a sound from the routine's per-target block (ops 0x31 / 0x32), the ticks between one target's pass and the next's,
-    /// else 0 (<see cref="TargetPasses"/>, #773). Every pass's sound plays at the actor, as every action sound does.
+    /// else 0 (<see cref="Animation.TargetPasses"/>, #773). Every pass's sound plays at the actor, as every action sound does.
     /// </summary>
     public sealed record RoutineSoundCue(int Tick, IReadOnlyList<int> Choices, byte Op, string TargetRoutine = "", bool Held = false,
         string Generator = "", string SharedPointer = "", int TargetStepTicks = 0)

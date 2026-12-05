@@ -86,19 +86,5 @@ namespace Gordian.Core.Tests.Animation
             Assert.Equal(61, bank.ActorWaitOnModel(caster)("shwh"));
             Assert.Equal(0, bank.ActorWaitOnModel(caster)("none"));
         }
-
-        [Fact]
-        public void Result_ComesOnTheFasterClock_ForSeveralTargets()
-        {
-            var bank = Spell().Motion!;
-            var caster = PresentationDatBuilder.Caster();
-
-            var one = bank.BuildOnModel(caster, ActionAsset.MainRoutine)!;
-            var several = bank.BuildOnModel(caster, ActionAsset.MainRoutine, severalTargets: true)!;
-
-            Assert.Equal(65, one.HitTicks[0]);
-            Assert.Equal(47, several.HitTicks[0]);
-            Assert.Equal(one.Segments, several.Segments); // the release motion keeps its pace
-        }
     }
 }

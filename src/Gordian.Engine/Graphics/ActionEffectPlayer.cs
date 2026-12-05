@@ -134,7 +134,9 @@ namespace Gordian.Engine.Graphics
         {
             if (pass <= 0 || pass >= _followers.Length) return;
             var follower = _followers[pass];
-            if (follower == null || follower.IsFinished)
+            // One made this frame and not yet taken has run nothing a frame could show (a spawn only queues its trigger), so
+            // it is not finished; one the renderer dropped is drawn by nothing.
+            if (follower == null || follower.IsDropped || (follower.IsFinished && !_newFollowers.Contains(follower)))
             {
                 follower = new ActionEffectPlayer(Routines, Effects, ActorId, _passTargets[pass], unchecked(_seed + pass * 7919))
                 {
@@ -167,8 +169,15 @@ namespace Gordian.Engine.Graphics
         /// </summary>
         public int TargetPass { get; private init; }
 
-        /// <summary>How many targets the action's per-target block plays for (<see cref="SceneEffectPlayer.TargetCount"/>), at least 1.</summary>
-        public int TargetCount => Player.TargetCount;
+        /// <summary>
+        /// Whether the renderer dropped this player before it finished (<see cref="Drop"/>): its action's later commands for
+        /// its pass go to a new follower then (#773).
+        /// </summary>
+        public bool IsDropped { get; private set; }
+
+        /// <summary>Marks the player dropped by the renderer (<see cref="IsDropped"/>).</summary>
+        public void Drop() => IsDropped = true;
+
 
         /// <summary>The presentation this player was made for, or null for a shared effects player.</summary>
         public ActionAsset? Asset { get; private init; }

@@ -20,7 +20,7 @@ namespace Gordian.Engine.Tests.Graphics
     /// An action presentation's per-target block (ops 0x31 / 0x32) plays its effects once for each target of the action, in
     /// the S2C 0x028's target order, each pass the block's length after the one before (#773): the scene player runs the
     /// first target's pass and hands over the others, the action's effect player runs each on a follower bound to its
-    /// target, and the tracker sends each pass's shared routines to its target. Synthetic DATs, no game data.
+    /// target, and the tracker sends the shared routines once, to the first target. Synthetic DATs, no game data.
     /// </summary>
     public class SceneEffectTargetPassTests
     {
@@ -237,14 +237,9 @@ namespace Gordian.Engine.Tests.Graphics
         /// <summary>
         /// A synthetic Curaga (spell 7, file 2807), as the Core target-pass tests author it: <c>main</c> waits on the release
         /// (0x3C <c>shwh</c>), opens the block at tick 4, starts <c>tgt0</c> in it at 5 and closes it at 14 (a 10-tick step).
-        /// <c>tgt0</c> starts the shared <c>eis9</c> at once and shows the result (<c>mdam</c>) 5 ticks later.
+        /// <c>tgt0</c> starts the shared <c>eis9</c> at once and shows the result (<c>mdam</c>) 5 ticks later. Then
+        /// <paramref name="afterBlock"/>.
         /// </summary>
-        private static ActionAsset Curaga()
-        {
-            return Curaga(Array.Empty<byte[]>());
-        }
-
-        /// <summary>The synthetic Curaga with <paramref name="afterBlock"/> after its block.</summary>
         private static ActionAsset Curaga(params byte[][] afterBlock)
         {
             byte[] dat = PresentationDatBuilder.Dat(
@@ -271,7 +266,7 @@ namespace Gordian.Engine.Tests.Graphics
             var effect = new ActionEffectEvent(ActionEffectEventKind.Presentation, 1, 10, Request: ThreeTargets(spell));
             var player = ActionEffectPlayer.ForAction(spell, None(), effect, _ => null);
             Assert.True(player.Start());
-            Assert.Equal(3, player.TargetCount);
+            Assert.Equal(3, player.Player.TargetCount);
 
             var followers = new List<(ActionEffectPlayer Player, int Frame)>();
             var taken = new List<ActionEffectPlayer>();
@@ -289,7 +284,7 @@ namespace Gordian.Engine.Tests.Graphics
             {
                 Assert.Equal(1u, f.Player.ActorId);
                 Assert.Same(spell, f.Player.Asset);
-                Assert.Equal(1, f.Player.TargetCount);
+                Assert.Equal(1, f.Player.Player.TargetCount);
                 Assert.Null(f.Player.Player.ActorRoutineFrames);
                 Assert.Equal(player.ClockSpeed, f.Player.ClockSpeed);
             });
@@ -313,7 +308,7 @@ namespace Gordian.Engine.Tests.Graphics
             }
 
             Assert.Empty(taken);
-            Assert.Equal(1, player.TargetCount);
+            Assert.Equal(1, player.Player.TargetCount);
         }
 
         /// <summary>
@@ -368,6 +363,57 @@ namespace Gordian.Engine.Tests.Graphics
 
             Assert.Equal(2, followers.Count);
             Assert.All(followers, f => Assert.Equal((11u, 1), (f.TargetId, f.TargetPass)));
+            Assert.NotSame(followers[0], followers[1]);
+        }
+
+        /// <summary>Plays <paramref name="main"/> (and <paramref name="routines"/>) on two targets for 30 frames; the followers made.</summary>
+        private static List<ActionEffectPlayer> FollowersOf(byte[] main, Action<List<ActionEffectPlayer>>? eachFrame = null, params byte[][] routines)
+        {
+            byte[] dat = PresentationDatBuilder.Dat(new[] { main }.Concat(routines).ToArray());
+            var spell = new ActionMotionLibrary(id => id == 2807 ? dat : null).Resolve(ActionCategory.MagicFinish, 7, CharacterRace.Unknown)!;
+            var request = new ActionRequest { Asset = spell, Hits = [new ActionHit(10, default), new ActionHit(11, default)] };
+            var player = ActionEffectPlayer.ForAction(spell, None(), new ActionEffectEvent(ActionEffectEventKind.Presentation, 1, 10, Request: request), _ => null);
+            Assert.True(player.Start());
+            var followers = new List<ActionEffectPlayer>();
+            for (int frame = 0; frame < 30; frame++)
+            {
+                player.Update(1f, Frame, Frame, Frame);
+                foreach (var follower in followers) follower.Update(1f, Frame, Frame, Frame);
+                player.TakeTargetPasses(followers);
+                eachFrame?.Invoke(followers);
+            }
+            return followers;
+        }
+
+        /// <summary>
+        /// Two spawns of one pass due in the same frame land on one follower, although a spawn only queues its trigger and the
+        /// new follower looks idle until it is advanced.
+        /// </summary>
+        [Fact]
+        public void EffectPlayer_TwoCommandsOfAPassInOneFrame_ShareTheFollower()
+        {
+            var followers = FollowersOf(PresentationDatBuilder.Routine("main", 200,
+                MotionRoutineBuilder.Command(0x31, 2, 1, 0),
+                MotionRoutineBuilder.Command(0x02, 4, 0, 30, "g001"),
+                MotionRoutineBuilder.Command(0x02, 4, 8, 30, "g002"),
+                MotionRoutineBuilder.Command(0x32, 2, 0, 0)));
+
+            Assert.Single(followers);
+        }
+
+        /// <summary>A pass whose follower the renderer dropped while it still played gets a new follower for its next command.</summary>
+        [Fact]
+        public void EffectPlayer_MakesANewFollowerWhenThePassesFollowerWasDropped()
+        {
+            var followers = FollowersOf(PresentationDatBuilder.Routine("main", 200,
+                    MotionRoutineBuilder.Command(0x31, 2, 1, 0),
+                    MotionRoutineBuilder.Link(0x03, "long", 8),
+                    MotionRoutineBuilder.Link(0x03, "long", 1),
+                    MotionRoutineBuilder.Command(0x32, 2, 0, 0)),
+                eachFrame: made => { if (made.Count == 1) made[0].Drop(); },
+                PresentationDatBuilder.Routine("long", 100, MotionRoutineBuilder.Command(0x01, 2, 100, 0)));
+
+            Assert.Equal(2, followers.Count);
             Assert.NotSame(followers[0], followers[1]);
         }
 

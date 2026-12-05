@@ -53,26 +53,23 @@ namespace Gordian.Core.Animation
         /// <paramref name="cues"/> with a copy of each cue that has a per-target step for every further target, pass k at its
         /// tick plus k steps; by tick, stable. <paramref name="cues"/> itself for one target or when no cue has a step.
         /// </summary>
-        public static IReadOnlyList<RoutineSoundCue> Of(IReadOnlyList<RoutineSoundCue> cues, int targets) =>
-            Expand(cues, targets, c => c.TargetStepTicks, c => c.Tick, (c, k) => c with { Tick = c.Tick + k * c.TargetStepTicks });
+        public static IReadOnlyList<RoutineSoundCue> Of(IReadOnlyList<RoutineSoundCue> cues, int targets)
+        {
+            ArgumentNullException.ThrowIfNull(cues);
+            if (targets <= 1 || !cues.Any(c => c.TargetStepTicks > 0)) return cues;
+            var all = new List<RoutineSoundCue>(cues);
+            foreach (var cue in cues)
+            {
+                if (cue.TargetStepTicks <= 0) continue;
+                for (int k = 1; k < targets; k++) all.Add(cue with { Tick = cue.Tick + k * cue.TargetStepTicks });
+            }
+            return all.OrderBy(c => c.Tick).ToArray();
+        }
 
         private static IReadOnlyList<T> Scale<T>(IReadOnlyList<T> cues, Func<T, T> scale)
         {
             ArgumentNullException.ThrowIfNull(cues);
             return cues.Count == 0 ? cues : cues.Select(scale).ToArray();
-        }
-
-        private static IReadOnlyList<T> Expand<T>(IReadOnlyList<T> cues, int targets, Func<T, int> step, Func<T, int> tick, Func<T, int, T> pass)
-        {
-            ArgumentNullException.ThrowIfNull(cues);
-            if (targets <= 1 || !cues.Any(c => step(c) > 0)) return cues;
-            var all = new List<T>(cues);
-            foreach (var cue in cues)
-            {
-                if (step(cue) <= 0) continue;
-                for (int k = 1; k < targets; k++) all.Add(pass(cue, k));
-            }
-            return all.OrderBy(tick).ToArray();
         }
     }
 }

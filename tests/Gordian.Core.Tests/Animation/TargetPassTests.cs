@@ -219,21 +219,54 @@ namespace Gordian.Core.Tests.Animation
         }
 
         [Fact]
-        public void Hits_LateDeliveryCatchesUp_AndNoStepShowsAllAtOnce()
+        public void Hits_LateDeliveryCatchesUp()
         {
             var sink = new RecordingSink();
             var late = ThreeTargets(sink);
             late.MarkStarted(1, 25, hitTargetStepTicks: 10);
+
             late.DeliverHits(1_000);
             late.DeliverHits(1_000 + Stopwatch.Frequency);
-            Assert.Equal(new[] { (0, 1), (1, 2) }, sink.Deliveries);
 
-            var together = new RecordingSink();
-            var request = ThreeTargets(together);
+            Assert.Equal(new[] { (0, 1), (1, 2) }, sink.Deliveries);
+        }
+
+        [Fact]
+        public void Hits_WithoutAStep_ShowAllAtOnce()
+        {
+            var sink = new RecordingSink();
+            var request = ThreeTargets(sink);
             request.MarkStarted(1, 25);
+
             request.DeliverHits(1_000);
             request.DeliverHits(2_000);
-            Assert.Equal(new[] { (0, 3) }, together.Deliveries);
+
+            Assert.Equal(new[] { (0, 3) }, sink.Deliveries);
+        }
+
+        /// <summary>
+        /// Guard: <see cref="MotionRoutine.WithResultTicks"/> copies every property but the two result ones as they are, so a
+        /// property added to <see cref="MotionRoutine"/> later is not lost on several-target actions.
+        /// </summary>
+        [Fact]
+        public void WithResultTicks_CopiesEveryOtherProperty()
+        {
+            var routine = new MotionRoutine
+            {
+                Name = "main", TotalTicks = 200, Segments = new[] { new MotionSegment("mw1", 1, 60, 10, 20, 1, 1f) },
+                HitTicks = new[] { 100 }, HitTargetStepTicks = 10, FlinchTicks = 3, PoseFlashIndex = 1, PoseFlashTicks = 4,
+                WeaponChanges = new[] { new WeaponVisibilityChange(2, 0, true) }, ControlLocks = new[] { new ControlLock(0, 60) },
+            };
+
+            var copy = routine.WithResultTicks(t => t * 2);
+
+            Assert.Equal(new[] { 200 }, copy.HitTicks);
+            Assert.Equal(20, copy.HitTargetStepTicks);
+            foreach (var property in typeof(MotionRoutine).GetProperties())
+            {
+                if (property.Name is nameof(MotionRoutine.HitTicks) or nameof(MotionRoutine.HitTargetStepTicks) || !property.CanWrite) continue;
+                Assert.Equal(property.GetValue(routine), property.GetValue(copy));
+            }
         }
     }
 }

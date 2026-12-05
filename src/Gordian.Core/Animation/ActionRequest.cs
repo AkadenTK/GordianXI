@@ -103,14 +103,14 @@ namespace Gordian.Core.Animation
 
         /// <summary>
         /// Whether the action shows results on more than one target: its presentation then runs on a faster clock, the wait on
-        /// the actor's release included (<see cref="Resources.Models.TargetPasses.SeveralTargetsTimeScale"/>,
+        /// the actor's release included (<see cref="TargetPasses.SeveralTargetsTimeScale"/>,
         /// <see cref="EventMotionBank.BuildOnModel"/>'s <c>severalTargets</c>, #773).
         /// </summary>
         public bool HasSeveralTargets => Hits.Count > 1;
 
         /// <summary>
         /// How many targets the action shows results on, at least 1: the passes its presentation's per-target block plays
-        /// (<see cref="Resources.Models.TargetPasses"/>, #773). Pass k is <see cref="Hits"/>[k].
+        /// (<see cref="TargetPasses"/>, #773). Pass k is <see cref="Hits"/>[k].
         /// </summary>
         public int TargetCount => Math.Max(1, Hits.Count);
 
