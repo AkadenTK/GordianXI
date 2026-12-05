@@ -2,9 +2,12 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using NeoVeldrid;
+using Gordian.Core.Resources.Graphics;
+using Gordian.Core.Resources.Models;
 using Gordian.Core.World.Collision;
 using NeoVeldrid.SPIRV;
 
@@ -48,7 +51,7 @@ namespace Gordian.App.Graphics
     /// mount's legs, the actor's feet. So between the mask and apply passes every skinned caster (actor, chair, mount) is
     /// drawn again as it stands, unflattened and nudged <see cref="ShadowCasterPull"/> toward the eye, setting the light
     /// left back to 1 where its own body is the nearest surface: an object never shades itself. Actors with the server's ShadowFlag (<c>WorldEntity.HidesShadow</c>)
-    /// or an event fade cast none, nor does a body wholly under the ground (<see cref="HasBodyAboveGround"/>, #738).
+    /// or an event fade cast none, nor does a body that has sunk under the ground (<see cref="IsBodyUnderGround"/>, #738).
     /// </para>
     /// </summary>
     public sealed partial class EntityRenderer
@@ -87,9 +90,10 @@ namespace Gordian.App.Graphics
         public const float ShadowCasterPull = 0.02f;
 
         /// <summary>
-        /// How far (yalms) above the ground plane at the feet some joint of the posed body must be for the actor to cast a
-        /// shadow (#738). A Tunnel Worm resting under the ground (model 424 on <c>sp1</c>'s last frame) has its highest joint
-        /// at 0.00, where standing, sinking or rising it has one at 0.9-1.07; retail draws no shadow while it is under.
+        /// How far (yalms) a joint must be above or below the ground plane at the feet to count as out of it or in it, for
+        /// telling a body that has sunk under the ground (#738). A Tunnel Worm resting under the ground (model 424 on
+        /// <c>sp1</c>'s last frame) has its joints from 0.00 down to -1.31; standing, sinking or rising its highest is at
+        /// 0.9-1.07. Retail draws no shadow while it is under.
         /// </summary>
         public const float ShadowMinBodyAboveGround = 0.05f;
 
@@ -215,19 +219,43 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// Whether a posed body has a joint more than <see cref="ShadowMinBodyAboveGround"/> above the ground plane
-        /// (display space: up-facing unit <paramref name="groundNormal"/>, dot(normal, p) = <paramref name="groundOffset"/> on
-        /// it), the joints placed by <paramref name="modelToWorld"/>. A body with no joints counts as above.
+        /// Whether a posed body has sunk under the ground (#738): no joint more than <see cref="ShadowMinBodyAboveGround"/>
+        /// above the ground plane and some joint more than that below it (display space: up-facing unit
+        /// <paramref name="groundNormal"/>, dot(normal, p) = <paramref name="groundOffset"/> on the plane), the joints placed
+        /// by <paramref name="modelToWorld"/>. A body whose joints all sit at the feet has not sunk: the plain
+        /// <c>/sitchair</c> chair and most of the 51 fixed models with no joint above the ground while idling keep every
+        /// joint at the root while their mesh stands up to 15 yalms tall (scan of models 1-3999, 2026-12-05), so the joints
+        /// say nothing about how much of them is above ground.
         /// </summary>
-        internal static bool HasBodyAboveGround(ReadOnlySpan<Vector3> joints, in Matrix4x4 modelToWorld, Vector3 groundNormal, float groundOffset)
+        internal static bool IsBodyUnderGround(ReadOnlySpan<Vector3> joints, in Matrix4x4 modelToWorld, Vector3 groundNormal, float groundOffset)
         {
-            if (joints.IsEmpty) return true;
+            bool sunk = false;
             foreach (var joint in joints)
             {
-                if (Vector3.Dot(groundNormal, Vector3.Transform(joint, modelToWorld)) - groundOffset > ShadowMinBodyAboveGround) return true;
+                float height = Vector3.Dot(groundNormal, Vector3.Transform(joint, modelToWorld)) - groundOffset;
+                if (height > ShadowMinBodyAboveGround) return false;
+                if (height < -ShadowMinBodyAboveGround) sunk = true;
+            }
+            return sunk;
+        }
+
+        /// <summary>
+        /// Whether a skeleton's bind pose has a joint more than <see cref="ShadowMinBodyAboveGround"/> above its origin (model
+        /// units), so a sunk pose means the body went into the ground (model 424: 1.80), not a model that keeps its joints low
+        /// (#738): the plain chair, and models 523 and 2815, which idle with one joint under the root and their mesh above
+        /// the ground, have none above it (0.00).
+        /// </summary>
+        internal static bool StandsAtRest(Skeleton skeleton)
+        {
+            // Model space is Y-down.
+            foreach (var joint in SkeletonPoseEvaluator.ComputeBindPose(skeleton).Translations)
+            {
+                if (-joint.Y > ShadowMinBodyAboveGround) return true;
             }
             return false;
         }
+
+        private readonly ConditionalWeakTable<Skeleton, StrongBox<bool>> _standsAtRestBySkeleton = new();
 
         private void QueueShadow(in ZoneSceneUniform uniform, ResourceSet? palette, GpuEntityModel model, int hiddenWeapons,
             Vector3 feet, bool isLocalPlayer, float actorHeight, uint serverId, float deltaSeconds)
@@ -242,10 +270,11 @@ namespace Gordian.App.Graphics
             shadow.SunDirection = new Vector4(l, feet.Y);
             var ground = ShadowGround(feet, serverId, deltaSeconds);
             float groundOffset = Vector3.Dot(ground, feet);
-            // #738: a body wholly under the ground (a worm resting under it) casts nothing, in either mode. The pose is the
-            // one this frame drew, set on the anchor before the shadow is queued (the actor's, or the mount's or chair's).
-            if (palette != null && _actorAnchors.TryGetValue(serverId, out var anchor)
-                && !HasBodyAboveGround(anchor.Pose.Translations, uniform.World, ground, groundOffset)) return;
+            // #738: a body that has sunk under the ground (a worm resting under it) casts nothing, in either mode. The pose is
+            // the one this frame drew, set on the anchor before the shadow is queued (the actor's, or the mount's or chair's).
+            if (palette != null && _actorAnchors.TryGetValue(serverId, out var anchor) && anchor.Skeleton is { } skeleton
+                && _standsAtRestBySkeleton.GetValue(skeleton, static s => new StrongBox<bool>(StandsAtRest(s))).Value
+                && IsBodyUnderGround(anchor.Pose.Translations, uniform.World, ground, groundOffset)) return;
             shadow.SkyTextureFactor = new Vector4(ground, groundOffset);
             // Only a skinned caster (with its palette) is redrawn by the unmask pass.
             var casterModel = palette != null ? model : null;

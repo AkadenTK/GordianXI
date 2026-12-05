@@ -60,7 +60,7 @@ namespace Gordian.App.Tests.Graphics
         }
 
         [Fact]
-        public void ShadowGate_ABodyUnderTheGroundCastsNothing()
+        public void ShadowGate_ABodySunkUnderTheGroundCastsNothing()
         {
             // #738: joints as a worm's (model space, +Y down), standing and resting under the ground at sp1's last frame.
             var standing = new[] { Vector3.Zero, new Vector3(0f, -0.5f, 0f), new Vector3(0f, -0.98f, 0f), new Vector3(0f, 0.17f, 0f) };
@@ -69,22 +69,47 @@ namespace Gordian.App.Tests.Graphics
             var feet = new Vector3(3f, 10f, -2f);
             var world = Matrix4x4.CreateScale(1f, -1f, 1f) * Matrix4x4.CreateTranslation(feet);
             float level = Vector3.Dot(Vector3.UnitY, feet);
+            float margin = EntityRenderer.ShadowMinBodyAboveGround;
 
-            Assert.True(EntityRenderer.HasBodyAboveGround(standing, world, Vector3.UnitY, level));
-            Assert.False(EntityRenderer.HasBodyAboveGround(under, world, Vector3.UnitY, level));
-            // A joint just under the margin still counts as under; one just over it is above.
-            var tip = new[] { new Vector3(0f, -0.9f * EntityRenderer.ShadowMinBodyAboveGround, 0f) };
-            Assert.False(EntityRenderer.HasBodyAboveGround(tip, world, Vector3.UnitY, level));
-            tip[0].Y = -1.1f * EntityRenderer.ShadowMinBodyAboveGround;
-            Assert.True(EntityRenderer.HasBodyAboveGround(tip, world, Vector3.UnitY, level));
+            Assert.False(EntityRenderer.IsBodyUnderGround(standing, world, Vector3.UnitY, level));
+            Assert.True(EntityRenderer.IsBodyUnderGround(under, world, Vector3.UnitY, level));
+            // A joint within the margin above the ground still leaves the body under; one beyond it is out.
+            var tip = new[] { new Vector3(0f, 1f, 0f), new Vector3(0f, -0.9f * margin, 0f) };
+            Assert.True(EntityRenderer.IsBodyUnderGround(tip, world, Vector3.UnitY, level));
+            tip[1].Y = -1.1f * margin;
+            Assert.False(EntityRenderer.IsBodyUnderGround(tip, world, Vector3.UnitY, level));
+            // Every joint at the feet (the plain chair, models whose idle keeps the joints at the root) has not sunk, nor has
+            // a body with no joints.
+            Assert.False(EntityRenderer.IsBodyUnderGround(new[] { Vector3.Zero, Vector3.Zero }, world, Vector3.UnitY, level));
+            Assert.False(EntityRenderer.IsBodyUnderGround(ReadOnlySpan<Vector3>.Empty, world, Vector3.UnitY, level));
             // On a slope the height is measured from the tilted plane: a joint above the feet but under ground rising
             // toward it is under.
             var slope = Vector3.Normalize(new Vector3(-0.5f, 1f, 0f));
             var uphill = new[] { new Vector3(1f, -0.3f, 0f) };
-            Assert.True(EntityRenderer.HasBodyAboveGround(uphill, world, Vector3.UnitY, level));
-            Assert.False(EntityRenderer.HasBodyAboveGround(uphill, world, slope, Vector3.Dot(slope, feet)));
-            // No pose: the shadow is kept.
-            Assert.True(EntityRenderer.HasBodyAboveGround(ReadOnlySpan<Vector3>.Empty, world, Vector3.UnitY, level));
+            Assert.False(EntityRenderer.IsBodyUnderGround(uphill, world, Vector3.UnitY, level));
+            Assert.True(EntityRenderer.IsBodyUnderGround(uphill, world, slope, Vector3.Dot(slope, feet)));
+        }
+
+        [Fact]
+        public void ShadowGate_OnlyASkeletonThatStandsAtRestCanSink()
+        {
+            // #738: a worm-like chain standing up from the root in bind pose (model space, +Y down) can sink; the plain
+            // chair's joints all sit at the root, so its idle tells nothing about its mesh and it keeps its shadow.
+            var chain = new Skeleton(new[]
+            {
+                new SkeletonJoint(-1, Quaternion.Identity, Vector3.Zero),
+                new SkeletonJoint(0, Quaternion.Identity, new Vector3(0f, -0.9f, 0f)),
+                new SkeletonJoint(1, Quaternion.Identity, new Vector3(0f, -0.9f, 0f)),
+            });
+            var flat = new Skeleton(new[]
+            {
+                new SkeletonJoint(-1, Quaternion.Identity, Vector3.Zero),
+                new SkeletonJoint(0, Quaternion.Identity, Vector3.Zero),
+                new SkeletonJoint(0, Quaternion.Identity, new Vector3(0f, 0.2f, 0f)),
+            });
+
+            Assert.True(EntityRenderer.StandsAtRest(chain));
+            Assert.False(EntityRenderer.StandsAtRest(flat));
         }
 
         [Theory]
