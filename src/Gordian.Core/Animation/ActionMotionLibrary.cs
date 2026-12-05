@@ -78,9 +78,6 @@ namespace Gordian.Core.Animation
         /// <summary><see cref="GetSoundsOnModel"/> per model, by target count.</summary>
         private readonly System.Runtime.CompilerServices.ConditionalWeakTable<EntityModel, System.Collections.Concurrent.ConcurrentDictionary<int, IReadOnlyList<RoutineSoundCue>>> _soundsOnModel = new();
 
-        /// <summary><see cref="GetEffectsOnModel"/> per model, by target count.</summary>
-        private readonly System.Runtime.CompilerServices.ConditionalWeakTable<EntityModel, System.Collections.Concurrent.ConcurrentDictionary<int, IReadOnlyList<RoutineEffectCue>>> _effectsOnModel = new();
-
         /// <summary>
         /// The sounds of the presentation's audio generators (#328): the generators <see cref="MainRoutine"/> and the
         /// routines it starts (0x03, one pass of 0x73, four deep) spawn or swap in whose linked data is a sound pointer, each
@@ -117,19 +114,6 @@ namespace Gordian.Core.Animation
             }
         }
 
-        /// <summary>
-        /// The shared effect routines and spell effects <see cref="MainRoutine"/> starts on an actor for an action on
-        /// <paramref name="targets"/> targets (<see cref="EventMotionBank.GetEffectsOnModel"/>), those of its per-target
-        /// block once per target (<see cref="TargetPasses"/>, #773); cached per model and target count. Empty without routines.
-        /// </summary>
-        public IReadOnlyList<RoutineEffectCue> GetEffectsOnModel(EntityModel model, int targets = 1)
-        {
-            ArgumentNullException.ThrowIfNull(model);
-            if (Motion is not { } bank) return Array.Empty<RoutineEffectCue>();
-            var byCount = _effectsOnModel.GetValue(model, _ => new());
-            return byCount.GetOrAdd(Math.Max(1, targets), count =>
-                TargetPasses.Of(bank.GetEffectsOnModel(model, MainRoutine, count > 1), count));
-        }
     }
 
     /// <summary>

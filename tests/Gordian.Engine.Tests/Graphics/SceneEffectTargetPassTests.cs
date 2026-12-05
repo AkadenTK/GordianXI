@@ -79,28 +79,52 @@ namespace Gordian.Engine.Tests.Graphics
         }
 
         /// <summary>
-        /// A stop after the block (op 0x5F on <c>tgt0</c>) is handed to the further targets' passes too, as what the block
-        /// started runs on their players; a single target, or a stop inside the block, hands over nothing.
+        /// What <see cref="SceneEffectPlayer.PassesCommand"/> gets from a <c>main</c> whose block starts <c>tgt0</c> and holds
+        /// <paramref name="inBlock"/>, followed after the block by <paramref name="afterBlock"/>.
         /// </summary>
-        [Theory]
-        [InlineData(3, 1)]
-        [InlineData(1, 0)]
-        public void StopAfterTheBlock_GoesToTheOtherPasses(int targets, int handed)
+        private static List<(SceneCommandKind Kind, string Reference)> PassesCommands(int targets, byte[] afterBlock, byte[]? inBlock = null)
         {
-            var scene = EventSceneResource.Parse(PresentationDatBuilder.Dat(
-                PresentationDatBuilder.Routine("main", 200,
-                    MotionRoutineBuilder.Command(0x31, 2, 2, 0),
-                    MotionRoutineBuilder.Link(0x03, "tgt0", 8),
-                    MotionRoutineBuilder.Command(0x32, 2, 20, 0),
-                    MotionRoutineBuilder.Command(0x5F, 4, 0, 0, "tgt0")),
+            var main = new List<byte[]> { MotionRoutineBuilder.Command(0x31, 2, 2, 0), MotionRoutineBuilder.Link(0x03, "tgt0", 8) };
+            if (inBlock != null) main.Add(inBlock);
+            main.Add(MotionRoutineBuilder.Command(0x32, 2, 20, 0));
+            main.Add(afterBlock);
+            var scene = EventSceneResource.Parse(PresentationDatBuilder.Dat(PresentationDatBuilder.Routine("main", 200, main.ToArray()),
                 PresentationDatBuilder.Routine("tgt0", 100, MotionRoutineBuilder.Command(0x5F, 4, 0, 0, "none"))));
-            var stops = new List<string>();
-            var player = new SceneEffectPlayer(scene, None()) { TargetCount = targets, PassesCommand = c => stops.Add(c.Reference) };
+            var handed = new List<(SceneCommandKind, string)>();
+            var player = new SceneEffectPlayer(scene, None()) { TargetCount = targets, PassesCommand = c => handed.Add((c.Kind, c.Reference)) };
             Assert.True(player.Start(0, "main"));
-
             for (int i = 0; i < 40; i++) player.Advance(1f);
+            return handed;
+        }
 
-            Assert.Equal(Enumerable.Repeat("tgt0", handed), stops);
+        /// <summary>
+        /// A stop after the block (op 0x5F on <c>tgt0</c>) is handed to the further targets' passes too, as what the block
+        /// started runs on their players; a single target hands over nothing, and a stop inside a one-target routine neither.
+        /// </summary>
+        [Fact]
+        public void StopAfterTheBlock_GoesToTheOtherPasses()
+        {
+            byte[] stop = MotionRoutineBuilder.Command(0x5F, 4, 0, 0, "tgt0");
+
+            Assert.Equal(new[] { (SceneCommandKind.StopRoutine, "tgt0") }, PassesCommands(3, stop));
+            Assert.Empty(PassesCommands(1, stop));
+        }
+
+        /// <summary>A stop inside the block is the block's own command: it is queued as a pass, not handed over as a stop.</summary>
+        [Fact]
+        public void StopInsideTheBlock_IsNotHandedOverAsAStop()
+        {
+            Assert.Empty(PassesCommands(3, MotionRoutineBuilder.Command(0x01, 2, 0, 0), inBlock: MotionRoutineBuilder.Command(0x5F, 4, 0, 0, "tgt0")));
+        }
+
+        /// <summary>A 0x3F after the block hands over only its kill: its new generator belongs to the routine and plays once.</summary>
+        [Fact]
+        public void ReplaceAfterTheBlock_HandsOverOnlyTheKill()
+        {
+            var replace = MotionRoutineBuilder.Command(0x3F, 6, 0, 0, "gold");
+            System.Text.Encoding.ASCII.GetBytes("gnew").CopyTo(replace, 16);
+
+            Assert.Equal(new[] { (SceneCommandKind.KillGenerator, "gold") }, PassesCommands(3, replace));
         }
 
         [Fact]
@@ -217,12 +241,14 @@ namespace Gordian.Engine.Tests.Graphics
         /// </summary>
         private static ActionAsset Curaga()
         {
+            return Curaga(Array.Empty<byte[]>());
+        }
+
+        /// <summary>The synthetic Curaga with <paramref name="afterBlock"/> after its block.</summary>
+        private static ActionAsset Curaga(params byte[][] afterBlock)
+        {
             byte[] dat = PresentationDatBuilder.Dat(
-                PresentationDatBuilder.Routine("main", 200,
-                    MotionRoutineBuilder.Link(0x3C, "shwh", 4),
-                    MotionRoutineBuilder.Command(0x31, 2, 1, 0),
-                    MotionRoutineBuilder.Link(0x03, "tgt0", 9),
-                    MotionRoutineBuilder.Command(0x32, 2, 0, 0)),
+                PresentationDatBuilder.SpellMainWithTargetBlock(afterBlock),
                 PresentationDatBuilder.Routine("tgt0", 40,
                     MotionRoutineBuilder.Link(0x03, "eis9", 5),
                     MotionRoutineBuilder.Link(0x03, "mdam", 0)));
@@ -290,8 +316,63 @@ namespace Gordian.Engine.Tests.Graphics
             Assert.Equal(1, player.TargetCount);
         }
 
+        /// <summary>
+        /// A stop after the block, at routine frame 44, reaches the followers too: their <c>tgt0</c> (40 frames from 15 and
+        /// 25) would still run.
+        /// </summary>
         [Fact]
-        public void Tracker_SendsEachPassesSharedRoutineToItsTarget()
+        public void EffectPlayer_HandsAStopAfterTheBlockToItsFollowers()
+        {
+            var spell = Curaga(MotionRoutineBuilder.Link(0x03, "none", 30), MotionRoutineBuilder.Command(0x5F, 4, 0, 0, "tgt0"));
+            var player = ActionEffectPlayer.ForAction(spell, None(), new ActionEffectEvent(ActionEffectEventKind.Presentation, 1, 10, Request: ThreeTargets(spell)), _ => null);
+            Assert.True(player.Start());
+
+            var followers = new List<ActionEffectPlayer>();
+            for (int frame = 0; frame < 35; frame++)
+            {
+                player.Update(1f, Frame, Frame, Frame);
+                foreach (var follower in followers) follower.Update(1f, Frame, Frame, Frame);
+                player.TakeTargetPasses(followers);
+            }
+
+            Assert.Equal(2, followers.Count);
+            Assert.All(followers, f => Assert.Equal(0, f.Player.RunningCount));
+        }
+
+        /// <summary>
+        /// A pass whose follower has finished before the pass's next command gets a new follower (the block here starts the
+        /// 2-frame <c>tgt1</c> twice, 8 frames apart).
+        /// </summary>
+        [Fact]
+        public void EffectPlayer_MakesANewFollowerWhenThePassesFollowerHasFinished()
+        {
+            byte[] dat = PresentationDatBuilder.Dat(
+                PresentationDatBuilder.Routine("main", 200,
+                    MotionRoutineBuilder.Command(0x31, 2, 1, 0),
+                    MotionRoutineBuilder.Link(0x03, "tgt1", 8),
+                    MotionRoutineBuilder.Link(0x03, "tgt1", 1),
+                    MotionRoutineBuilder.Command(0x32, 2, 0, 0)),
+                PresentationDatBuilder.Routine("tgt1", 2, MotionRoutineBuilder.Command(0x01, 2, 2, 0)));
+            var spell = new ActionMotionLibrary(id => id == 2807 ? dat : null).Resolve(ActionCategory.MagicFinish, 7, CharacterRace.Unknown)!;
+            var request = new ActionRequest { Asset = spell, Hits = [new ActionHit(10, default), new ActionHit(11, default)] };
+            var player = ActionEffectPlayer.ForAction(spell, None(), new ActionEffectEvent(ActionEffectEventKind.Presentation, 1, 10, Request: request), _ => null);
+            Assert.True(player.Start());
+
+            var followers = new List<ActionEffectPlayer>();
+            for (int frame = 0; frame < 30; frame++)
+            {
+                player.Update(1f, Frame, Frame, Frame);
+                foreach (var follower in followers) follower.Update(1f, Frame, Frame, Frame);
+                player.TakeTargetPasses(followers);
+            }
+
+            Assert.Equal(2, followers.Count);
+            Assert.All(followers, f => Assert.Equal((11u, 1), (f.TargetId, f.TargetPass)));
+            Assert.NotSame(followers[0], followers[1]);
+        }
+
+        [Fact]
+        public void Tracker_SendsTheSharedRoutinesOnceToTheFirstTarget()
         {
             var spell = Curaga();
             var caster = PresentationDatBuilder.Caster();
@@ -303,13 +384,8 @@ namespace Gordian.Engine.Tests.Graphics
             tracker.EndFrame();
             Assert.Empty(events);
 
-            // eis9 at 71 (the release's 61 + 5 + 5) x 0.72 = 51, then a 7-tick step (#773). Two targets: the tracker follows
-            // cues while the body plays (the synthetic release ends at 61), so a third pass at 65 would come after it.
-            var two = ThreeTargets(spell);
-            entity.Animation.EnqueueAction(new ActionRequest
-            {
-                Motion = two.Motion, Category = two.Category, Asset = spell, Hits = [two.Hits[0], two.Hits[1]], ReceivedTimestamp = two.ReceivedTimestamp
-            });
+            // eis9 at 71 (the release's 61 + 5 + 5) x 0.72 = 51 (#773), once: the tracker's cues have no passes.
+            entity.Animation.EnqueueAction(ThreeTargets(spell));
             for (int frame = 0; frame < 90; frame++)
             {
                 entity.Animation.Advance(Tick, AnimationCategory.Combat, 0, caster);
@@ -318,8 +394,7 @@ namespace Gordian.Engine.Tests.Graphics
             }
 
             Assert.Equal(10u, Assert.Single(events, e => e.Kind == ActionEffectEventKind.Presentation).TargetId);
-            Assert.Equal(new[] { 10u, 11u },
-                events.Where(e => e.Kind == ActionEffectEventKind.SharedRoutine && e.Routine == "eis9").Select(e => e.TargetId));
+            Assert.Equal(10u, Assert.Single(events, e => e.Kind == ActionEffectEventKind.SharedRoutine && e.Routine == "eis9").TargetId);
         }
     }
 }

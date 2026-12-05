@@ -448,9 +448,6 @@ namespace Gordian.Engine.Graphics
             public IReadOnlyList<RoutineEffectCue> Cues = Array.Empty<RoutineEffectCue>();
             public int Next;
             public uint TargetId;
-
-            /// <summary>The action playing, whose targets the per-target cues go to (#773); null for none.</summary>
-            public ActionRequest? Request;
             public int ReactionSerial;
             public readonly List<string> Started = new();
         }
@@ -504,7 +501,6 @@ namespace Gordian.Engine.Graphics
                 var request = animation.ActiveRequest;
                 uint target = request?.PrimaryTargetId ?? 0;
                 tracked.TargetId = target != 0 ? target : id;
-                tracked.Request = request;
                 tracked.Cues = CuesOf(model, routine, request);
                 tracked.Next = 0;
                 if (request?.Asset?.Effects != null) into.Add(new ActionEffectEvent(ActionEffectEventKind.Presentation, id, tracked.TargetId, Request: request));
@@ -512,7 +508,6 @@ namespace Gordian.Engine.Graphics
             else if (routine == null)
             {
                 tracked.Cues = Array.Empty<RoutineEffectCue>();
-                tracked.Request = null;
                 tracked.Next = 0;
             }
 
@@ -522,8 +517,7 @@ namespace Gordian.Engine.Graphics
                 float ticks = animation.ActionTicks;
                 while (tracked.Next < tracked.Cues.Count && tracked.Cues[tracked.Next].Tick <= ticks)
                 {
-                    var cue = tracked.Cues[tracked.Next++];
-                    Emit(id, TargetOf(cue, tracked, id), cue, into, tracked);
+                    Emit(id, tracked.TargetId, tracked.Cues[tracked.Next++], into, tracked);
                 }
             }
         }
@@ -570,17 +564,6 @@ namespace Gordian.Engine.Graphics
             }
         }
 
-        /// <summary>
-        /// The target a cue of the playing action goes to: a per-target pass's own (<see cref="RoutineEffectCue.TargetIndex"/>,
-        /// #773, <see cref="ActionRequest.TargetIdOf"/>), else the action's first; the actor when it has none.
-        /// </summary>
-        private static uint TargetOf(RoutineEffectCue cue, Tracked tracked, uint actor)
-        {
-            if (cue.TargetIndex <= 0 || tracked.Request == null) return tracked.TargetId;
-            uint target = tracked.Request.TargetIdOf(cue.TargetIndex);
-            return target != 0 ? target : actor;
-        }
-
         private static void Emit(uint actor, uint target, RoutineEffectCue cue, List<ActionEffectEvent> into, Tracked? tracked)
         {
             if (cue.IsSpellEffect)
@@ -598,16 +581,16 @@ namespace Gordian.Engine.Graphics
         }
 
         /// <summary>
-        /// The effects the playing routine starts: a presentation's <c>main</c> through its DAT and the actor, those of its
-        /// per-target block once per target of the request (<see cref="ActionAsset.GetEffectsOnModel"/>, #773; a cue's
-        /// <see cref="RoutineEffectCue.TargetIndex"/> names its target, <see cref="ActionRequest.TargetIdOf"/>), else the
-        /// model's own routine of that name; none for an event gesture from a motion bank.
+        /// The effects the playing routine starts: a presentation's <c>main</c> through its DAT and the actor
+        /// (<see cref="EventMotionBank.GetEffectsOnModel"/>, on the faster clock of an action on several targets, #773), else
+        /// the model's own routine of that name; none for an event gesture from a motion bank. No retail presentation reaches
+        /// one of these from its per-target block, so they play once; the block's passes come from the effect players.
         /// </summary>
         public static IReadOnlyList<RoutineEffectCue> CuesOf(EntityModel model, MotionRoutine routine, ActionRequest? request)
         {
-            if (request?.Asset is { Motion: { } bank } asset && ReferenceEquals(bank.BuildOnModel(model, ActionAsset.MainRoutine, request.HasSeveralTargets), routine))
+            if (request?.Asset?.Motion is { } bank && ReferenceEquals(bank.BuildOnModel(model, ActionAsset.MainRoutine, request.HasSeveralTargets), routine))
             {
-                return asset.GetEffectsOnModel(model, request.TargetCount);
+                return bank.GetEffectsOnModel(model, ActionAsset.MainRoutine, request.HasSeveralTargets);
             }
             return model.MotionRoutines.TryGetValue(routine.Name, out var own) && ReferenceEquals(own, routine)
                 ? model.GetRoutineEffects(routine.Name)

@@ -114,9 +114,9 @@ namespace Gordian.Engine.Graphics
 
         /// <summary>
         /// Called when a routine not bound to one target kills or stops something outside its per-target block (ops 0x1E,
-        /// 0x3F, 0x2D, 0x5F) while the action has several targets: what the block started on the further targets' players
-        /// goes too, so the owner runs the command on each pass handed over so far (#773). One presentation of 3,507 does
-        /// this (scan of 2026-12-05).
+        /// 0x2D, 0x5F, and the kill half of 0x3F, handed over as a 0x1E) while the action has several targets: what the
+        /// block started on the further targets' players goes too, so the owner runs the command on each pass handed over so
+        /// far (#773). One presentation of 3,507 does this (scan of 2026-12-05).
         /// </summary>
         public Action<SceneCommand>? PassesCommand { get; set; }
 
@@ -319,7 +319,8 @@ namespace Gordian.Engine.Graphics
             else if (!inBlock && run is { OneTarget: false } && TargetCount > 1 && command.Kind is SceneCommandKind.KillGenerator
                      or SceneCommandKind.ReplaceGenerator or SceneCommandKind.StopGenerator or SceneCommandKind.StopRoutine)
             {
-                PassesCommand?.Invoke(command);
+                // A 0x3F's new generator belongs to this routine and plays once; only its kill reaches the passes.
+                PassesCommand?.Invoke(command.Kind == SceneCommandKind.ReplaceGenerator ? command with { Kind = SceneCommandKind.KillGenerator, Reference2 = string.Empty } : command);
             }
             // What a block starts plays for one target; what a one-target routine (or a pass run from outside) starts, too.
             bool oneTarget = inBlock || run == null || run.OneTarget;

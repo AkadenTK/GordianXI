@@ -45,12 +45,8 @@ namespace Gordian.Core.Tests.Animation
         }
 
         /// <summary>The synthetic Curaga's <c>main</c> payload (see <see cref="Curaga"/>).</summary>
-        private static byte[] MainPayload() => MotionRoutineBuilder.Routine(200,
-            MotionRoutineBuilder.Link(0x3C, "shwh", 4),
-            MotionRoutineBuilder.Command(0x31, 2, 1, 0),
-            MotionRoutineBuilder.Link(0x03, "tgt0", 9),
-            MotionRoutineBuilder.Command(0x32, 2, 0, 0),
-            PresentationDatBuilder.TargetSound("0404", 0));
+        private static byte[] MainPayload() =>
+            MotionRoutineBuilder.Routine(200, PresentationDatBuilder.TargetBlockMainCommands(PresentationDatBuilder.TargetSound("0404", 0)));
 
         private static int[] TicksOf(IReadOnlyList<RoutineSoundCue> cues, int sound) =>
             cues.Where(c => c.Choices.Contains(sound)).Select(c => c.Tick).ToArray();
@@ -137,25 +133,29 @@ namespace Gordian.Core.Tests.Animation
             Assert.Equal(new[] { 66 }, TicksOf(one, 3032)); // one pass of the audio generator too
         }
 
+        /// <summary>
+        /// The shared routines a presentation starts come once, on the several-target clock: no retail presentation starts one
+        /// from its block, whose effects are the effect players' passes.
+        /// </summary>
         [Fact]
-        public void Effects_OfTheBlockStartOncePerTarget()
+        public void Effects_ComeOnceOnTheFasterClock()
         {
-            var spell = Curaga();
+            var bank = Curaga().Motion!;
             var caster = PresentationDatBuilder.Caster();
 
-            var cues = spell.GetEffectsOnModel(caster, targets: 3);
+            var cues = bank.GetEffectsOnModel(caster, ActionAsset.MainRoutine, severalTargets: true);
 
-            Assert.Equal(new[] { (51, 0), (58, 1), (65, 2) }, cues.Where(c => c.Routine == "eis9").Select(c => (c.Tick, c.TargetIndex)));
-            Assert.Single(cues, c => c.Routine == "stwh"); // the release's, outside the block
+            Assert.Equal(51, Assert.Single(cues, c => c.Routine == "eis9").Tick); // (61 + 5 + 5) x 0.72
+            Assert.Single(cues, c => c.Routine == "stwh");
         }
 
         [Fact]
         public void TargetPasses_LeaveListsWithoutSteps()
         {
-            var cues = new[] { new RoutineEffectCue(3, "eis9") };
+            IReadOnlyList<RoutineSoundCue> cues = new[] { new RoutineSoundCue(3, new[] { 1 }, 0x0B) };
 
             Assert.Same(cues, TargetPasses.Of(cues, 4));
-            var stepped = new[] { new RoutineEffectCue(3, "eis9", TargetStepTicks: 5) };
+            IReadOnlyList<RoutineSoundCue> stepped = new[] { new RoutineSoundCue(3, new[] { 1 }, 0x0B, TargetStepTicks: 5) };
             Assert.Same(stepped, TargetPasses.Of(stepped, 1));
         }
 

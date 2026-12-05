@@ -255,14 +255,8 @@ namespace Gordian.Core.Resources.Models
     /// <c>ner1</c> / <c>ner2</c>, the release flash <c>eis4</c>, the stop <c>stwh</c>); with <see cref="IsModelRoutine"/>, the
     /// actor's own effect routine of that name (<see cref="RawMotionRoutine.StartsGenerators"/>: the casket's glow
     /// <c>ef00</c>, #710 round 5); or, when <see cref="SpellAnimation"/> is 0 or more, a spell presentation's effects.
-    /// <para>
-    /// <see cref="TargetStepTicks"/>: for an effect started from the routine's per-target block (ops 0x31 / 0x32), the ticks
-    /// between one target's pass and the next's, else 0; <see cref="TargetIndex"/>: the pass it is, the index of the
-    /// target in the action's results (<see cref="TargetPasses"/>, #773).
-    /// </para>
     /// </summary>
-    public readonly record struct RoutineEffectCue(int Tick, string Routine, int SpellAnimation = -1, bool IsModelRoutine = false,
-        int TargetStepTicks = 0, int TargetIndex = 0)
+    public readonly record struct RoutineEffectCue(int Tick, string Routine, int SpellAnimation = -1, bool IsModelRoutine = false)
     {
         public bool IsSpellEffect => SpellAnimation >= 0;
     }

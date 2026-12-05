@@ -313,11 +313,7 @@ namespace Gordian.App.Tests.Audio
         public void Snapshot_PlaysTheBlocksSoundOncePerTarget()
         {
             byte[] dat = PresentationDatBuilder.Dat(
-                PresentationDatBuilder.Routine("main", 200,
-                    MotionRoutineBuilder.Link(0x3C, "shwh", 4),
-                    MotionRoutineBuilder.Command(0x31, 2, 1, 0),
-                    MotionRoutineBuilder.Link(0x03, "tgt0", 9),
-                    MotionRoutineBuilder.Command(0x32, 2, 0, 0)),
+                PresentationDatBuilder.SpellMainWithTargetBlock(),
                 PresentationDatBuilder.Routine("tgt0", 40, PresentationDatBuilder.TargetSound("0303", 0), MotionRoutineBuilder.Link(0x03, "mdam", 0)),
                 PresentationDatBuilder.SoundPointer("0303", 3037));
             var spell = new ActionMotionLibrary(id => id == 2807 ? dat : null).Resolve(ActionCategory.MagicFinish, 7, Gordian.Core.Resources.Tables.CharacterRace.Unknown)!;

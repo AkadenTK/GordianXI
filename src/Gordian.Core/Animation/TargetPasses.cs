@@ -1,16 +1,18 @@
-// src/Gordian.Core/Resources/Models/TargetPasses.cs
+// src/Gordian.Core/Animation/TargetPasses.cs
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Gordian.Core.Resources.Models;
 
-namespace Gordian.Core.Resources.Models
+namespace Gordian.Core.Animation
 {
     /// <summary>
     /// An action presentation's per-target passes (#773): what its <c>main</c> starts from inside its per-target block
-    /// (ops 0x31 / 0x32, <see cref="Graphics.MotionRoutineDecoder.TargetSteps"/>) plays once for each target of the action,
-    /// in the S2C 0x028's target order, each pass the block's length after the one before. The flattened cues carry that
-    /// length (<see cref="RoutineSoundCue.TargetStepTicks"/>, <see cref="RoutineEffectCue.TargetStepTicks"/>) for the first
-    /// target only; these add the other targets' passes.
+    /// (ops 0x31 / 0x32, <see cref="Resources.Graphics.MotionRoutineDecoder.TargetSteps"/>) plays once for each target of the
+    /// action, in the S2C 0x028's target order, each pass the block's length after the one before. The flattened sounds
+    /// carry that length (<see cref="RoutineSoundCue.TargetStepTicks"/>) for the first target only; these add the other
+    /// targets' passes. The effects' passes are the effect players' (<c>SceneEffectPlayer</c>), and the results' the request's
+    /// (<see cref="MotionRoutine.HitTargetStepTicks"/>).
     /// <para>
     /// An action on several targets also plays its presentation faster (<see cref="SeveralTargetsTimeScale"/>): the
     /// flattened cues and results of one are on its scaled clock already (<see cref="Scaled(IReadOnlyList{RoutineSoundCue})"/>).
@@ -43,9 +45,9 @@ namespace Gordian.Core.Resources.Models
         public static IReadOnlyList<RoutineSoundCue> Scaled(IReadOnlyList<RoutineSoundCue> cues) =>
             Scale(cues, c => c with { Tick = ScaleTicks(c.Tick), TargetStepTicks = ScaleTicks(c.TargetStepTicks) });
 
-        /// <summary>As <see cref="Scaled(IReadOnlyList{RoutineSoundCue})"/>, for the effects a routine starts.</summary>
+        /// <summary>As <see cref="Scaled(IReadOnlyList{RoutineSoundCue})"/>, for the effects a routine starts (their ticks).</summary>
         public static IReadOnlyList<RoutineEffectCue> Scaled(IReadOnlyList<RoutineEffectCue> cues) =>
-            Scale(cues, c => c with { Tick = ScaleTicks(c.Tick), TargetStepTicks = ScaleTicks(c.TargetStepTicks) });
+            Scale(cues, c => c with { Tick = ScaleTicks(c.Tick) });
 
         /// <summary>
         /// <paramref name="cues"/> with a copy of each cue that has a per-target step for every further target, pass k at its
@@ -53,13 +55,6 @@ namespace Gordian.Core.Resources.Models
         /// </summary>
         public static IReadOnlyList<RoutineSoundCue> Of(IReadOnlyList<RoutineSoundCue> cues, int targets) =>
             Expand(cues, targets, c => c.TargetStepTicks, c => c.Tick, (c, k) => c with { Tick = c.Tick + k * c.TargetStepTicks });
-
-        /// <summary>
-        /// As <see cref="Of(IReadOnlyList{RoutineSoundCue}, int)"/>, for the effects a routine starts; each copy names its pass
-        /// (<see cref="RoutineEffectCue.TargetIndex"/>), whose target the effect plays toward.
-        /// </summary>
-        public static IReadOnlyList<RoutineEffectCue> Of(IReadOnlyList<RoutineEffectCue> cues, int targets) =>
-            Expand(cues, targets, c => c.TargetStepTicks, c => c.Tick, (c, k) => c with { Tick = c.Tick + k * c.TargetStepTicks, TargetIndex = k });
 
         private static IReadOnlyList<T> Scale<T>(IReadOnlyList<T> cues, Func<T, T> scale)
         {

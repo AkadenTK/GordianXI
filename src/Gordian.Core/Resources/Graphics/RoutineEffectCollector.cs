@@ -40,11 +40,7 @@ namespace Gordian.Core.Resources.Graphics
         private static bool IsNotAnEffect(string name) => name is "dada" or "mdam" or "ldad" or "proc"
             || SharedWeaponRoutines.ByName.ContainsKey(name);
 
-        /// <summary>
-        /// The effects routine <paramref name="name"/> starts, sorted by tick; empty when it starts none. An effect reached
-        /// from a per-target block carries the block's step (<see cref="RoutineEffectCue.TargetStepTicks"/>,
-        /// <see cref="MotionRoutineDecoder.TargetSteps"/>, #773).
-        /// </summary>
+        /// <summary>The effects routine <paramref name="name"/> starts, sorted by tick; empty when it starts none.</summary>
         /// <param name="routines">The actor's routines by name.</param>
         /// <param name="name">The routine.</param>
         /// <param name="offHand">
@@ -62,37 +58,34 @@ namespace Gordian.Core.Resources.Graphics
             if (string.IsNullOrEmpty(name) || !routines.TryGetValue(name, out RawMotionRoutine? root)) return Array.Empty<RoutineEffectCue>();
 
             var cues = new List<RoutineEffectCue>();
-            Walk(root, 0, 0, 0);
+            Walk(root, 0, 0);
             if (cues.Count == 0) return Array.Empty<RoutineEffectCue>();
             cues.Sort((a, b) => a.Tick.CompareTo(b.Tick));
             return cues;
 
-            // targetStep: the per-target step of the block the link reaching this routine was in (an outer block's wins), or 0.
-            // A routine's own op 0x19 spell effects are not tagged per command, so they take only the step that reached it.
-            void Walk(RawMotionRoutine routine, int baseTick, int depth, int targetStep)
+            void Walk(RawMotionRoutine routine, int baseTick, int depth)
             {
                 int shift = 0;
-                if (routine.StartsGenerators) cues.Add(new RoutineEffectCue(baseTick, routine.Name, IsModelRoutine: true, TargetStepTicks: targetStep));
-                foreach (var effect in routine.SpellEffects) cues.Add(new RoutineEffectCue(baseTick + effect.StartTick, string.Empty, effect.Animation, TargetStepTicks: targetStep));
+                if (routine.StartsGenerators) cues.Add(new RoutineEffectCue(baseTick, routine.Name, IsModelRoutine: true));
+                foreach (var effect in routine.SpellEffects) cues.Add(new RoutineEffectCue(baseTick + effect.StartTick, string.Empty, effect.Animation));
                 foreach (var command in routine.SoundCommands)
                 {
-                    int step = targetStep != 0 ? targetStep : command.TargetStepTicks;
                     if (command.ChoiceGroup < 0 && RoutineSoundCollector.IsRangedOp(command.Op))
                     {
                         string ranged = MotionRoutineDecoder.RangedRoutineName(command.Op == MotionRoutineDecoder.OpRangedFinish, command.RangedKind, rangeType);
-                        if (depth < MaxLinkDepth && routines.TryGetValue(ranged, out var rangedChild)) Walk(rangedChild, baseTick + command.StartTick + shift, depth + 1, step);
+                        if (depth < MaxLinkDepth && routines.TryGetValue(ranged, out var rangedChild)) Walk(rangedChild, baseTick + command.StartTick + shift, depth + 1);
                         continue;
                     }
                     if (command.ChoiceGroup >= 0 || command.Op is not (0x03 or 0x3B or 0x57 or 0x3C) || command.Name == routine.Name) continue;
                     int at = baseTick + command.StartTick + shift;
                     if (RoutineSoundCollector.ResolveLink(routines, command.Name, offHand) is { } child)
                     {
-                        if (depth < MaxLinkDepth) Walk(child, at, depth + 1, step);
+                        if (depth < MaxLinkDepth) Walk(child, at, depth + 1);
                         if (command.Op is 0x3B or 0x3C) shift += MotionRoutineDecoder.WaitTicks(child, routines);
                     }
                     else if (!IsNotAnEffect(command.Name))
                     {
-                        cues.Add(new RoutineEffectCue(at, command.Name, TargetStepTicks: step));
+                        cues.Add(new RoutineEffectCue(at, command.Name));
                     }
                 }
             }
