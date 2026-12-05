@@ -232,13 +232,15 @@ namespace Gordian.Engine.Tests.Graphics
                 foreach (var follower in taken) followers.Add((follower, frame));
             }
 
-            Assert.Equal(new[] { (11u, 1, 15), (12u, 2, 25) }, followers.Select(f => (f.Player.TargetId, f.Player.TargetPass, f.Frame)));
+            // Routine frames 15 and 25 on the several-target clock (#773: 0.72 of each frame).
+            Assert.Equal(new[] { (11u, 1, 11), (12u, 2, 18) }, followers.Select(f => (f.Player.TargetId, f.Player.TargetPass, f.Frame)));
             Assert.All(followers, f =>
             {
                 Assert.Equal(1u, f.Player.ActorId);
                 Assert.Same(spell, f.Player.Asset);
                 Assert.Equal(1, f.Player.TargetCount);
                 Assert.Null(f.Player.Player.ActorRoutineFrames);
+                Assert.Equal(player.ClockSpeed, f.Player.ClockSpeed);
             });
             Assert.Equal(10u, player.TargetId);
             Assert.Equal(0, player.TargetPass);
@@ -276,8 +278,14 @@ namespace Gordian.Engine.Tests.Graphics
             tracker.EndFrame();
             Assert.Empty(events);
 
-            entity.Animation.EnqueueAction(ThreeTargets(spell));
-            for (int frame = 0; frame < 60; frame++)
+            // eis9 at 71 (the release's 61 + 5 + 5) x 0.72 = 51, then a 7-tick step (#773). Two targets: the tracker follows
+            // cues while the body plays (the synthetic release ends at 61), so a third pass at 65 would come after it.
+            var two = ThreeTargets(spell);
+            entity.Animation.EnqueueAction(new ActionRequest
+            {
+                Motion = two.Motion, Category = two.Category, Asset = spell, Hits = [two.Hits[0], two.Hits[1]], ReceivedTimestamp = two.ReceivedTimestamp
+            });
+            for (int frame = 0; frame < 90; frame++)
             {
                 entity.Animation.Advance(Tick, AnimationCategory.Combat, 0, caster);
                 tracker.Step(entity, events);
@@ -285,7 +293,7 @@ namespace Gordian.Engine.Tests.Graphics
             }
 
             Assert.Equal(10u, Assert.Single(events, e => e.Kind == ActionEffectEventKind.Presentation).TargetId);
-            Assert.Equal(new[] { 10u, 11u, 12u },
+            Assert.Equal(new[] { 10u, 11u },
                 events.Where(e => e.Kind == ActionEffectEventKind.SharedRoutine && e.Routine == "eis9").Select(e => e.TargetId));
         }
     }

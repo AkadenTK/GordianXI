@@ -11,9 +11,50 @@ namespace Gordian.Core.Resources.Models
     /// in the S2C 0x028's target order, each pass the block's length after the one before. The flattened cues carry that
     /// length (<see cref="RoutineSoundCue.TargetStepTicks"/>, <see cref="RoutineEffectCue.TargetStepTicks"/>) for the first
     /// target only; these add the other targets' passes.
+    /// <para>
+    /// An action on several targets also plays its presentation faster (<see cref="SeveralTargetsTimeScale"/>): the
+    /// flattened cues and results of one are on its scaled clock already (<see cref="Scaled(IReadOnlyList{RoutineSoundCue})"/>).
+    /// </para>
     /// </summary>
     public static class TargetPasses
     {
+        /// <summary>
+        /// How long an action presentation's ticks last, as a fraction of their authored length, when the action shows
+        /// results on several targets: its <c>main</c> runs that much faster, the wait on the actor's release included,
+        /// while the actor's own body motion keeps its speed. Measured against retail (LSB, West Sarutabaruta, 2026-12-04 / 05,
+        /// #773, the camera rig with the zone music off, each sound found by cross-correlating its decoded <c>.spw</c> with
+        /// the recordings): a white mage's Protectra I-V and Shellra I-V on two and three party members spaced their
+        /// per-target sounds 0.705-0.74 of the block length apart (a 120-tick block 86-91 ticks) and their main sounds 0.70-0.73
+        /// of the authored gap; a dummy's Sandspin and Sheep Song on two and three players 0.70-0.75; the same casts on one
+        /// target 1.00-1.02. Retail's first sound of a three-target Protectra IV came 0.84-0.95 s after the finish packet,
+        /// where the scaled release wait puts it at 0.86 (no wait: 0.13, solo: 1.16). The same at 30 and 60 frames a second;
+        /// the caster's release motion was as long as solo. PROVISIONAL: one value for every kind of presentation, from spells
+        /// and monster moves; weapon skills and job abilities were not measured (their sounds were not heard on the rig).
+        /// </summary>
+        public const float SeveralTargetsTimeScale = 0.72f;
+
+        /// <summary><paramref name="ticks"/> on a several-target presentation's clock (<see cref="SeveralTargetsTimeScale"/>), rounded.</summary>
+        public static int ScaleTicks(int ticks) => (int)MathF.Round(ticks * SeveralTargetsTimeScale);
+
+        /// <summary>
+        /// <paramref name="cues"/> on a several-target presentation's clock: each tick and per-target step scaled
+        /// (<see cref="ScaleTicks"/>); the same list when it is empty.
+        /// </summary>
+        public static IReadOnlyList<RoutineSoundCue> Scaled(IReadOnlyList<RoutineSoundCue> cues)
+        {
+            ArgumentNullException.ThrowIfNull(cues);
+            return cues.Count == 0 ? cues
+                : cues.Select(c => c with { Tick = ScaleTicks(c.Tick), TargetStepTicks = ScaleTicks(c.TargetStepTicks) }).ToArray();
+        }
+
+        /// <summary>As <see cref="Scaled(IReadOnlyList{RoutineSoundCue})"/>, for the effects a routine starts.</summary>
+        public static IReadOnlyList<RoutineEffectCue> Scaled(IReadOnlyList<RoutineEffectCue> cues)
+        {
+            ArgumentNullException.ThrowIfNull(cues);
+            return cues.Count == 0 ? cues
+                : cues.Select(c => c with { Tick = ScaleTicks(c.Tick), TargetStepTicks = ScaleTicks(c.TargetStepTicks) }).ToArray();
+        }
+
         /// <summary>
         /// <paramref name="cues"/> with a copy of each cue that has a per-target step for every further target: pass k
         /// (<see cref="RoutineSoundCue.TargetIndex"/>) at its tick plus k steps; by tick, stable. <paramref name="cues"/>

@@ -274,7 +274,7 @@ namespace Gordian.App.Graphics
             PlaceActionEffect(slot);
             _actionEffects.Add(slot);
             // What decides whether its waiting links (a spell's on the caster's release, #772) hold its later stages back.
-            string waits = $"{(effect.Request?.HasSeveralTargets == true ? $"{player.TargetCount} targets" : "one target")}, actor waits {(player.Player.ActorRoutineFrames != null ? "on" : "off")}";
+            string waits = $"{(effect.Request?.HasSeveralTargets == true ? $"{player.TargetCount} targets, clock x{player.ClockSpeed:F2}" : "one target")}, actor waits {(player.Player.ActorRoutineFrames != null ? "on" : "off")}";
             GordianLog.Debug(LogCategories.Graphics, $"Effects of {asset} on {effect.ActorId:X8} (target {player.TargetId:X8}, {(_entityRenderer?.ActorAnchors.ContainsKey(player.TargetId) == true ? "drawn" : "not drawn")}, {waits}).");
         }
 

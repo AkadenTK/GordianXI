@@ -277,11 +277,11 @@ namespace Gordian.App.Tests.Audio
 
         /// <summary>
         /// #772: an actor playing a spell on several targets is matched to that view of the presentation, so its sounds are
-        /// found and the target sound after the release plays at once (tick 4); on one target it waits the release out (65).
+        /// found; the target sound after the release waits it out (65), on several targets on the faster clock (#773: 47).
         /// </summary>
         [Theory]
         [InlineData(1, 65)]
-        [InlineData(2, 4)]
+        [InlineData(2, 47)]
         public void Snapshot_FindsThePresentationsSounds_ForTheRequestsTargetCount(int targets, int tick)
         {
             byte[] dat = PresentationDatBuilder.Dat(PresentationDatBuilder.SpellMain(), PresentationDatBuilder.SoundPointer("0303", 3037));

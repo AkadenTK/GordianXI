@@ -16,7 +16,8 @@ namespace Gordian.Core.Tests.Animation
 {
     /// <summary>
     /// A presentation's per-target block (ops 0x31 / 0x32) plays once for each target of the action, each pass the block's
-    /// length after the one before (#773): its sounds, its effects and its result. Synthetic spell DATs, no game data.
+    /// length after the one before (#773): its sounds, its effects and its result, on the faster clock of an action on several
+    /// targets (<see cref="TargetPasses.SeveralTargetsTimeScale"/>: 0.72 of each tick). Synthetic spell DATs, no game data.
     /// </summary>
     public class TargetPassTests
     {
@@ -82,8 +83,8 @@ namespace Gordian.Core.Tests.Animation
 
             var main = bank.BuildOnModel(caster, ActionAsset.MainRoutine, severalTargets: true)!;
 
-            Assert.Equal(25, main.HitTicks[0]);
-            Assert.Equal(10, main.HitTargetStepTicks);
+            Assert.Equal(62, main.HitTicks[0]); // (61 + 5 + 20) x 0.72
+            Assert.Equal(7, main.HitTargetStepTicks); // 10 x 0.72
         }
 
         [Fact]
@@ -94,10 +95,10 @@ namespace Gordian.Core.Tests.Animation
 
             var three = spell.GetSoundsOnModel(caster, targets: 3);
 
-            Assert.Equal(new[] { 5, 15, 25 }, TicksOf(three, 3037)); // tgt0's sound command
-            Assert.Equal(new[] { 5, 15, 25 }, TicksOf(three, 3032)); // tgt0's audio generator
+            Assert.Equal(new[] { 48, 55, 62 }, TicksOf(three, 3037)); // tgt0's sound command: (61 + 5) x 0.72, a 7-tick step
+            Assert.Equal(new[] { 48, 55, 62 }, TicksOf(three, 3032)); // tgt0's audio generator
             Assert.Equal(new[] { 0, 1, 2 }, three.Where(c => c.Choices.Contains(3037)).Select(c => c.TargetIndex));
-            Assert.Equal(new[] { 14 }, TicksOf(three, 3038)); // after the block: its own clock, once
+            Assert.Equal(new[] { 54 }, TicksOf(three, 3038)); // after the block: its own clock, once
             Assert.Same(three, spell.GetSoundsOnModel(caster, targets: 3));
         }
 
@@ -121,7 +122,7 @@ namespace Gordian.Core.Tests.Animation
 
             var cues = spell.GetEffectsOnModel(caster, targets: 3);
 
-            Assert.Equal(new[] { (10, 0), (20, 1), (30, 2) }, cues.Where(c => c.Routine == "eis9").Select(c => (c.Tick, c.TargetIndex)));
+            Assert.Equal(new[] { (51, 0), (58, 1), (65, 2) }, cues.Where(c => c.Routine == "eis9").Select(c => (c.Tick, c.TargetIndex)));
             Assert.Single(cues, c => c.Routine == "stwh"); // the release's, outside the block
         }
 
@@ -155,8 +156,8 @@ namespace Gordian.Core.Tests.Animation
             state.EnqueueAction(request);
             state.Advance(1f / 60f, AnimationCategory.Combat, 0, caster);
 
-            Assert.Equal(25, request.HitTick);
-            Assert.Equal(10, request.HitTargetStepTicks);
+            Assert.Equal(62, request.HitTick);
+            Assert.Equal(7, request.HitTargetStepTicks);
         }
 
         private sealed class RecordingSink : IActionHitSink

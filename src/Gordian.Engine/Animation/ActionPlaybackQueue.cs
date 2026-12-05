@@ -303,6 +303,11 @@ namespace Gordian.Engine.Animation
             ArgumentNullException.ThrowIfNull(request);
             long now = Stopwatch.GetTimestamp();
             _world.TryGetByServerId(request.ActorId, out var actor);
+            if (request.HitTargetStepTicks > 0 && request.HasSeveralTargets)
+            {
+                GordianLog.Debug(LogCategories.Anim, $"Results {first + 1}-{first + count} of {request.Hits.Count} from {request.ActorId:X8} " +
+                    $"({request.Category}, one target every {request.HitTargetStepTicks} ticks).");
+            }
 
             for (int i = Math.Max(0, first); i < Math.Min(request.Hits.Count, first + count); i++)
             {

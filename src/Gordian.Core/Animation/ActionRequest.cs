@@ -101,8 +101,9 @@ namespace Gordian.Core.Animation
         public uint PrimaryTargetId => Hits.Count > 0 ? Hits[0].TargetId : TargetId;
 
         /// <summary>
-        /// Whether the action shows results on more than one target: its presentation then starts its target stages without
-        /// waiting on the actor's release (<see cref="EventMotionBank.BuildOnModel"/>'s <c>severalTargets</c>, #772).
+        /// Whether the action shows results on more than one target: its presentation then runs on a faster clock, the wait on
+        /// the actor's release included (<see cref="Resources.Models.TargetPasses.SeveralTargetsTimeScale"/>,
+        /// <see cref="EventMotionBank.BuildOnModel"/>'s <c>severalTargets</c>, #773).
         /// </summary>
         public bool HasSeveralTargets => Hits.Count > 1;
 

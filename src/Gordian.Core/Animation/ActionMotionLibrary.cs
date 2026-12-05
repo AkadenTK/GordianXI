@@ -96,9 +96,9 @@ namespace Gordian.Core.Animation
         /// (<see cref="ActionRequest.TargetCount"/>): the sound commands of <see cref="MainRoutine"/> through the DAT's and
         /// the actor's routines (<see cref="EventMotionBank.GetSoundsOnModel"/>) and the <see cref="GeneratorSounds"/>, those
         /// after a blocking link to the actor's routine held back until it ends (a spell's 0x3C to the caster's release,
-        /// <see cref="EventMotionBank.ActorWaitOnModel"/>, #772) unless the action has several targets
-        /// (<see cref="ActionRequest.HasSeveralTargets"/>), and those of its per-target block once per target
-        /// (<see cref="TargetPasses"/>, #773); by tick, cached per model and target count.
+        /// <see cref="EventMotionBank.ActorWaitOnModel"/>, #772), on the faster clock of an action on several targets
+        /// (<see cref="ActionRequest.HasSeveralTargets"/>, <see cref="TargetPasses.SeveralTargetsTimeScale"/>), and those of its
+        /// per-target block once per target (<see cref="TargetPasses"/>, #773); by tick, cached per model and target count.
         /// </summary>
         public IReadOnlyList<RoutineSoundCue> GetSoundsOnModel(EntityModel model, int targets = 1)
         {
@@ -109,9 +109,9 @@ namespace Gordian.Core.Animation
             IReadOnlyList<RoutineSoundCue> Collect(bool severalTargets)
             {
                 var commands = Motion?.GetSoundsOnModel(model, MainRoutine, severalTargets) ?? Array.Empty<RoutineSoundCue>();
-                var wait = Motion?.ActorWaitOnModel(model, severalTargets);
-                var generators = wait == null || Effects == null ? GeneratorSounds
-                    : Resources.Graphics.RoutineSoundCollector.CollectScene(Effects, MainRoutine, commands: false, actorWait: wait);
+                var generators = Motion == null || Effects == null ? GeneratorSounds
+                    : Resources.Graphics.RoutineSoundCollector.CollectScene(Effects, MainRoutine, commands: false, actorWait: Motion.ActorWaitOnModel(model));
+                if (severalTargets) generators = TargetPasses.Scaled(generators);
                 return generators.Count == 0 ? commands
                     : [.. System.Linq.Enumerable.OrderBy(System.Linq.Enumerable.Concat(commands, generators), c => c.Tick)];
             }

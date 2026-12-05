@@ -40,8 +40,9 @@ namespace Gordian.Engine.Graphics
         /// release before its target stages, #772: <see cref="SceneEffectPlayer.ActorRoutineFrames"/>); null waits for none.
         /// </param>
         /// <param name="severalTargets">
-        /// Whether the action shows results on several targets (<see cref="ActionRequest.HasSeveralTargets"/>): its links do not
-        /// wait then, as its body and sounds do not (<see cref="EventMotionBank.BuildOnModel"/>).
+        /// Whether the action shows results on several targets (<see cref="ActionRequest.HasSeveralTargets"/>): its routines
+        /// then run on the faster clock (<see cref="ClockSpeed"/>, <see cref="TargetPasses.SeveralTargetsTimeScale"/>, #773),
+        /// as its sounds and results do (<see cref="EventMotionBank.BuildOnModel"/>).
         /// </param>
         public ActionEffectPlayer(ActionAsset asset, ActorEffectSet effects, uint actorId, uint targetId, int seed = 0, EntityModel? actor = null,
             bool severalTargets = false)
@@ -49,8 +50,15 @@ namespace Gordian.Engine.Graphics
                    ?? throw new ArgumentException("The presentation has no effect routines.", nameof(asset)), effects, actorId, targetId, seed)
         {
             Asset = asset;
-            if (actor != null) Player.ActorRoutineFrames = asset.Motion?.ActorWaitOnModel(actor, severalTargets);
+            if (actor != null && asset.Motion is { } bank) Player.ActorRoutineFrames = bank.ActorWaitOnModel(actor);
+            if (severalTargets) ClockSpeed = 1f / TargetPasses.SeveralTargetsTimeScale;
         }
+
+        /// <summary>
+        /// How many routine frames pass per 60 Hz frame: 1, or more for the presentation of an action on several targets, whose
+        /// routines run faster (<see cref="TargetPasses.SeveralTargetsTimeScale"/>, #773). Its particles keep their own pace.
+        /// </summary>
+        public float ClockSpeed { get; private init; } = 1f;
 
         /// <summary>
         /// A player for any effect file's routines on one actor: a presentation DAT, or the shared effects DAT <c>ROM/0/0</c>
@@ -81,8 +89,8 @@ namespace Gordian.Engine.Graphics
 
         /// <summary>
         /// The player for an action's presentation (<paramref name="effect"/>: the tracker's or a scheduler's): it waits on the
-        /// actor's routines through the actor's model (<paramref name="findActor"/>), unless the action has several targets
-        /// (<see cref="ActionRequest.HasSeveralTargets"/>, #772) or the actor has no model.
+        /// actor's routines through the actor's model (<paramref name="findActor"/>; none without one, #772), on the faster
+        /// clock of an action on several targets (<see cref="ClockSpeed"/>, #773), and plays its per-target block once per target.
         /// </summary>
         public static ActionEffectPlayer ForAction(ActionAsset asset, ActorEffectSet effects, in ActionEffectEvent effect,
             Func<uint, WorldEntity?> findActor, int seed = 0)
@@ -128,6 +136,7 @@ namespace Gordian.Engine.Graphics
                 {
                     Asset = Asset,
                     TargetPass = pass,
+                    ClockSpeed = ClockSpeed,
                 };
                 _followers[pass] = follower;
                 _newFollowers.Add(follower);
@@ -341,14 +350,15 @@ namespace Gordian.Engine.Graphics
         }
 
         /// <summary>
-        /// Runs the commands due in the next <paramref name="frames"/> 60 Hz frames and advances the generators, each in its
-        /// own actor's model space (<paramref name="actorFrame"/> / <paramref name="targetFrame"/> carry the camera there) or
-        /// the camera's (<paramref name="cameraFrame"/>, for camera-following generators).
+        /// Runs the commands due in the next <paramref name="frames"/> 60 Hz frames (on the routines' clock, <see cref="ClockSpeed"/>)
+        /// and advances the generators, each in its own actor's model space (<paramref name="actorFrame"/> /
+        /// <paramref name="targetFrame"/> carry the camera there) or the camera's (<paramref name="cameraFrame"/>, for
+        /// camera-following generators).
         /// </summary>
         public void Update(float frames, in ZoneParticleFrame actorFrame, in ZoneParticleFrame targetFrame, in ZoneParticleFrame cameraFrame)
         {
             Age += frames;
-            Player.Advance(frames);
+            Player.Advance(frames * ClockSpeed);
             foreach (var (_, emitter) in Player.Instance.Emitters)
             {
                 var template = emitter.Template;

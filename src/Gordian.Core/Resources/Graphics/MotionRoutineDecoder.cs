@@ -98,12 +98,14 @@ namespace Gordian.Core.Resources.Graphics
         /// gets that length, every other command (the two markers included) 0. Nearly every block holds one routine start
         /// (0x03): 575 of the 578 blocks of the spell presentations 2800-3899, 1,073 of 1,082 of the job abilities' and
         /// monster moves' (scan of 2026-12-04), single-target spells included; Curaga II starts <c>tgt0</c> inside an 8-tick
-        /// block, Protectra IV inside a 100-tick one.
+        /// block, Protectra IV (file 2930) inside a 120-tick one.
         /// <para>
         /// Read against retail (LSB, West Sarutabaruta, 2026-12-04, #773, the camera rig): a white mage cast on herself and
         /// two party members. Curaga III (file 2809, a 10-tick block) lit its targets 1.97, 2.17 and about 2.30 s after the
-        /// finish packet, Protectra IV (2928, 100 ticks) 2.00, 3.65 and about 5.3 s after it, each in the packet's target
-        /// order, and its per-target sound rose about 1.6 s apart. The commands after the 0x32 are read as keeping their own
+        /// finish packet, and Protectra IV's per-target sound (file 2930, a 120-tick block) came 1.82, 3.25 and 4.70 s after
+        /// it, each in the packet's target order: the third target twice the step after the first, so the delay follows the
+        /// target's place, not one fixed wait. The step is on the several-target clock (Protectra IV's 120 ticks last 86,
+        /// <c>TargetPasses.SeveralTargetsTimeScale</c>). The commands after the 0x32 are read as keeping their own
         /// clock rather than waiting for the last target's pass (PROVISIONAL: of every presentation only spell 218's
         /// <c>proc</c> follows a block long enough to tell). <b>Beyond xi-tools</b>, whose op tables leave 0x31 and 0x32 out.
         /// </para>
