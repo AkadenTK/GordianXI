@@ -12,9 +12,8 @@ namespace Gordian.Engine.Graphics
     /// at most <see cref="Limit"/>; 1 for an axis (position or size) that names none. The geomancy models' generators all
     /// scale their size by the source actor at amount 1 and their position by none, and their skeleton's box is 8 wide, so a
     /// luopan drawn at 0.75 (LandSandBoat's size class 1) draws its bubble 3 times the DAT size where its own draw scale gave
-    /// 0.75: retail's
-    /// burst swirl and lasting dome (the 1.7-radius <c>sen8</c> caps, about 5 yalms) match it (<c>ffxi rig</c> on local
-    /// LandSandBoat, West Sarutabaruta, 2026-12-05, #813). A Hume's box (1.4 x 1.9) leaves its draw scale as it is.
+    /// 0.75: retail's burst swirl and lasting dome (the 1.7-radius <c>sen8</c> caps, about 5 yalms) match it (<c>ffxi rig</c>
+    /// on local LandSandBoat, West Sarutabaruta, 2026-12-05, #813). A Hume's box (1.4 x 1.9) leaves its draw scale as it is.
     /// Formula referenced from xim (https://github.com/Heyrio/FFXI-BROWSER-GAME, src/jsMain/kotlin/xim/resource/Particle.kt).
     /// **Beyond xi-model-viewer**, which reads the flags and amounts but does not apply them.
     /// </summary>
@@ -25,8 +24,8 @@ namespace Gordian.Engine.Graphics
 
         /// <summary>
         /// The scale <paramref name="actor"/> gives a generator at <paramref name="amount"/>, the actor drawn at
-        /// <paramref name="actorScale"/> on <paramref name="skeleton"/>. A skeleton without boxes counts as a 1.7 x 1.9
-        /// body (*inference*; xim leaves such an actor at 1).
+        /// <paramref name="actorScale"/> on <paramref name="skeleton"/>. PROVISIONAL: a skeleton without boxes counts as a
+        /// 1.7 x 1.9 body (*inference*; xim leaves such an actor at 1).
         /// </summary>
         public static float Of(ParticleActorScale actor, float amount, float actorScale, Skeleton? skeleton)
         {
