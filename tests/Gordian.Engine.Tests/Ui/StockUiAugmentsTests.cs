@@ -275,7 +275,7 @@ namespace Gordian.Engine.Tests.Ui
         {
             var ext = new byte[24];
             ext[0] = 2; ext[1] = StockUiAugments.SubCraftingShield | 3; ext[4] = 0;
-            Assert.True(Describe(ext).IsEmpty);
+            Assert.Same(StockUiAugmentText.None, Describe(ext));
         }
 
         [Fact]
@@ -294,7 +294,7 @@ namespace Gordian.Engine.Tests.Ui
         {
             Assert.True(StockUiAugments.Describe(BronzeKnife, ItemExtDataBuilder.OneAugment(), null, _ => null).Lines.Count == 0);
             var potion = new ItemRecord { ItemId = 4112, Name = "Potion", LogName = "potion" };
-            Assert.True(Describe(ItemExtDataBuilder.OneAugment(), potion).IsEmpty);
+            Assert.Same(StockUiAugmentText.None, Describe(ItemExtDataBuilder.OneAugment(), potion));
         }
 
         [Fact]

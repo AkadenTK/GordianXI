@@ -74,19 +74,13 @@ namespace Gordian.Core.Resources.Tables
         /// <summary>The bundle at <paramref name="index"/>, or null for an index the table leaves empty or does not have.</summary>
         public AugmentBundle? Bundle(uint index) => index < (uint)_bundles.Length ? _bundles[index] : null;
 
-        /// <summary>Reads the table through <paramref name="load"/> (a relative DAT path to its bytes); null when it is missing, unreadable or has no table.</summary>
+        /// <summary>Reads the table through <paramref name="load"/> (a relative DAT path to its bytes); null when it is missing or has no table.</summary>
         public static AugmentBundleTable? Load(Func<string, byte[]?> load)
         {
             ArgumentNullException.ThrowIfNull(load);
-            try
-            {
-                return load(RelativePath) is { } bytes ? Parse(bytes) : null;
-            }
-            catch (IOException ex)
-            {
-                GordianLog.Warn(LogCategories.Res, $"Bundled augment table {RelativePath} unreadable: {ex.Message}");
-                return null;
-            }
+            var table = load(RelativePath) is { } bytes ? Parse(bytes) : null;
+            if (table == null) GordianLog.Warn(LogCategories.Res, $"Bundled augment table {RelativePath} not found or without its mnc2 section; bundled augments print nothing.");
+            return table;
         }
 
         /// <summary>Reads the table from <c>ROM/118/114</c>'s bytes; null when the <c>mnc2</c> section is missing or too short.</summary>

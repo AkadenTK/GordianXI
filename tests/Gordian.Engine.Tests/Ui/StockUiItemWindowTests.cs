@@ -17,6 +17,7 @@ using Xunit;
 namespace Gordian.Engine.Tests.Ui
 {
     /// <summary>The stock Items window (#351) and Equipment window (#352): the shared item list, Use / Drop, sorting, storages, equipping.</summary>
+    [Collection(AugmentSourcesCollection.Name)]
     public class StockUiItemWindowTests
     {
         private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
@@ -227,6 +228,34 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(StockUiItemMarks.Augmented | StockUiItemMarks.Exclusive, grid.DescribedItemMarks);
             grid.SelectedButtonId = StockUiCheck.ButtonOf(EquipSlotId.Body);
             Assert.Equal(StockUiItemMarks.None, grid.DescribedItemMarks);
+        }
+
+        /// <summary>
+        /// #800: our own item's description pages follow its extra data: the augment page appears, and changes when the same
+        /// item in the same slot gets other augments (the pages are cached per item and extra data).
+        /// </summary>
+        [Fact]
+        public void DescriptionPages_FollowTheItemsAugments_InTheSameSlot()
+        {
+            var previous = StockUiAugments.Strings;
+            StockUiAugments.Strings = row => row switch { 9 => "HP%+d ", 18 => "Accuracy%+d ", _ => null };
+            try
+            {
+                var h = new Harness();
+                h.Inventory.SetItemAttributes(ContainerId.Inventory, 4, BronzeCap, 1, 0, ItemLockFlag.Normal, ItemExtDataBuilder.OneAugment());
+                var list = h.OpenFromMainMenu(4);
+                h.SelectItem(list, BronzeCap);
+                Assert.Equal("HP+4", list.DescriptionPages[^1].Lines[^1]);
+
+                var accuracy = ItemExtDataBuilder.OneAugment();
+                accuracy[2] = 23; // augment 23 (Accuracy) at 3: "Accuracy+4"
+                h.Inventory.SetItemAttributes(ContainerId.Inventory, 4, BronzeCap, 1, 0, ItemLockFlag.Normal, accuracy);
+                Assert.Equal("Accuracy+4", list.DescriptionPages[^1].Lines[^1]);
+            }
+            finally
+            {
+                StockUiAugments.Strings = previous;
+            }
         }
 
         [Fact]

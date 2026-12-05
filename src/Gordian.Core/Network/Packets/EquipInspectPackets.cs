@@ -22,13 +22,7 @@ namespace Gordian.Core.Network.Packets
     /// <see cref="ExtData"/> is the item's 24 bytes of extra data (mode 3 only, else all 0): the item info window marks
     /// "Aug" from its first byte (#657) and lists the augments it holds (#800).
     /// </summary>
-    public readonly record struct EquipInspectItem(ushort ItemId, EquipSlotId Slot, ItemExtData ExtData = default)
-    {
-        /// <summary>
-        /// The first byte of the extra data: 2 or 3 for augmented equipment (LandSandBoat <c>Exdata::AugmentKindFlags</c>).
-        /// </summary>
-        public byte AugmentKind => ExtData[0];
-    }
+    public readonly record struct EquipInspectItem(ushort ItemId, EquipSlotId Slot, ItemExtData ExtData = default);
 
     /// <summary>
     /// S2C 0x0C9 (GP_SERV_COMMAND_EQUIP_INSPECT): the reply to checking another player (C2S 0x0DD kind 0). LandSandBoat

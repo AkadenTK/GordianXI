@@ -11,12 +11,25 @@ namespace Gordian.Engine.Ui
     /// </summary>
     public enum StockUiAugmentTarget : byte
     {
+        /// <summary>The wearer: no heading.</summary>
         Self,
+
+        /// <summary>Any pet: 128 "Pet:".</summary>
         Pet,
+
+        /// <summary>A summoner's avatar: 135 "Avatar:".</summary>
         Avatar,
+
+        /// <summary>A dragoon's wyvern: 2044 "Wyvern:".</summary>
         Wyvern,
+
+        /// <summary>A puppetmaster's automaton: 2045 "Automaton:".</summary>
         Automaton,
+
+        /// <summary>A geomancer's luopan: 2043 "Luopan:".</summary>
         Luopan,
+
+        /// <summary>An alter ego (Trust): 2042 "Alter Ego:".</summary>
         AlterEgo,
     }
 

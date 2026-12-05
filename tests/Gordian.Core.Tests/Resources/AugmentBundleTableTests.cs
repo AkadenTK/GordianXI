@@ -38,10 +38,9 @@ namespace Gordian.Core.Tests.Resources
         }
 
         [Fact]
-        public void Load_MissingUnreadableOrWithoutTheSection_IsNull()
+        public void Load_MissingOrWithoutTheSection_IsNull()
         {
             Assert.Null(AugmentBundleTable.Load(_ => null));
-            Assert.Null(AugmentBundleTable.Load(_ => throw new IOException("locked")));
             Assert.Null(AugmentBundleTable.Parse(new byte[64]));
         }
 

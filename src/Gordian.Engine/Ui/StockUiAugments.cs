@@ -22,8 +22,6 @@ namespace Gordian.Engine.Ui
     {
         /// <summary>Nothing to add.</summary>
         public static readonly StockUiAugmentText None = new(Array.Empty<StockUiDescriptionLine>(), string.Empty);
-
-        public bool IsEmpty => Lines.Count == 0 && Footer.Length == 0;
     }
 
     /// <summary>
@@ -321,6 +319,10 @@ namespace Gordian.Engine.Ui
             return value == 0 ? text.Row(LockedEffect) : Parametric(text, effect.Text, effect.Parameter, value);
         }
 
+        /// <summary>
+        /// The text of bundled string <paramref name="code"/> with <paramref name="parameter"/> at <paramref name="value"/>:
+        /// a row of the table as it stands, or one of the parametric codes (<see cref="BundleEffect"/>).
+        /// </summary>
         private static string Parametric(Text text, ushort code, ushort parameter, int value)
         {
             if (code == AllAttributesCode) return text.Row(AllAttributes) + text.Format(SignedValue, value);
@@ -538,15 +540,15 @@ namespace Gordian.Engine.Ui
         /// fit) gives: with the font's measure the four breaks put a measured icon between 28.8 and 29.4 px, 13 more than
         /// the 16 it is drawn. PROVISIONAL: a pixel off in the font's measure moves that window.
         /// </summary>
-        internal const float IconWrapExtra = 13f;
+        internal const float IconWrapExtraPx = 13f;
 
-        /// <summary>A line's width as retail measures it for wrapping: the font's measure, each element icon <see cref="IconWrapExtra"/> wider.</summary>
+        /// <summary>A line's width as retail measures it for wrapping: the font's measure, each element icon <see cref="IconWrapExtraPx"/> wider.</summary>
         private static float WrapWidth(Func<string, float> measure, string line)
         {
             float width = measure(line);
             foreach (char c in line)
             {
-                if (ElementGlyphs.ElementOf(c) >= 0) width += IconWrapExtra;
+                if (ElementGlyphs.ElementOf(c) >= 0) width += IconWrapExtraPx;
             }
             return width;
         }

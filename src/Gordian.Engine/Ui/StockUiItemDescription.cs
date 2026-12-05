@@ -249,6 +249,7 @@ namespace Gordian.Engine.Ui
             string footer = Footer(record);
             // The augment footer goes on the first page; beside the item's own footer it takes a line, and the page a line less
             // of the description (retail's Nyame helm: seven lines, "<Type:B/Rank:10[15]/NextRP:11200>", "<Item Level:119>").
+            // The same rule as StockUiItemDescriptionPage.AugmentFooterOwnLine, which sizes the window.
             bool augmentLine = augments.Footer.Length > 0 && footer.Length > 0;
 
             var pages = new List<StockUiItemDescriptionPage>();

@@ -49,8 +49,8 @@ namespace Gordian.App.Graphics
         internal static readonly UiColor CountTint = new(0x71, 0x71, 0x43, 0x80);
 
         /// <summary>
-        /// The augment lines' colour (#800): retail's text cores read (255, 255, 214-232) where plain lines read white (the
-        /// retail client on LandSandBoat, 2026-12-04), at the 0x80 half scale. PROVISIONAL until compared side by side.
+        /// The augment lines' colour (#800), at the 0x80 half scale: retail's text cores read (255, 255, 214-223) where plain
+        /// lines read white, ours (255, 251, 218) on the same knife side by side (local LSB, 2026-12-05).
         /// </summary>
         internal static readonly UiColor AugmentTint = new(0x80, 0x80, 0x6D, 0x80);
 
@@ -135,7 +135,7 @@ namespace Gordian.App.Graphics
             if (page.AugmentFooter.Length > 0)
             {
                 var augmentTint = page.AugmentFooterHighlighted ? FooterHighlightTint : (UiColor?)null;
-                if (footer.Length > 0)
+                if (page.AugmentFooterOwnLine)
                 {
                     StockUiTextBoxes.DrawLine(renderer, font, logFont, page.AugmentFooter, right - StockUiTextBoxes.MeasureLine(font, logFont, page.AugmentFooter) * s, footerY, s, augmentTint);
                     footerY += StockUiLogFont.CellHeight * s;
