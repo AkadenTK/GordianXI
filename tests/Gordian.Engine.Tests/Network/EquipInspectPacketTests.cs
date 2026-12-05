@@ -21,7 +21,6 @@ namespace Gordian.Engine.Tests.Network
     /// The player check (#64): S2C 0x0C9 laid out as LandSandBoat sends it (0x0CA, then mode 3 equipment, then the mode 1
     /// general block), the check state, and the check window the controller opens from it.
     /// </summary>
-    [Collection(Gordian.Engine.Tests.Ui.AugmentSourcesCollection.Name)]
     public class EquipInspectPacketTests
     {
         private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
@@ -112,33 +111,6 @@ namespace Gordian.Engine.Tests.Network
             Assert.Equal(StockUiItemMarks.Augmented, menu.DescribedItemMarks);
             menu.SelectedButtonId = StockUiCheck.ButtonOf(EquipSlotId.Head);
             Assert.Equal(StockUiItemMarks.None, menu.DescribedItemMarks);
-        }
-
-        /// <summary>
-        /// #800: the check window describes the checked player's piece with its augment page, from the extra data the check
-        /// packet kept (!additem 16465 1 1 3: "HP+4").
-        /// </summary>
-        [Fact]
-        public void CheckWindow_DescribesTheCheckedPlayersAugments()
-        {
-            var previous = StockUiAugments.Strings;
-            StockUiAugments.Strings = row => row == 9 ? "HP%+d " : null;
-            try
-            {
-                var state = new EquipInspectState();
-                state.AddItems(CheckedId, new[] { new EquipInspectItem(16385, EquipSlotId.Main, ItemExtData.From(ItemExtDataBuilder.OneAugment())) });
-                var info = state.Complete(CheckedId, CheckedIndex, 10, 99, 3, 49, 10, 0, 0, 0, string.Empty, 0, null);
-                var menu = Controller().OpenCheck(new StockUiCheckData("Cybin", info))!;
-                menu.SelectedButtonId = StockUiCheck.ButtonOf(EquipSlotId.Main);
-                var pages = menu.DescriptionPages;
-                Assert.Equal(2, pages.Count);
-                Assert.Equal("HP+4", pages[1].Lines[^1]);
-                Assert.True(pages[1].IsAugmentLine(pages[1].Lines.Count - 1));
-            }
-            finally
-            {
-                StockUiAugments.Strings = previous;
-            }
         }
 
         /// <summary>#657: an entry cut off before its extra data reads as no augment kind, not past the payload.</summary>
@@ -509,6 +481,38 @@ namespace Gordian.Engine.Tests.Network
             }
             Assert.True(ui.TryGetMenu(StockUiCheck.TitleMenu, out _));
             Assert.True(ui.TryGetMenu(StockUiCheck.HelpMenu, out _));
+        }
+
+        /// <summary>The tests that set the process-wide augment sources: run on their own (<see cref="Gordian.Engine.Tests.Ui.AugmentSourcesCollection"/>).</summary>
+        [Collection(Gordian.Engine.Tests.Ui.AugmentSourcesCollection.Name)]
+        public class AugmentPages
+        {
+            /// <summary>
+            /// #800: the check window describes the checked player's piece with its augment page, from the extra data the check
+            /// packet kept (!additem 16465 1 1 3: "HP+4").
+            /// </summary>
+            [Fact]
+            public void CheckWindow_DescribesTheCheckedPlayersAugments()
+            {
+                var previous = StockUiAugments.Strings;
+                StockUiAugments.Strings = row => row == 9 ? "HP%+d " : null;
+                try
+                {
+                    var state = new EquipInspectState();
+                    state.AddItems(CheckedId, new[] { new EquipInspectItem(16385, EquipSlotId.Main, ItemExtData.From(ItemExtDataBuilder.OneAugment())) });
+                    var info = state.Complete(CheckedId, CheckedIndex, 10, 99, 3, 49, 10, 0, 0, 0, string.Empty, 0, null);
+                    var menu = Controller().OpenCheck(new StockUiCheckData("Cybin", info))!;
+                    menu.SelectedButtonId = StockUiCheck.ButtonOf(EquipSlotId.Main);
+                    var pages = menu.DescriptionPages;
+                    Assert.Equal(2, pages.Count);
+                    Assert.Equal("HP+4", pages[1].Lines[^1]);
+                    Assert.True(pages[1].IsAugmentLine(pages[1].Lines.Count - 1));
+                }
+                finally
+                {
+                    StockUiAugments.Strings = previous;
+                }
+            }
         }
     }
 }

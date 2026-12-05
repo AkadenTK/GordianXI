@@ -17,11 +17,17 @@ namespace Gordian.Engine.Ui
     public sealed record StockUiItemDescriptionPage(IReadOnlyList<string> Lines, string Footer, bool HasMore, IReadOnlyList<bool>? AugmentLines = null,
         string AugmentFooter = "", bool AugmentFooterHighlighted = false)
     {
+        /// <summary>Whether this is an augment page (the page after the description's that lists the augments).</summary>
+        public bool IsAugmentPage => AugmentLines != null;
+
         /// <summary>Whether line <paramref name="index"/> is drawn in the augment colour.</summary>
         public bool IsAugmentLine(int index) => AugmentLines != null && index >= 0 && index < AugmentLines.Count && AugmentLines[index];
 
         /// <summary>Whether the augment footer takes a line of its own (above the item's own footer).</summary>
-        public bool AugmentFooterOwnLine => AugmentFooter.Length > 0 && Footer.Length > 0;
+        public bool AugmentFooterOwnLine => TakesOwnLine(AugmentFooter, Footer);
+
+        /// <summary>Whether an augment footer beside the item's own footer takes a line of its own: when both are there.</summary>
+        internal static bool TakesOwnLine(string augmentFooter, string footer) => augmentFooter.Length > 0 && footer.Length > 0;
 
         /// <summary>
         /// The lines the window holds: the text lines, the footer's line when there is a footer or a next page, and the
@@ -249,8 +255,7 @@ namespace Gordian.Engine.Ui
             string footer = Footer(record);
             // The augment footer goes on the first page; beside the item's own footer it takes a line, and the page a line less
             // of the description (retail's Nyame helm: seven lines, "<Type:B/Rank:10[15]/NextRP:11200>", "<Item Level:119>").
-            // The same rule as StockUiItemDescriptionPage.AugmentFooterOwnLine, which sizes the window.
-            bool augmentLine = augments.Footer.Length > 0 && footer.Length > 0;
+            bool augmentLine = StockUiItemDescriptionPage.TakesOwnLine(augments.Footer, footer);
 
             var pages = new List<StockUiItemDescriptionPage>();
             int at = 0;

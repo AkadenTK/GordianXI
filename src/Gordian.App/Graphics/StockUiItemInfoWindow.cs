@@ -110,24 +110,13 @@ namespace Gordian.App.Graphics
             StockUiMenuWindow.DrawItemIcon(renderer, itemLookup, itemId, at.X + IconX * s, at.Y + IconY * s, IconSize * s, iconTint);
             if (stackCount is { } count) DrawCount(renderer, font, count, at);
             // The text box: from (48,4) to 8 px before the right edge, the window's height (StockUiTextBoxes clips to it).
-            if (page.AugmentLines == null)
-            {
-                StockUiTextBoxes.DrawLines(renderer, font, logFont, page.Lines, at.X + TextX * s, at.Y + TextY * s,
-                    info.Frame.Width - TextX - RightInset, info.Frame.Height - TextY, s);
-            }
-            else
-            {
-                // An augment page (#800): its augment lines in the augment colour, the name and slot line plain.
-                float pitch = StockUiTextBoxes.LinePitch(font, logFont);
-                for (int i = 0; i < page.Lines.Count; i++)
-                {
-                    StockUiTextBoxes.DrawLine(renderer, font, logFont, page.Lines[i], at.X + TextX * s, at.Y + (TextY + i * pitch) * s, s,
-                        page.IsAugmentLine(i) ? AugmentTint : null);
-                }
-            }
+            // An augment page (#800) draws its augment lines in the augment colour, the name and slot line plain.
+            StockUiTextBoxes.DrawLines(renderer, font, logFont, page.Lines, at.X + TextX * s, at.Y + TextY * s,
+                info.Frame.Width - TextX - RightInset, info.Frame.Height - TextY, s,
+                lineColor: page.IsAugmentPage ? i => page.IsAugmentLine(i) ? AugmentTint : null : null);
             DrawMarks(renderer, library, marks, at);
             // Enchanted equipment's live footer (its countdown) in place of the page's (#624 round 3), but not on an augment page.
-            footer = page.AugmentLines != null ? page.Footer : footer ?? page.Footer;
+            footer = page.IsAugmentPage ? page.Footer : footer ?? page.Footer;
             float right = at.X + (info.Frame.Width - RightInset) * s;
             float footerY = at.Y + (TextY + page.Lines.Count * StockUiLogFont.CellHeight) * s;
             // The augments' footer (#800): on a line of its own above the item's own footer, else in the footer's place.

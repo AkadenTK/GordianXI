@@ -425,7 +425,8 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// An Evolith (item 2783): a u32 of augment (bits 0-9, <see cref="StockUiEvolithTable"/>), shape (10-13), element
-        /// (14-16) and bonus tier (17-20). The page prints the heading and the stat at the tier ("Vs. dragons: Rng. Acc.+5");
+        /// (14-16) and bonus tier (17-20). The page prints the heading and the stat at the tier in the augment colour ("Vs.
+        /// dragons: Rng. Acc.+5", text cores (255, 255, 214));
         /// the footer the element's icon, the shape and the tier plus one ("&lt;[fire][shape]4&gt;"; retail, 2026-12-04).
         /// </summary>
         private static StockUiAugmentText Evolith(Text text, ReadOnlySpan<byte> ext)
@@ -438,7 +439,7 @@ namespace Gordian.Engine.Ui
             string stat = text.Format(entry.Suffix, entry.ValueAt(bonus));
             string line = entry.Prefix != 0 ? text.Row(entry.Prefix) + " " + stat : stat;
             var lines = new List<StockUiDescriptionLine>();
-            AddWrapped(text, lines, line, augment: false);
+            AddWrapped(text, lines, line);
             string footer = "<" + ElementGlyphs.IconChar(element) + EvolithShapes.Glyph(shape) + Number(bonus + 1, bracket: false) + ">";
             return new StockUiAugmentText(lines, footer);
         }
@@ -477,10 +478,10 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>One effect's text, wrapped between words when it is wider than the window ("[1]Sword enhancement spell damage", "+360%").</summary>
-        private static void AddWrapped(Text text, List<StockUiDescriptionLine> lines, string line, bool augment = true)
+        private static void AddWrapped(Text text, List<StockUiDescriptionLine> lines, string line)
         {
             var measure = text.Measure;
-            foreach (string part in StockUiTextLayout.Wrap(line, s => WrapWidth(measure, s), StockUiItemDescription.TextWidth)) lines.Add(new StockUiDescriptionLine(part, augment));
+            foreach (string part in StockUiTextLayout.Wrap(line, s => WrapWidth(measure, s), StockUiItemDescription.TextWidth)) lines.Add(new StockUiDescriptionLine(part, true));
         }
 
         private static string Number(int n, bool bracket = true) => bracket ? Invariant($"[{n}]") : n.ToString(CultureInfo.InvariantCulture);

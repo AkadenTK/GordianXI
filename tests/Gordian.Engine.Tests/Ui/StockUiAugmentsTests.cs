@@ -20,7 +20,7 @@ namespace Gordian.Engine.Tests.Ui
     {
         private static readonly Dictionary<int, string> Rows = new()
         {
-            [1] = "{FIR}%+d ", [6] = "{WTR}%+d ", [9] = "HP%+d ", [10] = "MP%+d ", [11] = "STR%+d ", [12] = "DEX%+d ",
+            [1] = "{FIR}%+d ", [2] = "{ICE}%+d ", [3] = "{WND}%+d ", [4] = "{ERT}%+d ", [5] = "{LTG}%+d ", [6] = "{WTR}%+d ", [7] = "{LIT}%+d ", [8] = "{DKN}%+d ", [9] = "HP%+d ", [10] = "MP%+d ", [11] = "STR%+d ", [12] = "DEX%+d ",
             [16] = "MND%+d ", [17] = "CHR%+d ", [18] = "Accuracy%+d ", [19] = "Attack%+d ", [20] = "Rng. Acc.%+d ",
             [21] = "Rng. Atk.%+d ", [22] = "Evasion%+d ", [24] = "Mag. Acc.%+d ", [26] = "Critical hit rate %+d%% ",
             [27] = "Enemy crit. hit rate %+d ", [29] = "Enmity%+d", [30] = "DMG:%+d ", [41] = "Damage taken %+d%%",
@@ -286,15 +286,27 @@ namespace Gordian.Engine.Tests.Ui
             BinaryPrimitives.WriteUInt32LittleEndian(ext, 120 | 1 << 10 | 0 << 14 | 3 << 17);
             var text = Describe(ext, Evolith);
             Assert.Equal(new[] { "Vs. dragons: Rng. Acc.+5" }, Lines(text));
+            Assert.True(text.Lines[0].Augment);
             Assert.Equal("<" + ElementGlyphs.IconChar(0) + "▼4>", text.Footer);
         }
 
         [Fact]
-        public void NoStringTable_OrNotEquipment_PrintsNothing()
+        public void MissingRows_OrNotEquipment_PrintNothing()
         {
-            Assert.True(StockUiAugments.Describe(BronzeKnife, ItemExtDataBuilder.OneAugment(), null, _ => null).Lines.Count == 0);
+            Assert.Empty(StockUiAugments.Describe(BronzeKnife, ItemExtDataBuilder.OneAugment(), null, _ => null).Lines);
             var potion = new ItemRecord { ItemId = 4112, Name = "Potion", LogName = "potion" };
             Assert.Same(StockUiAugmentText.None, Describe(ItemExtDataBuilder.OneAugment(), potion));
+        }
+
+        [Fact]
+        public void Resistances_WrapWithEachIconMeasuredWider()
+        {
+            // All eight at +2 (796 at 1): measured as drawn, seven would share a line; with each icon counted
+            // IconWrapExtraPx wider the line breaks after the fifth, as retail's does.
+            static float Measure(string s) => s.Length * 10.5f;
+            var lines = StockUiAugments.Describe(BronzeKnife, Standard(3, (796, 1)), Measure, Row).Lines;
+            Assert.Equal(2, lines.Count);
+            Assert.Equal(5, lines[0].Text.Count(c => ElementGlyphs.ElementOf(c) >= 0));
         }
 
         [Fact]

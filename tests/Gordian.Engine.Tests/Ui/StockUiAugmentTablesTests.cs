@@ -98,7 +98,7 @@ namespace Gordian.Engine.Tests.Ui
         public void Evolith_VsDragonsRangedAccuracy()
         {
             // Augment 120: "Vs. dragons: Rng. Acc.+" with tiers 2, 3, 4, 5, 7, ... LSB's example in augments.lua calls
-            // bonus 3 "the 4th tier" and gives 7, which is its own table's 5th value; tier = bonus here, PROVISIONAL.
+            // bonus 3 "the 4th tier" and gives 7, which is its own table's 5th value; tier = bonus, as retail prints it (2026-12-04).
             Assert.True(StockUiEvolithTable.TryGet(120, out var entry));
 
             Assert.Equal((ushort)1035, entry.Prefix);
