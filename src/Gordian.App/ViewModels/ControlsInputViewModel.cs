@@ -70,7 +70,11 @@ namespace Gordian.App.ViewModels
                 _activeProfile = _hub.Profile;
             }
             // A layout chosen in game (Keyboard Size) ends a restore question that names the old layout (#677).
-            if (KeyboardChangePending && SelectedKeyboardMode != _pendingKeyboardMode) ClosePendingKeyboardChange();
+            if (KeyboardChangePending && SelectedKeyboardMode != _pendingKeyboardMode)
+            {
+                ClosePendingKeyboardChange();
+                StatusMessage = $"Keyboard layout set to {DisplayName(SelectedKeyboardMode)}. Keys you changed yourself are kept.";
+            }
             NotifyProfilePropertiesChanged();
             PopulateBindingsTable();
             AutoSave();

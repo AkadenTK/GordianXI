@@ -215,6 +215,7 @@ public class KeyboardPresetUiTests
             session.ActionService.Menus.SetSetting(Gordian.Engine.Ui.StockUiSettingKey.KeyboardSize, 2);
             Assert.False(vm.KeyboardChangePending);
             Assert.Equal("Compact 2", vm.ActivePresetName);
+            Assert.Equal("Keyboard layout set to Compact 2. Keys you changed yourself are kept.", vm.StatusMessage);
         }
         finally { File.Delete(path); }
     }
