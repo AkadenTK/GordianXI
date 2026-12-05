@@ -239,26 +239,13 @@ namespace Gordian.Core.Resources.Graphics
             }
             return new ActorEffectSet(layers, parsed.ActorRoutines, textures)
             {
-                Skeleton = FindSkeleton(datBytes),
+                Skeleton = EntityModelLoader.ReadSkeleton(datBytes, datSource ?? "effect DAT"),
                 SizeScales = EntityModelLoader.ReadSizeScales(datBytes),
                 StateTriggered = stateTriggered,
                 IdleStateLinks = stateDriven ? idleLinks : Array.Empty<string>(),
                 EquippedRoutines = equipRoutine != null ? RoutineChain(equipRoutine, routinesByName) : Array.Empty<EffectRoutineStart>(),
                 RoutineTimelines = routinesByName,
             };
-        }
-
-        /// <summary>The DAT's first skeleton (Section 0x29), or null without one.</summary>
-        private static Skeleton? FindSkeleton(ReadOnlySpan<byte> datBytes)
-        {
-            foreach (var header in DatSectionWalker.ReadHeaders(datBytes))
-            {
-                if (header.TypeCode == DatSectionType.Skeleton && header.DataOffset + header.DataSizeBytes <= datBytes.Length)
-                {
-                    return SkeletonDecoder.DecodeSkeleton(datBytes.Slice(header.DataOffset, header.DataSizeBytes));
-                }
-            }
-            return null;
         }
 
         /// <summary>

@@ -34,10 +34,11 @@ namespace Gordian.Core.World
             modelId - FirstSetStart < SetSize || modelId - SecondSetStart < SetSize;
 
         /// <summary>
-        /// The model whose bubble draws the Indi aura of <paramref name="element"/> (0-15): the luopan of that element in
-        /// the set LandSandBoat spawns luopans from. PROVISIONAL: picked by comparing both sets with retail (#813).
+        /// The model whose bubble draws the Indi aura of <paramref name="element"/> (0-15): the older set's model of that
+        /// element (1916 + element), not the luopan LandSandBoat spawns. Its effects match retail's Indi- aura (the arcs, the
+        /// flash, the sparkle ring); the newer set's luopan-only <c>mh00</c> adds an orb and rings retail does not draw on the
+        /// caster (<c>ffxi rig</c> on local LandSandBoat, West Sarutabaruta, 2026-12-04, #813).
         /// </summary>
         public static uint IndiAuraModelId(byte element) => FirstSetStart + (uint)(element & 0x0F);
-
     }
 }

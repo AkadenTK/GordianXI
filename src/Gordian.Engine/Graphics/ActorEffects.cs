@@ -47,12 +47,24 @@ namespace Gordian.Engine.Graphics
             // A state-driven model appears in its idle state: the routines its ids0 links (the campfire's flames, #425).
             foreach (string link in effects.IdleStateLinks) Play(link);
             // A worn weapon's equip routines (the Afterglow, #8): the repeating ones replay at their own length.
-            foreach (var start in effects.EquippedRoutines)
+            PlayStarts(effects.EquippedRoutines);
+        }
+
+        /// <summary>
+        /// Plays each routine of <paramref name="starts"/> at its start frame; a repeating one replays at its own length until
+        /// <see cref="Stop"/>. Returns whether any of them is a routine of the model.
+        /// </summary>
+        private bool PlayStarts(IReadOnlyList<EffectRoutineStart> starts)
+        {
+            bool played = false;
+            foreach (var start in starts)
             {
                 if (!Effects.Routines.TryGetValue(start.RoutineId, out var routine)) continue;
                 PlayAt(routine, start.StartFrame);
                 if (start.Repeats && routine.TotalFrames > 0) _loops.Add(new RoutineLoop(routine, start.StartFrame));
+                played = true;
             }
+            return played;
         }
 
         private sealed class RoutineLoop(WeatherRoutineVariant routine, float firstStart)
@@ -83,13 +95,19 @@ namespace Gordian.Engine.Graphics
 
         /// <summary>
         /// Ends every loop and every emitter's emission; live particles finish their lives. A weapon taken off plays its
-        /// <c>!kl?</c>, which stops its generators with op 0x2D the same way.
+        /// <c>!kl?</c>, which stops its generators with op 0x2D the same way. An idle generator (auto-running from spawn) is
+        /// held too, or it would emit on and the instance never empty (#813: Indi- aura model 1920's <c>tb01</c>, which no
+        /// routine starts).
         /// </summary>
         public void Stop()
         {
             IsStopping = true;
             _loops.Clear();
-            foreach (var (_, emitter) in _emitters) emitter.StopEmitting();
+            foreach (var (_, emitter) in _emitters)
+            {
+                if (emitter.Template.Definition.AutoRun) emitter.StartsOnTrigger = true;
+                emitter.StopEmitting();
+            }
         }
 
         public ActorEffectSet Effects { get; }
@@ -172,15 +190,7 @@ namespace Gordian.Engine.Graphics
                     if (spawn.Template.Definition.AutoRun && _byTemplate.TryGetValue(spawn.Template, out var emitter)) emitter.StartsOnTrigger = true;
                 }
             }
-            bool played = false;
-            foreach (var start in chain)
-            {
-                if (!Effects.Routines.TryGetValue(start.RoutineId, out var routine)) continue;
-                PlayAt(routine, start.StartFrame);
-                if (start.Repeats && routine.TotalFrames > 0) _loops.Add(new RoutineLoop(routine, start.StartFrame));
-                played = true;
-            }
-            return played;
+            return PlayStarts(chain);
         }
 
         /// <summary>
