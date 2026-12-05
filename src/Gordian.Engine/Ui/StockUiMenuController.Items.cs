@@ -309,7 +309,7 @@ namespace Gordian.Engine.Ui
                         var augments = StockUiAugments.Describe(record, extData);
                         if (augments.Unknown > 0)
                         {
-                            GordianLog.Debug(LogCategories.Item, $"Item {id}: {augments.Unknown} augment id(s) no table knows; extra data {Convert.ToHexString(extData[..4])}.");
+                            GordianLog.Debug(LogCategories.Item, $"Item {id}: {augments.Unknown} augment id(s) or index(es) no table knows; extra data {Convert.ToHexString(extData[..12])}.");
                         }
                         _pages = StockUiItemDescription.Pages(record, augments: augments);
                     }

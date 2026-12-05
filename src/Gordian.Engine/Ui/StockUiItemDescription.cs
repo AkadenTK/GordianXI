@@ -20,8 +20,6 @@ namespace Gordian.Engine.Ui
         /// <summary>Whether this is an augment page (the page after the description's that lists the augments).</summary>
         public bool IsAugmentPage => AugmentLines != null;
 
-        /// <summary>Whether line <paramref name="index"/> is drawn in the augment colour.</summary>
-        public bool IsAugmentLine(int index) => AugmentLines != null && index >= 0 && index < AugmentLines.Count && AugmentLines[index];
 
         /// <summary>Whether the augment footer takes a line of its own (above the item's own footer).</summary>
         public bool AugmentFooterOwnLine => TakesOwnLine(AugmentFooter, Footer);

@@ -506,7 +506,7 @@ namespace Gordian.Engine.Tests.Network
                     var pages = menu.DescriptionPages;
                     Assert.Equal(2, pages.Count);
                     Assert.Equal("HP+4", pages[1].Lines[^1]);
-                    Assert.True(pages[1].IsAugmentLine(pages[1].Lines.Count - 1));
+                    Assert.True(pages[1].AugmentLines![^1]);
                 }
                 finally
                 {

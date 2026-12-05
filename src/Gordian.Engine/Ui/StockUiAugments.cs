@@ -356,7 +356,7 @@ namespace Gordian.Engine.Ui
             }
             if (code >= PetCode && code <= AlterEgoCode)
             {
-                return text.Row(ParametricHeadings[code - PetCode]) + " " + Parametric(text, parameter, 0, value);
+                return text.Row(HeadingOf(ParametricTargets[code - PetCode])) + " " + Parametric(text, parameter, 0, value);
             }
             if (code == WeaponSkillCode) return text.Row(parameter) + " " + text.Format(DmgPercent, value);
             return string.Empty;
@@ -364,8 +364,12 @@ namespace Gordian.Engine.Ui
 
         private const ushort BaseStatsCode = 2049, StatComboCode = 2050, MagicCode = 2056, PetCode = 2064, AlterEgoCode = 2069, WeaponSkillCode = 2076, AllAttributesCode = 4096;
 
-        /// <summary>The headings of the pet codes 2064-2069: Pet, Wyvern, Avatar, Automaton, Luopan, Alter Ego.</summary>
-        private static readonly ushort[] ParametricHeadings = { PetHeading, WyvernHeading, AvatarHeading, AutomatonHeading, LuopanHeading, AlterEgoHeading };
+        /// <summary>Whom the pet codes 2064-2069 scope: Pet, Wyvern, Avatar, Automaton, Luopan, Alter Ego.</summary>
+        private static readonly StockUiAugmentTarget[] ParametricTargets =
+        {
+            StockUiAugmentTarget.Pet, StockUiAugmentTarget.Wyvern, StockUiAugmentTarget.Avatar, StockUiAugmentTarget.Automaton,
+            StockUiAugmentTarget.Luopan, StockUiAugmentTarget.AlterEgo,
+        };
 
         /// <summary>
         /// The strings of the mask codes 2049-2056 by bit (LandSandBoat <c>xi.augment.parametric</c> names the stats; the

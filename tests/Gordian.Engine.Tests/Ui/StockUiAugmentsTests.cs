@@ -118,14 +118,24 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public void Standard_SummedStatsGoByAugmentId_TheLinesBySlot()
+        public void Standard_SummedStats_GoByAugmentIdWhateverTheSlot_AndAddUp()
         {
-            // Retail probes (2026-12-05): slots Counter, Store TP print "Store TP" first; slots crit, Enmity keep their order.
+            // Retail probes (2026-12-05): slots Counter, Store TP print "Store TP" first; Store TP comes before Enmity in either slot.
             Assert.Equal(new[] { "\"Store TP\"+2", "\"Counter\"+2" }, Lines(Describe(Standard(3, (145, 1), (142, 1)))));
             Assert.Equal(new[] { "\"Store TP\"+2", "Enmity+2" }, Lines(Describe(Standard(3, (39, 1), (142, 1)))));
-            Assert.Equal(new[] { "Critical hit rate +2%", "Enmity+2" }, Lines(Describe(Standard(3, (41, 1), (39, 1)))));
             Assert.Equal(new[] { "\"Store TP\"+5" }, Lines(Describe(Standard(3, (142, 1), (142, 2)))));
-            // A pet augment's two lines keep their order under the heading (108 and 98: Evasion, Mag. Acc., "Mag. Atk. Bns.").
+        }
+
+        [Fact]
+        public void Standard_LineStats_KeepTheirSlotOrder()
+        {
+            Assert.Equal(new[] { "Critical hit rate +2%", "Enmity+2" }, Lines(Describe(Standard(3, (41, 1), (39, 1)))));
+        }
+
+        [Fact]
+        public void Standard_APetAugmentsTwoLines_KeepTheirOrderUnderTheHeading()
+        {
+            // 108 and 98: Evasion, Mag. Acc., "Mag. Atk. Bns.".
             Assert.Equal(new[] { "Pet:", "Evasion+2", "Mag. Acc.+2", "\"Mag. Atk. Bns.\"+2" }, Lines(Describe(Standard(3, (108, 1), (98, 1)))));
         }
 
@@ -189,28 +199,38 @@ namespace Gordian.Engine.Tests.Ui
         public void Mezzotint_NumbersTheSlots_AndShowsTheRankInTheFooter()
         {
             // Path B, rank 10, 500 points, MP_II 3 and Accuracy 7: "[1]MP+260" "[2]Accuracy+8", "<Type:B/Rank:10/RP:60>".
+            var text = Describe(Mezzotint(5, 3, 12, 7), bundles: AugmentBundleTable.Parse(new AugmentBundleDatBuilder().Build()));
+            Assert.Equal(new[] { "[1]MP+260", "[2]Accuracy+8" }, Lines(text));
+            Assert.Equal("<Type:B/Rank:10/RP:60>", text.Footer);
+        }
+
+        [Fact]
+        public void Mezzotint_PetEntriesCarryTheirHeading_AllStatsPrintsTheSeven_AnUnknownIndexIsCounted()
+        {
+            // Retail: "[1]Pet: Accuracy+6", "[1]STR+4 DEX+4 VIT+4 AGI+4 INT+4" / "MND+4 CHR+4".
+            static float Wide(string s) => s.Length * 9.4f;
+            var text = StockUiAugments.Describe(BronzeKnife, Mezzotint(130, 5, 206, 3, 30, 1), Wide, Row);
+            Assert.Equal(new[] { "[1]Pet: Attack+6", "[2]STR+4 DEX+4 VIT+4 AGI+4 INT+4", "MND+4 CHR+4" }, Lines(text));
+            Assert.Equal(1, text.Unknown);
+        }
+
+        /// <summary>A mezzotint item's extra data: path B, rank 10, 500 points and up to three (index, value) slots.</summary>
+        private static byte[] Mezzotint(params byte[] slots)
+        {
             var ext = new byte[24];
             ext[0] = 2;
             ext[1] = StockUiAugments.SubMezzotint;
             ext[2] = (10 << 2) | 1;
             BinaryPrimitives.WriteUInt16LittleEndian(ext.AsSpan(4), 500);
-            ext[6] = 5; ext[7] = 3; ext[8] = 12; ext[9] = 7;
-            var bundles = AugmentBundleTable.Parse(new AugmentBundleDatBuilder().Build());
-            var text = Describe(ext, bundles: bundles);
-            Assert.Equal(new[] { "[1]MP+260", "[2]Accuracy+8" }, Lines(text));
-            Assert.Equal("<Type:B/Rank:10/RP:60>", text.Footer);
-
-            // A pet's entry carries its heading, All Stats prints the seven attributes (retail: "[1]Pet: Accuracy+6",
-            // "[1]STR+4 DEX+4 VIT+4 AGI+4 INT+4" / "MND+4 CHR+4"), and an index no table knows is counted, not printed.
-            ext[6] = 130; ext[7] = 5; ext[8] = 206; ext[9] = 3; ext[10] = 30; ext[11] = 1;
-            static float Wide(string s) => s.Length * 9.4f;
-            var pets = StockUiAugments.Describe(BronzeKnife, ext, Wide, Row, bundles);
-            Assert.Equal(new[] { "[1]Pet: Attack+6", "[2]STR+4 DEX+4 VIT+4 AGI+4 INT+4", "MND+4 CHR+4" }, Lines(pets));
-            Assert.Equal(1, pets.Unknown);
+            slots.CopyTo(ext.AsSpan(6));
+            return ext;
         }
 
-        [Fact]
-        public void Bundled_NumbersTheEffects_UnderMainHand_AndHighlightsTheTopRank()
+        /// <summary>
+        /// A bundle table: 63 (Main hand: sword enhancement, pet damage taken, Final Heaven, STR/DEX), 64 (All Attr.) and 65
+        /// (Accuracy / Rng. Acc. / Mag. Acc., every attribute, the wyvern's HP, the avatar's All Attr.).
+        /// </summary>
+        private static AugmentBundleTable BundleTable()
         {
             var dat = new AugmentBundleDatBuilder();
             dat.Bundle(63, mainHand: true, dat.Effect(515, perRank: 20), dat.Effect(2064, parameter: 41, perRank: -1),
@@ -218,28 +238,48 @@ namespace Gordian.Engine.Tests.Ui
             dat.Bundle(64, mainHand: false, dat.Effect(4096, perRank: 1));
             dat.Bundle(65, mainHand: false, dat.Effect(2052, parameter: 0x07, perRank: 1), dat.Effect(2050, parameter: 0x7F, perRank: 1),
                 dat.Effect(2065, parameter: 9, perRank: 10), dat.Effect(2066, parameter: 4096, perRank: 1));
-            var bundles = AugmentBundleTable.Parse(dat.Build());
+            return AugmentBundleTable.Parse(dat.Build())!;
+        }
 
-            var text = Describe(Bundle(index: 63, rank: 18, points: 350, tier: 2, curve: 1), bundles: bundles);
+        [Fact]
+        public void Bundled_NumbersTheEffectsUnderMainHand_AtTheItemsRank()
+        {
+            var text = Describe(Bundle(index: 63, rank: 18, points: 350, tier: 2, curve: 1), bundles: BundleTable());
             Assert.Equal(new[] { "Main hand:", "[1]Sword enhancement spell damage +360%", "[2]Pet: Damage taken -18%",
                 "[3]\"Final Heaven\": DMG:+18%", "[4]STR/DEX+18" }, Lines(text));
             Assert.Equal("<Type:C/Rank:18[25]/NextRP:23850>", text.Footer);
             Assert.False(text.FooterHighlighted);
+        }
 
-            // An effect worth 0 at the item's rank prints the dashes (the Nyame helm's third effect at rank 10).
-            Assert.Equal("[1]----------------", Lines(Describe(Bundle(index: 63, rank: 0, points: 0, tier: 2, curve: 1), bundles: bundles))[1]);
+        [Fact]
+        public void Bundled_AnEffectTheRankHasNotReached_PrintsTheDashes()
+        {
+            // The Nyame helm's third effect at rank 10.
+            Assert.Equal("[1]----------------", Lines(Describe(Bundle(index: 63, rank: 0, points: 0, tier: 2, curve: 1), bundles: BundleTable()))[1]);
+        }
 
-            var top = Describe(Bundle(index: 64, rank: 15, points: 0, tier: 0, curve: 0, type: 0), bundles: bundles);
-            Assert.Equal(new[] { "[1]All Attr.+15" }, Lines(top));
-            Assert.Equal("<Type:A/Rank:15[15]/NextRP:0>", top.Footer);
-            Assert.True(top.FooterHighlighted);
+        [Fact]
+        public void Bundled_AtTheTopRank_TheFooterIsHighlighted()
+        {
+            var text = Describe(Bundle(index: 64, rank: 15, points: 0, tier: 0, curve: 0, type: 0), bundles: BundleTable());
+            Assert.Equal(new[] { "[1]All Attr.+15" }, Lines(text));
+            Assert.Equal("<Type:A/Rank:15[15]/NextRP:0>", text.Footer);
+            Assert.True(text.FooterHighlighted);
+        }
 
-            // A stat group's mask, the attribute combination with every bit ("All Attr."), the pets' headings (retail:
-            // "Accuracy+20 Rng. Acc.+20 Mag. Acc.+20", "Avatar: All Attr.+15"); an index the table leaves empty is counted.
+        [Fact]
+        public void Bundled_StatMasksAndPetHeadings()
+        {
+            // Retail: "Accuracy+20 Rng. Acc.+20 Mag. Acc.+20", "Avatar: All Attr.+15".
             static float Wide(string s) => s.Length * 7f;
-            var groups = StockUiAugments.Describe(BronzeKnife, Bundle(index: 65, rank: 15, points: 0, tier: 0, curve: 0), Wide, Row, bundles);
-            Assert.Equal(new[] { "[1]Accuracy+15 Rng. Acc.+15 Mag. Acc.+15", "[2]All Attr.+15", "[3]Wyvern: HP+150", "[4]Avatar: All Attr.+15" }, Lines(groups));
-            Assert.Equal(1, Describe(Bundle(index: 900, rank: 1, points: 0, tier: 0, curve: 0), bundles: bundles).Unknown);
+            var text = StockUiAugments.Describe(BronzeKnife, Bundle(index: 65, rank: 15, points: 0, tier: 0, curve: 0), Wide, Row, BundleTable());
+            Assert.Equal(new[] { "[1]Accuracy+15 Rng. Acc.+15 Mag. Acc.+15", "[2]All Attr.+15", "[3]Wyvern: HP+150", "[4]Avatar: All Attr.+15" }, Lines(text));
+        }
+
+        [Fact]
+        public void Bundled_AnIndexTheTableLeavesEmpty_IsCounted()
+        {
+            Assert.Equal(1, Describe(Bundle(index: 900, rank: 1, points: 0, tier: 0, curve: 0), bundles: BundleTable()).Unknown);
         }
 
         private static byte[] Bundle(uint index, int rank, int points, int tier, int curve, int type = 2)
@@ -264,26 +304,24 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Theory]
-        [InlineData(1, 2500, 0, -5, "83.33")]
-        [InlineData(1, 1400, 0, -16, "46.66")]  // cut, not rounded
-        [InlineData(1, 3000, 0, 0, "100.00")]
-        [InlineData(2, 400, 0, -1, "8.00")]
-        [InlineData(2, 5000, 0, -15, "100.00")]
-        [InlineData(3, 5000, 50, -26, "50.00")]
-        [InlineData(3, 5000, 140, 0, "50.00")]
-        [InlineData(4, 15000, 0, 0, "50.00")]
-        public void CraftingShield_TheRateByStage_AndTheCraftsmanshipShare(int stage, int craftsmanship, int penalty, int rate, string share)
+        [InlineData(1, 2500, 0, "Synthesis success rate -5", "83.33")]
+        [InlineData(1, 1400, 0, "Synthesis success rate -16", "46.66")]  // cut, not rounded
+        [InlineData(1, 3000, 0, "For craftsmanship upgrade:", "100.00")]
+        [InlineData(2, 400, 0, "Synthesis success rate -1", "8.00")]
+        [InlineData(2, 5000, 0, "Synthesis success rate -15", "100.00")]
+        [InlineData(3, 5000, 50, "Synthesis success rate -26", "50.00")]
+        [InlineData(3, 5000, 140, "For craftsmanship upgrade:", "50.00")]
+        [InlineData(4, 15000, 0, "For craftsmanship upgrade:", "50.00")]
+        public void CraftingShield_TheRateByStage_AndTheCraftsmanshipShare(int stage, int craftsmanship, int penalty, string firstLine, string share)
         {
             var ext = new byte[24];
             ext[0] = 2; ext[1] = StockUiAugments.SubCraftingShield | 3; ext[4] = 1; ext[5] = 2;
             BinaryPrimitives.WriteUInt16LittleEndian(ext.AsSpan(6), (ushort)craftsmanship);
             BinaryPrimitives.WriteUInt32LittleEndian(ext.AsSpan(8), (uint)(stage | penalty << 4));
             var text = Describe(ext);
-            var expected = new List<string>();
-            if (rate < 0) expected.Add($"Synthesis success rate {rate}");
-            expected.Add("For craftsmanship upgrade:");
-            expected.Add("Craft between 6:00 and 17:59");
-            Assert.Equal(expected, Lines(text));
+            // The rate's line when below 0, then the bonus objective under its heading.
+            Assert.Equal(firstLine, Lines(text)[0]);
+            Assert.Equal("Craft between 6:00 and 17:59", Lines(text)[^1]);
             Assert.Equal($"<Craftsmanship: {share}%>", text.Footer);
         }
 
@@ -334,11 +372,21 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(2, pages.Count);
             Assert.All(pages, p => Assert.True(p.HasMore));
             Assert.Equal(new[] { "Bronze knife", "(Dagger)All Races", "HP+4" }, pages[1].Lines);
-            Assert.False(pages[1].IsAugmentLine(0));
-            Assert.False(pages[1].IsAugmentLine(1));
-            Assert.True(pages[1].IsAugmentLine(2));
+            Assert.Equal(new[] { false, false, true }, pages[1].AugmentLines);
             Assert.Null(pages[0].AugmentLines);
             Assert.Equal(string.Empty, pages[1].Footer);
+        }
+
+        [Fact]
+        public void Pages_MoreAugmentLinesThanAPageHolds_ContinueOnANextAugmentPage()
+        {
+            var lines = Enumerable.Range(1, 11).Select(i => new StockUiDescriptionLine($"Line {i}", true)).ToArray();
+            var pages = StockUiItemDescription.Pages(BronzeKnife, StockUiItemDescription.DefaultMeasure, new StockUiAugmentText(lines, string.Empty));
+            Assert.Equal(3, pages.Count);
+            Assert.Equal(new[] { "Bronze knife", "(Dagger)All Races" }, pages[1].Lines.Take(2));
+            Assert.Equal(StockUiItemDescription.NextPageBodyLines, pages[1].Lines.Count - 2);
+            Assert.Equal(new[] { "Bronze knife", "(Dagger)All Races", "Line 10", "Line 11" }, pages[2].Lines);
+            Assert.All(pages, p => Assert.True(p.HasMore));
         }
 
         [Fact]

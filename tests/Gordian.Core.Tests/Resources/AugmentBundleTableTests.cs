@@ -1,4 +1,5 @@
 // tests/Gordian.Core.Tests/Resources/AugmentBundleTableTests.cs
+using System.Buffers.Binary;
 using System.IO;
 using Gordian.Core.Resources;
 using Gordian.Core.Resources.Tables;
@@ -42,6 +43,26 @@ namespace Gordian.Core.Tests.Resources
         {
             Assert.Null(AugmentBundleTable.Load(_ => null));
             Assert.Null(AugmentBundleTable.Parse(new byte[64]));
+        }
+
+        [Fact]
+        public void Parse_ASectionTooShortForTheBundles_IsNull()
+        {
+            // The mnc2 section's header says 0x1000 bytes: less than the curves and the 1024 bundles (0x3080).
+            var file = new AugmentBundleDatBuilder().Build();
+            BinaryPrimitives.WriteUInt32LittleEndian(file.AsSpan(32 + 4), 4 | (0x1000 / 16) << 7);
+            Assert.Null(AugmentBundleTable.Parse(file));
+        }
+
+        [Fact]
+        public void Parse_ARecordIndexPastTheRecords_IsLeftOut()
+        {
+            var dat = new AugmentBundleDatBuilder();
+            ushort hp = dat.Effect(9, perRank: 10);
+            dat.Bundle(1, mainHand: false, 999).Bundle(2, mainHand: false, 999, hp);
+            var table = AugmentBundleTable.Parse(dat.Build())!;
+            Assert.Null(table.Bundle(1));
+            Assert.Equal((ushort)9, Assert.Single(table.Bundle(2)!.Effects).Text);
         }
 
         /// <summary>
