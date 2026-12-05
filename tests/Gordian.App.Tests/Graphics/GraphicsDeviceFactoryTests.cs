@@ -22,7 +22,7 @@ namespace Gordian.App.Tests.Graphics
     /// <summary>
     /// Every graphics device is made by <see cref="GraphicsDeviceFactory"/>, which creates a Vulkan device with garbage
     /// collection held off (#771: a collection during NeoVeldrid's <c>vkCreateDevice</c> made the Vulkan loader abort
-    /// the test host). The Vulkan cases return early without a Vulkan driver.
+    /// the test host). Only the last case needs a Vulkan driver; it is skipped without one.
     /// </summary>
     [Collection(NoGcRegionCollection.Name)]
     public sealed class GraphicsDeviceFactoryTests
@@ -52,42 +52,56 @@ namespace Gordian.App.Tests.Graphics
         public void NoGcBudget_FallsBackToASmallerOne_WhenTheRuntimeRefusesTheLargest()
         {
             long[] sizes = GraphicsDeviceFactory.VulkanNoGcBudgetsBytes;
+            Assert.True(sizes.SequenceEqual(sizes.OrderByDescending(b => b)), "largest first");
             Assert.Equal(sizes[0], GraphicsDeviceFactory.FirstBudgetThatStarts(_ => true));
             Assert.Equal(sizes[1], GraphicsDeviceFactory.FirstBudgetThatStarts(b => b < sizes[0]));
             Assert.Equal(sizes[^1], GraphicsDeviceFactory.FirstBudgetThatStarts(b => b == sizes[^1]));
             Assert.Equal(0, GraphicsDeviceFactory.FirstBudgetThatStarts(_ => false));
-            Assert.True(sizes.SequenceEqual(sizes.OrderByDescending(b => b)), "largest first");
+            // The segments GC throws for a budget larger than its ephemeral segment.
+            Assert.Equal(sizes[1], GraphicsDeviceFactory.FirstBudgetThatStarts(b => b < sizes[0] ? true : throw new ArgumentOutOfRangeException(nameof(b))));
         }
 
         [Fact]
-        public void VulkanDevice_LeavesGarbageCollectionAsItWas()
+        public void WithoutGc_HoldsCollectionOffWhileItRuns_ThenPutsTheModeBack()
         {
-            var gd = FrameUploadRingTests.TryCreateDevice(GraphicsBackend.Vulkan);
-            if (gd == null) return;
-            gd.Dispose();
-
-            Assert.NotEqual(GCLatencyMode.NoGCRegion, GCSettings.LatencyMode);
-            // The factory ended its region: another one starts.
-            Assert.True(GC.TryStartNoGCRegion(1024 * 1024));
-            GC.EndNoGCRegion();
+            var before = GCSettings.LatencyMode;
+            var during = GraphicsDeviceFactory.WithoutGc(() => GCSettings.LatencyMode);
+            Assert.Equal(GCLatencyMode.NoGCRegion, during);
+            Assert.Equal(before, GCSettings.LatencyMode);
         }
 
         [Fact]
-        public void VulkanDevice_IsCreatedInsideARegionSomethingElseStarted()
+        public void WithoutGc_PutsTheModeBack_WhenTheCreationThrows()
+        {
+            var before = GCSettings.LatencyMode;
+            Assert.Throws<InvalidOperationException>(() => GraphicsDeviceFactory.WithoutGc<int>(() => throw new InvalidOperationException("no device")));
+            Assert.Equal(before, GCSettings.LatencyMode);
+        }
+
+        [Fact]
+        public void WithoutGc_LeavesARegionSomethingElseStartedOpen()
         {
             Assert.True(GC.TryStartNoGCRegion(16L * 1024 * 1024));
-            GraphicsDevice? gd;
             try
             {
-                gd = FrameUploadRingTests.TryCreateDevice(GraphicsBackend.Vulkan);
-                // The open region already holds collection off; asking for a second one would have ended it.
-                if (gd != null) Assert.Equal(GCLatencyMode.NoGCRegion, GCSettings.LatencyMode);
+                // Asking for a second region would have ended this one.
+                Assert.Equal(GCLatencyMode.NoGCRegion, GraphicsDeviceFactory.WithoutGc(() => GCSettings.LatencyMode));
+                Assert.Equal(GCLatencyMode.NoGCRegion, GCSettings.LatencyMode);
             }
             finally
             {
                 try { GC.EndNoGCRegion(); } catch (InvalidOperationException) { /* the budget ran out */ }
             }
-            gd?.Dispose();
+        }
+
+        [Fact]
+        public void VulkanDevice_PutsTheModeBack()
+        {
+            var before = GCSettings.LatencyMode;
+            var gd = FrameUploadRingTests.TryCreateDevice(GraphicsBackend.Vulkan);
+            Assert.SkipWhen(gd is null, "No Vulkan device here.");
+            gd!.Dispose();
+            Assert.Equal(before, GCSettings.LatencyMode);
         }
     }
 }

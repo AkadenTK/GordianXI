@@ -8,23 +8,11 @@ namespace Gordian.App.Graphics
 {
     /// <summary>
     /// Creates every NeoVeldrid <see cref="GraphicsDevice"/> in the process, the app's and the tests' alike, so a Vulkan
-    /// device is never created while the garbage collector can run (#771).
-    /// <para>
-    /// NeoVeldrid 1.3.1's <c>VkGraphicsDevice.CreateLogicalDevice</c> points <c>ppEnabledExtensionNames</c> into a managed
-    /// <c>ExtensionProperties[]</c> that it pins only while it fills the list, then calls <c>vkCreateDevice</c> after the
-    /// pin has ended (the same in its main branch on 2026-12-05). A garbage collection in between can move the array, so
-    /// the loader reads other memory as extension names, <c>vkCreateDevice</c> fails ("Failed to validate extensions in
-    /// list"), NeoVeldrid ignores the result in its release build, and the next call, <c>vkGetDeviceQueue</c> on the null
-    /// device, makes the Vulkan loader abort the process ("vkGetDeviceQueue: Invalid device"; exit 134 on Linux,
-    /// 0xC0000409 on Windows). Parallel tests allocate enough to hit that window in about one run in three (NVIDIA
-    /// RTX 3070, 2026-12-05); a 512 KB gen0 budget made every run abort and a 1 GB one none.
-    /// </para>
-    /// <para>
-    /// A Vulkan device is therefore created inside a no-GC region (<see cref="GC.TryStartNoGCRegion(long)"/>), one at a
-    /// time since the process has only one such region. Creating one takes 100-170 ms and allocates about 300 KB; the
-    /// budget (<see cref="VulkanNoGcBudgetsBytes"/>) leaves the rest for whatever the other threads allocate meanwhile. Direct3D 11 devices are created as
-    /// they are. The region can go once a NeoVeldrid release keeps the array pinned through <c>vkCreateDevice</c>.
-    /// </para>
+    /// device is never created while the garbage collector can run (#771). NeoVeldrid 1.3.1 hands <c>vkCreateDevice</c>
+    /// extension names that point into a managed array it no longer pins; a collection that moves the array makes
+    /// device creation fail and the Vulkan loader abort the process. A Vulkan device is therefore created inside a no-GC
+    /// region (<see cref="WithoutGc{T}"/>), one at a time; Direct3D 11 devices are created as they are. Evidence and
+    /// measurements: docs/rendering/viewport-and-terrain.md, "Creating a device (#771)".
     /// <para>
     /// Nothing else calls <c>GraphicsDevice.Create*</c> (<c>GraphicsDeviceFactoryTests.OnlyTheFactoryCreatesDevices</c>).
     /// </para>
@@ -58,12 +46,22 @@ namespace Gordian.App.Graphics
 
         private static GraphicsDevice CreateVulkan(GraphicsDeviceOptions options, SwapchainDescription? swapchain)
         {
+            return WithoutGc(() => swapchain is { } vkSwapchain ? GraphicsDevice.CreateVulkan(options, vkSwapchain) : GraphicsDevice.CreateVulkan(options));
+        }
+
+        /// <summary>
+        /// Runs <paramref name="create"/> with garbage collection held off, one call at a time (the process has only one
+        /// no-GC region), and puts the latency mode back afterwards, also when it throws. Without a region (none of the
+        /// budgets started) it runs anyway, logged.
+        /// </summary>
+        internal static T WithoutGc<T>(Func<T> create)
+        {
             lock (s_vulkanGate)
             {
                 bool inRegion = TryStartNoGcRegion();
                 try
                 {
-                    return swapchain is { } vkSwapchain ? GraphicsDevice.CreateVulkan(options, vkSwapchain) : GraphicsDevice.CreateVulkan(options);
+                    return create();
                 }
                 finally
                 {
@@ -79,32 +77,35 @@ namespace Gordian.App.Graphics
         private static bool TryStartNoGcRegion()
         {
             if (GCSettings.LatencyMode == GCLatencyMode.NoGCRegion) return false;
-            try
+            long budget = FirstBudgetThatStarts(GC.TryStartNoGCRegion);
+            if (budget != 0)
             {
-                long budget = FirstBudgetThatStarts(GC.TryStartNoGCRegion);
-                if (budget != 0)
-                {
-                    GordianLog.Info(LogCategories.Graphics, $"Creating the Vulkan device with garbage collection held off ({budget / (1024 * 1024)} MB budget, #771).");
-                    return true;
-                }
-                GordianLog.Warn(LogCategories.Graphics, "Could not hold off garbage collection while creating the Vulkan device (#771).");
+                GordianLog.Info(LogCategories.Graphics, $"Creating the Vulkan device with garbage collection held off ({budget / (1024 * 1024)} MB budget, #771).");
+                return true;
             }
-            catch (InvalidOperationException ex)
-            {
-                GordianLog.Warn(LogCategories.Graphics, $"Could not hold off garbage collection while creating the Vulkan device (#771): {ex.Message}");
-            }
+            GordianLog.Warn(LogCategories.Graphics, "Could not hold off garbage collection while creating the Vulkan device (#771).");
             return false;
         }
 
         /// <summary>
         /// The first of <see cref="VulkanNoGcBudgetsBytes"/> that <paramref name="tryStart"/> starts a region with, or 0
-        /// when it starts none. A refused start leaves no region behind, so the next size can be asked for at once.
+        /// when it starts none. A refused start leaves no region behind, so the next size can be asked for at once. A
+        /// budget can be refused by returning false ("not enough memory") or by throwing
+        /// <see cref="ArgumentOutOfRangeException"/> (larger than the ephemeral segment: the segments GC in workstation
+        /// mode, <c>DOTNET_GCName=libclrgc.so</c>, throws at 256 MB and starts 64 MB, 2026-12-05).
         /// </summary>
         internal static long FirstBudgetThatStarts(Func<long, bool> tryStart)
         {
             foreach (long budget in VulkanNoGcBudgetsBytes)
             {
-                if (tryStart(budget)) return budget;
+                try
+                {
+                    if (tryStart(budget)) return budget;
+                }
+                catch (ArgumentOutOfRangeException)
+                {
+                    // too large for this GC; try the next size
+                }
             }
             return 0;
         }
