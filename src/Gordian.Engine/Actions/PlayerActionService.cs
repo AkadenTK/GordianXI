@@ -1900,7 +1900,7 @@ namespace Gordian.Engine.Actions
                     case "track" or "untrack":
                         return "Usage: /track [index|name|off] - Track a Wide Scan target (your target without an argument); /untrack stops.";
                     case "anon":
-                        return "Usage: /anon [on|off] - Hide or show your job and other details in searches (name searches still find you); no option toggles it.";
+                        return "Usage: /anon [on|off] - Hide from all searches except name searches; your name shows in blue. No option toggles it.";
                     case "mentor":
                         return "Usage: /mentor [on|off] - Turn the mentor icon by your name on or off (registered mentors only); no option toggles it.";
                     case "jobmasterdisp":
@@ -1984,7 +1984,7 @@ namespace Gordian.Engine.Actions
             sb.AppendLine("  /widescan, /track [target|off] - Wide Scan (Ranger, Beastmaster) and tracking");
             sb.AppendLine("  /conquest                 - Conquest points and Imperial Standing (/cq)");
             sb.AppendLine("  /jobmasterdisp on|off     - Show or hide the job mastery mark");
-            sb.AppendLine("  /anon [on|off]            - Hide or show your job and other details in searches");
+            sb.AppendLine("  /anon [on|off]            - Hide from all searches except name searches (blue name)");
             sb.AppendLine("  /mentor [on|off]          - Show or hide the mentor icon by your name (registered mentors)");
             sb.AppendLine("  /logout [on|off]          - Log out to the character select screen (30 seconds)");
             sb.AppendLine("  /shutdown [on|off]        - Shut down and close the session (30 seconds)");
@@ -2349,28 +2349,12 @@ namespace Gordian.Engine.Actions
         /// mentor status unlocked (0x0B4 <c>MentorUnlocked</c>), then answers with S2C 0x0B4, 0x037 (the player's own plate) and a
         /// General entity update (everyone else's), so the "M" follows the server. Without the unlock nothing is sent.
         /// </summary>
-        public async Task<PlayerActionResult> MentorAsync(RestMode mode)
+        public Task<PlayerActionResult> MentorAsync(RestMode mode)
         {
             const ChatCommandResultKind Kind = ChatCommandResultKind.Mentor;
-            var module = _configModule;
-            if (module == null || !module.State.Received) return PlayerActionResult.Fail("/mentor is unavailable: the character configuration has not arrived.", Kind);
-            if (!module.State.IsSet(PlayerConfigFlags.MentorUnlocked)) return PlayerActionResult.Fail("You are not a registered mentor.", Kind);
-            bool on = mode switch
-            {
-                RestMode.On => true,
-                RestMode.Off => false,
-                _ => !module.State.IsSet(PlayerConfigFlags.Mentor),
-            };
-            try
-            {
-                await module.SetFlagAsync(PlayerConfigFlags.Mentor, on).ConfigureAwait(false);
-                return PlayerActionResult.Ok($"Mentor icon {(on ? "on" : "off")} requested.", Kind);
-            }
-            catch (Exception ex)
-            {
-                GordianLog.Error(LogCategories.Action, $"/mentor failed: {ex.Message}", ex);
-                return PlayerActionResult.Fail($"/mentor failed: {ex.Message}", Kind);
-            }
+            var state = _configModule?.State;
+            if (state is { Received: true } && !state.IsSet(PlayerConfigFlags.MentorUnlocked)) return Task.FromResult(PlayerActionResult.Fail("You are not a registered mentor.", Kind));
+            return SetConfigFlagCommandAsync("/mentor", Kind, PlayerConfigFlags.Mentor, mode, on => $"Mentor icon {(on ? "on" : "off")} requested.");
         }
 
         /// <summary>
@@ -2378,26 +2362,32 @@ namespace Gordian.Engine.Actions
         /// Information: Hide". The server prints the result: LandSandBoat answers a change with S2C 0x053 (system messages
         /// <c>CharacterInfoHidden</c> / <c>CharacterInfoShown</c>) and prints nothing when the flag already has that value.
         /// </summary>
-        public async Task<PlayerActionResult> AnonymityAsync(RestMode mode)
+        public Task<PlayerActionResult> AnonymityAsync(RestMode mode) =>
+            SetConfigFlagCommandAsync("/anon", ChatCommandResultKind.Anonymity, PlayerConfigFlags.Anonymity, mode, _ => string.Empty);
+
+        /// <summary>
+        /// The <c>on|off|&lt;none = toggle&gt;</c> commands that set one C2S 0x0DC flag (<c>/mentor</c>, <c>/anon</c>): refused until
+        /// the server's 0x0B4 has arrived, since a toggle needs the flag's current value.
+        /// </summary>
+        private async Task<PlayerActionResult> SetConfigFlagCommandAsync(string command, ChatCommandResultKind kind, PlayerConfigFlags flag, RestMode mode, Func<bool, string> doneMessage)
         {
-            const ChatCommandResultKind Kind = ChatCommandResultKind.Anonymity;
             var module = _configModule;
-            if (module == null || !module.State.Received) return PlayerActionResult.Fail("/anon is unavailable: the character configuration has not arrived.", Kind);
+            if (module == null || !module.State.Received) return PlayerActionResult.Fail($"{command} is unavailable: the character configuration has not arrived.", kind);
             bool on = mode switch
             {
                 RestMode.On => true,
                 RestMode.Off => false,
-                _ => !module.State.IsSet(PlayerConfigFlags.Anonymity),
+                _ => !module.State.IsSet(flag),
             };
             try
             {
-                await module.SetFlagAsync(PlayerConfigFlags.Anonymity, on).ConfigureAwait(false);
-                return PlayerActionResult.Ok(string.Empty, Kind);
+                await module.SetFlagAsync(flag, on).ConfigureAwait(false);
+                return PlayerActionResult.Ok(doneMessage(on), kind);
             }
             catch (Exception ex)
             {
-                GordianLog.Error(LogCategories.Action, $"/anon failed: {ex.Message}", ex);
-                return PlayerActionResult.Fail($"/anon failed: {ex.Message}", Kind);
+                GordianLog.Error(LogCategories.Action, $"{command} failed: {ex.Message}", ex);
+                return PlayerActionResult.Fail($"{command} failed: {ex.Message}", kind);
             }
         }
 

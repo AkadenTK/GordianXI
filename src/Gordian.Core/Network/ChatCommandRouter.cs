@@ -166,8 +166,8 @@ namespace Gordian.Core.Network
         /// <summary><c>/campose look|fov|off|get ...</c>: holds the viewport camera at an exact eye, aim and field of view (#766); client only, <see cref="ChatCommandResult.Message"/> is the arguments.</summary>
         CameraPose,
         /// <summary>
-        /// <c>/anon [on|off]</c>: hides or shows the player's job and other details in searches (C2S 0x0DC <c>AnonymityFlg</c>,
-        /// #802); no mode toggles it. <see cref="ChatCommandResult.Rest"/> is the mode. The command and its subcommands are the
+        /// <c>/anon [on|off]</c>: hides the player from all searches except name searches and shows their name in blue (C2S
+        /// 0x0DC <c>AnonymityFlg</c>, #802); no mode toggles it. <see cref="ChatCommandResult.Rest"/> is the mode. The command and its subcommands are the
         /// retail client's own (its help text in <c>ROM/119/65.DAT</c>); the flag from XiPackets world/client/0x00DC.
         /// </summary>
         Anonymity
