@@ -55,7 +55,7 @@ namespace Gordian.Engine.Ui
     /// <c>v</c>: <see cref="Base"/> + <c>v</c> x <see cref="Step"/> / <see cref="Divisor"/> (integer division). A string
     /// that writes its own minus ("-%d") takes the value as a positive number. <see cref="Prefix"/>, when not 0, is a
     /// heading string of the same table printed before <see cref="Text"/> on the same line: a weapon skill's name
-    /// (640-757, "Backhand Blow:") before 47 "DMG:%+d%%", or 2009 "All Attr." before 2000 "%+d" for a mezzotint.
+    /// (640-757, "Backhand Blow:") before 47 "DMG:%+d%%".
     /// <see cref="Layout"/>, when set, is where retail prints this augment's effect whatever its string: augment 69's
     /// "Rng. Acc." on a line of its own, or a pet's STR in the pet's joined line. <see cref="Ranged"/> marks the ranged
     /// weapon's DMG and Delay, which print the melee strings but add up apart and print after them (retail on LandSandBoat,
@@ -66,6 +66,9 @@ namespace Gordian.Engine.Ui
     public readonly record struct StockUiAugmentEffect(ushort Text, short Base, short Step = 1, byte Divisor = 1, StockUiAugmentTarget Target = StockUiAugmentTarget.Self,
         ushort Prefix = 0, StockUiAugmentLayout? Layout = null, bool Ranged = false, bool TextByValue = false)
     {
+        /// <summary>Whether the effect prints its string as it stands, with no number (Base and Step 0: a placeholder, 'Enhances "Mighty Strikes" effect').</summary>
+        public bool IsFixed => Base == 0 && Step == 0;
+
         /// <summary>The effect's value for the augment's 5-bit value <paramref name="v"/>.</summary>
         public int ValueAt(int v) => Base + v * Step / Math.Max((int)Divisor, 1);
 

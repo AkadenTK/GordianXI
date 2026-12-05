@@ -113,7 +113,7 @@ namespace Gordian.App.Graphics
             // An augment page (#800) draws its augment lines in the augment colour, the name and slot line plain.
             StockUiTextBoxes.DrawLines(renderer, font, logFont, page.Lines, at.X + TextX * s, at.Y + TextY * s,
                 info.Frame.Width - TextX - RightInset, info.Frame.Height - TextY, s,
-                lineColor: page.IsAugmentPage ? i => page.IsAugmentLine(i) ? AugmentTint : null : null);
+                tinted: page.AugmentLines, tint: AugmentTint);
             DrawMarks(renderer, library, marks, at);
             // Enchanted equipment's live footer (its countdown) in place of the page's (#624 round 3), but not on an augment page.
             footer = page.IsAugmentPage ? page.Footer : footer ?? page.Footer;

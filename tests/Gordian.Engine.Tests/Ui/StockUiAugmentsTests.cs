@@ -21,7 +21,7 @@ namespace Gordian.Engine.Tests.Ui
         private static readonly Dictionary<int, string> Rows = new()
         {
             [1] = "{FIR}%+d ", [2] = "{ICE}%+d ", [3] = "{WND}%+d ", [4] = "{ERT}%+d ", [5] = "{LTG}%+d ", [6] = "{WTR}%+d ", [7] = "{LIT}%+d ", [8] = "{DKN}%+d ", [9] = "HP%+d ", [10] = "MP%+d ", [11] = "STR%+d ", [12] = "DEX%+d ",
-            [16] = "MND%+d ", [17] = "CHR%+d ", [18] = "Accuracy%+d ", [19] = "Attack%+d ", [20] = "Rng. Acc.%+d ",
+            [13] = "VIT%+d ", [14] = "AGI%+d ", [15] = "INT%+d ", [16] = "MND%+d ", [17] = "CHR%+d ", [18] = "Accuracy%+d ", [19] = "Attack%+d ", [20] = "Rng. Acc.%+d ",
             [21] = "Rng. Atk.%+d ", [22] = "Evasion%+d ", [24] = "Mag. Acc.%+d ", [26] = "Critical hit rate %+d%% ",
             [27] = "Enemy crit. hit rate %+d ", [29] = "Enmity%+d", [30] = "DMG:%+d ", [41] = "Damage taken %+d%%",
             [46] = "Delay:%+d ", [47] = "DMG:%+d%%", [55] = "Damage taken -%d%% ", [128] = "Pet: ", [133] = "\"Mag. Atk. Bns.\"%+d ",
@@ -31,7 +31,7 @@ namespace Gordian.Engine.Tests.Ui
             [625] = "{ICE} Affinity: Recast time -%d%% ", [626] = "{WND} Affinity: Recast time -%d%% ", [697] = "\"Final Heaven\":",
             [1035] = "Vs. dragons:", [1280] = "Exp. Point %+d%% ", [1281] = "Cap. Point %+d%% ", [1312] = "Main hand:",
             [1949] = "For craftsmanship upgrade:", [1951] = "Craft between 6:00 and 17:59", [1998] = "Synthesis success rate %+d",
-            [1999] = "/", [2000] = "%+d", [2002] = "STR", [2003] = "DEX", [2009] = "All Attr.", [2047] = "[Trial %d]", [1023] = "----------------",
+            [1999] = "/", [2000] = "%+d", [2002] = "STR", [2003] = "DEX", [2044] = "Wyvern:", [2009] = "All Attr.", [2047] = "[Trial %d]", [1023] = "----------------",
         };
 
         private static string? Row(int row) => Rows.TryGetValue(row, out var text) ? text : null;
@@ -130,7 +130,7 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public void Standard_OtherEffectsAreNotAddedUp_AndOnlyTheLastAdditionalEffectShows()
+        public void Standard_LineStatsAreNotAddedUp()
         {
             Assert.Equal(new[] { "Enmity+2", "Enmity-2" }, Lines(Describe(Standard(3, (39, 1), (40, 1)))));
         }
@@ -199,6 +199,14 @@ namespace Gordian.Engine.Tests.Ui
             var text = Describe(ext, bundles: bundles);
             Assert.Equal(new[] { "[1]MP+260", "[2]Accuracy+8" }, Lines(text));
             Assert.Equal("<Type:B/Rank:10/RP:60>", text.Footer);
+
+            // A pet's entry carries its heading, All Stats prints the seven attributes (retail: "[1]Pet: Accuracy+6",
+            // "[1]STR+4 DEX+4 VIT+4 AGI+4 INT+4" / "MND+4 CHR+4"), and an index no table knows is counted, not printed.
+            ext[6] = 130; ext[7] = 5; ext[8] = 206; ext[9] = 3; ext[10] = 30; ext[11] = 1;
+            static float Wide(string s) => s.Length * 9.4f;
+            var pets = StockUiAugments.Describe(BronzeKnife, ext, Wide, Row, bundles);
+            Assert.Equal(new[] { "[1]Pet: Attack+6", "[2]STR+4 DEX+4 VIT+4 AGI+4 INT+4", "MND+4 CHR+4" }, Lines(pets));
+            Assert.Equal(1, pets.Unknown);
         }
 
         [Fact]
@@ -208,6 +216,8 @@ namespace Gordian.Engine.Tests.Ui
             dat.Bundle(63, mainHand: true, dat.Effect(515, perRank: 20), dat.Effect(2064, parameter: 41, perRank: -1),
                 dat.Effect(2076, parameter: 697, perRank: 1), dat.Effect(2050, parameter: 0x03, perRank: 1));
             dat.Bundle(64, mainHand: false, dat.Effect(4096, perRank: 1));
+            dat.Bundle(65, mainHand: false, dat.Effect(2052, parameter: 0x07, perRank: 1), dat.Effect(2050, parameter: 0x7F, perRank: 1),
+                dat.Effect(2065, parameter: 9, perRank: 10), dat.Effect(2066, parameter: 4096, perRank: 1));
             var bundles = AugmentBundleTable.Parse(dat.Build());
 
             var text = Describe(Bundle(index: 63, rank: 18, points: 350, tier: 2, curve: 1), bundles: bundles);
@@ -223,6 +233,13 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(new[] { "[1]All Attr.+15" }, Lines(top));
             Assert.Equal("<Type:A/Rank:15[15]/NextRP:0>", top.Footer);
             Assert.True(top.FooterHighlighted);
+
+            // A stat group's mask, the attribute combination with every bit ("All Attr."), the pets' headings (retail:
+            // "Accuracy+20 Rng. Acc.+20 Mag. Acc.+20", "Avatar: All Attr.+15"); an index the table leaves empty is counted.
+            static float Wide(string s) => s.Length * 7f;
+            var groups = StockUiAugments.Describe(BronzeKnife, Bundle(index: 65, rank: 15, points: 0, tier: 0, curve: 0), Wide, Row, bundles);
+            Assert.Equal(new[] { "[1]Accuracy+15 Rng. Acc.+15 Mag. Acc.+15", "[2]All Attr.+15", "[3]Wyvern: HP+150", "[4]Avatar: All Attr.+15" }, Lines(groups));
+            Assert.Equal(1, Describe(Bundle(index: 900, rank: 1, points: 0, tier: 0, curve: 0), bundles: bundles).Unknown);
         }
 
         private static byte[] Bundle(uint index, int rank, int points, int tier, int curve, int type = 2)

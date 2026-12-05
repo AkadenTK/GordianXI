@@ -221,7 +221,8 @@ namespace Gordian.Engine.Ui
             {
                 var described = Described();
                 if (described.ItemId == 0 || ItemLookup?.Invoke(described.ItemId) is not { } record) return StockUiItemMarks.None;
-                byte augmentKind = ExtDataOf(described)[0];
+                var extData = ExtDataOf(described);
+                byte augmentKind = StockUiItems.AugmentKindOf(extData);
                 bool own = described.Origin == DescribedOrigin.Own;
                 bool temporary = described.Origin == DescribedOrigin.Own && described.Container == ContainerId.TempItems;
                 return StockUiItemDescription.Marks(record, augmentKind, temporary, own);
@@ -302,9 +303,16 @@ namespace Gordian.Engine.Ui
                 if (id != _pagesItem || extData != _pagesExtData || !ReferenceEquals(measure, _pagesMeasure)
                     || (id != 0 && _pages.Count == 0))
                 {
-                    _pages = id != 0 && ItemLookup?.Invoke(id) is { } record
-                        ? StockUiItemDescription.Pages(record, augments: StockUiAugments.Describe(record, extData))
-                        : Array.Empty<StockUiItemDescriptionPage>();
+                    _pages = Array.Empty<StockUiItemDescriptionPage>();
+                    if (id != 0 && ItemLookup?.Invoke(id) is { } record)
+                    {
+                        var augments = StockUiAugments.Describe(record, extData);
+                        if (augments.Unknown > 0)
+                        {
+                            GordianLog.Debug(LogCategories.Item, $"Item {id}: {augments.Unknown} augment id(s) no table knows; extra data {Convert.ToHexString(extData[..4])}.");
+                        }
+                        _pages = StockUiItemDescription.Pages(record, augments: augments);
+                    }
                     _pagesItem = id;
                     _pagesExtData = extData;
                     _pagesMeasure = measure;

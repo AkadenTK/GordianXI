@@ -16,9 +16,10 @@ namespace Gordian.Engine.Ui
     /// <summary>
     /// What an item's extra data adds to its description (#800): the lines of its augment page, which follows the
     /// description's own pages, and a footer for the first page (a rank, a craftsmanship, a serial number).
-    /// <see cref="FooterHighlighted"/> draws the footer in the highlight colour (a bundle at its top rank).
+    /// <see cref="FooterHighlighted"/> draws the footer in the highlight colour (a bundle at its top rank);
+    /// <see cref="Unknown"/> counts the augment ids, mezzotint indices or bundle indices no table knows (they print nothing).
     /// </summary>
-    public sealed record StockUiAugmentText(IReadOnlyList<StockUiDescriptionLine> Lines, string Footer, bool FooterHighlighted = false)
+    public sealed record StockUiAugmentText(IReadOnlyList<StockUiDescriptionLine> Lines, string Footer, bool FooterHighlighted = false, int Unknown = 0)
     {
         /// <summary>Nothing to add.</summary>
         public static readonly StockUiAugmentText None = new(Array.Empty<StockUiDescriptionLine>(), string.Empty);
@@ -129,13 +130,18 @@ namespace Gordian.Engine.Ui
             var pets = new List<PetLine>();
             var petJoined = new Dictionary<StockUiAugmentTarget, List<Summed>>();
             var petTargets = new HashSet<StockUiAugmentTarget>();
+            int unknown = 0;
             for (int s = 0; s < slots && 3 + s * 2 < ext.Length; s++)
             {
                 ushort word = BinaryPrimitives.ReadUInt16LittleEndian(ext.Slice(2 + s * 2, 2));
                 ushort id = (ushort)(word & 0x7FF);
                 if (id == 0) continue;
                 var effects = StockUiAugmentTable.EffectsOf(id);
-                if (effects.IsEmpty) continue;
+                if (effects.IsEmpty)
+                {
+                    unknown++;
+                    continue;
+                }
                 int order = StockUiAugmentTable.PetOrderOf(id, effects[0].Text);
                 var petParts = new List<string>();
                 var petTarget = StockUiAugmentTarget.Self;
@@ -143,7 +149,7 @@ namespace Gordian.Engine.Ui
                 {
                     var effect = entry.At(word >> 11);
                     int value = effect.ValueAt(word >> 11);
-                    bool fixedText = effect.Base == 0 && effect.Step == 0;
+                    bool fixedText = effect.IsFixed;
                     if (effect.Target != StockUiAugmentTarget.Self)
                     {
                         petTarget = effect.Target;
@@ -200,7 +206,7 @@ namespace Gordian.Engine.Ui
                 ushort word = BinaryPrimitives.ReadUInt16LittleEndian(ext.Slice(10, 2));
                 if ((word & 0x8000) == 0 && (word & 0x7FFF) != 0) lines.Add(new StockUiDescriptionLine(text.Format(TrialNumber, word & 0x7FFF)));
             }
-            return new StockUiAugmentText(lines, string.Empty);
+            return new StockUiAugmentText(lines, string.Empty, Unknown: unknown);
         }
 
         /// <summary>
@@ -265,12 +271,18 @@ namespace Gordian.Engine.Ui
             if (ext.Length < 12) return StockUiAugmentText.None;
             int type = ext[2] & 0x03, rank = (ext[2] >> 2) & 0x1F, points = BinaryPrimitives.ReadUInt16LittleEndian(ext.Slice(4, 2));
             var lines = new List<StockUiDescriptionLine>();
+            int unknown = 0;
             for (int s = 0; s < 3; s++)
             {
                 byte index = ext[6 + s * 2];
                 int v = ext[7 + s * 2];
                 var effects = StockUiMezzotintTable.EffectsOf(index);
-                if (index == 0 || effects.IsEmpty) continue;
+                if (index == 0) continue;
+                if (effects.IsEmpty)
+                {
+                    unknown++;
+                    continue;
+                }
                 var parts = new List<string>(effects.Length);
                 foreach (var effect in effects) parts.Add(text.Scoped(effect, effect.ValueAt(v)));
                 AddWrapped(text, lines, Number(s + 1) + string.Join(' ', parts));
@@ -278,7 +290,7 @@ namespace Gordian.Engine.Ui
             // Mezzotint ranks follow curve A (LandSandBoat's rpCurves.MEZZOTINT is a copy of it; retail: rank 10 at 500 shows RP:60).
             var curve = text.Bundles?.CurveA;
             int next = curve is { Count: > 0 } ? Math.Max(0, curve[Math.Clamp(rank, 0, curve.Count - 1)] - points) : 0;
-            return new StockUiAugmentText(lines, Invariant($"<Type:{(char)('A' + type)}/Rank:{rank}/RP:{next}>"));
+            return new StockUiAugmentText(lines, Invariant($"<Type:{(char)('A' + type)}/Rank:{rank}/RP:{next}>"), Unknown: unknown);
         }
 
         /// <summary>
@@ -295,13 +307,14 @@ namespace Gordian.Engine.Ui
             int top = BundleTopRanks[(bits >> 23) & 0x3];
             var curve = ((bits >> 26) & 0x3) == 1 ? table.CurveB : table.CurveA;
             var lines = new List<StockUiDescriptionLine>();
-            if (table.Bundle(BinaryPrimitives.ReadUInt32LittleEndian(ext.Slice(8, 4))) is { } bundle)
+            var bundle = table.Bundle(BinaryPrimitives.ReadUInt32LittleEndian(ext.Slice(8, 4)));
+            if (bundle != null)
             {
                 if (bundle.MainHand) lines.Add(new StockUiDescriptionLine(text.Row(MainHandHeading), true));
                 for (int i = 0; i < bundle.Effects.Count; i++) AddWrapped(text, lines, Number(i + 1) + BundleEffect(text, bundle.Effects[i], rank));
             }
             int next = rank >= top || curve.Count == 0 ? 0 : Math.Max(0, curve[Math.Clamp(rank, 0, curve.Count - 1)] - points);
-            return new StockUiAugmentText(lines, Invariant($"<Type:{(char)('A' + type)}/Rank:{rank}[{top}]/NextRP:{next}>"), rank >= top);
+            return new StockUiAugmentText(lines, Invariant($"<Type:{(char)('A' + type)}/Rank:{rank}[{top}]/NextRP:{next}>"), rank >= top, bundle == null ? 1 : 0);
         }
 
         /// <summary>
@@ -440,9 +453,18 @@ namespace Gordian.Engine.Ui
             string line = entry.Prefix != 0 ? text.Row(entry.Prefix) + " " + stat : stat;
             var lines = new List<StockUiDescriptionLine>();
             AddWrapped(text, lines, line);
-            string footer = "<" + ElementGlyphs.IconChar(element) + EvolithShapes.Glyph(shape) + Number(bonus + 1, bracket: false) + ">";
+            string footer = "<" + ElementGlyphs.IconChar(element) + EvolithShape(shape) + Number(bonus + 1, bracket: false) + ">";
             return new StockUiAugmentText(lines, footer);
         }
+
+        /// <summary>
+        /// The evolith shapes (LandSandBoat <c>xi.evolith.shape</c>), which the Evolith's footer writes as the font's symbols:
+        /// 1 ▼, 2 ◆, 3 ★, 4 △, 5 □, 6 ○, 7 ▽, 8 ◇, 9 ☆, 10 ▲, 11 ■, 12 ●, 13 ◎ (retail, 2026-12-04: shape 1 "▼", 5 "□").
+        /// </summary>
+        private const string EvolithShapes = "\0▼◆★△□○▽◇☆▲■●◎";
+
+        /// <summary>The symbol of evolith shape <paramref name="shape"/>, empty for a shape the client has none for.</summary>
+        private static string EvolithShape(int shape) => shape > 0 && shape < EvolithShapes.Length ? EvolithShapes[shape].ToString() : string.Empty;
 
         private static ushort HeadingOf(StockUiAugmentTarget target) => target switch
         {
@@ -520,8 +542,7 @@ namespace Gordian.Engine.Ui
 
             /// <summary>An effect with its pet's heading in front, as mezzotint and bundled augments print it ("Pet: Accuracy+6").</summary>
             public string Scoped(StockUiAugmentEffect effect, int value) =>
-                effect.Target == StockUiAugmentTarget.Self ? Effect(effect, value, effect.Base == 0 && effect.Step == 0)
-                : Row(HeadingOf(effect.Target)) + " " + Effect(effect, value, effect.Base == 0 && effect.Step == 0);
+                (effect.Target == StockUiAugmentTarget.Self ? string.Empty : Row(HeadingOf(effect.Target)) + " ") + Effect(effect, value, effect.IsFixed);
         }
 
         /// <summary>Replaces the table's element tokens (<c>{FIR}</c> ... <c>{DKN}</c>) with the element icon characters the text renderer draws.</summary>
@@ -576,17 +597,5 @@ namespace Gordian.Engine.Ui
             }
             return sb.ToString();
         }
-    }
-
-    /// <summary>
-    /// The evolith shapes (LandSandBoat <c>xi.evolith.shape</c>), which the Evolith's footer writes as the font's symbols:
-    /// 1 ▼, 2 ◆, 3 ★, 4 △, 5 □, 6 ○, 7 ▽, 8 ◇, 9 ☆, 10 ▲, 11 ■, 12 ●, 13 ◎ (retail, 2026-12-04: shape 1 "▼", 5 "□").
-    /// </summary>
-    internal static class EvolithShapes
-    {
-        private const string Symbols = "\0▼◆★△□○▽◇☆▲■●◎";
-
-        /// <summary>The symbol of <paramref name="shape"/>, empty for a shape the client has none for.</summary>
-        public static string Glyph(int shape) => shape > 0 && shape < Symbols.Length ? Symbols[shape].ToString() : string.Empty;
     }
 }

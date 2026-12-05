@@ -412,6 +412,13 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public static bool IsAugmentKind(byte augmentKind) => augmentKind is StockUiAugments.KindAugments or StockUiAugments.KindBundled;
 
+        /// <summary>
+        /// The augment kind the Aug mark reads from an item's extra data: its first byte, but 0 for a serial number (kind 2,
+        /// sub-kind 0x10), which retail does not mark Aug (Lu Shang's fishing rod +1 shows Rare, Ex; local LSB, 2026-12-04, #800).
+        /// </summary>
+        public static byte AugmentKindOf(ReadOnlySpan<byte> extData) =>
+            extData.Length < 2 || (extData[0] == StockUiAugments.KindAugments && (extData[1] & StockUiAugments.SubSerialized) != 0) ? (byte)0 : extData[0];
+
         /// <summary>The timer record's byte 3 flag "ready to use" (LandSandBoat <c>0x020_item_attr.cpp</c>): bytes 4-7 then hold no wait.</summary>
         public const byte TimerReadyFlag = 0x40;
 
