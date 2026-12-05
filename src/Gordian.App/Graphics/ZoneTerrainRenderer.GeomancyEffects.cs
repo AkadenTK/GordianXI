@@ -13,8 +13,9 @@ namespace Gordian.App.Graphics
     /// bubble routine (<see cref="GeomancyModels.BubbleRoutine"/>) when it is made (<see cref="StartLuopanBubble"/>). An
     /// Indi- aura has no entity: each drawn player with one (<see cref="WorldEntity.GeoIndiAura"/>) runs the bubble of its
     /// element's model (<see cref="GeomancyModels.IndiAuraModelId"/>) at the player's feet, as if that model stood there
-    /// unseen with the aura's size as its size class: its joint references resolve on its own skeleton, and it is drawn at
-    /// the model's scale for that size (<see cref="Gordian.Core.Resources.Graphics.ActorEffectSet.SizeScaleFor"/>). When the
+    /// unseen with the aura's size as its size class: its joint references resolve on its own skeleton, at the model's scale
+    /// for that size (<see cref="Gordian.Core.Resources.Graphics.ActorEffectSet.SizeScaleFor"/>), and its generators, which
+    /// scale their size by their actor, take it from that skeleton's box (<see cref="ActorEffectScale"/>: 3 times). When the
     /// aura goes or its element changes, the old bubble stops (<see cref="ActorEffectInstance.Stop"/>, as its model's
     /// <c>stop</c> stops its lasting generators) and the rest of its particles finish their lives on the player; a player
     /// who leaves takes the aura along at once (<see cref="KeyedActorEffects{TKey}"/>).
@@ -56,7 +57,8 @@ namespace Gordian.App.Graphics
                         UploadActorEffectMeshes(effects);
                     }
                     // LandSandBoat widens it at once under Widened Compass (char_update.cpp), so the size is read every frame.
-                    // PROVISIONAL: the size class read from the aura's size is not checked against a Widened Compass aura in retail.
+                    // PROVISIONAL: the size class read from the aura's size is not checked against a Widened Compass aura in retail
+                    // (the particles' size, held at ActorEffectScale.Limit, does not change with it).
                     attached.Scale = effects.SizeScaleFor(aura.Size);
                     UpdateIndiAura(attached, anchor.Ground, camera, frames, dayFraction, daylight, dayOfWeek, moonPhase);
                 }
