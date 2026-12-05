@@ -6,12 +6,12 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Numerics;
-using System.Text;
 using Gordian.Core.Animation;
 using Gordian.Engine.Animation;
 using Gordian.Engine.Graphics;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources;
+using Gordian.Core.Resources.Containers;
 using Gordian.Core.Resources.Graphics;
 using Gordian.Core.Resources.Models;
 using Gordian.Core.Resources.Tables;
@@ -101,28 +101,17 @@ namespace Gordian.Engine.Tests.Animation
 
         // --- A synthetic job ability DAT -----------------------------------------------------------------------------
 
-        /// <summary>A DAT section: a 16-byte header (id, type | 16-byte units &lt;&lt; 7) and the padded payload.</summary>
-        private static byte[] Section(string datId, byte type, byte[] payload)
-        {
-            int size = 16 + ((payload.Length + 15) & ~15);
-            byte[] section = new byte[size];
-            Encoding.ASCII.GetBytes(datId).CopyTo(section, 0);
-            BinaryPrimitives.WriteUInt32LittleEndian(section.AsSpan(4), (uint)type | ((uint)(size / 16) << 7));
-            payload.CopyTo(section, 16);
-            return section;
-        }
-
         /// <summary>
         /// A job ability DAT as retail lays it out (Sneak Attack, file 4429): <c>main</c> plays the actor's own
         /// <c>cm0?</c> and <c>cm1?</c>, starts <c>hit0</c> and shows the result through <c>mdam</c> at tick 90.
         /// </summary>
         private static byte[] JobAbilityDat() =>
-            Section("main", 0x07, MotionRoutineBuilder.Routine(120,
+            PresentationDatBuilder.Section("main", DatSectionType.EffectRoutine, MotionRoutineBuilder.Routine(120,
                     MotionRoutineBuilder.PlayClip("cm0?", 40, 40, 10, 10, 1),
                     MotionRoutineBuilder.PlayClip("cm1?", 0, 80, 10, 20, 1),
                     MotionRoutineBuilder.Link(0x03, "hit0", 50),
                     MotionRoutineBuilder.Link(0x03, "mdam", 30)))
-                .Concat(Section("hit0", 0x07, MotionRoutineBuilder.Routine(75)))
+                .Concat(PresentationDatBuilder.Section("hit0", DatSectionType.EffectRoutine, MotionRoutineBuilder.Routine(75)))
                 .ToArray();
 
         private static AnimationClip Clip(string name, float seconds) => new()
@@ -243,7 +232,7 @@ namespace Gordian.Engine.Tests.Animation
         [Fact]
         public void Presentation_EndingBeforeItsHit_LeavesTheHitToTheTimer()
         {
-            byte[] dat = Section("main", 0x07, MotionRoutineBuilder.Routine(240,
+            byte[] dat = PresentationDatBuilder.Section("main", DatSectionType.EffectRoutine, MotionRoutineBuilder.Routine(240,
                     MotionRoutineBuilder.PlayClip("cm0?", 200, 60, 10, 10, 1),
                     MotionRoutineBuilder.Link(0x03, "mdam", 40)));
             var library = new ActionMotionLibrary(id => id == 2801 ? dat : null);
@@ -267,6 +256,36 @@ namespace Gordian.Engine.Tests.Animation
             Assert.Equal(0, sink.Deliveries);
             Assert.True(request.HitsDetached);
             Assert.Equal(200, request.HitTick);
+        }
+
+        /// <summary>
+        /// #772: the body plays a spell on one target with its result after the caster's release (tick 65 of
+        /// <see cref="PresentationDatBuilder.SpellMain"/>), and on several targets without the wait (tick 4).
+        /// </summary>
+        [Theory]
+        [InlineData(1, 65)]
+        [InlineData(2, 4)]
+        public void Presentation_HitWaitsOnTheRelease_ForOneTargetOnly(int targets, int hitTick)
+        {
+            byte[] dat = PresentationDatBuilder.Dat(PresentationDatBuilder.SpellMain());
+            var asset = new ActionMotionLibrary(id => id == 2801 ? dat : null).Resolve(ActionCategory.MagicFinish, 1, CharacterRace.Unknown)!;
+            var caster = PresentationDatBuilder.Caster();
+            var state = new EntityAnimationState();
+            state.Advance(0f, AnimationCategory.Combat, 0, caster);
+            var request = new ActionRequest
+            {
+                Motion = ActionMotion.CastRelease,
+                Category = ActionCategory.MagicFinish,
+                Asset = asset,
+                Hits = Enumerable.Range(2, targets).Select(id => new ActionHit((uint)id, default)).ToArray(),
+                Sink = new CountingSink(),
+                ReceivedTimestamp = Stopwatch.GetTimestamp()
+            };
+            state.EnqueueAction(request);
+            state.Advance(Tick, AnimationCategory.Combat, 0, caster);
+
+            Assert.Same(asset.Motion!.BuildOnModel(caster, ActionAsset.MainRoutine, targets > 1), state.ActiveRoutine);
+            Assert.Equal(hitTick, request.HitTick);
         }
 
         [Fact]
@@ -425,9 +444,10 @@ namespace Gordian.Engine.Tests.Animation
         }
 
         /// <summary>
-        /// A caster as retail authors one: the chant <c>cawh</c> plays <c>mw0?</c> looping and links the shared circle
+        /// A caster's effect links, after retail's: the chant <c>cawh</c> plays <c>mw0?</c> looping and links the shared circle
         /// <c>ner2</c>; the release <c>shwh</c> links the shared stop <c>stwh</c> and flash <c>eis4</c>, and the local
-        /// <c>sswh</c> that plays the clips; <c>spop</c> plays spell effect 921 (a Trust appearing).
+        /// <c>sswh</c> that plays the clips (without retail's wait on <c>wash</c>: <see cref="PresentationDatBuilder.Caster"/>
+        /// has it); <c>spop</c> plays spell effect 921 (a Trust appearing).
         /// </summary>
         private static EntityModel Caster()
         {
@@ -556,11 +576,11 @@ namespace Gordian.Engine.Tests.Animation
         [Fact]
         public void PresentationEffects_NameTheActorsOwnRoutines_NotThePresentations()
         {
-            byte[] dat = Section("main", 0x07, MotionRoutineBuilder.Routine(120,
+            byte[] dat = PresentationDatBuilder.Section("main", DatSectionType.EffectRoutine, MotionRoutineBuilder.Routine(120,
                     MotionRoutineBuilder.PlayClip("cm0?", 40, 40, 10, 10, 1),
                     MotionRoutineBuilder.Link(0x03, "hit0", 0),
                     MotionRoutineBuilder.Link(0x03, "glw0", 0)))
-                .Concat(Section("hit0", 0x07, MotionRoutineBuilder.Routine(75, MotionRoutineBuilder.Command(0x02, 4, 0, 30, "gp00"))))
+                .Concat(PresentationDatBuilder.Section("hit0", DatSectionType.EffectRoutine, MotionRoutineBuilder.Routine(75, MotionRoutineBuilder.Command(0x02, 4, 0, 30, "gp00"))))
                 .ToArray();
             var asset = new ActionMotionLibrary(id => id == 4429 ? dat : null).Resolve(ActionCategory.AbilityFinish, 17, CharacterRace.Unknown)!;
             var model = Model();
@@ -699,8 +719,8 @@ namespace Gordian.Engine.Tests.Animation
 
         /// <summary>
         /// Berserk (job ability animation 0, ROM/15/89) plays Hume male's own <c>cm0</c> / <c>cm1</c>; Cure (spell 1,
-        /// ROM/10/9) links the caster's release <c>shwh</c> (<c>mw1?</c>, <c>mw2?</c>) and shows its result at tick 205,
-        /// after the body is free (121).
+        /// ROM/10/9) links the caster's release <c>shwh</c> (<c>mw1?</c>, <c>mw2?</c>) and shows its result at tick 265,
+        /// after the body is free (121): its <c>tgt0</c> starts 4 ticks after the release's 61 (#772) and lands 200 later.
         /// </summary>
         [Fact]
         public void Retail_AbilityAndSpell_UseTheActorsOwnMotions()
@@ -713,8 +733,136 @@ namespace Gordian.Engine.Tests.Animation
 
             var cure = library.Resolve(ActionCategory.MagicFinish, 1, CharacterRace.HumeMale)!.Motion!.BuildOnModel(model, ActionAsset.MainRoutine)!;
             Assert.Equal(new[] { "mw1", "mw2" }, cure.Segments.Select(s => s.ClipName).ToArray());
-            Assert.Equal(new[] { 205 }, cure.HitTicks);
-            Assert.True(EntityAnimationState.BodyEndTick(cure) < 205);
+            Assert.Equal(new[] { 265 }, cure.HitTicks);
+            Assert.True(EntityAnimationState.BodyEndTick(cure) < 265);
+        }
+
+        /// <summary>
+        /// #772: a spell's <c>main</c> waits (0x3C) on Hume male's release, 1 tick and then the shared <c>wash</c> / <c>waso</c>
+        /// (60), before what follows. Retail plays those stages about a second after the release's ring (LSB, West
+        /// Sarutabaruta, 2026-12-02).
+        /// </summary>
+        [Fact]
+        public void Retail_EveryPcReleaseLasts61Ticks()
+        {
+            if (Retail() is not { } rm || HumeMale(rm) is not { } model) return;
+            var cure = new ActionMotionLibrary(rm.LoadDatBytesByFileId).Resolve(ActionCategory.MagicFinish, 1, CharacterRace.HumeMale)!;
+            foreach (var release in new[] { "shwh", "shbk", "shbl", "shso", "shnj", "shge", "shsm", "shfa", "shit" })
+            {
+                Assert.Equal(61, cure.Motion!.GetWaitTicksOnModel(model, release));
+            }
+        }
+
+        private static readonly ZoneParticleFrame EffectFrame = new(new Vector3(0, -2, -5), 0.5f, Vector3.One, Vector3.UnitZ, 0, 0);
+
+        private static bool Emits(ActionEffectPlayer player, string generator, int frames)
+        {
+            for (int i = 0; i < frames; i++) player.Update(1f, EffectFrame, EffectFrame, EffectFrame);
+            return player.Player.Instance.Emitters.Any(e => e.Layer.Name == generator && e.Emitter.Particles.Count > 0);
+        }
+
+        /// <summary>#772: Cure (spell 1) starts <c>tgt0</c>, and its first generator <c>kr11</c>, at tick 65 on one target, at 4 on several.</summary>
+        [Fact]
+        public void Retail_CuresTargetStage_WaitsOnTheReleaseForOneTargetOnly()
+        {
+            if (Retail() is not { } rm || HumeMale(rm) is not { } model) return;
+            var cure = new ActionMotionLibrary(rm.LoadDatBytesByFileId).Resolve(ActionCategory.MagicFinish, 1, CharacterRace.HumeMale)!;
+            var effects = rm.GetSceneEffects(cure.FileId)!;
+
+            var one = new ActionEffectPlayer(cure, effects, 1, 2, actor: model);
+            Assert.True(one.Start());
+            Assert.False(Emits(one, "kr11", 60));
+            Assert.True(Emits(one, "kr11", 10));
+
+            var several = new ActionEffectPlayer(cure, effects, 1, 2, actor: model, severalTargets: true);
+            Assert.True(several.Start());
+            Assert.True(Emits(several, "kr11", 10));
+        }
+
+        /// <summary>#772: Fire (spell 144) sounds its audio generator <c>gs00</c> (3032) at 62 on one target, at 1 on several.</summary>
+        [Fact]
+        public void Retail_FiresGeneratorSound_WaitsOnTheReleaseForOneTargetOnly()
+        {
+            if (Retail() is not { } rm || HumeMale(rm) is not { } model) return;
+            var fire = new ActionMotionLibrary(rm.LoadDatBytesByFileId).Resolve(ActionCategory.MagicFinish, 144, CharacterRace.HumeMale)!;
+            Assert.Equal(1, Assert.Single(fire.GeneratorSounds, c => c.Choices.Contains(3032)).Tick);
+            Assert.Equal(62, Assert.Single(fire.GetSoundsOnModel(model), c => c.Choices.Contains(3032)).Tick);
+            Assert.Equal(1, Assert.Single(fire.GetSoundsOnModel(model, severalTargets: true), c => c.Choices.Contains(3032)).Tick);
+        }
+
+        /// <summary>#772: Fire lands at 111 (50 + 61); Curaga III (spell 9) at 79 + 61 + 131 on one target, 79 + 131 on several.</summary>
+        [Fact]
+        public void Retail_SpellResults_WaitOnTheReleaseForOneTargetOnly()
+        {
+            if (Retail() is not { } rm || HumeMale(rm) is not { } model) return;
+            var library = new ActionMotionLibrary(rm.LoadDatBytesByFileId);
+            var fire = library.Resolve(ActionCategory.MagicFinish, 144, CharacterRace.HumeMale)!.Motion!;
+            var curaga = library.Resolve(ActionCategory.MagicFinish, 9, CharacterRace.HumeMale)!.Motion!;
+            Assert.Equal(new[] { 111 }, fire.BuildOnModel(model, ActionAsset.MainRoutine)!.HitTicks);
+            Assert.Equal(new[] { 79 + 61 + 131 }, curaga.BuildOnModel(model, ActionAsset.MainRoutine)!.HitTicks);
+            Assert.Equal(new[] { 79 + 131 }, curaga.BuildOnModel(model, ActionAsset.MainRoutine, severalTargets: true)!.HitTicks);
+        }
+
+        /// <summary>
+        /// #772, synthetic: the effect player waits on the actor's release only when it is given the actor and the action has
+        /// one target (<see cref="PresentationDatBuilder.SpellMain"/>, 61 ticks).
+        /// </summary>
+        [Fact]
+        public void EffectPlayer_WaitsOnTheActorsRelease_OnlyWithTheActorAndOneTarget()
+        {
+            byte[] dat = PresentationDatBuilder.Dat(PresentationDatBuilder.SpellMain());
+            var spell = new ActionMotionLibrary(id => id == 2801 ? dat : null).Resolve(ActionCategory.MagicFinish, 1, CharacterRace.Unknown)!;
+            var caster = PresentationDatBuilder.Caster();
+            var none = new ActorEffectSet(Array.Empty<WeatherSkyLayer>(), Array.Empty<WeatherRoutineVariant>(), new Dictionary<string, DecodedTexture>());
+
+            Assert.Equal(61, new ActionEffectPlayer(spell, none, 1, 2, actor: caster).Player.ActorRoutineFrames!("shwh"));
+            Assert.Null(new ActionEffectPlayer(spell, none, 1, 2, actor: caster, severalTargets: true).Player.ActorRoutineFrames);
+            Assert.Null(new ActionEffectPlayer(spell, none, 1, 2).Player.ActorRoutineFrames);
+        }
+
+        /// <summary>
+        /// #772, synthetic: the player for an action's effect finds the actor's model and waits on its release for one target,
+        /// not for two, and not when the actor is not found.
+        /// </summary>
+        [Fact]
+        public void EffectPlayerForAction_WaitsForOneTargetWithTheActorsModel()
+        {
+            byte[] dat = PresentationDatBuilder.Dat(PresentationDatBuilder.SpellMain());
+            var spell = new ActionMotionLibrary(id => id == 2801 ? dat : null).Resolve(ActionCategory.MagicFinish, 1, CharacterRace.Unknown)!;
+            var none = new ActorEffectSet(Array.Empty<WeatherSkyLayer>(), Array.Empty<WeatherRoutineVariant>(), new Dictionary<string, DecodedTexture>());
+            var caster = new WorldEntity(1, 1, EntityType.Player);
+            caster.Animation.Advance(0f, AnimationCategory.Idle, 0, PresentationDatBuilder.Caster());
+            Func<uint, WorldEntity?> find = id => id == 1 ? caster : null;
+            var hit = new ActionHit(2, default);
+            ActionEffectEvent Effect(uint actor, int targets) => new(ActionEffectEventKind.Presentation, actor, 2,
+                Request: new ActionRequest { Asset = spell, Hits = Enumerable.Range(2, targets).Select(id => new ActionHit((uint)id, default)).ToArray() });
+
+            Assert.Equal(61, ActionEffectPlayer.ForAction(spell, none, Effect(1, 1), find).Player.ActorRoutineFrames!("shwh"));
+            Assert.Null(ActionEffectPlayer.ForAction(spell, none, Effect(1, 2), find).Player.ActorRoutineFrames);
+            Assert.Null(ActionEffectPlayer.ForAction(spell, none, Effect(9, 1), find).Player.ActorRoutineFrames);
+        }
+
+        /// <summary>
+        /// #772, synthetic: the tracker takes a presentation's cues from the view its request plays, so a request on two targets
+        /// gets the release's <c>stwh</c> and the spell's <c>eis9</c> at once, and one on one target <c>eis9</c> at 65.
+        /// </summary>
+        [Fact]
+        public void TrackerCues_FollowTheRequestsTargetCount()
+        {
+            byte[] dat = PresentationDatBuilder.Dat(PresentationDatBuilder.SpellMain());
+            var spell = new ActionMotionLibrary(id => id == 2801 ? dat : null).Resolve(ActionCategory.MagicFinish, 1, CharacterRace.Unknown)!;
+            var caster = PresentationDatBuilder.Caster();
+            var hit = new ActionHit(2, default);
+            var several = new ActionRequest { Asset = spell, Hits = [hit, hit with { TargetId = 3 }] };
+            var one = new ActionRequest { Asset = spell, Hits = [hit] };
+
+            var severalCues = ActionEffectTracker.CuesOf(caster, spell.Motion!.BuildOnModel(caster, ActionAsset.MainRoutine, severalTargets: true)!, several);
+            var oneCues = ActionEffectTracker.CuesOf(caster, spell.Motion!.BuildOnModel(caster, ActionAsset.MainRoutine)!, one);
+
+            Assert.Contains(new RoutineEffectCue(4, "eis9"), severalCues);
+            Assert.Contains(new RoutineEffectCue(65, "eis9"), oneCues);
+            Assert.Contains(new RoutineEffectCue(0, "stwh"), severalCues);
+            Assert.Empty(ActionEffectTracker.CuesOf(caster, spell.Motion!.BuildOnModel(caster, ActionAsset.MainRoutine)!, several));
         }
 
         /// <summary>

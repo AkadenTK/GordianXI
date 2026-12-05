@@ -82,7 +82,7 @@ namespace Gordian.App.Audio
         }
 
         /// <summary>
-        /// A presentation whose body motion ended before its routine (#328): Cure's <c>main</c> runs 245 ticks, the body
+        /// A presentation whose body motion ended before its routine (#328): Cure's <c>main</c> runs 304 ticks on Hume male (#772), the body
         /// only 121, and the late sounds still play, on wall time from the last routine tick seen.
         /// </summary>
         private sealed class Tail
@@ -122,10 +122,10 @@ namespace Gordian.App.Audio
             // A presentation's main (#132) is not the model's: its sounds come through the presentation's own routines.
             IReadOnlyList<RoutineSoundCue>? cues = null;
             if (routine == null && active is not null && a.Model is { } actorModel && request?.Asset is { Motion: { } bank } asset
-                && ReferenceEquals(bank.BuildOnModel(actorModel, ActionAsset.MainRoutine), active))
+                && ReferenceEquals(bank.BuildOnModel(actorModel, ActionAsset.MainRoutine, request.HasSeveralTargets), active))
             {
                 // Its sound commands and its audio generators (#328: most spells and job abilities sound through these).
-                cues = asset.GetSoundsOnModel(actorModel);
+                cues = asset.GetSoundsOnModel(actorModel, request.HasSeveralTargets);
             }
             bool attack = cues == null && request is { Motion: ActionMotion.Swing or ActionMotion.Counter };
             return new ActorSoundState(entity.ServerId, entity.Position, a.Model, routine, a.ActionSerial, a.ActionTicks,

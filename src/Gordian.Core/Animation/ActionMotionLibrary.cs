@@ -75,6 +75,7 @@ namespace Gordian.Core.Animation
 
         private IReadOnlyList<RoutineSoundCue>? _generatorSounds;
         private readonly System.Runtime.CompilerServices.ConditionalWeakTable<EntityModel, IReadOnlyList<RoutineSoundCue>> _soundsOnModel = new();
+        private readonly System.Runtime.CompilerServices.ConditionalWeakTable<EntityModel, IReadOnlyList<RoutineSoundCue>> _soundsOnModelForSeveral = new();
 
         /// <summary>
         /// The sounds of the presentation's audio generators (#328): the generators <see cref="MainRoutine"/> and the
@@ -87,31 +88,49 @@ namespace Gordian.Core.Animation
         /// <summary>
         /// Everything the presentation plays on an actor: the sound commands of <see cref="MainRoutine"/> through the DAT's
         /// and the actor's routines (<see cref="EventMotionBank.GetSoundsOnModel"/>) and the <see cref="GeneratorSounds"/>,
-        /// by tick; cached per model.
+        /// those after a blocking link to the actor's routine held back until it ends (a spell's 0x3C to the caster's release,
+        /// <see cref="EventMotionBank.ActorWaitOnModel"/>, #772) unless the action has <paramref name="severalTargets"/>
+        /// (<see cref="ActionRequest.HasSeveralTargets"/>), by tick; cached per model.
         /// </summary>
-        public IReadOnlyList<RoutineSoundCue> GetSoundsOnModel(EntityModel model)
+        public IReadOnlyList<RoutineSoundCue> GetSoundsOnModel(EntityModel model, bool severalTargets = false)
         {
             ArgumentNullException.ThrowIfNull(model);
-            if (_soundsOnModel.TryGetValue(model, out var cached)) return cached;
-            var commands = Motion?.GetSoundsOnModel(model, MainRoutine) ?? Array.Empty<RoutineSoundCue>();
-            var generators = GeneratorSounds;
-            IReadOnlyList<RoutineSoundCue> all = generators.Count == 0 ? commands
-                : [.. System.Linq.Enumerable.OrderBy(System.Linq.Enumerable.Concat(commands, generators), c => c.Tick)];
-            _soundsOnModel.AddOrUpdate(model, all);
-            return all;
+            var cache = severalTargets ? _soundsOnModelForSeveral : _soundsOnModel;
+            return cache.GetValue(model, m =>
+            {
+                var commands = Motion?.GetSoundsOnModel(m, MainRoutine, severalTargets) ?? Array.Empty<RoutineSoundCue>();
+                var wait = Motion?.ActorWaitOnModel(m, severalTargets);
+                var generators = wait == null ? GeneratorSounds : CollectGeneratorSounds(Effects, wait);
+                return generators.Count == 0 ? commands
+                    : [.. System.Linq.Enumerable.OrderBy(System.Linq.Enumerable.Concat(commands, generators), c => c.Tick)];
+            });
         }
 
-        internal static IReadOnlyList<RoutineSoundCue> CollectGeneratorSounds(EventSceneResource? resource)
+        /// <summary>
+        /// The audio generators <see cref="MainRoutine"/> and the routines it starts spawn or swap in, each at its start tick
+        /// (<see cref="GeneratorSounds"/>), held back by the waiting links to the actor's routines when <paramref name="actorWait"/>
+        /// is given.
+        /// </summary>
+        /// <param name="resource">The presentation's effect routines.</param>
+        /// <param name="actorWait">
+        /// How long a blocking link (0x3C) to the actor's routine of that name waits, which holds the rest of its routine back
+        /// (<c>SceneEffectPlayer</c> does the same); null for none.
+        /// </param>
+        internal static IReadOnlyList<RoutineSoundCue> CollectGeneratorSounds(EventSceneResource? resource, Func<string, int>? actorWait = null)
         {
             if (resource == null || !resource.TryGetRoutine(MainRoutine, out var main)) return Array.Empty<RoutineSoundCue>();
             var cues = new List<RoutineSoundCue>();
             void Walk(SceneRoutine routine, int start, int depth)
             {
+                int shift = 0;
                 foreach (var command in routine.Commands)
                 {
-                    int at = start + command.StartFrame;
+                    int at = start + command.StartFrame + shift;
                     switch (command.Kind)
                     {
+                        case SceneCommandKind.LinkActorRoutine when command.Waits && actorWait != null:
+                            shift += Math.Max(0, actorWait(command.Reference));
+                            break;
                         case SceneCommandKind.SpawnGenerator when resource.TryGetGeneratorSound(command.Reference, out var spawned):
                             cues.Add(new RoutineSoundCue(at, [spawned.SoundId], 0x02));
                             break;

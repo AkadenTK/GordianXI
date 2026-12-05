@@ -99,25 +99,78 @@ namespace Gordian.Core.Animation
             return new MotionRoutine { Name = built.Name, TotalTicks = Math.Max(0, built.TotalTicks - shift), Segments = segments, ControlLocks = locks };
         }
 
-        private readonly System.Runtime.CompilerServices.ConditionalWeakTable<EntityModel, MotionRoutine?[]> _onModel = new();
+        /// <summary>
+        /// The bank's routines as one action plays them, with what they give per actor model, cached for
+        /// <see cref="ActionAsset.MainRoutine"/>: the routines as read for an action on one target, or with the bank's own
+        /// waiting links to the actor's routines (op 0x3C) made plain ones for an action on several (<see cref="SeveralTargets"/>).
+        /// </summary>
+        private sealed class View
+        {
+            public required IReadOnlyDictionary<string, RawMotionRoutine> Raw;
+            public readonly System.Runtime.CompilerServices.ConditionalWeakTable<EntityModel, MotionRoutine?[]> OnModel = new();
+            public readonly System.Runtime.CompilerServices.ConditionalWeakTable<EntityModel, IReadOnlyList<RoutineSoundCue>> Sounds = new();
+            public readonly System.Runtime.CompilerServices.ConditionalWeakTable<EntityModel, IReadOnlyList<RoutineEffectCue>> Effects = new();
+        }
+
+        private View? _oneTarget;
+        private View? _severalTargets;
+
+        /// <summary>
+        /// The view an action plays, made once per bank: the render thread and the network thread (the level-change sounds,
+        /// <c>GameAudioService</c>) both ask, and a second view would hold second copies of the cached routines, which the
+        /// sound and effect trackers match by reference.
+        /// </summary>
+        private View ViewFor(bool severalTargets) => severalTargets
+            ? System.Threading.LazyInitializer.EnsureInitialized(ref _severalTargets, () => new View { Raw = SeveralTargets(_raw) })
+            : System.Threading.LazyInitializer.EnsureInitialized(ref _oneTarget, () => new View { Raw = _raw });
+
+        /// <summary>
+        /// The routines as an action on several targets plays them: the bank's own op 0x3C links to the actor's routines run
+        /// them without waiting (as op 0x57 does). A spell's <c>main</c> waits on the caster's release before its target stages
+        /// when it has one target, and starts them on its own clock when it has several (#772: in retail on LSB, West
+        /// Sarutabaruta, 2026-12-03, Curaga III's stage on its caster came 0.9-1.0 s sooner cast in a party of two than solo,
+        /// at both camera angles; GordianXI waiting both times matched the solo cast within 0.1-0.4 s. The issue's filming of
+        /// 2026-12-02 shows it too: the party AoE spells, which hit two players, played close to GordianXI's no-wait timing,
+        /// while Diaga and Banishga on the one dummy kept the full second). *Inference* from those captures: no reference
+        /// describes it.
+        /// </summary>
+        private static IReadOnlyDictionary<string, RawMotionRoutine> SeveralTargets(Dictionary<string, RawMotionRoutine> raw)
+        {
+            var result = new Dictionary<string, RawMotionRoutine>(raw.Count, StringComparer.Ordinal);
+            foreach (var (name, routine) in raw)
+            {
+                bool waits = false;
+                foreach (var command in routine.Commands) waits |= command.Op == MotionRoutineDecoder.OpLinkActorWait;
+                result[name] = !waits ? routine : routine with
+                {
+                    Commands = routine.Commands.Select(c => c.Op == MotionRoutineDecoder.OpLinkActorWait ? c with { Op = MotionRoutineDecoder.OpLinkActor } : c).ToArray(),
+                    SoundCommands = routine.SoundCommands.Select(c => c.Op == MotionRoutineDecoder.OpLinkActorWait ? c with { Op = MotionRoutineDecoder.OpLinkActor } : c).ToArray(),
+                };
+            }
+            return result;
+        }
 
         /// <summary>
         /// Routine <paramref name="name"/> flattened for one actor: links reach the bank's routines first, then the actor's
         /// own (a spell's <c>main</c> runs the caster's release <c>shwh</c>, a monster move its <c>stnm</c>), and clip
         /// references resolve against the bank's clips, then the actor's (a job ability's <c>cm0?</c> is the actor's).
+        /// With <paramref name="severalTargets"/>, as an action on several targets plays it (<see cref="SeveralTargets"/>).
         /// Null when it plays no clip, hit or reaction. Cached per model, for <see cref="ActionAsset.MainRoutine"/> only.
         /// </summary>
-        public MotionRoutine? BuildOnModel(EntityModel model, string name)
+        public MotionRoutine? BuildOnModel(EntityModel model, string name, bool severalTargets = false)
         {
             ArgumentNullException.ThrowIfNull(model);
-            bool cache = name == ActionAsset.MainRoutine;
-            if (cache && _onModel.TryGetValue(model, out var cached)) return cached[0];
-            var lookup = new LayeredRoutines(_raw, model.RawMotionRoutines);
+            var view = ViewFor(severalTargets);
+            // GetValue hands every thread the one stored routine: the trackers match the playing routine by reference.
+            return name == ActionAsset.MainRoutine ? view.OnModel.GetValue(model, m => [Build(view, m, name)])[0] : Build(view, model, name);
+        }
+
+        private MotionRoutine? Build(View view, EntityModel model, string name)
+        {
+            var lookup = new LayeredRoutines(view.Raw, model.RawMotionRoutines);
             int joints = model.Skeleton?.Joints.Count ?? int.MaxValue;
-            var built = MotionRoutineDecoder.Build(lookup, name,
+            return MotionRoutineDecoder.Build(lookup, name,
                 clip => _clips.TryGetValue(clip, out var own) ? FitsSkeleton(own, joints) : model.Animations.ContainsKey(clip), model.RangedType);
-            if (cache) _onModel.AddOrUpdate(model, [built]);
-            return built;
         }
 
         /// <summary>
@@ -133,38 +186,58 @@ namespace Gordian.Core.Animation
             return true;
         }
 
-        private readonly System.Runtime.CompilerServices.ConditionalWeakTable<EntityModel, IReadOnlyList<RoutineSoundCue>> _soundsOnModel = new();
-
         /// <summary>
         /// The sounds routine <see cref="ActionAsset.MainRoutine"/> plays on an actor, through the bank's routines and then
-        /// the actor's (a weapon skill's own sound commands, the release's swish of a spell), on the routine clock; cached per
-        /// model. Generators that play a sound (the audio generators of spells and job abilities) are not included.
+        /// the actor's (a weapon skill's own sound commands, the release's swish of a spell), on the routine clock; with
+        /// <paramref name="severalTargets"/>, as an action on several targets plays it (<see cref="SeveralTargets"/>); cached
+        /// per model. Generators that play a sound (the audio generators of spells and job abilities) are not included.
         /// </summary>
-        public IReadOnlyList<RoutineSoundCue> GetSoundsOnModel(EntityModel model, string name)
+        public IReadOnlyList<RoutineSoundCue> GetSoundsOnModel(EntityModel model, string name, bool severalTargets = false)
         {
             ArgumentNullException.ThrowIfNull(model);
-            if (name == ActionAsset.MainRoutine && _soundsOnModel.TryGetValue(model, out var cached)) return cached;
-            var cues = RoutineSoundCollector.Collect(new LayeredRoutines(_raw, model.RawMotionRoutines), name);
-            if (name == ActionAsset.MainRoutine) _soundsOnModel.AddOrUpdate(model, cues);
-            return cues;
+            var view = ViewFor(severalTargets);
+            IReadOnlyList<RoutineSoundCue> Collect(EntityModel m) => RoutineSoundCollector.Collect(new LayeredRoutines(view.Raw, m.RawMotionRoutines), name);
+            return name == ActionAsset.MainRoutine ? view.Sounds.GetValue(model, Collect) : Collect(model);
         }
-
-        private readonly System.Runtime.CompilerServices.ConditionalWeakTable<EntityModel, IReadOnlyList<RoutineEffectCue>> _effectsOnModel = new();
 
         /// <summary>
         /// The shared effect routines and spell effects routine <see cref="ActionAsset.MainRoutine"/> starts on an actor,
         /// through the bank's routines and then the actor's (a weapon skill's <c>eis1</c>, a spell's release <c>shwh</c> with
         /// its <c>stwh</c> / <c>eis4</c>), and the actor's own effect routines they reach (<see cref="RoutineEffectCue.IsModelRoutine"/>);
+        /// with <paramref name="severalTargets"/>, as an action on several targets plays it (<see cref="SeveralTargets"/>);
         /// cached per model. The bank's own generators are played from its effect routines, so its routines are left out.
         /// </summary>
-        public IReadOnlyList<RoutineEffectCue> GetEffectsOnModel(EntityModel model, string name)
+        public IReadOnlyList<RoutineEffectCue> GetEffectsOnModel(EntityModel model, string name, bool severalTargets = false)
         {
             ArgumentNullException.ThrowIfNull(model);
-            if (name == ActionAsset.MainRoutine && _effectsOnModel.TryGetValue(model, out var cached)) return cached;
-            IReadOnlyList<RoutineEffectCue> cues = RoutineEffectCollector.Collect(new LayeredRoutines(_raw, model.RawMotionRoutines), name)
+            var view = ViewFor(severalTargets);
+            IReadOnlyList<RoutineEffectCue> Collect(EntityModel m) => RoutineEffectCollector.Collect(new LayeredRoutines(view.Raw, m.RawMotionRoutines), name)
                 .Where(cue => !(cue.IsModelRoutine && _raw.ContainsKey(cue.Routine))).ToArray();
-            if (name == ActionAsset.MainRoutine) _effectsOnModel.AddOrUpdate(model, cues);
-            return cues;
+            return name == ActionAsset.MainRoutine ? view.Effects.GetValue(model, Collect) : Collect(model);
+        }
+
+        /// <summary>
+        /// How long a blocking link (0x3B / 0x3C) to routine <paramref name="name"/> waits on an actor, its links reaching the
+        /// bank's routines first, then the actor's (<see cref="MotionRoutineDecoder.WaitTicks"/>): a spell's <c>main</c> waits
+        /// 61 ticks on Hume male's release <c>shwh</c> (#772). 0 when neither has it.
+        /// </summary>
+        public int GetWaitTicksOnModel(EntityModel model, string name)
+        {
+            ArgumentNullException.ThrowIfNull(model);
+            var lookup = new LayeredRoutines(_raw, model.RawMotionRoutines);
+            return lookup.TryGetValue(name, out var routine) ? MotionRoutineDecoder.WaitTicks(routine, lookup) : 0;
+        }
+
+        /// <summary>
+        /// How long the bank's effect routines wait on a link (op 0x3C) to the actor's routine of a name, for the walkers of
+        /// its scene routines (the effect player, the audio generators): <see cref="GetWaitTicksOnModel"/> on
+        /// <paramref name="model"/>, or null when the action has <paramref name="severalTargets"/>, whose links do not wait
+        /// (<see cref="SeveralTargets"/>).
+        /// </summary>
+        public Func<string, int>? ActorWaitOnModel(EntityModel model, bool severalTargets)
+        {
+            ArgumentNullException.ThrowIfNull(model);
+            return severalTargets ? null : name => GetWaitTicksOnModel(model, name);
         }
 
         /// <summary>Two routine sets read as one, the first winning a name both have.</summary>

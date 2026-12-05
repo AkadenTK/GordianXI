@@ -55,8 +55,11 @@ namespace Gordian.Core.Resources.Graphics
         private const byte OpPlayClip = 0x05;
         private const byte OpLink = 0x03;
         private const byte OpLinkWait = 0x3B;
-        private const byte OpLinkActor = 0x57;
-        private const byte OpLinkActorWait = 0x3C;
+        /// <summary>Op 0x57: run the actor's own routine without waiting.</summary>
+        internal const byte OpLinkActor = 0x57;
+
+        /// <summary>Op 0x3C: run the actor's own routine and wait for it to end (<see cref="WaitTicks"/>).</summary>
+        internal const byte OpLinkActorWait = 0x3C;
         private const byte OpFlinchSource = 0x21;
         private const byte OpFlinchTarget = 0x25;
         private const byte OpPoseFlash = 0x5A;
@@ -221,27 +224,38 @@ namespace Gordian.Core.Resources.Graphics
         }
 
         /// <summary>
-        /// How long a blocking link (0x3B / 0x3C) to <paramref name="child"/> waits: its own length, or, for a routine whose
-        /// length is 0 and that only chains others, the sum of what its own blocking links wait for. The work schedules of
-        /// the fixed NPC models (<c>@scd</c>, #455) are built that way: <c>@scd</c> chains <c>m000</c>, <c>m001</c>... with
-        /// 0x3B, each of length 0 and itself chaining the work loop <c>l000</c> one, three or five times with 0x3B. Reading
-        /// such a routine's own length (0) had every link start at once. *Inference* from the data.
+        /// How long a blocking link (0x3B / 0x3C) to <paramref name="child"/> waits: its own length plus what its own
+        /// blocking links into <paramref name="routines"/> wait for, since each holds the rest of the child back as
+        /// <see cref="Build"/> lays it out; and at least until the shared <c>ROM/0/0</c> <c>wash</c> / <c>waso</c> it waits on
+        /// end, which last as long as their lock (<see cref="SharedControlLocks"/>, 60). Those do not push the child's later
+        /// commands back, as <see cref="Build"/> lays them out: monster 1365's release <c>shso</c> waits on <c>waso</c> at
+        /// tick 1 and still plays <c>ma3?</c> at 77, right after <c>ma2?</c>'s 77 ticks (*inference* from that authoring).
+        /// <para>
+        /// The work schedules of the fixed NPC models (<c>@scd</c>, #455) chain routines of length 0 with 0x3B: <c>@scd</c>
+        /// chains <c>m000</c>, <c>m001</c>..., each chaining the work loop <c>l000</c> one, three or five times. Reading such
+        /// a routine's own length (0) had every link start at once. *Inference* from the data.
+        /// </para>
+        /// <para>
+        /// A spell's <c>main</c> waits on the caster's release (0x3C <c>shwh</c>), whose header says 1 tick and which then
+        /// waits on <c>wash</c> (0x3B): 61 ticks in all, so the spell's target stages start about a second after the release
+        /// does. Reading the header alone (1) started them 60 ticks early (#772: GordianXI 1.0-1.2 s ahead of retail in
+        /// every filmed spell, LSB, West Sarutabaruta, 2026-12-02; Curaga's first light on the target 1.3-1.8 s ahead).
+        /// <b>Beyond xi-tools</b>, which names 0x3B / 0x3C as waiting links but not what the wait counts.
+        /// </para>
         /// </summary>
         public static int WaitTicks(RawMotionRoutine child, IReadOnlyDictionary<string, RawMotionRoutine> routines, int depth = 0)
         {
             ArgumentNullException.ThrowIfNull(child);
             ArgumentNullException.ThrowIfNull(routines);
-            if (child.TotalTicks > 0 || depth >= MaxLinkDepth) return child.TotalTicks;
-            int ticks = 0;
+            if (depth >= MaxLinkDepth) return child.TotalTicks;
+            int shift = 0, sharedEnd = 0;
             foreach (var command in child.Commands)
             {
-                if (command.Op is OpLinkWait or OpLinkActorWait && command.Reference != child.Name
-                    && routines.TryGetValue(command.Reference, out var grandchild))
-                {
-                    ticks += WaitTicks(grandchild, routines, depth + 1);
-                }
+                if (command.Op is not (OpLinkWait or OpLinkActorWait) || command.Reference == child.Name) continue;
+                if (routines.TryGetValue(command.Reference, out var grandchild)) shift += WaitTicks(grandchild, routines, depth + 1);
+                else if (SharedControlLocks.ByName.TryGetValue(command.Reference, out int shared)) sharedEnd = Math.Max(sharedEnd, command.StartTick + shift + shared);
             }
-            return ticks;
+            return Math.Max(child.TotalTicks + shift, sharedEnd);
         }
 
         /// <summary>The routine a ranged start (0x76) or finish (0x77) runs for a RangeType: <c>lc06</c> / <c>ls06</c> for a bow.</summary>

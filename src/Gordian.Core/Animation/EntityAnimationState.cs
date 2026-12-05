@@ -1375,7 +1375,7 @@ namespace Gordian.Core.Animation
         internal static MotionRoutine? ResolvePresentation(EntityModel model, ActionRequest request)
         {
             if (request.Asset?.Motion is not { } bank) return null;
-            var routine = bank.BuildOnModel(model, ActionAsset.MainRoutine);
+            var routine = bank.BuildOnModel(model, ActionAsset.MainRoutine, request.HasSeveralTargets);
             return routine != null && routine.Segments.Count > 0 ? routine : null;
         }
 

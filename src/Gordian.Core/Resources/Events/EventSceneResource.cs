@@ -317,6 +317,13 @@ namespace Gordian.Core.Resources.Events
         /// <summary>Whether the command runs a particle generator or a routine (what <c>SceneEffectPlayer</c> plays).</summary>
         public bool IsEffect => Kind is SceneCommandKind.SpawnGenerator or SceneCommandKind.KillGenerator or SceneCommandKind.ReplaceGenerator
             or SceneCommandKind.StartRoutine or SceneCommandKind.LoopRoutine or SceneCommandKind.StopRoutine or SceneCommandKind.StopGenerator;
+
+        /// <summary>
+        /// Whether the command is a link to the actor's routine that holds the rest of its routine back until that routine
+        /// ends: op 0x3C (<see cref="SceneCommandKind.LinkActorRoutine"/>; 0x57 does not wait). A spell's <c>main</c> waits on
+        /// the caster's release this way (#772).
+        /// </summary>
+        public bool Waits => Kind == SceneCommandKind.LinkActorRoutine && Opcode == Graphics.MotionRoutineDecoder.OpLinkActorWait;
     }
 
     /// <summary>

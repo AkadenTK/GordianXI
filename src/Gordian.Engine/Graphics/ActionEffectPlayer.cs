@@ -23,11 +23,26 @@ namespace Gordian.Engine.Graphics
     public sealed class ActionEffectPlayer
     {
         /// <summary>A player for one presentation DAT (<see cref="Start()"/> plays its <c>main</c>).</summary>
-        public ActionEffectPlayer(ActionAsset asset, ActorEffectSet effects, uint actorId, uint targetId, int seed = 0)
+        /// <param name="asset">The presentation.</param>
+        /// <param name="effects">Its generators.</param>
+        /// <param name="actorId">The actor performing the action.</param>
+        /// <param name="targetId">The action's first target.</param>
+        /// <param name="seed">The particles' random seed.</param>
+        /// <param name="actor">
+        /// The actor's model, whose routines the presentation's waiting links run (a spell's <c>main</c> waits on the caster's
+        /// release before its target stages, #772: <see cref="SceneEffectPlayer.ActorRoutineFrames"/>); null waits for none.
+        /// </param>
+        /// <param name="severalTargets">
+        /// Whether the action shows results on several targets (<see cref="ActionRequest.HasSeveralTargets"/>): its links do not
+        /// wait then, as its body and sounds do not (<see cref="EventMotionBank.BuildOnModel"/>).
+        /// </param>
+        public ActionEffectPlayer(ActionAsset asset, ActorEffectSet effects, uint actorId, uint targetId, int seed = 0, EntityModel? actor = null,
+            bool severalTargets = false)
             : this((asset ?? throw new ArgumentNullException(nameof(asset))).Effects
                    ?? throw new ArgumentException("The presentation has no effect routines.", nameof(asset)), effects, actorId, targetId, seed)
         {
             Asset = asset;
+            if (actor != null) Player.ActorRoutineFrames = asset.Motion?.ActorWaitOnModel(actor, severalTargets);
         }
 
         /// <summary>
@@ -42,6 +57,19 @@ namespace Gordian.Engine.Graphics
             ActorId = actorId;
             TargetId = targetId != 0 ? targetId : actorId;
             Player = new SceneEffectPlayer(routines, effects, seed);
+        }
+
+        /// <summary>
+        /// The player for an action's presentation (<paramref name="effect"/>: the tracker's or a scheduler's): it waits on the
+        /// actor's routines through the actor's model (<paramref name="findActor"/>), unless the action has several targets
+        /// (<see cref="ActionRequest.HasSeveralTargets"/>, #772) or the actor has no model.
+        /// </summary>
+        public static ActionEffectPlayer ForAction(ActionAsset asset, ActorEffectSet effects, in ActionEffectEvent effect,
+            Func<uint, WorldEntity?> findActor, int seed = 0)
+        {
+            ArgumentNullException.ThrowIfNull(findActor);
+            return new ActionEffectPlayer(asset, effects, effect.ActorId, effect.TargetId, seed, findActor(effect.ActorId)?.Animation.Model,
+                effect.Request?.HasSeveralTargets == true);
         }
 
         /// <summary>The presentation this player was made for, or null for a shared effects player.</summary>
@@ -451,9 +479,9 @@ namespace Gordian.Engine.Graphics
         /// </summary>
         internal static IReadOnlyList<RoutineEffectCue> CuesOf(EntityModel model, MotionRoutine routine, ActionRequest? request)
         {
-            if (request?.Asset?.Motion is { } bank && ReferenceEquals(bank.BuildOnModel(model, ActionAsset.MainRoutine), routine))
+            if (request?.Asset?.Motion is { } bank && ReferenceEquals(bank.BuildOnModel(model, ActionAsset.MainRoutine, request.HasSeveralTargets), routine))
             {
-                return bank.GetEffectsOnModel(model, ActionAsset.MainRoutine);
+                return bank.GetEffectsOnModel(model, ActionAsset.MainRoutine, request.HasSeveralTargets);
             }
             return model.MotionRoutines.TryGetValue(routine.Name, out var own) && ReferenceEquals(own, routine)
                 ? model.GetRoutineEffects(routine.Name)
