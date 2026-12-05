@@ -276,6 +276,8 @@ namespace Gordian.App.Graphics
         /// <paramref name="SpanLength"/> stretches the particles' positions (not their size) along the generator's +X before the
         /// anchor: the line's length for an action effect generator that spans the two actors
         /// (<see cref="ActionEffectPlayer.SpansToTheOtherActor"/>, #731).
+        /// <paramref name="SizeScale"/> multiplies each particle's size before the anchor: what a generator that names an actor
+        /// takes on top of its frame (<see cref="ActorScaledSize"/>, #813).
         /// </summary>
         internal readonly record struct EffectDraw(GpuWeatherSkySubmesh Mesh, float Distance, ZoneParticleEmitter? Emitter, Matrix4x4? Anchor, bool OnModel = false, bool Surface = false, bool Action = false, float SpanLength = 1f, float SizeScale = 1f);
 
@@ -2966,6 +2968,8 @@ namespace Gordian.App.Graphics
             Vector3 eye = camera.Position;
             if (anchor is { } toWorld && Matrix4x4.Invert(toWorld, out var fromWorld)) eye = Vector3.Transform(camera.Position, fromWorld);
             bool worldFacing = FacesTheCameraInWorld(emitter.Template.Definition);
+            // Particles turned with the actor's frame take its size too; those facing the camera in world space do not.
+            float frameSize = anchor is { } sized && !worldFacing ? AnchorScale(sized) : 1f;
             foreach (var particle in emitter.Particles)
             {
                 if (particle.IsExpired || particle.IsOcclusionProbe) continue;
@@ -3003,7 +3007,7 @@ namespace Gordian.App.Graphics
                 };
                 if (direction is { } towards) local *= ToDisplayRotation(ZoneParticleEmitter.CreateDirectionOrientation(towards));
 
-                float radius = sizeScale * skyMesh.BoundingRadius * MathF.Max(MathF.Abs(particle.Scale.X), MathF.Max(MathF.Abs(particle.Scale.Y), MathF.Abs(particle.Scale.Z)));
+                float radius = sizeScale * frameSize * skyMesh.BoundingRadius * MathF.Max(MathF.Abs(particle.Scale.X), MathF.Max(MathF.Abs(particle.Scale.Y), MathF.Abs(particle.Scale.Z)));
                 Matrix4x4 oriented = local * facing;
                 (DeviceBuffer Buffer, uint Offset)? blended = null;
                 if (skyMesh.Morph is { } morph && skyMesh.MorphVertices is { } morphVertices)

@@ -58,38 +58,44 @@ namespace Gordian.Engine.Tests.Graphics
         /// <summary>
         /// The retail geomancy models (#813): every generator of an Indi- aura's model and of a luopan scales its size by the
         /// source actor at amount 1 and its position by none, on a skeleton whose first box is 8 x 2, so at size class 1
-        /// (0.75) the bubble is drawn 3 times the DAT size; the Hume male base skeleton leaves a draw scale as it is.
+        /// (0.75) the bubble is drawn 3 times the DAT size.
         /// </summary>
-        [Fact]
-        public void RetailGeomancyModels_DrawTheirBubbleThreeTimesTheDatSize()
+        [Theory]
+        [InlineData(GeomancyModels.FirstSetStart + 6)]  // the Indi-Regen aura
+        [InlineData(GeomancyModels.SecondSetStart + 6)] // Geo-Regen's luopan
+        public void RetailGeomancyModel_DrawsItsBubbleThreeTimesTheDatSize(uint model)
         {
-            RetailData.SkipIfMissing();
-            var rm = new ResourceManager(RetailData.GameDirectory!);
-            rm.InitializeFileTable();
+            var effects = RetailManager().GetActorEffects(model)!;
 
-            foreach (uint model in new[] { GeomancyModels.IndiAuraModelId(6), GeomancyModels.SecondSetStart + 6 })
-            {
-                var effects = rm.GetActorEffects(model)!;
-                var definitions = effects.Layers.Select(l => l.Emitter!.Definition).ToList();
-                Assert.All(definitions, d => Assert.Equal(ParticleActorScale.Source, d.ScaleSizeActor));
-                Assert.All(definitions, d => Assert.Equal(ParticleActorScale.None, d.ScalePositionActor));
-                Assert.Equal(8f, effects.Skeleton!.Boxes[0].Width, 3);
-                Assert.Equal(2f, effects.Skeleton.Boxes[0].Height, 3);
-                var sen8 = definitions.First(d => d.DatId == "sen8");
-                Assert.Equal(ActorEffectScale.Limit, ActorEffectScale.Of(sen8.ScaleSizeActor, sen8.ScaleSizeAmount, effects.SizeScaleFor(1), effects.Skeleton));
-                Assert.Equal(1f, ActorEffectScale.Of(sen8.ScalePositionActor, sen8.ScalePositionAmount, effects.SizeScaleFor(1), effects.Skeleton));
-            }
+            var definitions = effects.Layers.Select(l => l.Emitter!.Definition).ToList();
+            Assert.All(definitions, d => Assert.Equal(ParticleActorScale.Source, d.ScaleSizeActor));
+            Assert.All(definitions, d => Assert.Equal(ParticleActorScale.None, d.ScalePositionActor));
+            Assert.Equal(8f, effects.Skeleton!.Boxes[0].Width, 3);
+            Assert.Equal(2f, effects.Skeleton.Boxes[0].Height, 3);
+            var sen8 = definitions.First(d => d.DatId == "sen8");
+            Assert.Equal(ActorEffectScale.Limit, ActorEffectScale.Of(sen8.ScaleSizeActor, sen8.ScaleSizeAmount, effects.SizeScaleFor(1), effects.Skeleton));
+            Assert.Equal(1f, ActorEffectScale.Of(sen8.ScalePositionActor, sen8.ScalePositionAmount, effects.SizeScaleFor(1), effects.Skeleton));
+        }
 
-            var hume = SkeletonOf(rm, CharacterEquipmentResolver.GetBaseSkeletonPath(CharacterRace.HumeMale));
+        /// <summary>The retail Hume male base skeleton's body box (1.4 x 1.9) leaves a draw scale as it is.</summary>
+        [Fact]
+        public void RetailHumeMale_BodyBoxLeavesTheDrawScale()
+        {
+            var rm = RetailManager();
+            string path = CharacterEquipmentResolver.GetBaseSkeletonPath(CharacterRace.HumeMale);
+            var hume = EntityModelLoader.ReadSkeleton(rm.LoadDatBytes(path)!, path)!;
+
             Assert.Equal(1.4f, hume.Boxes[0].Width, 3);
             Assert.Equal(1.9f, hume.Boxes[0].Height, 3);
             Assert.Equal(1f, ActorEffectScale.Of(ParticleActorScale.Source, 1f, 1f, hume), 3);
         }
 
-        private static Skeleton SkeletonOf(ResourceManager rm, string path)
+        private static ResourceManager RetailManager()
         {
-            byte[] dat = System.IO.File.ReadAllBytes(System.IO.Path.Combine(RetailData.GameDirectory!, path));
-            return EntityModelLoader.ReadSkeleton(dat, path)!;
+            RetailData.SkipIfMissing();
+            var rm = new ResourceManager(RetailData.GameDirectory!);
+            rm.InitializeFileTable();
+            return rm;
         }
     }
 }
