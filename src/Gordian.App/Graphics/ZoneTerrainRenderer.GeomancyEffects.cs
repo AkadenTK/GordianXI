@@ -58,7 +58,7 @@ namespace Gordian.App.Graphics
                     // LandSandBoat widens it at once under Widened Compass (char_update.cpp), so the size is read every frame.
                     // PROVISIONAL: the size class read from the aura's size is not checked against a Widened Compass aura in retail.
                     attached.Scale = effects.SizeScaleFor(aura.Size);
-                    UpdateIndiAura(attached, GroundAnchor(entity.ServerId, anchor.ModelToWorld), camera, frames, dayFraction, daylight, dayOfWeek, moonPhase);
+                    UpdateIndiAura(attached, anchor.Ground, camera, frames, dayFraction, daylight, dayOfWeek, moonPhase);
                 }
             }
 
@@ -69,22 +69,10 @@ namespace Gordian.App.Graphics
                 var stopping = _indiAuras.Stopping[i];
                 if (_entityRenderer != null && _entityRenderer.ActorAnchors.TryGetValue(stopping.ServerId, out var anchor))
                 {
-                    UpdateIndiAura(stopping, GroundAnchor(stopping.ServerId, anchor.ModelToWorld), camera, frames, dayFraction, daylight, dayOfWeek, moonPhase);
+                    UpdateIndiAura(stopping, anchor.Ground, camera, frames, dayFraction, daylight, dayOfWeek, moonPhase);
                 }
             }
         }
-
-        /// <summary>
-        /// The frame on the ground under actor <paramref name="serverId"/>: a riding player's anchor sits on the mount's seat
-        /// (<c>EntityRenderer</c>'s seat shift), so the mount's own anchor, at the player's place on the ground and with the
-        /// same heading, stands for it. Only while riding: a mount leaving after a dismount runs on ahead of its rider, whose
-        /// own anchor is back on the ground.
-        /// </summary>
-        private Matrix4x4 GroundAnchor(uint serverId, in Matrix4x4 actorToWorld) =>
-            World != null && World.TryGetByServerId(serverId, out var actor) && actor != null && actor.Mount.IsMounted &&
-            _entityRenderer != null && _entityRenderer.ActorAnchors.TryGetValue(MountModels.ActorKey(serverId), out var mount)
-                ? mount.ModelToWorld
-                : actorToWorld;
 
         /// <summary>Advances an aura in its own frame: the player's place on the ground and heading at the aura's scale.</summary>
         private static void UpdateIndiAura(KeyedActorEffects<uint>.Attached aura, in Matrix4x4 playerToWorld, ViewportCamera camera, float frames, float dayFraction,

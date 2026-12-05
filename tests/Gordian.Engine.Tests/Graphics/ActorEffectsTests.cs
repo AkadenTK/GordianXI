@@ -713,40 +713,60 @@ namespace Gordian.Engine.Tests.Graphics
             Assert.Equal(1, attached.Count);
         }
 
-        /// <summary>
-        /// A key not shown in a frame stops: on an actor still drawn its particles finish there and it is dropped once they
-        /// are gone; on an actor no longer drawn it goes at once. <see cref="KeyedActorEffects{TKey}.Clear"/> forgets all.
-        /// </summary>
-        [Fact]
-        public void KeyedActorEffects_StopAKeyNotShown_AndFinishItOnlyOnADrawnActor()
+        private static (KeyedActorEffects<uint> Effects, KeyedActorEffects<uint>.Attached OnDrawn, KeyedActorEffects<uint>.Attached OnGone) TwoKeysWithParticles()
         {
-            var effects = ActorEffectLoader.Load(BuildBubbleDat())!;
+            var bubble = ActorEffectLoader.Load(BuildBubbleDat())!;
             var frame = new ZoneParticleFrame(new Vector3(0f, -1f, 5f), 0.5f, Vector3.One);
-            var attached = new KeyedActorEffects<uint>();
-            var onDrawn = attached.Attach(1, 1, new ActorEffectInstance(effects));
-            var onGone = attached.Attach(2, 2, new ActorEffectInstance(effects));
+            var effects = new KeyedActorEffects<uint>();
+            var onDrawn = effects.Attach(1, 1, new ActorEffectInstance(bubble));
+            var onGone = effects.Attach(2, 2, new ActorEffectInstance(bubble));
             for (int i = 0; i < 10; i++)
             {
                 onDrawn.Instance.Update(1f, frame);
                 onGone.Instance.Update(1f, frame);
             }
-            Assert.True(onDrawn.Instance.HasParticles);
-            attached.EndFrame(serverId => serverId == 1); // both shown this frame
-            Assert.Equal(2, attached.Live.Count);
+            effects.EndFrame(serverId => serverId == 1); // both shown this frame
+            return (effects, onDrawn, onGone);
+        }
 
-            attached.EndFrame(serverId => serverId == 1); // neither shown since
-            Assert.Empty(attached.Live);
-            Assert.Same(onDrawn, Assert.Single(attached.Stopping));
+        /// <summary>
+        /// A key not shown in a frame stops; on an actor still drawn its particles finish there, on an actor no longer drawn
+        /// it goes at once.
+        /// </summary>
+        [Fact]
+        public void KeyedActorEffects_StopAKeyNotShown_AndKeepItOnlyOnADrawnActor()
+        {
+            var (effects, onDrawn, onGone) = TwoKeysWithParticles();
+            Assert.Equal(2, effects.Live.Count);
+
+            effects.EndFrame(serverId => serverId == 1); // neither shown since
+            Assert.Empty(effects.Live);
+            Assert.Same(onDrawn, Assert.Single(effects.Stopping));
             Assert.True(onDrawn.Instance.IsStopping);
+            Assert.DoesNotContain(onGone, effects.Stopping);
+        }
+
+        /// <summary>A stopping instance is dropped once its particles are gone.</summary>
+        [Fact]
+        public void KeyedActorEffects_DropAStoppingInstanceOnceItsParticlesAreGone()
+        {
+            var (effects, onDrawn, _) = TwoKeysWithParticles();
+            var frame = new ZoneParticleFrame(new Vector3(0f, -1f, 5f), 0.5f, Vector3.One);
+            effects.EndFrame(serverId => serverId == 1);
 
             for (int i = 0; i < 30; i++) onDrawn.Instance.Update(1f, frame);
-            attached.EndFrame(serverId => serverId == 1);
-            Assert.Empty(attached.Stopping);
-            Assert.Equal(0, attached.Count);
+            effects.EndFrame(serverId => serverId == 1);
+            Assert.Empty(effects.Stopping);
+            Assert.Equal(0, effects.Count);
+        }
 
-            attached.Attach(3, 3, new ActorEffectInstance(effects));
-            attached.Clear();
-            Assert.Equal(0, attached.Count);
+        [Fact]
+        public void KeyedActorEffects_Clear_ForgetsEverything()
+        {
+            var (effects, _, _) = TwoKeysWithParticles();
+            effects.EndFrame(serverId => serverId == 1);
+            effects.Clear();
+            Assert.Equal(0, effects.Count);
         }
 }
 }

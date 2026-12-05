@@ -25,6 +25,21 @@ namespace Gordian.App.Tests.Graphics
             Assert.True(Vector3.Distance(Vector3.Transform(Vector3.UnitY, expected), Vector3.Transform(Vector3.UnitY, aura)) < 1e-4f);
         }
 
+        /// <summary>
+        /// The ground frame a rider's anchor keeps beside its seat-shifted model frame; an anchor that never set one (a mount's
+        /// own) falls back to its model frame.
+        /// </summary>
+        [Fact]
+        public void ActorAnchorGround_IsTheFrameBeforeTheSeatShift()
+        {
+            var ground = Matrix4x4.CreateTranslation(10f, -5f, 3f);
+            var seated = Matrix4x4.CreateTranslation(0f, -1.2f, 0.3f) * ground;
+            var rider = new ActorAnchor(ground, null, default) { GroundToWorld = ground } with { ModelToWorld = seated };
+
+            Assert.Equal(ground, rider.Ground);
+            Assert.Equal(seated, new ActorAnchor(seated, null, default).Ground);
+        }
+
         [Fact]
         public void RescaledAnchor_OfADegenerateTransform_LeavesItAlone()
         {

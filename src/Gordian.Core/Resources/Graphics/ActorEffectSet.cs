@@ -239,7 +239,7 @@ namespace Gordian.Core.Resources.Graphics
             }
             return new ActorEffectSet(layers, parsed.ActorRoutines, textures)
             {
-                Skeleton = EntityModelLoader.ReadSkeleton(datBytes, datSource ?? "effect DAT"),
+                Skeleton = EntityModelLoader.ReadSkeleton(datBytes, $"{datSource ?? "effect DAT"} effects"),
                 SizeScales = EntityModelLoader.ReadSizeScales(datBytes),
                 StateTriggered = stateTriggered,
                 IdleStateLinks = stateDriven ? idleLinks : Array.Empty<string>(),

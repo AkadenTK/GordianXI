@@ -341,8 +341,9 @@ namespace Gordian.Core.Network.Packets
         public GeoIndiAura GeoIndiAura => GeoIndiAura.FromWire(Flags5);
 
         /// <summary>
-        /// Whether the packet is long enough to carry Flags5 (#813): a short update (LandSandBoat's 62-byte position-only one)
-        /// carries none, and reading it as 0 would take a geomancer's aura away (see <see cref="HasFlags6"/>).
+        /// Whether the packet is long enough to carry Flags5 (#813): a General update shorter than LandSandBoat sends (it sizes
+        /// every General update past Flags6, <c>char_update.cpp</c> <c>general_size</c>) carries none, and reading it as 0
+        /// would take a geomancer's aura away.
         /// </summary>
         public bool HasFlags5 => _payload.Length > 0x3E;
 

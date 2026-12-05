@@ -64,26 +64,42 @@ namespace Gordian.Core.Tests.Network
             Assert.Equal(GeoIndiAura.None, new S2C_0x037_CharStatus(StatusPayload(0x96)).GeoIndiAura);
         }
 
-        /// <summary>
-        /// A General update sets another player's aura and one without it clears it; a position-only update, or a General one
-        /// too short to carry Flags5 (LandSandBoat's 62-byte updates), leaves it as it was.
-        /// </summary>
-        [Fact]
-        public void CharPc_GeneralUpdates_SetAndClearAnotherPlayersAura()
+        private WorldEntity OtherWithRegen()
         {
             SendPc(PositionAndGeneral, 0x56);
             Assert.True(_world.TryGetByServerId(Other, out var other));
-            Assert.Equal(new GeoIndiAura(true, 6, 1), other!.GeoIndiAura);
+            return other!;
+        }
 
-            SendPc(EntityUpdateFlags.Position, 0);
-            Assert.True(other.GeoIndiAura.IsUp);
-            SendPc(PositionAndGeneral, 0, length: 0x3A);
-            Assert.True(other.GeoIndiAura.IsUp);
+        /// <summary>A General update sets another player's aura, changes it with another spell and clears it when it wears off.</summary>
+        [Fact]
+        public void CharPc_GeneralUpdates_SetChangeAndClearAnotherPlayersAura()
+        {
+            var other = OtherWithRegen();
+            Assert.Equal(new GeoIndiAura(true, 6, 1), other.GeoIndiAura);
 
             SendPc(PositionAndGeneral, 0x6D); // another Indi- spell
             Assert.Equal(new GeoIndiAura(true, 13, 2), other.GeoIndiAura);
             SendPc(PositionAndGeneral, 0x16); // it wore off
             Assert.Equal(GeoIndiAura.None, other.GeoIndiAura);
+        }
+
+        /// <summary>A position-only update carries no Flags5, and leaves the aura as it was.</summary>
+        [Fact]
+        public void CharPc_PositionOnlyUpdate_KeepsTheAura()
+        {
+            var other = OtherWithRegen();
+            SendPc(EntityUpdateFlags.Position, 0);
+            Assert.True(other.GeoIndiAura.IsUp);
+        }
+
+        /// <summary>A General update too short to carry Flags5 (shorter than LandSandBoat sends) leaves the aura as it was.</summary>
+        [Fact]
+        public void CharPc_ShortGeneralUpdate_KeepsTheAura()
+        {
+            var other = OtherWithRegen();
+            SendPc(PositionAndGeneral, 0, length: 0x3A);
+            Assert.True(other.GeoIndiAura.IsUp);
         }
 
         [Fact]

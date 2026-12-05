@@ -18,6 +18,7 @@ namespace Gordian.Engine.Graphics
         /// <summary>One running instance and the actor it rides.</summary>
         public sealed class Attached
         {
+            /// <summary>Runs <paramref name="instance"/> on actor <paramref name="serverId"/>.</summary>
             public Attached(uint serverId, ActorEffectInstance instance)
             {
                 ServerId = serverId;
@@ -27,6 +28,7 @@ namespace Gordian.Engine.Graphics
             /// <summary>The actor it rides.</summary>
             public uint ServerId { get; }
 
+            /// <summary>The running copy of the effects.</summary>
             public ActorEffectInstance Instance { get; }
 
             /// <summary>The scale it is drawn at, in world units, for effects drawn away from their model (an Indi- aura); 1 otherwise.</summary>
