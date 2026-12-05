@@ -1,0 +1,251 @@
+// tests/Gordian.Engine.Tests/Ui/StockUiAugmentsTests.cs
+using System;
+using System.Buffers.Binary;
+using System.Collections.Generic;
+using System.Linq;
+using Gordian.Core.Network.Packets;
+using Gordian.Core.Resources.Models;
+using Gordian.Core.Resources.Tables;
+using Gordian.Engine.Ui;
+using Gordian.Tests.Shared;
+using Xunit;
+
+namespace Gordian.Engine.Tests.Ui
+{
+    /// <summary>
+    /// The augment text of every augment system (#800), with the strings written as <c>ROM/220/58</c> holds them, against
+    /// the lines the retail client printed on LandSandBoat (Ashita, 2026-12-04).
+    /// </summary>
+    public class StockUiAugmentsTests
+    {
+        private static readonly Dictionary<int, string> Rows = new()
+        {
+            [1] = "{FIR}%+d ", [6] = "{WTR}%+d ", [9] = "HP%+d ", [10] = "MP%+d ", [11] = "STR%+d ", [12] = "DEX%+d ",
+            [18] = "Accuracy%+d ", [19] = "Attack%+d ", [20] = "Rng. Acc.%+d ", [21] = "Rng. Atk.%+d ", [22] = "Evasion%+d ",
+            [24] = "Mag. Acc.%+d ", [26] = "Critical hit rate %+d%% ", [29] = "Enmity%+d", [30] = "DMG:%+d ",
+            [41] = "Damage taken %+d%%", [47] = "DMG:%+d%%", [128] = "Pet:", [135] = "Avatar:", [142] = "\"Store TP\"%+d ",
+            [320] = "\"Blood Pact\" ability delay -%d", [515] = "Sword enhancement spell damage %+d%%", [697] = "\"Final Heaven\":",
+            [1035] = "Vs. dragons:", [1312] = "Main hand:", [1949] = "For craftsmanship upgrade:",
+            [1951] = "Craft between 6:00 and 17:59", [1998] = "Synthesis success rate %+d", [1999] = "/", [2000] = "%+d",
+            [2002] = "STR", [2003] = "DEX", [2009] = "All Attr.", [2047] = "[Trial %d]",
+        };
+
+        private static string? Row(int row) => Rows.TryGetValue(row, out var text) ? text : null;
+
+        private static readonly ItemRecord BronzeKnife = new()
+        {
+            ItemId = 16465, Name = "Bronze Knife", LogName = "bronze knife", Level = 1, JobsMask = 0x7FFFFE, Skill = 2,
+            EquipSlotsMask = 1 << (int)EquipSlotId.Main, RacesMask = 0x1FE, Description = "DMG:4 Delay:195",
+        };
+
+        private static readonly ItemRecord Evolith = new() { ItemId = StockUiAugments.EvolithItemId, Name = "Evolith", LogName = "evolith", Description = "An ordinary stone." };
+
+        private static StockUiAugmentText Describe(byte[] ext, ItemRecord? record = null, AugmentBundleTable? bundles = null) =>
+            StockUiAugments.Describe(record ?? BronzeKnife, ext, StockUiItemDescription.DefaultMeasure, Row, bundles);
+
+        private static string[] Lines(StockUiAugmentText text) => text.Lines.Select(l => l.Text).ToArray();
+
+        private static byte[] Standard(byte sub, params (int Id, int V)[] augments)
+        {
+            var ext = new byte[24];
+            ext[0] = 2;
+            ext[1] = sub;
+            for (int i = 0; i < augments.Length; i++) BinaryPrimitives.WriteUInt16LittleEndian(ext.AsSpan(2 + i * 2), (ushort)(augments[i].Id | augments[i].V << 11));
+            return ext;
+        }
+
+        [Fact]
+        public void Standard_OneAugment_PrintsItsValue()
+        {
+            // !additem 16465 1 1 3: "HP+4".
+            var text = Describe(ItemExtDataBuilder.OneAugment());
+            Assert.Equal(new[] { "HP+4" }, Lines(text));
+            Assert.True(text.Lines[0].Augment);
+            Assert.Equal(string.Empty, text.Footer);
+        }
+
+        [Fact]
+        public void Standard_JoinsTheBasicStats_FirstAndInOrder_TheRestOneALine()
+        {
+            // Slots Accuracy, Store TP, Attack, MP: "MP+2 Accuracy+2 Attack+2" / "\"Store TP\"+2".
+            Assert.Equal(new[] { "MP+2 Accuracy+2 Attack+2", "\"Store TP\"+2" }, Lines(Describe(Standard(3, (23, 1), (142, 1), (25, 1), (9, 1)))));
+        }
+
+        [Fact]
+        public void Standard_AddsUpAStat_AndLeavesOutOneThatComesToZero()
+        {
+            // HP 1 v1 + HP 1 v2 + HP+MP 17 v1 + Acc+Atk 68 v1: "HP+7 MP+2 Accuracy+2 Attack+2".
+            Assert.Equal(new[] { "HP+7 MP+2 Accuracy+2 Attack+2" }, Lines(Describe(Standard(3, (1, 1), (1, 2), (17, 1), (68, 1)))));
+            // Fire+ (768), Fire+ Water- (784) and Water+ (773): water adds up to 0 and is left out; resists print as icons.
+            var resists = Lines(Describe(Standard(3, (768, 1), (784, 1), (773, 1))));
+            Assert.Single(resists);
+            Assert.Equal(ElementGlyphs.IconChar(0) + "+4", resists[0]);
+        }
+
+        [Fact]
+        public void Standard_JoinedStatsWrapBetweenStats()
+        {
+            // Accuracy, Attack, Rng. Acc., Rng. Atk. at +2: retail breaks before "Rng. Atk.+2" (the font's measure; here
+            // a measure as wide as that font puts the break at the same place).
+            static float Wide(string s) => s.Length * 9.4f;
+            var text = StockUiAugments.Describe(BronzeKnife, Standard(3, (23, 1), (25, 1), (27, 1), (29, 1)), Wide, Row);
+            Assert.Equal(new[] { "Accuracy+2 Attack+2 Rng. Acc.+2", "Rng. Atk.+2" }, Lines(text));
+        }
+
+        [Fact]
+        public void Trial_OpenShowsItsNumberPlain_CompletedShowsNone()
+        {
+            var open = Standard(0x43, (23, 1), (142, 1), (1, 1), (320, 1));
+            BinaryPrimitives.WriteUInt16LittleEndian(open.AsSpan(10), 200);
+            var text = Describe(open);
+            Assert.Equal(new[] { "HP+2 Accuracy+2", "\"Store TP\"+2", "\"Blood Pact\" ability delay -2", "[Trial 200]" }, Lines(text));
+            Assert.False(text.Lines[^1].Augment);
+
+            var done = Standard(0x43, (23, 1));
+            BinaryPrimitives.WriteUInt16LittleEndian(done.AsSpan(10), 100 | 0x8000);
+            Assert.Equal(new[] { "Accuracy+2" }, Lines(Describe(done)));
+        }
+
+        [Fact]
+        public void Standard_PetAugmentsFollowUnderTheirHeading_OneLineEach()
+        {
+            Assert.Equal(new[] { "Critical hit rate +2%", "Pet:", "Accuracy+2 Rng. Acc.+2" }, Lines(Describe(Standard(3, (96, 1), (41, 1)))));
+        }
+
+        [Fact]
+        public void Mezzotint_NumbersTheSlots_AndShowsTheRankInTheFooter()
+        {
+            // Path B, rank 10, 500 points, MP_II 3 and Accuracy 7: "[1]MP+260" "[2]Accuracy+8", "<Type:B/Rank:10/RP:60>".
+            var ext = new byte[24];
+            ext[0] = 2;
+            ext[1] = StockUiAugments.SubMezzotint;
+            ext[2] = (10 << 2) | 1;
+            BinaryPrimitives.WriteUInt16LittleEndian(ext.AsSpan(4), 500);
+            ext[6] = 5; ext[7] = 3; ext[8] = 12; ext[9] = 7;
+            var bundles = AugmentBundleTable.Parse(new AugmentBundleDatBuilder().Build());
+            var text = Describe(ext, bundles: bundles);
+            Assert.Equal(new[] { "[1]MP+260", "[2]Accuracy+8" }, Lines(text));
+            Assert.Equal("<Type:B/Rank:10/RP:60>", text.Footer);
+        }
+
+        [Fact]
+        public void Bundled_NumbersTheEffects_UnderMainHand_AndHighlightsTheTopRank()
+        {
+            var dat = new AugmentBundleDatBuilder();
+            dat.Bundle(63, mainHand: true, dat.Effect(515, perRank: 20), dat.Effect(2064, parameter: 41, perRank: -1),
+                dat.Effect(2076, parameter: 697, perRank: 1), dat.Effect(2050, parameter: 0x03, perRank: 1));
+            dat.Bundle(64, mainHand: false, dat.Effect(4096, perRank: 1));
+            var bundles = AugmentBundleTable.Parse(dat.Build());
+
+            var text = Describe(Bundle(index: 63, rank: 18, points: 350, tier: 2, curve: 1), bundles: bundles);
+            Assert.Equal(new[] { "Main hand:", "[1]Sword enhancement spell damage +360%", "[2]Pet: Damage taken -18%",
+                "[3]\"Final Heaven\": DMG:+18%", "[4]STR/DEX+18" }, Lines(text));
+            Assert.Equal("<Type:C/Rank:18[25]/NextRP:23850>", text.Footer);
+            Assert.False(text.FooterHighlighted);
+
+            var top = Describe(Bundle(index: 64, rank: 15, points: 0, tier: 0, curve: 0, type: 0), bundles: bundles);
+            Assert.Equal(new[] { "[1]All Attr.+15" }, Lines(top));
+            Assert.Equal("<Type:A/Rank:15[15]/NextRP:0>", top.Footer);
+            Assert.True(top.FooterHighlighted);
+        }
+
+        private static byte[] Bundle(uint index, int rank, int points, int tier, int curve, int type = 2)
+        {
+            var ext = new byte[24];
+            ext[0] = 3;
+            ext[1] = 0x83;
+            BinaryPrimitives.WriteUInt32LittleEndian(ext.AsSpan(4), (uint)(type | points << 2 | rank << 18 | tier << 23 | curve << 26));
+            BinaryPrimitives.WriteUInt32LittleEndian(ext.AsSpan(8), index);
+            return ext;
+        }
+
+        [Fact]
+        public void Serialized_ShowsOnlyAFooter()
+        {
+            var ext = new byte[24];
+            ext[0] = 2; ext[1] = StockUiAugments.SubSerialized; ext[4] = 5;
+            BinaryPrimitives.WriteUInt16LittleEndian(ext.AsSpan(6), 500);
+            var text = Describe(ext);
+            Assert.Empty(text.Lines);
+            Assert.Equal("<5 No. 00500>", text.Footer);
+        }
+
+        [Theory]
+        [InlineData(1, 2500, 0, -5, "83.33")]
+        [InlineData(1, 1400, 0, -16, "46.66")]  // cut, not rounded
+        [InlineData(1, 3000, 0, 0, "100.00")]
+        [InlineData(2, 400, 0, -1, "8.00")]
+        [InlineData(2, 5000, 0, -15, "100.00")]
+        [InlineData(3, 5000, 50, -26, "50.00")]
+        [InlineData(3, 5000, 140, 0, "50.00")]
+        [InlineData(4, 15000, 0, 0, "50.00")]
+        public void CraftingShield_TheRateByStage_AndTheCraftsmanshipShare(int stage, int craftsmanship, int penalty, int rate, string share)
+        {
+            var ext = new byte[24];
+            ext[0] = 2; ext[1] = StockUiAugments.SubCraftingShield | 3; ext[4] = 1; ext[5] = 2;
+            BinaryPrimitives.WriteUInt16LittleEndian(ext.AsSpan(6), (ushort)craftsmanship);
+            BinaryPrimitives.WriteUInt32LittleEndian(ext.AsSpan(8), (uint)(stage | penalty << 4));
+            var text = Describe(ext);
+            var expected = new List<string>();
+            if (rate < 0) expected.Add($"Synthesis success rate {rate}");
+            expected.Add("For craftsmanship upgrade:");
+            expected.Add("Craft between 6:00 and 17:59");
+            Assert.Equal(expected, Lines(text));
+            Assert.Equal($"<Craftsmanship: {share}%>", text.Footer);
+        }
+
+        [Fact]
+        public void CraftingShield_WithoutCraftsmanship_ShowsNothing()
+        {
+            var ext = new byte[24];
+            ext[0] = 2; ext[1] = StockUiAugments.SubCraftingShield | 3; ext[4] = 0;
+            Assert.True(Describe(ext).IsEmpty);
+        }
+
+        [Fact]
+        public void Evolith_PrintsItsAugment_AndTheElementShapeAndTierInTheFooter()
+        {
+            // Augment 120 (Vs. dragons: Rng. Acc.), shape 1, fire, bonus 3: "Vs. dragons: Rng. Acc.+5", "<[fire]▼4>".
+            var ext = new byte[24];
+            BinaryPrimitives.WriteUInt32LittleEndian(ext, 120 | 1 << 10 | 0 << 14 | 3 << 17);
+            var text = Describe(ext, Evolith);
+            Assert.Equal(new[] { "Vs. dragons: Rng. Acc.+5" }, Lines(text));
+            Assert.Equal("<" + ElementGlyphs.IconChar(0) + "▼4>", text.Footer);
+        }
+
+        [Fact]
+        public void NoStringTable_OrNotEquipment_PrintsNothing()
+        {
+            Assert.True(StockUiAugments.Describe(BronzeKnife, ItemExtDataBuilder.OneAugment(), null, _ => null).Lines.Count == 0);
+            var potion = new ItemRecord { ItemId = 4112, Name = "Potion", LogName = "potion" };
+            Assert.True(Describe(ItemExtDataBuilder.OneAugment(), potion).IsEmpty);
+        }
+
+        [Fact]
+        public void Pages_PutTheAugmentsOnTheirOwnPage_WithTheArrowOnEveryPage()
+        {
+            var augments = Describe(ItemExtDataBuilder.OneAugment());
+            var pages = StockUiItemDescription.Pages(BronzeKnife, StockUiItemDescription.DefaultMeasure, augments);
+            Assert.Equal(2, pages.Count);
+            Assert.All(pages, p => Assert.True(p.HasMore));
+            Assert.Equal(new[] { "Bronze knife", "(Dagger)All Races", "HP+4" }, pages[1].Lines);
+            Assert.False(pages[1].IsAugmentLine(0));
+            Assert.False(pages[1].IsAugmentLine(1));
+            Assert.True(pages[1].IsAugmentLine(2));
+            Assert.Null(pages[0].AugmentLines);
+            Assert.Equal(string.Empty, pages[1].Footer);
+        }
+
+        [Fact]
+        public void Pages_TheAugmentFooterTakesThePlaceOfTheItemsOwn()
+        {
+            var ext = new byte[24];
+            ext[0] = 2; ext[1] = StockUiAugments.SubSerialized; ext[4] = 1;
+            BinaryPrimitives.WriteUInt16LittleEndian(ext.AsSpan(6), 7);
+            var pages = StockUiItemDescription.Pages(BronzeKnife, StockUiItemDescription.DefaultMeasure, Describe(ext));
+            Assert.Single(pages);
+            Assert.Equal("<1 No. 00007>", pages[0].Footer);
+            Assert.False(pages[0].HasMore);
+        }
+    }
+}

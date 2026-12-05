@@ -83,26 +83,27 @@ namespace Gordian.Engine.Tests.Network
         }
 
         /// <summary>
-        /// #657: each mode-3 entry's extra data starts with the augment kind (LandSandBoat writes 02 03 and the augments for
-        /// an augmented piece); the check keeps it per slot and the check window marks the piece Aug, without the Ex an
-        /// augmented item of our own gets (retail checking a player who wears an augmented Giant's Earring: Aug, Rare).
+        /// #657, #800: each mode-3 entry's 24 bytes of extra data are kept whole (LandSandBoat writes 02 03 and the augments
+        /// for an augmented piece); the check window marks the piece Aug from its first byte, without the Ex an augmented item
+        /// of our own gets (retail checking a player who wears an augmented Giant's Earring: Aug, Rare).
         /// </summary>
         [Fact]
-        public void Mode3_KeepsTheAugmentKind_AndTheCheckWindowMarksIt()
+        public void Mode3_KeepsTheExtraData_AndTheCheckWindowMarksIt()
         {
             var p = Equipment((16385, EquipSlotId.Main), (23407, EquipSlotId.Head));
             ItemExtDataBuilder.OneAugment().CopyTo(p.AsSpan(8 + 4)); // the Cesti's extra data: one augment
             Span<EquipInspectItem> items = stackalloc EquipInspectItem[8];
             int count = new S2C_0x0C9_EquipInspect(p).ReadItems(items);
             Assert.Equal(2, count);
-            Assert.Equal(new EquipInspectItem(16385, EquipSlotId.Main, 2), items[0]);
+            Assert.Equal(new EquipInspectItem(16385, EquipSlotId.Main, ItemExtData.From(ItemExtDataBuilder.OneAugment())), items[0]);
+            Assert.Equal(2, items[0].AugmentKind);
             Assert.Equal(new EquipInspectItem(23407, EquipSlotId.Head), items[1]);
 
             var state = new EquipInspectState();
             state.AddItems(CheckedId, items[..count]);
             var info = state.Complete(CheckedId, CheckedIndex, 10, 99, 3, 49, 10, 0, 0, 0, string.Empty, 0, null);
-            Assert.Equal(2, info.AugmentKindIn(EquipSlotId.Main));
-            Assert.Equal(0, info.AugmentKindIn(EquipSlotId.Head));
+            Assert.Equal(ItemExtData.From(ItemExtDataBuilder.OneAugment()), info.ExtDataIn(EquipSlotId.Main));
+            Assert.Equal(0, info.ExtDataIn(EquipSlotId.Head)[0]);
 
             var controller = Controller();
             var menu = controller.OpenCheck(new StockUiCheckData("Cybin", info))!;

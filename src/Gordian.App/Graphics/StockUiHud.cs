@@ -242,6 +242,13 @@ namespace Gordian.App.Graphics
                 menus.MogHouseLayout.InfoOf = items.GetFurnitureInfo;
                 menus.OnMogHouseFurnitureChanged();
             }
+            if (StockUiAugments.Strings == null && _resources is { } augments)
+            {
+                // The item description's augment page (#800): the augment strings (ROM/220/58) and the bundled augment table
+                // (ROM/118/114).
+                StockUiAugments.Bundles = () => augments.AugmentBundles;
+                StockUiAugments.Strings = row => augments.TryGetString(DMsgCategory.AugmentStrings, row, out var text) ? text : null;
+            }
             if (menus.KeyItemCatalog == null && _resources is { } keyItems)
             {
                 // The Key Items window's categories, names and descriptions (ROM/175/35, #91), read once when first opened.
