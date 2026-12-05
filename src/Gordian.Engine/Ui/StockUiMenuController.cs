@@ -641,10 +641,19 @@ namespace Gordian.Engine.Ui
             }
         }
 
-        /// <summary>Closes the command menu and everything opened from it (the target changed or went away).</summary>
+        /// <summary>
+        /// Closes the command menu and everything opened from it (the target changed or went away). A player trade window
+        /// over it stays open until the trade ends, and the command menu closes with it (#756).
+        /// </summary>
         public void CloseCommandMenu()
         {
-            if (CommandMenuTarget != null) CloseAll();
+            if (CommandMenuTarget == null) return;
+            if (TradeWindow is { IsNpcTrade: false })
+            {
+                _closeMenusAfterTrade = true;
+                return;
+            }
+            CloseAll();
         }
 
         /// <summary>Opens the main menu on the page it was last on; false when the UI resources are not loaded.</summary>
@@ -674,7 +683,7 @@ namespace Gordian.Engine.Ui
         /// <summary>Closes the top menu (a prompt closes as "No").</summary>
         public void CloseTop()
         {
-            if (TryCancelTrade()) return; // the trade window asks "Cancel trade transaction?" (#486)
+            if (TryCancelTrade()) return; // on a trade window the key only moves the cursor to Cancel (#756)
             StockUiOpenMenu? closed;
             lock (_sync)
             {
@@ -1239,7 +1248,7 @@ namespace Gordian.Engine.Ui
         {
             if (ProcessGamepadCapture(input, elapsed)) return true;
             if (ProcessKeyboardCapture(input, elapsed)) return true;
-            if (_suspended) return true; // the sub-target cursor has the input
+            if (CursorHasInput) return true;
             if (ProcessAuctionPrice(input)) return true; // the Auction House's Price Set (#90)
             if (ProcessMacroField(input)) return true; // a macro title or line being typed (#339)
             if (ProcessMogHouseLayout(input, elapsed)) return true; // the Mog House layout grid (#93)
@@ -2207,6 +2216,11 @@ namespace Gordian.Engine.Ui
                     _ = RunTargetCommandAsync(entry, checkTarget);
                     break;
 
+                case StockUiMenuCommand.SwitchTarget when CommandMenuTarget is { } switchFrom:
+                    // The sub-target cursor opens over the menu, which stays on screen (retail, #770).
+                    _ = RunTargetCommandAsync(entry, switchFrom);
+                    break;
+
                 case StockUiMenuCommand.Attack:
                 case StockUiMenuCommand.Disengage:
                 case StockUiMenuCommand.CallForHelp:
@@ -2666,6 +2680,8 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public bool OnMouseMove(float x, float y)
         {
+            // Held menus still follow the pointer (retail on local LSB, 2026-12-03, #770); set-aside ones are not drawn.
+            if (_suspended) return false;
             (StockUiSettingKey Key, int Value)? edit = null;
             bool changed = false, over;
             lock (_sync)
@@ -2696,7 +2712,7 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public bool OnMouseDown(MouseButton mouseButton, float x, float y)
         {
-            if (mouseButton is not (MouseButton.Left or MouseButton.Right)) return false;
+            if (mouseButton is not (MouseButton.Left or MouseButton.Right) || CursorHasInput) return false;
             StockUiOpenMenu[] closed = Array.Empty<StockUiOpenMenu>();
             (StockUiSettingKey Key, int Value)? edit = null;
             bool activate = false, changed = false;
@@ -2794,6 +2810,7 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public bool OnMouseWheel(float x, float y, float delta)
         {
+            if (CursorHasInput) return false;
             bool changed = false;
             lock (_sync)
             {

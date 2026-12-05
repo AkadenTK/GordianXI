@@ -51,6 +51,15 @@ namespace Gordian.Engine.Actions
         public const float NearMissYalms = 1f;
 
         /// <summary>
+        /// The Switch Target cursor's range (<see cref="ActionKind.Attack"/>, #770): violet up to it, red beyond, never yellow.
+        /// Retail on local LSB (2026-12-03, Astrolabe and a level-1 dummy on flat ground in West Ronfaure, the dummy moved along
+        /// one axis with <c>setPos</c>): violet at 24.95 yalms centre to centre, red at 25.05; no yellow at 22.5-25.5 in steps
+        /// down to 0.05. No allowance either side of 25 (the cursor's own <see cref="RangeAllowanceYalms"/> would have kept it
+        /// violet to 25.2).
+        /// </summary>
+        public const float AttackRangeYalms = 25f;
+
+        /// <summary>
         /// Yalms for each range index of the client's tables. <b>Beyond xi-tools:</b> paired with LandSandBoat's ranges for
         /// every spell and ability that has one (2026-11-15: <c>spell_list.spell_range</c> / 10 and <c>abilities.range</c>
         /// against the client's index, 1,084 records, no exceptions): 2 = 3 (melee reach: Provoke, the melee weapon skills),
@@ -67,7 +76,9 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// The range in yalms of the action the cursor is for, or null when it has none to check. An item has none: the
         /// maintainer knows of no item in the game that can be used on anyone but yourself (2026-11-15 test round, D2.6), so
-        /// there is no distance to colour, and the item DAT carries no range to read.
+        /// there is no distance to colour, and the item DAT carries no range to read. Switch Target's cursor
+        /// (<see cref="ActionKind.Attack"/>, #770) has none here either: <see cref="For"/> colours it by
+        /// <see cref="AttackRangeYalms"/>, which has no yellow band.
         /// </summary>
         public static float? RangeOf(SubTargetSelection selection, ActionCatalog? catalog)
         {
@@ -78,7 +89,7 @@ namespace Gordian.Engine.Actions
                 ActionKind.Spell => catalog.GetSpell(selection.Id)?.Range,
                 ActionKind.JobAbility => catalog.GetJobAbility(selection.Id)?.Range,
                 ActionKind.WeaponSkill => catalog.GetWeaponSkill(selection.Id)?.Range,
-                _ => null, // an item
+                _ => null, // an item, an attack target
             };
             return index is { } i ? RangeYalms(i) : null;
         }
@@ -101,6 +112,10 @@ namespace Gordian.Engine.Actions
         {
             ArgumentNullException.ThrowIfNull(selection);
             if (user == null || selection.Current.ServerId == user.ServerId) return SubTargetRangeBand.InRange;
+            if (selection.Kind == ActionKind.Attack)
+            {
+                return DistanceTo(user.Position, selection.Current) <= AttackRangeYalms ? SubTargetRangeBand.InRange : SubTargetRangeBand.OutOfRange;
+            }
             if (RangeOf(selection, catalog) is not { } range) return SubTargetRangeBand.InRange;
             return Classify(DistanceTo(user.Position, selection.Current), range);
         }

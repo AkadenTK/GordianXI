@@ -78,7 +78,7 @@ GordianXI type: `CliActionId`; every request goes through `CombatPacketBuilder.B
 | 0x0C | Assist | `/assist` |
 | 0x0D | RaiseMenu | the Raise prompt, `/acceptraise [decline]`; `ActionBuf[0]` = `ReviveMenuAnswer` 0 accept, 1 decline (#103) |
 | 0x0E | Fish | `/fish` |
-| 0x0F | ChangeTarget | `/attack` on another target while engaged; the server's 0x058 moves the engagement (#739) |
+| 0x0F | ChangeTarget | `/attack` on another target while engaged, and the engaged command menu's Switch Target (#770; also on the monster already fought, as retail sends it); the server's 0x058 moves the engagement (#739) |
 | 0x10 | Shoot | `/shoot` |
 | 0x11 | ChocoboDig | `/dig` (then S2C 0x02F and C2S 0x063) |
 | 0x12 | Dismount | the mounted command menu's Dismount (after "Dismount?"), `/dismount` ([#87](https://github.com/jimmy58663/GordianXI/issues/87)) |

@@ -78,6 +78,27 @@ namespace Gordian.Engine.Ui
             }
         }
 
+        private volatile bool _inputHeld;
+
+        /// <summary>
+        /// The open menus stay on screen but take no keys, buttons, clicks or wheel: the sub-target cursor drawn over them has
+        /// them, and a click on a row confirms the cursor (the engaged command menu's Switch Target, #770). The pointer still
+        /// moves their highlight, and the help bar with it (retail on local LSB, 2026-12-03: hovering Disengage showed
+        /// "Cancel auto-attack.", and the click then sent change-target, not Disengage).
+        /// </summary>
+        public bool InputHeld
+        {
+            get => _inputHeld;
+            set => _inputHeld = value;
+        }
+
+        /// <summary>
+        /// The sub-target cursor has the keys, buttons, clicks and wheel: the menus are set aside (<see cref="Suspended"/>) or
+        /// held on screen (<see cref="InputHeld"/>). Mouse input to set-aside menus is refused too: their last placements are
+        /// stale.
+        /// </summary>
+        private bool CursorHasInput => _suspended || _inputHeld;
+
         /// <summary>
         /// Opens a spell, job ability, weapon skill, trait, pet command or mount list over <paramref name="parent"/>. An
         /// empty list opens with its "No ... available." text. Returns the list, or null without the window or the tables.

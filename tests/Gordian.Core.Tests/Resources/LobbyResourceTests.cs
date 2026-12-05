@@ -1,8 +1,6 @@
 // tests/Gordian.Core.Tests/Resources/LobbyResourceTests.cs
 using System;
-using System.Buffers.Binary;
 using System.IO;
-using System.Text;
 using Gordian.Core.Resources;
 using Gordian.Core.Resources.Tables;
 using Gordian.Core.Resources.Ui;
@@ -26,25 +24,7 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void XiStringTable_ParsesTheIndexAndStrings()
         {
-            var strings = new[] { "First.", "Second line." };
-            int dataStart = 0x38 + strings.Length * 12;
-            var data = new System.Collections.Generic.List<byte>();
-            var offsets = new int[strings.Length];
-            for (int i = 0; i < strings.Length; i++)
-            {
-                offsets[i] = data.Count;
-                data.AddRange(Encoding.ASCII.GetBytes(strings[i]));
-                data.Add(0);
-            }
-            var file = new byte[dataStart + data.Count];
-            "XISTRING"u8.CopyTo(file);
-            BinaryPrimitives.WriteInt32LittleEndian(file.AsSpan(0x24), strings.Length);
-            for (int i = 0; i < strings.Length; i++)
-            {
-                BinaryPrimitives.WriteInt32LittleEndian(file.AsSpan(0x38 + i * 12), offsets[i]);
-                BinaryPrimitives.WriteUInt16LittleEndian(file.AsSpan(0x38 + i * 12 + 4), (ushort)strings[i].Length);
-            }
-            data.CopyTo(file, dataStart);
+            var file = XiStringFileBuilder.Build("First.", "Second line.");
 
             var table = XiStringTable.Parse(file);
             Assert.NotNull(table);

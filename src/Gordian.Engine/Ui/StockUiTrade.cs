@@ -49,8 +49,10 @@ namespace Gordian.Engine.Ui
     /// Round 1 of the 2026-10-31 test (a retail client as the partner, image-24 / image-25): each side's name in its window's
     /// top band, orange once that side pressed OK; the partner's window has no OK / Cancel; the cursor reaches the partner's
     /// slots; the gil field takes the arrow cursor; Trade with a request waiting opens that trade whatever is targeted.
-    /// PROVISIONAL: the partner window's place (a second <c>trade</c> frame under ours), whether retail asks "Cancel trade
-    /// transaction?" before cancelling, the lines of the S2C 0x022 error kinds.
+    /// Retail on local LSB, 2026-12-03 (#756): Cancel sends C2S 0x033 Cancel with no prompt (the client has the question,
+    /// ROM/165/77 #45, but trade does not ask it), and the Cancel key only moves the cursor to the Cancel button.
+    /// PROVISIONAL: the partner window's place (a second <c>trade</c> frame under ours), the lines of the S2C 0x022 error
+    /// kinds.
     /// </summary>
     public static class StockUiTrade
     {
@@ -90,11 +92,14 @@ namespace Gordian.Engine.Ui
         public const int WishesToTrade = 24, AlreadyRequested = 25, CannotTradeNow = 26, CannotTradeItem = 27,
             CannotTradeTarget = 28, SelectTarget = 29, TradeComplete = 30, AlreadyInWindow = 104, OutOfRange = 9;
 
-        /// <summary>The prompt before cancelling a trade (ROM/165/77 #45).</summary>
-        public const string CancelQuestion = "Cancel trade transaction?";
+        /// <summary>"You offer to trade with %s." in the menus' notices (ROM/165/73, <see cref="Gordian.Core.Resources.Tables.MenuNoticeTable"/>).</summary>
+        public const int OfferToTrade = Gordian.Core.Resources.Tables.MenuNoticeTable.OfferToTrade;
 
-        /// <summary>A request stays pending this long on the server (LandSandBoat: a new invite to the target is refused within 60 s).</summary>
-        public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(60);
+        /// <summary>The line retail prints when it asks a player to trade (#756), for when ROM/165/73 is not loaded.</summary>
+        public static string OfferFallback(string name) => $"You offer to trade with {name}.";
+
+        /// <summary>The help bar's line while the sub-target cursor picks whom to trade with (ROM/165/75 #45).</summary>
+        public const string SelectTargetHelp = "Select target to trade with.";
 
         /// <summary>
         /// How far apart the two sides may be, in yalms. LandSandBoat checks it (3D, <c>withinTradeRange</c> in

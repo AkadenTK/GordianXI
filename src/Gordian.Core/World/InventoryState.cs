@@ -603,11 +603,15 @@ namespace Gordian.Core.World
             TradeChanged?.Invoke();
         }
 
-        /// <summary>Forgets an unanswered trade request (the client cancelled it).</summary>
+        /// <summary>
+        /// Forgets the waiting request with no packet: the client's own decision, made when Trade finds the requester gone or
+        /// when we zone (retail on local LSB, 2026-12-04, #756). LandSandBoat sends nothing for either.
+        /// </summary>
         public void ClearTradeRequest()
         {
             lock (_lock)
             {
+                if (TradeRequesterServerId == 0) return;
                 TradeRequesterServerId = 0;
                 TradeRequesterIndex = 0;
             }

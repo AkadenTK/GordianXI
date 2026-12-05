@@ -192,6 +192,9 @@ namespace Gordian.App.Graphics
                 menus.MenuTitleText = i => strings.TryGetString(DMsgCategory.MenuTitles, i, out var title) ? title : null;
                 // The menus' own texts (ROM/165/72): "Examine %s?", "Remove piece.", the equipment set prompts (#91, #92).
                 menus.MenuMessageText = i => strings.TryGetString(DMsgCategory.MenuMessages, i, out var text) ? text : null;
+                // The menus' notices (ROM/165/73, XISTRING): "You offer to trade with %s." (#756).
+                var notices = Gordian.Core.Resources.Tables.MenuNoticeTable.Load(strings.LoadDatBytes);
+                menus.MenuNoticeText = i => notices?[i] is { Length: > 0 } notice ? notice : null;
                 // The Status window's currency names (ROM/165/77, #487).
                 menus.MenuStringText = i => strings.TryGetString(DMsgCategory.MenuStrings, i, out var text) ? text : null;
                 // Job Points' and Alter Ego Points' names and info lines (ROM/314/62, ROM/384/121; #487 round 1).
@@ -321,8 +324,9 @@ namespace Gordian.App.Graphics
             }
             else
             {
-                // The log stays up while an event line waits for Confirm, even in the event message mode (#369).
-                if (session.Events.IsWaitingForConfirm) DrawLogWindows(renderer, library, session, null, width, height);
+                // The log stays up while an event line waits for Confirm, even in the event message mode (#369), and while
+                // a chat line is open on it (#780).
+                if (!session.Events.HidesLog) DrawLogWindows(renderer, library, session, null, width, height);
                 if (session.Events.EventText is { } eventText) DrawEventText(renderer, eventText, width, height);
             }
             if (!zoning)
@@ -394,7 +398,8 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// The help bar over the Magic and Abilities lists (the list's title and the selected action's help line) and over the
-        /// sub-target cursor (the action's name and "Select target of spell."; the retail video, 2026-10-11).
+        /// sub-target cursor (the action's name and "Select target of spell."; the retail video, 2026-10-11), except a cursor over
+        /// menus left on screen, whose own help bar shows (Switch Target, #770).
         /// </summary>
         private void DrawActionHelpBar(StockUiRenderer renderer, UiResourceLibrary library, CharacterSession session, uint width, uint height)
         {
@@ -402,8 +407,11 @@ namespace Gordian.App.Graphics
             var actions = session.ActionService;
             if (actions.SubTargeting is { } picking)
             {
-                // All three lines confirmed as retail's (the maintainer's round 2 check, 2026-10-12).
-                string line = picking.Kind switch
+                // A cursor over menus left on screen (Switch Target, #770) keeps the menu's own help bar (retail, 2026-12-03).
+                if (picking.Menus == Gordian.Engine.Actions.SubTargetMenus.Stay) return;
+                // All three lines confirmed as retail's (the maintainer's round 2 check, 2026-10-12); Trade brings its own
+                // "Select target to trade with." (retail on local LSB, 2026-12-03, #756).
+                string line = picking.Help ?? picking.Kind switch
                 {
                     Gordian.Engine.Actions.ActionKind.Spell => "Select target of spell.",
                     Gordian.Engine.Actions.ActionKind.Item => "Select target of item.",
@@ -1174,26 +1182,7 @@ namespace Gordian.App.Graphics
             width1 = ApplyWidthSetting(width1, StockUiSettingKey.Window1Width);
             _logTextWidth[0] = width1 - StockUiChatWindow.TextLeft - StockUiChatWindow.TextRight;
 
-            // The full-screen log (Confirm with the log selected) takes the log's place: Window 1's left edge and width,
-            // from near the top of the screen down to the log's bottom edge.
-            if (chat.FullLogOpen && logFont != null)
-            {
-                int pageRows = StockUiChatWindow.DrawFullLog(renderer, library, logFont, chat, placement.X, logBottom, width1, s,
-                    Settings.GetValue(StockUiSettingKey.LogTimestamp), Settings);
-                if (pageRows > 0) chat.FullLogPageLines = pageRows;
-                _window1Top = StockUiChatWindow.FullLogTop * s;
-                _window1Left = (placement.X, s);
-                return;
-            }
-
             var input = chat.Input;
-            string modeLabel = StockUiChatInput.Label(input.Mode);
-            float fullHeight1 = menu1.Frame.Height + StockUiChatWindow.TitleBand;
-            float height1 = Math.Min(fullHeight1, StockUiChatWindow.WindowHeight(display1));
-            float rise1 = (fullHeight1 - height1) / StockUiChatWindow.RowPitch;
-            var window1 = new StockUiPlacement(placement.X, logBottom - height1 * s, s, false);
-            _window1Top = window1.Y;
-            _window1Left = (placement.X, s);
             bool hasInline = library.TryGetMenu("inline", out var inline);
             bool inputOpen = input.IsOpen && hasInline;
 
@@ -1207,7 +1196,32 @@ namespace Gordian.App.Graphics
                 inputPlacement = inputMoved ? chatPlacement : new StockUiPlacement(placement.X, logBottom - inline.Frame.Height * s, s, chatPlacement.Hidden);
             }
             bool inputOnWindow1 = inputOpen && !inputMoved && !inputPlacement.Hidden;
-            float textBottom1 = inputOnWindow1 ? fullHeight1 - inline.Frame.Height - 1 : fullHeight1 - StockUiChatWindow.BottomPadding;
+            // The room below the rows of Window 1 or the full log: the input line and 1 px above it, else the padding.
+            float bottomRoom = inputOnWindow1 ? inline.Frame.Height + 1 : StockUiChatWindow.BottomPadding;
+
+            // The full-screen log (Confirm with the log selected) takes the log's place: Window 1's left edge and width,
+            // from near the top of the screen down to the log's bottom edge. An input line opened over it (Space, the chat
+            // key) takes its bottom as it takes Window 1's, and the log is drawn see-through while the line is open
+            // (retail, 2026-12-03, #780).
+            if (chat.FullLogOpen && logFont != null)
+            {
+                int pageRows = StockUiChatWindow.DrawFullLog(renderer, library, logFont, chat, placement.X, logBottom, width1, s,
+                    Settings.GetValue(StockUiSettingKey.LogTimestamp), Settings, bottomRoom, inputOpen);
+                if (pageRows > 0) chat.FullLogPageLines = pageRows;
+                _window1Top = StockUiChatWindow.FullLogTop * s;
+                _window1Left = (placement.X, s);
+                DrawInputLine();
+                return;
+            }
+
+            string modeLabel = StockUiChatInput.Label(input.Mode);
+            float fullHeight1 = menu1.Frame.Height + StockUiChatWindow.TitleBand;
+            float height1 = Math.Min(fullHeight1, StockUiChatWindow.WindowHeight(display1));
+            float rise1 = (fullHeight1 - height1) / StockUiChatWindow.RowPitch;
+            var window1 = new StockUiPlacement(placement.X, logBottom - height1 * s, s, false);
+            _window1Top = window1.Y;
+            _window1Left = (placement.X, s);
+            float textBottom1 = fullHeight1 - bottomRoom;
             // Minimum lines 0: a quiet log closes entirely (the command menu then sits on its bottom edge).
             if (display1 > 0.01f)
             {
@@ -1235,20 +1249,25 @@ namespace Gordian.App.Graphics
                 Drag.Register(StockUiWindowIds.Log, menu1.Frame, placement, window2.X, window2.Y, width2 * s, height2 * s);
             }
 
-            if (!hasInline || inputPlacement.Hidden) return;
-            float inputWidth = width1;
-            if (inputMoved) inputPlacement = inputPlacement with { X = Math.Clamp(inputPlacement.X, 0, Math.Max(0, width - inputWidth * s)) };
-            if (!inputOpen || logFont == null)
+            DrawInputLine();
+
+            void DrawInputLine()
             {
-                if (Drag.Unlocked)
+                if (!hasInline || inputPlacement.Hidden) return;
+                float inputWidth = width1;
+                if (inputMoved) inputPlacement = inputPlacement with { X = Math.Clamp(inputPlacement.X, 0, Math.Max(0, width - inputWidth * s)) };
+                if (!inputOpen || logFont == null)
                 {
-                    renderer.DrawMenu(inline, inputPlacement, includeButtons: false, inputWidth, opaqueBody: true);
-                    Drag.Register(StockUiWindowIds.ChatInput, inline.Frame, inputPlacement, hitWidth: inputWidth * s, placeholder: true);
+                    if (Drag.Unlocked)
+                    {
+                        renderer.DrawMenu(inline, inputPlacement, includeButtons: false, inputWidth, opaqueBody: true);
+                        Drag.Register(StockUiWindowIds.ChatInput, inline.Frame, inputPlacement, hitWidth: inputWidth * s, placeholder: true);
+                    }
+                    return;
                 }
-                return;
+                StockUiChatWindow.DrawInput(renderer, library, logFont, inline, inputPlacement, inputWidth, input, Stopwatch.GetTimestamp());
+                Drag.Register(StockUiWindowIds.ChatInput, inline.Frame, inputPlacement, hitWidth: inputWidth * s);
             }
-            StockUiChatWindow.DrawInput(renderer, library, logFont, inline, inputPlacement, inputWidth, input, Stopwatch.GetTimestamp());
-            Drag.Register(StockUiWindowIds.ChatInput, inline.Frame, inputPlacement, hitWidth: inputWidth * s);
         }
 
         private void DrawLog(StockUiRenderer renderer, UiResourceLibrary library, StockUiChatLog log, int window,

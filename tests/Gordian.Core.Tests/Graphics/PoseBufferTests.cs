@@ -116,14 +116,21 @@ namespace Gordian.Core.Tests.Graphics
             SkeletonPoseEvaluator.EvaluatePose(Chain, swing, 0f, false, Grip, layers: layers, into: buffer);
             SkeletonPoseEvaluator.EvaluateBlendedPose(Chain, other, 0f, true, swing, 0f, false, 0.5f, Grip, layers: layers, into: buffer);
 
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int frame = 0; frame < 100; frame++)
+            // A real per-frame allocation shows on every pass; a one-off by the runtime on this thread (seen once in a full
+            // parallel test run) shows on one only, so any clean pass of the three counts.
+            long allocated = long.MaxValue;
+            for (int attempt = 0; attempt < 3 && allocated != 0; attempt++)
             {
-                float t = frame * 0.0003f;
-                SkeletonPoseEvaluator.EvaluatePose(Chain, swing, t, false, Grip, layers: layers, into: buffer);
-                SkeletonPoseEvaluator.EvaluateBlendedPose(Chain, other, t, true, swing, t, false, 0.5f, Grip, layers: layers, into: buffer);
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                for (int frame = 0; frame < 100; frame++)
+                {
+                    float t = frame * 0.0003f;
+                    SkeletonPoseEvaluator.EvaluatePose(Chain, swing, t, false, Grip, layers: layers, into: buffer);
+                    SkeletonPoseEvaluator.EvaluateBlendedPose(Chain, other, t, true, swing, t, false, 0.5f, Grip, layers: layers, into: buffer);
+                }
+                allocated = GC.GetAllocatedBytesForCurrentThread() - before;
             }
-            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+            Assert.Equal(0, allocated);
         }
 
         [Fact]
