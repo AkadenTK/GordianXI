@@ -283,7 +283,8 @@ namespace Gordian.Engine.Ui
                     lines.Add(augments.Lines[i].Text);
                     tints.Add(augments.Lines[i].Augment);
                 }
-                pages.Add(new StockUiItemDescriptionPage(lines, string.Empty, false, tints));
+                // The augment page keeps the item's own footer (retail's Nyame helm: "<Item Level:119>" under its augments).
+                pages.Add(new StockUiItemDescriptionPage(lines, footer, false, tints));
             }
             // With an augment page the pages turn round, and retail draws the arrow on every page.
             if (augments.Lines.Count > 0)

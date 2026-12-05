@@ -345,6 +345,7 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(StockUiItemDescription.FirstPageBodyLines - 1, pages[0].Lines.Count(l => l.StartsWith("Line ")));
             Assert.Equal(string.Empty, pages[1].AugmentFooter);
             Assert.Equal("<Item Level:119>", pages[1].Footer);
+            Assert.Equal("<Item Level:119>", pages[2].Footer); // the augment page keeps the item level
         }
     }
 }
