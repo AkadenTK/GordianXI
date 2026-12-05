@@ -139,12 +139,18 @@ the failure and can retry on the next load. Clone never migrates again. Unsuppor
 profile versions, catalog revisions and modes are not migrated or reinterpreted.
 
 Switching layouts never resets explicit overrides. A separately confirmed **Restore
-selected defaults** releases known keyboard overrides to inheritance, preserving
+default keys** releases known keyboard overrides to inheritance, preserving
 unknown entries/chords, the archive, mouse/gamepad bindings and all camera settings.
 There is no Convert button or frozen-legacy mode. Cancellation changes nothing;
 a profile/layout change while confirmation is pending invalidates that confirmation.
 Older builds cannot promise lossless editing of this schema: keep the archive when
 downgrading. The retained bindings map is not a flattened modern keyboard export.
+
+The Keyboard Layouts card names the layouts Compact 1, Compact 2 and Full, as the
+in-game Keyboard Size row does (`ControlsInputViewModel.DisplayName`), and shows
+"Unknown (saved by a newer version)" for a profile version, catalog revision or mode
+this build cannot edit; its buttons then change nothing. The restore question sits in
+a box under the buttons with Restore and Cancel (#677).
 
 Sessions resolve deep copies, then apply their own camera choices. Shared changes
 refresh both assignment displays and open config rows, and block held keys until

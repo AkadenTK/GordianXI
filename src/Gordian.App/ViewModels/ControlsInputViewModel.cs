@@ -413,6 +413,9 @@ namespace Gordian.App.ViewModels
         public bool KeyboardChangePending { get => _keyboardChangePending; private set => SetProperty(ref _keyboardChangePending, value); }
         private KeyboardMode SelectedKeyboardMode => _activeProfile.KeyboardLayout?.Mode ?? KeyboardMode.Full;
 
+        /// <summary>Whether this build can edit the profile's keyboard layout: a version-1 profile with a catalog revision and mode it knows.</summary>
+        private bool KeyboardEditable => _activeProfile.Version == 1 && _activeProfile.KeyboardLayout is { Supported: true };
+
         public ICommand LoadCompactPresetCommand { get; }
         public ICommand LoadFullNumpadPresetCommand { get; }
         public ICommand LoadGamepadPresetCommand { get; }
@@ -443,7 +446,7 @@ namespace Gordian.App.ViewModels
             }
 
             ConfirmKeyboardChangeCommand = new RelayCommand(ConfirmKeyboardChange);
-            CancelKeyboardChangeCommand = new RelayCommand(() => { KeyboardChangePending = false; _pendingKeyboardSnapshot = null; StatusMessage = "Keyboard change cancelled; nothing changed."; });
+            CancelKeyboardChangeCommand = new RelayCommand(() => { KeyboardChangePending = false; _pendingKeyboardSnapshot = null; StatusMessage = "Cancelled. Nothing was changed."; });
             LoadCompact1PresetCommand = new RelayCommand(() => SelectKeyboardMode(KeyboardMode.Compact1));
             LoadCompactPresetCommand = new RelayCommand(LoadCompactPreset);
             LoadFullNumpadPresetCommand = new RelayCommand(LoadFullNumpadPreset);
@@ -468,21 +471,32 @@ namespace Gordian.App.ViewModels
             PopulateBindingsTable();
         }
 
+        /// <summary>Shown when the keyboard layout was saved by a build this one cannot edit (a newer profile version or catalog revision).</summary>
+        private const string UnsupportedKeyboardMessage = "This keyboard profile was saved by a newer version of GordianXI and can't be changed here.";
+
+        /// <summary>A layout's name as players see it, the same as the in-game Keyboard Size row (#677).</summary>
+        public static string DisplayName(KeyboardMode mode) => mode switch
+        {
+            KeyboardMode.Compact1 => "Compact 1",
+            KeyboardMode.Compact2 => "Compact 2",
+            _ => "Full",
+        };
+
         public void LoadCompactPreset() => SelectKeyboardMode(KeyboardMode.Compact2);
 
         public void LoadFullNumpadPreset() => SelectKeyboardMode(KeyboardMode.Full);
 
         private void SelectKeyboardMode(KeyboardMode mode)
         {
-            if (_activeProfile.Version != 1 || _activeProfile.KeyboardLayout is not { Supported: true } layout)
+            if (!KeyboardEditable || _activeProfile.KeyboardLayout is not { } layout)
             {
-                StatusMessage = "Unsupported keyboard catalog; a compatible build is required.";
+                StatusMessage = UnsupportedKeyboardMessage;
                 return;
             }
             layout.Mode = mode;
             PopulateBindingsTable();
             Commit();
-            StatusMessage = $"Keyboard {mode}: inherited defaults selected; explicit overrides retained. Compact 1 is a partial fallback, not verified retail parity.";
+            StatusMessage = $"Keyboard layout set to {DisplayName(mode)}. Keys you changed yourself are kept.";
         }
 
         public void LoadGamepadPreset()
@@ -500,15 +514,15 @@ namespace Gordian.App.ViewModels
 
         private void RequestKeyboardChange()
         {
-            if (_activeProfile.Version != 1 || _activeProfile.KeyboardLayout is not { Supported: true })
+            if (!KeyboardEditable)
             {
-                StatusMessage = "Unsupported keyboard catalog; a compatible build is required.";
+                StatusMessage = UnsupportedKeyboardMessage;
                 return;
             }
             _pendingKeyboardMode = SelectedKeyboardMode;
             _pendingKeyboardSnapshot = _activeProfile.SaveToJson();
             KeyboardChangePending = true;
-            StatusMessage = $"Restore {_pendingKeyboardMode} keyboard defaults for ALL characters? Removes known keyboard overrides. Unknown future entries and original archive stay. Controller, mouse, sensitivity and camera are NOT reset. Compact 1 remains partial. Confirm or Cancel.";
+            StatusMessage = $"Restore the default {DisplayName(_pendingKeyboardMode)} keys for every character? Keys you changed will be lost. Controller, mouse and camera settings stay as they are.";
         }
 
         private void ConfirmKeyboardChange()
@@ -517,13 +531,13 @@ namespace Gordian.App.ViewModels
             KeyboardChangePending = false;
             if (_pendingKeyboardSnapshot != _activeProfile.SaveToJson() || _pendingKeyboardMode != SelectedKeyboardMode)
             {
-                StatusMessage = "Profile or selected layout changed; review again before confirming.";
+                StatusMessage = "Your keyboard settings changed before you confirmed. Choose Restore default keys again.";
                 return;
             }
             KeyboardAssignments.ResetDefaults(_activeProfile);
             Commit();
             PopulateBindingsTable();
-            StatusMessage = "Selected keyboard defaults restored; non-keyboard settings and original archive retained.";
+            StatusMessage = $"Default {DisplayName(SelectedKeyboardMode)} keys restored.";
         }
 
         public void SaveProfile()
@@ -643,8 +657,7 @@ namespace Gordian.App.ViewModels
         private void PopulateBindingsTable()
         {
             _displayProfile = KeyboardLayout.Resolve(_activeProfile, SelectedKeyboardMode);
-            ActivePresetName = _activeProfile.KeyboardLayout == null ? "Unsupported keyboard profile"
-                : $"{SelectedKeyboardMode} (catalog {_activeProfile.KeyboardLayout.Revision})";
+            ActivePresetName = KeyboardEditable ? DisplayName(SelectedKeyboardMode) : "Unknown (saved by a newer version)";
             Bindings.Clear();
 
             // Locomotion

@@ -66,11 +66,11 @@ public class KeyboardPresetUiTests
             vm.SetSession(b);
             Assert.Contains("W", vm.Bindings.Single(r => r.Action == InputAction.MoveForward).BoundChords);
             b.ActionService.Menus.SetSetting(Gordian.Engine.Ui.StockUiSettingKey.KeyboardSize, 1);
-            Assert.Contains("Compact1", vm.ActivePresetName);
+            Assert.Equal("Compact 1", vm.ActivePresetName);
             var fresh = new InputProfileHub();
             var restarted = new ControlsInputViewModel(path, fresh);
             Assert.Equal(KeyboardMode.Compact1, fresh.Profile.KeyboardLayout!.Mode);
-            Assert.Contains("Compact1", restarted.ActivePresetName);
+            Assert.Equal("Compact 1", restarted.ActivePresetName);
         }
         finally { File.Delete(path); }
     }
@@ -126,6 +126,55 @@ public class KeyboardPresetUiTests
             Assert.Equal(before, hub.Profile.KeyboardLayout.Overrides["MoveForward"]);
             var restarted = new ControlsInputViewModel(path, new InputProfileHub());
             Assert.Equal("B", restarted.Bindings.Single(r => r.Action == InputAction.MoveForward).BoundChords);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void LayoutCard_NamesLayoutsAsPlayersSeeThem_ThroughRestoreAndCancel()
+    {
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+        try
+        {
+            var vm = new ControlsInputViewModel(path, new InputProfileHub());
+            vm.LoadCompact1PresetCommand.Execute(null);
+            Assert.Equal("Compact 1", vm.ActivePresetName);
+            Assert.Equal("Keyboard layout set to Compact 1. Keys you changed yourself are kept.", vm.StatusMessage);
+
+            vm.ResetDefaultsCommand.Execute(null);
+            Assert.True(vm.KeyboardChangePending);
+            Assert.StartsWith("Restore the default Compact 1 keys for every character?", vm.StatusMessage);
+            vm.CancelKeyboardChangeCommand.Execute(null);
+            Assert.False(vm.KeyboardChangePending);
+            Assert.Equal("Cancelled. Nothing was changed.", vm.StatusMessage);
+
+            vm.LoadCompactPresetCommand.Execute(null);
+            vm.ResetDefaultsCommand.Execute(null);
+            vm.ConfirmKeyboardChangeCommand.Execute(null);
+            Assert.False(vm.KeyboardChangePending);
+            Assert.Equal("Default Compact 2 keys restored.", vm.StatusMessage);
+            Assert.Equal("Compact 2", vm.ActivePresetName);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void LayoutCard_ProfileFromANewerCatalog_IsShownAsUnknownAndLeftAlone()
+    {
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+        var newer = InputProfile.CreateDefault();
+        newer.KeyboardLayout!.Revision = 2;
+        newer.SaveToFile(path);
+        try
+        {
+            var hub = new InputProfileHub();
+            var vm = new ControlsInputViewModel(path, hub);
+            Assert.Equal("Unknown (saved by a newer version)", vm.ActivePresetName);
+            vm.LoadCompact1PresetCommand.Execute(null);
+            Assert.Equal(KeyboardMode.Full, hub.Profile.KeyboardLayout!.Mode);
+            Assert.Contains("newer version of GordianXI", vm.StatusMessage);
+            vm.ResetDefaultsCommand.Execute(null);
+            Assert.False(vm.KeyboardChangePending);
         }
         finally { File.Delete(path); }
     }
