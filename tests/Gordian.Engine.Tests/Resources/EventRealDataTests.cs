@@ -138,10 +138,11 @@ namespace Gordian.Engine.Tests.Resources
             // not known.
             Assert.Equal("You will be able to use the Assist Channel until 10/9/2026 at 20:00 (JST).", Line(channel, 6380, 781790400));
 
-            // 01 05 40 (a Records of Eminence objective in the zone tables): Jourdenaux in Rabao, event 155 (#817).
+            // 01 05 40 (a Records of Eminence objective in the zone tables): Jourdenaux in Rabao, event 155, names objective 1;
+            // the retail client prints the same line on local LSB (2026-12-05, #817).
             var rabao = ZoneDialogTable.Parse(rm.LoadDatBytesByFileId(ZoneDialogTable.GetFileId(247))!)!;
-            Assert.Equal("Y-you have yet to complete the Records of Eminence objective Speak to Fisherman's Guild Master? A dark day for mankind, indeed.",
-                Line(rabao, 11914, 1000));
+            Assert.Equal("Y-you have yet to complete the Records of Eminence objective First Step Forward? A dark day for mankind, indeed.",
+                Line(rabao, 11914, 1));
         }
 
         /// <summary>
