@@ -157,6 +157,21 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
+        public async Task Results_TheBarCountsTheServersTotal()
+        {
+            // #643: the Search menu's results show the server's total over a shorter list, as /sea's do.
+            var social = new FakeSocial { SearchResult = new StockUiPeopleResult(OnePlayer.People) { Total = 785 } };
+            var menus = Controller(social);
+            menus.Open(StockUiSearch.SearchMenu);
+            Choose(menus, 2);
+            menus.Activate();
+            menus.MacroField.InsertText("Aya");
+            menus.MacroField.Commit();
+            await Until(() => menus.Top?.ListKind == StockUiListKind.People);
+            Assert.Equal("[785]", menus.Top!.Rows[0].Value);
+        }
+
+        [Fact]
         public async Task Area_StartsWithTheAreaListOverTheChat()
         {
             var social = new FakeSocial { SearchResult = OnePlayer };

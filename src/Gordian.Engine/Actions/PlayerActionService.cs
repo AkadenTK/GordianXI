@@ -2433,8 +2433,9 @@ namespace Gordian.Engine.Actions
                 {
                     var people = nobody ? new StockUiPeopleResult(Array.Empty<StockUiPerson>()) : await social.SearchAsync(query).ConfigureAwait(false);
                     if (people.Error is { Length: > 0 } error) return PlayerActionResult.Warn(error, Kind);
-                    Menus.OpenSearchResults(people.People);
-                    return PlayerActionResult.Info(SearchResultLine(query, people.People.Count), Kind);
+                    Menus.OpenSearchResults(people);
+                    string line = SearchResultLine(query, people.Total);
+                    return PlayerActionResult.Info(people.IsTruncated ? line + "\n" + SearchTruncatedNote : line, Kind);
                 }
                 catch (Exception ex)
                 {
@@ -2471,10 +2472,15 @@ namespace Gordian.Engine.Actions
         /// Sea_Found_Lines.png): "Search result: 0 people found in this area." / "... in all known areas.", "Search result: Only
         /// one person found in this area." / "... in the entire world." (<c>/sea all</c> finding one, name or not), "Search
         /// result: 2 people found in this area." / "... in all known areas.". A search of another named zone says "this area" too.
+        /// The count is the server's total, which can be more than it listed (#643; retail, 2026-11-23: "785 people found" over
+        /// a shorter list).
         /// </summary>
         private static string SearchResultLine(SearchQuery query, int found) => found == 1
             ? $"Search result: Only one person found in {(query.AllAreas ? "the entire world" : "this area")}."
             : $"Search result: {found} people found in {(query.AllAreas ? "all known areas" : "this area")}.";
+
+        /// <summary>The line retail prints after <see cref="SearchResultLine"/> when the server listed fewer than it found (#643, 2026-11-23).</summary>
+        private const string SearchTruncatedNote = "(※ Note: The list of people found has been truncated.)";
 
         /// <summary>
         /// <c>/sea &lt;t&gt;</c> (#495 round 2): a placeholder is the player's name, as <c>/sea Cybin</c>. It leaves the arguments,

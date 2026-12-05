@@ -1396,6 +1396,11 @@ namespace Gordian.Engine.Ui
                         // gamepad list's last rows (Reset to Default) could never be reached (round 1, B5).
                         changed = ScrollList(top, direction == InputAction.MenuDown);
                     }
+                    else if (horizontal && top.ListKind == StockUiListKind.People && top.PeoplePurpose == StockUiPeoplePurpose.SearchResults)
+                    {
+                        // Left and right turn the search results' page, as the shop list's do (#642, round 6 of the 2026-11-22 wave).
+                        changed = PageList(top, direction == InputAction.MenuRight);
+                    }
                     else if (link >= 0 && link != button.ButtonId && top.Menu.FindButton(link) != null && IsPopulated(top, link))
                     {
                         top.SelectedButtonId = link;

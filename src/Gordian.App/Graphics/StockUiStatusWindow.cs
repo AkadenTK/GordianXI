@@ -249,16 +249,8 @@ namespace Gordian.App.Graphics
         /// (<paramref name="x"/>, <paramref name="y"/>): the Profile's and the people rows' (#489 round 4). The crest's quad is
         /// bigger than that box, so it is scaled down; false when the emblem is not loaded.
         /// </summary>
-        internal static bool DrawNationEmblem(StockUiRenderer renderer, UiResourceLibrary library, int nation, float x, float y, float box, float s)
-        {
-            if (nation < 0 || !library.TryGetGroup(EmblemGroup, out var names) || FirstEmblemImage + nation >= names.Images.Count) return false;
-            var emblem = names.Images[FirstEmblemImage + nation];
-            if (emblem.Parts.Length == 0) return false;
-            var part = emblem.Parts[0];
-            float size = Math.Max(1f, part.TopRight.X - part.TopLeft.X), k = box / size;
-            renderer.DrawImage(emblem, x - part.TopLeft.X * k * s, y - part.TopLeft.Y * k * s, s * k);
-            return true;
-        }
+        internal static bool DrawNationEmblem(StockUiRenderer renderer, UiResourceLibrary library, int nation, float x, float y, float box, float s) =>
+            nation >= 0 && StockUiMenuWindow.DrawImageInBox(renderer, library, EmblemGroup, FirstEmblemImage + nation, x, y, box, s);
 
         private static void DrawProfile(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiStatusInfo info,
             StockUiPlacement p)
