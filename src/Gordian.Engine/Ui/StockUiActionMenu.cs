@@ -79,6 +79,10 @@ namespace Gordian.Engine.Ui
         public Func<ushort, bool> HasWeaponSkill { get; init; } = _ => false;
         public Func<ushort, bool> HasTrait { get; init; } = _ => false;
         public Func<ushort, bool> HasPetAbility { get; init; } = _ => false;
+
+        /// <summary>Whether a blue spell is set in the Blue Mage slots (S2C 0x044); only set blue spells can be cast (#686).</summary>
+        public Func<ushort, bool> IsBlueSpellSet { get; init; } = _ => false;
+
         public JobId MainJob { get; init; }
         public int MainJobLevel { get; init; }
         public JobId SubJob { get; init; }
@@ -201,6 +205,9 @@ namespace Gordian.Engine.Ui
 
         public const int TrustKind = 8, BlueMagicKind = 6;
 
+        /// <summary>Why an unset blue spell is greyed in the main menu's Blue Magic list (#686: retail on local LandSandBoat, 2026-12-05).</summary>
+        public const string BlueSpellNotSetText = "You cannot cast blue magic spells that have not been set.";
+
         /// <summary>The category names, by spell kind, for notices.</summary>
         public static string CategoryName(int kind) => kind switch
         {
@@ -253,8 +260,9 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The spells of a kind (0: every kind but Trust). From the main menu (<paramref name="usableOnly"/> false) every
-        /// learned spell, greyed when neither job can cast it at its level; from the command menu every spell your jobs can
-        /// cast, whatever its target can take (retail note C5, 2026-10-12: the cursor then picks a valid target). Sorted
+        /// learned spell, greyed when neither job can cast it at its level or, for blue magic, when it is not set; from the
+        /// command menu every spell your jobs can cast, whatever its target can take (retail note C5, 2026-10-12: the cursor
+        /// then picks a valid target), so only the set blue spells (#686: retail on local LandSandBoat, 2026-12-05). Sorted
         /// by the spell table's menu index. The icon is the spell's picture (+0x42) when it has one (retail image-39, the
         /// Cures), else its small icon (+0x40: the songs' notes, image-14).
         /// </summary>
@@ -271,8 +279,9 @@ namespace Gordian.Engine.Ui
                 int? main = spell.LevelFor((int)state.MainJob), sub = spell.LevelFor((int)state.SubJob);
                 bool trust = spell.Kind == TrustKind;
                 bool castable = trust || (main is { } m && m <= state.MainJobLevel) || (sub is { } s && s <= state.SubJobLevel);
-                if (usableOnly && !castable) continue;
-                string? reason = !castable ? $"You cannot cast {name} on your current job and level." : null;
+                bool unset = spell.Kind == BlueMagicKind && !state.IsBlueSpellSet((ushort)id);
+                if (usableOnly && (!castable || unset)) continue;
+                string? reason = !castable ? $"You cannot cast {name} on your current job and level." : unset ? BlueSpellNotSetText : null;
                 if (reason == null && spell.MpCost > state.CurrentMp) reason = $"You do not have enough MP to cast {name}.";
                 var flags = (ActionTargetFlags)(spell.TargetFlags & 0x3F);
                 long ends = EndsAt(state, state.SpellRecast((ushort)id));

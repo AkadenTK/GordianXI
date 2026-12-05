@@ -343,6 +343,42 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Contains("You cannot set blue magic spells on your current job.", h.Notices);
         }
 
+        [Fact]
+        public void BlueMagicList_MainMenuGreysTheUnsetSpells_CommandMenuListsOnlyTheSetOnes()
+        {
+            // Retail on local LandSandBoat (#686, 2026-12-05): Blue Mage 75 with Venom Shell and Sandspin set.
+            var catalog = Catalog();
+            var learned = new HashSet<ushort> { Pollen, Sandspin, MetallicBody, VenomShell, Maelstrom };
+            var set = new HashSet<ushort> { VenomShell, Sandspin };
+            StockUiActionState State(JobId main) => new()
+            {
+                HasSpell = learned.Contains,
+                IsBlueSpellSet = set.Contains,
+                MainJob = main,
+                MainJobLevel = 75,
+                SubJob = JobId.Warrior,
+                SubJobLevel = 37,
+                CurrentMp = 999,
+            };
+            var target = new StockUiTargetContext(StockUiTargetKind.Monster, 0x01020304, "Goblin");
+
+            // Main menu > Magic > Blue Magic: every learned spell; the unset ones greyed, and Confirm says why.
+            var rows = StockUiActionMenu.SpellRows(catalog, State(JobId.BlueMage), StockUiActionMenu.BlueMagicKind, null);
+            Assert.Equal(new[] { "Pollen", "Sandspin", "Metallic Body", "Venom Shell", "Maelstrom" }, rows.Select(r => r.Name));
+            Assert.Equal(new[] { "Sandspin", "Venom Shell" }, rows.Where(r => !r.IsGreyed).Select(r => r.Name));
+            Assert.Equal(StockUiActionMenu.BlueSpellNotSetText, rows.Single(r => r.Name == "Pollen").GreyedReason);
+
+            // The command menu's Magic list and its Blue Magic category: only the set spells.
+            Assert.Equal(new[] { "Sandspin", "Venom Shell" },
+                StockUiActionMenu.SpellRows(catalog, State(JobId.BlueMage), 0, target, usableOnly: true).Select(r => r.Name));
+            Assert.Equal(new[] { "Sandspin", "Venom Shell" },
+                StockUiActionMenu.SpellRows(catalog, State(JobId.BlueMage), StockUiActionMenu.BlueMagicKind, target, usableOnly: true).Select(r => r.Name));
+
+            // Off Blue Mage the job and level reason comes first, as for any other spell.
+            var warrior = StockUiActionMenu.SpellRows(catalog, State(JobId.Warrior), StockUiActionMenu.BlueMagicKind, null);
+            Assert.All(warrior, r => Assert.Contains("current job and level", r.GreyedReason));
+        }
+
         /// <summary>The retail Set Spells windows and texts (skipped without the install).</summary>
         [Fact]
         public void RetailMenus_SetSpellsWindowsResolve()

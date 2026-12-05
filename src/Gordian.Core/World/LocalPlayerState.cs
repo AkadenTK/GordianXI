@@ -544,6 +544,17 @@ namespace Gordian.Core.World
             }
         }
 
+        /// <summary>
+        /// Whether blue spell <paramref name="spellId"/> is set (S2C 0x044): in the main job's slots when Blue Mage is the
+        /// main job, in the support job's when it is the support job, never otherwise. Blue magic can be cast only while
+        /// set (#686; retail on local LandSandBoat, 2026-12-05).
+        /// </summary>
+        public bool IsBlueSpellSet(ushort spellId)
+        {
+            var data = MainJob == JobId.BlueMage ? MainJobData : SubJob == JobId.BlueMage ? SubJobData : null;
+            return data is { IsBlueMage: true } && data.HasBlueSpell(spellId);
+        }
+
         /// <summary>Raised after <see cref="MainJobData"/> or <see cref="SubJobData"/> changed, on the network thread.</summary>
         public event Action? ExtendedJobUpdated;
 

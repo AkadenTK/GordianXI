@@ -53,6 +53,7 @@ namespace Gordian.Engine.Actions
                 if (Menus.IsOpen) Menus.RefreshActionLists();
             };
             _localPlayer.MagicLearnedUpdated += refresh;
+            _localPlayer.ExtendedJobUpdated += refresh;
             _localPlayer.CommandsUpdated += refresh;
             _localPlayer.VitalsUpdated += refresh;
             _combatModule.State.RecastsUpdated += refresh;
@@ -75,6 +76,7 @@ namespace Gordian.Engine.Actions
             var state = new StockUiActionState
             {
                 HasSpell = _localPlayer.HasSpell,
+                IsBlueSpellSet = _localPlayer.IsBlueSpellSet,
                 HasJobAbility = _localPlayer.HasJobAbility,
                 HasWeaponSkill = _localPlayer.HasWeaponSkill,
                 HasTrait = _localPlayer.HasTrait,
