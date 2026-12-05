@@ -54,6 +54,7 @@ namespace Gordian.Engine.Actions
             };
             _localPlayer.MagicLearnedUpdated += refresh;
             _localPlayer.ExtendedJobUpdated += refresh;
+            _localPlayer.BuffsUpdated += refresh;
             _localPlayer.CommandsUpdated += refresh;
             _localPlayer.VitalsUpdated += refresh;
             _combatModule.State.RecastsUpdated += refresh;
@@ -73,10 +74,12 @@ namespace Gordian.Engine.Actions
             var catalog = Catalog;
             if (catalog == null) return null;
             var combat = _combatModule.State;
+            var statusEffects = _localPlayer.GetStatusEffectIds();
             var state = new StockUiActionState
             {
                 HasSpell = _localPlayer.HasSpell,
                 IsBlueSpellSet = _localPlayer.IsBlueSpellSet,
+                HasStatusEffect = statusEffects.Contains,
                 HasJobAbility = _localPlayer.HasJobAbility,
                 HasWeaponSkill = _localPlayer.HasWeaponSkill,
                 HasTrait = _localPlayer.HasTrait,

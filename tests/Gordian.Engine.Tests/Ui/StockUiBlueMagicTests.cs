@@ -22,14 +22,15 @@ namespace Gordian.Engine.Tests.Ui
     {
         private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private const int Blu = (int)JobId.BlueMage;
-        private const ushort VenomShell = 513, Maelstrom = 515, MetallicBody = 517, Sandspin = 524, Pollen = 549;
+        private const ushort VenomShell = 513, Maelstrom = 515, MetallicBody = 517, Sandspin = 524, Pollen = 549, Thunderbolt = 736;
 
         private static readonly Dictionary<int, string> Names = new()
         {
             [VenomShell] = "Venom Shell", [Maelstrom] = "Maelstrom", [MetallicBody] = "Metallic Body", [Sandspin] = "Sandspin", [Pollen] = "Pollen",
+            [Thunderbolt] = "Thunderbolt",
         };
 
-        /// <summary>Five blue spells with their retail levels (mgc_) and menu order.</summary>
+        /// <summary>Five blue spells with their retail levels (mgc_) and menu order, and the Unbridled Thunderbolt.</summary>
         private static ActionCatalog Catalog()
         {
             var spells = new byte[SpellCommandTables.SpellRecordSize * 1024];
@@ -38,6 +39,7 @@ namespace Gordian.Engine.Tests.Ui
             TestCatalog.Spell(spells, MetallicBody, kind: 6, flags: 0x01, mp: 19, menu: 3, (Blu, 8));
             TestCatalog.Spell(spells, VenomShell, kind: 6, flags: 0x20, mp: 86, menu: 4, (Blu, 42));
             TestCatalog.Spell(spells, Maelstrom, kind: 6, flags: 0x20, mp: 162, menu: 5, (Blu, 61));
+            TestCatalog.Spell(spells, Thunderbolt, kind: 6, flags: 0x20, mp: 138, menu: 6, (Blu, 1));
             var tables = SpellCommandTables.Parse(TestCatalog.Section("mgc_", DatSectionType.SpellList, spells))!;
             return new ActionCatalog(tables, id => Names.GetValueOrDefault(id), _ => null, id => id == Pollen ? "Restores HP." : null);
         }
@@ -377,6 +379,36 @@ namespace Gordian.Engine.Tests.Ui
             // Off Blue Mage the job and level reason comes first, as for any other spell.
             var warrior = StockUiActionMenu.SpellRows(catalog, State(JobId.Warrior), StockUiActionMenu.BlueMagicKind, null);
             Assert.All(warrior, r => Assert.Contains("current job and level", r.GreyedReason));
+        }
+
+        [Fact]
+        public void BlueMagicList_UnbridledSpellsNeedUnbridledLearningOrWisdom_NotASlot()
+        {
+            // Retail on local LandSandBoat (#686, 2026-12-05): Blue Mage 99 with nothing set; Thunderbolt is greyed with
+            // "Incorrect job, ..." until Unbridled Learning is used, then listed in the command menu and in white.
+            var catalog = Catalog();
+            var learned = new HashSet<ushort> { Pollen, Thunderbolt };
+            StockUiActionState State(params ushort[] effects) => new()
+            {
+                HasSpell = learned.Contains,
+                HasStatusEffect = effects.Contains,
+                MainJob = JobId.BlueMage,
+                MainJobLevel = 99,
+                CurrentMp = 999,
+            };
+            var target = new StockUiTargetContext(StockUiTargetKind.Monster, 0x01020304, "Goblin");
+
+            var rows = StockUiActionMenu.SpellRows(catalog, State(), StockUiActionMenu.BlueMagicKind, null);
+            Assert.Equal(StockUiActionMenu.UnbridledInactiveText, rows.Single(r => r.Name == "Thunderbolt").GreyedReason);
+            Assert.Empty(StockUiActionMenu.SpellRows(catalog, State(), 0, target, usableOnly: true));
+
+            foreach (ushort effect in new[] { StockUiActionMenu.UnbridledLearningEffect, StockUiActionMenu.UnbridledWisdomEffect })
+            {
+                rows = StockUiActionMenu.SpellRows(catalog, State(effect), StockUiActionMenu.BlueMagicKind, null);
+                Assert.Null(rows.Single(r => r.Name == "Thunderbolt").GreyedReason);
+                Assert.Equal(StockUiActionMenu.BlueSpellNotSetText, rows.Single(r => r.Name == "Pollen").GreyedReason);
+                Assert.Equal(new[] { "Thunderbolt" }, StockUiActionMenu.SpellRows(catalog, State(effect), 0, target, usableOnly: true).Select(r => r.Name));
+            }
         }
 
         /// <summary>The retail Set Spells windows and texts (skipped without the install).</summary>
