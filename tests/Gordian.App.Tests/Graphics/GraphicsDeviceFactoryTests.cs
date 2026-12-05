@@ -49,6 +49,17 @@ namespace Gordian.App.Tests.Graphics
         }
 
         [Fact]
+        public void NoGcBudget_FallsBackToASmallerOne_WhenTheRuntimeRefusesTheLargest()
+        {
+            long[] sizes = GraphicsDeviceFactory.VulkanNoGcBudgetsBytes;
+            Assert.Equal(sizes[0], GraphicsDeviceFactory.FirstBudgetThatStarts(_ => true));
+            Assert.Equal(sizes[1], GraphicsDeviceFactory.FirstBudgetThatStarts(b => b < sizes[0]));
+            Assert.Equal(sizes[^1], GraphicsDeviceFactory.FirstBudgetThatStarts(b => b == sizes[^1]));
+            Assert.Equal(0, GraphicsDeviceFactory.FirstBudgetThatStarts(_ => false));
+            Assert.True(sizes.SequenceEqual(sizes.OrderByDescending(b => b)), "largest first");
+        }
+
+        [Fact]
         public void VulkanDevice_LeavesGarbageCollectionAsItWas()
         {
             var gd = FrameUploadRingTests.TryCreateDevice(GraphicsBackend.Vulkan);
@@ -64,7 +75,7 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void VulkanDevice_IsCreatedInsideARegionSomethingElseStarted()
         {
-            Assert.True(GC.TryStartNoGCRegion(GraphicsDeviceFactory.VulkanNoGcBudgetBytes));
+            Assert.True(GC.TryStartNoGCRegion(16L * 1024 * 1024));
             GraphicsDevice? gd;
             try
             {

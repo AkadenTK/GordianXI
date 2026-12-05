@@ -22,7 +22,7 @@ namespace Gordian.App.Graphics
     /// <para>
     /// A Vulkan device is therefore created inside a no-GC region (<see cref="GC.TryStartNoGCRegion(long)"/>), one at a
     /// time since the process has only one such region. Creating one takes 100-170 ms and allocates about 300 KB; the
-    /// budget leaves the rest for whatever the other threads allocate meanwhile. Direct3D 11 devices are created as
+    /// budget (<see cref="VulkanNoGcBudgetsBytes"/>) leaves the rest for whatever the other threads allocate meanwhile. Direct3D 11 devices are created as
     /// they are. The region can go once a NeoVeldrid release keeps the array pinned through <c>vkCreateDevice</c>.
     /// </para>
     /// <para>
@@ -33,9 +33,12 @@ namespace Gordian.App.Graphics
     {
         /// <summary>
         /// What the whole process may allocate while a Vulkan device is created before a collection runs anyway and the
-        /// device is exposed to the race again.
+        /// device is exposed to the race again, largest first. The app's runtime (server GC with dynamic adaptation)
+        /// refused a first 256 MB region in two launches of three with "not enough memory" while 128 MB down to 1 MB
+        /// started right after, and a second 256 MB one did too (Linux, 2026-12-05); the smallest is still about 50 times
+        /// what the device itself allocates.
         /// </summary>
-        internal const long VulkanNoGcBudgetBytes = 256L * 1024 * 1024;
+        internal static readonly long[] VulkanNoGcBudgetsBytes = { 256L * 1024 * 1024, 64L * 1024 * 1024, 16L * 1024 * 1024 };
 
         private static readonly object s_vulkanGate = new();
 
@@ -78,7 +81,12 @@ namespace Gordian.App.Graphics
             if (GCSettings.LatencyMode == GCLatencyMode.NoGCRegion) return false;
             try
             {
-                if (GC.TryStartNoGCRegion(VulkanNoGcBudgetBytes)) return true;
+                long budget = FirstBudgetThatStarts(GC.TryStartNoGCRegion);
+                if (budget != 0)
+                {
+                    GordianLog.Info(LogCategories.Graphics, $"Creating the Vulkan device with garbage collection held off ({budget / (1024 * 1024)} MB budget, #771).");
+                    return true;
+                }
                 GordianLog.Warn(LogCategories.Graphics, "Could not hold off garbage collection while creating the Vulkan device (#771).");
             }
             catch (InvalidOperationException ex)
@@ -86,6 +94,19 @@ namespace Gordian.App.Graphics
                 GordianLog.Warn(LogCategories.Graphics, $"Could not hold off garbage collection while creating the Vulkan device (#771): {ex.Message}");
             }
             return false;
+        }
+
+        /// <summary>
+        /// The first of <see cref="VulkanNoGcBudgetsBytes"/> that <paramref name="tryStart"/> starts a region with, or 0
+        /// when it starts none. A refused start leaves no region behind, so the next size can be asked for at once.
+        /// </summary>
+        internal static long FirstBudgetThatStarts(Func<long, bool> tryStart)
+        {
+            foreach (long budget in VulkanNoGcBudgetsBytes)
+            {
+                if (tryStart(budget)) return budget;
+            }
+            return 0;
         }
 
         /// <summary>
