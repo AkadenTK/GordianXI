@@ -31,7 +31,7 @@ namespace Gordian.Engine.Tests.Ui
         };
 
         /// <summary>Five blue spells with their retail levels (mgc_) and menu order, and the Unbridled Thunderbolt.</summary>
-        private static ActionCatalog Catalog()
+        internal static ActionCatalog Catalog()
         {
             var spells = new byte[SpellCommandTables.SpellRecordSize * 1024];
             TestCatalog.Spell(spells, Pollen, kind: 6, flags: 0x3F, mp: 8, menu: 1, (Blu, 1));

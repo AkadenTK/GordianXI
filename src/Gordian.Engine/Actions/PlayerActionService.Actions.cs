@@ -74,12 +74,11 @@ namespace Gordian.Engine.Actions
             var catalog = Catalog;
             if (catalog == null) return null;
             var combat = _combatModule.State;
-            var statusEffects = _localPlayer.GetStatusEffectIds();
             var state = new StockUiActionState
             {
                 HasSpell = _localPlayer.HasSpell,
                 IsBlueSpellSet = _localPlayer.IsBlueSpellSet,
-                HasStatusEffect = statusEffects.Contains,
+                HasStatusEffect = _localPlayer.HasStatusEffect,
                 HasJobAbility = _localPlayer.HasJobAbility,
                 HasWeaponSkill = _localPlayer.HasWeaponSkill,
                 HasTrait = _localPlayer.HasTrait,

@@ -127,8 +127,7 @@ namespace Gordian.Core.World
                 {
                     for (int i = 0; i < BuffIcons.Length; i++)
                     {
-                        int high = (BuffStatusBits[i / 4] >> (2 * (i % 4))) & 0x03;
-                        int id = BuffIcons[i] | (high << 8);
+                        int id = StatusEffectIdAt(i);
                         if (id != 0xFF) hold = StatusEffectHolds.Max(hold, StatusEffectHolds.For((ushort)id));
                     }
                     for (int i = 0; i < StatusIconIds.Length; i++)
@@ -382,8 +381,7 @@ namespace Gordian.Core.World
             {
                 for (int i = 0; i < BuffIcons.Length; i++)
                 {
-                    int high = (BuffStatusBits[i / 4] >> (2 * (i % 4))) & 0x03;
-                    int id = BuffIcons[i] | (high << 8);
+                    int id = StatusEffectIdAt(i);
                     if (id != 0xFF) ids.Add((ushort)id);
                 }
             }
@@ -911,17 +909,25 @@ namespace Gordian.Core.World
             VitalsUpdated?.Invoke();
         }
 
-        public bool HasStatusEffect(byte effectId)
+        /// <summary>
+        /// Whether status effect <paramref name="effectId"/> is on the character (S2C 0x037), ids of 256 and up included
+        /// (Unbridled Learning 485: <see cref="BuffStatusBits"/> carries the high bits, as in <see cref="GetStatusEffectIds"/>).
+        /// </summary>
+        public bool HasStatusEffect(ushort effectId)
         {
             lock (_lock)
             {
                 for (int i = 0; i < BuffIcons.Length; i++)
                 {
-                    if (BuffIcons[i] == effectId) return true;
+                    int id = StatusEffectIdAt(i);
+                    if (id != 0xFF && id == effectId) return true;
                 }
                 return false;
             }
         }
+
+        /// <summary>The status effect id in buff slot <paramref name="slot"/> (0xFF empty); the caller holds the lock.</summary>
+        private int StatusEffectIdAt(int slot) => BuffIcons[slot] | (((BuffStatusBits[slot / 4] >> (2 * (slot % 4))) & 0x03) << 8);
 
         public void UpdateFromMagicData(in S2C_0x0AA_MagicData magicData)
         {
