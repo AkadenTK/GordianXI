@@ -473,6 +473,23 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Empty(h.Menus.Top!.LabelImages);
         }
 
+        /// <summary>#657: the mannequin's worn piece is described with the marks of its Storage item (an augmented cap: Aug, Ex).</summary>
+        [Fact]
+        public void Mannequin_DescribesTheWornPiecesMarks()
+        {
+            var h = new Harness();
+            h.Inventory.SetItemAttributes(ContainerId.Storage, 3, BronzeCap, 1, 0, ItemLockFlag.Mannequin, ItemExtDataBuilder.OneAugment());
+            h.Moogle(5);
+            h.Menus.MoveLayoutCursor(1, 0);
+            h.Menus.ConfirmLayoutCell();
+            h.Choose(1); // Equip
+            var window = h.Menus.Top!;
+            Assert.True(window.IsMannequinWindow);
+            window.SelectedButtonId = 2; // Head, worn from Storage slot 3
+            Assert.Equal(BronzeCap, window.DescribedItem);
+            Assert.Equal(StockUiItemMarks.Augmented | StockUiItemMarks.Exclusive, window.DescribedItemMarks);
+        }
+
         [Fact]
         public void Mannequin_WindowDressesItFromTheStorage()
         {

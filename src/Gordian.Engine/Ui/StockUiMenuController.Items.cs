@@ -113,27 +113,84 @@ namespace Gordian.Engine.Ui
             || IsSynthesisGrid || IsSynthesisOptions || IsTradeWindow || IsMannequinWindow;
 
         /// <summary>The item worn in the slot a grid button shows (0 when empty or not the Equipment grid).</summary>
-        public ushort EquippedItemIn(int buttonId) =>
-            IsEquipment && StockUiCheck.TryGetSlot(buttonId, out var slot) ? StockUiItems.EquippedItem(Inventory, slot)?.ItemId ?? 0 : (ushort)0;
+        public ushort EquippedItemIn(int buttonId) => IsEquipment ? WornPiece(buttonId).ItemId : (ushort)0;
+
+        /// <summary>The item worn in the slot a grid button shows, and where it is (none when empty).</summary>
+        private DescribedInstance WornPiece(int buttonId) =>
+            StockUiCheck.TryGetSlot(buttonId, out var slot) && StockUiItems.EquippedItem(Inventory, slot) is { } worn
+                ? new(worn.ItemId, DescribedOrigin.Own, worn.Container, worn.Slot)
+                : default;
 
         /// <summary>
         /// The item whose description the window shows in the item info window (#418: one source for every window that has
-        /// one): an item list's row under the cursor, the Equipment, Equipment Sets or synthesis grid's slot, the check
-        /// window's slot, the Treasure Pool's row or the shop's row; 0 for none.
+        /// one, <see cref="Described"/>): an item list's row under the cursor, the Equipment, Equipment Sets, mannequin, synthesis
+        /// or trade grid's slot, the check window's slot, the Treasure Pool's, shop's or Auction House's row; 0 for none.
         /// </summary>
-        public ushort DescribedItem =>
-            IsItemList ? SelectedItemRow is { IsStorageOptions: false } row ? row.ItemId : (ushort)0
-            : IsSynthesisGrid ? SynthesisGridItem
-            : IsTradeWindow ? TradeGridItem
-            : IsEquipSetGrid ? EquipSetItemIn(SelectedButtonId)
-            : IsEquipment ? EquippedItemIn(SelectedButtonId)
-            : IsMannequinWindow ? MannequinItemIn(SelectedButtonId)
-            : IsCheck ? SelectedCheckItem
-            : IsTreasureList ? SelectedTreasureRow?.ItemId ?? 0
-            : IsShopList ? SelectedShopRow?.ItemId ?? 0
-            : IsAuctionList ? SelectedAuctionRow?.ItemId ?? 0
-            : AuctionView == StockUiAuctionView.History ? AuctionItem.ItemId
-            : (ushort)0;
+        public ushort DescribedItem => Described().ItemId;
+
+        /// <summary>Whose item <see cref="DescribedItem"/> is, and so where its own data (extra data, bag) is read.</summary>
+        private enum DescribedOrigin : byte
+        {
+            /// <summary>Known by id only (the Treasure Pool, shops, the Auction House, a synthesis recipe's result).</summary>
+            None,
+
+            /// <summary>One of our items: <see cref="DescribedInstance.Container"/> and <see cref="DescribedInstance.Slot"/>.</summary>
+            Own,
+
+            /// <summary>The checked player's: equipment slot <see cref="DescribedInstance.Slot"/> of the check.</summary>
+            Checked,
+
+            /// <summary>The trade partner's: trade slot <see cref="DescribedInstance.Slot"/> of their offer.</summary>
+            Partner,
+        }
+
+        /// <summary>The described item and where it is (<see cref="Described"/>).</summary>
+        private readonly record struct DescribedInstance(ushort ItemId, DescribedOrigin Origin = DescribedOrigin.None, ContainerId Container = default, byte Slot = 0);
+
+        /// <summary>
+        /// The item each kind of window describes and where it is: the one place a window says what its item info window
+        /// shows (<see cref="DescribedItem"/>, <see cref="DescribedItemMarks"/>).
+        /// </summary>
+        private DescribedInstance Described()
+        {
+            int button = SelectedButtonId;
+            if (IsItemList)
+            {
+                return SelectedItemRow is { IsStorageOptions: false } row ? new(row.ItemId, DescribedOrigin.Own, row.Container, row.Slot) : default;
+            }
+            if (IsSynthesisGrid)
+            {
+                // A slot's material, or (History, on OK / Cancel) the recipe's result.
+                return button is >= 1 and <= StockUiSynthesis.SlotCount && SynthesisSlots[button - 1] is { } s
+                    ? new(s.ItemId, DescribedOrigin.Own, ContainerId.Inventory, s.InventorySlot)
+                    : IsSynthesisHistory && SynthesisRecipe is { } recipe ? new(recipe.ResultItemId) : default;
+            }
+            if (IsTradeWindow)
+            {
+                if (button is >= 1 and <= StockUiTrade.SlotCount && TradeSlots[button - 1] is { } mine)
+                {
+                    return new(mine.ItemId, DescribedOrigin.Own, ContainerId.Inventory, mine.InventorySlot);
+                }
+                // The partner's offer is keyed by trade slot, one above the window's index (StockUiTrade.FromOffer).
+                return StockUiTrade.IsPartnerSlot(button, out int i) && PartnerSlots[i] is { } theirs
+                    ? new(theirs.ItemId, DescribedOrigin.Partner, Slot: (byte)(i + 1))
+                    : default;
+            }
+            if (IsEquipSetGrid) return EquipSetPiece(button);
+            if (IsEquipment) return WornPiece(button);
+            if (IsMannequinWindow) return MannequinPiece(button);
+            if (IsCheck)
+            {
+                return Check is { } check && StockUiCheck.TryGetSlot(button, out var checkedSlot)
+                    ? new(check.Info.ItemIn(checkedSlot), DescribedOrigin.Checked, Slot: (byte)checkedSlot)
+                    : default;
+            }
+            return new(IsTreasureList ? SelectedTreasureRow?.ItemId ?? 0
+                : IsShopList ? SelectedShopRow?.ItemId ?? 0
+                : IsAuctionList ? SelectedAuctionRow?.ItemId ?? 0
+                : AuctionView == StockUiAuctionView.History ? AuctionItem.ItemId
+                : (ushort)0);
+        }
 
         /// <summary>
         /// The stack size the item info window draws over <see cref="DescribedItem"/>'s icon when the window describes a
@@ -150,6 +207,59 @@ namespace Gordian.Engine.Ui
         /// sack or shell row's (#490 round 6, as its row's icon); 0 for anything else.
         /// </summary>
         public ushort DescribedLinkshellColor => IsItemList && SelectedItemRow is { IsStorageOptions: false } row ? row.LinkshellColor : (ushort)0;
+
+        /// <summary>
+        /// The marks the item info window draws for <see cref="DescribedItem"/> (#657, <see cref="StockUiItemDescription.Marks"/>):
+        /// Alt, Rare and Ex from its flags in every window; Tmp for an item in the Temporary Items bag; Aug from the item's
+        /// extra data where the window knows the item itself (ours in the item lists, Equipment, Equipment Sets, the
+        /// mannequins, the synthesis grid and our side of a trade; the trade partner's; the checked player's), with the
+        /// added Ex for ours only. The Treasure Pool, shops and the Auction House know the item by id, so they show no Aug.
+        /// </summary>
+        public StockUiItemMarks DescribedItemMarks
+        {
+            get
+            {
+                var described = Described();
+                if (described.ItemId == 0 || ItemLookup?.Invoke(described.ItemId) is not { } record) return StockUiItemMarks.None;
+                byte augmentKind = AugmentKindOf(described);
+                bool own = described.Origin == DescribedOrigin.Own;
+                bool temporary = described.Origin == DescribedOrigin.Own && described.Container == ContainerId.TempItems;
+                return StockUiItemDescription.Marks(record, augmentKind, temporary, own);
+            }
+        }
+
+        /// <summary>The trade partner's augment kind last read (<see cref="AugmentKindOf"/>), for the offer and trade slot it was read for.</summary>
+        private (StockUiTradeSlot?[]? Offer, byte Slot, byte Kind) _partnerAugment;
+
+        /// <summary>The described item's augment kind (its extra data's first byte), 0 where the window does not know it.</summary>
+        private byte AugmentKindOf(DescribedInstance described)
+        {
+            var inventory = ItemOwner?.Inventory ?? Inventory;
+            switch (described.Origin)
+            {
+                case DescribedOrigin.Checked:
+                    return Check is { } check ? check.Info.AugmentKindIn((EquipSlotId)described.Slot) : (byte)0;
+                case DescribedOrigin.Partner:
+                    // Read once per offer and slot: PartnerSlots is a new array on every trade refresh. The read is a copy
+                    // taken under the inventory's lock, since the network thread changes the offer as S2C 0x023 arrives.
+                    if (!ReferenceEquals(_partnerAugment.Offer, PartnerSlots) || _partnerAugment.Slot != described.Slot)
+                    {
+                        byte kind = inventory != null && inventory.SnapshotTrade().Partner.TryGetValue(described.Slot, out var theirs) && theirs.ItemId == described.ItemId
+                            ? StockUiItems.AugmentKindOf(theirs.ExtData) : (byte)0;
+                        _partnerAugment = (PartnerSlots, described.Slot, kind);
+                    }
+                    return _partnerAugment.Kind;
+                case DescribedOrigin.Own:
+                    // The item must still be the one described (a slot can change under a window between refreshes).
+                    return inventory != null && ItemAt(inventory, described.Container, described.Slot) is { } item && item.ItemId == described.ItemId
+                        ? StockUiItems.AugmentKindOf(item.ExtData) : (byte)0;
+                default:
+                    return 0;
+            }
+        }
+
+        private static InventoryItem? ItemAt(InventoryState inventory, ContainerId container, byte slot) =>
+            inventory.GetContainer(container).TryGetItem(slot, out var item) ? item : null;
 
         /// <summary>
         /// The live footer of the described enchanted equipment (<see cref="StockUiItems.UseFooter"/>: charges left and the

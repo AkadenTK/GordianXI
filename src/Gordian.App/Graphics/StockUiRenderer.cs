@@ -262,14 +262,15 @@ void main()
         /// <summary>
         /// Draws every part of an image with its top-left layout origin at (x, y) screen pixels, scaled by
         /// <paramref name="scale"/> screen pixels per layout pixel. <paramref name="tint"/> multiplies each part's
-        /// colour (half-scale: 0x80 = unchanged).
+        /// colour (half-scale: 0x80 = unchanged); <paramref name="blend"/>, when given, replaces the parts' own blend mode
+        /// (for sprites the client draws its own way, such as the item info window's additive marks).
         /// </summary>
-        public void DrawImage(UiImage image, float x, float y, float scale, UiColor? tint = null, UiStretch stretch = default)
+        public void DrawImage(UiImage image, float x, float y, float scale, UiColor? tint = null, UiStretch stretch = default, UiBlendMode? blend = null)
         {
-            foreach (var part in image.Parts) DrawPart(part, x, y, scale, tint, stretch);
+            foreach (var part in image.Parts) DrawPart(part, x, y, scale, tint, stretch, blend);
         }
 
-        public void DrawPart(UiSpritePart part, float x, float y, float scale, UiColor? tint = null, UiStretch stretch = default)
+        public void DrawPart(UiSpritePart part, float x, float y, float scale, UiColor? tint = null, UiStretch stretch = default, UiBlendMode? blend = null)
         {
             if (_library == null || !TryGetTrimmedTextureSet(part.TrimmedTextureName, out var set, out float texWidth, out float texHeight)) return;
 
@@ -302,7 +303,7 @@ void main()
             var bl = new UiVertex { Position = pBL, TexCoord = new Vector2(u0, v1), Color = Pack(part.ColorBottomLeft, tint) };
             var br = new UiVertex { Position = pBR, TexCoord = new Vector2(u1, v1), Color = Pack(part.ColorBottomRight, tint) };
 
-            AddQuad(set, part.BlendMode, tl, tr, bl, br);
+            AddQuad(set, blend ?? part.BlendMode, tl, tr, bl, br);
         }
 
         /// <summary>

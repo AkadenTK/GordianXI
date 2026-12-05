@@ -59,7 +59,7 @@ namespace Gordian.App.Tests.Graphics
             // Cursor on the head: page 1 of its description in the twelve-line window under the grid, then page 2.
             menus.Move(Gordian.Engine.Input.InputAction.MenuDown); // Main
             menus.Move(Gordian.Engine.Input.InputAction.MenuDown); // Head
-            Assert.Equal(23407, menu.SelectedCheckItem);
+            Assert.Equal(23407, menu.DescribedItem);
             var page1 = Draw("gpu_check_item.png");
             Assert.True(screen.HasLightPixel(page1, px + 48, px + 300, py + 192 + 4 + 16 * 11 + 8), "no footer on the twelfth line");
             Assert.True(menus.NextItemPage());

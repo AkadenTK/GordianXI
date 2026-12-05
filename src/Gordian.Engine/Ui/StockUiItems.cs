@@ -202,6 +202,12 @@ namespace Gordian.Engine.Ui
         public const uint RareFlag = 0x8000, ExclusiveFlag = 0x4000;
 
         /// <summary>
+        /// The item flag of items that can be sent to the account's other characters, "Alt" in the item info window (#657;
+        /// LandSandBoat <c>can_send_account</c>, https://github.com/LandSandBoat/server/blob/base/data/enums/item_flag.yaml).
+        /// </summary>
+        public const uint AltFlag = 0x0010;
+
+        /// <summary>
         /// Whether dropping the item asks a second Yes / No: Rare and Ex items (the maintainer, round 3 of 2026-11-07).
         /// </summary>
         public static bool AsksTwiceToDrop(ItemRecord record) => (record.Flags & (RareFlag | ExclusiveFlag)) != 0;
@@ -397,6 +403,17 @@ namespace Gordian.Engine.Ui
 
         /// <summary>ExtData header of an item's timer record (LandSandBoat <c>Exdata::ItemTimerInfo</c>: "must be 1 for client to recognize timer data").</summary>
         public const byte TimerExtDataHeader = 1;
+
+        /// <summary>
+        /// Whether an equipment piece's augment kind (its extra data's first byte) marks it augmented: 2 (augments: standard,
+        /// Magian trial, serialized, crafting shield, evolith) or 3 (bundled: Odyssey, Dynamis-Divergence necks), LandSandBoat
+        /// <c>Exdata::AugmentKindFlags</c> (https://github.com/LandSandBoat/server/blob/base/src/map/enums/exdata.h). PROVISIONAL:
+        /// only kind 2 with standard augments was seen in retail (2026-12-03).
+        /// </summary>
+        public static bool IsAugmentKind(byte augmentKind) => augmentKind is 2 or 3;
+
+        /// <summary>An item's augment kind: the first byte of its extra data, 0 without any.</summary>
+        public static byte AugmentKindOf(ReadOnlySpan<byte> extData) => extData.IsEmpty ? (byte)0 : extData[0];
 
         /// <summary>The timer record's byte 3 flag "ready to use" (LandSandBoat <c>0x020_item_attr.cpp</c>): bytes 4-7 then hold no wait.</summary>
         public const byte TimerReadyFlag = 0x40;

@@ -577,6 +577,20 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal("Set002", h.Book.Get(2).Name);
         }
 
+        /// <summary>#657: a set's slot is described with the marks of the item it names (an augmented shield: Aug, Ex).</summary>
+        [Fact]
+        public void EquipSets_GridDescribesTheSetItemsMarks()
+        {
+            var h = new SetHarness();
+            h.Inventory.SetItemAttributes(ContainerId.Inventory, 5, Shield, 1, 0, ItemLockFlag.Normal, ItemExtDataBuilder.OneAugment());
+            h.Book.Set(1, new EquipmentSet("Tank").WithPiece(EquipSlotId.Sub, EquipmentSetPiece.Item(ContainerId.Inventory, 5, Shield)));
+            h.OpenOptions(1);
+            h.Choose(StockUiEquipSets.EditButton);
+            var grid = h.Menus.Top!;
+            grid.SelectedButtonId = StockUiCheck.ButtonOf(EquipSlotId.Sub);
+            Assert.Equal(StockUiItemMarks.Augmented | StockUiItemMarks.Exclusive, grid.DescribedItemMarks);
+        }
+
         [Fact]
         public void EquipSets_EditShowsTheStoragesEquipment_PutsAnItemInASlot_ChecksIt_AndTakesTheServersAnswer()
         {

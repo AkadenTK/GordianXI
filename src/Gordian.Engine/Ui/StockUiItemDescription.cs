@@ -15,6 +15,31 @@ namespace Gordian.Engine.Ui
     }
 
     /// <summary>
+    /// The marks retail draws at the top right of the item info window (#657), each a 16 x 16 orb with its label: "Alt",
+    /// "Aug", "Rare", "Ex" and "Tmp" (<see cref="StockUiItemDescription.Marks"/> says which an item gets).
+    /// </summary>
+    [Flags]
+    public enum StockUiItemMarks
+    {
+        None = 0,
+
+        /// <summary>"Alt": the item can be sent to the account's other characters (item flag 0x0010).</summary>
+        Alt = 1,
+
+        /// <summary>"Aug": augmented equipment.</summary>
+        Augmented = 2,
+
+        /// <summary>"Rare": one to a character (item flag 0x8000).</summary>
+        Rare = 4,
+
+        /// <summary>"Ex": cannot be traded (item flag 0x4000, and our own augmented items).</summary>
+        Exclusive = 8,
+
+        /// <summary>"Tmp": a temporary item (the Temporary Items bag).</summary>
+        Temporary = 16,
+    }
+
+    /// <summary>
     /// The equipment description retail shows in the item info window (the maintainer's retail screenshots of a check,
     /// 2026-10-07: "Bihu roundlet +3" / "[Head]All Races" / the description's lines / "Lv.99 BRD" / "&lt;Item
     /// Level:119&gt;" and a page arrow at the bottom right). The window grows with the lines up to twelve
@@ -24,9 +49,9 @@ namespace Gordian.Engine.Ui
     /// and jobs, and the footer; the next pages repeat the name and slot line and carry up to nine more description lines
     /// (the screenshots' Bihu roundlet +3: eight lines then two).
     /// <para>
-    /// PROVISIONAL (from two screenshots of one item): the race wording other than "All Races" and the Rare / Ex marks
-    /// (not drawn). The weapon line ("(Dagger)All Races") and the job list's slashes and wrapping are confirmed by the
-    /// Auction House's Misericorde (round 1 of the 2026-10-24 test, image-11).
+    /// PROVISIONAL (from two screenshots of one item): the race wording other than "All Races". The weapon line
+    /// ("(Dagger)All Races") and the job list's slashes and wrapping are confirmed by the Auction House's Misericorde
+    /// (round 1 of the 2026-10-24 test, image-11).
     /// </para>
     /// <para>
     /// Every line is wrapped to the window's text width (<see cref="TextWidth"/>) by the font's own measure through
@@ -220,5 +245,65 @@ namespace Gordian.Engine.Ui
             return pages;
         }
 
+        /// <summary>
+        /// The marks drawn left to right after the Alt mark (<see cref="MarkX"/>), in retail's order: an augmented Rare
+        /// item shows Aug, Rare, Ex, a temporary Rare one Rare, Ex, Tmp.
+        /// </summary>
+        public static readonly StockUiItemMarks[] RowOrder =
+        {
+            StockUiItemMarks.Augmented, StockUiItemMarks.Rare, StockUiItemMarks.Exclusive, StockUiItemMarks.Temporary,
+        };
+
+        /// <summary>The marks' top, in layout px from the window's top (the text's top, <c>TextY</c>).</summary>
+        public const float MarkY = 4;
+
+        /// <summary>The Alt mark's left edge and the left edge of the row after it, in layout px from the window's left.</summary>
+        public const float AltMarkX = 298, MarkRowX = 314;
+
+        /// <summary>The marks' size and the distance from one to the next: they touch.</summary>
+        public const float MarkSize = 16;
+
+        /// <summary>
+        /// The marks an item's description shows (#657). Laid out after the retail client on local LSB (2026-12-03, 25 items
+        /// checked against their item DAT flags): Alt for flag 0x0010, Rare for 0x8000, Ex for 0x4000, Tmp for an item in
+        /// the Temporary Items bag (<paramref name="temporary"/>), and Aug for equipment whose extra data says it carries
+        /// augments (<see cref="StockUiItems.IsAugmentKind"/> on <paramref name="augmentKind"/>, the extra data's first byte). An
+        /// augmented item of our own (<paramref name="own"/>) also shows Ex, whatever its flags (a Bronze Knife, flags 0x0824,
+        /// augmented: Aug, Ex); another player's does not (checking a player who wears an augmented Giant's Earring shows Aug,
+        /// Rare, where the same earring in our own bag shows Aug, Rare, Ex).
+        /// </summary>
+        public static StockUiItemMarks Marks(ItemRecord record, byte augmentKind = 0, bool temporary = false, bool own = true)
+        {
+            ArgumentNullException.ThrowIfNull(record);
+            var marks = StockUiItemMarks.None;
+            if ((record.Flags & StockUiItems.AltFlag) != 0) marks |= StockUiItemMarks.Alt;
+            if ((record.Flags & StockUiItems.RareFlag) != 0) marks |= StockUiItemMarks.Rare;
+            if ((record.Flags & StockUiItems.ExclusiveFlag) != 0) marks |= StockUiItemMarks.Exclusive;
+            if (StockUiItems.IsEquipment(record) && StockUiItems.IsAugmentKind(augmentKind))
+            {
+                marks |= StockUiItemMarks.Augmented;
+                if (own) marks |= StockUiItemMarks.Exclusive;
+            }
+            if (temporary) marks |= StockUiItemMarks.Temporary;
+            return marks;
+        }
+
+        /// <summary>
+        /// The left edge of <paramref name="mark"/> among <paramref name="marks"/>, in layout px from the window's left:
+        /// Alt at <see cref="AltMarkX"/>, the others from <see cref="MarkRowX"/> on in <see cref="RowOrder"/>, 16 px apart.
+        /// Measured on the retail captures (2026-12-03): Alt, Ex at 298 and 314; Ex alone, Rare alone at 314; Alt, Rare, Ex at
+        /// 298, 314, 330; Rare, Ex, Tmp at 314, 330, 346; Aug, Rare, Ex at 314, 330, 346.
+        /// </summary>
+        public static float MarkX(StockUiItemMarks marks, StockUiItemMarks mark)
+        {
+            if (mark == StockUiItemMarks.Alt) return AltMarkX;
+            float x = MarkRowX;
+            foreach (var before in RowOrder)
+            {
+                if (before == mark) break;
+                if ((marks & before) != 0) x += MarkSize;
+            }
+            return x;
+        }
     }
 }

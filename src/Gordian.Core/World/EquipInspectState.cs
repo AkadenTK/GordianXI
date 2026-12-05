@@ -27,7 +27,7 @@ namespace Gordian.Core.World
     public sealed record EquipInspectInfo(
         uint ServerId,
         ushort TargetIndex,
-        IReadOnlyDictionary<EquipSlotId, ushort> Equipment,
+        IReadOnlyDictionary<EquipSlotId, EquipInspectItem> Equipment,
         byte MainJob,
         byte MainJobLevel,
         byte SubJob,
@@ -61,7 +61,10 @@ namespace Gordian.Core.World
         };
 
         /// <summary>The item in a slot, or 0 when the slot is empty.</summary>
-        public ushort ItemIn(EquipSlotId slot) => Equipment.TryGetValue(slot, out ushort id) ? id : (ushort)0;
+        public ushort ItemIn(EquipSlotId slot) => Equipment.TryGetValue(slot, out var item) ? item.ItemId : (ushort)0;
+
+        /// <summary>The augment kind of the item in a slot (<see cref="EquipInspectItem.AugmentKind"/>), 0 for none.</summary>
+        public byte AugmentKindIn(EquipSlotId slot) => Equipment.TryGetValue(slot, out var item) ? item.AugmentKind : (byte)0;
 
         /// <summary>
         /// The linkshell colour's 4-bit channels widened as the entity updates carry them ((c &lt;&lt; 4) + 15, LandSandBoat
@@ -82,7 +85,7 @@ namespace Gordian.Core.World
     public sealed class EquipInspectState
     {
         private readonly object _sync = new();
-        private readonly Dictionary<EquipSlotId, ushort> _pending = new();
+        private readonly Dictionary<EquipSlotId, EquipInspectItem> _pending = new();
         private uint _pendingId;
         private EquipInspectInfo? _last;
 
@@ -105,7 +108,7 @@ namespace Gordian.Core.World
                     _pending.Clear();
                     _pendingId = serverId;
                 }
-                foreach (var item in items) _pending[item.Slot] = item.ItemId;
+                foreach (var item in items) _pending[item.Slot] = item;
             }
         }
 
@@ -120,7 +123,7 @@ namespace Gordian.Core.World
             EquipInspectInfo info;
             lock (_sync)
             {
-                var equipment = serverId == _pendingId ? new Dictionary<EquipSlotId, ushort>(_pending) : new Dictionary<EquipSlotId, ushort>();
+                var equipment = serverId == _pendingId ? new Dictionary<EquipSlotId, EquipInspectItem>(_pending) : new Dictionary<EquipSlotId, EquipInspectItem>();
                 info = new EquipInspectInfo(serverId, targetIndex, equipment, mainJob, mainLevel, subJob, subLevel, masteryJob, masteryLevel,
                     masteryFlags, linkshellItemId, linkshellName ?? string.Empty, linkshellColor, message);
                 _last = info;

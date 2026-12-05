@@ -576,6 +576,36 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Null(window.PartnerSlots[2]);
         }
 
+        /// <summary>
+        /// #657: both sides' items show their marks; Aug comes from our item's extra data or the partner's, and only ours
+        /// adds Ex (as the check window shows another player's augmented item).
+        /// </summary>
+        [Fact]
+        public void DescribedItemMarks_ReadBothSidesAugments()
+        {
+            var h = new Harness();
+            var augmented = ItemExtDataBuilder.OneAugment();
+            h.Inventory.SetItemAttributes(ContainerId.Inventory, 3, BronzeCap, 1, 0, ItemLockFlag.Normal, augmented);
+            var window = h.Open();
+            h.Inventory.SetMyTradeItem(1, BronzeCap, 1, 3);
+            h.Inventory.SetMyTradeItem(2, Signet, 1, 4);
+            h.Inventory.SetPartnerTradeItem(3, BronzeCap, 1, augmented, 7);
+            h.Inventory.SetPartnerTradeItem(4, BronzeCap, 1, ReadOnlySpan<byte>.Empty, 8);
+            window.SelectedButtonId = 1;
+            Assert.Equal(StockUiItemMarks.Augmented | StockUiItemMarks.Exclusive, window.DescribedItemMarks);
+            window.SelectedButtonId = 2;
+            Assert.Equal(StockUiItemMarks.Exclusive, window.DescribedItemMarks);
+            window.SelectedButtonId = StockUiTrade.PartnerSlotBase + 2;
+            Assert.Equal(BronzeCap, window.DescribedItem);
+            Assert.Equal(StockUiItemMarks.Augmented, window.DescribedItemMarks);
+            window.SelectedButtonId = StockUiTrade.PartnerSlotBase + 3;
+            Assert.Equal(StockUiItemMarks.None, window.DescribedItemMarks);
+            // The partner puts a plain cap in the augmented one's place: the marks follow the new offer.
+            h.Inventory.SetPartnerTradeItem(3, BronzeCap, 1, ReadOnlySpan<byte>.Empty, 9);
+            window.SelectedButtonId = StockUiTrade.PartnerSlotBase + 2;
+            Assert.Equal(StockUiItemMarks.None, window.DescribedItemMarks);
+        }
+
         [Fact]
         public void Cursor_GoesDownIntoThePartnersSlots_ToDescribeTheirItems()
         {

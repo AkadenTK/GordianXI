@@ -197,6 +197,38 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(0, list.DescribedLinkshellColor);
         }
 
+        /// <summary>
+        /// #657: the item list's row gives the marks its flags, its bag (Tmp) and its augments (Aug, with Ex); the Equipment
+        /// grid reads the worn item's augments.
+        /// </summary>
+        [Fact]
+        public void DescribedItemMarks_FollowTheFlagsTheBagAndTheAugments()
+        {
+            var h = WithTemporaryItems();
+            var rareChestnut = new ItemRecord { ItemId = Chestnut, Name = "Ronfaure Chestnut", StackSize = 12, Flags = StockUiItems.RareFlag | StockUiItems.ExclusiveFlag };
+            h.Menus.ItemLookup = id => id == Chestnut ? rareChestnut : Records.TryGetValue(id, out var r) ? r : null;
+            h.Inventory.SetItemAttributes(ContainerId.Inventory, 4, BronzeCap, 1, 0, ItemLockFlag.Normal, ItemExtDataBuilder.OneAugment());
+            h.Inventory.SetEquip(EquipSlotId.Head, ContainerId.Inventory, 4);
+
+            var list = h.OpenFromMainMenu(4);
+            list.FirstRow = 0;
+            list.SelectedButtonId = 2; // the temporary chestnut
+            Assert.Equal(StockUiItemMarks.Rare | StockUiItemMarks.Exclusive | StockUiItemMarks.Temporary, list.DescribedItemMarks);
+            list.SelectedButtonId = 1; // the temporary Potion: no flags
+            Assert.Equal(StockUiItemMarks.Temporary, list.DescribedItemMarks);
+            h.SelectItem(list, BronzeCap);
+            Assert.Equal(StockUiItemMarks.Augmented | StockUiItemMarks.Exclusive, list.DescribedItemMarks);
+            h.SelectItem(list, LeatherBandana);
+            Assert.Equal(StockUiItemMarks.None, list.DescribedItemMarks);
+
+            h.Menus.CloseAll();
+            var grid = h.OpenFromMainMenu(2);
+            grid.SelectedButtonId = StockUiCheck.ButtonOf(EquipSlotId.Head);
+            Assert.Equal(StockUiItemMarks.Augmented | StockUiItemMarks.Exclusive, grid.DescribedItemMarks);
+            grid.SelectedButtonId = StockUiCheck.ButtonOf(EquipSlotId.Body);
+            Assert.Equal(StockUiItemMarks.None, grid.DescribedItemMarks);
+        }
+
         [Fact]
         public void MainMenuItems_ListsTheInventoryInSlotOrder_WithTheHelpBar()
         {

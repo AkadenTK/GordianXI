@@ -39,12 +39,6 @@ namespace Gordian.Engine.Ui
 
         /// <summary>Our own name, drawn in our window's top band.</summary>
         public string TradeOwnName { get; init; } = string.Empty;
-
-        /// <summary>The item in our slot, or the partner's, under the cursor (0 when empty or on OK / Cancel / the gil).</summary>
-        public ushort TradeGridItem =>
-            SelectedButtonId is >= 1 and <= StockUiTrade.SlotCount && TradeSlots[SelectedButtonId - 1] is { } s ? s.ItemId
-            : StockUiTrade.IsPartnerSlot(SelectedButtonId, out int i) && PartnerSlots[i] is { } p ? p.ItemId
-            : (ushort)0;
     }
 
     public sealed partial class StockUiMenuController
