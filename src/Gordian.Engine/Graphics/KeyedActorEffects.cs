@@ -1,4 +1,4 @@
-// src/Gordian.Engine/Graphics/AttachedEffects.cs
+// src/Gordian.Engine/Graphics/KeyedActorEffects.cs
 using System;
 using System.Collections.Generic;
 using Gordian.Core.Resources.Graphics;
@@ -13,7 +13,7 @@ namespace Gordian.Engine.Graphics
     /// with it at once if it is not.
     /// </summary>
     /// <typeparam name="TKey">What one instance stands for.</typeparam>
-    public sealed class AttachedEffects<TKey> where TKey : notnull
+    public sealed class KeyedActorEffects<TKey> where TKey : notnull
     {
         /// <summary>One running instance and the actor it rides.</summary>
         public sealed class Attached
@@ -41,17 +41,18 @@ namespace Gordian.Engine.Graphics
         /// <summary>The running instances, one per key shown in the last frame.</summary>
         public Dictionary<TKey, Attached>.ValueCollection Live => _live.Values;
 
-        /// <summary>The stopped instances whose particles are still finishing.</summary>
+        /// <summary>The stopped instances whose particles are still finishing (loop it by index: the renderer reads it every frame).</summary>
         public IReadOnlyList<Attached> Stopping => _stopping;
 
         /// <summary>Running and stopping instances.</summary>
         public int Count => _live.Count + _stopping.Count;
 
         /// <summary>
-        /// Marks <paramref name="key"/> shown this frame and returns its instance if it runs <paramref name="effects"/>, else
-        /// null: there is none yet, or it ran other effects, which then stops (<see cref="Attach"/> the new one).
+        /// Shows <paramref name="key"/> this frame (it does not stop at <see cref="EndFrame"/>) and returns its instance if it
+        /// runs <paramref name="effects"/>, else null: there is none yet, or it ran other effects, which then stops. On null,
+        /// <see cref="Attach"/> the new instance.
         /// </summary>
-        public Attached? Find(TKey key, ActorEffectSet effects)
+        public Attached? Show(TKey key, ActorEffectSet effects)
         {
             _shown.Add(key);
             if (!_live.TryGetValue(key, out var attached)) return null;
@@ -61,7 +62,7 @@ namespace Gordian.Engine.Graphics
             return null;
         }
 
-        /// <summary>Runs <paramref name="instance"/> for <paramref name="key"/> on actor <paramref name="serverId"/> (after <see cref="Find"/> found none).</summary>
+        /// <summary>Runs <paramref name="instance"/> for <paramref name="key"/> on actor <paramref name="serverId"/> (after <see cref="Show"/> returned none).</summary>
         public Attached Attach(TKey key, uint serverId, ActorEffectInstance instance)
         {
             var attached = new Attached(serverId, instance);

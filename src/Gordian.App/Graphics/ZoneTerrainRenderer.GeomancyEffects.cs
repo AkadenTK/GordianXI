@@ -17,11 +17,11 @@ namespace Gordian.App.Graphics
     /// the model's scale for that size (<see cref="Gordian.Core.Resources.Graphics.ActorEffectSet.SizeScaleFor"/>). When the
     /// aura goes or its element changes, the old bubble stops (<see cref="ActorEffectInstance.Stop"/>, as its model's
     /// <c>stop</c> stops its lasting generators) and the rest of its particles finish their lives on the player; a player
-    /// who leaves takes the aura along at once (<see cref="AttachedEffects{TKey}"/>).
+    /// who leaves takes the aura along at once (<see cref="KeyedActorEffects{TKey}"/>).
     /// </summary>
     public sealed partial class ZoneTerrainRenderer
     {
-        private readonly AttachedEffects<uint> _indiAuras = new();
+        private readonly KeyedActorEffects<uint> _indiAuras = new();
 
         /// <summary>Starts a luopan's bubble on its new effect instance; nothing for another model.</summary>
         private static void StartLuopanBubble(uint modelId, ActorEffectInstance instance)
@@ -47,7 +47,7 @@ namespace Gordian.App.Graphics
                     if (effects == null) continue;
 
                     // Each element has its own model, so another element finds other effects and the old aura stops.
-                    var attached = _indiAuras.Find(entity.ServerId, effects);
+                    var attached = _indiAuras.Show(entity.ServerId, effects);
                     if (attached == null)
                     {
                         var instance = new ActorEffectInstance(effects, unchecked((int)entity.ServerId + aura.Element));
@@ -56,24 +56,34 @@ namespace Gordian.App.Graphics
                         UploadActorEffectMeshes(effects);
                     }
                     // LandSandBoat widens it at once under Widened Compass (char_update.cpp), so the size is read every frame.
+                    // PROVISIONAL: the size class read from the aura's size is not checked against a Widened Compass aura in retail.
                     attached.Scale = effects.SizeScaleFor(aura.Size);
-                    UpdateIndiAura(attached, anchor.ModelToWorld, camera, frames, dayFraction, daylight, dayOfWeek, moonPhase);
+                    UpdateIndiAura(attached, GroundAnchor(entity.ServerId, anchor.ModelToWorld), camera, frames, dayFraction, daylight, dayOfWeek, moonPhase);
                 }
             }
 
             // An aura that ended finishes on its player; a player who is gone takes it along.
             _indiAuras.EndFrame(ActorDrawn);
-            foreach (var stopping in _indiAuras.Stopping)
+            for (int i = 0; i < _indiAuras.Stopping.Count; i++)
             {
+                var stopping = _indiAuras.Stopping[i];
                 if (_entityRenderer != null && _entityRenderer.ActorAnchors.TryGetValue(stopping.ServerId, out var anchor))
                 {
-                    UpdateIndiAura(stopping, anchor.ModelToWorld, camera, frames, dayFraction, daylight, dayOfWeek, moonPhase);
+                    UpdateIndiAura(stopping, GroundAnchor(stopping.ServerId, anchor.ModelToWorld), camera, frames, dayFraction, daylight, dayOfWeek, moonPhase);
                 }
             }
         }
 
-        /// <summary>Advances an aura in its own frame: the player's place and heading at the aura's scale.</summary>
-        private static void UpdateIndiAura(AttachedEffects<uint>.Attached aura, in Matrix4x4 playerToWorld, ViewportCamera camera, float frames, float dayFraction,
+        /// <summary>
+        /// The frame on the ground under actor <paramref name="serverId"/>: a mounted player's anchor sits on the mount's seat
+        /// (<c>EntityRenderer</c>'s seat shift), so the mount's own anchor, at the player's place on the ground and with the
+        /// same heading, stands for it.
+        /// </summary>
+        private Matrix4x4 GroundAnchor(uint serverId, in Matrix4x4 actorToWorld) =>
+            _entityRenderer != null && _entityRenderer.ActorAnchors.TryGetValue(MountModels.ActorKey(serverId), out var mount) ? mount.ModelToWorld : actorToWorld;
+
+        /// <summary>Advances an aura in its own frame: the player's place on the ground and heading at the aura's scale.</summary>
+        private static void UpdateIndiAura(KeyedActorEffects<uint>.Attached aura, in Matrix4x4 playerToWorld, ViewportCamera camera, float frames, float dayFraction,
             Vector3 daylight, int dayOfWeek, int moonPhase)
         {
             if (!Matrix4x4.Invert(RescaledAnchor(playerToWorld, aura.Scale), out var worldToModel)) return;
@@ -90,7 +100,11 @@ namespace Gordian.App.Graphics
         {
             if (_entityRenderer == null) return;
             foreach (var attached in _indiAuras.Live) AddActorInstanceDraws(camera, attached.ServerId, attached.Instance, attached.Scale);
-            foreach (var stopping in _indiAuras.Stopping) AddActorInstanceDraws(camera, stopping.ServerId, stopping.Instance, stopping.Scale);
+            for (int i = 0; i < _indiAuras.Stopping.Count; i++)
+            {
+                var stopping = _indiAuras.Stopping[i];
+                AddActorInstanceDraws(camera, stopping.ServerId, stopping.Instance, stopping.Scale);
+            }
         }
     }
 }

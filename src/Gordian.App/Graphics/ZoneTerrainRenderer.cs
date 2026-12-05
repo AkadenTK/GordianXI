@@ -3306,13 +3306,13 @@ namespace Gordian.App.Graphics
         /// <param name="ownScale">
         /// For effects drawn away from their model (an Indi- aura, #813): the scale they are drawn at in world units, their
         /// joint references resolved on their own model's skeleton (<see cref="ActorEffectSet.OwnJointReference"/>) at the
-        /// actor's origin instead of on the actor's; null for the actor's own effects.
+        /// actor's place on the ground (<see cref="GroundAnchor"/>) instead of on the actor's; null for the actor's own effects.
         /// </param>
         private void AddActorInstanceDraws(ViewportCamera camera, uint serverId, ActorEffectInstance instance, float? ownScale = null)
         {
             if (_entityRenderer == null || !_entityRenderer.ActorAnchors.TryGetValue(serverId, out var actor) ||
                 !_actorEffectMeshes.TryGetValue(instance.Effects, out var byLayer)) return;
-            if (ownScale is { } scale) actor = actor with { ModelToWorld = RescaledAnchor(actor.ModelToWorld, scale) };
+            if (ownScale is { } scale) actor = actor with { ModelToWorld = RescaledAnchor(GroundAnchor(serverId, actor.ModelToWorld), scale) };
             foreach (var (layer, emitter) in instance.Emitters)
             {
                 if (emitter.Particles.Count == 0 || !byLayer.TryGetValue(layer, out var meshes)) continue;

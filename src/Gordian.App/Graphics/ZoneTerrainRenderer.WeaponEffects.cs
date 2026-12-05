@@ -21,7 +21,7 @@ namespace Gordian.App.Graphics
     {
         private static readonly CharacterSlot[] WeaponEffectSlots = { CharacterSlot.Main, CharacterSlot.Sub, CharacterSlot.Ranged };
 
-        private readonly AttachedEffects<(uint ServerId, CharacterSlot Slot)> _weaponEffects = new();
+        private readonly KeyedActorEffects<(uint ServerId, CharacterSlot Slot)> _weaponEffects = new();
 
         private void UpdateWeaponEffects(ViewportCamera camera, ZoneEnvironmentSettings environment, IEnumerable<WorldEntity>? entities, ResourceManager? resourceManager, float deltaSeconds)
         {
@@ -48,7 +48,7 @@ namespace Gordian.App.Graphics
                         var effects = resourceManager.GetGearEffects(race, slot, (ushort)(grap[(int)slot] & 0x0FFF));
                         if (effects == null) continue;
                         var key = (entity.ServerId, slot);
-                        var attached = _weaponEffects.Find(key, effects);
+                        var attached = _weaponEffects.Show(key, effects);
                         if (attached == null)
                         {
                             attached = _weaponEffects.Attach(key, entity.ServerId, new ActorEffectInstance(effects, unchecked((int)entity.ServerId + (int)slot)));
@@ -68,8 +68,9 @@ namespace Gordian.App.Graphics
 
             // A weapon that came off (or a look that changed) fades out on its wearer; a character that is gone takes it along.
             _weaponEffects.EndFrame(ActorDrawn);
-            foreach (var stopping in _weaponEffects.Stopping)
+            for (int i = 0; i < _weaponEffects.Stopping.Count; i++)
             {
+                var stopping = _weaponEffects.Stopping[i];
                 if (_entityRenderer == null || !_entityRenderer.ActorAnchors.TryGetValue(stopping.ServerId, out var anchor) ||
                     !Matrix4x4.Invert(anchor.ModelToWorld, out var worldToModel)) continue;
                 stopping.Instance.Update(frames, new ZoneParticleFrame(Vector3.Transform(camera.Position, worldToModel), dayFraction, daylight,
@@ -91,7 +92,11 @@ namespace Gordian.App.Graphics
         {
             if (_entityRenderer == null) return;
             foreach (var attached in _weaponEffects.Live) AddActorInstanceDraws(camera, attached.ServerId, attached.Instance);
-            foreach (var stopping in _weaponEffects.Stopping) AddActorInstanceDraws(camera, stopping.ServerId, stopping.Instance);
+            for (int i = 0; i < _weaponEffects.Stopping.Count; i++)
+            {
+                var stopping = _weaponEffects.Stopping[i];
+                AddActorInstanceDraws(camera, stopping.ServerId, stopping.Instance);
+            }
         }
     }
 }

@@ -301,7 +301,11 @@ namespace Gordian.Core.Network.Packets
                 player.IsNonBlocking = pc.IsNonBlocking;
                 player.IsCharmed = pc.IsCharmed;
                 // Flags5 sits in the General part too (#813); LandSandBoat sends no 0x00D of the player's own, whose aura is 0x037's.
-                if (pc.HasFlags5) player.GeoIndiAura = pc.GeoIndiAura;
+                if (pc.HasFlags5 && pc.GeoIndiAura != player.GeoIndiAura)
+                {
+                    GordianLog.Debug(LogCategories.Entity, $"Indi aura 0x{pc.UniqueNo:X8}: up={pc.GeoIndiAura.IsUp} element={pc.GeoIndiAura.Element} size={pc.GeoIndiAura.Size} (0x00D)");
+                    player.GeoIndiAura = pc.GeoIndiAura;
+                }
             }
             // facetarget is written with the position (LandSandBoat char_update.cpp); the local player's own head is left alone.
             if (pc.HasPosition) player.FaceTargetIndex = pc.UniqueNo == _localPlayer.ServerId ? (ushort)0 : pc.FaceTargetIndex;
@@ -757,7 +761,11 @@ namespace Gordian.Core.Network.Packets
                 localEnt.IsSilent = charStatus.IsSilent;
                 localEnt.Mount = _localPlayer.Mount;
                 // And its own Indi- aura (0x037 Flags4 bits 0-6, #813).
-                localEnt.GeoIndiAura = charStatus.GeoIndiAura;
+                if (charStatus.GeoIndiAura != localEnt.GeoIndiAura)
+                {
+                    GordianLog.Debug(LogCategories.Entity, $"Indi aura 0x{localEnt.ServerId:X8}: up={charStatus.GeoIndiAura.IsUp} element={charStatus.GeoIndiAura.Element} size={charStatus.GeoIndiAura.Size} (0x037)");
+                    localEnt.GeoIndiAura = charStatus.GeoIndiAura;
+                }
                 // The movement speed stat lives on LocalPlayerState (read by the locomotion controller). The entity's
                 // Speed is its current speed, which the locomotion controller owns: writing the stat there made a
                 // standing player play a step on every status update.
