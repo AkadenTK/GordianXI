@@ -151,6 +151,39 @@ namespace Gordian.Engine.Graphics
         }
 
         /// <summary>
+        /// Plays routine <paramref name="routineId"/> and every routine it starts (<see cref="ActorEffectSet.RoutineChain"/>), each
+        /// at its start frame, all their generators included: a geomancy model's bubble, <c>star</c>, which starts <c>eff0</c>
+        /// 70 frames in (#813). A repeating start replays at its own length, as an equipped weapon's loop does. The chain's
+        /// auto-running generators wait for it to start them and then emit until <see cref="Stop"/>, as a state-driven model's
+        /// state generators do (<see cref="ZoneParticleEmitter.StartsOnTrigger"/>, #257): <c>eff0</c> plays the bubble's burst
+        /// once (every generator of model 1922 has a finite life) and starts the six auto-running ones that keep it up (the
+        /// light shafts <c>sen8</c> / <c>sen9</c>, the sparkles <c>pk01</c>, the glow <c>gl01</c>, the arcs <c>yr01</c> /
+        /// <c>yr02</c>), which the model's <c>stop</c> stops with op 0x2D (read 2026-12-04). Call it on a new instance, before
+        /// its first <see cref="Update"/>. Returns false when the chain spawns nothing.
+        /// </summary>
+        public bool PlayChain(string routineId)
+        {
+            var chain = Effects.RoutineChain(routineId);
+            foreach (var start in chain)
+            {
+                if (!Effects.Routines.TryGetValue(start.RoutineId, out var routine)) continue;
+                foreach (var spawn in routine.Spawns)
+                {
+                    if (spawn.Template.Definition.AutoRun && _byTemplate.TryGetValue(spawn.Template, out var emitter)) emitter.StartsOnTrigger = true;
+                }
+            }
+            bool played = false;
+            foreach (var start in chain)
+            {
+                if (!Effects.Routines.TryGetValue(start.RoutineId, out var routine)) continue;
+                PlayAt(routine, start.StartFrame);
+                if (start.Repeats && routine.TotalFrames > 0) _loops.Add(new RoutineLoop(routine, start.StartFrame));
+                played = true;
+            }
+            return played;
+        }
+
+        /// <summary>
         /// Plays one of the model's routines that a motion routine reaches (<c>ActionEffectTracker</c>: the casket's opening
         /// glow <c>ef00</c>, #710 round 5), starting only the generators that end by themselves. A state-driven model's state
         /// generators (<see cref="ZoneParticleEmitter.StartsOnTrigger"/>) emit until a routine kills them, and a generator

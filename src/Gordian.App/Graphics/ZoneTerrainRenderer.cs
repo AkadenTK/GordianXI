@@ -1137,6 +1137,7 @@ namespace Gordian.App.Graphics
             _lightSourceVisibility.Clear();
             _actorEffects.Clear();
             ClearWeaponEffects();
+            ClearIndiAuras();
             ClearActionEffects();
             ResetFootEffects(zone);
             _subEnvironmentUniforms.Clear();
@@ -2216,6 +2217,7 @@ namespace Gordian.App.Graphics
             }
             UpdateActorEffects(camera, environment, entities, resourceManager, deltaSeconds);
             UpdateWeaponEffects(camera, environment, entities, resourceManager, deltaSeconds);
+            UpdateIndiAuras(camera, environment, entities, resourceManager, deltaSeconds);
             UpdateSceneEffects(camera, environment, entities, resourceManager, deltaSeconds);
             UpdateActionEffects(camera, environment, entities, resourceManager, deltaSeconds);
             UpdateFootEffects(camera, environment, entities, resourceManager, deltaSeconds);
@@ -2295,7 +2297,7 @@ namespace Gordian.App.Graphics
 
             // Pass 3a: World-space zone effects (sea surfaces, sunset glints on the water) from Section 0x05 generators.
             // Depth-writing surfaces (e.g. Bibiki Bay's open sea) draw first, then the rest back to front.
-            if (EnableZoneEffects && (_effectSubmeshes.Count > 0 || _actorEffects.Count > 0 || WeaponEffectCount > 0 || _sceneEffects.Count > 0 || ActionEffectCount > 0 ||
+            if (EnableZoneEffects && (_effectSubmeshes.Count > 0 || _actorEffects.Count > 0 || WeaponEffectCount > 0 || IndiAuraCount > 0 || _sceneEffects.Count > 0 || ActionEffectCount > 0 ||
                                       FootEffectCount > 0 || HasInteriorEffects()))
             {
                 string effectWeather = ResolveLayerWeather(_effectSubmeshes, environment.WeatherId ?? "fine");
@@ -2327,6 +2329,7 @@ namespace Gordian.App.Graphics
                 }
                 AddActorEffectDraws(camera);
                 AddWeaponEffectDraws(camera);
+                AddIndiAuraDraws(camera);
                 AddAttachedEffectDraws(camera);
                 AddSceneEffectDraws(camera);
                 AddActionEffectDraws(camera);
@@ -3235,6 +3238,7 @@ namespace Gordian.App.Graphics
                     if (!_actorEffects.TryGetValue(entity.ServerId, out var instance) || !ReferenceEquals(instance.Effects, effects))
                     {
                         instance = new ActorEffectInstance(effects, unchecked((int)entity.ServerId));
+                        StartLuopanBubble(modelId, instance);
                         _actorEffects[entity.ServerId] = instance;
                         UploadActorEffectMeshes(effects);
                     }
@@ -3296,10 +3300,19 @@ namespace Gordian.App.Graphics
         /// target is drawn, there at the joint frame an action effect's target-side generator takes (the hit point toward
         /// the actor for references 49 / 50, <c>ActionJointFrame</c>).
         /// </summary>
-        private void AddActorInstanceDraws(ViewportCamera camera, uint serverId, ActorEffectInstance instance)
+        /// <param name="camera">The view.</param>
+        /// <param name="serverId">The actor the instance rides.</param>
+        /// <param name="instance">The instance.</param>
+        /// <param name="ownScale">
+        /// For effects drawn away from their model (an Indi- aura, #813): the scale they are drawn at in world units, their
+        /// joint references resolved on their own model's skeleton (<see cref="ActorEffectSet.OwnJointReference"/>) at the
+        /// actor's origin instead of on the actor's; null for the actor's own effects.
+        /// </param>
+        private void AddActorInstanceDraws(ViewportCamera camera, uint serverId, ActorEffectInstance instance, float? ownScale = null)
         {
             if (_entityRenderer == null || !_entityRenderer.ActorAnchors.TryGetValue(serverId, out var actor) ||
                 !_actorEffectMeshes.TryGetValue(instance.Effects, out var byLayer)) return;
+            if (ownScale is { } scale) actor = actor with { ModelToWorld = RescaledAnchor(actor.ModelToWorld, scale) };
             foreach (var (layer, emitter) in instance.Emitters)
             {
                 if (emitter.Particles.Count == 0 || !byLayer.TryGetValue(layer, out var meshes)) continue;
@@ -3314,6 +3327,10 @@ namespace Gordian.App.Graphics
                     anchor = target;
                     joint = ActionJointFrame(definition, targetId, target, target.ModelToWorld, serverId, actor.ModelToWorld, out spanLength);
                 }
+                else if (ownScale != null)
+                {
+                    joint = Matrix4x4.CreateTranslation(instance.Effects.OwnJointReference(ActorEffectInstance.GetJointReference(definition)));
+                }
                 else
                 {
                     var pose = actor.Pose;
@@ -3324,6 +3341,17 @@ namespace Gordian.App.Graphics
                 float distance = Vector3.Distance(camera.Position, anchor.ModelToWorld.Translation);
                 foreach (var mesh in meshes) _effectDrawList.Add(new EffectDraw(mesh, distance, emitter, frame, OnModel: true, SpanLength: spanLength));
             }
+        }
+
+        /// <summary>
+        /// An actor's model-to-world transform with its own size taken out and <paramref name="scale"/> put in: the model's
+        /// size class scale is uniform and stands before its heading and position (<c>EntityRenderer</c>), so it is the
+        /// length of a basis row.
+        /// </summary>
+        internal static Matrix4x4 RescaledAnchor(in Matrix4x4 modelToWorld, float scale)
+        {
+            float size = new Vector3(modelToWorld.M11, modelToWorld.M12, modelToWorld.M13).Length();
+            return size <= 1e-6f ? modelToWorld : Matrix4x4.CreateScale(scale / size) * modelToWorld;
         }
 
         /// <summary>
