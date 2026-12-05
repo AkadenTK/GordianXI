@@ -171,7 +171,7 @@ public class KeyboardPresetUiTests
             hub.Edit(p => p.KeyboardLayout!.Overrides["MoveForward"] = new() { "B" });
             vm.ConfirmKeyboardChangeCommand.Execute(null);
             Assert.False(vm.KeyboardChangePending);
-            Assert.Equal("Your keyboard settings changed before you confirmed. Choose Restore default keys again.", vm.StatusMessage);
+            Assert.Equal("Your settings changed before you confirmed. Choose Restore default keys again.", vm.StatusMessage);
             Assert.Equal(new[] { "B" }, hub.Profile.KeyboardLayout!.Overrides["MoveForward"]);
         }
         finally { File.Delete(path); }
@@ -196,6 +196,25 @@ public class KeyboardPresetUiTests
             vm.LoadCompact1PresetCommand.Execute(null);
             Assert.False(vm.KeyboardChangePending);
             Assert.Equal("Keyboard layout set to Compact 1. Keys you changed yourself are kept.", vm.StatusMessage);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void LayoutCard_RestoreQuestion_ClosesWhenTheLayoutIsChosenInGame()
+    {
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+        try
+        {
+            var hub = new InputProfileHub();
+            var vm = new ControlsInputViewModel(path, hub);
+            using var session = new Gordian.Engine.Sessions.CharacterSession("KeyboardQ_" + Guid.NewGuid().ToString("N"), 1003, "fixture", new Gordian.Core.Network.SessionNetworkManager("127.0.0.1", 54230), hub);
+            vm.ResetDefaultsCommand.Execute(null);
+            hub.Edit(p => p.MouseSensitivityX = 2f);
+            Assert.True(vm.KeyboardChangePending);
+            session.ActionService.Menus.SetSetting(Gordian.Engine.Ui.StockUiSettingKey.KeyboardSize, 2);
+            Assert.False(vm.KeyboardChangePending);
+            Assert.Equal("Compact 2", vm.ActivePresetName);
         }
         finally { File.Delete(path); }
     }

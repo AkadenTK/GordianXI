@@ -151,8 +151,8 @@ in-game Keyboard Size row does (`ControlsInputViewModel.DisplayName`), and shows
 "Unknown (saved by a newer version)" for a profile version, catalog revision or mode
 this build cannot edit; its buttons then change nothing. The restore question sits in
 a box under the buttons with Restore and Cancel, and keeps its own text while other
-status lines (a save, a gamepad reset) go to the status line; choosing a layout closes
-it (#677).
+status lines (a save, a gamepad reset) go to the status line; choosing a layout, on
+the card or in game (Keyboard Size), closes it (#677).
 
 Sessions resolve deep copies, then apply their own camera choices. Shared changes
 refresh both assignment displays and open config rows, and block held keys until

@@ -69,6 +69,8 @@ namespace Gordian.App.ViewModels
             {
                 _activeProfile = _hub.Profile;
             }
+            // A layout chosen in game (Keyboard Size) ends a restore question that names the old layout (#677).
+            if (KeyboardChangePending && SelectedKeyboardMode != _pendingKeyboardMode) ClosePendingKeyboardChange();
             NotifyProfilePropertiesChanged();
             PopulateBindingsTable();
             AutoSave();
@@ -546,10 +548,11 @@ namespace Gordian.App.ViewModels
         private void ConfirmKeyboardChange()
         {
             if (!KeyboardChangePending) return;
-            KeyboardChangePending = false;
-            if (_pendingKeyboardSnapshot != _activeProfile.SaveToJson() || _pendingKeyboardMode != SelectedKeyboardMode)
+            string? snapshot = _pendingKeyboardSnapshot;
+            ClosePendingKeyboardChange();
+            if (snapshot != _activeProfile.SaveToJson() || _pendingKeyboardMode != SelectedKeyboardMode)
             {
-                StatusMessage = "Your keyboard settings changed before you confirmed. Choose Restore default keys again.";
+                StatusMessage = "Your settings changed before you confirmed. Choose Restore default keys again.";
                 return;
             }
             KeyboardAssignments.ResetDefaults(_activeProfile);
