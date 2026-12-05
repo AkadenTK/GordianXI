@@ -113,7 +113,7 @@ LandSandBoat writes packet 0x27 (bits 24-31) from the NPC's or mob's name prefix
 |---|---|---|---|---|
 | 0x00D Flags4 (payload 0x2F) | 1 | TrialFlag (trial arrow) | `NamePlateFlags.Trial` | XiPackets 0x000D flags4_t |
 | | 6 | JobMasterFlag (three stars) | `NamePlateFlags.JobMaster` | same |
-| 0x00D Flags5 (payload 0x3E) | 0-3 / 4-5 / 6 | Indi- aura element / size / up | `GeoIndiAura` → `WorldEntity.GeoIndiAura`, from General updates long enough to carry it (`HasFlags5`): the renderer draws the aura ([#813](https://github.com/jimmy58663/GordianXI/issues/813), [particles.md](../rendering/particles.md#geomancy-bubbles-813)) | XiPackets 0x000D flags5_t; LandSandBoat `char_update.cpp` |
+| 0x00D Flags5 (payload 0x3E) | 0-3 / 4-5 / 6 | Indi- aura element ([enums.md](enums.md#indi--aura-elements-s2c-0x00d-flags5--0x037-flags4-bits-0-3)) / size / up | `GeoIndiAura` → `WorldEntity.GeoIndiAura`, from General updates long enough to carry it (`HasFlags5`): the renderer draws the aura ([#813](https://github.com/jimmy58663/GordianXI/issues/813), [particles.md](../rendering/particles.md#geomancy-bubbles-813)) | XiPackets 0x000D flags5_t; LandSandBoat `char_update.cpp` |
 | 0x00E u16 at payload 0x2C | 0-2 | SubKind (look size): 0 standard, 1 equipped, 2 door, 3 elevator, 4 ship, 5 unknown, 6 automaton, 7 chocobo | `EntitySubKind` → `EntityType` (see [enums.md](enums.md#entity-kinds-and-looks)) | XiPackets 0x000E, LandSandBoat `entity_update.h` |
 | | 3-15 | Status | unused | XiPackets 0x000E |
 
