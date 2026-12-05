@@ -1,5 +1,6 @@
 // src/Gordian.Engine/Ui/StockUiAugmentTable.cs
 using System;
+using System.Collections.Generic;
 
 namespace Gordian.Engine.Ui
 {
@@ -17,6 +18,21 @@ namespace Gordian.Engine.Ui
         Automaton,
         Luopan,
         AlterEgo,
+    }
+
+    /// <summary>
+    /// How the item description prints a standard augment's effect on the wearer (#800; <see cref="StockUiAugmentTable.LayoutOf"/>).
+    /// </summary>
+    public enum StockUiAugmentLayout : byte
+    {
+        /// <summary>A line per augment, in slot order, never added up (Enmity, critical hit rate, damage taken).</summary>
+        Line,
+
+        /// <summary>Added up across augments, a line each in the string table's order ("Store TP", skills, ability delays).</summary>
+        Summed,
+
+        /// <summary>Added up and printed together with the other joined stats, space separated (HP, STR, Accuracy).</summary>
+        Joined,
     }
 
     /// <summary>
@@ -42,5 +58,30 @@ namespace Gordian.Engine.Ui
         /// <summary>The effects of standard augment <paramref name="id"/>, empty for an id the table does not know.</summary>
         public static ReadOnlySpan<StockUiAugmentEffect> EffectsOf(ushort id) =>
             Standard.TryGetValue(id, out var effects) ? effects : ReadOnlySpan<StockUiAugmentEffect>.Empty;
+
+        /// <summary>
+        /// How the description prints an effect on the wearer that uses string <paramref name="row"/>: joined for the
+        /// joined stats (<see cref="StockUiAugments.JoinedOrder"/>), summed for the strings from 128 on (the traits,
+        /// skills, ability delays and the rest), a line per augment below that (retail on LandSandBoat, 2026-12-04/05).
+        /// </summary>
+        public static StockUiAugmentLayout LayoutOf(ushort row) =>
+            Array.IndexOf(StockUiAugments.JoinedOrder, row) >= 0 ? StockUiAugmentLayout.Joined
+            : row >= FirstSummedRow ? StockUiAugmentLayout.Summed
+            : StockUiAugmentLayout.Line;
+
+        /// <summary>The first string whose stat is summed rather than printed a line per augment.</summary>
+        public const ushort FirstSummedRow = 128;
+
+        /// <summary>
+        /// The order a pet augment's line takes under its heading: retail sorts them (2026-12-04: Evasion first whatever the
+        /// slot), by the augment's place in <see cref="PetOrder"/>, else its id.
+        /// </summary>
+        public static int PetOrderOf(ushort id) => PetOrder.TryGetValue(id, out int order) ? order : id;
+
+        /// <summary>Pet augments' sort keys where retail does not follow the id: 96 and 97 sort as their twins 106 and 107.</summary>
+        private static readonly Dictionary<ushort, int> PetOrder = new()
+        {
+            [96] = 106, [97] = 107,
+        };
     }
 }

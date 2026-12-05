@@ -107,9 +107,16 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public void Standard_PetAugmentsFollowUnderTheirHeading_OneLineEach()
+        public void Standard_OnePetAugment_SharesItsHeadingsLine()
         {
-            Assert.Equal(new[] { "Critical hit rate +2%", "Pet:", "Accuracy+2 Rng. Acc.+2" }, Lines(Describe(Standard(3, (96, 1), (41, 1)))));
+            // One pet augment shares the heading's line.
+            Assert.Equal(new[] { "Critical hit rate +2%", "Pet: Accuracy+2 Rng. Acc.+2" }, Lines(Describe(Standard(3, (96, 1), (41, 1)))));
+        }
+
+        [Fact]
+        public void Standard_OtherEffectsAreNotAddedUp_AndOnlyTheLastAdditionalEffectShows()
+        {
+            Assert.Equal(new[] { "Enmity+2", "Enmity-2" }, Lines(Describe(Standard(3, (39, 1), (40, 1)))));
         }
 
         [Fact]
@@ -244,8 +251,31 @@ namespace Gordian.Engine.Tests.Ui
             BinaryPrimitives.WriteUInt16LittleEndian(ext.AsSpan(6), 7);
             var pages = StockUiItemDescription.Pages(BronzeKnife, StockUiItemDescription.DefaultMeasure, Describe(ext));
             Assert.Single(pages);
-            Assert.Equal("<1 No. 00007>", pages[0].Footer);
+            Assert.Equal("<1 No. 00007>", pages[0].AugmentFooter);
+            Assert.Equal(string.Empty, pages[0].Footer);
+            Assert.Equal(pages[0].Lines.Count + 1, pages[0].LineCount);
             Assert.False(pages[0].HasMore);
+        }
+
+        [Fact]
+        public void Pages_BesideTheItemLevel_TheAugmentFooterTakesALineOfItsOwn_OnTheFirstPage()
+        {
+            // Retail's Nyame helm (i119, Odyssey): page 1 has seven description lines, the bundle's footer and "<Item Level:119>".
+            var helm = new ItemRecord
+            {
+                ItemId = 23761, Name = "Nyame Helm", LogName = "Nyame helm", ItemLevel = 119, Level = 99, JobsMask = 0x7FFFFE,
+                EquipSlotsMask = 1 << (int)EquipSlotId.Head, RacesMask = 0x1FE,
+                Description = string.Join("\n", Enumerable.Range(1, 12).Select(i => $"Line {i}")),
+            };
+            var text = new StockUiAugmentText(new[] { new StockUiDescriptionLine("[1]HP+100", true) }, "<Type:B/Rank:10[15]/NextRP:11200>");
+            var pages = StockUiItemDescription.Pages(helm, StockUiItemDescription.DefaultMeasure, text);
+            Assert.Equal(3, pages.Count);
+            Assert.Equal("<Type:B/Rank:10[15]/NextRP:11200>", pages[0].AugmentFooter);
+            Assert.Equal("<Item Level:119>", pages[0].Footer);
+            Assert.True(pages[0].AugmentFooterOwnLine);
+            Assert.Equal(StockUiItemDescription.FirstPageBodyLines - 1, pages[0].Lines.Count(l => l.StartsWith("Line ")));
+            Assert.Equal(string.Empty, pages[1].AugmentFooter);
+            Assert.Equal("<Item Level:119>", pages[1].Footer);
         }
     }
 }

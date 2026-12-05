@@ -128,9 +128,25 @@ namespace Gordian.App.Graphics
             DrawMarks(renderer, library, marks, at);
             // Enchanted equipment's live footer (its countdown) in place of the page's (#624 round 3), but not on an augment page.
             footer = page.AugmentLines != null ? page.Footer : footer ?? page.Footer;
-            if (footer.Length == 0 && !page.HasMore) return;
-            float footerY = at.Y + (TextY + page.Lines.Count * StockUiLogFont.CellHeight) * s;
             float right = at.X + (info.Frame.Width - RightInset) * s;
+            float footerY = at.Y + (TextY + page.Lines.Count * StockUiLogFont.CellHeight) * s;
+            // The augments' footer (#800): on a line of its own above the item's own footer, else in the footer's place.
+            var footerTint = (UiColor?)null;
+            if (page.AugmentFooter.Length > 0)
+            {
+                var augmentTint = page.AugmentFooterHighlighted ? FooterHighlightTint : (UiColor?)null;
+                if (footer.Length > 0)
+                {
+                    StockUiTextBoxes.DrawLine(renderer, font, logFont, page.AugmentFooter, right - StockUiTextBoxes.MeasureLine(font, logFont, page.AugmentFooter) * s, footerY, s, augmentTint);
+                    footerY += StockUiLogFont.CellHeight * s;
+                }
+                else
+                {
+                    footer = page.AugmentFooter;
+                    footerTint = augmentTint;
+                }
+            }
+            if (footer.Length == 0 && !page.HasMore) return;
             if (page.HasMore && library.TryGetGroup("kaipage", out var arrow) && arrow.Images.Count > 0)
             {
                 // The page arrow after the footer: the log's page-wait arrow, stepped like the target cursor.
@@ -141,8 +157,7 @@ namespace Gordian.App.Graphics
                 right -= 12 * s;
                 renderer.DrawImage(arrow.Images[index], right + 2 * s, footerY + 3 * s, s);
             }
-            StockUiTextBoxes.DrawLine(renderer, font, logFont, footer, right - StockUiTextBoxes.MeasureLine(font, logFont, footer) * s, footerY, s,
-                page.FooterHighlighted ? FooterHighlightTint : null);
+            StockUiTextBoxes.DrawLine(renderer, font, logFont, footer, right - StockUiTextBoxes.MeasureLine(font, logFont, footer) * s, footerY, s, footerTint);
         }
 
         /// <summary>

@@ -9,16 +9,25 @@ namespace Gordian.Engine.Ui
 {
     /// <summary>
     /// One page of an equipment description: its lines (name first) and the footer at the bottom right. On an augment page
-    /// (#800) <see cref="AugmentLines"/> marks, line for line, the lines drawn in the augment colour;
-    /// <see cref="FooterHighlighted"/> draws the footer in the highlight colour (a bundle at its top rank).
+    /// (#800) <see cref="AugmentLines"/> marks, line for line, the lines drawn in the augment colour. The first page of an
+    /// item with augments carries their footer (<see cref="AugmentFooter"/>: a rank, a craftsmanship, a serial number) at
+    /// the bottom right, on a line of its own above the item's own footer when it has one ("&lt;Item Level:119&gt;");
+    /// <see cref="AugmentFooterHighlighted"/> draws it in the highlight colour (a bundle at its top rank).
     /// </summary>
-    public sealed record StockUiItemDescriptionPage(IReadOnlyList<string> Lines, string Footer, bool HasMore, IReadOnlyList<bool>? AugmentLines = null, bool FooterHighlighted = false)
+    public sealed record StockUiItemDescriptionPage(IReadOnlyList<string> Lines, string Footer, bool HasMore, IReadOnlyList<bool>? AugmentLines = null,
+        string AugmentFooter = "", bool AugmentFooterHighlighted = false)
     {
         /// <summary>Whether line <paramref name="index"/> is drawn in the augment colour.</summary>
         public bool IsAugmentLine(int index) => AugmentLines != null && index >= 0 && index < AugmentLines.Count && AugmentLines[index];
 
-        /// <summary>The lines the window holds: the text lines plus the footer's line when there is a footer or a next page.</summary>
-        public int LineCount => Lines.Count + (Footer.Length > 0 || HasMore ? 1 : 0);
+        /// <summary>Whether the augment footer takes a line of its own (above the item's own footer).</summary>
+        public bool AugmentFooterOwnLine => AugmentFooter.Length > 0 && Footer.Length > 0;
+
+        /// <summary>
+        /// The lines the window holds: the text lines, the footer's line when there is a footer or a next page, and the
+        /// augment footer's own line.
+        /// </summary>
+        public int LineCount => Lines.Count + (Footer.Length > 0 || AugmentFooter.Length > 0 || HasMore ? 1 : 0) + (AugmentFooterOwnLine ? 1 : 0);
     }
 
     /// <summary>
@@ -221,7 +230,7 @@ namespace Gordian.Engine.Ui
         /// The description's pages (at least one), every line wrapped to <see cref="TextWidth"/> by <paramref name="measure"/>
         /// (the font the window draws with: <see cref="FontMeasure"/>, else <see cref="DefaultMeasure"/>). An item with
         /// <paramref name="augments"/> (#800, <see cref="StockUiAugments.Describe"/>) gets them on pages of their own after
-        /// the description's, under the name and slot line, and their footer in place of the item's own. Retail
+        /// the description's, under the name and slot line, and their footer on the first page. Retail
         /// (2026-12-04): an augmented Bronze Knife shows its description, then "Bronze knife" / "(Dagger)All Races" /
         /// "HP+4", with the page arrow on both pages, as the pages turn round.
         /// </summary>
@@ -237,21 +246,25 @@ namespace Gordian.Engine.Ui
             string slotLine = equipment ? SlotLine(record) : string.Empty;
             var body = StockUiTextLayout.Wrap(record.Description, measure, TextWidth);
             var level = equipment ? LevelLines(record, measure) : new List<string>();
-            string footer = augments.Footer.Length > 0 ? augments.Footer : Footer(record);
+            string footer = Footer(record);
+            // The augment footer goes on the first page; beside the item's own footer it takes a line, and the page a line less
+            // of the description (retail's Nyame helm: seven lines, "<Type:B/Rank:10[15]/NextRP:11200>", "<Item Level:119>").
+            bool augmentLine = augments.Footer.Length > 0 && footer.Length > 0;
 
             var pages = new List<StockUiItemDescriptionPage>();
             int at = 0;
             bool first = true;
             do
             {
-                int take = Math.Min(body.Count - at, first ? FirstPageBodyLines : NextPageBodyLines);
+                int take = Math.Min(body.Count - at, first ? FirstPageBodyLines - (augmentLine ? 1 : 0) : NextPageBodyLines);
                 var lines = new List<string>(MaxLines) { name };
                 if (slotLine.Length > 0) lines.Add(slotLine);
                 lines.AddRange(body.GetRange(at, take));
                 at += take;
                 if (first) lines.AddRange(level);
+                pages.Add(new StockUiItemDescriptionPage(lines, footer, at < body.Count,
+                    AugmentFooter: first ? augments.Footer : string.Empty, AugmentFooterHighlighted: first && augments.FooterHighlighted));
                 first = false;
-                pages.Add(new StockUiItemDescriptionPage(lines, footer, at < body.Count, FooterHighlighted: augments.FooterHighlighted));
             }
             while (at < body.Count);
 

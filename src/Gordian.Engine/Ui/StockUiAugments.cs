@@ -14,8 +14,8 @@ namespace Gordian.Engine.Ui
 
     /// <summary>
     /// What an item's extra data adds to its description (#800): the lines of its augment page, which follows the
-    /// description's own pages, and a footer that takes the place of the item's own (a rank, a craftsmanship, a serial
-    /// number). <see cref="FooterHighlighted"/> draws the footer in the highlight colour (a bundle at its top rank).
+    /// description's own pages, and a footer for the first page (a rank, a craftsmanship, a serial number).
+    /// <see cref="FooterHighlighted"/> draws the footer in the highlight colour (a bundle at its top rank).
     /// </summary>
     public sealed record StockUiAugmentText(IReadOnlyList<StockUiDescriptionLine> Lines, string Footer, bool FooterHighlighted = false)
     {
@@ -106,15 +106,21 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Standard augments (five slots of an 11-bit id and a 5-bit value from byte 2) or a Magian trial item (four slots
-        /// and a 15-bit trial number with a completed bit at byte 10). The joined stats (<see cref="JoinedOrder"/>) come
-        /// first, then one line per other effect, then each pet's heading and its effects. An open trial ends with
-        /// "[Trial N]" in the plain colour; a completed one shows no trial line (retail, 2026-12-04).
+        /// and a 15-bit trial number with a completed bit at byte 10). The wearer's effects fall in three classes
+        /// (<see cref="StockUiAugmentTable.LayoutOf"/>), printed in this order (retail on LandSandBoat, 2026-12-04/05, about
+        /// 500 items): the joined stats, added up across augments and printed together (<see cref="JoinedOrder"/>); the
+        /// summed stats, added up and a line each in the string table's order ("Store TP"+2 and "Store TP"+3 print
+        /// "Store TP"+5, before "Counter" whatever the slots); the lines, one per augment in slot order and never added up
+        /// (Enmity+2 and Enmity+3 both show), of which only the last additional effect shows. Then each pet's heading and
+        /// its augments, a line each, or heading and line together when it has one ("Pet: Accuracy+2 Rng. Acc.+2"). An open
+        /// trial ends with "[Trial N]" in the plain colour; a completed one shows no trial line.
         /// </summary>
         private static StockUiAugmentText Standard(Text text, ReadOnlySpan<byte> ext, bool trial)
         {
             int slots = trial ? 4 : 5;
             var sums = new List<Summed>();
-            var pets = new List<(StockUiAugmentTarget Target, string Line)>();
+            var others = new List<(StockUiAugmentEffect Effect, int Value, bool Fixed)>();
+            var pets = new List<(StockUiAugmentTarget Target, int Order, string Line)>();
             for (int s = 0; s < slots && 3 + s * 2 < ext.Length; s++)
             {
                 ushort word = BinaryPrimitives.ReadUInt16LittleEndian(ext.Slice(2 + s * 2, 2));
@@ -128,18 +134,23 @@ namespace Gordian.Engine.Ui
                     bool fixedText = effect.Base == 0 && effect.Step == 0;
                     if (effect.Target != StockUiAugmentTarget.Self)
                     {
-                        // A pet's augment prints as one line of its effects ("Accuracy+2 Rng. Acc.+2") under the pet's heading.
                         petTarget = effect.Target;
                         if (fixedText || value != 0) petParts.Add(text.Effect(effect, value, fixedText));
-                        continue;
                     }
-                    // The wearer's stats add up across augments (and across a combination augment's parts).
-                    var key = effect with { Base = 0, Step = 0, Divisor = 1 };
-                    int at = sums.FindIndex(e => e.Key == key);
-                    if (at < 0) sums.Add(new Summed(key, value, fixedText));
-                    else sums[at] = sums[at] with { Value = sums[at].Value + value };
+                    else if (StockUiAugmentTable.LayoutOf(effect.Text) == StockUiAugmentLayout.Line)
+                    {
+                        if (IsAdditionalEffect(effect.Text)) others.RemoveAll(o => IsAdditionalEffect(o.Effect.Text));
+                        others.Add((effect, value, fixedText));
+                    }
+                    else
+                    {
+                        var key = effect with { Base = 0, Step = 0, Divisor = 1 };
+                        int at = sums.FindIndex(e => e.Key == key);
+                        if (at < 0) sums.Add(new Summed(key, value, fixedText));
+                        else sums[at] = sums[at] with { Value = sums[at].Value + value };
+                    }
                 }
-                if (petParts.Count > 0) pets.Add((petTarget, string.Join(' ', petParts)));
+                if (petParts.Count > 0) pets.Add((petTarget, StockUiAugmentTable.PetOrderOf(id), string.Join(' ', petParts)));
             }
 
             var lines = new List<StockUiDescriptionLine>();
@@ -148,24 +159,28 @@ namespace Gordian.Engine.Ui
             {
                 foreach (var sum in sums)
                 {
-                    if (sum.Shown && IsJoined(sum.Key) && sum.Key.Text == row) joined.Add(text.Effect(sum.Key, sum.Value, sum.Fixed));
+                    if (sum.Shown && sum.Key.Text == row && StockUiAugmentTable.LayoutOf(row) == StockUiAugmentLayout.Joined) joined.Add(text.Effect(sum.Key, sum.Value, sum.Fixed));
                 }
             }
             AddJoined(text, lines, joined);
-            foreach (var sum in sums)
+            var summed = sums.FindAll(e => e.Shown && StockUiAugmentTable.LayoutOf(e.Key.Text) == StockUiAugmentLayout.Summed);
+            summed.Sort((x, y) => x.Key.Text != y.Key.Text ? x.Key.Text.CompareTo(y.Key.Text) : x.Key.Prefix.CompareTo(y.Key.Prefix));
+            foreach (var sum in summed) AddWrapped(text, lines, text.Effect(sum.Key, sum.Value, sum.Fixed));
+            foreach (var (effect, value, fixedText) in others)
             {
-                if (sum.Shown && !IsJoined(sum.Key)) AddWrapped(text, lines, text.Effect(sum.Key, sum.Value, sum.Fixed));
+                if (fixedText || value != 0) AddWrapped(text, lines, text.Effect(effect, value, fixedText));
             }
             for (var target = StockUiAugmentTarget.Pet; target <= StockUiAugmentTarget.AlterEgo; target++)
             {
-                bool heading = false;
-                foreach (var (petTarget, line) in pets)
+                var own = pets.FindAll(p => p.Target == target);
+                own.Sort((x, y) => x.Order.CompareTo(y.Order));
+                if (own.Count == 1)
                 {
-                    if (petTarget != target) continue;
-                    if (!heading) lines.Add(new StockUiDescriptionLine(text.Row(HeadingOf(target)), true));
-                    heading = true;
-                    AddWrapped(text, lines, line);
+                    AddWrapped(text, lines, text.Row(HeadingOf(target)) + " " + own[0].Line);
+                    continue;
                 }
+                if (own.Count > 0) lines.Add(new StockUiDescriptionLine(text.Row(HeadingOf(target)), true));
+                foreach (var pet in own) AddWrapped(text, lines, pet.Line);
             }
             if (trial && ext.Length >= 12)
             {
@@ -175,14 +190,14 @@ namespace Gordian.Engine.Ui
             return new StockUiAugmentText(lines, string.Empty);
         }
 
+        /// <summary>The additional effect strings (449-473, "Add.eff.:Paralysis%+d"), of which an item shows one.</summary>
+        private static bool IsAdditionalEffect(ushort row) => row is >= 449 and <= 473;
+
         /// <summary>A stat's total over the item's augments; a fixed string (no number) always shows, a stat adding up to 0 does not.</summary>
         private readonly record struct Summed(StockUiAugmentEffect Key, int Value, bool Fixed)
         {
             public bool Shown => Fixed || Value != 0;
         }
-
-        private static bool IsJoined(StockUiAugmentEffect effect) =>
-            effect.Target == StockUiAugmentTarget.Self && effect.Prefix == 0 && Array.IndexOf(JoinedOrder, effect.Text) >= 0;
 
         /// <summary>
         /// Mezzotint (sub-kind 0x20): a byte of path (bits 0-1, A-D) and rank (bits 2-6), u16 reinforcement points at 4,
@@ -355,7 +370,8 @@ namespace Gordian.Engine.Ui
             uint bits = BinaryPrimitives.ReadUInt32LittleEndian(ext);
             ushort augment = (ushort)(bits & 0x3FF);
             int shape = (int)((bits >> 10) & 0xF), element = (int)((bits >> 14) & 0x7), bonus = (int)((bits >> 17) & 0xF);
-            if (augment == 0 || !StockUiEvolithTable.TryGet(augment, out var entry)) return StockUiAugmentText.None;
+            // Shape 0 is an evolith with nothing on it: retail shows no page and no footer (augment 1, shape 0, bonus 0).
+            if (shape == 0 || augment == 0 || !StockUiEvolithTable.TryGet(augment, out var entry)) return StockUiAugmentText.None;
             string stat = text.Format(entry.Suffix, entry.ValueAt(bonus));
             string line = entry.Prefix != 0 ? text.Row(entry.Prefix) + " " + stat : stat;
             var lines = new List<StockUiDescriptionLine>();
@@ -374,14 +390,18 @@ namespace Gordian.Engine.Ui
             _ => PetHeading,
         };
 
-        /// <summary>The joined stats, wrapped between stats (retail breaks "Accuracy+2 Attack+2 Rng. Acc.+2" before "Rng. Atk.+2").</summary>
+        /// <summary>
+        /// The joined stats, wrapped between stats (retail breaks "Accuracy+2 Attack+2 Rng. Acc.+2" before "Rng. Atk.+2").
+        /// Retail measures a line before it turns the element tokens into icons: seven resistances at +2 break after the fifth
+        /// ("{FIR}+6 ... {LTG}+2" is about the window's width as text), though as icons all seven would fit (2026-12-04).
+        /// </summary>
         private static void AddJoined(Text text, List<StockUiDescriptionLine> lines, List<string> parts)
         {
             string line = string.Empty;
             foreach (string part in parts)
             {
                 string candidate = line.Length == 0 ? part : line + " " + part;
-                if (line.Length > 0 && text.Measure(candidate) > StockUiItemDescription.TextWidth)
+                if (line.Length > 0 && text.Measure(Tokens(candidate)) > StockUiItemDescription.TextWidth)
                 {
                     lines.Add(new StockUiDescriptionLine(line, true));
                     line = part;
@@ -446,6 +466,20 @@ namespace Gordian.Engine.Ui
             if (row.IndexOf('{') < 0) return row;
             var sb = new StringBuilder(row);
             for (int e = 0; e < ElementTokens.Length; e++) sb.Replace(ElementTokens[e], ElementGlyphs.IconChar(e).ToString());
+            return sb.ToString();
+        }
+
+        /// <summary>The reverse of <see cref="Icons"/>: the element icons back as the table's tokens, as retail measures a line.</summary>
+        internal static string Tokens(string line)
+        {
+            if (!ElementGlyphs.HasIcons(line)) return line;
+            var sb = new StringBuilder(line.Length + 8);
+            foreach (char c in line)
+            {
+                int element = ElementGlyphs.ElementOf(c);
+                if (element >= 0) sb.Append(ElementTokens[element]);
+                else sb.Append(c);
+            }
             return sb.ToString();
         }
 
