@@ -48,7 +48,7 @@ namespace Gordian.App.Graphics
     /// mount's legs, the actor's feet. So between the mask and apply passes every skinned caster (actor, chair, mount) is
     /// drawn again as it stands, unflattened and nudged <see cref="ShadowCasterPull"/> toward the eye, setting the light
     /// left back to 1 where its own body is the nearest surface: an object never shades itself. Actors with the server's ShadowFlag (<c>WorldEntity.HidesShadow</c>)
-    /// or an event fade cast none.
+    /// or an event fade cast none, nor does a body wholly under the ground (<see cref="HasBodyAboveGround"/>, #738).
     /// </para>
     /// </summary>
     public sealed partial class EntityRenderer
@@ -85,6 +85,13 @@ namespace Gordian.App.Graphics
         /// its own drawn depth (#559). Ground or props closer behind the body than this lose the shadow at its outline.
         /// </summary>
         public const float ShadowCasterPull = 0.02f;
+
+        /// <summary>
+        /// How far (yalms) above the ground plane at the feet some joint of the posed body must be for the actor to cast a
+        /// shadow (#738). A Tunnel Worm resting under the ground (model 424 on <c>sp1</c>'s last frame) has its highest joint
+        /// at 0.00, where standing, sinking or rising it has one at 0.9-1.07; retail draws no shadow while it is under.
+        /// </summary>
+        public const float ShadowMinBodyAboveGround = 0.05f;
 
 
         /// <summary>Which shadows are drawn (Config &gt; Misc. "Shadows"; High until the setting is read).</summary>
@@ -207,6 +214,21 @@ namespace Gordian.App.Graphics
             return eased.LengthSquared() > 1e-8f ? Vector3.Normalize(eased) : target;
         }
 
+        /// <summary>
+        /// Whether a posed body has a joint more than <see cref="ShadowMinBodyAboveGround"/> above the ground plane
+        /// (display space: up-facing unit <paramref name="groundNormal"/>, dot(normal, p) = <paramref name="groundOffset"/> on
+        /// it), the joints placed by <paramref name="modelToWorld"/>. A body with no joints counts as above.
+        /// </summary>
+        internal static bool HasBodyAboveGround(ReadOnlySpan<Vector3> joints, in Matrix4x4 modelToWorld, Vector3 groundNormal, float groundOffset)
+        {
+            if (joints.IsEmpty) return true;
+            foreach (var joint in joints)
+            {
+                if (Vector3.Dot(groundNormal, Vector3.Transform(joint, modelToWorld)) - groundOffset > ShadowMinBodyAboveGround) return true;
+            }
+            return false;
+        }
+
         private void QueueShadow(in ZoneSceneUniform uniform, ResourceSet? palette, GpuEntityModel model, int hiddenWeapons,
             Vector3 feet, bool isLocalPlayer, float actorHeight, uint serverId, float deltaSeconds)
         {
@@ -219,7 +241,12 @@ namespace Gordian.App.Graphics
             _shadowLights[serverId] = l;
             shadow.SunDirection = new Vector4(l, feet.Y);
             var ground = ShadowGround(feet, serverId, deltaSeconds);
-            shadow.SkyTextureFactor = new Vector4(ground, Vector3.Dot(ground, feet));
+            float groundOffset = Vector3.Dot(ground, feet);
+            // #738: a body wholly under the ground (a worm resting under it) casts nothing, in either mode. The pose is the
+            // one this frame drew, set on the anchor before the shadow is queued (the actor's, or the mount's or chair's).
+            if (palette != null && _actorAnchors.TryGetValue(serverId, out var anchor)
+                && !HasBodyAboveGround(anchor.Pose.Translations, uniform.World, ground, groundOffset)) return;
+            shadow.SkyTextureFactor = new Vector4(ground, groundOffset);
             // Only a skinned caster (with its palette) is redrawn by the unmask pass.
             var casterModel = palette != null ? model : null;
             if (silhouette == true && palette != null)

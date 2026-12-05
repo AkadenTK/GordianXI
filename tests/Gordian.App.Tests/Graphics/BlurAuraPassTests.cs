@@ -59,6 +59,34 @@ namespace Gordian.App.Tests.Graphics
             Assert.True(EntityRenderer.ShadowCasterPull < EntityRenderer.ShadowEyePull / 10f);
         }
 
+        [Fact]
+        public void ShadowGate_ABodyUnderTheGroundCastsNothing()
+        {
+            // #738: joints as a worm's (model space, +Y down), standing and resting under the ground at sp1's last frame.
+            var standing = new[] { Vector3.Zero, new Vector3(0f, -0.5f, 0f), new Vector3(0f, -0.98f, 0f), new Vector3(0f, 0.17f, 0f) };
+            var under = new[] { Vector3.Zero, new Vector3(0.1f, 0.6f, 0f), new Vector3(0.2f, 1.31f, 0f) };
+            // The model's world as the renderer builds it: Y flipped to display space, then placed at the feet.
+            var feet = new Vector3(3f, 10f, -2f);
+            var world = Matrix4x4.CreateScale(1f, -1f, 1f) * Matrix4x4.CreateTranslation(feet);
+            float level = Vector3.Dot(Vector3.UnitY, feet);
+
+            Assert.True(EntityRenderer.HasBodyAboveGround(standing, world, Vector3.UnitY, level));
+            Assert.False(EntityRenderer.HasBodyAboveGround(under, world, Vector3.UnitY, level));
+            // A joint just under the margin still counts as under; one just over it is above.
+            var tip = new[] { new Vector3(0f, -0.9f * EntityRenderer.ShadowMinBodyAboveGround, 0f) };
+            Assert.False(EntityRenderer.HasBodyAboveGround(tip, world, Vector3.UnitY, level));
+            tip[0].Y = -1.1f * EntityRenderer.ShadowMinBodyAboveGround;
+            Assert.True(EntityRenderer.HasBodyAboveGround(tip, world, Vector3.UnitY, level));
+            // On a slope the height is measured from the tilted plane: a joint above the feet but under ground rising
+            // toward it is under.
+            var slope = Vector3.Normalize(new Vector3(-0.5f, 1f, 0f));
+            var uphill = new[] { new Vector3(1f, -0.3f, 0f) };
+            Assert.True(EntityRenderer.HasBodyAboveGround(uphill, world, Vector3.UnitY, level));
+            Assert.False(EntityRenderer.HasBodyAboveGround(uphill, world, slope, Vector3.Dot(slope, feet)));
+            // No pose: the shadow is kept.
+            Assert.True(EntityRenderer.HasBodyAboveGround(ReadOnlySpan<Vector3>.Empty, world, Vector3.UnitY, level));
+        }
+
         [Theory]
         [InlineData(ActorShadowMode.High, true, true)]
         [InlineData(ActorShadowMode.High, false, true)]
