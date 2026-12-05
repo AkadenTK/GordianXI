@@ -475,7 +475,7 @@ namespace Gordian.App.ViewModels
         private const string UnsupportedKeyboardMessage = "This keyboard profile was saved by a newer version of GordianXI and can't be changed here.";
 
         /// <summary>A layout's name as players see it, the same as the in-game Keyboard Size row (#677).</summary>
-        public static string DisplayName(KeyboardMode mode) => mode switch
+        private static string DisplayName(KeyboardMode mode) => mode switch
         {
             KeyboardMode.Compact1 => "Compact 1",
             KeyboardMode.Compact2 => "Compact 2",

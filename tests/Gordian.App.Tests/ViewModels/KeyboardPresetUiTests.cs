@@ -159,6 +159,25 @@ public class KeyboardPresetUiTests
     }
 
     [Fact]
+    public void LayoutCard_LayoutChangedWhileRestoreIsPending_AsksAgainAndRestoresNothing()
+    {
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+        try
+        {
+            var hub = new InputProfileHub();
+            var vm = new ControlsInputViewModel(path, hub);
+            hub.Profile.KeyboardLayout!.Overrides["MoveForward"] = new() { "B" };
+            vm.ResetDefaultsCommand.Execute(null);
+            vm.LoadCompactPresetCommand.Execute(null);
+            vm.ConfirmKeyboardChangeCommand.Execute(null);
+            Assert.False(vm.KeyboardChangePending);
+            Assert.Equal("Your keyboard settings changed before you confirmed. Choose Restore default keys again.", vm.StatusMessage);
+            Assert.Equal(new[] { "B" }, hub.Profile.KeyboardLayout.Overrides["MoveForward"]);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public void LayoutCard_ProfileFromANewerCatalog_IsShownAsUnknownAndLeftAlone()
     {
         var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
