@@ -113,14 +113,12 @@ namespace Gordian.Core.Animation
         }
 
         /// <summary>
-        /// The bank's routines as one action plays them, with what they give per actor model, cached for
+        /// What the bank's routines give per actor model as one action plays them, cached for
         /// <see cref="ActionAsset.MainRoutine"/>: on the authored clock for an action on one target, or on the faster clock of
         /// an action on several (<see cref="Scaled"/>, <see cref="TargetPasses.SeveralTargetsTimeScale"/>, #773).
         /// </summary>
         private sealed class View
         {
-            public required IReadOnlyDictionary<string, RawMotionRoutine> Raw;
-
             /// <summary>Whether what it gives is on a several-target presentation's clock (<see cref="TargetPasses.ScaleTicks"/>).</summary>
             public bool Scaled;
             public readonly System.Runtime.CompilerServices.ConditionalWeakTable<EntityModel, MotionRoutine?[]> OnModel = new();
@@ -137,8 +135,8 @@ namespace Gordian.Core.Animation
         /// sound and effect trackers match by reference.
         /// </summary>
         private View ViewFor(bool severalTargets) => severalTargets
-            ? System.Threading.LazyInitializer.EnsureInitialized(ref _severalTargets, () => new View { Raw = _raw, Scaled = true })
-            : System.Threading.LazyInitializer.EnsureInitialized(ref _oneTarget, () => new View { Raw = _raw });
+            ? System.Threading.LazyInitializer.EnsureInitialized(ref _severalTargets, () => new View { Scaled = true })
+            : System.Threading.LazyInitializer.EnsureInitialized(ref _oneTarget, () => new View());
 
         /// <summary>
         /// Routine <paramref name="name"/> flattened for one actor: links reach the bank's routines first, then the actor's
@@ -158,24 +156,11 @@ namespace Gordian.Core.Animation
 
         private MotionRoutine? Build(View view, EntityModel model, string name)
         {
-            var lookup = new LayeredRoutines(view.Raw, model.RawMotionRoutines);
+            var lookup = new LayeredRoutines(_raw, model.RawMotionRoutines);
             int joints = model.Skeleton?.Joints.Count ?? int.MaxValue;
             var built = MotionRoutineDecoder.Build(lookup, name,
                 clip => _clips.TryGetValue(clip, out var own) ? FitsSkeleton(own, joints) : model.Animations.ContainsKey(clip), model.RangedType);
-            if (built == null || !view.Scaled) return built;
-            return new MotionRoutine
-            {
-                Name = built.Name,
-                TotalTicks = built.TotalTicks,
-                Segments = built.Segments,
-                HitTicks = built.HitTicks.Select(TargetPasses.ScaleTicks).ToArray(),
-                HitTargetStepTicks = TargetPasses.ScaleTicks(built.HitTargetStepTicks),
-                FlinchTicks = built.FlinchTicks,
-                PoseFlashIndex = built.PoseFlashIndex,
-                PoseFlashTicks = built.PoseFlashTicks,
-                WeaponChanges = built.WeaponChanges,
-                ControlLocks = built.ControlLocks,
-            };
+            return built != null && view.Scaled ? built.WithResultTicks(TargetPasses.ScaleTicks) : built;
         }
 
         /// <summary>
@@ -204,7 +189,7 @@ namespace Gordian.Core.Animation
             var view = ViewFor(severalTargets);
             IReadOnlyList<RoutineSoundCue> Collect(EntityModel m)
             {
-                var cues = RoutineSoundCollector.Collect(new LayeredRoutines(view.Raw, m.RawMotionRoutines), name, rangeType: m.RangedType);
+                var cues = RoutineSoundCollector.Collect(new LayeredRoutines(_raw, m.RawMotionRoutines), name, rangeType: m.RangedType);
                 return view.Scaled ? TargetPasses.Scaled(cues) : cues;
             }
             return name == ActionAsset.MainRoutine ? view.Sounds.GetValue(model, Collect) : Collect(model);
@@ -224,7 +209,7 @@ namespace Gordian.Core.Animation
             var view = ViewFor(severalTargets);
             IReadOnlyList<RoutineEffectCue> Collect(EntityModel m)
             {
-                IReadOnlyList<RoutineEffectCue> cues = RoutineEffectCollector.Collect(new LayeredRoutines(view.Raw, m.RawMotionRoutines), name, rangeType: m.RangedType)
+                IReadOnlyList<RoutineEffectCue> cues = RoutineEffectCollector.Collect(new LayeredRoutines(_raw, m.RawMotionRoutines), name, rangeType: m.RangedType)
                     .Where(cue => !(cue.IsModelRoutine && _raw.ContainsKey(cue.Routine))).ToArray();
                 return view.Scaled ? TargetPasses.Scaled(cues) : cues;
             }

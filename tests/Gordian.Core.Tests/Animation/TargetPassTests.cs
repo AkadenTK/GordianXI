@@ -30,7 +30,7 @@ namespace Gordian.Core.Tests.Animation
         private static ActionAsset Curaga()
         {
             byte[] dat = PresentationDatBuilder.Dat(
-                PresentationDatBuilder.Section("main", DatSectionType.EffectRoutine, Main()),
+                PresentationDatBuilder.Section("main", DatSectionType.EffectRoutine, MainPayload()),
                 PresentationDatBuilder.Routine("tgt0", 40,
                     MotionRoutineBuilder.Command(0x02, 4, 0, 30, "gs00"),
                     PresentationDatBuilder.TargetSound("0303", 5),
@@ -45,7 +45,7 @@ namespace Gordian.Core.Tests.Animation
         }
 
         /// <summary>The synthetic Curaga's <c>main</c> payload (see <see cref="Curaga"/>).</summary>
-        private static byte[] Main() => MotionRoutineBuilder.Routine(200,
+        private static byte[] MainPayload() => MotionRoutineBuilder.Routine(200,
             MotionRoutineBuilder.Link(0x3C, "shwh", 4),
             MotionRoutineBuilder.Command(0x31, 2, 1, 0),
             MotionRoutineBuilder.Link(0x03, "tgt0", 9),
@@ -58,12 +58,36 @@ namespace Gordian.Core.Tests.Animation
         [Fact]
         public void Decode_GivesTheCommandsInsideTheBlockItsLength()
         {
-            var main = MotionRoutineDecoder.Decode(Main(), "main")!;
+            var main = MotionRoutineDecoder.Decode(MainPayload(), "main")!;
 
             Assert.Equal(10, Assert.Single(main.Commands, c => c.Reference == "tgt0").TargetStepTicks);
             Assert.Equal(0, Assert.Single(main.Commands, c => c.Reference == "shwh").TargetStepTicks);
             Assert.Equal(10, Assert.Single(main.SoundCommands, c => c.Name == "tgt0").TargetStepTicks);
             Assert.Equal(0, Assert.Single(main.SoundCommands, c => c.Name == "0404").TargetStepTicks);
+        }
+
+        /// <summary>
+        /// The block scanner on unusual routines: an unclosed 0x31 opens nothing, a 0x31 followed by another before its 0x32
+        /// gives way to the second, a block of no length is no block, and two blocks each give their own length.
+        /// </summary>
+        [Fact]
+        public void Decode_HandlesUnclosedRepeatedEmptyAndSeveralBlocks()
+        {
+            static int StepOf(byte[] payload, string link) =>
+                Assert.Single(MotionRoutineDecoder.Decode(payload, "main")!.Commands, c => c.Reference == link).TargetStepTicks;
+            static byte[] Open(int delay) => MotionRoutineBuilder.Command(0x31, 2, delay, 0);
+            static byte[] Close(int delay) => MotionRoutineBuilder.Command(0x32, 2, delay, 0);
+
+            Assert.Equal(0, StepOf(MotionRoutineBuilder.Routine(50, Open(1), MotionRoutineBuilder.Link(0x03, "tgt0", 5)), "tgt0"));
+            var repeated = MotionRoutineBuilder.Routine(50, Open(1), MotionRoutineBuilder.Link(0x03, "tgt0", 2), Open(1),
+                MotionRoutineBuilder.Link(0x03, "tgt1", 6), Close(0));
+            Assert.Equal(0, StepOf(repeated, "tgt0"));
+            Assert.Equal(7, StepOf(repeated, "tgt1"));
+            Assert.Equal(0, StepOf(MotionRoutineBuilder.Routine(50, Open(0), MotionRoutineBuilder.Link(0x03, "tgt0", 0), Close(0)), "tgt0"));
+            var two = MotionRoutineBuilder.Routine(80, Open(1), MotionRoutineBuilder.Link(0x03, "tgt0", 4), Close(10),
+                Open(2), MotionRoutineBuilder.Link(0x03, "tgt1", 20), Close(0));
+            Assert.Equal(5, StepOf(two, "tgt0"));
+            Assert.Equal(22, StepOf(two, "tgt1"));
         }
 
         [Fact]
@@ -97,7 +121,6 @@ namespace Gordian.Core.Tests.Animation
 
             Assert.Equal(new[] { 48, 55, 62 }, TicksOf(three, 3037)); // tgt0's sound command: (61 + 5) x 0.72, a 7-tick step
             Assert.Equal(new[] { 48, 55, 62 }, TicksOf(three, 3032)); // tgt0's audio generator
-            Assert.Equal(new[] { 0, 1, 2 }, three.Where(c => c.Choices.Contains(3037)).Select(c => c.TargetIndex));
             Assert.Equal(new[] { 54 }, TicksOf(three, 3038)); // after the block: its own clock, once
             Assert.Same(three, spell.GetSoundsOnModel(caster, targets: 3));
         }
@@ -111,7 +134,7 @@ namespace Gordian.Core.Tests.Animation
             var one = spell.GetSoundsOnModel(caster);
 
             Assert.Equal(new[] { 66 }, TicksOf(one, 3037)); // after the release's 61-tick wait
-            Assert.All(one, c => Assert.Equal(0, c.TargetIndex));
+            Assert.Equal(new[] { 66 }, TicksOf(one, 3032)); // one pass of the audio generator too
         }
 
         [Fact]

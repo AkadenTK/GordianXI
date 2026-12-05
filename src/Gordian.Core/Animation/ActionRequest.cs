@@ -57,8 +57,9 @@ namespace Gordian.Core.Animation
     /// One motion for an actor, built from an S2C 0x028 action by <c>ActionPlaybackQueue</c> on the network thread and
     /// played by the actor's <see cref="EntityAnimationState"/> on the render thread. The hits are delivered to the targets once,
     /// either when the actor's routine reaches its hit tick or, when the actor is not animated (off screen, no model), by the
-    /// queue's fallback timer: the first target's then, and each further target's <see cref="HitTargetStepTicks"/> after the
-    /// one before when the result comes from the presentation's per-target block (#773, <see cref="DeliverHits(long)"/>).
+    /// queue's fallback timer (every target's at once then, as no motion started). Once the actor has started the motion and
+    /// the result comes from the presentation's per-target block, the first target's shows at the hit and each further
+    /// target's <see cref="HitTargetStepTicks"/> after the one before (#773, <see cref="DeliverHits(long)"/>).
     /// </summary>
     public sealed class ActionRequest
     {

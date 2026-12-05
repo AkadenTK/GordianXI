@@ -112,6 +112,14 @@ namespace Gordian.Engine.Graphics
         /// </summary>
         public Action<SceneCommand, int>? TargetPassDue { get; set; }
 
+        /// <summary>
+        /// Called when a routine not bound to one target kills or stops something outside its per-target block (ops 0x1E,
+        /// 0x3F, 0x2D, 0x5F) while the action has several targets: what the block started on the further targets' players
+        /// goes too, so the owner runs the command on each pass handed over so far (#773). One presentation of 3,507 does
+        /// this (scan of 2026-12-05).
+        /// </summary>
+        public Action<SceneCommand>? PassesCommand { get; set; }
+
         /// <summary>Routines still running (looping ones until they are stopped).</summary>
         public int RunningCount => _running.Count;
 
@@ -307,6 +315,11 @@ namespace Gordian.Engine.Graphics
                 {
                     _passes.Add(new PendingPass { Command = command, Pass = k, Remaining = k * command.TargetStepTicks - late });
                 }
+            }
+            else if (!inBlock && run is { OneTarget: false } && TargetCount > 1 && command.Kind is SceneCommandKind.KillGenerator
+                     or SceneCommandKind.ReplaceGenerator or SceneCommandKind.StopGenerator or SceneCommandKind.StopRoutine)
+            {
+                PassesCommand?.Invoke(command);
             }
             // What a block starts plays for one target; what a one-target routine (or a pass run from outside) starts, too.
             bool oneTarget = inBlock || run == null || run.OneTarget;

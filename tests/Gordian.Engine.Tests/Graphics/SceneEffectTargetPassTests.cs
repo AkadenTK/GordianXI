@@ -78,6 +78,31 @@ namespace Gordian.Engine.Tests.Graphics
             }
         }
 
+        /// <summary>
+        /// A stop after the block (op 0x5F on <c>tgt0</c>) is handed to the further targets' passes too, as what the block
+        /// started runs on their players; a single target, or a stop inside the block, hands over nothing.
+        /// </summary>
+        [Theory]
+        [InlineData(3, 1)]
+        [InlineData(1, 0)]
+        public void StopAfterTheBlock_GoesToTheOtherPasses(int targets, int handed)
+        {
+            var scene = EventSceneResource.Parse(PresentationDatBuilder.Dat(
+                PresentationDatBuilder.Routine("main", 200,
+                    MotionRoutineBuilder.Command(0x31, 2, 2, 0),
+                    MotionRoutineBuilder.Link(0x03, "tgt0", 8),
+                    MotionRoutineBuilder.Command(0x32, 2, 20, 0),
+                    MotionRoutineBuilder.Command(0x5F, 4, 0, 0, "tgt0")),
+                PresentationDatBuilder.Routine("tgt0", 100, MotionRoutineBuilder.Command(0x5F, 4, 0, 0, "none"))));
+            var stops = new List<string>();
+            var player = new SceneEffectPlayer(scene, None()) { TargetCount = targets, PassesCommand = c => stops.Add(c.Reference) };
+            Assert.True(player.Start(0, "main"));
+
+            for (int i = 0; i < 40; i++) player.Advance(1f);
+
+            Assert.Equal(Enumerable.Repeat("tgt0", handed), stops);
+        }
+
         [Fact]
         public void Decode_GivesOnlyTheBlocksCommandsTheStep()
         {

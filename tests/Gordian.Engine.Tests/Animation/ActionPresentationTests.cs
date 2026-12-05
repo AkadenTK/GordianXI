@@ -316,11 +316,7 @@ namespace Gordian.Engine.Tests.Animation
             Assert.Equal(1, landed);
         }
 
-        private static ActionRequest GetOutstanding(ActionPlaybackQueue queue)
-        {
-            var field = typeof(ActionPlaybackQueue).GetField("_outstanding", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
-            return ((List<ActionRequest>)field.GetValue(queue)!)[0];
-        }
+        private static ActionRequest GetOutstanding(ActionPlaybackQueue queue) => queue.Outstanding()[0];
 
         [Fact]
         public void Queue_AttachesThePresentationByCategoryAndRace()
@@ -798,7 +794,7 @@ namespace Gordian.Engine.Tests.Animation
 
         /// <summary>#772: Fire lands at 111 (50 + 61); Curaga III (spell 9) at 79 + 61 + 131 on one target, 195 on several (x 0.72, #773).</summary>
         [Fact]
-        public void Retail_SpellResults_WaitOnTheReleaseForOneTargetOnly()
+        public void Retail_SpellResults_WaitOnTheRelease_FasterForSeveralTargets()
         {
             if (Retail() is not { } rm || HumeMale(rm) is not { } model) return;
             var library = new ActionMotionLibrary(rm.LoadDatBytesByFileId);
@@ -834,7 +830,7 @@ namespace Gordian.Engine.Tests.Animation
         /// on the faster clock (#773), and not when the actor is not found.
         /// </summary>
         [Fact]
-        public void EffectPlayerForAction_WaitsForOneTargetWithTheActorsModel()
+        public void EffectPlayerForAction_WaitsWithTheActorsModel()
         {
             byte[] dat = PresentationDatBuilder.Dat(PresentationDatBuilder.SpellMain());
             var spell = new ActionMotionLibrary(id => id == 2801 ? dat : null).Resolve(ActionCategory.MagicFinish, 1, CharacterRace.Unknown)!;

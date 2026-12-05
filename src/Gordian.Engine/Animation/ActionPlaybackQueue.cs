@@ -68,6 +68,12 @@ namespace Gordian.Engine.Animation
         /// <summary>Where action presentations are read from, or null for the stand-ins.</summary>
         public ActionMotionLibrary? Library { get; }
 
+        /// <summary>The requests whose hits have not all been shown yet, oldest first (a copy).</summary>
+        internal ActionRequest[] Outstanding()
+        {
+            lock (_lock) return _outstanding.ToArray();
+        }
+
         /// <summary>Requests whose hits have not been shown yet.</summary>
         public int OutstandingCount
         {

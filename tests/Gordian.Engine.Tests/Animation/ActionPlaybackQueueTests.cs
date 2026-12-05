@@ -137,8 +137,7 @@ namespace Gordian.Engine.Tests.Animation
             record.Targets.Add(other);
             _world.RemoveEntity(ActorId); // no animation state takes the request: it waits in the queue alone
             _queue.Dispatch(record);
-            var field = typeof(ActionPlaybackQueue).GetField("_outstanding", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
-            var posted = ((List<ActionRequest>)field.GetValue(_queue)!)[0];
+            var posted = Assert.Single(_queue.Outstanding());
 
             long start = Stopwatch.GetTimestamp();
             long tick = Stopwatch.Frequency / 60;

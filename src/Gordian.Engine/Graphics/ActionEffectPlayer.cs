@@ -119,6 +119,10 @@ namespace Gordian.Engine.Graphics
             _followers = new ActionEffectPlayer?[count];
             Player.TargetCount = count;
             Player.TargetPassDue = RunTargetPass;
+            Player.PassesCommand = command =>
+            {
+                foreach (var follower in _followers) follower?.Player.Run(command);
+            };
         }
 
         /// <summary>

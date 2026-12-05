@@ -120,6 +120,29 @@ namespace Gordian.Core.Resources.Models
         public bool HoldsLastClip => Segments.Count > 0 && Segments[^1].Loops == 0;
 
         public override string ToString() => $"MotionRoutine [{Name}] {Segments.Count} clip(s), {TotalTicks} ticks";
+
+        /// <summary>
+        /// A copy whose result ticks (<see cref="HitTicks"/>, <see cref="HitTargetStepTicks"/>) go through
+        /// <paramref name="map"/>, everything else as it is: an action on several targets shows its results on a faster clock
+        /// while its clips keep their ticks (<see cref="TargetPasses.SeveralTargetsTimeScale"/>, #773).
+        /// </summary>
+        public MotionRoutine WithResultTicks(Func<int, int> map)
+        {
+            ArgumentNullException.ThrowIfNull(map);
+            return new MotionRoutine
+            {
+                Name = Name,
+                TotalTicks = TotalTicks,
+                Segments = Segments,
+                HitTicks = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Select(HitTicks, map)),
+                HitTargetStepTicks = map(HitTargetStepTicks),
+                FlinchTicks = FlinchTicks,
+                PoseFlashIndex = PoseFlashIndex,
+                PoseFlashTicks = PoseFlashTicks,
+                WeaponChanges = WeaponChanges,
+                ControlLocks = ControlLocks,
+            };
+        }
     }
 
     /// <summary>
@@ -276,10 +299,10 @@ namespace Gordian.Core.Resources.Models
     /// a generator's sound pointer in the shared <c>ROM/0/0</c> rather than the actor's DAT, resolved when the action plays
     /// (<see cref="Gordian.Core.Resources.Graphics.RoutineSoundCollector.ResolveSharedPointers"/>). <see cref="TargetStepTicks"/>:
     /// for a sound from the routine's per-target block (ops 0x31 / 0x32), the ticks between one target's pass and the next's,
-    /// else 0; <see cref="TargetIndex"/>: the pass it is (<see cref="TargetPasses"/>, #773).
+    /// else 0 (<see cref="TargetPasses"/>, #773). Every pass's sound plays at the actor, as every action sound does.
     /// </summary>
     public sealed record RoutineSoundCue(int Tick, IReadOnlyList<int> Choices, byte Op, string TargetRoutine = "", bool Held = false,
-        string Generator = "", string SharedPointer = "", int TargetStepTicks = 0, int TargetIndex = 0)
+        string Generator = "", string SharedPointer = "", int TargetStepTicks = 0)
     {
         /// <summary>Whether this cue runs a routine on the other actor rather than playing a sound.</summary>
         public bool IsTargetLink => TargetRoutine.Length > 0;

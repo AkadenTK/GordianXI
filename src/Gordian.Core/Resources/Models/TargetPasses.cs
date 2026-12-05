@@ -40,51 +40,44 @@ namespace Gordian.Core.Resources.Models
         /// <paramref name="cues"/> on a several-target presentation's clock: each tick and per-target step scaled
         /// (<see cref="ScaleTicks"/>); the same list when it is empty.
         /// </summary>
-        public static IReadOnlyList<RoutineSoundCue> Scaled(IReadOnlyList<RoutineSoundCue> cues)
-        {
-            ArgumentNullException.ThrowIfNull(cues);
-            return cues.Count == 0 ? cues
-                : cues.Select(c => c with { Tick = ScaleTicks(c.Tick), TargetStepTicks = ScaleTicks(c.TargetStepTicks) }).ToArray();
-        }
+        public static IReadOnlyList<RoutineSoundCue> Scaled(IReadOnlyList<RoutineSoundCue> cues) =>
+            Scale(cues, c => c with { Tick = ScaleTicks(c.Tick), TargetStepTicks = ScaleTicks(c.TargetStepTicks) });
 
         /// <summary>As <see cref="Scaled(IReadOnlyList{RoutineSoundCue})"/>, for the effects a routine starts.</summary>
-        public static IReadOnlyList<RoutineEffectCue> Scaled(IReadOnlyList<RoutineEffectCue> cues)
-        {
-            ArgumentNullException.ThrowIfNull(cues);
-            return cues.Count == 0 ? cues
-                : cues.Select(c => c with { Tick = ScaleTicks(c.Tick), TargetStepTicks = ScaleTicks(c.TargetStepTicks) }).ToArray();
-        }
+        public static IReadOnlyList<RoutineEffectCue> Scaled(IReadOnlyList<RoutineEffectCue> cues) =>
+            Scale(cues, c => c with { Tick = ScaleTicks(c.Tick), TargetStepTicks = ScaleTicks(c.TargetStepTicks) });
 
         /// <summary>
-        /// <paramref name="cues"/> with a copy of each cue that has a per-target step for every further target: pass k
-        /// (<see cref="RoutineSoundCue.TargetIndex"/>) at its tick plus k steps; by tick, stable. <paramref name="cues"/>
-        /// itself for one target or when no cue has a step.
+        /// <paramref name="cues"/> with a copy of each cue that has a per-target step for every further target, pass k at its
+        /// tick plus k steps; by tick, stable. <paramref name="cues"/> itself for one target or when no cue has a step.
         /// </summary>
-        public static IReadOnlyList<RoutineSoundCue> Of(IReadOnlyList<RoutineSoundCue> cues, int targets)
+        public static IReadOnlyList<RoutineSoundCue> Of(IReadOnlyList<RoutineSoundCue> cues, int targets) =>
+            Expand(cues, targets, c => c.TargetStepTicks, c => c.Tick, (c, k) => c with { Tick = c.Tick + k * c.TargetStepTicks });
+
+        /// <summary>
+        /// As <see cref="Of(IReadOnlyList{RoutineSoundCue}, int)"/>, for the effects a routine starts; each copy names its pass
+        /// (<see cref="RoutineEffectCue.TargetIndex"/>), whose target the effect plays toward.
+        /// </summary>
+        public static IReadOnlyList<RoutineEffectCue> Of(IReadOnlyList<RoutineEffectCue> cues, int targets) =>
+            Expand(cues, targets, c => c.TargetStepTicks, c => c.Tick, (c, k) => c with { Tick = c.Tick + k * c.TargetStepTicks, TargetIndex = k });
+
+        private static IReadOnlyList<T> Scale<T>(IReadOnlyList<T> cues, Func<T, T> scale)
         {
             ArgumentNullException.ThrowIfNull(cues);
-            if (targets <= 1 || !cues.Any(c => c.TargetStepTicks > 0)) return cues;
-            var all = new List<RoutineSoundCue>(cues);
-            foreach (var cue in cues)
-            {
-                if (cue.TargetStepTicks <= 0) continue;
-                for (int k = 1; k < targets; k++) all.Add(cue with { Tick = cue.Tick + k * cue.TargetStepTicks, TargetIndex = k });
-            }
-            return all.OrderBy(c => c.Tick).ToArray();
+            return cues.Count == 0 ? cues : cues.Select(scale).ToArray();
         }
 
-        /// <summary>As <see cref="Of(IReadOnlyList{RoutineSoundCue}, int)"/>, for the effects a routine starts.</summary>
-        public static IReadOnlyList<RoutineEffectCue> Of(IReadOnlyList<RoutineEffectCue> cues, int targets)
+        private static IReadOnlyList<T> Expand<T>(IReadOnlyList<T> cues, int targets, Func<T, int> step, Func<T, int> tick, Func<T, int, T> pass)
         {
             ArgumentNullException.ThrowIfNull(cues);
-            if (targets <= 1 || !cues.Any(c => c.TargetStepTicks > 0)) return cues;
-            var all = new List<RoutineEffectCue>(cues);
+            if (targets <= 1 || !cues.Any(c => step(c) > 0)) return cues;
+            var all = new List<T>(cues);
             foreach (var cue in cues)
             {
-                if (cue.TargetStepTicks <= 0) continue;
-                for (int k = 1; k < targets; k++) all.Add(cue with { Tick = cue.Tick + k * cue.TargetStepTicks, TargetIndex = k });
+                if (step(cue) <= 0) continue;
+                for (int k = 1; k < targets; k++) all.Add(pass(cue, k));
             }
-            return all.OrderBy(c => c.Tick).ToArray();
+            return all.OrderBy(tick).ToArray();
         }
     }
 }
