@@ -9,9 +9,10 @@ namespace Gordian.Engine.Graphics
     /// How much a generator that names an actor (<see cref="ParticleGeneratorDefinition.ScaleSizeActor"/>,
     /// <see cref="ParticleGeneratorDefinition.ScalePositionActor"/>) scales its particles' sizes or positions: the actor's
     /// draw scale, grown by how far the first box of its skeleton (<see cref="Skeleton.Boxes"/>) exceeds a 1.7 x 1.9 body,
-    /// at most <see cref="Limit"/>; 1 for a generator that names none. The geomancy models' generators all scale their size
-    /// by the source actor at amount 1 and their position by none, and their skeleton's box is 8 wide, so a luopan drawn at
-    /// 0.75 (LandSandBoat's size class 1) draws its bubble 3 times the DAT size where its own draw scale gave 0.75: retail's
+    /// at most <see cref="Limit"/>; 1 for an axis (position or size) that names none. The geomancy models' generators all
+    /// scale their size by the source actor at amount 1 and their position by none, and their skeleton's box is 8 wide, so a
+    /// luopan drawn at 0.75 (LandSandBoat's size class 1) draws its bubble 3 times the DAT size where its own draw scale gave
+    /// 0.75: retail's
     /// burst swirl and lasting dome (the 1.7-radius <c>sen8</c> caps, about 5 yalms) match it (<c>ffxi rig</c> on local
     /// LandSandBoat, West Sarutabaruta, 2026-12-05, #813). A Hume's box (1.4 x 1.9) leaves its draw scale as it is.
     /// Formula referenced from xim (https://github.com/Heyrio/FFXI-BROWSER-GAME, src/jsMain/kotlin/xim/resource/Particle.kt).
