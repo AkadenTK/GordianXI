@@ -1899,6 +1899,8 @@ namespace Gordian.Engine.Actions
                         return "Usage: /widescan - List monsters and NPCs around you (Rangers and Beastmasters).";
                     case "track" or "untrack":
                         return "Usage: /track [index|name|off] - Track a Wide Scan target (your target without an argument); /untrack stops.";
+                    case "anon":
+                        return "Usage: /anon [on|off] - Hide or show your job and other details in searches (name searches still find you); no option toggles it.";
                     case "mentor":
                         return "Usage: /mentor [on|off] - Turn the mentor icon by your name on or off (registered mentors only); no option toggles it.";
                     case "jobmasterdisp":
@@ -1982,6 +1984,7 @@ namespace Gordian.Engine.Actions
             sb.AppendLine("  /widescan, /track [target|off] - Wide Scan (Ranger, Beastmaster) and tracking");
             sb.AppendLine("  /conquest                 - Conquest points and Imperial Standing (/cq)");
             sb.AppendLine("  /jobmasterdisp on|off     - Show or hide the job mastery mark");
+            sb.AppendLine("  /anon [on|off]            - Hide or show your job and other details in searches");
             sb.AppendLine("  /mentor [on|off]          - Show or hide the mentor icon by your name (registered mentors)");
             sb.AppendLine("  /logout [on|off]          - Log out to the character select screen (30 seconds)");
             sb.AppendLine("  /shutdown [on|off]        - Shut down and close the session (30 seconds)");
@@ -2367,6 +2370,34 @@ namespace Gordian.Engine.Actions
             {
                 GordianLog.Error(LogCategories.Action, $"/mentor failed: {ex.Message}", ex);
                 return PlayerActionResult.Fail($"/mentor failed: {ex.Message}", Kind);
+            }
+        }
+
+        /// <summary>
+        /// <c>/anon [on|off]</c> (#802): sets the anonymity flag with C2S 0x0DC, the same flag as Config > Misc.'s "Character
+        /// Information: Hide". The server prints the result: LandSandBoat answers a change with S2C 0x053 (system messages
+        /// <c>CharacterInfoHidden</c> / <c>CharacterInfoShown</c>) and prints nothing when the flag already has that value.
+        /// </summary>
+        public async Task<PlayerActionResult> AnonymityAsync(RestMode mode)
+        {
+            const ChatCommandResultKind Kind = ChatCommandResultKind.Anonymity;
+            var module = _configModule;
+            if (module == null || !module.State.Received) return PlayerActionResult.Fail("/anon is unavailable: the character configuration has not arrived.", Kind);
+            bool on = mode switch
+            {
+                RestMode.On => true,
+                RestMode.Off => false,
+                _ => !module.State.IsSet(PlayerConfigFlags.Anonymity),
+            };
+            try
+            {
+                await module.SetFlagAsync(PlayerConfigFlags.Anonymity, on).ConfigureAwait(false);
+                return PlayerActionResult.Ok(string.Empty, Kind);
+            }
+            catch (Exception ex)
+            {
+                GordianLog.Error(LogCategories.Action, $"/anon failed: {ex.Message}", ex);
+                return PlayerActionResult.Fail($"/anon failed: {ex.Message}", Kind);
             }
         }
 
@@ -3472,6 +3503,9 @@ namespace Gordian.Engine.Actions
 
                 case ChatCommandResultKind.Mentor:
                     return await MentorAsync(cmd.Rest).ConfigureAwait(false);
+
+                case ChatCommandResultKind.Anonymity:
+                    return await AnonymityAsync(cmd.Rest).ConfigureAwait(false);
 
                 case ChatCommandResultKind.Lockstyle:
                     return await LockstyleAsync(cmd.Message ?? string.Empty).ConfigureAwait(false);
