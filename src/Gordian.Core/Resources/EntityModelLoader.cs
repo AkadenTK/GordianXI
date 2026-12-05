@@ -44,6 +44,7 @@ namespace Gordian.Core.Resources
             var animations = new List<AnimationClip>();
             var routines = new List<RawMotionRoutine>();
             Dictionary<string, int>? soundPointers = null;
+            Dictionary<string, (int Offset, int Size)>? generators = null;
             Skeleton? skeleton = null;
 
             var headers = DatSectionWalker.ReadHeaders(datBytes);
@@ -112,6 +113,15 @@ namespace Gordian.Core.Resources
                             }
                             break;
 
+                        case DatSectionType.ParticleGenerator:
+                            // Kept by name: a routine that spawns one with a sound plays that sound (#805, decoded below).
+                            if (h.DatId.Length > 0)
+                            {
+                                generators ??= new Dictionary<string, (int, int)>(StringComparer.Ordinal);
+                                generators.TryAdd(h.DatId, (h.DataOffset, h.DataSizeBytes));
+                            }
+                            break;
+
                         case DatSectionType.SoundEffectPointer:
                             // The routines' sound commands name these (#41); the first of a name wins.
                             if (Gordian.Core.Resources.Containers.SoundEffectPointer.TryDecode(payload, out int soundId) && h.DatId.Length > 0)
@@ -128,15 +138,51 @@ namespace Gordian.Core.Resources
                 }
             }
 
-            if (soundPointers != null)
+            // Spawns and kills of generators without a sound are dropped here.
+            var audioGenerators = AudioGenerators(datBytes, routines, generators, sourceName);
+            for (int i = 0; i < routines.Count; i++)
             {
-                for (int i = 0; i < routines.Count; i++)
-                {
-                    routines[i] = RoutineSoundCollector.ResolveSoundIds(routines[i], soundPointers);
-                }
+                routines[i] = RoutineSoundCollector.ResolveSoundIds(routines[i], soundPointers ?? EmptyPointers, audioGenerators);
             }
 
             return new RawDatContainer(skeleton, meshes, textures, animations, routines);
+        }
+
+        private static readonly Dictionary<string, int> EmptyPointers = new(StringComparer.Ordinal);
+
+        /// <summary>
+        /// The DAT's sound generators that its routines spawn or kill (op 0x02 / 0x1E), by name, each with the name of the
+        /// sound pointer it links (#805): generators whose setup links audio data (<see cref="ParticleLinkedDataType.Audio"/>).
+        /// The face's <c>vsng</c> links its own pointer (Hume male 21005), the race base's <c>sefl</c> / <c>sehp</c> pointers
+        /// of the shared <c>ROM/0/0</c> (21001 / 21002); read from the retail DATs, 2026-12-04. Only the generators routines
+        /// name are decoded; null when none links audio.
+        /// </summary>
+        private static Dictionary<string, string>? AudioGenerators(ReadOnlySpan<byte> datBytes, List<RawMotionRoutine> routines,
+            Dictionary<string, (int Offset, int Size)>? generators, string sourceName)
+        {
+            if (generators == null) return null;
+            Dictionary<string, string>? audio = null;
+            var read = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var routine in routines)
+            {
+                foreach (var command in routine.SoundCommands)
+                {
+                    // Each generator is decoded (and a malformed one logged) once, whichever routines name it.
+                    if (command.Op is not (0x02 or 0x1E) || !generators.TryGetValue(command.Name, out var section) || !read.Add(command.Name)) continue;
+                    try
+                    {
+                        if (ParticleGeneratorDecoder.SoundPointerOf(ParticleGeneratorDecoder.DecodeGenerator(datBytes.Slice(section.Offset, section.Size), command.Name)) is { } pointer)
+                        {
+                            (audio ??= new Dictionary<string, string>(StringComparer.Ordinal))[command.Name] = pointer;
+                        }
+                    }
+                    catch (Exception ex) when (ex is ArgumentException or IndexOutOfRangeException or InvalidOperationException or OverflowException)
+                    {
+                        GordianLog.Warn(LogCategories.Res, $"{sourceName}: generator '{command.Name}' not read for its sound: {ex.GetType().Name}");
+                    }
+                }
+            }
+            return audio;
         }
 
         /// <summary>

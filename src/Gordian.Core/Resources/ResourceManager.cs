@@ -976,6 +976,26 @@ namespace Gordian.Core.Resources
             }
         }
 
+        private Gordian.Core.Resources.Graphics.SharedRoutineSounds? _sharedRoutineSounds;
+
+        /// <summary>
+        /// The sounds of the shared effects DAT <c>ROM/0/0</c>'s routines (#804: the chant circles' and release flashes'),
+        /// or null when it cannot be read. Built on first use from <see cref="GetSharedRoutineEffects"/>'s routines.
+        /// </summary>
+        public Gordian.Core.Resources.Graphics.SharedRoutineSounds? GetSharedRoutineSounds()
+        {
+            if (Volatile.Read(ref _sharedRoutineSounds) is { } sounds) return sounds;
+            lock (_lock)
+            {
+                // Under the lock a reload takes to clear it, so it is never built from the previous install's routines.
+                if (_sharedRoutineSounds == null && GetSharedRoutineEffects() is { } shared)
+                {
+                    _sharedRoutineSounds = new Gordian.Core.Resources.Graphics.SharedRoutineSounds(shared.Routines);
+                }
+                return _sharedRoutineSounds;
+            }
+        }
+
         // Generations are drawn from one counter for the whole process, so no two resource managers (or two states of one)
         // ever share a number: a holder keyed by the generation alone (GPU model keys, the stock UI library, item icons,
         // footwear) rebuilds when the app switches installs (#665) just as it does after a VFS reload.
@@ -1038,6 +1058,7 @@ namespace Gordian.Core.Resources
             {
                 _sharedRoutineEffects = null;
                 _sharedRoutineEffectsLoaded = false;
+                _sharedRoutineSounds = null;
             }
             _itemCache.Clear();
             _loadedItemTables.Clear();

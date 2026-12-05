@@ -35,12 +35,25 @@ namespace Gordian.Core.Animation
             foreach (var joined in EntityModelLoader.JoinBodyRegionParts(all)) _clips[joined.Name] = joined;
             foreach (var routine in routines)
             {
-                if (routine.Name.Length > 0) _raw[routine.Name] = routine;
+                if (routine.Name.Length > 0) _raw[routine.Name] = WithoutOwnGeneratorSounds(routine);
             }
             Routines = MotionRoutineDecoder.BuildAll(_raw, _clips.ContainsKey);
         }
 
         public int FileId { get; }
+
+        /// <summary>
+        /// <paramref name="routine"/> without the spawns (op 0x02) of its file's sound generators: an action presentation's
+        /// are played from its effect routines (<see cref="ActionAsset.GeneratorSounds"/>), and counted again here they played
+        /// twice (#805). Its kills (0x1E) stay, and the actor's own generators its links reach (a release's <c>ksng</c>) are
+        /// the actor's routines, untouched.
+        /// </summary>
+        private static RawMotionRoutine WithoutOwnGeneratorSounds(RawMotionRoutine routine)
+        {
+            bool spawns = false;
+            foreach (var command in routine.SoundCommands) spawns |= command.Op == 0x02;
+            return !spawns ? routine : routine with { SoundCommands = routine.SoundCommands.Where(c => c.Op != 0x02).ToArray() };
+        }
 
         /// <summary>The bank's routines, flattened against its own clips.</summary>
         public IReadOnlyDictionary<string, MotionRoutine> Routines { get; }
@@ -196,7 +209,8 @@ namespace Gordian.Core.Animation
         {
             ArgumentNullException.ThrowIfNull(model);
             var view = ViewFor(severalTargets);
-            IReadOnlyList<RoutineSoundCue> Collect(EntityModel m) => RoutineSoundCollector.Collect(new LayeredRoutines(view.Raw, m.RawMotionRoutines), name);
+            IReadOnlyList<RoutineSoundCue> Collect(EntityModel m) =>
+                RoutineSoundCollector.Collect(new LayeredRoutines(view.Raw, m.RawMotionRoutines), name, rangeType: m.RangedType);
             return name == ActionAsset.MainRoutine ? view.Sounds.GetValue(model, Collect) : Collect(model);
         }
 
@@ -211,7 +225,7 @@ namespace Gordian.Core.Animation
         {
             ArgumentNullException.ThrowIfNull(model);
             var view = ViewFor(severalTargets);
-            IReadOnlyList<RoutineEffectCue> Collect(EntityModel m) => RoutineEffectCollector.Collect(new LayeredRoutines(view.Raw, m.RawMotionRoutines), name)
+            IReadOnlyList<RoutineEffectCue> Collect(EntityModel m) => RoutineEffectCollector.Collect(new LayeredRoutines(view.Raw, m.RawMotionRoutines), name, rangeType: m.RangedType)
                 .Where(cue => !(cue.IsModelRoutine && _raw.ContainsKey(cue.Routine))).ToArray();
             return name == ActionAsset.MainRoutine ? view.Effects.GetValue(model, Collect) : Collect(model);
         }

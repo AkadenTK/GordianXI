@@ -78,12 +78,6 @@ namespace Gordian.Engine.Graphics
         /// <summary>The routines the player runs.</summary>
         public EventSceneResource Routines { get; }
 
-        /// <summary>
-        /// Routines at least this long (60 Hz frames) run until something stops them: the chant circles (1800). They are
-        /// stopped when the action that started them ends (<see cref="ActionEffectEventKind.ActionEnded"/>).
-        /// </summary>
-        public const int SustainedRoutineFrames = 600;
-
         /// <summary>Starts routine <paramref name="routine"/> of the file (again, if it runs); false when the file has none.</summary>
         public bool Start(string routine)
         {
@@ -92,12 +86,13 @@ namespace Gordian.Engine.Graphics
         }
 
         /// <summary>
-        /// Stops routine <paramref name="routine"/> if it runs on until stopped (<see cref="SustainedRoutineFrames"/>); its
+        /// Stops routine <paramref name="routine"/> if it runs on until stopped (<see cref="SceneRoutine.IsSustained"/>: the
+        /// chant circles, stopped when the action that started them ends, <see cref="ActionEffectEventKind.ActionEnded"/>); its
         /// particles live out their life. Returns whether it was one.
         /// </summary>
         public bool StopIfSustained(string routine)
         {
-            if (!Routines.TryGetRoutine(routine, out var found) || found.TotalFrames < SustainedRoutineFrames) return false;
+            if (!Routines.TryGetRoutine(routine, out var found) || !found.IsSustained) return false;
             Player.StopRoutineAndGenerators(routine);
             return true;
         }
@@ -323,6 +318,14 @@ namespace Gordian.Engine.Graphics
         public const string SummonedRoutine = "spop";
 
         /// <summary>
+        /// The routine a Trust runs as it leaves (Trust model 3000: op 0x19, spell animation 922, whose file 3722 plays sound
+        /// 16163; #793), started by the server's S2C 0x038 <c>kesu</c> on it
+        /// (<see cref="Animation.SchedulerPlayback.TrustDepartureStarted"/>). Only its sounds play so far (<c>GameAudioService</c>);
+        /// its effects are not drawn.
+        /// </summary>
+        public const string DepartedRoutine = "sdep";
+
+        /// <summary>
         /// A pet or Trust first drawn more than this long after its spawn flag arrived (#377: the viewport switched to a
         /// character who saw it appear while not on screen, or it came into view later) shows no appearance effect. Covers
         /// its model's first load. GordianXI's limit (provisional).
@@ -368,6 +371,9 @@ namespace Gordian.Engine.Graphics
             var animation = entity.Animation;
             var model = animation.Model;
             bool known = _entities.TryGetValue(id, out var found);
+            // An entity is first seen once its model is there: a Trust's model loads a few frames after its spawn, and seen
+            // before, it never played its appearance (#793).
+            if (!known && model == null) return;
             var tracked = found ?? new Tracked { Serial = animation.ActionSerial, ReactionSerial = animation.ReactionSerial };
             if (known && animation.ReactionSerial != tracked.ReactionSerial) StepReaction(entity, lookup, hits, into);
             tracked.ReactionSerial = animation.ReactionSerial;
@@ -477,7 +483,7 @@ namespace Gordian.Engine.Graphics
         /// (<see cref="EventMotionBank.GetEffectsOnModel"/>), else the model's own routine of that name; none for an event
         /// gesture from a motion bank.
         /// </summary>
-        internal static IReadOnlyList<RoutineEffectCue> CuesOf(EntityModel model, MotionRoutine routine, ActionRequest? request)
+        public static IReadOnlyList<RoutineEffectCue> CuesOf(EntityModel model, MotionRoutine routine, ActionRequest? request)
         {
             if (request?.Asset?.Motion is { } bank && ReferenceEquals(bank.BuildOnModel(model, ActionAsset.MainRoutine, request.HasSeveralTargets), routine))
             {

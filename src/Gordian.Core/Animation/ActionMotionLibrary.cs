@@ -81,9 +81,11 @@ namespace Gordian.Core.Animation
         /// The sounds of the presentation's audio generators (#328): the generators <see cref="MainRoutine"/> and the
         /// routines it starts (0x03, one pass of 0x73, four deep) spawn or swap in whose linked data is a sound pointer, each
         /// at its start on the routine clock (60 Hz). Most spells and job abilities carry their sound this way rather than as
-        /// a sound command; the walk and the generator-to-sound reading are the cutscene scene files' (EventPresentation).
+        /// a sound command (<see cref="Resources.Graphics.RoutineSoundCollector.CollectScene"/>).
         /// </summary>
-        public IReadOnlyList<RoutineSoundCue> GeneratorSounds => _generatorSounds ??= CollectGeneratorSounds(Effects);
+        public IReadOnlyList<RoutineSoundCue> GeneratorSounds => _generatorSounds ??= Effects is { } effects
+            ? Resources.Graphics.RoutineSoundCollector.CollectScene(effects, MainRoutine, commands: false)
+            : Array.Empty<RoutineSoundCue>();
 
         /// <summary>
         /// Everything the presentation plays on an actor: the sound commands of <see cref="MainRoutine"/> through the DAT's
@@ -100,54 +102,11 @@ namespace Gordian.Core.Animation
             {
                 var commands = Motion?.GetSoundsOnModel(m, MainRoutine, severalTargets) ?? Array.Empty<RoutineSoundCue>();
                 var wait = Motion?.ActorWaitOnModel(m, severalTargets);
-                var generators = wait == null ? GeneratorSounds : CollectGeneratorSounds(Effects, wait);
+                var generators = wait == null || Effects == null ? GeneratorSounds
+                    : Resources.Graphics.RoutineSoundCollector.CollectScene(Effects, MainRoutine, commands: false, actorWait: wait);
                 return generators.Count == 0 ? commands
                     : [.. System.Linq.Enumerable.OrderBy(System.Linq.Enumerable.Concat(commands, generators), c => c.Tick)];
             });
-        }
-
-        /// <summary>
-        /// The audio generators <see cref="MainRoutine"/> and the routines it starts spawn or swap in, each at its start tick
-        /// (<see cref="GeneratorSounds"/>), held back by the waiting links to the actor's routines when <paramref name="actorWait"/>
-        /// is given.
-        /// </summary>
-        /// <param name="resource">The presentation's effect routines.</param>
-        /// <param name="actorWait">
-        /// How long a blocking link (0x3C) to the actor's routine of that name waits, which holds the rest of its routine back
-        /// (<c>SceneEffectPlayer</c> does the same); null for none.
-        /// </param>
-        internal static IReadOnlyList<RoutineSoundCue> CollectGeneratorSounds(EventSceneResource? resource, Func<string, int>? actorWait = null)
-        {
-            if (resource == null || !resource.TryGetRoutine(MainRoutine, out var main)) return Array.Empty<RoutineSoundCue>();
-            var cues = new List<RoutineSoundCue>();
-            void Walk(SceneRoutine routine, int start, int depth)
-            {
-                int shift = 0;
-                foreach (var command in routine.Commands)
-                {
-                    int at = start + command.StartFrame + shift;
-                    switch (command.Kind)
-                    {
-                        case SceneCommandKind.LinkActorRoutine when command.Waits && actorWait != null:
-                            shift += Math.Max(0, actorWait(command.Reference));
-                            break;
-                        case SceneCommandKind.SpawnGenerator when resource.TryGetGeneratorSound(command.Reference, out var spawned):
-                            cues.Add(new RoutineSoundCue(at, [spawned.SoundId], 0x02));
-                            break;
-                        case SceneCommandKind.ReplaceGenerator when resource.TryGetGeneratorSound(command.Reference2, out var replacement):
-                            cues.Add(new RoutineSoundCue(at, [replacement.SoundId], 0x02));
-                            break;
-                        case SceneCommandKind.StartRoutine or SceneCommandKind.LoopRoutine when depth < 4
-                            && command.Reference != routine.Name && resource.TryGetRoutine(command.Reference, out var child):
-                            Walk(child, at, depth + 1);
-                            break;
-                    }
-                }
-            }
-            Walk(main, 0, 0);
-            if (cues.Count == 0) return Array.Empty<RoutineSoundCue>();
-            cues.Sort((a, b) => a.Tick.CompareTo(b.Tick));
-            return cues;
         }
     }
 
@@ -461,6 +420,19 @@ namespace Gordian.Core.Animation
         /// Spell presentations do not depend on the race.
         /// </summary>
         public ActionAsset? ResolveSpellEffect(int animation) => Resolve(ActionCategory.MagicFinish, animation, CharacterRace.Unknown);
+
+        /// <summary>
+        /// The sounds of <paramref name="model"/>'s effect routine <paramref name="routine"/> with those of the spell effects it
+        /// plays (op 0x19), by tick (#793): a Trust's appearance <c>spop</c> plays spell animation 921, whose file 3721 sounds
+        /// 16164, and its departure <c>sdep</c> 922 (file 3722, 16163); read from Trust model 3000 (<c>ROM/309/20</c>) and those
+        /// files, 2026-12-04. Empty when it has none.
+        /// </summary>
+        public IReadOnlyList<RoutineSoundCue> GetEffectRoutineSounds(EntityModel model, string routine)
+        {
+            ArgumentNullException.ThrowIfNull(model);
+            return Resources.Graphics.RoutineSoundCollector.AddEffectSounds(model.GetRoutineSounds(routine), model.GetRoutineEffects(routine), effect =>
+                effect.IsSpellEffect && ResolveSpellEffect(effect.SpellAnimation) is { } spell ? spell.GetSoundsOnModel(model) : Array.Empty<RoutineSoundCue>());
+        }
 
         private static ActionAsset? Load(ActionAssetKind kind, int animation, CharacterRace race, Func<int, byte[]?> loader)
         {

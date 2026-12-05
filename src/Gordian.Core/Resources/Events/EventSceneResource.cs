@@ -363,6 +363,15 @@ namespace Gordian.Core.Resources.Events
         /// <summary>The routine's length in 60 Hz frames (header +0x1C, else the sum of its delays).</summary>
         public int TotalFrames { get; init; }
 
+        /// <summary>
+        /// Routines at least this long (60 Hz frames) run until something stops them: the chant circles of <c>ROM/0/0</c>
+        /// (<c>ner2</c>, <c>ner1</c>... 1800 frames), which the release's stop routine (<c>stwh</c>...) ends.
+        /// </summary>
+        public const int SustainedFrames = 600;
+
+        /// <summary>Whether the routine runs until something stops it (<see cref="SustainedFrames"/>).</summary>
+        public bool IsSustained => TotalFrames >= SustainedFrames;
+
         public IReadOnlyList<SceneCommand> Commands { get; init; } = Array.Empty<SceneCommand>();
 
         public static SceneRoutine? Decode(ReadOnlySpan<byte> payload, string name)
@@ -621,7 +630,8 @@ namespace Gordian.Core.Resources.Events
                 {
                     try
                     {
-                        if (Graphics.ParticleGeneratorDecoder.DecodeGenerator(payload, header.DatId) is { Setup: { LinkedDataType: Graphics.ParticleLinkedDataType.Audio } setup } def)
+                        var def = Graphics.ParticleGeneratorDecoder.DecodeGenerator(payload, header.DatId);
+                        if (Graphics.ParticleGeneratorDecoder.SoundPointerOf(def) is { } pointer)
                         {
                             float far = 0f, near = 0f;
                             foreach (var op in def.Initializers)
@@ -633,7 +643,7 @@ namespace Gordian.Core.Resources.Events
                                 }
                             }
 
-                            soundGenerators.TryAdd(header.DatId, (setup.LinkedDataId, float.IsFinite(far) ? far : 0f, float.IsFinite(near) ? near : 0f));
+                            soundGenerators.TryAdd(header.DatId, (pointer, float.IsFinite(far) ? far : 0f, float.IsFinite(near) ? near : 0f));
                         }
                     }
                     catch (Exception)

@@ -226,7 +226,7 @@ namespace Gordian.Engine.Tests.Animation
         }
 
         /// <summary>
-        /// A presentation whose result shows after its last clip (Cure: the release ends near tick 121, <c>mdam</c> at 205)
+        /// A presentation whose result shows after its last clip (Cure: the release ends near tick 121, <c>mdam</c> at 265)
         /// gives the body back at the clip's end; the hit stays with the queue's timer instead of landing early.
         /// </summary>
         [Fact]
@@ -595,8 +595,10 @@ namespace Gordian.Engine.Tests.Animation
         {
             var model = Caster();
             var trust = new WorldEntity(9, 9, EntityType.Trust) { IsPetSpawning = true };
-            trust.Animation.Advance(0f, AnimationCategory.Idle, 0, model);
             var tracker = new ActionEffectTracker();
+            // Its model loads a few frames after the spawn (#793): not seen until then, so its appearance still plays.
+            Assert.Empty(Step(tracker, trust));
+            trust.Animation.Advance(0f, AnimationCategory.Idle, 0, model);
             var appear = Assert.Single(Step(tracker, trust));
             Assert.Equal((ActionEffectEventKind.SpellEffect, 921, 9u), (appear.Kind, appear.SpellAnimation, appear.ActorId));
             Assert.Empty(Step(tracker, trust)); // once, when first seen
@@ -863,6 +865,57 @@ namespace Gordian.Engine.Tests.Animation
             Assert.Contains(new RoutineEffectCue(65, "eis9"), oneCues);
             Assert.Contains(new RoutineEffectCue(0, "stwh"), severalCues);
             Assert.Empty(ActionEffectTracker.CuesOf(caster, spell.Motion!.BuildOnModel(caster, ActionAsset.MainRoutine)!, several));
+        }
+
+        /// <summary>
+        /// #804: a song's release (Valor Minuet, spell animation 393) links the caster's <c>shso</c>, whose 0x77 kind 1 plays
+        /// the singing <c>ls00</c> (<c>sk2?</c>) and whose flash is <c>eis6</c>.
+        /// </summary>
+        [Fact]
+        public void Retail_SongRelease_PlaysTheSingingReleaseAndItsFlash()
+        {
+            if (Retail() is not { } rm || HumeMale(rm) is not { } model) return;
+            var library = new ActionMotionLibrary(rm.LoadDatBytesByFileId);
+
+            var song = library.Resolve(ActionCategory.MagicFinish, 393, CharacterRace.HumeMale)!;
+            var release = song.Motion!.BuildOnModel(model, ActionAsset.MainRoutine)!;
+            Assert.Equal(new[] { "sk2" }, release.Segments.Select(s => s.ClipName).ToArray());
+            Assert.Contains(song.Motion.GetEffectsOnModel(model, ActionAsset.MainRoutine), c => c.Routine == "eis6");
+        }
+
+        /// <summary>
+        /// #793: a model routine's sounds include those of the spell effects it plays (op 0x19): a Trust's departure
+        /// <c>sdep</c> plays spell effect 922, whose file's <c>main</c> sounds its jingle.
+        /// </summary>
+        [Fact]
+        public void EffectRoutineSounds_IncludeTheSpellEffectsSounds()
+        {
+            byte[] jingle = PresentationDatBuilder.Dat(
+                PresentationDatBuilder.Routine("main", 80, MotionRoutineBuilder.Command(0x0A, 8, 0, 0, "jngl")),
+                PresentationDatBuilder.SoundPointer("jngl", 16163));
+            var library = new ActionMotionLibrary(id => id == 2800 + 922 ? jingle : null);
+            var trust = Caster();
+            trust.RawMotionRoutines["sdep"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(0, SpellEffectCommand(922)), "sdep")!;
+            trust.RebuildMotionRoutines();
+
+            var cue = Assert.Single(library.GetEffectRoutineSounds(trust, ActionEffectTracker.DepartedRoutine));
+
+            Assert.Equal((0, 16163), (cue.Tick, cue.Choices[0]));
+            Assert.Empty(library.GetEffectRoutineSounds(trust, ActionEffectTracker.SummonedRoutine)); // 921 has no file here
+        }
+
+        /// <summary>
+        /// #793: a Trust's appearance <c>spop</c> plays spell effect 921, whose file sounds 16164, and its departure <c>sdep</c>
+        /// spell effect 922, 16163 (Trust model 3000).
+        /// </summary>
+        [Fact]
+        public void Retail_TrustAppearanceAndDeparture_PlayTheirSpellEffectsSounds()
+        {
+            if (Retail() is not { } rm) return;
+            var library = new ActionMotionLibrary(rm.LoadDatBytesByFileId);
+            var trust = EntityModelLoader.LoadMonsterModel(3000, rm.LoadDatBytesByFileId)!;
+            Assert.Contains(library.GetEffectRoutineSounds(trust, ActionEffectTracker.SummonedRoutine), c => c.Choices.Contains(16164));
+            Assert.Contains(library.GetEffectRoutineSounds(trust, ActionEffectTracker.DepartedRoutine), c => c.Choices.Contains(16163));
         }
 
         /// <summary>

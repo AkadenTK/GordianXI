@@ -257,6 +257,7 @@ namespace Gordian.App.Audio
                 _doorStatuses.Clear();
                 // A new zone is a new set of actors (#579), as a session switch is (#377): nothing carries over from the last one.
                 _actionSounds.Clear();
+                StopAllHeldSounds();
                 _footsteps.Clear();
             }
 
@@ -342,6 +343,7 @@ namespace Gordian.App.Audio
             StopSceneLoops(1f);
             _engine.Mixer.StopCategory(AudioCategory.Effects, 0.5f);
             _actionSounds.Clear();
+            StopAllHeldSounds();
             _footsteps.Clear();
             _zoneId = 0;
             if (session is not null)
@@ -454,7 +456,7 @@ namespace Gordian.App.Audio
         public static readonly (float Near, float Far) SceneSoundRange = (15f, 60f);
 
         private readonly List<Gordian.Engine.Events.EventPresentation.SceneSound> _sceneSounds = new();
-        private readonly Dictionary<(int FileId, string Generator), int> _sceneLoops = new();
+        private readonly SoundHandles<(int FileId, string Generator)> _sceneLoops = new();
         private int _sceneSoundResets;
 
         /// <summary>
@@ -540,14 +542,7 @@ namespace Gordian.App.Audio
                 var key = (sound.FileId, sound.Generator);
                 if (sound.Opcode == 0x1E)
                 {
-                    lock (_sceneLoops)
-                    {
-                        if (_sceneLoops.Remove(key, out int killed))
-                        {
-                            _engine.Mixer.Stop(killed, 0.3f);
-                        }
-                    }
-
+                    StopHandles(_sceneLoops.Stop(key), 0.3f);
                     continue;
                 }
 
@@ -577,6 +572,7 @@ namespace Gordian.App.Audio
 
         private async Task PlaySceneGenerator((int FileId, string Generator) key, int soundId, AudioEmitter? emitter, double seconds)
         {
+            var ticket = _sceneLoops.Begin(key);
             // loop: null keeps the file's own looping: a looped file loops, a one-shot plays once.
             int handle = await PlayEffectAsync(soundId, AudioCategory.Effects, 1f, emitter, loop: null).ConfigureAwait(false);
             if (handle == 0)
@@ -584,41 +580,23 @@ namespace Gordian.App.Audio
                 return;
             }
 
-            lock (_sceneLoops)
-            {
-                if (_sceneLoops.Remove(key, out int previous))
-                {
-                    _engine.Mixer.Stop(previous, 0.3f);
-                }
-
-                _sceneLoops[key] = handle;
-            }
-
+            // The generator started again replaces its last sound; one killed while this decoded stops it.
+            StopHandles(_sceneLoops.Add(ticket, handle, replace: true), 0.3f);
             if (seconds > 0)
             {
                 await Task.Delay(TimeSpan.FromSeconds(seconds)).ConfigureAwait(false);
-                lock (_sceneLoops)
-                {
-                    if (_sceneLoops.TryGetValue(key, out int current) && current == handle)
-                    {
-                        _sceneLoops.Remove(key);
-                    }
-                }
-
+                _sceneLoops.Forget(key, handle);
                 _engine.Mixer.Stop(handle, 0.3f);
             }
         }
 
-        private void StopSceneLoops(float fadeSeconds)
-        {
-            lock (_sceneLoops)
-            {
-                foreach (int handle in _sceneLoops.Values)
-                {
-                    _engine.Mixer.Stop(handle, fadeSeconds);
-                }
+        private void StopSceneLoops(float fadeSeconds) => StopHandles(_sceneLoops.StopAll(), fadeSeconds);
 
-                _sceneLoops.Clear();
+        private void StopHandles(IReadOnlyList<int> handles, float fadeSeconds)
+        {
+            foreach (int handle in handles)
+            {
+                _engine.Mixer.Stop(handle, fadeSeconds);
             }
         }
         /// <summary>
@@ -630,9 +608,59 @@ namespace Gordian.App.Audio
 
         private ActionSoundTracker? _actionSoundTracker;
 
-        /// <summary>The combat sound tracker, with the shared hit routines read from the game's <c>ROM/0/0</c> (#328).</summary>
-        private ActionSoundTracker _actionSounds => _actionSoundTracker ??= new ActionSoundTracker(sharedHitSounds: reaction =>
-            _resources?.GetSharedHitRoutines()?.HitSounds(reaction.Category, reaction.Result, reaction.AttackerId) ?? Array.Empty<int>());
+        /// <summary>
+        /// The combat sound tracker, with the shared hit routines (#328) and the shared routines' sounds (#804: chants and
+        /// releases) read from the game's <c>ROM/0/0</c>.
+        /// </summary>
+        private ActionSoundTracker _actionSounds => _actionSoundTracker ??= new ActionSoundTracker(
+            sharedHitSounds: reaction =>
+                _resources?.GetSharedHitRoutines()?.HitSounds(reaction.Category, reaction.Result, reaction.AttackerId) ?? Array.Empty<int>(),
+            sharedSounds: routine => _resources?.GetSharedRoutineSounds()?.Of(routine) ?? Array.Empty<RoutineSoundCue>(),
+            sharedPointer: name => _resources?.GetSharedRoutineSounds()?.Pointer(name) ?? 0,
+            effectRoutineSounds: ActionMotionLibrary.Shared.GetEffectRoutineSounds);
+
+        private readonly System.Collections.Concurrent.ConcurrentQueue<(Vector3 Position, IReadOnlyList<RoutineSoundCue> Cues, double Start)> _departed = new();
+
+        /// <summary>
+        /// A Trust is leaving (network thread, <see cref="Gordian.Engine.Animation.SchedulerPlayback.TrustDepartureStarted"/>): its
+        /// departure sounds play from now where it stands, from the next audio update. They are read here, off the render
+        /// thread: the first departure loads its spell effect file (922).
+        /// </summary>
+        private void OnTrustDepartureStarted(WorldEntity trust, EntityModel model)
+        {
+            var cues = ActionMotionLibrary.Shared.GetEffectRoutineSounds(model, ActionEffectTracker.DepartedRoutine);
+            if (cues.Count > 0) _departed.Enqueue((trust.Position, cues, ActorColorTrack.Now));
+        }
+
+        /// <summary>
+        /// How long a held sound fades out when the action holding it ends (#804: a chant's, as the release starts).
+        /// Estimated from the rig (LSB, West Sarutabaruta, 2026-12-04, Carbuncle and Utsusemi casts): retail's chant sound is
+        /// gone within about 0.1 s of the release flash's onset (0.1 s chunks matched against the chant file).
+        /// </summary>
+        public const float HeldSoundFadeSeconds = 0.1f;
+
+        private readonly SoundHandles<(uint Actor, string Generator)> _heldSounds = new();
+
+        /// <summary>
+        /// Plays a sound an actor's action holds (#804: a chant's 25-second sound) and keeps its handle, so the end of the
+        /// action stops it (<see cref="StopHeldSounds"/>). One whose action ended while it was being decoded stops at once.
+        /// </summary>
+        private async Task PlayHeldAsync((uint Actor, string Generator) key, int soundId, AudioEmitter emitter)
+        {
+            var ticket = _heldSounds.Begin(key);
+            int handle = await PlayEffectAsync(soundId, AudioCategory.Effects, 1f, emitter, loop: false).ConfigureAwait(false);
+            if (handle != 0)
+            {
+                StopHandles(_heldSounds.Add(ticket, handle, replace: false), HeldSoundFadeSeconds);
+            }
+        }
+
+        /// <summary>Stops a held sound: its generator was killed, or the action holding it is over.</summary>
+        private void StopHeldSounds((uint Actor, string Generator) key) => StopHandles(_heldSounds.Stop(key), HeldSoundFadeSeconds);
+
+        /// <summary>Stops every held sound (a zone change or session switch: a new set of actors).</summary>
+        private void StopAllHeldSounds() => StopHandles(_heldSounds.StopAll(), HeldSoundFadeSeconds);
+
         private readonly List<ActionSoundEvent> _actionEvents = new();
 
         private readonly System.Collections.Concurrent.ConcurrentQueue<(uint Actor, IReadOnlyList<RoutineSoundCue> Cues, double Start)> _startedEffects = new();
@@ -656,11 +684,28 @@ namespace Gordian.App.Audio
                 _actionSounds.StartDetached(started.Actor, started.Cues, started.Start);
             }
 
+            while (_departed.TryDequeue(out var departed))
+            {
+                _actionSounds.StartDetachedAt(departed.Position, departed.Cues, departed.Start, _listenerPosition);
+            }
+
             _actionSounds.Update(world.Entities, _listenerPosition,
                 id => world.TryGetByServerId(id, out WorldEntity? e) ? ActionSoundTracker.Snapshot(e) : null, _actionEvents);
             foreach (ActionSoundEvent sound in _actionEvents)
             {
-                PlayEffect(sound.SoundId, AudioCategory.Effects, 1f, new AudioEmitter(sound.Position, ActionSoundRange.Near, ActionSoundRange.Far));
+                var emitter = new AudioEmitter(sound.Position, ActionSoundRange.Near, ActionSoundRange.Far);
+                if (sound.Stop)
+                {
+                    StopHeldSounds((sound.HeldBy, sound.Generator));
+                }
+                else if (sound.HeldBy != 0)
+                {
+                    _ = PlayHeldAsync((sound.HeldBy, sound.Generator), sound.SoundId, emitter);
+                }
+                else
+                {
+                    PlayEffect(sound.SoundId, AudioCategory.Effects, 1f, emitter);
+                }
             }
         }
 
@@ -737,6 +782,7 @@ namespace Gordian.App.Audio
             session.ActionService.DebugAudioCommand = HandleDebugCommand;
             session.ActionService.TargetChanged += OnTargetChanged;
             session.LevelChangeEffects.EffectStarted += OnEffectStarted;
+            session.SchedulerPlayback.TrustDepartureStarted += OnTrustDepartureStarted;
         }
 
         private void DetachSession(CharacterSession? session)
@@ -750,6 +796,8 @@ namespace Gordian.App.Audio
             session.ActionService.DebugAudioCommand = null;
             session.ActionService.TargetChanged -= OnTargetChanged;
             session.LevelChangeEffects.EffectStarted -= OnEffectStarted;
+            session.SchedulerPlayback.TrustDepartureStarted -= OnTrustDepartureStarted;
+            _departed.Clear();
             _startedEffects.Clear();
         }
 

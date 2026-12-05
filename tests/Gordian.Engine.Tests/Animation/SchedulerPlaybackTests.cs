@@ -181,6 +181,35 @@ namespace Gordian.Engine.Tests.Animation
             Assert.Equal(1, actor.Animation.IncomingActionCount);
         }
 
+        /// <summary>
+        /// #793: the server's <c>kesu</c> on a Trust starts its departure (with its model, for the sounds); a monster's
+        /// <c>kesu</c>, a Trust's other routines and a Trust whose model has not loaded start none.
+        /// </summary>
+        [Theory]
+        [InlineData(EntityType.Trust, "kesu", true, true)]
+        [InlineData(EntityType.Monster, "kesu", true, false)]
+        [InlineData(EntityType.Trust, "hitl", true, false)]
+        [InlineData(EntityType.Trust, "kesu", false, false)]
+        public void ActorScheduler_KesuOnATrust_StartsItsDeparture(EntityType type, string routine, bool loaded, bool departs)
+        {
+            var world = new WorldState { CurrentZoneId = 100 };
+            var actor = new WorldEntity(Caster, 1, type);
+            var model = new EntityModel { Name = "Trust" };
+            model.Animations["idl"] = new AnimationClip { Name = "idl", KeyFrameDuration = 1f, NumFrames = 31 };
+            model.RebuildMotionRoutines();
+            if (loaded) actor.Animation.Advance(0f, AnimationCategory.Idle, 0, model);
+            world.UpsertEntity(actor);
+            var scheduler = new SchedulerState();
+            var playback = new SchedulerPlayback(scheduler, world, library: null);
+            var departed = new List<(WorldEntity, EntityModel)>();
+            playback.TrustDepartureStarted += (entity, m) => departed.Add((entity, m));
+
+            // Found by its index alone, as when the server id is not sent.
+            scheduler.PostActor(new ActorSchedulerRequest(100, routine, 0, 0, 0, 1, 0));
+
+            Assert.Equal(departs ? new[] { (actor, model) } : Array.Empty<(WorldEntity, EntityModel)>(), departed);
+        }
+
         [Fact]
         public void MagicScheduler_OfAnUnknownType_PlaysNothing()
         {

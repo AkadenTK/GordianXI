@@ -127,7 +127,8 @@ namespace Gordian.Core.Resources.Models
         int PoseIndex,
         int ReactionTicks,
         int WeaponSlot = -1,
-        bool HideWeapon = false);
+        bool HideWeapon = false,
+        int RangedKind = 0);
 
     /// <summary>
     /// The weapon show / hide routines of the shared <c>ROM/0/0.DAT</c> that the actors' own routines link (op 0x03), each a
@@ -237,16 +238,34 @@ namespace Gordian.Core.Resources.Models
     /// <param name="Name">The sound pointer's or linked routine's name (empty for 0x50).</param>
     /// <param name="SoundId">The <c>.spw</c> id the sound pointer resolves to in the routine's DAT, or 0.</param>
     /// <param name="ChoiceGroup">The random choice it belongs to, or -1.</param>
-    public readonly record struct RoutineSoundCommand(byte Op, int StartTick, string Name, int SoundId, int ChoiceGroup);
+    /// <param name="RangedKind">For op 0x76 / 0x77, which routines it runs (<see cref="Gordian.Core.Resources.Graphics.MotionRoutineDecoder.RangedRoutineName"/>).</param>
+    /// <param name="Pointer">
+    /// For op 0x02 (spawn) on a sound generator whose sound pointer is not in its own DAT: that pointer's name, which the
+    /// shared <c>ROM/0/0</c> holds (#805: the race base's flute <c>sefl</c>, 21001).
+    /// </param>
+    public readonly record struct RoutineSoundCommand(byte Op, int StartTick, string Name, int SoundId, int ChoiceGroup, int RangedKind = 0,
+        string Pointer = "");
 
     /// <summary>
     /// A sound a motion routine plays (#41), flattened through the actor's own links: at <see cref="Tick"/>, one of
     /// <see cref="Choices"/> (a 0 choice is silence), or, for <see cref="TargetRoutine"/>, the named routine of the
     /// action's other actor (op 0x09, e.g. <c>damg</c> runs the attacker's <c>chit</c>, its weapon's hit sound).
+    /// <see cref="Held"/>: the sound lasts until the action that started it ends (#804: a chant's 25-second sound, which the
+    /// release's stop routine kills). <see cref="Generator"/>: the sound generator that plays it (op 0x02), or for op 0x1E
+    /// the one it kills (#805: the release's <c>ksng</c> silences the singing voice <c>vsng</c>). <see cref="SharedPointer"/>:
+    /// a generator's sound pointer in the shared <c>ROM/0/0</c> rather than the actor's DAT, resolved when the action plays
+    /// (<see cref="Gordian.Core.Resources.Graphics.RoutineSoundCollector.ResolveSharedPointers"/>).
     /// </summary>
-    public sealed record RoutineSoundCue(int Tick, IReadOnlyList<int> Choices, byte Op, string TargetRoutine = "")
+    public sealed record RoutineSoundCue(int Tick, IReadOnlyList<int> Choices, byte Op, string TargetRoutine = "", bool Held = false,
+        string Generator = "", string SharedPointer = "")
     {
         /// <summary>Whether this cue runs a routine on the other actor rather than playing a sound.</summary>
         public bool IsTargetLink => TargetRoutine.Length > 0;
+
+        /// <summary>Whether this cue kills sound generator <see cref="Generator"/> (op 0x1E) rather than playing a sound.</summary>
+        public bool IsKill => Op == KillGeneratorOp;
+
+        /// <summary>Op 0x1E: kill a sound generator.</summary>
+        public const byte KillGeneratorOp = 0x1E;
     }
 }
