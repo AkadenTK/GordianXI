@@ -411,6 +411,14 @@ namespace Gordian.App.ViewModels
         private KeyboardMode _pendingKeyboardMode;
         private bool _keyboardChangePending;
         public bool KeyboardChangePending { get => _keyboardChangePending; private set => SetProperty(ref _keyboardChangePending, value); }
+        private string _keyboardChangeQuestion = string.Empty;
+
+        /// <summary>
+        /// The restore question shown above Restore and Cancel while <see cref="KeyboardChangePending"/>. Kept apart
+        /// from <see cref="StatusMessage"/> so a later status line (a save, a gamepad reset) never sits above those
+        /// buttons (#677).
+        /// </summary>
+        public string KeyboardChangeQuestion { get => _keyboardChangeQuestion; private set => SetProperty(ref _keyboardChangeQuestion, value); }
         private KeyboardMode SelectedKeyboardMode => _activeProfile.KeyboardLayout?.Mode ?? KeyboardMode.Full;
 
         /// <summary>Whether this build can edit the profile's keyboard layout: a version-1 profile with a catalog revision and mode it knows.</summary>
@@ -446,7 +454,7 @@ namespace Gordian.App.ViewModels
             }
 
             ConfirmKeyboardChangeCommand = new RelayCommand(ConfirmKeyboardChange);
-            CancelKeyboardChangeCommand = new RelayCommand(() => { KeyboardChangePending = false; _pendingKeyboardSnapshot = null; StatusMessage = "Cancelled. Nothing was changed."; });
+            CancelKeyboardChangeCommand = new RelayCommand(() => { ClosePendingKeyboardChange(); StatusMessage = "Cancelled. Nothing was changed."; });
             LoadCompact1PresetCommand = new RelayCommand(() => SelectKeyboardMode(KeyboardMode.Compact1));
             LoadCompactPresetCommand = new RelayCommand(LoadCompactPreset);
             LoadFullNumpadPresetCommand = new RelayCommand(LoadFullNumpadPreset);
@@ -493,6 +501,8 @@ namespace Gordian.App.ViewModels
                 StatusMessage = UnsupportedKeyboardMessage;
                 return;
             }
+            // The open restore question names the old layout; switching ends it (#677).
+            ClosePendingKeyboardChange();
             layout.Mode = mode;
             PopulateBindingsTable();
             Commit();
@@ -522,7 +532,15 @@ namespace Gordian.App.ViewModels
             _pendingKeyboardMode = SelectedKeyboardMode;
             _pendingKeyboardSnapshot = _activeProfile.SaveToJson();
             KeyboardChangePending = true;
-            StatusMessage = $"Restore the default {DisplayName(_pendingKeyboardMode)} keys for every character? Keys you changed will be lost. Controller, mouse and camera settings stay as they are.";
+            KeyboardChangeQuestion = $"Restore the default {DisplayName(_pendingKeyboardMode)} keys for every character? Keys you changed will be lost. Controller, mouse and camera settings stay as they are.";
+            StatusMessage = KeyboardChangeQuestion;
+        }
+
+        /// <summary>Closes the restore question without restoring anything.</summary>
+        private void ClosePendingKeyboardChange()
+        {
+            KeyboardChangePending = false;
+            _pendingKeyboardSnapshot = null;
         }
 
         private void ConfirmKeyboardChange()

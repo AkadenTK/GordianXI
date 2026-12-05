@@ -166,13 +166,36 @@ public class KeyboardPresetUiTests
         {
             var hub = new InputProfileHub();
             var vm = new ControlsInputViewModel(path, hub);
-            hub.Profile.KeyboardLayout!.Overrides["MoveForward"] = new() { "B" };
             vm.ResetDefaultsCommand.Execute(null);
-            vm.LoadCompactPresetCommand.Execute(null);
+            // An edit from elsewhere (the in-game key-assignment list) while the question is open.
+            hub.Edit(p => p.KeyboardLayout!.Overrides["MoveForward"] = new() { "B" });
             vm.ConfirmKeyboardChangeCommand.Execute(null);
             Assert.False(vm.KeyboardChangePending);
             Assert.Equal("Your keyboard settings changed before you confirmed. Choose Restore default keys again.", vm.StatusMessage);
-            Assert.Equal(new[] { "B" }, hub.Profile.KeyboardLayout.Overrides["MoveForward"]);
+            Assert.Equal(new[] { "B" }, hub.Profile.KeyboardLayout!.Overrides["MoveForward"]);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void LayoutCard_RestoreQuestion_KeepsItsTextUnderOtherStatusLines_AndClosesOnALayoutSwitch()
+    {
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+        try
+        {
+            var vm = new ControlsInputViewModel(path, new InputProfileHub());
+            vm.ResetDefaultsCommand.Execute(null);
+            string question = vm.KeyboardChangeQuestion;
+            Assert.StartsWith("Restore the default Full keys for every character?", question);
+
+            vm.SaveProfileCommand.Execute(null);
+            Assert.True(vm.KeyboardChangePending);
+            Assert.StartsWith("Input profile saved to:", vm.StatusMessage);
+            Assert.Equal(question, vm.KeyboardChangeQuestion);
+
+            vm.LoadCompact1PresetCommand.Execute(null);
+            Assert.False(vm.KeyboardChangePending);
+            Assert.Equal("Keyboard layout set to Compact 1. Keys you changed yourself are kept.", vm.StatusMessage);
         }
         finally { File.Delete(path); }
     }

@@ -1919,7 +1919,7 @@
                                 <Border IsVisible="{Binding Controls.KeyboardChangePending}"
                                         Background="#1E1E1E" BorderBrush="#3E3E42" BorderThickness="1" CornerRadius="4" Padding="10,8">
                                     <StackPanel Spacing="8">
-                                        <TextBlock Text="{Binding Controls.StatusMessage}" TextWrapping="Wrap" Foreground="#E0E0E0" FontSize="12"/>
+                                        <TextBlock Text="{Binding Controls.KeyboardChangeQuestion}" TextWrapping="Wrap" Foreground="#E0E0E0" FontSize="12"/>
                                         <Grid ColumnDefinitions="*, *">
                                             <Button Grid.Column="0" Content="Restore"
                                                     Command="{Binding Controls.ConfirmKeyboardChangeCommand}"
