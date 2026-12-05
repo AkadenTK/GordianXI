@@ -50,10 +50,11 @@ namespace Gordian.App.Tests.Graphics
         }
 
         [Fact]
-        public void TheFactoryCreatesVulkanDevices_OnlyInsideWithoutGc()
+        public void TheFactoryCreatesVulkanDevices_OnlyFromALambda()
         {
-            // The scanner names a lambda by its compiler-generated method (<Create>b__...), so a CreateVulkan call made
-            // straight from a factory method, not from the lambda handed to WithoutGc, shows under that method's name.
+            // The scanner names a lambda by its compiler-generated method (<Create>b__...), so this catches a CreateVulkan
+            // call made straight from a factory method (Create skipping WithoutGc). It cannot tell whether the lambda is
+            // the one handed to WithoutGc.
             var callers = typeof(GraphicsDevice)
                 .GetMethods(BindingFlags.Public | BindingFlags.Static)
                 .Where(m => m.Name == nameof(GraphicsDevice.CreateVulkan))
@@ -103,6 +104,15 @@ namespace Gordian.App.Tests.Graphics
         {
             var before = GCSettings.LatencyMode;
             Assert.Throws<InvalidOperationException>(() => GraphicsDeviceFactory.WithoutGc<int>(() => throw new InvalidOperationException("no device")));
+            Assert.Equal(before, GCSettings.LatencyMode);
+        }
+
+        [Fact]
+        public void WithoutGc_ReturnsTheDevice_WhenTheRegionEndedWhileItRan()
+        {
+            // An induced collection ends the region, as an allocation over the budget does; ending it then throws.
+            var before = GCSettings.LatencyMode;
+            Assert.Equal(1, GraphicsDeviceFactory.WithoutGc(() => { GC.Collect(); return 1; }));
             Assert.Equal(before, GCSettings.LatencyMode);
         }
 
