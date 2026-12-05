@@ -36,7 +36,7 @@ namespace Gordian.Engine.Tests.Animation
         private sealed class CountingSink : IActionHitSink
         {
             public int Deliveries { get; private set; }
-            public void DeliverHits(ActionRequest request) => Deliveries++;
+            public void DeliverHits(ActionRequest request, int first, int count) => Deliveries++;
         }
 
         // --- File ids -------------------------------------------------------------------------------------------------
@@ -789,7 +789,7 @@ namespace Gordian.Engine.Tests.Animation
             var fire = new ActionMotionLibrary(rm.LoadDatBytesByFileId).Resolve(ActionCategory.MagicFinish, 144, CharacterRace.HumeMale)!;
             Assert.Equal(1, Assert.Single(fire.GeneratorSounds, c => c.Choices.Contains(3032)).Tick);
             Assert.Equal(62, Assert.Single(fire.GetSoundsOnModel(model), c => c.Choices.Contains(3032)).Tick);
-            Assert.Equal(1, Assert.Single(fire.GetSoundsOnModel(model, severalTargets: true), c => c.Choices.Contains(3032)).Tick);
+            Assert.Equal(1, Assert.Single(fire.GetSoundsOnModel(model, targets: 2), c => c.Choices.Contains(3032)).Tick);
         }
 
         /// <summary>#772: Fire lands at 111 (50 + 61); Curaga III (spell 9) at 79 + 61 + 131 on one target, 79 + 131 on several.</summary>

@@ -16,9 +16,16 @@ namespace Gordian.Engine.Graphics
     /// generator starts 0x02, routine starts 0x03 / 0x73, kills 0x1E / 0x3F / 0x5F), with each generator placed on the
     /// actor it attaches to: source-side ones on the actor (its attach bits 4-9 joint reference), target-side ones
     /// (<see cref="ParticleAttachType.TargetActor"/>, <see cref="ParticleAttachType.TargetActorSourceFacing"/>,
-    /// <see cref="ParticleAttachType.TargetToSourceBasis"/>) on the action's first target (bits 10-15).
+    /// <see cref="ParticleAttachType.TargetToSourceBasis"/>) on its target (bits 10-15).
     /// Attach semantics referenced from xi-model-viewer (https://github.com/vekien/xi-model-viewer, ui/js/renderer.js
     /// getActorAttachPosition) and xi-tools (docs/fx/effect_system.md).
+    /// <para>
+    /// A player has one target, the action's first. On an action with several targets (#773) the commands of the
+    /// presentation's per-target block (ops 0x31 / 0x32, <see cref="SceneCommand.TargetStepTicks"/>) play once per target,
+    /// in the S2C 0x028's target order, each pass the block's length after the one before: this player plays the first
+    /// target's, and each further target's runs on a follower of its own (<see cref="TakeTargetPasses"/>), made when its pass
+    /// is due, bound to that target and the same actor.
+    /// </para>
     /// </summary>
     public sealed class ActionEffectPlayer
     {
@@ -26,7 +33,7 @@ namespace Gordian.Engine.Graphics
         /// <param name="asset">The presentation.</param>
         /// <param name="effects">Its generators.</param>
         /// <param name="actorId">The actor performing the action.</param>
-        /// <param name="targetId">The action's first target.</param>
+        /// <param name="targetId">The action's first target (<see cref="TargetId"/>).</param>
         /// <param name="seed">The particles' random seed.</param>
         /// <param name="actor">
         /// The actor's model, whose routines the presentation's waiting links run (a spell's <c>main</c> waits on the caster's
@@ -56,8 +63,21 @@ namespace Gordian.Engine.Graphics
             Effects = effects ?? throw new ArgumentNullException(nameof(effects));
             ActorId = actorId;
             TargetId = targetId != 0 ? targetId : actorId;
+            _seed = seed;
             Player = new SceneEffectPlayer(routines, effects, seed);
         }
+
+        /// <summary>The particles' random seed (a follower's is offset by its pass).</summary>
+        private readonly int _seed;
+
+        /// <summary>The target of each pass of the per-target block (#773), pass 0 first; empty for one target.</summary>
+        private uint[] _passTargets = Array.Empty<uint>();
+
+        /// <summary>The follower playing each further pass (index 1 and up), once made.</summary>
+        private ActionEffectPlayer?[] _followers = Array.Empty<ActionEffectPlayer?>();
+
+        /// <summary>Followers made since the renderer last took them (<see cref="TakeTargetPasses"/>).</summary>
+        private readonly List<ActionEffectPlayer> _newFollowers = new();
 
         /// <summary>
         /// The player for an action's presentation (<paramref name="effect"/>: the tracker's or a scheduler's): it waits on the
@@ -68,12 +88,77 @@ namespace Gordian.Engine.Graphics
             Func<uint, WorldEntity?> findActor, int seed = 0)
         {
             ArgumentNullException.ThrowIfNull(findActor);
-            return new ActionEffectPlayer(asset, effects, effect.ActorId, effect.TargetId, seed, findActor(effect.ActorId)?.Animation.Model,
+            var player = new ActionEffectPlayer(asset, effects, effect.ActorId, effect.TargetId, seed, findActor(effect.ActorId)?.Animation.Model,
                 effect.Request?.HasSeveralTargets == true);
+            if (effect.Request is { TargetCount: > 1 } request) player.PlayPerTarget(request);
+            return player;
         }
 
+        /// <summary>
+        /// Plays the per-target block once for each of <paramref name="request"/>'s targets (#773): this player keeps the
+        /// first, and each further pass, when due (<see cref="SceneEffectPlayer.TargetPassDue"/>), runs on its target's follower.
+        /// </summary>
+        private void PlayPerTarget(ActionRequest request)
+        {
+            int count = request.TargetCount;
+            _passTargets = new uint[count];
+            _passTargets[0] = TargetId;
+            for (int k = 1; k < count; k++)
+            {
+                uint id = request.TargetIdOf(k);
+                _passTargets[k] = id != 0 ? id : ActorId;
+            }
+            _followers = new ActionEffectPlayer?[count];
+            Player.TargetCount = count;
+            Player.TargetPassDue = RunTargetPass;
+        }
+
+        /// <summary>
+        /// Runs a further target's pass of a per-target block command on that target's follower, made on its first pass (or
+        /// again once the last has played out, as the renderer drops a finished player). The follower plays for that one
+        /// target and waits on none of the actor's routines.
+        /// </summary>
+        private void RunTargetPass(SceneCommand command, int pass)
+        {
+            if (pass <= 0 || pass >= _followers.Length) return;
+            var follower = _followers[pass];
+            if (follower == null || follower.IsFinished)
+            {
+                follower = new ActionEffectPlayer(Routines, Effects, ActorId, _passTargets[pass], unchecked(_seed + pass * 7919))
+                {
+                    Asset = Asset,
+                    TargetPass = pass,
+                };
+                _followers[pass] = follower;
+                _newFollowers.Add(follower);
+            }
+            follower.Player.Run(command);
+        }
+
+        /// <summary>
+        /// Moves the followers made since the last call into <paramref name="into"/>: each plays one further target's pass of
+        /// the per-target block (#773, <see cref="TargetPass"/>) and is placed and advanced like any player, with its own
+        /// <see cref="TargetId"/>.
+        /// </summary>
+        public void TakeTargetPasses(List<ActionEffectPlayer> into)
+        {
+            ArgumentNullException.ThrowIfNull(into);
+            if (_newFollowers.Count == 0) return;
+            into.AddRange(_newFollowers);
+            _newFollowers.Clear();
+        }
+
+        /// <summary>
+        /// The pass of the per-target block this player plays (#773): 0 for the action's own player (the first target's), k
+        /// for the follower of the action's k-th target.
+        /// </summary>
+        public int TargetPass { get; private init; }
+
+        /// <summary>How many targets the action's per-target block plays for (<see cref="SceneEffectPlayer.TargetCount"/>), at least 1.</summary>
+        public int TargetCount => Player.TargetCount;
+
         /// <summary>The presentation this player was made for, or null for a shared effects player.</summary>
-        public ActionAsset? Asset { get; }
+        public ActionAsset? Asset { get; private init; }
 
         /// <summary>The routines the player runs.</summary>
         public EventSceneResource Routines { get; }
@@ -102,7 +187,10 @@ namespace Gordian.Engine.Graphics
         /// <summary>The actor performing the action (source-side generators ride it).</summary>
         public uint ActorId { get; }
 
-        /// <summary>The action's first target (target-side generators ride it); the actor itself when there is none.</summary>
+        /// <summary>
+        /// The target its target-side generators ride: the action's first, or for a follower its pass's target
+        /// (<see cref="TargetPass"/>, #773); the actor itself when there is none.
+        /// </summary>
         public uint TargetId { get; set; }
 
         public SceneEffectPlayer Player { get; }
@@ -346,6 +434,9 @@ namespace Gordian.Engine.Graphics
             public IReadOnlyList<RoutineEffectCue> Cues = Array.Empty<RoutineEffectCue>();
             public int Next;
             public uint TargetId;
+
+            /// <summary>The action playing, whose targets the per-target cues go to (#773); null for none.</summary>
+            public ActionRequest? Request;
             public int ReactionSerial;
             public readonly List<string> Started = new();
         }
@@ -399,6 +490,7 @@ namespace Gordian.Engine.Graphics
                 var request = animation.ActiveRequest;
                 uint target = request?.PrimaryTargetId ?? 0;
                 tracked.TargetId = target != 0 ? target : id;
+                tracked.Request = request;
                 tracked.Cues = CuesOf(model, routine, request);
                 tracked.Next = 0;
                 if (request?.Asset?.Effects != null) into.Add(new ActionEffectEvent(ActionEffectEventKind.Presentation, id, tracked.TargetId, Request: request));
@@ -406,6 +498,7 @@ namespace Gordian.Engine.Graphics
             else if (routine == null)
             {
                 tracked.Cues = Array.Empty<RoutineEffectCue>();
+                tracked.Request = null;
                 tracked.Next = 0;
             }
 
@@ -415,7 +508,8 @@ namespace Gordian.Engine.Graphics
                 float ticks = animation.ActionTicks;
                 while (tracked.Next < tracked.Cues.Count && tracked.Cues[tracked.Next].Tick <= ticks)
                 {
-                    Emit(id, tracked.TargetId, tracked.Cues[tracked.Next++], into, tracked);
+                    var cue = tracked.Cues[tracked.Next++];
+                    Emit(id, TargetOf(cue, tracked, id), cue, into, tracked);
                 }
             }
         }
@@ -462,6 +556,17 @@ namespace Gordian.Engine.Graphics
             }
         }
 
+        /// <summary>
+        /// The target a cue of the playing action goes to: a per-target pass's own (<see cref="RoutineEffectCue.TargetIndex"/>,
+        /// #773, <see cref="ActionRequest.TargetIdOf"/>), else the action's first; the actor when it has none.
+        /// </summary>
+        private static uint TargetOf(RoutineEffectCue cue, Tracked tracked, uint actor)
+        {
+            if (cue.TargetIndex <= 0 || tracked.Request == null) return tracked.TargetId;
+            uint target = tracked.Request.TargetIdOf(cue.TargetIndex);
+            return target != 0 ? target : actor;
+        }
+
         private static void Emit(uint actor, uint target, RoutineEffectCue cue, List<ActionEffectEvent> into, Tracked? tracked)
         {
             if (cue.IsSpellEffect)
@@ -479,15 +584,16 @@ namespace Gordian.Engine.Graphics
         }
 
         /// <summary>
-        /// The effects the playing routine starts: a presentation's <c>main</c> through its DAT and the actor
-        /// (<see cref="EventMotionBank.GetEffectsOnModel"/>), else the model's own routine of that name; none for an event
-        /// gesture from a motion bank.
+        /// The effects the playing routine starts: a presentation's <c>main</c> through its DAT and the actor, those of its
+        /// per-target block once per target of the request (<see cref="ActionAsset.GetEffectsOnModel"/>, #773; a cue's
+        /// <see cref="RoutineEffectCue.TargetIndex"/> names its target, <see cref="ActionRequest.TargetIdOf"/>), else the
+        /// model's own routine of that name; none for an event gesture from a motion bank.
         /// </summary>
         public static IReadOnlyList<RoutineEffectCue> CuesOf(EntityModel model, MotionRoutine routine, ActionRequest? request)
         {
-            if (request?.Asset?.Motion is { } bank && ReferenceEquals(bank.BuildOnModel(model, ActionAsset.MainRoutine, request.HasSeveralTargets), routine))
+            if (request?.Asset is { Motion: { } bank } asset && ReferenceEquals(bank.BuildOnModel(model, ActionAsset.MainRoutine, request.HasSeveralTargets), routine))
             {
-                return bank.GetEffectsOnModel(model, ActionAsset.MainRoutine, request.HasSeveralTargets);
+                return asset.GetEffectsOnModel(model, request.TargetCount);
             }
             return model.MotionRoutines.TryGetValue(routine.Name, out var own) && ReferenceEquals(own, routine)
                 ? model.GetRoutineEffects(routine.Name)

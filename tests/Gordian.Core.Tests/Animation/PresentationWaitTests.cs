@@ -54,11 +54,11 @@ namespace Gordian.Core.Tests.Animation
             var spell = Spell();
             var caster = PresentationDatBuilder.Caster();
 
-            var sounds = spell.GetSoundsOnModel(caster, severalTargets: true);
+            var sounds = spell.GetSoundsOnModel(caster, targets: 2);
 
             Assert.Equal(4, TickOf(sounds, 3037));
             Assert.Equal(4, TickOf(sounds, 3032));
-            Assert.Same(sounds, spell.GetSoundsOnModel(caster, severalTargets: true));
+            Assert.Same(sounds, spell.GetSoundsOnModel(caster, targets: 2));
             Assert.NotSame(sounds, spell.GetSoundsOnModel(caster));
         }
 

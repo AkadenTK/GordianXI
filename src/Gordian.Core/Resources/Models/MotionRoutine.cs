@@ -64,8 +64,18 @@ namespace Gordian.Core.Resources.Models
 
         public IReadOnlyList<MotionSegment> Segments { get; init; } = Array.Empty<MotionSegment>();
 
-        /// <summary>Ticks at which the routine shows its result on the target (links to <c>dada</c> or <c>mdam</c>).</summary>
+        /// <summary>
+        /// Ticks at which the routine shows its result on the target (links to <c>dada</c> or <c>mdam</c>), on the first
+        /// target's clock (see <see cref="HitTargetStepTicks"/>).
+        /// </summary>
         public IReadOnlyList<int> HitTicks { get; init; } = Array.Empty<int>();
+
+        /// <summary>
+        /// How many ticks after one target's result the next target's shows, for an action on several targets: the first
+        /// hit's per-target step when it comes from the routine's per-target block (<see cref="MotionRoutineCommand"/>'s
+        /// <c>TargetStepTicks</c>, #773), else 0 (every target's result shows at once).
+        /// </summary>
+        public int HitTargetStepTicks { get; init; }
 
         /// <summary>
         /// Duration in ticks of the procedural flinch the routine plays on its actor (op 0x21, e.g. in <c>damg</c>), or 0.
@@ -113,7 +123,9 @@ namespace Gordian.Core.Resources.Models
     }
 
     /// <summary>
-    /// One command of a Section 0x07 routine as the decoder reads it, before links are followed.
+    /// One command of a Section 0x07 routine as the decoder reads it, before links are followed. <c>TargetStepTicks</c>:
+    /// for a command inside the routine's per-target block (ops 0x31 / 0x32, <see cref="MotionRoutineDecoder.TargetSteps"/>),
+    /// the ticks between one target's pass of it and the next's; 0 outside one (#773).
     /// </summary>
     public readonly record struct MotionRoutineCommand(
         byte Op,
@@ -128,7 +140,8 @@ namespace Gordian.Core.Resources.Models
         int ReactionTicks,
         int WeaponSlot = -1,
         bool HideWeapon = false,
-        int RangedKind = 0);
+        int RangedKind = 0,
+        int TargetStepTicks = 0);
 
     /// <summary>
     /// The weapon show / hide routines of the shared <c>ROM/0/0.DAT</c> that the actors' own routines link (op 0x03), each a
@@ -219,8 +232,14 @@ namespace Gordian.Core.Resources.Models
     /// <c>ner1</c> / <c>ner2</c>, the release flash <c>eis4</c>, the stop <c>stwh</c>); with <see cref="IsModelRoutine"/>, the
     /// actor's own effect routine of that name (<see cref="RawMotionRoutine.StartsGenerators"/>: the casket's glow
     /// <c>ef00</c>, #710 round 5); or, when <see cref="SpellAnimation"/> is 0 or more, a spell presentation's effects.
+    /// <para>
+    /// <see cref="TargetStepTicks"/>: for an effect started from the routine's per-target block (ops 0x31 / 0x32), the ticks
+    /// between one target's pass and the next's, else 0; <see cref="TargetIndex"/>: the pass it is, the index of the
+    /// target in the action's results (<see cref="TargetPasses"/>, #773).
+    /// </para>
     /// </summary>
-    public readonly record struct RoutineEffectCue(int Tick, string Routine, int SpellAnimation = -1, bool IsModelRoutine = false)
+    public readonly record struct RoutineEffectCue(int Tick, string Routine, int SpellAnimation = -1, bool IsModelRoutine = false,
+        int TargetStepTicks = 0, int TargetIndex = 0)
     {
         public bool IsSpellEffect => SpellAnimation >= 0;
     }
@@ -243,8 +262,9 @@ namespace Gordian.Core.Resources.Models
     /// For op 0x02 (spawn) on a sound generator whose sound pointer is not in its own DAT: that pointer's name, which the
     /// shared <c>ROM/0/0</c> holds (#805: the race base's flute <c>sefl</c>, 21001).
     /// </param>
+    /// <param name="TargetStepTicks">As <see cref="MotionRoutineCommand"/>'s: the per-target step inside a block, else 0 (#773).</param>
     public readonly record struct RoutineSoundCommand(byte Op, int StartTick, string Name, int SoundId, int ChoiceGroup, int RangedKind = 0,
-        string Pointer = "");
+        string Pointer = "", int TargetStepTicks = 0);
 
     /// <summary>
     /// A sound a motion routine plays (#41), flattened through the actor's own links: at <see cref="Tick"/>, one of
@@ -254,10 +274,12 @@ namespace Gordian.Core.Resources.Models
     /// release's stop routine kills). <see cref="Generator"/>: the sound generator that plays it (op 0x02), or for op 0x1E
     /// the one it kills (#805: the release's <c>ksng</c> silences the singing voice <c>vsng</c>). <see cref="SharedPointer"/>:
     /// a generator's sound pointer in the shared <c>ROM/0/0</c> rather than the actor's DAT, resolved when the action plays
-    /// (<see cref="Gordian.Core.Resources.Graphics.RoutineSoundCollector.ResolveSharedPointers"/>).
+    /// (<see cref="Gordian.Core.Resources.Graphics.RoutineSoundCollector.ResolveSharedPointers"/>). <see cref="TargetStepTicks"/>:
+    /// for a sound from the routine's per-target block (ops 0x31 / 0x32), the ticks between one target's pass and the next's,
+    /// else 0; <see cref="TargetIndex"/>: the pass it is (<see cref="TargetPasses"/>, #773).
     /// </summary>
     public sealed record RoutineSoundCue(int Tick, IReadOnlyList<int> Choices, byte Op, string TargetRoutine = "", bool Held = false,
-        string Generator = "", string SharedPointer = "")
+        string Generator = "", string SharedPointer = "", int TargetStepTicks = 0, int TargetIndex = 0)
     {
         /// <summary>Whether this cue runs a routine on the other actor rather than playing a sound.</summary>
         public bool IsTargetLink => TargetRoutine.Length > 0;

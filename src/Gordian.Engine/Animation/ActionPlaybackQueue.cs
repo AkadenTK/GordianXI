@@ -16,7 +16,9 @@ namespace Gordian.Engine.Animation
     /// one or more <see cref="ActionRequest"/>s on its actor's <see cref="EntityAnimationState"/> (a basic attack round plays
     /// one swing per result), and each request's results become <see cref="HitReaction"/>s on the targets when the actor's
     /// routine reaches its hit. When the actor is not being animated (off screen, no model) the queue shows the hits itself,
-    /// shortly after they would have landed, so targets never miss their reactions.
+    /// shortly after they would have landed, so targets never miss their reactions. A presentation whose result comes from
+    /// its per-target block shows the targets' results one after another (#773, <see cref="ActionRequest.DeliverHits(long)"/>):
+    /// the queue delivers the later ones as they fall due.
     /// <para>
     /// What the action plays follows the packet's <c>cmd_no</c> / <c>cmd_arg</c> (XiPackets 0x0028): a basic attack's
     /// <c>cmd_arg</c> is the routine <c>atk0</c>, which dispatches to the weapon's swings; the start packets of casts, item
@@ -240,7 +242,8 @@ namespace Gordian.Engine.Animation
         }
 
         /// <summary>
-        /// Shows the hits of requests whose actor is not animating them in time (render thread, once per frame).
+        /// Shows the hits of requests whose actor is not animating them in time, and the later targets' hits of requests
+        /// whose first hit has shown (render thread, once per frame).
         /// </summary>
         public void Update() => Update(Stopwatch.GetTimestamp());
 
@@ -257,16 +260,17 @@ namespace Gordian.Engine.Animation
                     {
                         _outstanding.RemoveAt(i);
                     }
-                    else if (IsOverdue(request, now))
+                    else if (request.HitsStarted || IsOverdue(request, now))
                     {
-                        _outstanding.RemoveAt(i);
                         (due ??= new List<ActionRequest>()).Add(request);
                     }
                 }
             }
 
             if (due == null) return;
-            for (int i = due.Count - 1; i >= 0; i--) due[i].DeliverHits();
+            for (int i = due.Count - 1; i >= 0; i--) due[i].DeliverHits(now);
+            // A request stays until every target's hit has shown (#773).
+            lock (_lock) _outstanding.RemoveAll(r => r.HitsDelivered);
         }
 
         private static bool IsOverdue(ActionRequest request, long now)
@@ -290,15 +294,19 @@ namespace Gordian.Engine.Animation
 
         private static float Seconds(long from, long to) => (float)(to - from) / Stopwatch.Frequency;
 
-        /// <summary>Queues each hit's reaction on its target (called once per request, on whichever thread shows it).</summary>
-        public void DeliverHits(ActionRequest request)
+        /// <summary>
+        /// Queues the reactions of <paramref name="count"/> of the request's hits from <paramref name="first"/> on their targets
+        /// (each hit once, on whichever thread shows it).
+        /// </summary>
+        public void DeliverHits(ActionRequest request, int first, int count)
         {
             ArgumentNullException.ThrowIfNull(request);
             long now = Stopwatch.GetTimestamp();
             _world.TryGetByServerId(request.ActorId, out var actor);
 
-            foreach (var hit in request.Hits)
+            for (int i = Math.Max(0, first); i < Math.Min(request.Hits.Count, first + count); i++)
             {
+                var hit = request.Hits[i];
                 if (!_world.TryGetByServerId(hit.TargetId, out var target) || target == null) continue;
 
                 var reaction = BuildReaction(actor, target, hit, now, request.Category);
