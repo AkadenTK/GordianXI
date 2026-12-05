@@ -31,8 +31,8 @@ namespace Gordian.Core.Animation
         /// target 1.00-1.02. Retail's first sound of a three-target Protectra IV came 0.84-0.95 s after the finish packet,
         /// where the scaled release wait puts it at 0.86 (no wait: 0.13, solo: 1.16). The same at 30 and 60 frames a second;
         /// the caster's release motion was as long as solo. Retail moves between sessions, not within one: Protectra IV's step
-        /// on three targets came at 0.71-0.73 of the block in five rig sessions and at 0.78-0.88 in three others (2026-12-04
-        /// / 05), for no reason found. PROVISIONAL: the value of most sessions, one for every kind of presentation, from spells
+        /// on three targets came at 0.71-0.74 of the block in three rig sessions, 0.72-0.78 in one and 0.75-0.88 in three
+        /// others (2026-12-04 / 05), for no reason found. PROVISIONAL: the value of most sessions, one for every kind of presentation, from spells
         /// and monster moves; weapon skills and job abilities were not measured (their sounds were not heard on the rig).
         /// </summary>
         public const float SeveralTargetsTimeScale = 0.72f;
