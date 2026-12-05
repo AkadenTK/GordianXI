@@ -57,7 +57,7 @@ namespace Gordian.Engine.Ui
         /// <summary>Strings of the augment table the layouts use.</summary>
         internal const ushort PetHeading = 128, AvatarHeading = 135, AlterEgoHeading = 2042, LuopanHeading = 2043, WyvernHeading = 2044,
             AutomatonHeading = 2045, MainHandHeading = 1312, DmgPercent = 47, CraftsmanshipHeading = 1949, SuccessRate = 1998,
-            Slash = 1999, SignedValue = 2000, FirstAttributeName = 2002, AllAttributes = 2009, TrialNumber = 2047;
+            Slash = 1999, SignedValue = 2000, FirstAttributeName = 2002, AllAttributes = 2009, TrialNumber = 2047, LockedEffect = 1023;
 
         /// <summary>
         /// The stats the description adds up across a standard item's augments and prints together, space separated and
@@ -187,9 +187,8 @@ namespace Gordian.Engine.Ui
                 if (!petTargets.Contains(target)) continue;
                 var own = new List<string>();
                 if (petJoined.TryGetValue(target, out var sums) && JoinedTexts(text, sums) is { Count: > 0 } stats) own.Add(string.Join(' ', stats));
-                var sorted = pets.FindAll(p => p.Target == target);
-                sorted.Sort((x, y) => x.Order.CompareTo(y.Order));
-                foreach (var pet in sorted) own.Add(pet.Text);
+                // A stable sort: an augment's own lines keep their order (108: "Mag. Acc." then "Mag. Atk. Bns.").
+                foreach (var pet in pets.Where(p => p.Target == target).OrderBy(p => p.Order)) own.Add(pet.Text);
                 if (own.Count == 1)
                 {
                     AddWrapped(text, lines, text.Row(HeadingOf(target)) + " " + own[0]);
@@ -317,7 +316,9 @@ namespace Gordian.Engine.Ui
         private static string BundleEffect(Text text, AugmentBundleEffect effect, int rank)
         {
             int value = effect.ValueAt(rank);
-            return Parametric(text, effect.Text, effect.Parameter, value);
+            // An effect the item's rank has not reached yet (worth 0) prints the table's dashes: the Nyame helm at rank 10
+            // shows "[3]----------------" for an Accuracy / Mag. Acc. effect that starts at rank 11 (retail, 2026-12-05).
+            return value == 0 ? text.Row(LockedEffect) : Parametric(text, effect.Text, effect.Parameter, value);
         }
 
         private static string Parametric(Text text, ushort code, ushort parameter, int value)

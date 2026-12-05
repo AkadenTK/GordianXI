@@ -31,7 +31,7 @@ namespace Gordian.Engine.Tests.Ui
             [625] = "{ICE} Affinity: Recast time -%d%% ", [626] = "{WND} Affinity: Recast time -%d%% ", [697] = "\"Final Heaven\":",
             [1035] = "Vs. dragons:", [1280] = "Exp. Point %+d%% ", [1281] = "Cap. Point %+d%% ", [1312] = "Main hand:",
             [1949] = "For craftsmanship upgrade:", [1951] = "Craft between 6:00 and 17:59", [1998] = "Synthesis success rate %+d",
-            [1999] = "/", [2000] = "%+d", [2002] = "STR", [2003] = "DEX", [2009] = "All Attr.", [2047] = "[Trial %d]",
+            [1999] = "/", [2000] = "%+d", [2002] = "STR", [2003] = "DEX", [2009] = "All Attr.", [2047] = "[Trial %d]", [1023] = "----------------",
         };
 
         private static string? Row(int row) => Rows.TryGetValue(row, out var text) ? text : null;
@@ -125,6 +125,8 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(new[] { "\"Store TP\"+2", "Enmity+2" }, Lines(Describe(Standard(3, (39, 1), (142, 1)))));
             Assert.Equal(new[] { "Critical hit rate +2%", "Enmity+2" }, Lines(Describe(Standard(3, (41, 1), (39, 1)))));
             Assert.Equal(new[] { "\"Store TP\"+5" }, Lines(Describe(Standard(3, (142, 1), (142, 2)))));
+            // A pet augment's two lines keep their order under the heading (108 and 98: Evasion, Mag. Acc., "Mag. Atk. Bns.").
+            Assert.Equal(new[] { "Pet:", "Evasion+2", "Mag. Acc.+2", "\"Mag. Atk. Bns.\"+2" }, Lines(Describe(Standard(3, (108, 1), (98, 1)))));
         }
 
         [Fact]
@@ -213,6 +215,9 @@ namespace Gordian.Engine.Tests.Ui
                 "[3]\"Final Heaven\": DMG:+18%", "[4]STR/DEX+18" }, Lines(text));
             Assert.Equal("<Type:C/Rank:18[25]/NextRP:23850>", text.Footer);
             Assert.False(text.FooterHighlighted);
+
+            // An effect worth 0 at the item's rank prints the dashes (the Nyame helm's third effect at rank 10).
+            Assert.Equal("[1]----------------", Lines(Describe(Bundle(index: 63, rank: 0, points: 0, tier: 2, curve: 1), bundles: bundles))[1]);
 
             var top = Describe(Bundle(index: 64, rank: 15, points: 0, tier: 0, curve: 0, type: 0), bundles: bundles);
             Assert.Equal(new[] { "[1]All Attr.+15" }, Lines(top));
