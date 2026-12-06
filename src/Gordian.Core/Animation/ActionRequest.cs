@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using Gordian.Core.Network.Packets;
+using Gordian.Core.Resources.Models;
 
 namespace Gordian.Core.Animation
 {
@@ -125,6 +126,19 @@ namespace Gordian.Core.Animation
         /// LandSandBoat, 2026-12-05).
         /// </summary>
         public bool IsRaiseAccept { get; init; }
+
+        /// <summary>
+        /// The presentation's <c>main</c> on <paramref name="model"/> as this action plays it: on one target, on several
+        /// (<see cref="HasSeveralTargets"/>) or on itself (<see cref="IsRaiseAccept"/>), from <see cref="EventMotionBank.BuildOnModel"/>.
+        /// The body, the effect tracker and the sound tracker all take it from here: they match the playing routine by
+        /// reference, so they must ask for the same view. Null without a presentation.
+        /// </summary>
+        public MotionRoutine? PresentationOn(EntityModel model) =>
+            Asset?.Motion?.BuildOnModel(model, ActionAsset.MainRoutine, HasSeveralTargets, IsRaiseAccept);
+
+        /// <summary>The effects <see cref="PresentationOn"/>'s routine starts on <paramref name="model"/> (<see cref="EventMotionBank.GetEffectsOnModel"/>).</summary>
+        public IReadOnlyList<RoutineEffectCue> PresentationEffectsOn(EntityModel model) =>
+            Asset?.Motion?.GetEffectsOnModel(model, ActionAsset.MainRoutine, HasSeveralTargets, IsRaiseAccept) ?? Array.Empty<RoutineEffectCue>();
 
         /// <summary>Where the hits go; null for a request that only moves its actor.</summary>
         public IActionHitSink? Sink { get; init; }

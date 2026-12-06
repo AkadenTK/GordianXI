@@ -1,4 +1,5 @@
 // tests/Gordian.Engine.Tests/Animation/RaiseAcceptPlaybackTests.cs
+using System.Linq;
 using System.Numerics;
 using Gordian.Core.Animation;
 using Gordian.Core.Network.Packets;
@@ -6,6 +7,7 @@ using Gordian.Core.Resources.Graphics;
 using Gordian.Core.Resources.Models;
 using Gordian.Core.World;
 using Gordian.Engine.Animation;
+using Gordian.Engine.Graphics;
 using Gordian.Tests.Shared;
 using Xunit;
 
@@ -68,6 +70,26 @@ namespace Gordian.Engine.Tests.Animation
         {
             Assert.Equal((ActionMotion.Routine, "stnd"), ActionPlaybackQueue.MotionFor(MagicFinish(0, CharacterId)));
             Assert.Equal("stnd", PlayedWhileDead(MagicFinish(0, CharacterId)));
+        }
+
+        /// <summary>
+        /// The effect tracker takes a raise accept's cues from the view its body plays (the presentation on itself), so the
+        /// presentation's effects start with the get-up; a request that is not a raise accept matches nothing there.
+        /// </summary>
+        [Fact]
+        public void RaiseAccept_TrackerCuesComeFromThePresentationOnItself()
+        {
+            var main = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(296,
+                MotionRoutineBuilder.Link(0x03, "eis9", 29), MotionRoutineBuilder.Link(0x09, "stnd", 214), MotionRoutineBuilder.Link(0x03, "mdam", 0)), "main")!;
+            var raise = new ActionAsset(ActionAssetKind.Spell, 511, 3311, new EventMotionBank(3311, [], [main]), null);
+            var hit = new ActionHit(CharacterId, default);
+            var accept = new ActionRequest { Asset = raise, Hits = [hit], IsRaiseAccept = true };
+            var other = new ActionRequest { Asset = raise, Hits = [hit] };
+
+            var body = accept.PresentationOn(_model)!;
+            Assert.Equal([("std", 29)], body.Segments.Select(s => (s.ClipName, s.StartTick)));
+            Assert.Contains(new RoutineEffectCue(0, "eis9"), ActionEffectTracker.CuesOf(_model, body, accept));
+            Assert.Empty(ActionEffectTracker.CuesOf(_model, body, other));
         }
 
         [Fact]

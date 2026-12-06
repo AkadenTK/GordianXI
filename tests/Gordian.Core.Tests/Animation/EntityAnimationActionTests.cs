@@ -373,12 +373,12 @@ namespace Gordian.Core.Tests.Animation
                 ("stnd", MotionRoutineBuilder.Routine(200, MotionRoutineBuilder.PlayClip("std?", 0, 200, 0, 20, 1))),
                 Swing("ati0", "at0", 60, 30));
 
-        private static ActionRequest RaiseAccept(bool isRaiseAccept = true, ActionAsset? asset = null) => new()
+        private static ActionRequest RaiseAccept(ActionAsset? asset = null) => new()
         {
             Motion = ActionMotion.Routine,
             Routine = "stnd",
             Asset = asset,
-            IsRaiseAccept = isRaiseAccept,
+            IsRaiseAccept = true,
             ReceivedTimestamp = Stopwatch.GetTimestamp()
         };
 
@@ -455,25 +455,32 @@ namespace Gordian.Core.Tests.Animation
             Assert.False(state.IsPlayingAction);
         }
 
-        /// <summary>Any other action waits while the entity lies dead, as before #812.</summary>
+        /// <summary>While the entity lies dead, a routine that is not a raise accept waits, as before #812.</summary>
         [Fact]
-        public void WhileDead_OtherActionsDoNotStart()
+        public void WhileDead_ARoutineThatIsNotARaiseWaits()
         {
             var model = KnockedOutModel();
             var state = new EntityAnimationState();
             Run(state, model, AnimationCategory.Death, 5);
 
-            state.EnqueueAction(RaiseAccept(isRaiseAccept: false));
+            state.EnqueueAction(Request(ActionMotion.Routine, routine: "stnd"));
             Run(state, model, AnimationCategory.Death, 10);
             Assert.False(state.IsPlayingAction);
+        }
 
-            var swingState = new EntityAnimationState();
-            Run(swingState, model, AnimationCategory.Death, 5);
-            swingState.EnqueueAction(Request(ActionMotion.Swing));
-            Run(swingState, model, AnimationCategory.Death, 10);
-            Assert.False(swingState.IsPlayingAction);
-            Run(swingState, model, AnimationCategory.Combat, 1);
-            Assert.True(swingState.IsPlayingAction);
+        /// <summary>A swing queued while the entity lies dead waits, and plays once it is alive again.</summary>
+        [Fact]
+        public void WhileDead_ASwingWaitsUntilTheEntityIsAlive()
+        {
+            var model = KnockedOutModel();
+            var state = new EntityAnimationState();
+            Run(state, model, AnimationCategory.Death, 5);
+
+            state.EnqueueAction(Request(ActionMotion.Swing));
+            Run(state, model, AnimationCategory.Death, 10);
+            Assert.False(state.IsPlayingAction);
+            Run(state, model, AnimationCategory.Combat, 1);
+            Assert.True(state.IsPlayingAction);
         }
 
         /// <summary>

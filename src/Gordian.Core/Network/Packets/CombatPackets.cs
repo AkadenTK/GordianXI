@@ -426,8 +426,8 @@ namespace Gordian.Core.Network.Packets
 
         /// <summary>
         /// Whether this is a KO'd character accepting a Raise (#812): a finished spell with spell id 0 whose only target is
-        /// its actor. LandSandBoat's <c>CCharEntity::Raise</c> sends it with the raise's animation in the result (511-513 for
-        /// Raise I-III, or Arise's) and no message; the retail client plays that presentation on the character, standing
+        /// its actor. LandSandBoat's <c>CCharEntity::Raise</c> sends it with the raise's animation in the result (511, 512 and
+        /// 496 for Raise, Raise II and Raise III, seen in game 2026-12-05) and no message; the retail client plays that presentation on the character, standing
         /// it up, and prints nothing (retail client on LandSandBoat, 2026-12-05).
         /// Protocol specification referenced from LandSandBoat (https://github.com/LandSandBoat/server).
         /// </summary>

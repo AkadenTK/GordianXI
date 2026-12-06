@@ -148,7 +148,8 @@ namespace Gordian.Core.Animation
         /// character's get-up <c>stnd</c> with op 0x09 at tick 29, and the retail client stands the raised character up on
         /// that clock (retail client on LandSandBoat, 2026-12-05: its body rises about 1.6-2.0 s after the 0x028, the
         /// presentation's rainbow wings at 1.25 s, its flash at 2 s). Among the 1,099 spell presentations only 496, 511, 512
-        /// and 847 call <c>stnd</c> that way, and op 0x09 calls nothing else there but the hit <c>mdam</c> (scan of the retail
+        /// and 847 call <c>stnd</c> that way (LandSandBoat sends 511, 512 and 496 for Raise, Raise II and Raise III; 496 calls it
+        /// at tick 64), and op 0x09 calls nothing else there but the hit <c>mdam</c> (scan of the retail
         /// DATs, 2026-12-05). The sound commands are kept as read.
         /// </summary>
         private static IReadOnlyDictionary<string, RawMotionRoutine> OnItself(Dictionary<string, RawMotionRoutine> raw)
@@ -156,7 +157,7 @@ namespace Gordian.Core.Animation
             var result = new Dictionary<string, RawMotionRoutine>(raw.Count, StringComparer.Ordinal);
             foreach (var (name, routine) in raw)
             {
-                var links = routine.SoundCommands.Where(c => c.Op == OpLinkTarget && c.Name.Length > 0)
+                var links = routine.SoundCommands.Where(c => c.Op == MotionRoutineDecoder.OpLinkTarget && c.Name.Length > 0)
                     .Select(c => new MotionRoutineCommand(MotionRoutineDecoder.OpLink, c.StartTick, 0, c.Name, 0, 0, 0, 1f, -1, 0))
                     .ToArray();
                 result[name] = links.Length == 0 ? routine : routine with
@@ -167,8 +168,7 @@ namespace Gordian.Core.Animation
             return result;
         }
 
-        /// <summary>Op 0x09: a link that runs the routine on the action's other actor (xi-tools docs/fx/effect_system.md).</summary>
-        private const byte OpLinkTarget = 0x09;
+
 
         /// <summary>
         /// The routines as an action on several targets plays them: the bank's own op 0x3C links to the actor's routines run
