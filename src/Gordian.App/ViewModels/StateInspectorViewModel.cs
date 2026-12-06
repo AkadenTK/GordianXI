@@ -572,7 +572,8 @@ namespace Gordian.App.ViewModels
         /// <summary>
         /// The shown character's world was emptied (a zone change), on the packet thread: the next flush rebuilds the list
         /// from the world. A clear from the previous character's world that was already running when the character
-        /// switched therefore only shows the current world again.
+        /// switched therefore only shows the current world again. Internal so a test can replay such a late clear, which the
+        /// public API cannot reach once the old world is unhooked.
         /// </summary>
         internal void OnWorldCleared()
         {

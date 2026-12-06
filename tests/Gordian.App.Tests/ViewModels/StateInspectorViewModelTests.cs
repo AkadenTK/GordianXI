@@ -208,12 +208,20 @@ namespace Gordian.App.Tests.ViewModels
             int hpChanges = 0;
             _vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(StateInspectorViewModel.CurrentHp)) hpChanges++; };
 
+            // The old world's events queue nothing; the new world's do.
+            var ui = new Queue<Action>();
+            StateInspectorViewModel.UiDispatcher = ui.Enqueue;
             first.World.UpsertEntity(new WorldEntity(1002, 0x021, EntityType.Monster) { Name = "Land Crab" });
-            second.World.UpsertEntity(new WorldEntity(2001, 0x030, EntityType.Npc) { Name = "Rabid Wolf" });
+            first.World.RemoveEntity(1001);
+            first.World.Clear();
             first.LocalPlayer.UpdateVitals(10, 10, 10);
-
-            Assert.Equal("Rabid Wolf", Assert.Single(_vm.FilteredEntities).Name);
+            Assert.Empty(ui);
             Assert.Equal(0, hpChanges);
+
+            second.World.UpsertEntity(new WorldEntity(2001, 0x030, EntityType.Npc) { Name = "Rabid Wolf" });
+            Assert.Single(ui);
+            ui.Dequeue()();
+            Assert.Equal("Rabid Wolf", Assert.Single(_vm.FilteredEntities).Name);
         }
 
         [Fact]
