@@ -515,6 +515,16 @@ namespace Gordian.App.ViewModels
             }
 
             var cmd = ChatCommandRouter.Parse(rawText, defaultKind, SelectedSession.World);
+            // This panel dispatches on its own, so it refuses what retail refuses while KO'd here (#843).
+            if (SelectedSession.ActionService.RefuseWhileUnconscious(cmd) is { } refused)
+            {
+                DispatchToUi(() =>
+                {
+                    AddMessageItem(ChatItemViewModel.CreateLocalNotice(refused.Message));
+                    StatusText = refused.Message;
+                });
+                return;
+            }
 
             try
             {

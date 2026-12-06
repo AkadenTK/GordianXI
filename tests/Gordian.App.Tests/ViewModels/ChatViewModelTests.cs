@@ -177,6 +177,36 @@ namespace Gordian.App.Tests.ViewModels
         }
 
         [Fact]
+        public async Task ExecuteSendMessageAsync_WhileUnconscious_RefusesSayButSendsParty()
+        {
+            // The panel dispatches on its own, so it refuses what retail refuses while KO'd (#843).
+            var sentChunks = new List<byte[]>();
+            var netManager = new SessionNetworkManager("127.0.0.1", 54230)
+            {
+                OutboundChunkOverride = (data, prio) =>
+                {
+                    sentChunks.Add(data.ToArray());
+                    return Task.CompletedTask;
+                }
+            };
+            var session = new CharacterSession("Cybin", 12345, "user1", netManager);
+            _registry.RegisterSession(session);
+            var status = new byte[0x60];
+            status[44] = LocalPlayerState.StatusDead;
+            session.LocalPlayer.UpdateFromCharStatus(new S2C_0x037_CharStatus(status));
+
+            _vm.SelectedChannel = "Say";
+            _vm.OutgoingMessage = "!raise 1";
+            await _vm.ExecuteSendMessageAsync();
+            Assert.Empty(sentChunks);
+            Assert.Equal(Gordian.Engine.Actions.PlayerActionService.UnconsciousRefusal, Assert.Single(_vm.AllMessages).Message);
+
+            _vm.OutgoingMessage = "/p still here";
+            await _vm.ExecuteSendMessageAsync();
+            Assert.Single(sentChunks);
+        }
+
+        [Fact]
         public async Task ExecuteSendMessageAsync_TellChannel_TransmitsTell()
         {
             var sentChunks = new List<byte[]>();

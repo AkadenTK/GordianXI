@@ -3328,7 +3328,7 @@ namespace Gordian.Engine.Actions
         /// The refusal for a parsed line while the character is unconscious and the line is not one retail still
         /// takes (<see cref="UsableWhileUnconscious"/>), or null when it may run (#843). Typed lines, macros and the
         /// command console come here through <see cref="ExecuteCommandAsync"/>; lines with auto-translate phrases
-        /// through the chat's own check.
+        /// through the chat's own check, and the desktop chat panel, which dispatches on its own, calls it directly.
         /// </summary>
         public PlayerActionResult? RefuseWhileUnconscious(ChatCommandResult cmd)
         {
