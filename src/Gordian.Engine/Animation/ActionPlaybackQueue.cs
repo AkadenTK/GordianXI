@@ -85,6 +85,15 @@ namespace Gordian.Engine.Animation
         public static byte KnockbackLevelOf(byte scale) => (byte)((scale >> 2) & 7);
 
         /// <summary>
+        /// The routine a KO'd character's body plays when it accepts a Raise (#812): its get-up (a race's <c>std?</c> clip, 200
+        /// ticks). The raise presentations run it on their target with op 0x09 at tick 29; among the 1,099 spell presentations
+        /// only 496, 511, 512 and 847 do, and op 0x09 calls nothing else there but the hit <c>mdam</c> (scan of the retail
+        /// DATs, 2026-12-05). A presentation plays only its actor's links on the body, so the request names it instead,
+        /// and the presentation's effects and sound start with it.
+        /// </summary>
+        public const string RaiseStandRoutine = "stnd";
+
+        /// <summary>
         /// Reads a 0x028 <c>cmd_arg</c> as the routine FourCC it carries (little-endian ASCII, e.g. 812348513 = <c>atk0</c>),
         /// or an empty string when it is an id instead.
         /// </summary>
@@ -203,7 +212,7 @@ namespace Gordian.Engine.Animation
                     return fourCc.StartsWith("sp", StringComparison.Ordinal) ? (ActionMotion.Interrupt, fourCc) : (ActionMotion.Routine, fourCc);
 
                 case ActionCategory.MagicFinish:
-                    return (ActionMotion.CastRelease, string.Empty);
+                    return record.IsRaiseAccept ? (ActionMotion.Routine, RaiseStandRoutine) : (ActionMotion.CastRelease, string.Empty);
 
                 case ActionCategory.ItemFinish:
                     return (ActionMotion.Routine, "shit");
