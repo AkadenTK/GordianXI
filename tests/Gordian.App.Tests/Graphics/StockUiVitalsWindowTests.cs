@@ -57,9 +57,11 @@ namespace Gordian.App.Tests.Graphics
             if (screen == null) return;
             var shot = RenderBlock(screen, 3000);
 
-            // "9999" at full size ends at the template's x 119 (screen 139): glyph pixels just left of it, none right of it.
-            Assert.True(screen.HasLightPixel(shot, 128, 139, 60) || screen.HasLightPixel(shot, 128, 139, 62));
-            Assert.False(screen.HasLightPixel(shot, 140, 144, 60) || screen.HasLightPixel(shot, 140, 144, 62));
+            // "9999" at full size, set a pixel tighter, ends at the template's x 119 (screen 139): the last 9's right stroke on
+            // x 137 (at fontshp's own advances it ended on 136, 4 px further left without the tracking's correction), nothing
+            // right of the edge.
+            Assert.True(screen.HasLightPixel(shot, 137, 139, 58) || screen.HasLightPixel(shot, 137, 139, 59));
+            Assert.False(screen.HasLightPixel(shot, 140, 144, 58) || screen.HasLightPixel(shot, 140, 144, 60));
         }
 
         [Fact]
