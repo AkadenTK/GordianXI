@@ -319,7 +319,8 @@ namespace Gordian.App.Graphics
         /// particles (ripples, wave crests, ramp planes) keep the bias.
         /// </summary>
         internal static bool FacesTheCamera(WeatherSkyLayer layer) =>
-            layer.Emitter?.Definition.Setup?.BillBoardType is ParticleBillBoardType.XYZ or ParticleBillBoardType.XZ or ParticleBillBoardType.Camera;
+            layer.Emitter?.Definition is { } definition &&
+            (FacesTheCameraInWorld(definition) || definition.Setup?.BillBoardType == ParticleBillBoardType.Camera);
 
         /// <summary>
         /// How far toward the eye a static zone overlay is depth-tested when it writes depth and carries a negative generator
