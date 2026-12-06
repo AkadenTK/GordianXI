@@ -73,6 +73,23 @@ public class PhraseCommandTests
     }
 
     [Fact]
+    public async Task SessionSendsServerCommandPhraseLineAsSayPacket()
+    {
+        // The session's own send path, not a fake: a !command with a phrase leaves as C2S 0x0B5 say text (#779).
+        var sent = new System.Collections.Generic.List<byte[]>();
+        var net = new SessionNetworkManager("127.0.0.1", 54230)
+        { OutboundChunkOverride = (data, _) => { lock (sent) sent.Add(data.ToArray()); return Task.CompletedTask; } };
+        using var session = new Gordian.Engine.Sessions.CharacterSession($"PhraseCommand{Guid.NewGuid():N}"[..15], 1001, "fixture", net);
+        session.Chat.Input.Catalog = Catalog("Synthetic zone");
+        await session.Chat.SubmitAsync(new ChatText("!zone Synthetic zone", [new(6, 14, Key())]), ChatInputMode.Say);
+        var packet = Assert.Single(sent, p => (BinaryPrimitives.ReadUInt16LittleEndian(p) & 0x1FF) == 0x0B5);
+        Assert.Equal((byte)Gordian.Core.Network.Packets.ChatSendKind.Say, packet[4]);
+        Assert.Equal("!zone "u8.ToArray().Concat(new byte[] {253, 2, 2, 13, 1, 253, 0}), packet.AsSpan(6, 13).ToArray());
+        var rows = new System.Collections.Generic.List<ChatLogLine>(); session.Chat.Log.CopyTab(StockUiLogTab.Window1, 0, 10, rows);
+        Assert.DoesNotContain(rows, r => r.Text.Contains("Unsupported", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task ServerCommandPhraseLineIsSentWithoutPlaceholderExpansion()
     {
         // As a plain !command: the server gets the arguments as typed.
