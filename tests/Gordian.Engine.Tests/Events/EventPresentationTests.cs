@@ -195,6 +195,114 @@ namespace Gordian.Engine.Tests.Events
         }
 
         [Fact]
+        public void Route_OneKeyWithEasing_MovesFromTheStartPoseToItsKey()
+        {
+            var route = new CameraRoute { Mode = 4, Keys = new[] { Key(10, 0, focal: 192f) } };
+            Assert.True(route.MovesFromCurrentPose);
+            var start = new CameraRoutePose(Vector3.Zero, new Vector3(0, 0, 2), 1.0f, 0.2f);
+            var half = route.EvaluateFrom(start, 0.5f);
+            Assert.Equal(5f, half.Eye.X, 3);
+            Assert.Equal(5f, half.LookAt.X, 3);
+            Assert.Equal(0.1f, half.Roll, 3);
+            // Mode 4 eases in and out: a quarter of the way in time is 0.15625 of the way.
+            Assert.Equal(1.5625f, route.EvaluateFrom(start, 0.25f).Eye.X, 3);
+            var end = route.EvaluateFrom(start, 1f);
+            Assert.Equal(10f, end.Eye.X, 3);
+            Assert.Equal(MathF.PI / 2f, end.FieldOfView, 3);
+            // One key without an easing (mode 0) and routes of two keys play as before.
+            Assert.False(new CameraRoute { Mode = 0, Keys = new[] { Key(10, 0) } }.MovesFromCurrentPose);
+            Assert.False(new CameraRoute { Mode = 4, Keys = new[] { Key(0, 0), Key(10, 1) } }.MovesFromCurrentPose);
+        }
+
+        /// <summary>
+        /// Lower Delkfutt's Tower's event 39 opening (#613): <c>w000</c> cuts to <c>e000</c> (one key, 0 frames) and
+        /// <c>w001</c>, started on the same tick, plays <c>e001</c> (one key, mode 4) over 200 frames. The camera glides
+        /// from <c>e000</c> to <c>e001</c> as retail's does, instead of jumping to <c>e001</c> and holding it.
+        /// </summary>
+        [Fact]
+        public void OneKeyMoveShot_GlidesFromTheShotItReplaces()
+        {
+            var dat = SceneDat(
+                (0x06, "e000", RoutePayload(4, Key(0, 0))),
+                (0x06, "e001", RoutePayload(4, Key(10, 0))),
+                (0x07, "w000", RoutinePayload(0, Command(0x04, 6, 0, 0, System.Text.Encoding.ASCII.GetBytes("e000")))),
+                (0x07, "w001", RoutinePayload(60, Command(0x04, 6, 0, 60, System.Text.Encoding.ASCII.GetBytes("e001")))));
+            var resource = EventSceneResource.Parse(dat);
+            resource.TryGetRoutine("w000", out var cut);
+            resource.TryGetRoutine("w001", out var move);
+            double now = 100;
+            var presentation = new EventPresentation { Clock = () => now };
+            presentation.SetCameraHeld(true);
+            presentation.Play(1, resource, cut, Vector3.Zero);
+            presentation.Play(2, resource, move, Vector3.Zero);
+            Assert.True(presentation.TryGetCamera(out var start));
+            Assert.Equal(0f, start.Eye.X, 3);
+            now += 0.5;
+            Assert.True(presentation.TryGetCamera(out var half));
+            Assert.Equal(5f, half.Eye.X, 3);
+            now += 5;
+            Assert.True(presentation.TryGetCamera(out var held));
+            Assert.Equal(10f, held.Eye.X, 3);
+        }
+
+        [Fact]
+        public void OneKeyShotWithoutEasing_HoldsItsKey_AndAMoveWithNothingBeforeItStartsThere()
+        {
+            var dat = SceneDat(
+                (0x06, "c000", RoutePayload(0, Key(0, 0))),
+                (0x06, "c001", RoutePayload(0, Key(10, 0))),
+                (0x06, "c002", RoutePayload(1, Key(20, 0))),
+                (0x07, "s000", RoutinePayload(0, Command(0x04, 6, 0, 0, System.Text.Encoding.ASCII.GetBytes("c000")))),
+                (0x07, "s001", RoutinePayload(60, Command(0x04, 6, 0, 60, System.Text.Encoding.ASCII.GetBytes("c001")))),
+                (0x07, "s002", RoutinePayload(60, Command(0x04, 6, 0, 60, System.Text.Encoding.ASCII.GetBytes("c002")))));
+            var resource = EventSceneResource.Parse(dat);
+            resource.TryGetRoutine("s000", out var s000);
+            resource.TryGetRoutine("s001", out var s001);
+            resource.TryGetRoutine("s002", out var s002);
+            double now = 100;
+            var presentation = new EventPresentation { Clock = () => now };
+            presentation.SetCameraHeld(true);
+            presentation.Play(1, resource, s000, Vector3.Zero);
+            Assert.True(presentation.TryGetCamera(out _));
+            presentation.Play(2, resource, s001, Vector3.Zero);
+            now += 0.5;
+            Assert.True(presentation.TryGetCamera(out var mode0));
+            Assert.Equal(10f, mode0.Eye.X, 3);
+
+            var alone = new EventPresentation { Clock = () => now };
+            alone.SetCameraHeld(true);
+            alone.Play(1, resource, s002, Vector3.Zero);
+            Assert.True(alone.TryGetCamera(out var first));
+            Assert.Equal(20f, first.Eye.X, 3);
+        }
+
+        /// <summary>
+        /// Lower Delkfutt's Tower's event 36 (#613, file 30760): <c>x001</c> cuts to <c>d001</c> at the corridor's arch and
+        /// <c>x000</c> moves from there to <c>d000</c>'s one key over 270 frames, the dolly past the pillars retail shows
+        /// (<c>!cs 36</c>, 2026-12-06). Skipped without the retail install.
+        /// </summary>
+        [Fact]
+        public void LowerDelkfuttEvent36_OpeningShotMovesFromTheArchToItsKey()
+        {
+            var rm = OpenGame();
+            if (rm == null) return;
+            var bytes = rm.LoadDatBytesByFileId(30760);
+            if (bytes == null) return;
+            var resource = EventSceneResource.Parse(bytes);
+            Assert.True(resource.TryGetRoute("d000", out var d000));
+            Assert.True(resource.TryGetRoute("d001", out var d001));
+            Assert.True(d000.MovesFromCurrentPose);
+            Assert.False(d001.MovesFromCurrentPose);
+            Assert.True(resource.TryGetRoutine("x000", out var x000));
+            Assert.Equal(270, x000.Commands.Single(c => c.Kind == SceneCommandKind.Camera).Duration);
+            var arch = d001.Evaluate(0f);
+            var halfway = d000.EvaluateFrom(arch, 0.5f);
+            // Half way in time is half way along with mode 4: the eye is between the arch (z -93.4) and d000 (z -58.8).
+            Assert.InRange(halfway.Eye.Z, -77f, -75f);
+            Assert.Equal(d000.Keys[0].Eye.Z, d000.EvaluateFrom(arch, 1f).Eye.Z, 3);
+        }
+
+        [Fact]
         public void StoppedShot_KeepsThePoseItReached()
         {
             var dat = SceneDat(
