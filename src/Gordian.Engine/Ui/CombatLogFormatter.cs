@@ -444,12 +444,14 @@ namespace Gordian.Engine.Ui
         /// break of a message is its own log line (a critical hit, message 67: "Gemini scores a critical hit!" then "The Wild
         /// Rabbit takes 25 points of damage."). <b>Beyond XiPackets:</b> the parameter numbering, read from the table's
         /// messages (1 "for {12 01} points", 2 "casts {10 00}", 163 "Additional effect: {12 02} points", 44 spikes
-        /// "{12 03} points"). Without the table, or for a message id 0, the hand-written text below.
+        /// "{12 03} points"). Without the table, the hand-written text below.
         /// </para>
         /// <para>
-        /// A raise being accepted (<see cref="CombatActionRecord.IsRaiseAccept"/>, #812) prints nothing: LandSandBoat sends
-        /// it with message 0, and the retail client logs no line for it, neither for the raised character nor for others
-        /// (retail client on LandSandBoat, 2026-12-05).
+        /// A result with message 0 prints no line of its own (its added effect and reaction still print): message 0 is the
+        /// table's placeholder "dummy", and the retail client logs nothing for it. LandSandBoat sends it for an interrupted
+        /// start (the FourCCs "spwh", "spit", "splg"), a raise being accepted (<see cref="CombatActionRecord.IsRaiseAccept"/>,
+        /// #812: no line on the raised character's client nor an onlooker's, 2026-12-05) and a Trust's summon (#815: retail
+        /// prints "starts casting" and the Trust's own line, then nothing for the finished cast, 2026-12-06).
         /// </para>
         /// </summary>
         public static List<CombatLogLine> FormatActionLines(
@@ -464,7 +466,6 @@ namespace Gordian.Engine.Ui
         {
             ArgumentNullException.ThrowIfNull(record);
             ArgumentNullException.ThrowIfNull(resolveEntityName);
-            if (record.IsRaiseAccept) return new List<CombatLogLine>();
             catalog = CatalogOrDefault(catalog);
 
             var table = battleMessages ?? BattleMessages;
@@ -495,16 +496,15 @@ namespace Gordian.Engine.Ui
                 {
                     var result = targetRecord.Results[r];
 
-                    // A start category's result with no message (an interrupted cast, item or ranged attack: LSB sends the
-                    // interrupt FourCC, "spwh", "spit", "splg", with message 0) prints nothing; the interruption's own line
-                    // comes as a battle message. Before #633 these fell back to "X acts on X (MagicStart): 0 points."
-                    if (result.MessageId == 0 && IsStartCategory(record.Category) && !result.HasProc && !result.HasReaction) continue;
-
-                    // Primary action resolution line(s)
-                    var primary = ActionLinesFromTable(table, result.MessageId, record, result, targetId, actor, target,
-                            resolveSpellName, resolveAbilityName, entityTakesArticle, result.Flags, catalog, entityIsFemale)
-                        ?? Plain(FormatActionResult(record, actor, target, result, resolveSpellName, resolveAbilityName, catalog).Split('\n'));
-                    AddAll(primary, record.ActorId, targetId, result.MessageId, result.Resolution, CombatLogLinePart.Primary);
+                    // Message 0 ("dummy" in the table) has no line of its own: an interrupted start, a raise being accepted,
+                    // a Trust's summon. Its added effect and reaction still print.
+                    if (result.MessageId != 0)
+                    {
+                        var primary = ActionLinesFromTable(table, result.MessageId, record, result, targetId, actor, target,
+                                resolveSpellName, resolveAbilityName, entityTakesArticle, result.Flags, catalog, entityIsFemale)
+                            ?? Plain(FormatActionResult(record, actor, target, result, resolveSpellName, resolveAbilityName, catalog).Split('\n'));
+                        AddAll(primary, record.ActorId, targetId, result.MessageId, result.Resolution, CombatLogLinePart.Primary);
+                    }
 
                     // Additional effect proc
                     if (result.HasProc)
@@ -541,10 +541,6 @@ namespace Gordian.Engine.Ui
 
             return lines;
         }
-
-        /// <summary>The categories that start an action (7 weapon skill / TP move, 8 magic, 9 item, 10 ability, 12 ranged).</summary>
-        public static bool IsStartCategory(ActionCategory category) => category is ActionCategory.SkillStart or ActionCategory.MagicStart
-            or ActionCategory.ItemStart or ActionCategory.AbilityStart or ActionCategory.RangedStart;
 
         /// <summary>
         /// The skillchain line of a weapon skill result: LandSandBoat sets the proc kind to the skillchain id, the proc param to

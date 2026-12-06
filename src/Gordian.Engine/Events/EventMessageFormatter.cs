@@ -133,6 +133,14 @@ namespace Gordian.Engine.Events
         /// </summary>
         public const byte UnityLeaderKind = 0x89;
 
+        /// <summary>
+        /// A Trust's line by message id (0x01 kind 0x88): the Trust message table, <c>ROM/311/74</c> row = id (#815). Basic
+        /// message 711, "({entity 0}) {88 number 0}", is how a Trust speaks to its party; retail prints Kupipi's summon line
+        /// (id 201) as "(Kupipi) You can entrust e～verything to the meticulous Kupipi!" (retail client on local
+        /// LandSandBoat, 2026-12-06).
+        /// </summary>
+        public const byte TrustMessageKind = 0x88;
+
         /// <summary>A merit's name by number (0x7F 0xB0: the merit id / 2, as LandSandBoat's S2C 0x029 carries it).</summary>
         public const byte MeritKind = 0xB0;
 
@@ -423,7 +431,7 @@ namespace Gordian.Engine.Events
         /// 0x26-0x28 its singular log name, 0x25 its plural log name, 0x29 / 0x2A (two values: count parameter, item
         /// parameter) the singular or plural log name by the count; 0x03 / 0x04 a number; 0x33 / 0x36 a key item's name,
         /// 0x35 its plural; 0x37 / 0x38 a zone's name; 0x17 a weather's adjective, 0x18 its noun; 0x40 / 0x41 a Records of
-        /// Eminence objective's name. Others, and names the context cannot resolve, print as
+        /// Eminence objective's name; 0x88 a Trust's line. Others, and names the context cannot resolve, print as
         /// &lt;kind id&gt;.
         /// </summary>
         private static string FormatName(EventMessageSegment segment, IEventMessageContext context)
