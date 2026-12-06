@@ -115,9 +115,10 @@ namespace Gordian.Core.World.Collision
             {
                 // A floor a little more than a step above that is nearer the event height wins over one further below (#614):
                 // Lower Delkfutt's Tower's event 39 runs Wolfgang down to the boy (stage zone 540, z -100.5 to -98.75) over a
-                // steep face (normal 0.60) that slopes 2 yalms under the dais floor, which lies 0.51 above his event height.
-                // The near search took the face and he sank into the floor. Buntz (Port Jeuno 324) stands on his floor at the
-                // foot of a ledge 1.2 yalms up, which is further from his height, so he stays on the ground.
+                // steep face (normal 0.60) that slopes 2 yalms under the dais floor, which lies 0.51 above his event height:
+                // over the 0.5 step of the time, so the near search took the face and he sank into the floor (the 0.61 step of
+                // #810 reaches that dais; a floor further above still needs this). Buntz (Port Jeuno 324) stands on his floor
+                // at the foot of a ledge 1.2 yalms up, which is further from his height, so he stays on the ground.
                 if (near.Height > position.Y
                     && collision!.TryGetSteppedGround(position, EventStepUpHeight, MaxFallDistance, FootRadius, EventStepUpHeight, out var upper)
                     && upper.Height < near.Height

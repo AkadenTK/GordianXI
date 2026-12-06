@@ -296,13 +296,16 @@ namespace Gordian.Engine.Tests.World.Collision
         }
 
         private static (PlayerLocomotionController Controller, InputState Input, PlayerEntity Player) OnRamp(float slopeDegrees, Vector3 start, byte direction,
-            CollisionTerrain terrain = CollisionTerrain.Grass, bool wall = false, bool rough = false)
+            CollisionTerrain terrain = CollisionTerrain.Grass, bool wall = false, bool rough = false) =>
+            OnMesh(new ZoneCollisionMesh(FloorAndRamp(slopeDegrees, terrain, wall, rough)), start, direction);
+
+        /// <summary>The local player standing on <paramref name="mesh"/> at <paramref name="start"/>, facing <paramref name="direction"/> with the camera behind it.</summary>
+        private static (PlayerLocomotionController Controller, InputState Input, PlayerEntity Player) OnMesh(ZoneCollisionMesh mesh, Vector3 start, byte direction)
         {
-            var world = new WorldState();
+            var world = new WorldState { Collision = mesh };
             var player = new LocalPlayerState { ServerId = 0x1001 };
             var localEnt = new PlayerEntity(player.ServerId, 1) { Position = start, Direction = direction, IsSpawned = true };
             world.UpsertEntity(localEnt);
-            world.Collision = new ZoneCollisionMesh(FloorAndRamp(slopeDegrees, terrain, wall, rough));
             var input = new InputState();
             var controller = new PlayerLocomotionController(input, InputProfile.CreateCompact(), world, player)
             {
@@ -325,21 +328,8 @@ namespace Gordian.Engine.Tests.World.Collision
             return new ZoneCollisionMesh(triangles);
         }
 
-        /// <summary>Starts a 60 Hz walk with W held on <paramref name="mesh"/> at <paramref name="start"/>, facing <paramref name="yaw"/> (0 = +X, 90 = -Z).</summary>
-        private static (PlayerLocomotionController Controller, PlayerEntity Me) WalkOn(ZoneCollisionMesh mesh, Vector3 start, float yaw)
-        {
-            var world = new WorldState { Collision = mesh };
-            var player = new LocalPlayerState { ServerId = 0x1001 };
-            var me = new PlayerEntity(player.ServerId, 1) { Position = start, Direction = (byte)MathF.Round(yaw / 360.0f * 256.0f), IsSpawned = true };
-            world.UpsertEntity(me);
-            var input = new InputState();
-            var controller = new PlayerLocomotionController(input, InputProfile.CreateCompact(), world, player) { CameraYaw = yaw };
-            input.SetKeyDown(GordianKey.W);
-            return (controller, me);
-        }
-
         /// <summary>
-        /// #810: the player steps up a ledge of up to <see cref="PlayerLocomotionController.StepUpHeight"/> (0.6) walking
+        /// #810: the player steps up a ledge of up to <see cref="PlayerLocomotionController.StepUpHeight"/> (0.61) walking
         /// straight at it, and stops at the foot of a higher one, as retail does at 0.603 and 0.750.
         /// </summary>
         [Theory]
@@ -349,7 +339,8 @@ namespace Gordian.Engine.Tests.World.Collision
         [InlineData(0.75f, false)]
         public void Ledge_IsSteppedUpToTheStepHeight(float rise, bool climbs)
         {
-            var (controller, me) = WalkOn(Ledge(rise), new Vector3(-2.0f, 0.0f, 0.0f), 0.0f);
+            var (controller, input, me) = OnMesh(Ledge(rise), new Vector3(-2.0f, 0.0f, 0.0f), direction: 0); // facing +X
+            input.SetKeyDown(GordianKey.W);
             for (int i = 0; i < 90; i++) controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
 
             if (climbs) Assert.True(me.Position.X > 1.0f && MathF.Abs(me.Position.Y + rise) < 1e-3f, $"stopped at {me.Position}");
@@ -366,7 +357,8 @@ namespace Gordian.Engine.Tests.World.Collision
         [InlineData(0.4f, true)]
         public void Ledge_BesideIt_RoundsOnlyOntoLowTreads(float rise, bool lifted)
         {
-            var (controller, me) = WalkOn(Ledge(rise), new Vector3(-0.55f, 0.0f, -3.0f), 270.0f); // walking +Z along the edge
+            var (controller, input, me) = OnMesh(Ledge(rise), new Vector3(-0.55f, 0.0f, -3.0f), direction: 192); // facing +Z, along the edge
+            input.SetKeyDown(GordianKey.W);
             float highest = 0.0f;
             for (int i = 0; i < 60; i++)
             {

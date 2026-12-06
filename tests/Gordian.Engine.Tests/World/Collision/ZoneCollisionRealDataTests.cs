@@ -378,8 +378,7 @@ namespace Gordian.Engine.Tests.World.Collision
         /// <summary>
         /// #810: retail under Ashita on LandSandBoat (2026-12-06), walking straight at a ledge from a server (x, height, y)
         /// start, toward (<paramref name="dx"/>, <paramref name="dy"/>), as far as its goal (<paramref name="walk"/> yalms):
-        /// it steps up the 0.509-0.603 ledges and stops at
-        /// the foot of the 0.750-0.830 ones (each riser one full-height face). The 0.756 and 0.775 ledges in Metalworks are
+        /// it steps up the 0.509-0.603 ledges and stops at the foot of the 0.750-0.830 ones (each riser one full-height face). The 0.756 and 0.775 ledges in Metalworks are
         /// walked at the spots retail stopped at (z 30 and 22); retail climbs both further along, where the riser is split
         /// into short faces (not modelled).
         /// </summary>
