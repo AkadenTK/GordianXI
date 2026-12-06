@@ -135,6 +135,27 @@ namespace Gordian.App.Tests
         }
 
         [Fact]
+        public async System.Threading.Tasks.Task SessionRegisteredOnAWorkerThread_ChangesNothingTheWindowBinds()
+        {
+            using var vm = new MainWindowViewModel(_testRegistry);
+            var bindingThreads = new System.Collections.Concurrent.ConcurrentBag<int>();
+            vm.Controls.Bindings.CollectionChanged += (_, _) => bindingThreads.Add(Environment.CurrentManagedThreadId);
+            var profile = new ProfileItemViewModel(new AccountProfile { ProfileName = "LiveChar", Username = "live_user" }, _testRegistry);
+            vm.Profiles.Add(profile);
+            var statusThreads = new System.Collections.Concurrent.ConcurrentBag<int>();
+            profile.PropertyChanged += (_, _) => statusThreads.Add(Environment.CurrentManagedThreadId);
+
+            // A login registers its session from the launch task, off the UI thread (#859): the Controls page's bindings
+            // table and the profile list's online light change only on the UI thread, which this test never runs.
+            var net = new SessionNetworkManager("127.0.0.1", 54231) { CurrentState = SessionState.ActiveInWorld };
+            var session = new CharacterSession("LiveChar", 500, "live_user", net);
+            await System.Threading.Tasks.Task.Run(() => _testRegistry.RegisterSession(session), TestContext.Current.CancellationToken);
+
+            Assert.Empty(bindingThreads);
+            Assert.Empty(statusThreads);
+        }
+
+        [Fact]
         public void ProfileItemViewModel_OnlyTheProfileOfTheLoggedInCharacterIsOnline()
         {
             var knot = new ProfileItemViewModel(new AccountProfile { Id = "knot-id", ProfileName = "Knot", Username = "acct1000", CharacterName = "Knot" }, _testRegistry);
