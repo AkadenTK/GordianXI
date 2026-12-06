@@ -32,8 +32,8 @@ namespace Gordian.App.Graphics
     /// Draws the target window ("targetwi", 112 x 44 above the party window) and the status-icon row.
     /// <para>
     /// The DAT authors only the target window's frame and title; the client adds the target's name and HP gauge.
-    /// Measured from Windower captures (2026-09-25): the name at (3, 13) in fontshp at 7/8 size, the HP gauge (the
-    /// party window's) at (28, 28) with no number. Name colours: unclaimed monsters pale yellow, monsters claimed by
+    /// Measured from Windower captures (2026-09-25): the name at (3, 13) in fontshp at 7/8 size, and the HP gauge (the
+    /// party window's, <see cref="StockUiPartyWindow.DrawGauge"/>) with no number, at (28, 29) (#734). Name colours: unclaimed monsters pale yellow, monsters claimed by
     /// you or your party/alliance red (both sampled); monsters claimed by others magenta-purple (255, 128, 255, sampled from a retail capture).
     /// </para>
     /// <para>

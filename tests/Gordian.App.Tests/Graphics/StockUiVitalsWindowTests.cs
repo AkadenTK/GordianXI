@@ -16,13 +16,31 @@ namespace Gordian.App.Tests.Graphics
             if (screen == null) return;
 
             StockUiPlacement? at = null;
-            var shot = screen.Render(r => at = StockUiVitalsWindow.Draw(r, screen.Library, screen.Font, 9999, 9999, 1400, 2794, 3000, 1, screen.Width, screen.Height), "gpu_vitals_block.png");
+            screen.Render(r => at = StockUiVitalsWindow.Draw(r, screen.Library, screen.Font, 9999, 9999, 1400, 2794, 3000, 1, screen.Width, screen.Height), "gpu_vitals_block.png");
 
             Assert.NotNull(at);
             Assert.Equal(16, at!.Value.X);
             Assert.Equal(48, at.Value.Y);
-            // The "HP" label (frames #8, at the frame's (4, 8)) sits left of the first gauge, its glyphs from y 56.
-            Assert.True(screen.HasLightPixel(shot, 16 + 4, 16 + 21, 48 + 10, 90) || screen.HasLightPixel(shot, 16 + 4, 16 + 21, 48 + 12, 90));
+        }
+
+        [Fact]
+        public void DrawsTheHpLabelInTheTemplatesPink()
+        {
+            using var screen = StockUiOffscreen.TryCreate(640, 200);
+            if (screen == null) return;
+            var shot = RenderBlock(screen, 3000);
+
+            // The H's crossbar (frames #8 at the frame's (4, 8): row 60, x 22-26) is pink (151, 105, 108 in retail), not white.
+            var p = screen.Pixel(shot, 24, 60);
+            Assert.True(p.R > 150 && p.R > p.G + 40 && p.R > p.B + 40, $"HP label {p}");
+        }
+
+        [Fact]
+        public void DrawsTheMpFillPeachAndTheEmptyShareThroughTheBody()
+        {
+            using var screen = StockUiOffscreen.TryCreate(640, 200);
+            if (screen == null) return;
+            var shot = RenderBlock(screen, 3000);
 
             // The MP row (rows 66-73, the body from x 42) is half full: peach fill (255, 196, 155 in retail) on its left...
             var fill = screen.Pixel(shot, 50, 69);
@@ -30,29 +48,36 @@ namespace Gordian.App.Tests.Graphics
             // ...and the window seen through the added body on its right, not the old opaque lavender (139, 141, 187).
             var empty = screen.Pixel(shot, 95, 69);
             Assert.True(empty.B is > 80 and < 175 && empty.G < 150 && empty.R < fill.R - 60, $"MP empty share {empty}");
+        }
 
-            // The HP label is the template's pink (151, 105, 108 in retail), not white.
-            bool pink = false;
-            for (int y = 57; y < 64 && !pink; y++)
-            {
-                for (int x = 20; x < 37 && !pink; x++)
-                {
-                    var p = screen.Pixel(shot, x, y);
-                    pink = p.R > 110 && p.R > p.G + 30 && p.R > p.B + 30;
-                }
-            }
-            Assert.True(pink, "pink HP label");
+        [Fact]
+        public void RightAlignsTheValuesToTheTemplatesEdge()
+        {
+            using var screen = StockUiOffscreen.TryCreate(640, 200);
+            if (screen == null) return;
+            var shot = RenderBlock(screen, 3000);
 
             // "9999" at full size ends at the template's x 119 (screen 139): glyph pixels just left of it, none right of it.
             Assert.True(screen.HasLightPixel(shot, 128, 139, 60) || screen.HasLightPixel(shot, 128, 139, 62));
             Assert.False(screen.HasLightPixel(shot, 140, 144, 60) || screen.HasLightPixel(shot, 140, 144, 62));
+        }
+
+        [Fact]
+        public void DrawsTheFullTpLayerUnderAHalfFill()
+        {
+            using var screen = StockUiOffscreen.TryCreate(640, 200);
+            if (screen == null) return;
+            var shot = RenderBlock(screen, 1500);
 
             // At 1500 TP (unpulsed at time 0) the cyan fill takes the left half and the full blue layer shows under the right.
-            var tpShot = screen.Render(r => StockUiVitalsWindow.Draw(r, screen.Library, screen.Font, 9999, 9999, 1400, 2794, 1500, 1, screen.Width, screen.Height),
-                "gpu_vitals_block_1500.png");
-            var under = screen.Pixel(tpShot, 95, 79);
+            var under = screen.Pixel(shot, 95, 79);
             Assert.True(under.B > 220 && under.B > under.R + 80, $"TP layer under the fill {under}");
         }
+
+        /// <summary>The block at full HP, half MP and <paramref name="tp"/>, at time 0 (no pulse).</summary>
+        private static byte[] RenderBlock(StockUiOffscreen screen, int tp) =>
+            screen.Render(r => StockUiVitalsWindow.Draw(r, screen.Library, screen.Font, 9999, 9999, 1400, 2794, tp, 1, screen.Width, screen.Height),
+                $"gpu_vitals_block_{tp}.png");
 
         [Fact]
         public void GaugeShareFollowsTheValues()
