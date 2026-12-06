@@ -463,13 +463,9 @@ namespace Gordian.App.ViewModels
             OnPropertyChanged(nameof(SessionStateDisplay));
             OnPropertyChanged(nameof(ServerAddressDisplay));
 
-            // The previous character's world stops feeding the list; what it queued and has not shown yet is dropped.
+            // The previous character's world stops feeding the list. A flush it already queued resolves against the new
+            // character's world, so it can only show what that world holds.
             UnhookSession();
-            lock (_pendingLock)
-            {
-                _pendingEntities.Clear();
-                _pendingClear = false;
-            }
             ClearRows();
 
             if (session != null)
@@ -578,7 +574,7 @@ namespace Gordian.App.ViewModels
         /// from the world. A clear from the previous character's world that was already running when the character
         /// switched therefore only shows the current world again.
         /// </summary>
-        private void OnWorldCleared()
+        internal void OnWorldCleared()
         {
             bool post;
             lock (_pendingLock)

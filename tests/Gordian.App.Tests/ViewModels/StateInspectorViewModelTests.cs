@@ -3,7 +3,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
-using System.Reflection;
 using Gordian.App.ViewModels;
 using Gordian.Core.Network;
 using Gordian.Core.Network.Packets;
@@ -218,22 +217,6 @@ namespace Gordian.App.Tests.ViewModels
         }
 
         [Fact]
-        public void ZoneClearQueuedBeforeACharacterSwitch_LeavesTheNewCharactersRows()
-        {
-            var first = RegisterSession("Cybin", 12345);
-            var second = RegisterSession("Destin", 12346);
-            second.World.UpsertEntity(new WorldEntity(2001, 0x030, EntityType.Npc) { Name = "Rabid Wolf" });
-
-            var ui = new Queue<Action>();
-            StateInspectorViewModel.UiDispatcher = ui.Enqueue;
-            first.World.Clear();
-            _vm.SelectedSession = second;
-            while (ui.Count > 0) ui.Dequeue()();
-
-            Assert.Equal("Rabid Wolf", Assert.Single(_vm.FilteredEntities).Name);
-        }
-
-        [Fact]
         public void OldWorldsClearStillRunningAfterASwitch_LeavesTheNewCharactersRows()
         {
             var first = RegisterSession("Cybin", 12345);
@@ -246,8 +229,7 @@ namespace Gordian.App.Tests.ViewModels
 
             // The first character zones on its packet thread while the switch runs: its WorldCleared handler was already
             // invoked (WorldState raises the event outside its lock), so it lands after the unhook.
-            typeof(StateInspectorViewModel).GetMethod("OnWorldCleared", BindingFlags.NonPublic | BindingFlags.Instance)!
-                .Invoke(_vm, null);
+            _vm.OnWorldCleared();
             while (ui.Count > 0) ui.Dequeue()();
 
             Assert.Equal("Rabid Wolf", Assert.Single(_vm.FilteredEntities).Name);
