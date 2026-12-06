@@ -23,6 +23,13 @@ namespace Gordian.App.Tests.Graphics
             Assert.Equal(48, at.Value.Y);
             // The "HP" label (frames #8, at the frame's (4, 8)) sits left of the first gauge, its glyphs from y 56.
             Assert.True(screen.HasLightPixel(shot, 16 + 4, 16 + 21, 48 + 10, 90) || screen.HasLightPixel(shot, 16 + 4, 16 + 21, 48 + 12, 90));
+
+            // The MP row (rows 66-73, the body from x 42) is half full: peach fill (255, 196, 155 in retail) on its left...
+            var fill = screen.Pixel(shot, 50, 69);
+            Assert.True(fill.R > 220 && fill.G is > 160 and < 225 && fill.B < fill.G - 20, $"MP fill {fill}");
+            // ...and the window seen through the added body on its right, not the old opaque lavender (139, 141, 187).
+            var empty = screen.Pixel(shot, 95, 69);
+            Assert.True(empty.B is > 80 and < 175 && empty.G < 150 && empty.R < fill.R - 60, $"MP empty share {empty}");
         }
 
         [Fact]

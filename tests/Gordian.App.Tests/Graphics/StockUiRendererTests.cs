@@ -908,6 +908,9 @@ namespace Gordian.App.Tests.Graphics
                 // The full HP gauge is pink in its middle (retail fill 255, 155, 155).
                 var hp = Pixel(pixels, width, (int)placement.X + 3 + 60, (int)placement.Y + 7 + 11);
                 Assert.True(hp.R > 200 && hp.G < 190, $"HP gauge {hp}");
+                // The full MP gauge, at 3/4 size from the row's (48, 16), is pale green (retail 216, 244, 154) on its fill rows.
+                var mp = Pixel(pixels, width, (int)placement.X + 3 + 56, (int)placement.Y + 7 + 19);
+                Assert.True(mp.G > 200 && mp.G > mp.R && mp.B < mp.G - 40, $"MP gauge {mp}");
 
                 framebuffer.Dispose(); color.Dispose(); cl.Dispose();
             }

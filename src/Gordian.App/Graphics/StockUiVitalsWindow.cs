@@ -146,27 +146,23 @@ namespace Gordian.App.Graphics
                 }
             }
 
-            DrawRow(renderer, font, x, y, 0, hp, Percent(hp, maxHp), StockUiPartyWindow.HpGaugeColor, null, scale);
-            DrawRow(renderer, font, x, y, 1, mp, Percent(mp, maxMp), MpGaugeColor, null, scale);
+            DrawRow(renderer, font, x, y, 0, hp, Percent(hp, maxHp), StockUiPartyWindow.HpGaugeColor, StockUiPartyWindow.NoGaugeLayer, scale);
+            DrawRow(renderer, font, x, y, 1, mp, Percent(mp, maxMp), MpGaugeColor, StockUiPartyWindow.NoGaugeLayer, scale);
             var tpGauge = TpGaugeAt(tp, seconds);
             DrawRow(renderer, font, x, y, 2, tp, tpGauge.Percent, tpGauge.Fill, tpGauge.Under, scale);
             return at;
         }
 
         private static void DrawRow(StockUiRenderer renderer, UiFont font, float x, float y, int row, int value, int percent, UiColor gauge,
-            UiColor? under, float s)
+            UiColor under, float s)
         {
             float top = y + row * RowPitch * s;
             StockUiPartyWindow.DrawGauge(renderer, x + GaugeX * s, top, gauge, percent, s, under, template: true);
 
             // Retail sets the values a pixel tighter than fontshp's advances (#734: "00" 8 px apart, not 9).
             string text = value.ToString(CultureInfo.InvariantCulture);
-            float pen = x + (ValueRight - font.MeasureWidth(text) - ValueTracking * text.Length) * s;
-            foreach (char c in text)
-            {
-                if (font.TryGetGlyph(c, out var glyph)) renderer.DrawImage(glyph, pen, top + ValueDy * s, s);
-                pen += (font.GetAdvance(c) + ValueTracking) * s;
-            }
+            float left = x + (ValueRight - font.MeasureWidth(text) - ValueTracking * text.Length) * s;
+            renderer.DrawText(font, text, left, top + ValueDy * s, s, tracking: ValueTracking);
         }
     }
 }

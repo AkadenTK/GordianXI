@@ -107,7 +107,7 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// The HP gauge's top-left in the window (#734: its body on screen rows 1013-1020 and its knob from x 1820 in the
-        /// retail capture of 2026-12-06 under Ashita on LSB, a row lower than the old y 28 drew it).
+        /// retail capture of 2026-12-06 under Ashita on LSB).
         /// </summary>
         private const float GaugeX = 28, GaugeY = 29;
 

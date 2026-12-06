@@ -46,7 +46,7 @@ namespace Gordian.App.Graphics
         private static readonly UiColor ExpGaugeColor = new(0x9C, 0x4E, 0x4E, 0x80);
 
         // The level box (112 x 88): text tops and the gauge, measured from the capture against the box's top-left; the gauge's
-        // y from the retail capture of 2026-12-06 (#734: its body on screen rows 280-287, two rows higher than y 74 drew it).
+        // y from the retail capture of 2026-12-06 (#734: its body on screen rows 280-287, its knob from x 38).
         private const float LevelX = 9, LevelY = 6, LabelX = 16, ExpLabelY = 22, ExpValueY = 36, NextLabelY = 47, NextValueY = 57, ValueRight = 89;
         private const float GaugeX = 22, GaugeY = 72;
 

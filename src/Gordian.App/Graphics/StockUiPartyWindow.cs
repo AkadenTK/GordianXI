@@ -33,13 +33,12 @@ namespace Gordian.App.Graphics
     /// Draws the party window rows (name, HP/MP numbers and gauges, leader marker) inside a "ptw0".."ptw6" frame.
     /// <para>
     /// The DAT authors only the frame and one 106 x 14 button per row; the row contents are composed by the client
-    /// from the "gauge" texture and the "fontshp" font. Placement, sizes and gauge tints were measured from a
-    /// Windower capture at 1:1 scale (2026-09-25, 2560 x 1440): the name sits at the row origin; the HP number is
-    /// right-aligned at row x + 87 on the name line and the MP number at row x + 96, 10 pixels lower; text is
-    /// fontshp at 7/8 size ("Tarudra" 49.5 px vs 57 authored) (glyphs carry their own dark outline), names cut to fit with ".."; the HP gauge is a
-    /// 5 x 5 knob at row x + 25, 7 pixels below the name, then the strip's middle stretched to 64 pixels and its right cap; the MP gauge is the
-    /// unstretched strip at row x + 48, 15 pixels below. Only the gauge middles are tinted (the knob and end caps
-    /// keep their olive/grey texels).
+    /// from the "gauge" texture and the "fontshp" font. Text placement was measured from a Windower capture at 1:1 scale
+    /// (2026-09-25, 2560 x 1440): the name sits at the row origin; the HP number is right-aligned at row x + 87 on the
+    /// name line and the MP number at row x + 96, 10 pixels lower; text is fontshp at 7/8 size ("Tarudra" 49.5 px vs 57
+    /// authored) (glyphs carry their own dark outline), names cut to fit with "..". The gauges are drawn by
+    /// <see cref="DrawGauge"/> (#734, retail capture of 2026-12-06): the HP gauge at row (25, 6), the MP gauge at 3/4 size
+    /// at row (48, 16).
     /// </para>
     /// <para>
     /// Alliance windows ("raid1"/"raid2", 16-pixel rows) carry the same name, HP number and HP gauge at the same
@@ -90,14 +89,14 @@ namespace Gordian.App.Graphics
         private const float BarWidth = 64, BarHeight = 8, BallTop = 8, BallHalf = 4;
 
         /// <summary>
-        /// The party row's MP gauge: the gauge at 3/4 size, its top 16 px under the row's (retail under Ashita on LSB,
-        /// 2026-12-06, #734: 3 + 48 + 3 px wide, 6 rows, a four-row fill, from the row's x + 48 as before).
+        /// The party row's MP gauge: the gauge at 3/4 size, its top-left 48 px right of and 16 px under the row's (retail under
+        /// Ashita on LSB, 2026-12-06, #734: 3 + 48 + 3 px wide from screen x 1843, 6 rows from 1053, a four-row fill).
         /// </summary>
-        private const float MpGaugeSize = 0.75f, MpGaugeY = 16;
+        private const float MpGaugeSize = 0.75f, MpGaugeX = 48, MpGaugeY = 16;
 
         /// <summary>
-        /// A party or alliance row's HP gauge, against the row's top-left (#734: its body on screen rows 1043-1050 in the retail
-        /// capture above, a row higher than the old y 7 drew it).
+        /// A party or alliance row's HP gauge, against the row's top-left (#734: its body on screen rows 1043-1050 and its knob
+        /// from x 1820 in the retail capture above).
         /// </summary>
         private const float HpGaugeX = 25, HpGaugeY = 6;
 
@@ -219,7 +218,7 @@ namespace Gordian.App.Graphics
 
                 // Gauges first: the numbers overlap them.
                 DrawGauge(renderer, rx + HpGaugeX * s, ry + HpGaugeY * s, HpGaugeColor, row.HpPercent, s);
-                DrawGauge(renderer, rx + 48 * s, ry + MpGaugeY * s, MpGaugeColor, row.MpPercent, s, size: MpGaugeSize);
+                DrawGauge(renderer, rx + MpGaugeX * s, ry + MpGaugeY * s, MpGaugeColor, row.MpPercent, s, size: MpGaugeSize);
 
                 DrawLeaderBalls(renderer, row, placement.X, ry, s);
                 DrawMarkBall(renderer, row, placement.X + menu.Frame.Width * s, ry, s);
@@ -380,10 +379,10 @@ namespace Gordian.App.Graphics
         /// added onto the window as the template's other parts are (its knob reads the window plus the texel; the EXP and
         /// target gauges show the texels themselves). <paramref name="size"/> scales the whole gauge, the fill keeping two rows
         /// fewer than the body (the party window's MP gauge is 0.75: 3 + 48 + 3 x 6 with a four-row fill). A layer whose alpha
-        /// is 0 (<see cref="NoGaugeLayer"/>) is not drawn.
+        /// is 0 (<see cref="NoGaugeLayer"/>, the default under-layer) is not drawn.
         /// </summary>
         internal static void DrawGauge(StockUiRenderer renderer, float x, float y, UiColor color, int percent, float s,
-            UiColor? under = null, float size = 1, bool template = false)
+            UiColor under = default, float size = 1, bool template = false)
         {
             float k = s * size;
             float bodyX = x + BallHalf * k, bodyWidth = BarWidth * k, bodyHeight = BarHeight * k;
@@ -395,9 +394,9 @@ namespace Gordian.App.Graphics
 
             float fillRow = template ? 0 : 1;
             float fillY = y + fillRow * s, fillHeight = bodyHeight - 2 * s;
-            if (under is { A: > 0 } layer)
+            if (under.A > 0)
             {
-                renderer.DrawTextureRect(GaugeTexture, 0, fillRow, BarWidth, FillHeight, bodyX, fillY, bodyWidth, fillHeight, layer);
+                renderer.DrawTextureRect(GaugeTexture, 0, fillRow, BarWidth, FillHeight, bodyX, fillY, bodyWidth, fillHeight, under);
             }
             float share = Math.Clamp(percent, 0, 100) / 100.0f;
             if (share > 0 && color.A > 0)
