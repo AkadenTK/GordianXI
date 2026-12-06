@@ -61,12 +61,14 @@ namespace Gordian.App.Graphics
         /// 2026-11-08, <c>385-key-items-mount-note-glyph.png</c>: one eighth note about 8 px wide in the log font, no gap after it), and
         /// the reference mark of a search's truncation note (U+203B, CP932 0x81A6, cell 197: "(※ Note: The list of people found has
         /// been truncated.)", #643), and the evolith shapes of an Evolith's description footer (#800: ☆ ★ ○ ● ◎ ◇ ◆ □ ■ △ ▲ ▽ ▼,
-        /// CP932 0x8199-0x81A5, cells 184-196; retail draws shape 1 as "▼" and 5 as "□", local LSB 2026-12-04).
+        /// CP932 0x8199-0x81A5, cells 184-196; retail draws shape 1 as "▼" and 5 as "□", local LSB 2026-12-04), and the wave dash
+        /// of the Trusts' lines (U+FF5E, CP932 0x8160, cell 128: retail prints Kupipi's "You can entrust e～verything to the
+        /// meticulous Kupipi!" with it, local LSB 2026-12-06, #815).
         /// </summary>
         private static readonly (char Char, int Cell)[] Symbols =
         {
             ('→', 199), ('♪', 238), ('※', 197), ('☆', 184), ('★', 185), ('○', 186), ('●', 187), ('◎', 188), ('◇', 189), ('◆', 190),
-            ('□', 191), ('■', 192), ('△', 193), ('▲', 194), ('▽', 195), ('▼', 196),
+            ('□', 191), ('■', 192), ('△', 193), ('▲', 194), ('▽', 195), ('▼', 196), ('～', 128),
         };
 
         private readonly float[] _advances = new float[AsciiCount + Symbols.Length];
