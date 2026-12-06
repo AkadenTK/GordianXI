@@ -203,6 +203,22 @@ namespace Gordian.App.Tests.ViewModels
             Assert.Equal(0, hpChanges);
         }
 
+        [Fact]
+        public void ZoneClearQueuedBeforeACharacterSwitch_LeavesTheNewCharactersRows()
+        {
+            var first = RegisterSession("Cybin", 12345);
+            var second = RegisterSession("Destin", 12346);
+            second.World.UpsertEntity(new WorldEntity(2001, 0x030, EntityType.Npc) { Name = "Rabid Wolf" });
+
+            var ui = new Queue<Action>();
+            StateInspectorViewModel.UiDispatcher = ui.Enqueue;
+            first.World.Clear();
+            _vm.SelectedSession = second;
+            while (ui.Count > 0) ui.Dequeue()();
+
+            Assert.Equal("Rabid Wolf", Assert.Single(_vm.FilteredEntities).Name);
+        }
+
         private CharacterSession RegisterSession(string name, uint characterId)
         {
             var session = new CharacterSession(name, characterId, "user1", new SessionNetworkManager("127.0.0.1", 54230));
