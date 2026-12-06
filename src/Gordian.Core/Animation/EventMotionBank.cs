@@ -150,7 +150,8 @@ namespace Gordian.Core.Animation
         /// presentation's rainbow wings at 1.25 s, its flash at 2 s). Among the 1,099 spell presentations only 496, 511, 512
         /// and 847 call <c>stnd</c> that way (LandSandBoat sends 511, 512 and 496 for Raise, Raise II and Raise III; 496 calls it
         /// at tick 64), and op 0x09 calls nothing else there but the hit <c>mdam</c> (scan of the retail
-        /// DATs, 2026-12-05). The sound commands are kept as read.
+        /// DATs, 2026-12-05). The sound commands are kept as read, so the action's sounds and effects (collected from them) are
+        /// those of the one-target view.
         /// </summary>
         private static IReadOnlyDictionary<string, RawMotionRoutine> OnItself(Dictionary<string, RawMotionRoutine> raw)
         {
@@ -250,14 +251,13 @@ namespace Gordian.Core.Animation
         /// The shared effect routines and spell effects routine <see cref="ActionAsset.MainRoutine"/> starts on an actor,
         /// through the bank's routines and then the actor's (a weapon skill's <c>eis1</c>, a spell's release <c>shwh</c> with
         /// its <c>stwh</c> / <c>eis4</c>), and the actor's own effect routines they reach (<see cref="RoutineEffectCue.IsModelRoutine"/>);
-        /// with <paramref name="severalTargets"/>, as an action on several targets plays it (<see cref="SeveralTargets"/>), and
-        /// with <paramref name="onItself"/>, as an action on its own actor (<see cref="OnItself"/>); cached per model. The
-        /// bank's own generators are played from its effect routines, so its routines are left out.
+        /// with <paramref name="severalTargets"/>, as an action on several targets plays it (<see cref="SeveralTargets"/>);
+        /// cached per model. The bank's own generators are played from its effect routines, so its routines are left out.
         /// </summary>
-        public IReadOnlyList<RoutineEffectCue> GetEffectsOnModel(EntityModel model, string name, bool severalTargets = false, bool onItself = false)
+        public IReadOnlyList<RoutineEffectCue> GetEffectsOnModel(EntityModel model, string name, bool severalTargets = false)
         {
             ArgumentNullException.ThrowIfNull(model);
-            var view = ViewFor(severalTargets, onItself);
+            var view = ViewFor(severalTargets);
             IReadOnlyList<RoutineEffectCue> Collect(EntityModel m) => RoutineEffectCollector.Collect(new LayeredRoutines(view.Raw, m.RawMotionRoutines), name, rangeType: m.RangedType)
                 .Where(cue => !(cue.IsModelRoutine && _raw.ContainsKey(cue.Routine))).ToArray();
             return name == ActionAsset.MainRoutine ? view.Effects.GetValue(model, Collect) : Collect(model);

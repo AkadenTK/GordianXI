@@ -86,9 +86,9 @@ namespace Gordian.Engine.Animation
 
         /// <summary>
         /// The routine a KO'd character's body plays when it accepts a Raise (#812) and its presentation cannot be read: its
-        /// get-up (a race's <c>std?</c> clip, 200 ticks), which the raise presentations run on the character with op 0x09 (at
-        /// tick 29; Raise III's at 64) (<see cref="Gordian.Core.Animation.EventMotionBank.BuildOnModel"/>'s <c>onItself</c>), not the release a
-        /// finished spell plays.
+        /// get-up (a race's <c>std?</c> clip, 200 ticks), not the release a finished spell plays. The raise presentations run
+        /// it on the character with op 0x09, at tick 29 (Raise III at 64; <see cref="EventMotionBank.BuildOnModel"/>'s
+        /// <c>onItself</c>).
         /// </summary>
         public const string RaiseStandRoutine = "stnd";
 
@@ -148,6 +148,10 @@ namespace Gordian.Engine.Animation
 
             // Start packets name the actor as their only target; they show nothing on it.
             if (IsStart(record.Category)) hits.Clear();
+            if (record.IsRaiseAccept)
+            {
+                GordianLog.Debug(LogCategories.Anim, $"Action MagicFinish on {record.ActorId:X8}: raise accept, plays on the dead body ({(asset != null ? "presentation" : routine)}).");
+            }
 
             Post(actor, new ActionRequest
             {

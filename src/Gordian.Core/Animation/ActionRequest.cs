@@ -130,15 +130,25 @@ namespace Gordian.Core.Animation
         /// <summary>
         /// The presentation's <c>main</c> on <paramref name="model"/> as this action plays it: on one target, on several
         /// (<see cref="HasSeveralTargets"/>) or on itself (<see cref="IsRaiseAccept"/>), from <see cref="EventMotionBank.BuildOnModel"/>.
-        /// The body, the effect tracker and the sound tracker all take it from here: they match the playing routine by
-        /// reference, so they must ask for the same view. Null without a presentation.
+        /// The body plays it, and the effect and sound trackers match the playing routine against it by reference, so they
+        /// all take it from here. Null without a presentation.
         /// </summary>
         public MotionRoutine? PresentationOn(EntityModel model) =>
             Asset?.Motion?.BuildOnModel(model, ActionAsset.MainRoutine, HasSeveralTargets, IsRaiseAccept);
 
-        /// <summary>The effects <see cref="PresentationOn"/>'s routine starts on <paramref name="model"/> (<see cref="EventMotionBank.GetEffectsOnModel"/>).</summary>
+        /// <summary>
+        /// The effects <see cref="PresentationOn"/>'s routine starts on <paramref name="model"/> (<see cref="EventMotionBank.GetEffectsOnModel"/>).
+        /// An action on itself starts the same ones as on one target: its view changes only the body's links.
+        /// </summary>
         public IReadOnlyList<RoutineEffectCue> PresentationEffectsOn(EntityModel model) =>
-            Asset?.Motion?.GetEffectsOnModel(model, ActionAsset.MainRoutine, HasSeveralTargets, IsRaiseAccept) ?? Array.Empty<RoutineEffectCue>();
+            Asset?.Motion?.GetEffectsOnModel(model, ActionAsset.MainRoutine, HasSeveralTargets) ?? Array.Empty<RoutineEffectCue>();
+
+        /// <summary>
+        /// The sounds <see cref="PresentationOn"/>'s routine plays on <paramref name="model"/>, its audio generators included
+        /// (<see cref="ActionAsset.GetSoundsOnModel"/>); for an action on itself the same as on one target.
+        /// </summary>
+        public IReadOnlyList<RoutineSoundCue> PresentationSoundsOn(EntityModel model) =>
+            Asset?.GetSoundsOnModel(model, HasSeveralTargets) ?? Array.Empty<RoutineSoundCue>();
 
         /// <summary>Where the hits go; null for a request that only moves its actor.</summary>
         public IActionHitSink? Sink { get; init; }

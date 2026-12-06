@@ -730,11 +730,11 @@ namespace Gordian.App.Audio
         /// The local player's status for the music choice. It comes from S2C 0x037 (<c>LocalPlayerState.ServerStatus</c>):
         /// the server does not send the player's own 0x00D, so the player's <c>WorldEntity.AnimationState</c> stays 0 and
         /// battle music never started (in-game round 1). While the client has engaged a target before the server's status
-        /// arrives, it counts as engaged too. A dead status on a character that is not <paramref name="dead"/> (with HP,
-        /// <c>LocalPlayerState.IsDead</c>) is a living one:
-        /// LandSandBoat sends status 3 at full HP to a character an event moves to another zone (<c>IsVanishing</c>), and
-        /// keeps status 3 for about 2 s after a raise has given HP back. It hears the zone music, not the death track (#708):
-        /// in the retail client on LandSandBoat the death music stops as the raise is accepted (2026-12-05).
+        /// arrives, it counts as engaged too. A dead status counts only when the character is <paramref name="dead"/>
+        /// (<c>LocalPlayerState.IsDead</c>, no HP left): LandSandBoat also sends status 3 at full HP to a character an event
+        /// moves to another zone (<c>IsVanishing</c>), and keeps it for about 2 s after a raise has given HP back. Those hear
+        /// the zone music, not the death track (#708): in the retail client on LandSandBoat the death music stops as the
+        /// raise is accepted (2026-12-05).
         /// </summary>
         public static byte MusicStatus(byte serverStatus, bool dead, bool clientEngaged)
         {

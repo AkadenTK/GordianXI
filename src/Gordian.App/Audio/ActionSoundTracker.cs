@@ -194,7 +194,7 @@ namespace Gordian.App.Audio
                 && ReferenceEquals(request.PresentationOn(actorModel), active))
             {
                 // Its sound commands and its audio generators (#328: most spells and job abilities sound through these).
-                cues = asset.GetSoundsOnModel(actorModel, request.HasSeveralTargets);
+                cues = request.PresentationSoundsOn(actorModel);
             }
             bool attack = cues == null && request is { Motion: ActionMotion.Swing or ActionMotion.Counter };
             IReadOnlyList<RoutineEffectCue>? effects = (routine != null || cues != null) && active is not null && a.Model is { } effectModel

@@ -56,6 +56,7 @@ namespace Gordian.App.Tests.Audio
         [InlineData(3, true, true, 3)]    // dead wins
         [InlineData(2, true, false, 2)]   // retail's death out of battle
         [InlineData(3, false, false, 0)]  // status 3 with HP: an event's zone change, or raised before the status (#708)
+        [InlineData(3, false, true, 1)]   // the same while engaged locally
         public void MusicStatus_ComesFromTheLocalPlayersServerStatus(byte server, bool dead, bool engaged, byte expected) =>
             Assert.Equal(expected, GameAudioService.MusicStatus(server, dead, engaged));
 
