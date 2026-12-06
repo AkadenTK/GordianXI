@@ -20,7 +20,7 @@ namespace Gordian.Engine.Tests.Ui
     {
         private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
-        private const ushort FireCrystal = 4096, Seashell = 1193, BronzeCap = 12448, Signet = 9999, Chestnut = 639;
+        private const ushort FireCrystal = 4096, Seashell = 1193, BronzeCap = 12448, Signet = 9999, Chestnut = 639, BronzeKnife = 16465;
         private const uint PartnerId = 0x0102_0304, NpcId = 0x0110_0042, MonsterId = 0x0110_0099, SelfId = 0x0101_0101;
         private const ushort PartnerIndex = 0x405, NpcIndex = 0x42;
 
@@ -29,8 +29,9 @@ namespace Gordian.Engine.Tests.Ui
             [FireCrystal] = new ItemRecord { ItemId = FireCrystal, Name = "Fire Crystal", LogName = "fire crystal", StackSize = 12 },
             [Seashell] = new ItemRecord { ItemId = Seashell, Name = "Seashell", LogName = "seashell", StackSize = 12 },
             [BronzeCap] = new ItemRecord { ItemId = BronzeCap, Name = "Bronze Cap", LogName = "bronze cap", EquipSlotsMask = 1 << (int)EquipSlotId.Head, ItemType = 5 },
-            [Signet] = new ItemRecord { ItemId = Signet, Name = "Quest Letter", LogName = "quest letter", Flags = StockUiTrade.ExclusiveFlag },
+            [Signet] = new ItemRecord { ItemId = Signet, Name = "Quest Letter", LogName = "quest letter", Flags = StockUiItems.ExclusiveFlag },
             [Chestnut] = new ItemRecord { ItemId = Chestnut, Name = "Ronfaure Chestnut", LogName = "Ronfaure chestnut", StackSize = 12 },
+            [BronzeKnife] = new ItemRecord { ItemId = BronzeKnife, Name = "Bronze Knife", LogName = "bronze knife", Flags = 0x0824, EquipSlotsMask = 1 << (int)EquipSlotId.Main, ItemType = 4 },
         };
 
         private static UiMenuDefinition List(string name, short x, short y, UiAnchor anchor, int count)
@@ -604,6 +605,30 @@ namespace Gordian.Engine.Tests.Ui
             h.Inventory.SetPartnerTradeItem(3, BronzeCap, 1, ReadOnlySpan<byte>.Empty, 9);
             window.SelectedButtonId = StockUiTrade.PartnerSlotBase + 2;
             Assert.Equal(StockUiItemMarks.None, window.DescribedItemMarks);
+        }
+
+        /// <summary>
+        /// #798: our augmented equipment is Ex to a player whatever its flags (a Bronze Knife, flags 0x0824, augmented: its
+        /// item info window shows Aug, Ex), so the picker greys it as it greys flag-Ex items. A serial number is no augment,
+        /// and an NPC takes the knife either way.
+        /// </summary>
+        [Theory]
+        [InlineData(false, true)]  // augment kind 2, sub-kind 3: one standard augment
+        [InlineData(true, false)]  // augment kind 2, sub-kind 0x10: a serial number, not Aug
+        public void Picker_GreysOurAugmentedEquipment_ToAPlayer(bool serialized, bool greyed)
+        {
+            var h = new Harness();
+            var ext = serialized ? new byte[] { 2, 0x10, 0, 0, 5, 0, 0xF4, 0x01 } : ItemExtDataBuilder.OneAugment();
+            h.Inventory.SetItemAttributes(ContainerId.Inventory, 6, BronzeKnife, 1, 0, ItemLockFlag.Normal, ext);
+            h.Inventory.SetItem(ContainerId.Inventory, 7, BronzeKnife, 1, ItemLockFlag.Normal);
+            var window = h.Open();
+            var augmented = window.CompanionRows.Single(r => r.Slot == 6);
+            Assert.Equal(greyed, augmented.Greyed);
+            Assert.Equal(greyed ? "You cannot trade the bronze knife to Cybin." : null, augmented.GreyedReason);
+            Assert.False(window.CompanionRows.Single(r => r.Slot == 7).Greyed);
+
+            h.MainMenuTrade(h.Known[NpcId]);
+            Assert.False(h.Menus.TradeWindow!.CompanionRows.Single(r => r.Slot == 6).Greyed);
         }
 
         [Fact]
