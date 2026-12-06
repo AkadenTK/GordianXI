@@ -619,7 +619,8 @@ namespace Gordian.Core.Animation
                 bool movingSwingStopped = !isLocomotion && _actionAllowsLocomotion && (_actionHitTick < 0 || _actionTicks >= _actionHitTick);
                 bool scheduleLeft = _isWorkSchedule && !PlaysWorkSchedule(newCategory, subAnimation);
                 bool movedOff = isLocomotion && !_actionAllowsLocomotion && !SlidesWhileMoving;
-                if (modelChanged || newCategory == AnimationCategory.Death || movedOff || movingSwingStopped || scheduleLeft)
+                bool diedUnder = newCategory == AnimationCategory.Death && _actionRequest?.PlaysWhileDead != true;
+                if (modelChanged || diedUnder || movedOff || movingSwingStopped || scheduleLeft)
                 {
                     if (modelChanged) _lastModel = model;
                     EndAction(model, blend: !modelChanged);
@@ -729,8 +730,8 @@ namespace Gordian.Core.Animation
                 }
             }
 
-            // 3. Start the next action once the body is free (not dying, not changing stance).
-            if (!IsPlayingTransition && newCategory != AnimationCategory.Death && TryStartNextAction(model, isLocomotion, now))
+            // 3. Start the next action once the body is free (not changing stance; while dead, only a raise being accepted).
+            if (!IsPlayingTransition && TryStartNextAction(model, isLocomotion, now, dead: newCategory == AnimationCategory.Death))
             {
                 AdvanceAction(dt, model);
                 return;
@@ -932,7 +933,11 @@ namespace Gordian.Core.Animation
             return Math.Clamp(speed, 1f, MaxSwingSpeed);
         }
 
-        private bool TryStartNextAction(EntityModel model, bool isMoving, long now)
+        /// <summary>
+        /// Starts the oldest queued action that is not stale. While the entity is <paramref name="dead"/>, only one that
+        /// <see cref="ActionRequest.PlaysWhileDead"/> starts (a raise being accepted, #812); any other waits at the head.
+        /// </summary>
+        private bool TryStartNextAction(EntityModel model, bool isMoving, long now, bool dead = false)
         {
             while (_queuedActions.Count > 0)
             {
@@ -947,6 +952,11 @@ namespace Gordian.Core.Animation
                 {
                     request.DeliverHits();
                     continue;
+                }
+                if (dead && !request.PlaysWhileDead)
+                {
+                    _queuedActions.Insert(0, request);
+                    return false;
                 }
 
                 EventMotionBank? bank = null;

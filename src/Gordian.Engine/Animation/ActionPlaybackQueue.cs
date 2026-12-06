@@ -150,6 +150,7 @@ namespace Gordian.Engine.Animation
                 SubKind = subKind,
                 Hits = hits,
                 Asset = asset,
+                PlaysWhileDead = record.IsRaiseAccept,
                 ReceivedTimestamp = now,
                 Sink = this
             });

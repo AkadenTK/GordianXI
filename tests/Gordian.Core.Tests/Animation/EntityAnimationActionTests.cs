@@ -367,6 +367,66 @@ namespace Gordian.Core.Tests.Animation
             Assert.Equal(1, sink2.Deliveries);
         }
 
+        /// <summary>A KO'd character's get-up: the raise presentation links its <c>stnd</c>, the <c>std?</c> clip for 200 ticks (#812).</summary>
+        private static EntityModel KnockedOutModel() =>
+            Model([("std", 3.4f), ("ded", 1f), ("at0", 1f)],
+                ("stnd", MotionRoutineBuilder.Routine(200, MotionRoutineBuilder.PlayClip("std?", 0, 200, 0, 20, 1))),
+                Swing("ati0", "at0", 60, 30));
+
+        private static ActionRequest RaiseAccept(bool playsWhileDead = true) => new()
+        {
+            Motion = ActionMotion.Routine,
+            Routine = "stnd",
+            PlaysWhileDead = playsWhileDead,
+            ReceivedTimestamp = Stopwatch.GetTimestamp()
+        };
+
+        /// <summary>
+        /// Accepting a Raise (#812): the action starts while the character still lies dead and keeps the body until it ends,
+        /// through the server's status turning alive about 2 s later, as the retail client stands the character up before
+        /// that status arrives.
+        /// </summary>
+        [Fact]
+        public void RaiseAccept_StartsWhileDead_AndKeepsTheBodyWhenTheStatusComesBack()
+        {
+            var model = KnockedOutModel();
+            var state = new EntityAnimationState();
+            Run(state, model, AnimationCategory.Death, 5);
+
+            state.EnqueueAction(RaiseAccept());
+            Run(state, model, AnimationCategory.Death, 1);
+            Assert.True(state.IsPlayingAction);
+            Assert.Equal("std", state.CurrentClip!.Name);
+
+            Run(state, model, AnimationCategory.Death, 120);
+            Assert.True(state.IsPlayingAction);
+            Run(state, model, AnimationCategory.Idle, 60);
+            Assert.True(state.IsPlayingAction);
+            Run(state, model, AnimationCategory.Idle, 40);
+            Assert.False(state.IsPlayingAction);
+        }
+
+        /// <summary>Any other action waits while the entity lies dead, as before #812.</summary>
+        [Fact]
+        public void WhileDead_OtherActionsDoNotStart()
+        {
+            var model = KnockedOutModel();
+            var state = new EntityAnimationState();
+            Run(state, model, AnimationCategory.Death, 5);
+
+            state.EnqueueAction(RaiseAccept(playsWhileDead: false));
+            Run(state, model, AnimationCategory.Death, 10);
+            Assert.False(state.IsPlayingAction);
+
+            var swingState = new EntityAnimationState();
+            Run(swingState, model, AnimationCategory.Death, 5);
+            swingState.EnqueueAction(Request(ActionMotion.Swing));
+            Run(swingState, model, AnimationCategory.Death, 10);
+            Assert.False(swingState.IsPlayingAction);
+            Run(swingState, model, AnimationCategory.Combat, 1);
+            Assert.True(swingState.IsPlayingAction);
+        }
+
         /// <summary>
         /// The work schedule (#455): an idle NPC with sub-animation 3 loops its model's <c>@scd</c>, whose blocking links to
         /// routines of length 0 chain one after another (as the Leathercraft crafters' <c>m000</c>-<c>m002</c> chain

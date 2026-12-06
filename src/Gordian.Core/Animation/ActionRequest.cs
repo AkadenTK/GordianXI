@@ -117,6 +117,13 @@ namespace Gordian.Core.Animation
         /// </summary>
         public bool KeepsBodyWhileMoving { get; init; }
 
+        /// <summary>
+        /// Whether the action plays while its actor lies dead, where every other action waits for it to be alive: a Raise being accepted
+        /// (<see cref="CombatActionRecord.IsRaiseAccept"/>, #812), whose presentation links the character's <c>stnd</c> and
+        /// so stands it up before the server's status says it is alive (retail client on LandSandBoat, 2026-12-05).
+        /// </summary>
+        public bool PlaysWhileDead { get; init; }
+
         /// <summary>Where the hits go; null for a request that only moves its actor.</summary>
         public IActionHitSink? Sink { get; init; }
 
