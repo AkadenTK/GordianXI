@@ -52,6 +52,49 @@ public class PhraseCommandTests
         if (verb == "/tell") Assert.Equal("Fixture", routed!.Recipient);
     }
 
+    [Fact]
+    public async Task ServerCommandKeepsItsPhraseArgumentOnTheWire()
+    {
+        // LSB's !zone takes a zone name phrase as its argument and reads the FD marker bytes after "!zone " (#779).
+        var chat = new StockUiChat(); chat.Input.Catalog = Catalog("Synthetic zone");
+        chat.CharacterName = () => "Fixture";
+        int actions = 0; ChatText? sent = null; ChatCommandResult? routed = null;
+        chat.Execute = (_, _) => { actions++; return Task.FromResult(PlayerActionResult.Ok("")); };
+        chat.ExecuteRich = (parsed, body) => { routed = parsed; sent = body; return Task.FromResult(PlayerActionResult.Ok("")); };
+        await chat.SubmitAsync(new ChatText("  !zone Synthetic zone", [new(8, 14, Key())]), ChatInputMode.Party);
+        Assert.Equal(0, actions);
+        Assert.Equal(ChatCommandResultKind.ServerCommand, routed!.Kind);
+        Assert.Equal(Gordian.Core.Network.Packets.ChatSendKind.Say, routed.SpeechKind);
+        Assert.Equal("!zone Synthetic zone", sent!.Text);
+        var bytes = new byte[128]; int count = sent.Encode(bytes);
+        Assert.Equal("!zone "u8.ToArray().Concat(new byte[] {253, 2, 2, 13, 1, 253}), bytes.AsSpan(0, count).ToArray());
+        var rows = new System.Collections.Generic.List<ChatLogLine>(); chat.Log.CopyTab(StockUiLogTab.Window1, 0, 10, rows);
+        Assert.Equal("Fixture : !zone {Synthetic zone}", rows.Last().Text);
+    }
+
+    [Fact]
+    public async Task ServerCommandPhraseLineIsSentWithoutPlaceholderExpansion()
+    {
+        // As a plain !command: the server gets the arguments as typed.
+        var chat = new StockUiChat(); chat.Input.Catalog = Catalog("Synthetic zone");
+        chat.ExpandTokens = s => s.Replace("<t>", "Fixture target");
+        ChatText? sent = null;
+        chat.ExecuteRich = (_, body) => { sent = body; return Task.FromResult(PlayerActionResult.Ok("")); };
+        await chat.SubmitAsync(new ChatText("!fixture <t> Synthetic zone", [new(13, 14, Key())]), ChatInputMode.Say);
+        Assert.Equal("!fixture <t> Synthetic zone", sent!.Text);
+        Assert.Equal(13, Assert.Single(sent.Phrases).Start);
+    }
+
+    [Fact]
+    public async Task FailedServerCommandSendIsLoggedAsAnError()
+    {
+        var chat = new StockUiChat(); chat.Input.Catalog = Catalog("Synthetic zone");
+        chat.ExecuteRich = (_, _) => Task.FromResult(PlayerActionResult.Warn("Fixture refusal."));
+        await chat.SubmitAsync(new ChatText("!zone Synthetic zone", [new(6, 14, Key())]), ChatInputMode.Say);
+        var rows = new System.Collections.Generic.List<ChatLogLine>(); chat.Log.CopyTab(StockUiLogTab.Window1, 0, 10, rows);
+        Assert.Equal("Fixture refusal.", rows.Last().Text);
+    }
+
     [Theory]
     [InlineData("/party /shutdown", 7, 9, true)]
     [InlineData("hello /shutdown", 6, 9, true)]

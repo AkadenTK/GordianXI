@@ -56,13 +56,17 @@ incoming dispatcher. Incoming fixed phrases resolve into the local English label
 unknown and malformed markers remain visible placeholders, not dropped bytes.
 
 Chat routing supports default channels, channel slash aliases, tells (including
-last partner) and local `/echo`. The router's message-body suffix is projected back
+last partner), local `/echo` and server `!` commands. The router's message-body suffix is projected back
 onto the identity spans; phrase identities in the recipient are rejected.
+A `!` command line keeps the phrases in its arguments and goes out as say text (C2S 0x0B5), whole and
+unexpanded, as a plain `!` command does ([#779](https://github.com/jimmy58663/GordianXI/issues/779)):
+LandSandBoat's `!zone` takes a zone name phrase, finding its `FD` marker after `!zone ` and reading the group and
+id bytes that follow it (`scripts/commands/zone.lua`).
 A complete leading slash-command phrase is consumed as syntax **only** when its
 identity resolves in the installed catalog to the exact displayed local English
 label, and the entire verb ends at whitespace or end-of-line. On explicit submission
 it uses the ordinary command dispatcher and its existing policy; Tab never executes
-it. No Unicode/braces stripping, guessed aliases, `!` phrase commands, partial verbs
+it. No Unicode/braces stripping, guessed aliases, a phrase as a `!` command's verb, partial verbs
 or arbitrary recipient/action-argument conversion is performed. A command phrase
 inside `/party`, `/tell`, `/say`, `/echo` or ordinary text remains a binary body token.
 Use `/say ` explicitly to send a leading command phrase as conversation. Unknown or
