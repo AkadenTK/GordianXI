@@ -218,7 +218,7 @@ namespace Gordian.Engine.Ui
         /// (<paramref name="augmentKind"/>, <see cref="StockUiItems.AugmentKindOf"/>; a Bronze Knife, flags 0x0824, augmented:
         /// Aug, Ex; #798). Any item may go to an NPC.
         /// </summary>
-        public static bool IsTradeable(ItemRecord? record, bool npc, byte augmentKind = 0) =>
+        public static bool IsTradeable(ItemRecord? record, bool npc, byte augmentKind) =>
             npc || record == null || (StockUiItemDescription.Marks(record, augmentKind) & StockUiItemMarks.Exclusive) == 0;
 
         /// <summary>
