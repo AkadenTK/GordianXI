@@ -73,7 +73,7 @@ namespace Gordian.Engine.Events
 
             /// <summary>
             /// Where a route that moves from the current pose (<see cref="CameraRoute.MovesFromCurrentPose"/>) starts: the
-            /// pose of the shot it replaced at its start, found when it takes over (null until then, or with no shot before it).
+            /// pose of the shot it replaced at its start, found when it takes over or is stopped (null until then, or with no shot before it).
             /// </summary>
             public CameraRoutePose? From;
             public Vector3 Origin;
@@ -232,6 +232,7 @@ namespace Gordian.Engine.Events
                         _shots.RemoveAt(i);
                         continue;
                     }
+                    ResolveMoveStart(i);
                     shot.FixedPose = Sample(shot, now);
                     shot.Route = null;
                 }
@@ -435,17 +436,7 @@ namespace Gordian.Engine.Events
                     return false;
                 }
                 var shot = _shots[current];
-                if (shot.From == null && shot.Route is { MovesFromCurrentPose: true } && shot.Duration > 0)
-                {
-                    // A one-key move starts from the pose the shot it replaces had at its start (#613): the latest-started
-                    // other shot, the one added last on a tie (Lower Delkfutt's event 39 starts e000 and e001 together).
-                    int previous = -1;
-                    for (int i = 0; i < _shots.Count; i++)
-                    {
-                        if (i != current && _shots[i].Start <= shot.Start && (previous < 0 || _shots[i].Start >= _shots[previous].Start)) previous = i;
-                    }
-                    if (previous >= 0) shot.From = Sample(_shots[previous], shot.Start);
-                }
+                ResolveMoveStart(current);
                 // Shots the current one replaced are done with.
                 _shots.RemoveAll(s => s != shot && s.Start <= shot.Start);
                 pose = Sample(shot, now);
@@ -524,6 +515,29 @@ namespace Gordian.Engine.Events
                 var color = Evaluate(_interfaceFades, ref _interfaceBase, now);
                 return Math.Clamp((color.X + color.Y + color.Z) / 3f, 0f, 1f);
             }
+        }
+
+        /// <summary>
+        /// Finds where the one-key move at <paramref name="index"/> starts (<see cref="Shot.From"/>, #613): the pose at its
+        /// start of the shot it replaces, the latest-started shot before it (on a tie, the one added before it: Lower
+        /// Delkfutt's event 39 starts <c>e000</c> and <c>e001</c> together). Called under the lock when the move first
+        /// takes the camera or is stopped; a move with no shot before it keeps <see cref="Shot.From"/> null and holds its key.
+        /// </summary>
+        private void ResolveMoveStart(int index)
+        {
+            var shot = _shots[index];
+            if (shot.From != null || shot.Route is not { MovesFromCurrentPose: true } || shot.Duration <= 0) return;
+            int previous = -1;
+            for (int i = 0; i < _shots.Count; i++)
+            {
+                var other = _shots[i];
+                if (i == index || other.Start > shot.Start || (other.Start == shot.Start && i > index)) continue;
+                if (previous < 0 || other.Start >= _shots[previous].Start) previous = i;
+            }
+            if (previous < 0) return;
+            // The shot it replaces may be a one-key move no frame has sampled yet.
+            ResolveMoveStart(previous);
+            shot.From = Sample(_shots[previous], shot.Start);
         }
 
         private static CameraRoutePose Sample(Shot shot, double now)

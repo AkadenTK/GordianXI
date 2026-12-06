@@ -245,6 +245,32 @@ namespace Gordian.Engine.Tests.Events
             Assert.Equal(10f, held.Eye.X, 3);
         }
 
+        /// <summary>
+        /// A one-key move stopped (0x52) before any frame has drawn it still stops where the glide had reached, not on its key.
+        /// </summary>
+        [Fact]
+        public void OneKeyMoveStoppedBeforeItWasDrawn_KeepsTheGlidePose()
+        {
+            var dat = SceneDat(
+                (0x06, "e000", RoutePayload(4, Key(0, 0))),
+                (0x06, "e001", RoutePayload(4, Key(10, 0))),
+                (0x07, "w000", RoutinePayload(0, Command(0x04, 6, 0, 0, System.Text.Encoding.ASCII.GetBytes("e000")))),
+                (0x07, "w001", RoutinePayload(60, Command(0x04, 6, 0, 60, System.Text.Encoding.ASCII.GetBytes("e001")))));
+            var resource = EventSceneResource.Parse(dat);
+            resource.TryGetRoutine("w000", out var cut);
+            resource.TryGetRoutine("w001", out var move);
+            double now = 100;
+            var presentation = new EventPresentation { Clock = () => now };
+            presentation.SetCameraHeld(true);
+            presentation.Play(1, resource, cut, Vector3.Zero);
+            presentation.Play(2, resource, move, Vector3.Zero);
+            now += 0.5;
+            presentation.Stop(2);
+            now += 5;
+            Assert.True(presentation.TryGetCamera(out var pose));
+            Assert.Equal(5f, pose.Eye.X, 3);
+        }
+
         [Fact]
         public void OneKeyShotWithoutEasing_HoldsItsKey_AndAMoveWithNothingBeforeItStartsThere()
         {

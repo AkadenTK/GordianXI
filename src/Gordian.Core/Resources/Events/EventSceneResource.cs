@@ -43,8 +43,9 @@ namespace Gordian.Core.Resources.Events
     /// and then play a one-key mode 4 route over 200-270 frames (<c>d000</c>, <c>b001</c>, <c>e001</c>); retail's camera
     /// glides between the two over that time (<c>!cs 36</c>, LandSandBoat, 2026-12-06). xi-tools' notes on a client
     /// reimplementation name camera tasks that start at the current position (cutscenes.md, <c>START_AT_CURRENT_POS</c>).
-    /// PROVISIONAL: a one-key mode 0 route played over a duration (6,694 of the 8,470 such commands in the scene files)
-    /// still holds its key; no retail capture of one is checked yet.
+    /// PROVISIONAL: only mode 4 is measured. That modes 1-3 move the same way, that a one-key mode 0 route played over a
+    /// duration (6,694 of the 8,470 such commands in the scene files) holds its key, and that a move with no shot before
+    /// it holds its key (retail may start it from the player's camera) are not checked against retail.
     /// </para>
     /// </summary>
     public sealed class CameraRoute
