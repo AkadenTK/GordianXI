@@ -321,7 +321,7 @@ namespace Gordian.Engine.Ui
             : CanSetBlueSpells ? StockUiBlueMagic.OptionsMenu : StockUiActionMenu.BlueOptionsMenu;
 
         /// <summary>
-        /// The Options window: Auto sorts the list back into the spell table's order and returns to it; Manual returns to the
+        /// The Options window: Auto sorts the list back into spell id order and returns to it; Manual returns to the
         /// list to move spells, as the item list's Manual (#476; the maintainer: every Manual sort works the same).
         /// </summary>
         private void ActivateActionOptions(StockUiOpenMenu options, int buttonId)
@@ -369,7 +369,7 @@ namespace Gordian.Engine.Ui
         /// </summary>
         private readonly Dictionary<int, List<ushort>> _actionOrder = new();
 
-        /// <summary>A spell list's rows in its Manual order: the ordered spells first, any others after them in table order.</summary>
+        /// <summary>A spell list's rows in its Manual order: the ordered spells first, any others after them in spell id order.</summary>
         private IReadOnlyList<StockUiActionRow> OrderedActionRows(StockUiActionList list, int category, IReadOnlyList<StockUiActionRow> rows)
         {
             if (list != StockUiActionList.Spells || !_actionOrder.TryGetValue(category, out var order)) return rows;
