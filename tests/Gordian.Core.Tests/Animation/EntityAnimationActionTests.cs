@@ -455,6 +455,25 @@ namespace Gordian.Core.Tests.Animation
             Assert.False(state.IsPlayingAction);
         }
 
+        /// <summary>
+        /// #812: once the raised character has come alive, a second KO before the raise's routine ends ends it, as death
+        /// ends any action.
+        /// </summary>
+        [Fact]
+        public void RaiseAccept_IsEndedByASecondKOOnceAlive()
+        {
+            var model = KnockedOutModel();
+            var state = new EntityAnimationState();
+            Run(state, model, AnimationCategory.Death, 5);
+
+            state.EnqueueAction(RaiseAccept());
+            Run(state, model, AnimationCategory.Death, 60);
+            Run(state, model, AnimationCategory.Idle, 30);
+            Assert.True(state.IsPlayingAction);
+            Run(state, model, AnimationCategory.Death, 1);
+            Assert.False(state.IsPlayingAction);
+        }
+
         /// <summary>While the entity lies dead, a routine that is not a raise accept waits, as before #812.</summary>
         [Fact]
         public void WhileDead_ARoutineThatIsNotARaiseWaits()

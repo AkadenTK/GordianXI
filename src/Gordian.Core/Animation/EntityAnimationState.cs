@@ -620,7 +620,9 @@ namespace Gordian.Core.Animation
                 bool movingSwingStopped = !isLocomotion && _actionAllowsLocomotion && (_actionHitTick < 0 || _actionTicks >= _actionHitTick);
                 bool scheduleLeft = _isWorkSchedule && !PlaysWorkSchedule(newCategory, subAnimation);
                 bool movedOff = isLocomotion && !_actionAllowsLocomotion && !SlidesWhileMoving;
-                bool diedUnder = newCategory == AnimationCategory.Death && _actionRequest?.IsRaiseAccept != true;
+                // A raise being accepted plays on the dead body, until the character has come alive: a second KO then ends it.
+                bool diedUnder = newCategory == AnimationCategory.Death
+                    && !(_actionRequest?.IsRaiseAccept == true && Current == AnimationCategory.Death);
                 if (modelChanged || diedUnder || movedOff || movingSwingStopped || scheduleLeft)
                 {
                     if (modelChanged) _lastModel = model;

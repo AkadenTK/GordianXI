@@ -50,15 +50,14 @@ namespace Gordian.App.Tests.Audio
             Assert.Equal(expected, MusicDirector.ChooseSlot(new MusicContext(status, party, hour)));
 
         [Theory]
-        [InlineData(0, 100, false, 0)]
-        [InlineData(1, 100, false, 1)]  // S2C 0x037 says engaged
-        [InlineData(0, 100, true, 1)]   // engaged locally before the server's status arrives
-        [InlineData(3, 0, true, 3)]     // dead wins
-        [InlineData(2, 0, false, 2)]    // retail's death out of battle
-        [InlineData(3, 100, false, 0)]  // an event moving the living character to another zone (#708)
-        [InlineData(3, 9, false, 0)]    // raised: HP back before the status
-        public void MusicStatus_ComesFromTheLocalPlayersServerStatus(byte server, byte hpp, bool engaged, byte expected) =>
-            Assert.Equal(expected, GameAudioService.MusicStatus(server, hpp, engaged));
+        [InlineData(0, false, false, 0)]
+        [InlineData(1, false, false, 1)]  // S2C 0x037 says engaged
+        [InlineData(0, false, true, 1)]   // engaged locally before the server's status arrives
+        [InlineData(3, true, true, 3)]    // dead wins
+        [InlineData(2, true, false, 2)]   // retail's death out of battle
+        [InlineData(3, false, false, 0)]  // status 3 with HP: an event's zone change, or raised before the status (#708)
+        public void MusicStatus_ComesFromTheLocalPlayersServerStatus(byte server, bool dead, bool engaged, byte expected) =>
+            Assert.Equal(expected, GameAudioService.MusicStatus(server, dead, engaged));
 
         [Fact]
         public void EmptySlot_FallsBackToTheZoneMusic()

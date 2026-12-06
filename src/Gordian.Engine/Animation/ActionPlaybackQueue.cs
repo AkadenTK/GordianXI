@@ -86,8 +86,8 @@ namespace Gordian.Engine.Animation
 
         /// <summary>
         /// The routine a KO'd character's body plays when it accepts a Raise (#812) and its presentation cannot be read: its
-        /// get-up (a race's <c>std?</c> clip, 200 ticks), which the raise presentations run on the character with op 0x09 at
-        /// tick 29 (<see cref="Gordian.Core.Animation.EventMotionBank.BuildOnModel"/>'s <c>onItself</c>), not the release a
+        /// get-up (a race's <c>std?</c> clip, 200 ticks), which the raise presentations run on the character with op 0x09 (at
+        /// tick 29; Raise III's at 64) (<see cref="Gordian.Core.Animation.EventMotionBank.BuildOnModel"/>'s <c>onItself</c>), not the release a
         /// finished spell plays.
         /// </summary>
         public const string RaiseStandRoutine = "stnd";
