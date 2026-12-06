@@ -319,7 +319,7 @@ namespace Gordian.Engine.Tests.World.Collision
 
         /// <summary>
         /// #632 round 2 (2026-11-22): going up Northern San d'Oria's stairs at (-168.88, 1.5, 198.06), heading 84 degrees,
-        /// the player jumped up every other step. The steps are exactly 0.5 (the step-up height) at heights such as 1.499999
+        /// the player jumped up every other step. The steps are exactly 0.5 (the foot rounding height) at heights such as 1.499999
         /// and 0.999999, and float rounding left the next tread just out of reach (<see cref="ZoneCollisionMesh.StepTolerance"/>).
         /// Every step must now ease up over the foot rounding: no tick rises more than 0.15.
         /// </summary>
@@ -477,8 +477,9 @@ namespace Gordian.Engine.Tests.World.Collision
         }
 
         /// <summary>
-        /// #632 round 2: the basket of apples in Bastok Markets at (-222.8, -6.62, -94.3) stands 0.57 above the street, more
-        /// than a step; retail cannot walk onto it, and no walk at it from the street ends up on it.
+        /// #632 round 2: the basket of apples in Bastok Markets at (-222.8, -6.62, -94.3) stands 0.57 above the street (under
+        /// the 0.61 step since #810; the stall and a large crate box it in); retail cannot walk onto it, and no walk at it from
+        /// the street ends up on it.
         /// </summary>
         [Fact]
         public void Ground_BastokMarketsAppleBasket_IsNotClimbed()

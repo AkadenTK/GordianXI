@@ -641,9 +641,9 @@ namespace Gordian.Core.World.Collision
         /// bevel is 59.9 degrees with no riser (y 3.86); the player still steps up the 0.1-yalm curbs from the paving onto
         /// the 8.6-degree gutters, walks over the 60.0-degree bevel from the ramp itself (no riser), and climbs stairs.
         /// A riser is also passed where the foot rounding (<see cref="TryGetSteppedGround"/> with
-        /// <paramref name="footRadius"/> over treads up to <paramref name="roundUp"/>) has already lifted the feet to its top. Moving down or away from a face is never
-        /// tested. The test is geometric (the move's path against the face), so it does not depend on how far one tick
-        /// moves. On a hit, <paramref name="wallNormal"/> is the nearest such riser's normal and <paramref name="distance"/>
+        /// <paramref name="footRadius"/> over treads up to <paramref name="roundUp"/>) has already lifted the feet to its
+        /// top. Moving down or away from a face is never tested. The test is geometric (the move's path against the face),
+        /// so it does not depend on how far one tick moves. On a hit, <paramref name="wallNormal"/> is the nearest such riser's normal and <paramref name="distance"/>
         /// the horizontal distance along the move to it.
         /// </summary>
         public bool CrossesLowWall(Vector3 start, Vector3 end, float stepUp, float footRadius, float roundUp, float maxDrop, out Vector3 wallNormal, out float distance)
@@ -743,7 +743,7 @@ namespace Gordian.Core.World.Collision
                         // A riser lower than a step blocks only under a built bevel, a steep face in a plane of
                         // MinBevelPlaneArea or more (the strip's, 2.1 square yalms); a small steep piece, like the chamfer
                         // on the base of a stair's end post (0.1-0.8), is stepped onto, as in retail (round 2). A riser
-                        // reaching a step above the feet (a basket's side, a crate) blocks whatever is on it.
+                        // reaching a step above the feet (a crate's side) blocks whatever is on it.
                         bool tall = HitsRiser(feet with { Y = atFoot - stepUp }, direction, hit + RiserTopProbe);
                         if (!tall && GetPlaneArea(onTop.TriangleIndex) < MinBevelPlaneArea) continue;
                         wallNormal = t.Normal;
