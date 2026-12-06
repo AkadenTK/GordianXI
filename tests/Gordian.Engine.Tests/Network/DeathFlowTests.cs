@@ -295,6 +295,83 @@ namespace Gordian.Engine.Tests.Network
             AssertAction(Assert.Single(h.SentSnapshot()), 1, CliActionId.HomepointMenu, 0);
         }
 
+        [Theory]
+        [InlineData("!raise 1")]
+        [InlineData("hello")]
+        [InlineData("/say hello")]
+        [InlineData("/sh hello")]
+        [InlineData("/yell hello")]
+        [InlineData("/wave")]
+        [InlineData("/em wave")]
+        [InlineData("/echo hello")]
+        [InlineData("/help")]
+        [InlineData("/ja \"Focus\" <me>")]
+        [InlineData("/heal")]
+        [InlineData("/logout")]
+        [InlineData("/pcmd leave")]
+        [InlineData("/leave")]
+        [InlineData("/attackoff")]
+        [InlineData("/target Tester")]
+        [InlineData("/macro book 2")]
+        public async Task Unconscious_RefusesTheCommandAsRetailDoes(string line)
+        {
+            // Retail client under Ashita on LandSandBoat after !hp 0, 2026-12-06 (#843).
+            var h = new Harness(withUi: false);
+            SendStatus(h.Player, LocalPlayerState.StatusDead);
+
+            var result = await h.Actions.ExecuteCommandAsync(line);
+
+            Assert.Equal((PlayerActionResultKind.Error, PlayerActionService.UnconsciousRefusal), (result.Kind, result.Message));
+            Assert.Empty(h.SentSnapshot());
+        }
+
+        [Theory]
+        [InlineData("/p hello", ChatSendKind.Say)]
+        [InlineData("/l hello", ChatSendKind.Say)]
+        [InlineData("/l2 hello", ChatSendKind.Say)]
+        [InlineData("/unity hello", ChatSendKind.Say)]
+        [InlineData("/tell Someone hello", ChatSendKind.Say)]
+        [InlineData("hello", ChatSendKind.Party)]
+        [InlineData("/blockaid on", ChatSendKind.Say)]
+        public async Task Unconscious_StillSendsTheLinesRetailTakes(string line, ChatSendKind mode)
+        {
+            var h = new Harness(withUi: false);
+            SendStatus(h.Player, LocalPlayerState.StatusDead);
+
+            var result = await h.Actions.ExecuteCommandAsync(line, mode);
+
+            Assert.NotEqual(PlayerActionService.UnconsciousRefusal, result.Message);
+            Assert.Single(h.SentSnapshot());
+        }
+
+        [Theory]
+        [InlineData("/pos")]
+        [InlineData("/stockui reset")]
+        [InlineData("/nonsense")]
+        public async Task Unconscious_KeepsGordianXIsClientCommands(string line)
+        {
+            var h = new Harness(withUi: false);
+            SendStatus(h.Player, LocalPlayerState.StatusDead);
+            var result = await h.Actions.ExecuteCommandAsync(line);
+            Assert.NotEqual(PlayerActionService.UnconsciousRefusal, result.Message);
+        }
+
+        [Fact]
+        public async Task Alive_ServerCommandsAndSpeechGoOut()
+        {
+            var h = new Harness(withUi: false);
+            Assert.Equal(PlayerActionResultKind.Success, (await h.Actions.ExecuteCommandAsync("!raise 1")).Kind);
+            Assert.Equal(PlayerActionResultKind.Success, (await h.Actions.ExecuteCommandAsync("hello")).Kind);
+            Assert.Equal(2, h.SentSnapshot().Length);
+
+            // Back on its feet after a raise: the same line goes out again.
+            SendStatus(h.Player, LocalPlayerState.StatusDead);
+            Assert.Equal(PlayerActionResultKind.Error, (await h.Actions.ExecuteCommandAsync("!raise 1")).Kind);
+            SendStatus(h.Player, 0);
+            Assert.Equal(PlayerActionResultKind.Success, (await h.Actions.ExecuteCommandAsync("!raise 1")).Kind);
+            Assert.Equal(3, h.SentSnapshot().Length);
+        }
+
         [Fact]
         public async Task AnswerDeathOffer_SendsTheAnswer_AndClearsTheOffer()
         {

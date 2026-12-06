@@ -90,6 +90,31 @@ public class PhraseCommandTests
     }
 
     [Fact]
+    public async Task SessionRefusesAPhraseLineWhileUnconscious()
+    {
+        // A line with a phrase skips ExecuteCommandAsync, so the chat checks it itself (#843): say and !commands are
+        // refused with retail's line, party chat still goes out.
+        var sent = new System.Collections.Generic.List<byte[]>();
+        var net = new SessionNetworkManager("127.0.0.1", 54231)
+        { OutboundChunkOverride = (data, _) => { lock (sent) sent.Add(data.ToArray()); return Task.CompletedTask; } };
+        using var session = new Gordian.Engine.Sessions.CharacterSession($"PhraseKo{Guid.NewGuid():N}"[..15], 1002, "fixture", net);
+        session.Chat.Input.Catalog = Catalog("Synthetic zone");
+        var status = new byte[0x60];
+        status[44] = Gordian.Core.World.LocalPlayerState.StatusDead;
+        session.LocalPlayer.UpdateFromCharStatus(new Gordian.Core.Network.Packets.S2C_0x037_CharStatus(status));
+
+        await session.Chat.SubmitAsync(new ChatText("!zone Synthetic zone", [new(6, 14, Key())]), ChatInputMode.Say);
+        await session.Chat.SubmitAsync(new ChatText("Synthetic zone", [new(0, 14, Key())]), ChatInputMode.Say);
+        Assert.DoesNotContain(sent, p => (BinaryPrimitives.ReadUInt16LittleEndian(p) & 0x1FF) == 0x0B5);
+        var rows = new System.Collections.Generic.List<ChatLogLine>(); session.Chat.Log.CopyTab(StockUiLogTab.Window1, 0, 10, rows);
+        Assert.Equal(2, rows.Count(r => r.Text == PlayerActionService.UnconsciousRefusal));
+
+        await session.Chat.SubmitAsync(new ChatText("Synthetic zone", [new(0, 14, Key())]), ChatInputMode.Party);
+        var party = Assert.Single(sent, p => (BinaryPrimitives.ReadUInt16LittleEndian(p) & 0x1FF) == 0x0B5);
+        Assert.Equal((byte)Gordian.Core.Network.Packets.ChatSendKind.Party, party[4]);
+    }
+
+    [Fact]
     public async Task ServerCommandPhraseLineIsSentWithoutPlaceholderExpansion()
     {
         // As a plain !command: the server gets the arguments as typed.

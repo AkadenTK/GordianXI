@@ -3321,6 +3321,71 @@ namespace Gordian.Engine.Actions
 
         #region Unified Command Router Dispatcher
 
+        /// <summary>The line retail prints, in the error colour, for a command it refuses while the character is unconscious (#843).</summary>
+        public const string UnconsciousRefusal = "You cannot use that command while unconscious.";
+
+        /// <summary>
+        /// The refusal for a parsed line while the character is unconscious and the line is not one retail still
+        /// takes (<see cref="UsableWhileUnconscious"/>), or null when it may run (#843). Typed lines, macros and the
+        /// command console come here through <see cref="ExecuteCommandAsync"/>; lines with auto-translate phrases
+        /// through the chat's own check.
+        /// </summary>
+        public PlayerActionResult? RefuseWhileUnconscious(ChatCommandResult cmd)
+        {
+            if (!_localPlayer.IsDead || UsableWhileUnconscious(cmd)) return null;
+            GordianLog.Info(LogCategories.Action, $"Refused {cmd.Kind} while unconscious.");
+            return PlayerActionResult.Fail(UnconsciousRefusal, cmd.Kind);
+        }
+
+        /// <summary>
+        /// Whether a line still works while the character is unconscious (#843). Retail refuses every command it
+        /// knows but a few chat channels and settings, with <see cref="UnconsciousRefusal"/> (retail client under Ashita on LandSandBoat after <c>!hp 0</c>, 2026-12-06):
+        /// <list type="bullet">
+        /// <item>Taken: <c>/p</c>, <c>/l</c>, <c>/l2</c>, <c>/unity</c>, <c>/assistj</c> and a plain line in those
+        /// modes, <c>/t</c>, <c>/blockaid</c>, <c>/lockstyle</c>, <c>/lockstyleset</c>, <c>/itemsearch</c>,
+        /// <c>/servmes</c>, <c>/chatmode</c> and <c>/ignorepet</c>.</item>
+        /// <item>Refused: GM <c>!</c> commands, <c>/say</c>, <c>/sh</c>, <c>/yell</c> and a plain line in those modes,
+        /// emotes, <c>/echo</c>, <c>/help</c>, <c>/target</c>, <c>/lockon</c>, <c>/check</c>, <c>/attack</c>,
+        /// <c>/attackoff</c>, <c>/ma</c>, <c>/ja</c>, <c>/ws</c>, <c>/pet</c>, <c>/ra</c>, <c>/assist</c>,
+        /// <c>/item</c>, <c>/equip</c>, <c>/equipset</c>, <c>/heal</c>, <c>/sit</c>, <c>/sitchair</c>, <c>/logout</c>,
+        /// <c>/random</c>, <c>/nominate</c>, <c>/vote</c>, <c>/sea</c>, <c>/blist</c>, <c>/pcmd</c>, <c>/acmd</c>,
+        /// <c>/invite</c>, <c>/join</c>, <c>/decline</c>, <c>/macro</c>, <c>/recast</c>, <c>/targetnpc</c>,
+        /// <c>/targetbnpc</c>, <c>/lastsynth</c>, <c>/fish</c>, <c>/sprint</c>, <c>/dig</c>, <c>/mount</c>,
+        /// <c>/dismount</c>, <c>/refa</c>, <c>/jump</c>, <c>/monsterskill</c>, <c>/mentor</c>, <c>/anon</c> and
+        /// <c>/jobmasterdisp</c>.</item>
+        /// </list>
+        /// GordianXI's other names for a retail command go with it (<c>/leave</c>, <c>/breakup</c> and <c>/kick</c> are
+        /// <c>/pcmd</c>'s, <c>/aoff</c> is <c>/attackoff</c>). Commands retail answers with nothing, dead or alive
+        /// (<c>/lot</c>, <c>/pass</c>, <c>/cancel</c>, <c>/callforhelp</c>, <c>/widescan</c>, <c>/track</c>,
+        /// <c>/conquest</c>, <c>/screenshot</c>, <c>/wait</c>), stay usable. So do GordianXI's own client commands,
+        /// which send nothing (readouts, overlays, layout, camera, debug), and the death-menu commands
+        /// <c>/homepoint</c>, <c>/acceptraise</c> and <c>/accepttractor</c>. <c>/moveto</c>, <c>/synth</c> and
+        /// <c>/guild</c> are game actions and are refused.
+        /// </summary>
+        public static bool UsableWhileUnconscious(ChatCommandResult cmd) => cmd.Kind switch
+        {
+            ChatCommandResultKind.SendChat => cmd.SpeechKind is ChatSendKind.Party or ChatSendKind.Linkshell1 or ChatSendKind.Linkshell2
+                or ChatSendKind.Unity or ChatSendKind.AssistJ or ChatSendKind.AssistE,
+            ChatCommandResultKind.SendTell
+                or ChatCommandResultKind.Blockaid or ChatCommandResultKind.Lockstyle or ChatCommandResultKind.LockstyleSet
+                or ChatCommandResultKind.ItemSearch or ChatCommandResultKind.ServerMessage
+                // Silent in retail, dead or alive.
+                or ChatCommandResultKind.TreasureLot or ChatCommandResultKind.TreasurePass or ChatCommandResultKind.CombatBuffCancel
+                or ChatCommandResultKind.CallForHelp or ChatCommandResultKind.WideScan or ChatCommandResultKind.TrackTarget
+                or ChatCommandResultKind.ConquestRequest or ChatCommandResultKind.Screenshot or ChatCommandResultKind.Wait
+                // The death menus' commands.
+                or ChatCommandResultKind.HomePoint or ChatCommandResultKind.RaiseAnswer or ChatCommandResultKind.TractorAnswer
+                // GordianXI's client commands, and the router's own notices.
+                or ChatCommandResultKind.InspectPos or ChatCommandResultKind.InspectTargetInfo or ChatCommandResultKind.InspectNearby
+                or ChatCommandResultKind.InspectVitals or ChatCommandResultKind.DiscoverGmCommands
+                or ChatCommandResultKind.CollisionToggle or ChatCommandResultKind.AnchorToggle or ChatCommandResultKind.ActionFreezeToggle
+                or ChatCommandResultKind.UiLayout or ChatCommandResultKind.StockUiVisibility or ChatCommandResultKind.PerformanceOverlay
+                or ChatCommandResultKind.PositionOverlay or ChatCommandResultKind.CameraPose
+                or ChatCommandResultKind.DebugPlaySound or ChatCommandResultKind.DebugPlayMusic or ChatCommandResultKind.DebugPlayRoutine
+                or ChatCommandResultKind.ReloadDats or ChatCommandResultKind.LocalNotice or ChatCommandResultKind.Unrecognized => true,
+            _ => false
+        };
+
         /// <summary>
         /// Parses and executes a raw slash command, server !command, or speech line.
         /// </summary>
@@ -3332,6 +3397,7 @@ namespace Gordian.Engine.Actions
             }
 
             var cmd = ChatCommandRouter.Parse(rawInput, defaultSpeechKind, _world);
+            if (RefuseWhileUnconscious(cmd) is { } refused) return refused;
 
             switch (cmd.Kind)
             {

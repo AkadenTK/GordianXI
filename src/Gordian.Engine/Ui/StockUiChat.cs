@@ -59,6 +59,12 @@ namespace Gordian.Engine.Ui
         public Func<ChatCommandResult, ChatText, Task<PlayerActionResult>>? ExecuteRich { get; set; }
 
         /// <summary>
+        /// The refusal for a line the character can't use now, or null (<see cref="PlayerActionService.RefuseWhileUnconscious"/>,
+        /// #843). A line with phrases is checked here, since it skips <see cref="Execute"/>, which checks its own.
+        /// </summary>
+        public Func<ChatCommandResult, PlayerActionResult?>? Refuse { get; set; }
+
+        /// <summary>
         /// Sends a line holding auto-translate phrases. Resolves a canonical leading command phrase; preserves all
         /// chat-body identities. Chat, tells, <c>/echo</c> and server <c>!</c> commands carry phrases; any other
         /// command with a phrase is refused.
@@ -92,6 +98,7 @@ namespace Gordian.Engine.Ui
             }
             var parsed = command || defaultTell ? ChatCommandRouter.Parse(rich.Text, SendKindOf(mode))
                 : new ChatCommandResult { Kind = ChatCommandResultKind.SendChat, SpeechKind = SendKindOf(mode), Message = rich.Text };
+            if (Refuse?.Invoke(parsed) is { } refused) { Log.Add(ChatLogChannel.Error, refused.Message); return; }
             // A server !command keeps the phrases in its arguments: LSB's !zone reads a zone name phrase's marker bytes (#779).
             bool serverCommand = parsed.Kind == ChatCommandResultKind.ServerCommand;
             if (parsed.Kind is not (ChatCommandResultKind.SendChat or ChatCommandResultKind.SendTell or ChatCommandResultKind.LocalEcho)
