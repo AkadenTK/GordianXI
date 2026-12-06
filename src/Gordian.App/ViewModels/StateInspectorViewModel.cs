@@ -574,8 +574,9 @@ namespace Gordian.App.ViewModels
         }
 
         /// <summary>
-        /// The shown character's world was emptied (a zone change), on the packet thread: the next flush clears every row
-        /// before it shows what has spawned since.
+        /// The shown character's world was emptied (a zone change), on the packet thread: the next flush rebuilds the list
+        /// from the world. A clear from the previous character's world that was already running when the character
+        /// switched therefore only shows the current world again.
         /// </summary>
         private void OnWorldCleared()
         {
@@ -607,8 +608,15 @@ namespace Gordian.App.ViewModels
                 _pendingEntities = new HashSet<uint>();
             }
 
-            if (clear) ClearRows();
             var world = SelectedSession?.World;
+            if (clear)
+            {
+                ClearRows();
+                if (world != null)
+                {
+                    foreach (var entity in world.GetAllEntities()) ShowEntity(entity);
+                }
+            }
             foreach (uint id in ids)
             {
                 if (world != null && world.TryGetByServerId(id, out var entity)) ShowEntity(entity);

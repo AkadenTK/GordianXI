@@ -1,4 +1,4 @@
-// tests/Gordian.App.Tests/ViewModels/SessionRegistryThreadingTests.cs
+// tests/Gordian.App.Tests/ViewModels/MainWindowViewModelThreadingTests.cs
 using System;
 using System.Collections.Concurrent;
 using System.IO;
@@ -17,20 +17,20 @@ using Xunit;
 namespace Gordian.App.Tests.ViewModels
 {
     /// <summary>Runs alone: the headless session owns Avalonia's process-wide UI dispatcher while it runs.</summary>
-    [CollectionDefinition("Session registry UI thread", DisableParallelization = true)]
-    public sealed class SessionRegistryUiThreadCollection;
+    [CollectionDefinition("Main window view model UI thread", DisableParallelization = true)]
+    public sealed class MainWindowViewModelThreadingCollection;
 
     /// <summary>
     /// A login registers its session from the launch task, off the UI thread (#859). What the main window binds changes
     /// only once the UI thread runs, and then on that thread alone.
     /// </summary>
-    [Collection("Session registry UI thread")]
-    public sealed class SessionRegistryThreadingTests : IDisposable
+    [Collection("Main window view model UI thread")]
+    public sealed class MainWindowViewModelThreadingTests : IDisposable
     {
         private readonly string _profilesDir = Path.Combine(Path.GetTempPath(), "GordianApp_Test_" + Guid.NewGuid().ToString("N"));
         private readonly SessionRegistry _registry = new SessionRegistry();
 
-        public SessionRegistryThreadingTests()
+        public MainWindowViewModelThreadingTests()
         {
             Directory.CreateDirectory(_profilesDir);
             GordianStorage.ProfilesDirectory = _profilesDir;

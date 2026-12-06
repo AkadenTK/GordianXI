@@ -20,7 +20,7 @@ Every collection or property a view binds changes on the UI thread only. Session
 The crash in #859 surfaced in the State Inspector's `FilteredEntities.Clear()` at login. A temporary probe that logged every bound change off the UI thread found the other side: `MainWindowViewModel.OnSessionRegistryChanged` rebuilt the Controls page's bindings table on the registering thread, answering the same `SessionRegistered` event that clears the inspector. The probe also found the inspector's entity rows updating on the packet thread and the profile list's online lights refreshing on the registering thread (LSB, Linux, 2026-12-06). Those handlers:
 
 - `OnSessionRegistryChanged` posts `RefreshAllStatuses`. The Controls page and the rendering session follow the console's character, which the console moves on the UI thread.
-- The State Inspector's entity list and rows are UI-thread only. World events record which entities changed, or that the world was cleared, and post one flush. The flush brings those rows up to date with the shown character's world as it is at that moment, so a burst of entity packets costs one dispatcher operation, and nothing from a previous character or zone survives. Switching character unhooks the previous one's world.
+- The State Inspector's entity list and rows are UI-thread only. World events record which entities changed, or that the world was cleared, and post one flush. The flush brings those rows up to date with the shown character's world as it is at that moment (after a clear, it rebuilds the whole list from that world), so a burst of entity packets costs one dispatcher operation, and nothing from a previous character or zone survives. Switching character unhooks the previous one's world.
 
 ## Developer launch options
 
