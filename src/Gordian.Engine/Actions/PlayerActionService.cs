@@ -3402,7 +3402,9 @@ namespace Gordian.Engine.Actions
                         return PlayerActionResult.Warn("Cannot lock on: No target selected.", ChatCommandResultKind.ToggleLockOn);
                     }
                     ToggleLockOn();
-                    return PlayerActionResult.Ok(IsLockedOn ? $"Locked on to {CurrentTarget.Name}." : "Lock-on released.", ChatCommandResultKind.ToggleLockOn);
+                    // A nameless door can be targeted (#747): it is named by its index, as /track does.
+                    string lockedName = CurrentTarget.Name.Length > 0 ? CurrentTarget.Name : "#" + CurrentTarget.TargetIndex;
+                    return PlayerActionResult.Ok(IsLockedOn ? $"Locked on to {lockedName}." : "Lock-on released.", ChatCommandResultKind.ToggleLockOn);
 
                 case ChatCommandResultKind.CollisionToggle:
                     return ApplyCollisionCommand(cmd.Message ?? string.Empty);

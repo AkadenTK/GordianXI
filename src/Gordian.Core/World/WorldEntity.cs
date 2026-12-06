@@ -1175,7 +1175,8 @@ namespace Gordian.Core.World
 
         /// <summary>
         /// Whether the server's state lets the entity be targeted: not hidden, invisible, asleep (SleepFlag), TargetOff,
-        /// auto-target only, or a dead monster. Targeting also needs a name and a spawned entity (<c>TargetCycling</c>).
+        /// auto-target only, or a dead monster. Targeting also needs a spawned entity that is not a transport
+        /// (<c>TargetCycling</c>); a name is not needed (#747).
         /// </summary>
         public bool IsServerTargetable =>
             !IsHidden && !IsInvisible && !IsSleeping && !IsTargetOff && !IsAutoTargetOnly && !IsDeadBattleEntity;
