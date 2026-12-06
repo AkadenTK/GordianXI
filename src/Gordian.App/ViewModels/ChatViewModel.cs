@@ -521,6 +521,7 @@ namespace Gordian.App.ViewModels
                 DispatchToUi(() =>
                 {
                     AddMessageItem(ChatItemViewModel.CreateLocalNotice(refused.Message));
+                    OutgoingMessage = string.Empty;
                     StatusText = refused.Message;
                 });
                 return;

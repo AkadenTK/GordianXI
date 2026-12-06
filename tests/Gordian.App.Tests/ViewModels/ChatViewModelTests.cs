@@ -200,6 +200,7 @@ namespace Gordian.App.Tests.ViewModels
             await _vm.ExecuteSendMessageAsync();
             Assert.Empty(sentChunks);
             Assert.Equal(Gordian.Engine.Actions.PlayerActionService.UnconsciousRefusal, Assert.Single(_vm.AllMessages).Message);
+            Assert.Empty(_vm.OutgoingMessage);
 
             _vm.OutgoingMessage = "/p still here";
             await _vm.ExecuteSendMessageAsync();

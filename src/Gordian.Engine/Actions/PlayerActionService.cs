@@ -3341,7 +3341,7 @@ namespace Gordian.Engine.Actions
         /// Whether a line still works while the character is unconscious (#843). Retail refuses every command it
         /// knows but a few chat channels and settings, with <see cref="UnconsciousRefusal"/> (retail client under Ashita on LandSandBoat after <c>!hp 0</c>, 2026-12-06):
         /// <list type="bullet">
-        /// <item>Taken: <c>/p</c>, <c>/l</c>, <c>/l2</c>, <c>/unity</c>, <c>/assistj</c> and a plain line in those
+        /// <item>Taken: <c>/p</c>, <c>/l</c>, <c>/l2</c>, <c>/unity</c>, <c>/assistj</c>, <c>/assiste</c> and a plain line in those
         /// modes, <c>/t</c>, <c>/blockaid</c>, <c>/lockstyle</c>, <c>/lockstyleset</c>, <c>/itemsearch</c>,
         /// <c>/servmes</c>, <c>/chatmode</c> and <c>/ignorepet</c>.</item>
         /// <item>Refused: GM <c>!</c> commands, <c>/say</c>, <c>/sh</c>, <c>/yell</c> and a plain line in those modes,
