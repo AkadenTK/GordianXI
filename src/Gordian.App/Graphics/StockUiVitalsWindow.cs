@@ -115,7 +115,10 @@ namespace Gordian.App.Graphics
         /// Where the template sits in the frame, its gauges' left edge and row pitch in it, the values' right edge, their top
         /// against the row's and the pixel their glyphs are set closer than fontshp's advances (#734, the retail captures above:
         /// labels from x 20, gauges from 38 and rows from y 56 on screen, values ending at x 137 with their tops on the
-        /// gauges').
+        /// gauges'). <c>GaugeX</c> and <c>RowPitch</c> are the template's own gauge parts' places (its left half-balls at
+        /// (18, 0), (18, 10), (18, 20)); the gauges are drawn by <see cref="StockUiPartyWindow.DrawGauge"/> rather than from
+        /// those parts, as each needs its fill, the TP layer under it and the measured body strength, and they keep their
+        /// places when the DAT has no <c>frames</c> group.
         /// </summary>
         private const float TemplateX = 4, TemplateY = 8, GaugeX = 18, RowPitch = 10, ValueRight = 119, ValueDy = -1, ValueTracking = -1;
 

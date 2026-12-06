@@ -167,10 +167,10 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// Where the pet row sits against your own party row: 113 px to its left and 5 px lower (retail image-45 / -48:
-        /// "Garuda" / "WarlikePatrick" beside "Cybin"; no window frame), its HP gauge 25 px right of and 7 px under the name's
-        /// top, as a party row's.
+        /// "Garuda" / "WarlikePatrick" beside "Cybin"; no window frame), its HP gauge placed against the name's top as a party
+        /// row's (<see cref="HpGaugeX"/>, <see cref="HpGaugeY"/>).
         /// </summary>
-        public const float PetRowOffsetX = -113, PetRowOffsetY = 5, PetGaugeDx = 25, PetGaugeDy = 7;
+        public const float PetRowOffsetX = -113, PetRowOffsetY = 5, PetGaugeDx = HpGaugeX, PetGaugeDy = HpGaugeY;
 
         /// <summary>
         /// The pet row (retail image-45 / -48): the pet's name in <c>fontshp</c> at 7/8 in pale cyan and its HP gauge, no

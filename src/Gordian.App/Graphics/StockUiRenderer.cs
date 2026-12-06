@@ -692,7 +692,8 @@ void main()
 
         /// <summary>
         /// Draws a line of text with the stock font; (x, y) is the line's top-left in screen pixels.
-        /// Returns the pen position after the last glyph.
+        /// Returns the pen position after the last glyph. <paramref name="tracking"/> font pixels are added to every glyph's
+        /// advance, the last one's included; <c>UiFont.MeasureWidth</c> does not count them.
         /// </summary>
         public float DrawText(UiFont font, ReadOnlySpan<char> text, float x, float y, float scale, UiColor? color = null, float tracking = 0)
         {

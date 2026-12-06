@@ -30,6 +30,28 @@ namespace Gordian.App.Tests.Graphics
             // ...and the window seen through the added body on its right, not the old opaque lavender (139, 141, 187).
             var empty = screen.Pixel(shot, 95, 69);
             Assert.True(empty.B is > 80 and < 175 && empty.G < 150 && empty.R < fill.R - 60, $"MP empty share {empty}");
+
+            // The HP label is the template's pink (151, 105, 108 in retail), not white.
+            bool pink = false;
+            for (int y = 57; y < 64 && !pink; y++)
+            {
+                for (int x = 20; x < 37 && !pink; x++)
+                {
+                    var p = screen.Pixel(shot, x, y);
+                    pink = p.R > 110 && p.R > p.G + 30 && p.R > p.B + 30;
+                }
+            }
+            Assert.True(pink, "pink HP label");
+
+            // "9999" at full size ends at the template's x 119 (screen 139): glyph pixels just left of it, none right of it.
+            Assert.True(screen.HasLightPixel(shot, 128, 139, 60) || screen.HasLightPixel(shot, 128, 139, 62));
+            Assert.False(screen.HasLightPixel(shot, 140, 144, 60) || screen.HasLightPixel(shot, 140, 144, 62));
+
+            // At 1500 TP (unpulsed at time 0) the cyan fill takes the left half and the full blue layer shows under the right.
+            var tpShot = screen.Render(r => StockUiVitalsWindow.Draw(r, screen.Library, screen.Font, 9999, 9999, 1400, 2794, 1500, 1, screen.Width, screen.Height),
+                "gpu_vitals_block_1500.png");
+            var under = screen.Pixel(tpShot, 95, 79);
+            Assert.True(under.B > 220 && under.B > under.R + 80, $"TP layer under the fill {under}");
         }
 
         [Fact]
