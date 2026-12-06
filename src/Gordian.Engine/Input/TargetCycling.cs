@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using Gordian.Engine.Graphics;
+using Gordian.Engine.Ui;
 using Gordian.Core.World;
 
 namespace Gordian.Engine.Input
@@ -56,10 +57,12 @@ namespace Gordian.Engine.Input
         /// monster). A name is not needed (#747): retail on local LSB (2026-12-05) targets Sea Serpent Grotto's nameless door
         /// <c>_4w0</c> (index 493) with Tab, shows it in the target window with no name and opens it with C2S 0x01A on
         /// Enter, and targets Al Zahbi's nameless model-52 point (index 580) too. The nameless scenery NPCs retail skips
-        /// (conquest banners, most doors) carry LandSandBoat's untargetable entity flag (TargetOff).
+        /// (conquest banners, most doors) carry LandSandBoat's untargetable entity flag (TargetOff). The Mog House's client-side
+        /// mannequins are never targets (<see cref="MogHouseMannequins.IsMannequin"/>).
         /// </summary>
         public static bool IsTargetable(WorldEntity entity) =>
-            entity.IsSpawned && entity.IsServerTargetable && entity.Type is not (EntityType.Elevator or EntityType.Ship);
+            entity.IsSpawned && entity.IsServerTargetable && entity.Type is not (EntityType.Elevator or EntityType.Ship)
+            && !MogHouseMannequins.IsMannequin(entity);
 
         /// <summary>
         /// A world position on the ground plane in the space the camera's angles are in: the renderer draws the world
