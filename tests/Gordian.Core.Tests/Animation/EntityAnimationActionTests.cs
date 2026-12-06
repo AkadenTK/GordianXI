@@ -373,13 +373,62 @@ namespace Gordian.Core.Tests.Animation
                 ("stnd", MotionRoutineBuilder.Routine(200, MotionRoutineBuilder.PlayClip("std?", 0, 200, 0, 20, 1))),
                 Swing("ati0", "at0", 60, 30));
 
-        private static ActionRequest RaiseAccept(bool playsWhileDead = true) => new()
+        private static ActionRequest RaiseAccept(bool isRaiseAccept = true, ActionAsset? asset = null) => new()
         {
             Motion = ActionMotion.Routine,
             Routine = "stnd",
-            PlaysWhileDead = playsWhileDead,
+            Asset = asset,
+            IsRaiseAccept = isRaiseAccept,
             ReceivedTimestamp = Stopwatch.GetTimestamp()
         };
+
+        /// <summary>Raise's <c>main</c> as file 3311 has it: op 0x09 <c>stnd</c> (on its target) at tick 29, the hit at 243.</summary>
+        private static EventMotionBank RaiseBank() => new(3311, [],
+        [
+            MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(296,
+                MotionRoutineBuilder.Link(0x03, "none", 29), MotionRoutineBuilder.Link(0x09, "stnd", 214), MotionRoutineBuilder.Link(0x03, "mdam", 0)), "main")!
+        ]);
+
+        /// <summary>
+        /// #812: an action on its own actor runs its presentation's op 0x09 links (which run on the other actor) on the
+        /// actor's body as well, at their ticks: Raise stands the character up from tick 29. Played on one target, the
+        /// presentation moves no body (its hit alone).
+        /// </summary>
+        [Fact]
+        public void Presentation_OnItself_RunsItsTargetLinksOnTheActor()
+        {
+            var model = KnockedOutModel();
+            var bank = RaiseBank();
+
+            Assert.Empty(bank.BuildOnModel(model, ActionAsset.MainRoutine)!.Segments);
+            var self = bank.BuildOnModel(model, ActionAsset.MainRoutine, onItself: true)!;
+            Assert.Equal([("std", 29)], self.Segments.Select(s => (s.ClipName, s.StartTick)));
+            Assert.Equal(new[] { 243 }, self.HitTicks);
+            Assert.Same(self, bank.BuildOnModel(model, ActionAsset.MainRoutine, onItself: true));
+        }
+
+        /// <summary>
+        /// #812: a raise accept with its presentation plays the presentation's <c>main</c> on the dead body. The get-up clip
+        /// holds its first frame (the body lying) until <c>stnd</c> starts at tick 29, then plays (retail: the body rises after
+        /// the presentation's first sparkles).
+        /// </summary>
+        [Fact]
+        public void RaiseAccept_PlaysThePresentation_AndGetsUpAtItsTick()
+        {
+            var model = KnockedOutModel();
+            var bank = RaiseBank();
+            var state = new EntityAnimationState();
+            Run(state, model, AnimationCategory.Death, 5);
+
+            state.EnqueueAction(RaiseAccept(asset: new ActionAsset(ActionAssetKind.Spell, 511, 3311, bank, null)));
+            Run(state, model, AnimationCategory.Death, 1);
+            Assert.Same(bank.BuildOnModel(model, ActionAsset.MainRoutine, onItself: true), state.ActiveRoutine);
+            Assert.Equal("std", state.CurrentClip!.Name);
+            Run(state, model, AnimationCategory.Death, 27);
+            Assert.Equal(0f, state.ElapsedSeconds);
+            Run(state, model, AnimationCategory.Death, 4);
+            Assert.True(state.ElapsedSeconds > 0f);
+        }
 
         /// <summary>
         /// Accepting a Raise (#812): the action starts while the character still lies dead and keeps the body until it ends,
@@ -414,7 +463,7 @@ namespace Gordian.Core.Tests.Animation
             var state = new EntityAnimationState();
             Run(state, model, AnimationCategory.Death, 5);
 
-            state.EnqueueAction(RaiseAccept(playsWhileDead: false));
+            state.EnqueueAction(RaiseAccept(isRaiseAccept: false));
             Run(state, model, AnimationCategory.Death, 10);
             Assert.False(state.IsPlayingAction);
 

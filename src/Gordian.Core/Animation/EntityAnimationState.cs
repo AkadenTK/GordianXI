@@ -619,7 +619,7 @@ namespace Gordian.Core.Animation
                 bool movingSwingStopped = !isLocomotion && _actionAllowsLocomotion && (_actionHitTick < 0 || _actionTicks >= _actionHitTick);
                 bool scheduleLeft = _isWorkSchedule && !PlaysWorkSchedule(newCategory, subAnimation);
                 bool movedOff = isLocomotion && !_actionAllowsLocomotion && !SlidesWhileMoving;
-                bool diedUnder = newCategory == AnimationCategory.Death && _actionRequest?.PlaysWhileDead != true;
+                bool diedUnder = newCategory == AnimationCategory.Death && _actionRequest?.IsRaiseAccept != true;
                 if (modelChanged || diedUnder || movedOff || movingSwingStopped || scheduleLeft)
                 {
                     if (modelChanged) _lastModel = model;
@@ -935,7 +935,7 @@ namespace Gordian.Core.Animation
 
         /// <summary>
         /// Starts the oldest queued action that is not stale. While the entity is <paramref name="dead"/>, only one that
-        /// <see cref="ActionRequest.PlaysWhileDead"/> starts (a raise being accepted, #812); any other waits at the head.
+        /// <see cref="ActionRequest.IsRaiseAccept"/> starts (#812); any other waits at the head.
         /// </summary>
         private bool TryStartNextAction(EntityModel model, bool isMoving, long now, bool dead = false)
         {
@@ -953,7 +953,7 @@ namespace Gordian.Core.Animation
                     request.DeliverHits();
                     continue;
                 }
-                if (dead && !request.PlaysWhileDead)
+                if (dead && !request.IsRaiseAccept)
                 {
                     _queuedActions.Insert(0, request);
                     return false;
@@ -1385,7 +1385,7 @@ namespace Gordian.Core.Animation
         internal static MotionRoutine? ResolvePresentation(EntityModel model, ActionRequest request)
         {
             if (request.Asset?.Motion is not { } bank) return null;
-            var routine = bank.BuildOnModel(model, ActionAsset.MainRoutine, request.HasSeveralTargets);
+            var routine = bank.BuildOnModel(model, ActionAsset.MainRoutine, request.HasSeveralTargets, request.IsRaiseAccept);
             return routine != null && routine.Segments.Count > 0 ? routine : null;
         }
 

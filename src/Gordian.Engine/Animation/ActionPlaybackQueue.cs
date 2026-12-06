@@ -85,11 +85,10 @@ namespace Gordian.Engine.Animation
         public static byte KnockbackLevelOf(byte scale) => (byte)((scale >> 2) & 7);
 
         /// <summary>
-        /// The routine a KO'd character's body plays when it accepts a Raise (#812): its get-up (a race's <c>std?</c> clip, 200
-        /// ticks). The raise presentations run it on their target with op 0x09 at tick 29; among the 1,099 spell presentations
-        /// only 496, 511, 512 and 847 do, and op 0x09 calls nothing else there but the hit <c>mdam</c> (scan of the retail
-        /// DATs, 2026-12-05). A presentation plays only its actor's links on the body, so the request names it instead,
-        /// and the presentation's effects and sound start with it.
+        /// The routine a KO'd character's body plays when it accepts a Raise (#812) and its presentation cannot be read: its
+        /// get-up (a race's <c>std?</c> clip, 200 ticks), which the raise presentations run on the character with op 0x09 at
+        /// tick 29 (<see cref="Gordian.Core.Animation.EventMotionBank.BuildOnModel"/>'s <c>onItself</c>). Not the release a
+        /// finished spell plays, which stood the character straight up with the release's ring (in-game round 1).
         /// </summary>
         public const string RaiseStandRoutine = "stnd";
 
@@ -159,7 +158,7 @@ namespace Gordian.Engine.Animation
                 SubKind = subKind,
                 Hits = hits,
                 Asset = asset,
-                PlaysWhileDead = record.IsRaiseAccept,
+                IsRaiseAccept = record.IsRaiseAccept,
                 ReceivedTimestamp = now,
                 Sink = this
             });

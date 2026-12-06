@@ -191,7 +191,7 @@ namespace Gordian.App.Audio
             // A presentation's main (#132) is not the model's: its sounds come through the presentation's own routines.
             IReadOnlyList<RoutineSoundCue>? cues = null;
             if (routine == null && active is not null && a.Model is { } actorModel && request?.Asset is { Motion: { } bank } asset
-                && ReferenceEquals(bank.BuildOnModel(actorModel, ActionAsset.MainRoutine, request.HasSeveralTargets), active))
+                && ReferenceEquals(bank.BuildOnModel(actorModel, ActionAsset.MainRoutine, request.HasSeveralTargets, request.IsRaiseAccept), active))
             {
                 // Its sound commands and its audio generators (#328: most spells and job abilities sound through these).
                 cues = asset.GetSoundsOnModel(actorModel, request.HasSeveralTargets);
