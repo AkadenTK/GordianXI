@@ -460,9 +460,10 @@ namespace Gordian.Core.World.Collision
         public const float MaxTreadTilt = 0.01f;
 
         /// <summary>
-        /// Slack (yalms) on the step-up limit of <see cref="TryGetGround"/> and <see cref="TryGetSteppedGround"/>, so a
-        /// tread exactly one step up is found whatever the float rounding. Northern San d'Oria's stairs (zone 231, round 2
-        /// of the 2026-11-22 test) have 0.5-yalm risers at heights such as 1.499999 and 0.999999: from 1.499999 the next
+        /// Slack (yalms) on the step-up limit of <see cref="TryGetGround"/> and the step-up and rounding limits of
+        /// <see cref="TryGetSteppedGround"/>, so a tread exactly at a limit is found whatever the float rounding. Northern San
+        /// d'Oria's stairs (zone 231, round 2 of the 2026-11-22 test) have 0.5-yalm risers, one rounding height
+        /// (<c>EntityGrounding.RoundedStepHeight</c>), at heights such as 1.499999 and 0.999999: from 1.499999 the next
         /// tread came out 6e-8 over the limit, so the foot rounding skipped it, the feet rode the hidden ramp under the
         /// stairs, and then jumped the rest of the step in one tick, on every other step.
         /// </summary>
@@ -475,8 +476,8 @@ namespace Gordian.Core.World.Collision
         /// round like this; slopes keep their exact height, so the player never floats above an incline.
         /// Calibrated against a Windower capture on Southern San d'Oria's stairs (0.25-yalm risers): a 0.9-yalm sphere
         /// matches the retail heights to within 0.03 yalms on average, where snapping to each tread misses by 0.21.
-        /// Only treads at most <paramref name="roundUp"/> above the feet are rounded onto; a higher one within
-        /// <paramref name="stepUp"/> is stepped onto once the feet are over it (#810: retail walking beside a 0.602-yalm
+        /// Only treads at most <paramref name="roundUp"/> (no more than <paramref name="stepUp"/>) above the feet are rounded
+        /// onto; a higher one within <paramref name="stepUp"/> is stepped onto once the feet are over it (#810: retail walking beside a 0.602-yalm
         /// ledge it climbs stays on the street).
         /// </summary>
         public bool TryGetSteppedGround(Vector3 feet, float stepUp, float maxDrop, float footRadius, float roundUp, out GroundHit hit)
@@ -486,7 +487,7 @@ namespace Gordian.Core.World.Collision
 
             // Internal space: smaller Y is higher. Consider treads above the floor but no higher than the rounding allows.
             float floor = hit.Height;
-            float highestAllowed = feet.Y - MathF.Min(stepUp, roundUp) - StepTolerance;
+            float highestAllowed = feet.Y - roundUp - StepTolerance;
             float radiusSquared = footRadius * footRadius;
             float best = floor;
             int bestIndex = -1;
@@ -643,8 +644,8 @@ namespace Gordian.Core.World.Collision
         /// A riser is also passed where the foot rounding (<see cref="TryGetSteppedGround"/> with
         /// <paramref name="footRadius"/> over treads up to <paramref name="roundUp"/>) has already lifted the feet to its
         /// top. Moving down or away from a face is never tested. The test is geometric (the move's path against the face),
-        /// so it does not depend on how far one tick moves. On a hit, <paramref name="wallNormal"/> is the nearest such riser's normal and <paramref name="distance"/>
-        /// the horizontal distance along the move to it.
+        /// so it does not depend on how far one tick moves. On a hit, <paramref name="wallNormal"/> is the nearest such
+        /// riser's normal and <paramref name="distance"/> the horizontal distance along the move to it.
         /// </summary>
         public bool CrossesLowWall(Vector3 start, Vector3 end, float stepUp, float footRadius, float roundUp, float maxDrop, out Vector3 wallNormal, out float distance)
         {
