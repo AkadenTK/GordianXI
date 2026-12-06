@@ -21,8 +21,8 @@ namespace Gordian.App.Tests.Graphics
             Assert.NotNull(at);
             Assert.Equal(16, at!.Value.X);
             Assert.Equal(48, at.Value.Y);
-            // The "HP" label's light glyph pixels sit near the first row's left.
-            Assert.True(screen.HasLightPixel(shot, 16 + 6, 16 + 24, 48 + 6, 150) || screen.HasLightPixel(shot, 16 + 6, 16 + 24, 48 + 8, 150));
+            // The "HP" label (frames #8, at the frame's (4, 8)) sits left of the first gauge, its glyphs from y 56.
+            Assert.True(screen.HasLightPixel(shot, 16 + 4, 16 + 21, 48 + 10, 90) || screen.HasLightPixel(shot, 16 + 4, 16 + 21, 48 + 12, 90));
         }
 
         [Fact]
@@ -52,8 +52,8 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void TpGaugeRefillsInTheNextLayerOverTheFullOne()
         {
-            var empty = StockUiPartyWindow.EmptyGaugeColor;
-            Assert.Equal(new StockUiVitalsWindow.TpGauge(50, StockUiVitalsWindow.TpBlue, empty), StockUiVitalsWindow.TpGaugeAt(500, 0));
+            var none = StockUiPartyWindow.NoGaugeLayer;
+            Assert.Equal(new StockUiVitalsWindow.TpGauge(50, StockUiVitalsWindow.TpBlue, none), StockUiVitalsWindow.TpGaugeAt(500, 0));
             Assert.Equal(new StockUiVitalsWindow.TpGauge(100, StockUiVitalsWindow.TpCyan, StockUiVitalsWindow.TpBlue), StockUiVitalsWindow.TpGaugeAt(1000, 0));
             Assert.Equal(new StockUiVitalsWindow.TpGauge(0, StockUiVitalsWindow.TpCyan, StockUiVitalsWindow.TpBlue), StockUiVitalsWindow.TpGaugeAt(1001, 0));
             Assert.Equal(new StockUiVitalsWindow.TpGauge(46, StockUiVitalsWindow.TpPale, StockUiVitalsWindow.TpTeal), StockUiVitalsWindow.TpGaugeAt(2466, 0));
@@ -65,12 +65,17 @@ namespace Gordian.App.Tests.Graphics
         {
             Assert.Equal(StockUiVitalsWindow.TpGaugeAt(999, 0), StockUiVitalsWindow.TpGaugeAt(999, StockUiVitalsWindow.TpFlashPeriod / 2));
 
-            // Half a cycle in, each part has eased to its dim colour: the fill to the next colour down, the rest to empty.
+            // Half a cycle in, each part has eased to its dim colour: the fill to the next colour down, the layer under it faded
+            // out in its own colour (alpha 0), leaving the gauge's body.
             var dim = StockUiVitalsWindow.TpGaugeAt(1500, StockUiVitalsWindow.TpFlashPeriod / 2);
             Assert.Equal(StockUiVitalsWindow.TpTeal, dim.Fill);
-            Assert.Equal(StockUiPartyWindow.EmptyGaugeColor, dim.Rest);
+            Assert.Equal(StockUiVitalsWindow.TpBlue with { A = 0 }, dim.Under);
             Assert.Equal(StockUiVitalsWindow.TpLavender, StockUiVitalsWindow.TpGaugeAt(2500, StockUiVitalsWindow.TpFlashPeriod / 2).Fill);
-            Assert.Equal(StockUiPartyWindow.EmptyGaugeColor, StockUiVitalsWindow.TpGaugeAt(3000, StockUiVitalsWindow.TpFlashPeriod / 2).Fill);
+            Assert.Equal(StockUiVitalsWindow.TpLavender with { A = 0 }, StockUiVitalsWindow.TpGaugeAt(3000, StockUiVitalsWindow.TpFlashPeriod / 2).Fill);
+
+            // A quarter cycle in, the fading layer is half see-through but keeps its colour.
+            var half = StockUiVitalsWindow.TpGaugeAt(3000, StockUiVitalsWindow.TpFlashPeriod / 4).Fill;
+            Assert.Equal(StockUiVitalsWindow.TpLavender with { A = 0x40 }, half);
         }
 
         [Theory]
@@ -80,19 +85,20 @@ namespace Gordian.App.Tests.Graphics
         public void TpPulseIsASmoothLowFrequencyEase(int tp)
         {
             Assert.True(1 / StockUiVitalsWindow.TpFlashPeriod < 3);
-            // No step between neighbouring frames (60 fps) in any channel of either part.
+            // No step between neighbouring frames (60 fps) in any channel of either part, alpha included: a cosine ease over half a
+            // period moves at most pi / 48 (6.5%) of its swing a frame, and the widest swing is a layer fading out (alpha 0x80 to 0).
             var previous = StockUiVitalsWindow.TpGaugeAt(tp, 0);
             int max = 0;
             for (double t = 1.0 / 60; t < 2; t += 1.0 / 60)
             {
                 var g = StockUiVitalsWindow.TpGaugeAt(tp, t);
-                foreach (var (a, b) in new[] { (g.Fill, previous.Fill), (g.Rest, previous.Rest) })
+                foreach (var (a, b) in new[] { (g.Fill, previous.Fill), (g.Under, previous.Under) })
                 {
-                    max = Math.Max(max, Math.Max(Math.Abs(a.R - b.R), Math.Max(Math.Abs(a.G - b.G), Math.Abs(a.B - b.B))));
+                    max = Math.Max(max, Math.Max(Math.Abs(a.R - b.R), Math.Max(Math.Abs(a.G - b.G), Math.Max(Math.Abs(a.B - b.B), Math.Abs(a.A - b.A)))));
                 }
                 previous = g;
             }
-            Assert.True(max <= 8, $"largest per-frame step {max}");
+            Assert.True(max <= 0x80 / 12, $"largest per-frame step {max}");
         }
 
         [Fact]

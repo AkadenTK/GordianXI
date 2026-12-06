@@ -105,7 +105,13 @@ namespace Gordian.App.Graphics
         /// </summary>
         public const float NameWidth = 98;
 
-        /// <summary>Lines a name may take with the HP gauge shown (the gauge at y 28 leaves room for two).</summary>
+        /// <summary>
+        /// The HP gauge's top-left in the window (#734: its body on screen rows 1013-1020 and its knob from x 1820 in the
+        /// retail capture of 2026-12-06 under Ashita on LSB, a row lower than the old y 28 drew it).
+        /// </summary>
+        private const float GaugeX = 28, GaugeY = 29;
+
+        /// <summary>Lines a name may take with the HP gauge shown (the gauge at y 29 leaves room for two).</summary>
         public const int MaxLinesWithGauge = 2;
 
         /// <summary>Lines a name may take without the HP gauge (retail: "Door:" / "Chocobo" / "Stables").</summary>
@@ -122,8 +128,7 @@ namespace Gordian.App.Graphics
             float s = placement.Scale;
             if (showGauge)
             {
-                StockUiPartyWindow.DrawGauge(renderer, placement.X + 28 * s, placement.Y + 28 * s, 64, withKnob: true,
-                    StockUiPartyWindow.HpGaugeColor, hpPercent, s);
+                StockUiPartyWindow.DrawGauge(renderer, placement.X + GaugeX * s, placement.Y + GaugeY * s, StockUiPartyWindow.HpGaugeColor, hpPercent, s);
             }
 
             var lines = WrapName(font, name, showGauge);

@@ -7,17 +7,17 @@ using Gordian.Engine.Ui;
 namespace Gordian.App.Graphics
 {
     /// <summary>
-    /// The player's own HP / MP / TP block that retail draws at the top left, under the help bar, while engaged (#391; the
-    /// maintainer's capture of 2026-10-13 described in the issue): the menu DAT's <c>gaugewin</c> frame (16,48, 128 x 44, the
-    /// "about 125 px" block) with three rows, each a bold italic label, a gauge and the value right-aligned. The macro palette
-    /// moves right by <see cref="StockUiMacroWindow.CombatShift"/> to make room.
+    /// The player's own HP / MP / TP block that retail draws at the top left, under the help bar, while engaged (#391): the
+    /// menu DAT's <c>gaugewin</c> frame (16,48, 128 x 44) with three rows, each a label, a gauge and the value right-aligned.
+    /// The macro palette moves right by <see cref="StockUiMacroWindow.CombatShift"/> to make room.
     /// <para>
-    /// The labels are the <c>font</c> texture glyphs the Status window's frame (<c>statuswi</c>, <c>windowps</c> #8) bakes in for
-    /// its HP / MP / TP rows (9 x 11 cells H (31,39), M (80,39), T (31,52), P (113,39)), white as the capture shows. The gauges
-    /// are the party window's strips (HP and MP tints as there, the capture's pink and pale green); the TP gauge fills in
-    /// layers of 1,000 TP (#711, <see cref="TpGaugeAt"/>). <b>Provisional:</b> the capture is not in the repository, so the
-    /// rows' placement inside the frame (label at x 6, gauge at x 26, value ending at x 122, rows 14 px apart from y 2) is
-    /// an estimate; the row of three small round icons under the block is not drawn.
+    /// The rows are the menu DAT's <c>frames</c> #8 template, placed at the frame's (4, 8) (#734: the retail client under
+    /// Ashita on LSB, West Ronfaure, 2026-11-30 and 2026-12-06, 1920 x 1080 at UI scale 1, matches it to the pixel): the
+    /// <c>font</c> texture's bold italic H / M / T and P glyphs tinted pink, olive and slate (the template's own colours),
+    /// rows 10 px apart, and per row a gauge 18 px right of the labels (<see cref="StockUiPartyWindow.DrawGauge"/>, its fill on
+    /// the body's top six rows). The MP gauge is peach here, not the party window's pale green; the values are
+    /// <c>fontshp</c> at full size and a pixel tighter, ending 119 px right of the template. The TP gauge fills in layers
+    /// of 1,000 TP (#711, <see cref="TpGaugeAt"/>). The row of three small round icons under the block is not drawn.
     /// </para>
     /// </summary>
     public static class StockUiVitalsWindow
@@ -30,7 +30,8 @@ namespace Gordian.App.Graphics
         // TP gauge tints (half scale), measured at the strip's brightest row in the retail capture of 2026-11-30 (#711: the
         // retail client under Ashita on LSB, West Ronfaure, engaged, TP set from 0 to 3000) and halved, red also divided by
         // the strip's 0.87 red at that row (a 0x3A red tint, 116 doubled, drew as 101); channels that read
-        // 255 are taken as full.
+        // 255 are taken as full. With the fill sampling the bar (#734), the blue's red draws 125-129 at x 60; retail's reads
+        // 120-138 there.
 
         /// <summary>The first layer, 0-999 TP: blue (116, 184, 250).</summary>
         public static readonly UiColor TpBlue = new(0x43, 0x5C, 0x7D, 0x80);
@@ -61,20 +62,22 @@ namespace Gordian.App.Graphics
         public const double TpFlashPeriod = 0.8;
 
         /// <summary>
-        /// The TP gauge's layers by <c>tp / 1000</c>: the fill's colour and the colour it dims to, and the colour of the part
-        /// not yet filled (the full layer under it), which dims to the empty colour. The 0-999 layer is steady; the 3000 bar is
-        /// always full, so its rest is never drawn.
+        /// The TP gauge's layers by <c>tp / 1000</c>: the fill's colour and the colour it dims to, and the full layer under it,
+        /// which fades out. The 0-999 layer is steady; the 3000 bar is always full, so nothing shows under it.
         /// </summary>
         private static readonly (UiColor Fill, UiColor FillDim, UiColor Under)[] TpLayers =
         {
-            (TpBlue, TpBlue, StockUiPartyWindow.EmptyGaugeColor),
+            (TpBlue, TpBlue, StockUiPartyWindow.NoGaugeLayer),
             (TpCyan, TpTeal, TpBlue),
             (TpPale, TpLavender, TpTeal),
-            (TpLavender, StockUiPartyWindow.EmptyGaugeColor, StockUiPartyWindow.EmptyGaugeColor),
+            (TpLavender, StockUiPartyWindow.NoGaugeLayer, StockUiPartyWindow.NoGaugeLayer),
         };
 
-        /// <summary>What the TP gauge shows: the filled share (0-100), its colour, and the colour of the rest of the strip.</summary>
-        public readonly record struct TpGauge(int Percent, UiColor Fill, UiColor Rest);
+        /// <summary>
+        /// What the TP gauge shows: the filled share (0-100), its colour, and the full layer drawn under it
+        /// (<see cref="StockUiPartyWindow.NoGaugeLayer"/> for none: the gauge's body shows).
+        /// </summary>
+        public readonly record struct TpGauge(int Percent, UiColor Fill, UiColor Under);
 
         /// <summary>
         /// The TP gauge at <paramref name="tp"/> and <paramref name="seconds"/> (#711, the retail capture of 2026-11-30): the
@@ -94,21 +97,30 @@ namespace Gordian.App.Graphics
             if (tp < WeaponSkillTp) return new TpGauge(percent, fill, under);
 
             float t = 0.5f - 0.5f * (float)Math.Cos(2 * Math.PI * seconds / TpFlashPeriod);
-            return new TpGauge(percent, Mix(fill, fillDim, t), Mix(under, StockUiPartyWindow.EmptyGaugeColor, t));
+            return new TpGauge(percent, Mix(fill, fillDim, t), Mix(under, StockUiPartyWindow.NoGaugeLayer, t));
         }
 
+        /// <summary>Eases <paramref name="a"/> toward <paramref name="b"/>; toward no layer (alpha 0) it fades out in its own colour.</summary>
         private static UiColor Mix(UiColor a, UiColor b, float t)
         {
+            if (b.A == 0) b = a with { A = 0 };
             byte Channel(byte x, byte y) => (byte)Math.Round(x + (y - x) * t);
-            return new UiColor(Channel(a.R, b.R), Channel(a.G, b.G), Channel(a.B, b.B), a.A);
+            return new UiColor(Channel(a.R, b.R), Channel(a.G, b.G), Channel(a.B, b.B), Channel(a.A, b.A));
         }
 
-        private const float LabelX = 6, GaugeX = 26, ValueRight = 122, FirstRowY = 2, RowPitch = 14, GaugeDy = 2, GlyphWidth = 9, GlyphHeight = 11;
+        /// <summary>The <c>frames</c> image the rows come from: the labels, and the gauges' places (#734).</summary>
+        public const int TemplateImage = 8;
 
-        // Glyph cells in the "font" texture, from the Status frame's HP / MP / TP rows.
-        private static readonly (float X, float Y) GlyphH = (31, 39), GlyphM = (80, 39), GlyphT = (31, 52), GlyphP = (113, 39);
+        /// <summary>
+        /// Where the template sits in the frame, its gauges' left edge and row pitch in it, the values' right edge, their top
+        /// against the row's and the pixel their glyphs are set closer than fontshp's advances (#734, the retail captures above:
+        /// labels from x 20, gauges from 38 and rows from y 56 on screen, values ending at x 137 with their tops on the
+        /// gauges').
+        /// </summary>
+        private const float TemplateX = 4, TemplateY = 8, GaugeX = 18, RowPitch = 10, ValueRight = 119, ValueDy = -1, ValueTracking = -1;
 
-        private static readonly UiColor White = new(0x80, 0x80, 0x80, 0x80);
+        /// <summary>The MP gauge's peach: (255, 196, 155) on the bar's white fourth row (#734, at 21% and 83% MP).</summary>
+        public static readonly UiColor MpGaugeColor = new(0x80, 0x62, 0x4E, 0x80);
 
         /// <summary>The block's rows' gauge fill, 0-100.</summary>
         public static int Percent(int value, int max) => max > 0 ? Math.Clamp((int)((long)value * 100 / max), 0, 100) : 0;
@@ -124,24 +136,37 @@ namespace Gordian.App.Graphics
             var at = StockUiLayout.Place(f.Anchor, f.X, f.Y, f.Width, f.Height, scale, width, height);
             renderer.DrawMenu(menu, at, includeButtons: false);
 
-            DrawRow(renderer, font, at, 0, GlyphH, hp, Percent(hp, maxHp), StockUiPartyWindow.HpGaugeColor, StockUiPartyWindow.EmptyGaugeColor, scale);
-            DrawRow(renderer, font, at, 1, GlyphM, mp, Percent(mp, maxMp), StockUiPartyWindow.MpGaugeColor, StockUiPartyWindow.EmptyGaugeColor, scale);
+            float x = at.X + TemplateX * scale, y = at.Y + TemplateY * scale;
+            if (library.TryGetGroup(StockUiStatus.CraftFrameGroup, out var frames) && TemplateImage < frames.Images.Count)
+            {
+                // The template's labels; its gauge parts are the gauges DrawRow draws.
+                foreach (var part in frames.Images[TemplateImage].Parts)
+                {
+                    if (part.TrimmedTextureName != "gauge") renderer.DrawPart(part, x, y, scale);
+                }
+            }
+
+            DrawRow(renderer, font, x, y, 0, hp, Percent(hp, maxHp), StockUiPartyWindow.HpGaugeColor, null, scale);
+            DrawRow(renderer, font, x, y, 1, mp, Percent(mp, maxMp), MpGaugeColor, null, scale);
             var tpGauge = TpGaugeAt(tp, seconds);
-            DrawRow(renderer, font, at, 2, GlyphT, tp, tpGauge.Percent, tpGauge.Fill, tpGauge.Rest, scale);
+            DrawRow(renderer, font, x, y, 2, tp, tpGauge.Percent, tpGauge.Fill, tpGauge.Under, scale);
             return at;
         }
 
-        private static void DrawRow(StockUiRenderer renderer, UiFont font, StockUiPlacement at, int row, (float X, float Y) first, int value,
-            int percent, UiColor gauge, UiColor rest, float s)
+        private static void DrawRow(StockUiRenderer renderer, UiFont font, float x, float y, int row, int value, int percent, UiColor gauge,
+            UiColor? under, float s)
         {
-            float y = at.Y + (FirstRowY + row * RowPitch) * s;
-            renderer.DrawTextureRect("font", first.X, first.Y, GlyphWidth, GlyphHeight, at.X + LabelX * s, y, GlyphWidth * s, GlyphHeight * s, White);
-            renderer.DrawTextureRect("font", GlyphP.X, GlyphP.Y, GlyphWidth, GlyphHeight, at.X + (LabelX + GlyphWidth) * s, y, GlyphWidth * s, GlyphHeight * s, White);
-            StockUiPartyWindow.DrawGauge(renderer, at.X + GaugeX * s, y + GaugeDy * s, 64, withKnob: true, gauge, percent, s, rest);
+            float top = y + row * RowPitch * s;
+            StockUiPartyWindow.DrawGauge(renderer, x + GaugeX * s, top, gauge, percent, s, under, template: true);
 
+            // Retail sets the values a pixel tighter than fontshp's advances (#734: "00" 8 px apart, not 9).
             string text = value.ToString(CultureInfo.InvariantCulture);
-            float textScale = s * StockUiPartyWindow.TextScale;
-            renderer.DrawText(font, text, at.X + ValueRight * s - font.MeasureWidth(text) * textScale, y + 1 * s, textScale);
+            float pen = x + (ValueRight - font.MeasureWidth(text) - ValueTracking * text.Length) * s;
+            foreach (char c in text)
+            {
+                if (font.TryGetGlyph(c, out var glyph)) renderer.DrawImage(glyph, pen, top + ValueDy * s, s);
+                pen += (font.GetAdvance(c) + ValueTracking) * s;
+            }
         }
     }
 }
