@@ -18,7 +18,7 @@ namespace Gordian.Core.Tests.Animation
         private sealed class CountingSink : IActionHitSink
         {
             public int Deliveries { get; private set; }
-            public void DeliverHits(ActionRequest request) => Deliveries++;
+            public void DeliverHits(ActionRequest request, int first, int count) => Deliveries++;
         }
 
         private static AnimationClip Clip(string name, float seconds) => new()
@@ -94,10 +94,11 @@ namespace Gordian.Core.Tests.Animation
         /// <summary>
         /// #772: a spell's <c>main</c> waits (0x3C) on the caster's release <c>shwh</c> (1 tick, then the shared <c>wash</c>'s 60)
         /// before its target stage <c>tgt0</c>, so the result <c>tgt0</c> shows at once lands at 4 + 61. An action on several
-        /// targets runs the release without waiting: the result lands at 4, and the release's own clip is the same either way.
+        /// targets waits too, on its faster clock (#773: 0.72 of each tick), so the result lands at 47; the release's own clip
+        /// is the same either way.
         /// </summary>
         [Fact]
-        public void Presentation_WaitsOnTheReleaseForOneTarget_AndNotForSeveral()
+        public void Presentation_WaitsOnTheRelease_OnTheFasterClockForSeveral()
         {
             var model = Model([("mw1", 1f)],
                 ("shwh", MotionRoutineBuilder.Routine(1, MotionRoutineBuilder.Link(0x03, "sswh", 1), MotionRoutineBuilder.Link(0x3B, "wash", 0))),
@@ -110,7 +111,7 @@ namespace Gordian.Core.Tests.Animation
             var one = bank.BuildOnModel(model, ActionAsset.MainRoutine)!;
             var several = bank.BuildOnModel(model, ActionAsset.MainRoutine, severalTargets: true)!;
             Assert.Equal(new[] { 65 }, one.HitTicks);
-            Assert.Equal(new[] { 4 }, several.HitTicks);
+            Assert.Equal(new[] { 47 }, several.HitTicks); // 65 x 0.72 (#773)
             Assert.Equal(one.Segments, several.Segments);
             Assert.Same(one, bank.BuildOnModel(model, ActionAsset.MainRoutine));
             Assert.Same(several, bank.BuildOnModel(model, ActionAsset.MainRoutine, severalTargets: true));
