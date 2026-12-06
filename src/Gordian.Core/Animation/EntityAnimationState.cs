@@ -610,8 +610,9 @@ namespace Gordian.Core.Animation
 
             AdvanceReactions(dt, model, now);
 
-            // An action keeps the body until it ends. Death (but for a raise being accepted, #812) and a new model end it at once; moving ends a standing swing,
-            // chant or gesture, and stopping ends a moving swing once its hit has landed (so it does not slide in place).
+            // An action keeps the body until it ends. Death (but for a raise being accepted, #812) and a new model end it at
+            // once; moving ends a standing swing, chant or gesture, and stopping ends a moving swing once its hit has landed
+            // (so it does not slide in place).
             // Weapon draws and sheathes, presentations and finish routines keep the body while the entity moves: it slides
             // across the ground in the action's motion, as retail shows an action used while moving (#511 round 1).
             if (ActiveRoutine != null)

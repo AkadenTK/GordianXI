@@ -107,6 +107,19 @@ namespace Gordian.Core.Tests.Network
         }
 
         [Fact]
+        public void IsRaiseAccept_NotWithASecondTarget()
+        {
+            var record = new CombatActionRecord
+            {
+                ActorId = 4,
+                Category = ActionCategory.MagicFinish,
+                ActionId = 0,
+                Targets = new List<CombatActionTargetRecord> { new() { TargetId = 4 }, new() { TargetId = 5 } },
+            };
+            Assert.False(record.IsRaiseAccept);
+        }
+
+        [Fact]
         public void S2C_0x028_CombatAction_DecodesMultiTargetWithProcAndReaction()
         {
             byte[] payload = new byte[128];

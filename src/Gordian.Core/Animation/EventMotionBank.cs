@@ -146,7 +146,7 @@ namespace Gordian.Core.Animation
         /// routine on the action's other actor, also runs it on the actor's body, as a plain link (op 0x03) at the same tick.
         /// A KO'd character accepting a Raise is the one such action (#812): Raise's <c>main</c> (file 3311) runs the
         /// character's get-up <c>stnd</c> with op 0x09 at tick 29, and the retail client stands the raised character up on
-        /// that clock (retail client on LandSandBoat, 2026-12-05: its body rises about 1.6-2.0 s after the 0x028, the
+        /// that clock (retail client on LandSandBoat, 2026-12-05: its body rises 1.75-2.0 s after the 0x028, the
         /// presentation's rainbow wings at 1.25 s, its flash at 2 s). Among the 1,099 spell presentations only 496, 511, 512
         /// and 847 call <c>stnd</c> that way (LandSandBoat sends 511, 512 and 496 for Raise, Raise II and Raise III; 496 calls it
         /// at tick 64), and op 0x09 calls nothing else there but the hit <c>mdam</c> (scan of the retail
@@ -167,8 +167,6 @@ namespace Gordian.Core.Animation
             }
             return result;
         }
-
-
 
         /// <summary>
         /// The routines as an action on several targets plays them: the bank's own op 0x3C links to the actor's routines run

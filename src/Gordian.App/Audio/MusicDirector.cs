@@ -15,7 +15,8 @@ namespace Gordian.App.Audio
     /// <summary>
     /// Picks the music slot for the player's situation and plays its track: zone day / night, solo or party battle while
     /// engaged, mount, dead, Mog House, fishing. A slot the server left at 0 falls back to the zone music; an empty dead
-    /// slot plays the client's own death track instead (<see cref="DefaultDeathTrack"/>, #708). A track change fades the old track out and then starts the new one from the top; the same track in the new slot keeps playing.
+    /// slot plays the client's own death track instead (<see cref="DefaultDeathTrack"/>, #708). A track change fades the old
+    /// track out and then starts the new one from the top; the same track in the new slot keeps playing.
     /// An event can override the zone's choice (<see cref="SetOverride"/>, opcodes 0x5C / 0x5D). Every logged-in character
     /// has one; they play through a shared <see cref="MusicVoicePool"/>, where only the <see cref="Heard"/> one is audible.
     /// </summary>

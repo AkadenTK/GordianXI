@@ -405,8 +405,7 @@ namespace Gordian.Engine.Ui
         /// <para>
         /// A raise being accepted (<see cref="CombatActionRecord.IsRaiseAccept"/>, #812) prints nothing: LandSandBoat sends
         /// it with message 0, and the retail client logs no line for it, neither for the raised character nor for others
-        /// (retail client on LandSandBoat, 2026-12-05). Before, the fallback printed "X casts (NULL)" and "X takes 0 points
-        /// of damage".
+        /// (retail client on LandSandBoat, 2026-12-05).
         /// </para>
         /// </summary>
         public static List<CombatLogLine> FormatActionLines(
