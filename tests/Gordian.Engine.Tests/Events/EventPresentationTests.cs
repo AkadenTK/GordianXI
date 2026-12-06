@@ -271,6 +271,39 @@ namespace Gordian.Engine.Tests.Events
             Assert.Equal(5f, pose.Eye.X, 3);
         }
 
+        /// <summary>
+        /// A one-key move that replaces another one-key move no frame has drawn yet starts where that move had glided to,
+        /// not at its key.
+        /// </summary>
+        [Fact]
+        public void OneKeyMoveAfterAnUndrawnMove_StartsWhereThatMoveHadReached()
+        {
+            var dat = SceneDat(
+                (0x06, "e000", RoutePayload(4, Key(0, 0))),
+                (0x06, "e001", RoutePayload(4, Key(10, 0))),
+                (0x06, "e002", RoutePayload(4, Key(20, 0))),
+                (0x07, "w000", RoutinePayload(0, Command(0x04, 6, 0, 0, System.Text.Encoding.ASCII.GetBytes("e000")))),
+                (0x07, "w001", RoutinePayload(60, Command(0x04, 6, 0, 60, System.Text.Encoding.ASCII.GetBytes("e001")))),
+                (0x07, "w002", RoutinePayload(90, Command(0x01, 2, 30, 0, Array.Empty<byte>()), Command(0x04, 6, 0, 60, System.Text.Encoding.ASCII.GetBytes("e002")))));
+            var resource = EventSceneResource.Parse(dat);
+            resource.TryGetRoutine("w000", out var cut);
+            resource.TryGetRoutine("w001", out var first);
+            resource.TryGetRoutine("w002", out var second);
+            double now = 100;
+            var presentation = new EventPresentation { Clock = () => now };
+            presentation.SetCameraHeld(true);
+            presentation.Play(1, resource, cut, Vector3.Zero);
+            presentation.Play(2, resource, first, Vector3.Zero);
+            presentation.Play(3, resource, second, Vector3.Zero);
+            // No frame until the second move starts (0.5 s in): the first had reached half way (mode 4 at 0.5).
+            now += 0.5;
+            Assert.True(presentation.TryGetCamera(out var start));
+            Assert.Equal(5f, start.Eye.X, 3);
+            now += 5;
+            Assert.True(presentation.TryGetCamera(out var end));
+            Assert.Equal(20f, end.Eye.X, 3);
+        }
+
         [Fact]
         public void OneKeyShotWithoutEasing_HoldsItsKey_AndAMoveWithNothingBeforeItStartsThere()
         {
