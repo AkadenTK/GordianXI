@@ -305,34 +305,44 @@ namespace Gordian.Engine.Tests.Events
         }
 
         [Fact]
-        public void OneKeyShotWithoutEasing_HoldsItsKey_AndAMoveWithNothingBeforeItStartsThere()
+        public void OneKeyShotWithoutEasing_HoldsItsKey()
         {
             var dat = SceneDat(
                 (0x06, "c000", RoutePayload(0, Key(0, 0))),
                 (0x06, "c001", RoutePayload(0, Key(10, 0))),
-                (0x06, "c002", RoutePayload(1, Key(20, 0))),
                 (0x07, "s000", RoutinePayload(0, Command(0x04, 6, 0, 0, System.Text.Encoding.ASCII.GetBytes("c000")))),
-                (0x07, "s001", RoutinePayload(60, Command(0x04, 6, 0, 60, System.Text.Encoding.ASCII.GetBytes("c001")))),
-                (0x07, "s002", RoutinePayload(60, Command(0x04, 6, 0, 60, System.Text.Encoding.ASCII.GetBytes("c002")))));
+                (0x07, "s001", RoutinePayload(60, Command(0x04, 6, 0, 60, System.Text.Encoding.ASCII.GetBytes("c001")))));
             var resource = EventSceneResource.Parse(dat);
-            resource.TryGetRoutine("s000", out var s000);
-            resource.TryGetRoutine("s001", out var s001);
-            resource.TryGetRoutine("s002", out var s002);
+            resource.TryGetRoutine("s000", out var still);
+            resource.TryGetRoutine("s001", out var held);
             double now = 100;
             var presentation = new EventPresentation { Clock = () => now };
             presentation.SetCameraHeld(true);
-            presentation.Play(1, resource, s000, Vector3.Zero);
+            presentation.Play(1, resource, still, Vector3.Zero);
             Assert.True(presentation.TryGetCamera(out _));
-            presentation.Play(2, resource, s001, Vector3.Zero);
+            presentation.Play(2, resource, held, Vector3.Zero);
             now += 0.5;
-            Assert.True(presentation.TryGetCamera(out var mode0));
-            Assert.Equal(10f, mode0.Eye.X, 3);
+            Assert.True(presentation.TryGetCamera(out var pose));
+            Assert.Equal(10f, pose.Eye.X, 3);
+        }
 
-            var alone = new EventPresentation { Clock = () => now };
-            alone.SetCameraHeld(true);
-            alone.Play(1, resource, s002, Vector3.Zero);
-            Assert.True(alone.TryGetCamera(out var first));
+        [Fact]
+        public void OneKeyMoveWithNoShotBefore_HoldsItsKey()
+        {
+            var dat = SceneDat(
+                (0x06, "c002", RoutePayload(1, Key(20, 0))),
+                (0x07, "s002", RoutinePayload(60, Command(0x04, 6, 0, 60, System.Text.Encoding.ASCII.GetBytes("c002")))));
+            var resource = EventSceneResource.Parse(dat);
+            resource.TryGetRoutine("s002", out var move);
+            double now = 100;
+            var presentation = new EventPresentation { Clock = () => now };
+            presentation.SetCameraHeld(true);
+            presentation.Play(1, resource, move, Vector3.Zero);
+            Assert.True(presentation.TryGetCamera(out var first));
             Assert.Equal(20f, first.Eye.X, 3);
+            now += 0.5;
+            Assert.True(presentation.TryGetCamera(out var later));
+            Assert.Equal(20f, later.Eye.X, 3);
         }
 
         /// <summary>
