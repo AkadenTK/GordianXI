@@ -185,14 +185,22 @@ namespace Gordian.Engine.Tests.Network
         }
 
         [Fact]
-        public void ActionWithMessageZero_PrintsNoLine_ButItsAddedEffectStill()
+        public void TrustSummonFinish_WithMessageZero_PrintsNoLine()
         {
             // #815: a Trust's summon finishes with message 0 ("dummy" in the table); retail logs nothing for it, where the
             // hand-written text used to print "Knot casts Kupipi." and "Knot takes 0 points of damage.".
             Assert.Empty(ActionLines(Action(ActionCategory.MagicFinish, 898, new CombatActionResult { Resolution = ActionResolution.Hit, Animation = 939 })));
+        }
+
+        [Fact]
+        public void ResultWithMessageZero_StillPrintsItsAddedEffectAndReaction()
+        {
             Assert.Equal(new[] { "Additional effect: 12 points of damage." },
                 ActionLines(Action(ActionCategory.BasicAttack, 0,
                     new CombatActionResult { Resolution = ActionResolution.Hit, HasProc = true, ProcParam = 12, ProcMessageId = 163 })));
+            Assert.Equal(new[] { "The Wild Rabbit's spikes deal 6 points of damage to Knot." },
+                ActionLines(Action(ActionCategory.BasicAttack, 0,
+                    new CombatActionResult { Resolution = ActionResolution.Hit, HasReaction = true, ReactionParam = 6, ReactionMessageId = 44 })));
         }
 
         [Fact]
