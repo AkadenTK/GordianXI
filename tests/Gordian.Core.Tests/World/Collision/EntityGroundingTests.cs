@@ -70,7 +70,7 @@ namespace Gordian.Core.Tests.World.Collision
             triangles.AddRange(Floor(-20, 0, 20, 20, -1.2f)); // a ledge from z = 0 on
             var ledge = new ZoneCollisionMesh(triangles);
             var foot = new Vector3(0, 0.0f, -0.1f);
-            Assert.True(EntityGrounding.GetDisplayHeight(foot, ledge, EntityGrounding.EventStepUpHeight) < -1.0f); // the wide search alone: on the ledge
+            Assert.True(EntityGrounding.GetDisplayHeight(foot, ledge, EntityGrounding.EventStepUpHeight, EntityGrounding.EventStepUpHeight) < -1.0f); // the wide search alone: on the ledge
             Assert.Equal(0.0f, EntityGrounding.GetEventDisplayHeight(foot, ledge), 3);
 
             var raised = new ZoneCollisionMesh(Floor(-20, -20, 20, 20, -2.0f).ToList());

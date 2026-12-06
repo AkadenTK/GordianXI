@@ -71,7 +71,7 @@ namespace Gordian.Core.Tests.World.Collision
         public void ARiser_UnderASixtyDegreeBevel_StopsTheFeet()
         {
             var mesh = Strip(riser: 0.08f);
-            Assert.True(mesh.CrossesLowWall(new Vector3(0.95f, 0, 1), new Vector3(1.05f, 0, 1), StepUp, FootRadius, MaxDrop, out var normal, out float distance));
+            Assert.True(mesh.CrossesLowWall(new Vector3(0.95f, 0, 1), new Vector3(1.05f, 0, 1), StepUp, FootRadius, StepUp, MaxDrop, out var normal, out float distance));
             Assert.Equal(-1.0f, normal.X, 3);
             Assert.Equal(0.05f, distance, 3);
         }
@@ -83,20 +83,20 @@ namespace Gordian.Core.Tests.World.Collision
             // are 0.1-0.8 square-yalm pieces, not a built bevel; retail walks onto them.
             var mesh = Strip(riser: 0.08f, length: 1.0f);
             Assert.True(ZoneCollisionMesh.MinBevelPlaneArea > mesh.GetPlaneArea(4));
-            Assert.False(mesh.CrossesLowWall(new Vector3(0.95f, 0, 0.5f), new Vector3(1.05f, 0, 0.5f), StepUp, FootRadius, MaxDrop, out _, out _));
+            Assert.False(mesh.CrossesLowWall(new Vector3(0.95f, 0, 0.5f), new Vector3(1.05f, 0, 0.5f), StepUp, FootRadius, StepUp, MaxDrop, out _, out _));
         }
 
         [Fact]
         public void ARiser_UnderASlopedFloor_IsSteppedUp()
         {
             // Southern San d'Oria's 0.1-yalm curbs from the paving onto the 8.6-degree gutters: retail steps up.
-            Assert.False(Curb(upperFarHeight: -0.45f).CrossesLowWall(new Vector3(0.95f, 0, 1), new Vector3(1.05f, 0, 1), StepUp, FootRadius, MaxDrop, out _, out _));
+            Assert.False(Curb(upperFarHeight: -0.45f).CrossesLowWall(new Vector3(0.95f, 0, 1), new Vector3(1.05f, 0, 1), StepUp, FootRadius, StepUp, MaxDrop, out _, out _));
         }
 
         [Fact]
         public void ARiser_UnderALevelTread_IsSteppedUp()
         {
-            Assert.False(Curb(upperFarHeight: -0.15f).CrossesLowWall(new Vector3(0.95f, 0, 1), new Vector3(1.05f, 0, 1), StepUp, FootRadius, MaxDrop, out _, out _));
+            Assert.False(Curb(upperFarHeight: -0.15f).CrossesLowWall(new Vector3(0.95f, 0, 1), new Vector3(1.05f, 0, 1), StepUp, FootRadius, StepUp, MaxDrop, out _, out _));
         }
 
         [Fact]
@@ -104,7 +104,7 @@ namespace Gordian.Core.Tests.World.Collision
         {
             // The strip's bevel met from the ramp: retail walks over it, so it is ground, not a riser.
             var mesh = Strip(riser: 0.0f);
-            Assert.False(mesh.CrossesLowWall(new Vector3(0.95f, 0, 1), new Vector3(1.05f, 0, 1), StepUp, FootRadius, MaxDrop, out _, out _));
+            Assert.False(mesh.CrossesLowWall(new Vector3(0.95f, 0, 1), new Vector3(1.05f, 0, 1), StepUp, FootRadius, StepUp, MaxDrop, out _, out _));
             Assert.True(mesh.TryGetGround(new Vector3(1.04f, 0, 1), StepUp, MaxDrop, out var hit));
             Assert.True(MathF.Abs(hit.Normal.Y) < ZoneCollisionMesh.MaxWallNormalY);
         }
@@ -116,7 +116,7 @@ namespace Gordian.Core.Tests.World.Collision
             foreach (float length in new[] { 0.02f, 0.083f, 0.17f, 0.5f, 1.5f })
             {
                 var start = new Vector3(1.0f - (length / 2), 0, 1);
-                Assert.True(mesh.CrossesLowWall(start, start + new Vector3(length, 0, 0), StepUp, FootRadius, MaxDrop, out _, out _), $"move of {length}");
+                Assert.True(mesh.CrossesLowWall(start, start + new Vector3(length, 0, 0), StepUp, FootRadius, StepUp, MaxDrop, out _, out _), $"move of {length}");
             }
         }
 
@@ -124,15 +124,15 @@ namespace Gordian.Core.Tests.World.Collision
         public void MovingAwayFromTheFace_OrAlongIt_IsFree()
         {
             var mesh = Strip(riser: 0.08f);
-            Assert.False(mesh.CrossesLowWall(new Vector3(0.95f, 0, 1), new Vector3(0.5f, 0, 1), StepUp, FootRadius, MaxDrop, out _, out _));
-            Assert.False(mesh.CrossesLowWall(new Vector3(0.95f, 0, 0.5f), new Vector3(0.95f, 0, 1.5f), StepUp, FootRadius, MaxDrop, out _, out _));
+            Assert.False(mesh.CrossesLowWall(new Vector3(0.95f, 0, 1), new Vector3(0.5f, 0, 1), StepUp, FootRadius, StepUp, MaxDrop, out _, out _));
+            Assert.False(mesh.CrossesLowWall(new Vector3(0.95f, 0, 0.5f), new Vector3(0.95f, 0, 1.5f), StepUp, FootRadius, StepUp, MaxDrop, out _, out _));
         }
 
         [Fact]
         public void SteppingDownOffTheStrip_IsFree()
         {
             var mesh = Strip(riser: 0.08f);
-            Assert.False(mesh.CrossesLowWall(new Vector3(1.5f, -0.23f, 1), new Vector3(0.9f, -0.23f, 1), StepUp, FootRadius, MaxDrop, out _, out _));
+            Assert.False(mesh.CrossesLowWall(new Vector3(1.5f, -0.23f, 1), new Vector3(0.9f, -0.23f, 1), StepUp, FootRadius, StepUp, MaxDrop, out _, out _));
         }
     }
 }

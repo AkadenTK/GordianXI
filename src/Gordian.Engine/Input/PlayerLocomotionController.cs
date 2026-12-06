@@ -131,6 +131,9 @@ namespace Gordian.Engine.Input
         /// <summary>See <see cref="EntityGrounding.FootRadius"/>.</summary>
         public const float FootRadius = EntityGrounding.FootRadius;
 
+        /// <summary>See <see cref="EntityGrounding.RoundedStepHeight"/>.</summary>
+        public const float RoundedStepHeight = EntityGrounding.RoundedStepHeight;
+
         /// <summary>
         /// Deepest drop, in yalms, the player falls to a floor below; beyond it the height is left alone.
         /// </summary>
@@ -1639,7 +1642,7 @@ namespace Gordian.Engine.Input
         /// </summary>
         private Vector3 LimitLowWalls(ZoneCollisionMesh collision, Vector3 start, Vector3 target)
         {
-            if (!collision.CrossesLowWall(start, target, StepUpHeight, FootRadius, MaxFallDistance, out Vector3 normal, out float distance)) return target;
+            if (!collision.CrossesLowWall(start, target, StepUpHeight, FootRadius, RoundedStepHeight, MaxFallDistance, out Vector3 normal, out float distance)) return target;
 
             var across = new Vector2(normal.X, normal.Z);
             if (across.LengthSquared() > 1e-8f)
@@ -1651,7 +1654,7 @@ namespace Gordian.Engine.Input
                 {
                     var slid = collision.ResolveWalls(start, new Vector3(start.X + move.X, start.Y, start.Z + move.Y), BodyRadius, StepUpHeight, BodyHeight);
                     if (TryFindGround(collision, slid, 0.0f, out _)
-                        && !collision.CrossesLowWall(start, slid, StepUpHeight, FootRadius, MaxFallDistance, out _, out _)) return slid;
+                        && !collision.CrossesLowWall(start, slid, StepUpHeight, FootRadius, RoundedStepHeight, MaxFallDistance, out _, out _)) return slid;
                 }
             }
 
@@ -1662,7 +1665,7 @@ namespace Gordian.Engine.Input
             {
                 var stop = start + (new Vector3(full.X, 0.0f, full.Y) * (reach / full.Length()));
                 if (TryFindGround(collision, stop, 0.0f, out _)
-                    && !collision.CrossesLowWall(start, stop, StepUpHeight, FootRadius, MaxFallDistance, out _, out _)) return stop;
+                    && !collision.CrossesLowWall(start, stop, StepUpHeight, FootRadius, RoundedStepHeight, MaxFallDistance, out _, out _)) return stop;
             }
             return start;
         }
@@ -1780,7 +1783,7 @@ namespace Gordian.Engine.Input
         private bool TryFindGround(ZoneCollisionMesh collision, Vector3 feet, float footRadius, out GroundHit ground)
         {
             bool found = footRadius > 0.0f
-                ? collision.TryGetSteppedGround(feet, StepUpHeight, MaxFallDistance, footRadius, out ground)
+                ? collision.TryGetSteppedGround(feet, StepUpHeight, MaxFallDistance, footRadius, RoundedStepHeight, out ground)
                 : collision.TryGetGround(feet, StepUpHeight, MaxFallDistance, out ground);
             return MovingPlatforms.TryOverride(_platforms, feet, StepUpHeight, MaxFallDistance, found, ref ground) || found;
         }

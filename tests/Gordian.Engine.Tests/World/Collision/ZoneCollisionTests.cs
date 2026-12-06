@@ -91,7 +91,7 @@ namespace Gordian.Engine.Tests.World.Collision
                 for (float x = from; MathF.Abs(x - to) > 0.01f; x += step)
                 {
                     feet.X = x;
-                    Assert.True(mesh.TryGetSteppedGround(feet, 0.75f, 60.0f, 0.9f, out var hit));
+                    Assert.True(mesh.TryGetSteppedGround(feet, 0.75f, 60.0f, 0.9f, 0.75f, out var hit));
                     largestJump = MathF.Max(largestJump, MathF.Abs(hit.Height - feet.Y));
                     feet.Y = hit.Height;
                 }
@@ -114,7 +114,7 @@ namespace Gordian.Engine.Tests.World.Collision
                 new(new(-10, 5, -5), new(10, -5, 5), new(-10, 5, 5), up, false, CollisionTerrain.Grass, false),
             });
 
-            Assert.True(mesh.TryGetSteppedGround(new Vector3(2.0f, -1.0f, 0.0f), 0.75f, 60.0f, 0.9f, out var hit));
+            Assert.True(mesh.TryGetSteppedGround(new Vector3(2.0f, -1.0f, 0.0f), 0.75f, 60.0f, 0.9f, 0.75f, out var hit));
             Assert.Equal(-1.0f, hit.Height, 3);
         }
 
@@ -309,6 +309,74 @@ namespace Gordian.Engine.Tests.World.Collision
                 CameraYaw = direction / 256.0f * 360.0f,
             };
             return (controller, input, localEnt);
+        }
+
+        /// <summary>
+        /// Floor at y = 0 for x below 0 and a ledge <paramref name="rise"/> yalms up from x = 0 to 5, with a vertical riser
+        /// facing -X between them (internal space).
+        /// </summary>
+        private static ZoneCollisionMesh Ledge(float rise)
+        {
+            var triangles = Floor(-10, -5, 0, 5, 0.0f).ToList();
+            triangles.AddRange(Floor(0, -5, 5, 5, -rise, CollisionTerrain.Stone));
+            var facing = new Vector3(-1.0f, 0.0f, 0.0f);
+            triangles.Add(new CollisionTriangle(new(0, 0, -5), new(0, -rise, -5), new(0, -rise, 5), facing, false, CollisionTerrain.Stone, false));
+            triangles.Add(new CollisionTriangle(new(0, 0, -5), new(0, -rise, 5), new(0, 0, 5), facing, false, CollisionTerrain.Stone, false));
+            return new ZoneCollisionMesh(triangles);
+        }
+
+        /// <summary>Starts a 60 Hz walk with W held on <paramref name="mesh"/> at <paramref name="start"/>, facing <paramref name="yaw"/> (0 = +X, 90 = -Z).</summary>
+        private static (PlayerLocomotionController Controller, PlayerEntity Me) WalkOn(ZoneCollisionMesh mesh, Vector3 start, float yaw)
+        {
+            var world = new WorldState { Collision = mesh };
+            var player = new LocalPlayerState { ServerId = 0x1001 };
+            var me = new PlayerEntity(player.ServerId, 1) { Position = start, Direction = (byte)MathF.Round(yaw / 360.0f * 256.0f), IsSpawned = true };
+            world.UpsertEntity(me);
+            var input = new InputState();
+            var controller = new PlayerLocomotionController(input, InputProfile.CreateCompact(), world, player) { CameraYaw = yaw };
+            input.SetKeyDown(GordianKey.W);
+            return (controller, me);
+        }
+
+        /// <summary>
+        /// #810: the player steps up a ledge of up to <see cref="PlayerLocomotionController.StepUpHeight"/> (0.6) walking
+        /// straight at it, and stops at the foot of a higher one, as retail does at 0.603 and 0.750.
+        /// </summary>
+        [Theory]
+        [InlineData(0.5f, true)]
+        [InlineData(0.6f, true)]
+        [InlineData(0.62f, false)]
+        [InlineData(0.75f, false)]
+        public void Ledge_IsSteppedUpToTheStepHeight(float rise, bool climbs)
+        {
+            var (controller, me) = WalkOn(Ledge(rise), new Vector3(-2.0f, 0.0f, 0.0f), 0.0f);
+            for (int i = 0; i < 90; i++) controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+
+            if (climbs) Assert.True(me.Position.X > 1.0f && MathF.Abs(me.Position.Y + rise) < 1e-3f, $"stopped at {me.Position}");
+            else Assert.True(me.Position.X < 0.0f && me.Position.Y == 0.0f, $"climbed to {me.Position}");
+        }
+
+        /// <summary>
+        /// #810: walking beside a ledge 0.55 yalm from its edge, the feet stay on the floor when the ledge is taller than
+        /// <see cref="PlayerLocomotionController.RoundedStepHeight"/> (retail beside a 0.602 ledge it climbs), and the foot
+        /// rounding still lifts them toward a lower one, as on stairs.
+        /// </summary>
+        [Theory]
+        [InlineData(0.6f, false)]
+        [InlineData(0.4f, true)]
+        public void Ledge_BesideIt_RoundsOnlyOntoLowTreads(float rise, bool lifted)
+        {
+            var (controller, me) = WalkOn(Ledge(rise), new Vector3(-0.55f, 0.0f, -3.0f), 270.0f); // walking +Z along the edge
+            float highest = 0.0f;
+            for (int i = 0; i < 60; i++)
+            {
+                controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+                highest = MathF.Min(highest, me.Position.Y); // internal -Y is up
+            }
+
+            Assert.True(me.Position.Z > 0.0f && me.Position.X < 0.0f, $"walked to {me.Position}");
+            if (lifted) Assert.True(highest < -0.1f, $"stayed at {highest}");
+            else Assert.Equal(0.0f, highest);
         }
 
         /// <summary>
