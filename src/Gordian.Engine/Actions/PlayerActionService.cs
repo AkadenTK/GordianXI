@@ -3370,12 +3370,13 @@ namespace Gordian.Engine.Actions
         /// <c>/jobmasterdisp</c>.</item>
         /// </list>
         /// GordianXI's other names for a retail command go with it (<c>/leave</c>, <c>/breakup</c> and <c>/kick</c> are
-        /// <c>/pcmd</c>'s, <c>/aoff</c> is <c>/attackoff</c>). Commands retail answers with nothing, dead or alive
-        /// (<c>/lot</c>, <c>/pass</c>, <c>/cancel</c>, <c>/callforhelp</c>, <c>/widescan</c>, <c>/track</c>,
-        /// <c>/conquest</c>, <c>/screenshot</c>, <c>/wait</c>), stay usable. So do GordianXI's own client commands,
-        /// which send nothing (readouts, overlays, layout, camera, debug), and the death-menu commands
-        /// <c>/homepoint</c>, <c>/acceptraise</c> and <c>/accepttractor</c>. <c>/moveto</c>, <c>/synth</c> and
-        /// <c>/guild</c> are game actions and are refused.
+        /// <c>/pcmd</c>'s, <c>/aoff</c> is <c>/attackoff</c>, <c>/callforhelp</c> is retail's <c>/help</c>). Commands
+        /// retail doesn't have stand in for its menus, which stay shut while KO'd, so the game actions among them are
+        /// refused (<c>/lot</c>, <c>/pass</c>, <c>/widescan</c>, <c>/track</c>, <c>/conquest</c>, <c>/moveto</c>,
+        /// <c>/synth</c>, <c>/guild</c>). <c>/cancel</c>, <c>/screenshot</c> and
+        /// <c>/wait</c> stay usable, as do GordianXI's own client commands, which send nothing (readouts, overlays,
+        /// layout, camera, debug), and the death-menu commands <c>/homepoint</c>, <c>/acceptraise</c> and
+        /// <c>/accepttractor</c>.
         /// </summary>
         public static bool UsableWhileUnconscious(ChatCommandResult cmd) => cmd.Kind switch
         {
@@ -3384,10 +3385,8 @@ namespace Gordian.Engine.Actions
             ChatCommandResultKind.SendTell
                 or ChatCommandResultKind.Blockaid or ChatCommandResultKind.Lockstyle or ChatCommandResultKind.LockstyleSet
                 or ChatCommandResultKind.ItemSearch or ChatCommandResultKind.ServerMessage
-                // Silent in retail, dead or alive.
-                or ChatCommandResultKind.TreasureLot or ChatCommandResultKind.TreasurePass or ChatCommandResultKind.CombatBuffCancel
-                or ChatCommandResultKind.CallForHelp or ChatCommandResultKind.WideScan or ChatCommandResultKind.TrackTarget
-                or ChatCommandResultKind.ConquestRequest or ChatCommandResultKind.Screenshot or ChatCommandResultKind.Wait
+                // Not retail commands, and no game action a KO'd character can't take.
+                or ChatCommandResultKind.CombatBuffCancel or ChatCommandResultKind.Screenshot or ChatCommandResultKind.Wait
                 // The death menus' commands.
                 or ChatCommandResultKind.HomePoint or ChatCommandResultKind.RaiseAnswer or ChatCommandResultKind.TractorAnswer
                 // GordianXI's client commands, and the router's own notices.
