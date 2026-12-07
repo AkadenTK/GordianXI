@@ -126,6 +126,8 @@ namespace Gordian.Engine.Ui
                 NoticePosted?.Invoke("Magic and abilities are not available in this session (the game's spell tables are not loaded).");
                 return null;
             }
+            GordianLog.Debug(LogCategories.Ui, $"{list} list {category} opened from the {(target != null ? $"command menu on {target.Value.TargetName}" : "main menu")}: "
+                + $"{rows.Count} rows, {rows.Count(r => r.IsGreyed)} greyed.");
             var menu = new StockUiOpenMenu(definition, parent, Array.Empty<string>(), null, StockUiActionMenu.VisibleRows)
             {
                 ActionList = list,
