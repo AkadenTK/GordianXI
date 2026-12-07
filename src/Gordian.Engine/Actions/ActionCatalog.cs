@@ -74,7 +74,7 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// An item record's ValidTargets (the item DAT; the layout of LandSandBoat's <c>TARGETTYPE</c>, src/map/entities/battle_entity.h: 0x01 self,
         /// 0x02 party, 0x04 enemy, 0x08 alliance, 0x10 player, 0x40 NPC) as <see cref="ActionTargetFlags"/>; other bits are dropped. The
-        /// player bit takes any other player, party and alliance members included.
+        /// player bit takes any other player, party and alliance members included, and with them every pet and trust.
         /// </summary>
         public static ActionTargetFlags ToActionTargets(int validTargets)
         {

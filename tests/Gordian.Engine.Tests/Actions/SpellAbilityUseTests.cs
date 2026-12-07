@@ -1122,7 +1122,7 @@ namespace Gordian.Engine.Tests.Actions
             _party.UpsertMember(new PartyMember { ServerId = 0x01050505, Name = "Gordian", MemberNumber = 1, ZoneId = 250 });
             WorldEntity? picked = null;
             _service.BeginSubTarget("Rmv. Member", ActionTargetFlags.Self | ActionTargetFlags.Party,
-                entity => { picked = entity; return Task.FromResult(PlayerActionResult.Ok("")); }, menus: SubTargetMenus.StepAside);
+                entity => { picked = entity; return Task.FromResult(PlayerActionResult.Ok("")); }, menus: SubTargetMenus.StepAside, walksYou: true);
             Assert.Equal(SelfId, _service.SubTargeting!.Current.ServerId);
             uint next = _service.StepPartySubTarget(1);
             Assert.Equal(0x01050505u, next);

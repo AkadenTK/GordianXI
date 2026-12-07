@@ -174,6 +174,7 @@ namespace Gordian.Engine.Tests.Actions
             Assert.True(_service.MoveSubTarget(StrangerId));
             Assert.True(_service.MoveSubTarget(StrangerPetId));
             Assert.True(_service.MoveSubTarget(OwnPetId));
+            Assert.True(_service.MoveSubTarget(StrangerTrustId)); // PROVISIONAL: trusts follow <stpc>
             Assert.False(_service.MoveSubTarget(HareId));
             Assert.False(_service.MoveSubTarget(GuardId));
         }
@@ -188,6 +189,7 @@ namespace Gordian.Engine.Tests.Actions
             Assert.True(_service.MoveSubTarget(HareId));
             Assert.True(_service.MoveSubTarget(GuardId));
             Assert.False(_service.MoveSubTarget(StrangerId));
+            Assert.False(_service.MoveSubTarget(StrangerTrustId)); // PROVISIONAL: and stay out of <stnpc>
             Assert.False(_service.MoveSubTarget(SelfId));
         }
 

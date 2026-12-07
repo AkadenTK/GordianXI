@@ -160,7 +160,7 @@ public class ControllerFollowupTests
         session.Party.UpsertMember(new PartyMember { ServerId = 2, MemberNumber = 1 });
         session.ActionService.SetTargetByServerId(1);
         Assert.True(session.ActionService.BeginSubTarget("Fixture", Gordian.Engine.Actions.ActionTargetFlags.Self | Gordian.Engine.Actions.ActionTargetFlags.Party,
-            _ => throw new InvalidOperationException("Selection must not execute an action")).Success);
+            _ => throw new InvalidOperationException("Selection must not execute an action"), walksYou: true).Success); // a Party menu cursor
         Press(session, GamepadButton.DPadDown);
         Assert.Equal(2u, session.ActionService.SubTargeting?.Current.ServerId);
         Assert.Equal(1u, session.ActionService.CurrentTarget?.ServerId);

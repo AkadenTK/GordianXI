@@ -512,7 +512,17 @@ namespace Gordian.Engine.Actions
         /// </summary>
         private bool IsOwnTrust(WorldEntity trust)
         {
-            if (OwnPartyMembers().Any(m => m.ServerId == trust.ServerId)) return true;
+            // Read every frame for the trusts inside an AoE guide: a plain scan of the party list, no sorting.
+            var members = _partyModule.State.Members;
+            int ownParty = -1;
+            foreach (var member in members)
+            {
+                if (member.ServerId == _localPlayer.ServerId) ownParty = member.PartyNumber;
+            }
+            foreach (var member in members)
+            {
+                if (member.ServerId == trust.ServerId && member.PartyNumber == ownParty) return true;
+            }
             return trust.OwnerTargetIndex != 0 && trust.OwnerTargetIndex == SelfIndex;
         }
 
@@ -537,13 +547,14 @@ namespace Gordian.Engine.Actions
         /// may not land on it: retail's Trade starts on yourself, whom the target keys then leave and Confirm refuses (#756).
         /// <paramref name="help"/> replaces the help bar's "Select target of spell." line. <paramref name="filter"/> narrows
         /// what <paramref name="allowed"/> lets through (Trade: players and NPCs, not the pets, trusts and doors the flags
-        /// also take, #756).
+        /// also take, #756). <paramref name="walksYou"/> keeps you in a party-only cursor's walk down the party's rows, as the
+        /// Party menu's own cursors do (<see cref="SubTargetSelection.WalksYou"/>).
         /// </summary>
         public PlayerActionResult BeginSubTarget(string name, ActionTargetFlags allowed, Func<WorldEntity, Task<PlayerActionResult>> onConfirm,
             WorldEntity? preferred = null, SubTargetMenus menus = SubTargetMenus.Close, bool startOnPreferred = false, string? help = null,
-            Func<WorldEntity, bool>? filter = null) =>
+            Func<WorldEntity, bool>? filter = null, bool walksYou = false) =>
             StartSubTarget(name, allowed, onConfirm, preferred, menus, ActionKind.Spell, 0, default, 0, startOnPreferred: startOnPreferred, help: help,
-                filter: filter, walksYou: true);
+                filter: filter, walksYou: walksYou);
 
         private PlayerActionResult StartSubTarget(string name, ActionTargetFlags allowed, Func<WorldEntity, Task<PlayerActionResult>> onConfirm,
             WorldEntity? preferred, SubTargetMenus menus, ActionKind kind, ushort id, ContainerId container, byte slot, Action? onFinished = null,
