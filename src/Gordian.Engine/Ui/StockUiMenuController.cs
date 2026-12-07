@@ -664,7 +664,7 @@ namespace Gordian.Engine.Ui
             CloseAll();
         }
 
-        /// <summary>Opens the main menu on the page it was last on; false when the UI resources are not loaded.</summary>
+        /// <summary>Opens the main menu on the page it was last on; false when the UI resources are not loaded or the character is unconscious (#843).</summary>
         public bool OpenMainMenu()
         {
             if (IsUnconscious()) return false;

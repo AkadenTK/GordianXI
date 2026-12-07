@@ -2052,7 +2052,7 @@ namespace Gordian.Engine.Input
                     _actionService.ToggleLockOn();
                     Gordian.Core.Diagnostics.GordianLog.Info(Gordian.Core.Diagnostics.LogCategories.LockOn, $"Lock-on toggled by L3: locked={_actionService.IsLockedOn}, target={_actionService.CurrentTarget?.Name ?? "none"}");
                 }
-                else
+                else if (!_actionService.RefuseKeyWhileUnconscious(Gordian.Core.Network.ChatCommandResultKind.Heal, say: true))
                 {
                     var service = _actionService;
                     _ = System.Threading.Tasks.Task.Run(async () =>
@@ -2062,7 +2062,7 @@ namespace Gordian.Engine.Input
                     });
                 }
             }
-            if (_inputState.WasActionTriggered(InputAction.Heal))
+            if (_inputState.WasActionTriggered(InputAction.Heal) && !_actionService.RefuseKeyWhileUnconscious(Gordian.Core.Network.ChatCommandResultKind.Heal, say: true))
             {
                 // Retail's Heal key (H on the compact keyboard): /heal.
                 var service = _actionService;
@@ -2080,12 +2080,13 @@ namespace Gordian.Engine.Input
         private void UpdateCombatShortcuts()
         {
             if (_actionService == null) return;
-            if (_inputState.WasActionTriggered(InputAction.ToggleAttack))
+            if (_inputState.WasActionTriggered(InputAction.ToggleAttack) && !_actionService.RefuseKeyWhileUnconscious(Gordian.Core.Network.ChatCommandResultKind.CombatAttack, say: false))
             {
                 if (_actionService.Combat is { IsEngaged: true }) _ = _actionService.DisengageAsync();
                 else _ = AttackByKeyAsync(_actionService);
             }
-            if (_inputState.WasActionTriggered(InputAction.CheckTarget)) _ = _actionService.CheckAsync();
+            if (_inputState.WasActionTriggered(InputAction.CheckTarget) && !_actionService.RefuseKeyWhileUnconscious(Gordian.Core.Network.ChatCommandResultKind.Check, say: false))
+                _ = _actionService.CheckAsync();
         }
 
         /// <summary>
@@ -2103,7 +2104,7 @@ namespace Gordian.Engine.Input
             if (_actionService == null) return;
 
             // Start (retail): /logout, a toggle (again cancels the 30 s countdown).
-            if (_inputState.WasActionTriggered(InputAction.Logout))
+            if (_inputState.WasActionTriggered(InputAction.Logout) && !_actionService.RefuseKeyWhileUnconscious(Gordian.Core.Network.ChatCommandResultKind.Logout, say: false))
             {
                 var service = _actionService;
                 _ = System.Threading.Tasks.Task.Run(async () =>

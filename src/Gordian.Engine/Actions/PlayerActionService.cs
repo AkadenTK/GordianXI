@@ -3339,6 +3339,20 @@ namespace Gordian.Engine.Actions
         }
 
         /// <summary>
+        /// Whether a key that stands for a command (Log Out, Heal, Attack, Check) is refused because the character is
+        /// unconscious and the command is one <see cref="UsableWhileUnconscious"/> refuses (#843). With
+        /// <paramref name="say"/> the refusal prints in the error colour, as retail does for its Heal keys (H, and keypad
+        /// <c>*</c> with nothing targeted); retail's Pause (Log Out), Ctrl+A and Ctrl+C print nothing while KO'd (retail
+        /// under Ashita on LandSandBoat after <c>!hp 0</c>, 2026-12-07).
+        /// </summary>
+        public bool RefuseKeyWhileUnconscious(ChatCommandResultKind kind, bool say)
+        {
+            if (RefuseWhileUnconscious(new ChatCommandResult { Kind = kind }) is not { } refused) return false;
+            if (say) Menus.PostError(refused.Message);
+            return true;
+        }
+
+        /// <summary>
         /// Whether a line still works while the character is unconscious (#843). Retail refuses every command it
         /// knows but a few chat channels and settings, with <see cref="UnconsciousRefusal"/> (retail client under Ashita on LandSandBoat after <c>!hp 0</c>, 2026-12-06):
         /// <list type="bullet">

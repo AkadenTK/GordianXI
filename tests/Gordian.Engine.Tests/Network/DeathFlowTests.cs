@@ -409,6 +409,37 @@ namespace Gordian.Engine.Tests.Network
         }
 
         [Fact]
+        public async Task Unconscious_LogOutAndHealKeysSendNothing()
+        {
+            // Retail under Ashita on LSB after !hp 0, 2026-12-07 (#843): the Heal keys print the refusal, Pause (Log Out)
+            // prints nothing; neither sends.
+            var h = new Harness();
+            var errors = new List<string>();
+            h.Actions.Menus.ErrorPosted += errors.Add;
+            var input = new InputState();
+            var controller = new PlayerLocomotionController(input, KeyboardLayout.Catalog(KeyboardMode.Full), h.World, h.Player, h.Actions);
+            void Press(params GordianKey[] keys)
+            {
+                foreach (var key in keys) input.SetKeyDown(key);
+                controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+                foreach (var key in keys) input.SetKeyUp(key);
+                controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+            }
+
+            SendStatus(h.Player, LocalPlayerState.StatusDead);
+            Press(GordianKey.Pause);
+            Press(GordianKey.LeftCtrl, GordianKey.H);
+            await Task.Delay(100, TestContext.Current.CancellationToken);
+            Assert.Empty(h.SentSnapshot());
+            Assert.Equal(new[] { PlayerActionService.UnconsciousRefusal }, errors);
+
+            // Raised, the Log Out key sends its request again.
+            SendStatus(h.Player, 0);
+            Press(GordianKey.Pause);
+            Assert.NotEmpty(await WaitForSentAsync(h, 1));
+        }
+
+        [Fact]
         public async Task AnswerDeathOffer_SendsTheAnswer_AndClearsTheOffer()
         {
             var h = new Harness(withUi: false);
