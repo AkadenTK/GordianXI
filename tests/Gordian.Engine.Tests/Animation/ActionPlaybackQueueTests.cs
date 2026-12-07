@@ -128,13 +128,15 @@ namespace Gordian.Engine.Tests.Animation
         {
             Assert.True(_world.TryGetByServerId(TargetId, out var target));
 
+            double before = WorldEntity.ClockSeconds;
             target.ApplyInvisible(true, wasInView: true);
             _world.UpsertEntity(target);
+            double after = WorldEntity.ClockSeconds;
 
-            // Fading, not dropped: still drawn now, gone a fade later.
+            // Fading from the update, not dropped: whole at it, gone a fade later.
             Assert.False(target.KeepsInvisibleBody);
-            Assert.True(target.InvisibleBodyOpacity(WorldEntity.ClockSeconds) > 0.5f);
-            Assert.Equal(0f, target.InvisibleBodyOpacity(WorldEntity.ClockSeconds + WorldEntity.InvisibleFadeOutSeconds + 1e-6));
+            Assert.Equal(1f, target.InvisibleBodyOpacity(before));
+            Assert.Equal(0f, target.InvisibleBodyOpacity(after + WorldEntity.InvisibleFadeOutSeconds + 1e-6));
         }
 
         [Fact]

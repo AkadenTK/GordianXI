@@ -503,8 +503,8 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// Whether this viewport draws the entity: its own local player by <see cref="WorldEntity.IsDrawn"/> (an invisible
         /// self is drawn see-through), everyone else by <see cref="WorldEntity.IsDrawnToOthers"/> (an invisible character is
-        /// not drawn, once the body it keeps until the action lands has faded out, #777). The effect passes that follow a
-        /// body use it too.
+        /// not drawn, except the body one turning invisible in view keeps until its fade-out, #777). The effect passes that
+        /// follow a body use it too.
         /// </summary>
         public bool Draws(WorldEntity entity) =>
             entity.ServerId == LocalPlayerServerId && LocalPlayerServerId != 0 ? entity.IsDrawn : entity.IsDrawnToOthers;

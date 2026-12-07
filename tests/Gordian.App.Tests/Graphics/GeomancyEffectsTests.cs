@@ -96,6 +96,7 @@ namespace Gordian.App.Tests.Graphics
             var anchors = new Dictionary<uint, ActorAnchor> { [player.ServerId] = new ActorAnchor(Matrix4x4.Identity, null, default) };
 
             Assert.True(ZoneTerrainRenderer.IsActorDrawn(player.ServerId, anchors, world, e => e.IsDrawnToOthers));
+            Assert.False(ZoneTerrainRenderer.IsActorDrawn(player.ServerId, new Dictionary<uint, ActorAnchor>(), world, e => true)); // no anchor
 
             player.ApplyInvisible(true, wasInView: false); // invisible, nothing kept: no longer drawn, the anchor stays
             Assert.False(ZoneTerrainRenderer.IsActorDrawn(player.ServerId, anchors, world, e => e.IsDrawnToOthers));

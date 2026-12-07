@@ -1528,8 +1528,8 @@ namespace Gordian.Engine.Tests.Network
             Assert.True(world.TryGetByServerId(0x0100400A, out var mob));
             Assert.True(mob.KeepsInvisibleBody && mob.IsDrawnToOthers);
 
-            Send(Update(invisible: false));
-            Send(Update(invisible: false, EntityUpdateFlags.Despawn));
+            // It despawns with its body kept, and comes back invisible: nothing kept is drawn again.
+            Send(Update(invisible: true, EntityUpdateFlags.Despawn));
             Send(Update(invisible: true, EntityUpdateFlags.General));
             Assert.True(world.TryGetByServerId(0x0100400A, out var back));
             Assert.True(back.IsInvisible);

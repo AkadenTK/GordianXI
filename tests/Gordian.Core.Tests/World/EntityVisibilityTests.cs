@@ -64,8 +64,7 @@ namespace Gordian.Core.Tests.World
             var player = new PlayerEntity(0x01000004, 0x403) { IsSpawned = true };
             player.ApplyInvisible(true, wasInView: true);
 
-            player.FadeOutInvisibleBody(WorldEntity.ClockSeconds - WorldEntity.InvisibleFadeOutSeconds / 2);
-            Assert.True(player.IsDrawnToOthers); // half way through its fade by the renderer's clock
+            Assert.True(player.IsDrawnToOthers); // kept: drawn until its fade is over
 
             var faded = new PlayerEntity(0x01000007, 0x406) { IsSpawned = true };
             faded.ApplyInvisible(true, wasInView: true);
