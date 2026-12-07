@@ -460,9 +460,10 @@ namespace Gordian.Core.World.Collision
         public const float MaxTreadTilt = 0.01f;
 
         /// <summary>
-        /// Slack (yalms) on the step-up limit of <see cref="TryGetGround"/> and <see cref="TryGetSteppedGround"/>, so a
-        /// tread exactly one step up is found whatever the float rounding. Northern San d'Oria's stairs (zone 231, round 2
-        /// of the 2026-11-22 test) have 0.5-yalm risers at heights such as 1.499999 and 0.999999: from 1.499999 the next
+        /// Slack (yalms) on the step-up limit of <see cref="TryGetGround"/> and the step-up and rounding limits of
+        /// <see cref="TryGetSteppedGround"/>, so a tread exactly at a limit is found whatever the float rounding. Northern San
+        /// d'Oria's stairs (zone 231, round 2 of the 2026-11-22 test) have 0.5-yalm risers, one rounding height
+        /// (<c>EntityGrounding.RoundedStepHeight</c>), at heights such as 1.499999 and 0.999999: from 1.499999 the next
         /// tread came out 6e-8 over the limit, so the foot rounding skipped it, the feet rode the hidden ramp under the
         /// stairs, and then jumped the rest of the step in one tick, on every other step.
         /// </summary>
@@ -475,15 +476,18 @@ namespace Gordian.Core.World.Collision
         /// round like this; slopes keep their exact height, so the player never floats above an incline.
         /// Calibrated against a Windower capture on Southern San d'Oria's stairs (0.25-yalm risers): a 0.9-yalm sphere
         /// matches the retail heights to within 0.03 yalms on average, where snapping to each tread misses by 0.21.
+        /// Only treads at most <paramref name="roundUp"/> (no more than <paramref name="stepUp"/>) above the feet are rounded
+        /// onto; a higher one within <paramref name="stepUp"/> is stepped onto once the feet are over it (#810: retail walking beside a 0.602-yalm
+        /// ledge it climbs stays on the street).
         /// </summary>
-        public bool TryGetSteppedGround(Vector3 feet, float stepUp, float maxDrop, float footRadius, out GroundHit hit)
+        public bool TryGetSteppedGround(Vector3 feet, float stepUp, float maxDrop, float footRadius, float roundUp, out GroundHit hit)
         {
             if (!TryGetGround(feet, stepUp, maxDrop, out hit)) return false;
             if (footRadius <= 0.0f) return true;
 
-            // Internal space: smaller Y is higher. Consider treads above the floor but no higher than a step.
+            // Internal space: smaller Y is higher. Consider treads above the floor but no higher than the rounding allows.
             float floor = hit.Height;
-            float highestAllowed = feet.Y - stepUp - StepTolerance;
+            float highestAllowed = feet.Y - roundUp - StepTolerance;
             float radiusSquared = footRadius * footRadius;
             float best = floor;
             int bestIndex = -1;
@@ -638,12 +642,12 @@ namespace Gordian.Core.World.Collision
         /// bevel is 59.9 degrees with no riser (y 3.86); the player still steps up the 0.1-yalm curbs from the paving onto
         /// the 8.6-degree gutters, walks over the 60.0-degree bevel from the ramp itself (no riser), and climbs stairs.
         /// A riser is also passed where the foot rounding (<see cref="TryGetSteppedGround"/> with
-        /// <paramref name="footRadius"/>) has already lifted the feet to its top. Moving down or away from a face is never
-        /// tested. The test is geometric (the move's path against the face), so it does not depend on how far one tick
-        /// moves. On a hit, <paramref name="wallNormal"/> is the nearest such riser's normal and <paramref name="distance"/>
-        /// the horizontal distance along the move to it.
+        /// <paramref name="footRadius"/> over treads up to <paramref name="roundUp"/>) has already lifted the feet to its
+        /// top. Moving down or away from a face is never tested. The test is geometric (the move's path against the face),
+        /// so it does not depend on how far one tick moves. On a hit, <paramref name="wallNormal"/> is the nearest such
+        /// riser's normal and <paramref name="distance"/> the horizontal distance along the move to it.
         /// </summary>
-        public bool CrossesLowWall(Vector3 start, Vector3 end, float stepUp, float footRadius, float maxDrop, out Vector3 wallNormal, out float distance)
+        public bool CrossesLowWall(Vector3 start, Vector3 end, float stepUp, float footRadius, float roundUp, float maxDrop, out Vector3 wallNormal, out float distance)
         {
             wallNormal = default;
             distance = float.MaxValue;
@@ -662,8 +666,8 @@ namespace Gordian.Core.World.Collision
             {
                 float along = i * spacing;
                 var at = new Vector3(start.X + (direction.X * along), feet, start.Z + (direction.Z * along));
-                if (i > 0 && TryGetSteppedGround(at, stepUp, maxDrop, footRadius, out var path)) feet = path.Height;
-                if (TryFindRiser(at with { Y = feet }, direction, spacing + 1e-3f, stepUp, footRadius, maxDrop, out wallNormal, out float hit))
+                if (i > 0 && TryGetSteppedGround(at, stepUp, maxDrop, footRadius, roundUp, out var path)) feet = path.Height;
+                if (TryFindRiser(at with { Y = feet }, direction, spacing + 1e-3f, stepUp, footRadius, roundUp, maxDrop, out wallNormal, out float hit))
                 {
                     distance = along + hit;
                     return true;
@@ -701,7 +705,7 @@ namespace Gordian.Core.World.Collision
         /// The nearest riser within <paramref name="reach"/> ahead of <paramref name="feet"/> that the feet may not step up
         /// (<see cref="CrossesLowWall"/>).
         /// </summary>
-        private bool TryFindRiser(Vector3 feet, Vector3 direction, float reach, float stepUp, float footRadius, float maxDrop, out Vector3 wallNormal, out float distance)
+        private bool TryFindRiser(Vector3 feet, Vector3 direction, float reach, float stepUp, float footRadius, float roundUp, float maxDrop, out Vector3 wallNormal, out float distance)
         {
             wallNormal = default;
             distance = float.MaxValue;
@@ -727,7 +731,7 @@ namespace Gordian.Core.World.Collision
                         // The feet at its foot: passed when the foot rounding has already lifted them over its top.
                         float back = MathF.Max(hit - 1e-3f, 0.0f);
                         var near = new Vector3(feet.X + (direction.X * back), feet.Y, feet.Z + (direction.Z * back));
-                        float atFoot = TryGetSteppedGround(near, stepUp, maxDrop, footRadius, out var ground) ? ground.Height : feet.Y;
+                        float atFoot = TryGetSteppedGround(near, stepUp, maxDrop, footRadius, roundUp, out var ground) ? ground.Height : feet.Y;
                         float lifted = RayTriangleDistance(near with { Y = atFoot - LowWallTolerance }, direction, t.A, t.B, t.C);
                         if (lifted < 0.0f || lifted > RiserTopProbe) continue;
 
@@ -740,7 +744,7 @@ namespace Gordian.Core.World.Collision
                         // A riser lower than a step blocks only under a built bevel, a steep face in a plane of
                         // MinBevelPlaneArea or more (the strip's, 2.1 square yalms); a small steep piece, like the chamfer
                         // on the base of a stair's end post (0.1-0.8), is stepped onto, as in retail (round 2). A riser
-                        // reaching a step above the feet (a basket's side, a crate) blocks whatever is on it.
+                        // reaching a step above the feet (a crate's side) blocks whatever is on it.
                         bool tall = HitsRiser(feet with { Y = atFoot - stepUp }, direction, hit + RiserTopProbe);
                         if (!tall && GetPlaneArea(onTop.TriangleIndex) < MinBevelPlaneArea) continue;
                         wallNormal = t.Normal;
