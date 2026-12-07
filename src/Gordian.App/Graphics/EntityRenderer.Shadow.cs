@@ -60,7 +60,7 @@ namespace Gordian.App.Graphics
     /// </summary>
     public sealed partial class EntityRenderer
     {
-        /// <summary>How much a shadow darkens the ground: the floor under it keeps half its brightness (image-11/12.png).</summary>
+        /// <summary>How much a shadow darkens the ground: the floor under it keeps half its brightness (image-11.png).</summary>
         public const float ShadowOpacity = 0.5f;
 
         /// <summary>How dark a static model's circle is at its centre (it fades toward the rim).</summary>
