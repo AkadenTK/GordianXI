@@ -115,6 +115,17 @@ namespace Gordian.Engine.Tests.Animation
             Assert.True(track.IsActive);
         }
 
+        /// <summary>A routine whose hold has no colour change of its own holds nothing: an earlier fade stays when it ends.</summary>
+        [Fact]
+        public void AHoldWithoutColour_LeavesTheOtherFadesAlone()
+        {
+            var track = new ActorColorTrack();
+            track.Schedule(Routine(90, EffectRoutineBuilder.ColorCommand(0x29, 90, 30, 0x00808080)), 0.0);
+            track.Schedule(Routine(30, Hold(0, 30)), 0.0);
+            Assert.Equal(0f, track.Sample(1.0).W, 3); // past the hold's end (0.5 s): the fade to alpha 0 stays
+            Assert.True(track.IsActive);
+        }
+
         /// <summary>An event's starting alpha (0x6C) given with the routine is dropped with the routine's own changes at its hold's end.</summary>
         [Fact]
         public void AStartingColour_IsDroppedWithTheRoutinesHold()

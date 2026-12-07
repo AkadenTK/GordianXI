@@ -306,6 +306,33 @@ namespace Gordian.App.Tests.Audio
         }
 
         /// <summary>
+        /// #889: a pet's presentation on its body brings no sounds of its own: its appearance or departure plays them (once,
+        /// beside the body). The same presentation as an ordinary action does.
+        /// </summary>
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Snapshot_TakesNoSounds_FromAPetsPresentationOnItsBody(bool petPresentation)
+        {
+            byte[] dat = PresentationDatBuilder.Dat(PresentationDatBuilder.SpellMain(), PresentationDatBuilder.SoundPointer("0303", 3037));
+            var spell = new ActionMotionLibrary(id => id == 2801 ? dat : null).Resolve(ActionCategory.MagicFinish, 1, Gordian.Core.Resources.Tables.CharacterRace.Unknown)!;
+            var caster = PresentationDatBuilder.Caster();
+            var entity = new WorldEntity(1, 1, EntityType.Pet);
+            entity.Animation.Advance(0f, AnimationCategory.Idle, 0, caster);
+            entity.Animation.EnqueueAction(new ActionRequest
+            {
+                Motion = ActionMotion.CastRelease,
+                Category = ActionCategory.MagicFinish,
+                Asset = spell,
+                IsPetPresentation = petPresentation,
+                ReceivedTimestamp = System.Diagnostics.Stopwatch.GetTimestamp(),
+            });
+            entity.Animation.Advance(1f / 60f, AnimationCategory.Idle, 0, caster);
+
+            Assert.Equal(petPresentation, ActionSoundTracker.Snapshot(entity).Cues == null);
+        }
+
+        /// <summary>
         /// #773: an actor playing a presentation whose target sound sits in its per-target block (0x31 / 0x32, a 10-tick block
         /// after the release's wait) gets that sound once per target of its request, on the several-target clock.
         /// </summary>

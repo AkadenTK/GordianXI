@@ -822,10 +822,11 @@ namespace Gordian.App.Graphics
                 }
                 if (eventAlpha <= 0) continue;
                 // A routine's colour fade (0x29: kesu on a despawning entity, the battlefield warps; #206 / #311), and its
-                // RGB (level down's darkening to black and back, #590). Faded out by it alone, the entity is still there: it
-                // animates and keeps its overhead point and name plate, with nothing of it drawn. Retail shows a summoned
+                // RGB (level down's darkening to black and back, #590). A summoned pet or Trust faded out by it alone is still
+                // there: it animates and keeps its overhead point and name plate, with nothing of it drawn. Retail shows a summoned
                 // avatar's name before its presentation brings the body in, and a released one's grey name until its despawn,
-                // after kesu has faded the body (#889).
+                // after kesu has faded the body (#889). Any other entity faded out is left out whole, as before (retail not
+                // compared for a despawning mob).
                 var routineColor = Vector3.One;
                 bool routineHidden = false;
                 if (entity.ActorColor.IsActive)
@@ -833,7 +834,10 @@ namespace Gordian.App.Graphics
                     var sampled = entity.ActorColor.Sample(ActorColorTrack.Now);
                     float routineAlpha = Math.Clamp(sampled.W, 0f, 1f);
                     eventAlpha = Math.Min(eventAlpha, (int)MathF.Round(routineAlpha * WorldEntity.OpaqueEventAlpha));
-                    routineHidden = eventAlpha <= 0;
+                    // A summoned pet or Trust (spawned with the PetNewFlag, or leaving with the PetKillFlag): an avatar is sent as
+                    // a monster, so its type does not tell.
+                    routineHidden = eventAlpha <= 0 && (entity.PetSpawnTimestamp != 0 || entity.IsPetDeparting);
+                    if (eventAlpha <= 0 && !routineHidden) continue;
                     routineColor = new Vector3(sampled.X, sampled.Y, sampled.Z);
                 }
                 // 0x00E Flags3 bit 31 (LandSandBoat ghost_phase): retail draws the entity at alpha 0.5 (XiPackets 0x000E).
