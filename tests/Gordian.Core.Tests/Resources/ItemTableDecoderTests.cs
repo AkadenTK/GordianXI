@@ -120,5 +120,50 @@ namespace Gordian.Core.Tests.Resources
             Assert.Equal(((byte)30, (ushort)32, (ushort)3, 60u), Use(17040)); // Warp Cudgel (weapon)
             Assert.Equal(((byte)0, (ushort)0, (ushort)0, 0u), Use(17440)); // Kraken Club: no Use
         }
+
+        /// <summary>
+        /// #799: an armour record's Use sits where a weapon keeps its damage, delay and skill, so only a weapon (type 4) reads
+        /// the weapon fields. The Moogle Suit's 86400 s reuse delay (0x015180) read as skill 1, Hand-to-Hand.
+        /// </summary>
+        [Fact]
+        public void RetailArmour_ReadsNoWeaponFieldsFromItsUse()
+        {
+            byte[] block = new byte[ItemTableDecoder.RetailStride];
+            block[^1] = ItemTableDecoder.RecordTerminator;
+            BinaryPrimitives.WriteUInt32LittleEndian(block.AsSpan(0, 4), 10250);
+            BinaryPrimitives.WriteUInt16LittleEndian(block.AsSpan(0x0A, 2), 5);       // armour
+            BinaryPrimitives.WriteUInt16LittleEndian(block.AsSpan(0x12, 2), 0x0020);  // body
+            block[0x20] = 1;                                                           // charges
+            block[0x21] = 1;                                                           // activation
+            BinaryPrimitives.WriteUInt16LittleEndian(block.AsSpan(0x22, 2), 30);      // use delay
+            BinaryPrimitives.WriteUInt32LittleEndian(block.AsSpan(0x24, 4), 86400);   // reuse delay
+
+            var item = ItemTableDecoder.DecodeSingleRecord(block, isRetail: true);
+
+            Assert.NotNull(item);
+            Assert.Equal(86400u, item.ReuseDelay);
+            Assert.Equal((0, (short)0, 0, (byte)0, (byte)0), ((int)item.Damage, item.Delay, (int)item.Dps, item.Skill, item.JugSize));
+        }
+
+        /// <summary>
+        /// #799, retail DATs: the armour whose reuse delay put a "skill" in the weapon fields (the 111 type-5 records with
+        /// one, each equal to the reuse delay's third byte) decode none, and weapons keep theirs.
+        /// </summary>
+        [Theory]
+        [InlineData(10250u, 0, 86400u)]  // Moogle Suit
+        [InlineData(14532u, 0, 604800u)] // Otoko Yukata
+        [InlineData(24271u, 0, 216000u)] // Prishe's Boots +1
+        [InlineData(16465u, 2, 0u)]      // Bronze Knife: Dagger
+        [InlineData(17040u, 11, 60u)]    // Warp Cudgel: Club, with a Use
+        public void RetailItems_ReadTheSkillOnlyForWeapons(uint itemId, byte skill, uint reuseDelay)
+        {
+            string game = RetailData.SkipIfMissing();
+            var rm = new Gordian.Core.Resources.ResourceManager(game);
+            rm.InitializeFileTable();
+            Assert.True(rm.TryGetItem(itemId, out var item));
+            Assert.Equal(skill, item!.Skill);
+            Assert.Equal(reuseDelay, item.ReuseDelay);
+            if (skill == 0) Assert.Equal((0, (short)0, 0), ((int)item.Damage, item.Delay, (int)item.Dps));
+        }
     }
 }

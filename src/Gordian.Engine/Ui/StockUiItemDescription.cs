@@ -134,19 +134,11 @@ namespace Gordian.Engine.Ui
             [45] = "Handbell", [48] = "Fishing",
         };
 
-        /// <summary>The equip slots that take a weapon (Main, Sub, Range, Ammo), the bits of <see cref="ItemRecord.EquipSlotsMask"/>.</summary>
-        private const ushort WeaponSlotsMask = 0x0F;
-
-        /// <summary>
-        /// The slot and races line: "[Head]All Races"; a weapon names its skill in parentheses. Only an item that equips in
-        /// a weapon slot gets the skill: 105 armour pieces carry a weapon skill in the item DAT (the Moogle Suit's
-        /// Hand-to-Hand, the Otoko Yukata's Katana, Prishe's Boots +1's Sword) and retail shows their slot ("[Body]All
-        /// Races"; retail client on local LSB, 2026-12-06, #799).
-        /// </summary>
+        /// <summary>The slot and races line: "[Head]All Races"; a weapon names its skill in parentheses.</summary>
         public static string SlotLine(ItemRecord record)
         {
             string slot;
-            if ((record.EquipSlotsMask & WeaponSlotsMask) != 0 && record.Skill != 0 && SkillNames.TryGetValue(record.Skill, out var skill)) slot = $"({skill})";
+            if (record.Skill != 0 && SkillNames.TryGetValue(record.Skill, out var skill)) slot = $"({skill})";
             else if (record.ShieldSize > 0) slot = "[Shield]";
             else
             {
