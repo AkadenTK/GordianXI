@@ -5,8 +5,11 @@ using System.Diagnostics;
 using System.Numerics;
 using Gordian.Core.Animation;
 using Gordian.Core.Network.Packets;
+using Gordian.Core.Resources.Graphics;
+using Gordian.Core.Resources.Models;
 using Gordian.Core.World;
 using Gordian.Engine.Animation;
+using Gordian.Tests.Shared;
 using Xunit;
 
 namespace Gordian.Engine.Tests.Animation
@@ -244,6 +247,36 @@ namespace Gordian.Engine.Tests.Animation
             float bearing = ActionPlaybackQueue.BearingOf(actor, target)!.Value;
 
             Assert.Equal(expectedDegrees, bearing * (180f / MathF.PI), 2);
+        }
+
+        /// <summary>
+        /// #637: a basic attack carries its target's bearing to the actor, whose model plays the direction swing for it. The
+        /// actor faces East with the target West of it, so the target is behind: <c>atss</c>.
+        /// </summary>
+        [Fact]
+        public void BasicAttack_PlaysTheDirectionSwingForWhereTheTargetStands()
+        {
+            Assert.True(_world.TryGetByServerId(ActorId, out var actor));
+            var model = new EntityModel { Name = "Test" };
+            foreach (var clip in new[] { "idl", "btl", "at0", "at6" })
+            {
+                model.Animations[clip] = new AnimationClip { Name = clip, KeyFrameDuration = 1f, NumFrames = 31 };
+            }
+            foreach (var (name, clip) in new[] { ("ati0", "at0"), ("atnn", "at0"), ("atss", "at6") })
+            {
+                byte[] payload = MotionRoutineBuilder.Routine(60,
+                    MotionRoutineBuilder.PlayClip(clip + "?", 30, 60, 12, 20, 1),
+                    MotionRoutineBuilder.Link(0x03, "dada", 30));
+                model.RawMotionRoutines[name] = MotionRoutineDecoder.Decode(payload, name)!;
+            }
+            model.RebuildMotionRoutines();
+            actor!.Animation.Advance(0f, AnimationCategory.Combat, 0, model);
+
+            _combat.RecordAction(Record(ActionCategory.BasicAttack, 812348513, Result()));
+            actor.Animation.Advance(1f / 60f, AnimationCategory.Combat, 0, model);
+
+            Assert.Equal("atss", actor.Animation.ActiveRoutine!.Name);
+            Assert.Equal(MathF.PI, actor.Animation.ActiveRequest!.TargetBearingRadians!.Value, 3);
         }
 
         [Fact]
