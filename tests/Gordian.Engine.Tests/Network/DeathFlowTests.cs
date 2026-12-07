@@ -295,6 +295,161 @@ namespace Gordian.Engine.Tests.Network
             AssertAction(Assert.Single(h.SentSnapshot()), 1, CliActionId.HomepointMenu, 0);
         }
 
+        [Theory]
+        [InlineData("!raise 1")]
+        [InlineData("hello")]
+        [InlineData("/say hello")]
+        [InlineData("/sh hello")]
+        [InlineData("/yell hello")]
+        [InlineData("/wave")]
+        [InlineData("/em wave")]
+        [InlineData("/echo hello")]
+        [InlineData("/help")]
+        [InlineData("/callforhelp")]
+        [InlineData("/commands")]
+        [InlineData("/gmhelp")]
+        [InlineData("/lot")]
+        [InlineData("/widescan")]
+        [InlineData("/conquest")]
+        [InlineData("/ja \"Focus\" <me>")]
+        [InlineData("/heal")]
+        [InlineData("/logout")]
+        [InlineData("/pcmd leave")]
+        [InlineData("/leave")]
+        [InlineData("/attackoff")]
+        [InlineData("/target Tester")]
+        [InlineData("/macro book 2")]
+        public async Task Unconscious_RefusesTheCommandAsRetailDoes(string line)
+        {
+            // Retail client under Ashita on LandSandBoat after !hp 0, 2026-12-06 (#843).
+            var h = new Harness(withUi: false);
+            SendStatus(h.Player, LocalPlayerState.StatusDead);
+
+            var result = await h.Actions.ExecuteCommandAsync(line);
+
+            Assert.Equal((PlayerActionResultKind.Error, PlayerActionService.UnconsciousRefusal), (result.Kind, result.Message));
+            Assert.Empty(h.SentSnapshot());
+        }
+
+        [Theory]
+        [InlineData("/p hello", ChatSendKind.Say)]
+        [InlineData("/l hello", ChatSendKind.Say)]
+        [InlineData("/l2 hello", ChatSendKind.Say)]
+        [InlineData("/unity hello", ChatSendKind.Say)]
+        [InlineData("/tell Someone hello", ChatSendKind.Say)]
+        [InlineData("hello", ChatSendKind.Party)]
+        [InlineData("/blockaid on", ChatSendKind.Say)]
+        public async Task Unconscious_StillSendsTheLinesRetailTakes(string line, ChatSendKind mode)
+        {
+            var h = new Harness(withUi: false);
+            SendStatus(h.Player, LocalPlayerState.StatusDead);
+
+            var result = await h.Actions.ExecuteCommandAsync(line, mode);
+
+            Assert.NotEqual(PlayerActionService.UnconsciousRefusal, result.Message);
+            Assert.Single(h.SentSnapshot());
+        }
+
+        [Theory]
+        [InlineData("/pos")]
+        [InlineData("/stockui reset")]
+        [InlineData("/nonsense")]
+        public async Task Unconscious_KeepsGordianXIsClientCommands(string line)
+        {
+            var h = new Harness(withUi: false);
+            SendStatus(h.Player, LocalPlayerState.StatusDead);
+            var result = await h.Actions.ExecuteCommandAsync(line);
+            Assert.NotEqual(PlayerActionService.UnconsciousRefusal, result.Message);
+        }
+
+        [Fact]
+        public async Task Alive_ServerCommandsAndSpeechGoOut()
+        {
+            var h = new Harness(withUi: false);
+            Assert.Equal(PlayerActionResultKind.Success, (await h.Actions.ExecuteCommandAsync("!raise 1")).Kind);
+            Assert.Equal(PlayerActionResultKind.Success, (await h.Actions.ExecuteCommandAsync("hello")).Kind);
+            Assert.Equal(2, h.SentSnapshot().Length);
+
+            // Back on its feet after a raise: the same line goes out again.
+            SendStatus(h.Player, LocalPlayerState.StatusDead);
+            Assert.Equal(PlayerActionResultKind.Error, (await h.Actions.ExecuteCommandAsync("!raise 1")).Kind);
+            SendStatus(h.Player, 0);
+            Assert.Equal(PlayerActionResultKind.Success, (await h.Actions.ExecuteCommandAsync("!raise 1")).Kind);
+            Assert.Equal(3, h.SentSnapshot().Length);
+        }
+
+        /// <summary>
+        /// A locomotion controller on the Full keyboard layout with the stock menus hidden (<c>/stockui hide</c>, the
+        /// windows key): the dead window then takes no keys, so the menu shortcuts and the action keys reach their guards.
+        /// </summary>
+        private static Action<GordianKey[]> KeyPresser(Harness h)
+        {
+            h.Actions.UiVisibility.Hide("test", StockUiElement.Menus);
+            var input = new InputState();
+            var controller = new PlayerLocomotionController(input, KeyboardLayout.Catalog(KeyboardMode.Full), h.World, h.Player, h.Actions);
+            return keys =>
+            {
+                foreach (var key in keys) input.SetKeyDown(key);
+                controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+                foreach (var key in keys) input.SetKeyUp(key);
+                controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+            };
+        }
+
+        [Fact]
+        public void Unconscious_MenuShortcutsOpenNothing()
+        {
+            // Retail under Ashita on LSB after !hp 0, 2026-12-07 (#843): Ctrl+I opens the Items window only once raised.
+            var h = new Harness();
+            var definitions = new List<UiMenuDefinition>(h.Actions.Menus.Library!.Menus.Values)
+            {
+                new UiMenuDefinition
+                {
+                    Name = StockUiItems.ListMenu,
+                    Frame = new UiMenuFrame { X = 200, Y = 48, Width = 160, Height = 200, Anchor = UiAnchor.TopRight },
+                    Buttons = new List<UiMenuButton> { new() { ButtonId = 1, X = 4, Y = 20, Width = 150, Height = 16, NavUp = 1, NavDown = 1, NavLeft = 1, NavRight = 1 } },
+                },
+            };
+            h.Actions.Menus.Library = UiResourceLibrary.FromDefinitions(definitions);
+            var press = KeyPresser(h);
+
+            SendStatus(h.Player, LocalPlayerState.StatusDead);
+            press(new[] { GordianKey.LeftCtrl, GordianKey.I });
+            Assert.DoesNotContain(h.Actions.Menus.OpenMenus, m => m.Name == StockUiItems.ListMenu);
+
+            SendStatus(h.Player, 0);
+            press(new[] { GordianKey.LeftCtrl, GordianKey.I });
+            Assert.Equal(StockUiItems.ListMenu, h.Actions.Menus.Top?.Name);
+        }
+
+        [Fact]
+        public async Task Unconscious_LogOutHealAttackAndCheckKeysSendNothing()
+        {
+            // Retail under Ashita on LSB after !hp 0, 2026-12-07 (#843): the Heal keys print the refusal; Pause (Log Out),
+            // Ctrl+A and Ctrl+C print nothing. None of them sends.
+            var h = new Harness();
+            var mob = new WorldEntity(0x0100, 0x100 & 0x3FF, EntityType.Monster) { Name = "Mob", Position = new Vector3(0f, 0f, 3f), IsSpawned = true };
+            h.World.UpsertEntity(mob);
+            h.Actions.SetTarget(mob);
+            var errors = new List<string>();
+            h.Actions.Menus.ErrorPosted += errors.Add;
+            var press = KeyPresser(h);
+
+            SendStatus(h.Player, LocalPlayerState.StatusDead);
+            press(new[] { GordianKey.Pause });
+            press(new[] { GordianKey.LeftCtrl, GordianKey.H });
+            press(new[] { GordianKey.LeftCtrl, GordianKey.A });
+            press(new[] { GordianKey.LeftCtrl, GordianKey.C });
+            Assert.Equal(new[] { PlayerActionService.UnconsciousRefusal }, errors);
+
+            // Raised, the Log Out key sends again, and it is the only packet: nothing from the keys above went out first.
+            SendStatus(h.Player, 0);
+            press(new[] { GordianKey.Pause });
+            var sent = await WaitForSentAsync(h, 1);
+            Assert.True(PacketHeader.TryParse(Assert.Single(sent).AsSpan(0, 4), out var header));
+            Assert.Equal(0x0E7, header.PacketId);
+        }
+
         [Fact]
         public async Task AnswerDeathOffer_SendsTheAnswer_AndClearsTheOffer()
         {
@@ -341,15 +496,18 @@ namespace Gordian.Engine.Tests.Network
             menus.CloseAll();
             Assert.Same(window, Assert.Single(menus.OpenMenus));
 
-            // The main menu still opens over it, and Cancel goes back to it.
-            Assert.True(menus.OpenMainMenu());
-            Assert.Equal(StockUiMenuEntries.MainMenu, menus.Top!.Name);
-            menus.CloseTop();
-            Assert.Same(window, menus.Top);
+            // The main menu does not open while dead (#843), so its Log Out can't get round the refused /logout.
+            Assert.False(menus.OpenMainMenu());
+            menus.ToggleMainMenu();
+            Assert.Same(window, Assert.Single(menus.OpenMenus));
 
             SendStatus(h.Player, 0);
             Assert.False(menus.IsOpen);
             Assert.False(h.Actions.DeathMenu.IsOpen);
+
+            // Raised, it opens again.
+            Assert.True(menus.OpenMainMenu());
+            Assert.Equal(StockUiMenuEntries.MainMenu, menus.Top!.Name);
         }
 
         [Fact]
