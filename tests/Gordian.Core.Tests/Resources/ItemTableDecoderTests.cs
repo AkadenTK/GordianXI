@@ -107,13 +107,10 @@ namespace Gordian.Core.Tests.Resources
         public void RetailEquipment_ReadsItsUseCharges()
         {
             // Read against LandSandBoat item_usable.sql (2026-11-22): charges, activation (quarter seconds), use delay, reuse delay.
-            string game = RetailData.SkipIfMissing();
-            var rm = new Gordian.Core.Resources.ResourceManager(game);
-            rm.InitializeFileTable();
             (byte, ushort, ushort, uint) Use(uint id)
             {
-                Assert.True(rm.TryGetItem(id, out var r));
-                return (r!.MaxCharges, r.CastTime, r.UseDelay, r.ReuseDelay);
+                var r = RetailItem(id);
+                return (r.MaxCharges, r.CastTime, r.UseDelay, r.ReuseDelay);
             }
             Assert.Equal(((byte)1, (ushort)8, (ushort)10, 3600u), Use(26348)); // Living Bullet Pouch (armour)
             Assert.Equal(((byte)1, (ushort)32, (ushort)8, 600u), Use(28540)); // Warp Ring
