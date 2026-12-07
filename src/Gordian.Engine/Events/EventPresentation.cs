@@ -15,7 +15,9 @@ namespace Gordian.Engine.Events
     /// camera moves and fades at the frame's time so they run smoothly between ticks.
     /// <para>
     /// A camera command plays its route over its duration and then holds the route's last pose until another shot
-    /// starts or the camera is released (a still, duration 0, holds its first key). The shot started last wins. A
+    /// starts or the camera is released (a still, duration 0, holds its first key). A one-key route with an easing mode
+    /// played over a duration moves from the pose of the shot it replaces to its key instead (<see cref="CameraRoute"/>,
+    /// #613). The shot started last wins. A
     /// fade moves from the colour on screen when it starts to its target over its duration and stays there. When the
     /// camera is released (0x46 00, retail kills every camera task then) the viewport's own camera takes over again;
     /// when the event ends everything returns to normal.
@@ -68,6 +70,12 @@ namespace Gordian.Engine.Events
             public int TaskId;
             public CameraRoute? Route;
             public CameraRoutePose FixedPose;
+
+            /// <summary>
+            /// Where a route that moves from the current pose (<see cref="CameraRoute.MovesFromCurrentPose"/>) starts: the
+            /// pose of the shot it replaced at its start, found when it takes over or is stopped (null until then, or with no shot before it).
+            /// </summary>
+            public CameraRoutePose? From;
             public Vector3 Origin;
             public double Start;
             public double Duration;
@@ -224,6 +232,7 @@ namespace Gordian.Engine.Events
                         _shots.RemoveAt(i);
                         continue;
                     }
+                    ResolveMoveStart(i);
                     shot.FixedPose = Sample(shot, now);
                     shot.Route = null;
                 }
@@ -427,6 +436,7 @@ namespace Gordian.Engine.Events
                     return false;
                 }
                 var shot = _shots[current];
+                ResolveMoveStart(current);
                 // Shots the current one replaced are done with.
                 _shots.RemoveAll(s => s != shot && s.Start <= shot.Start);
                 pose = Sample(shot, now);
@@ -507,11 +517,34 @@ namespace Gordian.Engine.Events
             }
         }
 
+        /// <summary>
+        /// Finds where the one-key move at <paramref name="index"/> starts (<see cref="Shot.From"/>, #613): the pose at its
+        /// start of the shot it replaces, the latest-started shot before it (on a tie, the one added before it: Lower
+        /// Delkfutt's event 39 starts <c>e000</c> and <c>e001</c> together). Called under the lock when the move first
+        /// takes the camera or is stopped; a move with no shot before it keeps <see cref="Shot.From"/> null and holds its key.
+        /// </summary>
+        private void ResolveMoveStart(int index)
+        {
+            var shot = _shots[index];
+            if (shot.From != null || shot.Route is not { MovesFromCurrentPose: true } || shot.Duration <= 0) return;
+            int previous = -1;
+            for (int i = 0; i < _shots.Count; i++)
+            {
+                var other = _shots[i];
+                if (i == index || other.Start > shot.Start || (other.Start == shot.Start && i > index)) continue;
+                if (previous < 0 || other.Start >= _shots[previous].Start) previous = i;
+            }
+            if (previous < 0) return;
+            // The shot it replaces may be a one-key move no frame has sampled yet.
+            ResolveMoveStart(previous);
+            shot.From = Sample(_shots[previous], shot.Start);
+        }
+
         private static CameraRoutePose Sample(Shot shot, double now)
         {
             if (shot.Route == null) return shot.FixedPose;
             float progress = shot.Duration > 0 ? (float)((now - shot.Start) / shot.Duration) : 0f;
-            return shot.Route.Evaluate(progress, shot.Origin);
+            return shot.From is { } from ? shot.Route.EvaluateFrom(from, progress, shot.Origin) : shot.Route.Evaluate(progress, shot.Origin);
         }
 
         /// <summary>Adds a fade in start order and works out where every fade starts from.</summary>

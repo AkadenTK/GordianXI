@@ -36,6 +36,17 @@ namespace Gordian.Core.Resources.Events
     /// bit 0 (seen on a ship shot and on the shared twelve-direction orbit shots, whose points lie a few yalms around
     /// the origin) places the route relative to the task's first actor.
     /// </para>
+    /// <para>
+    /// A route with one key and an easing mode (1-4) played over a duration moves from the pose the camera has when it
+    /// starts to that key (<see cref="MovesFromCurrentPose"/>, <see cref="EvaluateFrom"/>; #613). Lower Delkfutt's Tower's
+    /// events 36, 38 and 39 (file 30760) cut to one route with a still (<c>d001</c>, <c>b000</c>, <c>e000</c>, 0 frames)
+    /// and then play a one-key mode 4 route over 200-270 frames (<c>d000</c>, <c>b001</c>, <c>e001</c>); retail's camera
+    /// glides between the two over that time (<c>!cs 36</c>, LandSandBoat, 2026-12-06). xi-tools' notes on a client
+    /// reimplementation name camera tasks that start at the current position (cutscenes.md, <c>START_AT_CURRENT_POS</c>).
+    /// PROVISIONAL: only mode 4 is measured. That modes 1-3 move the same way, that a one-key mode 0 route played over a
+    /// duration (6,694 of the 8,470 such commands in the scene files) holds its key, and that a move with no shot before
+    /// it holds its key (retail may start it from the player's camera) are not checked against retail.
+    /// </para>
     /// </summary>
     public sealed class CameraRoute
     {
@@ -54,6 +65,27 @@ namespace Gordian.Core.Resources.Events
 
         /// <summary>Whether the points are offsets from the task's first actor rather than zone positions.</summary>
         public bool IsActorRelative => (Flags & 1) != 0;
+
+        /// <summary>
+        /// Whether a play of this route over a duration moves from the camera's pose at its start to the route's one key
+        /// (one key and an easing mode 1-4; see the class notes) rather than holding the key.
+        /// </summary>
+        public bool MovesFromCurrentPose => Keys.Count == 1 && Mode is >= 1 and <= 4;
+
+        /// <summary>
+        /// The pose at <paramref name="progress"/> of a move from <paramref name="start"/> (the camera's pose when the
+        /// route started) to the route's last key, eased by <see cref="Mode"/>; eye, look-at, field of view and roll move
+        /// in a straight line. <paramref name="origin"/> places the key of an actor-relative route, as in
+        /// <see cref="Evaluate"/>.
+        /// </summary>
+        public CameraRoutePose EvaluateFrom(CameraRoutePose start, float progress, Vector3 origin = default)
+        {
+            if (Keys.Count == 0) return start;
+            var end = Pose(Keys[^1], IsActorRelative ? origin : Vector3.Zero);
+            float u = Ease(Math.Clamp(float.IsFinite(progress) ? progress : 1f, 0f, 1f), Mode);
+            return new CameraRoutePose(Vector3.Lerp(start.Eye, end.Eye, u), Vector3.Lerp(start.LookAt, end.LookAt, u),
+                Lerp(start.FieldOfView, end.FieldOfView, u), Lerp(start.Roll, end.Roll, u));
+        }
 
         public static CameraRoute? Decode(ReadOnlySpan<byte> payload, string name)
         {
