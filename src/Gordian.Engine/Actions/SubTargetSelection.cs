@@ -85,7 +85,7 @@ namespace Gordian.Engine.Actions
         /// </summary>
         public ActionKind Kind { get; init; }
 
-        /// <summary>The spell, ability or weapon skill id, or the item id for an item.</summary>
+        /// <summary>The spell, ability or weapon skill id, or the item id for an item; 0 for a cursor that runs no action of the tables (the Party menu's, Trade).</summary>
         public ushort Id { get; init; }
 
         /// <summary>

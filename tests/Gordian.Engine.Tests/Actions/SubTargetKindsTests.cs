@@ -175,6 +175,32 @@ namespace Gordian.Engine.Tests.Actions
             Assert.False(_service.MoveSubTarget(SelfId));
         }
 
+        /// <summary>
+        /// Curaga in a party walks the party's rows, and retail's Tab still never comes back to the caster (retail on local LSB,
+        /// 2026-12-07: Bevel, Excenmille, Quadrant, Excenmille, Quadrant); the Party menu's own cursors keep you.
+        /// </summary>
+        [Fact]
+        public async Task PartyWalk_LeavesYouOut_ForAnActionOnly()
+        {
+            await _service.ExecuteCommandAsync("/ma \"Curaga\"");
+            Assert.Equal(SelfId, _service.SubTargeting!.Current.ServerId);
+            var walked = new List<uint>();
+            for (int i = 0; i < 4; i++)
+            {
+                uint next = _service.StepPartySubTarget(1);
+                walked.Add(next);
+                Assert.True(_service.MoveSubTarget(next));
+            }
+            Assert.DoesNotContain(SelfId, walked);
+            Assert.Equal(new[] { FriendId, OwnTrustId }, walked.Distinct().OrderBy(id => id).ToArray());
+            _service.CancelSubTarget();
+
+            Assert.True(_service.BeginSubTarget("Rmv. Member", ActionTargetFlags.Self | ActionTargetFlags.Party,
+                _ => Task.FromResult(PlayerActionResult.Ok(""))).Success);
+            Assert.True(_service.MoveSubTarget(FriendId));
+            Assert.Equal(SelfId, _service.StepPartySubTarget(-1));
+        }
+
         /// <summary>Retail's Tab leaves you and never comes back to you; F1 (<see cref="PlayerActionService.MoveSubTarget"/>) still does.</summary>
         [Fact]
         public void TargetKeys_NeverComeBackToYou()

@@ -740,15 +740,19 @@ namespace Gordian.Engine.Actions
         /// #489): the next member in the party window's order (<paramref name="step"/> &gt; 0 down, else up), wrapping; 0 when
         /// the cursor takes other entities too, or no other member is there to move to. Members in another zone count too
         /// (round 2: the party window's rows are all pickable): <see cref="MoveSubTarget"/> stands in an entity for them.
+        /// An action's cursor (Curaga, Regen) leaves yourself out, as retail's Tab never comes back to the caster (#811: retail on
+        /// local LandSandBoat, a party with a trust, 2026-12-07); the Party menu's own cursors keep you.
         /// </summary>
         public uint StepPartySubTarget(int step)
         {
             var selection = _subTarget;
             if (selection == null || !IsPartyOnly(selection)) return 0;
+            bool skipSelf = selection.Id != 0;
             var order = new List<uint>();
             foreach (var member in OwnPartyMembers())
             {
-                if (member.ServerId != 0 && Takes(selection, PartyMemberEntity(member))) order.Add(member.ServerId);
+                if (member.ServerId == 0 || skipSelf && member.ServerId == _localPlayer.ServerId) continue;
+                if (Takes(selection, PartyMemberEntity(member))) order.Add(member.ServerId);
             }
             if (order.Count == 0) return 0;
             int index = order.IndexOf(selection.Current.ServerId);
