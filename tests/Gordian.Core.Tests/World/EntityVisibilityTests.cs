@@ -23,6 +23,82 @@ namespace Gordian.Core.Tests.World
             Assert.False(player.IsDrawnToOthers);
         }
 
+        /// <summary>
+        /// #777: retail keeps drawing a character that turns invisible in view until the action that made it so lands, then
+        /// fades the body out (the maintainer's check, 2026-12-06, West Ronfaure: gone about 3.8 s after Invisible's finish).
+        /// </summary>
+        [Fact]
+        public void TurningInvisibleInView_KeepsTheBodyUntilItFadesOut()
+        {
+            var player = new PlayerEntity(0x01000003, 0x402) { Name = "Astrolabe", IsSpawned = true };
+
+            player.ApplyInvisible(true, wasInView: true);
+            Assert.True(player.IsInvisible);
+            Assert.True(player.KeepsInvisibleBody);
+            Assert.True(player.IsDrawnToOthers);
+            Assert.Equal(1f, player.InvisibleBodyOpacity(WorldEntity.ClockSeconds + 60));
+
+            double fadeStart = 100.0;
+            player.FadeOutInvisibleBody(fadeStart);
+            Assert.False(player.KeepsInvisibleBody);
+            Assert.Equal(1f, player.InvisibleBodyOpacity(fadeStart));
+            Assert.Equal(0.5f, player.InvisibleBodyOpacity(fadeStart + WorldEntity.InvisibleFadeOutSeconds / 2), 3);
+            Assert.Equal(0f, player.InvisibleBodyOpacity(fadeStart + WorldEntity.InvisibleFadeOutSeconds + 1e-6));
+
+            // A second landing does not restart the fade.
+            player.FadeOutInvisibleBody(fadeStart + 10);
+            Assert.Equal(0f, player.InvisibleBodyOpacity(fadeStart + WorldEntity.InvisibleFadeOutSeconds + 1e-6));
+        }
+
+        [Fact]
+        public void FadedInvisibleBody_IsNoLongerDrawnToOthers()
+        {
+            var player = new PlayerEntity(0x01000004, 0x403) { IsSpawned = true };
+            player.ApplyInvisible(true, wasInView: true);
+
+            player.FadeOutInvisibleBody(WorldEntity.ClockSeconds + 60);
+            Assert.True(player.IsDrawnToOthers); // still fading by the renderer's clock
+
+            var faded = new PlayerEntity(0x01000007, 0x406) { IsSpawned = true };
+            faded.ApplyInvisible(true, wasInView: true);
+            faded.FadeOutInvisibleBody(WorldEntity.ClockSeconds - WorldEntity.InvisibleFadeOutSeconds - 0.01);
+            Assert.False(faded.IsDrawnToOthers);
+        }
+
+        [Fact]
+        public void InvisibleWhenFirstSeen_IsNeverDrawnToOthers()
+        {
+            var player = new PlayerEntity(0x01000005, 0x404) { IsSpawned = true };
+
+            player.ApplyInvisible(true, wasInView: false);
+
+            Assert.False(player.KeepsInvisibleBody);
+            Assert.False(player.IsDrawnToOthers);
+            Assert.Equal(0f, player.InvisibleBodyOpacity(WorldEntity.ClockSeconds));
+            player.FadeOutInvisibleBody(WorldEntity.ClockSeconds); // nothing kept, nothing to fade
+            Assert.False(player.IsDrawnToOthers);
+        }
+
+        [Fact]
+        public void InvisibleAgainAfterTheFlagCleared_KeepsTheBodyAgain()
+        {
+            var player = new PlayerEntity(0x01000006, 0x405) { IsSpawned = true };
+            player.ApplyInvisible(true, wasInView: false);
+
+            player.ApplyInvisible(false, wasInView: true);
+            Assert.True(player.IsDrawnToOthers);
+            Assert.Equal(1f, player.InvisibleBodyOpacity(WorldEntity.ClockSeconds));
+
+            player.ApplyInvisible(true, wasInView: true);
+            Assert.True(player.KeepsInvisibleBody);
+
+            // A repeated General update with the flag still on does not bring a faded body back.
+            player.FadeOutInvisibleBody(0.0);
+            player.ApplyInvisible(true, wasInView: true);
+            Assert.False(player.KeepsInvisibleBody);
+            Assert.False(player.IsDrawnToOthers);
+        }
+
         [Fact]
         public void InvisibleEventParticipant_IsStillDrawn()
         {

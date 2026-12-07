@@ -227,5 +227,24 @@ namespace Gordian.App.Tests.Graphics
             Assert.InRange(pose.Translations[39].X, 0.1f, 0.5f);
             Assert.InRange(pose.Translations[53].X, 0.1f, 0.5f);
         }
+
+        /// <summary>
+        /// #777: the InvisFlag fade applies to someone else's body only; the invisible local player keeps its see-through
+        /// self view, and an event's actor is drawn by the event.
+        /// </summary>
+        [Fact]
+        public void FadesInvisibleBody_OnlyForSomeoneElseOutsideAnEvent()
+        {
+            var other = new PlayerEntity(0x01000002, 0x401) { IsSpawned = true };
+            Assert.False(EntityRenderer.FadesInvisibleBody(other, 0x01000001));
+
+            other.ApplyInvisible(true, wasInView: true);
+            Assert.True(EntityRenderer.FadesInvisibleBody(other, 0x01000001));
+            Assert.True(EntityRenderer.FadesInvisibleBody(other, 0));
+            Assert.False(EntityRenderer.FadesInvisibleBody(other, 0x01000002));
+
+            other.IsInEvent = true;
+            Assert.False(EntityRenderer.FadesInvisibleBody(other, 0x01000001));
+        }
     }
 }

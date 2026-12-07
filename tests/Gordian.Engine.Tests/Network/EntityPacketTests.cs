@@ -1469,6 +1469,73 @@ namespace Gordian.Engine.Tests.Network
             Assert.True(mob.IsHidden); // the status byte is read from a position update
         }
 
+        /// <summary>
+        /// #777: a player who turns invisible in view keeps the body until the action lands; one who comes into view
+        /// invisible is never drawn to others.
+        /// </summary>
+        [Fact]
+        public void EntityPacketModule_CharPc_TurningInvisibleInView_KeepsTheBody()
+        {
+            var world = new WorldState();
+            var dispatcher = new PacketDispatcher();
+            new EntityPacketModule(world, new LocalPlayerState(), (c, e) => Task.CompletedTask).Register(dispatcher);
+
+            byte[] Update(uint id, bool invisible)
+            {
+                byte[] payload = new byte[0x70];
+                BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(0, 4), id);
+                BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(4, 2), (ushort)(id & 0x3FF));
+                payload[6] = (byte)(EntityUpdateFlags.Position | EntityUpdateFlags.General);
+                payload[26] = 100;
+                BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(28, 4), invisible ? 1u << 29 : 0u);
+                return payload;
+            }
+            void Send(byte[] payload) => dispatcher.Dispatch(new PacketHeader(S2C_0x00D_CharPc.PacketId, (ushort)(payload.Length + 4), 1), payload);
+
+            Send(Update(0x01020306, invisible: false));
+            Send(Update(0x01020306, invisible: true));
+            Assert.True(world.TryGetByServerId(0x01020306, out var turned));
+            Assert.True(turned.IsInvisible && turned.KeepsInvisibleBody && turned.IsDrawnToOthers);
+
+            Send(Update(0x01020307, invisible: true));
+            Assert.True(world.TryGetByServerId(0x01020307, out var arrived));
+            Assert.True(arrived.IsInvisible);
+            Assert.False(arrived.KeepsInvisibleBody || arrived.IsDrawnToOthers);
+        }
+
+        /// <summary>#777: a monster that turns invisible in view keeps its body as a player does; one back from a despawn does not.</summary>
+        [Fact]
+        public void EntityPacketModule_CharNpc_TurningInvisibleInView_KeepsTheBody()
+        {
+            var world = new WorldState();
+            var dispatcher = new PacketDispatcher();
+            new EntityPacketModule(world, new LocalPlayerState(), (c, e) => Task.CompletedTask).Register(dispatcher);
+
+            byte[] Update(bool invisible, EntityUpdateFlags flags = EntityUpdateFlags.Position | EntityUpdateFlags.General)
+            {
+                byte[] payload = new byte[0x48];
+                BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(0, 4), 0x0100400A);
+                BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(4, 2), 307);
+                payload[6] = (byte)flags;
+                payload[26] = 100;
+                BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(28, 4), invisible ? 1u << 29 : 0u);
+                return payload;
+            }
+            void Send(byte[] payload) => dispatcher.Dispatch(new PacketHeader(S2C_0x00E_CharNpc.PacketId, (ushort)(payload.Length + 4), 1), payload);
+
+            Send(Update(invisible: false));
+            Send(Update(invisible: true));
+            Assert.True(world.TryGetByServerId(0x0100400A, out var mob));
+            Assert.True(mob.KeepsInvisibleBody && mob.IsDrawnToOthers);
+
+            Send(Update(invisible: false));
+            Send(Update(invisible: false, EntityUpdateFlags.Despawn));
+            Send(Update(invisible: true, EntityUpdateFlags.General));
+            Assert.True(world.TryGetByServerId(0x0100400A, out var back));
+            Assert.True(back.IsInvisible);
+            Assert.False(back.KeepsInvisibleBody || back.IsDrawnToOthers);
+        }
+
         [Fact]
         public void EntityPacketModule_CharNpc_PositionOnlyUpdate_PreservesAnimationStateAndClaimServerId()
         {

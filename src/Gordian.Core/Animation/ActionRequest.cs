@@ -196,6 +196,19 @@ namespace Gordian.Core.Animation
             get { lock (_deliveryLock) return _hitsDelivered >= Hits.Count && _firstHitTimestamp != 0; }
         }
 
+        /// <summary>Whether a hit on <paramref name="targetId"/> is still to be delivered.</summary>
+        public bool HasHitPendingOn(uint targetId)
+        {
+            lock (_deliveryLock)
+            {
+                for (int i = _hitsDelivered; i < Hits.Count; i++)
+                {
+                    if (Hits[i].TargetId == targetId) return true;
+                }
+                return false;
+            }
+        }
+
         /// <summary>Whether the first target's hit has been delivered (the rest follow on <see cref="HitTargetStepTicks"/>).</summary>
         public bool HitsStarted
         {
