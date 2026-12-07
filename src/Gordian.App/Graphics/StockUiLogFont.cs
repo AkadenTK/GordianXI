@@ -63,12 +63,14 @@ namespace Gordian.App.Graphics
         /// been truncated.)", #643), and the evolith shapes of an Evolith's description footer (#800: ☆ ★ ○ ● ◎ ◇ ◆ □ ■ △ ▲ ▽ ▼,
         /// CP932 0x8199-0x81A5, cells 184-196; retail draws shape 1 as "▼" and 5 as "□", local LSB 2026-12-04), and the wave dash
         /// of the Trusts' lines (U+FF5E, CP932 0x8160, cell 128: retail prints Kupipi's "You can entrust e～verything to the
-        /// meticulous Kupipi!" with it, local LSB 2026-12-06, #815).
+        /// meticulous Kupipi!" with it, local LSB 2026-12-06, #815), and the male and female signs of the item info window's race
+        /// shorthand (U+2642 ♂ CP932 0x8189, cell 168; U+2640 ♀ 0x818A, cell 169; "All ♂", "H♀", #893: checked on a dump of the
+        /// English menu DAT's sheet, 2026-12-07).
         /// </summary>
         private static readonly (char Char, int Cell)[] Symbols =
         {
             ('→', 199), ('♪', 238), ('※', 197), ('☆', 184), ('★', 185), ('○', 186), ('●', 187), ('◎', 188), ('◇', 189), ('◆', 190),
-            ('□', 191), ('■', 192), ('△', 193), ('▲', 194), ('▽', 195), ('▼', 196), ('～', 128),
+            ('□', 191), ('■', 192), ('△', 193), ('▲', 194), ('▽', 195), ('▼', 196), ('～', 128), ('♂', 168), ('♀', 169),
         };
 
         private readonly float[] _advances = new float[AsciiCount + Symbols.Length];
