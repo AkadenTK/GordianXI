@@ -1481,14 +1481,13 @@ namespace Gordian.App.Graphics
         private readonly record struct PetRow(string Name, int Hpp, float X, float Y, float Scale);
 
         /// <summary>
-        /// The pet row, drawn after the log windows: lifted above the one that covers its place while the log is shown (#867,
-        /// <see cref="StockUiPartyWindow.PetRowTop"/>), and not drawn while the full-screen log is open, which hides it in
-        /// retail (2026-12-07).
+        /// The pet row, drawn after the log windows, which it clears: lifted above the one that covers its place while the log
+        /// is shown, and not drawn while the full-screen log is open (#867, <see cref="StockUiPartyWindow.PetRowTop"/>).
         /// </summary>
         private void DrawPetRow(StockUiRenderer renderer, CharacterSession session, PetRow pet)
         {
-            if (session.Chat.FullLogOpen || _font is not { } font) return;
-            float y = StockUiPartyWindow.PetRowTop(pet.X, pet.Y, pet.Scale, _logWindowRects);
+            if (_font is not { } font
+                || StockUiPartyWindow.PetRowTop(pet.X, pet.Y, pet.Scale, _logWindowRects, session.Chat.FullLogOpen) is not { } y) return;
             StockUiPartyWindow.DrawPetRow(renderer, font, pet.Name, pet.Hpp, pet.X, y, pet.Scale);
         }
 

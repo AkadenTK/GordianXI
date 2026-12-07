@@ -18,7 +18,7 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void StaysBesideThePartyRowWithTheLogClosed()
         {
-            Assert.Equal(1036, StockUiPartyWindow.PetRowTop(1684, 1036, 1, NoLog));
+            Assert.Equal(1036, StockUiPartyWindow.PetRowTop(1684, 1036, 1, NoLog, fullLogOpen: false));
         }
 
         [Theory]
@@ -29,7 +29,7 @@ namespace Gordian.App.Tests.Graphics
         {
             var log = new[] { (16f, logTop, 1772f, 1064f - logTop) };
 
-            Assert.Equal(logTop - StockUiPartyWindow.PetRowAboveLog, StockUiPartyWindow.PetRowTop(1684, 1036, 1, log));
+            Assert.Equal(logTop - StockUiPartyWindow.PetRowAboveLog, StockUiPartyWindow.PetRowTop(1684, 1036, 1, log, fullLogOpen: false));
         }
 
         [Fact]
@@ -37,7 +37,7 @@ namespace Gordian.App.Tests.Graphics
         {
             var log = new[] { (32f, 1800f, 3544f, 328f) };
 
-            Assert.Equal(1800 - StockUiPartyWindow.PetRowAboveLog * 2, StockUiPartyWindow.PetRowTop(3368, 2072, 2, log));
+            Assert.Equal(1800 - StockUiPartyWindow.PetRowAboveLog * 2, StockUiPartyWindow.PetRowTop(3368, 2072, 2, log, fullLogOpen: false));
         }
 
         [Fact]
@@ -46,7 +46,7 @@ namespace Gordian.App.Tests.Graphics
             // A log window whose top is further below the row than the gap leaves it where it is.
             var log = new[] { (16f, 1036f + StockUiPartyWindow.PetRowAboveLog + 1, 1772f, 4f) };
 
-            Assert.Equal(1036, StockUiPartyWindow.PetRowTop(1684, 1036, 1, log));
+            Assert.Equal(1036, StockUiPartyWindow.PetRowTop(1684, 1036, 1, log, fullLogOpen: false));
         }
 
         [Fact]
@@ -55,8 +55,16 @@ namespace Gordian.App.Tests.Graphics
             var leftOfRow = new[] { (16f, 900f, 600f, 164f) };
             var aboveRow = new[] { (16f, 200f, 1772f, 164f) };
 
-            Assert.Equal(1036, StockUiPartyWindow.PetRowTop(1684, 1036, 1, leftOfRow));
-            Assert.Equal(1036, StockUiPartyWindow.PetRowTop(1684, 1036, 1, aboveRow));
+            Assert.Equal(1036, StockUiPartyWindow.PetRowTop(1684, 1036, 1, leftOfRow, fullLogOpen: false));
+            Assert.Equal(1036, StockUiPartyWindow.PetRowTop(1684, 1036, 1, aboveRow, fullLogOpen: false));
+        }
+
+        [Fact]
+        public void IsHiddenWhileTheFullScreenLogIsOpen()
+        {
+            // Retail draws no pet row over or under the full-screen log (2026-12-07), wherever the log windows were.
+            Assert.Null(StockUiPartyWindow.PetRowTop(1684, 1036, 1, NoLog, fullLogOpen: true));
+            Assert.Null(StockUiPartyWindow.PetRowTop(1684, 1036, 1, new[] { (16f, 900f, 1772f, 164f) }, fullLogOpen: true));
         }
 
         [Fact]
@@ -65,7 +73,7 @@ namespace Gordian.App.Tests.Graphics
             // Window 1, then Window 2 above it with retail's 2-px gap: the row lifted above Window 1 would land on Window 2.
             var log = new[] { (16f, 980f, 1772f, 84f), (16f, 908f, 1772f, 70f) };
 
-            Assert.Equal(908 - StockUiPartyWindow.PetRowAboveLog, StockUiPartyWindow.PetRowTop(1684, 1036, 1, log));
+            Assert.Equal(908 - StockUiPartyWindow.PetRowAboveLog, StockUiPartyWindow.PetRowTop(1684, 1036, 1, log, fullLogOpen: false));
         }
 
         [Fact]
@@ -74,7 +82,7 @@ namespace Gordian.App.Tests.Graphics
             // Horizontal split: Window 2 is the right half, over the row; Window 1 (the left half) is not.
             var log = new[] { (16f, 1000f, 885f, 64f), (903f, 940f, 885f, 124f) };
 
-            Assert.Equal(940 - StockUiPartyWindow.PetRowAboveLog, StockUiPartyWindow.PetRowTop(1684, 1036, 1, log));
+            Assert.Equal(940 - StockUiPartyWindow.PetRowAboveLog, StockUiPartyWindow.PetRowTop(1684, 1036, 1, log, fullLogOpen: false));
         }
     }
 }

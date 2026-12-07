@@ -209,12 +209,15 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// The pet row's top for its place (<paramref name="x"/>, <paramref name="y"/>) with the log windows drawn this frame
-        /// (#867). Retail lifts the row to <see cref="PetRowAboveLog"/> above a log window's top edge while that window covers
-        /// its place, so it moves with the log as reactive sizing grows and shrinks it, and puts it back beside the party row
-        /// once the log closes. A window that the lifted row would land on (Window 2 stacked above Window 1) lifts it again.
+        /// (#867), or null while the full-screen log is open, which hides the row in retail (2026-12-07). Retail lifts the row
+        /// to <see cref="PetRowAboveLog"/> above a log window's top edge while that window covers its place, so it moves with
+        /// the log as reactive sizing grows and shrinks it, and puts it back beside the party row once the log closes. A window
+        /// that the lifted row would land on (Window 2 stacked above Window 1) lifts it again.
         /// </summary>
-        public static float PetRowTop(float x, float y, float s, IReadOnlyList<(float X, float Y, float Width, float Height)> logWindows)
+        public static float? PetRowTop(float x, float y, float s, IReadOnlyList<(float X, float Y, float Width, float Height)> logWindows,
+            bool fullLogOpen)
         {
+            if (fullLogOpen) return null;
             float right = x + PetRowWidth * s;
             bool lifted;
             do
