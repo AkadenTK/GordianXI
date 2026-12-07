@@ -600,9 +600,12 @@ namespace Gordian.Engine.Tests.Animation
             Assert.Empty(Step(tracker, trust));
             Assert.Equal(0f, trust.ActorColor.Sample(clock).W);
             clock += ActionEffectTracker.PetRoutineDelaySeconds;
+            // Due, but drawn before the frame's step starts it: still hidden, not flashed in for a frame.
+            Assert.Equal(0f, trust.ActorColor.Sample(clock).W);
             var appear = Assert.Single(Step(tracker, trust));
             Assert.Equal((ActionEffectEventKind.SpellEffect, 921, 9u), (appear.Kind, appear.SpellAnimation, appear.ActorId));
-            Assert.Equal(1f, trust.ActorColor.Sample(clock).W); // shown: this spop's presentation has no file here
+            // This spop's presentation has no file here, so nothing takes over: shown once the hide's overlap ends.
+            Assert.Equal(1f, trust.ActorColor.Sample(clock + ActionEffectTracker.HideOverlapSeconds).W);
             Assert.Empty(Step(tracker, trust)); // once
         }
 
@@ -658,8 +661,8 @@ namespace Gordian.Engine.Tests.Animation
         }
 
         /// <summary>
-        /// #889: the PetKillFlag (with status 3, as a Release sends it) plays the pet's departure once: its effects, and its
-        /// clips on the body, which lies dead meanwhile; a pet first seen long after the flag shows none.
+        /// #889: the PetKillFlag (with status 3, as a Release sends it) plays the pet's departure once, a moment later: its
+        /// effects, and its clips on the body, which lies dead meanwhile.
         /// </summary>
         [Fact]
         public void Tracker_PlaysAPetsDepartureOnce_OnItsDeadBody()
@@ -678,13 +681,23 @@ namespace Gordian.Engine.Tests.Animation
             var leave = Assert.Single(Step(tracker, pet));
             Assert.Equal((ActionEffectEventKind.SpellEffect, 608), (leave.Kind, leave.SpellAnimation));
             Assert.Empty(Step(tracker, pet)); // once
-            for (int i = 0; i < 10; i++) pet.Animation.Advance(Tick, AnimationCategory.Death, 0, model);
+            pet.Animation.Advance(Tick, AnimationCategory.Death, 0, model);
+            pet.Animation.Advance(Tick, AnimationCategory.Death, 0, model);
             Assert.True(pet.Animation.ActiveRequest?.IsPetPresentation);
+        }
 
+        /// <summary>#889: a pet first seen long after its PetKillFlag came shows no departure.</summary>
+        [Fact]
+        public void Tracker_DoesNotPlayAnOldDeparture()
+        {
             var late = new WorldEntity(10, 10, EntityType.Pet) { IsPetDeparting = true };
             late.PetDepartureTimestamp = Stopwatch.GetTimestamp() - (long)((ActionEffectTracker.MaxPetEffectDelaySeconds + 1) * Stopwatch.Frequency);
-            late.Animation.Advance(0f, AnimationCategory.Idle, 0, model);
-            Assert.Empty(Step(new ActionEffectTracker(library.ResolveSpellEffect), late));
+            late.Animation.Advance(0f, AnimationCategory.Idle, 0, Avatar());
+            double clock = 100.0;
+            var tracker = new ActionEffectTracker(AvatarLibrary().ResolveSpellEffect, () => clock);
+            Assert.Empty(Step(tracker, late));
+            clock += ActionEffectTracker.PetRoutineDelaySeconds;
+            Assert.Empty(Step(tracker, late));
         }
 
         /// <summary>A dead actor takes no other action meanwhile: only a pet's presentation and an accepted Raise play on it.</summary>

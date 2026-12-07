@@ -73,8 +73,10 @@ namespace Gordian.App.Graphics
         {
             var sum = Vector3.Zero;
             float weight = 0f;
-            foreach (var ring in aura.Rings)
+            // Indexed: it runs for each aura actor every frame, and a foreach over the interface boxes its enumerator.
+            for (int i = 0; i < aura.Rings.Count; i++)
             {
+                var ring = aura.Rings[i];
                 sum += ring.Color * ring.Alpha;
                 weight += ring.Alpha;
             }

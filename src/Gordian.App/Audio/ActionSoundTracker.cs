@@ -329,11 +329,11 @@ namespace Gordian.App.Audio
                 if (actor.IsFreshSpawn && actor.Model is { } spawned)
                 {
                     // Its appearance starts a moment after it is first drawn, as its effects do (#889).
-                    StartPetRoutine(actor, spawned, ActionEffectTracker.SummonedRoutine, ActionEffectTracker.PetRoutineDelaySeconds);
+                    StartPetRoutine(actor.Id, spawned, ActionEffectTracker.SummonedRoutine);
                 }
                 if (actor.FreshDeparture != 0 && actor.Model is { } leaving)
                 {
-                    StartPetRoutine(actor, leaving, ActionEffectTracker.DepartedRoutine, ActionEffectTracker.PetRoutineDelaySeconds);
+                    StartPetRoutine(actor.Id, leaving, ActionEffectTracker.DepartedRoutine);
                 }
                 return;
             }
@@ -344,7 +344,7 @@ namespace Gordian.App.Audio
             if (actor.FreshDeparture != 0 && actor.FreshDeparture != last.Departure && model is not null)
             {
                 // The PetKillFlag came (#889): the pet's departure plays its sounds a moment later, as its effects do.
-                StartPetRoutine(actor, model, ActionEffectTracker.DepartedRoutine, ActionEffectTracker.PetRoutineDelaySeconds);
+                StartPetRoutine(actor.Id, model, ActionEffectTracker.DepartedRoutine);
             }
             bool started = actor.ActionSerial != last.ActionSerial;
             bool playing = actor.Cues != null || actor.Routine is { Length: > 0 };
@@ -443,8 +443,10 @@ namespace Gordian.App.Audio
                 foreach (int id in shared) into.Add(new ActionSoundEvent(id, actor.Position));
             }
 
-            // A released pet's status 3 comes with the PetKillFlag: it plays its departure, not its death cry (#889).
-            if (model is not null && actor.IsDead && !last.IsDead && actor.FreshDeparture == 0)
+            // A released avatar's status 3 comes with the PetKillFlag: it plays its departure, not its death cry (#889). A pet
+            // with no departure (LandSandBoat sends the flag for any pet, mob or Trust KO'd with HP left) keeps its cry.
+            if (model is not null && actor.IsDead && !last.IsDead
+                && (actor.FreshDeparture == 0 || _effectRoutineSounds?.Invoke(model, ActionEffectTracker.DepartedRoutine) is not { Count: > 0 }))
             {
                 Play(_sounds(model, "dead", false), float.NegativeInfinity, float.PositiveInfinity, actor, into);
             }
@@ -635,14 +637,14 @@ namespace Gordian.App.Audio
             long Departure);
 
         /// <summary>
-        /// Plays a pet's or Trust's appearance or departure routine's sounds from <paramref name="delaySeconds"/> on, with those of the spell presentations it
-        /// plays (#793, #889), apart from its body.
+        /// Plays a pet's or Trust's appearance or departure routine's sounds, with those of the spell presentations it plays
+        /// (#793), apart from its body, <see cref="ActionEffectTracker.PetRoutineDelaySeconds"/> from now, as its effects (#889).
         /// </summary>
-        private void StartPetRoutine(ActorSoundState actor, EntityModel model, string routine, double delaySeconds = 0)
+        private void StartPetRoutine(uint actorId, EntityModel model, string routine)
         {
             if (_effectRoutineSounds?.Invoke(model, routine) is { Count: > 0 } cues)
             {
-                StartDetached(actor.Id, cues, _clock() + delaySeconds);
+                StartDetached(actorId, cues, _clock() + ActionEffectTracker.PetRoutineDelaySeconds);
             }
         }
     }

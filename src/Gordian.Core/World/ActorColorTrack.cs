@@ -18,7 +18,7 @@ namespace Gordian.Core.World
     /// </summary>
     public sealed class ActorColorTrack
     {
-        /// <summary>A fade; <see cref="Group"/> is the <see cref="Schedule"/> call that added it (0: <see cref="FadeTo"/>).</summary>
+        /// <summary>A fade; <see cref="Group"/> is the <see cref="Schedule"/> or <see cref="Hide"/> call that added it.</summary>
         private readonly record struct Fade(double Start, double Duration, Vector4 Target, int Group);
 
         private readonly object _gate = new();
@@ -35,12 +35,6 @@ namespace Gordian.Core.World
         /// <summary>The multiplier of a routine colour <c>B G R A</c> from the low byte (0x80 = 1).</summary>
         public static Vector4 ColorOf(uint bgra) =>
             new(((bgra >> 16) & 0xFF) / 128f, ((bgra >> 8) & 0xFF) / 128f, (bgra & 0xFF) / 128f, ((bgra >> 24) & 0xFF) / 128f);
-
-        /// <summary>
-        /// Schedules a fade to <paramref name="target"/> (R, G, B, A) from <paramref name="start"/> over <paramref name="duration"/>
-        /// seconds. No routine's hold drops it.
-        /// </summary>
-        public void FadeTo(double start, double duration, Vector4 target) => Add(new Fade(start, Math.Max(0.0, duration), target, 0));
 
         private void Add(Fade fade)
         {

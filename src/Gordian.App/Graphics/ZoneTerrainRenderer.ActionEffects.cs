@@ -419,17 +419,24 @@ namespace Gordian.App.Graphics
             Vector3.Transform(ToDisplay(raw with { X = raw.X * spanLength }), frame);
 
         /// <summary>
-        /// The scale <paramref name="actor"/> (the action's actor or its target) gives an action effect's generator
-        /// (<see cref="ActorEffectScale"/>): by its skeleton at the scale it is drawn at, or, while it
-        /// is not drawn, at its placement's scale as a plain body; 1 for none.
+        /// The position and size scales of an action effect's generator <paramref name="own"/> that names an actor
+        /// (<see cref="ActorEffectScale"/>, #889): each axis by the actor it names, the action's actor (<paramref name="source"/>)
+        /// or its target (<paramref name="target"/>), by its skeleton at the scale it is drawn at, or, while it is not drawn
+        /// (null), at <paramref name="placement"/>'s scale as a plain body; 1 for an axis that names none. A generator that
+        /// <paramref name="spans"/> the two actors keeps its positions at the placement's scale: its length stretches them (xim).
         /// </summary>
-        private float NamedActorScale(ParticleActorScale actor, ActionEffectPlayer player, in Matrix4x4 placement)
+        internal static (float Position, float Size) ActionEffectScales(ParticleGeneratorDefinition own, bool spans, ActorAnchor? source,
+            ActorAnchor? target, in Matrix4x4 placement)
         {
-            if (actor == ParticleActorScale.None) return 1f;
-            uint id = actor == ParticleActorScale.Source ? player.ActorId : player.TargetId;
-            return _entityRenderer!.ActorAnchors.TryGetValue(id, out var named)
-                ? ActorEffectScale.Of(actor, AnchorScale(named.ModelToWorld), named.Skeleton)
-                : ActorEffectScale.Of(actor, AnchorScale(placement), null);
+            float drawn = AnchorScale(placement);
+            float Of(ParticleActorScale actor)
+            {
+                var named = actor == ParticleActorScale.Source ? source : actor == ParticleActorScale.Target ? target : null;
+                return named is { } anchor
+                    ? ActorEffectScale.Of(actor, AnchorScale(anchor.ModelToWorld), anchor.Skeleton)
+                    : ActorEffectScale.Of(actor, drawn, null);
+            }
+            return (spans ? drawn : Of(own.ScalePositionActor), Of(own.ScaleSizeActor));
         }
 
         private void AddActionEffectDraws(ViewportCamera camera, ActionEffectSlot slot, Matrix4x4 cameraToWorld)
@@ -465,10 +472,10 @@ namespace Gordian.App.Graphics
                         // A generator that names an actor scales by it, as an actor model's own effects do (#889): Ifrit's
                         // summon pillar by its 4 x 4 body (2.2 times), a Tarutaru's Astral Flow rings and hand glow down. A
                         // span keeps its positions: its length stretches them (xim).
-                        float position = ActionEffectPlayer.SpansToTheOtherActor(definition)
-                            ? AnchorScale(placement)
-                            : NamedActorScale(own.ScalePositionActor, player, placement);
-                        float size = NamedActorScale(own.ScaleSizeActor, player, placement);
+                        var anchors = _entityRenderer.ActorAnchors;
+                        var (position, size) = ActionEffectScales(own, ActionEffectPlayer.SpansToTheOtherActor(definition),
+                            anchors.TryGetValue(player.ActorId, out var source) ? source : null,
+                            anchors.TryGetValue(player.TargetId, out var target) ? target : null, placement);
                         frame = ActorScaledFrame(joint, placement, position);
                         sizeScale = ActorScaledSize(own, size, position);
                     }

@@ -3,11 +3,12 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using Gordian.Core.Animation;
+using Gordian.Core.Diagnostics;
+using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources.Events;
 using Gordian.Core.Resources.Graphics;
 using Gordian.Core.Resources.Models;
 using Gordian.Core.World;
-using Gordian.Engine.Animation;
 
 namespace Gordian.Engine.Graphics
 {
@@ -477,6 +478,12 @@ namespace Gordian.Engine.Graphics
         /// </summary>
         public const double PetRoutineDelaySeconds = 0.4;
 
+        /// <summary>
+        /// How long a summoned pet's hide outlasts <see cref="PetRoutineDelaySeconds"/>, so that no frame draws it between the
+        /// hide's end and the step that schedules its presentation; that presentation's later colour commands take over.
+        /// </summary>
+        public const double HideOverlapSeconds = 0.25;
+
         /// <summary>Whether a pet or Trust's spawn is recent enough for its appearance to play (see <see cref="MaxPetEffectDelaySeconds"/>).</summary>
         public static bool IsFreshSpawn(WorldEntity entity, long now)
         {
@@ -497,18 +504,12 @@ namespace Gordian.Engine.Graphics
         private readonly Func<int, ActionAsset?>? _spellEffects;
         private readonly Func<double> _clock;
 
-        /// <summary>A tracker that plays no presentation on a pet's body (tests of the other effects).</summary>
-        public ActionEffectTracker()
-            : this(null)
-        {
-        }
-
         /// <param name="spellEffects">
         /// The presentation of a spell animation an op 0x19 plays (<see cref="ActionMotionLibrary.ResolveSpellEffect"/>), for
         /// the colour and body of a pet's appearance and departure (<see cref="StartPetRoutine"/>); null for none.
         /// </param>
         /// <param name="clock">Seconds on the colour tracks' clock; <see cref="ActorColorTrack.Now"/> by default.</param>
-        public ActionEffectTracker(Func<int, ActionAsset?>? spellEffects, Func<double>? clock = null)
+        public ActionEffectTracker(Func<int, ActionAsset?>? spellEffects = null, Func<double>? clock = null)
         {
             _spellEffects = spellEffects;
             _clock = clock ?? (() => ActorColorTrack.Now);
@@ -565,10 +566,11 @@ namespace Gordian.Engine.Graphics
                 _entities[id] = tracked;
                 if (model != null && IsFreshSpawn(entity, now) && model.GetRoutineEffects(SummonedRoutine).Count > 0)
                 {
-                    // Hidden, but for its name, until its appearance starts.
+                    // Hidden, but for its name, until its appearance starts. The hide outlasts the due time: the renderer samples
+                    // the colour before the frame's step schedules the presentation, whose own tick-0 colour then takes over.
                     tracked.PetRoutine = SummonedRoutine;
                     tracked.PetRoutineDue = seconds + PetRoutineDelaySeconds;
-                    entity.ActorColor.Hide(seconds, tracked.PetRoutineDue);
+                    entity.ActorColor.Hide(seconds, tracked.PetRoutineDue + HideOverlapSeconds);
                 }
             }
             if (entity.PetDepartureTimestamp != tracked.DepartureTimestamp)
@@ -624,11 +626,14 @@ namespace Gordian.Engine.Graphics
         /// <summary>
         /// A pet's or Trust's appearance (<see cref="SummonedRoutine"/>) or departure (<see cref="DepartedRoutine"/>): its
         /// model routine's effects start at once (the spell effects of its op 0x19, the model's own routines a spirit links),
-        /// and each op 0x19 presentation plays its colour commands and clips on the pet (#889, <see cref="PetPresentation"/>).
+        /// and each op 0x19 presentation does more than its particles (#889): its colour commands go on the pet's colour track,
+        /// as the level change effects' do (<see cref="Animation.LevelChangeEffectController"/>), and its clips, stored in the
+        /// presentation file on the pet's own skeleton, play on the pet's body (<see cref="ActionRequest.IsPetPresentation"/>).
         /// Carbuncle's appearance (spell animation 600, file 3400) hides it with 0x29 to alpha 0 at tick 0, brings it in white
         /// at tick 54 and back to its own colour by tick 150 while its clip <c>pp00</c> (ticks 50-230) leaps it out of the
-        /// pillar; its departure (608, file 3408) rises with <c>gh00</c> and <c>gh10</c> and fades to alpha 0 by tick 178.
-        /// Read from the retail DATs, 2026-12-07.
+        /// pillar; Garuda's (605, file 3405) fades her in white over ticks 30-90 as <c>pp00</c> brings her down; Carbuncle's
+        /// departure (608, file 3408) rises with <c>gh00</c> and <c>gh10</c> and fades to alpha 0 by tick 178. A Trust's
+        /// (921 / 922, files 3721 / 3722) only fade it in and out: they have no clip. Read from the retail DATs, 2026-12-07.
         /// </summary>
         private void StartPetRoutine(WorldEntity entity, EntityModel model, string routine, double now, List<ActionEffectEvent> into)
         {
@@ -638,9 +643,30 @@ namespace Gordian.Engine.Graphics
                 Emit(id, id, cue, into, null);
                 if (cue.IsSpellEffect && _spellEffects?.Invoke(cue.SpellAnimation) is { } presentation)
                 {
-                    PetPresentation.Start(entity, presentation, now + cue.Tick / ActorColorTrack.FramesPerSecond);
+                    StartPresentationOnPet(entity, presentation, now + cue.Tick / ActorColorTrack.FramesPerSecond);
                 }
             }
+        }
+
+        /// <summary>Puts <paramref name="presentation"/>'s colour commands on <paramref name="pet"/> from <paramref name="startSeconds"/> and queues its clips on its body.</summary>
+        private static void StartPresentationOnPet(WorldEntity pet, ActionAsset presentation, double startSeconds)
+        {
+            bool colour = presentation.Effects is { } effects && effects.TryGetRoutine(ActionAsset.MainRoutine, out var main)
+                && pet.ActorColor.Schedule(main, startSeconds, name => effects.TryGetRoutine(name, out var linked) ? linked : null);
+            if (presentation.Motion != null)
+            {
+                pet.Animation.EnqueueAction(new ActionRequest
+                {
+                    ActorId = pet.ServerId,
+                    Category = ActionCategory.MagicFinish,
+                    Motion = ActionMotion.None,
+                    Asset = presentation,
+                    TargetId = pet.ServerId,
+                    IsPetPresentation = true,
+                    ReceivedTimestamp = System.Diagnostics.Stopwatch.GetTimestamp(),
+                });
+            }
+            GordianLog.Debug(LogCategories.Anim, $"Pet presentation {presentation} on {pet.ServerId:X8}: colour {(colour ? "scheduled" : "none")}, body {(presentation.Motion != null ? "queued" : "none")}.");
         }
 
         /// <summary>

@@ -624,6 +624,28 @@ namespace Gordian.Core.Resources
         }
 
         /// <summary>
+        /// The point list <paramref name="listId"/> a generator in <paramref name="directory"/> names: looked up in that
+        /// directory and its parents, then anywhere in the file, then, for an action or actor effect, in the shared effects
+        /// DAT (<paramref name="shared"/>, null for a zone's own effects): Astral Flow's <c>sann</c> is only there (#889).
+        /// </summary>
+        internal static Vector3[]? ResolvePointList(string listId, string? directory, IReadOnlyDictionary<string, Vector3[]> pointLists,
+            SharedEffectResources? shared)
+        {
+            Vector3[]? found = null;
+            string dir = directory ?? string.Empty;
+            while (found == null)
+            {
+                pointLists.TryGetValue($"dir:{dir}/{listId}", out found);
+                if (dir.Length == 0) break;
+                int slash = dir.LastIndexOf('/');
+                dir = slash < 0 ? string.Empty : dir.Substring(0, slash);
+            }
+            if (found == null) pointLists.TryGetValue(listId, out found);
+            if (found == null) shared?.PointLists.TryGetValue(listId, out found);
+            return found;
+        }
+
+        /// <summary>
         /// Parses an entire Zone DAT container buffer into structured ZoneGeometry and DecodedTextures.
         /// <paramref name="actorEffects"/> reads a model or scene DAT's generators as an actor's effects (see
         /// <see cref="Gordian.Core.Resources.Graphics.ActorEffectLoader"/>); <paramref name="cameraEffects"/> keeps its
@@ -1880,24 +1902,9 @@ namespace Gordian.Core.Resources
                 {
                     effect.Emitter = new Gordian.Core.Resources.Graphics.ZoneEmitterTemplate(gen, ResolveEmitterCurves(gen, genWeather, parentDir, envData),
                         schedule, scheduleLoop, isSprite ? effectMeshes.Count : 0, childOnly, isWeather: !string.IsNullOrEmpty(genWeather));
-                    // Point lists, looked up in the generator's directory and its parents, then anywhere: paths (0x54 names
-                    // one at +16) and spawn points (0x4E / 0x4F name one at +4, xi-model-viewer FixedPointPositionVarianceSetup).
-                    Vector3[]? FindPointList(string listId)
-                    {
-                        Vector3[]? found = null;
-                        string dir = parentDir ?? string.Empty;
-                        while (found == null)
-                        {
-                            pointLists.TryGetValue($"dir:{dir}/{listId}", out found);
-                            if (dir.Length == 0) break;
-                            int slash = dir.LastIndexOf('/');
-                            dir = slash < 0 ? string.Empty : dir.Substring(0, slash);
-                        }
-                        if (found == null) pointLists.TryGetValue(listId, out found);
-                        // An action effect's list may live only in the shared effects DAT (Astral Flow's sann, #889).
-                        if (found == null && sharedMeshes && sharedEffects != null) sharedEffects.PointLists.TryGetValue(listId, out found);
-                        return found;
-                    }
+                    // Point lists: paths (0x54 names one at +16) and spawn points (0x4E / 0x4F name one at +4, xi-model-viewer
+                    // FixedPointPositionVarianceSetup).
+                    Vector3[]? FindPointList(string listId) => ResolvePointList(listId, parentDir, pointLists, sharedMeshes ? sharedEffects : null);
                     foreach (var op in gen.Initializers)
                     {
                         if (op.OpCode == 0x54 && op.Args.Length >= 5 && FourCcOf(op.Args[4]) is { Length: > 0 } pathId &&

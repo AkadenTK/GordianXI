@@ -13,19 +13,20 @@ namespace Gordian.App.Tests.Graphics
             new[] { new BlurAuraRing(new Vector3(0.5f), 12, 60f), new BlurAuraRing(new Vector3(0.5f), 10, 130f) });
 
         /// <summary>
-        /// #889: Carbuncle's blue rings (model 16) tint its body sky blue (about 1.13-1.17 red and green, 1.6 blue, with base 128); Garuda's grey ones with
-        /// base 192 brighten her evenly; an aura with no strength leaves the body as it is.
+        /// #889: Carbuncle's rings (model 16, <c>ROM/97/66</c>: (0, 0, 255) at alpha 30 and 20, (98, 98, 255) at 15, (102, 102,
+        /// 255) at 20 and 30, base 128) tint its body sky blue, (1.17, 1.17, 1.6); Garuda's grey ones with base 192 brighten
+        /// her evenly; an aura with no strength leaves the body as it is.
         /// </summary>
         [Fact]
         public void BodyTint_FollowsTheRingsAndTheBaseColour()
         {
+            static BlurAuraRing Ring(byte rg, byte alpha) => new(new Vector3(rg / 255f, rg / 255f, 1f), alpha, 40f);
             var carbuncle = new BlurAura(11, 7, 200, new Vector4(128f / 255f), new Vector4(0.5f), 50f, new[]
             {
-                new BlurAuraRing(new Vector3(0f, 0f, 1f), 30, 60f), new BlurAuraRing(new Vector3(0f, 0f, 1f), 20, 80f),
-                new BlurAuraRing(new Vector3(100f / 255f, 100f / 255f, 1f), 30, 100f), new BlurAuraRing(new Vector3(100f / 255f, 100f / 255f, 1f), 30, 120f),
+                Ring(0, 30), Ring(98, 15), Ring(0, 20), Ring(102, 20), Ring(102, 30), Ring(102, 30), Ring(102, 30),
             });
             var tint = EntityRenderer.AuraBodyTint(carbuncle);
-            Assert.Equal(1.13f, tint.X, 2);
+            Assert.Equal(1.17f, tint.X, 2);
             Assert.Equal(tint.X, tint.Y);
             Assert.Equal(1.6f, tint.Z, 2);
 

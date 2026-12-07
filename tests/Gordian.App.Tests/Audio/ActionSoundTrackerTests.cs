@@ -694,8 +694,8 @@ namespace Gordian.App.Tests.Audio
                 effectRoutineSounds: (_, routine) => routine == "sdep" ? new[] { new RoutineSoundCue(0, new[] { 2002 }, 0x0A) } : System.Array.Empty<RoutineSoundCue>());
 
         /// <summary>
-        /// #889: the PetKillFlag (with status 3, as a Release sends it) plays the pet's departure sounds once, and not its
-        /// death cry; a later status 3 without the flag is a death.
+        /// #889: the PetKillFlag (with status 3, as a Release sends it) plays the pet's departure sounds once, a moment later
+        /// as its effects, and not its death cry.
         /// </summary>
         [Fact]
         public void ReleasedPet_PlaysItsDepartureOnce_NotItsDeathCry()
@@ -705,12 +705,44 @@ namespace Gordian.App.Tests.Audio
             var standing = Actor(7, Fighter);
             var leaving = standing with { IsDead = true, FreshDeparture = 1234 };
             Assert.Empty(StepAndPlayDetached(tracker, standing));
-            Assert.Empty(StepAndPlayDetached(tracker, leaving)); // a moment later, as its effects
+            Assert.Empty(StepAndPlayDetached(tracker, leaving));
             now = Gordian.Engine.Graphics.ActionEffectTracker.PetRoutineDelaySeconds;
             Assert.Equal(new[] { 2002 }, StepAndPlayDetached(tracker, leaving));
             Assert.Empty(StepAndPlayDetached(tracker, leaving));
+        }
 
+        /// <summary>
+        /// #889: a pet whose model has no departure keeps its death cry under the PetKillFlag (LandSandBoat sends the flag for
+        /// any pet KO'd with HP left: a released jug pet, a wyvern).
+        /// </summary>
+        [Fact]
+        public void ReleasedPetWithoutADeparture_KeepsItsDeathCry()
+        {
+            var tracker = new ActionSoundTracker(_ => 0,
+                (_, routine, _) => routine == "dead" ? new[] { new RoutineSoundCue(0, new[] { 500 }, 0x0A) } : System.Array.Empty<RoutineSoundCue>(),
+                clock: () => 0, effectRoutineSounds: (_, _) => System.Array.Empty<RoutineSoundCue>());
+            var standing = Actor(7, Fighter);
+            Assert.Equal(new[] { 500 }, StepAndPlayDetached(tracker, standing, standing with { IsDead = true, FreshDeparture = 1234 }));
+        }
+
+        /// <summary>A pet's status 3 without the PetKillFlag is a death: it plays the death cry.</summary>
+        [Fact]
+        public void PetDyingWithoutTheFlag_PlaysItsDeathCry()
+        {
+            var standing = Actor(7, Fighter);
             Assert.Equal(new[] { 500 }, StepAndPlayDetached(NewAvatarTracker(() => 0), standing, standing with { IsDead = true }));
+        }
+
+        /// <summary>#889: a pet first seen already leaving (its flag fresh, it came into range) plays its departure.</summary>
+        [Fact]
+        public void PetFirstSeenLeaving_PlaysItsDeparture()
+        {
+            double now = 0;
+            var tracker = NewAvatarTracker(() => now);
+            var leaving = Actor(8, Fighter) with { IsDead = true, FreshDeparture = 1234 };
+            Assert.Empty(StepAndPlayDetached(tracker, leaving));
+            now = Gordian.Engine.Graphics.ActionEffectTracker.PetRoutineDelaySeconds;
+            Assert.Equal(new[] { 2002 }, StepAndPlayDetached(tracker, leaving));
         }
 
         /// <summary>#793: a departed Trust's sounds play where it stood, with no actor to follow, when the listener is in hearing range.</summary>
