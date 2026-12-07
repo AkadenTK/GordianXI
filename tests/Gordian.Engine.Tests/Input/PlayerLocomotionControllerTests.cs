@@ -818,6 +818,33 @@ namespace Gordian.Engine.Tests.Input
         }
 
         [Fact]
+        public void CancelOnTheCommandMenu_PlaysMenuCancel()
+        {
+            // Retail plays se3 when Escape closes the target command menu (#705, 2026-12-06).
+            var (controller, input, world, _, _, actionService) = CreateTestHarnessWithActionService();
+            controller.Update(TimeSpan.FromMilliseconds(16));
+            var (leftMob, _) = PlaceTwoMobs(controller, world);
+            actionService.Menus.Library = Gordian.Engine.Tests.Ui.StockUiMenuControllerTests.SyntheticLibrary();
+            actionService.SetTarget(leftMob);
+            input.SetKeyDown(GordianKey.Enter);
+            controller.Update(TimeSpan.FromMilliseconds(16));
+            Assert.True(actionService.Menus.Top is { IsCommandMenu: true });
+            var cues = new List<Gordian.Engine.Ui.StockUiSoundCue>();
+            actionService.Menus.SoundCue += cues.Add;
+
+            var profile = InputProfile.CreateCompact();
+            var menuInput = new InputState();
+            var dt = TimeSpan.FromMilliseconds(16);
+            menuInput.SetKeyDown(GordianKey.Escape);
+            menuInput.MenuContext = true;
+            menuInput.Update(profile, dt);
+            actionService.Menus.ProcessInput(menuInput, dt);
+
+            Assert.False(actionService.Menus.IsOpen);
+            Assert.Equal(new[] { Gordian.Engine.Ui.StockUiSoundCue.MenuCancel }, cues);
+        }
+
+        [Fact]
         public void Update_EnterOnAMonster_WithNoMenuToOpen_PlaysNothing()
         {
             // No UI loaded: the command menu cannot open, so no sound.
