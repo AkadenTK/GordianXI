@@ -246,5 +246,25 @@ namespace Gordian.App.Tests.Graphics
             other.IsInEvent = true;
             Assert.False(EntityRenderer.FadesInvisibleBody(other, 0x01000001));
         }
+
+        /// <summary>
+        /// #777: an actor keeps its anchor after its body stops being drawn, so the weapon Afterglow and Indi aura instances
+        /// went on finishing their particles there; an actor the viewport no longer draws counts as gone.
+        /// </summary>
+        [Fact]
+        public void IsActorDrawn_NeedsTheViewportToDrawTheActor()
+        {
+            var world = new WorldState();
+            var player = new PlayerEntity(0x01000002, 0x401) { IsSpawned = true };
+            world.UpsertEntity(player);
+            var anchors = new System.Collections.Generic.Dictionary<uint, ActorAnchor> { [player.ServerId] = new ActorAnchor(Matrix4x4.Identity, null, default) };
+
+            Assert.True(ZoneTerrainRenderer.IsActorDrawn(player.ServerId, anchors, world, e => e.IsDrawnToOthers));
+
+            player.ApplyInvisible(true, wasInView: false); // invisible, nothing kept: no longer drawn, the anchor stays
+            Assert.False(ZoneTerrainRenderer.IsActorDrawn(player.ServerId, anchors, world, e => e.IsDrawnToOthers));
+            Assert.False(ZoneTerrainRenderer.IsActorDrawn(0x01000009, anchors, world, e => true)); // not in the world
+            Assert.False(ZoneTerrainRenderer.IsActorDrawn(player.ServerId, anchors, null, e => true));
+        }
     }
 }
