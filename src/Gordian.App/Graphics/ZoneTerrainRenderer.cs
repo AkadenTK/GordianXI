@@ -3333,7 +3333,12 @@ namespace Gordian.App.Graphics
         private void AddActorEffectDraws(ViewportCamera camera)
         {
             if (_entityRenderer == null) return;
-            foreach (var (serverId, instance) in _actorEffects) AddActorInstanceDraws(camera, serverId, instance);
+            foreach (var (serverId, instance) in _actorEffects)
+            {
+                // A body its routine colour hides takes its own glow and sparkles with it: Carbuncle's showed alone at its
+                // feet for the moment before its appearance starts, where retail shows nothing (#889).
+                if (!_entityRenderer.IsHiddenByRoutine(serverId)) AddActorInstanceDraws(camera, serverId, instance);
+            }
         }
 
         /// <summary>

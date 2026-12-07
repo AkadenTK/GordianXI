@@ -172,6 +172,15 @@ namespace Gordian.App.Graphics
         private readonly List<OverheadAnchor> _overheadAnchors = new();
 
         /// <summary>
+        /// Whether the last frame left <paramref name="serverId"/>'s body out because its routine colour had faded it out
+        /// (a summoned avatar before its presentation brings it in, a released one after; #889): its own model's effects are
+        /// not drawn either.
+        /// </summary>
+        public bool IsHiddenByRoutine(uint serverId) => _hiddenByRoutine.Contains(serverId);
+
+        private readonly HashSet<uint> _hiddenByRoutine = new();
+
+        /// <summary>
         /// Where each spawned entity was placed this frame: its model-to-display transform and, for a skinned model drawn
         /// this frame or earlier, its last pose. Actor effects attach to it (joint references and the actor's facing).
         /// </summary>
@@ -602,6 +611,7 @@ namespace Gordian.App.Graphics
             TargetAnchor = null;
             SubTargetAnchor = null;
             _overheadAnchors.Clear();
+            _hiddenByRoutine.Clear();
 
             float fogFar = (environment.FogEnabled && environment.FogEnd > environment.FogStart) ? environment.FogEnd : -1.0f;
             float fogRange = Math.Max(0.001f, fogFar - environment.FogStart);
@@ -1001,6 +1011,7 @@ namespace Gordian.App.Graphics
                 if (isTarget) TargetAnchor = overhead;
                 if (SubTargetServerId != 0 && entity.ServerId == SubTargetServerId) SubTargetAnchor = overhead;
 
+                if (routineHidden) _hiddenByRoutine.Add(entity.ServerId);
                 if (routineHidden || (HideLocalPlayer && entity.ServerId == localPlayerServerId)) continue;
 
                 draws += DrawSubmeshes(cl, gpuModel, hiddenWeapons, uniform);
