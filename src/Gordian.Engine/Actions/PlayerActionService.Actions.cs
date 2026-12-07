@@ -473,10 +473,11 @@ namespace Gordian.Engine.Actions
         /// owner's S2C 0x00D names; any other player or trust (Outsider), no trust with NoTrust; monsters (Enemy); NPCs and
         /// doors (Npc).
         /// </summary>
-        public bool AcceptsTarget(ActionTargetFlags flags, WorldEntity entity) => (flags & TargetKindOf(entity, flags)) != 0;
+        public bool AcceptsTarget(ActionTargetFlags flags, WorldEntity entity) =>
+            !(entity.Type == EntityType.Trust && (flags & ActionTargetFlags.NoTrust) != 0) && (flags & TargetKindOf(entity)) != 0;
 
-        /// <summary>The bits that would let an action land on an entity (see <see cref="AcceptsTarget"/>); None when none may.</summary>
-        private ActionTargetFlags TargetKindOf(WorldEntity entity, ActionTargetFlags flags)
+        /// <summary>The target bits that cover an entity (see <see cref="AcceptsTarget"/>); None for one no bit covers.</summary>
+        private ActionTargetFlags TargetKindOf(WorldEntity entity)
         {
             if (entity.ServerId == _localPlayer.ServerId) return ActionTargetFlags.Self;
             switch (entity.Type)
@@ -491,7 +492,6 @@ namespace Gordian.Engine.Actions
                 case EntityType.Door:
                     return ActionTargetFlags.Npc;
                 case EntityType.Trust:
-                    if ((flags & ActionTargetFlags.NoTrust) != 0) return ActionTargetFlags.None;
                     return IsOwnTrust(entity) ? ActionTargetFlags.Party : ActionTargetFlags.Outsider;
                 case EntityType.Player:
                     var members = _partyModule.State.Members;
@@ -509,8 +509,7 @@ namespace Gordian.Engine.Actions
         private bool IsOwnTrust(WorldEntity trust)
         {
             if (OwnPartyMembers().Any(m => m.ServerId == trust.ServerId)) return true;
-            return trust.OwnerTargetIndex != 0 && _world.TryGetByServerId(_localPlayer.ServerId, out var self) && self != null
-                && self.TargetIndex == trust.OwnerTargetIndex;
+            return trust.OwnerTargetIndex != 0 && trust.OwnerTargetIndex == SelfIndex;
         }
 
         /// <summary>
@@ -722,8 +721,10 @@ namespace Gordian.Engine.Actions
 
         /// <summary>
         /// The candidates the sub-target cursor's target keys move through, seen from the camera: the allowed entities on
-        /// screen within range, never yourself. Retail's Tab leaves you and never comes back, from the Magic menu and from a
-        /// typed <c>&lt;st&gt;</c> alike (local LandSandBoat, #811, 2026-12-06 and -07); F1 still puts the cursor on you.
+        /// screen within range, yourself included (at the screen's centre when not on it, e.g. in first person) so the first
+        /// key press moves from where you stand. The keys pass over you (<see cref="SubTargetSelection.Step"/>): retail's
+        /// Tab leaves you and never comes back, from the Magic menu and from a typed <c>&lt;st&gt;</c> alike (local
+        /// LandSandBoat, #811, 2026-12-06 and -07); F1 still puts the cursor on you.
         /// </summary>
         public List<TargetCycling.Candidate> SubTargetCandidates(Graphics.ViewportCamera camera)
         {
@@ -733,7 +734,10 @@ namespace Gordian.Engine.Actions
             var nearby = _world.GetEntitiesInRadius(self.Position, TargetCycling.Range).Where(e => Takes(selection, e)).ToList();
             if (!nearby.Contains(selection.Current)) nearby.Add(selection.Current);
             var candidates = TargetCycling.Gather(nearby, _localPlayer.ServerId, selection.Current.ServerId, self.Position, camera);
-            candidates.RemoveAll(c => c.ServerId == self.ServerId);
+            if (Takes(selection, self) && !candidates.Exists(c => c.ServerId == self.ServerId))
+            {
+                candidates.Add(new TargetCycling.Candidate(self.ServerId, 0.0f, 0.0f, true));
+            }
             return candidates;
         }
 

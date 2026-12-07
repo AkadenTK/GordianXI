@@ -121,9 +121,11 @@ namespace Gordian.Engine.Actions
 
         /// <summary>
         /// The server id the cursor moves to: the next candidate to the right (<paramref name="step"/> &gt; 0) or left in
-        /// screen order from <paramref name="currentServerId"/>, wrapping at the ends; 0 when there is none.
+        /// screen order from <paramref name="currentServerId"/>, wrapping at the ends, passing over
+        /// <paramref name="skipServerId"/> (yourself: retail's Tab leaves the caster for the next one to the right and never
+        /// comes back, #811); 0 when there is none.
         /// </summary>
-        public static uint Step(IReadOnlyList<TargetCycling.Candidate> candidates, uint currentServerId, int step)
+        public static uint Step(IReadOnlyList<TargetCycling.Candidate> candidates, uint currentServerId, int step, uint skipServerId = 0)
         {
             if (candidates.Count == 0) return 0;
             var ordered = new List<TargetCycling.Candidate>(candidates);
@@ -136,8 +138,13 @@ namespace Gordian.Engine.Actions
             });
             int index = ordered.FindIndex(c => c.ServerId == currentServerId);
             if (index < 0) return ordered[step >= 0 ? 0 : ordered.Count - 1].ServerId;
-            int next = ((index + Math.Sign(step)) % ordered.Count + ordered.Count) % ordered.Count;
-            return ordered[next].ServerId;
+            int next = index;
+            for (int tries = 0; tries < ordered.Count; tries++)
+            {
+                next = ((next + Math.Sign(step)) % ordered.Count + ordered.Count) % ordered.Count;
+                if (ordered[next].ServerId != skipServerId) return ordered[next].ServerId == currentServerId ? 0 : ordered[next].ServerId;
+            }
+            return 0;
         }
     }
 }

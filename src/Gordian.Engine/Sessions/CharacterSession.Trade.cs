@@ -10,7 +10,7 @@ namespace Gordian.Engine.Sessions
     public sealed partial class CharacterSession
     {
         /// <summary>The Trade cursor's bits: players wherever they are, and NPCs (#756); its filter leaves out the pets and trusts these also take.</summary>
-        public const ActionTargetFlags TradeTargets = ActionTargetFlags.Party | ActionTargetFlags.Alliance | ActionTargetFlags.Outsider | ActionTargetFlags.Npc;
+        private const ActionTargetFlags TradeTargets = ActionTargetFlags.Party | ActionTargetFlags.Alliance | ActionTargetFlags.Outsider | ActionTargetFlags.Npc;
 
         /// <summary>
         /// The trade windows (#486): the main menu's and command menu's Trade resolve the target through the world, a player

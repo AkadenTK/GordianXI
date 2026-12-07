@@ -10,7 +10,7 @@ using Gordian.Core.Resources.Containers;
 using Gordian.Core.Resources.Tables;
 using Gordian.Core.World;
 using Gordian.Engine.Actions;
-using Gordian.Engine.Graphics;
+using Gordian.Engine.Input;
 using Gordian.Engine.Ui;
 using Xunit;
 
@@ -115,6 +115,7 @@ namespace Gordian.Engine.Tests.Actions
         [InlineData(0x1D, new[] { SelfId, FriendId, OwnTrustId, AllyId, StrangerId, StrangerPetId, StrangerTrustId, OwnPetId, FriendPetId })]
         [InlineData(0x9D, new[] { SelfId, FriendId, AllyId, StrangerId, StrangerPetId, OwnPetId, FriendPetId })]
         [InlineData(0x05, new[] { SelfId, FriendId, OwnTrustId })]
+        [InlineData(0x03, new[] { SelfId, OwnPetId })] // a pet command (Reward, Sic, a Ready move): you and your own pet
         public void MenuCursor_FollowsTheSpellsBits_AsRetail(int tableFlags, uint[] offered)
         {
             Assert.Equal(offered, Offered(tableFlags));
@@ -156,7 +157,11 @@ namespace Gordian.Engine.Tests.Actions
         {
             Assert.True((await _service.ExecuteCommandAsync("/ma \"Curaga\" <st>")).Success);
             Assert.Equal(SelfId, _service.SubTargeting!.Current.ServerId);
-            foreach (uint id in new[] { StrangerId, StrangerTrustId, StrangerPetId, HareId, GuardId }) Assert.True(_service.MoveSubTarget(id));
+            Assert.True(_service.MoveSubTarget(StrangerId));
+            Assert.True(_service.MoveSubTarget(StrangerTrustId));
+            Assert.True(_service.MoveSubTarget(StrangerPetId));
+            Assert.True(_service.MoveSubTarget(HareId));
+            Assert.True(_service.MoveSubTarget(GuardId));
         }
 
         /// <summary>Retail's <c>/ma "Curaga" &lt;stpc&gt;</c> offers players outside the party and every pet; no monster or NPC.</summary>
@@ -186,21 +191,20 @@ namespace Gordian.Engine.Tests.Actions
         }
 
         /// <summary>
-        /// Curaga in a party walks the party's rows, and retail's Tab still never comes back to the caster (retail on local LSB,
-        /// 2026-12-07: Bevel, Excenmille, Quadrant, Excenmille, Quadrant).
+        /// Curaga in a party walks the party's rows, and never back to the caster, as retail's Tab never comes back to her
+        /// (retail on local LSB, 2026-12-07, a party with a player and a trust).
         /// </summary>
         [Fact]
         public async Task PartyWalk_LeavesYouOut_ForAnAction()
         {
             await _service.ExecuteCommandAsync("/ma \"Curaga\"");
             Assert.Equal(SelfId, _service.SubTargeting!.Current.ServerId);
-            var walked = new List<uint>();
-            foreach (var _ in Enumerable.Range(0, 4))
-            {
-                walked.Add(_service.StepPartySubTarget(1));
-                _service.MoveSubTarget(walked[^1]);
-            }
-            Assert.Equal(new[] { FriendId, OwnTrustId, FriendId, OwnTrustId }, walked);
+            Assert.Equal(FriendId, _service.StepPartySubTarget(1));
+            Assert.True(_service.MoveSubTarget(FriendId));
+            Assert.Equal(OwnTrustId, _service.StepPartySubTarget(1));
+            Assert.True(_service.MoveSubTarget(OwnTrustId));
+            Assert.Equal(FriendId, _service.StepPartySubTarget(1));  // wraps past you
+            Assert.Equal(FriendId, _service.StepPartySubTarget(-1)); // and back up past you too
         }
 
         /// <summary>The Party menu's own cursors (Rmv. Member) walk every row, yours included (#489).</summary>
@@ -242,20 +246,29 @@ namespace Gordian.Engine.Tests.Actions
             Assert.False(_service.MoveSubTarget(HareId));
         }
 
-        /// <summary>Retail's Tab leaves you and never comes back to you; F1 (<see cref="PlayerActionService.MoveSubTarget"/>) still does.</summary>
+        /// <summary>
+        /// Retail's Tab leaves you for the next one to your right and never comes back to you (#811); the ring, left to
+        /// right: A, you, B.
+        /// </summary>
         [Fact]
-        public void TargetKeys_NeverComeBackToYou()
+        public void TargetKeys_LeaveYouToTheRight_AndNeverComeBack()
+        {
+            var ring = new List<TargetCycling.Candidate>
+            {
+                new(SelfId, 0.0f, 0, true), new(FriendId, -0.5f, 4, false), new(StrangerId, 0.5f, 9, false),
+            };
+            Assert.Equal(StrangerId, SubTargetSelection.Step(ring, SelfId, 1, SelfId));
+            Assert.Equal(FriendId, SubTargetSelection.Step(ring, SelfId, -1, SelfId));
+            Assert.Equal(FriendId, SubTargetSelection.Step(ring, StrangerId, 1, SelfId)); // wraps
+            Assert.Equal(StrangerId, SubTargetSelection.Step(ring, FriendId, 1, SelfId)); // passes over you
+            Assert.Equal(0u, SubTargetSelection.Step(new List<TargetCycling.Candidate> { new(SelfId, 0.0f, 0, true) }, SelfId, 1, SelfId));
+        }
+
+        /// <summary>F1 still puts the cursor back on you.</summary>
+        [Fact]
+        public void YourOwnKey_StillPicksYou()
         {
             Assert.True(_service.BeginSubTarget("Cure", TableTargetFlags.From(0x3F), _ => Task.FromResult(PlayerActionResult.Ok(""))).Success);
-            Assert.Equal(SelfId, _service.SubTargeting!.Current.ServerId);
-            var camera = new ViewportCamera();
-            camera.SetPose(new CameraPose(new Vector3(-10f, 3f, 0f), new Vector3(5f, 0f, 0f), 0f, 60f), 16f / 9f);
-
-            var ring = _service.SubTargetCandidates(camera).ConvertAll(c => c.ServerId);
-            Assert.Contains(StrangerId, ring);
-            Assert.DoesNotContain(SelfId, ring);
-            Assert.NotEqual(SelfId, SubTargetSelection.Step(_service.SubTargetCandidates(camera), SelfId, 1));
-
             Assert.True(_service.MoveSubTarget(StrangerId));
             Assert.True(_service.MoveSubTarget(SelfId));
         }
