@@ -823,14 +823,20 @@ namespace Gordian.Engine.Actions
             SetTarget(null);
         }
 
+        /// <summary>
+        /// The target an action goes to: the id given (its index from the world when none was given), else the entity
+        /// named, else the current target, else none (id 0). The name is the entity's whenever it is in the world, so an
+        /// id and index from a placeholder or the sub-target cursor name it too (#818); <paramref name="targetName"/> is
+        /// used only for an id the world does not know.
+        /// </summary>
         private (uint serverId, ushort targetIndex, string name) ResolveTarget(uint targetId, ushort targetIndex, string targetName)
         {
             // 1. Explicit target ID provided
             if (targetId != 0)
             {
-                if (targetIndex == 0 && _world.TryGetByServerId(targetId, out var ent) && ent != null)
+                if (_world.TryGetByServerId(targetId, out var ent) && ent != null)
                 {
-                    return (targetId, ent.TargetIndex, ent.Name);
+                    return (targetId, targetIndex == 0 ? ent.TargetIndex : targetIndex, ent.Name);
                 }
                 return (targetId, targetIndex, targetName);
             }
@@ -1157,6 +1163,11 @@ namespace Gordian.Engine.Actions
             }
         }
 
+        /// <summary>
+        /// Casts a spell (C2S 0x01A CastMagic) on the target given, else the current target, else yourself. A send prints
+        /// nothing: retail shows no client line for a cast, only the server's "starts casting" (#818, retail check
+        /// 2026-12-06), so the result is an empty <see cref="PlayerActionResult.Ok"/> and the send goes to the log.
+        /// </summary>
         public async Task<PlayerActionResult> CastMagicAsync(ushort spellId, uint targetId = 0, ushort targetIndex = 0, Vector3 targetOffset = default)
         {
             var (resolvedId, resolvedIdx, resolvedName) = ResolveTarget(targetId, targetIndex, string.Empty);
@@ -1170,7 +1181,8 @@ namespace Gordian.Engine.Actions
             try
             {
                 await _combatModule.RequestCastMagicAsync(resolvedId, resolvedIdx, spellId, targetOffset).ConfigureAwait(false);
-                return PlayerActionResult.Ok($"Casting {Catalog?.SpellName(spellId) ?? $"spell #{spellId}"} on {resolvedName}.", ChatCommandResultKind.CombatCast);
+                GordianLog.Info(LogCategories.Action, $"Sent C2S 0x01A cast of {Catalog?.SpellName(spellId) ?? $"spell #{spellId}"} on {resolvedName} (0x{resolvedId:X8}).");
+                return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.CombatCast);
             }
             catch (Exception ex)
             {
@@ -1179,6 +1191,10 @@ namespace Gordian.Engine.Actions
             }
         }
 
+        /// <summary>
+        /// Uses a weapon skill (C2S 0x01A Weaponskill) on the target given, else the current target; with neither it warns.
+        /// A send prints nothing, as for <see cref="CastMagicAsync"/> (#818): the server's lines report it.
+        /// </summary>
         public async Task<PlayerActionResult> WeaponskillAsync(ushort wsId, uint targetId = 0, ushort targetIndex = 0)
         {
             var (resolvedId, resolvedIdx, resolvedName) = ResolveTarget(targetId, targetIndex, string.Empty);
@@ -1190,7 +1206,8 @@ namespace Gordian.Engine.Actions
             try
             {
                 await _combatModule.RequestWeaponskillAsync(resolvedId, resolvedIdx, wsId).ConfigureAwait(false);
-                return PlayerActionResult.Ok($"Using {Catalog?.WeaponSkillName(wsId) ?? $"weapon skill #{wsId}"} on {resolvedName}.", ChatCommandResultKind.CombatWeaponskill);
+                GordianLog.Info(LogCategories.Action, $"Sent C2S 0x01A weapon skill {Catalog?.WeaponSkillName(wsId) ?? $"#{wsId}"} on {resolvedName} (0x{resolvedId:X8}).");
+                return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.CombatWeaponskill);
             }
             catch (Exception ex)
             {
@@ -1199,6 +1216,11 @@ namespace Gordian.Engine.Actions
             }
         }
 
+        /// <summary>
+        /// Uses a job ability or pet command (C2S 0x01A JobAbility) on the target given, else the current target, else
+        /// yourself. A send prints nothing, as for <see cref="CastMagicAsync"/>: retail shows only the server's "uses"
+        /// line (#818, retail check 2026-12-06).
+        /// </summary>
         public async Task<PlayerActionResult> JobAbilityAsync(ushort abilityId, uint targetId = 0, ushort targetIndex = 0)
         {
             var (resolvedId, resolvedIdx, resolvedName) = ResolveTarget(targetId, targetIndex, string.Empty);
@@ -1211,7 +1233,8 @@ namespace Gordian.Engine.Actions
             try
             {
                 await _combatModule.RequestJobAbilityAsync(resolvedId, resolvedIdx, abilityId).ConfigureAwait(false);
-                return PlayerActionResult.Ok($"Using {Catalog?.JobAbilityName(abilityId) ?? $"job ability #{abilityId}"} on {resolvedName}.", ChatCommandResultKind.CombatJobAbility);
+                GordianLog.Info(LogCategories.Action, $"Sent C2S 0x01A job ability {Catalog?.JobAbilityName(abilityId) ?? $"#{abilityId}"} on {resolvedName} (0x{resolvedId:X8}).");
+                return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.CombatJobAbility);
             }
             catch (Exception ex)
             {
