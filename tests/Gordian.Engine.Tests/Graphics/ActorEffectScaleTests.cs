@@ -1,7 +1,5 @@
 // tests/Gordian.Engine.Tests/Graphics/ActorEffectScaleTests.cs
-using System.Collections.Generic;
 using System.Linq;
-using System.Numerics;
 using Gordian.Core.Resources;
 using Gordian.Core.Resources.Graphics;
 using Gordian.Core.Resources.Models;

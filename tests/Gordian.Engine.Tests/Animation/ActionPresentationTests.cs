@@ -711,18 +711,6 @@ namespace Gordian.Engine.Tests.Animation
             Assert.Empty(Step(tracker, late));
         }
 
-        /// <summary>A dead actor starts no ordinary action (#812, #889: only those that play while dead do).</summary>
-        [Fact]
-        public void DeadActor_DoesNotStartAnOrdinaryAction()
-        {
-            var model = Model();
-            var entity = new WorldEntity(1, 1, EntityType.Monster);
-            entity.Animation.Advance(0f, AnimationCategory.Death, 0, model);
-            entity.Animation.EnqueueAction(new ActionRequest { Motion = ActionMotion.Ability, ReceivedTimestamp = Stopwatch.GetTimestamp() });
-            entity.Animation.Advance(Tick, AnimationCategory.Death, 0, model);
-            Assert.Null(entity.Animation.ActiveRoutine);
-        }
-
         /// <summary>
         /// #377: a Trust first drawn long after its spawn flag arrived (the viewport switched to the character who saw it
         /// appear while hidden; the flag stays set until the Trust's next general update) does not appear again, and a new

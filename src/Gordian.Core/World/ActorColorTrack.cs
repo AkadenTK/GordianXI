@@ -66,7 +66,8 @@ namespace Gordian.Core.World
         {
             lock (_gate)
             {
-                int at = _holds.FindIndex(hold => hold.Group == group);
+                int at = _holds.Count - 1;
+                while (at >= 0 && _holds[at].Group != group) at--;
                 if (at < 0) _holds.Add((group, until));
                 else if (until > _holds[at].Until) _holds[at] = (group, until);
             }
@@ -92,7 +93,13 @@ namespace Gordian.Core.World
             lock (_gate)
             {
                 // A hold with no change of its own holds nothing; kept, it would stay until a sample that may never come.
-                if (!_fades.Exists(fade => fade.Group == group)) _holds.RemoveAll(hold => hold.Group == group);
+                if (!HasGroup(group))
+                {
+                    for (int h = _holds.Count - 1; h >= 0; h--)
+                    {
+                        if (_holds[h].Group == group) _holds.RemoveAt(h);
+                    }
+                }
             }
             return any;
         }
@@ -140,16 +147,35 @@ namespace Gordian.Core.World
             }
         }
 
+        /// <summary>Whether schedule <paramref name="group"/> has a fade (under <see cref="_gate"/>).</summary>
+        private bool HasGroup(int group)
+        {
+            for (int f = 0; f < _fades.Count; f++)
+            {
+                if (_fades[f].Group == group) return true;
+            }
+            return false;
+        }
+
+        /// <summary>Drops schedule <paramref name="group"/>'s fades (under <see cref="_gate"/>).</summary>
+        private void RemoveGroup(int group)
+        {
+            for (int f = _fades.Count - 1; f >= 0; f--)
+            {
+                if (_fades[f].Group == group) _fades.RemoveAt(f);
+            }
+        }
+
         /// <summary>The colour multiplier (R, G, B, A) at <paramref name="now"/> seconds.</summary>
         public Vector4 Sample(double now)
         {
             lock (_gate)
             {
+                // Indexed, without lambdas: the renderer samples every frame.
                 for (int h = _holds.Count - 1; h >= 0; h--)
                 {
                     if (now < _holds[h].Until) continue;
-                    int group = _holds[h].Group;
-                    _fades.RemoveAll(fade => fade.Group == group);
+                    RemoveGroup(_holds[h].Group);
                     _holds.RemoveAt(h);
                 }
                 var color = AsDrawn;
