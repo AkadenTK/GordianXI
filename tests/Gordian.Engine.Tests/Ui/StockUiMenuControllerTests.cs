@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Gordian.Engine.Input;
 using Gordian.Engine.Actions;
@@ -1180,6 +1181,56 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.Move(InputAction.MenuUp);
             Assert.Equal(4431, list.DescribedItem);
             Assert.Equal(0, list.DescriptionPage);
+        }
+
+        /// <summary>
+        /// #828: the render thread reads the shown page of the row under the cursor while the UI thread moves the cursor to the
+        /// next row, builds its description and turns it. The render thread's page is from its own item's build and on that
+        /// item's page (the turn was for the next row); its build, finished last, is not kept for the next row.
+        /// </summary>
+        [Fact]
+        public async Task ShownDescriptionPage_ReadMidMoveOnAnotherThread_KeepsItsItemsPagesAndPage()
+        {
+            var cancel = TestContext.Current.CancellationToken;
+            var h = new ShopHarness();
+            var lookup = h.Menus.ItemLookup!;
+            // Two rows with two pages each: Grilled Hare, and here a Ronfaure Chestnut with a long description.
+            var chestnut = new ItemRecord { ItemId = 639, Name = "Ronfaure Chestnut", StackSize = 12, Description = string.Join('\n', Enumerable.Range(1, 10).Select(i => $"Nut {i}.")) };
+            using var renderInLookup = new ManualResetEventSlim();
+            using var releaseRender = new ManualResetEventSlim();
+            int armed = 0;
+            h.Menus.ItemLookup = id =>
+            {
+                // The first Grilled Hare lookup once armed holds its thread inside the build.
+                if (id == 4431 && Interlocked.Exchange(ref armed, 0) == 1)
+                {
+                    renderInLookup.Set();
+                    releaseRender.Wait(TimeSpan.FromSeconds(10));
+                }
+                return id == 639 ? chestnut : lookup(id);
+            };
+            h.OpenCapturedShop();
+            h.Menus.Activate(); // Buy
+            var list = h.Menus.Top!;
+            h.Menus.Move(InputAction.MenuDown);
+            Assert.Equal(4431, list.DescribedItem);
+
+            Volatile.Write(ref armed, 1);
+            var render = Task.Run(() => list.ShownDescriptionPage, cancel);
+            Assert.True(renderInLookup.Wait(TimeSpan.FromSeconds(10), cancel));
+
+            h.Menus.Move(InputAction.MenuDown); // the chestnut, built and turned on this thread while the render thread is mid-build
+            Assert.Equal(639, list.DescribedItem);
+            Assert.True(h.Menus.NextItemPage());
+
+            releaseRender.Set();
+            var renderPage = await render.WaitAsync(TimeSpan.FromSeconds(10), cancel);
+            Assert.Equal("Grilled Hare", renderPage!.Lines[0]);
+            Assert.Contains("Line 1.", renderPage.Lines); // the hare's first page, not the second the chestnut's turn names
+
+            Assert.Equal("Ronfaure Chestnut", list.DescriptionPages[0].Lines[0]);
+            Assert.Equal(1, list.DescriptionPage); // the turn stays with the chestnut
+            Assert.Same(list.DescriptionPages[1], list.ShownDescriptionPage);
         }
 
         /// <summary>
