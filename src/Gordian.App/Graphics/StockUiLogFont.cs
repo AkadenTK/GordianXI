@@ -55,9 +55,10 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// Non-ASCII characters the log draws, with their <c>moji</c> cell: the arrow of an Auction House sale line
-        /// (CP932 0x81A8, cell 96 + 0xA8 - 0x40 = 199; round 2 N21, retail prints it between seller and buyer), and the eighth note
-        /// mount key item names start with (U+266A, CP932 0x81F4, cell 238: the sheet skips CP932's unassigned codes 0x81AD-0x81B7,
-        /// 0x81C0-0x81C7, 0x81CF-0x81D9 and 0x81E9-0x81EF, checked on a dump of the cells; #385, retail capture on local LSB
+        /// (CP932 0x81A8, cell 96 + 0xA8 - 0x40 - 1 = 199, the sheet having no cell for CP932's unassigned 0x817F; round 2 N21,
+        /// retail prints it between seller and buyer), and the eighth note mount key item names start with (U+266A, CP932 0x81F4,
+        /// cell 238: the sheet skips CP932's unassigned codes 0x81AD-0x81B7, 0x81C0-0x81C7, 0x81CF-0x81D9 and 0x81E9-0x81EF,
+        /// checked on a dump of the cells; #385, retail capture on local LSB
         /// 2026-11-08, <c>385-key-items-mount-note-glyph.png</c>: one eighth note about 8 px wide in the log font, no gap after it), and
         /// the reference mark of a search's truncation note (U+203B, CP932 0x81A6, cell 197: "(※ Note: The list of people found has
         /// been truncated.)", #643), and the evolith shapes of an Evolith's description footer (#800: ☆ ★ ○ ● ◎ ◇ ◆ □ ■ △ ▲ ▽ ▼,
