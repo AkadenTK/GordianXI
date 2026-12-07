@@ -2654,14 +2654,15 @@ namespace Gordian.App.ViewModels
             if (!ReferenceEquals(Console.SelectedSession, focused)) Console.SelectedSession = focused;
         }
 
+        /// <summary>
+        /// A character logged in or out, raised on the thread that registered it: the profile list's online lights are
+        /// refreshed on the UI thread, as everything a view binds must be (#859). The Controls page and the rendering
+        /// session follow the console's character, which the console itself moves on the UI thread (the
+        /// <see cref="CommandConsoleViewModel.SelectedSession"/> handler in the constructor).
+        /// </summary>
         private void OnSessionRegistryChanged(object? sender, CharacterSession session)
         {
-            RefreshAllStatuses();
-            Controls.SetSession(Console.SelectedSession);
-            if (Console.SelectedSession != null)
-            {
-                _sessionRegistry.SetPrimaryRenderingSession(Console.SelectedSession);
-            }
+            Avalonia.Threading.Dispatcher.UIThread.Post(RefreshAllStatuses);
         }
 
         public void Dispose()

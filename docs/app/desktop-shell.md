@@ -13,6 +13,15 @@
 - Profile & Global session termination commands (`TerminateCommand`, `TerminateAllCommand`)
 - Live Packet Inspector UI with Hex/ASCII view, pause/clear, and real-time capture
 
+## View models and the UI thread (#859)
+
+Every collection or property a view binds changes on the UI thread only. Session, world and packet events arrive on the thread that raised them (the launch task, the packet thread), so their handlers post to `Dispatcher.UIThread` before touching anything bound. Avalonia 12.2 keeps the subscriber lists of its weak `CollectionChanged` and `PropertyChanged` events in one static, unlocked pool per event type (`WeakHashList<T>.s_listPool`), so two threads raising either event at once can throw `InvalidOperationException: Stack empty` from whichever control's subscription loses the race. It does not have to be the same collection.
+
+The crash in #859 surfaced in the State Inspector's `FilteredEntities.Clear()` at login. A temporary probe that logged every bound change off the UI thread found the other side: `MainWindowViewModel.OnSessionRegistryChanged` rebuilt the Controls page's bindings table on the registering thread, answering the same `SessionRegistered` event that clears the inspector. The probe also found the inspector's entity rows updating on the packet thread and the profile list's online lights refreshing on the registering thread (LSB, Linux, 2026-12-06). Those handlers:
+
+- `OnSessionRegistryChanged` posts `RefreshAllStatuses`. The Controls page and the rendering session follow the console's character, which the console moves on the UI thread.
+- The State Inspector's entity list and rows are UI-thread only. World events record which entities changed, or that the world was cleared, and post one flush. The flush brings those rows up to date with the shown character's world as it is at that moment (after a clear, it rebuilds the whole list from that world), so a burst of entity packets costs one dispatcher operation, and nothing from a previous character or zone survives. Switching character unhooks the previous one's world.
+
 ## Developer launch options
 
 `--profiles-dir <path>` reads profiles from that folder instead of the `profiles` folder beside the build, and `--profile <name>` logs that profile in when the main window opens. Names are unique per launch-list folder, not overall (#638), so `--profile` also takes a path: everything before the last `/` is the folder and the rest the name (`--profile Horizon/Gordian`, `--profile Test2/Test3/Gordian`, `--profile /Gordian` for the top level). A bare name launches only when one profile has it; when profiles in several folders share it, nothing launches and the status box and log list the paths to use. Matching ignores case (`ProfilePath.Find`). Together they let a script start any build, including a worktree's, on a known test character:
