@@ -373,6 +373,42 @@ namespace Gordian.Engine.Tests.Network
         }
 
         [Fact]
+        public void Unconscious_MenuShortcutsOpenNothing()
+        {
+            // Retail under Ashita on LSB after !hp 0, 2026-12-07 (#843): Ctrl+I opens the Items window only once raised.
+            var h = new Harness();
+            var definitions = new List<UiMenuDefinition>(h.Actions.Menus.Library!.Menus.Values)
+            {
+                new UiMenuDefinition
+                {
+                    Name = StockUiItems.ListMenu,
+                    Frame = new UiMenuFrame { X = 200, Y = 48, Width = 160, Height = 200, Anchor = UiAnchor.TopRight },
+                    Buttons = new List<UiMenuButton> { new() { ButtonId = 1, X = 4, Y = 20, Width = 150, Height = 16, NavUp = 1, NavDown = 1, NavLeft = 1, NavRight = 1 } },
+                },
+            };
+            h.Actions.Menus.Library = UiResourceLibrary.FromDefinitions(definitions);
+            var input = new InputState();
+            var controller = new PlayerLocomotionController(input, KeyboardLayout.Catalog(KeyboardMode.Full), h.World, h.Player, h.Actions);
+            void PressCtrlI()
+            {
+                input.SetKeyDown(GordianKey.LeftCtrl);
+                input.SetKeyDown(GordianKey.I);
+                controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+                input.SetKeyUp(GordianKey.I);
+                input.SetKeyUp(GordianKey.LeftCtrl);
+                controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+            }
+
+            SendStatus(h.Player, LocalPlayerState.StatusDead);
+            PressCtrlI();
+            Assert.Equal(StockUiDeathMenu.MenuName, Assert.Single(h.Actions.Menus.OpenMenus).Name);
+
+            SendStatus(h.Player, 0);
+            PressCtrlI();
+            Assert.Equal(StockUiItems.ListMenu, h.Actions.Menus.Top?.Name);
+        }
+
+        [Fact]
         public async Task AnswerDeathOffer_SendsTheAnswer_AndClearsTheOffer()
         {
             var h = new Harness(withUi: false);
@@ -418,15 +454,18 @@ namespace Gordian.Engine.Tests.Network
             menus.CloseAll();
             Assert.Same(window, Assert.Single(menus.OpenMenus));
 
-            // The main menu still opens over it, and Cancel goes back to it.
-            Assert.True(menus.OpenMainMenu());
-            Assert.Equal(StockUiMenuEntries.MainMenu, menus.Top!.Name);
-            menus.CloseTop();
-            Assert.Same(window, menus.Top);
+            // The main menu does not open while dead (#843), so its Log Out can't get round the refused /logout.
+            Assert.False(menus.OpenMainMenu());
+            menus.ToggleMainMenu();
+            Assert.Same(window, Assert.Single(menus.OpenMenus));
 
             SendStatus(h.Player, 0);
             Assert.False(menus.IsOpen);
             Assert.False(h.Actions.DeathMenu.IsOpen);
+
+            // Raised, it opens again.
+            Assert.True(menus.OpenMainMenu());
+            Assert.Equal(StockUiMenuEntries.MainMenu, menus.Top!.Name);
         }
 
         [Fact]

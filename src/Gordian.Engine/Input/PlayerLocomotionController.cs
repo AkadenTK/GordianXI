@@ -2125,14 +2125,18 @@ namespace Gordian.Engine.Input
                 _actionService.ScreenshotHandler?.Invoke(new ScreenshotRequest(false, null));
             UpdateCombatShortcuts();
 
-            // Explicit keyboard requests use the same menu constructors as their main-menu entries.
+            // Explicit keyboard requests use the same menu constructors as their main-menu entries, and like the main
+            // menu open nothing while the character is unconscious (#843).
             var menus = _actionService.Menus;
-            if (_inputState.WasActionTriggered(InputAction.OpenEquipment)) menus.OpenEquipment(null);
-            if (_inputState.WasActionTriggered(InputAction.OpenItems)) menus.OpenItems(null);
-            if (_inputState.WasActionTriggered(InputAction.OpenPetCommands)) menus.OpenActionList(Ui.StockUiActionList.PetCommands, 0, null);
-            if (_inputState.WasActionTriggered(InputAction.OpenJobAbilities)) menus.OpenActionList(Ui.StockUiActionList.JobAbilities, 0, null);
-            if (_inputState.WasActionTriggered(InputAction.OpenWeaponSkills)) menus.OpenActionList(Ui.StockUiActionList.WeaponSkills, 0, null);
-            if (_inputState.WasActionTriggered(InputAction.OpenMagic)) menus.OpenActionList(Ui.StockUiActionList.Spells, 0, null);
+            if (!menus.IsUnconscious())
+            {
+                if (_inputState.WasActionTriggered(InputAction.OpenEquipment)) menus.OpenEquipment(null);
+                if (_inputState.WasActionTriggered(InputAction.OpenItems)) menus.OpenItems(null);
+                if (_inputState.WasActionTriggered(InputAction.OpenPetCommands)) menus.OpenActionList(Ui.StockUiActionList.PetCommands, 0, null);
+                if (_inputState.WasActionTriggered(InputAction.OpenJobAbilities)) menus.OpenActionList(Ui.StockUiActionList.JobAbilities, 0, null);
+                if (_inputState.WasActionTriggered(InputAction.OpenWeaponSkills)) menus.OpenActionList(Ui.StockUiActionList.WeaponSkills, 0, null);
+                if (_inputState.WasActionTriggered(InputAction.OpenMagic)) menus.OpenActionList(Ui.StockUiActionList.Spells, 0, null);
+            }
 
             UpdateTargetCycling();
             if (_inputState.WasActionTriggered(InputAction.TargetNearestNpc)) _actionService.TargetClosestCharacter(false);

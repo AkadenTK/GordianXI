@@ -526,6 +526,14 @@ namespace Gordian.Engine.Ui
         public Func<bool, Task>? LogoutRequested { get; set; }
 
         /// <summary>
+        /// Whether the character is unconscious (<c>LocalPlayerState.IsDead</c>). While it is, the main menu and its
+        /// keyboard shortcuts open nothing (#843): retail under Ashita on LSB after <c>!hp 0</c>, 2026-12-07, opens no
+        /// window for the menu key or Ctrl+I, E, M, J and W, which all open theirs once the character is raised. So the
+        /// menu's Log Out cannot get round the refused <c>/logout</c>.
+        /// </summary>
+        public Func<bool> IsUnconscious { get; set; } = () => false;
+
+        /// <summary>
         /// The session's Vana'diel clock (<see cref="WorldState.Clock"/>) for the "Current Time" entry; without one the
         /// entry reads the local clock.
         /// </summary>
@@ -659,10 +667,10 @@ namespace Gordian.Engine.Ui
         /// <summary>Opens the main menu on the page it was last on; false when the UI resources are not loaded.</summary>
         public bool OpenMainMenu()
         {
+            if (IsUnconscious()) return false;
             lock (_sync)
             {
-                // Over a pinned window alone (the dead character's home point window) the main menu still opens.
-                // The main menu also opens over the target command menu (the maintainer's round 1 note, 2026-10-12).
+                // The main menu opens over the target command menu (the maintainer's round 1 note, 2026-10-12).
                 if (_open.Length > 0 && !(_open.Length == 1 && (_open[0].Pinned || _open[0].IsCommandMenu))) return true;
                 return Push(_mainMenuPage, null, StockUiMenuEntries.MainMenuPages, null, null) != null;
             }

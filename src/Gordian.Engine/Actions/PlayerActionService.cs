@@ -352,6 +352,7 @@ namespace Gordian.Engine.Actions
                 LogoutRequested = shutdown => _lifecycleModule.RequestLogoutAsync(
                     shutdown ? ReqLogoutMode.ShutdownOn : ReqLogoutMode.LogoutOn,
                     shutdown ? ReqLogoutKind.Shutdown : ReqLogoutKind.Logout),
+                IsUnconscious = () => _localPlayer.IsDead,
                 CurrentWindowSkin = () => UiLayout.WindowSkin,
                 WindowSkinSelected = skin => UiLayout.SetWindowSkin(skin),
                 CurrentPartyIcons = () => UiLayout.ShowPartyStatusIcons,
