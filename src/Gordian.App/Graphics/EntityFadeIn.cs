@@ -26,7 +26,7 @@ namespace Gordian.App.Graphics
     public sealed class EntityFadeIn
     {
         /// <summary>One frame of the retail client, which draws at 30 fps.</summary>
-        public const double RetailFrameSeconds = 1.0 / 30.0;
+        public const double RetailFrameSeconds = WorldEntity.RetailFrameSeconds;
 
         /// <summary>
         /// How long the fade takes from the first faded frame to opaque: 16 retail frames (0.53 s). Measured 0.50-0.535 s

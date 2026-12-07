@@ -460,13 +460,14 @@ namespace Gordian.App.Graphics
             });
 
         /// <summary>
-        /// Whether an event has faded the entity (0x6C, <see cref="WorldEntity.EventAlpha"/> under opaque), or it is fading in
-        /// (#575). A faded entity is drawn after the others, first into depth only and then blended over what is behind it,
-        /// so it shows as one see-through body rather than its inner layers.
+        /// Whether an event has faded the entity (0x6C, <see cref="WorldEntity.EventAlpha"/> under opaque), it is fading in
+        /// (#575), or fading out under InvisFlag (#777). A faded entity is drawn after the others, first into depth only and
+        /// then blended over what is behind it, so it shows as one see-through body rather than its inner layers.
         /// </summary>
         private bool IsFaded(WorldEntity entity, uint localPlayerServerId, bool fadeIn, double nowSeconds) =>
             entity.EventAlpha < WorldEntity.OpaqueEventAlpha || entity.IsHalfTransparent || DrawsSeeThroughAsSelf(entity, localPlayerServerId)
-            || (fadeIn && _fadeIn.IsFading(entity.ServerId, nowSeconds));
+            || (fadeIn && _fadeIn.IsFading(entity.ServerId, nowSeconds))
+            || (FadesInvisibleBody(entity, localPlayerServerId) && entity.InvisibleBodyOpacity(nowSeconds) < 1f);
 
         /// <summary>
         /// The local player under the server's InvisFlag: retail draws it to itself at half alpha, keeping its shadow
@@ -474,6 +475,13 @@ namespace Gordian.App.Graphics
         /// </summary>
         private static bool DrawsSeeThroughAsSelf(WorldEntity entity, uint localPlayerServerId) =>
             entity.IsInvisible && !entity.IsInEvent && localPlayerServerId != 0 && entity.ServerId == localPlayerServerId;
+
+        /// <summary>
+        /// Whether the entity's body is drawn with its InvisFlag fade (<see cref="WorldEntity.InvisibleBodyOpacity"/>, #777):
+        /// someone else under the flag, not in the running event.
+        /// </summary>
+        internal static bool FadesInvisibleBody(WorldEntity entity, uint localPlayerServerId) =>
+            entity.IsInvisible && !entity.IsInEvent && (localPlayerServerId == 0 || entity.ServerId != localPlayerServerId);
 
         /// <summary>
         /// Whether this frame fades in the entities it draws for the first time (#575): not for the lobby's preview, while
@@ -495,7 +503,8 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// Whether this viewport draws the entity: its own local player by <see cref="WorldEntity.IsDrawn"/> (an invisible
         /// self is drawn see-through), everyone else by <see cref="WorldEntity.IsDrawnToOthers"/> (an invisible character is
-        /// not drawn at all). The effect passes that follow a body use it too.
+        /// not drawn, except the body one turning invisible in view keeps until its fade-out, #777). The effect passes that
+        /// follow a body use it too.
         /// </summary>
         public bool Draws(WorldEntity entity) =>
             entity.ServerId == LocalPlayerServerId && LocalPlayerServerId != 0 ? entity.IsDrawn : entity.IsDrawnToOthers;
@@ -805,6 +814,11 @@ namespace Gordian.App.Graphics
                     float routineAlpha = Math.Clamp(sampled.W, 0f, 1f);
                     eventAlpha = Math.Min(eventAlpha, (int)MathF.Round(routineAlpha * WorldEntity.OpaqueEventAlpha));
                     routineColor = new Vector3(sampled.X, sampled.Y, sampled.Z);
+                }
+                // Another character turning invisible: its body fades out once the action that made it so lands (#777).
+                if (FadesInvisibleBody(entity, localPlayerServerId))
+                {
+                    eventAlpha = Math.Min(eventAlpha, (int)MathF.Round(entity.InvisibleBodyOpacity(now) * WorldEntity.OpaqueEventAlpha));
                 }
                 if (eventAlpha <= 0) continue;
                 // 0x00E Flags3 bit 31 (LandSandBoat ghost_phase): retail draws the entity at alpha 0.5 (XiPackets 0x000E).

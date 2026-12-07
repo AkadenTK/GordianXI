@@ -135,6 +135,7 @@ namespace Gordian.Core.Network.Packets
                 player = existingPlayer;
             }
 
+            bool wasInView = !isNew && player.IsSpawned;
             player.TargetIndex = pc.ActorIndex;
             player.IsSpawned = true;
             player.LastUpdatedUtc = DateTime.UtcNow;
@@ -294,7 +295,8 @@ namespace Gordian.Core.Network.Packets
                 // at the Small size between General updates and flashed invisible players visible while they ran (#577).
                 // Referenced from XiPackets (https://github.com/atom0s/XiPackets) world/server/0x000D, sendflags_t General.
                 player.IsSleeping = pc.IsSleeping;
-                player.IsInvisible = pc.IsInvisible;
+                // Turning invisible in view keeps the body until the action lands, then fades it (#777).
+                player.ApplyInvisible(pc.IsInvisible, wasInView);
                 player.IsSilent = pc.IsSilent; // Sneak: no footstep sounds, footprints kept (#595)
                 player.GraphSize = pc.GraphSize;
                 player.IsHidden = pc.IsHidden;
@@ -413,6 +415,7 @@ namespace Gordian.Core.Network.Packets
                 type = EntityType.Trust;
             }
 
+            bool wasInView = !isNew && entity.IsSpawned;
             entity.TargetIndex = npcPacket.ActorIndex;
             entity.Type = type;
             entity.IsSpawned = true;
@@ -497,7 +500,7 @@ namespace Gordian.Core.Network.Packets
             {
                 // The rest of the flag words are valid with the General send flag (XiPackets 0x000E SendFlg).
                 entity.GraphSize = npcPacket.GraphSize;
-                entity.IsInvisible = npcPacket.IsInvisible;
+                entity.ApplyInvisible(npcPacket.IsInvisible, wasInView); // #777, as a player's
                 entity.IsTargetOff = npcPacket.IsTargetOff;
                 entity.EasesHeading = npcPacket.EasesHeading;
                 entity.ModelHitboxRadius = npcPacket.ModelHitboxRadius;

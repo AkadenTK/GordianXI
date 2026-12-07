@@ -95,6 +95,50 @@ namespace Gordian.Engine.Tests.Animation
             Assert.Equal(ActionMotion.Swing, ActionPlaybackQueue.MotionFor(Record(ActionCategory.SkillFinish, 32, Result())).Motion);
         }
 
+        /// <summary>
+        /// #777: a target that turns invisible keeps its body until the action aimed at it lands, then fades out from the
+        /// hit (retail, the maintainer's check, 2026-12-06: the body stays through Invisible's effect).
+        /// </summary>
+        [Fact]
+        public void TargetTurningInvisible_FadesOutWhenTheHitLands()
+        {
+            _combat.RecordAction(Record(ActionCategory.MagicFinish, 136, Result()));
+            Assert.True(_world.TryGetByServerId(TargetId, out var target));
+
+            target.ApplyInvisible(true, wasInView: true);
+            _world.UpsertEntity(target); // the 0x00D update: a hit is still to land, so the body stays
+            Assert.True(target.KeepsInvisibleBody);
+            Assert.True(_queue.HasHitPendingOn(TargetId));
+
+            double before = WorldEntity.ClockSeconds;
+            _queue.Update(Stopwatch.GetTimestamp() + (long)(Stopwatch.Frequency * 1.0)); // the fallback shows the hit
+            double after = WorldEntity.ClockSeconds;
+
+            Assert.Single(_landed);
+            Assert.False(target.KeepsInvisibleBody);
+            Assert.False(_queue.HasHitPendingOn(TargetId));
+            // The fade runs from the moment the hit was shown.
+            Assert.Equal(1f, target.InvisibleBodyOpacity(before));
+            Assert.Equal(0f, target.InvisibleBodyOpacity(after + WorldEntity.InvisibleFadeOutSeconds + 1e-6));
+        }
+
+        /// <summary>#777: InvisFlag with no action coming (it came after the hit, or a GM hiding) fades the body out at once.</summary>
+        [Fact]
+        public void TargetTurningInvisible_WithNoHitComing_FadesOutAtOnce()
+        {
+            Assert.True(_world.TryGetByServerId(TargetId, out var target));
+
+            double before = WorldEntity.ClockSeconds;
+            target.ApplyInvisible(true, wasInView: true);
+            _world.UpsertEntity(target);
+            double after = WorldEntity.ClockSeconds;
+
+            // Fading from the update, not dropped: whole at it, gone a fade later.
+            Assert.False(target.KeepsInvisibleBody);
+            Assert.Equal(1f, target.InvisibleBodyOpacity(before));
+            Assert.Equal(0f, target.InvisibleBodyOpacity(after + WorldEntity.InvisibleFadeOutSeconds + 1e-6));
+        }
+
         [Fact]
         public void StartPackets_ShowNoHits()
         {

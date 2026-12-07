@@ -218,6 +218,26 @@ namespace Gordian.Core.Tests.Animation
             Assert.Equal(11u, request.TargetIdOf(1));
         }
 
+        /// <summary>#777: a body kept under InvisFlag waits for the hit still to land on it, not on another target.</summary>
+        [Fact]
+        public void HasHitPendingOn_CountsOnlyTheTargetsNotYetShown()
+        {
+            var request = ThreeTargets(new RecordingSink());
+            long start = 1_000_000;
+            long tick = Stopwatch.Frequency / 60;
+            Assert.True(request.HasHitPendingOn(10) && request.HasHitPendingOn(12));
+            Assert.False(request.HasHitPendingOn(13));
+            request.MarkStarted(start, 25, hitTargetStepTicks: 10);
+
+            request.DeliverHits(start);
+            Assert.False(request.HasHitPendingOn(10));
+            Assert.True(request.HasHitPendingOn(11) && request.HasHitPendingOn(12));
+
+            request.DeliverHits(start + 10 * tick);
+            Assert.False(request.HasHitPendingOn(11));
+            Assert.True(request.HasHitPendingOn(12));
+        }
+
         [Fact]
         public void Hits_LateDeliveryCatchesUp()
         {

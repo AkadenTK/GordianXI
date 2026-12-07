@@ -15,7 +15,7 @@ namespace Gordian.App.Graphics
     /// instance per drawn character and weapon slot, running its DAT's equip routines (<see cref="ActorEffectSet.EquippedRoutines"/>)
     /// while the slot holds that model, drawn at the wearer's joint references like a model's own effects. A weapon taken
     /// off or changed stops emitting, and its particles finish their lives (its <c>!kl?</c> stops the generators with op
-    /// 0x2D); a character that leaves drops its instances at once.
+    /// 0x2D); a character that leaves or is no longer drawn (invisible, hidden) drops its instances at once.
     /// </summary>
     public sealed partial class ZoneTerrainRenderer
     {
@@ -78,10 +78,26 @@ namespace Gordian.App.Graphics
             }
         }
 
-        /// <summary>Whether actor <paramref name="serverId"/> was drawn this frame (it has an anchor).</summary>
-        private Func<uint, bool> ActorDrawn => _actorDrawn ??= serverId => _entityRenderer != null && _entityRenderer.ActorAnchors.ContainsKey(serverId);
+        /// <summary>
+        /// Whether actor <paramref name="serverId"/> is drawn: it has an anchor and the viewport draws it
+        /// (<see cref="EntityRenderer.Draws"/>). An anchor outlives the frames an entity is drawn in (it goes only at
+        /// despawn), so the anchor alone would keep an undrawn character's Afterglow or Indi aura finishing its particles
+        /// where no body is drawn (#777).
+        /// </summary>
+        private Func<uint, bool> ActorDrawn => _actorDrawn ??= serverId => _entityRenderer is { } renderer &&
+            IsActorDrawn(serverId, renderer.ActorAnchors, World, _draws ??= renderer.Draws);
+
+        /// <summary>
+        /// Whether actor <paramref name="serverId"/> has an anchor and is drawn by <paramref name="draws"/> (see
+        /// <see cref="ActorDrawn"/>).
+        /// </summary>
+        internal static bool IsActorDrawn(uint serverId, IReadOnlyDictionary<uint, ActorAnchor> anchors, WorldState? world, Func<WorldEntity, bool> draws) =>
+            anchors.ContainsKey(serverId) && world != null && world.TryGetByServerId(serverId, out var actor) && draws(actor);
 
         private Func<uint, bool>? _actorDrawn;
+
+        // The entity renderer's Draws, made a delegate once.
+        private Func<WorldEntity, bool>? _draws;
 
         private int WeaponEffectCount => _weaponEffects.Count;
 

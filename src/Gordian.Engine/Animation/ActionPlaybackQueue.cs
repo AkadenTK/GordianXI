@@ -69,6 +69,7 @@ namespace Gordian.Engine.Animation
             _world = world ?? throw new ArgumentNullException(nameof(world));
             Library = library;
             _combat.ActionExecuted += Dispatch;
+            _world.EntityUpdated += FadeOutInvisibleBodyWithNoHitComing;
         }
 
         /// <summary>Where action presentations are read from, or null for the stand-ins.</summary>
@@ -347,7 +348,41 @@ namespace Gordian.Engine.Animation
 
                 var reaction = BuildReaction(actor, target, hit, now, request.Category);
                 target.Animation.EnqueueReaction(reaction);
+                // The action that turned the target invisible has landed: its body fades out now (#777).
+                if (target.FadeOutInvisibleBody(WorldEntity.ClockSeconds))
+                {
+                    GordianLog.Debug(LogCategories.Anim, $"0x{target.ServerId:X8} is invisible and the hit landed: body fades out now (#777).");
+                }
                 HitLanded?.Invoke(target, reaction);
+            }
+        }
+
+        /// <summary>Whether an action still to land has a hit on <paramref name="targetId"/>.</summary>
+        internal bool HasHitPendingOn(uint targetId)
+        {
+            lock (_lock)
+            {
+                foreach (var request in _outstanding)
+                {
+                    if (request.HasHitPendingOn(targetId)) return true;
+                }
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Starts the fade of a body kept under InvisFlag at once when no action still to land is aimed at the entity (#777):
+        /// the flag came after the hit, or from something other than an action (a GM hiding). Retail keeps the body of a
+        /// character turning invisible until the spell or item that made it so lands on it (the maintainer's check,
+        /// 2026-12-06, West Ronfaure: the body stays through Invisible's effect and is gone about 3.8 s after the finish
+        /// packet); <see cref="DeliverHits"/> starts the fade then.
+        /// </summary>
+        private void FadeOutInvisibleBodyWithNoHitComing(WorldEntity entity)
+        {
+            if (!entity.KeepsInvisibleBody || HasHitPendingOn(entity.ServerId)) return;
+            if (entity.FadeOutInvisibleBody(WorldEntity.ClockSeconds))
+            {
+                GordianLog.Debug(LogCategories.Anim, $"0x{entity.ServerId:X8} turned invisible with no hit coming: body fades out now (#777).");
             }
         }
 
@@ -389,6 +424,7 @@ namespace Gordian.Engine.Animation
         public void Dispose()
         {
             _combat.ActionExecuted -= Dispatch;
+            _world.EntityUpdated -= FadeOutInvisibleBodyWithNoHitComing;
         }
     }
 }
