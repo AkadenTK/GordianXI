@@ -48,7 +48,10 @@ namespace Gordian.Engine.Actions
 
         Enemy = 0x20,
 
-        /// <summary>Never a trust, yours or another player's (retail: Raise, which has it, is the only one of these spells that offers no trust, #811). It does not limit the cursor to KO'd targets.</summary>
+        /// <summary>
+        /// Never a trust, yours or another player's (retail: Raise, which has it, is the only one of these spells that offers
+        /// no trust, #811). It does not limit the cursor to KO'd targets.
+        /// </summary>
         NoTrust = 0x80,
 
         /// <summary>

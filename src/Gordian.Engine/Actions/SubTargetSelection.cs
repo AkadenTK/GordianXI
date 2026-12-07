@@ -137,11 +137,11 @@ namespace Gordian.Engine.Actions
                 return byDistance != 0 ? byDistance : a.ServerId.CompareTo(b.ServerId);
             });
             int index = ordered.FindIndex(c => c.ServerId == currentServerId);
-            if (index < 0) return ordered[step >= 0 ? 0 : ordered.Count - 1].ServerId;
-            int next = index;
+            // Gone from the ring (a monster that died under the cursor): from just past the end the step comes in from.
+            int next = index >= 0 ? index : step >= 0 ? -1 : ordered.Count;
             for (int tries = 0; tries < ordered.Count; tries++)
             {
-                next = ((next + Math.Sign(step)) % ordered.Count + ordered.Count) % ordered.Count;
+                next = ((next + (step >= 0 ? 1 : -1)) % ordered.Count + ordered.Count) % ordered.Count;
                 if (ordered[next].ServerId != skipServerId) return ordered[next].ServerId == currentServerId ? 0 : ordered[next].ServerId;
             }
             return 0;

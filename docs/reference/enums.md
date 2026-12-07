@@ -316,7 +316,7 @@ DAT item types (the item record's type field, read from the English item DATs 20
 
 **Differs from Windower's resources**, which name 0x02 "Player" and 0x10 "NPC": no spell's menu cursor offers a talkable NPC, Cure included (the gate guards of West Ronfaure). **Differs from LandSandBoat**, whose `TARGETTYPE` numbers the kinds differently (enemy 0x04, player 0x10, dead player 0x20). 0x08 and 0x10 can't yet be told apart, as every spell with one has both. Open: once, Raise offered Zovriace, a patrolling West Ronfaure NPC passing close by, while Protect, Cure and the gate guards (the same kind of NPC in LandSandBoat's data) never were.
 
-A typed placeholder ignores these bits: retail's `<st>` cycles everything targetable, `<stpc>` players and pets, `<stnpc>` monsters and pets ([console-and-input.md](../input/console-and-input.md)).
+A typed `<st>`, `<stpc>` or `<stnpc>` ignores these bits: retail's `<st>` cycles everything targetable, `<stpc>` players and pets, `<stnpc>` monsters and pets; GordianXI's `<stnpc>` also takes NPCs, and trusts follow `<stpc>` (PROVISIONAL). `<stpt>` and `<stal>` narrow the bits ([console-and-input.md](../input/console-and-input.md)).
 
 ## Area-of-effect shapes (`AreaOfEffectShape`)
 

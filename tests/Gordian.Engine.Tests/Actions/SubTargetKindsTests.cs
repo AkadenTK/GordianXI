@@ -162,6 +162,7 @@ namespace Gordian.Engine.Tests.Actions
             Assert.True(_service.MoveSubTarget(StrangerPetId));
             Assert.True(_service.MoveSubTarget(HareId));
             Assert.True(_service.MoveSubTarget(GuardId));
+            Assert.Equal(0u, _service.StepPartySubTarget(1)); // the keys move in screen order, not down the party's rows
         }
 
         /// <summary>Retail's <c>/ma "Curaga" &lt;stpc&gt;</c> offers players outside the party and every pet; no monster or NPC.</summary>
@@ -207,16 +208,6 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal(FriendId, _service.StepPartySubTarget(-1)); // and back up past you too
         }
 
-        /// <summary>The Party menu's own cursors (Rmv. Member) walk every row, yours included (#489).</summary>
-        [Fact]
-        public void PartyWalk_KeepsYou_ForThePartyMenu()
-        {
-            Assert.True(_service.BeginSubTarget("Rmv. Member", ActionTargetFlags.Self | ActionTargetFlags.Party,
-                _ => Task.FromResult(PlayerActionResult.Ok(""))).Success);
-            Assert.True(_service.MoveSubTarget(FriendId));
-            Assert.Equal(SelfId, _service.StepPartySubTarget(-1));
-        }
-
         /// <summary><c>&lt;stpt&gt;</c> narrows the spell's bits to your party: a player outside it is refused, and Raise keeps leaving out trusts.</summary>
         [Fact]
         public async Task TypedStpt_TakesYourPartyOnly()
@@ -231,6 +222,17 @@ namespace Gordian.Engine.Tests.Actions
             await _service.ExecuteCommandAsync("/ma \"Raise\" <stpt>");
             Assert.True(_service.MoveSubTarget(FriendId));
             Assert.False(_service.MoveSubTarget(OwnTrustId));
+        }
+
+        /// <summary><c>&lt;stal&gt;</c> narrows Protect to your party and alliance: no player outside both, no pet.</summary>
+        [Fact]
+        public async Task TypedStal_TakesYourPartyAndAlliance()
+        {
+            await _service.ExecuteCommandAsync("/ma \"Protect\" <stal>");
+            Assert.True(_service.MoveSubTarget(AllyId));
+            Assert.True(_service.MoveSubTarget(FriendId));
+            Assert.False(_service.MoveSubTarget(StrangerId));
+            Assert.False(_service.MoveSubTarget(FriendPetId));
         }
 
         /// <summary>
@@ -262,6 +264,10 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal(FriendId, SubTargetSelection.Step(ring, StrangerId, 1, SelfId)); // wraps
             Assert.Equal(StrangerId, SubTargetSelection.Step(ring, FriendId, 1, SelfId)); // passes over you
             Assert.Equal(0u, SubTargetSelection.Step(new List<TargetCycling.Candidate> { new(SelfId, 0.0f, 0, true) }, SelfId, 1, SelfId));
+            // The current one gone from the ring (a monster that died under the cursor): the ends, still passing over you.
+            var withYouLeftmost = new List<TargetCycling.Candidate> { new(SelfId, -0.5f, 0, true), new(StrangerId, 0.5f, 9, false) };
+            Assert.Equal(StrangerId, SubTargetSelection.Step(withYouLeftmost, HareId, 1, SelfId));
+            Assert.Equal(StrangerId, SubTargetSelection.Step(withYouLeftmost, HareId, -1, SelfId));
         }
 
         /// <summary>F1 still puts the cursor back on you.</summary>

@@ -195,7 +195,7 @@ namespace Gordian.Engine.Actions
                             ? (flags == ActionTargetFlags.None ? narrowed : flags & (narrowed | ActionTargetFlags.NoTrust))
                             : (flags == ActionTargetFlags.None ? AnyKind : flags);
                         return StartSubTarget(label, bits, entity => UseActionAsync(kind, actionId, entity), null, SubTargetMenus.Close,
-                            kind, actionId, default, 0, picks: typed.Picks);
+                            kind, actionId, default, 0, picks: typed.Picks, placeholder: token);
                     }
                     var entity = ResolveTargetToken(token, out string? problem);
                     if (entity == null) return PlayerActionResult.Warn(problem ?? $"{targetArg}: no such target.", resultKind);
@@ -505,7 +505,11 @@ namespace Gordian.Engine.Actions
             }
         }
 
-        /// <summary>Whether a trust is one of yours: in your party's list, or naming you as its summoner (S2C 0x067).</summary>
+        /// <summary>
+        /// Whether a trust is one of yours, for the cursor's Party bit: in your party's list, or naming you as its summoner
+        /// (S2C 0x067), which can arrive before the party list does. <c>/refa</c>'s <c>GetOwnTrusts</c> reads the party list
+        /// alone, as it releases only trusts spawned in your party.
+        /// </summary>
         private bool IsOwnTrust(WorldEntity trust)
         {
             if (OwnPartyMembers().Any(m => m.ServerId == trust.ServerId)) return true;
@@ -544,7 +548,7 @@ namespace Gordian.Engine.Actions
         private PlayerActionResult StartSubTarget(string name, ActionTargetFlags allowed, Func<WorldEntity, Task<PlayerActionResult>> onConfirm,
             WorldEntity? preferred, SubTargetMenus menus, ActionKind kind, ushort id, ContainerId container, byte slot, Action? onFinished = null,
             Func<WorldEntity, bool>? accepts = null, bool startOnPreferred = false, string? help = null, Func<WorldEntity, bool>? filter = null,
-            Func<WorldEntity, bool>? picks = null, bool walksYou = false)
+            Func<WorldEntity, bool>? picks = null, bool walksYou = false, string? placeholder = null)
         {
             ArgumentNullException.ThrowIfNull(onConfirm);
             var self = LocalEntity();
@@ -591,7 +595,7 @@ namespace Gordian.Engine.Actions
                 ItemContainer = container,
                 ItemSlot = slot,
             };
-            GordianLog.Info(LogCategories.Action, $"Sub-target cursor for {name} ({(accepts != null || picks != null ? "its own filter" : $"targets 0x{(int)allowed:X2}")}) on {start.Name}.");
+            GordianLog.Info(LogCategories.Action, $"Sub-target cursor for {name} ({(accepts != null ? "its own filter" : $"targets 0x{(int)allowed:X3}")}{(placeholder != null ? $", typed <{placeholder}>" : "")}) on {start.Name}.");
             SubTargetChanged?.Invoke();
             return PlayerActionResult.Info($"{name}: select a target.");
         }
