@@ -216,9 +216,9 @@ namespace Gordian.Engine.Ui
         /// is on. LandSandBoat marks 736-743 with <c>spell_list.requirements</c> 16 and names the two effects in
         /// <c>scripts/enum/effect.lua</c>; retail on local LandSandBoat (#686, 2026-12-05, Blue Mage 99 with nothing set) greys
         /// 736-743 in the main menu with <see cref="UnbridledInactiveText"/>, and under Unbridled Learning lists them in the
-        /// command menu and in white. The command menu's Blue Magic list shows them greyed without the effect, its list of all
-        /// magic leaves them out, and Set Spells never offers them (#837, #852: retail on local LandSandBoat, 2026-12-06,
-        /// Blue Mage 99). The spell table puts them at Blue Mage 95-99, so Blue Mage as the support job never lists them.
+        /// command menu and in white. The command menu's lists (its list of all magic and its Blue Magic) show them greyed
+        /// without the effect, and Set Spells never offers them (#837, #852: retail on local LandSandBoat, 2026-12-06, Blue
+        /// Mage 99; the maintainer's retail video on PR #860, 2026-12-07, for the list of all magic). The spell table puts them at Blue Mage 95-99, so Blue Mage as the support job never lists them.
         /// PROVISIONAL: 744-753, which LandSandBoat has no rows for.
         /// </summary>
         public const int FirstUnbridledSpell = 736, LastUnbridledSpell = 753;
@@ -296,9 +296,8 @@ namespace Gordian.Engine.Ui
         /// learned spell, greyed when neither job can cast it at its level or, for blue magic, when it is not set (an Unbridled
         /// spell: without Unbridled Learning or Wisdom); from the command menu every spell your jobs can cast, whatever its
         /// target can take (retail note C5, 2026-10-12: the cursor then picks a valid target), so only the set blue spells
-        /// and, under the effect, the Unbridled ones (#686: retail on local LandSandBoat, 2026-12-05). The command menu's Blue
-        /// Magic list (<paramref name="kind"/> 6, not 0) also lists the Unbridled spells your level reaches without the effect,
-        /// greyed (#852). Every list is in spell id order, the list of all magic too (#836: retail on local LandSandBoat,
+        /// and the Unbridled ones your level reaches: castable under the effect (#686: retail on local LandSandBoat,
+        /// 2026-12-05), greyed without it (#852). Every list is in spell id order, the list of all magic too (#836: retail on local LandSandBoat,
         /// 2026-12-06, across every kind; a Red Mage's list puts Refresh II, id 473, after the black magic). The icon is the
         /// spell's picture (+0x42) when it has one (retail image-39, the Cures), else its small icon (+0x40: the songs' notes,
         /// image-14).
@@ -317,8 +316,7 @@ namespace Gordian.Engine.Ui
                 bool trust = spell.Kind == TrustKind;
                 bool castable = trust || (main is { } m && m <= state.MainJobLevel) || (sub is { } s && s <= state.SubJobLevel);
                 string? blocked = spell.Kind == BlueMagicKind ? BlueSpellBlock(id, state) : null;
-                bool listedGreyed = kind == BlueMagicKind && IsUnbridled(id);
-                if (usableOnly && (!castable || (blocked != null && !listedGreyed))) continue;
+                if (usableOnly && (!castable || (blocked != null && !IsUnbridled(id)))) continue;
                 string? reason = !castable ? $"You cannot cast {name} on your current job and level." : blocked;
                 if (reason == null && spell.MpCost > state.CurrentMp) reason = $"You do not have enough MP to cast {name}.";
                 var flags = (ActionTargetFlags)(spell.TargetFlags & 0x3F);

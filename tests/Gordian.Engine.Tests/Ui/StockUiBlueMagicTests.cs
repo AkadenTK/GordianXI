@@ -390,7 +390,8 @@ namespace Gordian.Engine.Tests.Ui
         {
             // Retail on local LandSandBoat (#686, 2026-12-05): Blue Mage 99 with nothing set; Thunderbolt is greyed with
             // "Incorrect job, ..." until Unbridled Learning is used, then listed in the command menu and in white. The command
-            // menu's Blue Magic list shows it greyed before that; its list of all magic leaves it out (#852, 2026-12-06).
+            // menu's lists show it greyed before that (#852, 2026-12-06; the maintainer's retail video on PR #860 for the
+            // list of all magic).
             var catalog = Catalog();
             var learned = new HashSet<ushort> { Pollen, Thunderbolt };
             StockUiActionState State(params ushort[] effects) => new()
@@ -405,18 +406,22 @@ namespace Gordian.Engine.Tests.Ui
 
             var rows = StockUiActionMenu.SpellRows(catalog, State(), StockUiActionMenu.BlueMagicKind, null);
             Assert.Equal(StockUiActionMenu.UnbridledInactiveText, rows.Single(r => r.Name == "Thunderbolt").GreyedReason);
-            Assert.Empty(StockUiActionMenu.SpellRows(catalog, State(), 0, target, usableOnly: true));
-            var command = Assert.Single(StockUiActionMenu.SpellRows(catalog, State(), StockUiActionMenu.BlueMagicKind, target, usableOnly: true));
-            Assert.Equal(("Thunderbolt", StockUiActionMenu.UnbridledInactiveText), (command.Name, command.GreyedReason));
+            foreach (int kind in new[] { 0, StockUiActionMenu.BlueMagicKind })
+            {
+                var command = Assert.Single(StockUiActionMenu.SpellRows(catalog, State(), kind, target, usableOnly: true));
+                Assert.Equal(("Thunderbolt", StockUiActionMenu.UnbridledInactiveText), (command.Name, command.GreyedReason));
+            }
 
             foreach (ushort effect in new[] { StockUiActionMenu.UnbridledLearningEffect, StockUiActionMenu.UnbridledWisdomEffect })
             {
                 rows = StockUiActionMenu.SpellRows(catalog, State(effect), StockUiActionMenu.BlueMagicKind, null);
                 Assert.Null(rows.Single(r => r.Name == "Thunderbolt").GreyedReason);
                 Assert.Equal(StockUiActionMenu.BlueSpellNotSetText, rows.Single(r => r.Name == "Pollen").GreyedReason);
-                Assert.Equal(new[] { "Thunderbolt" }, StockUiActionMenu.SpellRows(catalog, State(effect), 0, target, usableOnly: true).Select(r => r.Name));
-                command = Assert.Single(StockUiActionMenu.SpellRows(catalog, State(effect), StockUiActionMenu.BlueMagicKind, target, usableOnly: true));
-                Assert.Null(command.GreyedReason);
+                foreach (int kind in new[] { 0, StockUiActionMenu.BlueMagicKind })
+                {
+                    var command = Assert.Single(StockUiActionMenu.SpellRows(catalog, State(effect), kind, target, usableOnly: true));
+                    Assert.Equal(("Thunderbolt", (string?)null), (command.Name, command.GreyedReason));
+                }
             }
 
             // Below its level (Blue Mage 95), and with Blue Mage the support job (retail NIN99/BLU49, 2026-12-06), the

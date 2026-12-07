@@ -716,19 +716,21 @@ namespace Gordian.Engine.Tests.Actions
             var menus = _service.Menus;
             Assert.True(menus.OpenCommandMenu(new StockUiTargetContext(StockUiTargetKind.Monster, HareId, "Forest_Hare")));
             var magic = menus.OpenActionList(StockUiActionList.Spells, 0, menus.Top!)!;
-            Assert.Equal(new[] { "Sandspin" }, magic.ActionRows.Select(r => r.Name));
+            Assert.Equal(new[] { "Sandspin", "Thunderbolt" }, magic.ActionRows.Select(r => r.Name));
+            Assert.Equal(StockUiActionMenu.UnbridledInactiveText, magic.ActionRows[1].GreyedReason); // greyed until Unbridled Learning (#852)
 
             // The server's answer to a set (a new S2C 0x044) reaches the open list.
             SetSpells(Sandspin - 512, VenomShell - 512);
-            Assert.Equal(new[] { "Venom Shell", "Sandspin" }, magic.ActionRows.Select(r => r.Name));
+            Assert.Equal(new[] { "Venom Shell", "Sandspin", "Thunderbolt" }, magic.ActionRows.Select(r => r.Name));
 
-            // Unbridled Learning (485: low byte 0xE5 in slot 0, its high bits 1) brings Thunderbolt in.
+            // Unbridled Learning (485: low byte 0xE5 in slot 0, its high bits 1) makes Thunderbolt castable.
             var status = new byte[0x60];
             Array.Fill(status, (byte)0xFF, 0, 32);
             status[0] = 0xE5;
             status[72] = 1;
             _localPlayer.UpdateFromCharStatus(new S2C_0x037_CharStatus(status));
             Assert.Equal(new[] { "Venom Shell", "Sandspin", "Thunderbolt" }, magic.ActionRows.Select(r => r.Name));
+            Assert.Null(magic.ActionRows[2].GreyedReason);
         }
 
         private const uint RabbitId = 0x02020203, GuardId = 0x01100101;
