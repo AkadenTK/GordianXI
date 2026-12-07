@@ -25,7 +25,7 @@ namespace Gordian.App.Graphics
         public Vector4 EyePosition;
         public Vector4 WeatherParams; // X = UVOffset.X, Y = UVOffset.Y, Z = Time, W = IsCelestial (1.0 = bypass fog)
         public Vector4 SkyTextureFactor; // Weather-sky generator color (texture factor), read only by the weather-sky shaders
-        public Vector4 SkyLayerParams; // Weather-sky: X = fog enabled, Y = fog toward black (additive layers); actors: Z = target flash, W = event transparency (1 - alpha)
+        public Vector4 SkyLayerParams; // Weather-sky: X = fog enabled, Y = fog toward black (additive layers); distortion: Y = 1 a shifted copy (#882); actors: Z = target flash, W = event transparency (1 - alpha)
         public Vector4 MoonColor; // Moonlight color; the moon shines opposite SunDirection
         public Vector4 TerrainTone; // Terrain highlight shoulder: X = knee, Y = ceiling (Y <= X: plain clamp, as retail); actors leave it 0
     }

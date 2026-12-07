@@ -2001,8 +2001,8 @@ namespace Gordian.App.Graphics
             var dissolve = presentation?.CrossDissolve ?? default;
             bool cutscene = presentation != null &&
                             (blur.IsActive || dissolve.Sequence != 0 || presentation.IsCameraHeld || presentation.TryGetCamera(out _));
-            // A blur aura on screen (#82) draws offscreen too: its edge blur samples the avatar as drawn. Heat haze on screen
-            // last frame (#603): it refracts a copy of the scene, which needs it offscreen. A scaled scene is offscreen
+            // A blur aura on screen (#82) draws offscreen too: its edge blur samples the avatar as drawn. Heat haze or a shifted
+            // copy on screen last frame (#603, #882): each samples a copy of the scene, which needs it offscreen. A scaled scene is offscreen
             // already, so only a cutscene's blur and dissolve need the post-process then.
             bool sampledScene = _entityRenderer is { DrewBlurAura: true, EnableAuraSmear: true } || (_drewDistortion && EnableDistortions);
             bool postProcess = EnablePostProcess && (cutscene || (sampledScene && !scaled));
