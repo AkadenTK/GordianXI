@@ -418,6 +418,20 @@ namespace Gordian.App.Graphics
         internal static Vector3 ParticleCentre(Vector3 raw, Matrix4x4 frame, float spanLength) =>
             Vector3.Transform(ToDisplay(raw with { X = raw.X * spanLength }), frame);
 
+        /// <summary>
+        /// The scale <paramref name="actor"/> (the action's actor or its target) gives an action effect's generator
+        /// (<see cref="ActorEffectScale"/>): by its skeleton at the scale it is drawn at, or, while it
+        /// is not drawn, at its placement's scale as a plain body; 1 for none.
+        /// </summary>
+        private float NamedActorScale(ParticleActorScale actor, ActionEffectPlayer player, in Matrix4x4 placement)
+        {
+            if (actor == ParticleActorScale.None) return 1f;
+            uint id = actor == ParticleActorScale.Source ? player.ActorId : player.TargetId;
+            return _entityRenderer!.ActorAnchors.TryGetValue(id, out var named)
+                ? ActorEffectScale.Of(actor, AnchorScale(named.ModelToWorld), named.Skeleton)
+                : ActorEffectScale.Of(actor, AnchorScale(placement), null);
+        }
+
         private void AddActionEffectDraws(ViewportCamera camera, ActionEffectSlot slot, Matrix4x4 cameraToWorld)
         {
             var player = slot.Player;
@@ -430,6 +444,7 @@ namespace Gordian.App.Graphics
                 Matrix4x4 frame;
                 float distance;
                 float spanLength = 1f;
+                float sizeScale = 1f;
                 if (SceneEffectPlayer.IsCameraSpace(emitter.Template))
                 {
                     frame = cameraToWorld;
@@ -441,11 +456,25 @@ namespace Gordian.App.Graphics
                     uint carrier = onTarget ? player.TargetId : player.ActorId;
                     Matrix4x4 placement = onTarget ? slot.TargetToWorld : slot.ActorToWorld;
                     ActorAnchor? anchor = _entityRenderer!.ActorAnchors.TryGetValue(carrier, out var posed) ? posed : null;
-                    frame = DisplayFlip * ActionJointFrame(definition, carrier, anchor, placement,
-                        onTarget ? player.ActorId : player.TargetId, onTarget ? slot.ActorToWorld : slot.TargetToWorld, out spanLength) * placement;
+                    var joint = ActionJointFrame(definition, carrier, anchor, placement,
+                        onTarget ? player.ActorId : player.TargetId, onTarget ? slot.ActorToWorld : slot.TargetToWorld, out spanLength);
+                    frame = DisplayFlip * joint * placement;
+                    var own = emitter.Template.Definition;
+                    if (ActorEffectScale.NamesAnActor(own))
+                    {
+                        // A generator that names an actor scales by it, as an actor model's own effects do (#889): Ifrit's
+                        // summon pillar by its 4 x 4 body (2.2 times), a Tarutaru's Astral Flow rings and hand glow down. A
+                        // span keeps its positions: its length stretches them (xim).
+                        float position = ActionEffectPlayer.SpansToTheOtherActor(definition)
+                            ? AnchorScale(placement)
+                            : NamedActorScale(own.ScalePositionActor, player, placement);
+                        float size = NamedActorScale(own.ScaleSizeActor, player, placement);
+                        frame = ActorScaledFrame(joint, placement, position);
+                        sizeScale = ActorScaledSize(own, size, position);
+                    }
                     distance = Vector3.Distance(camera.Position, ParticleCentre(emitter, frame, spanLength));
                 }
-                foreach (var mesh in meshes) _effectDrawList.Add(new EffectDraw(mesh, distance, emitter, frame, Action: true, SpanLength: spanLength));
+                foreach (var mesh in meshes) _effectDrawList.Add(new EffectDraw(mesh, distance, emitter, frame, Action: true, SpanLength: spanLength, SizeScale: sizeScale));
             }
         }
     }

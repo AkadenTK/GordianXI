@@ -53,6 +53,18 @@ namespace Gordian.Core.World
         }
 
         /// <summary>
+        /// Hides the entity from <paramref name="from"/> until <paramref name="until"/> (seconds), then draws it as the rest of
+        /// the track says: a summoned pet waiting for its appearance to start (#889).
+        /// </summary>
+        public void Hide(double from, double until)
+        {
+            int group;
+            lock (_gate) group = ++_lastGroup;
+            Add(new Fade(from, 0.0, AsDrawn with { W = 0f }, group));
+            HoldUntil(group, until);
+        }
+
+        /// <summary>
         /// Holds the colour changes of schedule <paramref name="group"/> until <paramref name="until"/> (seconds): then they are
         /// dropped. A later hold of the same schedule extends it.
         /// </summary>

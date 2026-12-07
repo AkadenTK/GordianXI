@@ -1894,6 +1894,8 @@ namespace Gordian.Core.Resources
                             dir = slash < 0 ? string.Empty : dir.Substring(0, slash);
                         }
                         if (found == null) pointLists.TryGetValue(listId, out found);
+                        // An action effect's list may live only in the shared effects DAT (Astral Flow's sann, #889).
+                        if (found == null && sharedMeshes && sharedEffects != null) sharedEffects.PointLists.TryGetValue(listId, out found);
                         return found;
                     }
                     foreach (var op in gen.Initializers)

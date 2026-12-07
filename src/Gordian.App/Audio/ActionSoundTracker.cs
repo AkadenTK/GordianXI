@@ -328,11 +328,12 @@ namespace Gordian.App.Audio
                 _actors[actor.Id] = new Tracked(actor.ActionSerial, actor.ActionTicks, actor.ReactionSerial, actor.IsDead, null, actor.FreshDeparture);
                 if (actor.IsFreshSpawn && actor.Model is { } spawned)
                 {
-                    StartPetRoutine(actor, spawned, ActionEffectTracker.SummonedRoutine);
+                    // Its appearance starts a moment after it is first drawn, as its effects do (#889).
+                    StartPetRoutine(actor, spawned, ActionEffectTracker.SummonedRoutine, ActionEffectTracker.PetRoutineDelaySeconds);
                 }
                 if (actor.FreshDeparture != 0 && actor.Model is { } leaving)
                 {
-                    StartPetRoutine(actor, leaving, ActionEffectTracker.DepartedRoutine);
+                    StartPetRoutine(actor, leaving, ActionEffectTracker.DepartedRoutine, ActionEffectTracker.PetRoutineDelaySeconds);
                 }
                 return;
             }
@@ -342,8 +343,8 @@ namespace Gordian.App.Audio
             double now = _clock();
             if (actor.FreshDeparture != 0 && actor.FreshDeparture != last.Departure && model is not null)
             {
-                // The PetKillFlag came (#889): the pet's departure plays its sounds, as its effects (ActionEffectTracker).
-                StartPetRoutine(actor, model, ActionEffectTracker.DepartedRoutine);
+                // The PetKillFlag came (#889): the pet's departure plays its sounds a moment later, as its effects do.
+                StartPetRoutine(actor, model, ActionEffectTracker.DepartedRoutine, ActionEffectTracker.PetRoutineDelaySeconds);
             }
             bool started = actor.ActionSerial != last.ActionSerial;
             bool playing = actor.Cues != null || actor.Routine is { Length: > 0 };
@@ -634,14 +635,14 @@ namespace Gordian.App.Audio
             long Departure);
 
         /// <summary>
-        /// Plays a pet's or Trust's appearance or departure routine's sounds from now, with those of the spell presentations it
+        /// Plays a pet's or Trust's appearance or departure routine's sounds from <paramref name="delaySeconds"/> on, with those of the spell presentations it
         /// plays (#793, #889), apart from its body.
         /// </summary>
-        private void StartPetRoutine(ActorSoundState actor, EntityModel model, string routine)
+        private void StartPetRoutine(ActorSoundState actor, EntityModel model, string routine, double delaySeconds = 0)
         {
             if (_effectRoutineSounds?.Invoke(model, routine) is { Count: > 0 } cues)
             {
-                StartDetached(actor.Id, cues, _clock());
+                StartDetached(actor.Id, cues, _clock() + delaySeconds);
             }
         }
     }

@@ -642,8 +642,8 @@ namespace Gordian.App.Tests.Audio
             Assert.Empty(StepEvents(tracker, Actor(1, Fighter, serial: 1)));
         }
 
-        private static ActionSoundTracker NewTrustTracker() =>
-            new(_ => 0, (_, _, _) => System.Array.Empty<RoutineSoundCue>(), clock: () => 0,
+        private static ActionSoundTracker NewTrustTracker(Func<double>? clock = null) =>
+            new(_ => 0, (_, _, _) => System.Array.Empty<RoutineSoundCue>(), clock: clock ?? (() => 0),
                 effectRoutineSounds: (_, routine) => routine == "spop" ? new[] { new RoutineSoundCue(0, new[] { 16164 }, 0x0A) } : System.Array.Empty<RoutineSoundCue>());
 
         private static List<int> StepAndPlayDetached(ActionSoundTracker tracker, params ActorSoundState[] frames)
@@ -654,11 +654,19 @@ namespace Gordian.App.Tests.Audio
             return into.Select(e => e.SoundId).ToList();
         }
 
-        /// <summary>#793: a Trust first seen just summoned plays its appearance's sounds.</summary>
+        /// <summary>
+        /// #793: a Trust first seen just summoned plays its appearance's sounds, from when its appearance starts, a moment
+        /// after it is first drawn (#889, <c>ActionEffectTracker.PetRoutineDelaySeconds</c>).
+        /// </summary>
         [Fact]
         public void TrustFirstSeenJustSummoned_PlaysItsAppearance()
         {
-            Assert.Equal(new[] { 16164 }, StepAndPlayDetached(NewTrustTracker(), Actor(7, Fighter) with { IsFreshSpawn = true }));
+            double now = 0;
+            var tracker = NewTrustTracker(() => now);
+            var trust = Actor(7, Fighter) with { IsFreshSpawn = true };
+            Assert.Empty(StepAndPlayDetached(tracker, trust));
+            now = Gordian.Engine.Graphics.ActionEffectTracker.PetRoutineDelaySeconds;
+            Assert.Equal(new[] { 16164 }, StepAndPlayDetached(tracker, trust));
         }
 
         /// <summary>#793: an actor already standing there when first seen plays no appearance.</summary>
@@ -672,13 +680,17 @@ namespace Gordian.App.Tests.Audio
         [Fact]
         public void TrustWhoseModelLoadsLater_StillPlaysItsAppearance()
         {
+            double now = 0;
+            var tracker = NewTrustTracker(() => now);
             var loading = Actor(9, Fighter) with { IsFreshSpawn = true, Model = null };
-            Assert.Equal(new[] { 16164 }, StepAndPlayDetached(NewTrustTracker(), loading, loading with { Model = Fighter }));
+            Assert.Empty(StepAndPlayDetached(tracker, loading, loading with { Model = Fighter }));
+            now = Gordian.Engine.Graphics.ActionEffectTracker.PetRoutineDelaySeconds;
+            Assert.Equal(new[] { 16164 }, StepAndPlayDetached(tracker, loading with { Model = Fighter }));
         }
 
-        private static ActionSoundTracker NewAvatarTracker() =>
+        private static ActionSoundTracker NewAvatarTracker(Func<double> clock) =>
             new(_ => 0, (_, routine, _) => routine == "dead" ? new[] { new RoutineSoundCue(0, new[] { 500 }, 0x0A) } : System.Array.Empty<RoutineSoundCue>(),
-                clock: () => 0,
+                clock: clock,
                 effectRoutineSounds: (_, routine) => routine == "sdep" ? new[] { new RoutineSoundCue(0, new[] { 2002 }, 0x0A) } : System.Array.Empty<RoutineSoundCue>());
 
         /// <summary>
@@ -688,14 +700,17 @@ namespace Gordian.App.Tests.Audio
         [Fact]
         public void ReleasedPet_PlaysItsDepartureOnce_NotItsDeathCry()
         {
-            var tracker = NewAvatarTracker();
+            double now = 0;
+            var tracker = NewAvatarTracker(() => now);
             var standing = Actor(7, Fighter);
             var leaving = standing with { IsDead = true, FreshDeparture = 1234 };
             Assert.Empty(StepAndPlayDetached(tracker, standing));
+            Assert.Empty(StepAndPlayDetached(tracker, leaving)); // a moment later, as its effects
+            now = Gordian.Engine.Graphics.ActionEffectTracker.PetRoutineDelaySeconds;
             Assert.Equal(new[] { 2002 }, StepAndPlayDetached(tracker, leaving));
             Assert.Empty(StepAndPlayDetached(tracker, leaving));
 
-            Assert.Equal(new[] { 500 }, StepAndPlayDetached(NewAvatarTracker(), standing, standing with { IsDead = true }));
+            Assert.Equal(new[] { 500 }, StepAndPlayDetached(NewAvatarTracker(() => 0), standing, standing with { IsDead = true }));
         }
 
         /// <summary>#793: a departed Trust's sounds play where it stood, with no actor to follow, when the listener is in hearing range.</summary>

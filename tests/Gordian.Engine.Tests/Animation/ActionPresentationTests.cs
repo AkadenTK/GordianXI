@@ -591,13 +591,19 @@ namespace Gordian.Engine.Tests.Animation
         {
             var model = Caster();
             var trust = new WorldEntity(9, 9, EntityType.Trust) { IsPetSpawning = true };
-            var tracker = new ActionEffectTracker();
+            double clock = 100.0;
+            var tracker = new ActionEffectTracker(null, () => clock);
             // Its model loads a few frames after the spawn (#793): not seen until then, so its appearance still plays.
             Assert.Empty(Step(tracker, trust));
             trust.Animation.Advance(0f, AnimationCategory.Idle, 0, model);
+            // First seen, it is hidden until its appearance starts (#889), a moment later.
+            Assert.Empty(Step(tracker, trust));
+            Assert.Equal(0f, trust.ActorColor.Sample(clock).W);
+            clock += ActionEffectTracker.PetRoutineDelaySeconds;
             var appear = Assert.Single(Step(tracker, trust));
             Assert.Equal((ActionEffectEventKind.SpellEffect, 921, 9u), (appear.Kind, appear.SpellAnimation, appear.ActorId));
-            Assert.Empty(Step(tracker, trust)); // once, when first seen
+            Assert.Equal(1f, trust.ActorColor.Sample(clock).W); // shown: this spop's presentation has no file here
+            Assert.Empty(Step(tracker, trust)); // once
         }
 
         /// <summary>
@@ -634,14 +640,16 @@ namespace Gordian.Engine.Tests.Animation
             var library = AvatarLibrary();
             var model = Avatar();
             var pet = new WorldEntity(9, 9, EntityType.Pet) { IsPetSpawning = true };
-            var tracker = new ActionEffectTracker(library.ResolveSpellEffect);
+            double clock = 100.0;
+            var tracker = new ActionEffectTracker(library.ResolveSpellEffect, () => clock);
             pet.Animation.Advance(0f, AnimationCategory.Idle, 0, model);
-            double before = ActorColorTrack.Now;
 
+            Assert.Empty(Step(tracker, pet));
+            clock += ActionEffectTracker.PetRoutineDelaySeconds;
             var appear = Assert.Single(Step(tracker, pet));
             Assert.Equal((ActionEffectEventKind.SpellEffect, 600), (appear.Kind, appear.SpellAnimation));
-            Assert.Equal(0f, pet.ActorColor.Sample(before + 0.5).W, 3);
-            Assert.Equal(1f, pet.ActorColor.Sample(before + 2.0).W, 3);
+            Assert.Equal(0f, pet.ActorColor.Sample(clock + 0.5).W, 3);
+            Assert.Equal(1f, pet.ActorColor.Sample(clock + 2.0).W, 3);
 
             pet.Animation.Advance(Tick, AnimationCategory.Idle, 0, model);
             Assert.True(pet.Animation.ActiveRequest?.IsPetPresentation);
@@ -659,11 +667,14 @@ namespace Gordian.Engine.Tests.Animation
             var library = AvatarLibrary();
             var model = Avatar();
             var pet = new WorldEntity(9, 9, EntityType.Pet);
-            var tracker = new ActionEffectTracker(library.ResolveSpellEffect);
+            double clock = 100.0;
+            var tracker = new ActionEffectTracker(library.ResolveSpellEffect, () => clock);
             pet.Animation.Advance(0f, AnimationCategory.Idle, 0, model);
             Assert.Empty(Step(tracker, pet));
 
             pet.IsPetDeparting = true;
+            Assert.Empty(Step(tracker, pet)); // a moment later
+            clock += ActionEffectTracker.PetRoutineDelaySeconds;
             var leave = Assert.Single(Step(tracker, pet));
             Assert.Equal((ActionEffectEventKind.SpellEffect, 608), (leave.Kind, leave.SpellAnimation));
             Assert.Empty(Step(tracker, pet)); // once

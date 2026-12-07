@@ -3391,8 +3391,8 @@ namespace Gordian.App.Graphics
                     // for effects drawn away from it their own model's skeleton at the scale they are drawn at.
                     float drawn = AnchorScale(anchor.ModelToWorld);
                     var skeleton = ownScale != null ? instance.Effects.Skeleton : actor.Skeleton;
-                    float position = ActorEffectScale.Of(own.ScalePositionActor, own.ScalePositionAmount, drawn, skeleton);
-                    float size = ActorEffectScale.Of(own.ScaleSizeActor, own.ScaleSizeAmount, drawn, skeleton);
+                    float position = ActorEffectScale.Of(own.ScalePositionActor, drawn, skeleton);
+                    float size = ActorEffectScale.Of(own.ScaleSizeActor, drawn, skeleton);
                     frame = ActorScaledFrame(joint, anchor.ModelToWorld, position);
                     sizeScale = ActorScaledSize(own, size, position);
                 }

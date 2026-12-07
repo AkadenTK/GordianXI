@@ -462,6 +462,21 @@ namespace Gordian.Engine.Graphics
         /// </summary>
         public const double MaxPetEffectDelaySeconds = 3.0;
 
+        /// <summary>
+        /// How long after a just-summoned pet or Trust is first drawn its appearance starts (until then it is hidden, its name
+        /// plate shown), and how long after its PetKillFlag its departure starts. Retail starts both later than GordianXI did
+        /// without it: filmed on LandSandBoat (West Sarutabaruta, 2026-12-07, times from the action's S2C 0x028 finish, which
+        /// arrives with the pet's spawn; retail from a posed camera, GordianXI from the summoner's), Carbuncle's disc shows at
+        /// +0.6 s against +0.5, its pillar at +1.36 against +0.9 and its body at +1.6 against +1.24; Ifrit's and Garuda's discs
+        /// and pillars come about 0.5 s later than GordianXI's, and an earlier check found retail draws a Trust about 0.4 s
+        /// later (#793). On Release (the flag at +0.33-0.41) retail's Garuda curls into its orb at +1.27 against +0.75 and is
+        /// gone at +3.0 against +2.5, Carbuncle gone at +4.5 against +4.2. Retail's name plate shows from +0.25-0.5. What retail
+        /// waits for is not known (the pet's next update comes at +0.36-0.44 s; its model load is another candidate): fitted
+        /// (PROVISIONAL). With it, Carbuncle's pillar shows at +1.25, its body at +1.5 and its leap at +1.75-2.25 (retail
+        /// +1.86-2.36), Garuda's orb at +1.25.
+        /// </summary>
+        public const double PetRoutineDelaySeconds = 0.4;
+
         /// <summary>Whether a pet or Trust's spawn is recent enough for its appearance to play (see <see cref="MaxPetEffectDelaySeconds"/>).</summary>
         public static bool IsFreshSpawn(WorldEntity entity, long now)
         {
@@ -480,9 +495,11 @@ namespace Gordian.Engine.Graphics
             timestamp != 0 && (now - timestamp) / (double)System.Diagnostics.Stopwatch.Frequency <= MaxPetEffectDelaySeconds;
 
         private readonly Func<int, ActionAsset?>? _spellEffects;
+        private readonly Func<double> _clock;
 
         /// <summary>A tracker that plays no presentation on a pet's body (tests of the other effects).</summary>
         public ActionEffectTracker()
+            : this(null)
         {
         }
 
@@ -490,9 +507,11 @@ namespace Gordian.Engine.Graphics
         /// The presentation of a spell animation an op 0x19 plays (<see cref="ActionMotionLibrary.ResolveSpellEffect"/>), for
         /// the colour and body of a pet's appearance and departure (<see cref="StartPetRoutine"/>); null for none.
         /// </param>
-        public ActionEffectTracker(Func<int, ActionAsset?>? spellEffects)
+        /// <param name="clock">Seconds on the colour tracks' clock; <see cref="ActorColorTrack.Now"/> by default.</param>
+        public ActionEffectTracker(Func<int, ActionAsset?>? spellEffects, Func<double>? clock = null)
         {
             _spellEffects = spellEffects;
+            _clock = clock ?? (() => ActorColorTrack.Now);
         }
 
         private sealed class Tracked
@@ -503,6 +522,12 @@ namespace Gordian.Engine.Graphics
             public uint TargetId;
             public int ReactionSerial;
             public long DepartureTimestamp;
+
+            /// <summary>The appearance or departure waiting to start (<see cref="PetRoutineDelaySeconds"/>), or null.</summary>
+            public string? PetRoutine;
+
+            /// <summary>When <see cref="PetRoutine"/> starts (<see cref="ActorColorTrack.Now"/> seconds).</summary>
+            public double PetRoutineDue;
             public readonly List<string> Started = new();
         }
 
@@ -534,15 +559,31 @@ namespace Gordian.Engine.Graphics
             if (known && animation.ReactionSerial != tracked.ReactionSerial) StepReaction(entity, lookup, hits, into);
             tracked.ReactionSerial = animation.ReactionSerial;
             long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            double seconds = _clock();
             if (!known)
             {
                 _entities[id] = tracked;
-                if (model != null && IsFreshSpawn(entity, now)) StartPetRoutine(entity, model, SummonedRoutine, into);
+                if (model != null && IsFreshSpawn(entity, now) && model.GetRoutineEffects(SummonedRoutine).Count > 0)
+                {
+                    // Hidden, but for its name, until its appearance starts.
+                    tracked.PetRoutine = SummonedRoutine;
+                    tracked.PetRoutineDue = seconds + PetRoutineDelaySeconds;
+                    entity.ActorColor.Hide(seconds, tracked.PetRoutineDue);
+                }
             }
             if (entity.PetDepartureTimestamp != tracked.DepartureTimestamp)
             {
                 tracked.DepartureTimestamp = entity.PetDepartureTimestamp;
-                if (model != null && IsFreshDeparture(entity, now)) StartPetRoutine(entity, model, DepartedRoutine, into);
+                if (model != null && IsFreshDeparture(entity, now))
+                {
+                    tracked.PetRoutine = DepartedRoutine;
+                    tracked.PetRoutineDue = seconds + PetRoutineDelaySeconds;
+                }
+            }
+            if (tracked.PetRoutine is { } petRoutine && seconds >= tracked.PetRoutineDue && model != null)
+            {
+                tracked.PetRoutine = null;
+                StartPetRoutine(entity, model, petRoutine, seconds, into);
             }
 
             var routine = animation.ActiveRoutine;
@@ -589,10 +630,9 @@ namespace Gordian.Engine.Graphics
         /// pillar; its departure (608, file 3408) rises with <c>gh00</c> and <c>gh10</c> and fades to alpha 0 by tick 178.
         /// Read from the retail DATs, 2026-12-07.
         /// </summary>
-        private void StartPetRoutine(WorldEntity entity, EntityModel model, string routine, List<ActionEffectEvent> into)
+        private void StartPetRoutine(WorldEntity entity, EntityModel model, string routine, double now, List<ActionEffectEvent> into)
         {
             uint id = entity.ServerId;
-            double now = ActorColorTrack.Now;
             foreach (var cue in model.GetRoutineEffects(routine))
             {
                 Emit(id, id, cue, into, null);
