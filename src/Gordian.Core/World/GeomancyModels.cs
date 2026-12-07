@@ -34,6 +34,18 @@ namespace Gordian.Core.World
             modelId - FirstSetStart < SetSize || modelId - SecondSetStart < SetSize;
 
         /// <summary>
+        /// Whether <paramref name="modelId"/> is one of the newer set, 2850-2865, the luopans LandSandBoat spawns. Retail draws
+        /// no name plate over an entity wearing one, and keeps the target window's name and HP gauge (<c>NamePlateStyle</c>,
+        /// #825). Retail check on local LandSandBoat, West Sarutabaruta, 2026-12-07: no plate over a geomancer's own Geo-Regen
+        /// luopan (model 2856), nor over a monster dummy spawned wearing model 2856 with plain monster flags (0x00E flags1
+        /// 0x01, flags3 0), while a dummy wearing model 1916 of the older set, and the goblin dummy carrying the luopan's
+        /// flags1 byte 0x8B, kept theirs. Neither the packet nor the models' <c>info</c> section (the same 16 bytes in both
+        /// sets) marks the luopans apart, so the model id is what the rule keys on (*inference*).
+        /// **Beyond XiPackets / LandSandBoat.**
+        /// </summary>
+        public static bool IsLuopanModel(uint modelId) => modelId - SecondSetStart < SetSize;
+
+        /// <summary>
         /// The model whose bubble draws the Indi aura of <paramref name="element"/> (0-15): the older set's model of that
         /// element (1916 + element), not the luopan LandSandBoat spawns. Its effects match retail's Indi- aura (the arcs, the
         /// flash, the sparkle ring); the newer set's luopan-only <c>mh00</c> adds an orb and rings retail does not draw on the

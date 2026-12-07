@@ -279,5 +279,21 @@ namespace Gordian.Engine.Graphics
                 => generator.AttachedJoint1 != 0 ? generator.AttachedJoint1 : generator.AttachedJoint0,
             _ => generator.AttachedJoint0
         };
+
+        /// <summary>
+        /// The skeleton joint reference of a model's own generator whose routine names no target (<see cref="TargetOf"/> 0):
+        /// a target-side one keeps its target reference (bits 10-15), 0 included, without <see cref="GetJointReference"/>'s
+        /// fall back to the source reference (#825). A luopan's orb and rings (<c>mh01</c>-<c>mh0b</c> of models 2850-2865:
+        /// <c>TargetActor</c>, source reference 43, target reference 0, based 1 yalm up) sit 1 yalm up in retail, on reference 0;
+        /// reference 43, 1.8 up the luopan's skeleton, put them 2.35 up. The fall back stays for a named target (the Home
+        /// Point's <c>bind</c> on the player, #750). Evidence: docs/rendering/particles.md (*Geomancy bubbles*).
+        /// <b>Beyond xi-model-viewer.</b>
+        /// </summary>
+        public static int GetUntargetedJointReference(ParticleGeneratorDefinition generator) => generator.AttachType switch
+        {
+            ParticleAttachType.TargetActor or ParticleAttachType.TargetActorSourceFacing or ParticleAttachType.TargetToSourceBasis
+                => generator.AttachedJoint1,
+            _ => generator.AttachedJoint0
+        };
     }
 }
