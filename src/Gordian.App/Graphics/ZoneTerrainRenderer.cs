@@ -207,7 +207,7 @@ namespace Gordian.App.Graphics
         public const float ShiftedCopyAxisShare = 0.70710678f;
 
         /// <summary>Whether distortions are drawn: heat haze (#603) and shifted copies (#882). On by default, as in retail.</summary>
-        public bool EnableHeatHaze { get; set; } = true;
+        public bool EnableDistortions { get; set; } = true;
 
         /// <summary>Distortion quads drawn last frame: heat haze (#603) and shifted copies (#882).</summary>
         public int DistortionDraws { get; private set; }
@@ -2004,7 +2004,7 @@ namespace Gordian.App.Graphics
             // A blur aura on screen (#82) draws offscreen too: its edge blur samples the avatar as drawn. Heat haze on screen
             // last frame (#603): it refracts a copy of the scene, which needs it offscreen. A scaled scene is offscreen
             // already, so only a cutscene's blur and dissolve need the post-process then.
-            bool sampledScene = _entityRenderer is { DrewBlurAura: true, EnableAuraSmear: true } || (_drewDistortion && EnableHeatHaze);
+            bool sampledScene = _entityRenderer is { DrewBlurAura: true, EnableAuraSmear: true } || (_drewDistortion && EnableDistortions);
             bool postProcess = EnablePostProcess && (cutscene || (sampledScene && !scaled));
             bool offscreen = postProcess || scaled;
             if (postProcess) _postProcess ??= new ScenePostProcess(_gd, finalTarget.OutputDescription, _uploads.DisposeLater);
@@ -3189,7 +3189,7 @@ namespace Gordian.App.Graphics
             }
             if (layer.IsDistortion)
             {
-                if (!EnableHeatHaze) return false;
+                if (!EnableDistortions) return false;
                 // Yalms at the quad's distance to pixels, through the projection; the unit quad spans 2 x its particle's scale.
                 float eyeDistance = Vector3.Distance(world.Translation, new Vector3(sceneUniform.EyePosition.X, sceneUniform.EyePosition.Y, sceneUniform.EyePosition.Z));
                 float pixelsPerYalm = sceneUniform.Projection.M22 * 0.5f * _renderHeight / MathF.Max(eyeDistance, 0.1f);

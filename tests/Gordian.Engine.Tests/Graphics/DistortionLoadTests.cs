@@ -4,6 +4,7 @@ using Gordian.Core.Resources;
 using Gordian.Core.Resources.Containers;
 using Gordian.Core.Resources.Graphics;
 using Gordian.Engine.Tests.Resources;
+using Gordian.Tests.Shared;
 using Xunit;
 
 namespace Gordian.Engine.Tests.Graphics
@@ -30,6 +31,21 @@ namespace Gordian.Engine.Tests.Graphics
             Assert.True(copy.IsDistortion);
             Assert.True(copy.IsShiftedCopy);
             Assert.NotNull(copy.Emitter);
+        }
+
+        /// <summary>An action's heat-haze mesh (a static mesh with setup bit 0x0010, #731) refracts; it is not a shifted copy.</summary>
+        [Fact]
+        public void ActionHazeMesh_StaysAHaze()
+        {
+            byte[] dat = ZoneWaterGeneratorTests.Concat(
+                ZoneWaterGeneratorTests.BuildChunk(DatSectionType.ParticleMesh, ParticleMeshBuilder.BuildParticleMeshPayload("effect  md", 0x40), "md"),
+                ZoneWaterGeneratorTests.BuildChunk(DatSectionType.ParticleGenerator,
+                    ZoneWaterGeneratorTests.BuildSyntheticWaterGeneratorPayload("md00", "md", Vector3.Zero, Vector2.Zero, maxLifeSpan: 100, autoRun: true,
+                        attach: ParticleAttachType.TargetActor, hazeEffect: true), "md00"));
+
+            var haze = Assert.Single(ActorEffectLoader.Load(dat, cameraEffects: true)!.Layers);
+            Assert.True(haze.IsDistortion);
+            Assert.False(haze.IsShiftedCopy);
         }
 
         [Fact]

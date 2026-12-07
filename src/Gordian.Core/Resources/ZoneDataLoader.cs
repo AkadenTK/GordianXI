@@ -627,7 +627,8 @@ namespace Gordian.Core.Resources
         /// Parses an entire Zone DAT container buffer into structured ZoneGeometry and DecodedTextures.
         /// <paramref name="actorEffects"/> reads a model or scene DAT's generators as an actor's effects (see
         /// <see cref="Gordian.Core.Resources.Graphics.ActorEffectLoader"/>); <paramref name="cameraEffects"/> keeps its
-        /// camera-following generators too (a cutscene scene DAT's screen overlays). <paramref name="interior"/> marks a
+        /// camera-following generators too (a cutscene scene DAT's screen overlays) and loads its Distortion generators as
+        /// shifted copies (an action presentation's or scene DAT's, Utsusemi's images, #882). <paramref name="interior"/> marks a
         /// building interior's DAT (sub-area, #68), whose placements flagged <see cref="ZonePlacement.InteriorLightsOnly"/>
         /// keep their point lights.
         /// </summary>
