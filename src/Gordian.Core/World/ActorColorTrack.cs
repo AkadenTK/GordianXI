@@ -77,7 +77,7 @@ namespace Gordian.Core.World
         /// to its end, and, with <paramref name="resolve"/>, those of the routines it starts with 0x03 at their start (Upper
         /// Jeuno 10221's <c>kie0</c> starts <c>eff0</c>, whose 0x29 dims Iroha, #237). A hold drops the changes of this
         /// schedule alone: an avatar's departure (<c>sdep</c>'s 0x2E, 256 ticks) ends after the server's <c>kesu</c> (no 0x2E)
-        /// has faded it out for good, and dropping that fade too drew the avatar again until its despawn (#889).
+        /// has faded it out, and that fade stays, so the avatar stays out until its despawn (#889).
         /// <paramref name="from"/>, when given, is the colour the routine starts from (an event's 0x6C alpha), dropped with it.
         /// Returns whether there were any changes.
         /// </summary>
@@ -88,7 +88,13 @@ namespace Gordian.Core.World
             int group;
             lock (_gate) group = ++_lastGroup;
             if (from is { } start) Add(new Fade(startSeconds, 0.0, start, group));
-            return Schedule(routine, startSeconds, resolve, 0, group) || from != null;
+            bool any = Schedule(routine, startSeconds, resolve, 0, group) || from != null;
+            lock (_gate)
+            {
+                // A hold with no change of its own holds nothing; kept, it would stay until a sample that may never come.
+                if (!_fades.Exists(fade => fade.Group == group)) _holds.RemoveAll(hold => hold.Group == group);
+            }
+            return any;
         }
 
         private bool Schedule(Resources.Events.SceneRoutine routine, double startSeconds, Func<string, Resources.Events.SceneRoutine?>? resolve, int depth, int group)

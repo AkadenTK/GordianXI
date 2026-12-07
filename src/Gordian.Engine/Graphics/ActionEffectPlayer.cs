@@ -651,8 +651,7 @@ namespace Gordian.Engine.Graphics
         /// <summary>Puts <paramref name="presentation"/>'s colour commands on <paramref name="pet"/> from <paramref name="startSeconds"/> and queues its clips on its body.</summary>
         private static void StartPresentationOnPet(WorldEntity pet, ActionAsset presentation, double startSeconds)
         {
-            bool colour = presentation.Effects is { } effects && effects.TryGetRoutine(ActionAsset.MainRoutine, out var main)
-                && pet.ActorColor.Schedule(main, startSeconds, name => effects.TryGetRoutine(name, out var linked) ? linked : null);
+            bool colour = presentation.ScheduleColour(pet.ActorColor, startSeconds);
             if (presentation.Motion != null)
             {
                 pet.Animation.EnqueueAction(new ActionRequest

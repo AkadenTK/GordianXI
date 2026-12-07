@@ -19,21 +19,17 @@ namespace Gordian.Engine.Tests.Graphics
     /// </summary>
     public class ActorEffectScaleTests
     {
-        private static Skeleton WithBody(float width, float height) =>
-            new(new List<SkeletonJoint> { new(-1, Quaternion.Identity, Vector3.Zero) }, null,
-                new[] { new SkeletonBox(new Vector3(-width / 2f, -height, -1f), new Vector3(width / 2f, 0f, 1f)) });
-
         [Fact]
         public void NoActor_LeavesTheParticlesAtTheirSize()
         {
-            Assert.Equal(1f, ActorEffectScale.Of(ParticleActorScale.None, 0.75f, WithBody(8f, 2f)));
+            Assert.Equal(1f, ActorEffectScale.Of(ParticleActorScale.None, 0.75f, SkeletonBuilder.WithBody(8f, 2f)));
         }
 
         /// <summary>A body no bigger than 1.7 x 1.9 (a Hume's 1.4 x 1.9) gives the actor's draw scale; so does no box.</summary>
         [Fact]
         public void AnOrdinaryBody_GivesTheDrawScale()
         {
-            Assert.Equal(1.1f, ActorEffectScale.Of(ParticleActorScale.Source, 1.1f, WithBody(1.4f, 1.9f)), 4);
+            Assert.Equal(1.1f, ActorEffectScale.Of(ParticleActorScale.Source, 1.1f, SkeletonBuilder.WithBody(1.4f, 1.9f)), 4);
             Assert.Equal(0.9f, ActorEffectScale.Of(ParticleActorScale.Target, 0.9f, null), 4);
         }
 
@@ -42,10 +38,10 @@ namespace Gordian.Engine.Tests.Graphics
         public void AWideBody_GrowsIt_UpToTheLimit()
         {
             // Width 3.4: one body width over, twice the draw scale.
-            Assert.Equal(0.5f * 2f, ActorEffectScale.Of(ParticleActorScale.Source, 0.5f, WithBody(3.4f, 1f)), 4);
-            Assert.Equal(4f / 1.7f, ActorEffectScale.Of(ParticleActorScale.Source, 1f, WithBody(4f, 4f)), 4);
+            Assert.Equal(0.5f * 2f, ActorEffectScale.Of(ParticleActorScale.Source, 0.5f, SkeletonBuilder.WithBody(3.4f, 1f)), 4);
+            Assert.Equal(4f / 1.7f, ActorEffectScale.Of(ParticleActorScale.Source, 1f, SkeletonBuilder.WithBody(4f, 4f)), 4);
             // The geomancy models' 8 x 2 box at 0.75 would be 3.5: held at 3.
-            Assert.Equal(ActorEffectScale.Limit, ActorEffectScale.Of(ParticleActorScale.Source, 0.75f, WithBody(8f, 2f)));
+            Assert.Equal(ActorEffectScale.Limit, ActorEffectScale.Of(ParticleActorScale.Source, 0.75f, SkeletonBuilder.WithBody(8f, 2f)));
         }
 
         /// <summary>
@@ -55,7 +51,7 @@ namespace Gordian.Engine.Tests.Graphics
         [Fact]
         public void ASmallBody_ShrinksIt()
         {
-            Assert.Equal(1.04f / 1.9f, ActorEffectScale.Of(ParticleActorScale.Source, 1f, WithBody(0.8f, 1.04f)), 4);
+            Assert.Equal(1.04f / 1.9f, ActorEffectScale.Of(ParticleActorScale.Source, 1f, SkeletonBuilder.WithBody(0.8f, 1.04f)), 4);
         }
 
         /// <summary>

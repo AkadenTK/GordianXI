@@ -181,13 +181,13 @@ namespace Gordian.Core.Resources.Graphics
         public bool AttachSourceOriented { get; set; }
 
         /// <summary>
-        /// The actor whose size scales the particles' positions (<see cref="ScalePositionAmount"/>): additional attach flags
+        /// The actor whose size scales the particles' positions (<c>ActorEffectScale</c>): additional attach flags
         /// (+0x02) bit 6 the source, bit 7 the target. Layout referenced from xi-model-viewer
         /// (https://github.com/vekien/xi-model-viewer, ui/js/particle/parser.js, after xim).
         /// </summary>
         public ParticleActorScale ScalePositionActor { get; set; }
 
-        /// <summary>The actor whose size scales the particles' sizes (<see cref="ScaleSizeAmount"/>): bit 10 the source, bit 11 the target.</summary>
+        /// <summary>The actor whose size scales the particles' sizes (<c>ActorEffectScale</c>): bit 10 the source, bit 11 the target.</summary>
         public ParticleActorScale ScaleSizeActor { get; set; }
 
         /// <summary>

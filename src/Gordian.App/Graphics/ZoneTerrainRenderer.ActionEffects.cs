@@ -470,7 +470,7 @@ namespace Gordian.App.Graphics
                     if (ActorEffectScale.NamesAnActor(own))
                     {
                         // A generator that names an actor scales by it, as an actor model's own effects do (#889): Ifrit's
-                        // summon pillar by its 4 x 4 body (2.2 times), a Tarutaru's Astral Flow rings and hand glow down. A
+                        // summon pillar by its 4 x 4 body (2.35 times), a Tarutaru's Astral Flow rings and hand glow down. A
                         // span keeps its positions: its length stretches them (xim).
                         var anchors = _entityRenderer.ActorAnchors;
                         var (position, size) = ActionEffectScales(own, ActionEffectPlayer.SpansToTheOtherActor(definition),

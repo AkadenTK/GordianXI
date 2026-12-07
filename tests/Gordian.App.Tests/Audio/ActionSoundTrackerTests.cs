@@ -703,7 +703,7 @@ namespace Gordian.App.Tests.Audio
             double now = 0;
             var tracker = NewAvatarTracker(() => now);
             var standing = Actor(7, Fighter);
-            var leaving = standing with { IsDead = true, FreshDeparture = 1234 };
+            var leaving = standing with { IsDead = true, FreshDepartureTimestamp = 1234 };
             Assert.Empty(StepAndPlayDetached(tracker, standing));
             Assert.Empty(StepAndPlayDetached(tracker, leaving));
             now = Gordian.Engine.Graphics.ActionEffectTracker.PetRoutineDelaySeconds;
@@ -722,7 +722,7 @@ namespace Gordian.App.Tests.Audio
                 (_, routine, _) => routine == "dead" ? new[] { new RoutineSoundCue(0, new[] { 500 }, 0x0A) } : System.Array.Empty<RoutineSoundCue>(),
                 clock: () => 0, effectRoutineSounds: (_, _) => System.Array.Empty<RoutineSoundCue>());
             var standing = Actor(7, Fighter);
-            Assert.Equal(new[] { 500 }, StepAndPlayDetached(tracker, standing, standing with { IsDead = true, FreshDeparture = 1234 }));
+            Assert.Equal(new[] { 500 }, StepAndPlayDetached(tracker, standing, standing with { IsDead = true, FreshDepartureTimestamp = 1234 }));
         }
 
         /// <summary>A pet's status 3 without the PetKillFlag is a death: it plays the death cry.</summary>
@@ -739,7 +739,7 @@ namespace Gordian.App.Tests.Audio
         {
             double now = 0;
             var tracker = NewAvatarTracker(() => now);
-            var leaving = Actor(8, Fighter) with { IsDead = true, FreshDeparture = 1234 };
+            var leaving = Actor(8, Fighter) with { IsDead = true, FreshDepartureTimestamp = 1234 };
             Assert.Empty(StepAndPlayDetached(tracker, leaving));
             now = Gordian.Engine.Graphics.ActionEffectTracker.PetRoutineDelaySeconds;
             Assert.Equal(new[] { 2002 }, StepAndPlayDetached(tracker, leaving));

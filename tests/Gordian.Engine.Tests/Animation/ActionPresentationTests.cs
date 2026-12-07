@@ -686,6 +686,17 @@ namespace Gordian.Engine.Tests.Animation
             Assert.True(pet.Animation.ActiveRequest?.IsPetPresentation);
         }
 
+        /// <summary>#889: a pet just summoned whose model has no <c>spop</c> (a jug pet, a wyvern) is not hidden.</summary>
+        [Fact]
+        public void Tracker_DoesNotHideAPetWithoutAnAppearance()
+        {
+            var pet = new WorldEntity(11, 11, EntityType.Pet) { IsPetSpawning = true };
+            pet.Animation.Advance(0f, AnimationCategory.Idle, 0, Model());
+            double clock = 100.0;
+            Assert.Empty(Step(new ActionEffectTracker(AvatarLibrary().ResolveSpellEffect, () => clock), pet));
+            Assert.Equal(1f, pet.ActorColor.Sample(clock).W);
+        }
+
         /// <summary>#889: a pet first seen long after its PetKillFlag came shows no departure.</summary>
         [Fact]
         public void Tracker_DoesNotPlayAnOldDeparture()
@@ -700,9 +711,9 @@ namespace Gordian.Engine.Tests.Animation
             Assert.Empty(Step(tracker, late));
         }
 
-        /// <summary>A dead actor takes no other action meanwhile: only a pet's presentation and an accepted Raise play on it.</summary>
+        /// <summary>A dead actor starts no ordinary action (#812, #889: only those that play while dead do).</summary>
         [Fact]
-        public void DeadActor_PlaysOnlyThoseThatPlayWhileDead()
+        public void DeadActor_DoesNotStartAnOrdinaryAction()
         {
             var model = Model();
             var entity = new WorldEntity(1, 1, EntityType.Monster);

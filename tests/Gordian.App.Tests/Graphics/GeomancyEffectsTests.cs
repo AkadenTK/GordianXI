@@ -14,10 +14,6 @@ namespace Gordian.App.Tests.Graphics
     /// </summary>
     public class GeomancyEffectsTests
     {
-        private static Gordian.Core.Resources.Models.Skeleton Body(float width, float height) =>
-            new(new List<Gordian.Core.Resources.Models.SkeletonJoint> { new(-1, Quaternion.Identity, Vector3.Zero) }, null,
-                new[] { new Gordian.Core.Resources.Models.SkeletonBox(new Vector3(-width / 2f, -height, -1f), new Vector3(width / 2f, 0f, 1f)) });
-
         /// <summary>
         /// #889: an action effect's generator scales each axis by the actor it names: the source (a Tarutaru summoner, box
         /// 0.8 x 1.04: 0.547) or the target (Ifrit, 4 x 4: 2.35); a spanning generator keeps its positions at the placement's
@@ -30,8 +26,8 @@ namespace Gordian.App.Tests.Graphics
         public void ActionEffectScales_FollowTheNamedActor(ParticleActorScale position, ParticleActorScale size, bool spans, float expectedPosition, float expectedSize)
         {
             var own = new ParticleGeneratorDefinition { ScalePositionActor = position, ScaleSizeActor = size };
-            var taru = new ActorAnchor(Matrix4x4.Identity, Body(0.8f, 1.04f), default);
-            var ifrit = new ActorAnchor(Matrix4x4.Identity, Body(4f, 4f), default);
+            var taru = new ActorAnchor(Matrix4x4.Identity, SkeletonBuilder.WithBody(0.8f, 1.04f), default);
+            var ifrit = new ActorAnchor(Matrix4x4.Identity, SkeletonBuilder.WithBody(4f, 4f), default);
             var placement = Matrix4x4.CreateScale(1.1f);
 
             var (p, z) = ZoneTerrainRenderer.ActionEffectScales(own, spans, taru, ifrit, placement);

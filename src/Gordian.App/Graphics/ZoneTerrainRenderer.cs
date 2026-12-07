@@ -3335,8 +3335,8 @@ namespace Gordian.App.Graphics
             if (_entityRenderer == null) return;
             foreach (var (serverId, instance) in _actorEffects)
             {
-                // A body its routine colour hides takes its own glow and sparkles with it: Carbuncle's showed alone at its
-                // feet for the moment before its appearance starts, where retail shows nothing (#889).
+                // A body its routine colour hides takes its own glow and sparkles with it, else Carbuncle's show alone at its
+                // feet before its appearance starts, where retail shows nothing (#889).
                 if (!_entityRenderer.IsHiddenByRoutine(serverId)) AddActorInstanceDraws(camera, serverId, instance);
             }
         }

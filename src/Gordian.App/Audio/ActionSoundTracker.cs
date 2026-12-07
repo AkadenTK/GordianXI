@@ -48,14 +48,14 @@ namespace Gordian.App.Audio
     /// Whether the actor is a pet or Trust just spawned (<see cref="ActionEffectTracker.IsFreshSpawn"/>): first seen, it plays
     /// its appearance's sounds (#793).
     /// </param>
-    /// <param name="FreshDeparture">
+    /// <param name="FreshDepartureTimestamp">
     /// When a pet's departure started (<see cref="WorldEntity.PetDepartureTimestamp"/>) while it is recent
     /// (<see cref="ActionEffectTracker.IsFreshDeparture"/>), else 0: a new one plays its departure's sounds (#889).
     /// </param>
     public readonly record struct ActorSoundState(uint Id, Vector3 Position, EntityModel? Model, string? Routine, int ActionSerial,
         float ActionTicks, int ReactionSerial, HitReaction LastReaction, bool IsDead, bool IsAttackRound = false, bool OffHand = false,
         IReadOnlyList<RoutineSoundCue>? Cues = null, IReadOnlyList<RoutineEffectCue>? Effects = null, bool IsSustained = false,
-        bool IsFreshSpawn = false, long FreshDeparture = 0);
+        bool IsFreshSpawn = false, long FreshDepartureTimestamp = 0);
 
     /// <summary>
     /// Combat and action sounds (#41): plays the sounds an actor's motion routines carry, on the routine clock, so they
@@ -325,13 +325,13 @@ namespace Gordian.App.Audio
                 _seen.Add(actor.Id);
                 // First seen: nothing replays from before it came into range, but a pet or Trust just summoned plays its
                 // appearance (#793), as its effects do (ActionEffectTracker).
-                _actors[actor.Id] = new Tracked(actor.ActionSerial, actor.ActionTicks, actor.ReactionSerial, actor.IsDead, null, actor.FreshDeparture);
+                _actors[actor.Id] = new Tracked(actor.ActionSerial, actor.ActionTicks, actor.ReactionSerial, actor.IsDead, null, actor.FreshDepartureTimestamp);
                 if (actor.IsFreshSpawn && actor.Model is { } spawned)
                 {
                     // Its appearance starts a moment after it is first drawn, as its effects do (#889).
                     StartPetRoutine(actor.Id, spawned, ActionEffectTracker.SummonedRoutine);
                 }
-                if (actor.FreshDeparture != 0 && actor.Model is { } leaving)
+                if (actor.FreshDepartureTimestamp != 0 && actor.Model is { } leaving)
                 {
                     StartPetRoutine(actor.Id, leaving, ActionEffectTracker.DepartedRoutine);
                 }
@@ -341,7 +341,7 @@ namespace Gordian.App.Audio
             _seen.Add(actor.Id);
             EntityModel? model = actor.Model;
             double now = _clock();
-            if (actor.FreshDeparture != 0 && actor.FreshDeparture != last.Departure && model is not null)
+            if (actor.FreshDepartureTimestamp != 0 && actor.FreshDepartureTimestamp != last.DepartureTimestamp && model is not null)
             {
                 // The PetKillFlag came (#889): the pet's departure plays its sounds a moment later, as its effects do.
                 StartPetRoutine(actor.Id, model, ActionEffectTracker.DepartedRoutine);
@@ -446,12 +446,12 @@ namespace Gordian.App.Audio
             // A released avatar's status 3 comes with the PetKillFlag: it plays its departure, not its death cry (#889). A pet
             // with no departure (LandSandBoat sends the flag for any pet, mob or Trust KO'd with HP left) keeps its cry.
             if (model is not null && actor.IsDead && !last.IsDead
-                && (actor.FreshDeparture == 0 || _effectRoutineSounds?.Invoke(model, ActionEffectTracker.DepartedRoutine) is not { Count: > 0 }))
+                && (actor.FreshDepartureTimestamp == 0 || _effectRoutineSounds?.Invoke(model, ActionEffectTracker.DepartedRoutine) is not { Count: > 0 }))
             {
                 Play(_sounds(model, "dead", false), float.NegativeInfinity, float.PositiveInfinity, actor, into);
             }
 
-            _actors[actor.Id] = new Tracked(actor.ActionSerial, actor.ActionTicks, actor.ReactionSerial, actor.IsDead, sounds, actor.FreshDeparture);
+            _actors[actor.Id] = new Tracked(actor.ActionSerial, actor.ActionTicks, actor.ReactionSerial, actor.IsDead, sounds, actor.FreshDepartureTimestamp);
         }
 
         /// <summary>
@@ -634,7 +634,7 @@ namespace Gordian.App.Audio
 
         /// <summary>An actor as last stepped; <see cref="Sounds"/> are its action's (<see cref="ActionSounds"/>).</summary>
         private readonly record struct Tracked(int ActionSerial, float ActionTicks, int ReactionSerial, bool IsDead, IReadOnlyList<RoutineSoundCue>? Sounds,
-            long Departure);
+            long DepartureTimestamp);
 
         /// <summary>
         /// Plays a pet's or Trust's appearance or departure routine's sounds, with those of the spell presentations it plays
