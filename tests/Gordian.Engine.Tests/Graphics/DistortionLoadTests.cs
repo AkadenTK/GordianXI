@@ -35,9 +35,8 @@ namespace Gordian.Engine.Tests.Graphics
         [Fact]
         public void ModelOrWornGear_DropsItsDistortion()
         {
-            var effects = ActorEffectLoader.Load(BuildDistortionDat(ParticleAttachType.SourceActor));
-
-            Assert.True(effects == null || effects.Layers.Count == 0);
+            // With its one generator dropped the DAT has no effect layers, which the loader reports as no effects at all.
+            Assert.Null(ActorEffectLoader.Load(BuildDistortionDat(ParticleAttachType.SourceActor)));
         }
 
         [Fact]

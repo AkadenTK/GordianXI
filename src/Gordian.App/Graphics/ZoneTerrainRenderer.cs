@@ -209,7 +209,7 @@ namespace Gordian.App.Graphics
         /// <summary>Whether distortions are drawn: heat haze (#603) and shifted copies (#882). On by default, as in retail.</summary>
         public bool EnableHeatHaze { get; set; } = true;
 
-        /// <summary>Heat-haze quads drawn last frame (#603).</summary>
+        /// <summary>Distortion quads drawn last frame: heat haze (#603) and shifted copies (#882).</summary>
         public int DistortionDraws { get; private set; }
         private readonly List<(GpuWeatherSkySubmesh Mesh, ZoneSceneUniform Uniform, ResourceSet Texture)> _pendingLensFlares = new();
         private readonly Dictionary<ParticleAttachType, (Vector3 Eye, Vector3 Direction, bool Visible)> _lightSourceVisibility = new();
@@ -1094,7 +1094,7 @@ namespace Gordian.App.Graphics
                 }
             }
 
-            // 9f. Heat-haze Pipeline (#603): Distortion quads blended over a copy of the scene, depth-tested, no depth write.
+            // 9f. Distortion Pipeline, heat haze (#603) and shifted copies (#882): quads blended over a copy of the scene, depth-tested, no depth write.
             var distortionDesc = weatherSkyPipelineDesc;
             Shader[] distortionShaders = factory.CreateFromSpirv(vsZoneEffectDesc,
                 new ShaderDescription(ShaderStages.Fragment, Encoding.UTF8.GetBytes(ZoneShaders.FragmentShaderDistortionGlsl), "main"));
