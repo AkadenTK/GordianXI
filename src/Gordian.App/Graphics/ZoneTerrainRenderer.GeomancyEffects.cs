@@ -18,7 +18,7 @@ namespace Gordian.App.Graphics
     /// scale their size by their actor, take it from that skeleton's box (<see cref="ActorEffectScale"/>: 3 times). When the
     /// aura goes or its element changes, the old bubble stops (<see cref="ActorEffectInstance.Stop"/>, as its model's
     /// <c>stop</c> stops its lasting generators) and the rest of its particles finish their lives on the player; a player
-    /// who leaves takes the aura along at once (<see cref="KeyedActorEffects{TKey}"/>).
+    /// who leaves or is no longer drawn (invisible, hidden; #777) takes the aura along at once (<see cref="KeyedActorEffects{TKey}"/>).
     /// </summary>
     public sealed partial class ZoneTerrainRenderer
     {

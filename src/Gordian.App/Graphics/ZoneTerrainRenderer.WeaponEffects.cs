@@ -80,21 +80,24 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// Whether actor <paramref name="serverId"/> is drawn: it has an anchor and the viewport draws it
-        /// (<see cref="EntityRenderer.Draws"/>). An anchor outlives the frames an entity is drawn in (it goes only when the
-        /// entity despawns), so an invisible character whose body has faded out still had one, and its weapon's Afterglow
-        /// finished its particles there for a second with no body in front of them (#777).
+        /// (<see cref="EntityRenderer.Draws"/>). An anchor outlives the frames an entity is drawn in (it goes only at
+        /// despawn), so the anchor alone would keep an undrawn character's Afterglow or Indi aura finishing its particles
+        /// where no body is drawn (#777).
         /// </summary>
-        private Func<uint, bool> ActorDrawn => _actorDrawn ??= serverId => _entityRenderer != null &&
-            IsActorDrawn(serverId, _entityRenderer.ActorAnchors, World, _entityRenderer.Draws);
+        private Func<uint, bool> ActorDrawn => _actorDrawn ??= serverId => _entityRenderer is { } renderer &&
+            IsActorDrawn(serverId, renderer.ActorAnchors, World, _draws ??= renderer.Draws);
 
         /// <summary>
         /// Whether actor <paramref name="serverId"/> has an anchor and is drawn by <paramref name="draws"/> (see
         /// <see cref="ActorDrawn"/>).
         /// </summary>
         internal static bool IsActorDrawn(uint serverId, IReadOnlyDictionary<uint, ActorAnchor> anchors, WorldState? world, Func<WorldEntity, bool> draws) =>
-            anchors.ContainsKey(serverId) && world != null && world.TryGetByServerId(serverId, out var actor) && actor != null && draws(actor);
+            anchors.ContainsKey(serverId) && world != null && world.TryGetByServerId(serverId, out var actor) && draws(actor);
 
         private Func<uint, bool>? _actorDrawn;
+
+        // The entity renderer's Draws, made a delegate once.
+        private Func<WorldEntity, bool>? _draws;
 
         private int WeaponEffectCount => _weaponEffects.Count;
 

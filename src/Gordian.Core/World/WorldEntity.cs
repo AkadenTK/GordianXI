@@ -1055,9 +1055,9 @@ namespace Gordian.Core.World
 
         /// <summary>
         /// How long another client takes to fade out the body of a character that turned invisible (#777): 16 retail frames
-        /// (0.53 s), the length of the fade-in (<c>EntityFadeIn.FadeSeconds</c>). PROVISIONAL: retail's fade was seen only at
-        /// a few frames a second (the maintainer's check, 2026-12-06: faint at 3.4-3.7 s after the Invisible finish packet,
-        /// gone by 3.8-4.0 s), which fits this length from the spell's hit.
+        /// (0.53 s). PROVISIONAL: estimated on its own, not measured; retail's fade was seen only at a few frames a second
+        /// (the maintainer's check, 2026-12-06: faint at 3.4-3.7 s after the Invisible finish packet, gone by 3.8-4.0 s), which
+        /// fits this length from the spell's hit. (The fade-in, <c>EntityFadeIn.FadeSeconds</c>, measured the same length.)
         /// </summary>
         public const double InvisibleFadeOutSeconds = 16.0 / 30.0;
 
@@ -1075,9 +1075,9 @@ namespace Gordian.Core.World
         /// <param name="wasInView">Whether the entity was already spawned before this update.</param>
         internal void ApplyInvisible(bool invisible, bool wasInView)
         {
-            bool turnsInvisible = invisible && !IsInvisible && wasInView;
+            // The body is kept before the flag shows, so the renderer never sees the flag without it.
+            if (invisible && !IsInvisible && wasInView) Volatile.Write(ref _invisibleBodyFadeStart, double.PositiveInfinity);
             IsInvisible = invisible;
-            if (turnsInvisible) Volatile.Write(ref _invisibleBodyFadeStart, double.PositiveInfinity);
         }
 
         /// <summary>
@@ -1279,7 +1279,7 @@ namespace Gordian.Core.World
 
         /// <summary>
         /// Whether another character's client draws the entity: <see cref="IsDrawn"/>, and not under the server's InvisFlag
-        /// (Invisible, Prism Powder) unless it takes part in the running event or its body is still fading out
+        /// (Invisible, Prism Powder) unless it takes part in the running event or its body is still kept or fading out
         /// (<see cref="InvisibleBodyOpacity"/>, #777). Retail draws an invisible character to nobody else, with no body,
         /// shadow or name plate, but draws it to itself at half alpha with its shadow and no plate (capture-retail on local
         /// LandSandBoat, 2026-11-15, West Ronfaure: Gemini and Claude each under Invisible). The renderer uses this for every

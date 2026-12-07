@@ -212,6 +212,19 @@ namespace Gordian.Engine.Tests.World.Collision
         }
 
         [Fact]
+        public void Bump_InvisibleCharacterBlocksOnlyWhileItsBodyIsDrawn()
+        {
+            // #777: a character turning invisible in view keeps its body until the action lands, and is drawn, so it blocks.
+            var npc = new WorldEntity(100, 100, EntityType.Npc);
+            var (world, self, _) = Pair(npc);
+            npc.ApplyInvisible(true, wasInView: true);
+            Assert.False(new EntityBumpCollision().TryMove(world, self, new Vector3(0.2f, 0, 0), new Vector3(0.45f, 0, 0), Tick));
+
+            npc.FadeOutInvisibleBody(WorldEntity.ClockSeconds - WorldEntity.InvisibleFadeOutSeconds - 0.01);
+            Assert.True(new EntityBumpCollision().TryMove(world, self, new Vector3(0.2f, 0, 0), new Vector3(0.45f, 0, 0), Tick));
+        }
+
+        [Fact]
         public void Locomotion_LiftedPlayerHoldsHeightThenWalksOntoALedge()
         {
             // A 2-yalm ledge at x >= 5 (internal -Y up): too high to step onto from the floor.

@@ -376,7 +376,14 @@ namespace Gordian.Engine.Animation
         /// </summary>
         private void FadeOutInvisibleBodyWithNoHitComing(WorldEntity entity)
         {
-            if (entity.KeepsInvisibleBody && !HasHitPendingOn(entity.ServerId)) entity.FadeOutInvisibleBody(WorldEntity.ClockSeconds);
+            if (!entity.KeepsInvisibleBody) return;
+            if (HasHitPendingOn(entity.ServerId))
+            {
+                GordianLog.Debug(LogCategories.Anim, $"0x{entity.ServerId:X8} turned invisible: body kept until the hit aimed at it lands (#777).");
+                return;
+            }
+            GordianLog.Debug(LogCategories.Anim, $"0x{entity.ServerId:X8} turned invisible with no hit coming: body fades out now (#777).");
+            entity.FadeOutInvisibleBody(WorldEntity.ClockSeconds);
         }
 
         /// <summary>
