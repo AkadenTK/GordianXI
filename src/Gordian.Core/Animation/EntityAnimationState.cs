@@ -4,6 +4,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
+using Gordian.Core.Diagnostics;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources.Graphics;
 using Gordian.Core.Resources.Models;
@@ -1353,7 +1354,7 @@ namespace Gordian.Core.Animation
                     // The dual-wield off-hand pack has its own moving swings (#308); the hand-to-hand packs' bti* do not.
                     return prefix == "bti" && routines.ContainsKey("btf0")
                         ? ResolveSwing(model, prefix, "btf0", "btb0", "btl0", "btr0", isMoving)
-                        : ResolveSwing(model, prefix, "atf0", "atb0", "atl0", "atr0", isMoving, request.TargetBearingRadians);
+                        : ResolveSwing(model, prefix, "atf0", "atb0", "atl0", "atr0", isMoving, request);
 
                 case ActionMotion.Counter:
                     var counter = ResolveSwing(model, "cni", "cnf0", "cnb0", "cnl0", "cnr0", isMoving);
@@ -1469,7 +1470,7 @@ namespace Gordian.Core.Animation
             DirectionSwings[(int)MathF.Round(bearingRadians / (MathF.Tau / DirectionSwings.Length)) & (DirectionSwings.Length - 1)];
 
         private (MotionRoutine? Routine, bool AllowsLocomotion) ResolveSwing(EntityModel model, string standingPrefix,
-            string forward, string back, string left, string right, bool isMoving, float? targetBearing = null)
+            string forward, string back, string left, string right, bool isMoving, ActionRequest? request = null)
         {
             var routines = model.MotionRoutines;
             if (isMoving)
@@ -1487,9 +1488,10 @@ namespace Gordian.Core.Animation
 
             // A model with the direction swings (Fafnir's front lunge, side swings, tail sweeps) swings at where its target
             // stands, not at random (#637).
-            if (standingPrefix == "ati" && targetBearing is { } bearing &&
+            if (standingPrefix == "ati" && request?.TargetBearingRadians is { } bearing &&
                 routines.TryGetValue(DirectionSwingFor(bearing), out var directed) && directed.Segments.Count > 0)
             {
+                GordianLog.Debug(LogCategories.Anim, $"Swing {directed.Name} on {request.ActorId:X8}: target at {bearing * (180f / MathF.PI):F0} degrees from its facing (#637).");
                 return (directed, false);
             }
 
