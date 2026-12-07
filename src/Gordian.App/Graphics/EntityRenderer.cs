@@ -926,7 +926,8 @@ namespace Gordian.App.Graphics
                     lights = indoorLights;
                 }
                 lights.ApplyTo(ref uniform);
-                ApplyActorColor(ref uniform, routineColor);
+                // An aura's rings tint the body it surrounds (#889: Carbuncle pale cyan, not the texture's teal).
+                ApplyActorColor(ref uniform, entityModel?.BlurAura is { } bodyAura ? routineColor * AuraBodyTint(bodyAura) : routineColor);
 
                 var entitySet = SceneSet(uniform);
 
