@@ -23,7 +23,7 @@ namespace Gordian.Engine.Tests.Actions
     /// </summary>
     public class SubTargetKindsTests
     {
-        private const ushort Cure = 1, Curaga = 7, Raise = 12, Protect = 43;
+        private const ushort Cure = 1, Curaga = 7, Raise = 12, Protect = 43, Fire = 144;
 
         private const uint SelfId = 0x100, FriendId = 0x101, OwnTrustId = 0x102, AllyId = 0x103, StrangerId = 0x104,
             StrangerPetId = 0x105, StrangerTrustId = 0x106, OwnPetId = 0x107, FriendPetId = 0x108, HareId = 0x109, GuardId = 0x10A;
@@ -90,7 +90,8 @@ namespace Gordian.Engine.Tests.Actions
             TestCatalog.Spell(spells, Curaga, kind: 1, flags: 0x05, mp: 60, menu: 7, (3, 16));
             TestCatalog.Spell(spells, Raise, kind: 1, flags: 0x9D, mp: 150, menu: 12, (3, 25));
             TestCatalog.Spell(spells, Protect, kind: 1, flags: 0x1D, mp: 9, menu: 43, (3, 7));
-            var names = new Dictionary<int, string> { [Cure] = "Cure", [Curaga] = "Curaga", [Raise] = "Raise", [Protect] = "Protect" };
+            TestCatalog.Spell(spells, Fire, kind: 2, flags: 0x20, mp: 7, menu: 197, (3, 1));
+            var names = new Dictionary<int, string> { [Cure] = "Cure", [Curaga] = "Curaga", [Raise] = "Raise", [Protect] = "Protect", [Fire] = "Fire" };
             var file = TestCatalog.Section("mgc_", DatSectionType.SpellList, spells)
                 .Concat(TestCatalog.Section("comm", DatSectionType.AbilityList, new byte[SpellCommandTables.CommandRecordSize * 2816])).ToArray();
             return new ActionCatalog(SpellCommandTables.Parse(file)!, id => names.GetValueOrDefault(id), _ => null);
@@ -109,15 +110,24 @@ namespace Gordian.Engine.Tests.Actions
         /// The menu cursor per spell, as retail offered it: Cure everyone but NPCs; Protect every player, pet and trust;
         /// Raise the same without trusts; Curaga yourself, your party's players and your trust, never a pet.
         /// </summary>
-        [Fact]
-        public void MenuCursor_FollowsTheSpellsBits_AsRetail()
+        [Theory]
+        [InlineData(0x3F, new[] { SelfId, FriendId, OwnTrustId, AllyId, StrangerId, StrangerPetId, StrangerTrustId, OwnPetId, FriendPetId, HareId })]
+        [InlineData(0x1D, new[] { SelfId, FriendId, OwnTrustId, AllyId, StrangerId, StrangerPetId, StrangerTrustId, OwnPetId, FriendPetId })]
+        [InlineData(0x9D, new[] { SelfId, FriendId, AllyId, StrangerId, StrangerPetId, OwnPetId, FriendPetId })]
+        [InlineData(0x05, new[] { SelfId, FriendId, OwnTrustId })]
+        public void MenuCursor_FollowsTheSpellsBits_AsRetail(int tableFlags, uint[] offered)
         {
-            Assert.Equal(new[] { SelfId, FriendId, OwnTrustId, AllyId, StrangerId, StrangerPetId, StrangerTrustId, OwnPetId, FriendPetId, HareId },
-                Offered(0x3F));
-            Assert.Equal(new[] { SelfId, FriendId, OwnTrustId, AllyId, StrangerId, StrangerPetId, StrangerTrustId, OwnPetId, FriendPetId },
-                Offered(0x1D));
-            Assert.Equal(new[] { SelfId, FriendId, AllyId, StrangerId, StrangerPetId, OwnPetId, FriendPetId }, Offered(0x9D));
-            Assert.Equal(new[] { SelfId, FriendId, OwnTrustId }, Offered(0x05));
+            Assert.Equal(offered, Offered(tableFlags));
+        }
+
+        /// <summary>A trust that names you as its summoner (S2C 0x067) is yours before the party list shows it.</summary>
+        [Fact]
+        public void OwnTrust_ByItsSummoner_CountsAsParty()
+        {
+            var trust = new WorldEntity(0x10B, 0x702, EntityType.Trust) { Name = "Kupipi", OwnerTargetIndex = SelfIndex };
+            Add(trust, 12);
+            Assert.True(_service.AcceptsTarget(ActionTargetFlags.Party, trust));
+            Assert.False(_service.AcceptsTarget(ActionTargetFlags.Party, Entity(StrangerTrustId)));
         }
 
         [Fact]
@@ -128,11 +138,11 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal(0, (int)(TableTargetFlags.From(0xFFFF) & ActionTargetFlags.Npc));
         }
 
-        /// <summary>The Magic list's rows carry only the low six bits; Raise picked there still leaves out every trust.</summary>
+        /// <summary>Raise picked in the Magic list (its row carries the table's 0x9D) leaves out every trust.</summary>
         [Fact]
         public async Task RaiseFromTheMenu_PassesOverTrusts()
         {
-            var request = new StockUiActionRequest(StockUiActionType.Spell, Raise, "Raise", (ActionTargetFlags)0x1D, null);
+            var request = new StockUiActionRequest(StockUiActionType.Spell, Raise, "Raise", TableTargetFlags.From(0x9D), null);
             Assert.True((await _service.Menus.ActionRequested!(request)).Success);
             Assert.True(_service.MoveSubTarget(StrangerId));
             Assert.False(_service.MoveSubTarget(OwnTrustId));
@@ -167,7 +177,7 @@ namespace Gordian.Engine.Tests.Actions
         public async Task TypedStnpc_OffersMonstersNpcsAndPets_NotPlayers()
         {
             await _service.ExecuteCommandAsync("/ma \"Cure\" <stnpc>");
-            Assert.NotEqual(EntityType.Player, _service.SubTargeting!.Current.Type);
+            Assert.Equal(StrangerPetId, _service.SubTargeting!.Current.ServerId); // the nearest one both Cure and <stnpc> take
             Assert.True(_service.MoveSubTarget(OwnPetId));
             Assert.True(_service.MoveSubTarget(HareId));
             Assert.True(_service.MoveSubTarget(GuardId));
@@ -177,28 +187,59 @@ namespace Gordian.Engine.Tests.Actions
 
         /// <summary>
         /// Curaga in a party walks the party's rows, and retail's Tab still never comes back to the caster (retail on local LSB,
-        /// 2026-12-07: Bevel, Excenmille, Quadrant, Excenmille, Quadrant); the Party menu's own cursors keep you.
+        /// 2026-12-07: Bevel, Excenmille, Quadrant, Excenmille, Quadrant).
         /// </summary>
         [Fact]
-        public async Task PartyWalk_LeavesYouOut_ForAnActionOnly()
+        public async Task PartyWalk_LeavesYouOut_ForAnAction()
         {
             await _service.ExecuteCommandAsync("/ma \"Curaga\"");
             Assert.Equal(SelfId, _service.SubTargeting!.Current.ServerId);
             var walked = new List<uint>();
-            for (int i = 0; i < 4; i++)
+            foreach (var _ in Enumerable.Range(0, 4))
             {
-                uint next = _service.StepPartySubTarget(1);
-                walked.Add(next);
-                Assert.True(_service.MoveSubTarget(next));
+                walked.Add(_service.StepPartySubTarget(1));
+                _service.MoveSubTarget(walked[^1]);
             }
-            Assert.DoesNotContain(SelfId, walked);
-            Assert.Equal(new[] { FriendId, OwnTrustId }, walked.Distinct().OrderBy(id => id).ToArray());
-            _service.CancelSubTarget();
+            Assert.Equal(new[] { FriendId, OwnTrustId, FriendId, OwnTrustId }, walked);
+        }
 
+        /// <summary>The Party menu's own cursors (Rmv. Member) walk every row, yours included (#489).</summary>
+        [Fact]
+        public void PartyWalk_KeepsYou_ForThePartyMenu()
+        {
             Assert.True(_service.BeginSubTarget("Rmv. Member", ActionTargetFlags.Self | ActionTargetFlags.Party,
                 _ => Task.FromResult(PlayerActionResult.Ok(""))).Success);
             Assert.True(_service.MoveSubTarget(FriendId));
             Assert.Equal(SelfId, _service.StepPartySubTarget(-1));
+        }
+
+        /// <summary><c>&lt;stpt&gt;</c> narrows the spell's bits to your party: a player outside it is refused, and Raise keeps leaving out trusts.</summary>
+        [Fact]
+        public async Task TypedStpt_TakesYourPartyOnly()
+        {
+            await _service.ExecuteCommandAsync("/ma \"Cure\" <stpt>");
+            Assert.True(_service.MoveSubTarget(FriendId));
+            Assert.True(_service.MoveSubTarget(OwnTrustId));
+            Assert.False(_service.MoveSubTarget(StrangerId));
+            Assert.False(_service.MoveSubTarget(HareId));
+            _service.CancelSubTarget();
+
+            await _service.ExecuteCommandAsync("/ma \"Raise\" <stpt>");
+            Assert.True(_service.MoveSubTarget(FriendId));
+            Assert.False(_service.MoveSubTarget(OwnTrustId));
+        }
+
+        /// <summary>
+        /// A placeholder that shares nothing with the spell's bits (Fire, enemies only, with <c>&lt;stpc&gt;</c>) still opens:
+        /// it starts on the nearest entity the placeholder takes, yourself.
+        /// </summary>
+        [Fact]
+        public async Task TypedPlaceholder_WithNoKindInCommon_StartsOnWhatThePlaceholderTakes()
+        {
+            Assert.True((await _service.ExecuteCommandAsync("/ma \"Fire\" <stpc>")).Success);
+            Assert.Equal(SelfId, _service.SubTargeting!.Current.ServerId);
+            Assert.True(_service.MoveSubTarget(StrangerId));
+            Assert.False(_service.MoveSubTarget(HareId));
         }
 
         /// <summary>Retail's Tab leaves you and never comes back to you; F1 (<see cref="PlayerActionService.MoveSubTarget"/>) still does.</summary>

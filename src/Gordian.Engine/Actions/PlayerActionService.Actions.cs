@@ -135,9 +135,7 @@ namespace Gordian.Engine.Actions
                 _ => ActionKind.WeaponSkill,
             };
             ushort id = request.Id;
-            // The menu rows carry the table's low six bits; Raise's NoTrust (0x80) comes from the table here (#811).
-            var requested = request.TargetFlags | (TargetFlagsOf(Catalog, kind, id) & ActionTargetFlags.NoTrust);
-            var allowed = WithPianissimo(kind, id, request.TargetFlags == ActionTargetFlags.None ? ActionTargetFlags.Self : requested);
+            var allowed = WithPianissimo(kind, id, request.TargetFlags == ActionTargetFlags.None ? ActionTargetFlags.Self : request.TargetFlags);
             return Task.FromResult(StartSubTarget(request.Name, allowed, entity => UseActionAsync(kind, id, entity), preferred, SubTargetMenus.StepAside, kind, id, default, 0));
         }
 
@@ -193,7 +191,9 @@ namespace Gordian.Engine.Actions
                     {
                         // The placeholder alone says what the target keys move through, whatever the action's bits (retail,
                         // #811); the bits still pick where the cursor starts and the area guide.
-                        var bits = typed.Bits ?? (flags == ActionTargetFlags.None ? AnyKind : flags);
+                        var bits = typed.Bits is { } narrowed
+                            ? (flags == ActionTargetFlags.None ? narrowed : flags & (narrowed | ActionTargetFlags.NoTrust))
+                            : (flags == ActionTargetFlags.None ? AnyKind : flags);
                         return StartSubTarget(label, bits, entity => UseActionAsync(kind, actionId, entity), null, SubTargetMenus.Close,
                             kind, actionId, default, 0, picks: typed.Picks);
                     }
@@ -279,7 +279,7 @@ namespace Gordian.Engine.Actions
 
         /// <summary>
         /// A typed sub-target placeholder (without its brackets): what its cursor's target keys move through, whatever the
-        /// action's bits (<c>Picks</c>), or for <c>stpt</c> and <c>stal</c> the bits that replace the action's
+        /// action's bits (<c>Picks</c>), or for <c>stpt</c> and <c>stal</c> the kinds the action's bits are narrowed to
         /// (<c>Bits</c>); null for other tokens. Retail on local LandSandBoat (#811, 2026-12-06 and -07): <c>/ma "Curaga"
         /// &lt;st&gt;</c> offers everyone and everything targetable, NPCs and monsters too (so do Cure, Protect, Regen,
         /// Raise, Protectra and Dia); <c>/ma "Curaga" &lt;stpc&gt;</c> offers players outside the party and every pet;
@@ -479,13 +479,14 @@ namespace Gordian.Engine.Actions
         private ActionTargetFlags TargetKindOf(WorldEntity entity, ActionTargetFlags flags)
         {
             if (entity.ServerId == _localPlayer.ServerId) return ActionTargetFlags.Self;
-            if (IsOwnPet(entity)) return ActionTargetFlags.Pet | ActionTargetFlags.Outsider;
-            if (IsAPlayersPet(entity)) return ActionTargetFlags.Outsider;
             switch (entity.Type)
             {
                 case EntityType.Monster:
-                case EntityType.Pet: // not a player's: Mamool Ja, Lamia and Troll monsters arrive as pet entities (#770)
-                    return ActionTargetFlags.Enemy;
+                case EntityType.Pet:
+                    // A player's pet may arrive as a monster; a pet entity that is no one's is a monster too (Mamool Ja,
+                    // Lamia and Troll monsters, #770).
+                    if (IsOwnPet(entity)) return ActionTargetFlags.Pet | ActionTargetFlags.Outsider;
+                    return IsAPlayersPet(entity) ? ActionTargetFlags.Outsider : ActionTargetFlags.Enemy;
                 case EntityType.Npc:
                 case EntityType.Door:
                     return ActionTargetFlags.Npc;
@@ -513,7 +514,7 @@ namespace Gordian.Engine.Actions
         }
 
         /// <summary>
-        /// Starts the sub-target cursor for a typed action (<c>&lt;st&gt;</c>, or no target given): see
+        /// Starts the sub-target cursor for a typed action given no target: see
         /// <see cref="BeginSubTarget(string, ActionTargetFlags, Func{WorldEntity, Task{PlayerActionResult}}, WorldEntity?, SubTargetMenus, bool, string?, Func{WorldEntity, bool}?)"/>.
         /// </summary>
         public PlayerActionResult BeginSubTarget(ActionKind kind, ushort id, string name, ActionTargetFlags allowed) =>
@@ -539,12 +540,12 @@ namespace Gordian.Engine.Actions
             WorldEntity? preferred = null, SubTargetMenus menus = SubTargetMenus.Close, bool startOnPreferred = false, string? help = null,
             Func<WorldEntity, bool>? filter = null) =>
             StartSubTarget(name, allowed, onConfirm, preferred, menus, ActionKind.Spell, 0, default, 0, startOnPreferred: startOnPreferred, help: help,
-                filter: filter);
+                filter: filter, walksYou: true);
 
         private PlayerActionResult StartSubTarget(string name, ActionTargetFlags allowed, Func<WorldEntity, Task<PlayerActionResult>> onConfirm,
             WorldEntity? preferred, SubTargetMenus menus, ActionKind kind, ushort id, ContainerId container, byte slot, Action? onFinished = null,
             Func<WorldEntity, bool>? accepts = null, bool startOnPreferred = false, string? help = null, Func<WorldEntity, bool>? filter = null,
-            Func<WorldEntity, bool>? picks = null)
+            Func<WorldEntity, bool>? picks = null, bool walksYou = false)
         {
             ArgumentNullException.ThrowIfNull(onConfirm);
             var self = LocalEntity();
@@ -581,6 +582,7 @@ namespace Gordian.Engine.Actions
             {
                 Menus = menus,
                 Accepts = picks ?? accepts,
+                WalksYou = walksYou,
                 OnFinished = onFinished,
                 RestoreLockOn = relock,
                 Kind = kind,
@@ -590,7 +592,7 @@ namespace Gordian.Engine.Actions
                 ItemContainer = container,
                 ItemSlot = slot,
             };
-            GordianLog.Info(LogCategories.Action, $"Sub-target cursor for {name} ({(accepts != null ? "its own filter" : $"targets 0x{(int)allowed:X2}")}) on {start.Name}.");
+            GordianLog.Info(LogCategories.Action, $"Sub-target cursor for {name} ({(accepts != null || picks != null ? "its own filter" : $"targets 0x{(int)allowed:X2}")}) on {start.Name}.");
             SubTargetChanged?.Invoke();
             return PlayerActionResult.Info($"{name}: select a target.");
         }
@@ -747,11 +749,10 @@ namespace Gordian.Engine.Actions
         {
             var selection = _subTarget;
             if (selection == null || !IsPartyOnly(selection)) return 0;
-            bool skipSelf = selection.Id != 0;
             var order = new List<uint>();
             foreach (var member in OwnPartyMembers())
             {
-                if (member.ServerId == 0 || skipSelf && member.ServerId == _localPlayer.ServerId) continue;
+                if (member.ServerId == 0 || !selection.WalksYou && member.ServerId == _localPlayer.ServerId) continue;
                 if (Takes(selection, PartyMemberEntity(member))) order.Add(member.ServerId);
             }
             if (order.Count == 0) return 0;

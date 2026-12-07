@@ -85,8 +85,14 @@ namespace Gordian.Engine.Actions
         /// </summary>
         public ActionKind Kind { get; init; }
 
-        /// <summary>The spell, ability or weapon skill id, or the item id for an item; 0 for a cursor that runs no action of the tables (the Party menu's, Trade).</summary>
+        /// <summary>The spell, ability or weapon skill id, or the item id for an item.</summary>
         public ushort Id { get; init; }
+
+        /// <summary>
+        /// Whether a party-only cursor's walk down the party window's rows includes you: the Party menu's own cursors do
+        /// (#489); an action's (Curaga, Regen) leaves you out, as retail's Tab never comes back to the caster (#811).
+        /// </summary>
+        public bool WalksYou { get; init; }
 
         /// <summary>
         /// The help bar's line under <see cref="Name"/>, for a cursor that is not a spell, ability or item (Trade's "Select

@@ -36,7 +36,7 @@ namespace Gordian.Engine.Actions
         /// <summary>Your party's players and your own trusts; not their pets (retail: Curaga and Regen never offer a pet, #811).</summary>
         Party = 0x04,
 
-        /// <summary>The alliance's other parties' players (#811: retail can't tell it from 0x10 yet, as every spell with it has both).</summary>
+        /// <summary>The alliance's other parties' players. PROVISIONAL: retail can't tell it from 0x10 yet, as every spell with it has both (#811).</summary>
         Alliance = 0x08,
 
         /// <summary>
@@ -71,7 +71,7 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// An item record's ValidTargets (the item DAT; the layout of LandSandBoat's <c>TARGETTYPE</c>, src/map/entities/battle_entity.h: 0x01 self,
         /// 0x02 party, 0x04 enemy, 0x08 alliance, 0x10 player, 0x40 NPC) as <see cref="ActionTargetFlags"/>; other bits are dropped. The
-        /// player bit takes any other player, party and alliance members included (as it did before #811).
+        /// player bit takes any other player, party and alliance members included.
         /// </summary>
         public static ActionTargetFlags ToActionTargets(int validTargets)
         {
