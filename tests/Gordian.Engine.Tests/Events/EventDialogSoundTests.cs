@@ -50,25 +50,44 @@ namespace Gordian.Engine.Tests.Events
         }
 
         [Fact]
-        public void Confirm_OnEachWaitingPage_PlaysTheDismissSound()
+        public void APageOpening_PlaysNothing()
+        {
+            var (_, cues) = StartTwoPageEvent();
+            Assert.Empty(cues);
+        }
+
+        [Fact]
+        public void Confirm_OnAWaitingPage_PlaysMessageDismiss()
         {
             var (controller, cues) = StartTwoPageEvent();
-            Assert.Empty(cues); // a page opening plays nothing
-
             controller.Confirm();
             Assert.Equal(new[] { StockUiSoundCue.MessageDismiss }, cues);
-            controller.Confirm(); // no page waits until the next tick: nothing more
-            Assert.Single(cues);
+        }
 
+        [Fact]
+        public void Confirm_WithNoPageWaiting_PlaysNothing()
+        {
+            // The page closed, and the next one opens only at the next tick.
+            var (controller, cues) = StartTwoPageEvent();
+            controller.Confirm();
+            cues.Clear();
+            controller.Confirm();
+            Assert.Empty(cues);
+        }
+
+        [Fact]
+        public void Confirm_OnTheLastPage_PlaysMessageDismiss_AndTheEndPlaysNothing()
+        {
+            var (controller, cues) = StartTwoPageEvent();
+            controller.Confirm();
             for (int i = 0; i < 60 && !controller.IsWaitingForConfirm; i++) controller.Tick(Frame);
             Assert.True(controller.IsWaitingForConfirm);
-            Assert.Single(cues);
-            controller.Confirm(); // the last page plays it too
-            Assert.Equal(new[] { StockUiSoundCue.MessageDismiss, StockUiSoundCue.MessageDismiss }, cues);
+            cues.Clear();
 
+            controller.Confirm();
             for (int i = 0; i < 60 && controller.IsActive; i++) controller.Tick(Frame);
             Assert.False(controller.IsActive);
-            Assert.Equal(2, cues.Count);
+            Assert.Equal(new[] { StockUiSoundCue.MessageDismiss }, cues);
         }
 
         [Fact]
