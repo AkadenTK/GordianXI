@@ -15,6 +15,9 @@ namespace Gordian.Engine.Sessions
         /// server's S2C 0x021 / 0x022 / 0x023 / 0x025, decoded into <see cref="InventoryState"/>, drive the windows; a zone
         /// change closes them.
         /// </summary>
+        /// <summary>The Trade cursor's bits: players wherever they are, and NPCs (#756); its filter leaves out the pets and trusts these also take.</summary>
+        public const ActionTargetFlags TradeTargets = ActionTargetFlags.Party | ActionTargetFlags.Alliance | ActionTargetFlags.Outsider | ActionTargetFlags.Npc;
+
         private void AttachTrade()
         {
             var menus = ActionService.Menus;
@@ -38,7 +41,7 @@ namespace Gordian.Engine.Sessions
             menus.TradeSubTarget = (startServerId, help, onConfirm) =>
             {
                 WorldEntity? start = startServerId != 0 && World.TryGetByServerId(startServerId, out var entity) ? entity : null;
-                var result = ActionService.BeginSubTarget(StockUiTrade.Title, ActionTargetFlags.Player | ActionTargetFlags.Npc, picked =>
+                var result = ActionService.BeginSubTarget(StockUiTrade.Title, TradeTargets, picked =>
                 {
                     onConfirm(picked.ServerId);
                     return Task.FromResult(PlayerActionResult.Ok(string.Empty));

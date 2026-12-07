@@ -461,13 +461,15 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Whether an action's target bits allow a command-menu target of this kind. A player may be in your party or
-        /// alliance or neither, so any of those bits will do; pets and trusts count as party members (PROVISIONAL).
+        /// alliance or neither, and a trust yours or another player's, so any of those bits will do; a pet is an outsider
+        /// whoever owns it (retail, #811).
         /// </summary>
         public static bool Accepts(ActionTargetFlags flags, StockUiTargetKind kind) => kind switch
         {
             StockUiTargetKind.Self => (flags & ActionTargetFlags.Self) != 0,
-            StockUiTargetKind.Player => (flags & (ActionTargetFlags.Player | ActionTargetFlags.Party | ActionTargetFlags.Alliance)) != 0,
-            StockUiTargetKind.Pet or StockUiTargetKind.Trust => (flags & (ActionTargetFlags.Player | ActionTargetFlags.Party | ActionTargetFlags.Alliance)) != 0,
+            StockUiTargetKind.Player => (flags & (ActionTargetFlags.Party | ActionTargetFlags.Alliance | ActionTargetFlags.Outsider)) != 0,
+            StockUiTargetKind.Pet => (flags & (ActionTargetFlags.Pet | ActionTargetFlags.Outsider)) != 0,
+            StockUiTargetKind.Trust => (flags & ActionTargetFlags.NoTrust) == 0 && (flags & (ActionTargetFlags.Party | ActionTargetFlags.Outsider)) != 0,
             StockUiTargetKind.Monster => (flags & ActionTargetFlags.Enemy) != 0,
             _ => false,
         };
