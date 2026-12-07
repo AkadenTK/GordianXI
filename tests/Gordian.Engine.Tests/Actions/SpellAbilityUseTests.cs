@@ -99,7 +99,43 @@ namespace Gordian.Engine.Tests.Actions
 
             Assert.True(result.Success, result.Message);
             Assert.Equal((SelfId, SelfIndex, CliActionId.CastMagic, (uint)TestCatalog.Shantotto), LastAction());
-            Assert.Contains("Shantotto", result.Message);
+        }
+
+        /// <summary>
+        /// #818: a cast, job ability or weapon skill that goes out prints nothing (retail shows only the server's lines), on
+        /// yourself, a placeholder, a name or no target alike. It used to print "Casting Stone on ." with no name.
+        /// </summary>
+        [Fact]
+        public async Task SentActions_PrintNoClientLine_WhateverTheTarget()
+        {
+            _service.SetTargetByName("Forest_Hare");
+            foreach (string command in new[]
+            {
+                "/ma \"Cure\" <me>", "/ma Cure Tarudrake", "/ma \"Cure\" <t>", "/ma shantotto",
+                "/ja Berserk", "/ja provoke <t>", "/ws \"Fast Blade\" <t>", "/ws Fast Blade Forest_Hare",
+            })
+            {
+                int before = SentCount;
+                var result = await _service.ExecuteCommandAsync(command);
+
+                Assert.True(result.Success, $"{command}: {result.Message}");
+                Assert.Equal(before + 1, SentCount);
+                Assert.Equal(PlayerActionResultKind.Success, result.Kind);
+                Assert.Equal(string.Empty, result.Message);
+            }
+        }
+
+        /// <summary>
+        /// #818: an action given an id and an index (a placeholder, the sub-target cursor, a menu) names the entity in the
+        /// notices that keep one, rather than an empty name.
+        /// </summary>
+        [Fact]
+        public async Task ActionsGivenAnIdAndIndex_NameTheTarget()
+        {
+            Assert.Equal("Fired ranged attack at Forest_Hare.", (await _service.ShootAsync(HareId, HareIndex)).Message);
+            Assert.Equal("Checking Forest_Hare.", (await _service.CheckAsync(HareId, HareIndex)).Message);
+            Assert.Equal("Assisting Tarudrake.", (await _service.AssistAsync(FriendId, FriendIndex)).Message);
+            Assert.Equal((FriendId, FriendIndex), (LastAction().Target, LastAction().Index));
         }
 
         [Fact]
