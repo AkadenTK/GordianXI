@@ -60,7 +60,10 @@ namespace Gordian.Core.World.Collision
         /// <summary>Characters further than this above or below the player are on another floor and never block.</summary>
         public const float MaxHeightDifference = 3.0f;
 
-        /// <summary>A push that pauses for longer than this starts over, however long the player stands (<see cref="Advance"/>).</summary>
+        /// <summary>
+        /// A push that pauses for longer than this starts over, however long the player stands (<see cref="Advance"/>).
+        /// PROVISIONAL: guessed; retail's gap is not measured.
+        /// </summary>
         private const float PressGapSeconds = 0.25f;
 
         /// <summary>
