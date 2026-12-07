@@ -199,7 +199,7 @@ namespace Gordian.Engine.Tests.World.Collision
         }
 
         [Fact]
-        public void Bump_TapsOfTheForwardKeyNeverPass_ThroughTheLocomotionController()
+        public void Bump_TapsOfTheForwardKeyNeverPass_ButAHeldPushDoes_ThroughTheLocomotionController()
         {
             // #714 in game: walk into an NPC, then tap forward. The controller lets the pause pass while the player stands.
             var world = new WorldState();
@@ -240,6 +240,10 @@ namespace Gordian.Engine.Tests.World.Collision
                 Rest(0.4f);
                 Assert.True(Gap() >= contact - 0.01f, $"inside the NPC after tap {tap + 1}: {Gap():F3} < {contact:F3}");
             }
+
+            // Holding on without a break still passes once the hold is over.
+            Hold(EntityBumpCollision.HoldSeconds + 0.1f);
+            Assert.True(Gap() < contact - 0.01f, $"still outside the NPC after a full hold: {Gap():F3}");
         }
 
         [Fact]
