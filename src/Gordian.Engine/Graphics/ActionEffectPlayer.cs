@@ -7,6 +7,7 @@ using Gordian.Core.Resources.Events;
 using Gordian.Core.Resources.Graphics;
 using Gordian.Core.Resources.Models;
 using Gordian.Core.World;
+using Gordian.Engine.Animation;
 
 namespace Gordian.Engine.Graphics
 {
@@ -431,38 +432,67 @@ namespace Gordian.Engine.Graphics
     /// routines, the model's own effect routines and the spell effects the playing routine links as its clock passes them
     /// (<see cref="RoutineEffectCollector"/>: the chant's circle, the release's flash, a weapon skill's <c>eis1</c>, a
     /// casket's opening glow), the end of the action (so a chant's circle
-    /// stops), a summoned pet's or Trust's appearance (its model's <c>spop</c> when first seen with the PetNewFlag), and a
-    /// melee or ranged hit's sparks when a reaction lands on the entity (#699, <see cref="StepReaction"/>).
+    /// stops), a summoned pet's or Trust's appearance and departure (its model's <c>spop</c> when first seen with the
+    /// PetNewFlag, its <c>sdep</c> when the PetKillFlag comes; <see cref="StartPetRoutine"/>), and a melee or ranged hit's
+    /// sparks when a reaction lands on the entity (#699, <see cref="StepReaction"/>).
     /// </summary>
     public sealed class ActionEffectTracker
     {
         /// <summary>An action first seen this far into its routine (the entity came into view) shows no effects.</summary>
         public const float MaxLateStartTicks = 15f;
 
-        /// <summary>The routine a summoned Trust or pet runs as it appears (Trust model 3000: op 0x19, spell animation 921).</summary>
+        /// <summary>
+        /// The routine a summoned Trust or pet runs as it appears (Trust model 3000: op 0x19, spell animation 921; the avatars:
+        /// Carbuncle, model 16, 600; Garuda, 21, 605; Shiva, 22, 606; #889).
+        /// </summary>
         public const string SummonedRoutine = "spop";
 
         /// <summary>
-        /// The routine a Trust runs as it leaves (Trust model 3000: op 0x19, spell animation 922, whose file 3722 plays sound
-        /// 16163; #793), started by the server's S2C 0x038 <c>kesu</c> on it
-        /// (<see cref="Animation.SchedulerPlayback.TrustDepartureStarted"/>). Only its sounds play so far (<c>GameAudioService</c>);
-        /// its effects are not drawn.
+        /// The routine a pet or Trust runs as it leaves (Trust model 3000: op 0x19, spell animation 922, whose file 3722 plays
+        /// sound 16163, #793; the avatars: Carbuncle 608, Garuda 613, Shiva 614, #889). A pet's starts with the PetKillFlag
+        /// (<see cref="WorldEntity.IsPetDeparting"/>); a Trust's sounds start with the server's S2C 0x038 <c>kesu</c> on it
+        /// (<see cref="Animation.SchedulerPlayback.TrustDepartureStarted"/>, <c>GameAudioService</c>).
         /// </summary>
         public const string DepartedRoutine = "sdep";
 
         /// <summary>
         /// A pet or Trust first drawn more than this long after its spawn flag arrived (#377: the viewport switched to a
-        /// character who saw it appear while not on screen, or it came into view later) shows no appearance effect. Covers
-        /// its model's first load. GordianXI's limit (provisional).
+        /// character who saw it appear while not on screen, or it came into view later) shows no appearance, and one whose
+        /// departure flag is older shows no departure. Covers its model's first load. GordianXI's limit (provisional).
         /// </summary>
-        public const double MaxSpawnEffectDelaySeconds = 3.0;
+        public const double MaxPetEffectDelaySeconds = 3.0;
 
-        /// <summary>Whether a pet or Trust's spawn is recent enough for its appearance to play (see <see cref="MaxSpawnEffectDelaySeconds"/>).</summary>
+        /// <summary>Whether a pet or Trust's spawn is recent enough for its appearance to play (see <see cref="MaxPetEffectDelaySeconds"/>).</summary>
         public static bool IsFreshSpawn(WorldEntity entity, long now)
         {
             ArgumentNullException.ThrowIfNull(entity);
-            if (!entity.IsPetSpawning || entity.PetSpawnTimestamp == 0) return false;
-            return (now - entity.PetSpawnTimestamp) / (double)System.Diagnostics.Stopwatch.Frequency <= MaxSpawnEffectDelaySeconds;
+            return entity.IsPetSpawning && IsRecent(entity.PetSpawnTimestamp, now);
+        }
+
+        /// <summary>Whether a pet's departure is recent enough to play (see <see cref="MaxPetEffectDelaySeconds"/>).</summary>
+        public static bool IsFreshDeparture(WorldEntity entity, long now)
+        {
+            ArgumentNullException.ThrowIfNull(entity);
+            return entity.IsPetDeparting && IsRecent(entity.PetDepartureTimestamp, now);
+        }
+
+        private static bool IsRecent(long timestamp, long now) =>
+            timestamp != 0 && (now - timestamp) / (double)System.Diagnostics.Stopwatch.Frequency <= MaxPetEffectDelaySeconds;
+
+        private readonly Func<int, ActionAsset?>? _spellEffects;
+
+        /// <summary>A tracker that plays no presentation on a pet's body (tests of the other effects).</summary>
+        public ActionEffectTracker()
+        {
+        }
+
+        /// <param name="spellEffects">
+        /// The presentation of a spell animation an op 0x19 plays (<see cref="ActionMotionLibrary.ResolveSpellEffect"/>), for
+        /// the colour and body of a pet's appearance and departure (<see cref="StartPetRoutine"/>); null for none.
+        /// </param>
+        public ActionEffectTracker(Func<int, ActionAsset?>? spellEffects)
+        {
+            _spellEffects = spellEffects;
         }
 
         private sealed class Tracked
@@ -472,6 +502,7 @@ namespace Gordian.Engine.Graphics
             public int Next;
             public uint TargetId;
             public int ReactionSerial;
+            public long DepartureTimestamp;
             public readonly List<string> Started = new();
         }
 
@@ -502,13 +533,16 @@ namespace Gordian.Engine.Graphics
             var tracked = found ?? new Tracked { Serial = animation.ActionSerial, ReactionSerial = animation.ReactionSerial };
             if (known && animation.ReactionSerial != tracked.ReactionSerial) StepReaction(entity, lookup, hits, into);
             tracked.ReactionSerial = animation.ReactionSerial;
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
             if (!known)
             {
                 _entities[id] = tracked;
-                if (model != null && IsFreshSpawn(entity, System.Diagnostics.Stopwatch.GetTimestamp()))
-                {
-                    foreach (var cue in model.GetRoutineEffects(SummonedRoutine)) Emit(id, id, cue, into, null);
-                }
+                if (model != null && IsFreshSpawn(entity, now)) StartPetRoutine(entity, model, SummonedRoutine, into);
+            }
+            if (entity.PetDepartureTimestamp != tracked.DepartureTimestamp)
+            {
+                tracked.DepartureTimestamp = entity.PetDepartureTimestamp;
+                if (model != null && IsFreshDeparture(entity, now)) StartPetRoutine(entity, model, DepartedRoutine, into);
             }
 
             var routine = animation.ActiveRoutine;
@@ -524,9 +558,10 @@ namespace Gordian.Engine.Graphics
                 var request = animation.ActiveRequest;
                 uint target = request?.PrimaryTargetId ?? 0;
                 tracked.TargetId = target != 0 ? target : id;
-                tracked.Cues = CuesOf(model, routine, request);
+                // A pet's presentation on its body brings none: its effects came with its spop or sdep (StartPetRoutine).
+                tracked.Cues = request is { IsPetPresentation: true } ? Array.Empty<RoutineEffectCue>() : CuesOf(model, routine, request);
                 tracked.Next = 0;
-                if (request?.Asset?.Effects != null) into.Add(new ActionEffectEvent(ActionEffectEventKind.Presentation, id, tracked.TargetId, Request: request));
+                if (request is { IsPetPresentation: false, Asset.Effects: not null }) into.Add(new ActionEffectEvent(ActionEffectEventKind.Presentation, id, tracked.TargetId, Request: request));
             }
             else if (routine == null)
             {
@@ -541,6 +576,29 @@ namespace Gordian.Engine.Graphics
                 while (tracked.Next < tracked.Cues.Count && tracked.Cues[tracked.Next].Tick <= ticks)
                 {
                     Emit(id, tracked.TargetId, tracked.Cues[tracked.Next++], into, tracked);
+                }
+            }
+        }
+
+        /// <summary>
+        /// A pet's or Trust's appearance (<see cref="SummonedRoutine"/>) or departure (<see cref="DepartedRoutine"/>): its
+        /// model routine's effects start at once (the spell effects of its op 0x19, the model's own routines a spirit links),
+        /// and each op 0x19 presentation plays its colour commands and clips on the pet (#889, <see cref="PetPresentation"/>).
+        /// Carbuncle's appearance (spell animation 600, file 3400) hides it with 0x29 to alpha 0 at tick 0, brings it in white
+        /// at tick 54 and back to its own colour by tick 150 while its clip <c>pp00</c> (ticks 50-230) leaps it out of the
+        /// pillar; its departure (608, file 3408) rises with <c>gh00</c> and <c>gh10</c> and fades to alpha 0 by tick 178.
+        /// Read from the retail DATs, 2026-12-07.
+        /// </summary>
+        private void StartPetRoutine(WorldEntity entity, EntityModel model, string routine, List<ActionEffectEvent> into)
+        {
+            uint id = entity.ServerId;
+            double now = ActorColorTrack.Now;
+            foreach (var cue in model.GetRoutineEffects(routine))
+            {
+                Emit(id, id, cue, into, null);
+                if (cue.IsSpellEffect && _spellEffects?.Invoke(cue.SpellAnimation) is { } presentation)
+                {
+                    PetPresentation.Start(entity, presentation, now + cue.Tick / ActorColorTrack.FramesPerSecond);
                 }
             }
         }

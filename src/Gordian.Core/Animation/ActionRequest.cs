@@ -146,6 +146,20 @@ namespace Gordian.Core.Animation
         public bool IsRaiseAccept { get; init; }
 
         /// <summary>
+        /// Whether the action is the presentation a pet's or Trust's own appearance <c>spop</c> or departure <c>sdep</c> plays
+        /// on it with op 0x19 (#889): the body plays its clips (Carbuncle's leap, Garuda's and Shiva's descent and rise). Its
+        /// effects and sounds play with the routine that started it (<c>ActionEffectTracker</c>, <c>ActionSoundTracker</c>),
+        /// so the trackers take none from the body's routine.
+        /// </summary>
+        public bool IsPetPresentation { get; init; }
+
+        /// <summary>
+        /// Whether the action plays while its actor lies dead: a Raise being accepted (<see cref="IsRaiseAccept"/>), and a
+        /// pet's presentation (<see cref="IsPetPresentation"/>), since an avatar's departure arrives with status 3.
+        /// </summary>
+        public bool PlaysWhileDead => IsRaiseAccept || IsPetPresentation;
+
+        /// <summary>
         /// The presentation's <c>main</c> on <paramref name="model"/> as this action plays it: on one target, on several
         /// (<see cref="HasSeveralTargets"/>) or on itself (<see cref="IsRaiseAccept"/>), from <see cref="EventMotionBank.BuildOnModel"/>.
         /// The body plays it, and the effect and sound trackers match the playing routine against it by reference, so they

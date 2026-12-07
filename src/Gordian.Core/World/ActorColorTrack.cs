@@ -7,8 +7,8 @@ namespace Gordian.Core.World
 {
     /// <summary>
     /// The colour an entity's routines draw it with (#206, #311): the routine command 0x29 moves it toward a B, G, R, A
-    /// colour over a duration (<see cref="Resources.Events.SceneCommandKind.ActorColor"/>), 0x2E holds the change for a
-    /// while and then lets the entity be drawn as is (<see cref="Resources.Events.SceneCommandKind.ActorHold"/>). Values are
+    /// colour over a duration (<see cref="Resources.Events.SceneCommandKind.ActorColor"/>), 0x2E holds the routine's changes for a
+    /// while and then drops them (<see cref="Resources.Events.SceneCommandKind.ActorHold"/>). Values are
     /// multipliers, 1 = as drawn (the routines' half-scale 0x80). Thread-safe: the network thread and the event schedule,
     /// the renderer samples.
     /// <para>
@@ -18,11 +18,13 @@ namespace Gordian.Core.World
     /// </summary>
     public sealed class ActorColorTrack
     {
-        private readonly record struct Fade(double Start, double Duration, Vector4 Target);
+        /// <summary>A fade; <see cref="Group"/> is the <see cref="Schedule"/> call that added it (0: <see cref="FadeTo"/>).</summary>
+        private readonly record struct Fade(double Start, double Duration, Vector4 Target, int Group);
 
         private readonly object _gate = new();
         private readonly List<Fade> _fades = new();
-        private double _holdUntil = double.NaN;
+        private readonly List<(int Group, double Until)> _holds = new();
+        private int _lastGroup;
 
         /// <summary>The colour of an entity drawn as is.</summary>
         public static readonly Vector4 AsDrawn = Vector4.One;
@@ -34,40 +36,57 @@ namespace Gordian.Core.World
         public static Vector4 ColorOf(uint bgra) =>
             new(((bgra >> 16) & 0xFF) / 128f, ((bgra >> 8) & 0xFF) / 128f, (bgra & 0xFF) / 128f, ((bgra >> 24) & 0xFF) / 128f);
 
-        /// <summary>Schedules a fade to <paramref name="target"/> (R, G, B, A) from <paramref name="start"/> over <paramref name="duration"/> seconds.</summary>
-        public void FadeTo(double start, double duration, Vector4 target)
+        /// <summary>
+        /// Schedules a fade to <paramref name="target"/> (R, G, B, A) from <paramref name="start"/> over <paramref name="duration"/>
+        /// seconds. No routine's hold drops it.
+        /// </summary>
+        public void FadeTo(double start, double duration, Vector4 target) => Add(new Fade(start, Math.Max(0.0, duration), target, 0));
+
+        private void Add(Fade fade)
         {
             lock (_gate)
             {
                 int at = _fades.Count;
-                while (at > 0 && _fades[at - 1].Start > start) at--;
-                _fades.Insert(at, new Fade(start, Math.Max(0.0, duration), target));
+                while (at > 0 && _fades[at - 1].Start > fade.Start) at--;
+                _fades.Insert(at, fade);
             }
         }
 
         /// <summary>
-        /// Holds the colour changes until <paramref name="until"/> (seconds): then every change is dropped and the entity is
-        /// drawn as is. A later hold extends it.
+        /// Holds the colour changes of schedule <paramref name="group"/> until <paramref name="until"/> (seconds): then they are
+        /// dropped. A later hold of the same schedule extends it.
         /// </summary>
-        public void HoldUntil(double until)
+        private void HoldUntil(int group, double until)
         {
             lock (_gate)
             {
-                if (double.IsNaN(_holdUntil) || until > _holdUntil) _holdUntil = until;
+                int at = _holds.FindIndex(hold => hold.Group == group);
+                if (at < 0) _holds.Add((group, until));
+                else if (until > _holds[at].Until) _holds[at] = (group, until);
             }
         }
 
         /// <summary>
         /// Schedules a routine's colour commands from <paramref name="startSeconds"/>: each 0x29 a fade, each 0x2E a hold
         /// to its end, and, with <paramref name="resolve"/>, those of the routines it starts with 0x03 at their start (Upper
-        /// Jeuno 10221's <c>kie0</c> starts <c>eff0</c>, whose 0x29 dims Iroha, #237). Returns whether there were any.
+        /// Jeuno 10221's <c>kie0</c> starts <c>eff0</c>, whose 0x29 dims Iroha, #237). A hold drops the changes of this
+        /// schedule alone: an avatar's departure (<c>sdep</c>'s 0x2E, 256 ticks) ends after the server's <c>kesu</c> (no 0x2E)
+        /// has faded it out for good, and dropping that fade too drew the avatar again until its despawn (#889).
+        /// <paramref name="from"/>, when given, is the colour the routine starts from (an event's 0x6C alpha), dropped with it.
+        /// Returns whether there were any changes.
         /// </summary>
-        public bool Schedule(Resources.Events.SceneRoutine routine, double startSeconds, Func<string, Resources.Events.SceneRoutine?>? resolve = null) =>
-            Schedule(routine, startSeconds, resolve, 0);
-
-        private bool Schedule(Resources.Events.SceneRoutine routine, double startSeconds, Func<string, Resources.Events.SceneRoutine?>? resolve, int depth)
+        public bool Schedule(Resources.Events.SceneRoutine routine, double startSeconds, Func<string, Resources.Events.SceneRoutine?>? resolve = null,
+            Vector4? from = null)
         {
             ArgumentNullException.ThrowIfNull(routine);
+            int group;
+            lock (_gate) group = ++_lastGroup;
+            if (from is { } start) Add(new Fade(startSeconds, 0.0, start, group));
+            return Schedule(routine, startSeconds, resolve, 0, group) || from != null;
+        }
+
+        private bool Schedule(Resources.Events.SceneRoutine routine, double startSeconds, Func<string, Resources.Events.SceneRoutine?>? resolve, int depth, int group)
+        {
             bool any = false;
             foreach (var command in routine.Commands)
             {
@@ -75,22 +94,22 @@ namespace Gordian.Core.World
                 switch (command.Kind)
                 {
                     case Resources.Events.SceneCommandKind.ActorColor:
-                        FadeTo(start, command.Duration / FramesPerSecond, ColorOf(command.Color));
+                        Add(new Fade(start, Math.Max(0.0, command.Duration / FramesPerSecond), ColorOf(command.Color), group));
                         any = true;
                         break;
                     case Resources.Events.SceneCommandKind.ActorHold:
-                        HoldUntil(start + command.Duration / FramesPerSecond);
+                        HoldUntil(group, start + command.Duration / FramesPerSecond);
                         any = true;
                         break;
                     case Resources.Events.SceneCommandKind.StartRoutine when resolve != null && depth < MaxNesting && command.Reference != routine.Name:
-                        if (resolve(command.Reference) is { } started) any |= Schedule(started, start, resolve, depth + 1);
+                        if (resolve(command.Reference) is { } started) any |= Schedule(started, start, resolve, depth + 1, group);
                         break;
                 }
             }
             return any;
         }
 
-        /// <summary>How deep <see cref="Schedule(Resources.Events.SceneRoutine, double, Func{string, Resources.Events.SceneRoutine?})"/> follows routines that start routines.</summary>
+        /// <summary>How deep <see cref="Schedule"/> follows routines that start routines.</summary>
         private const int MaxNesting = 4;
 
         /// <summary>Routine frames per second.</summary>
@@ -105,7 +124,7 @@ namespace Gordian.Core.World
             lock (_gate)
             {
                 _fades.Clear();
-                _holdUntil = double.NaN;
+                _holds.Clear();
             }
         }
 
@@ -114,10 +133,12 @@ namespace Gordian.Core.World
         {
             lock (_gate)
             {
-                if (!double.IsNaN(_holdUntil) && now >= _holdUntil)
+                for (int h = _holds.Count - 1; h >= 0; h--)
                 {
-                    _fades.Clear();
-                    _holdUntil = double.NaN;
+                    if (now < _holds[h].Until) continue;
+                    int group = _holds[h].Group;
+                    _fades.RemoveAll(fade => fade.Group == group);
+                    _holds.RemoveAt(h);
                 }
                 var color = AsDrawn;
                 for (int i = 0; i < _fades.Count; i++)

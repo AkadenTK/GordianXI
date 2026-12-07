@@ -601,6 +601,94 @@ namespace Gordian.Engine.Tests.Animation
         }
 
         /// <summary>
+        /// A pet's appearance or departure presentation, after the avatars' (#889: Carbuncle's 600, file 3400): <c>main</c>
+        /// plays the pet's own <c>cm0?</c> over 40 ticks, hides it at once (0x29 to alpha 0) and brings it in at tick 54
+        /// (0x29 to <c>80808080</c> over 4).
+        /// </summary>
+        private static byte[] PetPresentationDat() => PresentationDatBuilder.Routine("main", 120,
+            MotionRoutineBuilder.PlayClip("cm0?", 0, 40, 0, 0, 1),
+            EffectRoutineBuilder.ColorCommand(0x29, 54, 0, 0x00808080),
+            EffectRoutineBuilder.ColorCommand(0x29, 0, 4, 0x80808080));
+
+        /// <summary>A pet model whose <c>spop</c> plays spell animation 600 and whose <c>sdep</c> plays 608, as Carbuncle's.</summary>
+        private static EntityModel Avatar()
+        {
+            var model = Model();
+            model.RawMotionRoutines["spop"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(0, SpellEffectCommand(600)), "spop")!;
+            model.RawMotionRoutines["sdep"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(0, SpellEffectCommand(608)), "sdep")!;
+            model.RebuildMotionRoutines();
+            return model;
+        }
+
+        private static ActionMotionLibrary AvatarLibrary() =>
+            new(id => id is 3400 or 3408 ? PetPresentationDat() : null);
+
+        /// <summary>
+        /// #889: a summoned avatar appearing plays its presentation's effects (the spell effect), and its colour and clips on
+        /// its own body: hidden at first and brought in at tick 54 while its clip plays. The body's presentation brings no
+        /// effects of its own: they came with the spell effect.
+        /// </summary>
+        [Fact]
+        public void Tracker_PlaysAPetsAppearanceOnItsBody()
+        {
+            var library = AvatarLibrary();
+            var model = Avatar();
+            var pet = new WorldEntity(9, 9, EntityType.Pet) { IsPetSpawning = true };
+            var tracker = new ActionEffectTracker(library.ResolveSpellEffect);
+            pet.Animation.Advance(0f, AnimationCategory.Idle, 0, model);
+            double before = ActorColorTrack.Now;
+
+            var appear = Assert.Single(Step(tracker, pet));
+            Assert.Equal((ActionEffectEventKind.SpellEffect, 600), (appear.Kind, appear.SpellAnimation));
+            Assert.Equal(0f, pet.ActorColor.Sample(before + 0.5).W, 3);
+            Assert.Equal(1f, pet.ActorColor.Sample(before + 2.0).W, 3);
+
+            pet.Animation.Advance(Tick, AnimationCategory.Idle, 0, model);
+            Assert.True(pet.Animation.ActiveRequest?.IsPetPresentation);
+            Assert.Equal("cm0", pet.Animation.ActiveRoutine?.Segments[0].ClipName);
+            Assert.Empty(Step(tracker, pet));
+        }
+
+        /// <summary>
+        /// #889: the PetKillFlag (with status 3, as a Release sends it) plays the pet's departure once: its effects, and its
+        /// clips on the body, which lies dead meanwhile; a pet first seen long after the flag shows none.
+        /// </summary>
+        [Fact]
+        public void Tracker_PlaysAPetsDepartureOnce_OnItsDeadBody()
+        {
+            var library = AvatarLibrary();
+            var model = Avatar();
+            var pet = new WorldEntity(9, 9, EntityType.Pet);
+            var tracker = new ActionEffectTracker(library.ResolveSpellEffect);
+            pet.Animation.Advance(0f, AnimationCategory.Idle, 0, model);
+            Assert.Empty(Step(tracker, pet));
+
+            pet.IsPetDeparting = true;
+            var leave = Assert.Single(Step(tracker, pet));
+            Assert.Equal((ActionEffectEventKind.SpellEffect, 608), (leave.Kind, leave.SpellAnimation));
+            Assert.Empty(Step(tracker, pet)); // once
+            for (int i = 0; i < 10; i++) pet.Animation.Advance(Tick, AnimationCategory.Death, 0, model);
+            Assert.True(pet.Animation.ActiveRequest?.IsPetPresentation);
+
+            var late = new WorldEntity(10, 10, EntityType.Pet) { IsPetDeparting = true };
+            late.PetDepartureTimestamp = Stopwatch.GetTimestamp() - (long)((ActionEffectTracker.MaxPetEffectDelaySeconds + 1) * Stopwatch.Frequency);
+            late.Animation.Advance(0f, AnimationCategory.Idle, 0, model);
+            Assert.Empty(Step(new ActionEffectTracker(library.ResolveSpellEffect), late));
+        }
+
+        /// <summary>A dead actor takes no other action meanwhile: only a pet's presentation and an accepted Raise play on it.</summary>
+        [Fact]
+        public void DeadActor_PlaysOnlyThoseThatPlayWhileDead()
+        {
+            var model = Model();
+            var entity = new WorldEntity(1, 1, EntityType.Monster);
+            entity.Animation.Advance(0f, AnimationCategory.Death, 0, model);
+            entity.Animation.EnqueueAction(new ActionRequest { Motion = ActionMotion.Ability, ReceivedTimestamp = Stopwatch.GetTimestamp() });
+            entity.Animation.Advance(Tick, AnimationCategory.Death, 0, model);
+            Assert.Null(entity.Animation.ActiveRoutine);
+        }
+
+        /// <summary>
         /// #377: a Trust first drawn long after its spawn flag arrived (the viewport switched to the character who saw it
         /// appear while hidden; the flag stays set until the Trust's next general update) does not appear again, and a new
         /// tracker (a switch clears it) stays quiet for an actor whose last action is long under way.
@@ -610,7 +698,7 @@ namespace Gordian.Engine.Tests.Animation
         {
             var model = Caster();
             var trust = new WorldEntity(9, 9, EntityType.Trust) { IsPetSpawning = true };
-            trust.PetSpawnTimestamp = Stopwatch.GetTimestamp() - (long)((ActionEffectTracker.MaxSpawnEffectDelaySeconds + 1) * Stopwatch.Frequency);
+            trust.PetSpawnTimestamp = Stopwatch.GetTimestamp() - (long)((ActionEffectTracker.MaxPetEffectDelaySeconds + 1) * Stopwatch.Frequency);
             trust.Animation.Advance(0f, AnimationCategory.Idle, 0, model);
             Assert.Empty(Step(new ActionEffectTracker(), trust));
             Assert.False(ActionEffectTracker.IsFreshSpawn(new WorldEntity(10, 10, EntityType.Trust), Stopwatch.GetTimestamp()));

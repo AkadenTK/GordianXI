@@ -37,7 +37,8 @@ namespace Gordian.App.Graphics
         /// <summary>The shared <c>ROM/0/0</c> routines each actor's motion routines linked, one player per actor.</summary>
         private readonly Dictionary<uint, ActionEffectSlot> _sharedActorEffects = new();
 
-        private readonly ActionEffectTracker _actionEffectTracker = new();
+        /// <summary>The tracker; a pet's appearance and departure play their op 0x19 presentation on the pet too (#889).</summary>
+        private readonly ActionEffectTracker _actionEffectTracker = new(ActionMotionLibrary.Shared.ResolveSpellEffect);
         private readonly List<ActionEffectEvent> _actionEffectEvents = new();
         private readonly List<uint> _finishedSharedEffects = new();
 

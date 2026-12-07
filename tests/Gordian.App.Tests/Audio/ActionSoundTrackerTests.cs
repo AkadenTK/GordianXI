@@ -676,6 +676,28 @@ namespace Gordian.App.Tests.Audio
             Assert.Equal(new[] { 16164 }, StepAndPlayDetached(NewTrustTracker(), loading, loading with { Model = Fighter }));
         }
 
+        private static ActionSoundTracker NewAvatarTracker() =>
+            new(_ => 0, (_, routine, _) => routine == "dead" ? new[] { new RoutineSoundCue(0, new[] { 500 }, 0x0A) } : System.Array.Empty<RoutineSoundCue>(),
+                clock: () => 0,
+                effectRoutineSounds: (_, routine) => routine == "sdep" ? new[] { new RoutineSoundCue(0, new[] { 2002 }, 0x0A) } : System.Array.Empty<RoutineSoundCue>());
+
+        /// <summary>
+        /// #889: the PetKillFlag (with status 3, as a Release sends it) plays the pet's departure sounds once, and not its
+        /// death cry; a later status 3 without the flag is a death.
+        /// </summary>
+        [Fact]
+        public void ReleasedPet_PlaysItsDepartureOnce_NotItsDeathCry()
+        {
+            var tracker = NewAvatarTracker();
+            var standing = Actor(7, Fighter);
+            var leaving = standing with { IsDead = true, FreshDeparture = 1234 };
+            Assert.Empty(StepAndPlayDetached(tracker, standing));
+            Assert.Equal(new[] { 2002 }, StepAndPlayDetached(tracker, leaving));
+            Assert.Empty(StepAndPlayDetached(tracker, leaving));
+
+            Assert.Equal(new[] { 500 }, StepAndPlayDetached(NewAvatarTracker(), standing, standing with { IsDead = true }));
+        }
+
         /// <summary>#793: a departed Trust's sounds play where it stood, with no actor to follow, when the listener is in hearing range.</summary>
         [Fact]
         public void DetachedAt_PlaysWhereTheActorStood()
