@@ -372,6 +372,24 @@ namespace Gordian.Engine.Tests.Network
             Assert.Equal(3, h.SentSnapshot().Length);
         }
 
+        /// <summary>
+        /// A locomotion controller on the Full keyboard layout with the stock menus hidden (<c>/stockui hide</c>, the
+        /// windows key): the dead window then takes no keys, so the menu shortcuts and the action keys reach their guards.
+        /// </summary>
+        private static Action<GordianKey[]> KeyPresser(Harness h)
+        {
+            h.Actions.UiVisibility.Hide("test", StockUiElement.Menus);
+            var input = new InputState();
+            var controller = new PlayerLocomotionController(input, KeyboardLayout.Catalog(KeyboardMode.Full), h.World, h.Player, h.Actions);
+            return keys =>
+            {
+                foreach (var key in keys) input.SetKeyDown(key);
+                controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+                foreach (var key in keys) input.SetKeyUp(key);
+                controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+            };
+        }
+
         [Fact]
         public void Unconscious_MenuShortcutsOpenNothing()
         {
@@ -387,56 +405,43 @@ namespace Gordian.Engine.Tests.Network
                 },
             };
             h.Actions.Menus.Library = UiResourceLibrary.FromDefinitions(definitions);
-            var input = new InputState();
-            var controller = new PlayerLocomotionController(input, KeyboardLayout.Catalog(KeyboardMode.Full), h.World, h.Player, h.Actions);
-            void PressCtrlI()
-            {
-                input.SetKeyDown(GordianKey.LeftCtrl);
-                input.SetKeyDown(GordianKey.I);
-                controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
-                input.SetKeyUp(GordianKey.I);
-                input.SetKeyUp(GordianKey.LeftCtrl);
-                controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
-            }
+            var press = KeyPresser(h);
 
             SendStatus(h.Player, LocalPlayerState.StatusDead);
-            PressCtrlI();
-            Assert.Equal(StockUiDeathMenu.MenuName, Assert.Single(h.Actions.Menus.OpenMenus).Name);
+            press(new[] { GordianKey.LeftCtrl, GordianKey.I });
+            Assert.DoesNotContain(h.Actions.Menus.OpenMenus, m => m.Name == StockUiItems.ListMenu);
 
             SendStatus(h.Player, 0);
-            PressCtrlI();
+            press(new[] { GordianKey.LeftCtrl, GordianKey.I });
             Assert.Equal(StockUiItems.ListMenu, h.Actions.Menus.Top?.Name);
         }
 
         [Fact]
-        public async Task Unconscious_LogOutAndHealKeysSendNothing()
+        public async Task Unconscious_LogOutHealAttackAndCheckKeysSendNothing()
         {
-            // Retail under Ashita on LSB after !hp 0, 2026-12-07 (#843): the Heal keys print the refusal, Pause (Log Out)
-            // prints nothing; neither sends.
+            // Retail under Ashita on LSB after !hp 0, 2026-12-07 (#843): the Heal keys print the refusal; Pause (Log Out),
+            // Ctrl+A and Ctrl+C print nothing. None of them sends.
             var h = new Harness();
+            var mob = new WorldEntity(0x0100, 0x100 & 0x3FF, EntityType.Monster) { Name = "Mob", Position = new Vector3(0f, 0f, 3f), IsSpawned = true };
+            h.World.UpsertEntity(mob);
+            h.Actions.SetTarget(mob);
             var errors = new List<string>();
             h.Actions.Menus.ErrorPosted += errors.Add;
-            var input = new InputState();
-            var controller = new PlayerLocomotionController(input, KeyboardLayout.Catalog(KeyboardMode.Full), h.World, h.Player, h.Actions);
-            void Press(params GordianKey[] keys)
-            {
-                foreach (var key in keys) input.SetKeyDown(key);
-                controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
-                foreach (var key in keys) input.SetKeyUp(key);
-                controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
-            }
+            var press = KeyPresser(h);
 
             SendStatus(h.Player, LocalPlayerState.StatusDead);
-            Press(GordianKey.Pause);
-            Press(GordianKey.LeftCtrl, GordianKey.H);
-            await Task.Delay(100, TestContext.Current.CancellationToken);
-            Assert.Empty(h.SentSnapshot());
+            press(new[] { GordianKey.Pause });
+            press(new[] { GordianKey.LeftCtrl, GordianKey.H });
+            press(new[] { GordianKey.LeftCtrl, GordianKey.A });
+            press(new[] { GordianKey.LeftCtrl, GordianKey.C });
             Assert.Equal(new[] { PlayerActionService.UnconsciousRefusal }, errors);
 
-            // Raised, the Log Out key sends its request again.
+            // Raised, the Log Out key sends again, and it is the only packet: nothing from the keys above went out first.
             SendStatus(h.Player, 0);
-            Press(GordianKey.Pause);
-            Assert.NotEmpty(await WaitForSentAsync(h, 1));
+            press(new[] { GordianKey.Pause });
+            var sent = await WaitForSentAsync(h, 1);
+            Assert.True(PacketHeader.TryParse(Assert.Single(sent).AsSpan(0, 4), out var header));
+            Assert.Equal(0x0E7, header.PacketId);
         }
 
         [Fact]
