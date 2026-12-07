@@ -335,11 +335,11 @@ namespace Gordian.Engine.Tests.Graphics
         [InlineData(ParticleAttachType.TargetActor, 9, 9)]
         [InlineData(ParticleAttachType.SourceActor, 9, 43)]
         [InlineData(ParticleAttachType.None, 0, 43)]
-        public void GetUntargetedJointReference_KeepsTheTargetReference(ParticleAttachType attach, int targetReference, int expected)
+        public void GetJointReference_TowardNoTarget_KeepsTheTargetReference(ParticleAttachType attach, int targetReference, int expected)
         {
             var generator = new ParticleGeneratorDefinition { AttachType = attach, AttachedJoint0 = 43, AttachedJoint1 = targetReference };
 
-            Assert.Equal(expected, ActorEffectInstance.GetUntargetedJointReference(generator));
+            Assert.Equal(expected, ActorEffectInstance.GetJointReference(generator, towardTarget: false));
         }
 
         [Fact]
@@ -681,7 +681,7 @@ namespace Gordian.Engine.Tests.Graphics
             Assert.All(orb, d =>
             {
                 Assert.Equal(43, ActorEffectInstance.GetJointReference(d));
-                Assert.Equal(Vector3.Zero, luopan.OwnJointReference(ActorEffectInstance.GetUntargetedJointReference(d)));
+                Assert.Equal(Vector3.Zero, luopan.OwnJointReference(ActorEffectInstance.GetJointReference(d, towardTarget: false)));
                 Assert.Equal(-1f, d.Setup!.BasePosition.Y, 3);
             });
 

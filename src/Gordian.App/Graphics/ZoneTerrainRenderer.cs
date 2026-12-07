@@ -3341,7 +3341,7 @@ namespace Gordian.App.Graphics
         /// the target of their routine for those that ride it (<see cref="ActorEffectInstance.TargetOf"/>, #750) while the
         /// target is drawn, there at the joint frame an action effect's target-side generator takes (the hit point toward
         /// the actor for references 49 / 50, <c>ActionJointFrame</c>). On the actor, a generator started toward no target
-        /// takes <see cref="ActorEffectInstance.GetUntargetedJointReference"/> (a luopan's orb, #825).
+        /// takes its target reference, 0 included (<see cref="ActorEffectInstance.GetJointReference"/>: a luopan's orb, #825).
         /// </summary>
         /// <param name="camera">The view.</param>
         /// <param name="serverId">The actor the instance rides.</param>
@@ -3376,9 +3376,7 @@ namespace Gordian.App.Graphics
                 else
                 {
                     // On the actor itself: a generator its routine played toward no target keeps its target reference (#825).
-                    int reference = targetId == 0
-                        ? ActorEffectInstance.GetUntargetedJointReference(definition)
-                        : ActorEffectInstance.GetJointReference(definition);
+                    int reference = ActorEffectInstance.GetJointReference(definition, towardTarget: targetId != 0);
                     var pose = actor.Pose;
                     joint = Matrix4x4.CreateTranslation(ownScale != null
                         ? instance.Effects.OwnJointReference(reference)

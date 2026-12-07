@@ -34,9 +34,10 @@ namespace Gordian.Core.World
             modelId - FirstSetStart < SetSize || modelId - SecondSetStart < SetSize;
 
         /// <summary>
-        /// Whether <paramref name="modelId"/> is one of the newer set, 2850-2865, the luopans LandSandBoat spawns. Retail draws
-        /// no name plate over an entity wearing one, and keeps the target window's name and HP gauge (<c>NamePlateStyle</c>,
-        /// #825). Retail check on local LandSandBoat, West Sarutabaruta, 2026-12-07: no plate over a geomancer's own Geo-Regen
+        /// Whether <paramref name="modelId"/> is one of the newer set, 2850-2865, the set the luopan entity wears (LandSandBoat
+        /// spawns 2850-2856 and 2865); the older set, 1916-1931, is not: GordianXI draws only the Indi- aura from it
+        /// (<see cref="IndiAuraModelId"/>). Retail draws no name plate over an entity wearing a newer-set model, and keeps the
+        /// target window's name and HP gauge (<c>NamePlateStyle</c>, #825). Retail check on local LandSandBoat, West Sarutabaruta, 2026-12-07: no plate over a geomancer's own Geo-Regen
         /// luopan (model 2856), nor over a monster dummy spawned wearing model 2856 with plain monster flags (0x00E flags1
         /// 0x01, flags3 0), while a dummy wearing model 1916 of the older set, and the goblin dummy carrying the luopan's
         /// flags1 byte 0x8B, kept theirs. Neither the packet nor the models' <c>info</c> section (the same 16 bytes in both
