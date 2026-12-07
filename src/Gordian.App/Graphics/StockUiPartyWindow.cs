@@ -192,8 +192,8 @@ namespace Gordian.App.Graphics
         /// </summary>
         public const float PetRowAboveLog = 22;
 
-        /// <summary>The pet row's size from its name's top-left to its HP gauge's bottom-right end, layout pixels.</summary>
-        private const float PetRowWidth = PetGaugeDx + BarWidth + 2 * BallHalf, PetRowHeight = PetGaugeDy + BarHeight;
+        /// <summary>The pet row's width from its name's left edge to its HP gauge's right end, layout pixels.</summary>
+        private const float PetRowWidth = PetGaugeDx + BarWidth + 2 * BallHalf;
 
         /// <summary>
         /// The pet row's place beside your own row of the party window (row <paramref name="ownRow"/>): its name's top-left,
@@ -220,8 +220,9 @@ namespace Gordian.App.Graphics
             do
             {
                 lifted = false;
-                foreach (var w in logWindows)
+                for (int i = 0; i < logWindows.Count; i++)
                 {
+                    var w = logWindows[i];
                     float top = w.Y - PetRowAboveLog * s;
                     if (x >= w.X + w.Width || right <= w.X || y <= top || y >= w.Y + w.Height) continue;
                     y = top;
