@@ -493,8 +493,17 @@ namespace Gordian.Engine.Ui
         /// <summary>Posts a notice drawn in its own colour.</summary>
         public void PostTinted(string message, UiColor tint) => TintedNoticePosted?.Invoke(message, tint);
 
-        /// <summary>A system sound the keyboard / gamepad menu input calls for (cursor, select, close, open, page).</summary>
+        /// <summary>
+        /// A system sound the stock UI calls for: the menus' keyboard / gamepad input (cursor, select, cancel, open, page),
+        /// and the cues others raise through <see cref="RaiseSoundCue"/>.
+        /// </summary>
         public event Action<StockUiSoundCue>? SoundCue;
+
+        /// <summary>
+        /// Raises a system sound for stock UI input handled outside the menus: Confirm on a target (#705) and on an
+        /// event's message page (#706).
+        /// </summary>
+        public void RaiseSoundCue(StockUiSoundCue cue) => SoundCue?.Invoke(cue);
 
         /// <summary>Moves the cursor and cues the cursor sound when the selection (or a slider / count) changed.</summary>
         private void MoveWithCue(InputAction direction)
@@ -1294,7 +1303,8 @@ namespace Gordian.Engine.Ui
                 // The command menu stays up while fighting (the maintainer's round 1 note, 2026-10-12).
                 if (_open.Length == 1 && Top is { IsCommandMenu: true } && InCombat?.Invoke() == true) return true;
                 CloseTop();
-                SoundCue?.Invoke(StockUiSoundCue.Close);
+                // Retail plays se3, not "Close Menu" (se15), when Cancel closes the main or the command menu (#705).
+                SoundCue?.Invoke(StockUiSoundCue.MenuCancel);
                 return true;
             }
             if (input.WasActionTriggered(InputAction.Confirm))

@@ -651,7 +651,7 @@ namespace Gordian.Engine.Tests.Ui
             Press(GordianKey.Down);     // cursor
             Press(GordianKey.OemMinus); // page
             Press(GordianKey.Escape);   // close
-            Assert.Equal(new[] { StockUiSoundCue.MainMenuOpen, StockUiSoundCue.CursorMove, StockUiSoundCue.PageSwitch, StockUiSoundCue.Close }, cues);
+            Assert.Equal(new[] { StockUiSoundCue.MainMenuOpen, StockUiSoundCue.CursorMove, StockUiSoundCue.PageSwitch, StockUiSoundCue.MenuCancel }, cues);
         }
 
         [Fact]

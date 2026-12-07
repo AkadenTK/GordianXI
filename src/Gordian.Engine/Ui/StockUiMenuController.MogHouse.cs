@@ -382,7 +382,7 @@ namespace Gordian.Engine.Ui
         {
             var layout = MogHouseLayout;
             if (!layout.Active || MogHouse is not { } house) return;
-            SoundCue?.Invoke(StockUiSoundCue.Close);
+            SoundCue?.Invoke(StockUiSoundCue.MenuCancel);
             if (layout.Held != null)
             {
                 layout.Held = null;

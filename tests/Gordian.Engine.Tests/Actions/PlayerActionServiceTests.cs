@@ -222,6 +222,25 @@ namespace Gordian.Engine.Tests.Actions
         }
 
         /// <summary>
+        /// #705: the command menu the server's engagement opens (the engaged list after Attack, #739) plays no sound; only
+        /// Confirm on a target plays "Target Menu Open".
+        /// </summary>
+        [Fact]
+        public async Task EngagedListOpenedByTheServer_PlaysNoSound()
+        {
+            _actionService.Menus.Library = Gordian.Engine.Tests.Ui.StockUiMenuControllerTests.SyntheticLibrary();
+            var cues = new List<StockUiSoundCue>();
+            _actionService.Menus.SoundCue += cues.Add;
+            await _actionService.ExecuteCommandAsync("/attack Forest_Hare");
+            _combatState.ApplyAssistTarget(0x02020202);
+            SendServerStatus(1);
+
+            Assert.True(_combatState.IsEngaged);
+            Assert.True(_actionService.Menus.Top is { IsCommandMenu: true });
+            Assert.Empty(cues);
+        }
+
+        /// <summary>
         /// #739: the server refuses the attack ("You cannot attack that target.", "already claimed") and its status stays idle;
         /// the client never engaged, so the next <c>/attack</c> is a fresh Attack, not a target switch the server ignores.
         /// </summary>

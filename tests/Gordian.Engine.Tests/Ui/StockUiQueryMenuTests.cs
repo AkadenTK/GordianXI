@@ -82,6 +82,28 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
+        public void ConfirmByKey_AnswersAndPlaysMenuSelection()
+        {
+            // Retail plays se2 when an event's choice is taken (#706, 2026-12-06).
+            var menus = Controller();
+            var cues = new List<StockUiSoundCue>();
+            menus.SoundCue += cues.Add;
+            int answer = -1;
+            menus.OpenQuery(new[] { "Set this as current home point?" }, Options("Yes.", "No."), 1, n => answer = n);
+            var profile = InputProfile.CreateCompact();
+            var input = new InputState();
+            var dt = TimeSpan.FromMilliseconds(16);
+            input.SetKeyDown(GordianKey.Enter);
+            input.MenuContext = menus.IsOpen;
+            input.Update(profile, dt);
+            menus.ProcessInput(input, dt);
+
+            Assert.Equal(2, answer);
+            Assert.False(menus.IsOpen);
+            Assert.Equal(new[] { StockUiSoundCue.Select }, cues);
+        }
+
+        [Fact]
         public void MaxRows_ShowsMoreRowsAtOnce_AndAGreyedOptionIgnoresConfirm()
         {
             // The Mog House exit menu (#354, image-23): four rows under the question, "Change floors." greyed.
