@@ -8,7 +8,10 @@ namespace Gordian.Engine.Ui
     /// <remarks>
     /// Ids and names referenced from the Windower pol-utils sound list (Apache-2.0, as bundled in xi-tools
     /// <c>src/xi/audio/data/SFXInfo.xml</c>, https://github.com/vekien/xi-tools), "Main Sounds" folder <c>se000</c>.
-    /// Which UI action plays which sound is our reading of the names; confirm against retail.
+    /// Which UI action plays which sound started as our reading of the names. The target, menu-cancel and event
+    /// page sounds were since matched to retail by recording (#705, #706: retail under Ashita on local LSB,
+    /// 2026-12-06, sounds found by cross-correlation), and three of them differ from their names; the rest are
+    /// still our reading.
     /// </remarks>
     public enum StockUiSoundCue
     {
@@ -18,8 +21,11 @@ namespace Gordian.Engine.Ui
         /// <summary>A menu entry was chosen ("Menu Selection").</summary>
         Select = 2,
 
-        /// <summary>A dialog or prompt was confirmed ("Dialog Confirmation").</summary>
-        DialogConfirm = 3,
+        /// <summary>
+        /// Cancel closed a menu: the main menu or the target command menu (retail, #705, 2026-12-06: se3 at r 0.93-0.99
+        /// for both). The pol-utils list names it "Dialog Confirmation"; retail plays it for the cancel.
+        /// </summary>
+        MenuCancel = 3,
 
         /// <summary>The action is not available ("Unavailable Action").</summary>
         Unavailable = 4,
@@ -30,13 +36,19 @@ namespace Gordian.Engine.Ui
         /// <summary>Quest completed.</summary>
         QuestComplete = 8,
 
-        /// <summary>A target was selected ("Target Selection").</summary>
+        /// <summary>
+        /// Confirm on a targeted NPC to talk to it ("Target Selection"; retail, #705 and #706, 2026-12-06). Taking a
+        /// first target plays <see cref="TargetSwitch"/>, not this.
+        /// </summary>
         TargetSelect = 9,
 
-        /// <summary>The target changed to another ("Target Switch").</summary>
+        /// <summary>
+        /// A new target, the first one included ("Target Switch"; retail, #705, 2026-12-06: se10 for the first Tab and
+        /// each Tab after it).
+        /// </summary>
         TargetSwitch = 10,
 
-        /// <summary>The target command menu opened ("Target Menu Open").</summary>
+        /// <summary>Confirm on a target opened its command menu ("Target Menu Open"; retail, #705, 2026-12-06).</summary>
         TargetMenuOpen = 11,
 
         /// <summary>The main menu turned a page ("Main Menu Page Switch").</summary>
@@ -45,8 +57,12 @@ namespace Gordian.Engine.Ui
         /// <summary>The main menu opened ("Main Menu Open").</summary>
         MainMenuOpen = 14,
 
-        /// <summary>A menu closed ("Close Menu").</summary>
-        Close = 15,
+        /// <summary>
+        /// Confirm dismissed an event message page waiting for it (retail, #706, 2026-12-06: se15 at r 0.74 for each
+        /// page dismissed, the last one included). The pol-utils list names it "Close Menu", but retail plays
+        /// <see cref="MenuCancel"/> when a menu is cancelled.
+        /// </summary>
+        MessageDismiss = 15,
 
         /// <summary>
         /// "Message Arrival": PlayOnline's message sound (a friend's message through POL), not the tell sound (the

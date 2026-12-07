@@ -2159,12 +2159,17 @@ namespace Gordian.Engine.Input
             // Confirm on a targeted NPC or door talks to it; on yourself, another player, a monster, a pet or a trust
             // it opens the target command menu (retail). With nothing targeted, Confirm targets the closest thing, from
             // the gamepad (A) and every keyboard Confirm key alike: Enter and keypad Enter in every layout, Y and Space in
-            // the Compact layouts (#673). Space reaches here only when the chat line does not take it first.
+            // the Compact layouts (#673). Space reaches here only when the chat line does not take it first. Talking plays
+            // "Target Selection" (se9) and the command menu "Target Menu Open" (se11), as retail does (#705, 2026-12-06).
             if (_inputState.WasActionTriggered(InputAction.Confirm))
             {
                 if (_actionService.CurrentTarget == null) CycleTarget(TargetCycleMode.Closest);
-                else if (_actionService.CanTalkToTarget) _ = _actionService.TalkToTargetAsync();
-                else _actionService.OpenTargetCommandMenu();
+                else if (_actionService.CanTalkToTarget)
+                {
+                    _actionService.Menus.RaiseSoundCue(Ui.StockUiSoundCue.TargetSelect);
+                    _ = _actionService.TalkToTargetAsync();
+                }
+                else if (_actionService.OpenTargetCommandMenu()) _actionService.Menus.RaiseSoundCue(Ui.StockUiSoundCue.TargetMenuOpen);
             }
 
             // Cancel with no menu open hides the mouse cursor until the mouse moves again (retail, #605).

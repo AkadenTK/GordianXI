@@ -580,12 +580,17 @@ namespace Gordian.Engine.Events
             Changed?.Invoke();
         }
 
-        /// <summary>Dismisses the line the running event waits on (Confirm or Cancel on it).</summary>
+        /// <summary>
+        /// Dismisses the line the running event waits on (Confirm on it, or a click), with the page sound: retail plays se15
+        /// for each page dismissed, the last one included (#706, 2026-12-06). A page closed by Cancel (<see cref="CancelLine"/>)
+        /// or by its own timer plays nothing (retail not checked for Cancel).
+        /// </summary>
         public void Confirm()
         {
             var scene = _scene;
             if (scene == null || !scene.IsWaitingForConfirm) return;
             scene.Confirm();
+            _menus?.RaiseSoundCue(StockUiSoundCue.MessageDismiss);
             Changed?.Invoke();
         }
 

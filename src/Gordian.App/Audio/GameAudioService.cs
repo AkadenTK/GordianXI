@@ -963,7 +963,10 @@ namespace Gordian.App.Audio
             }
         }
 
-        /// <summary>A new target plays "Target Selection"; changing from one target to another plays "Target Switch".</summary>
+        /// <summary>
+        /// A new target plays "Target Switch", the first one too: retail plays se10 for the first Tab as for each Tab after
+        /// it (#705, 2026-12-06). "Target Selection" (se9) is Confirm on an NPC to talk, raised by the input.
+        /// </summary>
         private void OnTargetChanged(WorldEntity? target)
         {
             uint previous = _cueTarget;
@@ -973,7 +976,7 @@ namespace Gordian.App.Audio
                 return;
             }
 
-            PlayCue(previous == 0 ? StockUiSoundCue.TargetSelect : StockUiSoundCue.TargetSwitch);
+            PlayCue(StockUiSoundCue.TargetSwitch);
         }
 
         /// <summary>
