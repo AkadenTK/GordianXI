@@ -21,6 +21,13 @@ namespace Gordian.Core.Resources.Tables
         public const int IconOffset = 0x280;
         public const byte RecordTerminator = 0xFF;
 
+        /// <summary>
+        /// The item types whose records carry the weapon fields (type 4) and the armour layout (type 5). Only a weapon reads
+        /// damage, delay, DPS, skill and jug size: in armour the same bytes are its Use (<see cref="ReadEquipmentUse"/>), so
+        /// the Moogle Suit's 86400 s reuse delay read as skill 1 (#799).
+        /// </summary>
+        public const ushort WeaponType = 4, ArmorType = 5;
+
         private static readonly Regex StatRegex = new(
             @"(""[^""]+""|[A-Za-z][A-Za-z.' ]{0,28}?)\s*([:+-])\s*([+-]?)(\d+)(%?)",
             RegexOptions.Compiled);
@@ -194,7 +201,7 @@ namespace Gordian.Core.Resources.Tables
                     item.ItemLevel = (byte)BinaryPrimitives.ReadUInt16LittleEndian(block.Slice(0x26, 2));
                 }
 
-                if (block.Length >= 0x34)
+                if (item.ItemType == WeaponType && block.Length >= 0x34)
                 {
                     item.Damage = BinaryPrimitives.ReadUInt16LittleEndian(block.Slice(0x1C, 2));
                     item.Delay = BinaryPrimitives.ReadInt16LittleEndian(block.Slice(0x1E, 2));
@@ -235,7 +242,7 @@ namespace Gordian.Core.Resources.Tables
                     item.ItemLevel = (byte)BinaryPrimitives.ReadUInt16LittleEndian(block.Slice(0x2A, 2));
                 }
 
-                if (block.Length >= 0x38)
+                if (item.ItemType == WeaponType && block.Length >= 0x38)
                 {
                     item.Damage = BinaryPrimitives.ReadUInt16LittleEndian(block.Slice(0x20, 2));
                     item.Delay = BinaryPrimitives.ReadInt16LittleEndian(block.Slice(0x22, 2));
@@ -273,7 +280,7 @@ namespace Gordian.Core.Resources.Tables
         /// </summary>
         private static void ReadEquipmentUse(ReadOnlySpan<byte> block, ItemRecord item, int armorOffset, int weaponOffset)
         {
-            int offset = item.ItemType switch { 4 => weaponOffset, 5 => armorOffset, _ => -1 };
+            int offset = item.ItemType switch { WeaponType => weaponOffset, ArmorType => armorOffset, _ => -1 };
             if (offset < 0 || block.Length < offset + 8) return;
             item.MaxCharges = block[offset];
             item.CastTime = block[offset + 1];
