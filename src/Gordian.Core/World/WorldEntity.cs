@@ -1057,8 +1057,8 @@ namespace Gordian.Core.World
         /// How long another client takes to fade out the body of a character that turned invisible (#777): 16 retail frames
         /// (0.53 s). PROVISIONAL: estimated, not measured. Retail's fade was seen only every 0.4 s (the maintainer's check,
         /// 2026-12-06: fading from about 3.0 s after the Invisible finish packet, faint at 3.4-3.7 s, gone by 3.8-4.0 s), so it
-        /// may last up to about 0.8 s. GordianXI's hit lands about 3.3 s after the finish packet (live test on LandSandBoat,
-        /// 2026-12-06), so the body is gone at about 3.8 s. (The fade-in, <c>EntityFadeIn.FadeSeconds</c>, measured the same length.)
+        /// may last up to about 0.8 s. GordianXI's hit lands 3.1-3.3 s after the finish packet (live test on LandSandBoat,
+        /// 2026-12-06), so the body is gone by about 3.6-3.8 s. (The fade-in, <c>EntityFadeIn.FadeSeconds</c>, measured the same length.)
         /// </summary>
         public const double InvisibleFadeOutSeconds = 16.0 / 30.0;
 
