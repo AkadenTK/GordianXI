@@ -194,6 +194,14 @@ namespace Gordian.Core.Resources.Graphics
         public float HazeOffset { get; set; }
 
         /// <summary>
+        /// A Distortion generator (linked data type 0x22) of an action presentation or scene effect file, drawn as a
+        /// shifted copy of the frame rather than a heat haze (#882): inside its quad the picture drawn so far is copied
+        /// up and to the right on screen, by <see cref="HazeOffset"/> in the unit quad's own units (+-1, so that many
+        /// half-widths). Utsusemi's images are these (spell files 3138-3140, <c>ds00</c> / <c>ds01</c>).
+        /// </summary>
+        public bool IsShiftedCopy { get; set; }
+
+        /// <summary>
         /// The Section 0x25 weighted mesh this layer's particles blend (linked data type 0x1D); its MeshGroups then hold
         /// the first morph target, and each particle's draw blends the targets with its own weights.
         /// </summary>
