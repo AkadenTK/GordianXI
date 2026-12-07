@@ -1055,9 +1055,10 @@ namespace Gordian.Core.World
 
         /// <summary>
         /// How long another client takes to fade out the body of a character that turned invisible (#777): 16 retail frames
-        /// (0.53 s). PROVISIONAL: estimated on its own, not measured; retail's fade was seen only at a few frames a second
-        /// (the maintainer's check, 2026-12-06: faint at 3.4-3.7 s after the Invisible finish packet, gone by 3.8-4.0 s), which
-        /// fits this length from the spell's hit. (The fade-in, <c>EntityFadeIn.FadeSeconds</c>, measured the same length.)
+        /// (0.53 s). PROVISIONAL: estimated, not measured. Retail's fade was seen only every 0.4 s (the maintainer's check,
+        /// 2026-12-06: fading from about 3.0 s after the Invisible finish packet, faint at 3.4-3.7 s, gone by 3.8-4.0 s), so it
+        /// may last up to about 0.8 s. GordianXI's hit lands about 3.3 s after the finish packet (live test on LandSandBoat,
+        /// 2026-12-06), so the body is gone at about 3.8 s. (The fade-in, <c>EntityFadeIn.FadeSeconds</c>, measured the same length.)
         /// </summary>
         public const double InvisibleFadeOutSeconds = 16.0 / 30.0;
 
@@ -1075,8 +1076,10 @@ namespace Gordian.Core.World
         /// <param name="wasInView">Whether the entity was already spawned before this update.</param>
         internal void ApplyInvisible(bool invisible, bool wasInView)
         {
-            // The body is kept before the flag shows, so the renderer never sees the flag without it.
-            if (invisible && !IsInvisible && wasInView) Volatile.Write(ref _invisibleBodyFadeStart, double.PositiveInfinity);
+            // The body is kept before the flag shows, so the renderer never sees the flag without it. An entity coming into
+            // view (an NPC back from a despawn keeps its object) keeps nothing from before.
+            if (!wasInView) Volatile.Write(ref _invisibleBodyFadeStart, double.NaN);
+            else if (invisible && !IsInvisible) Volatile.Write(ref _invisibleBodyFadeStart, double.PositiveInfinity);
             IsInvisible = invisible;
         }
 
@@ -1091,9 +1094,12 @@ namespace Gordian.Core.World
         /// (<see cref="ClockSeconds"/>): the action that made the character invisible landed on it, or none is coming. Does
         /// nothing when no body is kept.
         /// </summary>
-        internal void FadeOutInvisibleBody(double nowSeconds)
+        /// <returns>Whether a kept body started fading.</returns>
+        internal bool FadeOutInvisibleBody(double nowSeconds)
         {
-            if (KeepsInvisibleBody) Volatile.Write(ref _invisibleBodyFadeStart, nowSeconds);
+            if (!KeepsInvisibleBody) return false;
+            Volatile.Write(ref _invisibleBodyFadeStart, nowSeconds);
+            return true;
         }
 
         /// <summary>
@@ -1107,8 +1113,7 @@ namespace Gordian.Core.World
             double fadeStart = Volatile.Read(ref _invisibleBodyFadeStart);
             if (double.IsNaN(fadeStart)) return 0f;
             if (double.IsPositiveInfinity(fadeStart)) return 1f;
-            double elapsed = nowSeconds - fadeStart;
-            return elapsed >= InvisibleFadeOutSeconds ? 0f : (float)Math.Clamp(1.0 - elapsed / InvisibleFadeOutSeconds, 0.0, 1.0);
+            return (float)Math.Clamp(1.0 - (nowSeconds - fadeStart) / InvisibleFadeOutSeconds, 0.0, 1.0);
         }
 
         /// <summary>

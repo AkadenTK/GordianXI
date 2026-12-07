@@ -349,7 +349,10 @@ namespace Gordian.Engine.Animation
                 var reaction = BuildReaction(actor, target, hit, now, request.Category);
                 target.Animation.EnqueueReaction(reaction);
                 // The action that turned the target invisible has landed: its body fades out now (#777).
-                target.FadeOutInvisibleBody(now / (double)Stopwatch.Frequency);
+                if (target.FadeOutInvisibleBody(WorldEntity.ClockSeconds))
+                {
+                    GordianLog.Debug(LogCategories.Anim, $"0x{target.ServerId:X8} is invisible and the hit landed: body fades out now (#777).");
+                }
                 HitLanded?.Invoke(target, reaction);
             }
         }
@@ -376,14 +379,11 @@ namespace Gordian.Engine.Animation
         /// </summary>
         private void FadeOutInvisibleBodyWithNoHitComing(WorldEntity entity)
         {
-            if (!entity.KeepsInvisibleBody) return;
-            if (HasHitPendingOn(entity.ServerId))
+            if (!entity.KeepsInvisibleBody || HasHitPendingOn(entity.ServerId)) return;
+            if (entity.FadeOutInvisibleBody(WorldEntity.ClockSeconds))
             {
-                GordianLog.Debug(LogCategories.Anim, $"0x{entity.ServerId:X8} turned invisible: body kept until the hit aimed at it lands (#777).");
-                return;
+                GordianLog.Debug(LogCategories.Anim, $"0x{entity.ServerId:X8} turned invisible with no hit coming: body fades out now (#777).");
             }
-            GordianLog.Debug(LogCategories.Anim, $"0x{entity.ServerId:X8} turned invisible with no hit coming: body fades out now (#777).");
-            entity.FadeOutInvisibleBody(WorldEntity.ClockSeconds);
         }
 
         /// <summary>

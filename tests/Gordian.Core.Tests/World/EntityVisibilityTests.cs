@@ -56,8 +56,8 @@ namespace Gordian.Core.Tests.World
             var player = new PlayerEntity(0x01000004, 0x403) { IsSpawned = true };
             player.ApplyInvisible(true, wasInView: true);
 
-            player.FadeOutInvisibleBody(WorldEntity.ClockSeconds + 60);
-            Assert.True(player.IsDrawnToOthers); // still fading by the renderer's clock
+            player.FadeOutInvisibleBody(WorldEntity.ClockSeconds - WorldEntity.InvisibleFadeOutSeconds / 2);
+            Assert.True(player.IsDrawnToOthers); // half way through its fade by the renderer's clock
 
             var faded = new PlayerEntity(0x01000007, 0x406) { IsSpawned = true };
             faded.ApplyInvisible(true, wasInView: true);
@@ -91,12 +91,33 @@ namespace Gordian.Core.Tests.World
 
             player.ApplyInvisible(true, wasInView: true);
             Assert.True(player.KeepsInvisibleBody);
+        }
 
-            // A repeated General update with the flag still on does not bring a faded body back.
-            player.FadeOutInvisibleBody(0.0);
+        [Fact]
+        public void RepeatedInvisibleUpdate_DoesNotBringAFadedBodyBack()
+        {
+            var player = new PlayerEntity(0x01000008, 0x407) { IsSpawned = true };
             player.ApplyInvisible(true, wasInView: true);
+            player.FadeOutInvisibleBody(0.0);
+
+            player.ApplyInvisible(true, wasInView: true); // a General update with the flag still on
+
             Assert.False(player.KeepsInvisibleBody);
             Assert.False(player.IsDrawnToOthers);
+        }
+
+        [Fact]
+        public void ComingBackIntoView_ForgetsAKeptBody()
+        {
+            // An NPC back from a despawn keeps its object: the body it kept before it left is not drawn again.
+            var npc = new WorldEntity(0x01004010, 0x110, EntityType.Monster) { IsSpawned = true };
+            npc.ApplyInvisible(true, wasInView: true);
+            Assert.True(npc.KeepsInvisibleBody);
+
+            npc.ApplyInvisible(true, wasInView: false);
+
+            Assert.False(npc.KeepsInvisibleBody);
+            Assert.False(npc.IsDrawnToOthers);
         }
 
         [Fact]
