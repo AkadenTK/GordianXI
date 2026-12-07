@@ -22,8 +22,9 @@ namespace Gordian.Engine.Ui
         Select = 2,
 
         /// <summary>
-        /// Cancel closed a menu: the main menu or the target command menu (retail, #705, 2026-12-06: se3 at r 0.93-0.99
-        /// for both). The pol-utils list names it "Dialog Confirmation"; retail plays it for the cancel.
+        /// Cancel closed a menu, or ended a key assignment or the Mog House layout. Checked on retail for the main menu and
+        /// the target command menu (#705, 2026-12-06: se3 at r 0.93-0.99 for both); the other cancels follow them. The
+        /// pol-utils list names it "Dialog Confirmation"; retail plays it for the cancel.
         /// </summary>
         MenuCancel = 3,
 
