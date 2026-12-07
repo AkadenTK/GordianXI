@@ -78,6 +78,13 @@ namespace Gordian.App.Tests.Graphics
         }
 
         [Fact]
+        public void LogFont_DrawsTheWaveDash()
+        {
+            // moji cell 128 (CP932 0x8160): the Trusts' lines use it, "You can entrust e～verything to the meticulous Kupipi!" (#815).
+            Assert.InRange(LoadLogFont().GetAdvance('～'), 8, 18);
+        }
+
+        [Fact]
         public void Sprites_AreTheAnonymousIconAndTheBarsArrow()
         {
             var library = LoadLibrary();

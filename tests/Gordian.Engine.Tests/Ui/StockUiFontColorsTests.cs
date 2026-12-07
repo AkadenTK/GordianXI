@@ -343,6 +343,11 @@ namespace Gordian.Engine.Tests.Ui
             var help = StockUiCombatLog.LineFor("Me calls for help!", 19, 0, me, DateTime.Now);
             Assert.Equal(StockUiFontColorId.CallForHelp, help.FontColor);
             Assert.Equal(ChatLogType.CallsForHelp, help.Type);
+            // A Trust speaking to its party (message 711) is drawn in the party colour, as retail does (#815).
+            var trust = StockUiCombatLog.LineFor("(Kupipi) You can entrust e～verything to the meticulous Kupipi!", 711, me, me, DateTime.Now);
+            Assert.Equal(ChatLogChannel.Party, trust.Channel);
+            Assert.Equal(StockUiFontColorId.Party, trust.FontColor);
+            Assert.Equal(ChatLogType.Party, trust.Type);
 
             // A reaction (spikes) is about the actor it hits.
             var record = new CombatActionRecord

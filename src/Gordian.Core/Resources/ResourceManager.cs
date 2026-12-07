@@ -466,6 +466,7 @@ namespace Gordian.Core.Resources
             DMsgCategory.AbilityHelp => Path.Combine("ROM", "181", "74.DAT"),
             DMsgCategory.StatusNames => Path.Combine("ROM", "180", "102.DAT"),
             DMsgCategory.AugmentStrings => Path.Combine("ROM", "220", "58.DAT"),
+            DMsgCategory.TrustMessages => Path.Combine("ROM", "311", "74.DAT"),
             DMsgCategory.Titles => Path.Combine("ROM", "180", "78.DAT"),
             DMsgCategory.Jobs => Path.Combine("ROM", "165", "86.DAT"),
             DMsgCategory.KeyItems => Path.Combine("ROM", "175", "35.DAT"),

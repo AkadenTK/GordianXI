@@ -324,7 +324,7 @@ namespace Gordian.Engine.Tests.Network
             Assert.Equal("Ability #31", CombatLogFormatter.ResolveAbilityName(31));
             Assert.Equal("Weapon Skill #32", CombatLogFormatter.ResolveWeaponSkillName(32));
 
-            // An ability result in an S2C 0x028 action names the ability by its command row.
+            // An ability result in an S2C 0x028 action names the ability by its command row (message 100, "uses").
             var action = new CombatActionRecord
             {
                 ActorId = 1001,
@@ -332,7 +332,7 @@ namespace Gordian.Engine.Tests.Network
                 ActionId = TestCatalog.Provoke,
                 Targets = new List<CombatActionTargetRecord>
                 {
-                    new() { TargetId = 2001, Results = new List<CombatActionResult> { new() { Resolution = ActionResolution.Hit, MessageId = 0 } } },
+                    new() { TargetId = 2001, Results = new List<CombatActionResult> { new() { Resolution = ActionResolution.Hit, MessageId = 100 } } },
                 },
             };
             Assert.Equal("Cybin uses Provoke on Wild Rabbit.", CombatLogFormatter.FormatAction(action, MockEntityResolver, catalog: catalog)[0]);
