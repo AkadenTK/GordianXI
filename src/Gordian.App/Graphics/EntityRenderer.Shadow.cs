@@ -34,8 +34,9 @@ namespace Gordian.App.Graphics
     /// along the light it is lit by (the sun, the moon when the sun is down, or an interior's light); a blob shadow is a
     /// soft disc at the feet, drawn for a static (unskinned) model, which has no body to flatten. Retail draws silhouettes
     /// (the Bibiki Bay captures, 2026-10-17: legs and sword visible; the High setting), where the shadow leaves the floor at
-    /// about half its brightness (<see cref="ShadowOpacity"/>; 33 vs 67 and 26 vs 46 in the maintainer's captures
-    /// <c>image-11.png</c> and <c>image-12.png</c>, TESTING-2026-10-18 round 2).
+    /// about half its brightness (<see cref="ShadowOpacity"/>; 33 vs 67 in the maintainer's capture <c>image-11.png</c>,
+    /// TESTING-2026-10-18 round 2). The circle's darkness (<see cref="ShadowDiscOpacity"/>) comes from the circles of
+    /// <c>image-12.png</c> (26 vs 46), which #853's retail capture did not reproduce.
     /// <para>
     /// Drawing: round 1 blended the silhouette directly and wrote depth so overlapping parts darkened once; the coplanar
     /// depths flickered, and ground overlays drawn later (Bibiki Bay's world-effect layers) covered the shadow (round 2
