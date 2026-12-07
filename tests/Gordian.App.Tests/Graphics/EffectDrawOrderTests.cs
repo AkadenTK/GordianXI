@@ -114,5 +114,33 @@ namespace Gordian.App.Tests.Graphics
             Assert.Equal(0.0f, ZoneTerrainRenderer.StaticOverlayPull(entrance, staticSurface: true));
             Assert.True(ZoneTerrainRenderer.TakesDecalBias(entrance));
         }
+
+        private static WeatherSkyLayer Particles(ParticleBillBoardType billboard) => new()
+        {
+            IsWorldEffect = true,
+            IsParticleMesh = true,
+            Emitter = new ZoneEmitterTemplate(
+                new ParticleGeneratorDefinition { Setup = new StandardParticleSetup { BillBoardType = billboard } },
+                new Dictionary<ushort, KeyFrameCurve>())
+        };
+
+        [Theory]
+        [InlineData(ParticleBillBoardType.XYZ)]
+        [InlineData(ParticleBillBoardType.XZ)]
+        [InlineData(ParticleBillBoardType.Camera)]
+        public void CameraFacingParticles_TakeNoDecalBias(ParticleBillBoardType billboard)
+        {
+            // #851: the outposts' lig2 glows and West Ronfaure's kg* glows are XYZ billboards that write no depth. The decal
+            // bias pulled them about 0.0015 d² yalms forward, over the arch ribs and the lanterns; retail draws them unbiased.
+            Assert.False(ZoneTerrainRenderer.TakesDecalBias(Particles(billboard)));
+        }
+
+        [Theory]
+        [InlineData(ParticleBillBoardType.None)]
+        [InlineData(ParticleBillBoardType.Movement)]
+        [InlineData(ParticleBillBoardType.MovementHorizontal)]
+        public void FlatParticles_KeepTheDecalBias(ParticleBillBoardType billboard) =>
+            // Ripples, wave crests and ramp planes can lie on the surface beneath them.
+            Assert.True(ZoneTerrainRenderer.TakesDecalBias(Particles(billboard)));
     }
 }

@@ -304,9 +304,23 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// Whether a generator layer is drawn with the decal depth bias, so it wins the depth test against the zone surface it
-        /// lies on: a world effect that writes no depth (a cave mouth's fog gradient).
+        /// lies on: a world effect that writes no depth (a cave mouth's fog gradient), unless its particles face the camera
+        /// (<see cref="FacesTheCamera"/>).
         /// </summary>
-        internal static bool TakesDecalBias(WeatherSkyLayer layer) => layer.IsWorldEffect && !layer.DepthWrite;
+        internal static bool TakesDecalBias(WeatherSkyLayer layer) => layer.IsWorldEffect && !layer.DepthWrite && !FacesTheCamera(layer);
+
+        /// <summary>
+        /// Whether a layer's particles turn to face the camera (XYZ, XZ and Camera billboards): such a card never lies on a
+        /// surface, so it is depth-tested where it is, without the decal bias (#851). The bias is constant in depth-buffer
+        /// units, so it pulled the lamp glows about 0.0015 d² yalms toward the eye (0.6 at 20 yalms, 3 at 45). Retail draws
+        /// them unbiased: at the West Sarutabaruta outpost tunnel (LSB, 22:20, 2026-12-06) the arch ribs and recess edges cut
+        /// the glows (<c>lig2</c>, <c>lt*</c>) off at 4, 8, 20 and 45 yalms, and at West Ronfaure's gate (01:15, 50 yalms) each
+        /// lantern's body stands in front of its glow (<c>ligh</c>, <c>kg*</c>), where the bias drew the glow over it. Flat
+        /// particles (ripples, wave crests, ramp planes) keep the bias.
+        /// </summary>
+        internal static bool FacesTheCamera(WeatherSkyLayer layer) =>
+            layer.Emitter?.Definition is { } definition &&
+            (FacesTheCameraInWorld(definition) || definition.Setup?.BillBoardType == ParticleBillBoardType.Camera);
 
         /// <summary>
         /// How far toward the eye a static zone overlay is depth-tested when it writes depth and carries a negative generator
