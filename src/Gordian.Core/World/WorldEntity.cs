@@ -1060,7 +1060,10 @@ namespace Gordian.Core.World
         /// may last up to about 0.8 s. GordianXI's hit lands 3.1-3.3 s after the finish packet (live test on LandSandBoat,
         /// 2026-12-06), so the body is gone by about 3.6-3.8 s. (The fade-in, <c>EntityFadeIn.FadeSeconds</c>, measured the same length.)
         /// </summary>
-        public const double InvisibleFadeOutSeconds = 16.0 / 30.0;
+        public const double InvisibleFadeOutSeconds = 16 * RetailFrameSeconds;
+
+        /// <summary>One frame of the retail client, which draws at 30 fps (the unit retail's fades are counted in).</summary>
+        public const double RetailFrameSeconds = 1.0 / 30.0;
 
         // The body other clients still draw under InvisFlag (#777), on the ClockSeconds clock: NaN draws none, positive
         // infinity draws it whole until the action that made the character invisible lands, a time fades it out from then.

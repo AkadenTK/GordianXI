@@ -197,7 +197,7 @@ namespace Gordian.Core.Animation
         }
 
         /// <summary>Whether a hit on <paramref name="targetId"/> is still to be delivered.</summary>
-        public bool HasHitPendingOn(uint targetId)
+        internal bool HasHitPendingOn(uint targetId)
         {
             lock (_deliveryLock)
             {

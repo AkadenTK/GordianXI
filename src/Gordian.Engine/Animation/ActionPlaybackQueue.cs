@@ -358,7 +358,7 @@ namespace Gordian.Engine.Animation
         }
 
         /// <summary>Whether an action still to land has a hit on <paramref name="targetId"/>.</summary>
-        public bool HasHitPendingOn(uint targetId)
+        internal bool HasHitPendingOn(uint targetId)
         {
             lock (_lock)
             {

@@ -44,10 +44,18 @@ namespace Gordian.Core.Tests.World
             Assert.Equal(1f, player.InvisibleBodyOpacity(fadeStart));
             Assert.Equal(0.5f, player.InvisibleBodyOpacity(fadeStart + WorldEntity.InvisibleFadeOutSeconds / 2), 3);
             Assert.Equal(0f, player.InvisibleBodyOpacity(fadeStart + WorldEntity.InvisibleFadeOutSeconds + 1e-6));
+        }
 
-            // A second landing does not restart the fade.
-            player.FadeOutInvisibleBody(fadeStart + 10);
-            Assert.Equal(0f, player.InvisibleBodyOpacity(fadeStart + WorldEntity.InvisibleFadeOutSeconds + 1e-6));
+        [Fact]
+        public void FadeOutInvisibleBody_SecondLandingDoesNotRestartTheFade()
+        {
+            var player = new PlayerEntity(0x01000009, 0x408) { IsSpawned = true };
+            player.ApplyInvisible(true, wasInView: true);
+            Assert.True(player.FadeOutInvisibleBody(100.0));
+
+            Assert.False(player.FadeOutInvisibleBody(110.0));
+
+            Assert.Equal(0f, player.InvisibleBodyOpacity(100.0 + WorldEntity.InvisibleFadeOutSeconds + 1e-6));
         }
 
         [Fact]

@@ -1474,7 +1474,7 @@ namespace Gordian.Engine.Tests.Network
         /// invisible is never drawn to others.
         /// </summary>
         [Fact]
-        public void EntityPacketModule_CharPc_TurningInvisibleInView_KeepsTheBody()
+        public void EntityPacketModule_CharPc_InvisFlag_KeepsTheBodyOnlyWhenTurnedOnInView()
         {
             var world = new WorldState();
             var dispatcher = new PacketDispatcher();
@@ -1505,7 +1505,7 @@ namespace Gordian.Engine.Tests.Network
 
         /// <summary>#777: a monster that turns invisible in view keeps its body as a player does; one back from a despawn does not.</summary>
         [Fact]
-        public void EntityPacketModule_CharNpc_TurningInvisibleInView_KeepsTheBody()
+        public void EntityPacketModule_CharNpc_InvisFlag_KeepsTheBodyOnlyWhenTurnedOnInView()
         {
             var world = new WorldState();
             var dispatcher = new PacketDispatcher();
