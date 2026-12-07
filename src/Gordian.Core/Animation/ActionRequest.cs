@@ -17,7 +17,9 @@ namespace Gordian.Core.Animation
 
         /// <summary>
         /// A melee swing: one of the actor's standing swing routines <c>ati0</c>-<c>ati9</c> at random, or the moving swing
-        /// for the direction it is moving (<c>atf0</c> forward, <c>atb0</c> back, <c>atl0</c> left, <c>atr0</c> right).
+        /// for the direction it is moving (<c>atf0</c> forward, <c>atb0</c> back, <c>atl0</c> left, <c>atr0</c> right). A
+        /// model with the direction swings <c>atnn</c>...<c>atwn</c> plays the one for <see cref="ActionRequest.TargetBearingRadians"/>
+        /// instead of a random one (#637).
         /// </summary>
         Swing,
 
@@ -83,6 +85,13 @@ namespace Gordian.Core.Animation
 
         /// <summary>The result's <c>sub_kind</c> (for a basic attack: 0 main hand, 1 off hand, 2/3 kicks, 4 throw).</summary>
         public ushort SubKind { get; init; }
+
+        /// <summary>
+        /// Where a basic attack's target stood when the action arrived: radians clockwise from the actor's facing, in
+        /// [0, 2π) (0 in front, π/2 on its right, π behind). Null when unknown. A model with the direction swings
+        /// <c>atnn</c>...<c>atwn</c> plays the one for this bearing (#637).
+        /// </summary>
+        public float? TargetBearingRadians { get; init; }
 
         public IReadOnlyList<ActionHit> Hits { get; init; } = Array.Empty<ActionHit>();
 

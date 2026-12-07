@@ -1,4 +1,5 @@
 // tests/Gordian.Engine.Tests/Animation/ActionPlaybackQueueTests.cs
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Numerics;
@@ -225,6 +226,34 @@ namespace Gordian.Engine.Tests.Animation
             Assert.Equal(2, reaction.KnockbackLevel);
             Assert.Equal(1f, reaction.PushDirectionX, 3); // away from the attacker: East
             Assert.Equal(0f, reaction.PushDirectionZ, 3);
+        }
+
+        /// <summary>#637: the bearing is clockwise from the actor's heading, so a target on its right is a quarter turn.</summary>
+        [Theory]
+        [InlineData(0, 3f, 0f, 0f)]      // facing East, target East: in front
+        [InlineData(0, 0f, -3f, 90f)]    // facing East, target South: on its right
+        [InlineData(0, -3f, 0f, 180f)]   // behind
+        [InlineData(0, 0f, 3f, 270f)]    // target North: on its left
+        [InlineData(64, 0f, -3f, 0f)]    // facing South, target South: in front
+        [InlineData(64, 3f, 0f, 270f)]   // facing South, target East: on its left
+        public void BearingOf_IsClockwiseFromTheActorsFacing(byte direction, float targetX, float targetZ, float expectedDegrees)
+        {
+            var actor = new WorldEntity(3, 3, EntityType.Monster) { Position = Vector3.Zero, Direction = direction };
+            var target = new WorldEntity(4, 4, EntityType.Player) { Position = new Vector3(targetX, 0f, targetZ) };
+
+            float bearing = ActionPlaybackQueue.BearingOf(actor, target)!.Value;
+
+            Assert.Equal(expectedDegrees, bearing * (180f / MathF.PI), 2);
+        }
+
+        [Fact]
+        public void BearingOf_IsUnknownWithoutBothEntitiesOrOnTheSameSpot()
+        {
+            var actor = new WorldEntity(3, 3, EntityType.Monster) { Position = Vector3.Zero };
+            Assert.Null(ActionPlaybackQueue.BearingOf(actor, null));
+            Assert.Null(ActionPlaybackQueue.BearingOf(null, actor));
+            Assert.Null(ActionPlaybackQueue.BearingOf(actor, actor));
+            Assert.Null(ActionPlaybackQueue.BearingOf(actor, new WorldEntity(4, 4, EntityType.Player) { Position = Vector3.Zero }));
         }
 
         [Fact]
