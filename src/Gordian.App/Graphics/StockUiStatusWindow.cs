@@ -39,12 +39,16 @@ namespace Gordian.App.Graphics
         /// <summary>The main job's row in Job Levels (210, 208, 136) and the support job's (134, 185, 216).</summary>
         private static readonly UiColor MainJobRowTint = new(0x7A, 0x79, 0x4F, 0x80), SubJobRowTint = new(0x4E, 0x6B, 0x7D, 0x80);
 
-        /// <summary>The EXP gauge's pink (250, 147, 161 over the gauge texture).</summary>
-        private static readonly UiColor ExpGaugeColor = new(0x9C, 0x5C, 0x64, 0x80);
+        /// <summary>
+        /// The EXP gauge's pink: (255, 157, 157) on the bar's white fourth row (#734: retail under Ashita on LSB, 2026-12-06,
+        /// EXP 25,999 of 56,000), the HP gauge's colour within two levels.
+        /// </summary>
+        private static readonly UiColor ExpGaugeColor = new(0x9C, 0x4E, 0x4E, 0x80);
 
-        // The level box (112 x 88): text tops and the gauge, measured from the capture against the box's top-left.
+        // The level box (112 x 88): text tops and the gauge, measured from the capture against the box's top-left; the gauge's
+        // y from the retail capture of 2026-12-06 (#734: its body on screen rows 280-287, its knob from x 38).
         private const float LevelX = 9, LevelY = 6, LabelX = 16, ExpLabelY = 22, ExpValueY = 36, NextLabelY = 47, NextValueY = 57, ValueRight = 89;
-        private const float GaugeX = 22, GaugeY = 74, GaugeMiddle = 64;
+        private const float GaugeX = 22, GaugeY = 72;
 
         // The pages: rows of 14 px from y 19 (joblevel's buttons), two columns at x 8 and 134; text 4 px in, levels right-aligned.
         private const float RowTop = 19, RowPitch = 14, LeftColumn = 8, RightColumn = 134, TextInset = 4, JobLevelRight = 101, SkillLevelRight = 114;
@@ -140,7 +144,7 @@ namespace Gordian.App.Graphics
             Right(StockUiStatus.Number(info.ExpNow), ExpValueY);
             Right(StockUiStatus.Number(info.ExpNext), NextValueY);
             int percent = info.ExpNext > 0 ? (int)((long)info.ExpNow * 100 / info.ExpNext) : 0;
-            StockUiPartyWindow.DrawGauge(renderer, at.X + GaugeX * s, at.Y + GaugeY * s, GaugeMiddle, withKnob: false, ExpGaugeColor, percent, s);
+            StockUiPartyWindow.DrawGauge(renderer, at.X + GaugeX * s, at.Y + GaugeY * s, ExpGaugeColor, percent, s);
         }
 
         /// <summary>A Status page's content over its DAT window (drawn by <see cref="StockUiMenuWindow"/>).</summary>

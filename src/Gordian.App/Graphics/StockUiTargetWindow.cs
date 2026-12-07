@@ -32,8 +32,8 @@ namespace Gordian.App.Graphics
     /// Draws the target window ("targetwi", 112 x 44 above the party window) and the status-icon row.
     /// <para>
     /// The DAT authors only the target window's frame and title; the client adds the target's name and HP gauge.
-    /// Measured from Windower captures (2026-09-25): the name at (3, 13) in fontshp at 7/8 size, the HP gauge (the
-    /// party window's) at (28, 28) with no number. Name colours: unclaimed monsters pale yellow, monsters claimed by
+    /// Measured from Windower captures (2026-09-25): the name at (3, 13) in fontshp at 7/8 size, and the HP gauge (the
+    /// party window's, <see cref="StockUiPartyWindow.DrawGauge"/>) with no number, at (28, 29) (#734). Name colours: unclaimed monsters pale yellow, monsters claimed by
     /// you or your party/alliance red (both sampled); monsters claimed by others magenta-purple (255, 128, 255, sampled from a retail capture).
     /// </para>
     /// <para>
@@ -105,7 +105,13 @@ namespace Gordian.App.Graphics
         /// </summary>
         public const float NameWidth = 98;
 
-        /// <summary>Lines a name may take with the HP gauge shown (the gauge at y 28 leaves room for two).</summary>
+        /// <summary>
+        /// The HP gauge's top-left in the window (#734: its body on screen rows 1013-1020 and its knob from x 1820 in the
+        /// retail capture of 2026-12-06 under Ashita on LSB).
+        /// </summary>
+        private const float GaugeX = 28, GaugeY = 29;
+
+        /// <summary>Lines a name may take with the HP gauge shown (the gauge at y 29 leaves room for two).</summary>
         public const int MaxLinesWithGauge = 2;
 
         /// <summary>Lines a name may take without the HP gauge (retail: "Door:" / "Chocobo" / "Stables").</summary>
@@ -122,8 +128,7 @@ namespace Gordian.App.Graphics
             float s = placement.Scale;
             if (showGauge)
             {
-                StockUiPartyWindow.DrawGauge(renderer, placement.X + 28 * s, placement.Y + 28 * s, 64, withKnob: true,
-                    StockUiPartyWindow.HpGaugeColor, hpPercent, s);
+                StockUiPartyWindow.DrawGauge(renderer, placement.X + GaugeX * s, placement.Y + GaugeY * s, StockUiPartyWindow.HpGaugeColor, hpPercent, s);
             }
 
             var lines = WrapName(font, name, showGauge);

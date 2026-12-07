@@ -33,13 +33,12 @@ namespace Gordian.App.Graphics
     /// Draws the party window rows (name, HP/MP numbers and gauges, leader marker) inside a "ptw0".."ptw6" frame.
     /// <para>
     /// The DAT authors only the frame and one 106 x 14 button per row; the row contents are composed by the client
-    /// from the "gauge" texture and the "fontshp" font. Placement, sizes and gauge tints were measured from a
-    /// Windower capture at 1:1 scale (2026-09-25, 2560 x 1440): the name sits at the row origin; the HP number is
-    /// right-aligned at row x + 87 on the name line and the MP number at row x + 96, 10 pixels lower; text is
-    /// fontshp at 7/8 size ("Tarudra" 49.5 px vs 57 authored) (glyphs carry their own dark outline), names cut to fit with ".."; the HP gauge is a
-    /// 5 x 5 knob at row x + 25, 7 pixels below the name, then the strip's middle stretched to 64 pixels and its right cap; the MP gauge is the
-    /// unstretched strip at row x + 48, 15 pixels below. Only the gauge middles are tinted (the knob and end caps
-    /// keep their olive/grey texels).
+    /// from the "gauge" texture and the "fontshp" font. Text placement was measured from a Windower capture at 1:1 scale
+    /// (2026-09-25, 2560 x 1440): the name sits at the row origin; the HP number is right-aligned at row x + 87 on the
+    /// name line and the MP number at row x + 96, 10 pixels lower; text is fontshp at 7/8 size ("Tarudra" 49.5 px vs 57
+    /// authored) (glyphs carry their own dark outline), names cut to fit with "..". The gauges are drawn by
+    /// <see cref="DrawGauge"/> (#734, retail capture of 2026-12-06): the HP gauge at row (25, 6), the MP gauge at 3/4 size
+    /// at row (48, 16).
     /// </para>
     /// <para>
     /// Alliance windows ("raid1"/"raid2", 16-pixel rows) carry the same name, HP number and HP gauge at the same
@@ -85,13 +84,24 @@ namespace Gordian.App.Graphics
 
         private const string GaugeTexture = "gauge";
 
-        // Gauge strip in the 64 x 64 "gauge" texture: rows 8-15; knob x 0-8, strip x 9-63 (left cap 9-12,
-        // tinted middle 13-58, right cap 59-63).
-        private const float StripTop = 8, StripHeight = 8;
-        private const float KnobX = 0, KnobWidth = 9;
-        private const float LeftCapX = 9, LeftCapWidth = 4;
-        private const float MiddleX = 13, MiddleWidth = 46;
-        private const float RightCapX = 59, RightCapWidth = 5;
+        // A gauge in the 64 x 64 "gauge" texture, as the menu DAT's frames #8 template (the engaged vitals block) composes it
+        // (#734): the 64 x 8 bar at (0, 0) as the body, and the 8 x 8 ball at (0, 8) cut in halves for the ends.
+        private const float BarWidth = 64, BarHeight = 8, BallTop = 8, BallHalf = 4;
+
+        /// <summary>
+        /// The party row's MP gauge: the gauge at 3/4 size, its top-left 48 px right of and 16 px under the row's (retail under
+        /// Ashita on LSB, 2026-12-06, #734: 3 + 48 + 3 px wide from screen x 1843, 6 rows from 1053, a four-row fill).
+        /// </summary>
+        private const float MpGaugeSize = 0.75f, MpGaugeX = 48, MpGaugeY = 16;
+
+        /// <summary>
+        /// A party or alliance row's HP gauge, against the row's top-left (#734: its body on screen rows 1043-1050 and its knob
+        /// from x 1820 in the retail capture above).
+        /// </summary>
+        private const float HpGaugeX = 25, HpGaugeY = 6;
+
+        /// <summary>Rows of the bar the fill takes: the six it covers of the body, 1-6 (0-5 in the vitals block, see <see cref="DrawGauge"/>).</summary>
+        private const float FillHeight = 6;
 
         // Leader balls in the 64 x 64 "colorbal" texture: 16 x 16 cells (the ball fills 14 of them), white at (0, 16),
         // yellow at (16, 16).
@@ -110,20 +120,33 @@ namespace Gordian.App.Graphics
         /// <summary>Opt-in party status icons: drawn this size, this far from the window's side, one row per member.</summary>
         public const float StatusIconSize = 16, StatusIconGap = 2;
 
-        /// <summary>HP gauge tint (half scale), from the capture's full-HP fill (255, 155, 155).</summary>
+        /// <summary>
+        /// HP gauge tint (half scale), from the full-HP fill (255, 155, 155) on the bar's white fourth row (retail under Ashita on
+        /// LSB, 2026-12-06, #734: party, target and vitals gauges alike). Red is over 1.0 so the fill's dimmer rows still
+        /// saturate as retail's do (the EXP gauge's first fill row: 190-200 here, 203 there).
+        /// </summary>
         public static readonly UiColor HpGaugeColor = new(0x9A, 0x4E, 0x4E, 0x80);
 
-        /// <summary>MP gauge tint (half scale), from the capture's full-MP fill (213, 244, 154).</summary>
-        public static readonly UiColor MpGaugeColor = new(0x7A, 0x7A, 0x4D, 0x80);
+        /// <summary>MP gauge tint (half scale), from the party MP fill (216, 244, 154) on the bar's white fourth row (#734, as above).</summary>
+        public static readonly UiColor MpGaugeColor = new(0x6C, 0x7A, 0x4D, 0x80);
 
         /// <summary>TP number tint for the opt-in TP display (not in the legacy client).</summary>
         public static readonly UiColor TpColor = new(0x60, 0x70, 0x80, 0x80);
 
         /// <summary>
-        /// Depleted gauge share: a light lavender (137, 144, 187 over the strip's near-white texels in a Windower
-        /// capture of a damaged target).
+        /// The gauge body, the bar's whole width, added onto the window behind it at 98/255 of the texel in every channel: the
+        /// empty share is the window seen through the bar (#734: retail under Ashita on LSB, 2026-12-06, the Status EXP, target
+        /// and vitals gauges; each channel's sum less the window stripes behind it is the bar's texel x 0.384 to within two
+        /// levels on every row). The DAT authors the body (frames #8) at alpha 0x20 with attributes 01 00 02 01, which would
+        /// add only 64; the 0x31 here is the measured strength.
         /// </summary>
-        public static readonly UiColor EmptyGaugeColor = new(0x4E, 0x48, 0x5E, 0x80);
+        public static readonly UiColor GaugeBodyColor = new(0x80, 0x80, 0x80, 0x31);
+
+        /// <summary>
+        /// No gauge layer: a fill or the layer under it that is this (alpha 0) draws nothing, leaving the body. The TP gauge's
+        /// layers ease to it (#711).
+        /// </summary>
+        public static readonly UiColor NoGaugeLayer = default;
 
         private static readonly UiColor Neutral = new(0x80, 0x80, 0x80, 0x80);
 
@@ -144,10 +167,10 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// Where the pet row sits against your own party row: 113 px to its left and 5 px lower (retail image-45 / -48:
-        /// "Garuda" / "WarlikePatrick" beside "Cybin"; no window frame), its HP gauge 25 px right of and 7 px under the name's
-        /// top, as a party row's.
+        /// "Garuda" / "WarlikePatrick" beside "Cybin"; no window frame), its HP gauge placed against the name's top as a party
+        /// row's (<see cref="HpGaugeX"/>, <see cref="HpGaugeY"/>).
         /// </summary>
-        public const float PetRowOffsetX = -113, PetRowOffsetY = 5, PetGaugeDx = 25, PetGaugeDy = 7;
+        public const float PetRowOffsetX = -113, PetRowOffsetY = 5, PetGaugeDx = HpGaugeX, PetGaugeDy = HpGaugeY;
 
         /// <summary>
         /// The pet row (retail image-45 / -48): the pet's name in <c>fontshp</c> at 7/8 in pale cyan and its HP gauge, no
@@ -156,7 +179,7 @@ namespace Gordian.App.Graphics
         public static void DrawPetRow(StockUiRenderer renderer, UiFont font, string name, int hpPercent, float x, float y, float s,
             float gaugeDx = PetGaugeDx, float gaugeDy = PetGaugeDy)
         {
-            DrawGauge(renderer, x + gaugeDx * s, y + gaugeDy * s, 64, withKnob: true, HpGaugeColor, hpPercent, s);
+            DrawGauge(renderer, x + gaugeDx * s, y + gaugeDy * s, HpGaugeColor, hpPercent, s);
             renderer.DrawText(font, name, x, y, s * TextScale, PetNameColor);
         }
 
@@ -194,8 +217,8 @@ namespace Gordian.App.Graphics
                 }
 
                 // Gauges first: the numbers overlap them.
-                DrawGauge(renderer, rx + 25 * s, ry + 7 * s, 64, withKnob: true, HpGaugeColor, row.HpPercent, s);
-                DrawGauge(renderer, rx + 48 * s, ry + 15 * s, MiddleWidth, withKnob: false, MpGaugeColor, row.MpPercent, s);
+                DrawGauge(renderer, rx + HpGaugeX * s, ry + HpGaugeY * s, HpGaugeColor, row.HpPercent, s);
+                DrawGauge(renderer, rx + MpGaugeX * s, ry + MpGaugeY * s, MpGaugeColor, row.MpPercent, s, size: MpGaugeSize);
 
                 DrawLeaderBalls(renderer, row, placement.X, ry, s);
                 DrawMarkBall(renderer, row, placement.X + menu.Frame.Width * s, ry, s);
@@ -236,7 +259,7 @@ namespace Gordian.App.Graphics
                     continue;
                 }
 
-                DrawGauge(renderer, rx + 25 * s, ry + 7 * s, 64, withKnob: true, HpGaugeColor, row.HpPercent, s);
+                DrawGauge(renderer, rx + HpGaugeX * s, ry + HpGaugeY * s, HpGaugeColor, row.HpPercent, s);
                 DrawLeaderBalls(renderer, row, placement.X, ry, s);
                 renderer.DrawText(font, FitName(font, row.Name), rx, ry, textScale);
                 DrawRightAligned(renderer, font, row.Hp.ToString(CultureInfo.InvariantCulture), rx + 87 * s, ry, textScale, HpNumberColor(row.HpPercent));
@@ -346,40 +369,40 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// Draws a gauge strip whose tinted middle spans <paramref name="middleWidth"/> layout pixels (46 = unstretched),
-        /// filled to <paramref name="percent"/>; the rest is <paramref name="rest"/>, or <see cref="EmptyGaugeColor"/> when null (the
-        /// TP gauge shows the full layer under its fill there, #711).
+        /// Draws a gauge as retail composes every one of them (#734: the Status EXP, target, party and vitals gauges in the
+        /// retail capture of 2026-12-06, and the menu DAT's frames #8 template): the ball's left half (4 x 8) at
+        /// (<paramref name="x"/>, <paramref name="y"/>), the 64 x 8 bar as the body, added onto the window
+        /// (<see cref="GaugeBodyColor"/>), and the ball's right half after it. Over the body, <paramref name="under"/> (the TP
+        /// gauge's full layer below its fill, #711) and then the fill: the bar tinted and opaque, cut to
+        /// <paramref name="percent"/> of the width, on the body's rows 1-6 and sampling those rows of the bar.
+        /// <paramref name="template"/> draws the template's gauge (the vitals block): the fill on rows 0-5, and the ball's halves
+        /// added onto the window as the template's other parts are (its knob reads the window plus the texel; the EXP and
+        /// target gauges show the texels themselves). <paramref name="size"/> scales the whole gauge, the fill keeping two rows
+        /// fewer than the body (the party window's MP gauge is 0.75: 3 + 48 + 3 x 6 with a four-row fill). A layer whose alpha
+        /// is 0 (<see cref="NoGaugeLayer"/>, the default under-layer) is not drawn.
         /// </summary>
-        internal static void DrawGauge(StockUiRenderer renderer, float x, float y, float middleWidth, bool withKnob, UiColor color, int percent, float s,
-            UiColor? rest = null)
+        internal static void DrawGauge(StockUiRenderer renderer, float x, float y, UiColor color, int percent, float s,
+            UiColor under = default, float size = 1, bool template = false)
         {
-            float pen = x;
-            float h = StripHeight * s;
-            if (withKnob)
-            {
-                // The HP gauge starts with the knob drawn at about 5 x 5 over the strip's left end (no left cap).
-                renderer.DrawTextureRect(GaugeTexture, KnobX, StripTop, KnobWidth, StripHeight, pen, y + 2 * s, 5 * s, 5 * s, Neutral);
-                pen += 4 * s;
-            }
-            else
-            {
-                renderer.DrawTextureRect(GaugeTexture, LeftCapX, StripTop, LeftCapWidth, StripHeight, pen, y, LeftCapWidth * s, h, Neutral);
-                pen += LeftCapWidth * s;
-            }
+            float k = s * size;
+            float bodyX = x + BallHalf * k, bodyWidth = BarWidth * k, bodyHeight = BarHeight * k;
+            var ends = template ? UiBlendMode.Add : UiBlendMode.Alpha;
+            renderer.DrawTextureRect(GaugeTexture, 0, BallTop, BallHalf, BarHeight, x, y, BallHalf * k, bodyHeight, Neutral, Neutral, ends);
+            renderer.DrawTextureRect(GaugeTexture, 0, 0, BarWidth, BarHeight, bodyX, y, bodyWidth, bodyHeight, GaugeBodyColor, GaugeBodyColor, UiBlendMode.Add);
+            renderer.DrawTextureRect(GaugeTexture, BallHalf, BallTop, BallHalf, BarHeight, bodyX + bodyWidth, y, BallHalf * k, bodyHeight,
+                Neutral, Neutral, ends);
 
-            float fill = Math.Clamp(percent, 0, 100) / 100.0f;
-            float filled = middleWidth * fill;
-            if (filled > 0)
+            float fillRow = template ? 0 : 1;
+            float fillY = y + fillRow * s, fillHeight = bodyHeight - 2 * s;
+            if (under.A > 0)
             {
-                renderer.DrawTextureRect(GaugeTexture, MiddleX, StripTop, MiddleWidth * fill, StripHeight, pen, y, filled * s, h, color);
+                renderer.DrawTextureRect(GaugeTexture, 0, fillRow, BarWidth, FillHeight, bodyX, fillY, bodyWidth, fillHeight, under);
             }
-            if (fill < 1)
+            float share = Math.Clamp(percent, 0, 100) / 100.0f;
+            if (share > 0 && color.A > 0)
             {
-                renderer.DrawTextureRect(GaugeTexture, MiddleX + MiddleWidth * fill, StripTop, MiddleWidth * (1 - fill), StripHeight,
-                    pen + filled * s, y, (middleWidth - filled) * s, h, rest ?? EmptyGaugeColor);
+                renderer.DrawTextureRect(GaugeTexture, 0, fillRow, BarWidth * share, FillHeight, bodyX, fillY, bodyWidth * share, fillHeight, color);
             }
-            pen += middleWidth * s;
-            renderer.DrawTextureRect(GaugeTexture, RightCapX, StripTop, RightCapWidth, StripHeight, pen, y, RightCapWidth * s, h, Neutral);
         }
     }
 }
