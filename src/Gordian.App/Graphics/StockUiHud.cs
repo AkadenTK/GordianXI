@@ -884,9 +884,10 @@ namespace Gordian.App.Graphics
                     bool underHelp = rootOnLog && !StockUiMogHouse.StandsOnLog(menu.Name);
                     float x = shopWindow ? authored.X : Math.Clamp(authored.X + (underHelp ? mainDx : dx), 0, Math.Max(0, width - frame.Width * root.Scale));
                     float y = shopWindow ? authored.Y : Math.Clamp(authored.Y + (underHelp ? mainDy : dy), 0, Math.Max(0, height - frame.Height * root.Scale));
-                    if (menu.ItemDropRow != null)
+                    if (menu.ItemDropRow != null && menu.PickerRow == null)
                     {
                         // A Drop / Recycling Bin count box sits at the bottom left, its description beside it (retail capture 2026-10-11).
+                        // A picker's count box keeps its authored place under the trade windows, in Current Gil's (retail 2026-12-07, #868).
                         y = Math.Max(0, StockUiWindowPlacement.BottomOf(new StockUiScreen(width, height, _window1Top), root.Scale) - frame.Height * root.Scale);
                     }
                     else if (menu.PageRing.Count > 0)
