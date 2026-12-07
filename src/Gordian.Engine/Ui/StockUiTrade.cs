@@ -73,9 +73,6 @@ namespace Gordian.Engine.Ui
         public const byte GilTradeIndex = 0;
         public const ushort GilItemId = InventoryState.GilItemId;
 
-        /// <summary>The item flag of Ex items, which cannot go to another player (LandSandBoat <c>ItemFlag::Exclusive</c>).</summary>
-        public const uint ExclusiveFlag = 0x4000;
-
         /// <summary>The most gil a trade carries (C2S 0x034's count is a u32; the client's field is nine digits).</summary>
         public const uint MaxGil = StockUiAuction.MaxPrice;
 
@@ -215,11 +212,18 @@ namespace Gordian.Engine.Ui
         public static bool Closes(TradeResultKind kind) =>
             kind is TradeResultKind.Cancel or TradeResultKind.End || kind >= TradeResultKind.ErrEtc;
 
-        /// <summary>Whether an item may go to another player (Ex items may not; any item may go to an NPC).</summary>
-        public static bool IsTradeable(ItemRecord? record, bool npc) => npc || record == null || (record.Flags & ExclusiveFlag) == 0;
+        /// <summary>
+        /// Whether an item of ours may go to another player: not when its item info window shows Ex
+        /// (<see cref="StockUiItemDescription.Marks"/>), which is flag Ex and also our augmented equipment, whatever its flags
+        /// (<paramref name="augmentKind"/>, <see cref="StockUiItems.AugmentKindOf"/>; a Bronze Knife, flags 0x0824, augmented:
+        /// Aug, Ex; #798). Any item may go to an NPC.
+        /// </summary>
+        public static bool IsTradeable(ItemRecord? record, bool npc, byte augmentKind) =>
+            npc || record == null || (StockUiItemDescription.Marks(record, augmentKind) & StockUiItemMarks.Exclusive) == 0;
 
         /// <summary>
-        /// The picker's rows: the inventory in the client's order, worn and (to a player) Ex items greyed, stacks already in
+        /// The picker's rows: the inventory in the client's order, worn and (to a player) Ex items greyed (our augmented
+        /// equipment among them, <see cref="IsTradeable"/>), stacks already in
         /// a slot marked and greyed ("Already placed in trade slot.").
         /// </summary>
         public static List<StockUiItemRow> OfferRows(List<StockUiItemRow> inventoryRows, IReadOnlyList<StockUiTradeSlot?> slots, Func<ushort, ItemRecord?>? lookup,
@@ -233,7 +237,7 @@ namespace Gordian.Engine.Ui
                 var r = row with { Picked = placed };
                 if (placed) r = r with { Greyed = true, GreyedReason = menuMessage?.Invoke(AlreadyPlacedMenuMessage) ?? "Already placed in trade slot." };
                 else if (row.Equipped) r = r with { Greyed = true, GreyedReason = $"{row.Name} is equipped." };
-                else if (!IsTradeable(lookup?.Invoke(row.ItemId), npc))
+                else if (!IsTradeable(lookup?.Invoke(row.ItemId), npc, row.AugmentKind))
                     r = r with { Greyed = true, GreyedReason = FallbackText(CannotTradeItem, partnerName, StockUiShop.LongName(StockUiShop.Lookup(lookup, row.ItemId))) };
                 rows.Add(r);
             }

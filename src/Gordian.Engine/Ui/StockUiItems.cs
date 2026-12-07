@@ -98,6 +98,12 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public DateTime? UseReadyAtUtc { get; init; }
 
+        /// <summary>
+        /// The augment kind the Aug mark reads from the item's extra data (<see cref="StockUiItems.AugmentKindOf"/>); 0 for an
+        /// item without augments. The trade window greys our augmented equipment by it, as Ex (#798).
+        /// </summary>
+        public byte AugmentKind { get; init; }
+
         /// <summary>Whether the count is drawn over the icon: stackable items and stacks of more than one.</summary>
         public bool ShowsCount => !IsStorageOptions && SetAction == StockUiSetRowAction.None && (StackSize > 1 || Count > 1);
     }
@@ -546,6 +552,7 @@ namespace Gordian.Engine.Ui
                     UsableWhileWorn = enchanted,
                     ChargesLeft = enchanted ? ChargesLeft(known!, item.ExtData) : 0,
                     UseReadyAtUtc = readyAt,
+                    AugmentKind = AugmentKindOf(item.ExtData),
                 });
             }
             return rows;
