@@ -197,16 +197,5 @@ namespace Gordian.App.Tests.Graphics
             Assert.Equal(new Vector4(-1f, -1f, 1f, 1f), behind);
             Assert.Equal(new Vector4(-1f, -1f, 1f, 1f), EntityRenderer.AuraScreenBounds(null, Matrix4x4.Identity, view * projection));
         }
-
-        [Fact]
-        public void PixelRect_GrowsByThePad_ClampsToTheTarget_AndFlipsRows()
-        {
-            var rect = EntityRenderer.AuraPixelRect(new Vector4(-0.5f, 0f, 0.5f, 0.5f), 1000, 800, 10f, clipYInverted: false);
-            Assert.Equal((240u, 190u, 520u, 220u), rect);
-            var inverted = EntityRenderer.AuraPixelRect(new Vector4(-0.5f, 0f, 0.5f, 0.5f), 1000, 800, 10f, clipYInverted: true);
-            Assert.Equal((240u, 390u, 520u, 220u), inverted);
-            Assert.Equal((0u, 0u, 1000u, 800u), EntityRenderer.AuraPixelRect(new Vector4(-1f, -1f, 1f, 1f), 1000, 800, 50f, false));
-            Assert.Equal(0u, EntityRenderer.AuraPixelRect(new Vector4(2f, 2f, 3f, 3f), 1000, 800, 0f, false).Width);
-        }
     }
 }

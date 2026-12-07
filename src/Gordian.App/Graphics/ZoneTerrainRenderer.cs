@@ -305,10 +305,11 @@ namespace Gordian.App.Graphics
         /// spell's or ability's, which keeps its alpha (xi-model-viewer's Utsusemi shell, keyframed to half alpha, turned
         /// solid). Spirits Within's ground swirl (<c>g001</c>, mesh <c>0813</c>, a dark blue caustic texture at half alpha)
         /// drew as an opaque dark ring around the attacker where retail shows a faint blue swirl (LSB, West Sarutabaruta,
-        /// 2026-12-01, #731, <c>ffxi rig</c>).
+        /// 2026-12-01, #731, <c>ffxi rig</c>). A shifted copy (#882) keeps its alpha too, in a scene file as in an action:
+        /// snapped, it would replace the picture with the copy.
         /// </summary>
         internal static bool SnapsOpaque(WeatherSkyLayer layer, float alpha, bool action) =>
-            !action && layer.IsParticleMesh && layer.BlendFunc == ParticleBlendFunc.SrcInvSrcAdd && alpha >= 127.0f / 255.0f;
+            !action && !layer.IsShiftedCopy && layer.IsParticleMesh && layer.BlendFunc == ParticleBlendFunc.SrcInvSrcAdd && alpha >= 127.0f / 255.0f;
 
         /// <summary>
         /// Whether a generator layer is drawn with the decal depth bias, so it wins the depth test against the zone surface it
@@ -3195,18 +3196,14 @@ namespace Gordian.App.Graphics
                 float scale = MathF.Max(new Vector3(world.M11, world.M12, world.M13).Length(), 1e-4f);
                 if (layer.IsShiftedCopy)
                 {
-                    // An action's or scene's distortion (#882) copies the picture up and to the right by its haze offset in
-                    // the unit quad's own units (+-1), so by HazeOffset x scale yalms.
-                    float shiftPixels = layer.HazeOffset * scale * pixelsPerYalm;
-                    if (shiftPixels < MinHazePixels) return false;
-                    float axisPixels = shiftPixels * ShiftedCopyAxisShare;
-                    // The shader samples the copy that many pixels to the left and below (framebuffer y runs down), and blends
-                    // it whatever the generator's blend: Meditate's additive g002 / g003 (20 quads each) added up to a white
+                    // An action's or scene's distortion (#882) copies the picture up and to the right. The shader blends the
+                    // copy whatever the generator's blend: Meditate's additive g002 / g003 (20 quads each) added up to a white
                     // glare, where retail shows tinted copies over a ground of its own colour.
-                    layerUniform.WeatherParams = new Vector4(-axisPixels, axisPixels, 0.0f, 0.0f);
+                    if (ShiftedCopySampleOffset(layer.HazeOffset, scale, pixelsPerYalm) is not { } sample) return false;
+                    layerUniform.WeatherParams = new Vector4(sample.X, sample.Y, 0.0f, 0.0f);
                     layerUniform.SkyLayerParams = new Vector4(layer.FogEnabled ? 1.0f : 0.0f, 1.0f, 0.0f, 0.0f);
                     _pendingDistortions.Add(new PendingDistortion(skyMesh, layerUniform, true,
-                        QuadScreenBounds(world, sceneUniform.View * sceneUniform.Projection), axisPixels + 2.0f));
+                        QuadScreenBounds(world, sceneUniform.View * sceneUniform.Projection), sample.Y + 2.0f));
                     return true;
                 }
                 // The warp's size on screen: the haze offset (yalms) at the quad's distance.
@@ -3258,7 +3255,7 @@ namespace Gordian.App.Graphics
                     {
                         // Only the screen the quad covers, grown by its shift, is copied: Meditate's two generators keep 40
                         // quads alive, each taking its own copy.
-                        var rect = EntityRenderer.AuraPixelRect(bounds, color.Width, color.Height, pad, _gd.IsClipSpaceYInverted);
+                        var rect = ScreenRect.Pixels(bounds, color.Width, color.Height, pad, _gd.IsClipSpaceYInverted);
                         if (rect.Width == 0) continue;
                         _commandList.CopyTexture(color, rect.X, rect.Y, 0, 0, 0, _distortionSceneCopy, rect.X, rect.Y, 0, 0, 0, rect.Width, rect.Height, 1, 1);
                     }
@@ -3291,18 +3288,27 @@ namespace Gordian.App.Graphics
         /// </summary>
         internal static Vector4 QuadScreenBounds(Matrix4x4 world, Matrix4x4 viewProjection)
         {
-            var min = new Vector2(float.MaxValue);
-            var max = new Vector2(float.MinValue);
-            var toClip = world * viewProjection;
+            var ndc = ScreenRect.Empty;
             for (int corner = 0; corner < 4; corner++)
             {
-                var clip = Vector4.Transform(new Vector4((corner & 1) != 0 ? 1f : -1f, (corner & 2) != 0 ? 1f : -1f, 0f, 1f), toClip);
-                if (clip.W <= 0.01f) return new Vector4(-1f, -1f, 1f, 1f);
-                var ndc = new Vector2(clip.X, clip.Y) / clip.W;
-                min = Vector2.Min(min, ndc);
-                max = Vector2.Max(max, ndc);
+                var p = Vector3.Transform(new Vector3((corner & 1) != 0 ? 1f : -1f, (corner & 2) != 0 ? 1f : -1f, 0f), world);
+                if (!ScreenRect.Include(p, viewProjection, ref ndc)) return ScreenRect.FullScreen;
             }
-            return new Vector4(Math.Clamp(min.X, -1f, 1f), Math.Clamp(min.Y, -1f, 1f), Math.Clamp(max.X, -1f, 1f), Math.Clamp(max.Y, -1f, 1f));
+            return ScreenRect.Clamp(ndc);
+        }
+
+        /// <summary>
+        /// Where a shifted copy (#882) samples the scene copy, in framebuffer pixels from its own (y runs down): its haze
+        /// offset in the unit quad's own units, <paramref name="hazeOffset"/> x the quad's half-size <paramref name="scale"/>
+        /// yalms, turned into pixels and split evenly between left and down so the copy shows up and to the right
+        /// (<see cref="ShiftedCopyAxisShare"/>). Null when the move is under <see cref="MinHazePixels"/>.
+        /// </summary>
+        internal static Vector2? ShiftedCopySampleOffset(float hazeOffset, float scale, float pixelsPerYalm)
+        {
+            float shiftPixels = hazeOffset * scale * pixelsPerYalm;
+            if (shiftPixels < MinHazePixels) return null;
+            float axisPixels = shiftPixels * ShiftedCopyAxisShare;
+            return new Vector2(-axisPixels, axisPixels);
         }
 
         /// <summary>

@@ -186,7 +186,9 @@ namespace Gordian.Core.Resources.Graphics
 
         /// <summary>
         /// A heat-haze distortion (#603): a Section 0x05 generator with linked data type 0x22, drawn as a camera-facing quad
-        /// that refracts the scene behind it (West Ronfaure's braziers, <c>f_ro/mode/ligh/s_li/dis1</c>-<c>dis5</c>).
+        /// that refracts the scene behind it (West Ronfaure's braziers, <c>f_ro/mode/ligh/s_li/dis1</c>-<c>dis5</c>), or
+        /// with <see cref="IsShiftedCopy"/> an action's or scene file's shifted copy of the frame (#882). An actor effect's
+        /// heat-haze mesh (setup bit 0x0010) is one too (#731).
         /// </summary>
         public bool IsDistortion { get; set; }
 

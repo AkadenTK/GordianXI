@@ -129,41 +129,19 @@ namespace Gordian.App.Graphics
         /// </summary>
         internal static Vector4 AuraScreenBounds(Vector3[]? joints, Matrix4x4 world, Matrix4x4 viewProjection)
         {
-            var full = new Vector4(-1f, -1f, 1f, 1f);
-            if (joints == null || joints.Length == 0) return full;
+            if (joints == null || joints.Length == 0) return ScreenRect.FullScreen;
             float m = AuraBoundsMarginYalms;
-            var min = new Vector2(float.MaxValue);
-            var max = new Vector2(float.MinValue);
+            var ndc = ScreenRect.Empty;
             foreach (var joint in joints)
             {
                 var centre = Vector3.Transform(joint, world);
                 for (int corner = 0; corner < 8; corner++)
                 {
                     var p = centre + new Vector3((corner & 1) != 0 ? m : -m, (corner & 2) != 0 ? m : -m, (corner & 4) != 0 ? m : -m);
-                    var clip = Vector4.Transform(new Vector4(p, 1f), viewProjection);
-                    if (clip.W <= 0.01f) return full;
-                    var ndc = new Vector2(clip.X, clip.Y) / clip.W;
-                    min = Vector2.Min(min, ndc);
-                    max = Vector2.Max(max, ndc);
+                    if (!ScreenRect.Include(p, viewProjection, ref ndc)) return ScreenRect.FullScreen;
                 }
             }
-            return new Vector4(Math.Clamp(min.X, -1f, 1f), Math.Clamp(min.Y, -1f, 1f), Math.Clamp(max.X, -1f, 1f), Math.Clamp(max.Y, -1f, 1f));
-        }
-
-        /// <summary>
-        /// The pixel rectangle (x, y, width, height; rows from the top) of an NDC rectangle on a <paramref name="width"/> x
-        /// <paramref name="height"/> target, grown by <paramref name="padPixels"/>; empty when it is off the target.
-        /// </summary>
-        internal static (uint X, uint Y, uint Width, uint Height) AuraPixelRect(Vector4 ndc, uint width, uint height, float padPixels, bool clipYInverted)
-        {
-            float x0 = (ndc.X + 1f) * 0.5f * width - padPixels;
-            float x1 = (ndc.Z + 1f) * 0.5f * width + padPixels;
-            float top = clipYInverted ? (ndc.Y + 1f) * 0.5f : (1f - ndc.W) * 0.5f;
-            float bottom = clipYInverted ? (ndc.W + 1f) * 0.5f : (1f - ndc.Y) * 0.5f;
-            float y0 = top * height - padPixels, y1 = bottom * height + padPixels;
-            uint ix0 = (uint)Math.Clamp(MathF.Floor(x0), 0f, width), ix1 = (uint)Math.Clamp(MathF.Ceiling(x1), 0f, width);
-            uint iy0 = (uint)Math.Clamp(MathF.Floor(y0), 0f, height), iy1 = (uint)Math.Clamp(MathF.Ceiling(y1), 0f, height);
-            return ix1 <= ix0 || iy1 <= iy0 ? (0, 0, 0, 0) : (ix0, iy0, ix1 - ix0, iy1 - iy0);
+            return ScreenRect.Clamp(ndc);
         }
 
         /// <summary>
@@ -284,7 +262,7 @@ namespace Gordian.App.Graphics
                 ndc = new Vector4(MathF.Min(ndc.X, draw.ScreenBounds.X), MathF.Min(ndc.Y, draw.ScreenBounds.Y),
                     MathF.Max(ndc.Z, draw.ScreenBounds.Z), MathF.Max(ndc.W, draw.ScreenBounds.W));
             }
-            var rect = AuraPixelRect(ndc, color.Width, color.Height, reach, _gd.IsClipSpaceYInverted);
+            var rect = ScreenRect.Pixels(ndc, color.Width, color.Height, reach, _gd.IsClipSpaceYInverted);
             if (rect.Width == 0) return 0;
 
             EnsureAuraEdgeBlurResources(scene, color);

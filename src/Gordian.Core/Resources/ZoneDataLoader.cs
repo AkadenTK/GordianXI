@@ -1508,10 +1508,9 @@ namespace Gordian.Core.Resources
                 bool isDistortion = setup.LinkedDataType == ParticleLinkedDataType.Distortion;
                 if (setup.LinkedDataType != ParticleLinkedDataType.StaticMesh && !isSprite && !isWeighted && !isDistortion) continue;
                 if (skyGenerators.Contains(gen)) continue;
-                // Heat haze (#603) is drawn where the zone places it, and an action's or scene file's distortions as shifted
-                // copies (#882); actor-attached distortions in zone DATs (every zone's foot effect ai90) and those of model
-                // and worn-gear DATs are not drawn.
-                if (isDistortion && (actorEffects ? !cameraEffects : gen.AttachType != ParticleAttachType.None)) continue;
+                // Heat haze (#603) is drawn where the zone places it; actor-attached distortions in zone DATs (every zone's
+                // foot effect ai90) are not drawn. Which actor DATs' load is BuildEffectLayer's rule.
+                if (isDistortion && !actorEffects && gen.AttachType != ParticleAttachType.None) continue;
                 if (!actorEffects && generatorPaths.TryGetValue(gen, out string? footPath) &&
                     Gordian.Core.Resources.Graphics.ZoneFootEffects.IsFootEffectDirectory(footPath, out bool footRain))
                 {

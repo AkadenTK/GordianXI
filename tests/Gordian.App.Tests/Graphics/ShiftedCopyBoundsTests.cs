@@ -8,7 +8,7 @@ namespace Gordian.App.Tests.Graphics
 {
     /// <summary>
     /// A shifted copy (#882) copies only the screen its quad covers: the unit quad's NDC rectangle under its world
-    /// transform, or the whole screen when the quad reaches behind the eye.
+    /// transform, or the whole screen when the quad reaches behind the eye; and it samples that copy left and below.
     /// </summary>
     public class ShiftedCopyBoundsTests
     {
@@ -31,6 +31,22 @@ namespace Gordian.App.Tests.Graphics
             var moved = ZoneTerrainRenderer.QuadScreenBounds(Matrix4x4.CreateScale(2f) * Matrix4x4.CreateTranslation(3f, 0f, 0f), ViewProjection);
             Assert.Equal(expected, moved.X, 3);
             Assert.Equal(5f * expected, moved.Z, 3);
+        }
+
+        /// <summary>
+        /// Utsusemi: Ni's 0.23 haze offset on a quad 1.7 yalms in half-size, 200 pixels a yalm: a 78-pixel move, sampled
+        /// 55 pixels left and 55 below so the copy shows up and to the right. Under half a pixel nothing is drawn.
+        /// </summary>
+        [Fact]
+        public void SampleOffset_IsTheHazeOffsetInQuadUnits_LeftAndDown()
+        {
+            var sample = ZoneTerrainRenderer.ShiftedCopySampleOffset(0.23f, 1.7f, 200f);
+            Assert.NotNull(sample);
+            float axis = 0.23f * 1.7f * 200f * ZoneTerrainRenderer.ShiftedCopyAxisShare;
+            Assert.Equal(-axis, sample!.Value.X, 3);
+            Assert.Equal(axis, sample.Value.Y, 3);
+            Assert.Equal(55.3f, sample.Value.Y, 1);
+            Assert.Null(ZoneTerrainRenderer.ShiftedCopySampleOffset(0.02f, 0.1f, 200f));
         }
 
         [Fact]

@@ -15,8 +15,7 @@ namespace Gordian.Core.Tests.Resources
 
         /// <summary>
         /// Utsusemi: Ichi, Ni and San (animations 338-340, files 3138-3140) carry two, two and one Distortion generators,
-        /// with op 0x32 haze offsets 0.12 / 0.14, 0.23 / 0.23 and 0.35; each loads as a shifted copy. Ni's heat-haze mesh
-        /// <c>md00</c> (setup bit 0x0010) stays a haze (#731).
+        /// with op 0x32 haze offsets 0.12 / 0.14, 0.23 / 0.23 and 0.35; each loads as a shifted copy.
         /// </summary>
         [Theory]
         [InlineData(3138, "ds00", 0.12f)]
@@ -38,8 +37,22 @@ namespace Gordian.Core.Tests.Resources
             Assert.Equal(hazeOffset, copy.HazeOffset, 3);
             Assert.NotNull(copy.Emitter);
             Assert.Single(copy.MeshGroups);
+        }
 
-            var hazeMesh = Assert.Single(set.Layers, l => l.Name == "md00");
+        /// <summary>Each Utsusemi file's heat-haze mesh <c>md00</c> (setup bit 0x0010) stays a haze (#731), not a copy.</summary>
+        [Theory]
+        [InlineData(3138)]
+        [InlineData(3139)]
+        [InlineData(3140)]
+        public void UtsusemiHazeMesh_StaysAHaze(int fileId)
+        {
+            RetailData.SkipIfMissing();
+            var rm = new ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            var set = rm.GetSceneEffects(fileId);
+            Assert.NotNull(set);
+
+            var hazeMesh = Assert.Single(set!.Layers, l => l.Name == "md00");
             Assert.True(hazeMesh.IsDistortion);
             Assert.False(hazeMesh.IsShiftedCopy);
         }
