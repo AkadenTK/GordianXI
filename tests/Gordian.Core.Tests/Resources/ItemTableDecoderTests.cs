@@ -123,22 +123,26 @@ namespace Gordian.Core.Tests.Resources
 
         /// <summary>
         /// #799: an armour record's Use sits where a weapon keeps its damage, delay and skill, so only a weapon (type 4) reads
-        /// the weapon fields. The Moogle Suit's 86400 s reuse delay (0x015180) read as skill 1, Hand-to-Hand.
+        /// the weapon fields. The Moogle Suit's 86400 s reuse delay (0x015180) read as skill 1, Hand-to-Hand. Legacy records
+        /// put the type, slots and Use 2, 2 and 4 bytes earlier.
         /// </summary>
-        [Fact]
-        public void RetailArmour_ReadsNoWeaponFieldsFromItsUse()
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void Armour_ReadsNoWeaponFieldsFromItsUse(bool isRetail)
         {
-            byte[] block = new byte[ItemTableDecoder.RetailStride];
+            byte[] block = new byte[isRetail ? ItemTableDecoder.RetailStride : ItemTableDecoder.LegacyStride];
             block[^1] = ItemTableDecoder.RecordTerminator;
+            int type = isRetail ? 0x0A : 0x08, slots = isRetail ? 0x12 : 0x10, use = isRetail ? 0x20 : 0x1C;
             BinaryPrimitives.WriteUInt32LittleEndian(block.AsSpan(0, 4), 10250);
-            BinaryPrimitives.WriteUInt16LittleEndian(block.AsSpan(0x0A, 2), 5);       // armour
-            BinaryPrimitives.WriteUInt16LittleEndian(block.AsSpan(0x12, 2), 0x0020);  // body
-            block[0x20] = 1;                                                           // charges
-            block[0x21] = 1;                                                           // activation
-            BinaryPrimitives.WriteUInt16LittleEndian(block.AsSpan(0x22, 2), 30);      // use delay
-            BinaryPrimitives.WriteUInt32LittleEndian(block.AsSpan(0x24, 4), 86400);   // reuse delay
+            BinaryPrimitives.WriteUInt16LittleEndian(block.AsSpan(type, 2), ItemTableDecoder.ArmorType);
+            BinaryPrimitives.WriteUInt16LittleEndian(block.AsSpan(slots, 2), 0x0020);  // body
+            block[use] = 1;                                                             // charges
+            block[use + 1] = 1;                                                         // activation
+            BinaryPrimitives.WriteUInt16LittleEndian(block.AsSpan(use + 2, 2), 30);    // use delay
+            BinaryPrimitives.WriteUInt32LittleEndian(block.AsSpan(use + 4, 4), 86400); // reuse delay
 
-            var item = ItemTableDecoder.DecodeSingleRecord(block, isRetail: true);
+            var item = ItemTableDecoder.DecodeSingleRecord(block, isRetail);
 
             Assert.NotNull(item);
             Assert.Equal(86400u, item.ReuseDelay);
@@ -146,24 +150,37 @@ namespace Gordian.Core.Tests.Resources
         }
 
         /// <summary>
-        /// #799, retail DATs: the armour whose reuse delay put a "skill" in the weapon fields (the 111 type-5 records with
-        /// one, each equal to the reuse delay's third byte) decode none, and weapons keep theirs.
+        /// #799, retail DATs: armour whose reuse delay put a "skill" in the weapon fields (the 111 type-5 records with one,
+        /// each equal to the reuse delay's third byte) decodes no weapon fields and keeps its Use.
         /// </summary>
         [Theory]
-        [InlineData(10250u, 0, 86400u)]  // Moogle Suit
-        [InlineData(14532u, 0, 604800u)] // Otoko Yukata
-        [InlineData(24271u, 0, 216000u)] // Prishe's Boots +1
-        [InlineData(16465u, 2, 0u)]      // Bronze Knife: Dagger
-        [InlineData(17040u, 11, 60u)]    // Warp Cudgel: Club, with a Use
-        public void RetailItems_ReadTheSkillOnlyForWeapons(uint itemId, byte skill, uint reuseDelay)
+        [InlineData(10250u, 86400u)]  // Moogle Suit
+        [InlineData(14532u, 604800u)] // Otoko Yukata
+        [InlineData(24271u, 216000u)] // Prishe's Boots +1
+        public void RetailArmour_DecodesNoWeaponFields(uint itemId, uint reuseDelay)
+        {
+            var item = RetailItem(itemId);
+            Assert.Equal(reuseDelay, item.ReuseDelay);
+            Assert.Equal((0, (short)0, 0, (byte)0), ((int)item.Damage, item.Delay, (int)item.Dps, item.Skill));
+        }
+
+        /// <summary>#799, retail DATs: weapons keep their skill, one with a Use too.</summary>
+        [Theory]
+        [InlineData(16465u, 2)]  // Bronze Knife: Dagger
+        [InlineData(17040u, 11)] // Warp Cudgel: Club, with a Use
+        public void RetailWeapons_KeepTheirSkill(uint itemId, byte skill)
+        {
+            Assert.Equal(skill, RetailItem(itemId).Skill);
+        }
+
+        /// <summary>An item decoded from the retail DATs (skips the test without the game install).</summary>
+        private static Gordian.Core.Resources.Models.ItemRecord RetailItem(uint itemId)
         {
             string game = RetailData.SkipIfMissing();
             var rm = new Gordian.Core.Resources.ResourceManager(game);
             rm.InitializeFileTable();
             Assert.True(rm.TryGetItem(itemId, out var item));
-            Assert.Equal(skill, item!.Skill);
-            Assert.Equal(reuseDelay, item.ReuseDelay);
-            if (skill == 0) Assert.Equal((0, (short)0, 0), ((int)item.Damage, item.Delay, (int)item.Dps));
+            return item!;
         }
     }
 }

@@ -26,7 +26,7 @@ namespace Gordian.Core.Resources.Tables
         /// damage, delay, DPS, skill and jug size: in armour the same bytes are its Use (<see cref="ReadEquipmentUse"/>), so
         /// the Moogle Suit's 86400 s reuse delay read as skill 1 (#799).
         /// </summary>
-        private const ushort WeaponType = 4, ArmorType = 5;
+        public const ushort WeaponType = 4, ArmorType = 5;
 
         private static readonly Regex StatRegex = new(
             @"(""[^""]+""|[A-Za-z][A-Za-z.' ]{0,28}?)\s*([:+-])\s*([+-]?)(\d+)(%?)",
