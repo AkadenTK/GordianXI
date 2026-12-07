@@ -68,6 +68,9 @@ namespace Gordian.App.Tests.Graphics
             }
             Assert.True(orange, "no orange partner name");
             Assert.True(window.PartnerAccepted);
+            // "Current Gil" under the windows (money, 16,240) with "50,000 G" right-aligned under its label (#868).
+            int moneyY = gy + (240 - frame.Y);
+            Assert.True(screen.HasLightPixel(pixels, gx + 60, gx + 120, moneyY + 36), "no Current Gil");
         }
     }
 }
