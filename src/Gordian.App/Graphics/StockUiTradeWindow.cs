@@ -12,7 +12,7 @@ namespace Gordian.App.Graphics
     /// while the window has the cursor, the help bar, and under the windows "Current Gil" (<c>money</c>, 16,240) with the
     /// slot's item described beside it at x 130 (#868; retail on local LSB, 2026-12-07). With a player the partner's offer
     /// is a second <c>trade</c> frame under ours (layout y 144) with their name in its top band and their OK lit once they
-    /// pressed it.
+    /// pressed it. PROVISIONAL: the partner window's place and the name's place are ours.
     /// </summary>
     public static class StockUiTradeWindow
     {
