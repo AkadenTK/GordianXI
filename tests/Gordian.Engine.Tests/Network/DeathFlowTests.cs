@@ -306,6 +306,8 @@ namespace Gordian.Engine.Tests.Network
         [InlineData("/echo hello")]
         [InlineData("/help")]
         [InlineData("/callforhelp")]
+        [InlineData("/commands")]
+        [InlineData("/gmhelp")]
         [InlineData("/lot")]
         [InlineData("/widescan")]
         [InlineData("/conquest")]

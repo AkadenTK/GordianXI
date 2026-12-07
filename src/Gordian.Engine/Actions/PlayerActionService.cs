@@ -3370,7 +3370,9 @@ namespace Gordian.Engine.Actions
         /// <c>/jobmasterdisp</c>.</item>
         /// </list>
         /// GordianXI's other names for a retail command go with it (<c>/leave</c>, <c>/breakup</c> and <c>/kick</c> are
-        /// <c>/pcmd</c>'s, <c>/aoff</c> is <c>/attackoff</c>, <c>/callforhelp</c> is retail's <c>/help</c>). Commands
+        /// <c>/pcmd</c>'s, <c>/aoff</c> is <c>/attackoff</c>, <c>/callforhelp</c> is retail's <c>/help</c>), and so do
+        /// the other spellings of a refused verb (the help listings <c>/commands</c>, <c>/cmds</c>, <c>/?</c>, <c>/help gm</c>
+        /// and <c>/gmhelp</c>, which share <c>/help</c>'s kinds). Commands
         /// retail doesn't have stand in for its menus, which stay shut while KO'd, so the game actions among them are
         /// refused (<c>/lot</c>, <c>/pass</c>, <c>/widescan</c>, <c>/track</c>, <c>/conquest</c>, <c>/moveto</c>,
         /// <c>/synth</c>, <c>/guild</c>). <c>/cancel</c>, <c>/screenshot</c> and
@@ -3391,7 +3393,7 @@ namespace Gordian.Engine.Actions
                 or ChatCommandResultKind.HomePoint or ChatCommandResultKind.RaiseAnswer or ChatCommandResultKind.TractorAnswer
                 // GordianXI's client commands, and the router's own notices.
                 or ChatCommandResultKind.InspectPos or ChatCommandResultKind.InspectTargetInfo or ChatCommandResultKind.InspectNearby
-                or ChatCommandResultKind.InspectVitals or ChatCommandResultKind.DiscoverGmCommands
+                or ChatCommandResultKind.InspectVitals
                 or ChatCommandResultKind.CollisionToggle or ChatCommandResultKind.AnchorToggle or ChatCommandResultKind.ActionFreezeToggle
                 or ChatCommandResultKind.UiLayout or ChatCommandResultKind.StockUiVisibility or ChatCommandResultKind.PerformanceOverlay
                 or ChatCommandResultKind.PositionOverlay or ChatCommandResultKind.CameraPose
