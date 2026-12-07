@@ -129,10 +129,11 @@ namespace Gordian.App.Tests.Graphics
         [InlineData(ActorShadowMode.High, false, true)]
         [InlineData(ActorShadowMode.Normal, true, true)]
         [InlineData(ActorShadowMode.Normal, false, false)]
-        public void ShadowMode_PicksSilhouettesOrCircles(ActorShadowMode mode, bool isLocalPlayer, bool silhouette)
+        [InlineData(ActorShadowMode.Off, true, false)]
+        [InlineData(ActorShadowMode.Off, false, false)]
+        public void ShadowMode_OnNormalOnlyTheLocalPlayerCastsAShadow(ActorShadowMode mode, bool isLocalPlayer, bool casts)
         {
-            Assert.Equal(silhouette, EntityRenderer.CastsSilhouette(mode, isLocalPlayer));
-            Assert.Null(EntityRenderer.CastsSilhouette(ActorShadowMode.Off, isLocalPlayer));
+            Assert.Equal(casts, EntityRenderer.CastsShadow(mode, isLocalPlayer));
         }
 
         [Fact]
