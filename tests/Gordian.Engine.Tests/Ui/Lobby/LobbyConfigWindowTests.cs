@@ -1,5 +1,8 @@
 // tests/Gordian.Engine.Tests/Ui/Lobby/LobbyConfigWindowTests.cs
 using System.Collections.Generic;
+using System.IO;
+using Gordian.Core.Resources.Tables;
+using Gordian.Tests.Shared;
 using Gordian.Engine.Ui.Lobby;
 using Xunit;
 using static Gordian.Engine.Tests.Ui.LobbyControllerTests;
@@ -106,7 +109,9 @@ namespace Gordian.Engine.Tests.Ui.Lobby
             Assert.Equal(LobbyBackgroundAspect.Ratio16x9, lobby.ShownAspect);
             Assert.Equal(0.6f, lobby.SliderFraction(LobbyController.ConfigAspectSlider), 3);
 
-            foreach (var _ in new[] { LobbyInput.Down, LobbyInput.Down, LobbyInput.Down }) lobby.HandleInput(LobbyInput.Down);
+            lobby.HandleInput(LobbyInput.Down);
+            lobby.HandleInput(LobbyInput.Down);
+            lobby.HandleInput(LobbyInput.Down);
             Assert.Equal(LobbyController.ConfigAspectSlider, lobby.ConfigWindow!.SelectedButtonId);
             lobby.HandleInput(LobbyInput.Confirm);
             lobby.HandleInput(LobbyInput.Left);
@@ -157,6 +162,57 @@ namespace Gordian.Engine.Tests.Ui.Lobby
 
             Assert.Equal(25, lobby.Config.Volume);
             Assert.Equal(LobbyBackgroundAspect.Ratio4x3, lobby.Config.BackgroundAspect);
+        }
+
+        /// <summary>The help bar names each button's retail line (ROM/97/36), none for Gamepad Settings.</summary>
+        [Fact]
+        public void HelpBar_ShowsTheButtonsRetailLine()
+        {
+            string dir = RetailData.SkipIfMissing();
+            var text = LobbyTextTables.Load(path => File.Exists(Path.Combine(dir, path)) ? File.ReadAllBytes(Path.Combine(dir, path)) : null);
+            var lobby = new LobbyController(Backend(Character(1, "Knot")), null, text, showLicence: false);
+            lobby.HandleInput(LobbyInput.Down);
+            lobby.HandleInput(LobbyInput.Down);
+            lobby.HandleInput(LobbyInput.Down);
+            Assert.Equal("Change the game's options.", lobby.HelpText);
+            lobby.HandleInput(LobbyInput.Confirm);
+
+            var lines = new List<string>();
+            for (int i = 0; i < 8; i++)
+            {
+                lines.Add(lobby.HelpText);
+                lobby.HandleInput(LobbyInput.Right);
+            }
+            Assert.StartsWith("Set title music as the title song for the most recent version", lines[0]);
+            Assert.Equal("Set title music as \"Vana'diel March\" from the base game and Rise of the Zilart.", lines[1]);
+            Assert.Equal("Set title music as \"Unity\" from Chains of Promathia.", lines[2]);
+            Assert.Equal("Set title music as \"A New Direction\" from Seekers of Adoulin.", lines[5]);
+            Assert.Equal("Set title music as \"We Are Vana'diel\".", lines[6]);
+            Assert.StartsWith("Set title music at random", lines[7]);
+
+            lobby.HandleInput(LobbyInput.Down);
+            Assert.Equal("Adjust the volume of the title screen music and sound effects.", lobby.HelpText);
+            lobby.HandleInput(LobbyInput.Down);
+            Assert.Equal("Set the game to return to the title screen upon logging out.", lobby.HelpText);
+            lobby.HandleInput(LobbyInput.Down);
+            Assert.StartsWith("Adjust the background screen proportions", lobby.HelpText);
+            lobby.HandleInput(LobbyInput.Down);
+            Assert.Equal(LobbyController.ConfigGamepad, lobby.ConfigWindow!.SelectedButtonId);
+            Assert.Equal(string.Empty, lobby.HelpText);
+        }
+
+        [Fact]
+        public void ClickWhileAdjusting_ActsOnTheClickedButton()
+        {
+            var lobby = OpenConfig(new());
+            lobby.HandleInput(LobbyInput.Down);
+            lobby.HandleInput(LobbyInput.Confirm);
+            Assert.Equal(LobbyController.ConfigVolumeSlider, lobby.AdjustingSlider);
+
+            lobby.Activate(lobby.ConfigWindow!, LobbyController.MusicButton(LobbyTitleMusic.Unity));
+
+            Assert.Equal(0, lobby.AdjustingSlider);
+            Assert.Equal(LobbyTitleMusic.Unity, lobby.Config.TitleMusic);
         }
 
         [Fact]

@@ -308,6 +308,8 @@ namespace Gordian.Engine.Ui.Lobby
             lock (SyncRoot)
             {
                 if (IsBusy || !ReferenceEquals(menu, ActiveMenu) || !IsSelectable(menu, buttonId)) return;
+                // A click while a Config slider is being adjusted ends that and acts on the clicked button (#554).
+                AdjustingSlider = 0;
                 menu.SelectedButtonId = buttonId;
             }
             HandleInput(LobbyInput.Confirm);

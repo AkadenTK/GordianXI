@@ -195,6 +195,10 @@ namespace Gordian.App.Graphics
         private static bool IsConfig(UiMenuDefinition definition) =>
             definition.Name.Equals(LobbyController.ConfigMenuName, StringComparison.OrdinalIgnoreCase);
 
+        /// <summary>Where the Config window goes (see <see cref="IsConfig"/>): its frame position in window pixels, at 1:1.</summary>
+        private static StockUiPlacement ConfigPlacement(UiMenuDefinition definition) =>
+            new(definition.Frame.X, definition.Frame.Y, 1f, false);
+
         private static bool IsLicence(UiMenuDefinition definition) =>
             definition.Name.Equals(LobbyController.LicencePromptMenu, StringComparison.OrdinalIgnoreCase);
 
@@ -205,7 +209,7 @@ namespace Gordian.App.Graphics
         /// </summary>
         public static StockUiPlacement PlaceWindow(LobbyController lobby, UiMenuDefinition definition, LobbyRect rect, uint width, uint height)
         {
-            if (IsConfig(definition)) return new StockUiPlacement(definition.Frame.X, definition.Frame.Y, 1f, false);
+            if (IsConfig(definition)) return ConfigPlacement(definition);
             if (!IsLicence(definition)) return Place(definition, rect);
             float boxX = (width - UiResourceLibrary.LayoutWidth) * 0.5f, boxY = (height - UiResourceLibrary.LayoutHeight) * 0.5f;
             return new StockUiPlacement(MathF.Round(boxX + definition.Frame.X), MathF.Round(boxY + definition.Frame.Y), 1f, false);
@@ -408,7 +412,7 @@ namespace Gordian.App.Graphics
             long timestamp, bool cursor)
         {
             var definition = menu.Definition;
-            var placement = new StockUiPlacement(definition.Frame.X, definition.Frame.Y, 1f, false);
+            var placement = ConfigPlacement(definition);
             renderer.DrawMenu(definition, placement, includeButtons: false, border: false, opaqueBody: true);
             bool adjusting = lobby.AdjustingSlider != 0;
             foreach (var button in definition.Buttons)
@@ -467,7 +471,7 @@ namespace Gordian.App.Graphics
         {
             if (!ReferenceEquals(menu, lobby.ConfigWindow) || buttonId is not (LobbyController.ConfigVolumeSlider or LobbyController.ConfigAspectSlider)) return null;
             if (menu.Definition.FindButton(buttonId) is not { } button) return null;
-            return Math.Clamp((x - menu.Definition.Frame.X - button.X) / button.Width, 0f, 1f);
+            return Math.Clamp((x - ConfigPlacement(menu.Definition).X - button.X) / button.Width, 0f, 1f);
         }
 
         private static bool TryGetShape(UiResourceLibrary library, UiMenuButton button, int kind, out UiImage image)

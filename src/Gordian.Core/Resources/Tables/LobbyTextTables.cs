@@ -95,7 +95,7 @@ namespace Gordian.Core.Resources.Tables
             _options = options;
         }
 
-        /// <summary>Reads both tables through <paramref name="loadDat"/> (a game-relative path to bytes).</summary>
+        /// <summary>Reads the three tables through <paramref name="loadDat"/> (a game-relative path to bytes).</summary>
         public static LobbyTextTables Load(Func<string, byte[]?> loadDat)
         {
             ArgumentNullException.ThrowIfNull(loadDat);

@@ -2267,6 +2267,7 @@ namespace Gordian.App.ViewModels
         {
             var lobby = new Gordian.Engine.Ui.Lobby.LobbyController(session, library, text, showLicence, LobbySettingsStore.Current,
                 afterLogout: !showLicence);
+            GordianLog.Info(LogCategories.Lobby, $"Lobby settings: {LobbySettingsStore.Describe(LobbySettingsStore.Current)}.");
             lobby.ConfigChanged += LobbySettingsStore.Update;
             lobby.GamepadSettingsRequested += () => Avalonia.Threading.Dispatcher.UIThread.Post(ShowControlsAndInput);
             return lobby;

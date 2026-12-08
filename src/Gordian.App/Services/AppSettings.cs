@@ -184,12 +184,23 @@ namespace Gordian.App.Services
         /// <summary>
         /// Replaces one top-level section of <paramref name="path"/> and keeps the others. A file that is not a JSON
         /// object is first copied to <c>app_settings.json.bad</c>, as the input profile does (#358), since this write
-        /// replaces it.
+        /// replaces it. Saves are serialised: the lobby's Config window saves from its input thread while the launcher's
+        /// tabs save from the UI thread, and each read-modify-write must see the one before it (#554).
         /// </summary>
         public static void SaveSection(string path, string section, JsonNode? value)
         {
             ArgumentNullException.ThrowIfNull(path);
             ArgumentException.ThrowIfNullOrWhiteSpace(section);
+            lock (SaveLock)
+            {
+                SaveSectionLocked(path, section, value);
+            }
+        }
+
+        private static readonly object SaveLock = new();
+
+        private static void SaveSectionLocked(string path, string section, JsonNode? value)
+        {
             JsonObject root = new();
             if (File.Exists(path))
             {
