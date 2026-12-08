@@ -563,49 +563,48 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal("0x034 0 1193 2 1", h.Sent.Last());
         }
 
-        [Fact]
-        public void HelpBar_KeepsItsTitleOverThePickerAndItsPrompts_ItemsWithAPlayer_TradeWithAnNpc()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void HelpBar_KeepsItsTitleOverThePickerAndItsPrompts_ItemsWithAPlayer_TradeWithAnNpc(bool npc)
         {
             // Retail on local LSB, 2026-12-07 (#912): "Items 2/80" over a player trade, its picker, the count prompt and the
             // gil prompt; "Trade" (no fraction) over the hand-over window and its prompts. Never "No. of Items".
-            foreach (bool npc in new[] { false, true })
+            var h = new Harness();
+            StockUiOpenMenu window;
+            if (npc)
             {
-                var h = new Harness();
-                StockUiOpenMenu window;
-                if (npc)
-                {
-                    h.MainMenuTrade(h.Known[NpcId]);
-                    window = h.Menus.TradeWindow!;
-                }
-                else
-                {
-                    window = h.Open();
-                }
-                var expected = npc ? ("Trade", (int?)null, (int?)null) : ("Items", 5, 30);
-                void AssertBar(StockUiOpenMenu drawn)
-                {
-                    var bar = drawn.ItemHelpBar!.Value;
-                    Assert.Equal(expected, (bar.Title, bar.Numerator, bar.Denominator));
-                }
-
-                AssertBar(window);
-                window.SelectedButtonId = 1;
-                h.Menus.Activate();
-                var list = h.Menus.Top!;
-                Assert.Null(window.ItemHelpBar); // the picker draws it
-                AssertBar(list);
-                Harness.Select(list, Seashell);
-                h.Menus.Activate();
-                Assert.True(h.Menus.Top!.IsQuantity);
-                AssertBar(list);
-                h.Menus.CloseTop();
-                h.Menus.CloseTop();
-
-                window.SelectedButtonId = StockUiTrade.GilButton;
-                h.Menus.Activate();
-                Assert.Equal(StockUiAuction.PriceMenu, h.Menus.Top!.Name);
-                AssertBar(window);
+                h.MainMenuTrade(h.Known[NpcId]);
+                window = h.Menus.TradeWindow!;
             }
+            else
+            {
+                window = h.Open();
+            }
+            var expected = npc ? ("Trade", (int?)null, (int?)null) : ("Items", 5, 30);
+            void AssertBar(StockUiOpenMenu drawn)
+            {
+                var bar = drawn.ItemHelpBar!.Value;
+                Assert.Equal(expected, (bar.Title, bar.Numerator, bar.Denominator));
+            }
+
+            AssertBar(window);
+            window.SelectedButtonId = 1;
+            h.Menus.Activate();
+            var list = h.Menus.Top!;
+            Assert.Null(window.ItemHelpBar); // the picker draws it
+            AssertBar(list);
+            Harness.Select(list, Seashell);
+            h.Menus.Activate();
+            Assert.True(h.Menus.Top!.IsQuantity);
+            AssertBar(list);
+            h.Menus.CloseTop();
+            h.Menus.CloseTop();
+
+            window.SelectedButtonId = StockUiTrade.GilButton;
+            h.Menus.Activate();
+            Assert.Equal(StockUiAuction.PriceMenu, h.Menus.Top!.Name);
+            AssertBar(window);
         }
 
         [Fact]
