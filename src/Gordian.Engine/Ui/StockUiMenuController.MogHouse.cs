@@ -33,6 +33,13 @@ namespace Gordian.Engine.Ui
         /// <summary>The help line of a button.</summary>
         public int HelpTextIdOf(UiMenuButton button) =>
             HelpOverrides != null && HelpOverrides.TryGetValue(button.ButtonId, out int help) ? help : button.HelpTextId;
+
+        /// <summary>Titles (ROM/165/76) that replace a button's own in the help bar (the main menu's Mog House, Close Mog); null for none.</summary>
+        public IReadOnlyDictionary<int, int>? TitleOverrides { get; internal set; }
+
+        /// <summary>The help bar title of a button.</summary>
+        public int TitleTextIdOf(UiMenuButton button) =>
+            TitleOverrides != null && TitleOverrides.TryGetValue(button.ButtonId, out int title) ? title : button.TitleTextId;
     }
 
     public sealed partial class StockUiMenuController
@@ -127,6 +134,7 @@ namespace Gordian.Engine.Ui
                 {
                     [StockUiMogHouse.MainMenuButton] = visiting ? StockUiMogHouse.VisitingMogHouseHelp : StockUiMogHouse.MogHouseHelp,
                 };
+                menu.TitleOverrides = new Dictionary<int, int> { [StockUiMogHouse.MainMenuButton] = StockUiMogHouse.MogHouseTitle };
                 menu.SetGreyed(visiting ? new HashSet<int> { StockUiMogHouse.MainMenuButton } : null);
             }
             else if (menu.Name.Equals(StockUiMogHouse.MoogleMenu, StringComparison.OrdinalIgnoreCase))
@@ -135,6 +143,9 @@ namespace Gordian.Engine.Ui
                 menu.LabelImages = open
                     ? new Dictionary<int, UiShapeReference> { [StockUiMogHouse.OpenHouseButton] = new(0, StockUiMogHouse.CloseMogLabelImage, StockUiParty.LabelGroup) }
                     : StockUiOpenMenu.NoLabelImages;
+                // Close Mog's own help bar, "Close Mog House" / "Close your Mog House to visitors." (retail host, 2026-12-08).
+                menu.HelpOverrides = open ? new Dictionary<int, int> { [StockUiMogHouse.OpenHouseButton] = StockUiMogHouse.CloseMogHelp } : null;
+                menu.TitleOverrides = open ? new Dictionary<int, int> { [StockUiMogHouse.OpenHouseButton] = StockUiMogHouse.CloseMogTitle } : null;
                 // Layout is greyed outside the home nation's house (#591) as well as while the house is open.
                 var greyed = new HashSet<int>();
                 if (open) { greyed.Add(StockUiMogHouse.LayoutButton); greyed.Add(StockUiMogHouse.RemodelButton); }

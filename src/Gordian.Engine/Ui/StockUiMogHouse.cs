@@ -94,6 +94,13 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public const int MainMenuButton = 12, MogHouseLabelImage = 44, MogHouseHelp = 41, VisitingMogHouseHelp = 42, CloseMogLabelImage = 608;
 
+        /// <summary>
+        /// The help bar's titles (ROM/165/76) and help (ROM/165/75) the stock rows lack: "Mog House" (9) over the main menu's
+        /// Mog House row, which the DAT names Map, and "Close Mog House" (148) / "Close your Mog House to visitors." (667) over
+        /// Close Mog, which keeps Open Mog's button (retail on local LSB, 2026-12-08, #509).
+        /// </summary>
+        public const int MogHouseTitle = 9, CloseMogTitle = 148, CloseMogHelp = 667;
+
         public const string SafeTitle = "Mog Safe", Safe2Title = "Safe 2";
 
         /// <summary><c>bankmenu</c>'s Mog Safe 2 button; <c>mogcont</c>'s is 8.</summary>

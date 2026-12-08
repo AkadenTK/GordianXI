@@ -502,8 +502,32 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(main.IsGreyed(StockUiMogHouse.MainMenuButton));
             Assert.Equal(StockUiMogHouse.VisitingMogHouseHelp, main.HelpTextIdOf(main.Menu.FindButton(StockUiMogHouse.MainMenuButton)!));
             main.SelectedButtonId = StockUiMogHouse.MainMenuButton;
+            Assert.Equal(("t9", "h42"), StockUiMenuHelpBar.Of(main, id => $"t{id}", id => $"h{id}"));
             h.Menus.Activate();
             Assert.Same(main, h.Menus.Top);
+        }
+
+        /// <summary>
+        /// The help bar reads the Mog House's own lines (#509): "Mog House" / "Open the Mog House menu." over the main menu's
+        /// Mog House row, which the DAT gives Map's, and "Close Mog House" / "Close your Mog House to visitors." over Close Mog
+        /// (retail on local LSB, 2026-12-08).
+        /// </summary>
+        [Fact]
+        public void HelpBar_ReadsTheMogHouseRows()
+        {
+            var h = new Harness();
+            Assert.True(h.Menus.OpenMainMenu());
+            var main = h.Menus.Top!;
+            main.SelectedButtonId = StockUiMogHouse.MainMenuButton;
+            Assert.Equal(("t9", "h41"), StockUiMenuHelpBar.Of(main, id => $"t{id}", id => $"h{id}"));
+
+            h.Menus.CloseAll();
+            h.Moogle(StockUiMogHouse.OpenHouseButton);
+            var moogle = h.Menus.Top!;
+            Assert.Equal(StockUiMogHouse.OpenHouseButton, moogle.SelectedButtonId);
+            Assert.Equal(("t148", "h667"), StockUiMenuHelpBar.Of(moogle, id => $"t{id}", id => $"h{id}"));
+            h.Choose(StockUiMogHouse.OpenHouseButton);
+            Assert.NotEqual("h667", StockUiMenuHelpBar.Of(moogle, id => $"t{id}", id => $"h{id}").Help);
         }
 
         /// <summary>#657: the mannequin's worn piece is described with the marks of its Storage item (an augmented cap: Aug, Ex).</summary>
