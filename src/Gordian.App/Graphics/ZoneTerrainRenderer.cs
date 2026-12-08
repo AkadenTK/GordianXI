@@ -3333,7 +3333,12 @@ namespace Gordian.App.Graphics
         private void AddActorEffectDraws(ViewportCamera camera)
         {
             if (_entityRenderer == null) return;
-            foreach (var (serverId, instance) in _actorEffects) AddActorInstanceDraws(camera, serverId, instance);
+            foreach (var (serverId, instance) in _actorEffects)
+            {
+                // A body its routine colour hides takes its own glow and sparkles with it, else Carbuncle's show alone at its
+                // feet before its appearance starts, where retail shows nothing (#889).
+                if (!_entityRenderer.IsHiddenByRoutine(serverId)) AddActorInstanceDraws(camera, serverId, instance);
+            }
         }
 
         /// <summary>
@@ -3391,8 +3396,8 @@ namespace Gordian.App.Graphics
                     // for effects drawn away from it their own model's skeleton at the scale they are drawn at.
                     float drawn = AnchorScale(anchor.ModelToWorld);
                     var skeleton = ownScale != null ? instance.Effects.Skeleton : actor.Skeleton;
-                    float position = ActorEffectScale.Of(own.ScalePositionActor, own.ScalePositionAmount, drawn, skeleton);
-                    float size = ActorEffectScale.Of(own.ScaleSizeActor, own.ScaleSizeAmount, drawn, skeleton);
+                    float position = ActorEffectScale.Of(own.ScalePositionActor, drawn, skeleton);
+                    float size = ActorEffectScale.Of(own.ScaleSizeActor, drawn, skeleton);
                     frame = ActorScaledFrame(joint, anchor.ModelToWorld, position);
                     sizeScale = ActorScaledSize(own, size, position);
                 }

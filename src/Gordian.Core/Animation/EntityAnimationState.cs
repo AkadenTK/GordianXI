@@ -622,8 +622,9 @@ namespace Gordian.Core.Animation
                 bool scheduleLeft = _isWorkSchedule && !PlaysWorkSchedule(newCategory, subAnimation);
                 bool movedOff = isLocomotion && !_actionAllowsLocomotion && !SlidesWhileMoving;
                 // A raise being accepted plays on the dead body, until the character has come alive: a second KO then ends it.
+                // A released avatar's departure plays on its body under status 3 the same way (#889).
                 bool diedUnder = newCategory == AnimationCategory.Death
-                    && !(_actionRequest?.IsRaiseAccept == true && Current == AnimationCategory.Death);
+                    && !(_actionRequest?.PlaysWhileDead == true && Current == AnimationCategory.Death);
                 if (modelChanged || diedUnder || movedOff || movingSwingStopped || scheduleLeft)
                 {
                     if (modelChanged) _lastModel = model;
@@ -939,7 +940,8 @@ namespace Gordian.Core.Animation
 
         /// <summary>
         /// Starts the oldest queued action that is not stale. While the entity is <paramref name="dead"/>, only one that
-        /// <see cref="ActionRequest.IsRaiseAccept"/> starts (#812); any other waits at the head.
+        /// <see cref="ActionRequest.PlaysWhileDead"/> starts (a Raise accepted, #812; a released avatar's departure, #889); any
+        /// other waits at the head.
         /// </summary>
         private bool TryStartNextAction(EntityModel model, bool isMoving, long now, bool dead)
         {
@@ -957,7 +959,7 @@ namespace Gordian.Core.Animation
                     request.DeliverHits();
                     continue;
                 }
-                if (dead && !request.IsRaiseAccept)
+                if (dead && !request.PlaysWhileDead)
                 {
                     _queuedActions.Insert(0, request);
                     return false;

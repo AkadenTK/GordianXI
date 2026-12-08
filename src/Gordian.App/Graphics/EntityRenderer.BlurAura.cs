@@ -56,6 +56,35 @@ namespace Gordian.App.Graphics
         /// <summary>Shimmer phase speed per unit of the section's frequency byte, in radians per second.</summary>
         public const float AuraShimmerRate = 0.6f;
 
+        /// <summary>How strongly an aura's rings tint the body they surround (<see cref="AuraBodyTint"/>).</summary>
+        public const float AuraBodyTintStrength = 0.3f;
+
+        /// <summary>
+        /// The colour multiplier an aura gives the body it surrounds (#889): 1 plus <see cref="AuraBodyTintStrength"/> times the
+        /// rings' alpha-weighted mean colour and the base colour, each read modulate-2x (0x80 = 1). Carbuncle's rings (model
+        /// 16: (0, 0, 255) at alpha 30 and 20, (98-102, 98-102, 255) at 15-30, base 128) give (1.17, 1.17, 1.6), which turns
+        /// its teal texture (main colours (45, 84, 81) and (29, 65, 61)) the pale sky blue retail draws: in daylight retail's
+        /// body reads (55, 126, 190) to (119, 210, 232), GordianXI's untinted (87, 154, 152) (LandSandBoat, West Sarutabaruta,
+        /// 2026-12-07; the same posed camera on both clients). Garuda's neutral rings with base 192 brighten her; Shiva's cyan
+        /// ones turn her paler and bluer. How retail uses the section is not decoded: the form and strength are fitted by eye
+        /// to the Carbuncle captures (PROVISIONAL).
+        /// </summary>
+        internal static Vector3 AuraBodyTint(BlurAura aura)
+        {
+            var sum = Vector3.Zero;
+            float weight = 0f;
+            // Indexed: it runs for each aura actor every frame, and a foreach over the interface boxes its enumerator.
+            for (int i = 0; i < aura.Rings.Count; i++)
+            {
+                var ring = aura.Rings[i];
+                sum += ring.Color * ring.Alpha;
+                weight += ring.Alpha;
+            }
+            if (weight <= 0f) return Vector3.One;
+            var tint = 2f * (sum / weight) * 2f * new Vector3(aura.BaseColor.X, aura.BaseColor.Y, aura.BaseColor.Z);
+            return Vector3.One + AuraBodyTintStrength * tint;
+        }
+
         /// <summary>Draws the 0x5E blur aura of avatars and other models that carry one (on by default).</summary>
         public bool EnableBlurAura { get; set; } = true;
 
