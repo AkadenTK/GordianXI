@@ -7,8 +7,8 @@ namespace Gordian.App.Graphics
 {
     /// <summary>
     /// Draws a trade window's client content (#486) over its DAT frame (<c>trade</c>, or <c>handover</c> with an NPC): each
-    /// slot's item icon with the count over its bottom right (as the synthesis grid), the gil offered right-aligned in the
-    /// red field before the coin, OK in its kind-3 alternate (lit) once pressed, the inventory beside the window at x 198
+    /// slot's item icon with the count over its bottom right (as the synthesis grid; "1" too for an item that stacks, #913),
+    /// the gil offered right-aligned in the red field before the coin ("0 G" when none, #911), OK in its kind-3 alternate (lit) once pressed, the inventory beside the window at x 198
     /// while the window has the cursor, the help bar, and under the windows "Current Gil" (<c>money</c>, 16,240) with the
     /// slot's item described beside it at x 130 (#868; retail on local LSB, 2026-12-07). With a player the partner's offer
     /// is a second <c>trade</c> frame under ours (layout y 144) with their name in its top band and their OK lit once they
@@ -75,18 +75,15 @@ namespace Gordian.App.Graphics
                 id => id >= 1 && id <= StockUiTrade.SlotCount && slots[id - 1] is { } slot ? slot.ItemId : (ushort)0,
                 (button, item, bx, by) =>
                 {
-                    if (item == 0 || slots[button.ButtonId - 1] is not { Count: > 1 } slot) return;
+                    if (item == 0 || slots[button.ButtonId - 1] is not { } slot || !StockUiTrade.ShowsCount(slot, menu.ItemLookup)) return;
                     string count = slot.Count.ToString(CultureInfo.InvariantCulture);
                     renderer.DrawText(font, count, bx + CountRight * s - font.MeasureWidth(count) * ts, by + CountBottom * s - font.LineHeight * ts, ts);
                 });
 
-            if (gil > 0)
-            {
-                // "1,000 G" right-aligned before the coin (retail, round 1 image-25).
-                string text = StockUiShop.FormatPrice(gil);
-                renderer.DrawText(font, text, placement.X + GilFieldRight * s - font.MeasureWidth(text) * s,
-                    placement.Y + GilFieldY * s + (GilFieldHeight * s - font.LineHeight * s) * 0.5f, s);
-            }
+            // "1,000 G" right-aligned before the coin (retail, round 1 image-25), "0 G" while none is offered (#911).
+            string text = StockUiShop.FormatPrice(gil);
+            renderer.DrawText(font, text, placement.X + GilFieldRight * s - font.MeasureWidth(text) * s,
+                placement.Y + GilFieldY * s + (GilFieldHeight * s - font.LineHeight * s) * 0.5f, s);
         }
 
         /// <summary>Our OK once pressed: the button's kind-3 alternate (keytops3 #54, the lit OK) over it.</summary>

@@ -441,13 +441,14 @@ namespace Gordian.Engine.Ui
                 rows => StockUiTrade.OfferRows(rows, window.TradeSlots, ItemLookup, window.IsNpcTrade, window.TradePartner.Name, MenuMessageText),
                 row => row.Count,
                 (row, count) => PlaceTradeItem(window, index, row, count),
-                StockUiTrade.Title);
+                StockUiTrade.HelpTitle(window.IsNpcTrade));
             OpenItemPicker(window, StockUiTrade.ListX, picker);
         }
 
         /// <summary>
-        /// An item picked for a slot: the picker closes and the cursor moves to the next slot. To a player it goes out as
-        /// C2S 0x034 and shows once the server's S2C 0x025 has it; with an NPC it fills the slot at once.
+        /// An item picked for a slot: the picker closes and the cursor stays on the slot (retail on local LSB, 2026-12-07,
+        /// #913, both windows). To a player it goes out as C2S 0x034 and shows once the server's S2C 0x025 has it; with an
+        /// NPC it fills the slot at once.
         /// </summary>
         private void PlaceTradeItem(StockUiOpenMenu window, int index, StockUiItemRow row, uint count)
         {
@@ -459,14 +460,13 @@ namespace Gordian.Engine.Ui
                     break;
                 }
             }
-            lock (_sync)
+            if (window.IsNpcTrade)
             {
-                if (window.IsNpcTrade)
+                lock (_sync)
                 {
                     window.TradeSlots[index] = new StockUiTradeSlot(row.ItemId, count, row.Slot);
                     RefreshTrade(window);
                 }
-                window.SelectedButtonId = index + 2 <= StockUiTrade.SlotCount ? index + 2 : StockUiTrade.OkButton;
             }
             GordianLog.Debug(LogCategories.Trade, $"Trade slot {index + 1}: {count} x {row.Name} (item {row.ItemId}, inventory slot {row.Slot}).");
             if (!window.IsNpcTrade) _ = SendTradeAsync(() => TradeOffer?.Invoke(count, row.ItemId, row.Slot, (byte)(index + 1)));
