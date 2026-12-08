@@ -11,6 +11,7 @@ namespace Gordian.App.Graphics
     /// draggable window, brighter under the pointer and while dragged; placeholders (windows drawn only because the
     /// UI is unlocked, with no content) get a faint fill so an empty frame such as the status icon grid is visible;
     /// and, at the top of the screen, a hint line with the "Default positions" button that puts every window back.
+    /// With <see cref="StockUiLayout.ShowGrid"/> on (#211) the alignment grid is drawn under the outlines.
     /// Not a retail look: retail cannot drag its windows.
     /// </summary>
     public static class StockUiDragOverlay
@@ -33,6 +34,11 @@ namespace Gordian.App.Graphics
         private static readonly UiColor ButtonFill = new(0x18, 0x18, 0x30, 0x60);
         private static readonly UiColor ButtonHoverFill = new(0x40, 0x38, 0x20, 0x70);
         private static readonly UiColor LabelColor = new(0x80, 0x80, 0x80, 0x80);
+
+        // The alignment grid (#211): faint white lines, every fourth one a little brighter.
+        private const int GridMajorEvery = 4;
+        private static readonly UiColor GridMinor = new(0x80, 0x80, 0x80, 0x10);
+        private static readonly UiColor GridMajor = new(0x80, 0x80, 0x80, 0x24);
 
         /// <summary>
         /// The screen rectangle of the "Default positions" button: centred at the top of the screen, sized to its
@@ -69,12 +75,40 @@ namespace Gordian.App.Graphics
                 if (region.Placeholder) Fill(renderer, region.X, region.Y, region.Width, region.Height, PlaceholderFill);
                 Outline(renderer, region.X, region.Y, region.Width, region.Height, color);
 
-                if (font != null && labelled.Add(region.WindowId))
+                if (font != null && ShowsLabel(region) && labelled.Add(region.WindowId))
                 {
                     string label = region.Placeholder ? region.WindowId + " (empty)" : region.WindowId;
                     float scale = region.Scale * 0.875f;
                     renderer.DrawText(font, label, region.X + OutlineThickness + 2, region.Y + OutlineThickness + 1, scale, LabelColor);
                 }
+            }
+        }
+
+        /// <summary>
+        /// Whether the overlay labels a window with its id (inside its top-left corner). Every window is labelled except
+        /// the chat input line while it is open for typing (registered without <see cref="StockUiDragRegion.Placeholder"/>):
+        /// the label would cover what the player types, such as the <c>/uilayout</c> commands themselves (round 3 of the
+        /// #211 test). The line keeps its outline and stays draggable; the label comes back when the input closes.
+        /// </summary>
+        public static bool ShowsLabel(StockUiDragRegion region) =>
+            region.Placeholder || !string.Equals(region.WindowId, StockUiWindowIds.ChatInput, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Draws the unlocked UI's alignment grid (#211, opt-in): one-pixel lines every <paramref name="cell"/> screen
+        /// pixels from the screen's top-left (the lines <see cref="StockUiSnap"/> snaps to), every fourth line brighter.
+        /// </summary>
+        public static void DrawGrid(StockUiRenderer renderer, float screenWidth, float screenHeight, float cell)
+        {
+            if (cell < 2 || screenWidth <= 0 || screenHeight <= 0) return;
+            int index = 0;
+            for (float x = 0; x < screenWidth; x += cell, index++)
+            {
+                Fill(renderer, MathF.Floor(x), 0, 1, screenHeight, index % GridMajorEvery == 0 ? GridMajor : GridMinor);
+            }
+            index = 0;
+            for (float y = 0; y < screenHeight; y += cell, index++)
+            {
+                Fill(renderer, 0, MathF.Floor(y), screenWidth, 1, index % GridMajorEvery == 0 ? GridMajor : GridMinor);
             }
         }
 
