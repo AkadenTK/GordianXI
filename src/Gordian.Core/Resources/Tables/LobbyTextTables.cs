@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Gordian.Core.Diagnostics;
 
 namespace Gordian.Core.Resources.Tables
 {
@@ -104,7 +105,11 @@ namespace Gordian.Core.Resources.Tables
             XiStringTable? options = null;
             try { if (loadDat(StatusTablePath) is { } s) status = XiStringTable.Parse(s); } catch { }
             try { if (loadDat(ErrorTablePath) is { } e) errors = DMsgStringTable.Parse(e); } catch { }
-            try { if (loadDat(OptionsTablePath) is { } o) options = XiStringTable.Parse(o); } catch { }
+            try { if (loadDat(OptionsTablePath) is { } o) options = XiStringTable.Parse(o); }
+            catch (Exception ex)
+            {
+                GordianLog.Warn(LogCategories.Lobby, $"Lobby text: {OptionsTablePath} could not be read ({ex.Message}); the Config window has no help lines.");
+            }
             return new LobbyTextTables(status, errors, options);
         }
 

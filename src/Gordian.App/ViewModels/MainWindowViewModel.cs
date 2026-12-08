@@ -2314,7 +2314,7 @@ namespace Gordian.App.ViewModels
             {
                 try
                 {
-                    // A Log Out in game comes back here: the title menu of a fresh lobby login.
+                    // A Log Out in game comes back here: the title menu (or the character list, per the Logout Destination) of a fresh lobby login.
                     Func<Task> backToTitle = () => OpenLobbyAsync(client, profile, serverHost, connectPort, dataPort, viewPort,
                         TakeOneTimeCode(profile), showLicence: false);
                     await StartLsbSessionAsync(profile, ticket, () => ViewportWindowManager.Default.CloseLobby(lobby), backToTitle).ConfigureAwait(false);

@@ -61,12 +61,13 @@ namespace Gordian.App.Tests.Services
         [Fact]
         public void LobbySection_OutOfRangeValues_AreBroughtIntoRange()
         {
-            File.WriteAllText(SettingsPath, """{ "lobby": { "volume": 250, "titleMusic": 99 } }""");
+            File.WriteAllText(SettingsPath, """{ "lobby": { "volume": 250, "titleMusic": 99, "logoutDestination": 7, "backgroundAspect": 9 } }""");
 
             LobbyConfig lobby = AppSettings.Load(SettingsPath).Settings.Lobby;
 
             Assert.Equal(LobbyConfig.VolumeMax, lobby.Volume);
             Assert.Equal(LobbyTitleMusic.Latest, lobby.TitleMusic);
+            Assert.Equal(LobbyLogoutDestination.TitleScreen, lobby.LogoutDestination);
             Assert.Null(lobby.BackgroundAspect);
         }
 

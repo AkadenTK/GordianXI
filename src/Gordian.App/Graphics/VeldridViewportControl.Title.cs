@@ -226,7 +226,7 @@ namespace Gordian.App.Graphics
             if (Lobby is { } lobby)
             {
                 lobby.SurfaceAspect = aspect;
-                if (lobby.Config.BackgroundAspect is { } chosen) aspect = Gordian.Engine.Ui.Lobby.LobbyConfig.Ratio(chosen);
+                if (lobby.Config.BackgroundAspect is { } chosen) aspect = LobbyConfig.Ratio(chosen);
             }
             if (title.Presentation.TryGetCamera(out var pose)) PlaceTitleCamera(_titleCamera, pose, Environment, aspect);
             _renderer.Render(_titleCamera, Environment, deltaSeconds, width, height, entities: null, ResourceManager,

@@ -42,7 +42,10 @@ namespace Gordian.Engine.Ui.Lobby
         /// </summary>
         public float SurfaceAspect { get; set; } = 16f / 9f;
 
-        /// <summary>Raised (under <see cref="SyncRoot"/>) when a Config setting changes: apply it and keep it.</summary>
+        /// <summary>
+        /// Raised when a Config setting changes: apply it and keep it. Raised after <see cref="SyncRoot"/> is let go, so a
+        /// handler that writes the settings file never holds up the renderer, which takes that lock every frame.
+        /// </summary>
         public event Action<LobbyConfig>? ConfigChanged;
 
         /// <summary>Raised when Gamepad Settings is chosen: the App shows its own gamepad assignments.</summary>
@@ -166,12 +169,29 @@ namespace Gordian.Engine.Ui.Lobby
                 UpdateHelp();
                 Touch();
             }
+            RaiseConfigChanged();
         }
 
+        private bool _configChanged;
+
+        /// <summary>Records a new setting; <see cref="ConfigChanged"/> is raised once the input's lock is let go.</summary>
         private void SetConfig(LobbyConfig config)
         {
             if (config == Config) return;
             Config = config;
+            _configChanged = true;
+        }
+
+        /// <summary>Raises <see cref="ConfigChanged"/> for a change the last input made (called outside <see cref="SyncRoot"/>).</summary>
+        private void RaiseConfigChanged()
+        {
+            LobbyConfig config;
+            lock (SyncRoot)
+            {
+                if (!_configChanged) return;
+                _configChanged = false;
+                config = Config;
+            }
             ConfigChanged?.Invoke(config);
         }
 

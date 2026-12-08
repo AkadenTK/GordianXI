@@ -34,12 +34,14 @@ namespace Gordian.App.Services
         public static void Update(LobbyConfig config)
         {
             ArgumentNullException.ThrowIfNull(config);
-            // Callers are serialised by the one open lobby's SyncRoot (ConfigChanged), and the file by AppSettings.SaveSection.
+            // The file's writes are serialised by AppSettings.SaveSection. Only one lobby is open, so changes come from its
+            // keyboard, mouse or pad one at a time.
             _current = config.Normalized();
             Apply(_current);
             try
             {
                 AppSettings.SaveLobby(SettingsPath, _current);
+                GordianLog.Debug(LogCategories.Lobby, $"Lobby settings changed: {Describe(_current)}.");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

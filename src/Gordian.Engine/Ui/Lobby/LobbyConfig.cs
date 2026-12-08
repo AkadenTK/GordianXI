@@ -78,27 +78,17 @@ namespace Gordian.Engine.Ui.Lobby
             BackgroundAspect = BackgroundAspect is { } aspect && !Enum.IsDefined(aspect) ? null : BackgroundAspect,
         };
 
+        /// <summary>Each stop's width and height, in <see cref="LobbyBackgroundAspect"/> order.</summary>
+        private static readonly (int Width, int Height)[] AspectShapes = { (4, 3), (15, 9), (15, 10), (16, 9), (16, 10), (5, 4) };
+
+        private static (int Width, int Height) Shape(LobbyBackgroundAspect aspect) =>
+            (uint)aspect < (uint)AspectShapes.Length ? AspectShapes[(int)aspect] : AspectShapes[0];
+
         /// <summary>Width over height of a stop.</summary>
-        public static float Ratio(LobbyBackgroundAspect aspect) => aspect switch
-        {
-            LobbyBackgroundAspect.Ratio15x9 => 15f / 9f,
-            LobbyBackgroundAspect.Ratio15x10 => 15f / 10f,
-            LobbyBackgroundAspect.Ratio16x9 => 16f / 9f,
-            LobbyBackgroundAspect.Ratio16x10 => 16f / 10f,
-            LobbyBackgroundAspect.Ratio5x4 => 5f / 4f,
-            _ => 4f / 3f,
-        };
+        public static float Ratio(LobbyBackgroundAspect aspect) => Shape(aspect).Width / (float)Shape(aspect).Height;
 
         /// <summary>The label retail shows under the slider for a stop ("(16:9)").</summary>
-        public static string Label(LobbyBackgroundAspect aspect) => aspect switch
-        {
-            LobbyBackgroundAspect.Ratio15x9 => "(15:9)",
-            LobbyBackgroundAspect.Ratio15x10 => "(15:10)",
-            LobbyBackgroundAspect.Ratio16x9 => "(16:9)",
-            LobbyBackgroundAspect.Ratio16x10 => "(16:10)",
-            LobbyBackgroundAspect.Ratio5x4 => "(5:4)",
-            _ => "(4:3)",
-        };
+        public static string Label(LobbyBackgroundAspect aspect) => $"({Shape(aspect).Width}:{Shape(aspect).Height})";
 
         /// <summary>The stop whose ratio is nearest <paramref name="ratio"/> (what the slider shows before one is chosen).</summary>
         public static LobbyBackgroundAspect Nearest(float ratio)

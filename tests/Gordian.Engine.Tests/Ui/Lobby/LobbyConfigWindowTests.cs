@@ -202,6 +202,32 @@ namespace Gordian.Engine.Tests.Ui.Lobby
         }
 
         [Fact]
+        public void HoverWhileAdjusting_LeavesTheCursorOnTheSlider()
+        {
+            var lobby = OpenConfig(new());
+            lobby.HandleInput(LobbyInput.Down);
+            lobby.HandleInput(LobbyInput.Confirm);
+
+            lobby.PointAt(lobby.ConfigWindow!, LobbyController.ConfigLogoutToTitle);
+
+            Assert.Equal(LobbyController.ConfigVolumeSlider, lobby.ConfigWindow!.SelectedButtonId);
+            Assert.Equal(LobbyController.ConfigVolumeSlider, lobby.AdjustingSlider);
+        }
+
+        [Fact]
+        public void ConfigChanged_IsRaisedOutsideTheLock()
+        {
+            var lobby = OpenConfig(new());
+            bool held = true;
+            lobby.ConfigChanged += _ => held = System.Threading.Monitor.IsEntered(lobby.SyncRoot);
+            lobby.HandleInput(LobbyInput.Right);
+            lobby.HandleInput(LobbyInput.Confirm); // song 1
+
+            Assert.False(held);
+            Assert.Equal(LobbyTitleMusic.VanadielMarch, lobby.Config.TitleMusic);
+        }
+
+        [Fact]
         public void ClickWhileAdjusting_ActsOnTheClickedButton()
         {
             var lobby = OpenConfig(new());

@@ -259,6 +259,7 @@ namespace Gordian.Engine.Ui.Lobby
                 }
                 Touch();
             }
+            RaiseConfigChanged();
         }
 
         /// <summary>The window that takes input now: a prompt with buttons, else the screen's menu.</summary>
