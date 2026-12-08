@@ -1,7 +1,6 @@
 using System;
 using System.Buffers.Binary;
 using System.Linq;
-using System.Text;
 using System.Threading.Tasks;
 using Gordian.Core.Network;
 using Gordian.Core.Resources;

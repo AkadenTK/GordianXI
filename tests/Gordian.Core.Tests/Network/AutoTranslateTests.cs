@@ -1,5 +1,4 @@
 using System;
-using System.Buffers.Binary;
 using System.Text;
 using Gordian.Core.Network;
 using Gordian.Core.Network.Packets;

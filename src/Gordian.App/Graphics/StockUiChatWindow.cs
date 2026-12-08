@@ -496,7 +496,7 @@ namespace Gordian.App.Graphics
             float maxText = CompletionMaxWidth - CompletionTextLeft - CompletionTextRight;
             if (view.Rows.Count == 0)
             {
-                string notice = Fit(view.Notice ?? "No matching phrases");
+                string notice = Fit(view.Notice ?? string.Empty);
                 return new(Math.Min(CompletionMaxWidth, Measure(notice) + CompletionPadding), [notice], -1, "0/0");
             }
             float widest = 0;
