@@ -11,7 +11,6 @@ namespace Gordian.Engine.Ui
 
         /// <summary>The picker row a count prompt ("No. of Items") is for; null for other prompts.</summary>
         public StockUiItemRow? PickerRow { get; init; }
-
     }
 
     public sealed partial class StockUiMenuController
