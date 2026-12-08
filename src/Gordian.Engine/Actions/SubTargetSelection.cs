@@ -65,8 +65,7 @@ namespace Gordian.Engine.Actions
 
         /// <summary>
         /// When set, what the cursor may land on in place of <see cref="Allowed"/>'s kinds: Switch Target takes whatever
-        /// <c>/attack</c> may engage, Mamool Ja, Lamia and Troll monsters (pet entities on the wire) included, not your own
-        /// pet (#770).
+        /// <c>/attack</c> may engage except a player's pet (#770, #906).
         /// </summary>
         public Func<WorldEntity, bool>? Accepts { get; init; }
 

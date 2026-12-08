@@ -6,6 +6,7 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using Gordian.App.Graphics;
 using Gordian.Core.Resources.Ui;
+using Gordian.Core.World;
 using Gordian.Engine.Ui;
 using Xunit;
 
@@ -1329,6 +1330,24 @@ namespace Gordian.App.Tests.Graphics
             Assert.Equal("Azure|(Abcdefghijklmn..", Lines("Azure", "Abcdefghijklmnopq", true));
         }
 
+        /// <summary>#902: the owner line names a pet's owner when the owner is in the world with a name, and nothing else.</summary>
+        [Fact]
+        public void OwnerOf_NamesAPetsOwnerOnly()
+        {
+            var world = new WorldState();
+            world.UpsertEntity(new PlayerEntity(0x19, 0x401) { Name = "Inclinometer" });
+            var luopan = new WorldEntity(0x0106483A, 0x73A, EntityType.Pet) { Name = "Luopan", OwnerTargetIndex = 0x401 };
+            world.UpsertEntity(luopan);
+
+            Assert.Equal("Inclinometer", StockUiTargetWindow.OwnerOf(world, luopan));
+            luopan.OwnerTargetIndex = 0x402; // the owner is out of view
+            Assert.Null(StockUiTargetWindow.OwnerOf(world, luopan));
+            luopan.OwnerTargetIndex = 0;
+            Assert.Null(StockUiTargetWindow.OwnerOf(world, luopan));
+            var trust = new WorldEntity(0x01000700, 0x700, EntityType.Trust) { Name = "Volker", OwnerTargetIndex = 0x401 };
+            Assert.Null(StockUiTargetWindow.OwnerOf(world, trust));
+        }
+
         /// <summary>
         /// #902: the window's name takes the name plate's colour, with the monster colours sampled from the window itself.
         /// </summary>
@@ -1371,7 +1390,7 @@ namespace Gordian.App.Tests.Graphics
             var library = UiResourceLibrary.Load(rm);
             var font = library != null ? UiFont.FromLibrary(library) : null;
             if (font == null) return;
-            Assert.Equal(expected, string.Join("|", StockUiTargetWindow.WrapName(font, name, gauge)));
+            Assert.Equal(expected, string.Join("|", StockUiTargetWindow.TargetLines(font, name, null, gauge)));
         }
 
         /// <summary>

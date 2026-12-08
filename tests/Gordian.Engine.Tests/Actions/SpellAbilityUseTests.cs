@@ -1035,6 +1035,22 @@ namespace Gordian.Engine.Tests.Actions
             Assert.False(_service.MoveSubTarget(RabbitId));
         }
 
+        /// <summary>
+        /// #906, retail on local LandSandBoat (2026-12-07): Confirm on another player's pet opens the pet list (Magic,
+        /// Abilities, Trust, Items), not a monster's Attack and Check.
+        /// </summary>
+        [Fact]
+        public void CommandMenu_OnAnotherPlayersPet_IsThePetList()
+        {
+            LoadMenus();
+            _world.UpsertEntity(new WorldEntity(0x01064847, 1863, EntityType.Pet) { Name = "Luopan", Position = new Vector3(11, 5, 20), Hpp = 100, OwnerTargetIndex = 12 });
+            _service.SetTargetByName("Luopan");
+
+            Assert.True(_service.OpenTargetCommandMenu());
+
+            Assert.Equal(StockUiTargetKind.Pet, _service.Menus.CommandMenuTarget!.Value.Kind);
+        }
+
         /// <summary>#739: an engagement the server starts without an Attack of ours (S2C 0x058, then 0x037) opens no menu.</summary>
         [Fact]
         public void CommandMenu_StaysClosedForAnEngagementTheServerStarts()

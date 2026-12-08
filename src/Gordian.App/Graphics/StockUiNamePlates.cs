@@ -144,9 +144,7 @@ namespace Gordian.App.Graphics
             ordered.Sort(ByPixelsPerYalm);
 
             uint localId = session.LocalPlayer.ServerId;
-            var claimGroup = t_claimGroup ??= new List<uint>();
-            claimGroup.Clear();
-            foreach (var member in session.Party.Members) claimGroup.Add(member.ServerId);
+            var claimGroup = ClaimGroup(session);
             uint targetId = session.ActionService.CurrentTarget?.ServerId ?? 0;
             uint subTargetId = session.ActionService.SubTargeting?.Current.ServerId ?? 0;
             var magnified = MagnifiedPlates(session);
@@ -172,6 +170,18 @@ namespace Gordian.App.Graphics
                 if (bounds is { } drawnSub && subTargetId != 0 && entity.ServerId == subTargetId) subTarget = drawnSub;
             }
             return target;
+        }
+
+        /// <summary>
+        /// Everyone whose claim counts as yours (party and alliance), for <see cref="NamePlateStyle.Color"/>: a list kept
+        /// per thread and refilled on each call (#724).
+        /// </summary>
+        public static IReadOnlyCollection<uint> ClaimGroup(CharacterSession session)
+        {
+            var claimGroup = t_claimGroup ??= new List<uint>();
+            claimGroup.Clear();
+            foreach (var member in session.Party.Members) claimGroup.Add(member.ServerId);
+            return claimGroup;
         }
 
         /// <summary>

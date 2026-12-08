@@ -129,6 +129,13 @@ namespace Gordian.Core.Network.Packets
             {
                 GordianLog.Debug(LogCategories.Entity, $"PC despawn: ServerId=0x{pc.UniqueNo:X8}, Index={pc.ActorIndex}");
                 _pendingEntityRequests.Remove(pc.ActorIndex);
+                // A player who leaves no longer names their pet (#906): their entry must not type a monster that later
+                // takes the same index. A pet still in view keeps its CharmFlag, so it stays a pet without an owner, and
+                // the owner's next 0x00D, as a new entity, names it again.
+                if (_world.TryGetByServerId(pc.UniqueNo, out var leaving) && leaving is PlayerEntity { PetActorIndex: not 0 } owner)
+                {
+                    LinkPlayerPet(owner.TargetIndex, owner.PetActorIndex, 0);
+                }
                 _world.RemoveEntity(pc.UniqueNo);
                 return;
             }
@@ -660,6 +667,7 @@ namespace Gordian.Core.Network.Packets
             _petOwners[newPetIndex] = ownerIndex;
             if (_world.TryGetByTargetIndex(newPetIndex, out var pet) && pet != null && pet.Type is EntityType.Monster or EntityType.Pet)
             {
+                GordianLog.Debug(LogCategories.Entity, $"Pet index={newPetIndex} '{pet.Name}' owner index={ownerIndex}: {pet.Type} -> Pet (0x00D).");
                 pet.OwnerTargetIndex = ownerIndex;
                 pet.Type = EntityType.Pet;
                 _world.UpsertEntity(pet);
@@ -672,8 +680,10 @@ namespace Gordian.Core.Network.Packets
         /// </summary>
         private void ReleasePet(WorldEntity pet)
         {
+            EntityType was = pet.Type;
             pet.OwnerTargetIndex = 0;
             if (pet.Type == EntityType.Pet && !pet.HasPlayerMaster) pet.Type = EntityType.Monster;
+            GordianLog.Debug(LogCategories.Entity, $"Pet index={pet.TargetIndex} '{pet.Name}' released: {was} -> {pet.Type} (CharmFlag {pet.HasPlayerMaster}).");
             _world.UpsertEntity(pet);
         }
 
@@ -789,7 +799,11 @@ namespace Gordian.Core.Network.Packets
             {
                 petId = petEntity.ServerId;
                 petEntity.OwnerTargetIndex = ownerIndex;
-                if (petEntity.Type == EntityType.Monster) petEntity.Type = EntityType.Pet;
+                if (petEntity.Type == EntityType.Monster)
+                {
+                    GordianLog.Debug(LogCategories.Entity, $"Pet index={petIndex} '{petEntity.Name}': Monster -> Pet (own pet sync 0x{packetId:X3}).");
+                    petEntity.Type = EntityType.Pet;
+                }
                 petEntity.Hpp = sync.Hpp;
                 if (string.IsNullOrEmpty(petEntity.Name) && name.Length > 0) petEntity.Name = name;
                 if (name.Length == 0) name = petEntity.Name;

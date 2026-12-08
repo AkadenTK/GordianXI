@@ -106,7 +106,7 @@ namespace Gordian.App.Graphics
                 StockUiPartyWindow.DrawGauge(renderer, placement.X + GaugeX * s, placement.Y + GaugeY * s, StockUiPartyWindow.HpGaugeColor, hpPercent, s);
             }
 
-            var lines = TargetLines(text => font.MeasureWidth(text) * StockUiPartyWindow.TextScale, name, owner, showGauge);
+            var lines = TargetLines(font, name, owner, showGauge);
             float top = lines.Count > 1 ? WrappedNameY : NameY;
             for (int i = 0; i < lines.Count; i++)
             {
@@ -155,11 +155,21 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// The lines the target window prints a name on: up to <see cref="MaxLinesWithGauge"/> with the HP gauge,
-        /// <see cref="MaxLinesWithoutGauge"/> without it.
+        /// The lines the target window prints in <paramref name="font"/> (<see cref="TargetLines(TextMeasure, string, string?, bool)"/>):
+        /// the name on up to <see cref="MaxLinesWithGauge"/> lines with the HP gauge, <see cref="MaxLinesWithoutGauge"/>
+        /// without it, and a pet's owner on the last.
         /// </summary>
-        public static IReadOnlyList<string> WrapName(UiFont font, string name, bool showGauge) =>
-            TargetLines(text => font.MeasureWidth(text) * StockUiPartyWindow.TextScale, name, null, showGauge);
+        public static IReadOnlyList<string> TargetLines(UiFont font, string name, string? owner, bool showGauge) =>
+            TargetLines(text => font.MeasureWidth(text) * StockUiPartyWindow.TextScale, name, owner, showGauge);
+
+        /// <summary>
+        /// The owner the target window names under a player's pet (#902): the entity at its <see cref="WorldEntity.OwnerTargetIndex"/>
+        /// when it is in the world with a name; null for anything else, or a pet whose owner is unknown or out of view.
+        /// </summary>
+        public static string? OwnerOf(WorldState world, WorldEntity target) =>
+            target.Type == EntityType.Pet && target.OwnerTargetIndex != 0
+            && world.TryGetByTargetIndex(target.OwnerTargetIndex, out var owner) && owner is { Name.Length: > 0 }
+                ? owner.Name : null;
 
         /// <summary>Measures text in layout pixels.</summary>
         public delegate float TextMeasure(ReadOnlySpan<char> text);

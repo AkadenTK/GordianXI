@@ -280,10 +280,12 @@ namespace Gordian.App.Graphics
             // Zoning (#350): retail closes the interface and the name plates the moment the player crosses, before the scene
             // fades, and opens them again as the next zone starts to fade in (the 2026-10-11 retail recording).
             bool zoning = InterfaceHidden;
+            // Your own party's ids, for the plates' and the target window's party cyan; reused each frame (#724).
+            var ownParty = _ownPartyIds;
+            ownParty.Clear();
+            foreach (var member in groups.Own) ownParty.Add(member.ServerId);
             if (namePlates != null && _font is { } plateFont && !zoning && (_hiddenElements & StockUiElement.NamePlates) == 0)
             {
-                var ownParty = new List<uint>();
-                foreach (var member in groups.Own) ownParty.Add(member.ServerId);
                 // The plates belong to the scene: they fade to black with it (the fdo? / fdi? fades) and come back with it.
                 var scene = presentation.SceneColor;
                 renderer.Opacity = presentation.InterfaceOpacity * Math.Clamp((scene.X + scene.Y + scene.Z) / 3f, 0f, 1f);
@@ -324,7 +326,7 @@ namespace Gordian.App.Graphics
                 DrawAllianceWindows(renderer, library, session, groups, width, height);
                 DrawLogWindows(renderer, library, session, party, width, height);
                 if (party?.Pet is { } petRow) DrawPetRow(renderer, session, petRow);
-                DrawTargetWindow(renderer, library, session, party?.Placement, width, height);
+                DrawTargetWindow(renderer, library, session, party?.Placement, ownParty, width, height);
                 DrawStatusIcons(renderer, library, session, width, height);
             }
             else
@@ -1054,8 +1056,11 @@ namespace Gordian.App.Graphics
         /// 2-pixel gap, as retail does (its authored y of 252 only fits a six-member party); a moved target window
         /// keeps its own placement.
         /// </summary>
+        /// <summary>Your own party's server ids this frame (<see cref="Render"/>), for the name colours.</summary>
+        private readonly List<uint> _ownPartyIds = new();
+
         private void DrawTargetWindow(StockUiRenderer renderer, UiResourceLibrary library, CharacterSession session,
-            StockUiPlacement? party, uint width, uint height)
+            StockUiPlacement? party, IReadOnlyCollection<uint> ownParty, uint width, uint height)
         {
             // The target window follows the sub-target cursor while it is up (retail note C3 and image-26, 2026-10-12).
             var picking = session.ActionService.SubTargeting;
@@ -1095,16 +1100,10 @@ namespace Gordian.App.Graphics
 
             // The name takes its plate's colour (#902): claims count for the whole party and alliance, the party cyan for
             // your own party only.
-            var claimGroup = new List<uint>();
-            var ownParty = new List<uint>();
-            foreach (var member in GroupParty(session).Own) ownParty.Add(member.ServerId);
-            foreach (var member in session.Party.Members) claimGroup.Add(member.ServerId);
             var flags = StockUiNamePlates.FlagsOf(session, target);
-            var color = StockUiTargetWindow.NameColor(library, NamePlateStyle.Color(target, flags, session.LocalPlayer.ServerId, ownParty, claimGroup));
-            // A player's pet shows its owner on the next line when the owner is known (#902).
-            string? owner = target.Type == EntityType.Pet && target.OwnerTargetIndex != 0
-                && session.World.TryGetByTargetIndex(target.OwnerTargetIndex, out var master) && master is { Name.Length: > 0 }
-                ? master.Name : null;
+            var color = StockUiTargetWindow.NameColor(library,
+                NamePlateStyle.Color(target, flags, session.LocalPlayer.ServerId, ownParty, StockUiNamePlates.ClaimGroup(session)));
+            string? owner = StockUiTargetWindow.OwnerOf(session.World, target);
             // No HP gauge for an NPC without a name plate (#259); its name then has room for a third line (#258).
             bool showGauge = NamePlateStyle.ShowsTargetHealthBar(target, target.NamePlate);
             StockUiTargetWindow.Draw(renderer, font, menu, placement, target.Name, target.Hpp, color, showGauge, owner);

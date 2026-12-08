@@ -164,6 +164,35 @@ namespace Gordian.Core.Tests.Network
             Assert.Equal(EntityType.Monster, f.Entity(CharmedId).Type);
         }
 
+        /// <summary>
+        /// An owner who leaves view takes their claim on the index with them: a monster that later takes it is a monster, and
+        /// the owner's pet still in view keeps its CharmFlag but no owner until the owner's next 0x00D.
+        /// </summary>
+        [Fact]
+        public void OwnerDespawns_TheirPetIndexNamesNoOneAnyMore()
+        {
+            var f = new Fixture();
+            f.Send(0x00E, Npc(PetId, PetIndex, charm: true));
+            f.Send(0x00D, Pc(OwnerId, OwnerIndex, PetIndex));
+            Assert.Equal(OwnerIndex, f.Entity(PetId).OwnerTargetIndex);
+
+            f.Send(0x00D, Pc(OwnerId, OwnerIndex, 0, EntityUpdateFlags.Despawn));
+
+            Assert.Equal(EntityType.Pet, f.Entity(PetId).Type);
+            Assert.Equal(0, f.Entity(PetId).OwnerTargetIndex);
+
+            // The pet goes, and a monster takes its index.
+            const uint NextId = 0x01064900;
+            f.Send(0x00E, Npc(PetId, PetIndex, flags: EntityUpdateFlags.Despawn));
+            f.Send(0x00E, Npc(NextId, PetIndex));
+            Assert.Equal(EntityType.Monster, f.Entity(NextId).Type);
+
+            // The owner comes back into view: their pet is theirs again.
+            f.Send(0x00D, Pc(OwnerId, OwnerIndex, PetIndex));
+            Assert.Equal(EntityType.Pet, f.Entity(NextId).Type);
+            Assert.Equal(OwnerIndex, f.Entity(NextId).OwnerTargetIndex);
+        }
+
         [Fact]
         public void OwnerLetsGo_ACharmFlaggedPetStaysAPet()
         {
