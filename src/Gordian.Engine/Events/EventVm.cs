@@ -760,7 +760,7 @@ namespace Gordian.Engine.Events
         }
 
         /// <summary>The event VM's party slots: 0 the player, 1-5 the rest of the party, 6-17 the alliance's other parties.</summary>
-        private const int PartySlots = 18;
+        internal const int PartySlots = 18;
 
         /// <summary>
         /// 0xC2, the party's Mog Houses (#509; XiEvents OpCodes/0x00C2, which reads the party state for "valid party members

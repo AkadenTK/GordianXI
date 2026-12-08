@@ -1171,7 +1171,7 @@ namespace Gordian.Engine.Events
         /// </summary>
         private string? PartyMemberName(int n)
         {
-            if (n < 0 || n >= 18) return null;
+            if (n < 0 || n >= EventVm.PartySlots) return null;
             if (n == 0) return _playerName();
             if (!TryGetPartyMember(n / 6, n % 6, out uint serverId, out _)) return null;
             return EntityNameById(serverId);

@@ -35,10 +35,10 @@ namespace Gordian.Engine.Ui
             {
                 title = menu.HelpTitle;
                 if (title == null && menu.Menu.Frame.TitleTextId >= 0) title = titleText?.Invoke(menu.Menu.Frame.TitleTextId);
-                if (title == null && menu.SelectedButton is { } button && menu.TitleTextIdOf(button) >= 0) title = titleText?.Invoke(menu.TitleTextIdOf(button));
+                if (title == null && menu.SelectedButton is { } button && menu.TitleTextIdOf(button) is >= 0 and var titleId) title = titleText?.Invoke(titleId);
             }
             // A button's help can be replaced (the main menu's Mog House, Close Mog; StockUiOpenMenu.HelpOverrides, #509).
-            int helpId = top.SelectedButton is { } selected && top.HelpTextIdOf(selected) >= 0 ? top.HelpTextIdOf(selected) : top.Menu.Frame.HelpTextId;
+            int helpId = top.SelectedButton is { } selected && top.HelpTextIdOf(selected) is >= 0 and var selectedHelp ? selectedHelp : top.Menu.Frame.HelpTextId;
             string? help = helpId >= 0 ? helpText?.Invoke(helpId) : null;
             return (title, help);
         }

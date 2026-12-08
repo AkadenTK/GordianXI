@@ -486,14 +486,16 @@ namespace Gordian.Engine.Tests.Events
             Assert.False(host.IsPartyMemberMogHouseOpen(99));
         }
 
-        /// <summary>0xC2 with another sub steps 2 (XiEvents OpCodes/0x00C2).</summary>
+        /// <summary>0xC2 with another sub is reported as skipped and steps 2 (XiEvents OpCodes/0x00C2).</summary>
         [Fact]
         public void PartyMogHouses_OtherSub_StepsTwo()
         {
             // C2 05 ; 05 zone[1] = 1 ; 00
+            var host = PartyHost();
             var zone = new EventWorkZone();
-            Make(new byte[] { 0xC2, 0x05, 0x05, 0x01, 0x10, 0x00 }, PartyHost(), zone).Tick(Frame);
+            Make(new byte[] { 0xC2, 0x05, 0x05, 0x01, 0x10, 0x00 }, host, zone).Tick(Frame);
             Assert.Equal(1, zone.EndParameter);
+            Assert.Equal((byte)0xC2, Assert.Single(host.Skipped));
         }
 
         [Fact]

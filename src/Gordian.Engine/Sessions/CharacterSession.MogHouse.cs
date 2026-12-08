@@ -49,11 +49,18 @@ namespace Gordian.Engine.Sessions
         /// </summary>
         private void SyncFurnitureCollision()
         {
-            var layout = ActionService.Menus.MogHouseLayout;
-            var triangles = MogHouseFurniture.CollisionTriangles(layout.Pieces, id => layout.InfoOf?.Invoke(id), layout.SecondFloor,
-                ActionService.UiSettings.IsOn(StockUiSettingKey.FurnitureCameraCollision));
-            World.SetMogHouseFurnitureCollision(triangles);
+            // The network thread (furniture reads) and the UI thread (the Config toggle) both call this: one at a time, so the
+            // last pieces read are the ones stored.
+            lock (_furnitureCollisionSync)
+            {
+                var layout = ActionService.Menus.MogHouseLayout;
+                var triangles = MogHouseFurniture.CollisionTriangles(layout.Pieces, id => layout.InfoOf?.Invoke(id), layout.SecondFloor,
+                    ActionService.UiSettings.IsOn(StockUiSettingKey.FurnitureCameraCollision));
+                World.SetMogHouseFurnitureCollision(triangles);
+            }
         }
+
+        private readonly object _furnitureCollisionSync = new();
 
         private MogHouseMannequins? _mannequins;
 
