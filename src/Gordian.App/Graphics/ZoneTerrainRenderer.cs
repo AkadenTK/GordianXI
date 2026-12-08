@@ -3340,7 +3340,8 @@ namespace Gordian.App.Graphics
         /// Queues one actor-effect instance's live particle layers, placed on the actor <paramref name="serverId"/>, or on
         /// the target of their routine for those that ride it (<see cref="ActorEffectInstance.TargetOf"/>, #750) while the
         /// target is drawn, there at the joint frame an action effect's target-side generator takes (the hit point toward
-        /// the actor for references 49 / 50, <c>ActionJointFrame</c>).
+        /// the actor for references 49 / 50, <c>ActionJointFrame</c>). On the actor, a generator started toward no target
+        /// takes its target reference, 0 included (<see cref="ActorEffectInstance.GetJointReference"/>: a luopan's orb, #825).
         /// </summary>
         /// <param name="camera">The view.</param>
         /// <param name="serverId">The actor the instance rides.</param>
@@ -3372,15 +3373,14 @@ namespace Gordian.App.Graphics
                     anchor = target;
                     joint = ActionJointFrame(definition, targetId, target, target.ModelToWorld, serverId, actor.ModelToWorld, out spanLength);
                 }
-                else if (ownScale != null)
-                {
-                    joint = Matrix4x4.CreateTranslation(instance.Effects.OwnJointReference(ActorEffectInstance.GetJointReference(definition)));
-                }
                 else
                 {
+                    // On the actor itself: a generator its routine played toward no target keeps its target reference (#825).
+                    int reference = ActorEffectInstance.GetJointReference(definition, towardTarget: targetId != 0);
                     var pose = actor.Pose;
-                    joint = Matrix4x4.CreateTranslation(Skeleton.ResolveJointReference(actor.Skeleton, pose.Translations, pose.Rotations, pose.Scales,
-                        ActorEffectInstance.GetJointReference(definition)));
+                    joint = Matrix4x4.CreateTranslation(ownScale != null
+                        ? instance.Effects.OwnJointReference(reference)
+                        : Skeleton.ResolveJointReference(actor.Skeleton, pose.Translations, pose.Rotations, pose.Scales, reference));
                 }
                 Matrix4x4 frame = DisplayFlip * joint * anchor.ModelToWorld;
                 float sizeScale = 1f;
