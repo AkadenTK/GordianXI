@@ -3470,15 +3470,27 @@ namespace Gordian.App.Graphics
                     // for effects drawn away from it their own model's skeleton at the scale they are drawn at.
                     float drawn = AnchorScale(anchor.ModelToWorld);
                     var skeleton = ownScale != null ? instance.Effects.Skeleton : actor.Skeleton;
-                    float position = ActorEffectScale.Of(own.ScalePositionActor, drawn, skeleton);
-                    float size = ActorEffectScale.Of(own.ScaleSizeActor, drawn, skeleton);
+                    float position = ActorEffectScale.Of(own.ScalePositionActor, own.ScalePositionAmount, drawn, skeleton);
+                    float size = ActorEffectScale.Of(own.ScaleSizeActor, own.ScaleSizeAmount, drawn, skeleton);
                     frame = ActorScaledFrame(joint, anchor.ModelToWorld, position);
                     sizeScale = ActorScaledSize(own, size, position);
                 }
-                float distance = Vector3.Distance(camera.Position, anchor.ModelToWorld.Translation);
+                float distance = ModelEffectSortDistance(Vector3.Distance(camera.Position, anchor.ModelToWorld.Translation), definition);
                 foreach (var mesh in meshes) _effectDrawList.Add(new EffectDraw(mesh, distance, emitter, frame, OnModel: true, SpanLength: spanLength, SizeScale: sizeScale));
             }
         }
+
+        /// <summary>
+        /// The painter's distance of a model's own generator: the anchor's distance plus the generator's z offset (op 0x30 /
+        /// 0x72, <see cref="ParticleGeneratorDefinition.ProjectionBias"/>), so generators with a more negative offset draw
+        /// later, over the others. Every generator of a model sits at the same anchor, so without the offset they tied and
+        /// drew in an arbitrary order (#826). A geomancy bubble's dark glow <c>gl05</c> (-0.2, alpha-blended near black)
+        /// then drew over the additive burst (<c>gl02</c>-<c>gl04</c> -1, <c>fla1</c> -1.3) as a grey disc above the
+        /// caster, where retail goes white. xim and xi-model-viewer (https://github.com/vekien/xi-model-viewer,
+        /// ui/js/particleDrawer.js) sort each particle by its view distance plus this offset.
+        /// </summary>
+        internal static float ModelEffectSortDistance(float anchorDistance, ParticleGeneratorDefinition definition) =>
+            anchorDistance + definition.ProjectionBias;
 
         /// <summary>
         /// The frame of an actor effect generator that names an actor (<see cref="ActorEffectScale"/>): the joint stays on the
