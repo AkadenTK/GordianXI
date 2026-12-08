@@ -61,6 +61,21 @@ namespace Gordian.App.Tests.Audio
             Assert.InRange(right - left, 25.7f, 27.7f);
         }
 
+        /// <summary>
+        /// A sound straight below the eye (a first-person player's own action, at its feet) reads as ahead whether the view
+        /// tilts up or down: the azimuth is on the horizontal plane, not the camera's pitched one.
+        /// </summary>
+        [Theory]
+        [InlineData(0.3f)]
+        [InlineData(-0.3f)]
+        public void StraightBelow_IsAhead_WhicheverWayTheViewTilts(float pitch)
+        {
+            var forward = Vector3.Normalize(new Vector3(0f, pitch, 1f));
+            var (left, right) = PositionalPan.Gains(new Vector3(0f, -1.9f, 0f), Right, forward);
+            Assert.Equal(1f, left, 3);
+            Assert.Equal(1f, right, 3);
+        }
+
         /// <summary>Retail straight behind: both ears 3.7 dB down.</summary>
         [Fact]
         public void Behind_BothEarsAreQuieter()

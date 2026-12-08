@@ -43,15 +43,28 @@ namespace Gordian.App.Audio
             if (length < 1e-4f) return (1f, 1f);
             Vector3 dir = direction / length;
             float side = Math.Clamp(Vector3.Dot(dir, right), -1f, 1f);
-            float ahead = Vector3.Dot(dir, forward);
-
-            // The azimuth on the listener's own horizontal plane: 0 ahead, 90 at the side, 180 behind.
-            float azimuth = MathF.Atan2(MathF.Abs(side), ahead) * (180f / MathF.PI);
-            float near = Decibels(AzimuthDecibels, azimuth);
+            float near = Decibels(AzimuthDecibels, Azimuth(dir, right, forward));
             float lateral = MathF.Asin(MathF.Abs(side)) * (180f / MathF.PI);
             float nearGain = DecibelsToGain(near);
             float farGain = DecibelsToGain(near - lateral * FarEarDecibelsPerDegree);
             return side >= 0f ? (farGain, nearGain) : (nearGain, farGain);
+        }
+
+        /// <summary>
+        /// The azimuth (degrees, 0 ahead, 90 at the side, 180 behind) of <paramref name="dir"/> on the horizontal plane (the
+        /// height axis Y dropped from it and from the listener's axes), so the camera's pitch does not move it: a sound
+        /// straight below a first-person eye (the player's own actions) counts as ahead whichever way the view tilts. A
+        /// sound straight above or below, or a listener looking straight up or down, reads 0.
+        /// </summary>
+        private static float Azimuth(Vector3 dir, Vector3 right, Vector3 forward)
+        {
+            var flat = new Vector3(dir.X, 0f, dir.Z);
+            var flatRight = new Vector3(right.X, 0f, right.Z);
+            var flatForward = new Vector3(forward.X, 0f, forward.Z);
+            if (flat.LengthSquared() < 1e-6f || flatRight.LengthSquared() < 1e-6f || flatForward.LengthSquared() < 1e-6f) return 0f;
+            float x = Vector3.Dot(flat, Vector3.Normalize(flatRight));
+            float z = Vector3.Dot(flat, Vector3.Normalize(flatForward));
+            return x * x + z * z < 1e-6f ? 0f : MathF.Atan2(MathF.Abs(x), z) * (180f / MathF.PI);
         }
 
         /// <summary>The table's level at <paramref name="degrees"/>, read linearly between its points.</summary>
