@@ -386,14 +386,23 @@ namespace Gordian.App.Graphics
         /// </summary>
         private static void DrawWardrobeIcons(StockUiRenderer renderer, UiResourceLibrary library, uint? features, uint width, uint height)
         {
-            if (features is not { } mask || !library.TryGetGroup("lobbywin", out var group)) return;
+            if (!library.TryGetGroup("lobbywin", out var group)) return;
+            foreach ((int image, Matrix3x2 transform) in WardrobeIconPlacements(features, width, height))
+            {
+                if (group.Images.Count > image) renderer.DrawImage(group.Images[image], transform);
+            }
+        }
+
+        /// <summary>The wardrobe icons to draw (<see cref="DrawWardrobeIcons"/>): each <c>lobbywin</c> image and its 16 x 16 image's transform to the window.</summary>
+        public static IEnumerable<(int Image, Matrix3x2 Transform)> WardrobeIconPlacements(uint? features, uint width, uint height)
+        {
+            if (features is not { } mask) yield break;
             var title = TitleTransform(width, height);
             for (int i = 0; i < WardrobeIcons; i++)
             {
-                if ((mask & (1u << (WardrobeFirstBit + i))) == 0 || group.Images.Count <= WardrobeFirstImage + i) continue;
-                var transform = Matrix3x2.CreateScale(WardrobeIconScale)
-                    * Matrix3x2.CreateTranslation(WardrobeLeft + WardrobePitch * i, WardrobeTop) * title;
-                renderer.DrawImage(group.Images[WardrobeFirstImage + i], transform);
+                if ((mask & (1u << (WardrobeFirstBit + i))) == 0) continue;
+                yield return (WardrobeFirstImage + i, Matrix3x2.CreateScale(WardrobeIconScale)
+                    * Matrix3x2.CreateTranslation(WardrobeLeft + WardrobePitch * i, WardrobeTop) * title);
             }
         }
 
@@ -403,10 +412,10 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// The Config window (<c>lobycwin</c>, #554), as the retail client under Ashita draws it (2026-12-08): the frame with
         /// its labels, Min / Max and the slider tracks, its body opaque; the button under the cursor in the menus' orange (the
-        /// icons' kind-4 images, a darker blue, are not what retail shows); a
-        /// red underline under the chosen icon and destination; each slider's fill (<c>lobbywin</c> #185, the <c>gauge</c>
-        /// strip over the bar's 192 x 16) to its value, brighter while it is being adjusted, when the cursor is hidden; the
-        /// aspect ratio's label ("(16:9)") under the right end of its slider.
+        /// icons' kind-4 images, a darker blue, are not what retail shows); a red underline under the chosen icon and
+        /// destination; each slider's fill (<c>lobbywin</c> #185, the <c>gauge</c> strip over the bar's 192 x 16) to its
+        /// value, brighter while it is being adjusted, when the cursor is hidden; the aspect ratio's label ("(16:9)") under
+        /// the right end of its slider.
         /// </summary>
         private static void DrawConfigWindow(StockUiRenderer renderer, UiResourceLibrary library, UiFont? font, LobbyController lobby, LobbyMenu menu,
             long timestamp, bool cursor)

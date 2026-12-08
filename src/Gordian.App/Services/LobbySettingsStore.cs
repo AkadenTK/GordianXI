@@ -14,7 +14,6 @@ namespace Gordian.App.Services
     /// </summary>
     public static class LobbySettingsStore
     {
-        private static readonly object SaveLock = new();
         private static LobbyConfig _current = new();
 
         /// <summary>The settings now in force.</summary>
@@ -35,19 +34,16 @@ namespace Gordian.App.Services
         public static void Update(LobbyConfig config)
         {
             ArgumentNullException.ThrowIfNull(config);
-            var normalized = config.Normalized();
-            lock (SaveLock)
+            // Callers are serialised by the one open lobby's SyncRoot (ConfigChanged), and the file by AppSettings.SaveSection.
+            _current = config.Normalized();
+            Apply(_current);
+            try
             {
-                _current = normalized;
-                Apply(normalized);
-                try
-                {
-                    AppSettings.SaveLobby(SettingsPath, normalized);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    GordianLog.Warn(LogCategories.App, $"Could not save the lobby settings to '{SettingsPath}': {ex.Message}.");
-                }
+                AppSettings.SaveLobby(SettingsPath, _current);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                GordianLog.Warn(LogCategories.App, $"Could not save the lobby settings to '{SettingsPath}': {ex.Message}.");
             }
         }
 

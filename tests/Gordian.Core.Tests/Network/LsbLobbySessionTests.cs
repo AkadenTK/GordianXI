@@ -45,6 +45,7 @@ namespace Gordian.Core.Tests.Network
             Assert.True(lobby.Characters[2].IsEmpty);
             Assert.True(lobby.Characters[3].IsEmpty);
             Assert.Equal(0x0FFFu, lobby.ServerExpansions);
+            Assert.Equal(0x04u, ((ILobbyBackend)lobby).AccountFeatures); // excode_server2: Mog Wardrobe 3 (#921)
             // The legacy client's login order: 0x26, then 0x1F (LandSandBoat prompts 0x01 on the data channel, xiloader answers 0xA1) and 0x24.
             Assert.Equal(new byte[] { 0x26, 0x1F, 0x24 }, server.ViewCommands.ToArray());
             Assert.Equal(new byte[] { 0xFE, 0xA1 }, server.DataCommands.ToArray());

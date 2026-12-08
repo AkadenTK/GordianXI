@@ -73,10 +73,7 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void LobbyTextTables_ConfigHelpRows_AreRetailsLines()
         {
-            var rm = Resources();
-            if (rm == null) return;
-            var text = LobbyTextTables.Load(rm.LoadDatBytes);
-            if (!text.HasStatusText) return;
+            var text = LobbyTextTables.Load(Resources().LoadDatBytes);
             Assert.Equal("Change the game's options.", text.Option(LobbyTextTables.HelpConfigMenu));
             Assert.Equal("Adjust the volume of the title screen music and sound effects.", text.Option(LobbyTextTables.HelpVolume));
             Assert.Equal("Set the game to return to the title screen upon logging out.", text.Option(LobbyTextTables.HelpLogoutToTitle));
