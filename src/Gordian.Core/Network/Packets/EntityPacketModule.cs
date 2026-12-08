@@ -438,7 +438,7 @@ namespace Gordian.Core.Network.Packets
             if (isNew || npcPacket.HasGeneral) entity.HasPlayerMaster = npcPacket.HasPlayerMaster;
             if (type == EntityType.Monster)
             {
-                ushort owner = PetOwnerOf(npcPacket.ActorIndex);
+                ushort owner = PetOwnerOf(npcPacket.ActorIndex, npcPacket.UniqueNo);
                 if (owner != 0) entity.OwnerTargetIndex = owner;
                 if (owner != 0 || entity.HasPlayerMaster) type = EntityType.Pet;
             }
@@ -643,11 +643,13 @@ namespace Gordian.Core.Network.Packets
 
         /// <summary>
         /// The target index of the player whose pet is at <paramref name="petIndex"/>: yours from the pet sync (its 0x068 can
-        /// arrive before the pet's 0x00E), another player's from their S2C 0x00D pet index; 0 when no player names it.
+        /// arrive before the pet's 0x00E), another player's from their S2C 0x00D pet index; 0 when no player names it. Your
+        /// pet must also have the entity's server id when the sync gave one: the pet sync outlives a zone change, and the
+        /// next zone can hold another entity at the old pet's index.
         /// </summary>
-        private ushort PetOwnerOf(ushort petIndex)
+        private ushort PetOwnerOf(ushort petIndex, uint serverId)
         {
-            if (Pet.Current is { } pet && pet.TargetIndex == petIndex) return pet.OwnerIndex;
+            if (Pet.Current is { } pet && pet.TargetIndex == petIndex && (pet.ServerId == 0 || pet.ServerId == serverId)) return pet.OwnerIndex;
             return _petOwners.TryGetValue(petIndex, out ushort owner) ? owner : (ushort)0;
         }
 
@@ -791,8 +793,11 @@ namespace Gordian.Core.Network.Packets
                 selfPlayer.PetActorIndex = petIndex;
             }
 
+            // Only the entity that was your pet: the old index may hold another entity by now (a reused index, or the next zone's).
             if (Pet.Current is { } previous && previous.TargetIndex != petIndex
-                && _world.TryGetByTargetIndex(previous.TargetIndex, out var released) && released != null)
+                && _world.TryGetByTargetIndex(previous.TargetIndex, out var released) && released != null
+                && released.Type == EntityType.Pet && released.OwnerTargetIndex == previous.OwnerIndex
+                && (previous.ServerId == 0 || released.ServerId == previous.ServerId))
             {
                 ReleasePet(released);
             }

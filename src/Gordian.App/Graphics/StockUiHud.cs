@@ -1058,7 +1058,6 @@ namespace Gordian.App.Graphics
         /// 2-pixel gap, as retail does (its authored y of 252 only fits a six-member party); a moved target window
         /// keeps its own placement.
         /// </summary>
-
         private void DrawTargetWindow(StockUiRenderer renderer, UiResourceLibrary library, CharacterSession session,
             StockUiPlacement? party, IReadOnlyCollection<uint> ownParty, uint width, uint height)
         {

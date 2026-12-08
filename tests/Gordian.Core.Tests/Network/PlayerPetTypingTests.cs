@@ -46,14 +46,14 @@ namespace Gordian.Core.Tests.Network
 
         /// <summary>A monster-range 0x00E: General (and Position when spawning), status Update in Flags1, the CharmFlag when asked.</summary>
         private static byte[] Npc(uint id, ushort index, bool charm = false, EntitySubKind subKind = EntitySubKind.Standard,
-            EntityUpdateFlags flags = EntityUpdateFlags.Position | EntityUpdateFlags.General)
+            EntityUpdateFlags flags = EntityUpdateFlags.Position | EntityUpdateFlags.General, bool monsterFlag = true)
         {
             var p = new byte[0x44];
             BinaryPrimitives.WriteUInt32LittleEndian(p.AsSpan(0, 4), id);
             BinaryPrimitives.WriteUInt16LittleEndian(p.AsSpan(4, 2), index);
             p[6] = (byte)flags;
             p[26] = 100; // HP
-            p[28] = 0x01; // Flags1 status Update: MonsterFlag
+            if (monsterFlag) p[28] = 0x01; // Flags1 status Update: MonsterFlag
             if (charm) BinaryPrimitives.WriteUInt32LittleEndian(p.AsSpan(32, 4), 1u << 27);
             p[44] = (byte)subKind;
             return p;
@@ -148,6 +148,23 @@ namespace Gordian.Core.Tests.Network
             Assert.Equal(EntityType.Monster, f.Entity(PetId).Type);
         }
 
+        /// <summary>
+        /// A charmed zone monster (below index 1024) released by a General update that carries neither MonsterFlag nor
+        /// CharmFlag (a status that clears the flags1 byte) stays a monster, as a known monster does, not an NPC.
+        /// </summary>
+        [Fact]
+        public void ReleasedZoneMonster_WithoutMonsterFlag_StaysAMonster()
+        {
+            var f = new Fixture();
+            const uint ZoneMobId = 0x01064050;
+            f.Send(0x00E, Npc(ZoneMobId, 0x050, charm: true));
+            Assert.Equal(EntityType.Pet, f.Entity(ZoneMobId).Type);
+
+            f.Send(0x00E, Npc(ZoneMobId, 0x050, monsterFlag: false));
+
+            Assert.Equal(EntityType.Monster, f.Entity(ZoneMobId).Type);
+        }
+
         /// <summary>Mamool Ja, Lamia and Troll monsters share the automaton's SubKind 6 and stay monsters.</summary>
         [Fact]
         public void SubKindSixMonster_StaysAMonster()
@@ -226,6 +243,33 @@ namespace Gordian.Core.Tests.Network
 
             f.Send(0x00E, Npc(PetId, PetIndex, charm: true));
             Assert.Equal(EntityType.Pet, f.Entity(PetId).Type);
+        }
+
+        /// <summary>
+        /// Your pet sync outlives a zone change: the next zone's entity at the old pet's index is neither typed yours nor
+        /// "released" when the new sync names your pet's new index.
+        /// </summary>
+        [Fact]
+        public void OwnPetSync_FromTheLastZone_LeavesAnotherEntityAtThatIndexAlone()
+        {
+            var f = new Fixture();
+            f.Send(0x00E, Npc(PetId, PetIndex));
+            f.Send(0x068, PetSync(PetIndex));
+            f.World.Clear();
+            f.World.UpsertEntity(new PlayerEntity(LocalId, LocalIndex) { Name = "Me" });
+
+            // Another player's pet in the next zone sits at the old index.
+            const uint TheirsId = 0x01065700;
+            f.Send(0x00E, Npc(TheirsId, PetIndex, charm: true));
+            f.Send(0x00D, Pc(OwnerId, OwnerIndex, PetIndex));
+            Assert.Equal(OwnerIndex, f.Entity(TheirsId).OwnerTargetIndex);
+
+            f.Send(0x068, PetSync(0x73B));
+
+            var theirs = f.Entity(TheirsId);
+            Assert.Equal(EntityType.Pet, theirs.Type);
+            Assert.Equal(OwnerIndex, theirs.OwnerTargetIndex);
+            Assert.True(theirs.HasPlayerMaster);
         }
 
         /// <summary>LandSandBoat <c>CPetSyncPacket</c> (mode 4): the owner in the common fields, the pet's index at packet 0x0C.</summary>
