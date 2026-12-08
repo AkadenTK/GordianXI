@@ -23,6 +23,14 @@ namespace Gordian.Engine.Ui
         Other,
     }
 
+    /// <summary>A side of a trade window: ours, the partner's, or neither (the picker or a prompt has the cursor).</summary>
+    public enum StockUiTradeSide
+    {
+        None = 0,
+        Own,
+        Partner,
+    }
+
     /// <summary>A trade target resolved from the world: its ids, name and kind.</summary>
     public readonly record struct StockUiTradeTarget(uint ServerId, ushort Index, string Name, StockUiTradeTargetKind Kind);
 

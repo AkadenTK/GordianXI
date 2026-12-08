@@ -41,14 +41,17 @@ namespace Gordian.App.Graphics
                 // The partner's offer: the same frame under ours with its slots only (their OK / Cancel are not ours to press,
                 // round 1); the cursor reaches the slots through the client's buttons 21-28.
                 var at = StockUiWindowPlacement.Beside(placement, frame, frame.X, StockUiTrade.PartnerY);
-                renderer.DrawMenu(definition, at, includeButtons: false, opaqueBody: true);
+                // See-through while their side does not have the cursor, their last selected slot tinted (#913 follow-up).
+                renderer.DrawMenu(definition, at, includeButtons: false, opaqueBody: menu.TradeActiveSide == StockUiTradeSide.Partner);
                 foreach (var button in definition.Buttons)
                 {
                     if (button.ButtonId < 1 || button.ButtonId > StockUiTrade.SlotCount) continue;
+                    bool selected = button.ButtonId - 1 == menu.TradePartnerSelection;
+                    float bx = at.X + button.X * at.Scale, by = at.Y + button.Y * at.Scale;
                     foreach (var shape in button.Shapes)
                     {
-                        if (shape.Kind == 0 && library.TryGetImage(shape, out var image))
-                            renderer.DrawImage(image, at.X + button.X * at.Scale, at.Y + button.Y * at.Scale, at.Scale);
+                        if (shape.Kind != 0 || !library.TryGetImage(shape, out var image)) continue;
+                        renderer.DrawImage(image, bx, by, at.Scale, selected ? StockUiMenuWindow.SelectedCapsuleTint : null);
                     }
                 }
                 DrawOffer(renderer, library, font, menu, definition, at, menu.PartnerSlots, menu.PartnerGil, menu.PartnerAccepted);

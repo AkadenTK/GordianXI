@@ -41,6 +41,28 @@ namespace Gordian.Engine.Ui
         public string TradeOwnName { get; init; } = string.Empty;
 
         /// <summary>
+        /// Which side of a player trade has the cursor. Retail draws each side as its own window with its own selection
+        /// (retail on local LSB, 2026-12-07, #913 follow-up): the side with the cursor draws its selected button tinted
+        /// orange under the cursor; the other side, and both while the picker or a prompt has the cursor, draws its buttons
+        /// washed out and its last selected button tinted with no cursor (slot 1 until the cursor first goes there).
+        /// </summary>
+        public StockUiTradeSide TradeActiveSide => ItemOwner?.Top != this ? StockUiTradeSide.None
+            : StockUiTrade.IsPartnerSlot(SelectedButtonId, out _) ? StockUiTradeSide.Partner : StockUiTradeSide.Own;
+
+        /// <summary>Our side's last selected button (slot 1 at first): tinted while our side does not have the cursor.</summary>
+        public int TradeOwnSelection { get; private set; } = 1;
+
+        /// <summary>The partner's last selected slot (0-7, slot 1 at first): tinted while their side does not have the cursor.</summary>
+        public int TradePartnerSelection { get; private set; }
+
+        /// <summary>Records the cursor's button as its side's selection.</summary>
+        private void NoteTradeSelection(int buttonId)
+        {
+            if (StockUiTrade.IsPartnerSlot(buttonId, out int index)) TradePartnerSelection = index;
+            else if (buttonId > 0) TradeOwnSelection = buttonId;
+        }
+
+        /// <summary>
         /// Whether a prompt stands in a window's place under the trade windows (#868; retail on local LSB, 2026-12-07): the
         /// picker's count prompt (<c>itemctrl</c>) takes "Current Gil"'s, and the gil's Price Set (<c>moneyctr</c>, which
         /// draws "Current Gil" itself) takes the description's.

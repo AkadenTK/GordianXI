@@ -11,6 +11,14 @@ namespace Gordian.Engine.Ui
 
         /// <summary>The picker row a count prompt ("No. of Items") is for; null for other prompts.</summary>
         public StockUiItemRow? PickerRow { get; init; }
+
+        /// <summary>
+        /// Whether this window draws no cursor and no selected row or button: a trade's item picker under its count prompt,
+        /// and the count prompt itself (retail on local LSB, 2026-12-07, #913 follow-up: no arrow, the row white, "All" in
+        /// the prompt uncovered; PROVISIONAL: the Mog House pickers and the shop's count prompt are not checked).
+        /// </summary>
+        public bool HidesTradeCursor => (Picker != null && ShowsQuantity && Parent is { IsTradeWindow: true })
+            || (PickerRow != null && Parent?.Parent is { IsTradeWindow: true });
     }
 
     public sealed partial class StockUiMenuController

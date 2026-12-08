@@ -621,6 +621,49 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(StockUiRowPlacedIn.None, window.CompanionRows.Single(r => r.ItemId == Seashell).PlacedIn);
         }
 
+        [Fact]
+        public void EachSideKeepsItsSelection_AndOnlyTheSideWithTheCursorIsActive()
+        {
+            // Retail on local LSB, 2026-12-07 (#913 follow-up): our side and the partner's each keep their last selected
+            // slot (slot 1 at first); neither is active while the picker or a prompt has the cursor.
+            var h = new Harness();
+            var window = h.Open();
+            Assert.Equal(StockUiTradeSide.Own, window.TradeActiveSide);
+            Assert.Equal((1, 0), (window.TradeOwnSelection, window.TradePartnerSelection));
+
+            window.SelectedButtonId = 7;
+            window.SelectedButtonId = StockUiTrade.PartnerSlotBase + 2;
+            Assert.Equal(StockUiTradeSide.Partner, window.TradeActiveSide);
+            Assert.Equal((7, 2), (window.TradeOwnSelection, window.TradePartnerSelection));
+
+            window.SelectedButtonId = StockUiTrade.GilButton;
+            Assert.Equal(StockUiTradeSide.Own, window.TradeActiveSide);
+            Assert.Equal((StockUiTrade.GilButton, 2), (window.TradeOwnSelection, window.TradePartnerSelection));
+            h.Menus.Activate(); // the gil prompt
+            Assert.Equal(StockUiTradeSide.None, window.TradeActiveSide);
+            h.Menus.CloseTop();
+            Assert.Equal(StockUiTradeSide.Own, window.TradeActiveSide);
+        }
+
+        [Fact]
+        public void UnderTheCountPrompt_ThePickerAndThePromptHideTheirCursor()
+        {
+            var h = new Harness();
+            var window = h.Open();
+            window.SelectedButtonId = 1;
+            h.Menus.Activate();
+            var list = h.Menus.Top!;
+            Assert.False(list.HidesTradeCursor);
+            Assert.Equal(StockUiTradeSide.None, window.TradeActiveSide);
+            Harness.Select(list, Seashell);
+            h.Menus.Activate();
+            var prompt = h.Menus.Top!;
+            Assert.True(prompt.IsQuantity);
+            Assert.True(prompt.HidesTradeCursor);
+            Assert.True(list.HidesTradeCursor);
+            Assert.False(window.HidesTradeCursor);
+        }
+
         [Theory]
         [InlineData(FireCrystal, 1u, true)]   // one from a stack: "1"
         [InlineData(FireCrystal, 12u, true)]
