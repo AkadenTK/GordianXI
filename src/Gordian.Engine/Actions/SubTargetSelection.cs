@@ -64,8 +64,8 @@ namespace Gordian.Engine.Actions
         public ActionTargetFlags Allowed { get; }
 
         /// <summary>
-        /// When set, what the cursor may land on in place of <see cref="Allowed"/>'s kinds: Switch Target takes whatever
-        /// <c>/attack</c> may engage except a player's pet (#770, #906).
+        /// When set, what the cursor may land on in place of <see cref="Allowed"/>'s kinds: a typed placeholder's
+        /// (<c>&lt;stpc&gt;</c>, <c>&lt;stnpc&gt;</c>...) own set (#811).
         /// </summary>
         public Func<WorldEntity, bool>? Accepts { get; init; }
 

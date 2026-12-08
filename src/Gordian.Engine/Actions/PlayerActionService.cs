@@ -912,9 +912,8 @@ namespace Gordian.Engine.Actions
         /// Retail on local LSB (2026-12-03, Ashita, two level-1 dummies in West Ronfaure): the cursor starts on the engaged
         /// monster and steps between the monsters only, never onto yourself or a guard NPC on screen; the menu stays drawn
         /// with its cursor on Switch Target and its own help bar ("Select a target to auto-attack."), and Esc leaves it as it
-        /// was. The cursor takes what <c>/attack</c> may engage (<see cref="CanBeAttacked"/>) but a player's pet
-        /// (<see cref="EntityType.Pet"/>, #906): monsters only (retail passed over another character, its Carbuncle and a
-        /// guard NPC). It is violet up to 25 yalms and red beyond
+        /// was. The cursor takes monsters only (<see cref="ActionTargetFlags.Enemy"/>; a player's pet is
+        /// <see cref="EntityType.Pet"/>, #906): retail passed over another character, its Carbuncle and a guard NPC. It is violet up to 25 yalms and red beyond
         /// (<see cref="SubTargetRange.AttackRangeYalms"/>).
         /// </summary>
         public PlayerActionResult BeginSwitchTarget()
@@ -922,7 +921,7 @@ namespace Gordian.Engine.Actions
             WorldEntity? engaged = null;
             if (Combat is { IsEngaged: true } combat) _world.TryGetByServerId(combat.TargetServerId, out engaged);
             return StartSubTarget(StockUiCommandMenu.SwitchTarget.Text, ActionTargetFlags.Enemy, SwitchEngagedTargetAsync, engaged,
-                SubTargetMenus.Stay, ActionKind.Attack, 0, default, 0, accepts: e => CanBeAttacked(e) && e.Type != EntityType.Pet);
+                SubTargetMenus.Stay, ActionKind.Attack, 0, default, 0);
         }
 
         /// <summary>

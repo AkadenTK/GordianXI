@@ -557,14 +557,14 @@ namespace Gordian.Engine.Actions
 
         private PlayerActionResult StartSubTarget(string name, ActionTargetFlags allowed, Func<WorldEntity, Task<PlayerActionResult>> onConfirm,
             WorldEntity? preferred, SubTargetMenus menus, ActionKind kind, ushort id, ContainerId container, byte slot, Action? onFinished = null,
-            Func<WorldEntity, bool>? accepts = null, bool startOnPreferred = false, string? help = null, Func<WorldEntity, bool>? filter = null,
+            bool startOnPreferred = false, string? help = null, Func<WorldEntity, bool>? filter = null,
             Func<WorldEntity, bool>? picks = null, bool walksYou = false, string? placeholder = null)
         {
             ArgumentNullException.ThrowIfNull(onConfirm);
             var self = LocalEntity();
             // A typed placeholder's cursor (picks) starts where both the action's bits and the placeholder allow, and its
             // target keys then move through what the placeholder allows (#811).
-            bool Starts(WorldEntity entity) => Takes(allowed, accepts, filter, entity) && (picks?.Invoke(entity) ?? true);
+            bool Starts(WorldEntity entity) => Takes(allowed, null, filter, entity) && (picks?.Invoke(entity) ?? true);
             bool selfAllowed = self != null && Starts(self);
             WorldEntity? start = null;
             if (preferred != null && (startOnPreferred || StartsOn(preferred))) start = preferred;
@@ -594,7 +594,7 @@ namespace Gordian.Engine.Actions
             _subTarget = new SubTargetSelection(name, allowed, start, onConfirm)
             {
                 Menus = menus,
-                Accepts = picks ?? accepts,
+                Accepts = picks,
                 WalksYou = walksYou,
                 OnFinished = onFinished,
                 RestoreLockOn = relock,
@@ -605,14 +605,14 @@ namespace Gordian.Engine.Actions
                 ItemContainer = container,
                 ItemSlot = slot,
             };
-            GordianLog.Info(LogCategories.Action, $"Sub-target cursor for {name} ({(accepts != null ? "its own filter" : $"targets 0x{(int)allowed:X3}")}{(placeholder != null ? $", typed <{placeholder}>" : "")}) on {start.Name}.");
+            GordianLog.Info(LogCategories.Action, $"Sub-target cursor for {name} (targets 0x{(int)allowed:X3}{(placeholder != null ? $", typed <{placeholder}>" : "")}) on {start.Name}.");
             SubTargetChanged?.Invoke();
             return PlayerActionResult.Info($"{name}: select a target.");
         }
 
         /// <summary>
-        /// Whether a cursor may land on an entity: its own test when it has one (<paramref name="accepts"/>, #770), else its
-        /// target bits; narrowed by <paramref name="filter"/> when it has one (#756).
+        /// Whether a cursor may land on an entity: its own test when it has one (<paramref name="accepts"/>, a typed
+        /// placeholder's, #811), else its target bits; narrowed by <paramref name="filter"/> when it has one (#756).
         /// </summary>
         private bool Takes(ActionTargetFlags allowed, Func<WorldEntity, bool>? accepts, Func<WorldEntity, bool>? filter, WorldEntity entity) =>
             (accepts?.Invoke(entity) ?? AcceptsTarget(allowed, entity)) && (filter?.Invoke(entity) ?? true);

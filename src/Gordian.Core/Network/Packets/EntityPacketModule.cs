@@ -134,7 +134,7 @@ namespace Gordian.Core.Network.Packets
                 // the owner's next 0x00D, as a new entity, names it again.
                 if (_world.TryGetByServerId(pc.UniqueNo, out var leaving) && leaving is PlayerEntity { PetActorIndex: not 0 } owner)
                 {
-                    LinkPlayerPet(owner.TargetIndex, owner.PetActorIndex, 0);
+                    LinkPlayerPet(owner.TargetIndex, owner.PetActorIndex, 0, ownerLeft: true);
                 }
                 _world.RemoveEntity(pc.UniqueNo);
                 return;
@@ -442,6 +442,10 @@ namespace Gordian.Core.Network.Packets
                 if (owner != 0) entity.OwnerTargetIndex = owner;
                 if (owner != 0 || entity.HasPlayerMaster) type = EntityType.Pet;
             }
+            if (!isNew && entity.Type != type && (type == EntityType.Pet || entity.Type == EntityType.Pet))
+            {
+                GordianLog.Debug(LogCategories.Entity, $"Pet index={npcPacket.ActorIndex} '{entity.Name}': {entity.Type} -> {type} charm={entity.HasPlayerMaster} (0x00E).");
+            }
 
             bool wasInView = !isNew && entity.IsSpawned;
             entity.TargetIndex = npcPacket.ActorIndex;
@@ -650,9 +654,10 @@ namespace Gordian.Core.Network.Packets
         /// <summary>
         /// A player's S2C 0x00D named a new pet index (#906): the pet they had is no longer theirs and the new one is, whichever
         /// of the pet's 0x00E and this update came first. Retail shows another player's Carbuncle or luopan as theirs once it
-        /// knows the owner (local LandSandBoat, West Ronfaure, 2026-12-07).
+        /// knows the owner (local LandSandBoat, West Ronfaure, 2026-12-07). <paramref name="ownerLeft"/>: the owner left view
+        /// rather than letting the pet go, so the pet keeps its CharmFlag (<see cref="ReleasePet"/>).
         /// </summary>
-        private void LinkPlayerPet(ushort ownerIndex, ushort oldPetIndex, ushort newPetIndex)
+        private void LinkPlayerPet(ushort ownerIndex, ushort oldPetIndex, ushort newPetIndex, bool ownerLeft = false)
         {
             if (oldPetIndex != 0 && _petOwners.TryGetValue(oldPetIndex, out ushort oldOwner) && oldOwner == ownerIndex)
             {
@@ -660,14 +665,14 @@ namespace Gordian.Core.Network.Packets
                 if (_world.TryGetByTargetIndex(oldPetIndex, out var released) && released != null && released.Type == EntityType.Pet
                     && released.OwnerTargetIndex == ownerIndex)
                 {
-                    ReleasePet(released);
+                    ReleasePet(released, ownerLeft);
                 }
             }
             if (newPetIndex == 0) return;
             _petOwners[newPetIndex] = ownerIndex;
             if (_world.TryGetByTargetIndex(newPetIndex, out var pet) && pet != null && pet.Type is EntityType.Monster or EntityType.Pet)
             {
-                GordianLog.Debug(LogCategories.Entity, $"Pet index={newPetIndex} '{pet.Name}' owner index={ownerIndex}: {pet.Type} -> Pet (0x00D).");
+                GordianLog.Debug(LogCategories.Entity, $"Pet index={newPetIndex} '{pet.Name}' owner={ownerIndex}: {pet.Type} -> Pet (0x00D).");
                 pet.OwnerTargetIndex = ownerIndex;
                 pet.Type = EntityType.Pet;
                 _world.UpsertEntity(pet);
@@ -675,15 +680,21 @@ namespace Gordian.Core.Network.Packets
         }
 
         /// <summary>
-        /// A pet its owner no longer names: it keeps no owner, and turns back into a monster unless its CharmFlag still says a
-        /// player is its master (a charmed monster's flag clears when it is released).
+        /// A pet its owner no longer names: it keeps no owner and turns back into a monster. An owner who lets a charmed
+        /// monster go (Leave) changes only its status on LandSandBoat, so no General update clears its CharmFlag
+        /// (<c>petutils.cpp</c> <c>DetachPet</c> sets <c>UPDATE_STATUS</c>; CharmFlag is written only with <c>UPDATE_HP</c>): the
+        /// flag is cleared here, and a pet that is still a player's gets it back with its next General update. A pet whose
+        /// owner only left view (<paramref name="ownerLeft"/>) keeps its flag, and so stays a pet without an owner.
+        /// Referenced from LandSandBoat (https://github.com/LandSandBoat/server) src/map/utils/petutils.cpp,
+        /// src/map/packets/entity_update.cpp.
         /// </summary>
-        private void ReleasePet(WorldEntity pet)
+        private void ReleasePet(WorldEntity pet, bool ownerLeft = false)
         {
             EntityType was = pet.Type;
+            if (!ownerLeft) pet.HasPlayerMaster = false;
             pet.OwnerTargetIndex = 0;
             if (pet.Type == EntityType.Pet && !pet.HasPlayerMaster) pet.Type = EntityType.Monster;
-            GordianLog.Debug(LogCategories.Entity, $"Pet index={pet.TargetIndex} '{pet.Name}' released: {was} -> {pet.Type} (CharmFlag {pet.HasPlayerMaster}).");
+            GordianLog.Debug(LogCategories.Entity, $"Pet index={pet.TargetIndex} '{pet.Name}' released: {was} -> {pet.Type} charm={pet.HasPlayerMaster}.");
             _world.UpsertEntity(pet);
         }
 

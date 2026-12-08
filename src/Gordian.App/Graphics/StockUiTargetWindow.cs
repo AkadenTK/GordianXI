@@ -150,9 +150,13 @@ namespace Gordian.App.Graphics
             if (icon == NamePlateIcon.None || (int)icon >= font.Group.Images.Count) return;
             var image = font.Group.Images[(int)icon];
             if (image.Parts.Length == 0) return;
-            float s = placement.Scale;
-            renderer.DrawImage(image, placement.X + IconX * s, placement.Y + IconY * s, s, tint);
+            var at = IconPosition(placement);
+            renderer.DrawImage(image, at.X, at.Y, placement.Scale, tint);
         }
+
+        /// <summary>The screen point <see cref="DrawIcon"/> puts the icon's cell's top-left at: (<see cref="IconX"/>, <see cref="IconY"/>) scaled from the window's corner.</summary>
+        public static Vector2 IconPosition(StockUiPlacement placement) =>
+            new(placement.X + IconX * placement.Scale, placement.Y + IconY * placement.Scale);
 
         /// <summary>
         /// The lines the target window prints in <paramref name="font"/> (<see cref="TargetLines(TextMeasure, string, string?, bool)"/>):

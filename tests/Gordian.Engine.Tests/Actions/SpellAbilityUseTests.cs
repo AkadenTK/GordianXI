@@ -995,14 +995,13 @@ namespace Gordian.Engine.Tests.Actions
 
         /// <summary>
         /// #770, retail on local LSB (2026-12-03): the cursor passes over another player's pet (Carbuncle, named by that
-        /// player's S2C 0x00D), as it does over the player.
+        /// player's S2C 0x00D, which Core types a pet, #906), as it does over the player.
         /// </summary>
         [Fact]
         public async Task SwitchTarget_PassesOverAnotherPlayersPet()
         {
             await OpenSwitchTargetAsync();
-            _world.UpsertEntity(new PlayerEntity(0x01040404, 12) { Name = "Ledger", Position = new Vector3(13, 5, 21), PetActorIndex = RabbitIndex });
-            // Core types the monster entity a pet once its owner's S2C 0x00D names it (#906).
+            _world.UpsertEntity(new PlayerEntity(0x01040404, 12) { Name = "Ledger", Position = new Vector3(13, 5, 21) });
             Assert.True(_world.TryGetByServerId(RabbitId, out var rabbit));
             rabbit!.Type = EntityType.Pet;
             rabbit.OwnerTargetIndex = 12;
@@ -1031,6 +1030,9 @@ namespace Gordian.Engine.Tests.Actions
         {
             _service.PetSnapshot = () => new LocalPet(RabbitId, RabbitIndex, 10, 100, 100, 0, 0, "Wild_Rabbit");
             await OpenSwitchTargetAsync();
+            // Core types your own pet a pet from the pet sync (#906).
+            Assert.True(_world.TryGetByServerId(RabbitId, out var rabbit));
+            rabbit!.Type = EntityType.Pet;
 
             Assert.False(_service.MoveSubTarget(RabbitId));
         }

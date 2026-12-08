@@ -1330,6 +1330,17 @@ namespace Gordian.App.Tests.Graphics
             Assert.Equal("Azure|(Abcdefghijklmn..", Lines("Azure", "Abcdefghijklmnopq", true));
         }
 
+        /// <summary>
+        /// #907: the icon's cell sits at (88, -8) from the window's corner, scaled with the window: at 1:1 the "?" lands on
+        /// retail's pixels (local LandSandBoat, 2026-12-07).
+        /// </summary>
+        [Fact]
+        public void IconPosition_IsAboveTheTopRightCorner()
+        {
+            Assert.Equal(new Vector2(1788 + 88, 976 - 8), StockUiTargetWindow.IconPosition(new StockUiPlacement(1788, 976, 1f, false)));
+            Assert.Equal(new Vector2(100 + 176, 200 - 16), StockUiTargetWindow.IconPosition(new StockUiPlacement(100, 200, 2f, false)));
+        }
+
         /// <summary>#902: the owner line names a pet's owner when the owner is in the world with a name, and nothing else.</summary>
         [Fact]
         public void OwnerOf_NamesAPetsOwnerOnly()

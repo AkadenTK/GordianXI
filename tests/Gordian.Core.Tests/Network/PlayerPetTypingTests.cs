@@ -133,6 +133,21 @@ namespace Gordian.Core.Tests.Network
             Assert.Equal(EntityType.Pet, f.Entity(PetId).Type);
         }
 
+        /// <summary>A charmed monster's flag clears when it is released: a General update without it makes it a monster again, a zone monster below index 1024 too.</summary>
+        [Theory]
+        [InlineData((ushort)0x73A)]
+        [InlineData((ushort)0x050)]
+        public void CharmFlagCleared_IsAMonsterAgain(ushort index)
+        {
+            var f = new Fixture();
+            f.Send(0x00E, Npc(PetId, index, charm: true));
+            Assert.Equal(EntityType.Pet, f.Entity(PetId).Type);
+
+            f.Send(0x00E, Npc(PetId, index));
+
+            Assert.Equal(EntityType.Monster, f.Entity(PetId).Type);
+        }
+
         /// <summary>Mamool Ja, Lamia and Troll monsters share the automaton's SubKind 6 and stay monsters.</summary>
         [Fact]
         public void SubKindSixMonster_StaysAMonster()
@@ -193,8 +208,12 @@ namespace Gordian.Core.Tests.Network
             Assert.Equal(OwnerIndex, f.Entity(NextId).OwnerTargetIndex);
         }
 
+        /// <summary>
+        /// Leave on a charmed monster: LandSandBoat sends it only a status update, which carries no CharmFlag, so the owner
+        /// letting go must make it a monster on its own; a General update with the flag would make it a pet again.
+        /// </summary>
         [Fact]
-        public void OwnerLetsGo_ACharmFlaggedPetStaysAPet()
+        public void OwnerLetsGo_ACharmFlaggedPetIsAMonsterAgain()
         {
             var f = new Fixture();
             f.Send(0x00E, Npc(PetId, PetIndex, charm: true));
@@ -202,8 +221,11 @@ namespace Gordian.Core.Tests.Network
 
             f.Send(0x00D, Pc(OwnerId, OwnerIndex, 0));
 
-            Assert.Equal(EntityType.Pet, f.Entity(PetId).Type);
+            Assert.Equal(EntityType.Monster, f.Entity(PetId).Type);
             Assert.Equal(0, f.Entity(PetId).OwnerTargetIndex);
+
+            f.Send(0x00E, Npc(PetId, PetIndex, charm: true));
+            Assert.Equal(EntityType.Pet, f.Entity(PetId).Type);
         }
 
         /// <summary>LandSandBoat <c>CPetSyncPacket</c> (mode 4): the owner in the common fields, the pet's index at packet 0x0C.</summary>

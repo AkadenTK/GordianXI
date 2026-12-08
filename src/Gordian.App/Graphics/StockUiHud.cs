@@ -1050,14 +1050,14 @@ namespace Gordian.App.Graphics
             return new PartyGroups(true, own, others);
         }
 
+        /// <summary>Your own party's server ids this frame (<see cref="Render"/>), for the name colours.</summary>
+        private readonly List<uint> _ownPartyIds = new();
 
         /// <summary>
         /// The target window shows while something is targeted. By default it sits on top of the party window with a
         /// 2-pixel gap, as retail does (its authored y of 252 only fits a six-member party); a moved target window
         /// keeps its own placement.
         /// </summary>
-        /// <summary>Your own party's server ids this frame (<see cref="Render"/>), for the name colours.</summary>
-        private readonly List<uint> _ownPartyIds = new();
 
         private void DrawTargetWindow(StockUiRenderer renderer, UiResourceLibrary library, CharacterSession session,
             StockUiPlacement? party, IReadOnlyCollection<uint> ownParty, uint width, uint height)
