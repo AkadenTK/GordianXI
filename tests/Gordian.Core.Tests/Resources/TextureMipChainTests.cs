@@ -82,14 +82,19 @@ namespace Gordian.Core.Tests.Resources
             // A grate placed under a _ name is alpha-tested though its template is not.
             var grate = new DecodedTexture("model   grate", 2, 2, Pixels());
             submeshes.Add(new() { Name = "bars", TextureName = "model   grate" });
-            zone.MeshGroups.Add(new() { Name = "bars", TextureName = "model   grate", IsFoliage = true });
+            zone.MeshGroups.Add(new() { Name = "_bars", TextureName = "model   grate" });
+            // A texture a generator layer draws keeps the weighted filter though a zone mesh draws it opaque.
+            var foam = new DecodedTexture("model   foam", 2, 2, Pixels());
+            submeshes.Add(new() { Name = "pier", TextureName = "model   foam" });
+            zone.EffectLayers.Add(new Gordian.Core.Resources.Graphics.WeatherSkyLayer { TextureName = "model   foam" });
 
-            Gordian.Core.Resources.ZoneDataLoader.BuildMipChains(new() { sea, shared, unused, grate }, submeshes, zone);
+            Gordian.Core.Resources.ZoneDataLoader.BuildMipChains(new() { sea, shared, unused, grate, foam }, submeshes, zone);
 
             Assert.Equal(50, sea.MipLevels[0][0]);
             Assert.Equal(200, shared.MipLevels[0][0]);
             Assert.Equal(200, unused.MipLevels[0][0]);
             Assert.Equal(200, grate.MipLevels[0][0]);
+            Assert.Equal(200, foam.MipLevels[0][0]);
         }
 
         /// <summary>Coverage-preserving alpha (#518): the share of texels passing the alpha test holds down the chain.</summary>
