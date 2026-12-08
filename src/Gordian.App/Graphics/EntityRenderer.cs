@@ -810,6 +810,7 @@ namespace Gordian.App.Graphics
                 if (eventPose == null && !rideUnboxed && !frustum.IntersectsBox(minBox, maxBox))
                 {
                     culled++;
+                    AdvanceOffScreen(entity, entityModel, mounted, mountFrame, resourceManager, localPlayerServerId, isLocalPlayerEngaged, deltaSeconds);
                     continue;
                 }
 
@@ -1308,6 +1309,31 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>Logs a state-driven model's clip change at Info, with what drove it (#582 round 2).</summary>
+        /// <summary>
+        /// Moves an entity's motion on while it is off screen, without posing or drawing it: its routine clock is what its
+        /// action sounds and effects follow, so a monster swinging from behind the camera or a caster at the side was silent
+        /// until it came into view (#875: retail plays them from every direction, LSB West Sarutabaruta, 2026-12-08). The same
+        /// claim of the frame's time, state and freeze rule as the drawn path, which takes over where this leaves off.
+        /// </summary>
+        private static void AdvanceOffScreen(WorldEntity entity, EntityModel? entityModel, bool mounted, in MountFrame mountFrame,
+            ResourceManager? resourceManager, uint localPlayerServerId, bool isLocalPlayerEngaged, float deltaSeconds)
+        {
+            if (entityModel?.Skeleton is not { Count: > 0 }) return;
+            EntityModel skinnedModel = mounted ? RiderOrSelf(entity, mountFrame, entityModel, resourceManager) : entityModel;
+            float frameSeconds = entity.Animation.ClaimFrameTime(deltaSeconds);
+            bool isLocalPlayer = entity.ServerId == localPlayerServerId;
+            bool engaged = isLocalPlayer ? isLocalPlayerEngaged : (entity.ClaimServerId != 0 || entity.AnimationState == 1);
+            var category = AnimationStateClassifier.Classify(entity, engaged, isLocalPlayer);
+            if (!entity.IsMotionFrozen || entity.Animation.CurrentClip == null)
+            {
+                entity.Animation.Advance(frameSeconds, category, entity.AnimationSub, skinnedModel);
+            }
+            else
+            {
+                entity.Animation.TakeReactionsWhileStopped();
+            }
+        }
+
         private void LogStateDrivenClip(WorldEntity entity, AnimationCategory category)
         {
             string clip = entity.Animation.CurrentClip?.Name ?? "-";
