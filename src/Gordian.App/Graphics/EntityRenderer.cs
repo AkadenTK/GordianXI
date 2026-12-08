@@ -981,18 +981,10 @@ namespace Gordian.App.Graphics
                             $"(Speed={entity.Speed}, ElapsedSincePacket={elapsedSincePacketMs:F0}ms, DistRemaining={distToTarget:F2}, MovTime={entity.LastMovTime})");
                     }
 
-                    // MotStopFlag (petrify, terror): the motion scheduler is paused, so the pose freezes where it is (XiPackets
-                    // 0x000D / 0x000E flags3_t). An entity with nothing playing yet still starts its motion, and an event actor
-                    // plays its event gestures through it (#583).
-                    if (!entity.IsMotionFrozen || entity.Animation.CurrentClip == null)
+                    // The freeze rule (MotStopFlag) is StepMotion's, shared with the entities off screen.
+                    if (StepMotion(entity, frameSeconds, category, skinnedModel) && NpcStanceResolver.IsStateDriven(skinnedModel))
                     {
-                        entity.Animation.Advance(frameSeconds, category, entity.AnimationSub, skinnedModel);
-                        if (NpcStanceResolver.IsStateDriven(skinnedModel)) LogStateDrivenClip(entity, category);
-                    }
-                    else
-                    {
-                        // Frozen, it still takes its hits: their sounds play (#328, D29: the Macro Test dummies).
-                        entity.Animation.TakeReactionsWhileStopped();
+                        LogStateDrivenClip(entity, category);
                     }
 
                     // Weapons sit in the hands while engaged; the draw and sheathe move them partway through.
@@ -1308,7 +1300,6 @@ namespace Gordian.App.Graphics
             return face;
         }
 
-        /// <summary>Logs a state-driven model's clip change at Info, with what drove it (#582 round 2).</summary>
         /// <summary>
         /// Moves an entity's motion on while it is off screen, without posing or drawing it: its routine clock is what its
         /// action sounds and effects follow, so a monster swinging from behind the camera or a caster at the side was silent
@@ -1323,17 +1314,29 @@ namespace Gordian.App.Graphics
             float frameSeconds = entity.Animation.ClaimFrameTime(deltaSeconds);
             bool isLocalPlayer = entity.ServerId == localPlayerServerId;
             bool engaged = isLocalPlayer ? isLocalPlayerEngaged : (entity.ClaimServerId != 0 || entity.AnimationState == 1);
-            var category = AnimationStateClassifier.Classify(entity, engaged, isLocalPlayer);
+            StepMotion(entity, frameSeconds, AnimationStateClassifier.Classify(entity, engaged, isLocalPlayer), skinnedModel);
+        }
+
+        /// <summary>
+        /// Advances an entity's motion by <paramref name="frameSeconds"/>, on screen or off (<see cref="AdvanceOffScreen"/>).
+        /// MotStopFlag (petrify, terror): the motion scheduler is paused, so the pose freezes where it is (XiPackets 0x000D /
+        /// 0x000E flags3_t); an entity with nothing playing yet still starts its motion, and an event actor plays its event
+        /// gestures through it (#583). Frozen, it still takes its hits, so their sounds play (#328, D29: the Macro Test
+        /// dummies). Returns whether the motion advanced.
+        /// </summary>
+        private static bool StepMotion(WorldEntity entity, float frameSeconds, AnimationCategory category, EntityModel skinnedModel)
+        {
             if (!entity.IsMotionFrozen || entity.Animation.CurrentClip == null)
             {
                 entity.Animation.Advance(frameSeconds, category, entity.AnimationSub, skinnedModel);
+                return true;
             }
-            else
-            {
-                entity.Animation.TakeReactionsWhileStopped();
-            }
+
+            entity.Animation.TakeReactionsWhileStopped();
+            return false;
         }
 
+        /// <summary>Logs a state-driven model's clip change at Info, with what drove it (#582 round 2).</summary>
         private void LogStateDrivenClip(WorldEntity entity, AnimationCategory category)
         {
             string clip = entity.Animation.CurrentClip?.Name ?? "-";
