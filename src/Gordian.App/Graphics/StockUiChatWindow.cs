@@ -465,7 +465,7 @@ namespace Gordian.App.Graphics
         /// its bottom <see cref="CompletionLineGap"/> px above the input line's top and its left <see cref="CompletionTextLeft"/> px
         /// before the completed word,
         /// as wide as the list's widest row plus <see cref="CompletionPadding"/> up to <see cref="CompletionMaxWidth"/>
-        /// (a longer row is cut with "..."), and as tall for a short list. The header holds the log font's "▲" and an
+        /// (a row longer than that menu's text room is cut with "..."), and as tall for a short list. The header holds the log font's "▲" and an
         /// <c>n/N</c> counter in grey <c>fontshp</c>; the highlighted row sits on the group's cursor bar (<c>fep</c> image 2)
         /// from x 3 to the right edge, its text peach.
         /// </summary>
@@ -473,7 +473,7 @@ namespace Gordian.App.Graphics
 
         /// <summary>The menu's layout (layout pixels, from its top left).</summary>
         public const float CompletionRowTop = 4, CompletionTextLeft = 4, CompletionBarLeft = 3, CompletionPadding = 14,
-            CompletionMaxWidth = 200, CompletionTriangleLeft = 12, CompletionCounterLeft = 42, CompletionLineGap = 1;
+            CompletionMaxWidth = 200, CompletionTextRight = 3, CompletionTriangleLeft = 12, CompletionCounterLeft = 42, CompletionLineGap = 1;
 
         /// <summary>The <c>fep</c> image the highlighted row sits on (the menu's cursor shape).</summary>
         public const int CompletionBarImage = 2;
@@ -491,7 +491,9 @@ namespace Gordian.App.Graphics
         public static CompletionLayout LayoutCompletion(StockUiChatInput.CompletionView view, Func<char, float> advance)
         {
             float Measure(string text) { float w = 0; foreach (char c in text) w += advance(c); return w; }
-            float maxText = CompletionMaxWidth - CompletionPadding;
+            // A row is cut when it would run past 3 px before the widest menu's edge (retail: "Can I add you to my f...",
+            // "What's the battle plan?" whole, in a 200-px menu).
+            float maxText = CompletionMaxWidth - CompletionTextLeft - CompletionTextRight;
             if (view.Rows.Count == 0)
             {
                 string notice = Fit(view.Notice ?? "No matching phrases");

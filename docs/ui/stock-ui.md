@@ -660,7 +660,9 @@ Retail behaviour below was checked with the retail client on local LSB, 2026-12-
 - **The menu** (`StockUiChatWindow.DrawCompletion`) is the menu DAT's `fep` window (ROM/119/51, 96 x 134: a header and
   seven 16-px rows from y 4; drawn opaque), its bottom 1 px above the input line and its text where the completed
   word starts (the window 4 px further left), kept inside the line's right edge. It is as wide as the list's widest
-  row (all pages) plus 14 px, up to 200; a longer row is cut with "...". It keeps its height for a short list. The
+  row (all pages) plus 14 px, up to 200; a row longer than 193 px (the 200-px menu's text room, to 3 px before its
+  edge) is cut with "..." ("Can I add you to my f...", while "What's the battle plan?" fits). It keeps its height
+  for a short list. The
   header has the log font's "▲" at x 12 and an `n/N` counter in grey `fontshp` at x 42; the highlighted row sits on
   the group's cursor bar (`fep` image 2: the `gauge` texture's orange 16 x 16 ramp at (48, 16), drawn at the row's
   width from x 3 and added at the part's alpha, a quarter: retail's peak row is the body plus (3D, 1D, 0)), its

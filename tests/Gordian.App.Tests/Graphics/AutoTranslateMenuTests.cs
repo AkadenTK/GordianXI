@@ -34,8 +34,8 @@ public class AutoTranslateMenuTests
             StockUiChatWindow.LayoutCompletion(new(true, rows, 0), Advance).Width);
         var wide = StockUiChatWindow.LayoutCompletion(View(3, 0, length: 30), Advance);
         Assert.Equal(StockUiChatWindow.CompletionMaxWidth, wide.Width);
-        // 186 px of text: 15 characters and the ellipsis.
-        Assert.Equal(new string('a', 15) + "...", wide.Rows[0]);
+        // 193 px of text room: 16 characters and the ellipsis.
+        Assert.Equal(new string('a', 16) + "...", wide.Rows[0]);
     }
 
     [Fact]
