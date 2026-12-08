@@ -2270,10 +2270,11 @@ namespace Gordian.Engine.Input
         }
 
         // Locked-on camera, measured from the maintainer's retail recording of 2026-10-03 (1438p, 10 fps frames t001-t287,
-        // where tNNN is (NNN - 1) / 10 s). Method: with the stock 60 degree vertical field of view (16:9, 91 degree
-        // horizontal) the character's screen offset from the view centre at each limit gives the angle between the view
-        // and the character, and the camera-to-character parallax (target 10 yalms away, camera about 3 yalms behind) adds
-        // about 6 degrees to get the camera's yaw against the character-to-target line.
+        // where tNNN is (NNN - 1) / 10 s). Method: through retail's third-person lens (57.5 degrees vertical, 5.5% wide
+        // stretch: fx 346 px at 640 wide, #746; first worked out through an assumed 60-degree lens) the character's screen
+        // offset from the view centre at each limit gives the angle between the view and the character, and the
+        // camera-to-character parallax (target 10 yalms away, camera about 3 yalms behind) adds about 7 degrees to get the
+        // camera's yaw against the character-to-target line.
 
         /// <summary>
         /// Furthest the locked-on camera may swing RIGHT of the character-to-target line (degrees). Retail recording
