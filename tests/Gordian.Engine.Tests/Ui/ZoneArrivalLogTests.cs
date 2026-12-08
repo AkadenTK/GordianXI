@@ -40,7 +40,7 @@ namespace Gordian.Engine.Tests.Ui
             new ZoneArrivalLog(lines.Add).OnZoneEntered(9999, Names);
             Assert.Empty(lines);
         }
-    
+
         private static string? MenuMessages(int id) => id switch { 294 => "=== Area: Mog House 1F ===", 295 => "=== Area: Mog House 2F ===", _ => null };
 
         /// <summary>
@@ -52,12 +52,12 @@ namespace Gordian.Engine.Tests.Ui
         {
             var lines = new List<string>();
             var log = new ZoneArrivalLog(lines.Add);
-            log.OnZoneEntered(102, Names, mogHouseFloor: 1, MenuMessages);
-            log.OnZoneEntered(102, Names, mogHouseFloor: 2, MenuMessages);
-            log.OnZoneEntered(102, Names, mogHouseFloor: 1, null);
-            log.OnZoneEntered(102, null, mogHouseFloor: 2);
+            log.OnZoneEntered(102, Names, mogHouseRoom: 0x121, MenuMessages);
+            log.OnZoneEntered(102, Names, mogHouseRoom: 0x267, MenuMessages);
+            log.OnZoneEntered(102, Names, mogHouseRoom: 0x121, null);
+            log.OnZoneEntered(102, null, mogHouseRoom: 0x267);
             log.OnZoneNamesAttached(Names, MenuMessages);
             Assert.Equal(new[] { "=== Area: Mog House 1F ===", "=== Area: Mog House 2F ===", "=== Area: Mog House 1F ===", "=== Area: Mog House 2F ===" }, lines);
         }
-}
+    }
 }

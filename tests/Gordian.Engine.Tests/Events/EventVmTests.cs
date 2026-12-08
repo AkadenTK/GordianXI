@@ -44,6 +44,7 @@ namespace Gordian.Engine.Tests.Events
             }
             return false;
         }
+
         public int Closed { get; private set; }
 
         /// <summary>The digit counts the VM opened the number input window with (opcode 0x71).</summary>
@@ -429,35 +430,52 @@ namespace Gordian.Engine.Tests.Events
             Assert.True(vm.IsFinished);
         }
 
-        /// <summary>
-        /// 0xC2 (#509): sub 1 stores a mask of the party slots whose member's Mog House is open, sub 2 the chosen slot's
-        /// character id (0 when that house is closed), which the visit NPCs end the event with for LandSandBoat.
-        /// </summary>
-        [Fact]
-        public void PartyMogHouses_MaskTheOpenHouses_AndNameTheHost()
+        /// <summary>The party for the 0xC2 tests: slot 1 open (character 6), slot 2 closed, slot 7 (the alliance) open.</summary>
+        private static RecordingHost PartyHost()
         {
             var host = new RecordingHost();
             host.Party[1] = (0x06, true);
             host.Party[2] = (0x12, false);
             host.Party[7] = (0x20, true);
+            return host;
+        }
 
+        /// <summary>0xC2 sub 1 (#509): a mask with bit n set for each party slot whose member's Mog House is open.</summary>
+        [Fact]
+        public void PartyMogHouses_Sub1_MasksTheOpenHouses()
+        {
             // C2 01 zone[1] ; 00
+            var host = PartyHost();
             var zone = new EventWorkZone();
             Make(new byte[] { 0xC2, 0x01, 0x01, 0x10, 0x00 }, host, zone).Tick(Frame);
             Assert.Equal((1 << 1) | (1 << 7), zone.EndParameter);
             Assert.Empty(host.Skipped);
+        }
 
-            // C2 02 slot zone[1] ; 00, for an open house, a closed one and an empty slot
-            foreach (var (slot, expected) in new[] { (1, 0x06), (2, 0), (3, 0), (7, 0x20) })
-            {
-                zone = new EventWorkZone();
-                Make(new byte[] { 0xC2, 0x02, 0x00, 0x80, 0x01, 0x10, 0x00 }, host, zone, new[] { (uint)slot }).Tick(Frame);
-                Assert.Equal(expected, zone.EndParameter);
-            }
+        /// <summary>
+        /// 0xC2 sub 2 (#509): the chosen slot's character id when that house is open, else 0; the visit NPCs end the event with
+        /// it for LandSandBoat.
+        /// </summary>
+        [Theory]
+        [InlineData(1, 0x06)] // open
+        [InlineData(2, 0)]    // closed
+        [InlineData(3, 0)]    // empty slot
+        [InlineData(7, 0x20)] // the alliance's
+        public void PartyMogHouses_Sub2_NamesTheHost(int slot, int expected)
+        {
+            // C2 02 slot zone[1] ; 00
+            var zone = new EventWorkZone();
+            Make(new byte[] { 0xC2, 0x02, 0x00, 0x80, 0x01, 0x10, 0x00 }, PartyHost(), zone, new[] { (uint)slot }).Tick(Frame);
+            Assert.Equal(expected, zone.EndParameter);
+        }
 
-            // Another sub steps 2.
-            zone = new EventWorkZone();
-            Make(new byte[] { 0xC2, 0x05, 0x05, 0x01, 0x10, 0x00 }, host, zone).Tick(Frame);
+        /// <summary>0xC2 with another sub steps 2 (XiEvents OpCodes/0x00C2).</summary>
+        [Fact]
+        public void PartyMogHouses_OtherSub_StepsTwo()
+        {
+            // C2 05 ; 05 zone[1] = 1 ; 00
+            var zone = new EventWorkZone();
+            Make(new byte[] { 0xC2, 0x05, 0x05, 0x01, 0x10, 0x00 }, PartyHost(), zone).Tick(Frame);
             Assert.Equal(1, zone.EndParameter);
         }
 

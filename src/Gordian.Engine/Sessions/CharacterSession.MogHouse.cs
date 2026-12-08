@@ -1,5 +1,4 @@
 // src/Gordian.Engine/Sessions/CharacterSession.MogHouse.cs
-using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Gordian.Core.Network.Packets;
@@ -45,16 +44,14 @@ namespace Gordian.Engine.Sessions
 
         /// <summary>
         /// Gives the room the collision of the furniture standing on the floor shown (#509): the layout's pieces, which are
-        /// empty where the room shows none; none outside a Mog House. The camera passes through it with Config's "Furniture
+        /// empty where the room shows none and outside a Mog House. The camera passes through it with Config's "Furniture
         /// Camera Collision" off.
         /// </summary>
         private void SyncFurnitureCollision()
         {
             var layout = ActionService.Menus.MogHouseLayout;
-            var triangles = World.MogHouseRoom == 0
-                ? new List<Gordian.Core.World.Collision.CollisionTriangle>()
-                : MogHouseFurniture.CollisionTriangles(layout.Pieces, id => layout.InfoOf?.Invoke(id), layout.SecondFloor,
-                    ActionService.UiSettings.IsOn(StockUiSettingKey.FurnitureCameraCollision));
+            var triangles = MogHouseFurniture.CollisionTriangles(layout.Pieces, id => layout.InfoOf?.Invoke(id), layout.SecondFloor,
+                ActionService.UiSettings.IsOn(StockUiSettingKey.FurnitureCameraCollision));
             World.SetMogHouseFurnitureCollision(triangles);
         }
 

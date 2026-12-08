@@ -527,7 +527,8 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(StockUiMogHouse.OpenHouseButton, moogle.SelectedButtonId);
             Assert.Equal(("t148", "h667"), StockUiMenuHelpBar.Of(moogle, id => $"t{id}", id => $"h{id}"));
             h.Choose(StockUiMogHouse.OpenHouseButton);
-            Assert.NotEqual("h667", StockUiMenuHelpBar.Of(moogle, id => $"t{id}", id => $"h{id}").Help);
+            // Closed again: the override is gone (this test menu's Open Mog button carries no help of its own).
+            Assert.Null(StockUiMenuHelpBar.Of(moogle, id => $"t{id}", id => $"h{id}").Help);
         }
 
         /// <summary>#657: the mannequin's worn piece is described with the marks of its Storage item (an augmented cap: Aug, Ex).</summary>

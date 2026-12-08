@@ -114,9 +114,22 @@ namespace Gordian.Core.World
             ArgumentNullException.ThrowIfNull(triangles);
             lock (_collisionSync)
             {
+                // The furniture is read again on every Mog Safe slot and char sync; the room's mesh is rebuilt only for a change.
+                if (SameTriangles(_furnitureTriangles, triangles)) return;
                 _furnitureTriangles = triangles;
                 _furnishedCollision = Furnish(_collision);
             }
+            GordianLog.Debug(LogCategories.Moghouse, $"Furniture collision: {triangles.Count} triangle(s).");
+        }
+
+        private static bool SameTriangles(IReadOnlyList<Collision.CollisionTriangle> a, IReadOnlyList<Collision.CollisionTriangle> b)
+        {
+            if (a.Count != b.Count) return false;
+            for (int i = 0; i < a.Count; i++)
+            {
+                if (!a[i].Equals(b[i])) return false;
+            }
+            return true;
         }
 
         /// <summary>The room's mesh with the furniture's triangles added, keeping its doors and volumes; null with no furniture.</summary>

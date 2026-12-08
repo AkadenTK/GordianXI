@@ -103,4 +103,4 @@ Placed furniture blocks the player and the camera, as the room's walls do. The r
 
 - *PROVISIONAL:* a box stands for each mesh; retail's own furniture collision (footprint, mesh or none for the player) is the live test's to settle.
 
-*Verification:* `dotnet test --filter MogHouseFurnitureTests`.
+*Verification:* `dotnet test --filter "MogHouseFurnitureTests|MogHouseSessionTests"`.

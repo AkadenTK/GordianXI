@@ -1,5 +1,6 @@
-// tests/Gordian.Engine.Tests/Ui/MogHouseFurnitureCollisionSessionTests.cs
+// tests/Gordian.Engine.Tests/Ui/MogHouseSessionTests.cs
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Numerics;
 using Gordian.Core.Network;
@@ -17,10 +18,11 @@ using Xunit;
 namespace Gordian.Engine.Tests.Ui
 {
     /// <summary>
-    /// The session gives the Mog House room its furniture's collision (#509): a piece placed in the Mog Safes stands in the
-    /// room's mesh, Config's "Furniture Camera Collision" turns its camera blocking on and off, and leaving the room drops it.
+    /// The session in a Mog House room (#509): the furniture's collision (a piece placed in the Mog Safes stands in the
+    /// room's mesh, Config's "Furniture Camera Collision" turns its camera blocking on and off, leaving drops it), the area
+    /// line and a visit.
     /// </summary>
-    public class MogHouseFurnitureCollisionSessionTests
+    public class MogHouseSessionTests
     {
         private const ushort SimpleBed = 2;
 
@@ -78,6 +80,49 @@ namespace Gordian.Engine.Tests.Ui
                 var city = Floor();
                 world.Collision = city;
                 Assert.Same(city, world.Collision);
+            }
+            finally { CameraConfigSessionTests.DeleteSettings(path); }
+        }
+
+        /// <summary>
+        /// A room's zone-in prints the Mog House line (#509, retail 2026-12-08), and the char sync's host id (S2C 0x067
+        /// <c>UniqueNoMog</c>, which LandSandBoat sends only on a visit) makes it a visit: the host's furniture shows and Layout
+        /// is not the visitor's.
+        /// </summary>
+        [Fact]
+        public void RoomZoneIn_PrintsTheMogHouseLine_AndTheHostIdMakesItAVisit()
+        {
+            string name = "MogHouseVisit_" + Guid.NewGuid().ToString("N");
+            string path = CameraConfigSessionTests.SettingsPath(name);
+            try
+            {
+                using var session = new CharacterSession(name, 1001, "fixture", new SessionNetworkManager("127.0.0.1", 54230), new InputProfileHub(new InputProfile()));
+                session.LocalPlayer.ServerId = 1001;
+                session.ActionService.ZoneName = _ => "Southern San d'Oria";
+                var lines = new List<string>();
+                session.Chat.Log.LineAdded += line => lines.Add(line.Text);
+                var world = session.World;
+
+                world.UpdateZoneLoginInfo(Login(true, 0x121));
+                world.CurrentZoneId = 230;
+                world.RefreshMapZone();
+                world.NotifyZoneEntered(230);
+                Assert.Contains("=== Area: Mog House 1F ===", lines);
+
+                var house = session.ActionService.Menus.MogHouse!;
+                Assert.False(house.Visiting);
+                Assert.True(house.ShowsOwnFurniture);
+
+                // S2C 0x067 mode 2 for the player, naming host 6 in UniqueNoMog (+28).
+                byte[] sync = new byte[40];
+                BinaryPrimitives.WriteUInt16LittleEndian(sync, (ushort)((int)EntitySyncMode.Player | (10 << 6)));
+                BinaryPrimitives.WriteUInt32LittleEndian(sync.AsSpan(4, 4), 1001);
+                BinaryPrimitives.WriteUInt32LittleEndian(sync.AsSpan(28, 4), 6);
+                session.LocalPlayer.ApplyCharSync(new EntitySyncPacket(sync));
+
+                Assert.True(house.Visiting);
+                Assert.True(house.ShowsFurniture);
+                Assert.False(house.ShowsOwnFurniture);
             }
             finally { CameraConfigSessionTests.DeleteSettings(path); }
         }
