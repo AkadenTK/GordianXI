@@ -167,6 +167,10 @@ Mounted players ([#87](https://github.com/jimmy58663/GordianXI/issues/87), 2026-
 - **Checked offscreen** (`WeaponEffectRenderTests`, Bibiki Bay at 23:00, five Hume males holding models 546, 555, 573, 833, 918 against the plain Ragnarok 319): each glows, mean colour added Relic (45, 45, 33), Mythic (41, 56, 67), Empyrean (59, 30, 28), Ergon (27, 49, 32), Prime (59, 28, 61) with the depth push. Unit tests: `ActorEffectsTests.WeaponEquip*`, `RetailAfterglowWeapons_LoopTheirGlowWhileEquipped`.
 - **Open:** whether retail shows it with the weapon sheathed (ours does); the unread op 0x85.
 
+### Players' pets (#906)
+
+A player's pet, yours or another's (wyvern, avatar, jug pet, luopan, automaton, charmed monster), reaches the client as a plain S2C 0x00E monster. `EntityPacketModule` types it `EntityType.Pet` and records its owner (`WorldEntity.OwnerTargetIndex`) from the 0x00E CharmFlag, the owner's S2C 0x00D pet index or your own pet sync (S2C 0x068), in either order; the rules, the release of a pet its owner no longer names, and the retail evidence are in [entity-flags.md](../reference/entity-flags.md#players-pets-906). S2C 0x00E SubKind 6 no longer makes a pet: Mamool Ja, Lamia and Troll monsters share it and stay monsters. What reads the type: the name plate and target window colour (pale cyan) and owner line ([ui/stock-ui.md](../ui/stock-ui.md#name-plates-28)), the command menu (the pet list, no Attack or Check), the sub-target cursor (a pet is an outsider, never an enemy; `<stpc>` takes every pet), Switch Target, `/targetbnpc` and the AoE guides' enemies, which skip pets, and messages, where a pet's name takes no article (`WorldEntity.TakesArticle` is monsters only; not checked against retail). The compass still draws pets as player dots (open: retail's compass showed neither pets nor monsters in the same check).
+
 ## Skeletal animation (Phase 5D)
 
 - FFXI bone hierarchy & joint matrix tree parser (Section `0x2B` `SkeletonAnimationDecoder`, GPU joint-palette skinning in `EntityRenderer`/`ZoneShaders`)

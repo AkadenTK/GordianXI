@@ -1002,6 +1002,10 @@ namespace Gordian.Engine.Tests.Actions
         {
             await OpenSwitchTargetAsync();
             _world.UpsertEntity(new PlayerEntity(0x01040404, 12) { Name = "Ledger", Position = new Vector3(13, 5, 21), PetActorIndex = RabbitIndex });
+            // Core types the monster entity a pet once its owner's S2C 0x00D names it (#906).
+            Assert.True(_world.TryGetByServerId(RabbitId, out var rabbit));
+            rabbit!.Type = EntityType.Pet;
+            rabbit.OwnerTargetIndex = 12;
 
             Assert.False(_service.MoveSubTarget(RabbitId));
         }
@@ -1029,23 +1033,6 @@ namespace Gordian.Engine.Tests.Actions
             await OpenSwitchTargetAsync();
 
             Assert.False(_service.MoveSubTarget(RabbitId));
-        }
-
-        /// <summary>
-        /// #770: Mamool Ja, Lamia and Troll monsters arrive as pet entities (S2C 0x00E SubKind 6); the cursor takes them, as
-        /// <c>/attack</c> does.
-        /// </summary>
-        [Fact]
-        public async Task SwitchTarget_TakesAMonsterThatArrivesAsAPetEntity()
-        {
-            const uint MamoolId = 0x01A00700;
-            await OpenSwitchTargetAsync();
-            _world.UpsertEntity(new WorldEntity(MamoolId, 1792, EntityType.Pet) { Name = "Mamool_Ja_Hunter", Position = new Vector3(13, 5, 21), Hpp = 100 });
-
-            Assert.True(_service.MoveSubTarget(MamoolId));
-            await _service.ConfirmSubTargetAsync();
-
-            Assert.Equal((MamoolId, CliActionId.ChangeTarget), (LastAction().Target, LastAction().Action));
         }
 
         /// <summary>#739: an engagement the server starts without an Attack of ours (S2C 0x058, then 0x037) opens no menu.</summary>

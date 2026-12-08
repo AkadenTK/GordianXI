@@ -1261,7 +1261,7 @@ namespace Gordian.App.Tests.Graphics
                 StockUiPartyWindow.Draw(renderer, font, solo, party, new[] { new PartyRowVitals("Tarudrake", 9999, 100, 2794, 100, 0, false) }, showTp: false);
                 var targetPlacement = layout.Resolve(StockUiWindowIds.Target, target.Frame, width, height) with { Y = party.Y - (target.Frame.Height + 2) };
                 renderer.DrawMenu(target, targetPlacement, includeButtons: false);
-                StockUiTargetWindow.Draw(renderer, font, target, targetPlacement, "Island Rarab", 30, TargetNameKind.ClaimedByParty);
+                StockUiTargetWindow.Draw(renderer, font, target, targetPlacement, "Island Rarab", 30, StockUiTargetWindow.ClaimedNameColor);
                 StockUiTargetWindow.DrawStatusIcons(renderer, icons, grid, layout.Resolve(StockUiWindowIds.StatusIcons, grid.Frame, width, height),
                     new ushort[] { 42, 42, 40, 40, 43, 116, 41, 41, 42, 42, 44, 91 });
                 renderer.End(framebuffer, width, height);
@@ -1306,6 +1306,42 @@ namespace Gordian.App.Tests.Graphics
             Assert.Equal("Aaaa|Bbbb C..", Wrap("Aaaa Bbbb Cccc Dddd", 40, 2));
             Assert.Equal("Aaaa Bbbb Cccc D..", Wrap("Aaaa Bbbb Cccc Dddd", 100, 1));
             Assert.Empty(StockUiTargetWindow.WrapName(Measure, "  ", 40, 4, 2));
+        }
+
+        /// <summary>
+        /// #902: a pet's owner takes one more line, in brackets, laid out as a wrapped name's next line; it comes out of the
+        /// name's allowance and is cut with ".." when too long. Retail: "Luopan" / "(Inclinometer)".
+        /// </summary>
+        [Fact]
+        public void TargetLines_AddThePetsOwner()
+        {
+            static float Measure(ReadOnlySpan<char> text) => text.Length * 6f;
+            static string Lines(string name, string? owner, bool gauge) =>
+                string.Join("|", StockUiTargetWindow.TargetLines(Measure, name, owner, gauge));
+
+            Assert.Equal("Luopan|(Inclinometer)", Lines("Luopan", "Inclinometer", true));
+            Assert.Equal("Luopan", Lines("Luopan", null, true));
+            Assert.Equal("Luopan", Lines("Luopan", " ", true));
+            // With the gauge a two-line name keeps one line and the owner the other.
+            Assert.Equal("Generous Arthur..|(Tally)", Lines("Generous Arthur Bbbb", "Tally", true));
+            Assert.Equal("Generous|Arthur Bbbb|(Tally)", Lines("Generous Arthur Bbbb", "Tally", false));
+            // The owner's line is the name's next line, LineIndent narrower: 98 - 4 = 94 px is 15 characters here.
+            Assert.Equal("Azure|(Abcdefghijklmn..", Lines("Azure", "Abcdefghijklmnopq", true));
+        }
+
+        /// <summary>
+        /// #902: the window's name takes the name plate's colour, with the monster colours sampled from the window itself.
+        /// </summary>
+        [Fact]
+        public void NameColor_FollowsThePlateExceptForMonsters()
+        {
+            var library = new UiResourceLibrary();
+            Assert.Equal(StockUiTargetWindow.UnclaimedNameColor, StockUiTargetWindow.NameColor(library, NamePlateColor.UnclaimedMonster));
+            Assert.Equal(StockUiTargetWindow.ClaimedNameColor, StockUiTargetWindow.NameColor(library, NamePlateColor.ClaimedByParty));
+            Assert.Equal(StockUiTargetWindow.OtherClaimNameColor, StockUiTargetWindow.NameColor(library, NamePlateColor.ClaimedByOther));
+            Assert.Equal(StockUiNamePlates.ColorOf(library, NamePlateColor.Party), StockUiTargetWindow.NameColor(library, NamePlateColor.Party));
+            Assert.Equal(StockUiNamePlates.ColorOf(library, NamePlateColor.Npc), StockUiTargetWindow.NameColor(library, NamePlateColor.Npc));
+            Assert.Equal(StockUiNamePlates.ColorOf(library, NamePlateColor.Anonymous), StockUiTargetWindow.NameColor(library, NamePlateColor.Anonymous));
         }
 
         /// <summary>
@@ -1377,9 +1413,9 @@ namespace Gordian.App.Tests.Graphics
                 var withGauge = new StockUiPlacement(4, 12, 1, false);
                 var withoutGauge = new StockUiPlacement(136, 12, 1, false);
                 renderer.DrawMenu(target, withGauge, includeButtons: false);
-                StockUiTargetWindow.Draw(renderer, font, target, withGauge, "Squintrox Dryeyes", 100, TargetNameKind.Neutral, showGauge: true);
+                StockUiTargetWindow.Draw(renderer, font, target, withGauge, "Squintrox Dryeyes", 100, new UiColor(0x7F, 0x7F, 0x7F, 0x7F), showGauge: true);
                 renderer.DrawMenu(target, withoutGauge, includeButtons: false);
-                StockUiTargetWindow.Draw(renderer, font, target, withoutGauge, "Door: Jeuno Duty-Free", 100, TargetNameKind.Neutral, showGauge: false);
+                StockUiTargetWindow.Draw(renderer, font, target, withoutGauge, "Door: Jeuno Duty-Free", 100, new UiColor(0x7F, 0x7F, 0x7F, 0x7F), showGauge: false);
                 renderer.End(framebuffer, width, height);
 
                 var pixels = ReadBack(gd, color, width, height);
@@ -1658,7 +1694,7 @@ namespace Gordian.App.Tests.Graphics
 
                 var targetPlacement = layout.Resolve(StockUiWindowIds.Target, target.Frame, width, height) with { Y = party.Y - (target.Frame.Height + 2) };
                 renderer.DrawMenu(target, targetPlacement, includeButtons: false);
-                StockUiTargetWindow.Draw(renderer, font, target, targetPlacement, "Marine Dhalmel", 60, TargetNameKind.ClaimedByParty);
+                StockUiTargetWindow.Draw(renderer, font, target, targetPlacement, "Marine Dhalmel", 60, StockUiTargetWindow.ClaimedNameColor);
                 StockUiTargetWindow.DrawLockOverlay(renderer, library, targetPlacement);
 
                 var tip = new System.Numerics.Vector2(160, 200);

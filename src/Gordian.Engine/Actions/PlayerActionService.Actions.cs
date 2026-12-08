@@ -289,7 +289,7 @@ namespace Gordian.Engine.Actions
         private (ActionTargetFlags? Bits, Func<WorldEntity, bool>? Picks)? TypedSubTarget(string token) => token switch
         {
             "st" => (null, _ => true),
-            "stpc" => (null, entity => entity.Type is EntityType.Player or EntityType.Trust || IsAPlayersPet(entity)),
+            "stpc" => (null, entity => entity.Type is EntityType.Player or EntityType.Trust or EntityType.Pet),
             "stnpc" => (null, entity => entity.Type is not (EntityType.Player or EntityType.Trust)),
             "stpt" => (ActionTargetFlags.Self | ActionTargetFlags.Party, null),
             "stal" => (ActionTargetFlags.Self | ActionTargetFlags.Party | ActionTargetFlags.Alliance, null),
@@ -469,8 +469,8 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// Whether an action with these target bits may land on an entity (<see cref="ActionTargetFlags"/>; retail, #811):
         /// yourself (Self); a player in your party or one of your trusts (Party); a player in the alliance's other parties
-        /// (Alliance); any player's pet (Outsider; your own also Pet), even one the server sends as a monster, which the
-        /// owner's S2C 0x00D names; any other player or trust (Outsider), no trust with NoTrust; monsters (Enemy); NPCs and
+        /// (Alliance); any player's pet (Outsider; your own also Pet), which the server sends as a monster and Core types
+        /// as a pet (#906); any other player or trust (Outsider), no trust with NoTrust; monsters (Enemy); NPCs and
         /// doors (Npc).
         /// </summary>
         public bool AcceptsTarget(ActionTargetFlags flags, WorldEntity entity) =>
@@ -483,11 +483,10 @@ namespace Gordian.Engine.Actions
             switch (entity.Type)
             {
                 case EntityType.Monster:
+                    return ActionTargetFlags.Enemy;
                 case EntityType.Pet:
-                    // A player's pet may arrive as a monster; a pet entity that is no one's is a monster too (Mamool Ja,
-                    // Lamia and Troll monsters, #770).
-                    if (IsOwnPet(entity)) return ActionTargetFlags.Pet | ActionTargetFlags.Outsider;
-                    return IsAPlayersPet(entity) ? ActionTargetFlags.Outsider : ActionTargetFlags.Enemy;
+                    // Every player's pet, the server's monster entity Core types as a pet (#906).
+                    return IsOwnPet(entity) ? ActionTargetFlags.Pet | ActionTargetFlags.Outsider : ActionTargetFlags.Outsider;
                 case EntityType.Npc:
                 case EntityType.Door:
                     return ActionTargetFlags.Npc;

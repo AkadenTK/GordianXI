@@ -1093,12 +1093,24 @@ namespace Gordian.App.Graphics
             renderer.DrawMenu(menu, placement, includeButtons: false, opaqueBody: true);
             Drag.Register(StockUiWindowIds.Target, menu.Frame, placement);
 
-            var partyIds = new List<uint>();
-            foreach (var member in session.Party.Members) partyIds.Add(member.ServerId);
-            var kind = StockUiTargetWindow.Classify(target, session.LocalPlayer.ServerId, partyIds);
+            // The name takes its plate's colour (#902): claims count for the whole party and alliance, the party cyan for
+            // your own party only.
+            var claimGroup = new List<uint>();
+            var ownParty = new List<uint>();
+            foreach (var member in GroupParty(session).Own) ownParty.Add(member.ServerId);
+            foreach (var member in session.Party.Members) claimGroup.Add(member.ServerId);
+            var flags = StockUiNamePlates.FlagsOf(session, target);
+            var color = StockUiTargetWindow.NameColor(library, NamePlateStyle.Color(target, flags, session.LocalPlayer.ServerId, ownParty, claimGroup));
+            // A player's pet shows its owner on the next line when the owner is known (#902).
+            string? owner = target.Type == EntityType.Pet && target.OwnerTargetIndex != 0
+                && session.World.TryGetByTargetIndex(target.OwnerTargetIndex, out var master) && master is { Name.Length: > 0 }
+                ? master.Name : null;
             // No HP gauge for an NPC without a name plate (#259); its name then has room for a third line (#258).
             bool showGauge = NamePlateStyle.ShowsTargetHealthBar(target, target.NamePlate);
-            StockUiTargetWindow.Draw(renderer, font, menu, placement, target.Name, target.Hpp, kind, showGauge);
+            StockUiTargetWindow.Draw(renderer, font, menu, placement, target.Name, target.Hpp, color, showGauge, owner);
+            // The plate's icon (the new adventurer "?", away...) sits above the window's top-right corner (#907).
+            var (icon, iconTint) = StockUiNamePlates.IconOf(session, target, flags);
+            StockUiTargetWindow.DrawIcon(renderer, font, placement, icon, iconTint);
 
             if (session.ActionService.IsLockedOn && picking == null) StockUiTargetWindow.DrawLockOverlay(renderer, library, placement);
         }
