@@ -562,8 +562,7 @@ namespace Gordian.Core.Resources.Events
         Graphics.ParticleAttachType Attach = Graphics.ParticleAttachType.None)
     {
         /// <summary>Whether it rides the action's target (attach types 2, 4 and 6), as the effects with those types do.</summary>
-        public bool RidesTarget => Attach is Graphics.ParticleAttachType.TargetActor or Graphics.ParticleAttachType.TargetActorSourceFacing
-            or Graphics.ParticleAttachType.TargetToSourceBasis;
+        public bool RidesTarget => Graphics.ParticleAttachTypes.RidesTarget(Attach);
     }
 
     public sealed class EventSceneResource
