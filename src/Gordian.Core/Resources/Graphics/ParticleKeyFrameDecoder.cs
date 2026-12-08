@@ -43,14 +43,15 @@ namespace Gordian.Core.Resources.Graphics
             if (progress >= 1.0f || Entries.Count == 1) return Entries[^1].Value;
             if (progress <= Entries[0].Time)
             {
-                if (initialValueOverride.HasValue) return initialValueOverride.Value;
                 // A step authored at the start (a second key 1e-7 later, e.g. 51402's m001: 0, then 0.96) holds the
-                // stepped value from birth: the blink mask is born closed, not collapsed (#204).
+                // stepped value from birth: the blink mask is born closed, not collapsed (#204). It wins over the initial
+                // value too, which the curve leaves 1e-7 into the particle's life: Northern San d'Oria's waterfall
+                // sheets (tk01: 0, then 0 at 1e-7) are born at 0x16 alpha 0.5 and would flash for that frame (#819).
                 if (progress >= Entries[0].Time && Entries.Count > 1 && Entries[1].Time - Entries[0].Time <= StepEpsilon)
                 {
                     return Entries[1].Value;
                 }
-                return Entries[0].Value;
+                return initialValueOverride ?? Entries[0].Value;
             }
 
             int nextIndex = -1;

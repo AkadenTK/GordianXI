@@ -51,6 +51,42 @@ namespace Gordian.Core.Tests.Resources
             Assert.Equal(64, levels[0][3]);
         }
 
+        /// <summary>
+        /// A texture only opaque surfaces draw averages its colour plainly: the Selbina ship's sea (em_umi01) has alpha 0 on
+        /// most texels, and weighting by it pulled the small levels toward the few others (#758).
+        /// </summary>
+        [Fact]
+        public void OpaqueOnlyTexture_AveragesItsColourPlainly()
+        {
+            byte[] px = { 0, 200, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+            var levels = TextureMipChain.Build(px, 2, 2, alphaIsCoverage: false);
+            Assert.Equal(50, levels[0][1]);
+            Assert.Equal(64, levels[0][3]);
+        }
+
+        [Fact]
+        public void ZoneLoader_AveragesPlainlyOnlyTheTexturesNoAlphaUserDraws()
+        {
+            // 2x2: one bright texel with alpha, three dark clear ones, as em_umi01 is mostly.
+            byte[] Pixels() => new byte[] { 200, 200, 200, 128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+            var sea = new DecodedTexture("model   sea", 2, 2, Pixels());
+            var shared = new DecodedTexture("model   shared", 2, 2, Pixels());
+            var unused = new DecodedTexture("model   unused", 2, 2, Pixels());
+            var submeshes = new System.Collections.Generic.List<Gordian.Core.Resources.Models.MeshGroup>
+            {
+                new() { Name = "sea1_h", TextureName = "model   sea" },
+                new() { Name = "wall", TextureName = "model   shared" },
+                new() { Name = "_grate", TextureName = "model   shared" } // alpha-tested
+            };
+            var zone = new Gordian.Core.Resources.Models.ZoneGeometry();
+
+            Gordian.Core.Resources.ZoneDataLoader.BuildMipChains(new() { sea, shared, unused }, submeshes, zone);
+
+            Assert.Equal(50, sea.MipLevels[0][0]);
+            Assert.Equal(200, shared.MipLevels[0][0]);
+            Assert.Equal(200, unused.MipLevels[0][0]);
+        }
+
         /// <summary>Coverage-preserving alpha (#518): the share of texels passing the alpha test holds down the chain.</summary>
         [Fact]
         public void CoveragePreservingAlpha_KeepsTheTestedShare()

@@ -794,13 +794,16 @@ namespace Gordian.Engine.Graphics
                 if (op.OpCode == 0x3C) ResolveChild(op.Id(1))?.EmitChildren(p, ChildFollow.None);
             }
 
-            // A particle is drawn the frame it is born, before its updaters run. It takes its birth mesh weights now, or 324's
-            // blink would open the eye for a frame before closing it, and the gates on its alpha (time of day, distance), or a
-            // West Ronfaure brazier that is off by day would flash on each emission (TESTING-2026-11-03 captures).
+            // A particle is drawn the frame it is born, before Step updates it, so it takes its updaters' state at age 0 now.
+            // Otherwise 324's blink opens the eye for a frame, a West Ronfaure brazier that is off by day flashes on each
+            // emission (TESTING-2026-11-03 captures), and Northern San d'Oria's waterfall sheets show their raw 0x16 alpha
+            // for a frame every 11 (#819). At zero frames the stepping updaters change nothing; left out are the child
+            // streams, which would move a child's first emission onto the birth frame, and 0x61-0x63, which turn the
+            // particle once per update whatever its length.
             var birthFrame = new ZoneParticleFrame(_cameraRawPosition, _dayFraction, _daylightColor, EmitDistanceScale: _emitDistanceScale);
             foreach (var op in Def.Updaters)
             {
-                if (op.OpCode is >= 0x1E and <= 0x22 or 0x6E or 0x2E or 0x3F or 0x48) ApplyUpdater(p, op, 0f, birthFrame);
+                if (op.OpCode is not (0x25 or 0x33 or 0x46 or >= 0x61 and <= 0x63)) ApplyUpdater(p, op, 0f, birthFrame);
             }
             return p;
         }
