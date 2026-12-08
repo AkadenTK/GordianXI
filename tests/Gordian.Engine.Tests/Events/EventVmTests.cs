@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using Gordian.Engine.Events;
+using Gordian.Engine.Ui;
 using Gordian.Core.Resources.Events;
 using Gordian.Core.World;
 using Xunit;
@@ -467,6 +468,22 @@ namespace Gordian.Engine.Tests.Events
             var zone = new EventWorkZone();
             Make(new byte[] { 0xC2, 0x02, 0x00, 0x80, 0x01, 0x10, 0x00 }, PartyHost(), zone, new[] { (uint)slot }).Tick(Frame);
             Assert.Equal(expected, zone.EndParameter);
+        }
+
+        /// <summary>The session's host answers 0xC2 from the party state's <c>MoghouseFlg</c> (#509).</summary>
+        [Fact]
+        public void PartyMogHouses_TheDialogController_ReadsThePartysFlags()
+        {
+            var parser = new Gordian.Core.Network.PacketParser(new Gordian.Core.Config.SessionProfile(), (_, _) => System.Threading.Tasks.Task.CompletedTask);
+            parser.Party.UpsertMember(new PartyMember { ServerId = 6, Name = "Caliper", IsMogHouseOpen = true });
+            parser.Party.UpsertMember(new PartyMember { ServerId = 18, Name = "Metronome" });
+            var controller = new EventDialogController();
+            controller.Attach(parser.Progression, parser.ProgressionModule, parser.World, parser.LocalPlayer, new StockUiChat(),
+                new StockUiMenuController(), () => "Divider", parser.Party);
+            IEventVmHost host = controller;
+            Assert.True(host.IsPartyMemberMogHouseOpen(6));
+            Assert.False(host.IsPartyMemberMogHouseOpen(18));
+            Assert.False(host.IsPartyMemberMogHouseOpen(99));
         }
 
         /// <summary>0xC2 with another sub steps 2 (XiEvents OpCodes/0x00C2).</summary>

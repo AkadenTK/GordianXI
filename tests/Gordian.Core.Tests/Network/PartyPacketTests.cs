@@ -571,28 +571,23 @@ namespace Gordian.Core.Tests.Network
             Assert.True(party.IsLeaderOf(1001));
         }
 
-        private static byte[] GroupListPayload(uint id, string name, byte moghouseFlg)
-        {
-            byte[] payload = new byte[48];
-            BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(0, 4), id);
-            BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(16, 4), 0x04); // GAttr: leader
-            payload[23] = moghouseFlg;
-            Encoding.ASCII.GetBytes(name).CopyTo(payload.AsSpan(36));
-            return payload;
-        }
-
-        /// <summary>S2C 0x0DD's <c>MoghouseFlg</c> marks the member's Mog House open, and a later update clears it (#509).</summary>
-        [Fact]
-        public void GroupList_MoghouseFlg_MarksTheMembersHouseOpen()
+        /// <summary>S2C 0x0DD / 0x0E2's <c>MoghouseFlg</c> marks the member's Mog House open, and a later update clears it (#509).</summary>
+        [Theory]
+        [InlineData(S2C_0x0DD_GroupList.PacketId)]
+        [InlineData(S2C_0x0E2_GroupList2.PacketId)]
+        public void GroupList_MoghouseFlg_MarksTheMembersHouseOpen(ushort packetId)
         {
             var party = new PartyState();
             var dispatcher = new PacketDispatcher();
             new PartyPacketModule(party, (_, _) => Task.CompletedTask).Register(dispatcher);
 
-            dispatcher.Dispatch(new PacketHeader(S2C_0x0DD_GroupList.PacketId, 52, 1), GroupListPayload(6, "Caliper", 1));
+            byte[] open = NameSizedGroupList(6, "Caliper");
+            open[23] = 1;
+            dispatcher.Dispatch(new PacketHeader(packetId, (ushort)(open.Length + 4), 1), open);
             Assert.True(party.Members.Single(m => m.ServerId == 6).IsMogHouseOpen);
 
-            dispatcher.Dispatch(new PacketHeader(S2C_0x0DD_GroupList.PacketId, 52, 2), GroupListPayload(6, "Caliper", 0));
+            byte[] closed = NameSizedGroupList(6, "Caliper");
+            dispatcher.Dispatch(new PacketHeader(packetId, (ushort)(closed.Length + 4), 2), closed);
             Assert.False(party.Members.Single(m => m.ServerId == 6).IsMogHouseOpen);
         }
     }

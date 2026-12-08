@@ -317,6 +317,11 @@ namespace Gordian.Core.Tests.World
             Assert.Same(room, world.ZoneCollision);
             Assert.Same(world.Collision, world.CollisionFor(room));
 
+            // The same furniture read again (every Mog Safe slot and char sync) keeps the mesh rather than rebuilding it.
+            var furnished = world.Collision;
+            world.SetMogHouseFurnitureCollision(MogHouseFurniture.CollisionTriangles(new[] { Piece(SimpleBed, 0, 18) }, InfoOf, false, true));
+            Assert.Same(furnished, world.Collision);
+
             world.SetMogHouseFurnitureCollision(Array.Empty<CollisionTriangle>());
             Assert.Same(room, world.Collision);
         }

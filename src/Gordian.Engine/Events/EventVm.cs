@@ -791,6 +791,7 @@ namespace Gordian.Engine.Events
                     _pc += 6;
                     return;
                 default:
+                    _host.OnSkippedOpcode(0xC2, _pc);
                     _pc += 2;
                     return;
             }
