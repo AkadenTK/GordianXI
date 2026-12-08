@@ -87,8 +87,12 @@ namespace Gordian.Engine.Ui
         /// <summary><c>myroom</c>'s buttons that change while the house is open to visitors.</summary>
         public const int LayoutButton = 5, OpenHouseButton = 6, RemodelButton = 7;
 
-        /// <summary>The main menu button that reads Mog House in the Mog House, its label image and help; Close Mog's label.</summary>
-        public const int MainMenuButton = 12, MogHouseLabelImage = 44, MogHouseHelp = 41, CloseMogLabelImage = 608;
+        /// <summary>
+        /// The main menu button that reads Mog House in the Mog House, its label image and help; its help on a visit, when it is
+        /// greyed ("You cannot open the Mog House menu while in another person's Mog House.", retail visitor on LSB, 2026-12-08,
+        /// #509); Close Mog's label.
+        /// </summary>
+        public const int MainMenuButton = 12, MogHouseLabelImage = 44, MogHouseHelp = 41, VisitingMogHouseHelp = 42, CloseMogLabelImage = 608;
 
         public const string SafeTitle = "Mog Safe", Safe2Title = "Safe 2";
 
@@ -152,10 +156,6 @@ namespace Gordian.Engine.Ui
         };
 
         // GordianXI's wording where retail's is not captured yet (provisional).
-        public const string OpenHouseQuestion = "Open your Mog House to party and alliance members?";
-        public const string CloseHouseQuestion = "Close your Mog House to visitors?";
-        public const string HouseOpenedNotice = "Your Mog House is now open to party and alliance members.";
-        public const string HouseClosedNotice = "Your Mog House is now closed to visitors.";
         public const string CellNotUsableNotice = "You cannot place furniture there.";
         public const string StyleQuestion = "Select house style.";
 
@@ -180,11 +180,14 @@ namespace Gordian.Engine.Ui
         /// </summary>
         bool ShowsFurniture => true;
 
+        /// <summary>Whether the room is someone else's house, visited (#509).</summary>
+        bool Visiting => false;
+
         /// <summary>
-        /// Whether that furniture is the character's own, which the Layout needs: <see cref="ShowsFurniture"/> and not a visit to
-        /// someone else's house. Otherwise Layout is greyed.
+        /// Whether that furniture is the character's own, which the Layout needs: <see cref="ShowsFurniture"/> and not
+        /// <see cref="Visiting"/>. Otherwise Layout is greyed.
         /// </summary>
-        bool ShowsOwnFurniture => ShowsFurniture;
+        bool ShowsOwnFurniture => ShowsFurniture && !Visiting;
 
         /// <summary>C2S 0x0FA: places (or moves) a furnishing at a grid cell.</summary>
         Task PlaceAsync(FurniturePlacement piece, bool secondFloor, byte x, byte level, byte z, byte rotation);

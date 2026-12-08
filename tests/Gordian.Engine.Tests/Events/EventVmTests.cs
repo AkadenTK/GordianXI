@@ -24,6 +24,26 @@ namespace Gordian.Engine.Tests.Events
         public int QueryResult { get; set; }
         public bool ReceivePending { get; set; }
         public int GameTime { get; set; } = 1234;
+
+        /// <summary>The party by event VM slot (1-17), and whether each member's Mog House is open (opcode 0xC2).</summary>
+        public Dictionary<int, (uint Id, bool MogHouseOpen)> Party { get; } = new();
+
+        public bool TryGetPartyMember(int party, int slot, out uint serverId, out ushort index)
+        {
+            index = 0;
+            bool found = Party.TryGetValue(party * 6 + slot, out var member);
+            serverId = found ? member.Id : 0;
+            return found;
+        }
+
+        public bool IsPartyMemberMogHouseOpen(uint serverId)
+        {
+            foreach (var member in Party.Values)
+            {
+                if (member.Id == serverId) return member.MogHouseOpen;
+            }
+            return false;
+        }
         public int Closed { get; private set; }
 
         /// <summary>The digit counts the VM opened the number input window with (opcode 0x71).</summary>
@@ -407,6 +427,38 @@ namespace Gordian.Engine.Tests.Events
             vm.Tick(Frame);
             Assert.Equal(8, zone.EndParameter);
             Assert.True(vm.IsFinished);
+        }
+
+        /// <summary>
+        /// 0xC2 (#509): sub 1 stores a mask of the party slots whose member's Mog House is open, sub 2 the chosen slot's
+        /// character id (0 when that house is closed), which the visit NPCs end the event with for LandSandBoat.
+        /// </summary>
+        [Fact]
+        public void PartyMogHouses_MaskTheOpenHouses_AndNameTheHost()
+        {
+            var host = new RecordingHost();
+            host.Party[1] = (0x06, true);
+            host.Party[2] = (0x12, false);
+            host.Party[7] = (0x20, true);
+
+            // C2 01 zone[1] ; 00
+            var zone = new EventWorkZone();
+            Make(new byte[] { 0xC2, 0x01, 0x01, 0x10, 0x00 }, host, zone).Tick(Frame);
+            Assert.Equal((1 << 1) | (1 << 7), zone.EndParameter);
+            Assert.Empty(host.Skipped);
+
+            // C2 02 slot zone[1] ; 00, for an open house, a closed one and an empty slot
+            foreach (var (slot, expected) in new[] { (1, 0x06), (2, 0), (3, 0), (7, 0x20) })
+            {
+                zone = new EventWorkZone();
+                Make(new byte[] { 0xC2, 0x02, 0x00, 0x80, 0x01, 0x10, 0x00 }, host, zone, new[] { (uint)slot }).Tick(Frame);
+                Assert.Equal(expected, zone.EndParameter);
+            }
+
+            // Another sub steps 2.
+            zone = new EventWorkZone();
+            Make(new byte[] { 0xC2, 0x05, 0x05, 0x01, 0x10, 0x00 }, host, zone).Tick(Frame);
+            Assert.Equal(1, zone.EndParameter);
         }
 
         [Fact]

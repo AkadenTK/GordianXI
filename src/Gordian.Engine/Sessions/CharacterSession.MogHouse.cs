@@ -90,18 +90,21 @@ namespace Gordian.Engine.Sessions
             public bool ShowsFurniture => MogHouseRooms.ShowsFurniture(_session.World.MogHouseRoom);
 
             /// <summary>
-            /// <see cref="ShowsFurniture"/>, and not a visit: while visiting, S2C 0x067 names the host in <c>UniqueNoMog</c>
-            /// (LandSandBoat <c>char_sync.cpp</c> writes it only then), and the Mog Safes hold the host's pieces.
+            /// Whether the room is a host's: while visiting, S2C 0x067 names the host in <c>UniqueNoMog</c> (LandSandBoat
+            /// <c>char_sync.cpp</c> writes it only then), and the Mog Safes hold the host's pieces.
             /// </summary>
-            public bool ShowsOwnFurniture
+            public bool Visiting
             {
                 get
                 {
-                    if (!ShowsFurniture) return false;
+                    if (_session.World.MogHouseRoom == 0) return false;
                     uint owner = _session.LocalPlayer.CharSync.MogHouseOwnerId;
-                    return owner == 0 || owner == _session.LocalPlayer.ServerId;
+                    return owner != 0 && owner != _session.LocalPlayer.ServerId;
                 }
             }
+
+            /// <summary><see cref="ShowsFurniture"/>, and not <see cref="Visiting"/>.</summary>
+            public bool ShowsOwnFurniture => ShowsFurniture && !Visiting;
 
             public Task PlaceAsync(FurniturePlacement piece, bool secondFloor, byte x, byte level, byte z, byte rotation) =>
                 _session.ProgressionModule.SendMyRoomLayoutAsync(piece.ItemId, piece.Slot, (byte)piece.Container, secondFloor ? (byte)1 : (byte)0, x, level, z, rotation);

@@ -121,7 +121,13 @@ namespace Gordian.Engine.Ui
                 {
                     [StockUiMogHouse.MainMenuButton] = new(0, StockUiMogHouse.MogHouseLabelImage, StockUiParty.LabelGroup),
                 };
-                menu.HelpOverrides = new Dictionary<int, int> { [StockUiMogHouse.MainMenuButton] = StockUiMogHouse.MogHouseHelp };
+                // On a visit retail greys it, with its own help, and Confirm opens nothing (#509).
+                bool visiting = MogHouse is { Visiting: true };
+                menu.HelpOverrides = new Dictionary<int, int>
+                {
+                    [StockUiMogHouse.MainMenuButton] = visiting ? StockUiMogHouse.VisitingMogHouseHelp : StockUiMogHouse.MogHouseHelp,
+                };
+                menu.SetGreyed(visiting ? new HashSet<int> { StockUiMogHouse.MainMenuButton } : null);
             }
             else if (menu.Name.Equals(StockUiMogHouse.MoogleMenu, StringComparison.OrdinalIgnoreCase))
             {
@@ -487,22 +493,20 @@ namespace Gordian.Engine.Ui
             Changed?.Invoke();
         }
 
-        /// <summary>Open Mog / Close Mog: asks, then C2S 0x0CB Open or Close.</summary>
+        /// <summary>
+        /// Open Mog / Close Mog: C2S 0x0CB Open or Close at once, the row turning to the other and Layout and Remodel greyed
+        /// while open. Retail asks nothing and prints nothing either way (retail host on LSB, 2026-12-08, #509).
+        /// </summary>
         private void ToggleHouseOpen(IStockUiMogHouse house)
         {
             bool open = !MogHouseOpenToVisitors;
-            OpenYesNo(open ? StockUiMogHouse.OpenHouseQuestion : StockUiMogHouse.CloseHouseQuestion, defaultYes: true, answer =>
+            MogHouseOpenToVisitors = open;
+            lock (_sync)
             {
-                if (answer != true) return;
-                MogHouseOpenToVisitors = open;
-                NoticePosted?.Invoke(open ? StockUiMogHouse.HouseOpenedNotice : StockUiMogHouse.HouseClosedNotice);
-                lock (_sync)
-                {
-                    foreach (var menu in _open) RefreshMogHouseMenu(menu);
-                }
-                Changed?.Invoke();
-                _ = SendMogHouseAsync(() => house.SetHouseOpenAsync(open), "Open Mog House");
-            });
+                foreach (var menu in _open) RefreshMogHouseMenu(menu);
+            }
+            Changed?.Invoke();
+            _ = SendMogHouseAsync(() => house.SetHouseOpenAsync(open), open ? "Open Mog House" : "Close Mog House");
         }
 
         /// <summary>

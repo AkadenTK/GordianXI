@@ -112,6 +112,7 @@ namespace Gordian.Engine.Tests.Ui
             public bool OnSecondFloor { get; set; }
             public bool ShowsFurniture { get; set; } = true;
             public bool ShowsOwnFurniture { get; set; } = true;
+            public bool Visiting { get; set; }
 
             private Task Record(string packet)
             {
@@ -196,13 +197,6 @@ namespace Gordian.Engine.Tests.Ui
                 list.FirstRow = 0;
                 list.SelectedButtonId = list.ItemRows.ToList().FindIndex(r => r.ItemId == itemId) + 1;
                 Menus.Activate();
-            }
-
-            public async Task AnswerYesNoAsync(bool yes)
-            {
-                for (int i = 0; i < 200 && Menus.Top?.Name != StockUiMenuEntries.MessageYesNoMenu; i++) await Task.Delay(5);
-                Choose(yes ? 1 : 2);
-                for (int i = 0; i < 200 && House.Sent.Count == 0 && yes; i++) await Task.Delay(5);
             }
         }
 
@@ -494,6 +488,24 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Empty(h.Menus.Top!.LabelImages);
         }
 
+        /// <summary>
+        /// On a visit the main menu's Mog House row is greyed with help 42, "You cannot open the Mog House menu while in another
+        /// person's Mog House.", and Confirm opens nothing (retail visitor on LSB, 2026-12-08, #509).
+        /// </summary>
+        [Fact]
+        public void MainMenu_OnAVisit_GreysMogHouse()
+        {
+            var h = new Harness();
+            h.House.Visiting = true;
+            Assert.True(h.Menus.OpenMainMenu());
+            var main = h.Menus.Top!;
+            Assert.True(main.IsGreyed(StockUiMogHouse.MainMenuButton));
+            Assert.Equal(StockUiMogHouse.VisitingMogHouseHelp, main.HelpTextIdOf(main.Menu.FindButton(StockUiMogHouse.MainMenuButton)!));
+            main.SelectedButtonId = StockUiMogHouse.MainMenuButton;
+            h.Menus.Activate();
+            Assert.Same(main, h.Menus.Top);
+        }
+
         /// <summary>#657: the mannequin's worn piece is described with the marks of its Storage item (an augmented cap: Aug, Ex).</summary>
         [Fact]
         public void Mannequin_DescribesTheWornPiecesMarks()
@@ -675,13 +687,14 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(new[] { $"0x0FB {SimpleBed} {(byte)ContainerId.MogSafe}:1" }, h.House.Sent);
         }
 
+        /// <summary>Open Mog and Close Mog act at once, asking nothing (retail host on LSB, 2026-12-08, #509).</summary>
         [Fact]
-        public async Task OpenMog_ReadsCloseMog_AndGreysLayoutAndRemodel()
+        public void OpenMog_ReadsCloseMog_AndGreysLayoutAndRemodel()
         {
             var h = new Harness();
             h.Moogle(6);
-            await h.AnswerYesNoAsync(true);
             Assert.Equal(new[] { "0x0CB Open" }, h.House.Sent);
+            Assert.Empty(h.Notices);
             Assert.True(h.Menus.MogHouseOpenToVisitors);
 
             // The menu stays up with the new look.
@@ -695,7 +708,6 @@ namespace Gordian.Engine.Tests.Ui
 
             h.House.Sent.Clear();
             h.Choose(StockUiMogHouse.OpenHouseButton);
-            await h.AnswerYesNoAsync(true);
             Assert.Equal(new[] { "0x0CB Close" }, h.House.Sent);
             Assert.False(h.Menus.MogHouseOpenToVisitors);
             Assert.Empty(h.Menus.Top!.LabelImages);

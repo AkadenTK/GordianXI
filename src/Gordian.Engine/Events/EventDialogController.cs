@@ -1446,6 +1446,16 @@ namespace Gordian.Engine.Events
         bool IEventVmHost.TryGetPartyMember(int party, int slot, out uint serverId, out ushort index) =>
             TryGetPartyMember(party, slot, out serverId, out index);
 
+        bool IEventVmHost.IsPartyMemberMogHouseOpen(uint serverId)
+        {
+            if (_party == null) return false;
+            foreach (var member in _party.Members)
+            {
+                if (member.ServerId == serverId) return member.IsMogHouseOpen;
+            }
+            return false;
+        }
+
         bool IEventVmHost.TryGetEntityPose(uint serverId, out System.Numerics.Vector3 position, out float heading, out float speed)
         {
             position = default;
