@@ -72,10 +72,11 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// The line as it is drawn: the text with the menu's highlighted row standing in for the word being completed
         /// (<see cref="PreviewStart"/>, <see cref="PreviewLength"/>; length 0 with the menu closed), the chosen phrases'
-        /// spans in that text, the caret, the menu and where the completed word starts (the menu's anchor).
+        /// spans in that text, the caret and the menu. The preview starts where the completed word does (the menu's anchor),
+        /// also while nothing is previewed.
         /// </summary>
         public sealed record LineView(string Text, IReadOnlyList<ChatPhraseSpan> Phrases, int Caret, CompletionView Completion,
-            int AnchorStart, int PreviewStart, int PreviewLength);
+            int PreviewStart, int PreviewLength);
 
         /// <summary>A consistent snapshot of the line for drawing (<see cref="LineView"/>).</summary>
         public LineView View
@@ -85,15 +86,14 @@ namespace Gordian.Engine.Ui
                 lock (_sync)
                 {
                     string text = _text.ToString();
-                    if (_completion is not { } view) return new(text, _phrases.ToArray(), _caret, new(false, [], 0), _caret, _caret, 0);
-                    if (view.Rows.Count == 0)
-                        return new(text, _phrases.ToArray(), _caret, view, _completionStart, _completionStart, 0);
+                    if (_completion is not { } view) return new(text, _phrases.ToArray(), _caret, new(false, [], 0), _caret, 0);
+                    if (view.Rows.Count == 0) return new(text, _phrases.ToArray(), _caret, view, _completionStart, 0);
                     string label = view.Rows[view.Selected].Label;
                     int removed = _completionEnd - _completionStart, shift = label.Length - removed;
                     string shown = string.Concat(text.AsSpan(0, _completionStart), label, text.AsSpan(_completionEnd));
                     var phrases = _phrases.Select(p => p.Start >= _completionEnd ? p with { Start = p.Start + shift } : p).ToArray();
                     int caret = _caret >= _completionEnd ? _caret + shift : _caret;
-                    return new(shown, phrases, caret, view, _completionStart, _completionStart, label.Length);
+                    return new(shown, phrases, caret, view, _completionStart, label.Length);
                 }
             }
         }
@@ -441,7 +441,7 @@ namespace Gordian.Engine.Ui
                     var rows = Sorted(usable.Where(p => p.Label.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)));
                     if (rows.Length == 0) continue;
                     _completionStart = start;
-                    _completion = new(true, Array.AsReadOnly(rows), 0, Notice());
+                    _completion = new(true, Array.AsReadOnly(rows), 0);
                     // Only a unique prefix result is immediate; category browsing still needs confirmation.
                     if (rows.Length == 1) SelectCompletion();
                     return;
@@ -470,11 +470,11 @@ namespace Gordian.Engine.Ui
             var titles = UsablePhrases.Select(p => p.Category).Distinct().ToArray();
             var rows = titles.Select(c => new CompletionRow(c, 0)).ToArray();
             _completionCategory = null;
-            _completion = new(true, Array.AsReadOnly(rows), Math.Max(0, Array.IndexOf(titles, selected)), Notice());
+            // An empty list is a missing dictionary; its notice is the menu's only row. Unresolved references are logged
+            // when the dictionary loads (ResourceManager.AutoTranslate).
+            _completion = new(true, Array.AsReadOnly(rows), Math.Max(0, Array.IndexOf(titles, selected)),
+                rows.Length == 0 ? "Dictionary unavailable (English ROM/168/25)" : null);
         }
-
-        private string? Notice() => _catalog.Phrases.Count == 0 ? "Dictionary unavailable (English ROM/168/25)"
-            : _catalog.UnresolvedCount > 0 ? "Some dictionary references unavailable" : null;
 
         // Tab, Space, Up and Down: one row, wrapping at both ends (retail).
         private void MoveCompletion(int delta)
@@ -509,7 +509,6 @@ namespace Gordian.Engine.Ui
             _phrases.Add(new(at, row.Label.Length, row.Key));
             _phrases.Sort((a, b) => a.Start.CompareTo(b.Start));
             _caret = at + row.Label.Length;
-            _completionCategory = null;
         }
 
         /// <summary>An entry's label text, as its <c>fep</c> sprite reads.</summary>

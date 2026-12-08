@@ -446,7 +446,7 @@ namespace Gordian.App.Graphics
 
             if (view.Completion.IsOpen)
             {
-                float anchorX = textX + logFont.MeasureWidth(text.AsSpan(start, Math.Clamp(view.AnchorStart, start, end) - start)) * s;
+                float anchorX = textX + logFont.MeasureWidth(text.AsSpan(start, Math.Clamp(view.PreviewStart, start, end) - start)) * s;
                 DrawCompletion(renderer, library, logFont, view.Completion, anchorX, placement.Y, placement.X + frameWidth * s, s);
             }
 
@@ -506,9 +506,11 @@ namespace Gordian.App.Graphics
 
             string Fit(string label)
             {
-                if (Measure(label) <= maxText) return label;
+                float width = Measure(label);
+                if (width <= maxText) return label;
+                float room = maxText - Measure("...");
                 int count = label.Length;
-                while (count > 0 && Measure(label.AsSpan(0, count).ToString() + "...") > maxText) count--;
+                while (count > 0 && width > room) width -= advance(label[--count]);
                 return label[..count].TrimEnd() + "...";
             }
         }

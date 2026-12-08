@@ -43,7 +43,8 @@ References (schemas only; independently authored C#, no source copied):
 
 `@J`, `@A`, `@C`, `@Y` plus a hexadecimal index resolve respectively through the
 existing Jobs, ZoneNames, Spells and Abilities DMsg tables. Blank and unresolved rows are excluded, never
-shown as fake names. Missing dictionaries/references produce menu notices. Installed
+shown as fake names. A missing dictionary is the menu's notice; unresolved references are logged when the
+dictionary loads ("RES: Auto-translate dictionary: n phrase references unresolved"). Installed
 content is not evidence of a private server's gameplay availability.
 
 `ChatText` keeps plain display text separate from immutable phrase spans. Only
