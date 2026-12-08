@@ -3481,9 +3481,9 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// The painter's distance of a model's own generator: the anchor's distance plus the generator's own z offset (op 0x30
-        /// / 0x72, <see cref="ParticleGeneratorDefinition.ProjectionBias"/>; a child's, not its parent's), so generators with a more negative offset draw
-        /// later, over the others. Every generator of a model sits at the same anchor, so without the offset they tied and
+        /// The painter's distance of a model's own generator: the anchor's distance plus the generator's own z offset
+        /// (op 0x30 / 0x72, <see cref="ParticleGeneratorDefinition.ProjectionBias"/>; a child's, not its parent's), so
+        /// generators with a more negative offset draw later, over the others. Every generator of a model sits at the same anchor, so without the offset they tied and
         /// drew in an arbitrary order (#826). A geomancy bubble's dark glow <c>gl05</c> (-0.2, alpha-blended near black)
         /// then drew over the additive burst (<c>gl02</c>-<c>gl04</c> -1, <c>fla1</c> -1.3) as a grey disc above the
         /// caster, where retail goes white. xim and xi-model-viewer (https://github.com/vekien/xi-model-viewer,
