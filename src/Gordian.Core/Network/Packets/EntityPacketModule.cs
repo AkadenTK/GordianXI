@@ -67,7 +67,14 @@ namespace Gordian.Core.Network.Packets
 
             _world.EntitySpawned += (e) => EntitySpawned?.Invoke(e);
             _world.EntityUpdated += (e) => EntityUpdated?.Invoke(e);
-            _world.EntityDespawned += (e) => EntityDespawned?.Invoke(e);
+            _world.EntityDespawned += (e) =>
+            {
+                // A player who leaves view, by S2C 0x00D or 0x05B, no longer names their pet (#906): their entry must not
+                // type a monster that later takes the same index. A pet still in view keeps its CharmFlag, so it stays a
+                // pet without an owner, and the owner's next 0x00D, as a new entity, names it again.
+                if (e is PlayerEntity { PetActorIndex: not 0 } owner) LinkPlayerPet(owner.TargetIndex, owner.PetActorIndex, 0, ownerLeft: true);
+                EntityDespawned?.Invoke(e);
+            };
             _world.WorldCleared += () =>
             {
                 _despawnedNpcs.Clear();
@@ -129,13 +136,6 @@ namespace Gordian.Core.Network.Packets
             {
                 GordianLog.Debug(LogCategories.Entity, $"PC despawn: ServerId=0x{pc.UniqueNo:X8}, Index={pc.ActorIndex}");
                 _pendingEntityRequests.Remove(pc.ActorIndex);
-                // A player who leaves no longer names their pet (#906): their entry must not type a monster that later
-                // takes the same index. A pet still in view keeps its CharmFlag, so it stays a pet without an owner, and
-                // the owner's next 0x00D, as a new entity, names it again.
-                if (_world.TryGetByServerId(pc.UniqueNo, out var leaving) && leaving is PlayerEntity { PetActorIndex: not 0 } owner)
-                {
-                    LinkPlayerPet(owner.TargetIndex, owner.PetActorIndex, 0, ownerLeft: true);
-                }
                 _world.RemoveEntity(pc.UniqueNo);
                 return;
             }

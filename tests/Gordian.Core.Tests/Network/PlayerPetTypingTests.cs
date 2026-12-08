@@ -165,6 +165,49 @@ namespace Gordian.Core.Tests.Network
             Assert.Equal(EntityType.Monster, f.Entity(ZoneMobId).Type);
         }
 
+        /// <summary>A zone change forgets who owned which index: the next zone's monster at an old pet index is a monster.</summary>
+        [Fact]
+        public void ZoneChange_ForgetsOtherPlayersPetIndices()
+        {
+            var f = new Fixture();
+            f.Send(0x00D, Pc(OwnerId, OwnerIndex, PetIndex));
+            f.World.Clear();
+
+            const uint NextId = 0x01065700;
+            f.Send(0x00E, Npc(NextId, PetIndex));
+
+            Assert.Equal(EntityType.Monster, f.Entity(NextId).Type);
+            Assert.Equal(0, f.Entity(NextId).OwnerTargetIndex);
+        }
+
+        /// <summary>LandSandBoat writes the pet index in every 0x00D, so a position-only update names the pet too.</summary>
+        [Fact]
+        public void PositionOnlyOwnerUpdate_NamesThePet()
+        {
+            var f = new Fixture();
+            f.Send(0x00E, Npc(PetId, PetIndex));
+            f.Send(0x00D, Pc(OwnerId, OwnerIndex, 0));
+
+            f.Send(0x00D, Pc(OwnerId, OwnerIndex, PetIndex, EntityUpdateFlags.Position));
+
+            Assert.Equal(EntityType.Pet, f.Entity(PetId).Type);
+            Assert.Equal(OwnerIndex, f.Entity(PetId).OwnerTargetIndex);
+        }
+
+        /// <summary>A player removed some other way than a 0x00D despawn (S2C 0x05B) releases their pet index the same way.</summary>
+        [Fact]
+        public void OwnerRemovedFromTheWorld_TheirPetIndexNamesNoOneAnyMore()
+        {
+            var f = new Fixture();
+            f.Send(0x00D, Pc(OwnerId, OwnerIndex, PetIndex));
+            f.World.RemoveEntity(OwnerId);
+
+            const uint NextId = 0x01064900;
+            f.Send(0x00E, Npc(NextId, PetIndex));
+
+            Assert.Equal(EntityType.Monster, f.Entity(NextId).Type);
+        }
+
         /// <summary>Mamool Ja, Lamia and Troll monsters share the automaton's SubKind 6 and stay monsters.</summary>
         [Fact]
         public void SubKindSixMonster_StaysAMonster()
