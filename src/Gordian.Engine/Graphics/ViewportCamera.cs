@@ -531,7 +531,7 @@ namespace Gordian.Engine.Graphics
         /// </summary>
         public float ViewRoll { get; private set; }
 
-        /// <summary>The vertical field of view (radians) the last view was drawn with: <see cref="FieldOfView"/>, or an event's or pose's own.</summary>
+        /// <summary>The vertical field of view (radians) the last view was drawn with: <see cref="LensFieldOfView"/> (first person's own lens in first person), or an event's or pose's own.</summary>
         public float ViewFieldOfView { get; private set; }
 
         /// <summary>

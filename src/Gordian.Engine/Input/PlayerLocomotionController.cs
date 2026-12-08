@@ -552,6 +552,9 @@ namespace Gordian.Engine.Input
             LastUpdateTimestamp = stamp;
             try
             {
+                // Before anything else in the tick: an early return (the chat line opening) still publishes the tick, which
+                // takes the new heading up, and the view would miss it.
+                if (!CameraOverride.IsPosed && FollowServerHeadingInFirstPerson()) CameraUpdated?.Invoke(CameraPitch, CameraYaw, CameraDistance);
                 UpdateTick(elapsed);
             }
             finally
@@ -852,7 +855,7 @@ namespace Gordian.Engine.Input
                 return;
             }
             float dt = (float)elapsed.TotalSeconds;
-            bool cameraChanged = FollowServerHeadingInFirstPerson();
+            bool cameraChanged = false;
             TrackZoomForSave(dt);
 
             // Keyboard Camera Controls
