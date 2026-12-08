@@ -41,9 +41,20 @@ namespace Gordian.Engine.Input
             get => _camera.Mode;
             set
             {
+                var previous = _camera.Mode;
                 // The free camera remembers the view it was entered from, for the zoom that is saved meanwhile (#550).
-                if (value == CameraMode.FreeCam && _camera.Mode != CameraMode.FreeCam) _modeBeforeFreeCam = _camera.Mode;
+                if (value == CameraMode.FreeCam && previous != CameraMode.FreeCam) _modeBeforeFreeCam = previous;
                 if (value != CameraMode.FreeCam) lock (_freeCamLock) _pendingFreeCamLook = null;
+                // First person starts a little below level, as retail's does (#746); the orbit pitch comes back with third person.
+                if (value == CameraMode.FirstPerson && previous != CameraMode.FirstPerson)
+                {
+                    if (previous == CameraMode.ThirdPersonOrbital) _orbitPitchBeforeFirstPerson = CameraPitch;
+                    CameraPitch = FirstPersonPitch;
+                }
+                else if (previous == CameraMode.FirstPerson && value == CameraMode.ThirdPersonOrbital)
+                {
+                    CameraPitch = _orbitPitchBeforeFirstPerson;
+                }
                 _camera.Mode = value;
             }
         }
@@ -74,6 +85,17 @@ namespace Gordian.Engine.Input
         }
 
         private CameraMode _modeBeforeFreeCam = CameraMode.ThirdPersonOrbital;
+        private float _orbitPitchBeforeFirstPerson = DefaultCameraPitch;
+
+        /// <summary>The third-person camera's pitch at start and after Reset Camera (Home), in degrees above its target.</summary>
+        public const float DefaultCameraPitch = 15.0f;
+
+        /// <summary>
+        /// The first-person view's pitch on entering first person and after Reset Camera (Home), in degrees (negative looks
+        /// down): retail settles 2.9 degrees below level in both cases (#746, LSB 2026-12-07, Elvaan M). Retail also eases
+        /// the pitch in over about a second and springs a keyboard look back to it; GordianXI keeps the look where it is left.
+        /// </summary>
+        public const float FirstPersonPitch = -2.9f;
 
         public void ToggleCameraMode()
         {
@@ -323,7 +345,7 @@ namespace Gordian.Engine.Input
         public CollisionLayers EffectiveCollision => Collision.GetEffective(_actionService?.Profile);
 
         // Camera Spherical Angles (in degrees and yalms)
-        public float CameraPitch { get; set; } = 15.0f; // degrees (-80 to +80)
+        public float CameraPitch { get; set; } = DefaultCameraPitch; // degrees (-80 to +80)
         public float CameraYaw { get; set; } = 0.0f;    // degrees (0 to 360)
         public float CameraDistance { get; set; } = DefaultCameraDistance; // yalms (0.5 to 30.0)
 
@@ -382,14 +404,14 @@ namespace Gordian.Engine.Input
             float distance = float.IsFinite(zoom.Distance) ? Math.Clamp(zoom.Distance, MinCameraDistance, MaxCameraDistance) : DefaultCameraDistance;
             if (zoom.FirstPerson)
             {
-                _camera.Mode = CameraMode.FirstPerson;
+                CameraMode = CameraMode.FirstPerson;
                 // Zoomed in to first person, the distance is the first-person one; switched by Change View, the third-person
                 // distance it keeps for the way back.
                 CameraDistance = distance;
             }
             else
             {
-                if (_camera.Mode == CameraMode.FirstPerson) _camera.Mode = CameraMode.ThirdPersonOrbital;
+                if (_camera.Mode == CameraMode.FirstPerson) CameraMode = CameraMode.ThirdPersonOrbital;
                 // A third-person distance inside the first-person threshold would zoom straight into first person.
                 CameraDistance = distance <= FirstPersonZoomThreshold ? FirstPersonExitDistance : distance;
             }
@@ -830,7 +852,7 @@ namespace Gordian.Engine.Input
                 return;
             }
             float dt = (float)elapsed.TotalSeconds;
-            bool cameraChanged = false;
+            bool cameraChanged = FollowServerHeadingInFirstPerson();
             TrackZoomForSave(dt);
 
             // Keyboard Camera Controls
@@ -959,7 +981,7 @@ namespace Gordian.Engine.Input
                 {
                     CameraYaw = LocalHeadingDegrees(localEnt);
                 }
-                CameraPitch = 15.0f;
+                CameraPitch = _camera.Mode == CameraMode.FirstPerson ? FirstPersonPitch : DefaultCameraPitch;
                 cameraChanged = true;
             }
 
@@ -972,12 +994,12 @@ namespace Gordian.Engine.Input
                 // Smooth First-Person / Orbital transition on zoom
                 if (_camera.Mode == CameraMode.FirstPerson && zoomDelta > 0)
                 {
-                    _camera.Mode = CameraMode.ThirdPersonOrbital;
+                    CameraMode = CameraMode.ThirdPersonOrbital;
                     CameraDistance = FirstPersonExitDistance;
                 }
                 else if (_camera.Mode == CameraMode.ThirdPersonOrbital && CameraDistance <= FirstPersonZoomThreshold && zoomDelta < 0)
                 {
-                    _camera.Mode = CameraMode.FirstPerson;
+                    CameraMode = CameraMode.FirstPerson;
                     CameraDistance = FirstPersonCameraDistance;
                 }
                 else
@@ -1902,6 +1924,21 @@ namespace Gordian.Engine.Input
             localEnt.Direction = _localHeadingByte;
             _localHeadingEntity = localEnt.ServerId;
             _hasLocalHeading = true;
+        }
+
+        /// <summary>
+        /// In first person a heading set from outside (a server placement, an event) turns the view to it at once, as
+        /// retail's does (#746: <c>setPos</c> with a rotation turned retail's view the next frame). True when it turned.
+        /// </summary>
+        private bool FollowServerHeadingInFirstPerson()
+        {
+            if (_camera.Mode != CameraMode.FirstPerson) return false;
+            uint localId = GetOrResolveLocalServerId();
+            if (localId == 0 || !_world.TryGetByServerId(localId, out var localEnt) || localEnt == null) return false;
+            // Only a change that did not come through SetLocalHeading: the byte no longer matches the one kept here.
+            if (!_hasLocalHeading || _localHeadingEntity != localEnt.ServerId || _localHeadingByte == localEnt.Direction) return false;
+            CameraYaw = LocalHeadingDegrees(localEnt);
+            return true;
         }
 
         private void FollowHeadingWithCamera(WorldEntity localEnt, float dt)
