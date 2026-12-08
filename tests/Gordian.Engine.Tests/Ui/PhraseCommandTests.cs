@@ -176,7 +176,7 @@ public class PhraseCommandTests
         input.Open(); input.InsertText("/sh"); input.HandleKey(Gordian.Engine.Input.GordianKey.Tab, 0);
         Assert.Equal(2, input.Completion.Rows.Count); Assert.Equal("/sh", input.Text);
         input.HandleKey(Gordian.Engine.Input.GordianKey.Enter, 0);
-        Assert.Equal("/shutdown", input.Text); Assert.Single(input.RichText.Phrases);
+        Assert.Equal("/shout", input.Text); Assert.Single(input.RichText.Phrases); // the list is alphabetical
         Assert.True(input.IsOpen); Assert.Equal(0, sends);
     }
 

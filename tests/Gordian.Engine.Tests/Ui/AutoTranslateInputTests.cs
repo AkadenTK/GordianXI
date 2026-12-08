@@ -4,6 +4,7 @@ using System.Text;
 using Gordian.Core.Resources;
 using Gordian.Engine.Ui;
 using Gordian.Engine.Input;
+using Gordian.Tests.Shared;
 using Xunit;
 namespace Gordian.Engine.Tests.Ui;
 public class AutoTranslateInputTests
@@ -77,8 +78,8 @@ public class AutoTranslateInputTests
         Assert.Equal(0u, Assert.Single(input.Completion.Rows).Key);
         input.HandleKey(GordianKey.Enter, 0); Assert.NotEqual(0u, Assert.Single(input.Completion.Rows).Key);
         input.HandleKey(GordianKey.Escape, 0); Assert.True(input.IsOpen); Assert.Equal("", input.Text);
-        input.InsertText("no match"); input.HandleKey(GordianKey.Tab, 0); Assert.Empty(input.Completion.Rows);
-        input.HandleKey(GordianKey.Enter, 0); Assert.Equal("no match", input.Text); Assert.True(input.IsOpen);
+        input.InsertText("no match"); input.HandleKey(GordianKey.Tab, 0); Assert.Equal(0u, Assert.Single(input.Completion.Rows).Key);
+        input.HandleKey(GordianKey.Escape, 0); Assert.Equal("no match", input.Text); Assert.True(input.IsOpen);
         input.OpenNumber(2, _ => { }); input.InsertText("12"); input.HandleKey(GordianKey.Tab, 0);
         Assert.False(input.Completion.IsOpen); Assert.Equal("12", input.Text);
     }
@@ -125,5 +126,96 @@ public class AutoTranslateInputTests
         chat.ExecuteRich = (_, text) => { sent = text; return System.Threading.Tasks.Task.FromResult(Gordian.Engine.Actions.PlayerActionResult.Ok("")); };
         await chat.SubmitAsync(new Gordian.Core.Network.ChatText(label, [new(0, label.Length, 0x05010202)]), ChatInputMode.Party);
         Assert.NotNull(sent); Assert.Single(sent.Phrases);
+    }
+
+    private static AutoTranslateCatalog Retail() => AutoTranslateDatBuilder.Catalog(
+        ("Greetings", ["Nice to meet you.", "Good morning!", "Good bye.", "Thank you.", "All right!", "You're welcome.",
+            "Good night!", "Hello!", "Excuse me...", "Good job!"]),
+        ("Questions", ["How?"]),
+        ("Trade", ["You can have this.", "Thanks!"]));
+
+    private static string[] Labels(StockUiChatInput input) => input.Completion.Rows.Select(r => r.Label).ToArray();
+
+    [Fact]
+    public void MatchesAndCategoryPhrasesAreAlphabeticalCategoriesKeepDictionaryOrder()
+    {
+        // Retail on local LSB, 2026-12-08: "you" lists "You can have this." before "You're welcome." (a space sorts
+        // before an apostrophe, across categories); Greetings opens on "All right!"; categories keep the DAT's order.
+        var input = new StockUiChatInput { Catalog = Retail() };
+        input.Open(); input.InsertText("you"); input.HandleKey(GordianKey.Tab, 0);
+        Assert.Equal(["You can have this.", "You're welcome."], Labels(input));
+        input.HandleKey(GordianKey.Escape, 0); input.InsertText(" "); input.HandleKey(GordianKey.Tab, 0);
+        Assert.Equal(["Greetings", "Questions", "Trade"], Labels(input));
+        input.HandleKey(GordianKey.Enter, 0);
+        Assert.Equal(["All right!", "Excuse me...", "Good bye.", "Good job!", "Good morning!", "Good night!", "Hello!",
+            "Nice to meet you.", "Thank you.", "You're welcome."], Labels(input));
+    }
+
+    [Fact]
+    public void HighlightedRowIsPreviewedInPlaceOfTheWordAndEscapePutsTheWordBack()
+    {
+        var input = new StockUiChatInput { Catalog = Retail() };
+        input.Open(); input.InsertText("hi goo"); input.HandleKey(GordianKey.Tab, 0);
+        var view = input.View;
+        Assert.Equal("hi Good bye.", view.Text);
+        Assert.Equal((3, 9, 3, 12), (view.PreviewStart, view.PreviewLength, view.AnchorStart, view.Caret));
+        Assert.Equal("hi goo", input.Text);
+        input.HandleKey(GordianKey.Down, 0);
+        Assert.Equal("hi Good job!", input.View.Text);
+        input.HandleKey(GordianKey.Escape, 0);
+        Assert.False(input.Completion.IsOpen); Assert.Equal("hi goo", input.View.Text); Assert.Equal(0, input.View.PreviewLength);
+    }
+
+    [Fact]
+    public void NoMatchOpensTheCategoriesInPlaceOfTheWord()
+    {
+        var input = new StockUiChatInput { Catalog = Retail() };
+        input.Open(); input.InsertText("hi xyz"); input.HandleKey(GordianKey.Tab, 0);
+        Assert.Equal("Greetings", Labels(input)[0]);
+        Assert.Equal("hi Greetings", input.View.Text);
+        input.HandleKey(GordianKey.Enter, 0); input.HandleKey(GordianKey.Enter, 0);
+        Assert.Equal("hi All right!", input.Text);
+        Assert.Equal(new Gordian.Core.Network.ChatPhraseSpan(3, 10, 0x05010202), Assert.Single(input.RichText.Phrases));
+    }
+
+    [Fact]
+    public void ChosenPhraseIsDrawnWithoutBraces()
+    {
+        var input = new StockUiChatInput { Catalog = Retail() };
+        input.Open(); input.InsertText("say hel"); input.HandleKey(GordianKey.Tab, 0); input.InsertText("!");
+        var view = input.View;
+        Assert.Equal("say Hello!!", view.Text);
+        Assert.Equal((4, 6), (Assert.Single(view.Phrases).Start, view.Phrases[0].Length));
+        Assert.Equal(11, view.Caret);
+    }
+
+    [Fact]
+    public void RowsWrapPagesStopAtTheEndsAndSpaceMovesWhileTypingIsIgnored()
+    {
+        var input = new StockUiChatInput { Catalog = Retail() };
+        input.Open(); input.HandleKey(GordianKey.Tab, 0); input.HandleKey(GordianKey.Enter, 0);
+        input.HandleKey(GordianKey.Up, 0); Assert.Equal(9, input.Completion.Selected);
+        input.HandleKey(GordianKey.Down, 0); Assert.Equal(0, input.Completion.Selected);
+        input.HandleKey(GordianKey.Tab, 0); Assert.Equal(1, input.Completion.Selected);
+        input.HandleKey(GordianKey.PageDown, 0); Assert.Equal(8, input.Completion.Selected);
+        input.HandleKey(GordianKey.PageDown, 0); Assert.Equal(9, input.Completion.Selected);
+        input.HandleKey(GordianKey.PageUp, 0); Assert.Equal(2, input.Completion.Selected);
+        input.HandleKey(GordianKey.PageUp, 0); Assert.Equal(0, input.Completion.Selected);
+        input.InsertText("x"); input.InsertText(" ");
+        Assert.Equal(1, input.Completion.Selected); Assert.Equal("", input.Text); Assert.True(input.Completion.IsOpen);
+    }
+
+    [Fact]
+    public void BackspaceInACategoryReturnsToTheCategories()
+    {
+        var input = new StockUiChatInput { Catalog = Retail() };
+        input.Open(); input.InsertText("ok "); input.HandleKey(GordianKey.Tab, 0);
+        input.HandleKey(GordianKey.Down, 0); input.HandleKey(GordianKey.Enter, 0);
+        Assert.Equal(["How?"], Labels(input));
+        input.HandleKey(GordianKey.Backspace, 0);
+        Assert.Equal("Questions", input.Completion.Rows[input.Completion.Selected].Label);
+        Assert.Equal("ok ", input.Text);
+        input.HandleKey(GordianKey.Backspace, 0);
+        Assert.False(input.Completion.IsOpen); Assert.Equal("ok", input.Text);
     }
 }
