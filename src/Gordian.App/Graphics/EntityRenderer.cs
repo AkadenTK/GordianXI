@@ -528,10 +528,8 @@ namespace Gordian.App.Graphics
         /// </summary>
         private static void AdvanceHiddenEventActor(WorldEntity entity, EntityModel? model, float deltaSeconds)
         {
-            if (model is not { Skeleton.Count: > 0 } || entity.IsMotionFrozen) return;
-            float frameSeconds = entity.Animation.ClaimFrameTime(deltaSeconds);
-            bool engaged = entity.ClaimServerId != 0 || entity.AnimationState == 1;
-            entity.Animation.Advance(frameSeconds, AnimationStateClassifier.Classify(entity, engaged), entity.AnimationSub, model);
+            if (entity.IsMotionFrozen) return;
+            AdvanceOffScreen(entity, model, mounted: false, MountFrame.None, null, localPlayerServerId: 0, isLocalPlayerEngaged: false, deltaSeconds);
         }
 
         /// <summary>

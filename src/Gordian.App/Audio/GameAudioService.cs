@@ -686,6 +686,8 @@ namespace Gordian.App.Audio
             int handle = await PlayEffectAsync(soundId, AudioCategory.Effects, ActionSoundGain, emitter, loop: false).ConfigureAwait(false);
             if (handle != 0)
             {
+                // Sounds whose kill never came (the action cut short, the actor out of hearing) are let go once they end.
+                _generatorSounds.ForgetEnded(_engine.Mixer.IsPlaying);
                 DecayHandles(_generatorSounds.Add(ticket, handle, replace: false));
             }
         }
