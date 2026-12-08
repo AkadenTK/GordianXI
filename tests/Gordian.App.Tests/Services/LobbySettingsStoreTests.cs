@@ -30,13 +30,13 @@ namespace Gordian.App.Tests.Services
         }
 
         [Fact]
-        public void Update_AppliesTheNormalizedSettings_AndSavesThem()
+        public void Update_AppliesTheSettings_AndSavesThem()
         {
-            LobbySettingsStore.Update(new LobbyConfig { TitleMusic = LobbyTitleMusic.Unity, Volume = 250 });
+            LobbySettingsStore.Update(new LobbyConfig { TitleMusic = LobbyTitleMusic.Unity, Volume = 63 });
 
             Assert.Equal(LobbyTitleMusic.Unity, GameAudioService.TitleMusicChoice);
-            Assert.Equal(LobbyConfig.VolumeMax, GameAudioService.LobbyVolume);
-            Assert.Equal(LobbyConfig.VolumeMax, LobbySettingsStore.Current.Volume);
+            Assert.Equal(63, GameAudioService.LobbyVolume);
+            Assert.Equal(63, LobbySettingsStore.Current.Volume);
             Assert.Equal(LobbySettingsStore.Current, AppSettings.Load(LobbySettingsStore.SettingsPath).Settings.Lobby);
         }
 

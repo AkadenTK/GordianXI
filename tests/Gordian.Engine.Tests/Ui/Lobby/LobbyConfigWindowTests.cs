@@ -164,6 +164,37 @@ namespace Gordian.Engine.Tests.Ui.Lobby
             Assert.Equal(LobbyBackgroundAspect.Ratio4x3, lobby.Config.BackgroundAspect);
         }
 
+        /// <summary>Which ROM/97/36 row each button's help line is, from a synthetic table (row n reads "row n").</summary>
+        [Fact]
+        public void HelpBar_PicksEachButtonsRow()
+        {
+            var rows = new string[271];
+            for (int i = 0; i < rows.Length; i++) rows[i] = $"row {i}";
+            byte[] options = XiStringFileBuilder.Build(rows);
+            var text = LobbyTextTables.Load(path => path == LobbyTextTables.OptionsTablePath ? options : null);
+            var lobby = new LobbyController(Backend(Character(1, "Knot")), null, text, showLicence: false);
+            lobby.HandleInput(LobbyInput.Down);
+            lobby.HandleInput(LobbyInput.Down);
+            lobby.HandleInput(LobbyInput.Down);
+            Assert.Equal("row 244", lobby.HelpText);
+            lobby.HandleInput(LobbyInput.Confirm);
+
+            var seen = new List<string>();
+            for (int i = 0; i < 8; i++)
+            {
+                seen.Add(lobby.HelpText);
+                lobby.HandleInput(LobbyInput.Right);
+            }
+            Assert.Equal(new[] { "row 251", "row 252", "row 253", "row 254", "row 255", "row 256", "row 270", "row 257" }, seen);
+            var below = new List<string>();
+            for (int i = 0; i < 4; i++)
+            {
+                lobby.HandleInput(LobbyInput.Down);
+                below.Add(lobby.HelpText);
+            }
+            Assert.Equal(new[] { "row 245", "row 246", "row 248", string.Empty }, below); // volume, Title Screen, aspect, Gamepad
+        }
+
         /// <summary>The help bar names each button's retail line (ROM/97/36), none for Gamepad Settings.</summary>
         [Fact]
         public void HelpBar_ShowsTheButtonsRetailLine()

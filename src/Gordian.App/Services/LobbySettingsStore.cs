@@ -22,11 +22,11 @@ namespace Gordian.App.Services
         /// <summary>The file the settings are saved to (<c>LobbySettingsStoreTests</c> point it at a scratch folder).</summary>
         public static string SettingsPath { get; set; } = AppSettings.DefaultPath;
 
-        /// <summary>Takes the loaded settings at startup and applies them; nothing is written.</summary>
+        /// <summary>Takes the settings <c>AppSettings.Load</c> read (and normalised) at startup and applies them; nothing is written.</summary>
         public static void Initialize(LobbyConfig config)
         {
             ArgumentNullException.ThrowIfNull(config);
-            _current = config.Normalized();
+            _current = config;
             Apply(_current);
         }
 
@@ -36,7 +36,7 @@ namespace Gordian.App.Services
             ArgumentNullException.ThrowIfNull(config);
             // The file's writes are serialised by AppSettings.SaveSection. Only one lobby is open, so changes come from its
             // keyboard, mouse or pad one at a time.
-            _current = config.Normalized();
+            _current = config; // built by the lobby from in-range values
             Apply(_current);
             try
             {
@@ -45,7 +45,7 @@ namespace Gordian.App.Services
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                GordianLog.Warn(LogCategories.App, $"Could not save the lobby settings to '{SettingsPath}': {ex.Message}.");
+                GordianLog.Warn(LogCategories.Lobby, $"Could not save the lobby settings to '{SettingsPath}': {ex.Message}.");
             }
         }
 

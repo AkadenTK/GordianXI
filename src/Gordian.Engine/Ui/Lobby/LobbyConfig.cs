@@ -42,11 +42,17 @@ namespace Gordian.Engine.Ui.Lobby
     /// </summary>
     public enum LobbyBackgroundAspect
     {
+        /// <summary>4:3 (Min).</summary>
         Ratio4x3,
+        /// <summary>15:9.</summary>
         Ratio15x9,
+        /// <summary>15:10.</summary>
         Ratio15x10,
+        /// <summary>16:9.</summary>
         Ratio16x9,
+        /// <summary>16:10.</summary>
         Ratio16x10,
+        /// <summary>5:4 (Max).</summary>
         Ratio5x4,
     }
 
@@ -60,13 +66,16 @@ namespace Gordian.Engine.Ui.Lobby
         /// <summary>The slider's range (100 steps: retail's fill moves 1.92 px of its 192 per key press).</summary>
         public const int VolumeMax = 100;
 
+        /// <summary>The Title Music choice (Latest by default).</summary>
         public LobbyTitleMusic TitleMusic { get; init; } = LobbyTitleMusic.Latest;
 
         /// <summary>The Title Music and Sound Effects Volume, 0-100 (one slider for both).</summary>
         public int Volume { get; init; } = VolumeMax;
 
+        /// <summary>Where a Log Out goes (the title menu by default).</summary>
         public LobbyLogoutDestination LogoutDestination { get; init; } = LobbyLogoutDestination.TitleScreen;
 
+        /// <summary>The chosen aspect ratio stop; null keeps the window's own shape.</summary>
         public LobbyBackgroundAspect? BackgroundAspect { get; init; }
 
         /// <summary>The same settings with every value in range (a hand-edited file can hold anything).</summary>
@@ -81,8 +90,7 @@ namespace Gordian.Engine.Ui.Lobby
         /// <summary>Each stop's width and height, in <see cref="LobbyBackgroundAspect"/> order.</summary>
         private static readonly (int Width, int Height)[] AspectShapes = { (4, 3), (15, 9), (15, 10), (16, 9), (16, 10), (5, 4) };
 
-        private static (int Width, int Height) Shape(LobbyBackgroundAspect aspect) =>
-            (uint)aspect < (uint)AspectShapes.Length ? AspectShapes[(int)aspect] : AspectShapes[0];
+        private static (int Width, int Height) Shape(LobbyBackgroundAspect aspect) => AspectShapes[(int)aspect];
 
         /// <summary>Width over height of a stop.</summary>
         public static float Ratio(LobbyBackgroundAspect aspect) => Shape(aspect).Width / (float)Shape(aspect).Height;
