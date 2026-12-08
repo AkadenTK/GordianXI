@@ -655,7 +655,8 @@ namespace Gordian.Core.Resources
         {
             var opaque = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var withAlpha = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var group in submeshes) AddTextureKeys(group.DrawsOpaque ? opaque : withAlpha, group.TextureName);
+            // The placed groups too: a placement named _... makes its group alpha-tested whatever the template's name.
+            foreach (var group in submeshes.Concat(PlacedGroups(zone))) AddTextureKeys(group.DrawsOpaque ? opaque : withAlpha, group.TextureName);
             foreach (var layer in zone.EffectLayers.Concat(zone.WeatherSkyLayers))
             {
                 AddTextureKeys(withAlpha, layer.TextureName);
@@ -681,6 +682,20 @@ namespace Gordian.Core.Resources
             }
             static bool UsesTexture(HashSet<string> keys, string name) =>
                 keys.Contains(name.Trim()) || name.Length > 8 && keys.Contains(name.Substring(8).Trim());
+        }
+
+        /// <summary>Every placed mesh group of a zone: the scenery's, its lifts', its doors' and its vessel's.</summary>
+        private static IEnumerable<MeshGroup> PlacedGroups(ZoneGeometry zone)
+        {
+            IEnumerable<MeshGroup> groups = zone.MeshGroups
+                .Concat(zone.MovingPlatformGroups.Values.SelectMany(g => g))
+                .Concat(zone.DoorLeaves.Values.SelectMany(leaves => leaves).SelectMany(leaf => leaf.Submeshes));
+            if (zone.Vessel is { } vessel)
+            {
+                groups = groups.Concat(vessel.MeshGroups)
+                    .Concat(vessel.DoorLeaves.Values.SelectMany(leaves => leaves).SelectMany(leaf => leaf.Submeshes));
+            }
+            return groups;
         }
 
         /// <summary>

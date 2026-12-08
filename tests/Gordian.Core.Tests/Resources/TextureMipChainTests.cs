@@ -79,12 +79,17 @@ namespace Gordian.Core.Tests.Resources
                 new() { Name = "_grate", TextureName = "model   shared" } // alpha-tested
             };
             var zone = new Gordian.Core.Resources.Models.ZoneGeometry();
+            // A grate placed under a _ name is alpha-tested though its template is not.
+            var grate = new DecodedTexture("model   grate", 2, 2, Pixels());
+            submeshes.Add(new() { Name = "bars", TextureName = "model   grate" });
+            zone.MeshGroups.Add(new() { Name = "bars", TextureName = "model   grate", IsFoliage = true });
 
-            Gordian.Core.Resources.ZoneDataLoader.BuildMipChains(new() { sea, shared, unused }, submeshes, zone);
+            Gordian.Core.Resources.ZoneDataLoader.BuildMipChains(new() { sea, shared, unused, grate }, submeshes, zone);
 
             Assert.Equal(50, sea.MipLevels[0][0]);
             Assert.Equal(200, shared.MipLevels[0][0]);
             Assert.Equal(200, unused.MipLevels[0][0]);
+            Assert.Equal(200, grate.MipLevels[0][0]);
         }
 
         /// <summary>Coverage-preserving alpha (#518): the share of texels passing the alpha test holds down the chain.</summary>
