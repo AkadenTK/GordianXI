@@ -168,7 +168,11 @@ namespace Gordian.Core.World
                     if (_currentZoneId != value)
                     {
                         _currentZoneId = value;
-                        _collision = null;
+                        lock (_collisionSync)
+                        {
+                            _collision = null;
+                            _furnishedCollision = null;
+                        }
                         _eventZoneId = 0;
                         _eventActorsRemade = false;
                         _mapSchedulers.Clear();

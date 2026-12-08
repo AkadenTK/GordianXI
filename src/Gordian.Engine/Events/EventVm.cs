@@ -759,7 +759,6 @@ namespace Gordian.Engine.Events
             return _host.GetEntityValue(0, key - 0x7F80);
         }
 
-        /// <summary>Writes a work reference read at <paramref name="offset"/> (XiEvents' <c>setworkofs</c>).</summary>
         /// <summary>The event VM's party slots: 0 the player, 1-5 the rest of the party, 6-17 the alliance's other parties.</summary>
         private const int PartySlots = 18;
 
@@ -805,6 +804,7 @@ namespace Gordian.Engine.Events
             return _host.IsPartyMemberMogHouseOpen(serverId) ? serverId : 0;
         }
 
+        /// <summary>Writes a work reference read at <paramref name="offset"/> (XiEvents' <c>setworkofs</c>).</summary>
         private void SetWork(int offset, int value, int shift = 0) => StoreKey(Code16(offset) + shift, value);
 
         private void StoreKey(int key, int value)
