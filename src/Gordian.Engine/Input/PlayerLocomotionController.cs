@@ -1188,7 +1188,14 @@ namespace Gordian.Engine.Input
                     _airborne = false; // a placement in mid-air holds until the player moves
                     _fallSpeed = 0.0f;
                 }
+                bool turned = localEnt.Direction != correctedDirection;
                 localEnt.Direction = correctedDirection;
+                // In first person the view turns with a heading the server or an event sets, as retail's does (#746).
+                if (turned && _camera.Mode == CameraMode.FirstPerson && !CameraOverride.IsPosed)
+                {
+                    CameraYaw = LocalHeadingDegrees(localEnt);
+                    CameraUpdated?.Invoke(CameraPitch, CameraYaw, CameraDistance);
+                }
                 CancelKnockback(); // a server placement ends any slide
             }
 
@@ -1927,8 +1934,10 @@ namespace Gordian.Engine.Input
         }
 
         /// <summary>
-        /// In first person a heading set from outside (a server placement, an event) turns the view to it at once, as
-        /// retail's does (#746: <c>setPos</c> with a rotation turned retail's view the next frame). True when it turned.
+        /// In first person a heading written straight onto the entity from outside (a server placement that rebuilds the
+        /// entity) turns the view to it at once, as retail's does (#746: <c>setPos</c> with a rotation turned retail's view
+        /// the next frame). Corrections through <c>LocalPlayerState.RequestPositionCorrection</c> turn it where they are
+        /// applied. True when it turned.
         /// </summary>
         private bool FollowServerHeadingInFirstPerson()
         {
@@ -2290,10 +2299,11 @@ namespace Gordian.Engine.Input
 
         /// <summary>
         /// Highest the locked-on camera pitch may go (degrees looking down). Retail recording 2026-10-03, 16.7-17.3 s:
-        /// the distant horizon sits 120 of 540 rows above the view centre, atan(120 / 270 x tan 30 degrees) = 14.4 degrees
-        /// down. Estimated from the horizon of far hills, so good to a few degrees.
+        /// the distant horizon sits 120 of 540 rows above the view centre: atan(120 / 270 x tan 28.75 degrees) = 13.7 degrees
+        /// down through retail's 57.5-degree lens (#746; 14.4 through the 60-degree lens first assumed). Estimated from the
+        /// horizon of far hills, so good to a few degrees.
         /// </summary>
-        public const float LockOnCameraPitchMaxDegrees = 14.5f;
+        public const float LockOnCameraPitchMaxDegrees = 13.7f;
 
         /// <summary>
         /// Locking on pulls the camera in to this share of its distance. Retail recording 2026-10-03, 4.2-4.5 s (engage):

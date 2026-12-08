@@ -714,6 +714,25 @@ namespace Gordian.Engine.Tests.Input
             Assert.Equal(expectedYaw, controller.CameraYaw, 1);
         }
 
+        /// <summary>
+        /// #746: a heading that arrives as a correction (an S2C rotate-only move, an event's placement, a charm) turns the
+        /// first-person view too, not only one written straight onto the entity.
+        /// </summary>
+        [Fact]
+        public void HeadingCorrection_TurnsTheFirstPersonView()
+        {
+            var (controller, _, _, player, _) = CreateTestHarness();
+            controller.CameraMode = CameraMode.FirstPerson;
+            controller.CameraYaw = 10f;
+            controller.Update(TimeSpan.FromMilliseconds(16));
+
+            player.RequestPositionCorrection(null, 192); // north
+            controller.Update(TimeSpan.FromMilliseconds(16));
+            controller.Update(TimeSpan.FromMilliseconds(16));
+
+            Assert.Equal(270f, controller.CameraYaw, 1);
+        }
+
         [Fact]
         public void ToggleCameraMode_CyclesModesCorrectly()
         {
