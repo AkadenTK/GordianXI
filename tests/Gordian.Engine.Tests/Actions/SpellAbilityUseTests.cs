@@ -258,14 +258,14 @@ namespace Gordian.Engine.Tests.Actions
             _party.UpsertMember(new PartyMember { ServerId = FriendId, TargetIndex = FriendIndex, Name = "Tarudrake", MemberNumber = 1 });
             _service.SetTargetByName("Tarudrake");
 
-            // Without Pianissimo a song lands only on yourself: no target given casts it at once, and <st> stays on you
-            // with the area guide drawn.
+            // Without Pianissimo a song lands only on yourself: no target given casts it at once, and <st> starts on you
+            // with the area guide drawn. The typed cursor still moves to anyone, as retail's does whatever the spell (#811).
             Assert.True((await _service.ExecuteCommandAsync("/ma \"Valor Minuet\"")).Success);
             Assert.Equal((SelfId, SelfIndex, CliActionId.CastMagic, (uint)TestCatalog.ValorMinuet), LastAction());
             await _service.ExecuteCommandAsync("/ma \"Valor Minuet\" <st>");
             Assert.Equal(SelfId, _service.SubTargeting!.Current.ServerId);
-            Assert.False(_service.MoveSubTarget(FriendId));
             Assert.NotNull(_service.AreaOfEffect);
+            Assert.True(_service.MoveSubTarget(FriendId));
             _service.CancelSubTarget();
 
             // Pianissimo (status effect 409: low byte 0x99, high bits 1) on: the cursor starts on the targeted party
@@ -618,7 +618,7 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal(ActionTargetFlags.Self, ItemTargetFlags.ToActionTargets(0x01));
             Assert.Equal(ActionTargetFlags.Self | ActionTargetFlags.Party, ItemTargetFlags.ToActionTargets(0x03));
             Assert.Equal(ActionTargetFlags.Enemy, ItemTargetFlags.ToActionTargets(0x04));
-            Assert.Equal(ActionTargetFlags.Alliance | ActionTargetFlags.Player | ActionTargetFlags.Npc, ItemTargetFlags.ToActionTargets(0x08 | 0x10 | 0x40));
+            Assert.Equal(ActionTargetFlags.Party | ActionTargetFlags.Alliance | ActionTargetFlags.Outsider | ActionTargetFlags.Npc, ItemTargetFlags.ToActionTargets(0x08 | 0x10 | 0x40));
             Assert.Equal(ActionTargetFlags.None, ItemTargetFlags.ToActionTargets(0x20)); // dead players: no cursor bit
         }
 
@@ -1152,7 +1152,7 @@ namespace Gordian.Engine.Tests.Actions
             _party.UpsertMember(new PartyMember { ServerId = 0x01050505, Name = "Gordian", MemberNumber = 1, ZoneId = 250 });
             WorldEntity? picked = null;
             _service.BeginSubTarget("Rmv. Member", ActionTargetFlags.Self | ActionTargetFlags.Party,
-                entity => { picked = entity; return Task.FromResult(PlayerActionResult.Ok("")); }, menus: SubTargetMenus.StepAside);
+                entity => { picked = entity; return Task.FromResult(PlayerActionResult.Ok("")); }, menus: SubTargetMenus.StepAside, walksYou: true);
             Assert.Equal(SelfId, _service.SubTargeting!.Current.ServerId);
             uint next = _service.StepPartySubTarget(1);
             Assert.Equal(0x01050505u, next);

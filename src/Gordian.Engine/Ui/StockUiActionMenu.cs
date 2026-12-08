@@ -319,7 +319,7 @@ namespace Gordian.Engine.Ui
                 if (usableOnly && (!castable || (blocked != null && !IsUnbridled(id)))) continue;
                 string? reason = !castable ? $"You cannot cast {name} on your current job and level." : blocked;
                 if (reason == null && spell.MpCost > state.CurrentMp) reason = $"You do not have enough MP to cast {name}.";
-                var flags = (ActionTargetFlags)(spell.TargetFlags & 0x3F);
+                var flags = TableTargetFlags.From(spell.TargetFlags);
                 long ends = EndsAt(state, state.SpellRecast((ushort)id));
                 int icon = spell.Icon2 != 0xFFFF ? spell.Icon2 : spell.Icon;
                 rows.Add(new StockUiActionRow(StockUiActionType.Spell, (ushort)id, name, flags, icon, spell.MpCost, ends, reason,
@@ -414,7 +414,7 @@ namespace Gordian.Engine.Ui
 
         private static StockUiActionRow AbilityRow(ActionCatalog catalog, StockUiActionState state, CommandRecord record, ushort id, string name)
         {
-            var flags = (ActionTargetFlags)(record.TargetFlags & 0x3F);
+            var flags = TableTargetFlags.From(record.TargetFlags);
             string? reason = record.TpCost > 0 && state.CurrentTp < record.TpCost ? $"You do not have enough TP to use {name}." : null;
             return new StockUiActionRow(StockUiActionType.JobAbility, id, name, flags, CommandIcon(record), -1,
                 EndsAt(state, state.AbilityRecast(record.RecastId)), reason, SmallIcon: record.Icon, GreyedInRecast: true,
@@ -431,7 +431,7 @@ namespace Gordian.Engine.Ui
             for (int id = 0; id < 256; id++)
             {
                 if (!state.HasWeaponSkill((ushort)id) || catalog.GetWeaponSkill(id) is not { } record || catalog.WeaponSkillName(id) is not { } name) continue;
-                var flags = (ActionTargetFlags)(record.TargetFlags & 0x3F);
+                var flags = TableTargetFlags.From(record.TargetFlags);
                 string? reason = !state.Engaged ? $"You must be engaged to use {name}."
                     : state.CurrentTp < WeaponSkillTp ? $"You do not have enough TP to use {name}." : null;
                 rows.Add(new StockUiActionRow(StockUiActionType.WeaponSkill, (ushort)id, name, flags, CommandIcon(record), -1, 0, reason,
@@ -467,13 +467,15 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Whether an action's target bits allow a command-menu target of this kind. A player may be in your party or
-        /// alliance or neither, so any of those bits will do; pets and trusts count as party members (PROVISIONAL).
+        /// alliance or neither, and a trust yours or another player's, so any of those bits will do; a pet is an outsider
+        /// whoever owns it (retail, #811).
         /// </summary>
         public static bool Accepts(ActionTargetFlags flags, StockUiTargetKind kind) => kind switch
         {
             StockUiTargetKind.Self => (flags & ActionTargetFlags.Self) != 0,
-            StockUiTargetKind.Player => (flags & (ActionTargetFlags.Player | ActionTargetFlags.Party | ActionTargetFlags.Alliance)) != 0,
-            StockUiTargetKind.Pet or StockUiTargetKind.Trust => (flags & (ActionTargetFlags.Player | ActionTargetFlags.Party | ActionTargetFlags.Alliance)) != 0,
+            StockUiTargetKind.Player => (flags & (ActionTargetFlags.Party | ActionTargetFlags.Alliance | ActionTargetFlags.Outsider)) != 0,
+            StockUiTargetKind.Pet => (flags & (ActionTargetFlags.Pet | ActionTargetFlags.Outsider)) != 0,
+            StockUiTargetKind.Trust => (flags & ActionTargetFlags.NoTrust) == 0 && (flags & (ActionTargetFlags.Party | ActionTargetFlags.Outsider)) != 0,
             StockUiTargetKind.Monster => (flags & ActionTargetFlags.Enemy) != 0,
             _ => false,
         };

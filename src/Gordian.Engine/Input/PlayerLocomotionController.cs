@@ -2027,7 +2027,7 @@ namespace Gordian.Engine.Input
             if (step == 0) return;
             // A party-only cursor walks the party window's rows in order; any other moves in screen order.
             uint pick = service.StepPartySubTarget(step);
-            if (pick == 0) pick = SubTargetSelection.Step(service.SubTargetCandidates(_camera), selection.Current.ServerId, step);
+            if (pick == 0) pick = SubTargetSelection.Step(service.SubTargetCandidates(_camera), selection.Current.ServerId, step, _localPlayer.ServerId);
             service.MoveSubTarget(pick);
         }
 
