@@ -657,7 +657,8 @@ namespace Gordian.Core.Resources
             var withAlpha = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             // The placed groups too: a placement named _... makes its group alpha-tested whatever the template's name.
             foreach (var group in submeshes.Concat(PlacedGroups(zone))) AddTextureKeys(group.DrawsOpaque ? opaque : withAlpha, group.TextureName);
-            foreach (var layer in zone.EffectLayers.Concat(zone.WeatherSkyLayers))
+            var footLayers = zone.FootEffects?.Effects.Layers ?? (IReadOnlyList<Graphics.WeatherSkyLayer>)Array.Empty<Graphics.WeatherSkyLayer>();
+            foreach (var layer in zone.EffectLayers.Concat(zone.WeatherSkyLayers).Concat(footLayers))
             {
                 AddTextureKeys(withAlpha, layer.TextureName);
                 foreach (var group in layer.MeshGroups) AddTextureKeys(withAlpha, group.TextureName);

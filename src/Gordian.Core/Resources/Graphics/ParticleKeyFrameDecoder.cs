@@ -35,7 +35,7 @@ namespace Gordian.Core.Resources.Graphics
         /// Evaluates the curve at a normalized progress value in the range [0.0, 1.0].
         /// </summary>
         /// <param name="progress">Normalized time progress (0.0 = start, 1.0 = end).</param>
-        /// <param name="initialValueOverride">Optional initial value override for the first keyframe (used by progress-value updaters).</param>
+        /// <param name="initialValueOverride">Optional initial value override for the first keyframe (used by progress-value updaters); a step authored at the start still wins at progress 0 (#819).</param>
         /// <returns>Interpolated value at the given progress point.</returns>
         public float Evaluate(float progress, float? initialValueOverride = null)
         {

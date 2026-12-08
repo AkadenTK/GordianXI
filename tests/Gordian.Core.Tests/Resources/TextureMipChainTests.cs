@@ -87,14 +87,22 @@ namespace Gordian.Core.Tests.Resources
             var foam = new DecodedTexture("model   foam", 2, 2, Pixels());
             submeshes.Add(new() { Name = "pier", TextureName = "model   foam" });
             zone.EffectLayers.Add(new Gordian.Core.Resources.Graphics.WeatherSkyLayer { TextureName = "model   foam" });
+            // A foot effect's layer too (they are kept out of EffectLayers).
+            var puff = new DecodedTexture("model   puff", 2, 2, Pixels());
+            submeshes.Add(new() { Name = "sand", TextureName = "model   puff" });
+            zone.FootEffects = new ZoneFootEffects(
+                new ActorEffectSet(new[] { new WeatherSkyLayer { TextureName = "model   puff" } }, Array.Empty<WeatherRoutineVariant>(),
+                    new System.Collections.Generic.Dictionary<string, DecodedTexture>()),
+                new System.Collections.Generic.Dictionary<int, WeatherSkyLayer>(), new System.Collections.Generic.Dictionary<int, WeatherSkyLayer>());
 
-            Gordian.Core.Resources.ZoneDataLoader.BuildMipChains(new() { sea, shared, unused, grate, foam }, submeshes, zone);
+            Gordian.Core.Resources.ZoneDataLoader.BuildMipChains(new() { sea, shared, unused, grate, foam, puff }, submeshes, zone);
 
             Assert.Equal(50, sea.MipLevels[0][0]);
             Assert.Equal(200, shared.MipLevels[0][0]);
             Assert.Equal(200, unused.MipLevels[0][0]);
             Assert.Equal(200, grate.MipLevels[0][0]);
             Assert.Equal(200, foam.MipLevels[0][0]);
+            Assert.Equal(200, puff.MipLevels[0][0]);
         }
 
         /// <summary>Coverage-preserving alpha (#518): the share of texels passing the alpha test holds down the chain.</summary>
