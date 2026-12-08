@@ -110,6 +110,7 @@ namespace Gordian.Engine.Tests.Ui
         {
             public readonly List<string> Sent = new();
             public bool OnSecondFloor { get; set; }
+            public bool ShowsFurniture { get; set; } = true;
             public bool ShowsOwnFurniture { get; set; } = true;
 
             private Task Record(string packet)
@@ -235,10 +236,29 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
+        public void OnAVisit_TheHostsFurnitureShows_AndLayoutIsGreyed()
+        {
+            // #509: a visitor's Mog Safes hold the host's placed pieces (LandSandBoat SendInventory): they are drawn, not laid out.
+            var h = new Harness();
+            h.House.ShowsOwnFurniture = false;
+            int read = 0;
+            h.Menus.MogHouseFurnitureRead += () => read++;
+            h.Menus.OnMogHouseFurnitureChanged();
+            Assert.Equal(1, read);
+            Assert.NotEmpty(h.Menus.MogHouseLayout.Pieces);
+            Assert.True(h.Menus.OpenMoogleMenu());
+            Assert.True(h.Menus.Top!.IsGreyed(StockUiMogHouse.LayoutButton));
+            h.Choose(StockUiMogHouse.LayoutButton);
+            Assert.False(h.Menus.MogHouseLayout.Active);
+            Assert.Empty(h.House.Sent);
+        }
+
+        [Fact]
         public void AwayFromTheHomeNationsHouse_NoFurnitureShows_AndLayoutIsGreyed()
         {
-            // #591 / #509: another city's house, or a visit, shows none of your furniture, and Layout cannot start.
+            // #591 / #509: another city's house shows no furniture, and Layout cannot start.
             var h = new Harness();
+            h.House.ShowsFurniture = false;
             h.House.ShowsOwnFurniture = false;
             h.Menus.OnMogHouseFurnitureChanged();
             Assert.Empty(h.Menus.MogHouseLayout.Pieces);
@@ -250,6 +270,7 @@ namespace Gordian.Engine.Tests.Ui
 
             // Back home the pieces come back and Layout works.
             h.Menus.CloseAll();
+            h.House.ShowsFurniture = true;
             h.House.ShowsOwnFurniture = true;
             h.Menus.OnMogHouseFurnitureChanged();
             Assert.NotEmpty(h.Menus.MogHouseLayout.Pieces);

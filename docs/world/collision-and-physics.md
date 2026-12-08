@@ -96,3 +96,11 @@
 - **Collision Acceleration Structure:** `ZoneCollisionMesh` indexes the soup in a 4-yalm uniform XZ grid (CSR arrays, allocation-free queries), so a query scans only the triangles in the query cell.
 - **Camera Collision:** the orbital camera raycasts from its look-at point to its orbit position against the collision soup (`ZoneCollisionMesh.TryRaycast`, grid cells under the segment, double-sided, skipping camera-transparent triangles) and pulls in 0.3 yalms in front of the first hit; it snaps in and eases back out at 10 yalms/s, so it no longer swings outside cave walls.
 - Dedicated `World/Collision` test coverage (synthetic decode, ground queries, locomotion grounding, retail-data alignment). Most of it drives `PlayerLocomotionController` or the camera, so it is in `Gordian.Engine.Tests`; remote entity grounding and zone lines are in `Gordian.Core.Tests`.
+
+## Mog House furniture (#509)
+
+Placed furniture blocks the player and the camera, as the room's walls do. The room's DAT has none of it (the client draws the pieces from the Mog Safes, [stock-ui.md](../ui/stock-ui.md#mog-house-menus-93)), so the client builds it: `MogHouseFurniture.CollisionTriangles` makes a closed box per piece standing on the floor shown, over its footprint (the furniture table's cells, turned with the piece) and up to its height in the same table, with the room's floor at height 0. A piece taller than a step (0.61) blocks like a wall; a lower one is stepped onto. Wall pieces, pieces on a table (inside the table's box) and pieces with no height have none. The session rebuilds the boxes each time the furniture is read again (`StockUiMenuController.MogHouseFurnitureRead`: the Mog Safes, the room, a visit) and `WorldState.SetMogHouseFurnitureCollision` adds them to the room's mesh, now or when it loads, keeping its door; `WorldState.Collision` reads the furnished mesh, so movement, the camera and ground queries all meet it. With Config's Misc. 3 "Furniture Camera Collision" off (help 948 / 949) the boxes are camera-transparent: the camera passes through and the player is still stopped.
+
+- *PROVISIONAL:* a box stands for each mesh; retail's own furniture collision (footprint, mesh or none for the player) is the live test's to settle.
+
+*Verification:* `dotnet test --filter MogHouseFurnitureTests`.

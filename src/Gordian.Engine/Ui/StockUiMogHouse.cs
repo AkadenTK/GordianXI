@@ -174,10 +174,17 @@ namespace Gordian.Engine.Ui
         bool OnSecondFloor { get; }
 
         /// <summary>
-        /// Whether the character's own furniture belongs in the room shown (#591): the home nation's Mog House (or its second
-        /// floor) and not a visit to someone else's house. Elsewhere none is drawn and Layout is greyed.
+        /// Whether the room shown draws the furniture in the Mog Safes (#591, #509): the home nation's Mog House or its second
+        /// floor, the character's own or, on a visit, the host's (the server fills a visitor's Mog Safes with the host's placed
+        /// pieces). Elsewhere none is drawn.
         /// </summary>
-        bool ShowsOwnFurniture => true;
+        bool ShowsFurniture => true;
+
+        /// <summary>
+        /// Whether that furniture is the character's own, which the Layout needs: <see cref="ShowsFurniture"/> and not a visit to
+        /// someone else's house. Otherwise Layout is greyed.
+        /// </summary>
+        bool ShowsOwnFurniture => ShowsFurniture;
 
         /// <summary>C2S 0x0FA: places (or moves) a furnishing at a grid cell.</summary>
         Task PlaceAsync(FurniturePlacement piece, bool secondFloor, byte x, byte level, byte z, byte rotation);

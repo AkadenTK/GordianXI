@@ -392,6 +392,34 @@ namespace Gordian.Core.World
             }
         }
 
+        /// <summary>
+        /// Empties the Mog Safes and their mannequins' looks at a zone-in (#509): the server sends every container again after
+        /// it (LandSandBoat <c>charutils::SendInventory</c> from C2S 0x00C), and a visit swaps what the Mog Safes hold, so slots
+        /// it does not resend must not keep the last zone's pieces. A visitor's safes hold the host's placed furniture at slots
+        /// 1-N instead of their own; their own come back at the zone-in after the visit. The slots removed are raised through
+        /// <see cref="ItemChanged"/>.
+        /// </summary>
+        internal void ClearMogSafesForZoneIn()
+        {
+            var removed = new List<(ContainerId Container, byte Slot)>();
+            lock (_lock)
+            {
+                foreach (var container in MogHouseFurniture.Containers)
+                {
+                    var items = _containers[(int)container]._items;
+                    foreach (byte slot in items.Keys) removed.Add((container, slot));
+                    items.Clear();
+                }
+            }
+            bool looks = false;
+            foreach (var key in _mannequinLooks.Keys)
+            {
+                if (Array.IndexOf(MogHouseFurniture.Containers, key.Item1) >= 0) looks |= _mannequinLooks.TryRemove(key, out _);
+            }
+            foreach (var (container, slot) in removed) ItemChanged?.Invoke(container, slot, null);
+            if (looks) MannequinLooksChanged?.Invoke();
+        }
+
         #endregion
 
         #region Equipment Management

@@ -1,12 +1,14 @@
 // tests/Gordian.Core.Tests/World/MogHouseFurnitureTests.cs
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 using System.Threading.Tasks;
 using Gordian.Core.Network;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources.Models;
 using Gordian.Core.Resources.Tables;
 using Gordian.Core.World;
+using Gordian.Core.World.Collision;
 using Xunit;
 
 namespace Gordian.Core.Tests.World
@@ -207,5 +209,118 @@ namespace Gordian.Core.Tests.World
             await module.SendMyRoomBankInAsync(SimpleBed, 3, ContainerId.MogSafe);
             Assert.Equal(0x0FB, sent[^1][0] | ((sent[^1][1] & 1) << 8));
         }
-    }
+    
+        /// <summary>
+        /// A zone-in empties the Mog Safes (#509): the server resends them, and on a visit with the host's pieces at slots 1-N,
+        /// so a slot it does not resend must not keep the last zone's piece. Other containers are left alone.
+        /// </summary>
+        [Fact]
+        public void ZoneIn_EmptiesTheMogSafes_AndTheirMannequinLooks()
+        {
+            var inv = new InventoryState();
+            inv.SetItemAttributes(ContainerId.MogSafe, 3, SimpleBed, 1, 0, ItemLockFlag.Normal, FurnitureExt(true, false, 1, 0, 20, 0));
+            inv.SetItemAttributes(ContainerId.MogSafe2, 2, BrassFlowerpot, 1, 0, ItemLockFlag.Normal, FurnitureExt(true, false, 0, 0, 0, 0));
+            inv.SetItemAttributes(ContainerId.Inventory, 1, Chestnut, 5, 0, ItemLockFlag.Normal, ReadOnlySpan<byte>.Empty);
+            inv.SetMannequinLook(ContainerId.MogSafe, 4, new MannequinLook(1, 2, 3, 4, 5, 6, 7, 8, 1, 0));
+            var removed = new List<(ContainerId, byte)>();
+            inv.ItemChanged += (container, slot, item) => { if (item == null) removed.Add((container, slot)); };
+
+            inv.ClearMogSafesForZoneIn();
+
+            Assert.Empty(inv.SnapshotItems(ContainerId.MogSafe));
+            Assert.Empty(inv.SnapshotItems(ContainerId.MogSafe2));
+            Assert.Single(inv.SnapshotItems(ContainerId.Inventory));
+            Assert.Null(inv.GetMannequinLook(ContainerId.MogSafe, 4));
+            Assert.Equal(new[] { (ContainerId.MogSafe, (byte)3), (ContainerId.MogSafe2, (byte)2) }, removed);
+        }
+
+        private static FurniturePlacement Piece(ushort itemId, byte x, byte z, byte rotation = 0, byte level = 0, bool installed = true, bool secondFloor = false) =>
+            new(ContainerId.MogSafe, 1, itemId, installed, secondFloor, x, level, z, rotation);
+
+        private static readonly Dictionary<ushort, FurnitureInfo> Infos = new()
+        {
+            [SimpleBed] = new FurnitureInfo(FurnitureFlags.Floor, 4, 6, 120),
+            [BrassFlowerpot] = new FurnitureInfo(FurnitureFlags.OnTable | FurnitureFlags.Flowerpot, 1, 1, 30),
+            [900] = new FurnitureInfo(FurnitureFlags.Wall, 2, 1, 100),
+        };
+
+        private static FurnitureInfo? InfoOf(ushort id) => Infos.TryGetValue(id, out var info) ? info : null;
+
+        /// <summary>A placed floor piece is a closed box over its footprint (#509); wall pieces, stacked and unplaced ones are not.</summary>
+        [Fact]
+        public void Collision_IsABoxOverEachPlacedFloorPiece()
+        {
+            var pieces = new[]
+            {
+                Piece(SimpleBed, 0, 18),
+                Piece(SimpleBed, 14, 18, installed: false),
+                Piece(SimpleBed, 14, 18, secondFloor: true),
+                Piece(BrassFlowerpot, 1, 19, level: 12),
+                Piece(900, 2, 0),
+            };
+            var triangles = MogHouseFurniture.CollisionTriangles(pieces, InfoOf, secondFloor: false, cameraCollides: true);
+            Assert.Equal(10, triangles.Count); // four sides and a lid, two triangles each
+
+            var (x0, z0) = MogHouseFurniture.CellCorner(0, 18, false);
+            var (x1, z1) = MogHouseFurniture.CellCorner(4, 24, false);
+            foreach (var t in triangles)
+            {
+                foreach (var v in new[] { t.A, t.B, t.C })
+                {
+                    Assert.InRange(v.X, x0 - 1e-4f, x1 + 1e-4f);
+                    Assert.InRange(v.Z, z0 - 1e-4f, z1 + 1e-4f);
+                    Assert.InRange(v.Y, -1.2f - 1e-4f, 1e-4f);
+                }
+                Assert.False(t.CameraTransparent);
+            }
+            Assert.Equal(8, triangles.FindAll(t => t.IsWall).Count);
+
+            // A quarter turn swaps the footprint.
+            var turned = MogHouseFurniture.CollisionTriangles(new[] { Piece(SimpleBed, 0, 18, rotation: 1) }, InfoOf, false, true);
+            var (_, tz1) = MogHouseFurniture.CellCorner(6, 22, false);
+            Assert.Contains(turned, t => MathF.Abs(t.A.Z - tz1) < 1e-4f || MathF.Abs(t.B.Z - tz1) < 1e-4f || MathF.Abs(t.C.Z - tz1) < 1e-4f);
+
+            // Config's "Furniture Camera Collision" off: the camera passes through, the walls still block.
+            Assert.All(MogHouseFurniture.CollisionTriangles(pieces, InfoOf, false, cameraCollides: false), t => Assert.True(t.CameraTransparent));
+        }
+
+        /// <summary>
+        /// The world reads the room's mesh with the furniture added (#509), whichever comes first, keeping the room's door;
+        /// the player is stopped at the bed and the camera's ray meets it.
+        /// </summary>
+        [Fact]
+        public void World_AddsTheFurnitureToTheRoomsCollision()
+        {
+            var floor = new List<CollisionTriangle>
+            {
+                new(new Vector3(-10, 0, -10), new Vector3(10, 0, -10), new Vector3(10, 0, 10), -Vector3.UnitY, false, CollisionTerrain.Wood, false),
+                new(new Vector3(-10, 0, -10), new Vector3(10, 0, 10), new Vector3(-10, 0, 10), -Vector3.UnitY, false, CollisionTerrain.Wood, false),
+            };
+            var room = new ZoneCollisionMesh(floor);
+            var world = new WorldState();
+            var bed = MogHouseFurniture.CollisionTriangles(new[] { Piece(SimpleBed, 0, 18) }, InfoOf, false, true);
+
+            // The furniture before the room's mesh, as at a zone-in.
+            world.SetMogHouseFurnitureCollision(bed);
+            Assert.Null(world.Collision);
+            world.Collision = room;
+            Assert.Equal(12, world.Collision!.TriangleCount);
+            Assert.Same(room, world.ZoneCollision);
+            Assert.Same(world.Collision, world.CollisionFor(room));
+
+            // Walking east into the bed's west side stops short of it.
+            var (bedWest, bedSouth) = MogHouseFurniture.CellCorner(0, 18, false);
+            var (bedEast, bedNorth) = MogHouseFurniture.CellCorner(4, 24, false);
+            float z = (bedSouth + bedNorth) / 2;
+            var start = new Vector3(bedWest - 2f, 0f, z);
+            var end = world.Collision.ResolveWalls(start, new Vector3(bedEast, 0f, z), 0.3f, 0.61f, 1.6f);
+            Assert.True(end.X < bedWest, $"walked to {end.X}, the bed starts at {bedWest}");
+            // The bed is lower than a body, so a ray from above it to the floor beside it is met by the lid.
+            Assert.True(world.Collision.TryRaycast(new Vector3(bedWest + 0.3f, -3f, z), new Vector3(bedWest + 0.3f, 1f, z), true, out _));
+
+            // No furniture: the room's own mesh again.
+            world.SetMogHouseFurnitureCollision(Array.Empty<CollisionTriangle>());
+            Assert.Same(room, world.Collision);
+        }
+}
 }

@@ -1720,9 +1720,11 @@ namespace Gordian.Engine.Events
         /// 976 opens 288 (0x120, file 388) for its bedroom scene, where the zone id 288 drew Escha - Zi'Tah. The interior
         /// ids form one series with these numbers (259-640, file 100 + the id below 625), and 288-292 belong to no zone's
         /// interiors. The event predates zone 288, so the id cannot mean it; *inference* that the client opens it as a room.
+        /// The rooms from 0x200 (the second floors 615-618, the Ronfaure front 745) are left as zones: those ids are also cutscene
+        /// stage zones (#233), and no event is known to open them as rooms.
         /// </summary>
         internal static int EventZoneKey(int zoneId) =>
-            zoneId >= 0x100 && Gordian.Core.World.MogHouseRooms.IsKnownRoom(zoneId) ? Gordian.Core.World.MogHouseRooms.ZoneKey(zoneId) : zoneId;
+            zoneId is >= 0x100 and < 0x200 && Gordian.Core.World.MogHouseRooms.IsKnownRoom(zoneId) ? Gordian.Core.World.MogHouseRooms.ZoneKey(zoneId) : zoneId;
 
         void IEventVmHost.OpenEventZone(int zoneId) => ((IEventVmHost)this).OpenEventZone(zoneId, removesActors: false);
 

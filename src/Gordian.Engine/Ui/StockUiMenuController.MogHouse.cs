@@ -79,10 +79,17 @@ namespace Gordian.Engine.Ui
             Changed?.Invoke();
         }
 
-        /// <summary>The Mog Safes changed (S2C 0x020, 0x0FA): the furniture is read again.</summary>
+        /// <summary>
+        /// The furniture was read again (<see cref="OnMogHouseFurnitureChanged"/>): <see cref="MogHouseLayout"/>'s pieces are
+        /// the room's now (the session gives the room their collision, #509).
+        /// </summary>
+        public event Action? MogHouseFurnitureRead;
+
+        /// <summary>The Mog Safes changed (S2C 0x020, 0x0FA), or the room or the furniture table did: the furniture is read again.</summary>
         public void OnMogHouseFurnitureChanged()
         {
             RefreshFurniture();
+            MogHouseFurnitureRead?.Invoke();
             var layout = MogHouseLayout;
             if (!layout.Active) return;
             if (layout.Selected == null) layout.SelectFirst();
@@ -95,9 +102,10 @@ namespace Gordian.Engine.Ui
             if (MogHouse is { } house)
             {
                 MogHouseLayout.SecondFloor = house.OnSecondFloor;
-                shown = house.ShowsOwnFurniture;
+                shown = house.ShowsFurniture;
             }
-            // Your furniture stands only in your home nation's house, never in another city's or a host's (#591, #509).
+            // Furniture stands only in a home nation's house: yours, or on a visit the host's, whose pieces the server puts in
+            // your Mog Safes (#591, #509).
             if (Inventory is { } inventory) MogHouseLayout.SetPieces(shown ? MogHouseFurniture.Snapshot(inventory, ItemLookup) : new List<FurniturePlacement>());
         }
 
@@ -206,7 +214,7 @@ namespace Gordian.Engine.Ui
             switch (action)
             {
                 case StockUiMogHouseAction.Layout:
-                    if (!house.ShowsOwnFurniture) return; // greyed: not your home nation's house, or a visit (#591)
+                    if (!house.ShowsOwnFurniture) return; // greyed: not your home nation's house, or a visit (#591, #509)
                     BeginLayout(house);
                     break;
                 case StockUiMogHouseAction.OpenHouse:

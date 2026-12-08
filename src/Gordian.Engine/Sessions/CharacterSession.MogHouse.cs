@@ -1,4 +1,5 @@
 // src/Gordian.Engine/Sessions/CharacterSession.MogHouse.cs
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Gordian.Core.Network.Packets;
@@ -34,6 +35,27 @@ namespace Gordian.Engine.Sessions
             World.MapZoneChanged += _ => menus.OnMogHouseFurnitureChanged();
             // A visit is known from the char sync after the zone-in (#591): the furniture is read again when it comes.
             LocalPlayer.CharSyncUpdated += () => menus.OnMogHouseFurnitureChanged();
+            // The pieces just read stand in the room's collision (#509).
+            menus.MogHouseFurnitureRead += SyncFurnitureCollision;
+            ActionService.UiSettings.Changed += (key, _) =>
+            {
+                if (key == StockUiSettingKey.FurnitureCameraCollision) SyncFurnitureCollision();
+            };
+        }
+
+        /// <summary>
+        /// Gives the room the collision of the furniture standing on the floor shown (#509): the layout's pieces, which are
+        /// empty where the room shows none; none outside a Mog House. The camera passes through it with Config's "Furniture
+        /// Camera Collision" off.
+        /// </summary>
+        private void SyncFurnitureCollision()
+        {
+            var layout = ActionService.Menus.MogHouseLayout;
+            var triangles = World.MogHouseRoom == 0
+                ? new List<Gordian.Core.World.Collision.CollisionTriangle>()
+                : MogHouseFurniture.CollisionTriangles(layout.Pieces, id => layout.InfoOf?.Invoke(id), layout.SecondFloor,
+                    ActionService.UiSettings.IsOn(StockUiSettingKey.FurnitureCameraCollision));
+            World.SetMogHouseFurnitureCollision(triangles);
         }
 
         private MogHouseMannequins? _mannequins;
@@ -62,17 +84,20 @@ namespace Gordian.Engine.Sessions
             public MogHouseActions(CharacterSession session) => _session = session;
 
             /// <summary>Second-floor rooms are 0x267-0x26A (XiPackets world/server/0x000A).</summary>
-            public bool OnSecondFloor => _session.World.MogHouseRoom is >= 0x267 and <= 0x26A;
+            public bool OnSecondFloor => MogHouseRooms.IsSecondFloor(_session.World.MogHouseRoom);
+
+            /// <summary>The home nation's room or its second floor (<see cref="MogHouseRooms.ShowsFurniture"/>), the host's on a visit.</summary>
+            public bool ShowsFurniture => MogHouseRooms.ShowsFurniture(_session.World.MogHouseRoom);
 
             /// <summary>
-            /// The home nation's room or its second floor (<see cref="MogHouseRooms.ShowsOwnFurniture"/>), and not a visit: while
-            /// visiting, S2C 0x067 names the host in <c>UniqueNoMog</c> (LandSandBoat <c>char_sync.cpp</c> writes it only then).
+            /// <see cref="ShowsFurniture"/>, and not a visit: while visiting, S2C 0x067 names the host in <c>UniqueNoMog</c>
+            /// (LandSandBoat <c>char_sync.cpp</c> writes it only then), and the Mog Safes hold the host's pieces.
             /// </summary>
             public bool ShowsOwnFurniture
             {
                 get
                 {
-                    if (!MogHouseRooms.ShowsOwnFurniture(_session.World.MogHouseRoom)) return false;
+                    if (!ShowsFurniture) return false;
                     uint owner = _session.LocalPlayer.CharSync.MogHouseOwnerId;
                     return owner == 0 || owner == _session.LocalPlayer.ServerId;
                 }
