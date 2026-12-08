@@ -41,7 +41,7 @@ namespace Gordian.App.Tests.Graphics
         /// gives 0.864 and size at amount 0.5 gives 0.773, as a Tarutaru's Indi- arcs and Protect show in retail.
         /// </summary>
         [Fact]
-        public void ActionEffectScales_TakeEachAxissOwnAmount()
+        public void ActionEffectScales_TakeEachAxisOwnAmount()
         {
             var own = new ParticleGeneratorDefinition
             {
