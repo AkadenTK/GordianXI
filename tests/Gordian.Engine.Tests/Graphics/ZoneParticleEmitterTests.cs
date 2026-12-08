@@ -263,6 +263,21 @@ namespace Gordian.Engine.Tests.Graphics
         }
 
         [Fact]
+        public void DayOfWeekTint_IsTheDaysFromTheFrameAParticleIsBorn()
+        {
+            // 0x4E: a reserved dword, then eight RGBA quads; day 3's is pure red.
+            var days = new uint[9];
+            days[1 + 3] = 0xFF0000FFu;
+            var def = Surf(life: 1000, framesPerEmission: 10000);
+            def.Updaters.Add(new ParticleOpcode(0x4E, 0, days));
+            var emitter = new ZoneParticleEmitter(Template(def));
+
+            emitter.Update(1f, new ZoneParticleFrame(Vector3.Zero, 0.5f, Vector3.One, DayOfWeek: 3));
+
+            Assert.Equal(new Vector4(1f, 0f, 0f, 1f), Assert.Single(emitter.Particles).DayOfWeekTint);
+        }
+
+        [Fact]
         public void ChildStream_FirstEmitsOnTheFrameAfterItsParentIsBorn()
         {
             // The birth pass leaves the child-stream updaters to Step, so no child comes out on the parent's birth frame.
