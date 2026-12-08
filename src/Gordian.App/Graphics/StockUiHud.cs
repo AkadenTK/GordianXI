@@ -1483,7 +1483,7 @@ namespace Gordian.App.Graphics
         /// </summary>
         private readonly record struct PartyWindow(StockUiPlacement Placement, UiMenuFrame Frame, bool Moved, PetRow? Pet = null);
 
-        /// <summary>The pet row: the pet's name and HP, and its place beside your own party row (name's top-left, screen px).</summary>
+        /// <summary>The pet row: the pet's name and HP, and its place beside the party window's bottom row (name's top-left, screen px).</summary>
         private readonly record struct PetRow(string Name, int Hpp, float X, float Y, float Scale);
 
         /// <summary>
@@ -1516,10 +1516,10 @@ namespace Gordian.App.Graphics
             StockUiPartyWindow.Draw(renderer, font, menu, placement, rows, Layout.ShowPartyTp);
             var memberIds = groups.InGroup ? groups.Own.Take(count).Select(m => m.ServerId).ToList() : new List<uint> { session.LocalPlayer.ServerId };
             DrawRowSelector(renderer, library, session, menu, placement, memberIds);
-            // The pet beside your own row (retail image-45 / -48), unless a blood pact list shows it in its info window (image-46).
+            // The pet beside the window's bottom row (#904), unless a blood pact list shows it in its info window (image-46).
             // It is drawn after the log, which it clears (#867).
             if (session.Pet.Current is { } pet && !ShowsPetInInfo(session.ActionService.Menus)
-                && StockUiPartyWindow.PetRowPlace(menu, placement, Math.Max(0, memberIds.IndexOf(session.LocalPlayer.ServerId))) is { } petPlace)
+                && StockUiPartyWindow.PetRowPlace(menu, placement, count) is { } petPlace)
             {
                 string petName = string.IsNullOrEmpty(pet.Name) && session.World.TryGetByServerId(pet.ServerId, out var petEntity) && petEntity != null ? petEntity.Name : pet.Name;
                 result = result with { Pet = new PetRow(petName, pet.Hpp, petPlace.X, petPlace.Y, placement.Scale) };
