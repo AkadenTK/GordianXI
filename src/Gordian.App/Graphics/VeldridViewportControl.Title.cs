@@ -221,6 +221,13 @@ namespace Gordian.App.Graphics
             _renderer.HideSceneryAbove = null;
             _renderer.AoeGuide = null;
             float aspect = Math.Max(0.1f, width / (float)Math.Max(1u, height));
+            // The Config window's Background Aspect Ratio (#554) is the shape the scene's projection assumes: a chosen 4:3 on
+            // a 16:9 window draws the zone stretched wide, as retail's 5:4 does (2026-12-08). Not chosen: the window's own.
+            if (Lobby is { } lobby)
+            {
+                lobby.SurfaceAspect = aspect;
+                if (lobby.Config.BackgroundAspect is { } chosen) aspect = Gordian.Engine.Ui.Lobby.LobbyConfig.Ratio(chosen);
+            }
             if (title.Presentation.TryGetCamera(out var pose)) PlaceTitleCamera(_titleCamera, pose, Environment, aspect);
             _renderer.Render(_titleCamera, Environment, deltaSeconds, width, height, entities: null, ResourceManager,
                 present: false, targetFramebuffer: framebuffer);

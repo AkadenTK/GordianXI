@@ -186,6 +186,15 @@ namespace Gordian.App.Graphics
         private const float LicenceBorderFade = 24, LicenceBorderRow = 1;
         private static readonly UiColor LicenceTextColor = new(0x80, 0x80, 0x80, 0x80);
 
+        /// <summary>
+        /// The Config window (#554) is drawn as the retail client under Ashita draws it (2026-12-08, 1920 x 1080 and a
+        /// 1440 x 1080 window squeezed from the same 1920 x 1080 interface): at one interface pixel per layout pixel, its
+        /// frame's (100, 100) from the window's top left, over the stretched title screen. GordianXI's interface pixel is the
+        /// window pixel, as for the licence page.
+        /// </summary>
+        private static bool IsConfig(UiMenuDefinition definition) =>
+            definition.Name.Equals(LobbyController.ConfigMenuName, StringComparison.OrdinalIgnoreCase);
+
         private static bool IsLicence(UiMenuDefinition definition) =>
             definition.Name.Equals(LobbyController.LicencePromptMenu, StringComparison.OrdinalIgnoreCase);
 
@@ -196,6 +205,7 @@ namespace Gordian.App.Graphics
         /// </summary>
         public static StockUiPlacement PlaceWindow(LobbyController lobby, UiMenuDefinition definition, LobbyRect rect, uint width, uint height)
         {
+            if (IsConfig(definition)) return new StockUiPlacement(definition.Frame.X, definition.Frame.Y, 1f, false);
             if (!IsLicence(definition)) return Place(definition, rect);
             float boxX = (width - UiResourceLibrary.LayoutWidth) * 0.5f, boxY = (height - UiResourceLibrary.LayoutHeight) * 0.5f;
             return new StockUiPlacement(MathF.Round(boxX + definition.Frame.X), MathF.Round(boxY + definition.Frame.Y), 1f, false);
@@ -235,8 +245,10 @@ namespace Gordian.App.Graphics
                         // Behind the licence page only the title art shows.
                         if (lobby.MainMenu != null && !lobby.IsLicencePending)
                         {
-                            DrawTitleMenu(renderer, library, lobby.MainMenu, width, height, timestamp, cursor: !promptOpen);
+                            DrawTitleMenu(renderer, library, lobby.MainMenu, width, height, timestamp, cursor: !promptOpen && lobby.ConfigWindow == null);
                             DrawExpansionBanners(renderer, library, lobby.AccountExpansions, width, height);
+                            DrawWardrobeIcons(renderer, library, lobby.AccountFeatures, width, height);
+                            if (lobby.ConfigWindow is { } config) DrawConfigWindow(renderer, library, font, lobby, config, timestamp, cursor: !promptOpen);
                         }
                         break;
                     case LobbyScreen.CharacterList:
@@ -357,6 +369,105 @@ namespace Gordian.App.Graphics
                 bool owned = expansions is not { } mask || (mask & (1u << (i + 1))) != 0;
                 renderer.DrawImage(banner, transform, owned ? null : MissingExpansionTint);
             }
+        }
+
+        /// <summary>
+        /// The Mog Wardrobe 3-8 icons under the title menu (#921; <c>lobbywin</c> #227-#232, each 16 x 16 with its number),
+        /// for the wardrobes S2C 0x05's features enable (bits 2-7). Measured on the retail client under Ashita (2026-12-08):
+        /// at 1920 x 1080 the icons are 33 px tall, from x 227, 63 px apart, tops at y 814; at 1440 x 1080 from x 170, 47
+        /// apart. They follow the stretched title layout (<see cref="TitleTransform"/>), drawn at 1.5x their image size, from
+        /// (121, 578) and 33.6 apart in the 1024 x 768 space (the maintainer's 2558 x 1440 capture: about 42 px tall and 84
+        /// apart, the same). <b>Unverified:</b> whether a disabled wardrobe leaves its gap (LandSandBoat enables all six here).
+        /// None is drawn while the features are not known.
+        /// </summary>
+        private static void DrawWardrobeIcons(StockUiRenderer renderer, UiResourceLibrary library, uint? features, uint width, uint height)
+        {
+            if (features is not { } mask || !library.TryGetGroup("lobbywin", out var group)) return;
+            var title = TitleTransform(width, height);
+            for (int i = 0; i < WardrobeIcons; i++)
+            {
+                if ((mask & (1u << (WardrobeFirstBit + i))) == 0 || group.Images.Count <= WardrobeFirstImage + i) continue;
+                var transform = Matrix3x2.CreateScale(WardrobeIconScale)
+                    * Matrix3x2.CreateTranslation(WardrobeLeft + WardrobePitch * i, WardrobeTop) * title;
+                renderer.DrawImage(group.Images[WardrobeFirstImage + i], transform);
+            }
+        }
+
+        private const int WardrobeIcons = 6, WardrobeFirstImage = 227, WardrobeFirstBit = 2;
+        private const float WardrobeIconScale = 1.5f, WardrobeLeft = 121f, WardrobeTop = 578f, WardrobePitch = 33.6f;
+
+        /// <summary>
+        /// The Config window (<c>lobycwin</c>, #554), as the retail client under Ashita draws it (2026-12-08): the frame with
+        /// its labels, Min / Max and the slider tracks, its body opaque; the button under the cursor in the menus' orange (the
+        /// icons' kind-4 images, a darker blue, are not what retail shows); a
+        /// red underline under the chosen icon and destination; each slider's fill (<c>lobbywin</c> #185, the <c>gauge</c>
+        /// strip over the bar's 192 x 16) to its value, brighter while it is being adjusted, when the cursor is hidden; the
+        /// aspect ratio's label ("(16:9)") under the right end of its slider.
+        /// </summary>
+        private static void DrawConfigWindow(StockUiRenderer renderer, UiResourceLibrary library, UiFont? font, LobbyController lobby, LobbyMenu menu,
+            long timestamp, bool cursor)
+        {
+            var definition = menu.Definition;
+            var placement = new StockUiPlacement(definition.Frame.X, definition.Frame.Y, 1f, false);
+            renderer.DrawMenu(definition, placement, includeButtons: false, border: false, opaqueBody: true);
+            bool adjusting = lobby.AdjustingSlider != 0;
+            foreach (var button in definition.Buttons)
+            {
+                float bx = placement.X + button.X, by = placement.Y + button.Y;
+                bool selected = button.ButtonId == menu.SelectedButtonId;
+                if (button.ButtonId is LobbyController.ConfigVolumeSlider or LobbyController.ConfigAspectSlider)
+                {
+                    float fraction = lobby.SliderFraction(button.ButtonId);
+                    var tint = selected && adjusting ? SliderAdjustingTint : SliderTint;
+                    renderer.DrawTextureRect(SliderTexture, 0, 0, SliderSourceWidth * fraction, SliderSourceHeight,
+                        bx, by, button.Width * fraction, button.Height, tint);
+                    continue;
+                }
+                if (TryGetShape(library, button, 0, out var label))
+                {
+                    if (selected) StockUiMenuWindow.DrawSelectedImage(renderer, label, bx, by, 1f);
+                    else renderer.DrawImage(label, bx, by, 1f);
+                }
+                if (lobby.IsChosen(button.ButtonId))
+                {
+                    // Retail: one row 17 px below an icon's top, 14 px long; two rows 18 px below a destination, 77 px long from 7 px in.
+                    bool icon = button.Width <= 16;
+                    renderer.DrawTextureRect(SliderTexture, SolidTexelX, SolidTexelY, 1, 1,
+                        bx + (icon ? 0 : 7), by + (icon ? 17 : 18), icon ? 14 : 77, icon ? 1 : 2, ChosenUnderline);
+                }
+            }
+            if (font != null && definition.FindButton(LobbyController.ConfigAspectSlider) is { } aspect)
+            {
+                string text = LobbyConfig.Label(lobby.ShownAspect);
+                float right = placement.X + aspect.X + aspect.Width + AspectLabelRightOffset;
+                renderer.DrawText(font, text, MathF.Round(right - font.MeasureWidth(text)), placement.Y + aspect.Y + aspect.Height + AspectLabelGap, 1f);
+            }
+            if (cursor && !adjusting && menu.SelectedButton is { } current)
+                StockUiMenuWindow.DrawMenuCursor(renderer, library, definition.Frame, current, placement, timestamp);
+        }
+
+        /// <summary>The slider fill: the whole 64 x 8 <c>gauge</c> strip (white at its middle row) stretched over the bar.</summary>
+        private const string SliderTexture = "gauge";
+        private const float SliderSourceWidth = 64, SliderSourceHeight = 8, SolidTexelX = 30, SolidTexelY = 4;
+
+        /// <summary>Retail's fill is (188, 194, 255) at its middle row, (234, 242, 255) while adjusting (1920 x 1080, 2026-12-08).</summary>
+        private static readonly UiColor SliderTint = new(0x5E, 0x61, 0x80, 0x80), SliderAdjustingTint = new(0x75, 0x79, 0x80, 0x80);
+
+        /// <summary>The chosen value's underline, retail's (240, 25, 62).</summary>
+        private static readonly UiColor ChosenUnderline = new(0x78, 0x0D, 0x1F, 0x80);
+
+        /// <summary>The aspect label's right edge past the slider's end and its gap below the slider (retail's "(16:9)" at 1920 x 1080).</summary>
+        private const float AspectLabelRightOffset = 18, AspectLabelGap = 0;
+
+        /// <summary>
+        /// Where on a Config window slider a screen point falls, 0 at its left end and 1 at its right (for a mouse click,
+        /// #554), or null when the Config window is not open or the button is not a slider.
+        /// </summary>
+        public static float? SliderFractionAt(LobbyController lobby, LobbyMenu menu, int buttonId, float x)
+        {
+            if (!ReferenceEquals(menu, lobby.ConfigWindow) || buttonId is not (LobbyController.ConfigVolumeSlider or LobbyController.ConfigAspectSlider)) return null;
+            if (menu.Definition.FindButton(buttonId) is not { } button) return null;
+            return Math.Clamp((x - menu.Definition.Frame.X - button.X) / button.Width, 0f, 1f);
         }
 
         private static bool TryGetShape(UiResourceLibrary library, UiMenuButton button, int kind, out UiImage image)

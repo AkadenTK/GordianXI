@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.Json.Nodes;
 using Gordian.App.Services;
 using Gordian.Core.Diagnostics;
+using Gordian.Engine.Ui.Lobby;
 using Xunit;
 
 namespace Gordian.App.Tests.Services
@@ -36,6 +37,49 @@ namespace Gordian.App.Tests.Services
             Assert.Equal(WindowingBackend.Auto, loaded.Settings.WindowingBackend);
             Assert.Null(loaded.Settings.Logging.DefaultLevel);
             Assert.Empty(loaded.Notes);
+        }
+
+        [Fact]
+        public void LobbySection_RoundTrips_AndKeepsTheOtherSections()
+        {
+            AppSettings.SaveWindowingBackend(SettingsPath, WindowingBackend.X11);
+            var lobby = new LobbyConfig
+            {
+                TitleMusic = LobbyTitleMusic.WeAreVanadiel, Volume = 37,
+                LogoutDestination = LobbyLogoutDestination.CharacterSelect, BackgroundAspect = LobbyBackgroundAspect.Ratio16x10,
+            };
+
+            AppSettings.SaveLobby(SettingsPath, lobby);
+            AppSettingsLoad loaded = AppSettings.Load(SettingsPath);
+
+            Assert.Equal(lobby, loaded.Settings.Lobby);
+            Assert.Equal(WindowingBackend.X11, loaded.Settings.WindowingBackend);
+            Assert.Empty(loaded.Notes);
+            Assert.Contains("\"WeAreVanadiel\"", File.ReadAllText(SettingsPath)); // enums are written by name
+        }
+
+        [Fact]
+        public void LobbySection_OutOfRangeValues_AreBroughtIntoRange()
+        {
+            File.WriteAllText(SettingsPath, """{ "lobby": { "volume": 250, "titleMusic": 99 } }""");
+
+            LobbyConfig lobby = AppSettings.Load(SettingsPath).Settings.Lobby;
+
+            Assert.Equal(LobbyConfig.VolumeMax, lobby.Volume);
+            Assert.Equal(LobbyTitleMusic.Latest, lobby.TitleMusic);
+            Assert.Null(lobby.BackgroundAspect);
+        }
+
+        [Fact]
+        public void LobbySection_ThatDoesNotRead_GivesTheDefaults_WithANote()
+        {
+            File.WriteAllText(SettingsPath, """{ "lobby": "loud", "windowingBackend": "X11" }""");
+
+            AppSettingsLoad loaded = AppSettings.Load(SettingsPath);
+
+            Assert.Equal(new LobbyConfig(), loaded.Settings.Lobby);
+            Assert.Equal(WindowingBackend.X11, loaded.Settings.WindowingBackend);
+            Assert.Single(loaded.Notes);
         }
 
         [Fact]

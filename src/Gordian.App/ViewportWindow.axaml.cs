@@ -620,7 +620,9 @@ namespace Gordian.App
                 return;
             }
             if (StockUiLobby.HitTest(lobby, width, height, (float)point.X, (float)point.Y) is not { } hit) return;
-            if (pressed == Avalonia.Input.MouseButton.Left) lobby.Activate(hit.Menu, hit.ButtonId);
+            if (pressed == Avalonia.Input.MouseButton.Left && StockUiLobby.SliderFractionAt(lobby, hit.Menu, hit.ButtonId, (float)point.X) is { } fraction)
+                lobby.SetSlider(hit.Menu, hit.ButtonId, fraction);
+            else if (pressed == Avalonia.Input.MouseButton.Left) lobby.Activate(hit.Menu, hit.ButtonId);
             else if (pressed == null) lobby.PointAt(hit.Menu, hit.ButtonId);
         }
 

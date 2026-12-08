@@ -15,6 +15,7 @@ using Gordian.Core.Resources.Containers;
 using Gordian.Core.Resources.Models;
 using Gordian.Engine.Sessions;
 using Gordian.Engine.Ui;
+using Gordian.Engine.Ui.Lobby;
 using Gordian.Core.World;
 
 namespace Gordian.App.Audio
@@ -239,6 +240,12 @@ namespace Gordian.App.Audio
             UpdateMusic(session, deltaSeconds);
             if (session is null)
             {
+                if (_titleWanted)
+                {
+                    int lobbyVolume = LobbyVolume;
+                    ApplyVolumes(lobbyVolume, lobbyVolume);
+                }
+
                 return;
             }
 
@@ -292,8 +299,15 @@ namespace Gordian.App.Audio
             }
         }
 
-        /// <summary>The lobby's Title Music choice (#378); the lobby Config window that sets it is not built yet.</summary>
-        public static TitleMusicOption TitleMusicChoice { get; set; } = TitleMusicOption.Latest;
+        /// <summary>The lobby's Title Music choice (#378), set by the lobby Config window (#554); a change plays at once.</summary>
+        public static LobbyTitleMusic TitleMusicChoice { get; set; } = LobbyTitleMusic.Latest;
+
+        /// <summary>
+        /// The lobby Config window's Title Music and Sound Effects Volume (0-100, #554): while the lobby is heard it sets the
+        /// Music bus and the effect buses as a character's two config-page sliders do; a character heard again brings back
+        /// its own.
+        /// </summary>
+        public static int LobbyVolume { get; set; } = VolumeMix.SliderMax;
 
         /// <summary>The title music fades in over this when the lobby opens (provisional).</summary>
         public const float TitleFadeInSeconds = 1f;
@@ -305,6 +319,7 @@ namespace Gordian.App.Audio
         private readonly Random _titleRandom = new();
         private bool _titleWanted;
         private int _titleTrack;
+        private LobbyTitleMusic _titleChoice;
 
         /// <summary>
         /// Holds the title track while the lobby wants it (the pool plays it as the heard track while no character is),
@@ -312,9 +327,25 @@ namespace Gordian.App.Audio
         /// </summary>
         private void UpdateTitleMusic(bool wanted)
         {
+            if (wanted && _titleTrack != 0 && _titleChoice != TitleMusicChoice)
+            {
+                // A new choice in the Config window plays at once, as retail's does (#554); a choice on the same track
+                // (Latest and song 6) keeps it playing.
+                _titleChoice = TitleMusicChoice;
+                int track = TitleMusic.Track(_titleChoice, _titleRandom);
+                if (track != _titleTrack)
+                {
+                    _musicPool.Release(_titleOwner, _titleTrack, TitleFadeOutSeconds);
+                    _titleTrack = track;
+                    _musicPool.Acquire(_titleOwner, _titleTrack);
+                    GordianLog.Info(LogCategories.Audio, $"Title music: track {_titleTrack} ({_titleChoice}).");
+                }
+            }
+
             if (wanted && _titleTrack == 0)
             {
-                _titleTrack = TitleMusic.Track(TitleMusicChoice, _titleRandom);
+                _titleChoice = TitleMusicChoice;
+                _titleTrack = TitleMusic.Track(_titleChoice, _titleRandom);
                 _musicPool.Acquire(_titleOwner, _titleTrack);
                 GordianLog.Info(LogCategories.Audio, $"Title music: track {_titleTrack} ({TitleMusicChoice}).");
             }
@@ -1005,10 +1036,12 @@ namespace Gordian.App.Audio
         /// Applies the character's config-page volumes (0-100, linear: provisional): the music slider drives the Music
         /// bus, the sound effect slider the Effects, System and Zone buses, as the retail config page has only these two.
         /// </summary>
-        private void ApplyVolumes(StockUiSettings settings)
+        private void ApplyVolumes(StockUiSettings settings) =>
+            ApplyVolumes(settings.GetValue(StockUiSettingKey.MusicVolume), settings.GetValue(StockUiSettingKey.SoundEffectsVolume));
+
+        /// <summary>Sets the buses for a music and a sound effect slider (0-100), when they differ from the last applied.</summary>
+        private void ApplyVolumes(int music, int effects)
         {
-            int music = settings.GetValue(StockUiSettingKey.MusicVolume);
-            int effects = settings.GetValue(StockUiSettingKey.SoundEffectsVolume);
             if (music == _appliedMusicVolume && effects == _appliedEffectsVolume)
             {
                 return;

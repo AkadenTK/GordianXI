@@ -69,6 +69,25 @@ namespace Gordian.Core.Tests.Resources
             Assert.StartsWith("Character names must be at least three letters", text.ErrorLines(110)[0]);
         }
 
+        /// <summary>The Config window's help lines (#554) are in ROM/97/36, which ROM/165/71 does not carry.</summary>
+        [Fact]
+        public void LobbyTextTables_ConfigHelpRows_AreRetailsLines()
+        {
+            var rm = Resources();
+            if (rm == null) return;
+            var text = LobbyTextTables.Load(rm.LoadDatBytes);
+            if (!text.HasStatusText) return;
+            Assert.Equal("Change the game's options.", text.Option(LobbyTextTables.HelpConfigMenu));
+            Assert.Equal("Adjust the volume of the title screen music and sound effects.", text.Option(LobbyTextTables.HelpVolume));
+            Assert.Equal("Set the game to return to the title screen upon logging out.", text.Option(LobbyTextTables.HelpLogoutToTitle));
+            Assert.Equal("Set the game to return to the character selection screen upon logging out.", text.Option(LobbyTextTables.HelpLogoutToCharacterSelect));
+            Assert.StartsWith("Adjust the background screen proportions", text.Option(LobbyTextTables.HelpBackgroundAspect));
+            Assert.StartsWith("Set title music as the title song for the most recent version", text.Option(LobbyTextTables.HelpTitleMusicLatest));
+            Assert.Equal("Set title music as \"Unity\" from Chains of Promathia.", text.Option(LobbyTextTables.HelpTitleMusicLatest + 2));
+            Assert.StartsWith("Set title music at random", text.Option(LobbyTextTables.HelpTitleMusicRandom));
+            Assert.Equal("Set title music as \"We Are Vana'diel\".", text.Option(LobbyTextTables.HelpTitleMusicSong6));
+        }
+
         [Fact]
         public void LobbyLibrary_HasTheLobbyMenusAndThePs2GroupAlias()
         {

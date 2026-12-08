@@ -118,13 +118,21 @@ namespace Gordian.Engine.Ui.Lobby
         private bool _deleting;
 
         /// <param name="showLicence">Whether the title menu waits behind the licence page (retail; tests skip it).</param>
-        public LobbyController(ILobbyBackend backend, UiResourceLibrary? library, LobbyTextTables? text, bool showLicence = true)
+        /// <param name="config">The Config window's settings (#554); the defaults when null.</param>
+        /// <param name="afterLogout">
+        /// The lobby a Log Out came back to: with <see cref="LobbyLogoutDestination.CharacterSelect"/> it opens on the
+        /// character list (the title menu when the account has no character).
+        /// </param>
+        public LobbyController(ILobbyBackend backend, UiResourceLibrary? library, LobbyTextTables? text, bool showLicence = true,
+            LobbyConfig? config = null, bool afterLogout = false)
         {
             _backend = backend ?? throw new ArgumentNullException(nameof(backend));
             _library = library;
             _text = text;
+            Config = (config ?? new LobbyConfig()).Normalized();
             MainMenu = Menu(MainMenuName, SelectButton);
             if (showLicence) ShowLicence();
+            else if (afterLogout && Config.LogoutDestination == LobbyLogoutDestination.CharacterSelect) OpenList(deleting: false);
             UpdateHelp();
         }
 
@@ -200,6 +208,9 @@ namespace Gordian.Engine.Ui.Lobby
         /// <summary>The account's expansions as the server reported them (<see cref="ILobbyBackend.AccountExpansions"/>), or null when not known.</summary>
         public uint? AccountExpansions => _backend.AccountExpansions;
 
+        /// <summary>The account's display features (<see cref="ILobbyBackend.AccountFeatures"/>: the Mog Wardrobe bits, #921), or null when not known.</summary>
+        public uint? AccountFeatures => _backend.AccountFeatures;
+
         /// <summary>The character shown in the 3D preview (the list's selection); null when none.</summary>
         public LobbyCharacter? PreviewCharacter
         {
@@ -240,6 +251,7 @@ namespace Gordian.Engine.Ui.Lobby
                 {
                     switch (Screen)
                     {
+                        case LobbyScreen.MainMenu when ConfigWindow != null: HandleConfig(input); break;
                         case LobbyScreen.MainMenu: HandleMainMenu(input); break;
                         case LobbyScreen.CharacterList: HandleList(input); break;
                         case LobbyScreen.Creation: HandleCreation(input); break;
@@ -259,7 +271,7 @@ namespace Gordian.Engine.Ui.Lobby
                     if (Prompt != null) return Prompt.HasButtons ? Prompt.Menu : null;
                     return Screen switch
                     {
-                        LobbyScreen.MainMenu => MainMenu,
+                        LobbyScreen.MainMenu => ConfigWindow ?? MainMenu,
                         LobbyScreen.CharacterList => CharacterList,
                         LobbyScreen.Creation => CreationMenu,
                         _ => null,
@@ -282,7 +294,8 @@ namespace Gordian.Engine.Ui.Lobby
         {
             lock (SyncRoot)
             {
-                if (IsBusy || !ReferenceEquals(menu, ActiveMenu) || !IsSelectable(menu, buttonId) || menu.SelectedButtonId == buttonId) return;
+                // While a slider is being adjusted the cursor stays on it (the arrow keys move the slider).
+                if (IsBusy || AdjustingSlider != 0 || !ReferenceEquals(menu, ActiveMenu) || !IsSelectable(menu, buttonId) || menu.SelectedButtonId == buttonId) return;
                 menu.SelectedButtonId = buttonId;
                 UpdateHelp();
                 Touch();
@@ -319,7 +332,7 @@ namespace Gordian.Engine.Ui.Lobby
                         case SelectButton: OpenList(deleting: false); break;
                         case DeleteButton: OpenList(deleting: true); break;
                         case CreateButton: StartCreation(); break;
-                        case ConfigButton: break; // the lobby config window (lobycwin) is not built
+                        case ConfigButton: OpenConfig(); break;
                         case BackButton: Close(null); break;
                     }
                     break;
@@ -647,6 +660,9 @@ namespace Gordian.Engine.Ui.Lobby
                         });
                     }
                     break;
+                case ConfigMenuName:
+                    AddConfigFallbackButtons(buttons);
+                    break;
                 case OkPromptMenu:
                     buttons.Add(new UiMenuButton { ButtonId = 1, X = 104, Y = 86, Width = 118, Height = 22, NavUp = 1, NavDown = 1, NavLeft = 1, NavRight = 1 });
                     break;
@@ -664,6 +680,13 @@ namespace Gordian.Engine.Ui.Lobby
 
         private void UpdateHelp()
         {
+            if (!IsLicencePending && Screen == LobbyScreen.MainMenu && (ConfigWindow != null || MainMenu?.SelectedButtonId == ConfigButton))
+            {
+                // The Config window's lines and the Config button's are in ROM/97/36, not ROM/165/71 (#554).
+                int option = ConfigWindow != null ? ConfigHelpLine(ConfigWindow.SelectedButtonId) : LobbyTextTables.HelpConfigMenu;
+                HelpText = option >= 0 ? _text?.Option(option) ?? string.Empty : string.Empty;
+                return;
+            }
             int line = Screen switch
             {
                 LobbyScreen.MainMenu => MainMenu?.SelectedButtonId switch

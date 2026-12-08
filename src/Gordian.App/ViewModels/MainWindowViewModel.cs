@@ -2258,6 +2258,37 @@ namespace Gordian.App.ViewModels
             profile.EffectiveLoginMode == ProfileLoginMode.CharacterSelect;
 
         /// <summary>
+        /// A lobby with the client's Config window settings (#554). Without the licence page it is the lobby a Log Out came
+        /// back to, which opens on the character list when the Logout Destination says so. Its changes are applied and
+        /// saved (<see cref="LobbySettingsStore"/>); its Gamepad Settings button shows the Controls &amp; Input tab.
+        /// </summary>
+        private Gordian.Engine.Ui.Lobby.LobbyController NewLobby(Gordian.Core.Network.Lobby.ILobbyBackend session,
+            Gordian.Core.Resources.Ui.UiResourceLibrary? library, Gordian.Core.Resources.Tables.LobbyTextTables? text, bool showLicence)
+        {
+            var lobby = new Gordian.Engine.Ui.Lobby.LobbyController(session, library, text, showLicence, LobbySettingsStore.Current,
+                afterLogout: !showLicence);
+            lobby.ConfigChanged += LobbySettingsStore.Update;
+            lobby.GamepadSettingsRequested += () => Avalonia.Threading.Dispatcher.UIThread.Post(ShowControlsAndInput);
+            return lobby;
+        }
+
+        /// <summary>The main window's tab index of the Controls &amp; Input tab (the lobby Config window's Gamepad Settings, #554).</summary>
+        public const int ControlsInputTabIndex = 8;
+
+        /// <summary>Brings the launcher forward on its Controls &amp; Input tab.</summary>
+        private void ShowControlsAndInput()
+        {
+            GordianLog.Info(LogCategories.Lobby, "Lobby Config: Gamepad Settings shows the launcher's Controls & Input tab.");
+            SelectedTabIndex = ControlsInputTabIndex;
+            if (Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime { MainWindow: { } window })
+            {
+                if (window.WindowState == Avalonia.Controls.WindowState.Minimized) window.WindowState = Avalonia.Controls.WindowState.Normal;
+                window.Show();
+                window.Activate();
+            }
+        }
+
+        /// <summary>
         /// Logs in and opens the character lobby in the viewport (#32): one lobby at a time. The chosen character's
         /// ticket starts the game session as the fast path does; leaving the lobby (Back) or losing it disconnects.
         /// </summary>
@@ -2276,7 +2307,7 @@ namespace Gordian.App.ViewModels
             var library = resources != null ? Gordian.Core.Resources.Ui.UiResourceLibrary.LoadLobby(resources) : null;
             var text = resources != null ? Gordian.Core.Resources.Tables.LobbyTextTables.Load(resources.LoadDatBytes) : null;
             // The licence page shows once per launch, not again when a Log Out returns to the title menu.
-            var lobby = new Gordian.Engine.Ui.Lobby.LobbyController(lobbySession, library, text, showLicence);
+            var lobby = NewLobby(lobbySession, library, text, showLicence);
 
             lobby.CharacterSelected += ticket => _ = Task.Run(async () =>
             {
@@ -2387,7 +2418,7 @@ namespace Gordian.App.ViewModels
             var resources = AppResourceManager.Instance;
             var library = resources != null ? Gordian.Core.Resources.Ui.UiResourceLibrary.LoadLobby(resources) : null;
             var text = resources != null ? Gordian.Core.Resources.Tables.LobbyTextTables.Load(resources.LoadDatBytes) : null;
-            var lobby = new Gordian.Engine.Ui.Lobby.LobbyController(lobbySession, library, text, showLicence);
+            var lobby = NewLobby(lobbySession, library, text, showLicence);
 
             lobby.CharacterSelected += ticket => _ = Task.Run(async () =>
             {
