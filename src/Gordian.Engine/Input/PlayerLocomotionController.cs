@@ -2269,16 +2269,18 @@ namespace Gordian.Engine.Input
         /// <summary>
         /// Furthest the locked-on camera may swing RIGHT of the character-to-target line (degrees). Retail recording
         /// 2026-10-03, about 10.2-10.6 s: the camera sits at its right limit with the character at x = 175 of 640
-        /// (145 px left of centre, 24.9 degrees of view, about 32 degrees of yaw with parallax).
+        /// (145 px left of centre: 22.7 degrees of view through retail's lens, fx 346 px at 640 wide (#746), about 30
+        /// degrees of yaw with parallax; 32 when the angle was taken through a 60-degree lens).
         /// </summary>
-        public const float LockOnCameraArcRightDegrees = 32.0f;
+        public const float LockOnCameraArcRightDegrees = 30.0f;
 
         /// <summary>
         /// Furthest the locked-on camera may swing LEFT of the line (degrees). Retail recording 2026-10-03, about
-        /// 11.8-12.6 s: left limit with the character at x = 460 of 640 (140 px right of centre, 24.2 degrees of view,
-        /// about 31 degrees of yaw). Left and right agree within the measuring error.
+        /// 11.8-12.6 s: left limit with the character at x = 460 of 640 (140 px right of centre, 22.0 degrees of view
+        /// through retail's lens, about 29 degrees of yaw; 31 through a 60-degree lens). Left and right agree within the
+        /// measuring error.
         /// </summary>
-        public const float LockOnCameraArcLeftDegrees = 31.0f;
+        public const float LockOnCameraArcLeftDegrees = 29.0f;
 
         /// <summary>
         /// Lowest the locked-on camera pitch may go (degrees above the horizon looking down; 0 = level). Retail recording

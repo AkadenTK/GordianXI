@@ -500,8 +500,13 @@ namespace Gordian.Engine.Graphics
                 -pose.RollDegrees * DegreesToRadians, aspectRatio);
         }
 
-        /// <summary>The camera's own vertical field of view, in degrees (the viewport's lens).</summary>
-        public const float DefaultFieldOfViewDegrees = 60.0f;
+        /// <summary>
+        /// The camera's own vertical field of view, in degrees (the viewport's third-person and free-camera lens): retail's
+        /// third-person projection read 57.496 at every window, background and menu resolution tried (16:9 and 4:3, LSB,
+        /// #746, 2026-12-08). Retail also stretches the picture 5.5% wide (fx / fy 1.0547); the maintainer chose square
+        /// pixels (2026-12-08). It was 60.
+        /// </summary>
+        public const float DefaultFieldOfViewDegrees = 57.5f;
 
         /// <summary>
         /// The smallest vertical field of view a set view takes (degrees): narrow enough for a camera far from what it
