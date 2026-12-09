@@ -280,7 +280,7 @@ namespace Gordian.Engine.Graphics
         /// </summary>
         public static int GetJointReference(ParticleGeneratorDefinition generator, bool towardTarget = true) => generator.AttachType switch
         {
-            ParticleAttachType.TargetActor or ParticleAttachType.TargetActorSourceFacing or ParticleAttachType.TargetToSourceBasis
+            var attach when attach.RidesTarget()
                 => generator.AttachedJoint1 != 0 || !towardTarget ? generator.AttachedJoint1 : generator.AttachedJoint0,
             _ => generator.AttachedJoint0
         };

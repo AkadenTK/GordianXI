@@ -28,6 +28,17 @@ namespace Gordian.Core.Resources.Graphics
         Moon = 0xF
     }
 
+    /// <summary>What the attach types say about the actors of an action.</summary>
+    public static class ParticleAttachTypes
+    {
+        /// <summary>
+        /// Whether a generator with this attach type rides the action's target rather than its actor: its effects are drawn
+        /// on the target, and a sound generator's sound plays there (#875).
+        /// </summary>
+        public static bool RidesTarget(this ParticleAttachType attach) =>
+            attach is ParticleAttachType.TargetActor or ParticleAttachType.TargetActorSourceFacing or ParticleAttachType.TargetToSourceBasis;
+    }
+
     /// <summary>
     /// Represents a decoded weather sky layer (cloud shell, drifting weather plane, or celestial body disc).
     /// Used by the 3D viewport renderer to composite dynamic cloud layers and celestial discs over the sky dome.
