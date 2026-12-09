@@ -11,7 +11,7 @@ namespace Gordian.App.Capture
     /// median offset of the recent chunks), so a sound lands at the frame whose update started it, within one chunk; the
     /// device's queue (about 43 ms, <see cref="AudioEngine.TargetLatencyFrames"/>) is not added.
     /// </summary>
-    internal sealed class CaptureAudioRing : IAudioCaptureTap
+    internal sealed class CaptureAudioRing
     {
         /// <summary>Chunks the time offset is taken over (about 2.7 s at 48 kHz).</summary>
         private const int OffsetWindow = 256;
@@ -42,7 +42,10 @@ namespace Gordian.App.Capture
             get { lock (_sync) return _end; }
         }
 
-        /// <inheritdoc />
+        /// <summary>
+        /// A chunk of interleaved stereo frames from the mixing thread (<see cref="AudioEngine.CaptureTap"/>), the first being the
+        /// <paramref name="firstFrame"/>th the mixer produced, mixed at <paramref name="timestamp"/> (<see cref="Stopwatch"/> ticks).
+        /// </summary>
         public void Mixed(ReadOnlySpan<short> interleaved, long firstFrame, long timestamp)
         {
             int frames = interleaved.Length / 2;

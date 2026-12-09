@@ -4170,7 +4170,7 @@ namespace Gordian.App.Graphics
         private void DrawDoors(ZoneSceneUniform sceneUniform, BoundingFrustum frustum, ref int draws, ref int visible, ref int culled)
         {
             if (_doorSubmeshes.Count == 0) return;
-            double now = SceneClock.Seconds;
+            double now = Gordian.Core.World.SceneClock.Seconds;
             if (World != null) _doorAnimator?.Update(World, now);
 
             foreach (var submesh in _doorSubmeshes)

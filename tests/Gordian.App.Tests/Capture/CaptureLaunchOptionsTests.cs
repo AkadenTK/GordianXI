@@ -48,13 +48,13 @@ namespace Gordian.App.Tests.Capture
         }
 
         [Fact]
-        public void BadValues_AreReported_AndLeaveTheDefaults()
+        public void ValuesTheCommandRefuses_AreReported_AndLeaveTheDefaults()
         {
-            var options = CaptureLaunchOptions.Parse(["--capture", "--capture-mode", "fast", "--capture-pre"]);
-            Assert.Equal(2, options.Errors.Count);
+            var options = CaptureLaunchOptions.Parse(["--capture", "--capture-mode", "fast", "--capture-pre", "11", "--capture-arm", "maybe", "--capture-post"]);
+            Assert.Equal(4, options.Errors.Count);
             var settings = new CaptureSettings();
             options.ApplyTo(settings);
-            Assert.Equal(CaptureAdvanceMode.Gated, settings.Mode);
+            Assert.Equal((CaptureAdvanceMode.Gated, CaptureSettings.DefaultPreSeconds, true), (settings.Mode, settings.PreSeconds, settings.Armed));
         }
     }
 }

@@ -179,6 +179,28 @@ namespace Gordian.Core.Tests.Animation
         }
 
         [Fact]
+        public void StopRequest_EndsTheRoutineAndItsClip_Stopped()
+        {
+            var model = Model();
+            var state = new EntityAnimationState();
+            state.Advance(Frame, AnimationCategory.Idle, 0, model);
+            var traces = new List<(int Frame, MotionTrace Trace)>();
+            int frame = 0;
+            state.AttachTrace(t => traces.Add((frame, t)));
+            state.EnqueueAction(Gesture("kesu"));
+            for (frame = 0; frame < 10; frame++)
+            {
+                // The event's 0x50 / 0x5E: stop kesu on frame 5.
+                if (frame == 5) state.EnqueueAction(new ActionRequest { Motion = ActionMotion.EventMotionStop, Routine = "kesu", ReceivedTimestamp = Stopwatch.GetTimestamp() });
+                state.Advance(Frame, AnimationCategory.Idle, 0, model);
+            }
+            var routine = Single(traces, MotionTraceKind.Ended, MotionTracePart.Routine, "kesu");
+            var clip = Single(traces, MotionTraceKind.Ended, MotionTracePart.Clip, "kn00");
+            Assert.Equal((5, MotionEndReason.Stopped), (routine.Frame, routine.Trace.Why));
+            Assert.Equal((5, MotionEndReason.Stopped), (clip.Frame, clip.Trace.Why));
+        }
+
+        [Fact]
         public void Detached_ReportsNothing()
         {
             var model = Model();

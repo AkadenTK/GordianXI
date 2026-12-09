@@ -134,18 +134,8 @@ namespace Gordian.Core.World
         /// <summary>Routine frames per second.</summary>
         public const double FramesPerSecond = 60.0;
 
-        /// <summary>
-        /// The clock the tracks are scheduled and sampled on, in seconds: <see cref="ClockOverride"/> when one is set, else the
-        /// wall clock (<see cref="System.Diagnostics.Stopwatch"/> seconds).
-        /// </summary>
-        public static double Now => ClockOverride?.Invoke() ?? System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency;
-
-        /// <summary>
-        /// A clock that replaces the wall clock for every track and actor effect in the process, or null. The cutscene
-        /// capture sets its game clock here (whole 60 Hz frames per presented frame, <c>docs/events/capture-mode.md</c>), so
-        /// actor colour fades and actor effects keep step with the event VM. It must count seconds on the wall clock's scale.
-        /// </summary>
-        public static System.Func<double>? ClockOverride { get; set; }
+        /// <summary>The clock the tracks are scheduled and sampled on, in seconds (<see cref="SceneClock"/>).</summary>
+        public static double Now => SceneClock.Seconds;
 
         /// <summary>Drops every change (a new spawn, the end of an event).</summary>
         public void Reset()

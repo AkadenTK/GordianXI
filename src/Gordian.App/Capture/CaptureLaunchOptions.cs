@@ -1,7 +1,6 @@
 // src/Gordian.App/Capture/CaptureLaunchOptions.cs
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using Gordian.Engine.Capture;
 
@@ -23,13 +22,14 @@ namespace Gordian.App.Capture
     /// </summary>
     public sealed record CaptureLaunchOptions(bool Enabled, string? OutputDirectory, string FfmpegPath, IReadOnlyList<string> Errors)
     {
-        /// <summary>The options this process started with.</summary>
-        public static CaptureLaunchOptions Current { get; set; } = new(false, null, "ffmpeg", Array.Empty<string>());
-
-        /// <summary>Applies the mode, hold, choices, stamp, arming and window options to the capture's settings.</summary>
+        /// <summary>Applies the mode, hold, choices, stamp, arming, video and window options to the capture's settings.</summary>
         public Action<CaptureSettings> ApplyTo { get; init; } = _ => { };
 
-        /// <summary>Reads the options from the process arguments.</summary>
+        /// <summary>
+        /// Reads the options from the process arguments. Each settings option is the <c>/capture</c> command of that name
+        /// (<see cref="CaptureCommands"/>), so both take the same values; one the command refuses is reported in
+        /// <see cref="Errors"/> and left out.
+        /// </summary>
         public static CaptureLaunchOptions Parse(string[] args)
         {
             ArgumentNullException.ThrowIfNull(args);
@@ -37,7 +37,7 @@ namespace Gordian.App.Capture
             string? output = null;
             string ffmpeg = "ffmpeg";
             var errors = new List<string>();
-            var steps = new List<Action<CaptureSettings>>();
+            var commands = new List<string>();
             for (int i = 0; i < args.Length; i++)
             {
                 string name = args[i].ToLowerInvariant();
@@ -48,7 +48,7 @@ namespace Gordian.App.Capture
                 }
                 if (name == "--capture-lossless")
                 {
-                    steps.Add(s => s.Lossless = true);
+                    commands.Add("lossless on");
                     continue;
                 }
                 if (!name.StartsWith("--capture-", StringComparison.Ordinal)) continue;
@@ -58,47 +58,35 @@ namespace Gordian.App.Capture
                     continue;
                 }
                 string value = args[++i];
-                switch (name)
+                string verb = name["--capture-".Length..];
+                switch (verb)
                 {
-                    case "--capture-out":
+                    case "out":
                         output = value;
-                        break;
-                    case "--capture-ffmpeg":
+                        continue;
+                    case "ffmpeg":
                         ffmpeg = value;
-                        break;
-                    case "--capture-mode" when CaptureSettings.TryParseMode(value, out var mode, out int hold):
-                        steps.Add(s => s.SetMode(mode, hold));
-                        break;
-                    case "--capture-hold" when int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int frames):
-                        steps.Add(s => s.HoldFrames = frames);
-                        break;
-                    case "--capture-choices" when CaptureSettings.TryParseChoices(value, out var answers):
-                        steps.Add(s => s.SetChoices(answers));
-                        break;
-                    case "--capture-stamp" when value.ToLowerInvariant() is "on" or "off":
-                        bool stamp = value.Equals("on", StringComparison.OrdinalIgnoreCase);
-                        steps.Add(s => s.Stamp = stamp);
-                        break;
-                    case "--capture-arm" when value.ToLowerInvariant() is "on" or "off":
-                        bool armed = value.Equals("on", StringComparison.OrdinalIgnoreCase);
-                        steps.Add(s => s.Armed = armed);
-                        break;
-                    case "--capture-pre" or "--capture-post" or "--capture-grace"
-                        when double.TryParse(value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out double seconds) && seconds >= 0:
-                        if (name == "--capture-pre") steps.Add(s => s.PreSeconds = seconds);
-                        else if (name == "--capture-post") steps.Add(s => s.PostSeconds = seconds);
-                        else steps.Add(s => s.GraceSeconds = seconds);
-                        break;
-                    default:
-                        errors.Add($"{args[i - 1]} {value}: not understood.");
-                        break;
+                        continue;
                 }
+                string? command = verb switch
+                {
+                    "mode" or "hold" or "choices" or "stamp" or "pre" or "post" or "grace" => $"{verb} {value}",
+                    "arm" => value.ToLowerInvariant() switch { "on" => "arm", "off" => "disarm", _ => null },
+                    _ => null,
+                };
+                // The command's own rules decide: a value it refuses is reported, not applied.
+                if (command == null || CaptureCommands.Apply(new CaptureSettings(), command, () => string.Empty) == CaptureCommands.Usage)
+                {
+                    errors.Add($"{args[i - 1]} {value}: not understood.");
+                    continue;
+                }
+                commands.Add(command);
             }
             return new CaptureLaunchOptions(enabled, output, ffmpeg, errors)
             {
                 ApplyTo = settings =>
                 {
-                    foreach (var step in steps) step(settings);
+                    foreach (string command in commands) CaptureCommands.Apply(settings, command, () => string.Empty);
                 },
             };
         }

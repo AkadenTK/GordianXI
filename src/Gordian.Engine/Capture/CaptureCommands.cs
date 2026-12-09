@@ -49,7 +49,8 @@ namespace Gordian.Engine.Capture
                 case "lossless" when words.Length == 2 && words[1].ToLowerInvariant() is "on" or "off":
                     settings.Lossless = words[1].Equals("on", StringComparison.OrdinalIgnoreCase);
                     return $"Capture: video {(settings.Lossless ? "lossless (FFV1)" : "near-lossless (H.264, QP 6)")} from the next run.";
-                case "pre" or "post" or "grace" when words.Length == 2 && TrySeconds(words[1], out double seconds):
+                case "pre" or "post" or "grace" when words.Length == 2 && TrySeconds(words[1], out double seconds)
+                    && (verb != "pre" || seconds <= CaptureSettings.MaxPreSeconds):
                     if (verb == "pre") settings.PreSeconds = seconds;
                     else if (verb == "post") settings.PostSeconds = seconds;
                     else settings.GraceSeconds = seconds;

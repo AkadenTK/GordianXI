@@ -31,6 +31,12 @@ namespace Gordian.Engine.Capture
         /// <summary>Seconds of frames kept before an event's tick 0, and after the last event's end (spec defaults).</summary>
         public const double DefaultPreSeconds = 2.0, DefaultPostSeconds = 2.0;
 
+        /// <summary>
+        /// The longest <c>pre</c>: the pre-roll keeps that many seconds of full frames in memory (about 600 MB for 2 s at
+        /// 1080p), allocated when arming.
+        /// </summary>
+        public const double MaxPreSeconds = 10.0;
+
         /// <summary>Seconds after an event's end within which another event joins the same run (spec default).</summary>
         public const double DefaultGraceSeconds = 10.0;
 
@@ -81,11 +87,11 @@ namespace Gordian.Engine.Capture
             set { lock (_sync) _armed = value; }
         }
 
-        /// <summary>Seconds kept before an event's tick 0.</summary>
+        /// <summary>Seconds kept before an event's tick 0, at most <see cref="MaxPreSeconds"/>.</summary>
         public double PreSeconds
         {
             get { lock (_sync) return _pre; }
-            set { lock (_sync) _pre = Math.Max(0, value); }
+            set { lock (_sync) _pre = Math.Clamp(value, 0, MaxPreSeconds); }
         }
 
         /// <summary>Seconds kept after the last event's end.</summary>

@@ -80,12 +80,9 @@ namespace Gordian.App.Capture
             Settings = new CaptureSettings();
             options.ApplyTo(Settings);
             Clock = new GameFrameClock(Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency);
-            // Actor colour fades and actor effects run on the game clock, in step with the event VM.
-            ActorColorTrack.ClockOverride = () => Clock.Seconds;
-            // So do the door leaves and the zone loading screen's fade.
+            // The scene runs on the game clock, in step with the event VM: the event camera and fades, actor colour fades and
+            // effects, the animation's frame-time claim, door leaves and the zone loading fade (SceneClock).
             SceneClock.Override = () => Clock.Seconds;
-            // So does the animation's frame-time claim: each frame gets exactly the game's step.
-            Gordian.Core.Animation.EntityAnimationState.FrameClockOverride = () => Clock.Timestamp;
             OutputDirectory = options.ResolveOutputDirectory(GordianStorage.RootDataDirectory);
             _worker = new Thread(Work) { IsBackground = true, Name = "GordianXI Capture Readback" };
             _worker.Start();
@@ -227,6 +224,8 @@ namespace Gordian.App.Capture
         /// <summary>Copies the finished frame (back buffer, after the stamp) for readback; call under the GPU lock before presenting.</summary>
         public void CopyFrame(GraphicsDevice gd, Framebuffer framebuffer)
         {
+            // A copy whose frame never reached its present (the present threw) goes back to the ring.
+            if (_copied != null) _readback.Give(_copied);
             _copied = null;
             if (_result == null || !_armed) return;
             long begin = Stopwatch.GetTimestamp();
@@ -298,7 +297,7 @@ namespace Gordian.App.Capture
                 }
                 catch (Exception ex)
                 {
-                    GordianLog.Warn(LogCategories.Graphics, $"Capture: a frame could not be recorded: {ex.Message}");
+                    GordianLog.Error(LogCategories.Graphics, "Capture: a frame could not be recorded.", ex);
                 }
                 finally
                 {
@@ -316,25 +315,36 @@ namespace Gordian.App.Capture
             }
             bool measured = row.Event != null || row.EventEnd != null;
             long begin = Stopwatch.GetTimestamp();
-            _recorder ??= new CaptureRecorder(Settings, Volatile.Read(ref _audio), OutputDirectory, _options.FfmpegPath);
-            int width = (int)staging.Width, height = (int)staging.Height;
-            byte[]? pixels = _recorder.Rent(width, height, CaptureReadback.IsBgra(staging.Format), item.PresentTimestamp);
-            long rented = Stopwatch.GetTimestamp();
-            if (pixels == null) _readback.Give(slot);
-            else
+            byte[]? pixels = null;
+            long rented;
+            // The slot always goes back to the ring: Read gives it back itself; anything that fails before it, here.
+            bool read = false;
+            try
             {
-                _readback.Read(gd, gpuLock, slot, (rows, w, h, pitch, _) =>
+                _recorder ??= new CaptureRecorder(Settings, Volatile.Read(ref _audio), OutputDirectory, _options.FfmpegPath);
+                int width = (int)staging.Width, height = (int)staging.Height;
+                pixels = _recorder.Rent(width, height, ViewportScreenshot.IsBgra(staging.Format), item.PresentTimestamp);
+                rented = Stopwatch.GetTimestamp();
+                if (pixels != null)
                 {
-                    int stride = w * 4;
-                    for (int y = 0; y < h; y++) rows.Slice(y * pitch, stride).CopyTo(pixels.AsSpan(y * stride, stride));
-                });
+                    read = true;
+                    _readback.Read(gd, gpuLock, slot, (rows, w, h, pitch, _) =>
+                    {
+                        int stride = w * 4;
+                        for (int y = 0; y < h; y++) rows.Slice(y * pitch, stride).CopyTo(pixels.AsSpan(y * stride, stride));
+                    });
+                }
             }
-            long read = Stopwatch.GetTimestamp();
+            finally
+            {
+                if (!read) _readback.Give(slot);
+            }
+            long readAt = Stopwatch.GetTimestamp();
             _recorder.OnFrame(row, item.PresentTimestamp, pixels);
             if (!measured) return;
             _workerCosts.Add("rent", Ms(begin, rented));
-            _workerCosts.Add("read", Ms(rented, read));
-            _workerCosts.Add("record", Ms(read, Stopwatch.GetTimestamp()));
+            _workerCosts.Add("read", Ms(rented, readAt));
+            _workerCosts.Add("record", Ms(readAt, Stopwatch.GetTimestamp()));
             if (row.EventEnd is not { } ended) return;
             GordianLog.Info(LogCategories.App, $"Capture: event {ended.Id} readback worker, ms: {_workerCosts.Summary()}.");
             _workerCosts.Clear();
@@ -369,7 +379,7 @@ namespace Gordian.App.Capture
             if (_audio != null) return;
             var engine = GameAudioService.Instance.Engine;
             if (!engine.IsAvailable) return;
-            _audio = new CaptureAudioRing(engine.Mixer.OutputRate, Settings.PreSeconds + AudioSlackSeconds);
+            _audio = new CaptureAudioRing(engine.Mixer.OutputRate, CaptureSettings.MaxPreSeconds + AudioSlackSeconds);
             engine.CaptureTap = _audio;
         }
 
@@ -380,7 +390,6 @@ namespace Gordian.App.Capture
             _timeline?.Dispose();
             _timeline = null;
             if (session == null) return;
-            session.Events.Presentation.Clock = () => Clock.Seconds;
             _timeline = CaptureTimeline.For(session, Settings);
             GordianLog.Info(LogCategories.App, $"Capture: following '{session.CharacterName}'.");
         }
@@ -393,9 +402,7 @@ namespace Gordian.App.Capture
             if (!_worker.Join(TimeSpan.FromSeconds(60))) GordianLog.Warn(LogCategories.Graphics, "Capture: the readback worker did not stop within 60 s.");
             _recorder?.Dispose();
             if (_audio != null) GameAudioService.Instance.Engine.CaptureTap = null;
-            ActorColorTrack.ClockOverride = null;
             SceneClock.Override = null;
-            Gordian.Core.Animation.EntityAnimationState.FrameClockOverride = null;
         }
     }
 }

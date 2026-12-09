@@ -21,7 +21,7 @@ Code: `Gordian.Engine.Capture` (clock, timeline, gate, stamp text, run windows, 
 | `--capture-arm on\|off` | Armed at start | on |
 | `--capture-pre S`, `--capture-post S`, `--capture-grace S` | The run window (below) | 2, 2, 10 |
 
-A capture option without `--capture` does nothing. A value it cannot read is logged and left at its default.
+A capture option without `--capture` does nothing. The settings options are the `/capture` commands of the same name and take the same values (`--capture-arm off` is `disarm`, `--capture-lossless` is `lossless on`). A value the command refuses is logged and left at its default. `pre` is at most 10 s (`CaptureSettings.MaxPreSeconds`): the pre-roll holds that many seconds of full frames in memory.
 
 `/capture` exists only in capture mode; without `--capture` it answers like an unknown command and is not in `/help`. `/capture` or `/capture status` prints whether capture is armed, the run in progress and its frame count, the runs finished, the last event and the settings. The rest: `arm`, `disarm`, `mode gated|hold N|manual`, `hold N`, `choices 2,1`, `choose N` (adds an answer, for a query that waits), `stamp on|off`, `lossless on|off` (from the next run), `pre S`, `post S`, `grace S`.
 
@@ -36,14 +36,18 @@ In capture mode the first main viewport to render drives the game (`CaptureDrive
 3. It runs one input-loop tick (every session's update) on the UI thread with that step, and waits for it. The 16 ms timer leaves the sessions alone while a viewport drives. The tick stays on the UI thread, so key events and slash commands are still handled in order with it. The wait is cancellable, so closing the viewport cannot deadlock.
 4. It renders with the same step: the renderer's `deltaSeconds` is the step, not the measured interval.
 
+The update is not clamped the way the 16 ms timer's is (100 ms). A step after a long frame can be up to 600 ticks, and the whole of it goes to the session update, the event VM included, as on retail; the clamp would leave the VM's clock behind the game clock the timeline stamps.
+
 The same game clock replaces the wall clock for:
 
 - the event VM's frame delay. The update's `TimeSpan` is the step rounded up to a whole 100 ns tick (`GameFrameClock.StepTime`), so the VM's `elapsed * 60` is never below the whole frames and a wait never ends a frame late;
-- the event camera, fades, flashes, blur and scene sounds (`EventPresentation.Clock` of the captured session);
-- actor colour fades and actor effects (`ActorColorTrack.ClockOverride`);
-- the door leaves an event's (or the server's) `open` / `clos` moves, and the zone loading screen's fade between chained events (`SceneClock.Override`, App);
+- the event camera, fades, flashes, blur and scene sounds (`EventPresentation`);
+- actor colour fades and actor effects (`ActorColorTrack`);
+- the door leaves an event's (or the server's) `open` / `clos` moves, and the zone loading screen's fade between chained events;
 - generators, particles and routine effects, which advance by the renderer's `deltaSeconds`: the step (clamped to 15 60 Hz frames a frame, as outside capture mode);
-- the animation's frame-time claim (`EntityAnimationState.FrameClockOverride`). Each frame then gives every body exactly the game's step. A claim within 10 µs of the step counts as the whole step (`ClaimFrameTime`).
+- the animation's frame-time claim (`EntityAnimationState.ClaimFrameTime`). Each frame then gives every body exactly the game's step. A claim within 10 µs of the step counts as the whole step.
+
+All of these read Core's `SceneClock`, which is the wall clock unless something sets its one override; the driver sets it to the game clock while it runs.
 
 Other wall-clock readers are left alone: remote characters' motion playback, and the animation's stale-action, catch-up and motion-bank waits, which compare against the wall-clock times requests carry. The game clock falls behind the wall clock as frames run long, so only the frame claim reads it.
 
@@ -51,7 +55,7 @@ Present times stay real: `present_us` is the time `Present` returned, relative t
 
 ## Timeline
 
-`timeline.jsonl` has a header line, then one row per frame, with empty fields left out. Frame numbers count from arming and never reset while armed (the coordinator's ruling of 2026-12-08). A run's first frame is therefore not 0: `run.json` gives `first_frame`, and video frame index = `frame - first_frame`.
+`timeline.jsonl` has a header line, then one row per frame, with empty fields left out. Frame numbers count from arming and never reset while armed. A run's first frame is therefore not 0: `run.json` gives `first_frame`, and video frame index = `frame - first_frame`.
 
 | Field | Where GordianXI gets it |
 |---|---|
@@ -89,15 +93,15 @@ The spec separates what the script asks for from what the body plays. A **routin
 - **Attaching** returns the routine and clip already playing, with the clip's completed loops, so an idle that started long before the event counts as settled.
 
 - **Names.** A routine's name is `MotionRoutine.Name`, the four characters the DAT spells. A clip is reported by its part-0 DAT name. GordianXI joins a clip's body-region parts (`idl0`, `idl1`, `idl2`; `or20`, `or21`, `or22`) into one clip named by the stem (`idl`, `or2`). The trace reports such a joined clip as the stem plus `0` (`idl0`, `or20`). That name is derived.
-- **Length.** A routine's is its whole length, `EntityAnimationState.OnePassTicks`, the same value `event-trace.cs` prints. A routine's clip gives its step's duration (one cycle of the clip at the step's speed for a looping step). A clip no routine started (the idle) gives its cycle. Scheduler tasks give their frames; actor effects give none.
+- **Length.** A routine's is its whole length, `EntityAnimationState.OnePassTicks`, the same value the event VM gives when run offline against the retail DATs. A routine's clip gives its step's duration (one cycle of the clip at the step's speed for a looping step). A clip no routine started (the idle) gives its cycle. Scheduler tasks give their frames; actor effects give none.
 - **Routines the script didn't name** (a work schedule `@scd`, a weapon draw `in 0`, a server's S2C 0x038 routine on an actor) are reported too, by their own names. GordianXI turns an actor after a look-at procedurally, with no routine, so nothing is reported for that turn.
 - **A clip loops** when its step loops until replaced (loop count 0) or repeats (a chant), or for the stance.
 
 ## The advance gate
 
-`CaptureGate` is checked on every frame whose dialog is `prompt` or `choice`, after the frame's update and scene pass. It is open on every frame nothing holds it. Anything that starts before the press (an effect, a routine, an idle restarting) closes it again, and when it reopens the hold starts over (the spec as of 2026-12-09, from the retail plugin's notes). `held_by` lists, in this order:
+`CaptureGate` is checked on every frame whose dialog is `prompt` or `choice`, after the frame's update and scene pass. It is open on every frame nothing holds it. Anything that starts before the press (an effect, a routine, an idle restarting) closes it again, and when it reopens the hold starts over (the spec's gate rules). `held_by` lists, in this order:
 
-- `routine pending 0xID name`: an event gesture asked for but not started on the body (the coordinator's ruling of 2026-12-08).
+- `routine pending 0xID name`: an event gesture asked for but not started on the body.
 - `routine 0xID name`: a running routine, on the body or a scheduler task, until it ends.
 - `clip 0xID name`: a clip that plays once, until it ends. A looping clip, including an idle that restarted after a gesture, holds until its last completed loop ends at least max(one cycle, 120 ticks) into it.
 - `effect 0xID name`: started during the event and younger than 120 ticks (2 s).
@@ -126,7 +130,7 @@ Text fields (`options`, `entity_name`) are UTF-8 as they are: GordianXI holds th
 ## Recording
 
 1. **Readback** (`CaptureReadback`). Only the staging copy and its fence run on the render thread. Before its frame, outside the GPU lock, the render thread reserves one of four staging textures. After the stamp it copies the back buffer into that texture and submits the copy with a fence, then presents. The capture's worker thread takes the presented frame, waits for its fence, maps the texture under the GPU lock (the lock every window draws under; D3D11 maps through the device's one context), copies its rows into a pooled buffer and gives the texture back. The render thread only waits when all four textures are still with the worker.
-2. **Pre-roll** (`CaptureRecorder`, on the worker thread). While armed, frames go into a pool of buffers allocated once at arming: `ceil(pre * 30) + 1` frames of pre-roll plus 15 for the encoder to fall behind by, at the back buffer's size. At 1080p and 2 s that is 78 buffers, 616 MB. With no free buffer the worker waits up to 2 s, then gives the frame up and lists it in `run.json` under `known_bad_frames`.
+2. **Pre-roll** (`CaptureRecorder`, on the worker thread). While armed, frames go into a pool of buffers allocated once at arming: `ceil(pre * 30) + 1` frames of pre-roll plus 17 (15 for the encoder to fall behind by, 2 in the worker's hands), at the back buffer's size. At 1080p and 2 s that is 78 buffers, 616 MB. With no free buffer the worker waits up to 2 s, then gives the frame up and lists it in `run.json` under `known_bad_frames`.
 3. **Runs** (`CaptureRunTracker`). An event's tick 0 starts a run, which keeps the pre-roll frames presented within `pre` seconds before it. After an event ends, another event starting within `grace` seconds joins the run. Otherwise the run ends `post` seconds after the last end. That is only known once the grace window has passed, so the run records on until then and is cut back at the end. Disarming, a back buffer resize or closing the viewport ends a run early, keeping what it has.
 4. **Encoder.** A raw pipe into ffmpeg has no per-frame time, so the frames go in a Matroska stream written in-process (`MatroskaStreamWriter`, RFC 9559). It has a `V_UNCOMPRESSED` track whose FourCC is `BGRA` or `RGBA` per the swapchain, and an `A_PCM/INT/LIT` 48 kHz stereo track. Every block carries a µs timestamp in a cluster of its own. A writer thread feeds `ffmpeg -filter_threads 2 -f matroska -i pipe:0 -fps_mode passthrough`, at below-normal priority, with audio to FLAC and one of two videos:
    - **Near-lossless**, the spec's default: `-vf scale=out_color_matrix=bt709:out_range=full -c:v libx264 -preset ultrafast -qp 6 -g 1 -pix_fmt yuv444p -threads 3`, tagged BT.709 full range so players and ffmpeg's own conversion back to RGB use the same matrix. A 1080p frame comes back within about 47 dB PSNR of the lossless one, with default decode options too. The `ultrafast` preset encodes 1080p at 30 fps on about one core, where `veryfast` and FFV1 each take about 2.8 and compete with the game for the CPU. It is 14% bigger than `veryfast` (38 against 34 MB/s on the same 10 s). Three threads still encode 3.4 times faster than the frames come, so a run's pre-roll clears quickly without the encoder taking every core.
@@ -164,12 +168,12 @@ Those runs read frames back on the render thread and encoded FFV1.
 | after: disarmed, between them (2 runs) | 36.07, 36.59 ms | 2, 4 | 9.4, 10.4 ms | 0, 0 |
 | after: lossless FFV1, recording | 37.17 ms | 12 | 13.5 ms | 0 |
 
-Before the move, the render thread spent 1 ms a frame on average reading back (up to 10.6 ms). Now it spends 0.02 ms copying; the worker's map and row copy take 1-1.4 ms on average. The rest of the cost is the encoder's CPU use: about one core for `ultrafast` against 2.8 for FFV1. One late frame came in a run made right after a fresh build (frame 975 of 20261208_203922, mid-event, while another client loaded the host). The frame slots and game steps don't depend on when `Present` returns, so present-time jitter never shifts the timeline.
+With the readback on the render thread, it spent 1 ms a frame on average reading back (up to 10.6 ms). With the worker, it spends 0.02 ms copying; the worker's map and row copy take 1-1.4 ms on average. The rest of the cost is the encoder's CPU use: about one core for `ultrafast` against 2.8 for FFV1. One late frame came in a run made right after a fresh build (frame 975 of 20261208_203922, mid-event, while another client loaded the host). The frame slots and game steps don't depend on when `Present` returns, so present-time jitter never shifts the timeline.
 
 The `Capture: event N (recording|disarmed), ms: ...` log line gives these numbers for every event, armed or not, and `Capture: event N readback worker, ms: ...` the worker's.
 
-- **Against `event-trace.cs`.** Each routine starts on the frame the script asked for it. Each one-shot routine ends `length - 2` ticks after its start on the event clock: `oro1` 96, 580 to 674; `tlb1` 80, 1392 to 1470; `pas0` 206, 1476 to 1680; `dis0` 93, 1878 to 1970.
-- **Routines and clips** (run 20261208_205857_3504). `oro1` and its clip `or20` start on the same frame (clock 692), and both end 47 frames later (clock 786), when the idle restarts. The DAT (file 32412) gives `or20` 25 frames at 15 fps, 96 ticks, and `oro1`'s one step plays it for 96 ticks with a 10-tick blend-in. Retail's first timeline showed `or20` 10 ticks shorter (86) only because retail's recorder then started a clip after its blend-in instead of when it begins; the spec's "Clip" now has both recorders start it when the blend begins. `tlk0` plays `ta00` (53 ticks) then loops `tlk0` (187); its routine ends after its 239-tick pass, as the loop rule settles the clip. `event-trace.cs` runs the VM at 60 updates a second and capture mode at 30. A script step that takes one update (opcode 0x66 starting `oro1`, then a return, then 0x24 opening the query) lasts 1 tick in the trace and 2 here. So the query opens 2 ticks after `oro1` in the trace and 4 in the capture, and `tlk0` starts at tick 18 in the trace and 20 in the capture. Compare by update count, not raw ticks.
+- **Against the event VM run offline** (60 updates a second, against the retail DATs). Each routine starts on the frame the script asked for it. Each one-shot routine ends `length - 2` ticks after its start on the event clock: `oro1` 96, 580 to 674; `tlb1` 80, 1392 to 1470; `pas0` 206, 1476 to 1680; `dis0` 93, 1878 to 1970.
+- **Routines and clips** (run 20261208_205857_3504). `oro1` and its clip `or20` start on the same frame (clock 692), and both end 47 frames later (clock 786), when the idle restarts. The DAT (file 32412) gives `or20` 25 frames at 15 fps, 96 ticks, and `oro1`'s one step plays it for 96 ticks with a 10-tick blend-in. Retail's first timeline showed `or20` 10 ticks shorter (86) only because retail's recorder at that time started a clip after its blend-in; the spec has both recorders start a clip when its blend begins. `tlk0` plays `ta00` (53 ticks) then loops `tlk0` (187); its routine ends after its 239-tick pass, as the loop rule settles the clip. The offline run updates the VM 60 times a second and capture mode 30. A script step that takes one update (opcode 0x66 starting `oro1`, then a return, then 0x24 opening the query) lasts 1 tick offline and 2 here. So the query opens 2 ticks after `oro1` offline and 4 in the capture, and `tlk0` starts at tick 18 offline and 20 in the capture. Compare by update count, not raw ticks.
 
 The gate cases of the spec are unit tests (`CaptureGateTests`), as are the stamp text (`CaptureStampTests`), the clock (`GameFrameClockTests`), the run window (`CaptureRunTrackerTests`), the motion trace (`MotionTraceTests`), a scripted event's rows with the press going through the locomotion update's input (`CaptureTimelineTests`), the launch arguments, and the Matroska stream read back by ffprobe (skipped without one).
 
@@ -180,7 +184,7 @@ The gate cases of the spec are unit tests (`CaptureGateTests`), as are the stamp
   - The idle stance after a gesture (#967).
   - A snap on the handover between gestures (#968).
 - **An off-screen actor's event gesture starts late.** The renderer advances only the entities it draws. A gesture given to one off screen waits in its queue, holding the gate as `routine pending`, and starts with catch-up once drawn. The timeline shows that late start.
-- **The stance resumes as a new clip.** When a one-shot gesture ends, the stance clip starts again, and the gate holds it like any new looping clip, at least 2 s. On event 3504 that adds 2.1 s after `oro1` before the query is answered. The spec now says so explicitly (Blake, 2026-12-08).
+- **The stance resumes as a new clip.** When a one-shot gesture ends, the stance clip starts again, and the gate holds it like any new looping clip, at least 2 s. On event 3504 that adds 2.1 s after `oro1` before the query is answered. The spec says so, as the maintainer decided.
 - **Effects never end** in the timeline. They hold the gate for their first 2 s.
 - **Number input** (opcode 0xD4's number entry in the chat line) is never answered by the capture.
 - **The capturing viewport** is the first main viewport whose render loop runs. It follows that viewport's character.

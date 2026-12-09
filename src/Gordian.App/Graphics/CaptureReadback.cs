@@ -113,7 +113,7 @@ namespace Gordian.App.Graphics
                         unsafe
                         {
                             var rows = new ReadOnlySpan<byte>((void*)mapped.Data, (int)mapped.SizeInBytes);
-                            read(rows, (int)staging.Width, (int)staging.Height, (int)mapped.RowPitch, IsBgra(staging.Format));
+                            read(rows, (int)staging.Width, (int)staging.Height, (int)mapped.RowPitch, ViewportScreenshot.IsBgra(staging.Format));
                         }
                     }
                     finally
@@ -134,14 +134,6 @@ namespace Gordian.App.Graphics
             _free.Enqueue(slot);
             _freeCount.Release();
         }
-
-        /// <summary>The pixel layout of a staging texture's format.</summary>
-        public static bool IsBgra(PixelFormat format) => format switch
-        {
-            PixelFormat.B8_G8_R8_A8_UNorm or PixelFormat.B8_G8_R8_A8_UNorm_SRgb => true,
-            PixelFormat.R8_G8_B8_A8_UNorm or PixelFormat.R8_G8_B8_A8_UNorm_SRgb => false,
-            _ => throw new NotSupportedException($"Unsupported frame format {format}."),
-        };
 
         /// <summary>Call under the GPU lock, once the worker reads no slot.</summary>
         public void Dispose()

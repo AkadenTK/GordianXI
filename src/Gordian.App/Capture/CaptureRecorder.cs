@@ -64,8 +64,6 @@ namespace Gordian.App.Capture
         /// <summary>The spec version the files follow.</summary>
         public const int SpecVersion = 0;
 
-        /// <summary>The frame rate capture mode presents at.</summary>
-        public const int FramesPerSecond = 30;
 
         /// <summary>A frame on its way to the encoder.</summary>
         private sealed class Frame
@@ -92,6 +90,9 @@ namespace Gordian.App.Capture
         private Run? _run;
         private int _runsFinished;
         private string? _lastRunDirectory;
+
+        /// <summary>Runs handed to their writer that may still be encoding, cutting or writing <c>run.json</c>.</summary>
+        private readonly List<Run> _writing = new();
         private int? _lastEventId;
 
         public CaptureRecorder(CaptureSettings settings, CaptureAudioRing? audio, string outputDirectory, string ffmpeg)
@@ -120,9 +121,6 @@ namespace Gordian.App.Capture
                     $"grace {_settings.GraceSeconds:0.##} s{previous}.";
             }
         }
-
-        /// <summary>Whether a run is recording.</summary>
-        public bool IsRecording => _run != null;
 
         /// <summary>
         /// A free frame buffer for a frame of <paramref name="width"/> x <paramref name="height"/> (the capture's worker thread),
@@ -188,7 +186,7 @@ namespace Gordian.App.Capture
             FinishRun(decision?.KeepUntilSeconds ?? double.MaxValue);
         }
 
-        private int PreRollFrames() => (int)Math.Ceiling(_settings.PreSeconds * FramesPerSecond) + 1;
+        private int PreRollFrames() => (int)Math.Ceiling(_settings.PreSeconds * CaptureDriver.FramesPerSecond) + 1;
 
         private int PoolSize() => PreRollFrames() + WriterDepth + 2;
 
@@ -259,19 +257,27 @@ namespace Gordian.App.Capture
             _runsFinished++;
             _lastRunDirectory = run.Directory;
             run.Finish(keepUntilSeconds);
+            _writing.RemoveAll(r => r.IsDone);
+            _writing.Add(run);
         }
 
-        /// <summary>Ends any run (keeping what it has) and waits for its files.</summary>
+        /// <summary>
+        /// Ends any run (keeping what it has) and waits for every run's files: the encoder, the cut and <c>run.json</c> run on
+        /// background writer threads, which the process would otherwise end mid-file.
+        /// </summary>
         public void Dispose()
         {
-            var run = _run;
-            if (run != null)
+            if (_run != null) FinishRun(double.MaxValue);
+            foreach (var run in _writing)
             {
-                _run = null;
-                run.Finish(double.MaxValue);
-                run.WaitDone(TimeSpan.FromSeconds(60));
+                if (!run.WaitDone(WriterExitWait))
+                    GordianLog.Warn(LogCategories.Graphics, $"Capture: the run in {run.Directory} was still being written at exit; its files may be incomplete.");
             }
+            _writing.Clear();
         }
+
+        /// <summary>How long exit waits for a run's files (the encoder can take a while on a long lossless run).</summary>
+        private static readonly TimeSpan WriterExitWait = TimeSpan.FromMinutes(5);
 
         /// <summary>
         /// One run: its directory, the queue to the writer thread, the encoder and the timeline. The writer thread owns the
@@ -323,7 +329,11 @@ namespace Gordian.App.Capture
                 _queue.CompleteAdding();
             }
 
-            public void WaitDone(TimeSpan timeout) => _done.Wait(timeout);
+            /// <summary>Waits for the run's files; false when <paramref name="timeout"/> passed first.</summary>
+            public bool WaitDone(TimeSpan timeout) => _done.Wait(timeout);
+
+            /// <summary>Whether the run's files are written.</summary>
+            public bool IsDone => _done.IsSet;
 
             /// <summary>The writer thread: encoder pipe, timeline, then the cut and <c>run.json</c>.</summary>
             private void Write()
@@ -420,7 +430,7 @@ namespace Gordian.App.Capture
                 catch (Exception ex)
                 {
                     encoderError ??= ex.Message;
-                    GordianLog.Error(LogCategories.Graphics, $"Capture: the run's writer failed: {ex}");
+                    GordianLog.Error(LogCategories.Graphics, "Capture: the run's writer failed.", ex);
                 }
                 timeline.Flush();
                 encoderError = CloseEncoder(encoder, encoderError);
@@ -446,7 +456,7 @@ namespace Gordian.App.Capture
                 }
                 long lastUs = kept > 0 ? rows[kept - 1].PresentUs : 0;
                 // Halfway to the first frame cut off: the next frame may have come sooner than 1/30 s.
-                long cutUs = kept < rows.Count ? (lastUs + rows[kept].PresentUs) / 2 : lastUs + 1_000_000 / FramesPerSecond;
+                long cutUs = kept < rows.Count ? (lastUs + rows[kept].PresentUs) / 2 : lastUs + 1_000_000 / CaptureDriver.FramesPerSecond;
                 if (encoderError == null && File.Exists(partVideo))
                 {
                     encoderError = CutVideo(partVideo, video, kept, cutUs);
@@ -458,7 +468,7 @@ namespace Gordian.App.Capture
             }
 
             private string HeaderJson() =>
-                $"{{\"type\":\"header\",\"spec\":{SpecVersion},\"impl\":{JsonSerializer.Serialize(_owner._impl, SerializerOptions)},\"fps\":{FramesPerSecond},\"width\":{_width},\"height\":{_height}}}";
+                $"{{\"type\":\"header\",\"spec\":{SpecVersion},\"impl\":{JsonSerializer.Serialize(_owner._impl, SerializerOptions)},\"fps\":{CaptureDriver.FramesPerSecond},\"width\":{_width},\"height\":{_height}}}";
 
             /// <summary>
             /// Starts ffmpeg reading the Matroska stream on its input: FFV1 (every frame a keyframe, the alpha dropped) and
@@ -591,7 +601,7 @@ namespace Gordian.App.Capture
                     json.WriteStartObject();
                     json.WriteString("impl", _owner._impl);
                     json.WriteNumber("spec", SpecVersion);
-                    json.WriteNumber("fps", FramesPerSecond);
+                    json.WriteNumber("fps", CaptureDriver.FramesPerSecond);
                     json.WriteNumber("width", _width);
                     json.WriteNumber("height", _height);
                     json.WriteNumber("frames", frames);

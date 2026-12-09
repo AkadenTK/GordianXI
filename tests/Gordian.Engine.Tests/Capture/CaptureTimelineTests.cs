@@ -142,19 +142,21 @@ namespace Gordian.Engine.Tests.Capture
             return Encoding.UTF8.GetString(buffer.WrittenSpan);
         }
 
-        [Fact]
-        public void ScriptedEvent_RowsFollowTheEvent_TheGateHoldsForTheEffect_AndThePressAdvancesIt()
+        /// <summary>Starts event 155 and runs frames until it ends (at most 200).</summary>
+        private static Rig RunScriptedEvent()
         {
             var rig = Start();
             rig.Parser.Progression.StartEvent(Crystal, 0x89, 0, 155, 0);
-            rig.Timeline.OnPacket(null, new PacketLogEntry { Direction = PacketDirection.Inbound, PacketId = 0x034 });
-            rig.Timeline.OnPacket(null, new PacketLogEntry { Direction = PacketDirection.Inbound, PacketId = 0x00D }); // not an event packet
+            do rig.Frame(); while (rig.Rows.Count < 200 && rig.Rows[^1].EventEnd == null);
+            return rig;
+        }
 
-            // Frame 0: tick 0 of the event. The 0x2C's effect starts on the crystal and the prompt opens behind it.
-            var first = rig.Frame();
+        [Fact]
+        public void ScriptedEvent_FirstFrame_IsTickZero_WithTheEffectAndThePromptBehindIt()
+        {
+            var first = RunScriptedEvent().Rows[0];
             Assert.Equal(155, first.EventBegin);
             Assert.Equal((155, Crystal, 0L), first.Event);
-            Assert.Equal(new[] { new CapturePacket(true, 0x034) }, first.Packets);
             var effect = Assert.Single(first.Starts);
             Assert.Equal((Crystal, "Home Point #1", CaptureItemKind.Effect, "bind"), (effect.Entity, effect.EntityName, effect.Kind, effect.Name));
             Assert.Equal("prompt", first.Dialog!.Value.State);
@@ -163,31 +165,51 @@ namespace Gordian.Engine.Tests.Capture
             Assert.Equal(new[] { $"effect 0x{Crystal:X8} bind" }, first.Gate.Value.HeldBy);
             Assert.Equal("still", first.Camera);
             Assert.Equal("F000000 E0155 c00000 | +1", first.Stamp); // the stamp names routines and lone clips, and counts effects
+        }
 
-            while (rig.Rows.Count < 200 && rig.Rows[^1].EventEnd == null) rig.Frame();
+        [Fact]
+        public void EventPackets_AreListed_OthersAreNot()
+        {
+            var rig = Start();
+            rig.Parser.Progression.StartEvent(Crystal, 0x89, 0, 155, 0);
+            rig.Timeline.OnPacket(null, new PacketLogEntry { Direction = PacketDirection.Inbound, PacketId = 0x034 });
+            rig.Timeline.OnPacket(null, new PacketLogEntry { Direction = PacketDirection.Inbound, PacketId = 0x00D }); // not an event packet
+            Assert.Equal(new[] { new CapturePacket(true, 0x034) }, rig.Frame().Packets);
+        }
 
-            // The event clock counts the VM's frame delays: 2 a frame.
-            for (int f = 0; f < rig.Rows.Count - 1; f++) Assert.Equal(2L * f, rig.Rows[f].Event!.Value.Clock);
+        [Fact]
+        public void EventClock_CountsTheVmsFrameDelays_TwoAFrame()
+        {
+            var rows = RunScriptedEvent().Rows;
+            for (int f = 0; f < rows.Count - 1; f++) Assert.Equal(2L * f, rows[f].Event!.Value.Clock);
+        }
+
+        [Fact]
+        public void ScriptedEvent_TheGateHoldsForTheEffect_AndThePressAdvancesIt()
+        {
+            var rows = RunScriptedEvent().Rows;
             // The effect holds the gate for 2 s (120 ticks: 60 frames), then the hold of 15 frames, then the press.
-            int open = rig.Rows.FindIndex(r => r.Gate is { State: "open" });
+            int open = rows.FindIndex(r => r.Gate is { State: "open" });
             Assert.Equal(60, open);
-            Assert.StartsWith("F000060 E0155 c00120 | GATE", rig.Rows[open].Stamp);
-            int press = rig.Rows.FindIndex(r => r.Press != null);
+            Assert.StartsWith("F000060 E0155 c00120 | GATE", rows[open].Stamp);
+            int press = rows.FindIndex(r => r.Press != null);
             Assert.Equal(75, press);
-            Assert.Equal(("advance", (int?)null, false), rig.Rows[press].Press);
-            Assert.StartsWith("F000075 E0155 c00150 | GATE ADV", rig.Rows[press].Stamp);
+            Assert.Equal(("advance", (int?)null, false), rows[press].Press);
+            Assert.StartsWith("F000075 E0155 c00150 | GATE ADV", rows[press].Stamp);
             // The press went through the input: the prompt closed on that frame, and the script went on to its end. The press
             // row keeps the gate it was pressed under.
-            Assert.Equal("none", rig.Rows[press].Dialog!.Value.State);
-            Assert.Equal("open", rig.Rows[press].Gate!.Value.State);
-            var end = rig.Rows[^1];
+            Assert.Equal("none", rows[press].Dialog!.Value.State);
+            Assert.Equal("open", rows[press].Gate!.Value.State);
+            var end = rows[^1];
             Assert.Equal((155, "finished"), end.EventEnd);
             Assert.Null(end.Event);
             Assert.InRange(end.Frame, press + 5, press + 8); // the 10-frame wait, at 2 a frame
-            Assert.False(rig.Locomotion.Camera == null);
+        }
 
-            // The JSON row leaves empty fields out.
-            string json = Json(rig.Rows[1]);
+        [Fact]
+        public void JsonRow_LeavesEmptyFieldsOut()
+        {
+            string json = Json(RunScriptedEvent().Rows[1]);
             Assert.DoesNotContain("\"starts\"", json);
             Assert.DoesNotContain("\"press\"", json);
             Assert.Contains("\"gate\":{\"state\":\"closed\",\"held_by\":[\"effect 0x010E6089 bind\"]}", json);

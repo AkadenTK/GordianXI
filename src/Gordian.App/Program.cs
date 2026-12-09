@@ -64,8 +64,7 @@ namespace Gordian.App
 
             DevLaunchOptions.Current = DevLaunchOptions.Parse(args);
             // Cutscene capture mode (docs/events/capture-mode.md): a hidden test mode, on only with --capture.
-            Gordian.App.Capture.CaptureLaunchOptions.Current = Gordian.App.Capture.CaptureLaunchOptions.Parse(args);
-            Gordian.App.Capture.CaptureDriver.Start(Gordian.App.Capture.CaptureLaunchOptions.Current);
+            Gordian.App.Capture.CaptureDriver.Start(Gordian.App.Capture.CaptureLaunchOptions.Parse(args));
             if (DevLaunchOptions.Current.ProfilesDirectory is { } profilesDirectory)
             {
                 GordianStorage.ProfilesDirectory = profilesDirectory;

@@ -29,8 +29,6 @@ namespace Gordian.Engine.Events
     /// </summary>
     public sealed class EventScene
     {
-        /// <summary>How many tasks the event's main scheduler runs now.</summary>
-        internal int RunningTaskCount => _tasks.Count;
 
         private readonly List<EventVm> _actors = new();
         private double _messageOpenSeconds;

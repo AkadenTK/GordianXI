@@ -225,16 +225,21 @@ namespace Gordian.Core.Animation
             sink(RoutineRecord(MotionTraceKind.Started, routine));
         }
 
-        /// <summary>The routine left the body for <paramref name="why"/> (<c>EndAction</c>, or a work schedule starting over).</summary>
-        private void TraceActionEnded(MotionEndReason why)
+        /// <summary>
+        /// The routine left the body for <paramref name="why"/> (<c>EndAction</c>, or a work schedule starting over). With
+        /// <paramref name="keepPose"/> the body stays on the routine's clip (the next gesture blends in from it, or a state
+        /// routine rests on its last pose): that clip carries on as it is, no stance starts.
+        /// </summary>
+        private void TraceActionEnded(MotionEndReason why, bool keepPose = false)
         {
             if (Trace is not { } sink) return;
             // The routine's clip goes with it: finished when its step's duration was reached on this same advance, else the
             // next routine's clip or the stance replaces it, or the stop ends it.
             FinishStepIfReached(sink);
             if (_traceClipParent != null && why == MotionEndReason.Stopped) EndClip(MotionEndReason.Stopped);
+            if (keepPose) _traceClipParent = null;
             // The stance this end brings back blends in over the routine's last step's blend-out.
-            if (ActiveRoutine is { Segments.Count: > 0 } ending) _pendingStanceBlend = ending.Segments[^1].BlendOutTicks;
+            else if (ActiveRoutine is { Segments.Count: > 0 } ending) _pendingStanceBlend = ending.Segments[^1].BlendOutTicks;
             if (_traceRoutine is not { } routine) return;
             _traceRoutine = null;
             sink(RoutineRecord(MotionTraceKind.Ended, routine) with { Why = why });

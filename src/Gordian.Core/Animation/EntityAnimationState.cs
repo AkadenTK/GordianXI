@@ -81,15 +81,6 @@ namespace Gordian.Core.Animation
         /// <summary>The current timestamp on <see cref="Clock"/> (the wall clock by default).</summary>
         internal long Now => Clock?.Invoke() ?? Stopwatch.GetTimestamp();
 
-        /// <summary>
-        /// A clock the frame-time claim (<see cref="ClaimFrameTime"/>) reads instead of <see cref="Now"/>, in
-        /// <see cref="Stopwatch"/> ticks, for every entity in the process, or null. The cutscene capture sets its game clock
-        /// here (<c>docs/events/capture-mode.md</c>), so each frame gives every body exactly the game's step. Only the claim
-        /// reads it: the game clock falls behind the wall clock when frames run long, and the stale-action and catch-up checks
-        /// compare against the wall-clock times the requests carry.
-        /// </summary>
-        public static Func<long>? FrameClockOverride { get; set; }
-
         /// <summary>How close to a frame's whole step a claim counts as the whole step (rounding between clocks).</summary>
         private const float ClaimToleranceSeconds = 0.00001f;
 
@@ -552,7 +543,9 @@ namespace Gordian.Core.Animation
         /// </summary>
         public float ClaimFrameTime(float dt)
         {
-            long now = FrameClockOverride?.Invoke() ?? Now;
+            // The scene clock, not Now: in capture mode it is the stepped game clock, so each frame gives every body exactly the
+            // game's step. Only the claim reads it; the stale-action and catch-up checks compare against wall-clock request times.
+            long now = Clock?.Invoke() ?? Gordian.Core.World.SceneClock.Timestamp;
             long last = Interlocked.Exchange(ref _lastFrameClaim, now);
             if (last == 0 || dt <= 0f) return Math.Max(dt, 0f);
             float since = Seconds(last, now);
@@ -1303,15 +1296,13 @@ namespace Gordian.Core.Animation
 
         private void EndAction(EntityModel model, bool blend) => EndAction(model, blend, keepPose: false);
 
-        private void EndAction(EntityModel model, bool blend, bool keepPose) => EndAction(model, blend, keepPose, MotionEndReason.Replaced);
-
         /// <summary>
         /// Ends the playing action. With <paramref name="keepPose"/> the body stays on the action's clip where it is, for the
         /// next action to blend in from (an event gesture replacing another, #614), instead of returning to the stance.
         /// </summary>
-        private void EndAction(EntityModel model, bool blend, bool keepPose, MotionEndReason why)
+        private void EndAction(EntityModel model, bool blend, bool keepPose, MotionEndReason why = MotionEndReason.Replaced)
         {
-            TraceActionEnded(why);
+            TraceActionEnded(why, keepPose);
             var routine = ActiveRoutine;
             var request = _actionRequest;
             bool actionClipLoops = LoopsCurrentClip;
