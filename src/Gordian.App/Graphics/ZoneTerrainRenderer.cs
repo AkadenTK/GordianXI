@@ -73,7 +73,6 @@ namespace Gordian.App.Graphics
         /// <summary>Pins a voyage zone's Route, progress and direction (offscreen comparisons with retail); null uses the timetable.</summary>
         public (string Route, float Progress, bool Reversed)? VoyagePositionOverride { get; set; }
         private DoorAnimator? _doorAnimator;
-        private static readonly double TimestampSeconds = 1.0 / System.Diagnostics.Stopwatch.Frequency;
 
         /// <summary>
         /// The displayed session's world, whose elevator entities drive the zone's moving platforms.
@@ -4146,7 +4145,7 @@ namespace Gordian.App.Graphics
         private void DrawDoors(ZoneSceneUniform sceneUniform, BoundingFrustum frustum, ref int draws, ref int visible, ref int culled)
         {
             if (_doorSubmeshes.Count == 0) return;
-            double now = System.Diagnostics.Stopwatch.GetTimestamp() * TimestampSeconds;
+            double now = SceneClock.Seconds;
             if (World != null) _doorAnimator?.Update(World, now);
 
             foreach (var submesh in _doorSubmeshes)

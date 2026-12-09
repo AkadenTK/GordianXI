@@ -82,6 +82,8 @@ namespace Gordian.App.Capture
             Clock = new GameFrameClock(Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency);
             // Actor colour fades and actor effects run on the game clock, in step with the event VM.
             ActorColorTrack.ClockOverride = () => Clock.Seconds;
+            // So do the door leaves and the zone loading screen's fade.
+            SceneClock.Override = () => Clock.Seconds;
             // So does the animation's frame-time claim: each frame gets exactly the game's step.
             Gordian.Core.Animation.EntityAnimationState.FrameClockOverride = () => Clock.Timestamp;
             OutputDirectory = options.ResolveOutputDirectory(GordianStorage.RootDataDirectory);
@@ -392,6 +394,7 @@ namespace Gordian.App.Capture
             _recorder?.Dispose();
             if (_audio != null) GameAudioService.Instance.Engine.CaptureTap = null;
             ActorColorTrack.ClockOverride = null;
+            SceneClock.Override = null;
             Gordian.Core.Animation.EntityAnimationState.FrameClockOverride = null;
         }
     }

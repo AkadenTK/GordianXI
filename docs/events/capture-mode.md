@@ -41,6 +41,8 @@ The same game clock replaces the wall clock for:
 - the event VM's frame delay. The update's `TimeSpan` is the step rounded up to a whole 100 ns tick (`GameFrameClock.StepTime`), so the VM's `elapsed * 60` is never below the whole frames and a wait never ends a frame late;
 - the event camera, fades, flashes, blur and scene sounds (`EventPresentation.Clock` of the captured session);
 - actor colour fades and actor effects (`ActorColorTrack.ClockOverride`);
+- the door leaves an event's (or the server's) `open` / `clos` moves, and the zone loading screen's fade between chained events (`SceneClock.Override`, App);
+- generators, particles and routine effects, which advance by the renderer's `deltaSeconds`: the step (clamped to 15 60 Hz frames a frame, as outside capture mode);
 - the animation's frame-time claim (`EntityAnimationState.FrameClockOverride`). Each frame then gives every body exactly the game's step. A claim within 10 µs of the step counts as the whole step (`ClaimFrameTime`).
 
 Other wall-clock readers are left alone: remote characters' motion playback, and the animation's stale-action, catch-up and motion-bank waits, which compare against the wall-clock times requests carry. The game clock falls behind the wall clock as frames run long, so only the frame claim reads it.

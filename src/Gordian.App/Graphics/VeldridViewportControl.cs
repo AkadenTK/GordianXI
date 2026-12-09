@@ -1331,12 +1331,12 @@ namespace Gordian.App.Graphics
                                 // until the zone change takes it over (ZoneLoadingScreen.TakeOverEventBlack).
                                 var scene = fadeSession.Events.Presentation.SceneColor;
                                 float sceneLevel = MathF.Max(scene.X, MathF.Max(scene.Y, scene.Z));
-                                if (_eventSceneBlack && sceneLevel > 0.5f) _loadingScreen.TakeOverEventBlack(Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency);
+                                if (_eventSceneBlack && sceneLevel > 0.5f) _loadingScreen.TakeOverEventBlack(SceneClock.Seconds);
                                 _eventSceneBlack = sceneLevel < 0.02f;
                             }
                             StockUi.LoadingOpacity = _activeSession is { } loadingSession
                                 ? _loadingScreen.Update(loadingSession.State, loadingSession.World.MapZoneId, loadingSession.World.EventZoneId, _loadedZoneId,
-                                    Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency, LocalPlayerModelReady(loadingSession, localPlayerServerId) && ArrivalReady(loadingSession),
+                                    SceneClock.Seconds, LocalPlayerModelReady(loadingSession, localPlayerServerId) && ArrivalReady(loadingSession),
                                     loadingSession.NetworkManager.ZoneLines.PendingId != null, ZoneSwapPending(loadingSession),
                                     loadingSession.World.EventZoneId != 0 && !loadingSession.Events.Presentation.TryGetCamera(out _))
                                 : 0f;
