@@ -1,14 +1,14 @@
-// tests/Gordian.Engine.Tests/Capture/GameFrameClockTests.cs
+// tests/Gordian.Engine.Tests/Timing/GameFrameClockTests.cs
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using Gordian.Engine.Capture;
+using Gordian.Engine.Timing;
 using Xunit;
 
-namespace Gordian.Engine.Tests.Capture
+namespace Gordian.Engine.Tests.Timing
 {
     /// <summary>
-    /// The capture's game clock, stepped as retail was measured to (cutscene capture spec, "Frame rate"): the mean of the four
+    /// The game clock, stepped as retail was measured to (cutscene capture spec, "Frame rate"): the mean of the four
     /// previous frame durations times 60, truncated, at least 2, nothing carried.
     /// </summary>
     public class GameFrameClockTests
@@ -90,6 +90,59 @@ namespace Gordian.Engine.Tests.Capture
             // 20 s frames would be 1,200 frames a step: capped at 600 (10 s). The first step has no duration to average: 2.
             var steps = Steps(20_000, 20_000, 20_000, 20_000, 20_000);
             Assert.Equal(new[] { 2, 600, 600, 600, 600 }, steps.ToArray());
+        }
+
+        [Fact]
+        public void NormalPlay_OnTimeUpdates_StepTwo_AndKeepRealTime()
+        {
+            // The game loop's updates, 1/30 s apart: every step is 2 and the clock keeps the wall clock's pace.
+            var clock = new GameFrameClock(0);
+            long t = Stopwatch.Frequency;
+            for (int i = 0; i < 300; i++)
+            {
+                t += Stopwatch.Frequency / 30;
+                Assert.Equal(2, clock.Advance(t));
+            }
+            Assert.Equal(600, clock.TotalFrames);
+        }
+
+        [Fact]
+        public void SecondsAt_CarriesOnBetweenSteps_UpToTheSmallestStep()
+        {
+            var clock = new GameFrameClock(5.0);
+            long t = Stopwatch.Frequency;
+            clock.Advance(t);
+            double stepped = clock.Seconds; // 5 + 2/60
+            Assert.Equal(stepped, clock.SecondsAt(t), 9);
+            Assert.Equal(stepped + 0.010, clock.SecondsAt(t + Stopwatch.Frequency / 100), 6);
+            // Held at the smallest step (2 frames) when the next update is late: it never runs past where that update will be.
+            Assert.Equal(stepped + 2 / 60.0, clock.SecondsAt(t + Stopwatch.Frequency / 10), 9);
+            // A timestamp before the step (a frame begun just before it) reads the step.
+            Assert.Equal(stepped, clock.SecondsAt(t - 1000), 9);
+        }
+
+        [Fact]
+        public void SecondsAt_NeverGoesBack_AcrossOnTimeAndLateUpdates()
+        {
+            var clock = new GameFrameClock(0);
+            long t = Stopwatch.Frequency;
+            double last = clock.SecondsAt(t);
+            long[] gaps = { 30, 30, 30, 200, 30, 30, 30, 30, 70, 30, 30 }; // ms between updates
+            foreach (long ms in gaps)
+            {
+                long next = t + ms * Stopwatch.Frequency / 1000;
+                // Frames drawn every 4 ms (a 250 Hz display) until the update.
+                for (long draw = t; draw < next; draw += Stopwatch.Frequency / 250)
+                {
+                    double now = clock.SecondsAt(draw);
+                    Assert.True(now >= last - 1e-12, $"went back at {draw}: {now} < {last}");
+                    last = now;
+                }
+                t = next;
+                clock.Advance(t);
+                Assert.True(clock.SecondsAt(t) >= last - 1e-12);
+                last = clock.SecondsAt(t);
+            }
         }
     }
 }

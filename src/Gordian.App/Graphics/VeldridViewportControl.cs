@@ -1103,6 +1103,7 @@ namespace Gordian.App.Graphics
         {
             var sw = Stopwatch.StartNew();
             long lastTicks = sw.ElapsedTicks;
+            double lastSceneSeconds = 0;
             long fpsLastTicks = lastTicks;
             int frameCount = 0;
 
@@ -1123,6 +1124,13 @@ namespace Gordian.App.Graphics
                 long currentTicks = sw.ElapsedTicks;
                 float deltaSeconds = capturing ? captureStep : (float)(currentTicks - lastTicks) / Stopwatch.Frequency;
                 lastTicks = currentTicks;
+                // The scene pass (animation, event poses, head turns, effects and particles) runs on the game clock (#964),
+                // which falls behind real time when the game's updates come late, as retail's does; the camera, sound and
+                // interface keep the real interval.
+                double sceneSeconds = Gordian.Core.World.SceneClock.Seconds;
+                float sceneDeltaSeconds = capturing ? captureStep
+                    : lastSceneSeconds == 0 ? deltaSeconds : (float)Math.Max(0, sceneSeconds - lastSceneSeconds);
+                lastSceneSeconds = sceneSeconds;
 
                 var frameStart = Stopwatch.GetTimestamp();
 
@@ -1373,7 +1381,7 @@ namespace Gordian.App.Graphics
                             _renderer.Render(
                                 Camera,
                                 Environment,
-                                deltaSeconds,
+                                sceneDeltaSeconds,
                                 _deviceManager.CurrentWidth,
                                 _deviceManager.CurrentHeight,
                                 _presentationHeld ? HeldPoseEntities(drawnWorld, localPlayerServerId)

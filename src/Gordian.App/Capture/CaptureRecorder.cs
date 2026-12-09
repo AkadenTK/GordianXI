@@ -11,6 +11,7 @@ using System.Text.Json;
 using System.Threading;
 using Gordian.Core.Diagnostics;
 using Gordian.Engine.Capture;
+using Gordian.Engine.Timing;
 
 namespace Gordian.App.Capture
 {

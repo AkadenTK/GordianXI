@@ -11,6 +11,7 @@ using Gordian.Core.Config;
 using Gordian.Core.Diagnostics;
 using Gordian.Core.World;
 using Gordian.Engine.Capture;
+using Gordian.Engine.Timing;
 using Gordian.Engine.Sessions;
 using NeoVeldrid;
 
@@ -19,14 +20,14 @@ namespace Gordian.App.Capture
     /// <summary>
     /// Cutscene capture mode (<c>--capture</c>, <c>docs/events/capture-mode.md</c>): the App side. One viewport, the first
     /// main viewport to render, drives the game while it runs: each of its frames waits for its 30 fps slot, steps the game
-    /// clock by whole 60 Hz frames (<see cref="GameFrameClock"/>), runs exactly one game update on the UI thread (the input
-    /// loop's tick, which the 16 ms timer then leaves to this), renders with the same step, and is stamped, read back and
+    /// clock by whole 60 Hz frames (<see cref="GameFrameClock"/>), runs exactly one game update on the UI thread (the game
+    /// step and the input loop's tick, which the game loop and the 16 ms timer then leave to this), renders with the same step, and is stamped, read back and
     /// recorded (<see cref="CaptureRecorder"/>). The Engine's <see cref="CaptureTimeline"/> builds the row and presses.
     /// </summary>
     internal sealed class CaptureDriver : IDisposable
     {
         /// <summary>Frames per second while capture mode is on.</summary>
-        public const int FramesPerSecond = 30;
+        public const int FramesPerSecond = FrameSlotSchedule.SlotsPerSecond;
 
         /// <summary>Seconds of audio the ring keeps: the pre window plus room for the encoder to lag.</summary>
         private const double AudioSlackSeconds = 8.0;
@@ -60,8 +61,7 @@ namespace Gordian.App.Capture
         private CaptureReadback.Slot? _copied;
         private readonly BlockingCollection<WorkItem> _work = new();
         private readonly Thread _worker;
-        private long _scheduleStart;
-        private long _slots;
+        private readonly FrameSlotSchedule _schedule = new();
         private bool _presented;
         private int _step = GameFrameClock.MinStepFrames;
         private long _frame = -1;
@@ -81,9 +81,9 @@ namespace Gordian.App.Capture
             _options = options;
             Settings = new CaptureSettings();
             options.ApplyTo(Settings);
-            Clock = new GameFrameClock(Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency);
-            // The scene runs on the game clock, in step with the event VM: the event camera and fades, actor colour fades and
-            // effects, the animation's frame-time claim, door leaves and the zone loading fade (SceneClock).
+            // The process's game clock, which the game loop steps while no viewport drives the capture.
+            Clock = Services.GameLoop.Clock;
+            // The scene reads it as stepped, with nothing carried on between steps: each frame renders exactly the game's step.
             SceneClock.Override = () => Clock.Seconds;
             OutputDirectory = options.ResolveOutputDirectory(GordianStorage.RootDataDirectory);
             try
@@ -108,10 +108,10 @@ namespace Gordian.App.Capture
         /// <summary>Where run directories go.</summary>
         public string OutputDirectory { get; }
 
-        /// <summary>The input loop's tick (set by the main window): runs every session's update with the given step, on the UI thread.</summary>
+        /// <summary>The game update (set by the main window): every session's game step, then its input tick, with the given step, on the UI thread.</summary>
         public Action<TimeSpan>? GameTick { get; set; }
 
-        /// <summary>Whether a viewport drives the game update (the input loop's timer then leaves the sessions alone).</summary>
+        /// <summary>Whether a viewport drives the game update (the game loop and the input loop's timer then leave the sessions alone).</summary>
         public bool DrivesTicks => Volatile.Read(ref _owner) != null && GameTick != null;
 
         /// <summary>Whether <paramref name="viewport"/> is the one driving the capture.</summary>
@@ -163,7 +163,7 @@ namespace Gordian.App.Capture
         public bool BeginFrame(CharacterSession? session, CancellationToken token, out float deltaSeconds)
         {
             deltaSeconds = GameFrameClock.MinStepFrames / 60f;
-            WaitForSlot(token);
+            _schedule.Wait(token);
             if (token.IsCancellationRequested) return false;
             long start = Stopwatch.GetTimestamp();
             _frameStart = start;
@@ -370,38 +370,6 @@ namespace Gordian.App.Capture
             if (row.EventEnd is not { } ended) return;
             GordianLog.Info(LogCategories.Capture, $"Capture: event {ended.Id} readback worker, ms: {_workerCosts.Summary()}.");
             _workerCosts.Clear();
-        }
-
-        /// <summary>
-        /// Waits for this frame's slot: slots are 1/30 s apart on a fixed schedule, so the frames average exactly 30 fps (retail
-        /// targets the same 33.3 ms and overshoots by up to about 1 ms); a frame that misses a whole slot starts the schedule
-        /// again from now.
-        /// </summary>
-        private void WaitForSlot(CancellationToken token)
-        {
-            long now = Stopwatch.GetTimestamp();
-            long slot = NextSlot(now, ref _scheduleStart, ref _slots, Stopwatch.Frequency);
-            long remaining = slot - now;
-            if (remaining > Stopwatch.Frequency / 500)
-            {
-                token.WaitHandle.WaitOne(TimeSpan.FromSeconds((remaining - Stopwatch.Frequency / 1000) / (double)Stopwatch.Frequency));
-            }
-            while (Stopwatch.GetTimestamp() < slot && !token.IsCancellationRequested) Thread.SpinWait(64);
-            _slots++;
-        }
-
-        /// <summary>
-        /// The time of the frame's slot (ticks at <paramref name="frequency"/> a second): slot <paramref name="slots"/> of the
-        /// schedule from <paramref name="scheduleStart"/>, 1/30 s apart, or <paramref name="now"/> when there is no schedule
-        /// yet or the frame missed its slot by more than a whole one, which starts the schedule again.
-        /// </summary>
-        internal static long NextSlot(long now, ref long scheduleStart, ref long slots, long frequency)
-        {
-            long slot = scheduleStart + slots * frequency / FramesPerSecond;
-            if (scheduleStart != 0 && now - slot <= frequency / FramesPerSecond) return slot;
-            scheduleStart = now;
-            slots = 0;
-            return now;
         }
 
         /// <summary>The mixer's output into the audio ring, once the audio engine runs.</summary>
