@@ -904,8 +904,7 @@ namespace Gordian.Core.Animation
                     CutSwings(request, now);
                 }
 
-                // A sustained action (a chant) or a held event pose gives way at once to what comes next (a chant to its release; a
-                // swing that comes meanwhile is not drawn, #877, so only a held event pose gives way to one).
+                // A sustained action (a chant) or a held event pose gives way at once to whatever comes next (its release, a swing).
                 if ((ActiveRoutine is { IsSustained: true } || _holdsLastClip) && _queuedActions.Count == 0 && _lastModel != null)
                 {
                     EndAction(_lastModel, blend: true);
@@ -931,10 +930,13 @@ namespace Gordian.Core.Animation
             !IsBasicAttackSwing(request) && request.Motion is not (ActionMotion.Counter or ActionMotion.EventMotion or ActionMotion.EventMotionStop
                 or ActionMotion.Interrupt or ActionMotion.None);
 
-        /// <summary>Whether an action that takes the body from swings is playing or waiting to (#877).</summary>
+        /// <summary>
+        /// Whether an action that takes the body from swings is playing or waiting to (#877). A chant playing does not count:
+        /// it gives way to the swing as before, so one whose release never comes does not hide the swings until its 30 s end.
+        /// </summary>
         private bool HasActionOtherThanSwings()
         {
-            if (ActiveRoutine != null && _actionRequest is { } playing && TakesOverFromSwings(playing)) return true;
+            if (ActiveRoutine is { IsSustained: false } && _actionRequest is { } playing && TakesOverFromSwings(playing)) return true;
             foreach (var queued in _queuedActions)
             {
                 if (TakesOverFromSwings(queued)) return true;

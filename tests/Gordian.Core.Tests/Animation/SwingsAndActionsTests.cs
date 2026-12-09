@@ -132,6 +132,47 @@ namespace Gordian.Core.Tests.Animation
             Assert.Equal(1, sink.Deliveries);
         }
 
+        /// <summary>A melee round that comes behind an action still waiting to start draws no swing either.</summary>
+        [Fact]
+        public void SwingBehindAWaitingActionIsNotDrawn()
+        {
+            var model = Model();
+            var state = Engaged(model);
+            var sink = new CountingSink();
+            state.EnqueueAction(Ability());
+            state.EnqueueAction(Swing(sink));
+            state.Advance(Tick, AnimationCategory.Combat, 0, model);
+
+            Assert.Equal("cm0", state.ActiveRoutine?.Name);
+            Assert.Equal(0, state.QueuedActionCount);
+            Assert.Equal(1, sink.Deliveries);
+        }
+
+        /// <summary>A chant gives way to a swing as before: one whose release never comes does not hide the swings.</summary>
+        [Fact]
+        public void SwingEndsAChant()
+        {
+            var model = Model();
+            var state = Engaged(model);
+            state.EnqueueAction(new ActionRequest
+            {
+                Motion = ActionMotion.Routine,
+                Routine = "cabk",
+                Category = ActionCategory.MagicStart,
+                Hits = [],
+                ReceivedTimestamp = Stopwatch.GetTimestamp()
+            });
+            state.Advance(Tick, AnimationCategory.Combat, 0, model);
+            Assert.Equal("cast", state.ActiveRoutine?.Name);
+
+            var sink = new CountingSink();
+            state.EnqueueAction(Swing(sink));
+            state.Advance(Tick, AnimationCategory.Combat, 0, model);
+
+            Assert.Equal("ati0", state.ActiveRoutine?.Name);
+            Assert.Equal(0, sink.Deliveries);
+        }
+
         /// <summary>A counter is not an action that takes the body from swings: a swing after it still plays.</summary>
         [Fact]
         public void SwingAfterACounterStillPlays()
