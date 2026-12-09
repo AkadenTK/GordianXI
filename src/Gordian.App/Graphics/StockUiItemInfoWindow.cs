@@ -79,6 +79,9 @@ namespace Gordian.App.Graphics
             return null;
         }
 
+        /// <summary>The window's own screen scale (#621 round 2), else its parent's <paramref name="parentScale"/>.</summary>
+        public static float ScaleOf(StockUiRenderer renderer, float parentScale) => renderer.ScaleOf(StockUiWindowIds.ItemInfo, parentScale);
+
         /// <summary>The window's height in screen px at <paramref name="scale"/> for a page (0 when the UI DAT lacks it).</summary>
         public static float HeightOf(UiResourceLibrary library, StockUiItemDescriptionPage? page, float scale) =>
             FrameOf(library, page) is { } info ? info.Frame.Height * scale : 0;
@@ -88,13 +91,22 @@ namespace Gordian.App.Graphics
         /// <paramref name="stackCount"/> over it when given) and the page's lines, footer and page arrow, or the empty window
         /// when <paramref name="page"/> is null. A linkshell item's icon takes its <paramref name="linkshellColor"/> (#490 round 6);
         /// <paramref name="marks"/> are drawn at the top right (#657).
+        /// <para>
+        /// The window has a size of its own wherever it shows (#621 round 2, <see cref="StockUiWindowIds.ItemInfo"/>): drawn at
+        /// <see cref="StockUiRenderer.ScaleOf"/> rather than <paramref name="at"/>'s scale, its <paramref name="fixedCorner"/>
+        /// (the top left, or the bottom left for a window standing on the log, whose caller places it by <see cref="HeightOf"/> at
+        /// that scale) where <paramref name="at"/> puts it.
+        /// </para>
         /// </summary>
         public static void Draw(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont,
             Func<ushort, ItemRecord?>? itemLookup, ushort itemId, StockUiItemDescriptionPage? page, StockUiPlacement at, long timestamp,
-            int? stackCount = null, ushort linkshellColor = 0, string? footer = null, StockUiItemMarks marks = StockUiItemMarks.None)
+            int? stackCount = null, ushort linkshellColor = 0, string? footer = null, StockUiItemMarks marks = StockUiItemMarks.None,
+            UiAnchor fixedCorner = UiAnchor.TopLeft)
         {
             if (FrameOf(library, page) is not { } info) return;
+            at = at with { Scale = ScaleOf(renderer, at.Scale) };
             float s = at.Scale;
+            renderer.ReportResizable(StockUiWindowIds.ItemInfo, info.Frame, at, info.Frame.Width * s, info.Frame.Height * s, fixedCorner);
             if (page == null)
             {
                 renderer.DrawMenu(info, at, includeButtons: true, opaqueBody: true);
@@ -146,7 +158,9 @@ namespace Gordian.App.Graphics
                 right -= 12 * s;
                 renderer.DrawImage(arrow.Images[index], right + 2 * s, footerY + 3 * s, s);
             }
-            StockUiTextBoxes.DrawLine(renderer, font, logFont, footer, right - StockUiTextBoxes.MeasureLine(font, logFont, footer) * s, footerY, s, footerTint);
+            // Right-aligned, but never left of the text box (a footer wider than the box ran off the window's left, #621 round 2).
+            float footerX = Math.Max(at.X + TextX * s, right - StockUiTextBoxes.MeasureLine(font, logFont, footer) * s);
+            StockUiTextBoxes.DrawLine(renderer, font, logFont, footer, footerX, footerY, s, footerTint);
         }
 
         /// <summary>
@@ -155,12 +169,12 @@ namespace Gordian.App.Graphics
         /// <paramref name="emptyWhenNone"/> and nothing is described, else nothing.
         /// </summary>
         public static void Draw(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont,
-            StockUiOpenMenu menu, StockUiPlacement at, long timestamp, bool emptyWhenNone = false)
+            StockUiOpenMenu menu, StockUiPlacement at, long timestamp, bool emptyWhenNone = false, UiAnchor fixedCorner = UiAnchor.TopLeft)
         {
             var page = menu.ShownDescriptionPage;
             if (page == null && !emptyWhenNone) return;
             Draw(renderer, library, font, logFont, menu.ItemLookup, menu.DescribedItem, page, at, timestamp, menu.DescribedStackCount, menu.DescribedLinkshellColor,
-                menu.DescribedUseFooter(DateTime.UtcNow), page != null ? menu.DescribedItemMarks : StockUiItemMarks.None);
+                menu.DescribedUseFooter(DateTime.UtcNow), page != null ? menu.DescribedItemMarks : StockUiItemMarks.None, fixedCorner);
         }
 
         /// <summary>

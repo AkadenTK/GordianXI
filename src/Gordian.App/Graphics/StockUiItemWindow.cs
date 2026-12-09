@@ -78,6 +78,13 @@ namespace Gordian.App.Graphics
         /// <summary>A material already in the synthesis grid (the video, 2026-10-16: the seashells' name turned red; PROVISIONAL shade).</summary>
         private static readonly UiColor SynthesisPlacedTint = new(0x80, 0x34, 0x34, 0x80);
 
+        /// <summary>
+        /// A stack already in a trade slot (#913): orange, sampled peak (255, 180, 123) on the retail client on local LSB
+        /// (2026-12-07, Fire Crystal in a player trade and the hand-over window). The sample includes the window's backdrop
+        /// (#849), as the other sampled list colours do.
+        /// </summary>
+        private static readonly UiColor TradePlacedTint = new(0x80, 0x5A, 0x3E, 0x80);
+
         /// <summary>The item picked to move in Manual sort (orange, as the selected label look; PROVISIONAL).</summary>
         internal static readonly UiColor PickedTint = new(0x80, 0x60, 0x2E, 0x80);
 
@@ -94,7 +101,8 @@ namespace Gordian.App.Graphics
             var frame = definition.Frame;
             float first = StockUiMenuWindow.ScrolledFirstRow(menu, timestamp);
             int picked = menu.ManualSortFrom ?? -1;
-            DrawRows(renderer, library, font, menu, definition, placement, menu.ItemRows, first, menu.EntryIndex(menu.SelectedButtonId), picked);
+            int selected = menu.HidesTradeCursor ? -1 : menu.EntryIndex(menu.SelectedButtonId);
+            DrawRows(renderer, library, font, menu, definition, placement, menu.ItemRows, first, selected, picked);
 
             if (menu.ItemListKind == StockUiItemListKind.RecycleBin && library.TryGetMenu(StockUiItems.ListMenu, out var inventor))
             {
@@ -160,7 +168,9 @@ namespace Gordian.App.Graphics
                 // ready, light blue in both (round 3 of the 2026-11-22 test).
                 bool commandList = menu.ItemListKind == StockUiItemListKind.Usable;
                 bool grey = row.Greyed || (commandList && row.IsGreyedAt(now));
-                UiColor? tint = i == picked ? PickedTint : i == selected ? SelectedRowTint : grey ? GreyTint : row.Picked ? SynthesisPlacedTint
+                // A stack in a trade slot is orange though Confirm refuses it; in the synthesis grid, red unless greyed.
+                UiColor? tint = i == picked ? PickedTint : i == selected ? SelectedRowTint : row.PlacedIn == StockUiRowPlacedIn.TradeSlot ? TradePlacedTint
+                    : grey ? GreyTint : row.PlacedIn == StockUiRowPlacedIn.SynthesisGrid ? SynthesisPlacedTint
                     : row.IsUseReadyAt(now) && menu.ItemListKind is StockUiItemListKind.Items or StockUiItemListKind.Usable ? UseReadyTint
                     : row.Equipped ? EquippedTint
                     : row.IsTemporary ? TemporaryTint : row.SetAction != StockUiSetRowAction.None ? SetActionTint
@@ -365,12 +375,15 @@ namespace Gordian.App.Graphics
             if (page == null && !emptyWhenNone) return;
             float s = placement.Scale;
             var frame = menu.Menu.Frame;
-            float h = StockUiItemInfoWindow.HeightOf(library, page, s);
+            // The item info window has a size of its own (#621 round 2): placed by its bottom, it is measured at that size.
+            float h = StockUiItemInfoWindow.HeightOf(library, page, StockUiItemInfoWindow.ScaleOf(renderer, s));
             var at = StockUiWindowPlacement.Beside(placement, frame, layoutX, DescriptionTop);
-            float y = top ?? (StockUiWindowPlacement.HasScreen(screen) ? StockUiWindowPlacement.TopOnLog(screen, s, h, at.Y) : at.Y);
+            bool onLog = top == null && StockUiWindowPlacement.HasScreen(screen);
+            float y = top ?? (onLog ? StockUiWindowPlacement.TopOnLog(screen, s, h, at.Y) : at.Y);
             // Anything at the bottom left sits on Window 1 and rises with it (the maintainer's notes, 2026-10-12).
             if (aboveLog && screen.Window1Top is { } logTop) y = Math.Min(y, logTop - h);
-            StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu, at with { Y = Math.Max(0, y) }, timestamp, emptyWhenNone);
+            StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu, at with { Y = Math.Max(0, y) }, timestamp, emptyWhenNone,
+                onLog ? UiAnchor.BottomLeft : UiAnchor.TopLeft);
         }
 
         /// <summary>

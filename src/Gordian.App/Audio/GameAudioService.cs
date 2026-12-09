@@ -8,6 +8,7 @@ using Gordian.App.Services;
 using Gordian.Engine.Audio;
 using Gordian.Core.Animation;
 using Gordian.Core.Diagnostics;
+using Gordian.Engine.Ui.Lobby;
 using Gordian.Engine.Graphics;
 using Gordian.Core.Network;
 using Gordian.Core.Resources;
@@ -242,6 +243,8 @@ namespace Gordian.App.Audio
             UpdateMusic(session, deltaSeconds);
             if (session is null)
             {
+                // The lobby (or the black screen on the way to it): its own volume, from the lobby Config window (#554).
+                if (titleMusic) ApplyVolumes(LobbyVolume, LobbyVolume);
                 return;
             }
 
@@ -295,8 +298,24 @@ namespace Gordian.App.Audio
             }
         }
 
-        /// <summary>The lobby's Title Music choice (#378); the lobby Config window that sets it is not built yet.</summary>
-        public static TitleMusicOption TitleMusicChoice { get; set; } = TitleMusicOption.Latest;
+        /// <summary>
+        /// The lobby's Title Music choice (#378), set from the client-wide lobby settings (LobbySettingsStore) by the lobby Config window
+        /// (#554). A change while the title music plays switches to the new song at once (the same track keeps playing).
+        /// </summary>
+        public static LobbyTitleMusic TitleMusicChoice { get; set; } = LobbyTitleMusic.Latest;
+
+        /// <summary>
+        /// The lobby Config window's "Title Music and Sound Effects Volume" (0-100, #554): while the lobby is up (no
+        /// character heard) the music and sound effect buses play at it, as a character's config-page volumes drive them in
+        /// game. The next character heard puts its own volumes back.
+        /// </summary>
+        public static int LobbyVolume
+        {
+            get => Volatile.Read(ref _lobbyVolume);
+            set => Volatile.Write(ref _lobbyVolume, Math.Clamp(value, 0, VolumeMix.SliderMax));
+        }
+
+        private static int _lobbyVolume = VolumeMix.SliderMax;
 
         /// <summary>The title music fades in over this when the lobby opens (provisional).</summary>
         public const float TitleFadeInSeconds = 1f;
@@ -308,6 +327,7 @@ namespace Gordian.App.Audio
         private readonly Random _titleRandom = new();
         private bool _titleWanted;
         private int _titleTrack;
+        private LobbyTitleMusic _titleChoice;
 
         /// <summary>
         /// Holds the title track while the lobby wants it (the pool plays it as the heard track while no character is),
@@ -315,9 +335,24 @@ namespace Gordian.App.Audio
         /// </summary>
         private void UpdateTitleMusic(bool wanted)
         {
+            if (wanted && _titleTrack != 0 && _titleChoice != TitleMusicChoice)
+            {
+                // The Config window chose another song (#554): it plays from the moment it is confirmed, as retail's does
+                // (PR #930); a choice on the same track (Latest and song 6 are both 34) keeps it playing.
+                _titleChoice = TitleMusicChoice;
+                int track = TitleMusic.Track(_titleChoice, _titleRandom);
+                if (track != _titleTrack)
+                {
+                    _musicPool.Release(_titleOwner, _titleTrack, TitleFadeOutSeconds);
+                    _titleTrack = track;
+                    _musicPool.Acquire(_titleOwner, _titleTrack);
+                    GordianLog.Info(LogCategories.Audio, $"Title music: track {_titleTrack} ({_titleChoice}).");
+                }
+            }
             if (wanted && _titleTrack == 0)
             {
-                _titleTrack = TitleMusic.Track(TitleMusicChoice, _titleRandom);
+                _titleChoice = TitleMusicChoice;
+                _titleTrack = TitleMusic.Track(_titleChoice, _titleRandom);
                 _musicPool.Acquire(_titleOwner, _titleTrack);
                 GordianLog.Info(LogCategories.Audio, $"Title music: track {_titleTrack} ({TitleMusicChoice}).");
             }
@@ -603,11 +638,29 @@ namespace Gordian.App.Audio
             }
         }
         /// <summary>
-        /// Near / far range of combat and action sounds: full volume within 5 yalms (provisional), fading to silence at 30
-        /// (the maintainer's retail check, 2026-10-07: retail fades with distance and is silent by 25-30 yalms). The
-        /// routines' own range fields read 0.
+        /// Near / far range of combat and action sounds (#875): no full-volume zone, a linear fade from the listener to
+        /// silence at 28.2 yalms (distance from the camera to the actor's feet). Fitted with <see cref="ActionSoundGain"/>
+        /// to the retail client under Wine on local LSB (West Sarutabaruta, 2026-12-08: a caster straight ahead of a
+        /// first-person listener at 1.5-25 yalms, chant 5032 and release 5017 matched per ear against their files): within
+        /// 0.6 dB from 2.5 to 25 yalms; nothing at 30. Before, full volume within 5 yalms and silent at 30. The routines'
+        /// own range fields read 0.
         /// </summary>
-        public static readonly (float Near, float Far) ActionSoundRange = (5f, ActionSoundTracker.HearingRange);
+        public static readonly (float Near, float Far) ActionSoundRange = (0f, 28.2f);
+
+        /// <summary>
+        /// The volume of every combat and action sound (#875): 0.685 (-3.3 dB) of the file's own level straight ahead at
+        /// the listener, on the curve of <see cref="ActionSoundRange"/> (same evidence). GordianXI played them at 1, which
+        /// at a third-person camera's distance put them 4-7 dB above retail and clipped a crowded fight (#685).
+        /// </summary>
+        public const float ActionSoundGain = 0.685f;
+
+        /// <summary>
+        /// How fast a sound dies away once the action kills its sound generator (#876, op 0x1E), in dB per second. Retail
+        /// under Wine on local LSB (2026-12-08): Yonin's first tone (42018, killed 2 ticks after it starts) falls in a
+        /// straight line in dB from its start, 18.5 and 19.3 dB a second in two takes (the file's gain per 50 ms window),
+        /// where GordianXI played the whole file at full level.
+        /// </summary>
+        public const float KilledSoundDecayDecibelsPerSecond = 19f;
 
         private ActionSoundTracker? _actionSoundTracker;
 
@@ -644,6 +697,9 @@ namespace Gordian.App.Audio
 
         private readonly SoundHandles<(uint Actor, string Generator)> _heldSounds = new();
 
+        /// <summary>The sounds of sound generators an action spawned and has not killed yet (#876), by actor and generator.</summary>
+        private readonly SoundHandles<(uint Actor, string Generator)> _generatorSounds = new();
+
         /// <summary>
         /// Plays a sound an actor's action holds (#804: a chant's 25-second sound) and keeps its handle, so the end of the
         /// action stops it (<see cref="StopHeldSounds"/>). One whose action ended while it was being decoded stops at once.
@@ -651,18 +707,49 @@ namespace Gordian.App.Audio
         private async Task PlayHeldAsync((uint Actor, string Generator) key, int soundId, AudioEmitter emitter)
         {
             var ticket = _heldSounds.Begin(key);
-            int handle = await PlayEffectAsync(soundId, AudioCategory.Effects, 1f, emitter, loop: false).ConfigureAwait(false);
+            int handle = await PlayEffectAsync(soundId, AudioCategory.Effects, ActionSoundGain, emitter, loop: false).ConfigureAwait(false);
             if (handle != 0)
             {
                 StopHandles(_heldSounds.Add(ticket, handle, replace: false), HeldSoundFadeSeconds);
             }
         }
 
+        /// <summary>
+        /// Plays a sound generator's sound (#876) and keeps its handle, so the action's kill of that generator lets it die
+        /// away (<see cref="KillGeneratorSounds"/>). One killed while it was being decoded dies away from its start.
+        /// </summary>
+        private async Task PlayGeneratorSoundAsync((uint Actor, string Generator) key, int soundId, AudioEmitter emitter)
+        {
+            var ticket = _generatorSounds.Begin(key);
+            int handle = await PlayEffectAsync(soundId, AudioCategory.Effects, ActionSoundGain, emitter, loop: false).ConfigureAwait(false);
+            if (handle != 0)
+            {
+                // Sounds whose kill never came (the action cut short, the actor out of hearing) are let go once they end.
+                _generatorSounds.ForgetEnded(_engine.Mixer.IsPlaying);
+                DecayHandles(_generatorSounds.Add(ticket, handle, replace: false));
+            }
+        }
+
+        /// <summary>The action killed a sound generator (op 0x1E): its sounds die away (#876).</summary>
+        private void KillGeneratorSounds((uint Actor, string Generator) key) => DecayHandles(_generatorSounds.Stop(key));
+
+        private void DecayHandles(IReadOnlyList<int> handles)
+        {
+            foreach (int handle in handles) _engine.Mixer.Decay(handle, KilledSoundDecayDecibelsPerSecond);
+        }
+
         /// <summary>Stops a held sound: its generator was killed, or the action holding it is over.</summary>
         private void StopHeldSounds((uint Actor, string Generator) key) => StopHandles(_heldSounds.Stop(key), HeldSoundFadeSeconds);
 
-        /// <summary>Stops every held sound (a zone change or session switch: a new set of actors).</summary>
-        private void StopAllHeldSounds() => StopHandles(_heldSounds.StopAll(), HeldSoundFadeSeconds);
+        /// <summary>
+        /// Stops every held sound (a zone change or session switch: a new set of actors) and forgets the generator sounds
+        /// waiting for a kill, which play on to their end.
+        /// </summary>
+        private void StopAllHeldSounds()
+        {
+            StopHandles(_heldSounds.StopAll(), HeldSoundFadeSeconds);
+            _generatorSounds.StopAll();
+        }
 
         private readonly List<ActionSoundEvent> _actionEvents = new();
 
@@ -697,17 +784,25 @@ namespace Gordian.App.Audio
             foreach (ActionSoundEvent sound in _actionEvents)
             {
                 var emitter = new AudioEmitter(sound.Position, ActionSoundRange.Near, ActionSoundRange.Far);
-                if (sound.Stop)
+                if (sound.Stop && sound.HeldBy != 0)
                 {
                     StopHeldSounds((sound.HeldBy, sound.Generator));
+                }
+                else if (sound.Stop)
+                {
+                    KillGeneratorSounds((sound.Actor, sound.Generator));
                 }
                 else if (sound.HeldBy != 0)
                 {
                     _ = PlayHeldAsync((sound.HeldBy, sound.Generator), sound.SoundId, emitter);
                 }
+                else if (sound.Actor != 0 && sound.Generator.Length > 0)
+                {
+                    _ = PlayGeneratorSoundAsync((sound.Actor, sound.Generator), sound.SoundId, emitter);
+                }
                 else
                 {
-                    PlayEffect(sound.SoundId, AudioCategory.Effects, 1f, emitter);
+                    PlayEffect(sound.SoundId, AudioCategory.Effects, ActionSoundGain, emitter);
                 }
             }
         }
@@ -1008,10 +1103,12 @@ namespace Gordian.App.Audio
         /// Applies the character's config-page volumes (0-100, linear: provisional): the music slider drives the Music
         /// bus, the sound effect slider the Effects, System and Zone buses, as the retail config page has only these two.
         /// </summary>
-        private void ApplyVolumes(StockUiSettings settings)
+        private void ApplyVolumes(StockUiSettings settings) =>
+            ApplyVolumes(settings.GetValue(StockUiSettingKey.MusicVolume), settings.GetValue(StockUiSettingKey.SoundEffectsVolume));
+
+        /// <summary>Sets the buses for a music and a sound effect slider value (0-100); nothing when they are already applied.</summary>
+        private void ApplyVolumes(int music, int effects)
         {
-            int music = settings.GetValue(StockUiSettingKey.MusicVolume);
-            int effects = settings.GetValue(StockUiSettingKey.SoundEffectsVolume);
             if (music == _appliedMusicVolume && effects == _appliedEffectsVolume)
             {
                 return;
@@ -1055,8 +1152,9 @@ namespace Gordian.App.Audio
             Vector3 eye = camera.Position;
             Matrix4x4 view = camera.ViewMatrix;
             var right = new Vector3(view.M11, view.M21, view.M31);
+            Vector3 forward = camera.Forward;
             _listenerPosition = new Vector3(-eye.X, -eye.Y, eye.Z);
-            _engine.Mixer.SetListener(_listenerPosition, new Vector3(-right.X, -right.Y, right.Z));
+            _engine.Mixer.SetListener(_listenerPosition, new Vector3(-right.X, -right.Y, right.Z), new Vector3(-forward.X, -forward.Y, forward.Z));
         }
 
         private void LoadZoneSounds(ushort zone)

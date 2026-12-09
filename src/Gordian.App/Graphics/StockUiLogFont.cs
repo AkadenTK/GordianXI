@@ -16,7 +16,10 @@ namespace Gordian.App.Graphics
     /// every digit takes the widest digit's advance (retail spaces digits evenly, so timestamps line up).
     /// Retail draws the text with a dark outline, added here as a one-pixel dilation of the mask under the glyph.
     /// The ASCII cells are copied into a small atlas of their own (with room for the outline) that the stock UI
-    /// renderer draws like any other texture.
+    /// renderer draws like any other texture. The atlas keeps a transparent <see cref="Gutter"/> between its cells: a glyph
+    /// drawn at any scale but 1 is filtered bilinearly, and at its quad's edges that filter reads the texel just outside the
+    /// cell. Without the gutter that texel was the next cell's outline, so text at a size of its own (the event text, a
+    /// resized log, #621 round 3) showed dark lines along the glyphs' edges.
     /// </para>
     /// <para>
     /// After the ASCII the cells follow the CP932 (Shift-JIS) order from 0x8140 (cell 96; checked on the dump: 0x819F
@@ -53,6 +56,9 @@ namespace Gordian.App.Graphics
 
         private const int AsciiCount = LastChar - FirstChar + 1;
 
+        /// <summary>Transparent atlas texels around every cell, so a scaled glyph's filter never reads another cell (#621 round 3).</summary>
+        internal const int Gutter = 1;
+
         /// <summary>
         /// Non-ASCII characters the log draws, with their <c>moji</c> cell: the arrow of an Auction House sale line
         /// (CP932 0x81A8, cell 96 + 0xA8 - 0x40 - 1 = 199, the sheet having no cell for CP932's unassigned 0x817F; round 2 N21,
@@ -66,17 +72,19 @@ namespace Gordian.App.Graphics
         /// of the Trusts' lines (U+FF5E, CP932 0x8160, cell 128: retail prints Kupipi's "You can entrust e～verything to the
         /// meticulous Kupipi!" with it, local LSB 2026-12-06, #815), and the male and female signs of the item info window's race
         /// shorthand (U+2642 ♂ CP932 0x8189, cell 168; U+2640 ♀ 0x818A, cell 169; "All ♂", "H♀", #893: checked on a dump of the
-        /// English menu DAT's sheet, 2026-12-07).
+        /// English menu DAT's sheet, 2026-12-07), and the lenticular brackets of the auto-translate categories' titles (U+3010 【
+        /// CP932 0x8179, cell 153; U+3011 】 0x817A, cell 154: the dictionary's "【Greetings】", which retail's auto-translate menu
+        /// draws with them; #845, checked on a dump of the sheet, 2026-12-08).
         /// </summary>
         private static readonly (char Char, int Cell)[] Symbols =
         {
             ('→', 199), ('♪', 238), ('※', 197), ('☆', 184), ('★', 185), ('○', 186), ('●', 187), ('◎', 188), ('◇', 189), ('◆', 190),
-            ('□', 191), ('■', 192), ('△', 193), ('▲', 194), ('▽', 195), ('▼', 196), ('～', 128), ('♂', 168), ('♀', 169),
+            ('□', 191), ('■', 192), ('△', 193), ('▲', 194), ('▽', 195), ('▼', 196), ('～', 128), ('♂', 168), ('♀', 169), ('【', 153), ('】', 154),
         };
 
         private readonly float[] _advances = new float[AsciiCount + Symbols.Length];
         private readonly int _columns;
-        private readonly int _atlasCell, _pad;
+        private readonly int _atlasCell, _pad, _stride;
         private readonly float _sourceScale;
 
         public DecodedTexture Atlas { get; }
@@ -95,6 +103,7 @@ namespace Gordian.App.Graphics
             SourceCell = sourceCell;
             _pad = pad;
             _atlasCell = sourceCell + 2 * pad;
+            _stride = _atlasCell + 2 * Gutter;
             _sourceScale = sourceCell / (float)NativeCell;
             IsAntiAliased = antiAliased;
             CacheKey = cacheKey;
@@ -135,13 +144,20 @@ namespace Gordian.App.Graphics
             {
                 if (c != ' ' && SlotOf(c) is var i and >= 0)
                 {
-                    renderer.DrawTextureRegion(CacheKey, Atlas, i % _columns * cell, i / _columns * cell, cell, cell,
+                    var (cx, cy) = CellOrigin(i);
+                    renderer.DrawTextureRegion(CacheKey, Atlas, cx, cy, cell, cell,
                         snap ? MathF.Round(pen - pad) : pen - pad, MathF.Round(y - pad), size, size, color);
                 }
                 pen += GetAdvance(c) * scale;
             }
             return pen;
         }
+
+        /// <summary>The atlas texel at the top left of a slot's cell (its outline pad included, its gutter not).</summary>
+        private (int X, int Y) CellOrigin(int slot) => (slot % _columns * _stride + Gutter, slot / _columns * _stride + Gutter);
+
+        /// <summary>The atlas texel at the top left of a character's cell (the tests), or (-1, -1) without a glyph.</summary>
+        internal (int X, int Y) CellOrigin(char c) => SlotOf(c) is var i and >= 0 ? CellOrigin(i) : (-1, -1);
 
         /// <summary>Builds the font from the library's <c>moji</c> texture, or null when it is missing.</summary>
         public static StockUiLogFont? FromLibrary(UiResourceLibrary library)
@@ -176,7 +192,8 @@ namespace Gordian.App.Graphics
             const int columns = 16;
             int count = AsciiCount + Symbols.Length;
             int rows = (count + columns - 1) / columns;
-            int width = columns * cell, height = rows * cell;
+            int stride = cell + 2 * Gutter;
+            int width = columns * stride, height = rows * stride;
             var rgba = new byte[width * height * 4];
             var mask = new bool[cell * cell];
             byte[] src = moji.RgbaPixels;
@@ -188,7 +205,7 @@ namespace Gordian.App.Graphics
             {
                 int source = i < AsciiCount ? i : Symbols[i - AsciiCount].Cell;
                 int sx = source % SourceColumns * sourceCell, sy = source / SourceColumns * sourceCell;
-                int dx = i % columns * cell, dy = i / columns * cell;
+                int dx = i % columns * stride + Gutter, dy = i / columns * stride + Gutter;
                 Array.Clear(mask);
 
                 // An anti-aliased glyph's right edge is its rightmost bright core, and only the soft edge joined to it is

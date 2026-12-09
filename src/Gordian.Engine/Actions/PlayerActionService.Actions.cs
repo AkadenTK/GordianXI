@@ -289,7 +289,7 @@ namespace Gordian.Engine.Actions
         private (ActionTargetFlags? Bits, Func<WorldEntity, bool>? Picks)? TypedSubTarget(string token) => token switch
         {
             "st" => (null, _ => true),
-            "stpc" => (null, entity => entity.Type is EntityType.Player or EntityType.Trust || IsAPlayersPet(entity)),
+            "stpc" => (null, entity => entity.Type is EntityType.Player or EntityType.Trust or EntityType.Pet),
             "stnpc" => (null, entity => entity.Type is not (EntityType.Player or EntityType.Trust)),
             "stpt" => (ActionTargetFlags.Self | ActionTargetFlags.Party, null),
             "stal" => (ActionTargetFlags.Self | ActionTargetFlags.Party | ActionTargetFlags.Alliance, null),
@@ -469,8 +469,8 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// Whether an action with these target bits may land on an entity (<see cref="ActionTargetFlags"/>; retail, #811):
         /// yourself (Self); a player in your party or one of your trusts (Party); a player in the alliance's other parties
-        /// (Alliance); any player's pet (Outsider; your own also Pet), even one the server sends as a monster, which the
-        /// owner's S2C 0x00D names; any other player or trust (Outsider), no trust with NoTrust; monsters (Enemy); NPCs and
+        /// (Alliance); any player's pet (Outsider; your own also Pet), which the server sends as a monster and Core types
+        /// as a pet (#906); any other player or trust (Outsider), no trust with NoTrust; monsters (Enemy); NPCs and
         /// doors (Npc).
         /// </summary>
         public bool AcceptsTarget(ActionTargetFlags flags, WorldEntity entity) =>
@@ -483,11 +483,10 @@ namespace Gordian.Engine.Actions
             switch (entity.Type)
             {
                 case EntityType.Monster:
+                    return ActionTargetFlags.Enemy;
                 case EntityType.Pet:
-                    // A player's pet may arrive as a monster; a pet entity that is no one's is a monster too (Mamool Ja,
-                    // Lamia and Troll monsters, #770).
-                    if (IsOwnPet(entity)) return ActionTargetFlags.Pet | ActionTargetFlags.Outsider;
-                    return IsAPlayersPet(entity) ? ActionTargetFlags.Outsider : ActionTargetFlags.Enemy;
+                    // Every player's pet, the server's monster entity Core types as a pet (#906).
+                    return IsOwnPet(entity) ? ActionTargetFlags.Pet | ActionTargetFlags.Outsider : ActionTargetFlags.Outsider;
                 case EntityType.Npc:
                 case EntityType.Door:
                     return ActionTargetFlags.Npc;
@@ -558,14 +557,14 @@ namespace Gordian.Engine.Actions
 
         private PlayerActionResult StartSubTarget(string name, ActionTargetFlags allowed, Func<WorldEntity, Task<PlayerActionResult>> onConfirm,
             WorldEntity? preferred, SubTargetMenus menus, ActionKind kind, ushort id, ContainerId container, byte slot, Action? onFinished = null,
-            Func<WorldEntity, bool>? accepts = null, bool startOnPreferred = false, string? help = null, Func<WorldEntity, bool>? filter = null,
+            bool startOnPreferred = false, string? help = null, Func<WorldEntity, bool>? filter = null,
             Func<WorldEntity, bool>? picks = null, bool walksYou = false, string? placeholder = null)
         {
             ArgumentNullException.ThrowIfNull(onConfirm);
             var self = LocalEntity();
             // A typed placeholder's cursor (picks) starts where both the action's bits and the placeholder allow, and its
             // target keys then move through what the placeholder allows (#811).
-            bool Starts(WorldEntity entity) => Takes(allowed, accepts, filter, entity) && (picks?.Invoke(entity) ?? true);
+            bool Starts(WorldEntity entity) => Takes(allowed, null, filter, entity) && (picks?.Invoke(entity) ?? true);
             bool selfAllowed = self != null && Starts(self);
             WorldEntity? start = null;
             if (preferred != null && (startOnPreferred || StartsOn(preferred))) start = preferred;
@@ -595,7 +594,7 @@ namespace Gordian.Engine.Actions
             _subTarget = new SubTargetSelection(name, allowed, start, onConfirm)
             {
                 Menus = menus,
-                Accepts = picks ?? accepts,
+                Accepts = picks,
                 WalksYou = walksYou,
                 OnFinished = onFinished,
                 RestoreLockOn = relock,
@@ -606,14 +605,14 @@ namespace Gordian.Engine.Actions
                 ItemContainer = container,
                 ItemSlot = slot,
             };
-            GordianLog.Info(LogCategories.Action, $"Sub-target cursor for {name} ({(accepts != null ? "its own filter" : $"targets 0x{(int)allowed:X3}")}{(placeholder != null ? $", typed <{placeholder}>" : "")}) on {start.Name}.");
+            GordianLog.Info(LogCategories.Action, $"Sub-target cursor for {name} (targets 0x{(int)allowed:X3}{(placeholder != null ? $", typed <{placeholder}>" : "")}) on {start.Name}.");
             SubTargetChanged?.Invoke();
             return PlayerActionResult.Info($"{name}: select a target.");
         }
 
         /// <summary>
-        /// Whether a cursor may land on an entity: its own test when it has one (<paramref name="accepts"/>, #770), else its
-        /// target bits; narrowed by <paramref name="filter"/> when it has one (#756).
+        /// Whether a cursor may land on an entity: its own test when it has one (<paramref name="accepts"/>, a typed
+        /// placeholder's, #811), else its target bits; narrowed by <paramref name="filter"/> when it has one (#756).
         /// </summary>
         private bool Takes(ActionTargetFlags allowed, Func<WorldEntity, bool>? accepts, Func<WorldEntity, bool>? filter, WorldEntity entity) =>
             (accepts?.Invoke(entity) ?? AcceptsTarget(allowed, entity)) && (filter?.Invoke(entity) ?? true);
@@ -777,6 +776,36 @@ namespace Gordian.Engine.Actions
             if (order.Count == 0) return 0;
             int index = order.IndexOf(selection.Current.ServerId);
             if (index < 0) return order[step >= 0 ? 0 : order.Count - 1];
+            return order[((index + Math.Sign(step)) % order.Count + order.Count) % order.Count];
+        }
+
+        /// <summary>
+        /// D-pad Up / Down in the sub-target cursor (#675 round 2): the next entity in <see cref="CyclePartyTarget"/>'s order
+        /// (your own party in window order, yourself included, then the alliance windows' parties; members not spawned in
+        /// this zone skipped) that the cursor may land on, wrapping; <paramref name="step"/> &gt; 0 down, else up. From an
+        /// entity off the lists it starts on yourself, or on the first member the cursor takes when it does not take you.
+        /// The Party menu's own cursors keep their walk down the party's rows (<see cref="StepPartySubTarget"/>, members
+        /// in another zone included). 0 when the cursor takes no member here (a monster-only action): the keys then move
+        /// in screen order.
+        /// </summary>
+        public uint StepAllianceSubTarget(int step)
+        {
+            var selection = _subTarget;
+            if (selection == null) return 0;
+            if (IsPartyOnly(selection) && selection.WalksYou) return StepPartySubTarget(step);
+            var order = new List<uint>();
+            foreach (var member in AllianceMembersInWindowOrder())
+            {
+                if (member.ServerId == 0 || order.Contains(member.ServerId)) continue;
+                if (_world.TryGetByServerId(member.ServerId, out var entity) && entity != null && entity.IsSpawned && Takes(selection, entity))
+                {
+                    order.Add(member.ServerId);
+                }
+            }
+            if (!order.Contains(_localPlayer.ServerId) && LocalEntity() is { } self && Takes(selection, self)) order.Insert(0, _localPlayer.ServerId);
+            if (order.Count == 0) return 0;
+            int index = order.IndexOf(selection.Current.ServerId);
+            if (index < 0) return order.Contains(_localPlayer.ServerId) ? _localPlayer.ServerId : order[0];
             return order[((index + Math.Sign(step)) % order.Count + order.Count) % order.Count];
         }
 

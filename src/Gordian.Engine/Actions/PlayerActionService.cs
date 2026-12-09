@@ -487,40 +487,10 @@ namespace Gordian.Engine.Actions
         /// Whether <c>/attack</c> may ask the server to engage <paramref name="target"/>: a monster or a pet entity, not your
         /// own pet. The retail client refuses another player, itself, an NPC and its own Trust with "Cannot attack target."
         /// and sends no 0x01A (LandSandBoat, Ashita packet log, 2026-12-02, #739); doors and your own pet are refused the same
-        /// way as an *Inference*. Pet entities (S2C 0x00E SubKind 6) go to the server: Mamool Ja, Lamia and Troll monsters
-        /// arrive that way as well as automatons, and the server refuses another player's pet. Ballista and other
+        /// way as an *Inference*. Another player's pet goes to the server, which refuses it. Ballista and other
         /// player-versus-player fights are not handled.
         /// </summary>
         private bool CanBeAttacked(WorldEntity target) => target.Type is EntityType.Monster or EntityType.Pet && !IsOwnPet(target);
-
-        /// <summary>
-        /// Whether <paramref name="entity"/> is a player's pet: yours, or the one another player's S2C 0x00D names
-        /// (<c>PetActorIndex</c>). Retail's Switch Target cursor passes over another player's avatar (local LSB, 2026-12-03,
-        /// #770: Carbuncle summoned by a second character beside two monsters).
-        /// </summary>
-        private bool IsAPlayersPet(WorldEntity entity)
-        {
-            if (IsOwnPet(entity)) return true;
-            if (entity.TargetIndex == 0) return false;
-            // Called for every candidate on each cursor step: the world is copied into a list this thread owns, not a new array.
-            var entities = t_petScan ??= new List<WorldEntity>();
-            _world.GetAllEntities(entities);
-            try
-            {
-                foreach (var other in entities)
-                {
-                    if (other is PlayerEntity player && player.PetActorIndex == entity.TargetIndex) return true;
-                }
-                return false;
-            }
-            finally
-            {
-                entities.Clear();
-            }
-        }
-
-        /// <summary>The entity list <see cref="IsAPlayersPet"/> reuses: the cursor runs on the input and network threads, one each.</summary>
-        [ThreadStatic] private static List<WorldEntity>? t_petScan;
 
         /// <summary>
         /// The server took an attack (the character's S2C 0x037 status turned engaged): the engagement starts on the target
@@ -796,13 +766,15 @@ namespace Gordian.Engine.Actions
         }
 
         /// <summary>
-        /// Steps through your own party in window order, including self and only members present in this zone.
-        /// With no party member selected, starts on self. Unlike F2-F6 this is relative, not a fixed slot.
+        /// D-pad Up / Down (#668, #674): steps through your own party in window order, then on into the alliance's other
+        /// parties (the upper alliance window's, then the lower's, each in window order), and wraps; only members present in
+        /// this zone, yourself included. With no party or alliance member selected, starts on self. Unlike F2-F6 this is
+        /// relative, not a fixed slot. The sub-target cursor's D-pad steps go the same way (<see cref="StepAllianceSubTarget"/>).
         /// </summary>
         public void CyclePartyTarget(int step)
         {
             var order = new List<uint>();
-            foreach (var member in OwnPartyMembers())
+            foreach (var member in AllianceMembersInWindowOrder())
             {
                 if (member.ServerId != 0 && _world.TryGetByServerId(member.ServerId, out var entity)
                     && entity != null && entity.IsSpawned && !order.Contains(member.ServerId)) order.Add(member.ServerId);
@@ -813,6 +785,25 @@ namespace Gordian.Engine.Actions
             uint pick = index < 0 ? _localPlayer.ServerId
                 : order[(index + (step < 0 ? -1 : 1) + order.Count) % order.Count];
             SetTargetByServerId(pick);
+        }
+
+        /// <summary>
+        /// The entity the party and alliance lists draw their cursor arrow beside, when it has a row there: the sub-target
+        /// cursor's (<c>&lt;st&gt;</c>, #240) while it is up, else the current target, however it was picked (#675, round 2:
+        /// D-pad, F1-F6, Tab or a click alike); 0 for none.
+        /// </summary>
+        public uint PartyListCursorId =>
+            SubTargeting is { } picking ? picking.Current.ServerId : CurrentTarget?.ServerId ?? 0;
+
+        /// <summary>
+        /// Your party's members, then the alliance's other parties' (by party number: the upper alliance window, then the
+        /// lower), each in the party window's order.
+        /// </summary>
+        private IEnumerable<PartyMember> AllianceMembersInWindowOrder()
+        {
+            var members = _partyModule.State.Members;
+            int ownParty = members.FirstOrDefault(m => m.ServerId == _localPlayer.ServerId)?.PartyNumber ?? 0;
+            return members.OrderBy(m => m.PartyNumber == ownParty ? -1 : m.PartyNumber).ThenBy(m => m.MemberNumber);
         }
 
         /// <summary>
@@ -942,9 +933,8 @@ namespace Gordian.Engine.Actions
         /// Retail on local LSB (2026-12-03, Ashita, two level-1 dummies in West Ronfaure): the cursor starts on the engaged
         /// monster and steps between the monsters only, never onto yourself or a guard NPC on screen; the menu stays drawn
         /// with its cursor on Switch Target and its own help bar ("Select a target to auto-attack."), and Esc leaves it as it
-        /// was. The cursor takes what <c>/attack</c> may engage (<see cref="CanBeAttacked"/>): monsters and pet entities (Mamool
-        /// Ja, Lamia and Troll monsters arrive as those), but no player's pet (<see cref="IsAPlayersPet"/>; retail passed over
-        /// another character, its Carbuncle and a guard NPC). It is violet up to 25 yalms and red beyond
+        /// was. The cursor takes monsters only (<see cref="ActionTargetFlags.Enemy"/>; a player's pet is
+        /// <see cref="EntityType.Pet"/>, #906): retail passed over another character, its Carbuncle and a guard NPC. It is violet up to 25 yalms and red beyond
         /// (<see cref="SubTargetRange.AttackRangeYalms"/>).
         /// </summary>
         public PlayerActionResult BeginSwitchTarget()
@@ -952,7 +942,7 @@ namespace Gordian.Engine.Actions
             WorldEntity? engaged = null;
             if (Combat is { IsEngaged: true } combat) _world.TryGetByServerId(combat.TargetServerId, out engaged);
             return StartSubTarget(StockUiCommandMenu.SwitchTarget.Text, ActionTargetFlags.Enemy, SwitchEngagedTargetAsync, engaged,
-                SubTargetMenus.Stay, ActionKind.Attack, 0, default, 0, accepts: e => CanBeAttacked(e) && !IsAPlayersPet(e));
+                SubTargetMenus.Stay, ActionKind.Attack, 0, default, 0);
         }
 
         /// <summary>
@@ -1036,9 +1026,9 @@ namespace Gordian.Engine.Actions
             var kind = target.Type switch
             {
                 EntityType.Player => target.ServerId == _localPlayer.ServerId ? StockUiTargetKind.Self : StockUiTargetKind.Player,
-                // Your own pet (an avatar, a jug or charmed pet, a wyvern) is an ordinary monster entity on the wire; the pet
-                // sync (S2C 0x068) says which one is yours, and retail gives all of them the pet list.
-                EntityType.Monster => IsOwnPet(target) ? StockUiTargetKind.Pet : StockUiTargetKind.Monster,
+                EntityType.Monster => StockUiTargetKind.Monster,
+                // Any player's pet, yours or another's (an avatar, a jug or charmed pet, a wyvern, a luopan): retail gives all
+                // of them the pet list (local LandSandBoat, 2026-12-07: another player's Carbuncle, #906).
                 EntityType.Pet => StockUiTargetKind.Pet,
                 EntityType.Trust => StockUiTargetKind.Trust,
                 _ => StockUiTargetKind.None,
@@ -3176,15 +3166,16 @@ namespace Gordian.Engine.Actions
         }
 
         private const string UiLayoutUsage =
-            "Usage: /uilayout [unlock | lock | grid <on|off|4-64> | snap <on|off> | snap edges <on|off> | scale <n> | display <auto|off> | skin <1-8> | tp <on|off> | merits <on|off> | buffs <on|off|left|right> | names <n|default> | reset [positions]] or /uilayout <window> <hide | show | reset | scale <n|default> | move <x> <y> [topleft|topright|bottomleft|bottomright]>. " +
-            "Windows: log, chat, party, alliance1, alliance2, target, status, menu, query, command, shop, dead, check. Positions are 512x448 layout pixels, measured from the side of the window's anchor corner. " +
-            "While unlocked, drag the outlined windows with the mouse.";
+            "Usage: /uilayout [unlock | lock | grid <on|off|4-64> | snap <on|off> | snap edges <on|off> | scale <n> | display <auto|off> | skin <1-8> | tp <on|off> | merits <on|off> | buffs <on|off|left|right> | names <n|default> | reset [positions|sizes]] or /uilayout <window> <hide | show | reset | scale <n|default> | move <x> <y> [topleft|topright|bottomleft|bottomright]>. " +
+            "Windows: log, log2, chat, party, alliance1, alliance2, target, status, menu, query, command, shop, dead, check; help, iteminfo, prompt, comment and eventtext take scale and reset only. Positions are 512x448 layout pixels, measured from the side of the window's anchor corner. " +
+            "While unlocked, drag the outlined windows with the mouse, and their corner handles to resize them.";
 
         private static readonly string[] UiWindowIds =
         {
             StockUiWindowIds.Log, StockUiWindowIds.ChatInput, StockUiWindowIds.Party, StockUiWindowIds.Alliance1, StockUiWindowIds.Alliance2,
             StockUiWindowIds.Target, StockUiWindowIds.StatusIcons, StockUiWindowIds.MainMenu, StockUiWindowIds.Query, StockUiWindowIds.CommandMenu,
-            StockUiWindowIds.Shop, StockUiWindowIds.Death, StockUiWindowIds.Check,
+            StockUiWindowIds.Shop, StockUiWindowIds.Death, StockUiWindowIds.Check, StockUiWindowIds.Log2,
+            StockUiWindowIds.HelpBar, StockUiWindowIds.ItemInfo, StockUiWindowIds.Prompt, StockUiWindowIds.CheckComment, StockUiWindowIds.EventText,
         };
 
         /// <summary>
@@ -3212,6 +3203,12 @@ namespace Gordian.Engine.Actions
                 layout.ResetPositions();
                 return PlayerActionResult.Ok("Every stock window is back at its retail position.", Kind);
             }
+            if (first == "reset" && parts.Length == 2 && parts[1].Equals("sizes", StringComparison.OrdinalIgnoreCase))
+            {
+                // #621: drops every window's own scale (set by its resize handle or /uilayout <window> scale).
+                layout.ResetSizes();
+                return PlayerActionResult.Ok("Every stock window is back at the global scale.", Kind);
+            }
             if (first is "unlock" or "lock" && parts.Length == 1)
             {
                 // Opt-in (not in the legacy client): while unlocked the HUD outlines the persistent windows and the
@@ -3219,7 +3216,7 @@ namespace Gordian.Engine.Actions
                 UiDrag.Layout = layout;
                 layout.SetUnlocked(first == "unlock");
                 return PlayerActionResult.Ok(layout.Unlocked
-                    ? "Stock UI unlocked: drag the outlined windows with the mouse; Default positions resets them; Esc or /uilayout lock when done."
+                    ? "Stock UI unlocked: drag the outlined windows with the mouse, and a window's corner handle to resize it; Default layout resets them; Esc or /uilayout lock when done."
                     : "Stock UI locked.", Kind);
             }
             if (first == "grid" && parts.Length == 2 && (parts[1].ToLowerInvariant() is "on" or "off" || int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out _)))
@@ -3302,6 +3299,11 @@ namespace Gordian.Engine.Actions
 
             string? window = Array.Find(UiWindowIds, id => id == first);
             if (window == null || parts.Length < 2) return PlayerActionResult.Warn(UiLayoutUsage, Kind);
+            // The windows that follow their parent or the screen have a size of their own but no place (#621 round 2).
+            if (StockUiWindowIds.IsScaleOnly(window) && parts[1].ToLowerInvariant() is not ("scale" or "reset"))
+            {
+                return PlayerActionResult.Warn($"The {window} window goes where its menu or the screen puts it: /uilayout {window} <scale <n|default> | reset>.", Kind);
+            }
 
             // The log and its input line are one chat window to hide or show: "chat" alone used to take only the input line.
             string? chatPartner = window switch

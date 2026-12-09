@@ -310,6 +310,8 @@ namespace Gordian.Engine.Sessions
             ActionService.LocalPlayerMoved += (pos, dir) => NetworkManager.SetLocalPosition(pos, dir);
             ActionService.UiLayout = Ui.StockUiLayoutStore.GetForCharacter(Folder);
             ActionService.UiSettings = Ui.StockUiSettingsStore.GetForCharacter(Folder);
+            // One spell order per character, kept across relogs (#897).
+            ActionService.Menus.SpellOrder = Ui.StockUiSpellOrderStore.GetForCharacter(Folder);
             Macros = new Gordian.Engine.Macros.MacroController(Gordian.Engine.Macros.MacroStore.GetForCharacter(Folder));
             // Every character runs on its own copy of the user's input profile (#314); see InputProfileHub.
             Locomotion = new Input.PlayerLocomotionController(
@@ -606,8 +608,9 @@ namespace Gordian.Engine.Sessions
             };
             // Every zone-in prints the zone's name, as retail does (#579); held until the app attaches the zone name table.
             ZoneArrival = new Ui.ZoneArrivalLog(line => Chat.Log.Add(Ui.ChatLogChannel.System, line));
-            World.ZoneEntered += zone => ZoneArrival.OnZoneEntered(zone, ActionService.ZoneName);
-            ActionService.ZoneNamesAttached += () => ZoneArrival.OnZoneNamesAttached(ActionService.ZoneName);
+            // In a Mog House room the zone stays the city's: the room's floor picks the Mog House line instead (#509).
+            World.ZoneEntered += zone => ZoneArrival.OnZoneEntered(zone, ActionService.ZoneName, World.MogHouseRoom, ActionService.Menus.MenuMessageText);
+            ActionService.ZoneNamesAttached += () => ZoneArrival.OnZoneNamesAttached(ActionService.ZoneName, ActionService.Menus.MenuMessageText);
             // Wide scan lists and proposals print to the message log; no window for them exists yet.
             Commands.WideScan.ListCompleted += entries =>
             {

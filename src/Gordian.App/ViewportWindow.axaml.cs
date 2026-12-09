@@ -620,7 +620,12 @@ namespace Gordian.App
                 return;
             }
             if (StockUiLobby.HitTest(lobby, width, height, (float)point.X, (float)point.Y) is not { } hit) return;
-            if (pressed == Avalonia.Input.MouseButton.Left) lobby.Activate(hit.Menu, hit.ButtonId);
+            if (pressed == Avalonia.Input.MouseButton.Left)
+            {
+                // A click on the Config window's volume slider sets it to that place (#554).
+                if (StockUiLobby.SliderFractionAt(lobby, hit.Menu, hit.ButtonId, (float)point.X) is { } fraction) lobby.SetSlider(hit.Menu, hit.ButtonId, fraction);
+                else lobby.Activate(hit.Menu, hit.ButtonId);
+            }
             else if (pressed == null) lobby.PointAt(hit.Menu, hit.ButtonId);
         }
 
@@ -1068,8 +1073,9 @@ namespace Gordian.App
             if (button == Gordian.Engine.Input.MouseButton.Left)
             {
                 var drag = session.ActionService.UiDrag;
+                bool taken = drag.OnMouseDown(x, y);
                 if (drag.Unlocked) LogUnlockedPress(path, drag, x, y);
-                if (drag.OnMouseDown(x, y)) return true;
+                if (taken) return true;
             }
             if (session.ActionService.Menus.OnMouseDown(button, x, y)) return true;
             if (button == Gordian.Engine.Input.MouseButton.Left)
@@ -1137,7 +1143,8 @@ namespace Gordian.App
         private void LogUnlockedPress(string path, StockUiDragController drag, float x, float y)
         {
             var regions = drag.Regions;
-            string hit = drag.HitTest(x, y) ?? "nothing";
+            // A press on a resize handle (#621) is named as such: the handle sticks out of its window.
+            string hit = drag.ResizingWindow is { } handle ? handle + " (resize handle)" : drag.HitTest(x, y) ?? "nothing";
             double scale = RenderScaling;
             var bounds = _viewportControl?.Bounds ?? default;
             GordianLog.Info(LogCategories.Ui, $"Stock UI unlocked press ({path}) at ({x:0}, {y:0}) hit {hit}; {regions.Count} regions; " +
