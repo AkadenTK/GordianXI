@@ -107,6 +107,32 @@ namespace Gordian.Engine.Tests.Events
             Assert.Equal(4, ticks);
         }
 
+        /// <summary>
+        /// The read 0x66 waits for goes on while a more urgent request runs on the actor (#970 round 1): once that request
+        /// ends, a read that has had its 6 ticks of event clock lets the gesture start at once.
+        /// </summary>
+        [Fact]
+        public void MotionResourceRead_GoesOnWhileAMoreUrgentRequestRuns()
+        {
+            // Actor: 66 package=ref0 self self oro0 ; 00. Slot 1: wait 10 frames ; print 800 ; 00.
+            var actor = Block(Actor, new uint[] { 26, 800, 10 },
+                Code(0x66, Ref(0), Id(0x7FFFFFF8), Id(0x7FFFFFF8), System.Text.Encoding.ASCII.GetBytes("oro0"), 0x00),
+                Code(0x1C, Ref(2), 0x1D, Ref(1), 0x00));
+            // Director: 27 prio=8 Actor slot=1 ; 00 (queued on tick 1, while the actor's read runs).
+            var director = Block(Director, Array.Empty<uint>(), Code(0x27, 8, Id(Actor), 1, 0x00));
+            var (scene, host) = Scene(actor, director);
+            host.ReadsMotionResources = true;
+
+            int tick = 0, printed = -1;
+            while (host.Motions.Count == 0 && tick++ < 60)
+            {
+                scene.Tick(Frame);
+                if (printed < 0 && host.Printed.Count > 0) printed = tick;
+            }
+            Assert.True(printed > (int)EventVm.MotionResourceReadTicks + 1); // the urgent request outlasted the read
+            Assert.Equal(printed + 1, tick); // the gesture starts on the actor's next frame, with no read left to wait for
+        }
+
         [Fact]
         public void Request27_DoesNotWait()
         {
