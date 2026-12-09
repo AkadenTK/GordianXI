@@ -406,6 +406,34 @@ namespace Gordian.Core.Tests.Animation
             Assert.False(state.IsPlayingAction);
         }
 
+        /// <summary>
+        /// #885: the last-clip end applies to job abilities only (where Yonin and Innin were compared); a weapon skill with the
+        /// same routine keeps its body to the step's length.
+        /// </summary>
+        [Fact]
+        public void Presentation_OtherThanAJobAbility_HoldsItsLastStep()
+        {
+            var model = Model([("mn1", 1f), ("mn2", 40 / 60f)],
+                ("mot0", MotionRoutineBuilder.Routine(159,
+                    MotionRoutineBuilder.PlayClip("mn1?", 60, 60, 10, 0, 1),
+                    MotionRoutineBuilder.PlayClip("mn2?", 99, 99, 4, 0, 1))));
+            var bank = new EventMotionBank(4630, [],
+            [
+                MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(150, MotionRoutineBuilder.Link(0x03, "mot0", 0)), "main")!
+            ]);
+            var state = new EntityAnimationState();
+            Run(state, model, AnimationCategory.Combat, 1);
+            state.EnqueueAction(new ActionRequest
+            {
+                Motion = ActionMotion.Swing,
+                Category = ActionCategory.SkillFinish,
+                Asset = new ActionAsset(ActionAssetKind.WeaponSkill, 218, 4630, bank, null),
+                ReceivedTimestamp = Stopwatch.GetTimestamp()
+            });
+            Run(state, model, AnimationCategory.Combat, 110);
+            Assert.True(state.IsPlayingAction);
+        }
+
         /// <summary>A KO'd character's get-up: the raise presentation links its <c>stnd</c>, the <c>std?</c> clip for 200 ticks (#812).</summary>
         private static EntityModel KnockedOutModel() =>
             Model([("std", 3.4f), ("ded", 1f), ("at0", 1f)],

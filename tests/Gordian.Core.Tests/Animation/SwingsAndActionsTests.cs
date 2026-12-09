@@ -201,7 +201,7 @@ namespace Gordian.Core.Tests.Animation
             var start = new ActionRequest
             {
                 Motion = ActionMotion.Routine,
-                Routine = EntityAnimationState.SkillStartRoutine,
+                Routine = SchedulerKeys.SkillUse,
                 Category = ActionCategory.SkillStart,
                 Hits = [],
                 ReceivedTimestamp = Stopwatch.GetTimestamp()

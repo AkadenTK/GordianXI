@@ -1434,9 +1434,6 @@ namespace Gordian.Core.Animation
             }
         }
 
-        /// <summary>The routine S2C 0x028's skill start names (<c>cmd_arg</c> "cate", LandSandBoat <c>SKILL_USE</c>).</summary>
-        public const string SkillStartRoutine = "cate";
-
         /// <summary>
         /// Picks the routine an action plays on this model, and whether it may keep playing while the actor moves (the moving
         /// swings are authored for it).
@@ -1463,7 +1460,7 @@ namespace Gordian.Core.Animation
                     // chant: no character model has it, and retail does not move the body for it (#877, LSB rig, 2026-12-09; the
                     // chant stood in and raised the weapon about 0.25 s before retail's weapon skill began). A monster readying a
                     // TP move keeps the chant: not compared with retail.
-                    if (request.Routine.StartsWith("ca", StringComparison.Ordinal) && !(model.IsCharacter && request.Routine == SkillStartRoutine)
+                    if (request.Routine.StartsWith("ca", StringComparison.Ordinal) && !(model.IsCharacter && request.Routine == SchedulerKeys.SkillUse)
                         && routines.TryGetValue("cast", out var cast)) return (cast, false);
                     return (null, false);
 
