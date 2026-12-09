@@ -1332,7 +1332,8 @@ namespace Gordian.Core.Animation
 
             float endTick = !_isPresentation ? RoutineEndTick(routine)
                 : _actionRequest?.Asset is { HoldsBodyToEnd: true } ? Math.Max(routine.TotalTicks, BodyEndTick(routine))
-                : Math.Min(BodyEndTick(routine), LastClipEndTick(routine));
+                : _actionRequest?.Asset is { Kind: ActionAssetKind.JobAbility } ? Math.Min(BodyEndTick(routine), LastClipEndTick(routine))
+                : BodyEndTick(routine);
             if (!_holdsLastClip && _actionTicks >= endTick)
             {
                 // The work schedule starts over at once, without a pass through the idle stance.
@@ -1349,11 +1350,11 @@ namespace Gordian.Core.Animation
         }
 
         /// <summary>
-        /// Once a presentation is in its last clip step, the tick that step's clip has played its loops by, or infinity before
+        /// Once a job ability's presentation is in its last clip step, the tick that step's clip has played its loops by, or infinity before
         /// then (or for a step that loops until replaced). Retail gives the body back there even when the step's duration runs
         /// on (#885): Yonin's <c>mot0</c> (file 4630) plays Mithra's <c>mn2?</c>, 40 ticks, in a 99-tick step from tick 60,
         /// and retail's character is back at idle by 2.0 s where GordianXI held the last frame to tick 159 (LSB, rig,
-        /// 2026-12-09). PROVISIONAL: from Yonin and Innin; the weapon skills filmed alongside end with steps their clips fill.
+        /// 2026-12-09). PROVISIONAL: from Yonin and Innin, so job abilities only; spells, weapon skills and monster moves keep the step's length (not compared).
         /// </summary>
         private float LastClipEndTick(MotionRoutine routine)
         {
