@@ -299,7 +299,7 @@ namespace Gordian.App.Capture
                 else Release(old);
             }
             frames.Add(first);
-            GordianLog.Info(LogCategories.App, $"Capture: run started for event {eventId} at frame {first.Row.Frame}, {frames.Count - 1} pre-roll frames: {directory}");
+            GordianLog.Info(LogCategories.App, $"Capture: run started for event {eventId} at frame {first.Row.Frame}, {frames.Count - 1} pre-roll frames, in {directory}.");
             foreach (var frame in frames) _run.Enqueue(frame);
         }
 
@@ -537,15 +537,15 @@ namespace Gordian.App.Capture
                 }
                 long lastFrame = kept > 0 ? rows[kept - 1].Frame : firstFrame;
                 WriteRunJson(kept, firstFrame, lastFrame, events, late, dropped, hasAudio, audio, audioStart, firstPresent, encoderError);
-                GordianLog.Info(LogCategories.App, $"Capture: run written, {kept} frames ({firstFrame}-{lastFrame}){(encoderError != null ? $", encoder: {encoderError}" : string.Empty)}: {Directory}");
+                GordianLog.Info(LogCategories.App, $"Capture: run written, {kept} frames ({firstFrame}-{lastFrame}){(encoderError != null ? $", encoder: {encoderError}" : string.Empty)}, in {Directory}.");
             }
 
             private string HeaderJson() =>
                 $"{{\"type\":\"header\",\"spec\":{SpecVersion},\"impl\":{JsonSerializer.Serialize(_owner._impl, SerializerOptions)},\"fps\":{CaptureDriver.FramesPerSecond},\"width\":{_width},\"height\":{_height}}}";
 
             /// <summary>
-            /// Starts ffmpeg reading the Matroska stream on its input: FFV1 (every frame a keyframe, the alpha dropped) and
-            /// FLAC, the timestamps passed through. Null writer and the error when it cannot start.
+            /// Starts ffmpeg reading the Matroska stream on its input: the near-lossless H.264 video, or FFV1 when the run is
+            /// lossless (every frame a keyframe either way), and FLAC audio, the timestamps passed through. Null writer and the error when it cannot start.
             /// </summary>
             private (Process?, MatroskaStreamWriter?, string?) StartEncoder(string path, int audioRate)
             {
@@ -578,7 +578,7 @@ namespace Gordian.App.Capture
                     }
                     catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or PlatformNotSupportedException)
                     {
-                        GordianLog.Debug(LogCategories.App, $"Capture: the encoder's priority could not be lowered: {ex.Message}");
+                        GordianLog.Debug(LogCategories.App, $"Capture: the encoder's priority could not be lowered ({ex.Message}).");
                     }
                     process.ErrorDataReceived += (_, e) =>
                     {

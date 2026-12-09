@@ -1,6 +1,7 @@
 // tests/Gordian.Engine.Tests/Events/EventSchedulerTests.cs
 using System;
 using System.Collections.Generic;
+using Gordian.Core.Animation;
 using System.Linq;
 using Gordian.Engine.Events;
 using Gordian.Core.Resources.Events;
@@ -519,9 +520,9 @@ namespace Gordian.Engine.Tests.Events
         private static readonly TimeSpan QuarterSecond = TimeSpan.FromSeconds(0.25);
 
         /// <summary>Listens to the scene's task trace (as the cutscene capture does) and returns what it reports.</summary>
-        private static List<(bool Started, int FileId, string Routine, uint Caster, float Frames, SceneTaskEnd Why)> TraceTasks(EventVm vm)
+        private static List<(bool Started, int FileId, string Routine, uint Caster, float Frames, MotionEndReason Why)> TraceTasks(EventVm vm)
         {
-            var traces = new List<(bool, int, string, uint, float, SceneTaskEnd)>();
+            var traces = new List<(bool, int, string, uint, float, MotionEndReason)>();
             vm.Scene.TaskTrace = t => traces.Add((t.Started, t.FileId, t.Routine, t.Caster, t.Frames, t.Why));
             return traces;
         }
@@ -537,11 +538,11 @@ namespace Gordian.Engine.Tests.Events
             var traces = TraceTasks(vm);
 
             vm.Tick(QuarterSecond);
-            Assert.Equal(new[] { (true, 30840, "s001", Npc, 30f, SceneTaskEnd.Finished) }, traces);
+            Assert.Equal(new[] { (true, 30840, "s001", Npc, 30f, MotionEndReason.Finished) }, traces);
             vm.Tick(QuarterSecond);
             Assert.Single(traces); // 15 frames left
             vm.Tick(QuarterSecond);
-            Assert.Equal((false, 30840, "s001", Npc, 0f, SceneTaskEnd.Finished), traces[1]);
+            Assert.Equal((false, 30840, "s001", Npc, 0f, MotionEndReason.Finished), traces[1]);
             Assert.Equal(2, traces.Count);
         }
 
@@ -556,9 +557,9 @@ namespace Gordian.Engine.Tests.Events
             vm.Tick(Frame);
             Assert.Equal(new[]
             {
-                (true, 30904, "ovl1", Npc, 60f, SceneTaskEnd.Finished),
-                (false, 30904, "ovl1", Npc, 0f, SceneTaskEnd.Replaced),
-                (true, 30904, "ovl1", Npc, 60f, SceneTaskEnd.Finished),
+                (true, 30904, "ovl1", Npc, 60f, MotionEndReason.Finished),
+                (false, 30904, "ovl1", Npc, 0f, MotionEndReason.Replaced),
+                (true, 30904, "ovl1", Npc, 60f, MotionEndReason.Finished),
             }, traces);
         }
 
@@ -574,8 +575,8 @@ namespace Gordian.Engine.Tests.Events
             vm.Tick(Frame);
             Assert.Equal(new[]
             {
-                (true, 30840, "s002", Npc, 600f, SceneTaskEnd.Finished),
-                (false, 30840, "s002", Npc, 0f, SceneTaskEnd.Stopped),
+                (true, 30840, "s002", Npc, 600f, MotionEndReason.Finished),
+                (false, 30840, "s002", Npc, 0f, MotionEndReason.Stopped),
             }, traces);
         }
 
@@ -601,8 +602,8 @@ namespace Gordian.Engine.Tests.Events
             vm.Tick(Frame);
             Assert.Equal(new[]
             {
-                (true, 30840, "zzzz", Npc, 0f, SceneTaskEnd.Finished),
-                (false, 30840, "zzzz", Npc, 0f, SceneTaskEnd.Finished),
+                (true, 30840, "zzzz", Npc, 0f, MotionEndReason.Finished),
+                (false, 30840, "zzzz", Npc, 0f, MotionEndReason.Finished),
             }, traces);
         }
 
@@ -618,8 +619,8 @@ namespace Gordian.Engine.Tests.Events
             vm.Tick(Frame);
             Assert.Equal(new[]
             {
-                (true, EventVm.ZoneSchedulerFileId, "sc00", Npc, 80f, SceneTaskEnd.Finished),
-                (false, EventVm.ZoneSchedulerFileId, "sc00", Npc, 0f, SceneTaskEnd.Stopped),
+                (true, EventVm.ZoneSchedulerFileId, "sc00", Npc, 80f, MotionEndReason.Finished),
+                (false, EventVm.ZoneSchedulerFileId, "sc00", Npc, 0f, MotionEndReason.Stopped),
             }, traces);
         }
     }

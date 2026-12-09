@@ -566,7 +566,11 @@ namespace Gordian.Core.Animation
         {
             AdvanceCore(dt, newCategory, subAnimation, model);
             _standingUp = IsPlayingTransition && _transitionIsStandUp;
-            if (Trace != null) TraceAfterAdvance();
+            if (Trace != null)
+            {
+                TraceAfterAdvance();
+                _queuedEventMotion = QueuedEventMotion();
+            }
         }
 
         /// <summary>

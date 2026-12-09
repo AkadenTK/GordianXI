@@ -338,7 +338,7 @@ namespace Gordian.App.Capture
                 if (pixels != null)
                 {
                     read = true;
-                    _readback.Read(gd, gpuLock, slot, (rows, w, h, pitch, _) =>
+                    _readback.Read(gd, gpuLock, slot, (rows, w, h, pitch) =>
                     {
                         int stride = w * 4;
                         for (int y = 0; y < h; y++) rows.Slice(y * pitch, stride).CopyTo(pixels.AsSpan(y * stride, stride));

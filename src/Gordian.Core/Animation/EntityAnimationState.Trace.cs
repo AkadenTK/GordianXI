@@ -137,8 +137,8 @@ namespace Gordian.Core.Animation
         private int? _traceClipLength;
 
         /// <summary>
-        /// For a routine's step that plays once, the routine that plays it and the routine tick its duration is reached at
-        /// (the step's start plus its duration); null / NaN for the stance or a looping step.
+        /// For a routine's step with an end, the routine that plays it and the routine tick its duration is reached at (the
+        /// step's start plus its duration); null / NaN for the stance or a step that loops until replaced (loop count 0).
         /// </summary>
         private MotionRoutine? _traceStepRoutine;
         private float _traceStepEnd = float.NaN;
@@ -157,6 +157,7 @@ namespace Gordian.Core.Animation
             Trace = sink;
             _traceRoutine = null;
             _traceClip = null;
+            _queuedEventMotion = QueuedEventMotion();
             var now = new List<MotionTrace>(2);
             if (ActiveRoutine is { } routine && !RoutinePassOver(routine))
             {
@@ -189,9 +190,8 @@ namespace Gordian.Core.Animation
         /// <summary>Stops tracing.</summary>
         internal void DetachTrace()
         {
+            // Only the sink: another viewport may be advancing (and tracing) this body right now, and AttachTrace starts over.
             Trace = null;
-            _traceRoutine = null;
-            _traceClip = null;
         }
 
         /// <summary>
@@ -202,16 +202,28 @@ namespace Gordian.Core.Animation
         {
             get
             {
-                foreach (var queued in _queuedActions)
-                {
-                    if (queued.Motion == ActionMotion.EventMotion) return queued.Routine;
-                }
+                if (_queuedEventMotion is { } queued) return queued;
                 foreach (var incoming in _incomingActions)
                 {
                     if (incoming.Motion == ActionMotion.EventMotion) return incoming.Routine;
                 }
                 return null;
             }
+        }
+
+        /// <summary>
+        /// The queue's event gesture as of the last advance (or <see cref="AttachTrace"/>): the queue belongs to the thread that
+        /// advances the body, which may not be the one asking.
+        /// </summary>
+        private volatile string? _queuedEventMotion;
+
+        private string? QueuedEventMotion()
+        {
+            foreach (var queued in _queuedActions)
+            {
+                if (queued.Motion == ActionMotion.EventMotion) return queued.Routine;
+            }
+            return null;
         }
 
         /// <summary><paramref name="routine"/> is about to start on the body (<see cref="StartAction"/>): its clips follow.</summary>
@@ -323,13 +335,15 @@ namespace Gordian.Core.Animation
         }
 
         /// <summary>
-        /// The traced clip is <paramref name="routine"/>'s <paramref name="segment"/>: one that plays once finishes at the
-        /// step's start plus its duration (the clip's own length when the DAT gives the step none).
+        /// The traced clip is <paramref name="routine"/>'s <paramref name="segment"/>: it finishes at the step's start plus its
+        /// duration (for one that plays once, the clip's own length when the DAT gives the step none). A step that loops a set
+        /// number of times ends with its duration too; one that loops until replaced (loop count 0) has no end of its own.
         /// </summary>
         private void BeginStep(MotionRoutine routine, MotionSegment segment, AnimationClip clip)
         {
-            if (segment.Loops != 1) return;
-            if (segment.DurationTicks > 0) _traceClipLength = segment.DurationTicks;
+            bool once = segment.Loops == 1;
+            if (segment.Loops == 0 || (!once && segment.DurationTicks <= 0)) return;
+            if (once && segment.DurationTicks > 0) _traceClipLength = segment.DurationTicks;
             _traceStepRoutine = routine;
             _traceStepEnd = segment.StartTick + (segment.DurationTicks > 0 ? segment.DurationTicks : CycleTicks(clip, segment.Speed));
         }

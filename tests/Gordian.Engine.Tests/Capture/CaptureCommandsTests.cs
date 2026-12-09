@@ -1,6 +1,5 @@
 // tests/Gordian.Engine.Tests/Capture/CaptureCommandsTests.cs
 using System;
-using System.Globalization;
 using Gordian.Engine.Capture;
 using Xunit;
 
@@ -27,28 +26,27 @@ namespace Gordian.Engine.Tests.Capture
             Assert.Equal(after, settings.Armed);
         }
 
-        /// <summary>Each setter's reply and the setting it changes, read back as invariant text.</summary>
+        /// <summary>Each setter's command, its reply, and the setting it changes with that setting's new value.</summary>
+        public static TheoryData<string, string, Func<CaptureSettings, object>, object> SetterCases => new()
+        {
+            { "hold 30", "Capture: gate hold 30 frames.", s => s.HoldFrames, 30 },
+            { "choices 2,1", "Capture: choices 2,1.", s => s.ChoicesText, "2,1" },
+            { "stamp off", "Capture: stamp off.", s => s.Stamp, false },
+            { "lossless on", "Capture: video lossless (FFV1) from the next run.", s => s.Lossless, true },
+            { "pre 3.5", "Capture: pre 3.5 s.", s => s.PreSeconds, 3.5 },
+            { "post 1", "Capture: post 1 s.", s => s.PostSeconds, 1.0 },
+            { "grace 12", "Capture: grace 12 s.", s => s.GraceSeconds, 12.0 },
+        };
+
         [Theory]
-        [InlineData("hold 30", "Capture: gate hold 30 frames.", nameof(CaptureSettings.HoldFrames), "30")]
-        [InlineData("choices 2,1", "Capture: choices 2,1.", nameof(CaptureSettings.ChoicesText), "2,1")]
-        [InlineData("stamp off", "Capture: stamp off.", nameof(CaptureSettings.Stamp), "False")]
-        [InlineData("lossless on", "Capture: video lossless (FFV1) from the next run.", nameof(CaptureSettings.Lossless), "True")]
-        [InlineData("pre 3.5", "Capture: pre 3.5 s.", nameof(CaptureSettings.PreSeconds), "3.5")]
-        [InlineData("post 1", "Capture: post 1 s.", nameof(CaptureSettings.PostSeconds), "1")]
-        [InlineData("grace 12", "Capture: grace 12 s.", nameof(CaptureSettings.GraceSeconds), "12")]
-        public void Setters_ReplyAndChangeTheirSetting(string args, string reply, string setting, string value)
+        [MemberData(nameof(SetterCases))]
+        public void Setters_ReplyAndChangeTheirSetting(string args, string reply, Func<CaptureSettings, object> setting, object value)
         {
             var settings = new CaptureSettings();
-            Assert.NotEqual(value, Read(settings, setting)); // the default differs, so the change is seen
+            Assert.NotEqual(value, setting(settings)); // the default differs, so the change is seen
             Assert.Equal(reply, Run(settings, args));
-            Assert.Equal(value, Read(settings, setting));
+            Assert.Equal(value, setting(settings));
         }
-
-        private static string Read(CaptureSettings settings, string property) =>
-            Convert.ToString(typeof(CaptureSettings).GetProperty(property)!.GetValue(settings), CultureInfo.InvariantCulture)!;
-
-        [Fact]
-        public void Video_IsNearLosslessByDefault() => Assert.False(new CaptureSettings().Lossless);
 
         [Fact]
         public void Mode_SetsHoldManualAndGated_InAnyCase()

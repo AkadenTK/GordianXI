@@ -29,9 +29,9 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// The rows of a frame read back (each <paramref name="rowPitch"/> bytes apart, <paramref name="width"/> x
-        /// <paramref name="height"/> 32-bit pixels, blue-green-red-alpha when <paramref name="bgra"/>), valid during the call.
+        /// <paramref name="height"/> 32-bit pixels in the back buffer's byte order), valid during the call.
         /// </summary>
-        public delegate void RowsRead(ReadOnlySpan<byte> rows, int width, int height, int rowPitch, bool bgra);
+        public delegate void RowsRead(ReadOnlySpan<byte> rows, int width, int height, int rowPitch);
 
         private readonly ConcurrentQueue<Slot> _free = new();
         private readonly SemaphoreSlim _freeCount = new(0, Slots);
@@ -113,7 +113,7 @@ namespace Gordian.App.Graphics
                         unsafe
                         {
                             var rows = new ReadOnlySpan<byte>((void*)mapped.Data, (int)mapped.SizeInBytes);
-                            read(rows, (int)staging.Width, (int)staging.Height, (int)mapped.RowPitch, ViewportScreenshot.IsBgra(staging.Format));
+                            read(rows, (int)staging.Width, (int)staging.Height, (int)mapped.RowPitch);
                         }
                     }
                     finally

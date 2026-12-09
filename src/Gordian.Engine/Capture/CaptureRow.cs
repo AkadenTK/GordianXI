@@ -3,6 +3,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text.Json;
+using Gordian.Core.Animation;
+using Gordian.Engine.Events;
 
 namespace Gordian.Engine.Capture
 {
@@ -30,8 +32,24 @@ namespace Gordian.Engine.Capture
     public readonly record struct CaptureStart(uint Entity, string EntityName, CaptureItemKind Kind, string Name, string? Routine = null,
         bool Loops = false, int Length = 0, int? BlendIn = null);
 
-    /// <summary>An end on an event actor: <c>finished</c>, <c>replaced</c> or <c>stopped</c>.</summary>
-    public readonly record struct CaptureEnd(uint Entity, CaptureItemKind Kind, string Name, string Why);
+    /// <summary>What a press confirms: a line (<c>advance</c>) or a query row (<c>choice</c>).</summary>
+    public enum CapturePressKind : byte
+    {
+        /// <summary>Confirm on a waiting line.</summary>
+        Advance,
+
+        /// <summary>Confirm on a query row.</summary>
+        Choice,
+    }
+
+    /// <summary>A press on a frame: its kind, the shown row (1-based) for a choice, and whether the timeout forced it.</summary>
+    public readonly record struct CapturePress(CapturePressKind Kind, int? Value, bool Forced);
+
+    /// <summary>The gate on a frame: its state and what holds it.</summary>
+    public readonly record struct CaptureGateRow(CaptureGateState State, IReadOnlyList<string> HeldBy);
+
+    /// <summary>An end on an event actor, written <c>finished</c>, <c>replaced</c> or <c>stopped</c>.</summary>
+    public readonly record struct CaptureEnd(uint Entity, CaptureItemKind Kind, string Name, MotionEndReason Why);
 
     /// <summary>A looping clip finishing a cycle: <paramref name="Count"/> cycles since it started.</summary>
     public readonly record struct CaptureLoop(uint Entity, string Name, int Count);
@@ -66,9 +84,16 @@ namespace Gordian.Engine.Capture
         /// <summary>An event that ended on this frame, and why (<c>finished</c>, <c>server</c>, <c>player</c>).</summary>
         public (int Id, string Why)? EventEnd { get; init; }
 
+        /// <summary>Event packets sent or received since the last frame, each outbound one once (<c>packets</c>).</summary>
         public IReadOnlyList<CapturePacket> Packets { get; init; } = Array.Empty<CapturePacket>();
+
+        /// <summary>Routines, clips and effects that started on this frame on an event actor (<c>starts</c>).</summary>
         public IReadOnlyList<CaptureStart> Starts { get; init; } = Array.Empty<CaptureStart>();
+
+        /// <summary>Routines and clips that ended on this frame on an event actor (<c>ends</c>).</summary>
         public IReadOnlyList<CaptureEnd> Ends { get; init; } = Array.Empty<CaptureEnd>();
+
+        /// <summary>Looping clips that finished a cycle on this frame (<c>loops</c>).</summary>
         public IReadOnlyList<CaptureLoop> Loops { get; init; } = Array.Empty<CaptureLoop>();
 
         /// <summary><c>moving</c> or <c>still</c> while an event runs, else null.</summary>
@@ -81,13 +106,13 @@ namespace Gordian.Engine.Capture
         public string? Fade { get; init; }
 
         /// <summary>The dialog while an event runs: state, message, query rows.</summary>
-        public (string State, int? Message, IReadOnlyList<string> Options)? Dialog { get; init; }
+        public (CaptureDialogState State, int? Message, IReadOnlyList<string> Options)? Dialog { get; init; }
 
         /// <summary>The gate while the dialog is a prompt or a query: state and what holds it.</summary>
-        public (CaptureGateState State, IReadOnlyList<string> HeldBy)? Gate { get; init; }
+        public CaptureGateRow? Gate { get; init; }
 
         /// <summary>A press on this frame: <c>advance</c> or <c>choice</c> (with the shown row, 1-based), and whether the timeout forced it.</summary>
-        public (string Kind, int? Value, bool Forced)? Press { get; init; }
+        public CapturePress? Press { get; init; }
 
         /// <summary>Why this frame waits for an outside answer (<c>choice</c>), or null.</summary>
         public string? Pause { get; init; }
@@ -166,7 +191,12 @@ namespace Gordian.Engine.Capture
                     json.WriteString("entity", Hex(ended.Entity));
                     json.WriteString("kind", KindText(ended.Kind));
                     json.WriteString("name", ended.Name);
-                    json.WriteString("why", ended.Why);
+                    json.WriteString("why", ended.Why switch
+                    {
+                        MotionEndReason.Finished => "finished",
+                        MotionEndReason.Stopped => "stopped",
+                        _ => "replaced",
+                    });
                     json.WriteEndObject();
                 }
                 json.WriteEndArray();
@@ -195,7 +225,13 @@ namespace Gordian.Engine.Capture
             if (Dialog is { } dialog)
             {
                 json.WriteStartObject("dialog");
-                json.WriteString("state", dialog.State);
+                json.WriteString("state", dialog.State switch
+                {
+                    CaptureDialogState.Showing => "showing",
+                    CaptureDialogState.Prompt => "prompt",
+                    CaptureDialogState.Choice => "choice",
+                    _ => "none",
+                });
                 if (dialog.Message is { } message) json.WriteNumber("message", message);
                 if (dialog.Options.Count > 0)
                 {
@@ -225,7 +261,7 @@ namespace Gordian.Engine.Capture
             if (Press is { } press)
             {
                 json.WriteStartObject("press");
-                json.WriteString("kind", press.Kind);
+                json.WriteString("kind", press.Kind == CapturePressKind.Choice ? "choice" : "advance");
                 if (press.Value is { } value) json.WriteNumber("value", value);
                 json.WriteBoolean("forced", press.Forced);
                 json.WriteEndObject();

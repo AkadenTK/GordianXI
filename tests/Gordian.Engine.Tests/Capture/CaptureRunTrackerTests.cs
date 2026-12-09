@@ -32,6 +32,18 @@ namespace Gordian.Engine.Tests.Capture
         }
 
         [Fact]
+        public void EventGoneWithoutAnEnd_EndsTheRunAsIfItEndedThere()
+        {
+            var tracker = Tracker();
+            tracker.Observe(0.0, true, false, true);
+            tracker.Observe(4.0, false, false, true);
+            Assert.Equal(CaptureRunAction.None, tracker.Observe(5.0, false, false, false).Action); // no event, no end seen
+            var end = tracker.Observe(15.0, false, false, false);
+            Assert.Equal(CaptureRunAction.End, end.Action);
+            Assert.Equal(7.0, end.KeepUntilSeconds, 6);
+        }
+
+        [Fact]
         public void EventWithinGrace_JoinsTheRun()
         {
             var tracker = Tracker();

@@ -78,15 +78,15 @@ namespace Gordian.Engine.Capture
 
         private readonly Dictionary<uint, WorldEntity> _actors = new();
         private readonly Dictionary<uint, ActorMotion> _motions = new();
-        private readonly Dictionary<(int File, uint Tag, uint Caster), RunningItem> _tasks = new();
+        private readonly Dictionary<(int File, uint Tag, uint Caster, uint Target), RunningItem> _tasks = new();
         private readonly List<RunningItem> _effects = new();
         private readonly List<WorldEntity> _actorScratch = new();
         private EventScene? _tracedScene;
 
         // The press: the key the next frame's tick holds, and what it means.
         private GordianKey _plannedKey;
-        private (string Kind, int? Value, bool Forced)? _plannedPress;
-        private (string Kind, int? Value, bool Forced)? _pressThisFrame;
+        private CapturePress? _plannedPress;
+        private CapturePress? _pressThisFrame;
         private GordianKey _heldKey;
         private int _choiceTarget = -1;
         private int _choiceValue;
@@ -274,7 +274,7 @@ namespace Gordian.Engine.Capture
             var gate = _gate.Update(dialog.State, dialog.Message, holds, _settings.Mode, _settings.HoldFrames, _settings.ModeHoldFrames,
                 _settings.HasChoice || _answering);
             // The press row keeps the gate it was pressed under, even when the press closed the prompt in this same frame.
-            var rowGate = gate.Checked ? (gate.State, gate.HeldBy) : _pressThisFrame != null ? _pressGate : null;
+            var rowGate = gate.Checked ? new CaptureGateRow(gate.State, gate.HeldBy) : _pressThisFrame != null ? _pressGate : null;
 
             var flags = CaptureStampFlags.None;
             if (rowGate is { State: CaptureGateState.Open }) flags |= CaptureStampFlags.Gate;
@@ -283,7 +283,7 @@ namespace Gordian.Engine.Capture
             {
                 flags |= CaptureStampFlags.Advance;
                 if (pressed.Forced) flags |= CaptureStampFlags.Forced;
-                GordianLog.Info(LogCategories.Event, $"Capture: pressed {pressed.Kind}{(pressed.Value is { } v ? $" {v}" : string.Empty)}{(pressed.Forced ? " (forced)" : string.Empty)} on frame {frame}.");
+                GordianLog.Info(LogCategories.Event, $"Capture: pressed {(pressed.Kind == CapturePressKind.Choice ? "choice" : "advance")}{(pressed.Value is { } v ? $" {v}" : string.Empty)}{(pressed.Forced ? " (forced)" : string.Empty)} on frame {frame}.");
                 // If the same prompt is still there a while later, the gate presses again.
                 _gate.PressSent();
             }
@@ -307,7 +307,7 @@ namespace Gordian.Engine.Capture
                 Camera = scene != null ? (cameraMoving ? "moving" : "still") : null,
                 Moving = moving,
                 Fade = fade switch { ScreenFade.Out => "out", ScreenFade.In => "in", _ => null },
-                Dialog = scene != null ? (StateText(dialog.State), dialog.Message, dialog.Options) : null,
+                Dialog = scene != null ? (dialog.State, dialog.Message, dialog.Options) : null,
                 Gate = rowGate,
                 Press = _pressThisFrame,
                 Pause = gate.Pause ? "choice" : null,
@@ -376,7 +376,7 @@ namespace Gordian.Engine.Capture
                         starts.Add(new CaptureStart(id, NameOf(id), kind, trace.Name, trace.Parent, trace.Loops, trace.LengthTicks, trace.BlendInTicks));
                         break;
                     case MotionTraceKind.Ended:
-                        ends.Add(new CaptureEnd(id, kind, trace.Name, WhyText(trace.Why)));
+                        ends.Add(new CaptureEnd(id, kind, trace.Name, trace.Why));
                         break;
                     case MotionTraceKind.Looped:
                         loops.Add(new CaptureLoop(id, trace.Name, trace.Count));
@@ -420,7 +420,7 @@ namespace Gordian.Engine.Capture
             foreach (var trace in _taskTraces)
             {
                 uint caster = trace.Caster != 0 ? trace.Caster : _player.ServerId;
-                var key = (trace.FileId, trace.Tag, trace.Caster);
+                var key = (trace.FileId, trace.Tag, trace.Caster, trace.Target);
                 if (trace.Started)
                 {
                     _tasks[key] = new RunningItem { Entity = caster, Routine = trace.Routine };
@@ -429,12 +429,7 @@ namespace Gordian.Engine.Capture
                 else
                 {
                     _tasks.Remove(key);
-                    ends.Add(new CaptureEnd(caster, CaptureItemKind.Routine, trace.Routine, trace.Why switch
-                    {
-                        SceneTaskEnd.Replaced => "replaced",
-                        SceneTaskEnd.Stopped => "stopped",
-                        _ => "finished",
-                    }));
+                    ends.Add(new CaptureEnd(caster, CaptureItemKind.Routine, trace.Routine, trace.Why));
                 }
             }
             _taskTraces.Clear();
@@ -504,7 +499,7 @@ namespace Gordian.Engine.Capture
         {
             if (dialog.State == CaptureDialogState.Prompt)
             {
-                if (gate.PressNext) PlanConfirm(gate, ("advance", null, gate.ForcedNext));
+                if (gate.PressNext) PlanConfirm(gate, new CapturePress(CapturePressKind.Advance, null, gate.ForcedNext));
                 return;
             }
             if (dialog.State != CaptureDialogState.Choice) return;
@@ -532,7 +527,7 @@ namespace Gordian.Engine.Capture
             {
                 if (!_pressWaiting) return;
                 _pressWaiting = false;
-                PlanConfirm(gate, ("choice", _choiceValue, _pressWaitingForced));
+                PlanConfirm(gate, new CapturePress(CapturePressKind.Choice, _choiceValue, _pressWaitingForced));
                 return;
             }
             if (dialog.CursorRow < _choiceTarget) Plan(InputAction.MenuDown, GordianKey.Down, null);
@@ -540,14 +535,14 @@ namespace Gordian.Engine.Capture
         }
 
         /// <summary>The next frame presses Confirm for <paramref name="press"/>, under this frame's gate (which its row keeps).</summary>
-        private void PlanConfirm(CaptureGateFrame gate, (string Kind, int? Value, bool Forced) press)
+        private void PlanConfirm(CaptureGateFrame gate, CapturePress press)
         {
             Plan(InputAction.Confirm, GordianKey.Enter, press);
-            _pressGate = gate.Checked ? (gate.State, gate.HeldBy) : null;
+            _pressGate = gate.Checked ? new CaptureGateRow(gate.State, gate.HeldBy) : null;
         }
 
         /// <summary>The gate the planned press is made under, for its row.</summary>
-        private (CaptureGateState State, IReadOnlyList<string> HeldBy)? _pressGate;
+        private CaptureGateRow? _pressGate;
 
         /// <summary>Whether the gate asked for the press while the cursor was still moving to the answer, and if it was forced.</summary>
         private bool _pressWaiting;
@@ -560,7 +555,7 @@ namespace Gordian.Engine.Capture
         private readonly HashSet<InputAction> _warnedUnbound = new();
 
         /// <summary>The next frame holds the key the input profile binds to <paramref name="action"/> (its first plain key chord).</summary>
-        private void Plan(InputAction action, GordianKey fallback, (string Kind, int? Value, bool Forced)? press)
+        private void Plan(InputAction action, GordianKey fallback, CapturePress? press)
         {
             var key = GordianKey.None;
             foreach (var chord in _profile().GetChords(action))
@@ -586,21 +581,6 @@ namespace Gordian.Engine.Capture
         private string NameOf(uint serverId) =>
             _actors.TryGetValue(serverId, out var actor) ? actor.Name
             : _world.TryGetByServerId(serverId, out var entity) ? entity.Name : string.Empty;
-
-        private static string WhyText(MotionEndReason why) => why switch
-        {
-            MotionEndReason.Finished => "finished",
-            MotionEndReason.Stopped => "stopped",
-            _ => "replaced",
-        };
-
-        private static string StateText(CaptureDialogState state) => state switch
-        {
-            CaptureDialogState.Showing => "showing",
-            CaptureDialogState.Prompt => "prompt",
-            CaptureDialogState.Choice => "choice",
-            _ => "none",
-        };
 
         /// <summary>Takes the trace off every actor and unhooks from the session.</summary>
         public void Dispose()

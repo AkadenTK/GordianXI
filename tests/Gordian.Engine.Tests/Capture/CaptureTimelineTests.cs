@@ -1,15 +1,21 @@
 // tests/Gordian.Engine.Tests/Capture/CaptureTimelineTests.cs
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using System.Text;
 using System.Text.Json;
+using System.Threading.Tasks;
+using Gordian.Core.Animation;
+using Gordian.Core.Config;
 using Gordian.Core.Network;
 using Gordian.Core.Network.Packets;
-using Gordian.Engine.Actions;
 using Gordian.Core.Resources.Events;
 using Gordian.Core.Resources.Tables;
+using Gordian.Core.Resources.Ui;
 using Gordian.Core.World;
+using Gordian.Engine.Actions;
 using Gordian.Engine.Capture;
 using Gordian.Engine.Events;
 using Gordian.Engine.Input;
@@ -62,7 +68,7 @@ namespace Gordian.Engine.Tests.Capture
                 Locomotion.Update(GameFrameClock.StepTime(2));
                 Timeline.AfterTick();
                 // The renderer's advance: no models here, so a queued gesture is dropped as a model-less entity's is.
-                foreach (var entity in Parser.World.GetAllEntities()) entity.Animation.Advance(2f / 60f, Gordian.Core.Animation.AnimationCategory.Idle, 0, null);
+                foreach (var entity in Parser.World.GetAllEntities()) entity.Animation.Advance(2f / 60f, AnimationCategory.Idle, 0, null);
                 var row = Timeline.EndFrame(Rows.Count, stamped: Settings.Stamp).Row;
                 Rows.Add(row);
                 return row;
@@ -84,14 +90,14 @@ namespace Gordian.Engine.Tests.Capture
                 .Concat(Encoding.ASCII.GetBytes("I'm not sure it's for me.")).ToArray();
 
         /// <summary>The retail "query" window's frame and rows, so the menus can open the query (StockUiQueryMenuTests).</summary>
-        private static Gordian.Core.Resources.Ui.UiResourceLibrary QueryLibrary() =>
-            Gordian.Core.Resources.Ui.UiResourceLibrary.FromDefinitions(new[]
+        private static UiResourceLibrary QueryLibrary() =>
+            UiResourceLibrary.FromDefinitions(new[]
             {
-                new Gordian.Core.Resources.Ui.UiMenuDefinition
+                new UiMenuDefinition
                 {
                     Name = StockUiMenuController.QueryMenu,
-                    Frame = new Gordian.Core.Resources.Ui.UiMenuFrame { X = 16, Y = 208, Width = 366, Height = 88 },
-                    Buttons = new List<Gordian.Core.Resources.Ui.UiMenuButton>
+                    Frame = new UiMenuFrame { X = 16, Y = 208, Width = 366, Height = 88 },
+                    Buttons = new List<UiMenuButton>
                     {
                         new() { ButtonId = 1, X = 28, Y = 28, Width = 132, Height = 16, NavUp = 1, NavDown = 2, NavLeft = 1, NavRight = 1 },
                         new() { ButtonId = 2, X = 28, Y = 48, Width = 132, Height = 16, NavUp = 1, NavDown = 3, NavLeft = 2, NavRight = 2 },
@@ -103,19 +109,20 @@ namespace Gordian.Engine.Tests.Capture
         /// <summary>
         /// The rig: the event controller on a packet parser, the player and the crystal, and the locomotion update reading
         /// the input. With <paramref name="query"/>, the query event and an action service whose menus take the menu keys.
+        /// <paramref name="message"/> replaces the scripted event's message 0 (a prompt by default).
         /// </summary>
-        private static Rig Start(bool query = false)
+        private static Rig Start(bool query = false, byte[]? message = null)
         {
             byte[] script = query ? QueryScript() : Script();
             var dialog = ZoneDialogTableTests.BuildDialogDat(query ? QueryMessage()
-                : Encoding.ASCII.GetBytes("Set this as your home point?").Concat(new byte[] { 0x7F, 0x31, 0x00 }).ToArray());
-            var parser = new PacketParser(new Gordian.Core.Config.SessionProfile(), (_, _) => System.Threading.Tasks.Task.CompletedTask);
+                : message ?? Encoding.ASCII.GetBytes("Set this as your home point?").Concat(new byte[] { 0x7F, 0x31, 0x00 }).ToArray());
+            var parser = new PacketParser(new SessionProfile(), (_, _) => Task.CompletedTask);
             var events = new EventDialogController(id => id == ZoneEventScript.GetFileId(0) ? script : id == ZoneDialogTable.GetFileId(0) ? dialog : null);
             PlayerActionService? service = null;
             if (query)
             {
-                var profileState = new Gordian.Core.Config.SessionProfile();
-                System.Threading.Tasks.Task Send(ReadOnlyMemory<byte> chunk, bool urgent) => System.Threading.Tasks.Task.CompletedTask;
+                var profileState = new SessionProfile();
+                Task Send(ReadOnlyMemory<byte> chunk, bool urgent) => Task.CompletedTask;
                 service = new PlayerActionService(profileState, parser.World, parser.LocalPlayer,
                     new CombatPacketModule(new CombatState(), parser.LocalPlayer, Send), new ChatPacketModule(Send),
                     new PartyPacketModule(new PartyState(), Send), new EntityPacketModule(parser.World, parser.LocalPlayer, Send),
@@ -137,7 +144,7 @@ namespace Gordian.Engine.Tests.Capture
 
         private static string Json(CaptureRow row)
         {
-            var buffer = new System.Buffers.ArrayBufferWriter<byte>();
+            var buffer = new ArrayBufferWriter<byte>();
             using (var json = new Utf8JsonWriter(buffer)) row.WriteJson(json, row.Frame * 33333);
             return Encoding.UTF8.GetString(buffer.WrittenSpan);
         }
@@ -159,7 +166,7 @@ namespace Gordian.Engine.Tests.Capture
             Assert.Equal((155, Crystal, 0L), first.Event);
             var effect = Assert.Single(first.Starts);
             Assert.Equal((Crystal, "Home Point #1", CaptureItemKind.Effect, "bind"), (effect.Entity, effect.EntityName, effect.Kind, effect.Name));
-            Assert.Equal("prompt", first.Dialog!.Value.State);
+            Assert.Equal(CaptureDialogState.Prompt, first.Dialog!.Value.State);
             Assert.Equal(0, first.Dialog.Value.Message);
             Assert.Equal(CaptureGateState.Closed, first.Gate!.Value.State);
             Assert.Equal(new[] { $"effect 0x{Crystal:X8} bind" }, first.Gate.Value.HeldBy);
@@ -194,11 +201,11 @@ namespace Gordian.Engine.Tests.Capture
             Assert.StartsWith("F000060 E0155 c00120 | GATE", rows[open].Stamp);
             int press = rows.FindIndex(r => r.Press != null);
             Assert.Equal(75, press);
-            Assert.Equal(("advance", (int?)null, false), rows[press].Press);
+            Assert.Equal(new CapturePress(CapturePressKind.Advance, null, false), rows[press].Press);
             Assert.StartsWith("F000075 E0155 c00150 | GATE ADV", rows[press].Stamp);
             // The press went through the input: the prompt closed on that frame, and the script went on to its end. The press
             // row keeps the gate it was pressed under.
-            Assert.Equal("none", rows[press].Dialog!.Value.State);
+            Assert.Equal(CaptureDialogState.None, rows[press].Dialog!.Value.State);
             Assert.Equal(CaptureGateState.Open, rows[press].Gate!.Value.State);
             var end = rows[^1];
             Assert.Equal((155, "finished"), end.EventEnd);
@@ -238,7 +245,7 @@ namespace Gordian.Engine.Tests.Capture
             do rig.Frame(); while (rig.Rows.Count < 200 && rig.Rows[^1].EventEnd == null);
 
             var first = rig.Rows[0];
-            Assert.Equal(("choice", (int?)0), (first.Dialog!.Value.State, first.Dialog.Value.Message));
+            Assert.Equal((CaptureDialogState.Choice, (int?)0), (first.Dialog!.Value.State, first.Dialog.Value.Message));
             Assert.Equal(new[] { "I'd love to.", "I'm not sure it's for me." }, first.Dialog.Value.Options);
             // Nothing holds the gate: open on frame 0, where the answer is taken; the cursor moves down a row on frame 1, during
             // the hold, and the confirm comes on frame 15, the hold's end.
@@ -246,10 +253,10 @@ namespace Gordian.Engine.Tests.Capture
             int press = rig.Rows.FindIndex(r => r.Press != null);
             Assert.Equal(15, press);
             var pressed = rig.Rows[press];
-            Assert.Equal(("choice", (int?)2, false), pressed.Press);
+            Assert.Equal(new CapturePress(CapturePressKind.Choice, 2, false), pressed.Press);
             Assert.Equal("F000015 E0155 c00030 | GATE ADV", pressed.Stamp);
             // The press frame and the frames until the menu closes: the gate is open (and stamped), nothing waits or pauses.
-            for (int f = press; f < rig.Rows.Count && rig.Rows[f].Dialog is { State: "choice" }; f++)
+            for (int f = press; f < rig.Rows.Count && rig.Rows[f].Dialog is { State: CaptureDialogState.Choice }; f++)
             {
                 Assert.Equal(CaptureGateState.Open, rig.Rows[f].Gate!.Value.State);
                 Assert.Null(rig.Rows[f].Pause);
@@ -273,7 +280,7 @@ namespace Gordian.Engine.Tests.Capture
             do rig.Frame(); while (rig.Rows.Count < 60 && rig.Rows[^1].EventEnd == null);
             int press = rig.Rows.FindIndex(r => r.Press != null);
             Assert.Equal(2, press);
-            Assert.Equal(("choice", (int?)2, false), rig.Rows[press].Press);
+            Assert.Equal(new CapturePress(CapturePressKind.Choice, 2, false), rig.Rows[press].Press);
             Assert.Equal(1, rig.Events.WorkZone.Selection);
         }
 
@@ -291,7 +298,7 @@ namespace Gordian.Engine.Tests.Capture
             int press = rig.Rows.FindIndex(r => r.Press != null);
             // The hold passed long ago: frame 30 sees the answer, frame 31 confirms it (row 1 is already under the cursor).
             Assert.Equal(31, press);
-            Assert.Equal(("choice", (int?)1, false), rig.Rows[press].Press);
+            Assert.Equal(new CapturePress(CapturePressKind.Choice, 1, false), rig.Rows[press].Press);
             Assert.Null(rig.Rows[press].Pause);
             Assert.Equal(0, rig.Events.WorkZone.Selection);
         }
@@ -397,7 +404,92 @@ namespace Gordian.Engine.Tests.Capture
             for (int f = 2; f <= 4; f++) Assert.Contains(hold, rig.Rows[f].Gate!.Value.HeldBy);
             var ended = rig.Rows[5];
             Assert.DoesNotContain(hold, ended.Gate!.Value.HeldBy);
-            Assert.Contains(ended.Ends, e => (e.Entity, e.Kind, e.Name, e.Why) == (Crystal, CaptureItemKind.Routine, "s001", "finished"));
+            Assert.Contains(ended.Ends, e => (e.Entity, e.Kind, e.Name, e.Why) == (Crystal, CaptureItemKind.Routine, "s001", MotionEndReason.Finished));
+        }
+
+        /// <summary>
+        /// Two tasks with the same file, routine and caster but different targets are two tasks: when the shorter one runs
+        /// out (4 frames, on the second update), the longer one (10 frames) still holds the gate until its own end.
+        /// </summary>
+        [Fact]
+        public void SchedulerTasks_OnDifferentTargets_HoldTheGateUntilTheLastEnds()
+        {
+            var rig = Start();
+            rig.Parser.Progression.StartEvent(Crystal, 0x89, 0, 155, 0);
+            rig.Frame();
+            var scene = rig.Events.RunningScene!;
+            uint tag = BitConverter.ToUInt32(Encoding.ASCII.GetBytes("s001"));
+            scene.AddTask(scene.NewTaskId(), 30840, tag, Crystal, Crystal, 4);
+            scene.AddTask(scene.NewTaskId(), 30840, tag, Crystal, Player, 10);
+            for (int f = 0; f < 6; f++) rig.Frame();
+
+            string hold = $"routine 0x{Crystal:X8} s001";
+            Assert.Equal(2, rig.Rows[1].Gate!.Value.HeldBy.Count(h => h == hold));
+            var firstEnded = rig.Rows[2];
+            Assert.Single(firstEnded.Ends, e => (e.Entity, e.Kind, e.Name, e.Why) == (Crystal, CaptureItemKind.Routine, "s001", MotionEndReason.Finished));
+            for (int f = 2; f <= 4; f++) Assert.Single(rig.Rows[f].Gate!.Value.HeldBy, h => h == hold);
+            Assert.DoesNotContain(hold, rig.Rows[5].Gate!.Value.HeldBy);
+        }
+
+        /// <summary>A line that closes by itself (0x7F 0x34 n, then the prompt code) shows as <c>showing</c>, not a prompt.</summary>
+        [Fact]
+        public void TimedLine_IsShowing()
+        {
+            var rig = Start(message: Encoding.ASCII.GetBytes("The crystal hums.").Concat(new byte[] { 0x7F, 0x34, 0x02, 0x7F, 0x31, 0x00 }).ToArray());
+            rig.Parser.Progression.StartEvent(Crystal, 0x89, 0, 155, 0);
+            var first = rig.Frame();
+            Assert.Equal((CaptureDialogState.Showing, (int?)0), (first.Dialog!.Value.State, first.Dialog.Value.Message));
+        }
+
+        /// <summary>
+        /// An event the server cancels (S2C 0x052) or a new event drops ends as <c>server</c>, on the frame it is dropped.
+        /// </summary>
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void EventDroppedByTheServer_EndsAsServer(bool newEvent)
+        {
+            var rig = Start();
+            rig.Parser.Progression.StartEvent(Crystal, 0x89, 0, 155, 0);
+            rig.Frame();
+            if (newEvent) rig.Parser.Progression.StartEvent(Crystal, 0x89, 0, 155, 0);
+            else rig.Parser.Progression.CancelEventByServer();
+            Assert.Equal((155, "server"), rig.Frame().EventEnd);
+        }
+
+        /// <summary>Cancel on the prompt, where the event allows it, ends the event as <c>player</c> at its 0x23.</summary>
+        [Fact]
+        public void PlayerCancelOnTheLine_EndsAsPlayer()
+        {
+            var rig = Start();
+            rig.Settings.SetMode(CaptureAdvanceMode.Manual);
+            rig.Parser.Progression.StartEvent(Crystal, 0x89, 0, 155, 0);
+            rig.Frame();
+            rig.Events.CancelLine();
+            do rig.Frame(); while (rig.Rows.Count < 60 && rig.Rows[^1].EventEnd == null);
+            Assert.Equal((155, "player"), rig.Rows[^1].EventEnd);
+        }
+
+        /// <summary>
+        /// An actor the event walks (an event pose with a walking speed) is listed in <c>moving</c> and holds the gate as
+        /// <c>moving 0xID</c>, after its effect, until it stops.
+        /// </summary>
+        [Fact]
+        public void ActorWalkedByTheEvent_IsMoving_AndHoldsTheGate()
+        {
+            var rig = Start();
+            rig.Parser.Progression.StartEvent(Crystal, 0x89, 0, 155, 0);
+            rig.Frame();
+            Assert.True(rig.Parser.World.TryGetByServerId(Crystal, out var crystal));
+            crystal.EventPose = new EventPose(Vector3.Zero, 0, 2.5f);
+            var walking = rig.Frame();
+            Assert.Equal(new[] { Crystal }, walking.Moving);
+            Assert.Equal(new[] { $"effect 0x{Crystal:X8} bind", $"moving 0x{Crystal:X8}" }, walking.Gate!.Value.HeldBy);
+
+            crystal.EventPose = crystal.EventPose with { Speed = 0 };
+            var stopped = rig.Frame();
+            Assert.Empty(stopped.Moving);
+            Assert.DoesNotContain($"moving 0x{Crystal:X8}", stopped.Gate!.Value.HeldBy);
         }
 
         /// <summary>A scene file: <c>c001</c>, a two-key route; <c>move</c> plays it over 60 frames; <c>fdo1</c> fades the scene to black over 60.</summary>
@@ -457,7 +549,7 @@ namespace Gordian.Engine.Tests.Capture
             rig.Parser.Progression.StartEvent(Crystal, 0x89, 0, 155, 0);
             rig.Frame();
             var resource = CaptureScene();
-            rig.Events.Presentation.Play(1, resource, resource.Routines[routine], System.Numerics.Vector3.Zero);
+            rig.Events.Presentation.Play(1, resource, resource.Routines[routine], Vector3.Zero);
             now += 0.5;
             var during = rig.Frame();
             Assert.Equal(new[] { $"effect 0x{Crystal:X8} bind", hold }, during.Gate!.Value.HeldBy);

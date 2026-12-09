@@ -1,6 +1,7 @@
 // src/Gordian.Engine/Events/EventScene.cs
 using System;
 using System.Collections.Generic;
+using Gordian.Core.Animation;
 
 namespace Gordian.Engine.Events
 {
@@ -186,7 +187,7 @@ namespace Gordian.Engine.Events
             {
                 _tasks[i].RemainingFrames -= frames;
                 if (_tasks[i].RemainingFrames > 0) continue;
-                TaskTrace?.Invoke(SceneTaskTrace.Ended(_tasks[i].FileId, _tasks[i].Tag, _tasks[i].Caster, SceneTaskEnd.Finished));
+                TaskTrace?.Invoke(SceneTaskTrace.Ended(_tasks[i].FileId, _tasks[i].Tag, _tasks[i].Caster, _tasks[i].Target, MotionEndReason.Finished));
                 _tasks.RemoveAt(i);
             }
             if (_entityActions.Count > 0)
@@ -237,12 +238,12 @@ namespace Gordian.Engine.Events
             if (existing >= 0)
             {
                 _tasks.RemoveAt(existing);
-                TaskTrace?.Invoke(SceneTaskTrace.Ended(fileId, tag, caster, SceneTaskEnd.Replaced));
+                TaskTrace?.Invoke(SceneTaskTrace.Ended(fileId, tag, caster, target, MotionEndReason.Replaced));
             }
-            TaskTrace?.Invoke(new SceneTaskTrace(true, fileId, tag, caster, frames, SceneTaskEnd.Finished));
+            TaskTrace?.Invoke(new SceneTaskTrace(true, fileId, tag, caster, target, frames, MotionEndReason.Finished));
             if (frames > 0) _tasks.Add(new SchedulerTask { Id = id, FileId = fileId, Tag = tag, Caster = caster, Target = target, RemainingFrames = frames });
             // A task of no length is over at once.
-            else TaskTrace?.Invoke(SceneTaskTrace.Ended(fileId, tag, caster, SceneTaskEnd.Finished));
+            else TaskTrace?.Invoke(SceneTaskTrace.Ended(fileId, tag, caster, target, MotionEndReason.Finished));
             return replaced;
         }
 
@@ -253,7 +254,7 @@ namespace Gordian.Engine.Events
             if (index < 0) return -1;
             int id = _tasks[index].Id;
             _tasks.RemoveAt(index);
-            TaskTrace?.Invoke(SceneTaskTrace.Ended(fileId, tag, caster, SceneTaskEnd.Stopped));
+            TaskTrace?.Invoke(SceneTaskTrace.Ended(fileId, tag, caster, target, MotionEndReason.Stopped));
             return id;
         }
 
@@ -314,29 +315,17 @@ namespace Gordian.Engine.Events
         }
     }
 
-    /// <summary>How a scheduler task left the event's main scheduler.</summary>
-    public enum SceneTaskEnd : byte
-    {
-        /// <summary>Its length ran out.</summary>
-        Finished,
-
-        /// <summary>The same task started again over it.</summary>
-        Replaced,
-
-        /// <summary>0x52 (or a zone scheduler's stop) ended it.</summary>
-        Stopped,
-    }
-
     /// <summary>
     /// A task of the event's main scheduler starting (<paramref name="Started"/>) or ending, for the cutscene capture's
-    /// timeline: its resource file (<see cref="EventVm.ZoneSchedulerFileId"/> for a zone scheduler), routine tag, caster
-    /// and, on a start, its length in 60 Hz frames (0: unknown, over at once).
+    /// timeline: its resource file (<see cref="EventVm.ZoneSchedulerFileId"/> for a zone scheduler), routine tag, caster,
+    /// target and, on a start, its length in 60 Hz frames (0: unknown, over at once). The same routine from one caster on
+    /// two targets is two tasks.
     /// </summary>
-    public readonly record struct SceneTaskTrace(bool Started, int FileId, uint Tag, uint Caster, float Frames, SceneTaskEnd Why)
+    public readonly record struct SceneTaskTrace(bool Started, int FileId, uint Tag, uint Caster, uint Target, float Frames, MotionEndReason Why)
     {
         /// <summary>The routine's four-character name.</summary>
         public string Routine => EventVm.FourCc(Tag);
 
-        internal static SceneTaskTrace Ended(int fileId, uint tag, uint caster, SceneTaskEnd why) => new(false, fileId, tag, caster, 0, why);
+        internal static SceneTaskTrace Ended(int fileId, uint tag, uint caster, uint target, MotionEndReason why) => new(false, fileId, tag, caster, target, 0, why);
     }
 }

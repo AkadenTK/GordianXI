@@ -65,7 +65,10 @@ namespace Gordian.Engine.Capture
                 return default;
             }
             if (ended) _lastEnd = presentSeconds;
-            if (_lastEnd is not { } end) return default;
+            // No event runs and none ended: its end was never seen (the viewport's character changed mid-event, a frame was
+            // lost). The run ends as if the event had ended here, rather than recording on until some later event ends.
+            _lastEnd ??= presentSeconds;
+            double end = _lastEnd.Value;
             double wait = Math.Max(_settings.GraceSeconds, _settings.PostSeconds);
             if (presentSeconds < end + wait) return default;
             _recording = false;

@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Gordian.App.Capture;
 using Gordian.Engine.Capture;
+using Gordian.Engine.Events;
 using Xunit;
 
 namespace Gordian.App.Tests.Capture
@@ -18,7 +19,7 @@ namespace Gordian.App.Tests.Capture
             {
                 Frame = 1,
                 Starts = new[] { new CaptureStart(0x010E62B1, "Ferreous Coffin é", CaptureItemKind.Routine, "tlk0") },
-                Dialog = ("choice", 15628, new[] { "Oui, s'il vous plaît.", "はい" }),
+                Dialog = (CaptureDialogState.Choice, 15628, new[] { "Oui, s'il vous plaît.", "はい" }),
             };
             var buffer = new ArrayBufferWriter<byte>();
             using (var json = new Utf8JsonWriter(buffer, CaptureRecorder.JsonOptions)) row.WriteJson(json, 0);

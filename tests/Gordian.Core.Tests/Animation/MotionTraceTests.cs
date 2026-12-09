@@ -51,6 +51,10 @@ namespace Gordian.Core.Tests.Animation
                 MotionRoutineBuilder.PlayClip("ps0?", 0, 206, 0, 0, 1)), "pas0")!;
             model.RawMotionRoutines["oro1"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(96,
                 MotionRoutineBuilder.PlayClip("or2?", 0, 86, 0, 0, 1)), "oro1")!;
+            // A step that loops a set number of times: tk0 three times (90 ticks), then kn0.
+            model.RawMotionRoutines["cnt3"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(130,
+                MotionRoutineBuilder.PlayClip("tk0?", 90, 90, 0, 0, 3),
+                MotionRoutineBuilder.PlayClip("kn0?", 0, 40, 0, 0, 1)), "cnt3")!;
             model.RawMotionRoutines["tlk0"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(30,
                 MotionRoutineBuilder.PlayClip("tk0?", 0, 30, 0, 0, 0)), "tlk0")!;
             model.RebuildMotionRoutines();
@@ -127,6 +131,17 @@ namespace Gordian.Core.Tests.Animation
             var routineEnd = Single(traces, MotionTraceKind.Ended, MotionTracePart.Routine, "oro1");
             Assert.Equal((47, MotionEndReason.Finished), (routineEnd.Frame, routineEnd.Trace.Why)); // 96 ticks
             Assert.Contains(traces, t => t.Frame == 47 && t.Trace is { Kind: MotionTraceKind.Started, Name: "idl0" });
+        }
+
+        [Fact]
+        public void StepLoopingASetNumberOfTimes_PlayedToItsDuration_Finishes()
+        {
+            var traces = Play("cnt3", 50);
+            var loopEnd = Single(traces, MotionTraceKind.Ended, MotionTracePart.Clip, "tk00");
+            var next = Single(traces, MotionTraceKind.Started, MotionTracePart.Clip, "kn00");
+            // The next step takes over on the frame the 90 ticks are reached: the looping step still played its whole length.
+            Assert.Equal((next.Frame, MotionEndReason.Finished), (loopEnd.Frame, loopEnd.Trace.Why));
+            Assert.Equal(44, loopEnd.Frame); // 90 ticks, 2 on the start frame
         }
 
         [Fact]
