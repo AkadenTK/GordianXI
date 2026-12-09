@@ -37,14 +37,17 @@ namespace Gordian.Engine.Capture
         /// <summary>The motion one event actor's body plays, as the trace reported it.</summary>
         private sealed class ActorMotion
         {
-            public string Routine = string.Empty;
+            /// <summary>The routine running on the body, or null.</summary>
+            public string? Routine;
+
+            /// <summary>The clip playing (and not finished), or null; whether it loops, its cycle, its last loop's end.</summary>
+            public string? Clip;
             public bool Loops;
             public int CycleTicks;
             public int LastLoopEndTicks;
-            public bool Running;
         }
 
-        /// <summary>A scheduler task or actor effect started during the event, and how long it has run (60 Hz ticks).</summary>
+        /// <summary>A scheduler task (a routine) or an actor effect started during the event; for an effect, how long it has run (60 Hz ticks).</summary>
         private sealed class RunningItem
         {
             public uint Entity;
@@ -243,7 +246,7 @@ namespace Gordian.Engine.Capture
             var ends = new List<CaptureEnd>();
             var loops = new List<CaptureLoop>();
             DrainTraces(starts, ends, loops);
-            DrainTasks(starts, ends, step);
+            DrainTasks(starts, ends);
             DrainEffects(starts, step);
 
             var scene = _events.RunningScene;
@@ -338,14 +341,7 @@ namespace Gordian.Engine.Capture
                     lock (_pendingLock) _pendingTraces.Add((id, trace));
                 });
                 var motion = new ActorMotion();
-                if (snapshot is { } now)
-                {
-                    motion.Routine = now.Routine;
-                    motion.Loops = now.Loops;
-                    motion.CycleTicks = now.CycleTicks;
-                    motion.LastLoopEndTicks = now.LoopEndTicks;
-                    motion.Running = true;
-                }
+                foreach (var now in snapshot) Apply(motion, now);
                 _motions[id] = motion;
             }
             if (_actors.Count == _actorScratch.Count) return;
@@ -374,25 +370,46 @@ namespace Gordian.Engine.Capture
             foreach (var (id, trace) in traces)
             {
                 if (!_motions.TryGetValue(id, out var motion)) continue;
+                Apply(motion, trace);
+                var kind = trace.Part == MotionTracePart.Routine ? CaptureItemKind.Routine : CaptureItemKind.Clip;
                 switch (trace.Kind)
                 {
                     case MotionTraceKind.Started:
-                        motion.Routine = trace.Routine;
-                        motion.Loops = trace.Loops;
-                        motion.CycleTicks = trace.CycleTicks;
-                        motion.LastLoopEndTicks = 0;
-                        motion.Running = true;
-                        starts.Add(new CaptureStart(id, NameOf(id), CaptureItemKind.Motion, trace.Routine, trace.Loops, trace.LengthTicks));
+                        starts.Add(new CaptureStart(id, NameOf(id), kind, trace.Name, trace.Parent, trace.Loops, trace.LengthTicks));
                         break;
                     case MotionTraceKind.Ended:
-                        if (motion.Routine == trace.Routine) motion.Running = false;
-                        ends.Add(new CaptureEnd(id, CaptureItemKind.Motion, trace.Routine, WhyText(trace.Why)));
+                        ends.Add(new CaptureEnd(id, kind, trace.Name, WhyText(trace.Why)));
                         break;
                     case MotionTraceKind.Looped:
-                        motion.LastLoopEndTicks = trace.LoopEndTicks;
-                        loops.Add(new CaptureLoop(id, trace.Routine, trace.Count));
+                        loops.Add(new CaptureLoop(id, trace.Name, trace.Count));
                         break;
                 }
+            }
+        }
+
+        /// <summary>What an actor's body plays after <paramref name="trace"/> (a start of the snapshot included).</summary>
+        private static void Apply(ActorMotion motion, MotionTrace trace)
+        {
+            if (trace.Part == MotionTracePart.Routine)
+            {
+                if (trace.Kind == MotionTraceKind.Started) motion.Routine = trace.Name;
+                else if (trace.Kind == MotionTraceKind.Ended && motion.Routine == trace.Name) motion.Routine = null;
+                return;
+            }
+            switch (trace.Kind)
+            {
+                case MotionTraceKind.Started:
+                    motion.Clip = trace.Name;
+                    motion.Loops = trace.Loops;
+                    motion.CycleTicks = trace.LengthTicks;
+                    motion.LastLoopEndTicks = trace.LoopEndTicks;
+                    break;
+                case MotionTraceKind.Ended when motion.Clip == trace.Name:
+                    motion.Clip = null;
+                    break;
+                case MotionTraceKind.Looped:
+                    motion.LastLoopEndTicks = trace.LoopEndTicks;
+                    break;
             }
         }
 
@@ -400,22 +417,21 @@ namespace Gordian.Engine.Capture
 
         #region Schedulers and effects
 
-        private void DrainTasks(List<CaptureStart> starts, List<CaptureEnd> ends, int step)
+        private void DrainTasks(List<CaptureStart> starts, List<CaptureEnd> ends)
         {
-            foreach (var task in _tasks.Values) task.AgeTicks += step;
             foreach (var trace in _taskTraces)
             {
                 uint caster = trace.Caster != 0 ? trace.Caster : _player.ServerId;
                 var key = (trace.FileId, trace.Tag, trace.Caster);
                 if (trace.Started)
                 {
-                    _tasks[key] = new RunningItem { Entity = caster, Routine = trace.Routine, Kind = CaptureItemKind.Scheduler };
-                    starts.Add(new CaptureStart(caster, NameOf(caster), CaptureItemKind.Scheduler, trace.Routine, false, (int)Math.Round(trace.Frames)));
+                    _tasks[key] = new RunningItem { Entity = caster, Routine = trace.Routine, Kind = CaptureItemKind.Routine };
+                    starts.Add(new CaptureStart(caster, NameOf(caster), CaptureItemKind.Routine, trace.Routine, Length: (int)Math.Round(trace.Frames)));
                 }
                 else
                 {
                     _tasks.Remove(key);
-                    ends.Add(new CaptureEnd(caster, CaptureItemKind.Scheduler, trace.Routine, trace.Why switch
+                    ends.Add(new CaptureEnd(caster, CaptureItemKind.Routine, trace.Routine, trace.Why switch
                     {
                         SceneTaskEnd.Replaced => "replaced",
                         SceneTaskEnd.Stopped => "stopped",
@@ -445,7 +461,7 @@ namespace Gordian.Engine.Capture
             {
                 if (!_actors.ContainsKey(effect.ActorServerId) || string.IsNullOrEmpty(effect.Routine)) continue;
                 _effects.Add(new RunningItem { Entity = effect.ActorServerId, Routine = effect.Routine, Kind = CaptureItemKind.Effect });
-                starts.Add(new CaptureStart(effect.ActorServerId, NameOf(effect.ActorServerId), CaptureItemKind.Effect, effect.Routine, false, 0));
+                starts.Add(new CaptureStart(effect.ActorServerId, NameOf(effect.ActorServerId), CaptureItemKind.Effect, effect.Routine));
             }
         }
 
@@ -453,24 +469,26 @@ namespace Gordian.Engine.Capture
 
         #region Gate and press
 
-        /// <summary>What holds the gate on this frame, in the spec's order: motions, schedulers and effects, camera, moves, fades.</summary>
+        /// <summary>
+        /// What holds the gate on this frame, in the spec's order: routines (asked for and not started, or running: the body's
+        /// and the scheduler tasks), clips (one that plays once until it ends, a looping one under the loop rule), effects,
+        /// then camera, moves and fades.
+        /// </summary>
         private List<string> CollectHolds(bool cameraMoving, List<uint> moving, ScreenFade fade)
         {
             var holds = new List<string>();
             foreach (var (id, motion) in _motions)
             {
                 if (_actors.TryGetValue(id, out var actor) && actor.Animation.PendingEventMotion is { } pending)
-                {
-                    holds.Add($"motion pending {CaptureRow.Hex(id)} {pending}");
-                    continue;
-                }
-                if (!motion.Running) continue;
-                if (motion.Loops ? !CaptureGate.IsLoopSettled(motion.CycleTicks, motion.LastLoopEndTicks) : true)
-                    holds.Add($"motion {CaptureRow.Hex(id)} {motion.Routine}");
+                    holds.Add($"routine pending {CaptureRow.Hex(id)} {pending}");
+                if (motion.Routine != null) holds.Add($"routine {CaptureRow.Hex(id)} {motion.Routine}");
             }
-            foreach (var task in _tasks.Values)
+            foreach (var task in _tasks.Values) holds.Add($"routine {CaptureRow.Hex(task.Entity)} {task.Routine}");
+            foreach (var (id, motion) in _motions)
             {
-                if (!CaptureGate.IsEffectSettled(false, task.AgeTicks)) holds.Add($"scheduler {CaptureRow.Hex(task.Entity)} {task.Routine}");
+                if (motion.Clip == null) continue;
+                if (!motion.Loops || !CaptureGate.IsLoopSettled(motion.CycleTicks, motion.LastLoopEndTicks))
+                    holds.Add($"clip {CaptureRow.Hex(id)} {motion.Clip}");
             }
             foreach (var effect in _effects) holds.Add($"effect {CaptureRow.Hex(effect.Entity)} {effect.Routine}");
             if (cameraMoving) holds.Add("camera");

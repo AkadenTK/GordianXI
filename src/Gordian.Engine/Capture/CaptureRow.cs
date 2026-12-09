@@ -9,24 +9,31 @@ namespace Gordian.Engine.Capture
     /// <summary>What a timeline start or end is about (spec "Timeline": <c>kind</c>).</summary>
     public enum CaptureItemKind : byte
     {
-        /// <summary>A motion on the entity's body.</summary>
-        Motion,
+        /// <summary>
+        /// A routine the script or server asked for: a motion routine on the body (0x2C / 0x5B / 0x66, S2C 0x038), or a task of
+        /// the event's main scheduler (0x45) or a zone scheduler.
+        /// </summary>
+        Routine,
 
-        /// <summary>A task of the event's main scheduler (0x45) or a zone scheduler.</summary>
-        Scheduler,
+        /// <summary>A body animation from the DATs: a routine's step, or the stance by itself.</summary>
+        Clip,
 
         /// <summary>An actor effect (an event's 0x2C routine effects, S2C 0x038 / 0x03A).</summary>
         Effect,
     }
 
-    /// <summary>A start on an event actor: the entity (server id), its name, what started, the routine and its length (60 Hz, 0: unknown).</summary>
-    public readonly record struct CaptureStart(uint Entity, string Name, CaptureItemKind Kind, string Routine, bool Loops, int Length);
+    /// <summary>
+    /// A start on an event actor: the entity (server id) and its name, what started and its name; for a clip, the routine
+    /// that plays it (null: the stance by itself) and whether it loops; the length in 60 Hz frames (0: unknown).
+    /// </summary>
+    public readonly record struct CaptureStart(uint Entity, string EntityName, CaptureItemKind Kind, string Name, string? Routine = null,
+        bool Loops = false, int Length = 0);
 
     /// <summary>An end on an event actor: <c>finished</c>, <c>replaced</c> or <c>stopped</c>.</summary>
-    public readonly record struct CaptureEnd(uint Entity, CaptureItemKind Kind, string Routine, string Why);
+    public readonly record struct CaptureEnd(uint Entity, CaptureItemKind Kind, string Name, string Why);
 
-    /// <summary>A looping motion finishing a cycle: <paramref name="Count"/> cycles since it started.</summary>
-    public readonly record struct CaptureLoop(uint Entity, string Routine, int Count);
+    /// <summary>A looping clip finishing a cycle: <paramref name="Count"/> cycles since it started.</summary>
+    public readonly record struct CaptureLoop(uint Entity, string Name, int Count);
 
     /// <summary>An event packet: <c>in</c> 0x032-0x034, <c>out</c> 0x05B / 0x05C.</summary>
     public readonly record struct CapturePacket(bool Inbound, ushort Id);
@@ -135,10 +142,14 @@ namespace Gordian.Engine.Capture
                 {
                     json.WriteStartObject();
                     json.WriteString("entity", Hex(start.Entity));
-                    if (start.Name.Length > 0) json.WriteString("name", start.Name);
+                    if (start.EntityName.Length > 0) json.WriteString("entity_name", start.EntityName);
                     json.WriteString("kind", KindText(start.Kind));
-                    json.WriteString("routine", start.Routine);
-                    json.WriteBoolean("loops", start.Loops);
+                    json.WriteString("name", start.Name);
+                    if (start.Kind == CaptureItemKind.Clip)
+                    {
+                        if (start.Routine != null) json.WriteString("routine", start.Routine);
+                        json.WriteBoolean("loops", start.Loops);
+                    }
                     if (start.Length > 0) json.WriteNumber("length", start.Length);
                     json.WriteEndObject();
                 }
@@ -152,7 +163,7 @@ namespace Gordian.Engine.Capture
                     json.WriteStartObject();
                     json.WriteString("entity", Hex(ended.Entity));
                     json.WriteString("kind", KindText(ended.Kind));
-                    json.WriteString("routine", ended.Routine);
+                    json.WriteString("name", ended.Name);
                     json.WriteString("why", ended.Why);
                     json.WriteEndObject();
                 }
@@ -165,7 +176,7 @@ namespace Gordian.Engine.Capture
                 {
                     json.WriteStartObject();
                     json.WriteString("entity", Hex(loop.Entity));
-                    json.WriteString("routine", loop.Routine);
+                    json.WriteString("name", loop.Name);
                     json.WriteNumber("count", loop.Count);
                     json.WriteEndObject();
                 }
@@ -227,9 +238,9 @@ namespace Gordian.Engine.Capture
 
         private static string KindText(CaptureItemKind kind) => kind switch
         {
-            CaptureItemKind.Scheduler => "scheduler",
+            CaptureItemKind.Clip => "clip",
             CaptureItemKind.Effect => "effect",
-            _ => "motion",
+            _ => "routine",
         };
     }
 }

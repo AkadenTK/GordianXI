@@ -18,16 +18,16 @@ namespace Gordian.Engine.Tests.Capture
         /// <summary>Something on screen in a gate case: what holds the gate on frame <c>f</c>.</summary>
         private delegate string? Thing(int frame);
 
-        /// <summary>A motion that does not loop, <paramref name="lengthTicks"/> long, started at <paramref name="start"/>: it holds until it ends.</summary>
+        /// <summary>A clip that does not loop, <paramref name="lengthTicks"/> long, started at <paramref name="start"/>: it holds until it ends.</summary>
         private static Thing Motion(int start, int lengthTicks) => f =>
-            (f - start) * TicksPerFrame < lengthTicks ? "motion 0x010E7001 tlk0" : null;
+            (f - start) * TicksPerFrame < lengthTicks ? "clip 0x010E7001 tk00" : null;
 
-        /// <summary>A looping motion with a <paramref name="cycleTicks"/> cycle, started at <paramref name="start"/>.</summary>
+        /// <summary>A looping clip with a <paramref name="cycleTicks"/> cycle, started at <paramref name="start"/>.</summary>
         private static Thing Loop(int start, int cycleTicks) => f =>
         {
             int elapsed = (f - start) * TicksPerFrame;
             int lastLoopEnd = elapsed / cycleTicks * cycleTicks;
-            return CaptureGate.IsLoopSettled(cycleTicks, lastLoopEnd) ? null : "motion 0x010E7001 idl0";
+            return CaptureGate.IsLoopSettled(cycleTicks, lastLoopEnd) ? null : "clip 0x010E7001 idl0";
         };
 
         /// <summary>An effect started at <paramref name="start"/> that never ends.</summary>
@@ -67,7 +67,7 @@ namespace Gordian.Engine.Tests.Capture
         public void NothingRunning_OpensAtOnce() => Assert.Equal((0, 15, false), Gated());
 
         [Fact]
-        public void FortyTickMotion_OpensWhenItEnds() => Assert.Equal((20, 35, false), Gated(Motion(0, 40)));
+        public void FortyTickClip_OpensWhenItEnds() => Assert.Equal((20, 35, false), Gated(Motion(0, 40)));
 
         [Fact]
         public void ThirtyTickLoop_OpensAfterTwoSeconds_FourCycles() => Assert.Equal((60, 75, false), Gated(Loop(0, 30)));
@@ -82,13 +82,13 @@ namespace Gordian.Engine.Tests.Capture
         public void IdleStartedLongAgo_IsAlreadySettled() => Assert.Equal((0, 15, false), Gated(Loop(-300, 60)));
 
         [Fact]
-        public void MotionAndCameraMove_OpensWhenTheLaterEnds() => Assert.Equal((35, 50, false), Gated(Motion(0, 40), Camera(35)));
+        public void ClipAndCameraMove_OpensWhenTheLaterEnds() => Assert.Equal((35, 50, false), Gated(Motion(0, 40), Camera(35)));
 
         [Fact]
         public void EffectStillRunning_OpensAtTwoSeconds() => Assert.Equal((60, 75, false), Gated(Effect(0)));
 
         [Fact]
-        public void MotionThatNeverEnds_IsForcedAtTheTimeout() => Assert.Equal((-1, 900, true), Gated(Motion(0, int.MaxValue)));
+        public void ClipThatNeverEnds_IsForcedAtTheTimeout() => Assert.Equal((-1, 900, true), Gated(Motion(0, int.MaxValue)));
 
         [Fact]
         public void HoldMode_PressesNFramesAfterThePrompt_IgnoringTheGate() =>
@@ -103,9 +103,9 @@ namespace Gordian.Engine.Tests.Capture
             var gate = new CaptureGate();
             CaptureGateFrame result = default;
             for (int f = 0; f < CaptureGate.TimeoutFrames && !result.PressNext; f++)
-                result = gate.Update(CaptureDialogState.Prompt, 1, new[] { "motion 0x010E7001 tlk0" }, CaptureAdvanceMode.Gated, 15, 0, false);
+                result = gate.Update(CaptureDialogState.Prompt, 1, new[] { "clip 0x010E7001 tk00" }, CaptureAdvanceMode.Gated, 15, 0, false);
             Assert.True(result.ForcedNext);
-            Assert.Equal(new[] { "motion 0x010E7001 tlk0" }, result.HeldBy);
+            Assert.Equal(new[] { "clip 0x010E7001 tk00" }, result.HeldBy);
         }
 
         [Fact]

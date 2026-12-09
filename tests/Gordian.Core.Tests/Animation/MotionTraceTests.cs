@@ -26,17 +26,22 @@ namespace Gordian.Core.Tests.Animation
         };
 
         /// <summary>
-        /// A model with a 1 s idle, a one-shot 40-tick gesture <c>kesu</c> and a talk <c>tlk0</c> whose 30-tick clip loops
-        /// until replaced (op 0x05 loop count 0).
+        /// A model with a 1 s idle; a one-shot 40-tick gesture <c>kesu</c> (clip <c>kn0</c>, as long); <c>oro1</c>, a 96-tick
+        /// routine whose one clip <c>or2</c> (parts <c>or20</c>-<c>or22</c> in the DAT) lasts 86 ticks, as Gondebaud's does
+        /// in Southern San d'Oria event 3504; and a talk <c>tlk0</c> whose 30-tick clip loops until replaced (op 0x05 loop
+        /// count 0).
         /// </summary>
         private static EntityModel Model()
         {
             var model = new EntityModel { Name = "Test" };
             model.Animations["idl"] = Clip("idl", 1f);
             model.Animations["kn0"] = Clip("kn0", 40 / 60f);
+            model.Animations["or2"] = Clip("or2", 86 / 60f);
             model.Animations["tk0"] = Clip("tk0", 30 / 60f);
             model.RawMotionRoutines["kesu"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(40,
                 MotionRoutineBuilder.PlayClip("kn0?", 0, 40, 0, 0, 1)), "kesu")!;
+            model.RawMotionRoutines["oro1"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(96,
+                MotionRoutineBuilder.PlayClip("or2?", 0, 86, 0, 0, 1)), "oro1")!;
             model.RawMotionRoutines["tlk0"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(30,
                 MotionRoutineBuilder.PlayClip("tk0?", 0, 30, 0, 0, 0)), "tlk0")!;
             model.RebuildMotionRoutines();
@@ -50,6 +55,27 @@ namespace Gordian.Core.Tests.Animation
             ReceivedTimestamp = Stopwatch.GetTimestamp(),
         };
 
+        /// <summary>The traces of <paramref name="frames"/> frames after <paramref name="routine"/> is asked for, each with its frame.</summary>
+        private static List<(int Frame, MotionTrace Trace)> Play(string routine, int frames, string? then = null, int thenAt = -1)
+        {
+            var model = Model();
+            var state = new EntityAnimationState();
+            state.Advance(Frame, AnimationCategory.Idle, 0, model);
+            var traces = new List<(int Frame, MotionTrace Trace)>();
+            int frame = 0;
+            state.AttachTrace(t => traces.Add((frame, t)));
+            state.EnqueueAction(Gesture(routine));
+            for (frame = 0; frame < frames; frame++)
+            {
+                if (frame == thenAt && then != null) state.EnqueueAction(Gesture(then));
+                state.Advance(Frame, AnimationCategory.Idle, 0, model);
+            }
+            return traces;
+        }
+
+        private static (int Frame, MotionTrace Trace) Single(List<(int Frame, MotionTrace Trace)> traces, MotionTraceKind kind, MotionTracePart part, string name) =>
+            Assert.Single(traces, t => t.Trace.Kind == kind && t.Trace.Part == part && t.Trace.Name == name);
+
         [Fact]
         public void Attach_ReportsTheIdleAlreadyPlaying_WithItsCompletedLoops()
         {
@@ -57,61 +83,57 @@ namespace Gordian.Core.Tests.Animation
             var state = new EntityAnimationState();
             for (int i = 0; i < 70; i++) state.Advance(Frame, AnimationCategory.Idle, 0, model);
 
-            var snapshot = state.AttachTrace(_ => { });
+            var idle = Assert.Single(state.AttachTrace(_ => { }));
 
-            Assert.NotNull(snapshot);
-            var idle = snapshot.Value;
-            Assert.Equal(("idl0", true, 60), (idle.Routine, idle.Loops, idle.CycleTicks)); // the joined stance clip as its DAT part
+            Assert.Equal((MotionTracePart.Clip, "idl0", (string?)null, true, 60), (idle.Part, idle.Name, idle.Parent, idle.Loops, idle.LengthTicks)); // the joined stance clip as its DAT part 0
             Assert.Equal(2, idle.Count); // 69 frames of 2 ticks after the first: 138 ticks, two cycles
             Assert.Equal(120, idle.LoopEndTicks);
         }
 
         [Fact]
-        public void OneShotGesture_StartsReplacingTheIdle_AndFinishesAfterItsLength()
+        public void OneShotGesture_RoutineAndClipStartTogether_AndEndWhenTheIdleComesBack()
         {
-            var model = Model();
-            var state = new EntityAnimationState();
-            state.Advance(Frame, AnimationCategory.Idle, 0, model);
-            var traces = new List<(int Frame, MotionTrace Trace)>();
-            int frame = 0;
-            state.AttachTrace(t => traces.Add((frame, t)));
+            var traces = Play("kesu", 25);
 
-            state.EnqueueAction(Gesture("kesu"));
-            for (frame = 0; frame < 25; frame++) state.Advance(Frame, AnimationCategory.Idle, 0, model);
-
-            Assert.Contains(traces, t => t.Frame == 0 && t.Trace is { Kind: MotionTraceKind.Ended, Routine: "idl0", Why: MotionEndReason.Replaced });
-            var started = Assert.Single(traces, t => t.Trace is { Kind: MotionTraceKind.Started, Routine: "kesu" });
-            Assert.Equal((0, false, 40), (started.Frame, started.Trace.Loops, started.Trace.LengthTicks));
+            Assert.Equal(0, Single(traces, MotionTraceKind.Ended, MotionTracePart.Clip, "idl0").Frame);
+            var routine = Single(traces, MotionTraceKind.Started, MotionTracePart.Routine, "kesu");
+            Assert.Equal((0, 40), (routine.Frame, routine.Trace.LengthTicks));
+            var clip = Single(traces, MotionTraceKind.Started, MotionTracePart.Clip, "kn00");
+            Assert.Equal((0, "kesu", false, 40), (clip.Frame, clip.Trace.Parent, clip.Trace.Loops, clip.Trace.LengthTicks));
             // The start frame already plays two ticks of it (GordianXI advances a motion on the frame it starts), so its 40
-            // ticks are over on the 20th frame it plays: frame 19.
-            var ended = Assert.Single(traces, t => t.Trace is { Kind: MotionTraceKind.Ended, Routine: "kesu" });
-            Assert.Equal((19, MotionEndReason.Finished), (ended.Frame, ended.Trace.Why));
-            // The stance comes back on the same frame.
-            Assert.Contains(traces, t => t.Frame == 19 && t.Trace is { Kind: MotionTraceKind.Started, Routine: "idl0", Loops: true });
+            // ticks are over on the 20th frame it plays: frame 19, where the idle comes back.
+            Assert.Equal((19, MotionEndReason.Finished), (Single(traces, MotionTraceKind.Ended, MotionTracePart.Clip, "kn00").Frame,
+                Single(traces, MotionTraceKind.Ended, MotionTracePart.Clip, "kn00").Trace.Why));
+            Assert.Equal(19, Single(traces, MotionTraceKind.Ended, MotionTracePart.Routine, "kesu").Frame);
+            Assert.Contains(traces, t => t.Frame == 19 && t.Trace is { Kind: MotionTraceKind.Started, Part: MotionTracePart.Clip, Name: "idl0", Parent: null, Loops: true });
         }
 
         [Fact]
-        public void LoopingGesture_ReportsEachCycle_AndIsReplacedByTheNext()
+        public void RoutineLongerThanItsClip_TheClipEndsFirst_TheRoutineWhenTheIdleComesBack()
         {
-            var model = Model();
-            var state = new EntityAnimationState();
-            state.Advance(Frame, AnimationCategory.Idle, 0, model);
-            var traces = new List<(int Frame, MotionTrace Trace)>();
-            int frame = 0;
-            state.AttachTrace(t => traces.Add((frame, t)));
+            // Retail (event 3504): oro1 runs about 47 frames until the idle restarts, its clip or20 ends after 43.
+            var traces = Play("oro1", 60);
+            var clipEnd = Single(traces, MotionTraceKind.Ended, MotionTracePart.Clip, "or20");
+            Assert.Equal((42, MotionEndReason.Finished), (clipEnd.Frame, clipEnd.Trace.Why)); // 86 ticks, 2 on the start frame
+            var routineEnd = Single(traces, MotionTraceKind.Ended, MotionTracePart.Routine, "oro1");
+            Assert.Equal((47, MotionEndReason.Finished), (routineEnd.Frame, routineEnd.Trace.Why)); // 96 ticks
+            Assert.Contains(traces, t => t.Frame == 47 && t.Trace is { Kind: MotionTraceKind.Started, Name: "idl0" });
+        }
 
-            state.EnqueueAction(Gesture("tlk0"));
-            for (frame = 0; frame < 46; frame++) state.Advance(Frame, AnimationCategory.Idle, 0, model);
-            state.EnqueueAction(Gesture("kesu"));
-            state.Advance(Frame, AnimationCategory.Idle, 0, model);
+        [Fact]
+        public void LoopingGesture_TheRoutineEndsAfterOnePass_ItsClipLoopsOnUntilReplaced()
+        {
+            var traces = Play("tlk0", 47, then: "kesu", thenAt: 46);
 
-            var started = Assert.Single(traces, t => t.Trace is { Kind: MotionTraceKind.Started, Routine: "tlk0" });
-            Assert.Equal((true, 30), (started.Trace.Loops, started.Trace.CycleTicks));
-            var loops = traces.FindAll(t => t.Trace.Kind == MotionTraceKind.Looped && t.Trace.Routine == "tlk0");
+            var clip = Single(traces, MotionTraceKind.Started, MotionTracePart.Clip, "tk00");
+            Assert.Equal(("tlk0", true, 30), (clip.Trace.Parent, clip.Trace.Loops, clip.Trace.LengthTicks));
+            Assert.Equal(14, Single(traces, MotionTraceKind.Ended, MotionTracePart.Routine, "tlk0").Frame); // its one 30-tick pass
+            var loops = traces.FindAll(t => t.Trace.Kind == MotionTraceKind.Looped && t.Trace.Name == "tk00");
             Assert.Equal(new[] { (14, 1, 30), (29, 2, 60), (44, 3, 90) },
                 loops.ConvertAll(l => (l.Frame, l.Trace.Count, l.Trace.LoopEndTicks)).ToArray());
-            Assert.Contains(traces, t => t.Trace is { Kind: MotionTraceKind.Ended, Routine: "tlk0", Why: MotionEndReason.Replaced });
-            Assert.Contains(traces, t => t.Trace is { Kind: MotionTraceKind.Started, Routine: "kesu" });
+            var replaced = Single(traces, MotionTraceKind.Ended, MotionTracePart.Clip, "tk00");
+            Assert.Equal((46, MotionEndReason.Replaced), (replaced.Frame, replaced.Trace.Why));
+            Assert.Equal(46, Single(traces, MotionTraceKind.Started, MotionTracePart.Routine, "kesu").Frame);
         }
 
         [Fact]

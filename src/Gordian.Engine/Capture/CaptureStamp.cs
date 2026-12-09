@@ -29,8 +29,9 @@ namespace Gordian.Engine.Capture
     /// The stamp's text line (cutscene capture spec, "The stamp"):
     /// <c>F000344 E0615 c00132 | GATE | tlk0&gt;Nonterene kesu&gt;Akaden +2</c>. <c>F</c> is the frame number (six digits,
     /// wider past them), <c>E</c> the event id (four digits) and <c>c</c> the event clock (five digits), both <c>----</c>
-    /// outside an event; then the flags in their order, and up to three of the frame's starts as <c>routine&gt;name</c> with
-    /// <c>+N</c> for the rest. A section with nothing in it is left out.
+    /// outside an event; then the flags in their order, and up to three of the frame's starts as <c>name&gt;entity name</c>,
+    /// routines first, then clips no routine started (an idle restarting), with <c>+N</c> for the rest (a routine's clips,
+    /// effects, the starts past three). A section with nothing in it is left out.
     /// </summary>
     public static class CaptureStamp
     {
@@ -57,11 +58,17 @@ namespace Gordian.Engine.Capture
             if (starts.Count > 0)
             {
                 text.Append(" |");
-                int shown = Math.Min(starts.Count, MaxStartsShown);
-                for (int i = 0; i < shown; i++)
+                int shown = 0;
+                for (int pass = 0; pass < 2; pass++)
                 {
-                    var start = starts[i];
-                    text.Append(' ').Append(start.Routine).Append('>').Append(start.Name.Length > 0 ? start.Name : CaptureRow.Hex(start.Entity));
+                    foreach (var start in starts)
+                    {
+                        if (shown == MaxStartsShown) break;
+                        bool named = pass == 0 ? start.Kind == CaptureItemKind.Routine : start.Kind == CaptureItemKind.Clip && start.Routine == null;
+                        if (!named) continue;
+                        text.Append(' ').Append(start.Name).Append('>').Append(start.EntityName.Length > 0 ? start.EntityName : CaptureRow.Hex(start.Entity));
+                        shown++;
+                    }
                 }
                 if (starts.Count > shown) text.Append(" +").Append((starts.Count - shown).ToString(inv));
             }

@@ -1,29 +1,44 @@
 // src/Gordian.Core/Animation/EntityAnimationState.Trace.cs
 using System;
+using System.Collections.Generic;
 using Gordian.Core.Resources.Models;
 
 namespace Gordian.Core.Animation
 {
-    /// <summary>What happened to a motion on an entity's body (<see cref="MotionTrace"/>).</summary>
+    /// <summary>What happened on an entity's body (<see cref="MotionTrace"/>).</summary>
     public enum MotionTraceKind : byte
     {
-        /// <summary>The body started the motion.</summary>
+        /// <summary>It started.</summary>
         Started,
 
-        /// <summary>The motion left the body.</summary>
+        /// <summary>It ended.</summary>
         Ended,
 
-        /// <summary>A looping motion finished a cycle.</summary>
+        /// <summary>A looping clip finished a cycle.</summary>
         Looped,
     }
 
-    /// <summary>Why a motion left the body.</summary>
+    /// <summary>Which side of a motion a trace is about (the cutscene capture spec's <c>routine</c> and <c>clip</c> kinds).</summary>
+    public enum MotionTracePart : byte
+    {
+        /// <summary>
+        /// A motion routine the script or server asked for (<c>tlk0</c>, <c>oro1</c>, <c>kesu</c>): from the body starting it
+        /// until it finishes. A routine that plays once ends when the body returns to its stance; one whose last clip loops
+        /// until replaced (<c>tlk0</c>) or for a chant's length ends when its one pass is over, its clip looping on.
+        /// </summary>
+        Routine,
+
+        /// <summary>A body animation from the DATs (<c>idl0</c>, <c>or20</c>): a routine's step, or the stance by itself.</summary>
+        Clip,
+    }
+
+    /// <summary>Why a routine or clip ended.</summary>
     public enum MotionEndReason : byte
     {
         /// <summary>It played to its end.</summary>
         Finished,
 
-        /// <summary>Another motion took the body.</summary>
+        /// <summary>Another routine or clip took the body.</summary>
         Replaced,
 
         /// <summary>It was stopped: a stop request, an interrupt, a move, a death or a new model.</summary>
@@ -31,95 +46,109 @@ namespace Gordian.Core.Animation
     }
 
     /// <summary>
-    /// One change of the motion an entity's body plays, as the cutscene capture's timeline records it (the Engine's
-    /// <c>CaptureTimeline</c>). Times are in 60 Hz routine ticks of the motion's own clock.
+    /// One change on an entity's body, as the cutscene capture's timeline records it (the Engine's <c>CaptureTimeline</c>).
+    /// Times are 60 Hz ticks on the body's own clock.
     /// </summary>
     /// <param name="Kind">Start, end or a finished loop.</param>
-    /// <param name="Routine">
-    /// The four-character name: a motion routine's name as the DAT spells it, or a stance clip's. GordianXI joins a stance's
-    /// body-region clips (<c>idl0</c>, <c>idl1</c>, <c>idl2</c>) into one clip named by the three-letter stem (<c>idl</c>); such
-    /// a joined clip is reported as the stem plus <c>0</c>, the DAT's first body-region part (derived, see
+    /// <param name="Part">A routine or a clip.</param>
+    /// <param name="Name">
+    /// The four-character name: a routine's as the DAT spells it, a clip's by its part-0 DAT name. GordianXI joins a clip's
+    /// body-region parts (<c>idl0</c>, <c>idl1</c>, <c>idl2</c>; <c>or20</c>-<c>or22</c>) into one clip named by the stem
+    /// (<c>idl</c>, <c>or2</c>); such a joined clip is reported as the stem plus <c>0</c>, the DAT's part 0 (see
     /// <c>docs/events/capture-mode.md</c>).
     /// </param>
-    /// <param name="Loops">Whether the motion loops until something replaces or stops it.</param>
-    /// <param name="LengthTicks">The routine's length (<see cref="EntityAnimationState.OnePassTicks"/>), or the clip's; 0 when unknown.</param>
-    /// <param name="CycleTicks">For a looping motion, the length of one cycle of its looping clip; 0 otherwise.</param>
-    /// <param name="ElapsedTicks">On <see cref="MotionTraceKind.Started"/>, how far into the motion the body already is (non-zero only for the snapshot taken when tracing begins).</param>
+    /// <param name="Parent">For a clip a routine plays, that routine's name; null for the stance by itself.</param>
+    /// <param name="Loops">For a clip, whether it loops (until replaced, or a set number of times); false for a routine.</param>
+    /// <param name="LengthTicks">A routine's length (<see cref="EntityAnimationState.OnePassTicks"/>), or one pass of a clip; 0 when unknown.</param>
+    /// <param name="ElapsedTicks">On the snapshot taken when tracing begins, how far into it the body is; 0 otherwise.</param>
     /// <param name="LoopEndTicks">
-    /// On <see cref="MotionTraceKind.Looped"/>, the motion clock at the loop's end, from the motion's start; on the snapshot
-    /// taken when tracing begins, that of the last loop already completed (0: none).
+    /// For a clip on <see cref="MotionTraceKind.Looped"/>, the clip's clock at the loop's end, from the clip's start; on the
+    /// snapshot, that of the last loop already completed (0: none).
     /// </param>
-    /// <param name="Count">On <see cref="MotionTraceKind.Looped"/> (and the snapshot), the cycles completed since the motion started.</param>
+    /// <param name="Count">On <see cref="MotionTraceKind.Looped"/> (and the snapshot), the cycles completed since the clip started.</param>
     /// <param name="Why">On <see cref="MotionTraceKind.Ended"/>, why it ended.</param>
     public readonly record struct MotionTrace(
         MotionTraceKind Kind,
-        string Routine,
+        MotionTracePart Part,
+        string Name,
+        string? Parent,
         bool Loops,
         int LengthTicks,
-        int CycleTicks,
         int ElapsedTicks,
         int LoopEndTicks,
         int Count,
         MotionEndReason Why);
 
     /// <summary>
-    /// The motion trace (cutscene capture, see <c>docs/events/capture-mode.md</c>): while a sink is attached, every start,
-    /// end and finished loop of the body's motion is reported as it happens, on the thread that advances the animation
-    /// (the renderer's). Actions report from <see cref="StartAction"/> and <c>EndAction</c>, so two in one frame are both
-    /// seen; the stance and locomotion clips are compared after each advance. Nothing runs while no sink is attached.
+    /// The motion trace (cutscene capture, see <c>docs/events/capture-mode.md</c>): while a sink is attached, every start and
+    /// end of the body's routines and clips, and every finished loop of a looping clip, is reported as it happens, on the
+    /// thread that advances the animation (the renderer's). Routines report from <see cref="StartAction"/> and
+    /// <c>EndAction</c>, a routine's clips from <c>EnterSegment</c>, so several in one frame are all seen; a clip playing to
+    /// its end, a loop, a routine's one pass and the stance clip are checked after each advance. Nothing runs while no sink
+    /// is attached.
     /// </summary>
     public sealed partial class EntityAnimationState
     {
         /// <summary>The sink the trace reports to, or null (no tracing).</summary>
         internal Action<MotionTrace>? Trace { get; private set; }
 
-        /// <summary>The routine the trace last reported started and not yet ended.</summary>
+        /// <summary>The routine the trace reported started and not yet ended.</summary>
         private MotionRoutine? _traceRoutine;
 
-        /// <summary>The routine's looping clip, for the cycle count; null when it does not loop.</summary>
-        private AnimationClip? _traceLoopClip;
-
-        /// <summary>The stance / locomotion clip the trace last reported started and not yet ended.</summary>
+        /// <summary>The clip the trace reported started and not yet ended (it may have finished and hold its last pose).</summary>
         private AnimationClip? _traceClip;
+
+        /// <summary>The routine that plays <see cref="_traceClip"/>, or null for the stance.</summary>
+        private string? _traceClipParent;
+
+        /// <summary>Whether the traced clip loops, its speed (for the cycle in ticks), and whether it already finished.</summary>
+        private bool _traceClipLoops;
+        private float _traceClipSpeed = 1f;
+        private bool _traceClipFinished;
 
         /// <summary>The traced clip's elapsed time after the last advance (a drop means it restarted).</summary>
         private float _traceClipElapsed;
 
-        /// <summary>Loops the traced motion has completed so far.</summary>
+        /// <summary>Loops the traced clip has completed so far.</summary>
         private int _traceLoopCount;
 
         /// <summary>
-        /// Starts tracing into <paramref name="sink"/> and returns the motion the body plays now (a
-        /// <see cref="MotionTraceKind.Started"/> record whose <see cref="MotionTrace.ElapsedTicks"/> says how far in it is), or
-        /// null when it plays none. Call on the thread that advances the animation.
+        /// Starts tracing into <paramref name="sink"/> and returns what the body plays now: the running routine and the clip,
+        /// as <see cref="MotionTraceKind.Started"/> records whose <see cref="MotionTrace.ElapsedTicks"/> say how far in they
+        /// are. Call on the thread that advances the animation.
         /// </summary>
-        internal MotionTrace? AttachTrace(Action<MotionTrace> sink)
+        internal IReadOnlyList<MotionTrace> AttachTrace(Action<MotionTrace> sink)
         {
             ArgumentNullException.ThrowIfNull(sink);
             Trace = sink;
             _traceRoutine = null;
-            _traceLoopClip = null;
             _traceClip = null;
-            _traceLoopCount = 0;
-            if (ActiveRoutine is { } routine && _lastModel is { } model)
+            var now = new List<MotionTrace>(2);
+            if (ActiveRoutine is { } routine && !RoutinePassOver(routine))
             {
                 _traceRoutine = routine;
-                _traceLoopClip = LoopingClipOf(model, routine);
-                _traceLoopCount = CompletedRoutineLoops(routine);
-                var started = RoutineStarted(routine, (int)MathF.Floor(_actionTicks));
-                return _traceLoopCount == 0 ? started
-                    : started with { Count = _traceLoopCount, LoopEndTicks = routine.Segments[^1].StartTick + _traceLoopCount * started.CycleTicks };
+                now.Add(RoutineRecord(MotionTraceKind.Started, routine) with { ElapsedTicks = (int)MathF.Floor(_actionTicks) });
             }
             if (CurrentClip is { } clip)
             {
-                _traceClip = clip;
+                bool inAction = ActiveRoutine != null && _segmentIndex >= 0;
+                float speed = inAction ? ActiveRoutine!.Segments[_segmentIndex].Speed : 1f;
+                BeginClip(clip, inAction ? ActiveRoutine!.Name : null, LoopsCurrentClip, speed);
                 _traceClipElapsed = ElapsedSeconds;
-                bool loops = LoopsCurrentClip;
-                _traceLoopCount = loops ? CompletedClipLoops(clip, ElapsedSeconds) : 0;
-                var started = ClipStarted(clip, loops, (int)MathF.Floor(ElapsedSeconds * RoutineTicksPerSecond));
-                return started with { Count = _traceLoopCount, LoopEndTicks = _traceLoopCount * started.CycleTicks };
+                _traceClipFinished = !_traceClipLoops && ClipPlayedThrough(clip, ElapsedSeconds);
+                _traceLoopCount = _traceClipLoops ? CompletedLoops(clip, ElapsedSeconds) : 0;
+                if (!_traceClipFinished)
+                {
+                    int cycle = CycleTicks(clip, speed);
+                    now.Add(ClipRecord(MotionTraceKind.Started) with
+                    {
+                        ElapsedTicks = (int)MathF.Floor(ElapsedSeconds * RoutineTicksPerSecond / speed),
+                        Count = _traceLoopCount,
+                        LoopEndTicks = _traceLoopCount * cycle,
+                    });
+                }
             }
-            return null;
+            return now;
         }
 
         /// <summary>Stops tracing.</summary>
@@ -127,13 +156,12 @@ namespace Gordian.Core.Animation
         {
             Trace = null;
             _traceRoutine = null;
-            _traceLoopClip = null;
             _traceClip = null;
         }
 
         /// <summary>
-        /// The routine of an event gesture waiting to start (queued behind the body, or not yet taken in), or null. An
-        /// event gesture on an entity the renderer does not advance (off screen) waits here until it is drawn again.
+        /// The routine of an event gesture asked for but not started yet (queued behind the body, or not yet taken in), or
+        /// null. An event gesture on an entity the renderer does not advance (off screen) waits here until it is drawn again.
         /// </summary>
         internal string? PendingEventMotion
         {
@@ -151,122 +179,129 @@ namespace Gordian.Core.Animation
             }
         }
 
-        /// <summary>The routine <paramref name="routine"/> is about to start on the body (<see cref="StartAction"/>).</summary>
+        /// <summary><paramref name="routine"/> is about to start on the body (<see cref="StartAction"/>): its clips follow.</summary>
         private void TraceActionStarting(EntityModel model, MotionRoutine routine)
         {
             if (Trace is not { } sink) return;
             if (_traceRoutine != null) TraceActionEnded(MotionEndReason.Replaced);
-            if (_traceClip is { } clip)
-            {
-                sink(Ended(clip.Name, MotionEndReason.Replaced));
-                _traceClip = null;
-            }
             _traceRoutine = routine;
-            _traceLoopClip = LoopingClipOf(model, routine);
-            _traceLoopCount = 0;
-            sink(RoutineStarted(routine, 0));
+            sink(RoutineRecord(MotionTraceKind.Started, routine));
         }
 
-        /// <summary>The traced routine left the body for <paramref name="why"/>.</summary>
+        /// <summary>The routine left the body for <paramref name="why"/> (<c>EndAction</c>, or a work schedule starting over).</summary>
         private void TraceActionEnded(MotionEndReason why)
         {
-            if (Trace is not { } sink || _traceRoutine is not { } routine) return;
+            if (Trace is not { } sink) return;
+            // The routine's clip goes with it: played through on this same advance, or the next routine's clip or the stance
+            // replaces it, or the stop ends it.
+            if (_traceClipParent != null && _traceClip is { } clip && !_traceClipLoops && !_traceClipFinished
+                && ReferenceEquals(clip, CurrentClip) && ClipPlayedThrough(clip, ElapsedSeconds))
+            {
+                _traceClipFinished = true;
+                sink(ClipRecord(MotionTraceKind.Ended) with { Why = MotionEndReason.Finished });
+            }
+            if (_traceClipParent != null && why == MotionEndReason.Stopped) EndClip(MotionEndReason.Stopped);
+            if (_traceRoutine is not { } routine) return;
             _traceRoutine = null;
-            _traceLoopClip = null;
-            sink(Ended(routine.Name, why));
+            sink(RoutineRecord(MotionTraceKind.Ended, routine) with { Why = why });
         }
 
-        /// <summary>After an advance: a finished loop of the playing motion, or a stance clip that changed or restarted.</summary>
+        /// <summary>A routine's step started its clip (<c>EnterSegment</c>).</summary>
+        private void TraceClipEntered(AnimationClip clip, MotionSegment segment)
+        {
+            if (Trace is not { } sink) return;
+            EndClip(MotionEndReason.Replaced);
+            BeginClip(clip, ActiveRoutine?.Name, segment.Loops != 1, segment.Speed);
+            _traceClipElapsed = 0f;
+            sink(ClipRecord(MotionTraceKind.Started));
+        }
+
+        /// <summary>
+        /// After an advance: a clip that played to its end, a finished loop, a routine whose one pass is over, and a stance clip
+        /// that changed or restarted.
+        /// </summary>
         private void TraceAfterAdvance()
         {
             if (Trace is not { } sink) return;
-            if (ActiveRoutine is { } routine)
+            if (_traceRoutine is { } routine && ReferenceEquals(routine, ActiveRoutine) && RoutinePassOver(routine))
             {
-                if (!ReferenceEquals(routine, _traceRoutine) || _traceLoopClip == null) return;
-                int loops = CompletedRoutineLoops(routine);
-                if (loops > _traceLoopCount)
-                {
-                    _traceLoopCount = loops;
-                    var last = routine.Segments[^1];
-                    int cycle = CycleTicks(_traceLoopClip, last.Speed);
-                    sink(new MotionTrace(MotionTraceKind.Looped, routine.Name, true, OnePassTicks(routine), cycle, 0,
-                        last.StartTick + loops * cycle, loops, default));
-                }
-                return;
+                // A routine whose last clip loops on (tlk0) or a chant: its one pass is over, the clip carries on.
+                _traceRoutine = null;
+                sink(RoutineRecord(MotionTraceKind.Ended, routine) with { Why = MotionEndReason.Finished });
             }
 
             var clip = CurrentClip;
-            var previous = _traceClip;
-            bool restarted = clip != null && ReferenceEquals(clip, previous) && ElapsedSeconds + 0.0001f < _traceClipElapsed;
-            if (!ReferenceEquals(clip, previous) || restarted)
+            if (ActiveRoutine == null)
             {
-                if (previous != null)
+                // The stance (or a transition) by itself: a new clip, or the same one started again.
+                bool restarted = clip != null && ReferenceEquals(clip, _traceClip) && ElapsedSeconds + 0.0001f < _traceClipElapsed;
+                if (!ReferenceEquals(clip, _traceClip) || restarted || (_traceClipParent != null && clip != null))
                 {
-                    bool played = previous.DurationSeconds > 0f && _traceClipElapsed >= previous.DurationSeconds && _traceLoopCount == 0;
-                    sink(Ended(previous.Name, played ? MotionEndReason.Finished : MotionEndReason.Replaced));
+                    EndClip(MotionEndReason.Replaced);
+                    if (clip != null)
+                    {
+                        BeginClip(clip, null, LoopsCurrentClip, 1f);
+                        sink(ClipRecord(MotionTraceKind.Started));
+                    }
                 }
-                _traceClip = clip;
-                _traceLoopCount = 0;
-                if (clip != null) sink(ClipStarted(clip, LoopsCurrentClip, 0));
             }
-            if (clip == null) return;
+            if (_traceClip is not { } traced || !ReferenceEquals(traced, clip)) return;
             _traceClipElapsed = ElapsedSeconds;
-            if (!LoopsCurrentClip) return;
-            int done = CompletedClipLoops(clip, ElapsedSeconds);
-            if (done > _traceLoopCount)
+            if (!_traceClipLoops)
             {
-                _traceLoopCount = done;
-                int cycle = CycleTicks(clip, 1f);
-                sink(new MotionTrace(MotionTraceKind.Looped, TraceName(clip.Name), true, cycle, cycle, 0, done * cycle, done, default));
+                if (_traceClipFinished || !ClipPlayedThrough(traced, ElapsedSeconds)) return;
+                // Played through: it holds its last pose until something replaces it, which is no longer this clip playing.
+                _traceClipFinished = true;
+                sink(ClipRecord(MotionTraceKind.Ended) with { Why = MotionEndReason.Finished });
+                return;
             }
+            int done = CompletedLoops(traced, ElapsedSeconds);
+            if (done <= _traceLoopCount) return;
+            _traceLoopCount = done;
+            sink(ClipRecord(MotionTraceKind.Looped) with { Count = done, LoopEndTicks = done * CycleTicks(traced, _traceClipSpeed) });
         }
 
-        private MotionTrace RoutineStarted(MotionRoutine routine, int elapsedTicks)
+        private void BeginClip(AnimationClip clip, string? parent, bool loops, float speed)
         {
-            int cycle = _traceLoopClip != null ? CycleTicks(_traceLoopClip, routine.Segments[^1].Speed) : 0;
-            return new MotionTrace(MotionTraceKind.Started, routine.Name, _traceLoopClip != null, OnePassTicks(routine), cycle,
-                elapsedTicks, 0, 0, default);
+            _traceClip = clip;
+            _traceClipParent = parent;
+            _traceClipLoops = loops;
+            _traceClipSpeed = speed > 0f ? speed : 1f;
+            _traceClipFinished = false;
+            _traceLoopCount = 0;
         }
 
-        private static MotionTrace ClipStarted(AnimationClip clip, bool loops, int elapsedTicks)
+        /// <summary>The traced clip ended for <paramref name="why"/>, unless it already finished.</summary>
+        private void EndClip(MotionEndReason why)
         {
-            int length = CycleTicks(clip, 1f);
-            return new MotionTrace(MotionTraceKind.Started, TraceName(clip.Name), loops, length, loops ? length : 0, elapsedTicks, 0, 0, default);
+            if (Trace is not { } sink || _traceClip == null) return;
+            if (!_traceClipFinished) sink(ClipRecord(MotionTraceKind.Ended) with { Why = why });
+            _traceClip = null;
+            _traceClipParent = null;
         }
 
-        private static MotionTrace Ended(string name, MotionEndReason why) =>
-            new(MotionTraceKind.Ended, TraceName(name), false, 0, 0, 0, 0, 0, why);
+        /// <summary>Whether a routine that holds or loops its last clip has played its one pass (it ends there; the clip goes on).</summary>
+        private bool RoutinePassOver(MotionRoutine routine) =>
+            (routine.HoldsLastClip || routine.IsSustained) && _actionTicks >= OnePassTicks(routine);
 
-        /// <summary>
-        /// The clip a routine loops until replaced or for a chant's length (its last step: loop count 0 or a sustained count),
-        /// resolved as <c>EnterSegment</c> resolves it; null when the routine plays once.
-        /// </summary>
-        private AnimationClip? LoopingClipOf(EntityModel model, MotionRoutine routine)
-        {
-            if (routine.Segments.Count == 0) return null;
-            var last = routine.Segments[^1];
-            if (last.Loops == 1) return null;
-            if (_actionBank != null && _actionBank.Clips.TryGetValue(last.ClipName, out var bankClip)) return bankClip;
-            return model.Animations.TryGetValue(last.ClipName, out var clip) ? clip : null;
-        }
+        private MotionTrace RoutineRecord(MotionTraceKind kind, MotionRoutine routine) =>
+            new(kind, MotionTracePart.Routine, routine.Name, null, false, OnePassTicks(routine), 0, 0, 0, default);
 
-        /// <summary>Cycles of the routine's looping clip completed so far (0 before its last step).</summary>
-        private int CompletedRoutineLoops(MotionRoutine routine)
-        {
-            if (_traceLoopClip is not { DurationSeconds: > 0.0001f } clip || routine.Segments.Count == 0) return 0;
-            var last = routine.Segments[^1];
-            float clipSeconds = (_actionTicks - last.StartTick) / RoutineTicksPerSecond * last.Speed;
-            return clipSeconds <= 0f ? 0 : (int)MathF.Floor(clipSeconds / clip.DurationSeconds + 0.0001f);
-        }
+        private MotionTrace ClipRecord(MotionTraceKind kind) =>
+            new(kind, MotionTracePart.Clip, TraceName(_traceClip!.Name), _traceClipParent, _traceClipLoops,
+                CycleTicks(_traceClip, _traceClipSpeed), 0, 0, 0, default);
 
-        private static int CompletedClipLoops(AnimationClip clip, float elapsedSeconds) =>
+        private static bool ClipPlayedThrough(AnimationClip clip, float elapsedSeconds) =>
+            clip.DurationSeconds > 0.0001f && elapsedSeconds >= clip.DurationSeconds - 0.0001f;
+
+        private static int CompletedLoops(AnimationClip clip, float elapsedSeconds) =>
             clip.DurationSeconds > 0.0001f ? (int)MathF.Floor(elapsedSeconds / clip.DurationSeconds + 0.0001f) : 0;
 
-        /// <summary>A clip's cycle in 60 Hz ticks at <paramref name="speed"/>.</summary>
+        /// <summary>One pass of a clip in 60 Hz ticks at <paramref name="speed"/>.</summary>
         private static int CycleTicks(AnimationClip clip, float speed) =>
             (int)MathF.Round(clip.DurationSeconds * RoutineTicksPerSecond / (speed > 0f ? speed : 1f));
 
-        /// <summary>A joined stance clip's stem (<c>idl</c>) as the DAT's first body-region part (<c>idl0</c>); other names as they are.</summary>
+        /// <summary>A joined clip's stem (<c>idl</c>, <c>or2</c>) as the DAT's part 0 (<c>idl0</c>, <c>or20</c>); other names as they are.</summary>
         internal static string TraceName(string name) => name.Length == 3 ? name + "0" : name;
     }
 }

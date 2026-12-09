@@ -1157,6 +1157,7 @@ namespace Gordian.Core.Animation
                 _underlayClip = null;
             }
             SwitchToClip(clip, segment.BlendInTicks / RoutineTicksPerSecond / _actionSpeed, previousLoops, restart: true);
+            if (Trace != null) TraceClipEntered(clip, segment);
         }
 
         private AnimationClip? _underlayClip;

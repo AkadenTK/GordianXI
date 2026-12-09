@@ -58,8 +58,8 @@ Present times stay real: `present_us` is the time `Present` returned, relative t
 | `event_begin` | `EventDialogController.EventBegan`, raised when the script's first tick runs (tick 0) |
 | `event_end` | `EventEnded`: `finished` when the script ends, `player` when the player cancelled (query or line), `server` when the server cancelled or a zone change or new event dropped it |
 | `packets` | `PacketInspected` on the session: 0x032-0x034 in, 0x05B / 0x05C out. A packet that arrives between frames goes in the next frame's row. An outbound sub-packet is logged by its module and again with each datagram that carries it until acknowledged, so a copy of one of the last eight, with the same payload, is dropped. |
-| `starts`, `ends`, `loops` (kind `motion`) | The motion trace on each event actor's `EntityAnimationState`, reported from the render pass |
-| `starts`, `ends` (kind `scheduler`) | `EventScene.TaskTrace`: tasks of the main scheduler (0x45 family) and zone schedulers, started, replaced, stopped (0x52) or run out |
+| `starts`, `ends` (kind `routine`), `starts`, `ends`, `loops` (kind `clip`) | The motion trace on each event actor's `EntityAnimationState`, reported from the render pass. Each entry has `entity`, `entity_name`, `kind` and `name`; a clip names the `routine` that plays it, if any, and says whether it `loops` |
+| `starts`, `ends` (kind `routine`) | Also `EventScene.TaskTrace`: tasks of the main scheduler (0x45 family) and zone schedulers, started, replaced, stopped (0x52) or run out |
 | `starts` (kind `effect`) | `WorldState.ActorEffectPosted` for an event actor: an event's 0x2C routine effects, S2C 0x038 / 0x03A. GordianXI does not know when an effect ends, so effects have no `ends` |
 | `camera` | `EventPresentation.IsCameraMovingAt`: the shot on screen is a route of more than one key, or a one-key move from the previous pose, that has not reached its end |
 | `moving` | An actor whose event pose has a walking speed, or with a scripted turn still running (`EventScene.IsTurning`) |
@@ -74,26 +74,36 @@ Event actors are the entities taking part in the event (`WorldEntity.IsInEvent`:
 
 ### The motion trace
 
-`EntityAnimationState.AttachTrace` reports starts, ends and finished loops of the body's motion as they happen, on the thread that advances the animation. An action (a routine) reports from `StartAction` and `EndAction`, with its reason: `finished` when it ran to its end, `replaced` when another motion took the body, `stopped` for a stop request, an interrupt, a move, a death or a new model. That way two actions in one frame are both seen. Stance and locomotion clips are compared after each advance. Attaching returns the motion already playing (with its completed loops), so an idle that started long before the event counts as settled.
+The spec separates what the script asks for from what the body plays. A **routine** is a motion routine the script or server asks for (`tlk0`, `oro1`, `kesu`). A **clip** is a body animation from the DATs, either a routine's step or the stance by itself (an idle restarting).
 
-- **Routine names** come from `MotionRoutine.Name`, the four characters the DAT spells. GordianXI joins a stance's body-region clips (`idl0`, `idl1`, `idl2`) into one clip named by the stem (`idl`). The trace reports such a joined clip as the stem plus `0`, the DAT's first part. That name is derived.
-- **Length** is `EntityAnimationState.OnePassTicks`, the same value `event-trace.cs` prints. A looping motion's cycle is its last step's clip, at that step's speed.
-- **A motion loops** when its last clip loops until replaced (loop count 0, `tlk0`) or for a chant's length.
+`EntityAnimationState.AttachTrace` reports both as they happen, on the thread that advances the animation:
+
+- **Routines** start in `StartAction`. A routine that plays once ends in `EndAction`, when the body returns to its stance (the idle restarting). A routine whose last clip loops until replaced (`tlk0`) or for a chant's length ends when its one pass is over (`OnePassTicks`), its clip looping on.
+- **A routine's clips** start in `EnterSegment`, one per step.
+- **Stance and locomotion clips** are compared after each advance.
+- **Ends** come with a reason: `finished` when it played to its end, `replaced` when something else took the body, `stopped` for a stop request, an interrupt, a move, a death or a new model. A clip that plays once finishes when its playback reaches its own length, and the body holds its last pose until the routine ends.
+- **Several in one frame** are all seen, since the trace reports from the code that starts and ends them.
+- **Attaching** returns the routine and clip already playing, with the clip's completed loops, so an idle that started long before the event counts as settled.
+
+- **Names.** A routine's name is `MotionRoutine.Name`, the four characters the DAT spells. A clip is reported by its part-0 DAT name. GordianXI joins a clip's body-region parts (`idl0`, `idl1`, `idl2`; `or20`, `or21`, `or22`) into one clip named by the stem (`idl`, `or2`). The trace reports such a joined clip as the stem plus `0` (`idl0`, `or20`). That name is derived.
+- **Length.** A routine's is `EntityAnimationState.OnePassTicks`, the same value `event-trace.cs` prints. A clip's is one pass of the clip at its step's speed.
+- **A clip loops** when its step loops until replaced (loop count 0) or repeats (a chant), or for the stance.
 
 ## The advance gate
 
 `CaptureGate` is checked on every frame whose dialog is `prompt` or `choice`, after the frame's update and scene pass. It opens on the first frame nothing holds it, and stays open for that prompt. `held_by` lists, in this order:
 
-- `motion 0xID name`: a running motion that does not loop. A looping motion holds until its last completed loop ends at least max(one cycle, 120 ticks) into it.
-- `motion pending 0xID name`: an event gesture queued but not started on the body (the coordinator's ruling of 2026-12-08).
-- `scheduler 0xID name`, `effect 0xID name`: started during the event and younger than 120 ticks (2 s), unless ended.
+- `routine pending 0xID name`: an event gesture asked for but not started on the body (the coordinator's ruling of 2026-12-08).
+- `routine 0xID name`: a running routine, on the body or a scheduler task, until it ends.
+- `clip 0xID name`: a clip that plays once, until it ends. A looping clip, including an idle that restarted after a gesture, holds until its last completed loop ends at least max(one cycle, 120 ticks) into it.
+- `effect 0xID name`: started during the event and younger than 120 ticks (2 s).
 - `camera`, `moving 0xID`, `fade`.
 
-Time for these rules is the motion's own clock and the game clock, in 60 Hz ticks. The hold (15 frames) and the timeout (900 frames, 30 s at 30 fps) count frames.
+Time for these rules is the clip's own clock and the game clock, in 60 Hz ticks. The hold (15 frames) and the timeout (900 frames, 30 s at 30 fps) count frames.
 
 In `gated` mode the capture presses `hold` frames after the gate opened. A gate closed for 900 frames presses anyway, with `"forced": true`. `hold N` presses N frames after the prompt appears, and `manual` never presses. In both, the gate is still computed and stamped. A query with no answer left reports `waiting`, marks `pause`, and waits for `/capture choose N`. Waiting frames count toward neither the hold nor the timeout.
 
-**The press** goes through the session's `InputState`, the path a key pressed in the viewport takes. The key is the input profile's first plain keyboard key for the action. Confirm on a line. On a query, `MenuDown` / `MenuUp` one key per frame until the cursor is on the answer's row, then Confirm. The key goes down before the frame's update and up after it, so it is held for exactly one update. The `press` row (`advance`, or `choice` with `value`) is the Confirm frame. A choice's `value` is the shown row, 1-based, not counting rows the script hides. Input is only sent while an event runs and its dialog is a prompt or a query.
+**The press** goes through the session's `InputState`, the path a key pressed in the viewport takes. The key is the input profile's first plain keyboard key for the action. Confirm on a line. On a query, `MenuDown` / `MenuUp` one key per frame until the cursor is on the answer's row, then Confirm. The key goes down before the frame's update and up after it, so it is held for exactly one update. The `press` row (`advance`, or `choice` with `value`) is the Confirm frame. A choice's `value` is the shown row, 1-based, not counting rows the script hides. Input is only sent while an event runs and its dialog is a prompt or a query. From taking a query's answer (the cursor moving, the Confirm) until the menu closes, the query is answered: the gate stays `open`, nothing waits or pauses, and `GATE` is not stamped on the press frame or after it.
 
 ## The stamp
 
@@ -103,7 +113,7 @@ In `gated` mode the capture presses `hold` frames after the gate opened. A gate 
 F001391 E3504 c00584 | GATE | oro1>Gondebaud
 ```
 
-`F` frame, `E` event id and `c` event clock (`----` outside an event), then the flags in the order `GATE ADV CHOICE FORCED`, then up to three of the frame's starts as `routine>name` and `+N` for the rest. `GATE` shows on every frame the gate is open, `ADV` on the press frame, `CHOICE` while a query waits and `FORCED` on a forced press. The stamp is drawn only while armed. Turning it off removes the `stamp` field and nothing else.
+`F` frame, `E` event id and `c` event clock (`----` outside an event), then the flags in the order `GATE ADV CHOICE FORCED`, then up to three of the frame's starts as `name>entity name`, routines first, then clips no routine started (an idle restarting), with `+N` for the rest (a routine's clips, effects, starts past three). `GATE` shows on every frame the gate is open, `ADV` on the press frame, `CHOICE` while a query waits and `FORCED` on a forced press. The stamp is drawn only while armed. Turning it off removes the `stamp` field and nothing else.
 
 On the first run (event 3504, 1920x1080) the stamp stayed clear of the query window and the log, which sit at the bottom of the screen.
 
@@ -152,15 +162,17 @@ Before the move, the render thread spent 1 ms a frame on average reading back (u
 
 The `Capture: event N (recording|disarmed), ms: ...` log line gives these numbers for every event, armed or not, and `Capture: event N readback worker, ms: ...` the worker's.
 
-- **Against `event-trace.cs`.** Each motion's start is the frame the script asked for it. Each one-shot motion ends `length - 2` ticks after its start on the event clock: `oro1` 96, 580 to 674; `tlb1` 80, 1392 to 1470; `pas0` 206, 1476 to 1680; `dis0` 93, 1878 to 1970. `event-trace.cs` runs the VM at 60 updates a second and capture mode at 30. A script step that takes one update (opcode 0x66 starting `oro1`, then a return, then 0x24 opening the query) lasts 1 tick in the trace and 2 here. So the query opens 2 ticks after `oro1` in the trace and 4 in the capture, and `tlk0` starts at tick 18 in the trace and 20 in the capture. Compare by update count, not raw ticks.
+- **Against `event-trace.cs`.** Each routine starts on the frame the script asked for it. Each one-shot routine ends `length - 2` ticks after its start on the event clock: `oro1` 96, 580 to 674; `tlb1` 80, 1392 to 1470; `pas0` 206, 1476 to 1680; `dis0` 93, 1878 to 1970.
+- **Routines and clips** (run 20261208_205857_3504). `oro1` and its clip `or20` start on the same frame (clock 692). GordianXI reads `or20` as 96 ticks long, the routine's own length, so clip and routine both end 47 frames later (clock 786), when the idle restarts. Retail reports `oro1` running about 47 frames but `or20` ending after 43 (86 ticks). GordianXI times a clip by the clip's own frames and keyframe rate, not by the step's length field. `tlk0` plays `ta00` (53 ticks) then loops `tlk0` (187); its routine ends after its 239-tick pass, as the loop rule settles the clip. `event-trace.cs` runs the VM at 60 updates a second and capture mode at 30. A script step that takes one update (opcode 0x66 starting `oro1`, then a return, then 0x24 opening the query) lasts 1 tick in the trace and 2 here. So the query opens 2 ticks after `oro1` in the trace and 4 in the capture, and `tlk0` starts at tick 18 in the trace and 20 in the capture. Compare by update count, not raw ticks.
 
 The gate cases of the spec are unit tests (`CaptureGateTests`), as are the stamp text (`CaptureStampTests`), the clock (`GameFrameClockTests`), the run window (`CaptureRunTrackerTests`), the motion trace (`MotionTraceTests`), a scripted event's rows with the press going through the locomotion update's input (`CaptureTimelineTests`), the launch arguments, and the Matroska stream read back by ffprobe (skipped without one).
 
 ## Known limits and possible differences from retail
 
-- **A motion plays two ticks on the frame it starts.** GordianXI advances an action on its first frame, so a 40-tick motion started on frame 0 ends on frame 19, not 20 (`MotionTraceTests`). The timeline shows GordianXI's real body. If retail shows tick 0 on the start frame, every one-shot motion ends one frame earlier here.
-- **An off-screen actor's event gesture starts late.** The renderer advances only the entities it draws. A gesture given to one off screen waits in its queue, holding the gate as `motion pending`, and starts with catch-up once drawn. The timeline shows that late start.
-- **The stance resumes as a new motion.** When a one-shot gesture ends, the stance clip starts again, and the gate holds it like any new looping motion, at least 2 s. On event 3504 that adds 2.1 s after `oro1` before the query is answered. The spec now says so explicitly (Blake, 2026-12-08).
+- **A routine plays two ticks on the frame it starts.** GordianXI advances an action on its first frame, so a 40-tick routine and its clip started on frame 0 end on frame 19, not 20 (`MotionTraceTests`). The timeline shows GordianXI's real body. If retail shows tick 0 on the start frame, every one-shot routine ends one frame earlier here.
+- **A clip's length is the clip's own** (frames and keyframe rate), not its step's length field. Retail ends `or20` 10 ticks before `oro1`; GordianXI ends them together.
+- **An off-screen actor's event gesture starts late.** The renderer advances only the entities it draws. A gesture given to one off screen waits in its queue, holding the gate as `routine pending`, and starts with catch-up once drawn. The timeline shows that late start.
+- **The stance resumes as a new clip.** When a one-shot gesture ends, the stance clip starts again, and the gate holds it like any new looping clip, at least 2 s. On event 3504 that adds 2.1 s after `oro1` before the query is answered. The spec now says so explicitly (Blake, 2026-12-08).
 - **Effects never end** in the timeline. They hold the gate for their first 2 s.
 - **Number input** (opcode 0xD4's number entry in the chat line) is never answered by the capture.
 - **The capturing viewport** is the first main viewport whose render loop runs. It follows that viewport's character.

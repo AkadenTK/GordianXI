@@ -156,13 +156,13 @@ namespace Gordian.Engine.Tests.Capture
             Assert.Equal((155, Crystal, 0L), first.Event);
             Assert.Equal(new[] { new CapturePacket(true, 0x034) }, first.Packets);
             var effect = Assert.Single(first.Starts);
-            Assert.Equal((Crystal, "Home Point #1", CaptureItemKind.Effect, "bind"), (effect.Entity, effect.Name, effect.Kind, effect.Routine));
+            Assert.Equal((Crystal, "Home Point #1", CaptureItemKind.Effect, "bind"), (effect.Entity, effect.EntityName, effect.Kind, effect.Name));
             Assert.Equal("prompt", first.Dialog!.Value.State);
             Assert.Equal(0, first.Dialog.Value.Message);
             Assert.Equal("closed", first.Gate!.Value.State);
             Assert.Equal(new[] { $"effect 0x{Crystal:X8} bind" }, first.Gate.Value.HeldBy);
             Assert.Equal("still", first.Camera);
-            Assert.Equal("F000000 E0155 c00000 | bind>Home Point #1", first.Stamp);
+            Assert.Equal("F000000 E0155 c00000 | +1", first.Stamp); // the stamp names routines and lone clips, and counts effects
 
             while (rig.Rows.Count < 200 && rig.Rows[^1].EventEnd == null) rig.Frame();
 

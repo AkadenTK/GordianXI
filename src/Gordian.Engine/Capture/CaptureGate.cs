@@ -50,8 +50,8 @@ namespace Gordian.Engine.Capture
         public const int TimeoutFrames = 900;
 
         /// <summary>
-        /// The least time, in 60 Hz ticks, a looping motion or a running effect holds the gate (2 s): a loop settles at its
-        /// first loop end at or after max(one cycle, this), an effect or scheduler after running this long.
+        /// The least time, in 60 Hz ticks, a looping clip or a running effect holds the gate (2 s): a loop settles at its first
+        /// loop end at or after max(one cycle, this), an effect after running this long.
         /// </summary>
         public const int SettleTicks = 120;
 
@@ -64,13 +64,13 @@ namespace Gordian.Engine.Capture
         private bool _pressPlanned;
 
         /// <summary>
-        /// Whether a looping motion has settled: its last completed loop ended at least max(one cycle,
-        /// <see cref="SettleTicks"/>) into the motion (<paramref name="lastLoopEndTicks"/>, 0 when none has).
+        /// Whether a looping clip has settled: its last completed loop ended at least max(one cycle,
+        /// <see cref="SettleTicks"/>) into the clip (<paramref name="lastLoopEndTicks"/>, 0 when none has).
         /// </summary>
         public static bool IsLoopSettled(int cycleTicks, int lastLoopEndTicks) =>
             lastLoopEndTicks > 0 && lastLoopEndTicks >= Math.Max(cycleTicks, SettleTicks);
 
-        /// <summary>Whether a scheduler or effect started during the event has settled: ended, or running for 2 s.</summary>
+        /// <summary>Whether an effect started during the event has settled: ended, or running for 2 s.</summary>
         public static bool IsEffectSettled(bool ended, double ageTicks) => ended || ageTicks >= SettleTicks;
 
         /// <summary>

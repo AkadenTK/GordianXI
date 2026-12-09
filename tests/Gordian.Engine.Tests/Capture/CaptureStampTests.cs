@@ -9,14 +9,31 @@ namespace Gordian.Engine.Tests.Capture
     public class CaptureStampTests
     {
         private static CaptureStart Start(string routine, string name) =>
-            new(0x010E7001, name, CaptureItemKind.Motion, routine, false, 40);
+            new(0x010E7001, name, CaptureItemKind.Routine, routine, Length: 40);
+
+        private static CaptureStart Clip(string clip, string name, string? routine) =>
+            new(0x010E7001, name, CaptureItemKind.Clip, clip, routine, Loops: routine == null);
 
         [Fact]
         public void SpecExample_FormatsAsTheSpecShowsIt()
         {
             string text = CaptureStamp.Format(344, 615, 132, CaptureStampFlags.Gate,
-                new[] { Start("tlk0", "Nonterene"), Start("kesu", "Akaden"), Start("idl0", "A"), Start("idl0", "B"), Start("idl0", "C") });
+                new[] { Start("tlk0", "Nonterene"), Start("kesu", "Akaden"), Clip("idl0", "A", null), Clip("idl0", "B", null), Clip("idl0", "C", null) });
             Assert.Equal("F000344 E0615 c00132 | GATE | tlk0>Nonterene kesu>Akaden idl0>A +2", text);
+        }
+
+        [Fact]
+        public void RoutinesFirst_ThenClipsNoRoutineStarted_TheRestCounted()
+        {
+            // A routine's clip and an effect are counted, not named; an idle restarting by itself is named after the routines.
+            var starts = new[]
+            {
+                Clip("or20", "Gondebaud", "oro1"),
+                new CaptureStart(0x010E62B1, "Gondebaud", CaptureItemKind.Effect, "bind"),
+                Clip("idl0", "Akaden", null),
+                Start("oro1", "Gondebaud"),
+            };
+            Assert.Equal("F000001 E3504 c00002 | oro1>Gondebaud idl0>Akaden +2", CaptureStamp.Format(1, 3504, 2, CaptureStampFlags.None, starts));
         }
 
         [Fact]
@@ -36,7 +53,7 @@ namespace Gordian.Engine.Tests.Capture
 
         [Fact]
         public void UnnamedEntity_ShowsItsServerId() =>
-            Assert.Equal("F000001 E0002 c00004 | bind>0x010E7001",
-                CaptureStamp.Format(1, 2, 4, CaptureStampFlags.None, new[] { Start("bind", string.Empty) }));
+            Assert.Equal("F000001 E0002 c00004 | kesu>0x010E7001",
+                CaptureStamp.Format(1, 2, 4, CaptureStampFlags.None, new[] { Start("kesu", string.Empty) }));
     }
 }
