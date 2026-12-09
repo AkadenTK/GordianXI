@@ -1,0 +1,559 @@
+// src/Gordian.Engine/Capture/CaptureTimeline.cs
+using System;
+using System.Collections.Generic;
+using Gordian.Core.Animation;
+using Gordian.Core.Diagnostics;
+using Gordian.Core.Network;
+using Gordian.Core.World;
+using Gordian.Engine.Events;
+using Gordian.Engine.Input;
+using Gordian.Engine.Sessions;
+
+namespace Gordian.Engine.Capture
+{
+    /// <summary>
+    /// What one frame of the capture produced: the timeline row and, while the stamp is on, the stamp text the App draws
+    /// as the frame's last pass.
+    /// </summary>
+    public readonly record struct CaptureFrameResult(CaptureRow Row, string? Stamp);
+
+    /// <summary>
+    /// The cutscene capture's per-frame collector for one character (<c>docs/events/capture-mode.md</c>): it watches the
+    /// running event, its actors' motions, the scheduler tasks and actor effects, the event camera, scripted moves, fades
+    /// and the dialog, runs the advance gate, presses for the player through the session's input, and builds one timeline
+    /// row per presented frame.
+    /// <para>
+    /// The App calls it in the frame's order, which capture mode locks 1:1 with the game update: <see cref="BeforeTick"/>
+    /// and <see cref="AfterTick"/> around the session's update (game tick thread), then <see cref="EndFrame"/> after the
+    /// scene pass, when this frame's motion starts have happened (render thread, while the game tick waits for the next
+    /// frame). Packets and actor effects from the network thread are queued and land in the next frame's row.
+    /// </para>
+    /// </summary>
+    public sealed class CaptureTimeline : IDisposable
+    {
+        /// <summary>The event packets the timeline lists: 0x032-0x034 in (event starts), 0x05B / 0x05C out (ends and updates).</summary>
+        public static bool IsEventPacket(bool inbound, ushort id) => inbound ? id is 0x032 or 0x033 or 0x034 : id is 0x05B or 0x05C;
+
+        /// <summary>The motion one event actor's body plays, as the trace reported it.</summary>
+        private sealed class ActorMotion
+        {
+            public string Routine = string.Empty;
+            public bool Loops;
+            public int CycleTicks;
+            public int LastLoopEndTicks;
+            public bool Running;
+        }
+
+        /// <summary>A scheduler task or actor effect started during the event, and how long it has run (60 Hz ticks).</summary>
+        private sealed class RunningItem
+        {
+            public uint Entity;
+            public string Routine = string.Empty;
+            public CaptureItemKind Kind;
+            public double AgeTicks;
+        }
+
+        private readonly CaptureSettings _settings;
+        private readonly EventDialogController _events;
+        private readonly WorldState _world;
+        private readonly LocalPlayerState _player;
+        private readonly InputState _input;
+        private readonly Func<InputProfile> _profile;
+        private Action? _unhook;
+        private readonly CaptureGate _gate = new();
+        private readonly object _pendingLock = new();
+
+        // Filled from other threads, drained by the frame (under _pendingLock).
+        private readonly List<CapturePacket> _pendingPackets = new();
+        private readonly List<(uint Entity, MotionTrace Trace)> _pendingTraces = new();
+        private readonly List<ActorEffectRequest> _pendingEffects = new();
+
+        // Filled on the game tick, drained by the frame (the frame runs while the tick waits).
+        private readonly List<SceneTaskTrace> _taskTraces = new();
+        private readonly List<CapturePacket> _framePackets = new();
+        private int? _beganId;
+        private (int Id, string Why)? _ended;
+        private CutsceneEventInfo? _lastEvent;
+
+        private readonly Dictionary<uint, WorldEntity> _actors = new();
+        private readonly Dictionary<uint, ActorMotion> _motions = new();
+        private readonly Dictionary<(int File, uint Tag, uint Caster), RunningItem> _tasks = new();
+        private readonly List<RunningItem> _effects = new();
+        private readonly List<WorldEntity> _actorScratch = new();
+        private EventScene? _tracedScene;
+
+        // The press: the key the next frame's tick holds, and what it means.
+        private GordianKey _plannedKey;
+        private (string Kind, int? Value, bool Forced)? _plannedPress;
+        private (string Kind, int? Value, bool Forced)? _pressThisFrame;
+        private GordianKey _heldKey;
+        private int _choiceTarget = -1;
+        private int _choiceValue;
+
+        /// <summary>
+        /// A timeline over one character's parts: its event dialog, world and player, the input the presses go through and the
+        /// input profile that names the keys.
+        /// </summary>
+        public CaptureTimeline(EventDialogController events, WorldState world, LocalPlayerState player, InputState input,
+            Func<InputProfile> profile, CaptureSettings settings)
+        {
+            _events = events ?? throw new ArgumentNullException(nameof(events));
+            _world = world ?? throw new ArgumentNullException(nameof(world));
+            _player = player ?? throw new ArgumentNullException(nameof(player));
+            _input = input ?? throw new ArgumentNullException(nameof(input));
+            _profile = profile ?? throw new ArgumentNullException(nameof(profile));
+            _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+            world.ActorEffectPosted += OnActorEffect;
+            _events.EventBegan += OnEventBegan;
+            _events.EventEnded += OnEventEnded;
+        }
+
+        /// <summary>A timeline for <paramref name="session"/>, its event packets included.</summary>
+        public static CaptureTimeline For(CharacterSession session, CaptureSettings settings)
+        {
+            ArgumentNullException.ThrowIfNull(session);
+            var timeline = new CaptureTimeline(session.Events, session.World, session.LocalPlayer, session.InputState,
+                () => session.Locomotion.Profile, settings) { Session = session };
+            session.NetworkManager.PacketInspected += timeline.OnPacket;
+            timeline._unhook = () => session.NetworkManager.PacketInspected -= timeline.OnPacket;
+            return timeline;
+        }
+
+        /// <summary>The session this timeline watches (<see cref="For"/>), or null.</summary>
+        public CharacterSession? Session { get; private init; }
+
+        /// <summary>The event the timeline saw last (running or ended), for the status line.</summary>
+        public CutsceneEventInfo? LastEvent => _lastEvent;
+
+        /// <summary>The 60 Hz frames this frame's update advanced the game by (set by the App before the tick).</summary>
+        public int StepFrames { get; set; } = GameFrameClock.MinStepFrames;
+
+        #region Sources (other threads)
+
+        /// <summary>A packet seen on the session (network thread): an event packet goes in the next frame's row.</summary>
+        public void OnPacket(object? sender, PacketLogEntry entry)
+        {
+            bool inbound = entry.Direction == PacketDirection.Inbound;
+            if (!IsEventPacket(inbound, entry.PacketId)) return;
+            lock (_pendingLock) _pendingPackets.Add(new CapturePacket(inbound, entry.PacketId));
+        }
+
+        private void OnActorEffect(ActorEffectRequest request)
+        {
+            lock (_pendingLock) _pendingEffects.Add(request);
+        }
+
+        private void OnEventBegan(EventScene scene, CutsceneEventInfo info)
+        {
+            _beganId = info.EventPara;
+            _lastEvent = info;
+            if (_tracedScene != null) _tracedScene.TaskTrace = null;
+            _tracedScene = scene;
+            _tasks.Clear();
+            _effects.Clear();
+            scene.TaskTrace = trace => _taskTraces.Add(trace);
+        }
+
+        private void OnEventEnded(CutsceneEventInfo info, EventEndReason why)
+        {
+            _ended = (info.EventPara, why switch
+            {
+                EventEndReason.Server => "server",
+                EventEndReason.Player => "player",
+                _ => "finished",
+            });
+            if (_tracedScene != null) _tracedScene.TaskTrace = null;
+            _tracedScene = null;
+        }
+
+        #endregion
+
+        #region Frame
+
+        /// <summary>
+        /// Before the frame's game update: the press planned for this frame puts its key down on the session's input, the
+        /// path a key the player presses in the viewport takes.
+        /// </summary>
+        public void BeforeTick()
+        {
+            _pressThisFrame = null;
+            if (_plannedKey == GordianKey.None) return;
+            _input.SetKeyDown(_plannedKey);
+            _heldKey = _plannedKey;
+            _pressThisFrame = _plannedPress;
+            _plannedKey = GordianKey.None;
+            _plannedPress = null;
+        }
+
+        /// <summary>
+        /// After the frame's game update: the pressed key goes up (held for exactly one update), the frame's packets are
+        /// taken, and the event's actors are brought under the motion trace (before the scene pass starts their motions).
+        /// </summary>
+        public void AfterTick()
+        {
+            if (_heldKey != GordianKey.None)
+            {
+                _input.SetKeyUp(_heldKey);
+                _heldKey = GordianKey.None;
+            }
+            lock (_pendingLock)
+            {
+                _framePackets.AddRange(_pendingPackets);
+                _pendingPackets.Clear();
+            }
+            SyncActors();
+        }
+
+        /// <summary>
+        /// After the frame's scene pass: builds the row for frame <paramref name="frame"/> (counted from arming), runs the
+        /// gate and plans the next frame's press. <paramref name="stamped"/> says whether the stamp is drawn on this frame.
+        /// </summary>
+        public CaptureFrameResult EndFrame(long frame, bool stamped)
+        {
+            int step = StepFrames;
+            var starts = new List<CaptureStart>();
+            var ends = new List<CaptureEnd>();
+            var loops = new List<CaptureLoop>();
+            DrainTraces(starts, ends, loops);
+            DrainTasks(starts, ends, step);
+            DrainEffects(starts, step);
+
+            var scene = _events.RunningScene;
+            var info = _events.RunningEvent;
+            var presentation = _events.Presentation;
+            double now = presentation.Clock();
+            var moving = new List<uint>();
+            foreach (var actor in _actors.Values)
+            {
+                if (_events.IsEventMoving(actor)) moving.Add(actor.ServerId);
+            }
+            bool cameraMoving = scene != null && presentation.IsCameraMovingAt(now);
+            var fade = presentation.FadeAt(now);
+            var dialog = _events.CaptureDialog;
+
+            // The gate, on the state this frame shows.
+            var holds = scene != null ? CollectHolds(cameraMoving, moving, fade) : (IReadOnlyList<string>)Array.Empty<string>();
+            var gate = _gate.Update(dialog.State, dialog.Message, holds, _settings.Mode, _settings.HoldFrames, _settings.ModeHoldFrames,
+                _settings.HasChoice);
+
+            var flags = CaptureStampFlags.None;
+            if (gate.Checked && gate.State == CaptureGateState.Open) flags |= CaptureStampFlags.Gate;
+            if (gate.Pause) flags |= CaptureStampFlags.Choice;
+            if (_pressThisFrame is { } pressed)
+            {
+                flags |= CaptureStampFlags.Advance;
+                if (pressed.Forced) flags |= CaptureStampFlags.Forced;
+                GordianLog.Info(LogCategories.Event, $"Capture: pressed {pressed.Kind}{(pressed.Value is { } v ? $" {v}" : string.Empty)}{(pressed.Forced ? " (forced)" : string.Empty)} on frame {frame}.");
+                // Still the same prompt after the press: the gate starts it over (a press that did not take).
+                if (dialog.State is CaptureDialogState.Prompt or CaptureDialogState.Choice) _gate.PressFinished();
+            }
+            PlanPress(gate, dialog);
+
+            long? clock = scene != null ? (long)Math.Round(scene.ClockFrames) : null;
+            int? eventId = info?.EventPara;
+            string? stamp = stamped ? CaptureStamp.Format(frame, eventId, clock, flags, starts) : null;
+            var row = new CaptureRow
+            {
+                Frame = frame,
+                StepFrames = step,
+                Zone = _world.CurrentZoneId,
+                Event = info != null && scene != null ? (info.EventPara, info.UniqueNo, clock ?? 0) : null,
+                EventBegin = _beganId,
+                EventEnd = _ended,
+                Packets = _framePackets.Count > 0 ? _framePackets.ToArray() : Array.Empty<CapturePacket>(),
+                Starts = starts,
+                Ends = ends,
+                Loops = loops,
+                Camera = scene != null ? (cameraMoving ? "moving" : "still") : null,
+                Moving = moving,
+                Fade = fade switch { ScreenFade.Out => "out", ScreenFade.In => "in", _ => null },
+                Dialog = scene != null ? (StateText(dialog.State), dialog.Message, dialog.Options) : null,
+                Gate = gate.Checked ? (GateText(gate.State), gate.HeldBy) : null,
+                Press = _pressThisFrame,
+                Pause = gate.Pause ? "choice" : null,
+                Stamp = stamp,
+            };
+            if (gate.OpenedNow) GordianLog.Debug(LogCategories.Event, $"Capture: gate open on frame {frame}.");
+            _framePackets.Clear();
+            _beganId = null;
+            _ended = null;
+            return new CaptureFrameResult(row, stamp);
+        }
+
+        #endregion
+
+        #region Motions
+
+        /// <summary>Puts the running event's actors under the motion trace and takes off those no longer in it.</summary>
+        private void SyncActors()
+        {
+            _actorScratch.Clear();
+            _events.CollectEventActors(_actorScratch);
+            foreach (var entity in _actorScratch)
+            {
+                if (_actors.ContainsKey(entity.ServerId)) continue;
+                _actors[entity.ServerId] = entity;
+                uint id = entity.ServerId;
+                var snapshot = entity.Animation.AttachTrace(trace =>
+                {
+                    lock (_pendingLock) _pendingTraces.Add((id, trace));
+                });
+                var motion = new ActorMotion();
+                if (snapshot is { } now)
+                {
+                    motion.Routine = now.Routine;
+                    motion.Loops = now.Loops;
+                    motion.CycleTicks = now.CycleTicks;
+                    motion.LastLoopEndTicks = now.LoopEndTicks;
+                    motion.Running = true;
+                }
+                _motions[id] = motion;
+            }
+            if (_actors.Count == _actorScratch.Count) return;
+            var gone = new List<uint>();
+            foreach (var (id, entity) in _actors)
+            {
+                if (!_actorScratch.Contains(entity)) gone.Add(id);
+            }
+            foreach (uint id in gone)
+            {
+                _actors[id].Animation.DetachTrace();
+                _actors.Remove(id);
+                _motions.Remove(id);
+            }
+        }
+
+        private void DrainTraces(List<CaptureStart> starts, List<CaptureEnd> ends, List<CaptureLoop> loops)
+        {
+            List<(uint Entity, MotionTrace Trace)> traces;
+            lock (_pendingLock)
+            {
+                if (_pendingTraces.Count == 0) return;
+                traces = new List<(uint, MotionTrace)>(_pendingTraces);
+                _pendingTraces.Clear();
+            }
+            foreach (var (id, trace) in traces)
+            {
+                if (!_motions.TryGetValue(id, out var motion)) continue;
+                switch (trace.Kind)
+                {
+                    case MotionTraceKind.Started:
+                        motion.Routine = trace.Routine;
+                        motion.Loops = trace.Loops;
+                        motion.CycleTicks = trace.CycleTicks;
+                        motion.LastLoopEndTicks = 0;
+                        motion.Running = true;
+                        starts.Add(new CaptureStart(id, NameOf(id), CaptureItemKind.Motion, trace.Routine, trace.Loops, trace.LengthTicks));
+                        break;
+                    case MotionTraceKind.Ended:
+                        if (motion.Routine == trace.Routine) motion.Running = false;
+                        ends.Add(new CaptureEnd(id, CaptureItemKind.Motion, trace.Routine, WhyText(trace.Why)));
+                        break;
+                    case MotionTraceKind.Looped:
+                        motion.LastLoopEndTicks = trace.LoopEndTicks;
+                        loops.Add(new CaptureLoop(id, trace.Routine, trace.Count));
+                        break;
+                }
+            }
+        }
+
+        #endregion
+
+        #region Schedulers and effects
+
+        private void DrainTasks(List<CaptureStart> starts, List<CaptureEnd> ends, int step)
+        {
+            foreach (var task in _tasks.Values) task.AgeTicks += step;
+            foreach (var trace in _taskTraces)
+            {
+                uint caster = trace.Caster != 0 ? trace.Caster : _player.ServerId;
+                var key = (trace.FileId, trace.Tag, trace.Caster);
+                if (trace.Started)
+                {
+                    _tasks[key] = new RunningItem { Entity = caster, Routine = trace.Routine, Kind = CaptureItemKind.Scheduler };
+                    starts.Add(new CaptureStart(caster, NameOf(caster), CaptureItemKind.Scheduler, trace.Routine, false, (int)Math.Round(trace.Frames)));
+                }
+                else
+                {
+                    _tasks.Remove(key);
+                    ends.Add(new CaptureEnd(caster, CaptureItemKind.Scheduler, trace.Routine, trace.Why switch
+                    {
+                        SceneTaskEnd.Replaced => "replaced",
+                        SceneTaskEnd.Stopped => "stopped",
+                        _ => "finished",
+                    }));
+                }
+            }
+            _taskTraces.Clear();
+        }
+
+        private void DrainEffects(List<CaptureStart> starts, int step)
+        {
+            for (int i = _effects.Count - 1; i >= 0; i--)
+            {
+                _effects[i].AgeTicks += step;
+                // No end is known for an actor effect: it holds the gate for its first 2 s, then is forgotten.
+                if (CaptureGate.IsEffectSettled(false, _effects[i].AgeTicks)) _effects.RemoveAt(i);
+            }
+            List<ActorEffectRequest> effects;
+            lock (_pendingLock)
+            {
+                if (_pendingEffects.Count == 0) return;
+                effects = new List<ActorEffectRequest>(_pendingEffects);
+                _pendingEffects.Clear();
+            }
+            foreach (var effect in effects)
+            {
+                if (!_actors.ContainsKey(effect.ActorServerId) || string.IsNullOrEmpty(effect.Routine)) continue;
+                _effects.Add(new RunningItem { Entity = effect.ActorServerId, Routine = effect.Routine, Kind = CaptureItemKind.Effect });
+                starts.Add(new CaptureStart(effect.ActorServerId, NameOf(effect.ActorServerId), CaptureItemKind.Effect, effect.Routine, false, 0));
+            }
+        }
+
+        #endregion
+
+        #region Gate and press
+
+        /// <summary>What holds the gate on this frame, in the spec's order: motions, schedulers and effects, camera, moves, fades.</summary>
+        private List<string> CollectHolds(bool cameraMoving, List<uint> moving, ScreenFade fade)
+        {
+            var holds = new List<string>();
+            foreach (var (id, motion) in _motions)
+            {
+                if (_actors.TryGetValue(id, out var actor) && actor.Animation.PendingEventMotion is { } pending)
+                {
+                    holds.Add($"motion pending {CaptureRow.Hex(id)} {pending}");
+                    continue;
+                }
+                if (!motion.Running) continue;
+                if (motion.Loops ? !CaptureGate.IsLoopSettled(motion.CycleTicks, motion.LastLoopEndTicks) : true)
+                    holds.Add($"motion {CaptureRow.Hex(id)} {motion.Routine}");
+            }
+            foreach (var task in _tasks.Values)
+            {
+                if (!CaptureGate.IsEffectSettled(false, task.AgeTicks)) holds.Add($"scheduler {CaptureRow.Hex(task.Entity)} {task.Routine}");
+            }
+            foreach (var effect in _effects) holds.Add($"effect {CaptureRow.Hex(effect.Entity)} {effect.Routine}");
+            if (cameraMoving) holds.Add("camera");
+            foreach (uint id in moving) holds.Add($"moving {CaptureRow.Hex(id)}");
+            if (fade != ScreenFade.None) holds.Add("fade");
+            return holds;
+        }
+
+        /// <summary>
+        /// Plans the next frame's key: a press the gate asked for (Confirm on a line; on a query, the next answer: the
+        /// cursor moved to its row one key a frame, then Confirm), or the next step of an answer under way.
+        /// </summary>
+        private void PlanPress(CaptureGateFrame gate, CaptureDialog dialog)
+        {
+            if (_choiceTarget >= 0)
+            {
+                if (dialog.State != CaptureDialogState.Choice)
+                {
+                    _choiceTarget = -1;
+                    return;
+                }
+                PlanChoiceStep(dialog);
+                return;
+            }
+            if (!gate.PressNext) return;
+            if (dialog.State == CaptureDialogState.Prompt)
+            {
+                Plan(InputAction.Confirm, GordianKey.Enter, ("advance", null, gate.ForcedNext));
+                return;
+            }
+            if (dialog.State != CaptureDialogState.Choice || _settings.TakeChoice() is not { } answer) return;
+            int rows = dialog.Options.Count;
+            if (answer > rows)
+            {
+                GordianLog.Warn(LogCategories.Event, $"Capture: choice {answer} asked for, the query shows {rows} rows; row {rows} is taken.");
+                answer = rows;
+            }
+            _choiceTarget = answer - 1;
+            _choiceValue = answer;
+            _choiceForced = gate.ForcedNext;
+            PlanChoiceStep(dialog);
+        }
+
+        private bool _choiceForced;
+
+        /// <summary>The actions already warned about having no plain key.</summary>
+        private readonly HashSet<InputAction> _warnedUnbound = new();
+
+        private void PlanChoiceStep(CaptureDialog dialog)
+        {
+            if (dialog.CursorRow == _choiceTarget)
+            {
+                Plan(InputAction.Confirm, GordianKey.Enter, ("choice", _choiceValue, _choiceForced));
+                _choiceTarget = -1;
+                return;
+            }
+            if (dialog.CursorRow < _choiceTarget) Plan(InputAction.MenuDown, GordianKey.Down, null);
+            else Plan(InputAction.MenuUp, GordianKey.Up, null);
+        }
+
+        /// <summary>The next frame holds the key the input profile binds to <paramref name="action"/> (its first plain key chord).</summary>
+        private void Plan(InputAction action, GordianKey fallback, (string Kind, int? Value, bool Forced)? press)
+        {
+            var key = GordianKey.None;
+            foreach (var chord in _profile().GetChords(action))
+            {
+                if (chord.Key != GordianKey.None && chord.Modifiers == InputModifiers.None)
+                {
+                    key = chord.Key;
+                    break;
+                }
+            }
+            if (key == GordianKey.None)
+            {
+                key = fallback;
+                if (_warnedUnbound.Add(action))
+                    GordianLog.Warn(LogCategories.Event, $"Capture: no plain key is bound to {action}; pressing {fallback}, which the profile may not read as {action}.");
+            }
+            _plannedKey = key;
+            _plannedPress = press;
+        }
+
+        #endregion
+
+        private string NameOf(uint serverId) =>
+            _actors.TryGetValue(serverId, out var actor) ? actor.Name
+            : _world.TryGetByServerId(serverId, out var entity) ? entity.Name : string.Empty;
+
+        private static string WhyText(MotionEndReason why) => why switch
+        {
+            MotionEndReason.Finished => "finished",
+            MotionEndReason.Stopped => "stopped",
+            _ => "replaced",
+        };
+
+        private static string StateText(CaptureDialogState state) => state switch
+        {
+            CaptureDialogState.Showing => "showing",
+            CaptureDialogState.Prompt => "prompt",
+            CaptureDialogState.Choice => "choice",
+            _ => "none",
+        };
+
+        private static string GateText(CaptureGateState state) => state switch
+        {
+            CaptureGateState.Open => "open",
+            CaptureGateState.Waiting => "waiting",
+            _ => "closed",
+        };
+
+        /// <summary>Takes the trace off every actor and unhooks from the session.</summary>
+        public void Dispose()
+        {
+            foreach (var actor in _actors.Values) actor.Animation.DetachTrace();
+            _actors.Clear();
+            _motions.Clear();
+            if (_tracedScene != null) _tracedScene.TaskTrace = null;
+            _unhook?.Invoke();
+            _world.ActorEffectPosted -= OnActorEffect;
+            _events.EventBegan -= OnEventBegan;
+            _events.EventEnded -= OnEventEnded;
+            if (_heldKey != GordianKey.None) _input.SetKeyUp(_heldKey);
+        }
+    }
+}

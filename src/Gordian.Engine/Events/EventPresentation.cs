@@ -63,6 +63,19 @@ namespace Gordian.Engine.Events
         public bool IsActive => Amount > 0.001f;
     }
 
+    /// <summary>A screen fade in progress (<see cref="EventPresentation.FadeAt"/>).</summary>
+    public enum ScreenFade : byte
+    {
+        /// <summary>No fade runs.</summary>
+        None,
+
+        /// <summary>The screen fades out (to black or white).</summary>
+        Out,
+
+        /// <summary>The screen fades back in.</summary>
+        In,
+    }
+
     public sealed class EventPresentation
     {
         private sealed class Shot
@@ -442,6 +455,55 @@ namespace Gordian.Engine.Events
                 pose = Sample(shot, now);
                 return true;
             }
+        }
+
+        /// <summary>
+        /// Whether the event moves the camera at <paramref name="now"/> (cutscene capture, <c>docs/events/capture-mode.md</c>):
+        /// the shot on screen is a route of more than one key, or a one-key move from the pose before it, that has not reached
+        /// its end. A held shot, a stopped one and a shot not started yet leave the camera still.
+        /// </summary>
+        public bool IsCameraMovingAt(double now)
+        {
+            lock (_lock)
+            {
+                Shot? current = null;
+                foreach (var shot in _shots)
+                {
+                    if (shot.Start <= now && (current == null || shot.Start >= current.Start)) current = shot;
+                }
+                return current is { Route: { } route } && current.Duration > 0 && now < current.Start + current.Duration
+                    && (route.Keys.Count > 1 || route.MovesFromCurrentPose);
+            }
+        }
+
+        /// <summary>
+        /// The screen fade running at <paramref name="now"/>: the scene fade (<c>fdo?</c> / <c>fdi?</c>), else the white fade
+        /// (<c>who?</c> / <c>whi?</c>); out when it darkens (or whitens) the screen, in when it brings it back.
+        /// </summary>
+        public ScreenFade FadeAt(double now)
+        {
+            lock (_lock)
+            {
+                var scene = Running(_sceneFades, now);
+                if (scene != null) return Sum(scene.Target) < Sum(scene.From) ? ScreenFade.Out : ScreenFade.In;
+                var flash = Running(_flashFades, now);
+                if (flash != null) return Sum(flash.Target) > Sum(flash.From) ? ScreenFade.Out : ScreenFade.In;
+                return ScreenFade.None;
+            }
+
+            static float Sum(Vector3 v) => v.X + v.Y + v.Z;
+        }
+
+        /// <summary>The fade of <paramref name="fades"/> in progress at <paramref name="now"/> that changes the colour, or null.</summary>
+        private static Fade? Running(List<Fade> fades, double now)
+        {
+            Fade? running = null;
+            foreach (var fade in fades)
+            {
+                if (fade.Start > now) break;
+                running = fade.Duration > 0 && now < fade.Start + fade.Duration && fade.Target != fade.From ? fade : null;
+            }
+            return running;
         }
 
         /// <summary>The colour the 3D scene is multiplied by now (1 = as drawn, 0 = black; the <c>fdo?</c> / <c>fdi?</c> fades).</summary>

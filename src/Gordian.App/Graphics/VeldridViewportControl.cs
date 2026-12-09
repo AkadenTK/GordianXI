@@ -1114,15 +1114,22 @@ namespace Gordian.App.Graphics
                 }
                 if (cancellationToken.IsCancellationRequested) break;
                 ApplyPendingSurfaceSize(sw.ElapsedTicks);
+                // Capture mode (docs/events/capture-mode.md): this viewport paces the frames at 30 fps and runs one game
+                // update per frame, and the frame renders with the game's step instead of the real interval.
+                var capture = IsThumbnail ? null : Gordian.App.Capture.CaptureDriver.Current;
+                bool capturing = capture != null && capture.TryClaim(this);
+                float captureStep = 0f;
+                if (capturing && !capture!.BeginFrame(_activeSession, cancellationToken, out captureStep)) break;
                 long currentTicks = sw.ElapsedTicks;
-                float deltaSeconds = (float)(currentTicks - lastTicks) / Stopwatch.Frequency;
+                float deltaSeconds = capturing ? captureStep : (float)(currentTicks - lastTicks) / Stopwatch.Frequency;
                 lastTicks = currentTicks;
 
                 var frameStart = Stopwatch.GetTimestamp();
 
                 // #301: the focused window draws every frame, the others at the background rate, and a minimised, hidden or
-                // covered one not at all (its game logic still ticks).
+                // covered one not at all (its game logic still ticks). The capturing viewport draws every frame it can.
                 var mode = EffectiveRenderMode();
+                if (capturing && mode != ViewportRenderMode.Paused) mode = ViewportRenderMode.Full;
                 ApplyDeferredSession();
                 if (!IsThumbnail) PreloadSessionZones();
                 if (mode == ViewportRenderMode.Paused)
@@ -1136,10 +1143,10 @@ namespace Gordian.App.Graphics
                         fpsLastTicks = currentTicks;
                         Dispatcher.UIThread.Post(() => CurrentFps = 0);
                     }
-                    WaitForNextFrame(frameStart, ViewportRenderPolicy.PausedTickInterval, cancellationToken);
+                    if (!capturing) WaitForNextFrame(frameStart, ViewportRenderPolicy.PausedTickInterval, cancellationToken);
                     continue;
                 }
-                UpdateSwapchainSync(mode);
+                UpdateSwapchainSync(mode, capturing);
                 RecordPerformanceFrame(frameStart, mode);
                 ApplyRenderScale();
 
@@ -1149,7 +1156,7 @@ namespace Gordian.App.Graphics
                     _fadeInWorld = null; // the world shown after the lobby shows without fade-ins (#575)
                     SilenceWorldAudio(deltaSeconds, lobby);
                     RenderLobbyFrame(lobby, deltaSeconds);
-                    ThrottleFrame(frameStart, mode, cancellationToken);
+                    if (!capturing) ThrottleFrame(frameStart, mode, cancellationToken);
                     continue;
                 }
                 _lobbyShown = null;
@@ -1161,6 +1168,7 @@ namespace Gordian.App.Graphics
                 {
                     SilenceWorldAudio(deltaSeconds, null);
                     RenderBlackFrame();
+                    if (capturing) continue;
                     if (mode == ViewportRenderMode.Background) ThrottleFrame(frameStart, mode, cancellationToken);
                     else Thread.Sleep(15);
                     continue;
@@ -1379,6 +1387,8 @@ namespace Gordian.App.Graphics
 
                             EndPerformancePass(ViewportPass.Scene);
                             _screenshot.CaptureIfDue(_deviceManager.Device!, _deviceManager.Framebuffer!, uiDrawn: false);
+                            // The frame's motion starts have happened: its timeline row and stamp.
+                            if (capturing) capture!.AfterScene();
 
                             // Tier 2: Stock FFXI 2D UI Pass (gated by StockUiVisibilityState); a thumbnail shows the scene only
                             if (!IsThumbnail) RenderTier2_StockUi();
@@ -1389,9 +1399,11 @@ namespace Gordian.App.Graphics
                             EndPerformancePass(ViewportPass.Overlay);
                             EndPerformanceFrame();
                             _screenshot.CaptureIfDue(_deviceManager.Device!, _deviceManager.Framebuffer!, uiDrawn: true);
+                            if (capturing) capture!.CopyFrame(_deviceManager.Device!, _deviceManager.Framebuffer!);
 
                             // Final composite present
                             PresentFrame();
+                            if (capturing) capture!.FramePresented(_deviceManager.Device!);
                             _lastFrameError = null;
                         }
                         catch (Exception ex)
@@ -1435,7 +1447,11 @@ namespace Gordian.App.Graphics
                     });
                 }
 
-                ThrottleFrame(frameStart, mode, cancellationToken);
+                if (!capturing) ThrottleFrame(frameStart, mode, cancellationToken);
+            }
+            if (!IsThumbnail && Gordian.App.Capture.CaptureDriver.Current is { } stopped)
+            {
+                lock (_renderLock) stopped.Release(this, _deviceManager.IsInitialized ? _deviceManager.Device : null);
             }
         }
 
@@ -1922,9 +1938,10 @@ namespace Gordian.App.Graphics
         /// viewport (#694, #702) never wait for it (<see cref="ViewportRenderPolicy.PresentsOnVerticalBlank"/>). A change
         /// rebuilds the swapchain, so on Wayland it is never rebuilt for VSync.
         /// </summary>
-        private void UpdateSwapchainSync(ViewportRenderMode mode)
+        private void UpdateSwapchainSync(ViewportRenderMode mode, bool capturing = false)
         {
-            bool vsync = ViewportRenderPolicy.PresentsOnVerticalBlank(mode, ViewportRenderSettings.VsyncEnabled, _presentsToWayland);
+            // The capturing viewport paces itself at 30 fps and never waits for the vertical blank.
+            bool vsync = !capturing && ViewportRenderPolicy.PresentsOnVerticalBlank(mode, ViewportRenderSettings.VsyncEnabled, _presentsToWayland);
             if (vsync == _swapchainVsync) return;
             _swapchainVsync = vsync;
             lock (_renderLock)

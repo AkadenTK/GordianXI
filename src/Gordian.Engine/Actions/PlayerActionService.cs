@@ -3451,7 +3451,7 @@ namespace Gordian.Engine.Actions
                 or ChatCommandResultKind.InspectVitals
                 or ChatCommandResultKind.CollisionToggle or ChatCommandResultKind.AnchorToggle or ChatCommandResultKind.ActionFreezeToggle
                 or ChatCommandResultKind.UiLayout or ChatCommandResultKind.StockUiVisibility or ChatCommandResultKind.PerformanceOverlay
-                or ChatCommandResultKind.PositionOverlay or ChatCommandResultKind.CameraPose
+                or ChatCommandResultKind.PositionOverlay or ChatCommandResultKind.CameraPose or ChatCommandResultKind.CaptureControl
                 or ChatCommandResultKind.DebugPlaySound or ChatCommandResultKind.DebugPlayMusic or ChatCommandResultKind.DebugPlayRoutine
                 or ChatCommandResultKind.ReloadDats or ChatCommandResultKind.LocalNotice or ChatCommandResultKind.Unrecognized => true,
             _ => false
@@ -3563,6 +3563,9 @@ namespace Gordian.Engine.Actions
 
                 case ChatCommandResultKind.PositionOverlay:
                     return PositionOverlayCommandResult(cmd.Message ?? string.Empty);
+
+                case ChatCommandResultKind.CaptureControl:
+                    return CaptureCommandResult(cmd.Message ?? string.Empty);
 
                 case ChatCommandResultKind.CameraPose:
                     return ApplyCameraPoseCommand(cmd.Message ?? string.Empty);

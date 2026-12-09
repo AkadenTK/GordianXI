@@ -1,0 +1,235 @@
+// src/Gordian.Engine/Capture/CaptureRow.cs
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text.Json;
+
+namespace Gordian.Engine.Capture
+{
+    /// <summary>What a timeline start or end is about (spec "Timeline": <c>kind</c>).</summary>
+    public enum CaptureItemKind : byte
+    {
+        /// <summary>A motion on the entity's body.</summary>
+        Motion,
+
+        /// <summary>A task of the event's main scheduler (0x45) or a zone scheduler.</summary>
+        Scheduler,
+
+        /// <summary>An actor effect (an event's 0x2C routine effects, S2C 0x038 / 0x03A).</summary>
+        Effect,
+    }
+
+    /// <summary>A start on an event actor: the entity (server id), its name, what started, the routine and its length (60 Hz, 0: unknown).</summary>
+    public readonly record struct CaptureStart(uint Entity, string Name, CaptureItemKind Kind, string Routine, bool Loops, int Length);
+
+    /// <summary>An end on an event actor: <c>finished</c>, <c>replaced</c> or <c>stopped</c>.</summary>
+    public readonly record struct CaptureEnd(uint Entity, CaptureItemKind Kind, string Routine, string Why);
+
+    /// <summary>A looping motion finishing a cycle: <paramref name="Count"/> cycles since it started.</summary>
+    public readonly record struct CaptureLoop(uint Entity, string Routine, int Count);
+
+    /// <summary>An event packet: <c>in</c> 0x032-0x034, <c>out</c> 0x05B / 0x05C.</summary>
+    public readonly record struct CapturePacket(bool Inbound, ushort Id);
+
+    /// <summary>
+    /// One frame of the timeline (cutscene capture spec, "Timeline"), as the collector builds it; the App adds the present
+    /// time when it writes the row (<see cref="WriteJson"/>). Fields that would be empty are left out of the JSON.
+    /// </summary>
+    public sealed class CaptureRow
+    {
+        /// <summary>Frame number, counted from arming (never reset while armed).</summary>
+        public long Frame { get; init; }
+
+        /// <summary>
+        /// The 60 Hz frames this frame's update advanced the game by (<see cref="GameFrameClock"/>): 2 on time, more on a late
+        /// frame. Not a timeline field; <c>run.json</c> lists the late frames.
+        /// </summary>
+        public int StepFrames { get; init; } = GameFrameClock.MinStepFrames;
+
+        /// <summary>Zone id.</summary>
+        public int Zone { get; init; }
+
+        /// <summary>The running event: id, owner (server id) and the event clock (60 Hz), or null.</summary>
+        public (int Id, uint Actor, long Clock)? Event { get; init; }
+
+        /// <summary>An event whose tick 0 was on this frame.</summary>
+        public int? EventBegin { get; init; }
+
+        /// <summary>An event that ended on this frame, and why (<c>finished</c>, <c>server</c>, <c>player</c>).</summary>
+        public (int Id, string Why)? EventEnd { get; init; }
+
+        public IReadOnlyList<CapturePacket> Packets { get; init; } = Array.Empty<CapturePacket>();
+        public IReadOnlyList<CaptureStart> Starts { get; init; } = Array.Empty<CaptureStart>();
+        public IReadOnlyList<CaptureEnd> Ends { get; init; } = Array.Empty<CaptureEnd>();
+        public IReadOnlyList<CaptureLoop> Loops { get; init; } = Array.Empty<CaptureLoop>();
+
+        /// <summary><c>moving</c> or <c>still</c> while an event runs, else null.</summary>
+        public string? Camera { get; init; }
+
+        /// <summary>Entities the event walks or turns.</summary>
+        public IReadOnlyList<uint> Moving { get; init; } = Array.Empty<uint>();
+
+        /// <summary><c>out</c> or <c>in</c> while a screen fade runs.</summary>
+        public string? Fade { get; init; }
+
+        /// <summary>The dialog while an event runs: state, message, query rows.</summary>
+        public (string State, int? Message, IReadOnlyList<string> Options)? Dialog { get; init; }
+
+        /// <summary>The gate while the dialog is a prompt or a query: state and what holds it.</summary>
+        public (string State, IReadOnlyList<string> HeldBy)? Gate { get; init; }
+
+        /// <summary>A press on this frame: <c>advance</c> or <c>choice</c> (with the shown row, 1-based), and whether the timeout forced it.</summary>
+        public (string Kind, int? Value, bool Forced)? Press { get; init; }
+
+        /// <summary>Why this frame waits for an outside answer (<c>choice</c>), or null.</summary>
+        public string? Pause { get; init; }
+
+        /// <summary>The stamp text drawn on this frame, or null when the stamp is off.</summary>
+        public string? Stamp { get; init; }
+
+        /// <summary>Writes the row as one JSON object, with <paramref name="presentMicroseconds"/> from the run's first present.</summary>
+        public void WriteJson(Utf8JsonWriter json, long presentMicroseconds)
+        {
+            ArgumentNullException.ThrowIfNull(json);
+            json.WriteStartObject();
+            json.WriteNumber("frame", Frame);
+            json.WriteNumber("present_us", presentMicroseconds);
+            json.WriteNumber("zone", Zone);
+            if (Event is { } running)
+            {
+                json.WriteStartObject("event");
+                json.WriteNumber("id", running.Id);
+                json.WriteString("actor", Hex(running.Actor));
+                json.WriteNumber("clock", running.Clock);
+                json.WriteEndObject();
+            }
+            if (EventBegin is { } begin)
+            {
+                json.WriteStartObject("event_begin");
+                json.WriteNumber("id", begin);
+                json.WriteEndObject();
+            }
+            if (EventEnd is { } end)
+            {
+                json.WriteStartObject("event_end");
+                json.WriteNumber("id", end.Id);
+                json.WriteString("why", end.Why);
+                json.WriteEndObject();
+            }
+            if (Packets.Count > 0)
+            {
+                json.WriteStartArray("packets");
+                foreach (var packet in Packets)
+                {
+                    json.WriteStartObject();
+                    json.WriteString("dir", packet.Inbound ? "in" : "out");
+                    json.WriteString("id", $"0x{packet.Id:X3}");
+                    json.WriteEndObject();
+                }
+                json.WriteEndArray();
+            }
+            if (Starts.Count > 0)
+            {
+                json.WriteStartArray("starts");
+                foreach (var start in Starts)
+                {
+                    json.WriteStartObject();
+                    json.WriteString("entity", Hex(start.Entity));
+                    if (start.Name.Length > 0) json.WriteString("name", start.Name);
+                    json.WriteString("kind", KindText(start.Kind));
+                    json.WriteString("routine", start.Routine);
+                    json.WriteBoolean("loops", start.Loops);
+                    if (start.Length > 0) json.WriteNumber("length", start.Length);
+                    json.WriteEndObject();
+                }
+                json.WriteEndArray();
+            }
+            if (Ends.Count > 0)
+            {
+                json.WriteStartArray("ends");
+                foreach (var ended in Ends)
+                {
+                    json.WriteStartObject();
+                    json.WriteString("entity", Hex(ended.Entity));
+                    json.WriteString("kind", KindText(ended.Kind));
+                    json.WriteString("routine", ended.Routine);
+                    json.WriteString("why", ended.Why);
+                    json.WriteEndObject();
+                }
+                json.WriteEndArray();
+            }
+            if (Loops.Count > 0)
+            {
+                json.WriteStartArray("loops");
+                foreach (var loop in Loops)
+                {
+                    json.WriteStartObject();
+                    json.WriteString("entity", Hex(loop.Entity));
+                    json.WriteString("routine", loop.Routine);
+                    json.WriteNumber("count", loop.Count);
+                    json.WriteEndObject();
+                }
+                json.WriteEndArray();
+            }
+            if (Camera != null) json.WriteString("camera", Camera);
+            if (Moving.Count > 0)
+            {
+                json.WriteStartArray("moving");
+                foreach (uint id in Moving) json.WriteStringValue(Hex(id));
+                json.WriteEndArray();
+            }
+            if (Fade != null) json.WriteString("fade", Fade);
+            if (Dialog is { } dialog)
+            {
+                json.WriteStartObject("dialog");
+                json.WriteString("state", dialog.State);
+                if (dialog.Message is { } message) json.WriteNumber("message", message);
+                if (dialog.Options.Count > 0)
+                {
+                    json.WriteStartArray("options");
+                    foreach (string option in dialog.Options) json.WriteStringValue(option);
+                    json.WriteEndArray();
+                }
+                json.WriteEndObject();
+            }
+            if (Gate is { } gate)
+            {
+                json.WriteStartObject("gate");
+                json.WriteString("state", gate.State);
+                if (gate.HeldBy.Count > 0)
+                {
+                    json.WriteStartArray("held_by");
+                    foreach (string hold in gate.HeldBy) json.WriteStringValue(hold);
+                    json.WriteEndArray();
+                }
+                json.WriteEndObject();
+            }
+            if (Press is { } press)
+            {
+                json.WriteStartObject("press");
+                json.WriteString("kind", press.Kind);
+                if (press.Value is { } value) json.WriteNumber("value", value);
+                json.WriteBoolean("forced", press.Forced);
+                json.WriteEndObject();
+            }
+            if (Pause != null)
+            {
+                json.WriteStartObject("pause");
+                json.WriteString("reason", Pause);
+                json.WriteEndObject();
+            }
+            if (Stamp != null) json.WriteString("stamp", Stamp);
+            json.WriteEndObject();
+        }
+
+        /// <summary>A server id as the timeline writes it: <c>0x010E7001</c>.</summary>
+        public static string Hex(uint id) => "0x" + id.ToString("X8", CultureInfo.InvariantCulture);
+
+        private static string KindText(CaptureItemKind kind) => kind switch
+        {
+            CaptureItemKind.Scheduler => "scheduler",
+            CaptureItemKind.Effect => "effect",
+            _ => "motion",
+        };
+    }
+}

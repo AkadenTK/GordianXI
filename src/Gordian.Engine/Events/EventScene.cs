@@ -29,6 +29,9 @@ namespace Gordian.Engine.Events
     /// </summary>
     public sealed class EventScene
     {
+        /// <summary>How many tasks the event's main scheduler runs now.</summary>
+        internal int RunningTaskCount => _tasks.Count;
+
         private readonly List<EventVm> _actors = new();
         private double _messageOpenSeconds;
 
@@ -124,12 +127,30 @@ namespace Gordian.Engine.Events
             return true;
         }
 
+        /// <summary>
+        /// The event clock (cutscene capture, <c>docs/events/capture-mode.md</c>): the 60 Hz frames the script's timing has
+        /// counted since the event's first tick, which reads 0. Each later tick adds its frame delay, the value its waits
+        /// subtract, so the clock is what the waits counted, not a number derived from frames presented.
+        /// </summary>
+        public double ClockFrames { get; private set; }
+
+        /// <summary>Whether the first tick (tick 0) has run.</summary>
+        public bool HasTicked { get; private set; }
+
+        /// <summary>
+        /// Reports the main scheduler's tasks as they start and end (0x45 / 0x52, zone schedulers, a task running out), for
+        /// the cutscene capture's timeline; null when nobody listens.
+        /// </summary>
+        internal Action<SceneTaskTrace>? TaskTrace { get; set; }
+
         /// <summary>Runs one frame: each entity's most urgent request, in start order, until the event ends.</summary>
         public void Tick(TimeSpan elapsed)
         {
             if (_messageOpenSeconds > 0) _messageOpenSeconds = Math.Max(0, _messageOpenSeconds - elapsed.TotalSeconds);
             // Retail's frame delay: the 60 Hz frames since the last tick, the same for every opcode of the tick.
             float frameDelay = (float)(elapsed.TotalSeconds * 60.0);
+            if (HasTicked) ClockFrames += frameDelay;
+            HasTicked = true;
             AdvanceTasks(frameDelay);
             for (int i = 0; i < _actors.Count && !IsEnded; i++) _actors[i].Run(frameDelay);
         }
@@ -167,7 +188,9 @@ namespace Gordian.Engine.Events
             for (int i = _tasks.Count - 1; i >= 0; i--)
             {
                 _tasks[i].RemainingFrames -= frames;
-                if (_tasks[i].RemainingFrames <= 0) _tasks.RemoveAt(i);
+                if (_tasks[i].RemainingFrames > 0) continue;
+                TaskTrace?.Invoke(SceneTaskTrace.Ended(_tasks[i].FileId, _tasks[i].Tag, _tasks[i].Caster, SceneTaskEnd.Finished));
+                _tasks.RemoveAt(i);
             }
             if (_entityActions.Count > 0)
             {
@@ -214,8 +237,15 @@ namespace Gordian.Engine.Events
         {
             int existing = FindTask(fileId, tag, caster, target);
             int replaced = existing >= 0 ? _tasks[existing].Id : -1;
-            if (existing >= 0) _tasks.RemoveAt(existing);
+            if (existing >= 0)
+            {
+                _tasks.RemoveAt(existing);
+                TaskTrace?.Invoke(SceneTaskTrace.Ended(fileId, tag, caster, SceneTaskEnd.Replaced));
+            }
+            TaskTrace?.Invoke(new SceneTaskTrace(true, fileId, tag, caster, frames, SceneTaskEnd.Finished));
             if (frames > 0) _tasks.Add(new SchedulerTask { Id = id, FileId = fileId, Tag = tag, Caster = caster, Target = target, RemainingFrames = frames });
+            // A task of no length is over at once.
+            else TaskTrace?.Invoke(SceneTaskTrace.Ended(fileId, tag, caster, SceneTaskEnd.Finished));
             return replaced;
         }
 
@@ -226,6 +256,7 @@ namespace Gordian.Engine.Events
             if (index < 0) return -1;
             int id = _tasks[index].Id;
             _tasks.RemoveAt(index);
+            TaskTrace?.Invoke(SceneTaskTrace.Ended(fileId, tag, caster, SceneTaskEnd.Stopped));
             return id;
         }
 
@@ -284,5 +315,31 @@ namespace Gordian.Engine.Events
             _messageOpenSeconds = Math.Max(0, seconds);
             IsMessageCancelled = false;
         }
+    }
+
+    /// <summary>How a scheduler task left the event's main scheduler.</summary>
+    public enum SceneTaskEnd : byte
+    {
+        /// <summary>Its length ran out.</summary>
+        Finished,
+
+        /// <summary>The same task started again over it.</summary>
+        Replaced,
+
+        /// <summary>0x52 (or a zone scheduler's stop) ended it.</summary>
+        Stopped,
+    }
+
+    /// <summary>
+    /// A task of the event's main scheduler starting (<paramref name="Started"/>) or ending, for the cutscene capture's
+    /// timeline: its resource file (<see cref="EventVm.ZoneSchedulerFileId"/> for a zone scheduler), routine tag, caster
+    /// and, on a start, its length in 60 Hz frames (0: unknown, over at once).
+    /// </summary>
+    public readonly record struct SceneTaskTrace(bool Started, int FileId, uint Tag, uint Caster, float Frames, SceneTaskEnd Why)
+    {
+        /// <summary>The routine's four-character name.</summary>
+        public string Routine => EventVm.FourCc(Tag);
+
+        internal static SceneTaskTrace Ended(int fileId, uint tag, uint caster, SceneTaskEnd why) => new(false, fileId, tag, caster, 0, why);
     }
 }

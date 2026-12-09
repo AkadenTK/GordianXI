@@ -51,6 +51,12 @@ namespace Gordian.App.Audio
             _thread.Start();
         }
 
+        /// <summary>
+        /// Receives every chunk the mixer hands the device, on the mixing thread (the cutscene capture's audio,
+        /// <c>docs/events/capture-mode.md</c>); null when nothing records.
+        /// </summary>
+        public IAudioCaptureTap? CaptureTap { get; set; }
+
         /// <summary>Whether a device opened and sound is heard.</summary>
         public bool IsAvailable { get; }
 
@@ -68,7 +74,8 @@ namespace Gordian.App.Audio
                     {
                         Mixer.Mix(chunk);
                         _output.Queue(chunk);
-                        Interlocked.Add(ref _mixedFrames, ChunkFrames);
+                        long first = Interlocked.Add(ref _mixedFrames, ChunkFrames) - ChunkFrames;
+                        CaptureTap?.Mixed(chunk, first, System.Diagnostics.Stopwatch.GetTimestamp());
                         continue;
                     }
                 }
@@ -88,5 +95,15 @@ namespace Gordian.App.Audio
             _thread?.Join(500);
             _output.Dispose();
         }
+    }
+
+    /// <summary>Takes the mixer's output as it is mixed (<see cref="AudioEngine.CaptureTap"/>).</summary>
+    public interface IAudioCaptureTap
+    {
+        /// <summary>
+        /// A chunk of interleaved stereo frames, the first being the <paramref name="firstFrame"/>th the mixer produced, mixed
+        /// at <paramref name="timestamp"/> (<see cref="System.Diagnostics.Stopwatch"/> ticks).
+        /// </summary>
+        void Mixed(ReadOnlySpan<short> interleaved, long firstFrame, long timestamp);
     }
 }

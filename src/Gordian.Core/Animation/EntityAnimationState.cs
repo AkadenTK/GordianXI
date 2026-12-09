@@ -22,7 +22,7 @@ namespace Gordian.Core.Animation
     /// Clean-room implementation referencing FFXI animation blending specifications in xi-model-viewer (https://github.com/vekien/xi-model-viewer)
     /// and the motion routine rules in xi-tools (docs/ability/mixer.md).
     /// </summary>
-    public sealed class EntityAnimationState
+    public sealed partial class EntityAnimationState
     {
         public const float DefaultBlendDuration = 0.18f; // 180ms blend window
 
@@ -78,8 +78,18 @@ namespace Gordian.Core.Animation
         /// </summary>
         internal Func<long>? Clock { get; set; }
 
-        /// <summary>The current timestamp on <see cref="Clock"/> (the wall clock by default).</summary>
-        internal long Now => Clock?.Invoke() ?? Stopwatch.GetTimestamp();
+        /// <summary>The current timestamp on <see cref="Clock"/>, else <see cref="ClockOverride"/>, else the wall clock.</summary>
+        internal long Now => Clock?.Invoke() ?? ClockOverride?.Invoke() ?? Stopwatch.GetTimestamp();
+
+        /// <summary>
+        /// A clock that replaces the wall clock for every entity's animation in the process, in <see cref="Stopwatch"/> ticks,
+        /// or null. The cutscene capture sets its game clock here (<c>docs/events/capture-mode.md</c>), so the frame-time claim
+        /// (<see cref="ClaimFrameTime"/>) gives each frame exactly the game's step.
+        /// </summary>
+        public static Func<long>? ClockOverride { get; set; }
+
+        /// <summary>How close to a frame's whole step a claim counts as the whole step (rounding between clocks).</summary>
+        private const float ClaimToleranceSeconds = 0.00001f;
 
         public AnimationCategory Current { get; private set; } = AnimationCategory.Idle;
         /// <summary>The sub-animation the last <c>Advance</c> was given: the server's state, whose changes start state routines (#710).</summary>
@@ -543,7 +553,8 @@ namespace Gordian.Core.Animation
             long now = Now;
             long last = Interlocked.Exchange(ref _lastFrameClaim, now);
             if (last == 0 || dt <= 0f) return Math.Max(dt, 0f);
-            return Math.Clamp(Seconds(last, now), 0f, dt);
+            float since = Seconds(last, now);
+            return since >= dt - ClaimToleranceSeconds ? dt : Math.Max(since, 0f);
         }
 
         /// <summary>
@@ -554,6 +565,7 @@ namespace Gordian.Core.Animation
         {
             AdvanceCore(dt, newCategory, subAnimation, model);
             _standingUp = IsPlayingTransition && _transitionIsStandUp;
+            if (Trace != null) TraceAfterAdvance();
         }
 
         /// <summary>
@@ -628,7 +640,7 @@ namespace Gordian.Core.Animation
                 if (modelChanged || diedUnder || movedOff || movingSwingStopped || scheduleLeft)
                 {
                     if (modelChanged) _lastModel = model;
-                    EndAction(model, blend: !modelChanged);
+                    EndAction(model, blend: !modelChanged, keepPose: false, MotionEndReason.Stopped);
                 }
                 else
                 {
@@ -846,7 +858,7 @@ namespace Gordian.Core.Animation
                 if (request.Motion == ActionMotion.Interrupt)
                 {
                     // An interrupted chant or item use stops; queued work stays.
-                    if (ActiveRoutine is { IsSustained: true } && _lastModel != null) EndAction(_lastModel, blend: true);
+                    if (ActiveRoutine is { IsSustained: true } && _lastModel != null) EndAction(_lastModel, blend: true, keepPose: false, MotionEndReason.Stopped);
                     request.DeliverHits();
                     continue;
                 }
@@ -857,7 +869,7 @@ namespace Gordian.Core.Animation
                     bool any = request.Routine.Length == 0;
                     if (_lastModel != null && (any ? _actionRequest?.Motion == ActionMotion.EventMotion : ActiveRoutine?.Name == request.Routine))
                     {
-                        EndAction(_lastModel, blend: true);
+                        EndAction(_lastModel, blend: true, keepPose: false, MotionEndReason.Stopped);
                     }
                     RemoveQueuedEventMotions(any ? null : request.Routine);
                     continue;
@@ -1078,6 +1090,7 @@ namespace Gordian.Core.Animation
             _holdsLastClip = request?.Motion == ActionMotion.EventMotion && routine.HoldsLastClip;
             IsPlayingTransition = false;
             TransitionClip = null;
+            TraceActionStarting(model, routine);
             ActiveRoutine = routine;
             ActionSerial++;
             _actionRequest = request;
@@ -1261,15 +1274,19 @@ namespace Gordian.Core.Animation
             if (!_holdsLastClip && _actionTicks >= endTick)
             {
                 // The work schedule starts over at once, without a pass through the idle stance.
-                if (_isWorkSchedule) TryStartWorkSchedule(model, Now);
+                if (_isWorkSchedule)
+                {
+                    TraceActionEnded(MotionEndReason.Finished);
+                    TryStartWorkSchedule(model, Now);
+                }
                 else if (_statePhase == StateRoutinePhase.PlayingToHold)
                 {
                     // A state with no stance of its own rests on the routine's last pose (a worm stays under, #710).
                     _restLoops = routine.Segments[^1].Loops != 1;
-                    EndAction(model, blend: true, keepPose: true);
+                    EndAction(model, blend: true, keepPose: true, MotionEndReason.Finished);
                     _statePhase = StateRoutinePhase.Resting;
                 }
-                else EndAction(model, blend: true);
+                else EndAction(model, blend: true, keepPose: false, MotionEndReason.Finished);
             }
         }
 
@@ -1283,12 +1300,15 @@ namespace Gordian.Core.Animation
 
         private void EndAction(EntityModel model, bool blend) => EndAction(model, blend, keepPose: false);
 
+        private void EndAction(EntityModel model, bool blend, bool keepPose) => EndAction(model, blend, keepPose, MotionEndReason.Replaced);
+
         /// <summary>
         /// Ends the playing action. With <paramref name="keepPose"/> the body stays on the action's clip where it is, for the
         /// next action to blend in from (an event gesture replacing another, #614), instead of returning to the stance.
         /// </summary>
-        private void EndAction(EntityModel model, bool blend, bool keepPose)
+        private void EndAction(EntityModel model, bool blend, bool keepPose, MotionEndReason why)
         {
+            TraceActionEnded(why);
             var routine = ActiveRoutine;
             var request = _actionRequest;
             bool actionClipLoops = LoopsCurrentClip;

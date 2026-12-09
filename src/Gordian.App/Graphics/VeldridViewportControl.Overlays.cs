@@ -125,6 +125,12 @@ namespace Gordian.App.Graphics
         /// </summary>
         private void RenderTier3_ImGuiOverlays()
         {
+            // Capture mode: only the stamp is drawn in this pass, so nothing else appears in the captured frames.
+            if (!IsThumbnail && Gordian.App.Capture.CaptureDriver.Current is { } capture && capture.IsDriver(this))
+            {
+                RenderCaptureStamp(capture.Stamp);
+                return;
+            }
             bool interactive = ImGuiOverlayRegistry.AnyVisible;
             if (!interactive) ImGuiInput.Reset();
             bool position = !IsThumbnail && ViewportRenderSettings.PositionOverlay;
@@ -158,6 +164,28 @@ namespace Gordian.App.Graphics
             bool followsDisplay = _activeSession?.ActionService.UiLayout.FollowsDisplay ?? true;
             _overlayLayer.UiScale = followsDisplay ? _displayScale : 1.0f;
             _overlayLayer.Render(framebuffer, _perfFrameSeconds, (info, where), DrawTier3, interactive ? ImGuiInput : null);
+        }
+
+        /// <summary>Draws the capture stamp as the frame's last pass (nothing when <paramref name="stamp"/> is null).</summary>
+        private void RenderCaptureStamp(string? stamp)
+        {
+            ImGuiInput.Reset();
+            if (stamp == null || _overlayLayerFailed) return;
+            var gd = _deviceManager.Device;
+            var framebuffer = _deviceManager.Framebuffer;
+            if (gd == null || framebuffer == null) return;
+            try
+            {
+                _overlayLayer ??= new ImGuiOverlayLayer(gd, framebuffer.OutputDescription);
+            }
+            catch (Exception ex)
+            {
+                _overlayLayerFailed = true;
+                GordianLog.Warn(LogCategories.Graphics, $"ImGui overlay layer unavailable, so no capture stamp: {ex.Message}");
+                return;
+            }
+            _overlayLayer.UiScale = 1.0f;
+            _overlayLayer.Render(framebuffer, _perfFrameSeconds, (stamp, (float)framebuffer.Height), static s => CaptureStampOverlay.Draw(s.Item1, s.Item2));
         }
 
         private static void DrawTier3((PerformanceOverlayInfo Performance, PositionOverlayInfo Position) state)
