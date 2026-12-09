@@ -45,7 +45,7 @@ The same game clock replaces the wall clock for:
 - actor colour fades and actor effects (`ActorColorTrack`);
 - the door leaves an event's (or the server's) `open` / `clos` moves, and the zone loading screen's fade between chained events;
 - generators, particles and routine effects, which advance by the renderer's `deltaSeconds`: the step (clamped to 15 60 Hz frames a frame, as outside capture mode);
-- the animation's frame-time claim (`EntityAnimationState.ClaimFrameTime`). Each frame then gives every body exactly the game's step. A claim within 10 µs of the step counts as the whole step. Another viewport open at the same time (a pop-out, a second session) draws with its own wall interval; the first viewport to draw a body after a step claims the whole step for it, so the body still moves by the game's step.
+- the animation's frame-time claim (`EntityAnimationState.ClaimFrameTime`). Each frame then gives every body exactly the game's step. A claim within 10 µs of the step counts as the whole step. Another viewport open at the same time (a pop-out, a second session) draws at its own rate, its scene pass moving by the game clock's change since its last frame (nothing between steps, then the step); the first viewport to draw a body after a step claims the whole step for it, so the body still moves by the game's step (`SceneClock.StepsPerFrame`). In normal play a claim is at most the viewport's own frame delta, so a body drawn again after a gap is not caught up.
 
 All of these read Core's `SceneClock`. In normal play it is the game clock carried on between steps (`GameFrameClock.SecondsAt`); capture mode sets it to the stepped reading with nothing carried on, so each frame renders exactly the game's step.
 

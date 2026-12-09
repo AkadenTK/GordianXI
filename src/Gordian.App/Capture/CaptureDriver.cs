@@ -85,6 +85,7 @@ namespace Gordian.App.Capture
             Clock = Services.GameLoop.Clock;
             // The scene reads it as stepped, with nothing carried on between steps: each frame renders exactly the game's step.
             SceneClock.Override = () => Clock.Seconds;
+            SceneClock.StepsPerFrame = true;
             OutputDirectory = options.ResolveOutputDirectory(GordianStorage.RootDataDirectory);
             try
             {
@@ -402,6 +403,7 @@ namespace Gordian.App.Capture
             _recorder?.Dispose();
             if (_audio != null) GameAudioService.Instance.Engine.CaptureTap = null;
             SceneClock.Override = null;
+            SceneClock.StepsPerFrame = false;
         }
     }
 }

@@ -14,8 +14,8 @@ namespace Gordian.Core.Tests.World
     }
 
     /// <summary>
-    /// The scene clock (the event camera and fades, actor effects, the animation's frame claim): the wall clock, or the cutscene
-    /// capture's stepped game clock while capture mode sets it.
+    /// The scene clock (the event camera and fades, actor effects, the animation's frame claim): the wall clock, or the game
+    /// clock the App sets (#964), stepped once per frame in capture mode.
     /// </summary>
     [Collection(SceneClockCollection.Name)]
     public class SceneClockTests
@@ -53,6 +53,7 @@ namespace Gordian.Core.Tests.World
             {
                 double game = 5000.0;
                 SceneClock.Override = () => game;
+                SceneClock.StepsPerFrame = true;
                 var state = new EntityAnimationState();
                 Assert.Equal(Step, state.ClaimFrameTime(Step)); // first claim: the frame's own step
 
@@ -68,6 +69,33 @@ namespace Gordian.Core.Tests.World
                 game += 2 / 60.0;
                 Assert.Equal(Step, state.ClaimFrameTime(0.016f), 4);
                 Assert.Equal(0f, state.ClaimFrameTime(Step));
+            }
+            finally
+            {
+                SceneClock.Override = previous;
+                SceneClock.StepsPerFrame = false;
+            }
+        }
+
+        [Fact]
+        public void FrameClaim_InNormalPlay_IsAtMostTheFramesDelta()
+        {
+            // Normal play (#964): the game clock carried on between steps, each viewport drawing by its change. A claim is
+            // the scene time since the last one, at most the frame's delta, so a body drawn again after a gap is not caught up.
+            var previous = SceneClock.Override;
+            try
+            {
+                double game = 7000.0;
+                SceneClock.Override = () => game;
+                var state = new EntityAnimationState();
+                const float Frame = 1f / 120f;
+                Assert.Equal(Frame, state.ClaimFrameTime(Frame));
+                game += Frame;
+                Assert.Equal(Frame, state.ClaimFrameTime(Frame));
+                Assert.Equal(0f, state.ClaimFrameTime(Frame)); // a second viewport on the same frame
+
+                game += 60.0; // not drawn for a minute
+                Assert.Equal(Frame, state.ClaimFrameTime(Frame));
             }
             finally
             {

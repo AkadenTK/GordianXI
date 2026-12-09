@@ -554,28 +554,29 @@ namespace Gordian.Core.Animation
         public const float MaxFrameClaimSeconds = 0.25f;
 
         /// <summary>
-        /// The wall time this entity has not been advanced by yet (#307, round 2 test D11): every viewport that draws the
-        /// entity advances it, so two viewports on one world (the main window and a pop-out viewport) played every motion
-        /// twice as fast. It returns the wall time since the last claim, so the second viewport drawing the same frame gets
-        /// about 0, at most <paramref name="dt"/> or <see cref="MaxFrameClaimSeconds"/>, whichever is longer. A claim capped
-        /// at <paramref name="dt"/>, taken at another point of the frame, loses the excess of every long frame, and the
-        /// routine clock falls behind the effects, which advance on the frame's own delta (#885, #786). On the capture's game
-        /// clock (<see cref="Gordian.Core.World.SceneClock"/>) it returns the whole game time since the last claim instead,
-        /// whatever <paramref name="dt"/> the viewport drew with (<c>docs/events/capture-mode.md</c>). Renderers call it
-        /// before <see cref="Advance(float, AnimationCategory, byte, EntityModel?)"/>; tests drive <c>Advance</c> directly.
+        /// The scene time this entity has not been advanced by yet (#307, round 2 test D11; the game clock since #964,
+        /// <see cref="Gordian.Core.World.SceneClock"/>): every viewport that draws the entity advances it, so two viewports on
+        /// one world (the main window and a pop-out viewport) played every motion twice as fast. It returns the scene time
+        /// since the last claim, so the second viewport drawing the same frame gets about 0, at most <paramref name="dt"/> or
+        /// <see cref="MaxFrameClaimSeconds"/>, whichever is longer. A claim capped at <paramref name="dt"/>, taken at another
+        /// point of the frame, loses the excess of every long frame, and the routine clock falls behind the effects, which
+        /// advance on the frame's own delta (#885, #786). While the clock steps once per presented frame (capture mode,
+        /// <see cref="Gordian.Core.World.SceneClock.StepsPerFrame"/>) it returns the whole game time since the last claim
+        /// instead, whatever <paramref name="dt"/> the viewport drew with (<c>docs/events/capture-mode.md</c>). Renderers call
+        /// it before <see cref="Advance(float, AnimationCategory, byte, EntityModel?)"/>; tests drive <c>Advance</c> directly.
         /// </summary>
         public float ClaimFrameTime(float dt)
         {
-            // The scene clock, not Now: in capture mode it is the stepped game clock, so each frame gives every body exactly the
-            // game's step. Only the claim reads it; the stale-action and catch-up checks compare against wall-clock request times.
+            // The scene clock, not Now: the game clock (#964), so every body moves by the game's time, and in capture mode each
+            // frame gives it exactly the game's step. Only the claim reads it; the stale-action and catch-up checks compare
+            // against wall-clock request times.
             long now = Clock?.Invoke() ?? Gordian.Core.World.SceneClock.Timestamp;
             long last = Interlocked.Exchange(ref _lastFrameClaim, now);
             if (last == 0 || dt <= 0f) return Math.Max(dt, 0f);
             float since = Seconds(last, now);
             if (Math.Abs(since - dt) <= ClaimToleranceSeconds) return dt;
-            // On the game clock the claim is the whole unclaimed step, whichever viewport draws the body first: only the
-            // capturing viewport renders with the step, the others with their wall interval.
-            if (Clock == null && Gordian.Core.World.SceneClock.Override != null) return Math.Max(since, 0f);
+            // In capture mode the claim is the whole unclaimed step, whichever viewport draws the body first.
+            if (Clock == null && Gordian.Core.World.SceneClock.StepsPerFrame) return Math.Max(since, 0f);
             return Math.Clamp(since, 0f, Math.Max(dt, MaxFrameClaimSeconds));
         }
 
