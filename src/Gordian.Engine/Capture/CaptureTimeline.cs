@@ -259,21 +259,32 @@ namespace Gordian.Engine.Capture
             var fade = presentation.FadeAt(now);
             var dialog = _events.CaptureDialog;
 
+            // A query being answered: from taking its answer (the cursor moving to it, its Confirm) until the menu closes, it
+            // does not wait for an answer, whatever is left in the queue.
+            if (dialog.State != CaptureDialogState.Choice)
+            {
+                _answering = false;
+                _answerConfirmed = false;
+            }
+            if (_pressThisFrame is { Kind: "choice" }) _answerConfirmed = true;
+
             // The gate, on the state this frame shows.
             var holds = scene != null ? CollectHolds(cameraMoving, moving, fade) : (IReadOnlyList<string>)Array.Empty<string>();
             var gate = _gate.Update(dialog.State, dialog.Message, holds, _settings.Mode, _settings.HoldFrames, _settings.ModeHoldFrames,
-                _settings.HasChoice);
+                _settings.HasChoice || _answering);
 
             var flags = CaptureStampFlags.None;
-            if (gate.Checked && gate.State == CaptureGateState.Open) flags |= CaptureStampFlags.Gate;
+            // GATE marks a gate open and not yet acted on: not on the press frame, nor while an answered query closes.
+            if (gate.Checked && gate.State == CaptureGateState.Open && _pressThisFrame == null && !_answerConfirmed) flags |= CaptureStampFlags.Gate;
             if (gate.Pause) flags |= CaptureStampFlags.Choice;
             if (_pressThisFrame is { } pressed)
             {
                 flags |= CaptureStampFlags.Advance;
                 if (pressed.Forced) flags |= CaptureStampFlags.Forced;
                 GordianLog.Info(LogCategories.Event, $"Capture: pressed {pressed.Kind}{(pressed.Value is { } v ? $" {v}" : string.Empty)}{(pressed.Forced ? " (forced)" : string.Empty)} on frame {frame}.");
-                // Still the same prompt after the press: the gate starts it over (a press that did not take).
-                if (dialog.State is CaptureDialogState.Prompt or CaptureDialogState.Choice) _gate.PressFinished();
+                // Still the same line after the press: the gate starts it over (a press that did not take). An answered query
+                // closes on the script's next update, so the frames until then are not a new wait.
+                if (dialog.State == CaptureDialogState.Prompt) _gate.PressFinished();
             }
             PlanPress(gate, dialog);
 
@@ -499,11 +510,18 @@ namespace Gordian.Engine.Capture
             }
             _choiceTarget = answer - 1;
             _choiceValue = answer;
+            _answering = true;
             _choiceForced = gate.ForcedNext;
             PlanChoiceStep(dialog);
         }
 
         private bool _choiceForced;
+
+        /// <summary>Whether the open query's answer has been taken from the queue (until the menu closes).</summary>
+        private bool _answering;
+
+        /// <summary>Whether the open query's answer has been confirmed (until the menu closes).</summary>
+        private bool _answerConfirmed;
 
         /// <summary>The actions already warned about having no plain key.</summary>
         private readonly HashSet<InputAction> _warnedUnbound = new();

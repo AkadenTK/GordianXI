@@ -5,6 +5,8 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using Gordian.Core.Network;
+using Gordian.Core.Network.Packets;
+using Gordian.Engine.Actions;
 using Gordian.Core.Resources.Events;
 using Gordian.Core.Resources.Tables;
 using Gordian.Core.World;
@@ -67,19 +69,67 @@ namespace Gordian.Engine.Tests.Capture
             }
         }
 
-        private static Rig Start()
+        /// <summary>
+        /// Event 155 on the crystal asking a query: <c>24</c> message 0 (default row 0, none hidden), <c>25</c> waits for the
+        /// answer, <c>21</c> ends.
+        /// </summary>
+        private static byte[] QueryScript() =>
+            EventDatBuilder.Build((Crystal, new ushort[] { 155 }, new ushort[] { 0 }, new uint[] { 0, 0, 0 },
+                new byte[] { 0x24 }.Concat(Ref(0)).Concat(Ref(1)).Concat(Ref(2)).Concat(new byte[] { 0x25, 0x21 }).ToArray()));
+
+        /// <summary>A query message: a comment line, then (0x0B) its rows, one per line (0x07).</summary>
+        private static byte[] QueryMessage() =>
+            Encoding.ASCII.GetBytes("Participate in the experiment?").Concat(new byte[] { 0x0B })
+                .Concat(Encoding.ASCII.GetBytes("I'd love to.")).Concat(new byte[] { 0x07 })
+                .Concat(Encoding.ASCII.GetBytes("I'm not sure it's for me.")).ToArray();
+
+        /// <summary>The retail "query" window's frame and rows, so the menus can open the query (StockUiQueryMenuTests).</summary>
+        private static Gordian.Core.Resources.Ui.UiResourceLibrary QueryLibrary() =>
+            Gordian.Core.Resources.Ui.UiResourceLibrary.FromDefinitions(new[]
+            {
+                new Gordian.Core.Resources.Ui.UiMenuDefinition
+                {
+                    Name = StockUiMenuController.QueryMenu,
+                    Frame = new Gordian.Core.Resources.Ui.UiMenuFrame { X = 16, Y = 208, Width = 366, Height = 88 },
+                    Buttons = new List<Gordian.Core.Resources.Ui.UiMenuButton>
+                    {
+                        new() { ButtonId = 1, X = 28, Y = 28, Width = 132, Height = 16, NavUp = 1, NavDown = 2, NavLeft = 1, NavRight = 1 },
+                        new() { ButtonId = 2, X = 28, Y = 48, Width = 132, Height = 16, NavUp = 1, NavDown = 3, NavLeft = 2, NavRight = 2 },
+                        new() { ButtonId = 3, X = 28, Y = 68, Width = 132, Height = 16, NavUp = 2, NavDown = 3, NavLeft = 3, NavRight = 3 },
+                    },
+                },
+            });
+
+        /// <summary>
+        /// The rig: the event controller on a packet parser, the player and the crystal, and the locomotion update reading
+        /// the input. With <paramref name="query"/>, the query event and an action service whose menus take the menu keys.
+        /// </summary>
+        private static Rig Start(bool query = false)
         {
-            byte[] script = Script();
-            var dialog = ZoneDialogTableTests.BuildDialogDat(Encoding.ASCII.GetBytes("Set this as your home point?").Concat(new byte[] { 0x7F, 0x31, 0x00 }).ToArray());
+            byte[] script = query ? QueryScript() : Script();
+            var dialog = ZoneDialogTableTests.BuildDialogDat(query ? QueryMessage()
+                : Encoding.ASCII.GetBytes("Set this as your home point?").Concat(new byte[] { 0x7F, 0x31, 0x00 }).ToArray());
             var parser = new PacketParser(new Gordian.Core.Config.SessionProfile(), (_, _) => System.Threading.Tasks.Task.CompletedTask);
             var events = new EventDialogController(id => id == ZoneEventScript.GetFileId(0) ? script : id == ZoneDialogTable.GetFileId(0) ? dialog : null);
-            events.Attach(parser.Progression, parser.ProgressionModule, parser.World, parser.LocalPlayer, new StockUiChat(), new StockUiMenuController(), () => "Akaden");
+            PlayerActionService? service = null;
+            if (query)
+            {
+                var profileState = new Gordian.Core.Config.SessionProfile();
+                System.Threading.Tasks.Task Send(ReadOnlyMemory<byte> chunk, bool urgent) => System.Threading.Tasks.Task.CompletedTask;
+                service = new PlayerActionService(profileState, parser.World, parser.LocalPlayer,
+                    new CombatPacketModule(new CombatState(), parser.LocalPlayer, Send), new ChatPacketModule(Send),
+                    new PartyPacketModule(new PartyState(), Send), new EntityPacketModule(parser.World, parser.LocalPlayer, Send),
+                    new LifecyclePacketModule(profileState, Send), Send);
+                service.Menus.Library = QueryLibrary();
+            }
+            events.Attach(parser.Progression, parser.ProgressionModule, parser.World, parser.LocalPlayer, new StockUiChat(),
+                service?.Menus ?? new StockUiMenuController(), () => "Akaden");
             parser.LocalPlayer.ServerId = Player;
             parser.World.UpsertEntity(new WorldEntity(Player, 1, EntityType.Player) { Name = "Akaden" });
             parser.World.UpsertEntity(new WorldEntity(Crystal, 0x89, EntityType.Npc) { Name = "Home Point #1" });
             var input = new InputState();
             var profile = KeyboardLayout.Catalog(KeyboardMode.Full); // Confirm on Enter, as the keyboard layouts bind it
-            var locomotion = new PlayerLocomotionController(input, profile, parser.World, parser.LocalPlayer) { Events = events };
+            var locomotion = new PlayerLocomotionController(input, profile, parser.World, parser.LocalPlayer, service) { Events = events };
             var settings = new CaptureSettings();
             var timeline = new CaptureTimeline(events, parser.World, parser.LocalPlayer, input, () => profile, settings);
             return new Rig { Parser = parser, Events = events, Locomotion = locomotion, Timeline = timeline, Settings = settings };
@@ -154,6 +204,56 @@ namespace Gordian.Engine.Tests.Capture
             rig.Timeline.OnPacket(null, new PacketLogEntry { Direction = PacketDirection.Outbound, PacketId = 0x05B, RawBytes = Whole(7) });
             rig.Timeline.OnPacket(null, new PacketLogEntry { Direction = PacketDirection.Outbound, PacketId = 0x05B, RawBytes = Whole(8) });
             Assert.Equal(new[] { new CapturePacket(false, 0x05B) }, rig.Frame().Packets);
+        }
+
+        [Fact]
+        public void QueryAnswer_PressFrameAndTheFramesUntilTheMenuCloses_NeitherWaitNorPause()
+        {
+            var rig = Start(query: true);
+            rig.Settings.SetChoices(new[] { 2 });
+            rig.Parser.Progression.StartEvent(Crystal, 0x89, 0, 155, 0);
+            do rig.Frame(); while (rig.Rows.Count < 200 && rig.Rows[^1].EventEnd == null);
+
+            var first = rig.Rows[0];
+            Assert.Equal(("choice", (int?)0), (first.Dialog!.Value.State, first.Dialog.Value.Message));
+            Assert.Equal(new[] { "I'd love to.", "I'm not sure it's for me." }, first.Dialog.Value.Options);
+            // Nothing holds the gate: open on frame 0, the cursor moves down one row on frame 15, Confirm on frame 16.
+            Assert.Equal("open", first.Gate!.Value.State);
+            int press = rig.Rows.FindIndex(r => r.Press != null);
+            Assert.Equal(16, press);
+            var pressed = rig.Rows[press];
+            Assert.Equal(("choice", (int?)2, false), pressed.Press);
+            Assert.Equal("F000016 E0155 c00032 | ADV", pressed.Stamp);
+            // The press frame and the frames until the menu closes: the gate is open, nothing waits, nothing pauses.
+            for (int f = press; f < rig.Rows.Count && rig.Rows[f].Dialog is { State: "choice" }; f++)
+            {
+                Assert.Equal("open", rig.Rows[f].Gate!.Value.State);
+                Assert.Null(rig.Rows[f].Pause);
+                Assert.DoesNotContain("CHOICE", rig.Rows[f].Stamp);
+                Assert.DoesNotContain("GATE", rig.Rows[f].Stamp);
+            }
+            Assert.DoesNotContain(rig.Rows, r => r.Pause != null || r.Gate is { State: "waiting" });
+            Assert.Equal((155, "finished"), rig.Rows[^1].EventEnd);
+            Assert.Equal(1, rig.Events.WorkZone.Selection); // the second row, 0-based
+        }
+
+        [Fact]
+        public void QueryWithNoAnswer_WaitsAndPauses_UntilChooseAddsOne()
+        {
+            var rig = Start(query: true);
+            rig.Parser.Progression.StartEvent(Crystal, 0x89, 0, 155, 0);
+            for (int f = 0; f < 30; f++) rig.Frame();
+            Assert.All(rig.Rows, r => Assert.Equal(("waiting", "choice"), (r.Gate!.Value.State, r.Pause)));
+            Assert.EndsWith("| CHOICE", rig.Rows[^1].Stamp);
+
+            rig.Settings.AddChoice(1);
+            while (rig.Rows.Count < 200 && rig.Rows[^1].EventEnd == null) rig.Frame();
+            int press = rig.Rows.FindIndex(r => r.Press != null);
+            // The hold passed long ago: frame 30 sees the answer, frame 31 confirms it (row 1 is already under the cursor).
+            Assert.Equal(31, press);
+            Assert.Equal(("choice", (int?)1, false), rig.Rows[press].Press);
+            Assert.Null(rig.Rows[press].Pause);
+            Assert.Equal(0, rig.Events.WorkZone.Selection);
         }
 
         [Fact]
