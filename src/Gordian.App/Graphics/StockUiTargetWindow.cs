@@ -227,8 +227,7 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// The longest prefix that fits with ".." after it (the dots may overhang, as in the party rows'
-        /// <see cref="StockUiPartyWindow.FitName(UiFont, string, float)"/>).
+        /// The longest prefix that fits with ".." after it (the dots may overhang).
         /// </summary>
         private static string Truncate(TextMeasure measure, string text, float limit)
         {

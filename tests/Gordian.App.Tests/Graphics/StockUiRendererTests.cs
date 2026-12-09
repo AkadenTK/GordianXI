@@ -29,18 +29,18 @@ namespace Gordian.App.Tests.Graphics
         }
 
         [Theory]
-        [InlineData("Cybin", "Cybin")]
-        [InlineData("Tarudra", "Tarudra")]
-        [InlineData("Tarudrake", "Tarudra..")] // as the retail party list shows it beside 9999 HP
-        public void FitName_TruncatesLikeRetail(string name, string expected)
+        [InlineData("Zenith", "Zenith")]
+        [InlineData("Mayakov", "Mayakov")]
+        [InlineData("Abquhbah", "Abquhbah")] // eight characters stay whole, running into the HP number
+        [InlineData("Amchuchu", "Amchuchu")] // wider than "Shantotto", still whole: retail counts characters
+        [InlineData("Shantotto", "Shantot...")]
+        [InlineData("Excenmille", "Excenmi...")]
+        [InlineData("Inclinometer", "Inclino...")]
+        [InlineData("KuyinHathdenna", "KuyinHa...")]
+        public void FitName_CutsLikeRetail(string name, string expected)
         {
-            RetailData.SkipIfMissing();
-            var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
-            rm.InitializeFileTable();
-            var library = UiResourceLibrary.Load(rm);
-            var font = library != null ? UiFont.FromLibrary(library) : null;
-            if (font == null) return;
-            Assert.Equal(expected, StockUiPartyWindow.FitName(font, name));
+            // Retail under Ashita on LSB, 2026-12-08 (#926): Zenith's party of Trusts and Inclinometer in another zone.
+            Assert.Equal(expected, StockUiPartyWindow.FitName(name));
         }
 
         [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
@@ -853,7 +853,7 @@ namespace Gordian.App.Tests.Graphics
         }
 
         /// <summary>
-        /// Renders a two-member party window at 1:1 with the values of a Windower capture (Tarudrake 9999 / 2794, leader, shown "Tarudra..";
+        /// Renders a two-member party window at 1:1 with the values of a Windower capture (Tarudrake 9999 / 2794, leader, shown "Tarudra...", #926;
         /// Cybin 1658 / 571) for side-by-side comparison; writes party_rows.png when GORDIAN_UI_DUMP is set.
         /// </summary>
         [Fact]
