@@ -65,6 +65,7 @@ namespace Gordian.Core.Tests.Animation
         {
             Motion = ActionMotion.EventMotion,
             Routine = routine,
+            IsScriptGesture = true,
             ReceivedTimestamp = Stopwatch.GetTimestamp(),
         };
 

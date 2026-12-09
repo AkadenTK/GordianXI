@@ -2162,6 +2162,7 @@ namespace Gordian.Engine.Events
                 ActorId = serverId,
                 Motion = ActionMotion.EventMotion,
                 Routine = routine,
+                IsScriptGesture = true,
                 // Where the model's generators the motion brings play their target side (ActionEffectTracker), as 0x038's.
                 TargetId = targetServerId,
                 ReceivedTimestamp = System.Diagnostics.Stopwatch.GetTimestamp(),

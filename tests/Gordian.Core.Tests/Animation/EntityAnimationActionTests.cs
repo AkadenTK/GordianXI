@@ -59,9 +59,17 @@ namespace Gordian.Core.Tests.Animation
             for (int i = 0; i < ticks; i++) state.Advance(Tick, category, 0, model);
         }
 
+        private static ActionRequest ScriptGesture(string routine) => new()
+        {
+            Motion = ActionMotion.EventMotion,
+            Routine = routine,
+            IsScriptGesture = true,
+            ReceivedTimestamp = Stopwatch.GetTimestamp(),
+        };
+
         /// <summary>
-        /// An event gesture shows its tick 0 on the frame it starts and plays from the next (#966); a swing advances on its
-        /// start frame as before.
+        /// A script's event gesture shows its tick 0 on the frame it starts and plays from the next (#966); a swing and an
+        /// event gesture no script asked for advance on their start frame as before.
         /// </summary>
         [Fact]
         public void EventMotion_ShowsTickZeroOnItsStartFrame()
@@ -73,18 +81,23 @@ namespace Gordian.Core.Tests.Animation
             state.Advance(0f, AnimationCategory.Idle, 0, model);
             state.AddEventMotionBank(bank);
 
-            state.EnqueueAction(Request(ActionMotion.EventMotion, routine: "tlk0"));
+            state.EnqueueAction(ScriptGesture("tlk0"));
             state.Advance(2 * Tick, AnimationCategory.Idle, 0, model);
             Assert.Equal("tlk0", state.ActiveRoutine!.Name);
             Assert.Equal(0f, state.ActionTicks);
             state.Advance(2 * Tick, AnimationCategory.Idle, 0, model);
             Assert.Equal(2f, state.ActionTicks, 3);
 
-            var other = new EntityAnimationState();
-            other.Advance(0f, AnimationCategory.Idle, 0, model);
-            other.EnqueueAction(Request(ActionMotion.Swing));
-            other.Advance(2 * Tick, AnimationCategory.Idle, 0, model);
-            Assert.True(other.ActionTicks > 0f);
+            // A swing, and an event gesture no script asked for (a mount transition, another character's emote), advance on it.
+            foreach (var request in new[] { Request(ActionMotion.Swing), Request(ActionMotion.EventMotion, routine: "tlk0") })
+            {
+                var other = new EntityAnimationState();
+                other.Advance(0f, AnimationCategory.Idle, 0, model);
+                other.AddEventMotionBank(bank);
+                other.EnqueueAction(request);
+                other.Advance(2 * Tick, AnimationCategory.Idle, 0, model);
+                Assert.True(other.ActionTicks > 0f);
+            }
         }
 
         /// <summary>
@@ -105,21 +118,21 @@ namespace Gordian.Core.Tests.Animation
             state.Advance(0f, AnimationCategory.Idle, 0, model);
             state.AddEventMotionBank(bank);
 
-            state.EnqueueAction(Request(ActionMotion.EventMotion, routine: "tlk0"));
+            state.EnqueueAction(ScriptGesture("tlk0"));
             Run(state, model, AnimationCategory.Idle, 100); // the 30-tick talk clip, three loops and more in
             float elapsed = state.ElapsedSeconds;
             Assert.True(elapsed > 1.5f);
 
-            state.EnqueueAction(Request(ActionMotion.EventMotion, routine: "oro0"));
+            state.EnqueueAction(ScriptGesture("oro0"));
             state.Advance(Tick, AnimationCategory.Idle, 0, model);
             Assert.Equal("tk00", state.PreviousClip!.Name);
             Assert.True(state.PreviousClipLoops);
             Assert.Equal(elapsed, state.PreviousElapsedSeconds, 4);
             Assert.Equal(0f, state.BlendWeight); // tick 0 of the blend on the start frame
 
-            state.EnqueueAction(Request(ActionMotion.EventMotion, routine: "kesu"));
+            state.EnqueueAction(ScriptGesture("kesu"));
             Run(state, model, AnimationCategory.Idle, 3);
-            state.EnqueueAction(Request(ActionMotion.EventMotion, routine: "oro0"));
+            state.EnqueueAction(ScriptGesture("oro0"));
             Run(state, model, AnimationCategory.Idle, 1);
             Assert.Equal("kn00", state.PreviousClip!.Name);
             Assert.False(state.PreviousClipLoops);

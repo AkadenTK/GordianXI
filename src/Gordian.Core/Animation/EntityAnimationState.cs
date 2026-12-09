@@ -766,7 +766,7 @@ namespace Gordian.Core.Animation
             {
                 // An event gesture shows its tick 0 on the frame it starts and plays from the next one (#966: retail's frame
                 // +k matches GordianXI's +k-1 when it advanced here). One that caught up has already been advanced.
-                bool firstFrame = _actionRequest?.Motion == ActionMotion.EventMotion && _actionTicks == 0f;
+                bool firstFrame = _actionRequest is { IsScriptGesture: true } && _actionTicks == 0f;
                 AdvanceAction(firstFrame ? 0f : dt, model);
                 return;
             }

@@ -145,7 +145,8 @@ namespace Gordian.Core.Animation
         private int? _pendingStanceBlend;
 
         /// <summary>
-        /// An event gesture that played to its end, reported ended on the next advance (#966): retail counts a routine as
+        /// A script's event gesture (<see cref="ActionRequest.IsScriptGesture"/>) that played to its end, reported ended on the
+        /// next advance (#966): retail counts a routine as
         /// playing until the frame after its last clip ends (event 3504: <c>or20</c> finished at c814, <c>oro1</c> ended at
         /// c816). <see cref="_traceEndFresh"/> is set on the advance it finished, which does not report it yet.
         /// </summary>
@@ -270,7 +271,7 @@ namespace Gordian.Core.Animation
         /// </summary>
         private void ReportRoutineEnded(Action<MotionTrace> sink, MotionRoutine routine, MotionEndReason why)
         {
-            if (why == MotionEndReason.Finished && _actionRequest?.Motion == ActionMotion.EventMotion)
+            if (why == MotionEndReason.Finished && _actionRequest is { IsScriptGesture: true })
             {
                 FlushRoutineEnd(sink);
                 _traceEndNext = routine;
