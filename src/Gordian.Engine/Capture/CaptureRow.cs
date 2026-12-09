@@ -84,7 +84,7 @@ namespace Gordian.Engine.Capture
         public (string State, int? Message, IReadOnlyList<string> Options)? Dialog { get; init; }
 
         /// <summary>The gate while the dialog is a prompt or a query: state and what holds it.</summary>
-        public (string State, IReadOnlyList<string> HeldBy)? Gate { get; init; }
+        public (CaptureGateState State, IReadOnlyList<string> HeldBy)? Gate { get; init; }
 
         /// <summary>A press on this frame: <c>advance</c> or <c>choice</c> (with the shown row, 1-based), and whether the timeout forced it.</summary>
         public (string Kind, int? Value, bool Forced)? Press { get; init; }
@@ -208,7 +208,12 @@ namespace Gordian.Engine.Capture
             if (Gate is { } gate)
             {
                 json.WriteStartObject("gate");
-                json.WriteString("state", gate.State);
+                json.WriteString("state", gate.State switch
+                {
+                    CaptureGateState.Open => "open",
+                    CaptureGateState.Waiting => "waiting",
+                    _ => "closed",
+                });
                 if (gate.HeldBy.Count > 0)
                 {
                     json.WriteStartArray("held_by");

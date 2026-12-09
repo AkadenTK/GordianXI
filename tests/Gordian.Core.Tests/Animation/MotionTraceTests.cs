@@ -27,8 +27,8 @@ namespace Gordian.Core.Tests.Animation
 
         /// <summary>
         /// A model with a 1 s idle; a one-shot 40-tick gesture <c>kesu</c> (clip <c>kn0</c>, as long); <c>oro1</c>, a 96-tick
-        /// routine whose one clip <c>or2</c> (parts <c>or20</c>-<c>or22</c> in the DAT) lasts 86 ticks, as Gondebaud's does
-        /// in Southern San d'Oria event 3504; and a talk <c>tlk0</c> whose 30-tick clip loops until replaced (op 0x05 loop
+        /// routine whose one step plays a shorter clip <c>or2</c> (parts <c>or20</c>-<c>or22</c>, 86 ticks: a synthetic step
+        /// shorter than its routine); and a talk <c>tlk0</c> whose 30-tick clip loops until replaced (op 0x05 loop
         /// count 0).
         /// </summary>
         private static EntityModel Model()
@@ -120,7 +120,7 @@ namespace Gordian.Core.Tests.Animation
         [Fact]
         public void RoutineLongerThanItsClip_TheClipEndsFirst_TheRoutineWhenTheIdleComesBack()
         {
-            // Retail (event 3504): oro1 runs about 47 frames until the idle restarts, its clip or20 ends after 43.
+            // A step shorter than its routine: the clip ends with its step, the routine when its whole length has played.
             var traces = Play("oro1", 60);
             var clipEnd = Single(traces, MotionTraceKind.Ended, MotionTracePart.Clip, "or20");
             Assert.Equal((42, MotionEndReason.Finished), (clipEnd.Frame, clipEnd.Trace.Why)); // 86 ticks, 2 on the start frame

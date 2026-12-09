@@ -29,7 +29,6 @@ namespace Gordian.Engine.Events
     /// </summary>
     public sealed class EventScene
     {
-
         private readonly List<EventVm> _actors = new();
         private double _messageOpenSeconds;
 

@@ -52,7 +52,6 @@ namespace Gordian.Engine.Capture
         {
             public uint Entity;
             public string Routine = string.Empty;
-            public CaptureItemKind Kind;
             public double AgeTicks;
         }
 
@@ -123,7 +122,6 @@ namespace Gordian.Engine.Capture
 
         /// <summary>The session this timeline watches (<see cref="For"/>), or null.</summary>
         public CharacterSession? Session { get; private init; }
-
 
         /// <summary>The 60 Hz frames this frame's update advanced the game by (set by the App before the tick).</summary>
         public int StepFrames { get; set; } = GameFrameClock.MinStepFrames;
@@ -276,10 +274,10 @@ namespace Gordian.Engine.Capture
             var gate = _gate.Update(dialog.State, dialog.Message, holds, _settings.Mode, _settings.HoldFrames, _settings.ModeHoldFrames,
                 _settings.HasChoice || _answering);
             // The press row keeps the gate it was pressed under, even when the press closed the prompt in this same frame.
-            var rowGate = gate.Checked ? (GateText(gate.State), gate.HeldBy) : _pressThisFrame != null ? _pressGate : null;
+            var rowGate = gate.Checked ? (gate.State, gate.HeldBy) : _pressThisFrame != null ? _pressGate : null;
 
             var flags = CaptureStampFlags.None;
-            if (rowGate is { State: "open" }) flags |= CaptureStampFlags.Gate;
+            if (rowGate is { State: CaptureGateState.Open }) flags |= CaptureStampFlags.Gate;
             if (gate.Pause) flags |= CaptureStampFlags.Choice;
             if (_pressThisFrame is { } pressed)
             {
@@ -425,7 +423,7 @@ namespace Gordian.Engine.Capture
                 var key = (trace.FileId, trace.Tag, trace.Caster);
                 if (trace.Started)
                 {
-                    _tasks[key] = new RunningItem { Entity = caster, Routine = trace.Routine, Kind = CaptureItemKind.Routine };
+                    _tasks[key] = new RunningItem { Entity = caster, Routine = trace.Routine };
                     starts.Add(new CaptureStart(caster, NameOf(caster), CaptureItemKind.Routine, trace.Routine, Length: (int)Math.Round(trace.Frames)));
                 }
                 else
@@ -460,7 +458,7 @@ namespace Gordian.Engine.Capture
             foreach (var effect in effects)
             {
                 if (!_actors.ContainsKey(effect.ActorServerId) || string.IsNullOrEmpty(effect.Routine)) continue;
-                _effects.Add(new RunningItem { Entity = effect.ActorServerId, Routine = effect.Routine, Kind = CaptureItemKind.Effect });
+                _effects.Add(new RunningItem { Entity = effect.ActorServerId, Routine = effect.Routine });
                 starts.Add(new CaptureStart(effect.ActorServerId, NameOf(effect.ActorServerId), CaptureItemKind.Effect, effect.Routine));
             }
         }
@@ -545,11 +543,11 @@ namespace Gordian.Engine.Capture
         private void PlanConfirm(CaptureGateFrame gate, (string Kind, int? Value, bool Forced) press)
         {
             Plan(InputAction.Confirm, GordianKey.Enter, press);
-            _pressGate = gate.Checked ? (GateText(gate.State), gate.HeldBy) : null;
+            _pressGate = gate.Checked ? (gate.State, gate.HeldBy) : null;
         }
 
         /// <summary>The gate the planned press is made under, for its row.</summary>
-        private (string State, IReadOnlyList<string> HeldBy)? _pressGate;
+        private (CaptureGateState State, IReadOnlyList<string> HeldBy)? _pressGate;
 
         /// <summary>Whether the gate asked for the press while the cursor was still moving to the answer, and if it was forced.</summary>
         private bool _pressWaiting;
@@ -602,13 +600,6 @@ namespace Gordian.Engine.Capture
             CaptureDialogState.Prompt => "prompt",
             CaptureDialogState.Choice => "choice",
             _ => "none",
-        };
-
-        private static string GateText(CaptureGateState state) => state switch
-        {
-            CaptureGateState.Open => "open",
-            CaptureGateState.Waiting => "waiting",
-            _ => "closed",
         };
 
         /// <summary>Takes the trace off every actor and unhooks from the session.</summary>

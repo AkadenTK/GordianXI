@@ -62,6 +62,12 @@ namespace Gordian.Core.Tests.World
 
                 game += 2 / 60.0 - 0.000005; // 5 µs short of a step (rounding between clocks): still the whole step
                 Assert.Equal(Step, state.ClaimFrameTime(Step));
+
+                // Another viewport, drawing at its own wall interval, draws the body first after a step: it takes the
+                // whole step, and the capturing viewport nothing.
+                game += 2 / 60.0;
+                Assert.Equal(Step, state.ClaimFrameTime(0.016f), 4);
+                Assert.Equal(0f, state.ClaimFrameTime(Step));
             }
             finally
             {

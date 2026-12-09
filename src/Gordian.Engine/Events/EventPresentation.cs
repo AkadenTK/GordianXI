@@ -463,19 +463,24 @@ namespace Gordian.Engine.Events
         /// <summary>
         /// Whether the event moves the camera at <paramref name="now"/> (cutscene capture, <c>docs/events/capture-mode.md</c>):
         /// the shot on screen is a route of more than one key, or a one-key move from the pose before it, that has not reached
-        /// its end. A held shot, a stopped one and a shot not started yet leave the camera still.
+        /// its end. A held shot, a stopped one, a one-key move with no shot before it and a shot not started yet leave the
+        /// camera still.
         /// </summary>
         public bool IsCameraMovingAt(double now)
         {
             lock (_lock)
             {
-                Shot? current = null;
-                foreach (var shot in _shots)
+                int index = -1;
+                for (int i = 0; i < _shots.Count; i++)
                 {
-                    if (shot.Start <= now && (current == null || shot.Start >= current.Start)) current = shot;
+                    if (_shots[i].Start <= now && (index < 0 || _shots[i].Start >= _shots[index].Start)) index = i;
                 }
+                if (index < 0) return false;
+                // A one-key move starts from the pose before it; with no shot before it, it holds its key.
+                ResolveMoveStart(index);
+                var current = _shots[index];
                 return current is { Route: { } route } && current.Duration > 0 && now < current.Start + current.Duration
-                    && (route.Keys.Count > 1 || route.MovesFromCurrentPose);
+                    && (route.Keys.Count > 1 || (route.MovesFromCurrentPose && current.From != null));
             }
         }
 

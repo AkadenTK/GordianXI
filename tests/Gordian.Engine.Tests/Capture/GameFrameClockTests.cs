@@ -83,5 +83,14 @@ namespace Gordian.Engine.Tests.Capture
                 Assert.True(vmDelay >= frames - 1e-9 && vmDelay < frames + 0.0001, $"{frames}: {vmDelay}");
             }
         }
+
+        [Fact]
+        public void TwentySecondFrames_StepTheCap()
+        {
+            // 20 s frames would be 1,200 frames a step: capped at 600 (10 s). The first step has no duration to average: 2.
+            var steps = Steps(20_000, 20_000, 20_000, 20_000, 20_000);
+            Assert.Equal(new[] { 2, 600, 600, 600, 600 }, steps.ToArray());
+            Assert.Equal(600, GameFrameClock.MaxStepFrames);
+        }
     }
 }

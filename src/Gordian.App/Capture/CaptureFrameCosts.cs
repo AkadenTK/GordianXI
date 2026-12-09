@@ -2,7 +2,9 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
+using Gordian.App.Graphics;
 
 namespace Gordian.App.Capture
 {
@@ -48,7 +50,8 @@ namespace Gordian.App.Capture
                 foreach (double value in list) sum += value;
                 if (text.Length > 0) text.Append("; ");
                 text.Append(name).Append(' ').Append(string.Format(inv, "mean {0:0.00} median {1:0.00} p95 {2:0.00} max {3:0.00}",
-                    sum / list.Count, list[list.Count / 2], list[Math.Min(list.Count - 1, (int)(list.Count * 0.95))], list[^1]));
+                    sum / list.Count, ViewportPerformanceStats.Percentile<double>(CollectionsMarshal.AsSpan(list), 0.5),
+                    ViewportPerformanceStats.Percentile<double>(CollectionsMarshal.AsSpan(list), 0.95), list[^1]));
                 if (name == "interval") text.Append(" over 40 ms ").Append(list.FindAll(v => v > 40.0).Count.ToString(inv));
             }
             text.Append("; late frames ").Append(_late.ToString(inv));

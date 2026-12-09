@@ -258,7 +258,6 @@ namespace Gordian.App
         /// </summary>
         private void RunInputLoop(TimeSpan elapsed)
         {
-
             // The gamepad drives one character: the one in the focused viewport window (main or popped out), else the
             // one in the viewport focused last (#150). Every other character gets a disconnected pad.
             var viewports = ViewportWindowManager.Default;

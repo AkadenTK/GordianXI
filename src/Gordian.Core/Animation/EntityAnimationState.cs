@@ -538,7 +538,9 @@ namespace Gordian.Core.Animation
         /// The share of <paramref name="dt"/> this entity has not been advanced by yet in wall time (#307, round 2 test D11):
         /// every viewport that draws the entity advances it, so two viewports on one world (the main window and a pop-out
         /// viewport) played every motion twice as fast. Returns at most <paramref name="dt"/>, and only the wall time since
-        /// the last claim, so the second viewport drawing the same frame gets about 0. Renderers call it before
+        /// the last claim, so the second viewport drawing the same frame gets about 0. On the capture's game clock
+        /// (<see cref="Gordian.Core.World.SceneClock"/>) it returns the whole game time since the last claim instead, whatever
+        /// <paramref name="dt"/> the viewport drew with (<c>docs/events/capture-mode.md</c>). Renderers call it before
         /// <see cref="Advance(float, AnimationCategory, byte, EntityModel?)"/>; tests drive <c>Advance</c> directly.
         /// </summary>
         public float ClaimFrameTime(float dt)
@@ -549,7 +551,11 @@ namespace Gordian.Core.Animation
             long last = Interlocked.Exchange(ref _lastFrameClaim, now);
             if (last == 0 || dt <= 0f) return Math.Max(dt, 0f);
             float since = Seconds(last, now);
-            return since >= dt - ClaimToleranceSeconds ? dt : Math.Max(since, 0f);
+            if (Math.Abs(since - dt) <= ClaimToleranceSeconds) return dt;
+            // On the game clock the claim is the whole unclaimed step, whichever viewport draws the body first: only the
+            // capturing viewport renders with the step, the others with their wall interval.
+            if (Clock == null && Gordian.Core.World.SceneClock.Override != null) return Math.Max(since, 0f);
+            return since >= dt ? dt : Math.Max(since, 0f);
         }
 
         /// <summary>

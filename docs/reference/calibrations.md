@@ -146,6 +146,8 @@ Dates in the evidence column are the dates the docs give.
 | cross-dissolve: the frame before the command, faded out linearly over its duration | `EventPresentation.CrossDissolve`, `ScenePostProcess` | estimated | `ovl?` carries only a duration (#205). Settle: frame-count an `ovl1` cut in a retail recording | [vm](../events/vm.md#post-process-blur-and-cross-dissolve) |
 | weighted-mesh blend is a weighted sum normalized to 1 | `WeightedMesh.Blend` | estimated | a plain sum swelled Alzadaal's fish to 1.74x mid-stroke in the in-game test (2026-10-02); 324's eye matches the recording's shape and timing (#204); xi-model-viewer's note also says normalized | [particles](../rendering/particles.md#weighted-meshes-0x25) |
 | robe bodies use the emote file +12 / the package twin `32361 + 2n` | `EmoteMotion`, `EventMotionBank.PackageFileIds` | guessed | "said to"; not done | [entities](../world/entities-and-animation.md) |
+| capture mode's game step: the mean of the four previous present-to-present frame durations times 60, truncated, at least 2, nothing carried | `GameFrameClock.MinStepFrames`, `StepWindow` | measured | the retail client's update steps over a 4.5-minute event (7,649 updates) at 30 fps, 2026-12-08: the rule reproduces 99.5% of them | [capture](../events/capture-mode.md#frames-and-the-game-clock) |
+| capture mode's largest step, 600 (10 s) | `GameFrameClock.MaxStepFrames` | chosen | a limit for a frame stalled by the host (a debugger, a suspended process); retail's own cap, if any, is not known | [capture](../events/capture-mode.md#frames-and-the-game-clock) |
 
 ## Combat animation
 

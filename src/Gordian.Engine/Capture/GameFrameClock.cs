@@ -45,9 +45,6 @@ namespace Gordian.Engine.Capture
         /// <summary>The clock now, in seconds on the wall clock's scale: the start plus the frames stepped.</summary>
         public double Seconds => StartSeconds + TotalFrames / 60.0;
 
-        /// <summary>The clock now in <see cref="Stopwatch"/> ticks (rounded up to a whole tick).</summary>
-        public long Timestamp => (long)Math.Ceiling(Seconds * Stopwatch.Frequency);
-
         /// <summary>
         /// A frame ended at <paramref name="timestamp"/> (<see cref="Stopwatch"/> ticks: its present): its duration, from the
         /// previous frame's end, joins the window the next steps are the mean of.

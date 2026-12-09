@@ -64,7 +64,6 @@ namespace Gordian.App.Capture
         /// <summary>The spec version the files follow.</summary>
         public const int SpecVersion = 0;
 
-
         /// <summary>A frame on its way to the encoder.</summary>
         private sealed class Frame
         {
@@ -80,7 +79,10 @@ namespace Gordian.App.Capture
         private readonly string _ffmpeg;
         private readonly string _impl;
 
-        // The pool and the pre-roll (render thread only, but buffers come back from the writer thread).
+        // The pool and the pre-roll (the worker thread only, but buffers come back from the writer threads). _live holds the
+        // current pool's buffers, under _poolSync: one from an earlier pool, coming back late, is dropped instead of joining.
+        private readonly object _poolSync = new();
+        private readonly HashSet<byte[]> _live = new();
         private readonly ConcurrentBag<byte[]> _free = new();
         private readonly SemaphoreSlim _freeCount = new(0);
         private readonly Queue<Frame> _preRoll = new();
@@ -124,12 +126,15 @@ namespace Gordian.App.Capture
 
         /// <summary>
         /// A free frame buffer for a frame of <paramref name="width"/> x <paramref name="height"/> (the capture's worker thread),
-        /// allocating the pool when arming or after the back buffer changed size (a run in progress ends first). Waits for the
+        /// allocating the pool when arming, after the back buffer changed size (a run in progress ends first) or, between runs,
+        /// after <c>pre</c> changed. Waits for the
         /// encoder when every buffer is in use; null after <see cref="BufferWait"/>, and the frame is reported, not recorded.
         /// </summary>
         public byte[]? Rent(int width, int height, bool bgra, long presentTimestamp)
         {
-            if (_poolWidth != width || _poolHeight != height || _bgra != bgra || _poolFrames != PoolSize())
+            bool resized = _poolWidth != width || _poolHeight != height || _bgra != bgra;
+            // A new pre (a new pool size) waits for the run in progress to end rather than ending it.
+            if (resized || (_poolFrames != PoolSize() && _run == null))
             {
                 if (_run != null) StopRun(presentTimestamp, "the back buffer changed size");
                 AllocatePool(width, height, bgra);
@@ -147,8 +152,7 @@ namespace Gordian.App.Capture
             var frame = new Frame { Row = row, PresentTimestamp = presentTimestamp, Pixels = pixels };
             if (pixels == null)
             {
-                GordianLog.Warn(LogCategories.Graphics, $"Capture: no free frame buffer for frame {row.Frame}; it is not recorded.");
-                _run?.NoteDropped(row.Frame);
+                GordianLog.Warn(LogCategories.App, $"Capture: no free frame buffer for frame {row.Frame}; a black frame stands in for it.");
             }
 
             double seconds = presentTimestamp / (double)Stopwatch.Frequency;
@@ -161,7 +165,6 @@ namespace Gordian.App.Capture
                     StartRun(frame);
                     return;
                 }
-                if (frame.Pixels == null) return;
                 _preRoll.Enqueue(frame);
                 while (_preRoll.Count > PreRollFrames()) Release(_preRoll.Dequeue());
                 return;
@@ -181,7 +184,7 @@ namespace Gordian.App.Capture
         public void StopRun(long presentTimestamp, string why)
         {
             if (_run == null) return;
-            GordianLog.Info(LogCategories.Graphics, $"Capture: run stopped early ({why}).");
+            GordianLog.Info(LogCategories.App, $"Capture: run stopped early ({why}).");
             var decision = _tracker.Stop(presentTimestamp / (double)Stopwatch.Frequency);
             FinishRun(decision?.KeepUntilSeconds ?? double.MaxValue);
         }
@@ -197,20 +200,29 @@ namespace Gordian.App.Capture
             _poolHeight = height;
             _bgra = bgra;
             _poolFrames = PoolSize();
-            for (int i = 0; i < _poolFrames; i++)
+            lock (_poolSync)
             {
-                _free.Add(new byte[width * height * 4]);
-                _freeCount.Release();
+                for (int i = 0; i < _poolFrames; i++)
+                {
+                    var buffer = new byte[width * height * 4];
+                    _live.Add(buffer);
+                    _free.Add(buffer);
+                    _freeCount.Release();
+                }
             }
-            GordianLog.Info(LogCategories.Graphics,
-                $"Capture: armed, {_poolFrames} frame buffers of {width}x{height} ({(long)_poolFrames * width * height * 4 / (1024 * 1024)} MB) for a {_settings.PreSeconds:0.##} s pre-roll.");
+            GordianLog.Info(LogCategories.App,
+                $"Capture: {_poolFrames} frame buffers of {width}x{height} ({(long)_poolFrames * width * height * 4 / (1024 * 1024)} MB) for a {_settings.PreSeconds:0.##} s pre-roll.");
         }
 
         private void ReleasePool()
         {
             if (_poolFrames == 0) return;
             _preRoll.Clear();
-            while (_freeCount.Wait(0)) _free.TryTake(out _);
+            lock (_poolSync)
+            {
+                while (_freeCount.Wait(0)) _free.TryTake(out _);
+                _live.Clear();
+            }
             _poolFrames = 0;
             _poolWidth = _poolHeight = 0;
         }
@@ -225,9 +237,40 @@ namespace Gordian.App.Capture
         {
             var pixels = frame.Pixels;
             frame.Pixels = null;
-            if (pixels == null || pixels.Length != _poolWidth * _poolHeight * 4) return;
-            _free.Add(pixels);
-            _freeCount.Release();
+            if (pixels != null) Return(pixels);
+        }
+
+        /// <summary>Gives a buffer from <see cref="Rent"/> back (any thread); one from a pool since released is dropped.</summary>
+        public void Return(byte[] pixels)
+        {
+            lock (_poolSync)
+            {
+                if (!_live.Contains(pixels)) return;
+                _free.Add(pixels);
+                _freeCount.Release();
+            }
+        }
+
+        /// <summary>
+        /// Whether a pre-roll frame presented at <paramref name="frameTimestamp"/> is kept by a run whose first frame was
+        /// presented at <paramref name="startTimestamp"/> (<see cref="Stopwatch"/> ticks): presented within <paramref name="preSeconds"/>.
+        /// </summary>
+        internal static bool InPreRoll(long startTimestamp, long frameTimestamp, double preSeconds) =>
+            (startTimestamp - frameTimestamp) / (double)Stopwatch.Frequency <= preSeconds + 1e-6;
+
+        /// <summary>
+        /// Where a run is cut: the rows kept (those presented by <paramref name="keepUs"/>, all of them when none is) and the
+        /// video's length, halfway to the first frame cut off (the next frame may have come sooner than 1/30 s), else one
+        /// frame past the last. <paramref name="presentUs"/> are the rows' present times from the run's first frame, ascending.
+        /// </summary>
+        internal static (int Kept, long CutUs) CutPoint(IReadOnlyList<long> presentUs, long keepUs)
+        {
+            int kept = presentUs.Count;
+            while (kept > 0 && presentUs[kept - 1] > keepUs) kept--;
+            if (kept == 0) kept = presentUs.Count;
+            long lastUs = kept > 0 ? presentUs[kept - 1] : 0;
+            long cutUs = kept < presentUs.Count ? (lastUs + presentUs[kept]) / 2 : lastUs + 1_000_000 / CaptureDriver.FramesPerSecond;
+            return (kept, cutUs);
         }
 
         private void StartRun(Frame first)
@@ -235,17 +278,28 @@ namespace Gordian.App.Capture
             int eventId = first.Row.EventBegin ?? 0;
             string name = $"{DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture)}_{eventId}";
             string directory = Path.Combine(_outputDirectory, name);
-            double t0 = first.PresentTimestamp / (double)Stopwatch.Frequency;
+            try
+            {
+                _run = new Run(this, directory, _poolWidth, _poolHeight, _bgra);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                // The run's folder cannot be made: the event goes unrecorded and its frames stay in the pre-roll.
+                GordianLog.Error(LogCategories.App, $"Capture: event {eventId} is not recorded: {directory} could not be created.", ex);
+                _tracker.Stop(first.PresentTimestamp / (double)Stopwatch.Frequency);
+                _preRoll.Enqueue(first);
+                while (_preRoll.Count > PreRollFrames()) Release(_preRoll.Dequeue());
+                return;
+            }
             var frames = new List<Frame>();
             while (_preRoll.Count > 0)
             {
                 var old = _preRoll.Dequeue();
-                if (t0 - old.PresentTimestamp / (double)Stopwatch.Frequency <= _settings.PreSeconds + 1e-6) frames.Add(old);
+                if (InPreRoll(first.PresentTimestamp, old.PresentTimestamp, _settings.PreSeconds)) frames.Add(old);
                 else Release(old);
             }
             frames.Add(first);
-            _run = new Run(this, directory, _poolWidth, _poolHeight, _bgra);
-            GordianLog.Info(LogCategories.Graphics, $"Capture: run started for event {eventId} at frame {first.Row.Frame}, {frames.Count - 1} pre-roll frames: {directory}");
+            GordianLog.Info(LogCategories.App, $"Capture: run started for event {eventId} at frame {first.Row.Frame}, {frames.Count - 1} pre-roll frames: {directory}");
             foreach (var frame in frames) _run.Enqueue(frame);
         }
 
@@ -271,7 +325,7 @@ namespace Gordian.App.Capture
             foreach (var run in _writing)
             {
                 if (!run.WaitDone(WriterExitWait))
-                    GordianLog.Warn(LogCategories.Graphics, $"Capture: the run in {run.Directory} was still being written at exit; its files may be incomplete.");
+                    GordianLog.Warn(LogCategories.App, $"Capture: the run in {run.Directory} was still being written at exit; its files may be incomplete.");
             }
             _writing.Clear();
         }
@@ -291,7 +345,6 @@ namespace Gordian.App.Capture
             private readonly ManualResetEventSlim _done = new();
             private readonly int _width, _height;
             private readonly bool _bgra;
-            private readonly List<long> _dropped = new();
             private double _keepUntil = double.MaxValue;
             private int _queued;
 
@@ -312,11 +365,6 @@ namespace Gordian.App.Capture
 
             public int FramesQueued => Volatile.Read(ref _queued);
 
-            public void NoteDropped(long frame)
-            {
-                lock (_dropped) _dropped.Add(frame);
-            }
-
             public void Enqueue(Frame frame)
             {
                 Interlocked.Increment(ref _queued);
@@ -335,8 +383,29 @@ namespace Gordian.App.Capture
             /// <summary>Whether the run's files are written.</summary>
             public bool IsDone => _done.IsSet;
 
-            /// <summary>The writer thread: encoder pipe, timeline, then the cut and <c>run.json</c>.</summary>
+            /// <summary>
+            /// The writer thread: <see cref="WriteFiles"/>; whatever it fails on, the frames still queued go back to the pool
+            /// and the run counts as done.
+            /// </summary>
             private void Write()
+            {
+                try
+                {
+                    WriteFiles();
+                }
+                catch (Exception ex)
+                {
+                    GordianLog.Error(LogCategories.App, $"Capture: the run in {Directory} could not be written.", ex);
+                }
+                finally
+                {
+                    foreach (var frame in _queue.GetConsumingEnumerable()) _owner.Release(frame);
+                    _done.Set();
+                }
+            }
+
+            /// <summary>Encoder pipe and timeline, frame by frame, then the cut and <c>run.json</c>.</summary>
+            private void WriteFiles()
             {
                 string partVideo = Path.Combine(Directory, "video.part.mkv");
                 string video = Path.Combine(Directory, "video.mkv");
@@ -344,6 +413,8 @@ namespace Gordian.App.Capture
                 var rows = new List<(long Frame, long PresentUs, string Json)>();
                 var events = new List<(int Id, long Begin, long? End, string? Why)>();
                 var late = new List<long>();
+                var dropped = new List<long>();
+                byte[]? blank = null;
                 Process? encoder = null;
                 MatroskaStreamWriter? mkv = null;
                 string? encoderError = null;
@@ -395,7 +466,9 @@ namespace Gordian.App.Capture
                                         audioNext += count;
                                     }
                                 }
-                                if (frame.Pixels != null) mkv.WriteBlock(MatroskaStreamWriter.VideoTrack, presentUs, frame.Pixels);
+                                // A frame with no buffer gets a black one, so video frame i stays timeline row i.
+                                var pixels = frame.Pixels ?? (blank ??= new byte[_width * _height * 4]);
+                                mkv.WriteBlock(MatroskaStreamWriter.VideoTrack, presentUs, pixels);
                             }
                             jsonBuffer.Clear();
                             using (var json = new Utf8JsonWriter(jsonBuffer, JsonOptions))
@@ -407,6 +480,7 @@ namespace Gordian.App.Capture
                             // Readers follow the live file (a waiting choice, an event's end): each row is on disk as it is written.
                             timeline.Flush();
                             rows.Add((frame.Row.Frame, presentUs, line));
+                            if (frame.Pixels == null) dropped.Add(frame.Row.Frame);
                             if (frame.Row.StepFrames > GameFrameClock.MinStepFrames) late.Add(frame.Row.Frame);
                             if (frame.Row.EventBegin is { } began) events.Add((began, frame.Row.Frame, null, null));
                             if (frame.Row.EventEnd is { } ended)
@@ -418,8 +492,12 @@ namespace Gordian.App.Capture
                         catch (Exception ex) when (ex is IOException or ObjectDisposedException)
                         {
                             encoderError ??= $"The encoder pipe closed: {ex.Message}";
-                            GordianLog.Warn(LogCategories.Graphics, $"Capture: {encoderError}");
+                            GordianLog.Warn(LogCategories.App, $"Capture: {encoderError}");
                             mkv = null;
+                        }
+                        catch (Exception ex)
+                        {
+                            GordianLog.Error(LogCategories.App, $"Capture: frame {frame.Row.Frame} could not be written.", ex);
                         }
                         finally
                         {
@@ -430,7 +508,7 @@ namespace Gordian.App.Capture
                 catch (Exception ex)
                 {
                     encoderError ??= ex.Message;
-                    GordianLog.Error(LogCategories.Graphics, "Capture: the run's writer failed.", ex);
+                    GordianLog.Error(LogCategories.App, "Capture: the run's writer failed.", ex);
                 }
                 timeline.Flush();
                 encoderError = CloseEncoder(encoder, encoderError);
@@ -439,8 +517,7 @@ namespace Gordian.App.Capture
                 double keepUntil = Volatile.Read(ref _keepUntil);
                 long keepUs = keepUntil >= double.MaxValue / 2 ? long.MaxValue
                     : (long)Math.Floor((keepUntil - firstPresent / (double)Stopwatch.Frequency) * 1_000_000.0);
-                int kept = rows.FindLastIndex(r => r.PresentUs <= keepUs) + 1;
-                if (kept == 0) kept = rows.Count;
+                var (kept, cutUs) = CutPoint(rows.ConvertAll(r => r.PresentUs), keepUs);
                 try
                 {
                     using (var final = new StreamWriter(Path.Combine(Directory, "timeline.jsonl"), false, new UTF8Encoding(false)))
@@ -450,21 +527,17 @@ namespace Gordian.App.Capture
                     }
                     File.Delete(partTimeline);
                 }
-                catch (IOException ex)
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    GordianLog.Warn(LogCategories.Graphics, $"Capture: the timeline could not be written: {ex.Message}");
+                    GordianLog.Warn(LogCategories.App, $"Capture: the timeline could not be written: {ex.Message}");
                 }
-                long lastUs = kept > 0 ? rows[kept - 1].PresentUs : 0;
-                // Halfway to the first frame cut off: the next frame may have come sooner than 1/30 s.
-                long cutUs = kept < rows.Count ? (lastUs + rows[kept].PresentUs) / 2 : lastUs + 1_000_000 / CaptureDriver.FramesPerSecond;
                 if (encoderError == null && File.Exists(partVideo))
                 {
                     encoderError = CutVideo(partVideo, video, kept, cutUs);
                 }
                 long lastFrame = kept > 0 ? rows[kept - 1].Frame : firstFrame;
-                WriteRunJson(kept, firstFrame, lastFrame, events, late, hasAudio, audio, audioStart, firstPresent, encoderError);
-                GordianLog.Info(LogCategories.Graphics, $"Capture: run written, {kept} frames ({firstFrame}-{lastFrame}){(encoderError != null ? $", encoder: {encoderError}" : string.Empty)}: {Directory}");
-                _done.Set();
+                WriteRunJson(kept, firstFrame, lastFrame, events, late, dropped, hasAudio, audio, audioStart, firstPresent, encoderError);
+                GordianLog.Info(LogCategories.App, $"Capture: run written, {kept} frames ({firstFrame}-{lastFrame}){(encoderError != null ? $", encoder: {encoderError}" : string.Empty)}: {Directory}");
             }
 
             private string HeaderJson() =>
@@ -505,14 +578,11 @@ namespace Gordian.App.Capture
                     }
                     catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or PlatformNotSupportedException)
                     {
-                        GordianLog.Debug(LogCategories.Graphics, $"Capture: the encoder's priority could not be lowered: {ex.Message}");
+                        GordianLog.Debug(LogCategories.App, $"Capture: the encoder's priority could not be lowered: {ex.Message}");
                     }
-                    var stderr = new StringBuilder();
                     process.ErrorDataReceived += (_, e) =>
                     {
-                        if (e.Data == null) return;
-                        lock (stderr) stderr.AppendLine(e.Data);
-                        GordianLog.Warn(LogCategories.Graphics, $"Capture ffmpeg: {e.Data}");
+                        if (e.Data != null) GordianLog.Warn(LogCategories.App, $"Capture ffmpeg: {e.Data}");
                     };
                     process.BeginErrorReadLine();
                     var stream = new BufferedStream(process.StandardInput.BaseStream, 1 << 20);
@@ -524,7 +594,7 @@ namespace Gordian.App.Capture
                 catch (Exception ex)
                 {
                     string error = $"ffmpeg ({_owner._ffmpeg}) could not start: {ex.Message}";
-                    GordianLog.Error(LogCategories.Graphics, $"Capture: {error}");
+                    GordianLog.Error(LogCategories.App, $"Capture: {error}", ex);
                     return (null, null, error);
                 }
             }
@@ -591,7 +661,7 @@ namespace Gordian.App.Capture
             }
 
             private void WriteRunJson(int frames, long firstFrame, long lastFrame, List<(int Id, long Begin, long? End, string? Why)> events,
-                List<long> late, bool hasAudio, CaptureAudioRing? audio, long audioStart, long firstPresent, string? encoderError)
+                List<long> late, List<long> dropped, bool hasAudio, CaptureAudioRing? audio, long audioStart, long firstPresent, string? encoderError)
             {
                 var settings = _owner._settings;
                 try
@@ -642,16 +712,13 @@ namespace Gordian.App.Capture
                         json.WriteString("audio", "none");
                     }
                     json.WriteStartArray("known_bad_frames");
-                    lock (_dropped)
+                    foreach (long frame in dropped)
                     {
-                        foreach (long frame in _dropped)
-                        {
-                            if (frame > lastFrame) continue;
-                            json.WriteStartObject();
-                            json.WriteNumber("frame", frame);
-                            json.WriteString("why", "not recorded: no free frame buffer (the encoder fell behind)");
-                            json.WriteEndObject();
-                        }
+                        if (frame > lastFrame) continue;
+                        json.WriteStartObject();
+                        json.WriteNumber("frame", frame);
+                        json.WriteString("why", "black: no free frame buffer (the encoder fell behind)");
+                        json.WriteEndObject();
                     }
                     json.WriteEndArray();
                     json.WriteStartArray("late_frames");
@@ -663,9 +730,9 @@ namespace Gordian.App.Capture
                     if (encoderError != null) json.WriteString("encoder_error", encoderError);
                     json.WriteEndObject();
                 }
-                catch (IOException ex)
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    GordianLog.Warn(LogCategories.Graphics, $"Capture: run.json could not be written: {ex.Message}");
+                    GordianLog.Warn(LogCategories.App, $"Capture: run.json could not be written: {ex.Message}");
                 }
             }
         }

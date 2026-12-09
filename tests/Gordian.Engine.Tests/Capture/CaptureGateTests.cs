@@ -122,7 +122,7 @@ namespace Gordian.Engine.Tests.Capture
             Assert.Equal((CaptureGateState.Open, false, true, false), (answered.State, answered.Pause, answered.PressNext, answered.ForcedNext));
         }
 
-        /// <summary>Runs a prompt with <paramref name="holdsAt"/> deciding what holds it each frame; returns the press frames (and whether forced).</summary>
+        /// <summary>Runs a prompt with <paramref name="heldAt"/> deciding what holds it each frame; returns the press frames (and whether forced).</summary>
         private static List<(int Frame, bool Forced)> Presses(Func<int, bool> heldAt, int frames, int hold = 15, Action<CaptureGate, int>? afterFrame = null)
         {
             var gate = new CaptureGate();
