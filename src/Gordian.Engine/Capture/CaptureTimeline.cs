@@ -74,7 +74,7 @@ namespace Gordian.Engine.Capture
         private readonly List<SceneTaskTrace> _taskTraces = new();
         private readonly List<CapturePacket> _framePackets = new();
         private int? _beganId;
-        private (int Id, string Why)? _ended;
+        private (int Id, EventEndReason Why)? _ended;
 
         private readonly Dictionary<uint, WorldEntity> _actors = new();
         private readonly Dictionary<uint, ActorMotion> _motions = new();
@@ -185,12 +185,7 @@ namespace Gordian.Engine.Capture
 
         private void OnEventEnded(CutsceneEventInfo info, EventEndReason why)
         {
-            _ended = (info.EventPara, why switch
-            {
-                EventEndReason.Server => "server",
-                EventEndReason.Player => "player",
-                _ => "finished",
-            });
+            _ended = (info.EventPara, why);
             if (_tracedScene != null) _tracedScene.TaskTrace = null;
             _tracedScene = null;
         }
@@ -283,7 +278,7 @@ namespace Gordian.Engine.Capture
             {
                 flags |= CaptureStampFlags.Advance;
                 if (pressed.Forced) flags |= CaptureStampFlags.Forced;
-                GordianLog.Info(LogCategories.Event, $"Capture: pressed {(pressed.Kind == CapturePressKind.Choice ? "choice" : "advance")}{(pressed.Value is { } v ? $" {v}" : string.Empty)}{(pressed.Forced ? " (forced)" : string.Empty)} on frame {frame}.");
+                GordianLog.Info(LogCategories.Capture, $"Capture: pressed {(pressed.Kind == CapturePressKind.Choice ? "choice" : "advance")}{(pressed.Value is { } v ? $" {v}" : string.Empty)}{(pressed.Forced ? " (forced)" : string.Empty)} on frame {frame}.");
                 // If the same prompt is still there a while later, the gate presses again.
                 _gate.PressSent();
             }
@@ -304,16 +299,16 @@ namespace Gordian.Engine.Capture
                 Starts = starts,
                 Ends = ends,
                 Loops = loops,
-                Camera = scene != null ? (cameraMoving ? "moving" : "still") : null,
+                CameraMoving = scene != null ? cameraMoving : null,
                 Moving = moving,
-                Fade = fade switch { ScreenFade.Out => "out", ScreenFade.In => "in", _ => null },
+                Fade = fade,
                 Dialog = scene != null ? (dialog.State, dialog.Message, dialog.Options) : null,
                 Gate = rowGate,
                 Press = _pressThisFrame,
-                Pause = gate.Pause ? "choice" : null,
+                Pause = gate.Pause,
                 Stamp = stamp,
             };
-            if (gate.OpenedNow) GordianLog.Debug(LogCategories.Event, $"Capture: gate open on frame {frame}.");
+            if (gate.OpenedNow) GordianLog.Debug(LogCategories.Capture, $"Capture: gate open on frame {frame}.");
             _framePackets.Clear();
             _beganId = null;
             _ended = null;
@@ -332,12 +327,23 @@ namespace Gordian.Engine.Capture
             foreach (var entity in _actorScratch)
             {
                 if (_actors.ContainsKey(entity.ServerId)) continue;
-                _actors[entity.ServerId] = entity;
                 uint id = entity.ServerId;
-                var snapshot = entity.Animation.AttachTrace(trace =>
+                IReadOnlyList<MotionTrace> snapshot;
+                try
                 {
-                    lock (_pendingLock) _pendingTraces.Add((id, trace));
-                });
+                    snapshot = entity.Animation.AttachTrace(trace =>
+                    {
+                        lock (_pendingLock) _pendingTraces.Add((id, trace));
+                    });
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or ArgumentOutOfRangeException or NullReferenceException)
+                {
+                    // Another viewport advanced the body mid-snapshot: try again on the next tick.
+                    entity.Animation.DetachTrace();
+                    GordianLog.Debug(LogCategories.Capture, $"Capture: tracing 0x{id:X8} waits a tick ({ex.GetType().Name}).");
+                    continue;
+                }
+                _actors[id] = entity;
                 var motion = new ActorMotion();
                 foreach (var now in snapshot) Apply(motion, now);
                 _motions[id] = motion;
@@ -510,7 +516,7 @@ namespace Gordian.Engine.Capture
                 int rows = dialog.Options.Count;
                 if (answer > rows)
                 {
-                    GordianLog.Warn(LogCategories.Event, $"Capture: choice {answer} asked for, the query shows {rows} rows; row {rows} is taken.");
+                    GordianLog.Warn(LogCategories.Capture, $"Capture: choice {answer} asked for, the query shows {rows} rows; row {rows} is taken.");
                     answer = rows;
                 }
                 _choiceTarget = answer - 1;
@@ -570,7 +576,7 @@ namespace Gordian.Engine.Capture
             {
                 key = fallback;
                 if (_warnedUnbound.Add(action))
-                    GordianLog.Warn(LogCategories.Event, $"Capture: no plain key is bound to {action}; pressing {fallback}, which the profile may not read as {action}.");
+                    GordianLog.Warn(LogCategories.Capture, $"Capture: no plain key is bound to {action}; pressing {fallback}, which the profile may not read as {action}.");
             }
             _plannedKey = key;
             _plannedPress = press;

@@ -39,7 +39,7 @@ namespace Gordian.App.Capture
         {
             ArgumentNullException.ThrowIfNull(options);
             if (!options.Enabled || Current != null) return;
-            foreach (string error in options.Errors) GordianLog.Warn(LogCategories.App, $"Capture option ignored: {error}");
+            foreach (string error in options.Errors) GordianLog.Warn(LogCategories.Capture, $"Capture option ignored: {error}");
             Current = new CaptureDriver(options);
         }
 
@@ -92,11 +92,11 @@ namespace Gordian.App.Capture
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
-                GordianLog.Error(LogCategories.App, $"Capture: the run folder {OutputDirectory} cannot be created; no run will be recorded.", ex);
+                GordianLog.Error(LogCategories.Capture, $"Capture: the run folder {OutputDirectory} cannot be created; no run will be recorded.", ex);
             }
             _worker = new Thread(Work) { IsBackground = true, Name = "GordianXI Capture Readback" };
             _worker.Start();
-            GordianLog.Info(LogCategories.App, $"Capture mode on: {FramesPerSecond} fps, one game update per frame; runs go to {OutputDirectory} (encoder {options.FfmpegPath}); mode {Settings.ModeText}, {(Settings.Armed ? "armed" : "disarmed")}.");
+            GordianLog.Info(LogCategories.Capture, $"Capture mode on: {FramesPerSecond} fps, one game update per frame; runs go to {OutputDirectory} (encoder {options.FfmpegPath}); mode {Settings.ModeText}, {(Settings.Armed ? "armed" : "disarmed")}.");
         }
 
         /// <summary>The capture's settings (launch arguments, then <c>/capture</c>).</summary>
@@ -142,9 +142,15 @@ namespace Gordian.App.Capture
             using (var done = new ManualResetEventSlim())
             {
                 _work.Add(new WorkItem(null, null, null, null, Stopwatch.GetTimestamp(), "the viewport closed", done));
-                if (!done.Wait(TimeSpan.FromSeconds(30))) GordianLog.Warn(LogCategories.App, "Capture: the readback worker did not finish within 30 s.");
+                if (!done.Wait(TimeSpan.FromSeconds(30))) GordianLog.Warn(LogCategories.Capture, "Capture: the readback worker did not finish within 30 s.");
             }
-            lock (gpuLock) _readback.Dispose();
+            lock (gpuLock)
+            {
+                // A frame copied but never presented (the present failed as the surface went) goes back so its texture is freed.
+                if (_copied != null) _readback.Give(_copied);
+                _copied = null;
+                _readback.Dispose();
+            }
             _readback = new CaptureReadback();
             Volatile.Write(ref _owner, null);
         }
@@ -206,7 +212,7 @@ namespace Gordian.App.Capture
             }
             catch (AggregateException ex)
             {
-                GordianLog.Error(LogCategories.App, "Capture: the game update failed.", ex.InnerException ?? ex);
+                GordianLog.Error(LogCategories.Capture, "Capture: the game update failed.", ex.InnerException ?? ex);
             }
             return !token.IsCancellationRequested;
         }
@@ -224,7 +230,7 @@ namespace Gordian.App.Capture
             {
                 _armed = armed;
                 _frame = -1;
-                GordianLog.Info(LogCategories.App, armed ? "Capture: armed; frame numbers start at 0." : "Capture: disarmed.");
+                GordianLog.Info(LogCategories.Capture, armed ? "Capture: armed; frame numbers start at 0." : "Capture: disarmed.");
                 if (!armed) _work.Add(new WorkItem(null, null, null, null, Stopwatch.GetTimestamp(), "disarmed", Disarm: true));
             }
             if (armed) _frame++;
@@ -246,7 +252,7 @@ namespace Gordian.App.Capture
             }
             catch (Exception ex)
             {
-                GordianLog.Warn(LogCategories.App, $"Capture: frame {_result.Value.Row.Frame} could not be copied: {ex.Message}");
+                GordianLog.Warn(LogCategories.Capture, $"Capture: frame {_result.Value.Row.Frame} could not be copied: {ex.Message}");
             }
         }
 
@@ -285,7 +291,7 @@ namespace Gordian.App.Capture
             _lastPresent = now;
             _inEvent = row?.Event != null;
             if (row?.EventEnd is not { } ended || _costs.IsEmpty) return;
-            GordianLog.Info(LogCategories.App, $"Capture: event {ended.Id} ({(_armed ? "recording" : "disarmed")}), ms: {_costs.Summary()}.");
+            GordianLog.Info(LogCategories.Capture, $"Capture: event {ended.Id} ({(_armed ? "recording" : "disarmed")}), ms: {_costs.Summary()}.");
             _costs.Clear();
         }
 
@@ -307,7 +313,7 @@ namespace Gordian.App.Capture
                 }
                 catch (Exception ex)
                 {
-                    GordianLog.Error(LogCategories.App, "Capture: a frame could not be recorded.", ex);
+                    GordianLog.Error(LogCategories.Capture, "Capture: a frame could not be recorded.", ex);
                 }
                 finally
                 {
@@ -362,7 +368,7 @@ namespace Gordian.App.Capture
             _workerCosts.Add("read", Ms(rented, readAt));
             _workerCosts.Add("record", Ms(readAt, Stopwatch.GetTimestamp()));
             if (row.EventEnd is not { } ended) return;
-            GordianLog.Info(LogCategories.App, $"Capture: event {ended.Id} readback worker, ms: {_workerCosts.Summary()}.");
+            GordianLog.Info(LogCategories.Capture, $"Capture: event {ended.Id} readback worker, ms: {_workerCosts.Summary()}.");
             _workerCosts.Clear();
         }
 
@@ -374,12 +380,7 @@ namespace Gordian.App.Capture
         private void WaitForSlot(CancellationToken token)
         {
             long now = Stopwatch.GetTimestamp();
-            long slot = _scheduleStart + _slots * Stopwatch.Frequency / FramesPerSecond;
-            if (_scheduleStart == 0 || now - slot > Stopwatch.Frequency / FramesPerSecond)
-            {
-                _scheduleStart = slot = now;
-                _slots = 0;
-            }
+            long slot = NextSlot(now, ref _scheduleStart, ref _slots, Stopwatch.Frequency);
             long remaining = slot - now;
             if (remaining > Stopwatch.Frequency / 500)
             {
@@ -387,6 +388,20 @@ namespace Gordian.App.Capture
             }
             while (Stopwatch.GetTimestamp() < slot && !token.IsCancellationRequested) Thread.SpinWait(64);
             _slots++;
+        }
+
+        /// <summary>
+        /// The time of the frame's slot (ticks at <paramref name="frequency"/> a second): slot <paramref name="slots"/> of the
+        /// schedule from <paramref name="scheduleStart"/>, 1/30 s apart, or <paramref name="now"/> when there is no schedule
+        /// yet or the frame missed its slot by more than a whole one, which starts the schedule again.
+        /// </summary>
+        internal static long NextSlot(long now, ref long scheduleStart, ref long slots, long frequency)
+        {
+            long slot = scheduleStart + slots * frequency / FramesPerSecond;
+            if (scheduleStart != 0 && now - slot <= frequency / FramesPerSecond) return slot;
+            scheduleStart = now;
+            slots = 0;
+            return now;
         }
 
         /// <summary>The mixer's output into the audio ring, once the audio engine runs.</summary>
@@ -407,7 +422,7 @@ namespace Gordian.App.Capture
             _timeline = null;
             if (session == null) return;
             _timeline = CaptureTimeline.For(session, Settings);
-            GordianLog.Info(LogCategories.App, $"Capture: following '{session.CharacterName}'.");
+            GordianLog.Info(LogCategories.Capture, $"Capture: following '{session.CharacterName}'.");
         }
 
         public void Dispose()
@@ -415,7 +430,7 @@ namespace Gordian.App.Capture
             _timeline?.Dispose();
             _timeline = null;
             _work.CompleteAdding();
-            if (!_worker.Join(TimeSpan.FromSeconds(60))) GordianLog.Warn(LogCategories.App, "Capture: the readback worker did not stop within 60 s.");
+            if (!_worker.Join(TimeSpan.FromSeconds(60))) GordianLog.Warn(LogCategories.Capture, "Capture: the readback worker did not stop within 60 s.");
             _recorder?.Dispose();
             if (_audio != null) GameAudioService.Instance.Engine.CaptureTap = null;
             SceneClock.Override = null;

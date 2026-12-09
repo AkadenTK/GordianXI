@@ -82,7 +82,7 @@ namespace Gordian.Engine.Capture
         public int? EventBegin { get; init; }
 
         /// <summary>An event that ended on this frame, and why (<c>finished</c>, <c>server</c>, <c>player</c>).</summary>
-        public (int Id, string Why)? EventEnd { get; init; }
+        public (int Id, EventEndReason Why)? EventEnd { get; init; }
 
         /// <summary>Event packets sent or received since the last frame, each outbound one once (<c>packets</c>).</summary>
         public IReadOnlyList<CapturePacket> Packets { get; init; } = Array.Empty<CapturePacket>();
@@ -96,14 +96,14 @@ namespace Gordian.Engine.Capture
         /// <summary>Looping clips that finished a cycle on this frame (<c>loops</c>).</summary>
         public IReadOnlyList<CaptureLoop> Loops { get; init; } = Array.Empty<CaptureLoop>();
 
-        /// <summary><c>moving</c> or <c>still</c> while an event runs, else null.</summary>
-        public string? Camera { get; init; }
+        /// <summary>While an event runs, whether its camera moves (<c>moving</c>) or not (<c>still</c>); else null.</summary>
+        public bool? CameraMoving { get; init; }
 
         /// <summary>Entities the event walks or turns.</summary>
         public IReadOnlyList<uint> Moving { get; init; } = Array.Empty<uint>();
 
-        /// <summary><c>out</c> or <c>in</c> while a screen fade runs.</summary>
-        public string? Fade { get; init; }
+        /// <summary>The screen fade running (<c>out</c> or <c>in</c>), or none.</summary>
+        public ScreenFade Fade { get; init; }
 
         /// <summary>The dialog while an event runs: state, message, query rows.</summary>
         public (CaptureDialogState State, int? Message, IReadOnlyList<string> Options)? Dialog { get; init; }
@@ -114,8 +114,8 @@ namespace Gordian.Engine.Capture
         /// <summary>A press on this frame: <c>advance</c> or <c>choice</c> (with the shown row, 1-based), and whether the timeout forced it.</summary>
         public CapturePress? Press { get; init; }
 
-        /// <summary>Why this frame waits for an outside answer (<c>choice</c>), or null.</summary>
-        public string? Pause { get; init; }
+        /// <summary>Whether this frame waits for an outside answer (a query with no answer left: <c>choice</c>).</summary>
+        public bool Pause { get; init; }
 
         /// <summary>The stamp text drawn on this frame, or null when the stamp is off.</summary>
         public string? Stamp { get; init; }
@@ -146,7 +146,7 @@ namespace Gordian.Engine.Capture
             {
                 json.WriteStartObject("event_end");
                 json.WriteNumber("id", end.Id);
-                json.WriteString("why", end.Why);
+                json.WriteString("why", EndText(end.Why));
                 json.WriteEndObject();
             }
             if (Packets.Count > 0)
@@ -214,14 +214,14 @@ namespace Gordian.Engine.Capture
                 }
                 json.WriteEndArray();
             }
-            if (Camera != null) json.WriteString("camera", Camera);
+            if (CameraMoving is { } cameraMoving) json.WriteString("camera", cameraMoving ? "moving" : "still");
             if (Moving.Count > 0)
             {
                 json.WriteStartArray("moving");
                 foreach (uint id in Moving) json.WriteStringValue(Hex(id));
                 json.WriteEndArray();
             }
-            if (Fade != null) json.WriteString("fade", Fade);
+            if (Fade != ScreenFade.None) json.WriteString("fade", Fade == ScreenFade.Out ? "out" : "in");
             if (Dialog is { } dialog)
             {
                 json.WriteStartObject("dialog");
@@ -266,15 +266,23 @@ namespace Gordian.Engine.Capture
                 json.WriteBoolean("forced", press.Forced);
                 json.WriteEndObject();
             }
-            if (Pause != null)
+            if (Pause)
             {
                 json.WriteStartObject("pause");
-                json.WriteString("reason", Pause);
+                json.WriteString("reason", "choice");
                 json.WriteEndObject();
             }
             if (Stamp != null) json.WriteString("stamp", Stamp);
             json.WriteEndObject();
         }
+
+        /// <summary>An event end's reason as the timeline and <c>run.json</c> write it.</summary>
+        public static string EndText(EventEndReason why) => why switch
+        {
+            EventEndReason.Server => "server",
+            EventEndReason.Player => "player",
+            _ => "finished",
+        };
 
         /// <summary>A server id as the timeline writes it: <c>0x010E7001</c>.</summary>
         public static string Hex(uint id) => "0x" + id.ToString("X8", CultureInfo.InvariantCulture);

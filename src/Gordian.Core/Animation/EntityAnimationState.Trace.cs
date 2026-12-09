@@ -63,7 +63,6 @@ namespace Gordian.Core.Animation
     /// A routine's whole length (<see cref="EntityAnimationState.OnePassTicks"/>); a routine's clip, its step's duration (one
     /// cycle for a looping step); a clip no routine started (the idle), its cycle. 0 when unknown.
     /// </param>
-    /// <param name="ElapsedTicks">On the snapshot taken when tracing begins, how far into it the body is; 0 otherwise.</param>
     /// <param name="LoopEndTicks">
     /// For a clip on <see cref="MotionTraceKind.Looped"/>, the clip's clock at the loop's end, from the clip's start; on the
     /// snapshot, that of the last loop already completed (0: none).
@@ -82,7 +81,6 @@ namespace Gordian.Core.Animation
         string? Parent,
         bool Loops,
         int LengthTicks,
-        int ElapsedTicks,
         int LoopEndTicks,
         int Count,
         MotionEndReason Why,
@@ -148,21 +146,19 @@ namespace Gordian.Core.Animation
 
         /// <summary>
         /// Starts tracing into <paramref name="sink"/> and returns what the body plays now: the running routine and the clip,
-        /// as <see cref="MotionTraceKind.Started"/> records whose <see cref="MotionTrace.ElapsedTicks"/> say how far in they
-        /// are. Call on the thread that advances the animation.
+        /// as <see cref="MotionTraceKind.Started"/> records, a looping clip's with the loops it has completed. Call on the thread that advances the animation, or while it waits. A second viewport advancing the body
+        /// meanwhile can leave the snapshot inconsistent, or make it throw; the caller then tries again.
         /// </summary>
         internal IReadOnlyList<MotionTrace> AttachTrace(Action<MotionTrace> sink)
         {
             ArgumentNullException.ThrowIfNull(sink);
-            Trace = sink;
             _traceRoutine = null;
             _traceClip = null;
-            _queuedEventMotion = QueuedEventMotion();
             var now = new List<MotionTrace>(2);
             if (ActiveRoutine is { } routine && !RoutinePassOver(routine))
             {
                 _traceRoutine = routine;
-                now.Add(RoutineRecord(MotionTraceKind.Started, routine) with { ElapsedTicks = (int)MathF.Floor(_actionTicks) });
+                now.Add(RoutineRecord(MotionTraceKind.Started, routine));
             }
             if (CurrentClip is { } clip)
             {
@@ -178,12 +174,13 @@ namespace Gordian.Core.Animation
                     int cycle = CycleTicks(clip, speed);
                     now.Add(ClipRecord(MotionTraceKind.Started) with
                     {
-                        ElapsedTicks = (int)MathF.Floor(ElapsedSeconds * RoutineTicksPerSecond / speed),
                         Count = _traceLoopCount,
                         LoopEndTicks = _traceLoopCount * cycle,
                     });
                 }
             }
+            // Published last: an advance on another thread traces only once the state above is set.
+            Trace = sink;
             return now;
         }
 
@@ -212,8 +209,8 @@ namespace Gordian.Core.Animation
         }
 
         /// <summary>
-        /// The queue's event gesture as of the last advance (or <see cref="AttachTrace"/>): the queue belongs to the thread that
-        /// advances the body, which may not be the one asking.
+        /// The queue's event gesture as of the last advance: the queue belongs to the thread that advances the body, which may
+        /// not be the one asking.
         /// </summary>
         private volatile string? _queuedEventMotion;
 
@@ -227,7 +224,7 @@ namespace Gordian.Core.Animation
         }
 
         /// <summary><paramref name="routine"/> is about to start on the body (<see cref="StartAction"/>): its clips follow.</summary>
-        private void TraceActionStarting(EntityModel model, MotionRoutine routine)
+        private void TraceActionStarting(MotionRoutine routine)
         {
             if (Trace is not { } sink) return;
             // A step of the routine before (kept as the pose this one blends from) that reached its duration finished.
@@ -377,11 +374,11 @@ namespace Gordian.Core.Animation
             (routine.HoldsLastClip || routine.IsSustained) && _actionTicks >= OnePassTicks(routine);
 
         private MotionTrace RoutineRecord(MotionTraceKind kind, MotionRoutine routine) =>
-            new(kind, MotionTracePart.Routine, routine.Name, null, false, OnePassTicks(routine), 0, 0, 0, default);
+            new(kind, MotionTracePart.Routine, routine.Name, null, false, OnePassTicks(routine), 0, 0, default);
 
         private MotionTrace ClipRecord(MotionTraceKind kind) =>
             new(kind, MotionTracePart.Clip, TraceName(_traceClip!.Name), _traceClipParent, _traceClipLoops,
-                _traceClipLength ?? CycleTicks(_traceClip, _traceClipSpeed), 0, 0, 0, default, kind == MotionTraceKind.Started ? _traceClipBlendIn : null);
+                _traceClipLength ?? CycleTicks(_traceClip, _traceClipSpeed), 0, 0, default, kind == MotionTraceKind.Started ? _traceClipBlendIn : null);
 
         private static bool ClipPlayedThrough(AnimationClip clip, float elapsedSeconds) =>
             clip.DurationSeconds > 0.0001f && elapsedSeconds >= clip.DurationSeconds - 0.0001f;

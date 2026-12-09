@@ -11,7 +11,10 @@ using Gordian.Core.Animation;
 using Gordian.Core.Config;
 using Gordian.Core.Network;
 using Gordian.Core.Network.Packets;
+using Gordian.Core.Resources.Containers;
 using Gordian.Core.Resources.Events;
+using Gordian.Core.Resources.Graphics;
+using Gordian.Core.Resources.Models;
 using Gordian.Core.Resources.Tables;
 using Gordian.Core.Resources.Ui;
 using Gordian.Core.World;
@@ -51,6 +54,16 @@ namespace Gordian.Engine.Tests.Capture
             return EventDatBuilder.Build((Crystal, new ushort[] { 155 }, new ushort[] { 0 }, new uint[] { 0, 10 }, code));
         }
 
+        /// <summary>Event 155 showing message 0 twice: <c>1D</c> 0, <c>23</c>, <c>1D</c> 0, <c>23</c>, <c>21</c>.</summary>
+        private static byte[] SameLineTwiceScript()
+        {
+            var code = new byte[] { 0x1D }.Concat(Ref(0)).Concat(new byte[] { 0x23, 0x1D }).Concat(Ref(0)).Concat(new byte[] { 0x23, 0x21 }).ToArray();
+            return EventDatBuilder.Build((Crystal, new ushort[] { 155 }, new ushort[] { 0 }, new uint[] { 0 }, code));
+        }
+
+        /// <summary>One presented frame at 30 fps: two 60 Hz ticks.</summary>
+        private const float FrameSeconds = 2f / 60f;
+
         private sealed class Rig
         {
             public required PacketParser Parser;
@@ -58,6 +71,7 @@ namespace Gordian.Engine.Tests.Capture
             public required PlayerLocomotionController Locomotion;
             public required CaptureTimeline Timeline;
             public required CaptureSettings Settings;
+            public EntityModel? CrystalModel;
             public readonly List<CaptureRow> Rows = new();
 
             /// <summary>One presented frame: the update with the press around it, the renderer's advance, then the row.</summary>
@@ -67,8 +81,10 @@ namespace Gordian.Engine.Tests.Capture
                 Timeline.BeforeTick();
                 Locomotion.Update(GameFrameClock.StepTime(2));
                 Timeline.AfterTick();
-                // The renderer's advance: no models here, so a queued gesture is dropped as a model-less entity's is.
-                foreach (var entity in Parser.World.GetAllEntities()) entity.Animation.Advance(2f / 60f, AnimationCategory.Idle, 0, null);
+                // The renderer's advance: with no model (the crystal's is CrystalModel, if any), a queued gesture is dropped as a
+                // model-less entity's is.
+                foreach (var entity in Parser.World.GetAllEntities())
+                    entity.Animation.Advance(FrameSeconds, AnimationCategory.Idle, 0, entity.ServerId == Crystal ? CrystalModel : null);
                 var row = Timeline.EndFrame(Rows.Count, stamped: Settings.Stamp).Row;
                 Rows.Add(row);
                 return row;
@@ -109,11 +125,13 @@ namespace Gordian.Engine.Tests.Capture
         /// <summary>
         /// The rig: the event controller on a packet parser, the player and the crystal, and the locomotion update reading
         /// the input. With <paramref name="query"/>, the query event and an action service whose menus take the menu keys.
-        /// <paramref name="message"/> replaces the scripted event's message 0 (a prompt by default).
+        /// <paramref name="message"/> replaces the scripted event's message 0 (a prompt by default). With
+        /// <paramref name="crystalModel"/>, the renderer's pass advances the crystal with it, and the crystal has stood idle
+        /// for 70 frames before the event (two loops of a 1 s idle done).
         /// </summary>
-        private static Rig Start(bool query = false, byte[]? message = null)
+        private static Rig Start(bool query = false, byte[]? message = null, EntityModel? crystalModel = null, byte[]? eventScript = null)
         {
-            byte[] script = query ? QueryScript() : Script();
+            byte[] script = eventScript ?? (query ? QueryScript() : Script());
             var dialog = ZoneDialogTableTests.BuildDialogDat(query ? QueryMessage()
                 : message ?? Encoding.ASCII.GetBytes("Set this as your home point?").Concat(new byte[] { 0x7F, 0x31, 0x00 }).ToArray());
             var parser = new PacketParser(new SessionProfile(), (_, _) => Task.CompletedTask);
@@ -133,13 +151,18 @@ namespace Gordian.Engine.Tests.Capture
                 service?.Menus ?? new StockUiMenuController(), () => "Akaden");
             parser.LocalPlayer.ServerId = Player;
             parser.World.UpsertEntity(new WorldEntity(Player, 1, EntityType.Player) { Name = "Akaden" });
-            parser.World.UpsertEntity(new WorldEntity(Crystal, 0x89, EntityType.Npc) { Name = "Home Point #1" });
+            var crystal = new WorldEntity(Crystal, 0x89, EntityType.Npc) { Name = "Home Point #1" };
+            parser.World.UpsertEntity(crystal);
+            if (crystalModel != null)
+            {
+                for (int f = 0; f < 70; f++) crystal.Animation.Advance(FrameSeconds, AnimationCategory.Idle, 0, crystalModel);
+            }
             var input = new InputState();
             var profile = KeyboardLayout.Catalog(KeyboardMode.Full); // Confirm on Enter, as the keyboard layouts bind it
             var locomotion = new PlayerLocomotionController(input, profile, parser.World, parser.LocalPlayer, service) { Events = events };
             var settings = new CaptureSettings();
             var timeline = new CaptureTimeline(events, parser.World, parser.LocalPlayer, input, () => profile, settings);
-            return new Rig { Parser = parser, Events = events, Locomotion = locomotion, Timeline = timeline, Settings = settings };
+            return new Rig { Parser = parser, Events = events, Locomotion = locomotion, Timeline = timeline, Settings = settings, CrystalModel = crystalModel };
         }
 
         private static string Json(CaptureRow row)
@@ -170,7 +193,7 @@ namespace Gordian.Engine.Tests.Capture
             Assert.Equal(0, first.Dialog.Value.Message);
             Assert.Equal(CaptureGateState.Closed, first.Gate!.Value.State);
             Assert.Equal(new[] { $"effect 0x{Crystal:X8} bind" }, first.Gate.Value.HeldBy);
-            Assert.Equal("still", first.Camera);
+            Assert.Equal(false, first.CameraMoving);
             Assert.Equal("F000000 E0155 c00000 | +1", first.Stamp); // the stamp names routines and lone clips, and counts effects
         }
 
@@ -208,7 +231,7 @@ namespace Gordian.Engine.Tests.Capture
             Assert.Equal(CaptureDialogState.None, rows[press].Dialog!.Value.State);
             Assert.Equal(CaptureGateState.Open, rows[press].Gate!.Value.State);
             var end = rows[^1];
-            Assert.Equal((155, "finished"), end.EventEnd);
+            Assert.Equal((155, EventEndReason.Finished), end.EventEnd);
             Assert.Null(end.Event);
             Assert.InRange(end.Frame, press + 5, press + 8); // the 10-frame wait, at 2 a frame
         }
@@ -259,12 +282,12 @@ namespace Gordian.Engine.Tests.Capture
             for (int f = press; f < rig.Rows.Count && rig.Rows[f].Dialog is { State: CaptureDialogState.Choice }; f++)
             {
                 Assert.Equal(CaptureGateState.Open, rig.Rows[f].Gate!.Value.State);
-                Assert.Null(rig.Rows[f].Pause);
+                Assert.False(rig.Rows[f].Pause);
                 Assert.DoesNotContain("CHOICE", rig.Rows[f].Stamp);
                 Assert.Contains("GATE", rig.Rows[f].Stamp);
             }
-            Assert.DoesNotContain(rig.Rows, r => r.Pause != null || r.Gate is { State: CaptureGateState.Waiting });
-            Assert.Equal((155, "finished"), rig.Rows[^1].EventEnd);
+            Assert.DoesNotContain(rig.Rows, r => r.Pause || r.Gate is { State: CaptureGateState.Waiting });
+            Assert.Equal((155, EventEndReason.Finished), rig.Rows[^1].EventEnd);
             Assert.Equal(1, rig.Events.WorkZone.Selection); // the second row, 0-based
         }
 
@@ -290,7 +313,7 @@ namespace Gordian.Engine.Tests.Capture
             var rig = Start(query: true);
             rig.Parser.Progression.StartEvent(Crystal, 0x89, 0, 155, 0);
             for (int f = 0; f < 30; f++) rig.Frame();
-            Assert.All(rig.Rows, r => Assert.Equal((CaptureGateState.Waiting, "choice"), (r.Gate!.Value.State, r.Pause)));
+            Assert.All(rig.Rows, r => Assert.Equal((CaptureGateState.Waiting, true), (r.Gate!.Value.State, r.Pause)));
             Assert.EndsWith("| CHOICE", rig.Rows[^1].Stamp);
 
             rig.Settings.AddChoice(1);
@@ -299,7 +322,7 @@ namespace Gordian.Engine.Tests.Capture
             // The hold passed long ago: frame 30 sees the answer, frame 31 confirms it (row 1 is already under the cursor).
             Assert.Equal(31, press);
             Assert.Equal(new CapturePress(CapturePressKind.Choice, 1, false), rig.Rows[press].Press);
-            Assert.Null(rig.Rows[press].Pause);
+            Assert.False(rig.Rows[press].Pause);
             Assert.Equal(0, rig.Events.WorkZone.Selection);
         }
 
@@ -454,7 +477,7 @@ namespace Gordian.Engine.Tests.Capture
             rig.Frame();
             if (newEvent) rig.Parser.Progression.StartEvent(Crystal, 0x89, 0, 155, 0);
             else rig.Parser.Progression.CancelEventByServer();
-            Assert.Equal((155, "server"), rig.Frame().EventEnd);
+            Assert.Equal((155, EventEndReason.Server), rig.Frame().EventEnd);
         }
 
         /// <summary>Cancel on the prompt, where the event allows it, ends the event as <c>player</c> at its 0x23.</summary>
@@ -467,7 +490,7 @@ namespace Gordian.Engine.Tests.Capture
             rig.Frame();
             rig.Events.CancelLine();
             do rig.Frame(); while (rig.Rows.Count < 60 && rig.Rows[^1].EventEnd == null);
-            Assert.Equal((155, "player"), rig.Rows[^1].EventEnd);
+            Assert.Equal((155, EventEndReason.Player), rig.Rows[^1].EventEnd);
         }
 
         /// <summary>
@@ -492,30 +515,108 @@ namespace Gordian.Engine.Tests.Capture
             Assert.DoesNotContain($"moving 0x{Crystal:X8}", stopped.Gate!.Value.HeldBy);
         }
 
+        /// <summary>
+        /// The crystal's model (as <c>MotionTraceTests</c> builds one): a 1 s idle <c>idl</c>, and the script's <c>bind</c> as a
+        /// one-shot 40-tick gesture playing clip <c>kn0</c> (as long, 8-tick blend-out).
+        /// </summary>
+        private static EntityModel CrystalModel()
+        {
+            static AnimationClip Clip(string name, float seconds) => new()
+            {
+                Name = name,
+                KeyFrameDuration = 1f,
+                NumFrames = (int)MathF.Round(seconds * 30f) + 1,
+            };
+            var model = new EntityModel { Name = "Crystal" };
+            model.Animations["idl"] = Clip("idl", 1f);
+            model.Animations["kn0"] = Clip("kn0", 40 / 60f);
+            model.RawMotionRoutines["bind"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(40,
+                MotionRoutineBuilder.PlayClip("kn0?", 0, 40, 0, 8, 1)), "bind")!;
+            model.RebuildMotionRoutines();
+            return model;
+        }
+
+        /// <summary>Event 155 with the crystal drawn with <see cref="CrystalModel"/>, run for <paramref name="frames"/> frames.</summary>
+        private static List<CaptureRow> RunWithCrystalModel(int frames)
+        {
+            var rig = Start(crystalModel: CrystalModel());
+            rig.Parser.Progression.StartEvent(Crystal, 0x89, 0, 155, 0);
+            for (int f = 0; f < frames; f++) rig.Frame();
+            return rig.Rows;
+        }
+
+        /// <summary>
+        /// The script's <c>bind</c>, played on the crystal's body, holds the gate as its routine and its clip from the frame it
+        /// starts (frame 0) until it ends: its 40 ticks, 2 played on the start frame, are over on frame 19.
+        /// </summary>
+        [Fact]
+        public void GestureOnTheBody_HoldsTheGateAsItsRoutineAndClip_UntilItEnds()
+        {
+            var rows = RunWithCrystalModel(20);
+            string routine = $"routine 0x{Crystal:X8} bind", clip = $"clip 0x{Crystal:X8} kn00";
+            Assert.Equal(new[] { routine, clip, $"effect 0x{Crystal:X8} bind" }, rows[0].Gate!.Value.HeldBy);
+            for (int f = 1; f <= 18; f++)
+            {
+                Assert.Contains(routine, rows[f].Gate!.Value.HeldBy);
+                Assert.Contains(clip, rows[f].Gate!.Value.HeldBy);
+            }
+            Assert.DoesNotContain(routine, rows[19].Gate!.Value.HeldBy);
+            Assert.DoesNotContain(clip, rows[19].Gate!.Value.HeldBy);
+        }
+
+        /// <summary>
+        /// The row lists the body's motion on the frame it happens: on frame 0 the idle is replaced and <c>bind</c> and its clip
+        /// start; on frame 19 both finish and the idle starts again.
+        /// </summary>
+        [Fact]
+        public void GestureOnTheBody_RowsListItsStartsAndEnds_OnTheirFrames()
+        {
+            var rows = RunWithCrystalModel(20);
+
+            var first = rows[0];
+            Assert.Contains(first.Starts, s => (s.Entity, s.EntityName, s.Kind, s.Name, s.Length) == (Crystal, "Home Point #1", CaptureItemKind.Routine, "bind", 40));
+            Assert.Contains(first.Starts, s => (s.Entity, s.Kind, s.Name, s.Routine, s.Loops, s.Length) == (Crystal, CaptureItemKind.Clip, "kn00", "bind", false, 40));
+            Assert.Equal(new[] { new CaptureEnd(Crystal, CaptureItemKind.Clip, "idl0", MotionEndReason.Replaced) }, first.Ends);
+
+            var ended = rows[19];
+            Assert.Contains(new CaptureEnd(Crystal, CaptureItemKind.Routine, "bind", MotionEndReason.Finished), ended.Ends);
+            Assert.Contains(new CaptureEnd(Crystal, CaptureItemKind.Clip, "kn00", MotionEndReason.Finished), ended.Ends);
+            Assert.Contains(ended.Starts, s => (s.Entity, s.Kind, s.Name, s.Routine, s.Loops) == (Crystal, CaptureItemKind.Clip, "idl0", null, true));
+
+            // Nothing of the gesture in between.
+            for (int f = 1; f <= 18; f++)
+            {
+                Assert.Empty(rows[f].Ends);
+                Assert.DoesNotContain(rows[f].Starts, s => s.Kind != CaptureItemKind.Effect);
+            }
+        }
+
+        /// <summary>
+        /// The idle coming back after the gesture is a looping clip: it holds the gate from the frame it starts until its last
+        /// completed loop ends at least 120 ticks (two 60-tick cycles) into it, frame 79. Each completed cycle is a <c>loops</c>
+        /// entry.
+        /// </summary>
+        [Fact]
+        public void IdleAfterTheGesture_HoldsTheGateUntilItsLoopsSettle()
+        {
+            var rows = RunWithCrystalModel(90);
+            string idle = $"clip 0x{Crystal:X8} idl0";
+
+            var loops = rows.Where(r => r.Loops.Count > 0).Select(r => (r.Frame, Assert.Single(r.Loops))).ToList();
+            Assert.Equal(2, loops.Count);
+            var (firstFrame, firstLoop) = loops[0];
+            var (secondFrame, secondLoop) = loops[1];
+            Assert.Equal((new CaptureLoop(Crystal, "idl0", 1), new CaptureLoop(Crystal, "idl0", 2)), (firstLoop, secondLoop));
+            // The idle starts on frame 19, whose two ticks finished the gesture: its cycles end 30 and 60 frames later.
+            Assert.Equal((49L, 79L), (firstFrame, secondFrame));
+
+            for (int f = 19; f < secondFrame; f++) Assert.Contains(idle, rows[f].Gate!.Value.HeldBy);
+            Assert.DoesNotContain(idle, rows[(int)secondFrame].Gate!.Value.HeldBy);
+        }
+
         /// <summary>A scene file: <c>c001</c>, a two-key route; <c>move</c> plays it over 60 frames; <c>fdo1</c> fades the scene to black over 60.</summary>
         private static EventSceneResource CaptureScene()
         {
-            static byte[] Section(byte type, string name, byte[] payload)
-            {
-                int size = (16 + payload.Length + 15) / 16 * 16;
-                var bytes = new byte[size];
-                Encoding.ASCII.GetBytes(name.PadRight(4)).CopyTo(bytes, 0);
-                BitConverter.GetBytes((uint)type | (uint)(size / 16) << 7).CopyTo(bytes, 4);
-                payload.CopyTo(bytes, 16);
-                return bytes;
-            }
-            static byte[] Routine(int total, byte op, int dwords, int duration, byte[] data)
-            {
-                var payload = new byte[0x30 + dwords * 4 + 8];
-                BitConverter.GetBytes(0x40).CopyTo(payload, 0x14);
-                BitConverter.GetBytes(total).CopyTo(payload, 0x1C);
-                payload[0x30] = op;
-                payload[0x31] = (byte)dwords;
-                BitConverter.GetBytes((ushort)duration).CopyTo(payload, 0x36);
-                data.CopyTo(payload, 0x38);
-                payload[0x30 + dwords * 4 + 1] = 0x02; // the end marker, 00 02
-                return payload;
-            }
             var route = new byte[CameraRoute.HeaderSize + 2 * CameraRoute.KeySize];
             BitConverter.GetBytes((ushort)2).CopyTo(route, 0x10);
             for (int k = 0; k < 2; k++)
@@ -525,12 +626,15 @@ namespace Gordian.Engine.Tests.Capture
                 BitConverter.GetBytes(350f).CopyTo(route, at + 12); // focal length
                 BitConverter.GetBytes((float)k).CopyTo(route, at + 32); // time
             }
-            var file = Section(0x01, "evte", new byte[16])
-                .Concat(Section(0x06, "c001", route))
-                .Concat(Section(0x07, "move", Routine(60, 0x04, 6, 60, Encoding.ASCII.GetBytes("c001"))))
-                .Concat(Section(0x07, "fdo1", Routine(60, 0x0F, 3, 60, new byte[] { 0, 0, 0, 0x80 })))
-                .Concat(Section(0x00, "end", Array.Empty<byte>()))
-                .ToArray();
+            // fdo1's op 0x0F: fade to black (0x80 in the high byte of its third dword).
+            var fade = MotionRoutineBuilder.Command(0x0F, 3, 0, 60);
+            fade[11] = 0x80;
+            var file = PresentationDatBuilder.Dat(
+                PresentationDatBuilder.Section("evte", DatSectionType.Directory, new byte[16]),
+                PresentationDatBuilder.Section("c001", DatSectionType.Route, route),
+                PresentationDatBuilder.Routine("move", 60, MotionRoutineBuilder.Command(0x04, 6, 0, 60, "c001")),
+                PresentationDatBuilder.Routine("fdo1", 60, fade),
+                PresentationDatBuilder.Section("end ", DatSectionType.End, Array.Empty<byte>()));
             return EventSceneResource.Parse(file);
         }
 
@@ -555,6 +659,20 @@ namespace Gordian.Engine.Tests.Capture
             Assert.Equal(new[] { $"effect 0x{Crystal:X8} bind", hold }, during.Gate!.Value.HeldBy);
             now += 0.5; // the 60 frames are over
             Assert.DoesNotContain(hold, rig.Frame().Gate!.Value.HeldBy);
+        }
+
+        [Fact]
+        public void SameMessageShownAgain_IsANewLine_WithItsOwnHold()
+        {
+            // The press closes the first line on its frame and the second opens on the next: same message, a new line whose
+            // hold starts over, so it is pressed a hold after it opens, not on the 60-frame retry of a press that did not take.
+            var rig = Start(eventScript: SameLineTwiceScript());
+            rig.Parser.Progression.StartEvent(Crystal, 0x89, 0, 155, 0);
+            do rig.Frame(); while (rig.Rows.Count < 200 && rig.Rows[^1].EventEnd == null);
+            var presses = rig.Rows.FindAll(r => r.Press != null).ConvertAll(r => (int)r.Frame);
+            Assert.Equal(2, presses.Count);
+            Assert.InRange(presses[1] - presses[0], CaptureSettings.DefaultHoldFrames, CaptureSettings.DefaultHoldFrames + 2);
+            Assert.Equal((155, EventEndReason.Finished), rig.Rows[^1].EventEnd);
         }
     }
 }

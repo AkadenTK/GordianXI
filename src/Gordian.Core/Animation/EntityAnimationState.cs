@@ -566,11 +566,8 @@ namespace Gordian.Core.Animation
         {
             AdvanceCore(dt, newCategory, subAnimation, model);
             _standingUp = IsPlayingTransition && _transitionIsStandUp;
-            if (Trace != null)
-            {
-                TraceAfterAdvance();
-                _queuedEventMotion = QueuedEventMotion();
-            }
+            if (Trace != null) TraceAfterAdvance();
+            _queuedEventMotion = QueuedEventMotion();
         }
 
         /// <summary>
@@ -1095,7 +1092,7 @@ namespace Gordian.Core.Animation
             _holdsLastClip = request?.Motion == ActionMotion.EventMotion && routine.HoldsLastClip;
             IsPlayingTransition = false;
             TransitionClip = null;
-            TraceActionStarting(model, routine);
+            TraceActionStarting(routine);
             ActiveRoutine = routine;
             ActionSerial++;
             _actionRequest = request;

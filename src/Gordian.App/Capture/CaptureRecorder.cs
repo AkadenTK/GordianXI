@@ -152,7 +152,7 @@ namespace Gordian.App.Capture
             var frame = new Frame { Row = row, PresentTimestamp = presentTimestamp, Pixels = pixels };
             if (pixels == null)
             {
-                GordianLog.Warn(LogCategories.App, $"Capture: no free frame buffer for frame {row.Frame}; a black frame stands in for it.");
+                GordianLog.Warn(LogCategories.Capture, $"Capture: no free frame buffer for frame {row.Frame}; a black frame stands in for it.");
             }
 
             double seconds = presentTimestamp / (double)Stopwatch.Frequency;
@@ -184,7 +184,7 @@ namespace Gordian.App.Capture
         public void StopRun(long presentTimestamp, string why)
         {
             if (_run == null) return;
-            GordianLog.Info(LogCategories.App, $"Capture: run stopped early ({why}).");
+            GordianLog.Info(LogCategories.Capture, $"Capture: run stopped early ({why}).");
             var decision = _tracker.Stop(presentTimestamp / (double)Stopwatch.Frequency);
             FinishRun(decision?.KeepUntilSeconds ?? double.MaxValue);
         }
@@ -210,7 +210,7 @@ namespace Gordian.App.Capture
                     _freeCount.Release();
                 }
             }
-            GordianLog.Info(LogCategories.App,
+            GordianLog.Info(LogCategories.Capture,
                 $"Capture: {_poolFrames} frame buffers of {width}x{height} ({(long)_poolFrames * width * height * 4 / (1024 * 1024)} MB) for a {_settings.PreSeconds:0.##} s pre-roll.");
         }
 
@@ -278,6 +278,8 @@ namespace Gordian.App.Capture
             int eventId = first.Row.EventBegin ?? 0;
             string name = $"{DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture)}_{eventId}";
             string directory = Path.Combine(_outputDirectory, name);
+            // Two runs of one event in the same second (no grace, no post) each get their own folder.
+            for (int n = 2; Directory.Exists(directory); n++) directory = Path.Combine(_outputDirectory, $"{name}_{n}");
             try
             {
                 _run = new Run(this, directory, _poolWidth, _poolHeight, _bgra);
@@ -285,7 +287,7 @@ namespace Gordian.App.Capture
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
                 // The run's folder cannot be made: the event goes unrecorded and its frames stay in the pre-roll.
-                GordianLog.Error(LogCategories.App, $"Capture: event {eventId} is not recorded: {directory} could not be created.", ex);
+                GordianLog.Error(LogCategories.Capture, $"Capture: event {eventId} is not recorded: {directory} could not be created.", ex);
                 _tracker.Stop(first.PresentTimestamp / (double)Stopwatch.Frequency);
                 _preRoll.Enqueue(first);
                 while (_preRoll.Count > PreRollFrames()) Release(_preRoll.Dequeue());
@@ -299,7 +301,7 @@ namespace Gordian.App.Capture
                 else Release(old);
             }
             frames.Add(first);
-            GordianLog.Info(LogCategories.App, $"Capture: run started for event {eventId} at frame {first.Row.Frame}, {frames.Count - 1} pre-roll frames, in {directory}.");
+            GordianLog.Info(LogCategories.Capture, $"Capture: run started for event {eventId} at frame {first.Row.Frame}, {frames.Count - 1} pre-roll frames, in {directory}.");
             foreach (var frame in frames) _run.Enqueue(frame);
         }
 
@@ -325,7 +327,7 @@ namespace Gordian.App.Capture
             foreach (var run in _writing)
             {
                 if (!run.WaitDone(WriterExitWait))
-                    GordianLog.Warn(LogCategories.App, $"Capture: the run in {run.Directory} was still being written at exit; its files may be incomplete.");
+                    GordianLog.Warn(LogCategories.Capture, $"Capture: the run in {run.Directory} was still being written at exit; its files may be incomplete.");
             }
             _writing.Clear();
         }
@@ -395,7 +397,7 @@ namespace Gordian.App.Capture
                 }
                 catch (Exception ex)
                 {
-                    GordianLog.Error(LogCategories.App, $"Capture: the run in {Directory} could not be written.", ex);
+                    GordianLog.Error(LogCategories.Capture, $"Capture: the run in {Directory} could not be written.", ex);
                 }
                 finally
                 {
@@ -486,18 +488,18 @@ namespace Gordian.App.Capture
                             if (frame.Row.EventEnd is { } ended)
                             {
                                 int at = events.FindLastIndex(e => e.Id == ended.Id && e.End == null);
-                                if (at >= 0) events[at] = events[at] with { End = frame.Row.Frame, Why = ended.Why };
+                                if (at >= 0) events[at] = events[at] with { End = frame.Row.Frame, Why = CaptureRow.EndText(ended.Why) };
                             }
                         }
                         catch (Exception ex) when (ex is IOException or ObjectDisposedException)
                         {
                             encoderError ??= $"The encoder pipe closed: {ex.Message}";
-                            GordianLog.Warn(LogCategories.App, $"Capture: {encoderError}");
+                            GordianLog.Warn(LogCategories.Capture, $"Capture: {encoderError}");
                             mkv = null;
                         }
                         catch (Exception ex)
                         {
-                            GordianLog.Error(LogCategories.App, $"Capture: frame {frame.Row.Frame} could not be written.", ex);
+                            GordianLog.Error(LogCategories.Capture, $"Capture: frame {frame.Row.Frame} could not be written.", ex);
                         }
                         finally
                         {
@@ -508,9 +510,9 @@ namespace Gordian.App.Capture
                 catch (Exception ex)
                 {
                     encoderError ??= ex.Message;
-                    GordianLog.Error(LogCategories.App, "Capture: the run's writer failed.", ex);
+                    GordianLog.Error(LogCategories.Capture, "Capture: the run's writer failed.", ex);
                 }
-                timeline.Flush();
+                timeline.Dispose(); // closed before the part file is deleted: Windows refuses to delete an open file
                 encoderError = CloseEncoder(encoder, encoderError);
 
                 // Cut back to the last event's end plus post: the frames presented by then.
@@ -529,7 +531,7 @@ namespace Gordian.App.Capture
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    GordianLog.Warn(LogCategories.App, $"Capture: the timeline could not be written: {ex.Message}");
+                    GordianLog.Warn(LogCategories.Capture, $"Capture: the timeline could not be written: {ex.Message}");
                 }
                 if (encoderError == null && File.Exists(partVideo))
                 {
@@ -537,7 +539,7 @@ namespace Gordian.App.Capture
                 }
                 long lastFrame = kept > 0 ? rows[kept - 1].Frame : firstFrame;
                 WriteRunJson(kept, firstFrame, lastFrame, events, late, dropped, hasAudio, audio, audioStart, firstPresent, encoderError);
-                GordianLog.Info(LogCategories.App, $"Capture: run written, {kept} frames ({firstFrame}-{lastFrame}){(encoderError != null ? $", encoder: {encoderError}" : string.Empty)}, in {Directory}.");
+                GordianLog.Info(LogCategories.Capture, $"Capture: run written, {kept} frames ({firstFrame}-{lastFrame}){(encoderError != null ? $", encoder: {encoderError}" : string.Empty)}, in {Directory}.");
             }
 
             private string HeaderJson() =>
@@ -578,11 +580,11 @@ namespace Gordian.App.Capture
                     }
                     catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or PlatformNotSupportedException)
                     {
-                        GordianLog.Debug(LogCategories.App, $"Capture: the encoder's priority could not be lowered ({ex.Message}).");
+                        GordianLog.Debug(LogCategories.Capture, $"Capture: the encoder's priority could not be lowered ({ex.Message}).");
                     }
                     process.ErrorDataReceived += (_, e) =>
                     {
-                        if (e.Data != null) GordianLog.Warn(LogCategories.App, $"Capture ffmpeg: {e.Data}");
+                        if (e.Data != null) GordianLog.Warn(LogCategories.Capture, $"Capture ffmpeg: {e.Data}");
                     };
                     process.BeginErrorReadLine();
                     var stream = new BufferedStream(process.StandardInput.BaseStream, 1 << 20);
@@ -594,7 +596,7 @@ namespace Gordian.App.Capture
                 catch (Exception ex)
                 {
                     string error = $"ffmpeg ({_owner._ffmpeg}) could not start: {ex.Message}";
-                    GordianLog.Error(LogCategories.App, $"Capture: {error}", ex);
+                    GordianLog.Error(LogCategories.Capture, $"Capture: {error}", ex);
                     return (null, null, error);
                 }
             }
@@ -732,7 +734,7 @@ namespace Gordian.App.Capture
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    GordianLog.Warn(LogCategories.App, $"Capture: run.json could not be written: {ex.Message}");
+                    GordianLog.Warn(LogCategories.Capture, $"Capture: run.json could not be written: {ex.Message}");
                 }
             }
         }

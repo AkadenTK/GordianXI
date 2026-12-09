@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using Gordian.App.Capture;
 using Gordian.Engine.Capture;
+using Gordian.Engine.Events;
 using Xunit;
 
 namespace Gordian.App.Tests.Capture
@@ -106,6 +107,20 @@ namespace Gordian.App.Tests.Capture
             Assert.Contains("\"known_bad_frames\"", json);
             Assert.Contains("\"frame\": 1", json);
             Assert.Equal(3, File.ReadAllLines(Path.Combine(run, "timeline.jsonl")).Length); // the header and both rows
+            Assert.False(File.Exists(Path.Combine(run, "timeline.part.jsonl"))); // the live file goes once the final one is written
+        }
+
+        [Fact]
+        public void SameEventRecordedTwiceInOneSecond_GetsTwoFolders()
+        {
+            _settings.GraceSeconds = 0;
+            _settings.PostSeconds = 0;
+            BeginEvent(0);
+            Next();
+            _recorder.OnFrame(new CaptureRow { Frame = 1, EventEnd = (1, EventEndReason.Finished) }, _time, Rent()); // ends the run at once
+            BeginEvent(2);
+            _recorder.Dispose();
+            Assert.Equal(2, Directory.GetDirectories(_directory).Length);
         }
     }
 }
