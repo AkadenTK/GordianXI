@@ -629,20 +629,50 @@ Every HP / MP / EXP / TP gauge (the party and alliance rows, the pet row, the ta
 
 ### Auto-translate interaction
 
-- A typed prefix searches the longest matching word-boundary suffix before the
-  caret, including multi-word and double-quoted prefixes. Matching ignores case.
-- Empty input, or a caret after whitespace, browses categories. Enter on a category
-  opens its phrases. Tab/Shift+Tab and Down/Up cycle; eight rows are visible.
-- One prefix match: Tab inserts it immediately through the same acceptance path as
-  Enter, preserving identity, caret and suffix. Chat stays open; it never auto-submits.
-- Multiple matches and category browsing: Enter selects **without sending**.
-  A subsequent Enter submits the draft.
-  Escape dismisses the menu without losing the draft; a second Escape closes chat.
-  No-match Enter does not submit. Other edits dismiss the menu.
-- A selected phrase has explicit identity spans and green braces in the input.
-  Typing inside or deleting any part converts that phrase to ordinary text;
-  edits before it move its span. History preserves identities. Typing the same
-  label or braces manually does **not** produce an auto-translate token.
+Retail behaviour below was checked with the retail client on local LSB, 2026-12-08 (UI 1:1, 1920 x 1080,
+[#844](https://github.com/jimmy58663/GordianXI/issues/844), [#845](https://github.com/jimmy58663/GordianXI/issues/845),
+[#846](https://github.com/jimmy58663/GordianXI/issues/846)).
+
+- **Matching.** A typed prefix searches the longest matching word-boundary suffix before the caret, including
+  multi-word and double-quoted prefixes; matching ignores case. *Differs from retail* (the maintainer's choice,
+  2026-12-08): retail completes only the last word (everything since the last space; a double quote is part of the
+  word), so "thank you" + Tab offers "You can have this.", "You're welcome." and the typed "you".
+- **Order.** A match list and a category's phrases are alphabetical, ignoring case (`StockUiChatInput.ComparePhrases`:
+  "You can have this." before "You're welcome.", a space sorting before an apostrophe; Greetings opens on
+  "All right!"). Categories keep the dictionary's order and its titles, "【Greetings】" (the log font's 【 】 cells).
+- **Opening.** Empty input, or a caret after whitespace, browses categories; a word with no match opens the categories
+  in its place, as retail does. Enter on a category opens its phrases; Backspace there goes back to the categories
+  with that one highlighted. One prefix match: Tab inserts it immediately through the same acceptance path as Enter,
+  preserving identity, caret and suffix; chat stays open and never auto-submits. *Differs from retail* (the
+  maintainer's choice): retail always opens the menu and ends every match list with the typed word as a row of its
+  own ("1/2: Congratulations! / Congr"), which keeps the text as typed.
+- **Moving.** Tab, Down and Space move to the next row and Shift+Tab and Up to the previous one, wrapping at both
+  ends; PageDown and PageUp move by a page of 7 and stop at the ends. While the menu is open typed characters and
+  pastes are ignored, as retail ignores them. Other keys dismiss the menu and then act.
+- **Preview.** While the menu is open, its highlighted row stands on the line in green in place of the word being
+  completed (or at the caret when browsing), so moving through the menu changes the line; the draft itself is not
+  changed (`StockUiChatInput.View`). Enter on a phrase chooses it **without sending**; a subsequent Enter submits the
+  draft. Escape closes the menu and puts the typed word back; a second Escape closes chat. *Differs from retail* (the
+  maintainer's choice): retail's Escape drops the word with the preview. No-match Enter does not submit.
+- **Chosen phrases.** A chosen phrase has an explicit identity span and is drawn pale blue with no braces; the caret
+  and scrolling count only its letters. Typing inside or deleting any part converts that phrase to ordinary text;
+  edits before it move its span. History preserves identities. Typing the same label or braces manually does
+  **not** produce an auto-translate token.
+- **The menu** (`StockUiChatWindow.DrawCompletion`) is the menu DAT's `fep` window (ROM/119/51, 96 x 134: a header and
+  seven 16-px rows from y 4; drawn opaque), its bottom 1 px above the input line and its text where the completed
+  word starts (the window 4 px further left), kept inside the line's right edge. It is as wide as the list's widest
+  row (all pages) plus 14 px, up to 200; a row longer than 193 px (the 200-px menu's text room, to 3 px before its
+  edge) is cut with "..." ("Can I add you to my f...", while "What's the battle plan?" fits). It keeps its height
+  for a short list. The
+  header has the log font's "▲" at x 12 and an `n/N` counter in grey `fontshp` at x 42; the highlighted row sits on
+  the group's cursor bar (`fep` image 2: the `gauge` texture's orange 16 x 16 ramp at (48, 16), drawn at the row's
+  width from x 3 and added at the part's alpha, a quarter: retail's peak row is the body plus (3D, 1D, 0)), its
+  text peach. Pages are fixed blocks of 7 (row 9 of 20 shows rows 8-14). A missing dictionary shows its notice as
+  the only row.
+- **Colours** (peak pixels, so they include the backdrop the glyphs are added to, [#849](https://github.com/jimmy58663/GordianXI/issues/849)):
+  chosen phrase #9EBEFF, preview #1CFF3F, highlighted row (218, 182, 163), counter (174, 171, 181).
+- **Not done:** retail's two dynamic categories, Items and Key Items (44 categories against the dictionary's 42;
+  [#388](https://github.com/jimmy58663/GordianXI/issues/388)).
 - The existing 120-display-character editor cap remains. The complete encoded
   message is checked separately against 127 bytes after placeholder expansion (one of the 128 field bytes is
   reserved for the terminating NUL).
@@ -670,7 +700,6 @@ Every HP / MP / EXP / TP gauge (the party and alliance rows, the pet row, the ta
 
 Prefix/category browsing and edit-to-plain semantics follow the
 [official PlayOnline guide](https://www.playonline.com/ff11us/guide/system/dictionary01.html?pageID=system).
-The arrow and Shift+Tab cycling and the longest-suffix match are GordianXI's own;
-the guide does not describe them.
+Shift+Tab (not checked in retail: the test harness sends it as Tab) and the longest-suffix match are GordianXI's own.
 
 Data, command safety and scope: [console and input](../input/console-and-input.md#chat-auto-translate).
