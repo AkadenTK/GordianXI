@@ -62,6 +62,22 @@ namespace Gordian.App.Tests.Graphics
         }
 
         /// <summary>
+        /// #826: a model's own generators all sit at its anchor, so their z offsets order them. A geomancy bubble's dark glow
+        /// <c>gl05</c> (-0.2) draws before the additive burst (<c>gl02</c> -1, <c>fla1</c> -1.3), which then covers it.
+        /// </summary>
+        [Fact]
+        public void AModelsGenerators_SortByTheirZOffset()
+        {
+            static ZoneTerrainRenderer.EffectDraw OnModel(string name, float bias) =>
+                Draw(name, ZoneTerrainRenderer.ModelEffectSortDistance(6f, new ParticleGeneratorDefinition { ProjectionBias = bias }));
+            var draws = new List<ZoneTerrainRenderer.EffectDraw> { OnModel("fla1", -1.3f), OnModel("gl05", -0.2f), OnModel("gl02", -1f) };
+
+            draws.Sort(ZoneTerrainRenderer.EffectDrawOrder);
+
+            Assert.Equal(new[] { "gl05", "gl02", "fla1" }, draws.ConvertAll(d => d.Mesh.Name));
+        }
+
+        /// <summary>
         /// The opaque snap (#731): a zone's alpha-blended particle mesh at half alpha or more draws opaque, an action
         /// effect's keeps its alpha (Spirits Within's ground swirl drew as a solid dark ring), and so does a scene file's
         /// shifted copy (#882).
