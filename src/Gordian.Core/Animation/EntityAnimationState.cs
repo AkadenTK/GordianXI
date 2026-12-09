@@ -2151,6 +2151,12 @@ namespace Gordian.Core.Animation
             var under = IsBlending && PreviousClip is { } still && BlendWeight > 0f
                 ? (still, PreviousElapsedSeconds, PreviousClipLoops, BlendWeight)
                 : ((AnimationClip, float, bool, float)?)null;
+            // One level deep: a change inside a blend that already ran over an earlier one keeps, of the two clips it faded
+            // between, the one carrying more of the pose on screen.
+            if (under != null && _underPrevious is { } older && older.Weight < 0.5f)
+            {
+                under = (older.Clip, older.Elapsed, older.Loops, BlendWeight);
+            }
             PreviousClipLoops = previousLoops;
             PreviousClip = CurrentClip;
             _underPrevious = under;
