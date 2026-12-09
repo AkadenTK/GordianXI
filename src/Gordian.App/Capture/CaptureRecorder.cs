@@ -363,6 +363,7 @@ namespace Gordian.App.Capture
                                 else hasAudio = false;
                                 (encoder, mkv, encoderError) = StartEncoder(partVideo, hasAudio ? audio!.SampleRate : 0);
                                 timeline.WriteLine(HeaderJson());
+                                timeline.Flush();
                             }
                             long presentUs = (long)Math.Round((frame.PresentTimestamp - firstPresent) * 1_000_000.0 / Stopwatch.Frequency);
                             if (mkv != null)
@@ -393,6 +394,8 @@ namespace Gordian.App.Capture
                             }
                             string line = Encoding.UTF8.GetString(jsonBuffer.WrittenSpan);
                             timeline.WriteLine(line);
+                            // Readers follow the live file (a waiting choice, an event's end): each row is on disk as it is written.
+                            timeline.Flush();
                             rows.Add((frame.Row.Frame, presentUs, line));
                             if (frame.Row.StepFrames > GameFrameClock.MinStepFrames) late.Add(frame.Row.Frame);
                             if (frame.Row.EventBegin is { } began) events.Add((began, frame.Row.Frame, null, null));
