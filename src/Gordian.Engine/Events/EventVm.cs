@@ -70,8 +70,11 @@ namespace Gordian.Engine.Events
             /// <summary>Frames (1/60 s) left of a timed walk (0x31).</summary>
             public float MoveTime;
             public float WaitTime;
-            /// <summary>Ticks (1/60 s) left of a 0x5B / 0x66 waiting for its motion resource to be read (0: none).</summary>
-            public float MotionReadTime;
+            /// <summary>
+            /// The event clock (<see cref="EventScene.ClockFrames"/>) a 0x5B / 0x66 waiting for its motion resource may start
+            /// at (0: none). A clock, not a countdown on the stack: the read goes on while a more urgent request runs.
+            /// </summary>
+            public double MotionReadDone;
             public int Slot;
             public byte RequestFlag;
             public uint Who;
@@ -2167,17 +2170,16 @@ namespace Gordian.Engine.Events
         /// </summary>
         private bool MotionResourceRead(EventMotionSource source, int resource, int actorOffset)
         {
-            ref float left = ref _stacks[_runPos].MotionReadTime;
-            if (left <= 0f)
+            ref double done = ref _stacks[_runPos].MotionReadDone;
+            if (done <= 0)
             {
                 if (!TryTaskActors(Code32(actorOffset), Code32(actorOffset + 4), out uint actor, out _)) return true;
                 if (!_host.LoadEntityMotion(actor, source, resource)) return true;
-                left = MotionResourceReadTicks;
+                done = Scene.ClockFrames + MotionResourceReadTicks;
                 return false;
             }
-            left -= _frameDelay;
-            if (left > 0.001f) return false;
-            left = 0f;
+            if (Scene.ClockFrames < done - 0.001) return false;
+            done = 0;
             return true;
         }
 
