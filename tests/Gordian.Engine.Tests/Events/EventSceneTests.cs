@@ -87,6 +87,26 @@ namespace Gordian.Engine.Tests.Events
             Assert.Equal(Actor, host.Printed[0].Id);
         }
 
+        /// <summary>
+        /// 0x29 goes on one frame after the request it waits on is gone, not on the frame it first sees it gone (XiEvents
+        /// OpCodes/0x0029: the queued state only sets the started flag and yields). #970: retail shows each line after a gesture
+        /// 2 ticks later than GordianXI did.
+        /// </summary>
+        [Fact]
+        public void Request29_GoesOnTheFrameAfterTheRequestEnded()
+        {
+            // Director: 29 prio=8 self slot=1 ; 48 msg 900 ; 00. Slot 1 ends at once.
+            var director = Block(Director, new uint[] { 900 },
+                Code(0x29, 8, Id(Director), 1, 0x48, Ref(0), 0x00),
+                Code(0x00));
+            var (scene, host) = Scene(director);
+
+            int ticks = 0;
+            while (host.Printed.Count == 0 && ticks++ < 20) scene.Tick(Frame);
+            // Tick 1 queues slot 1 and yields, tick 2 runs it to its end, tick 3 sees it gone and yields, tick 4 goes on.
+            Assert.Equal(4, ticks);
+        }
+
         [Fact]
         public void Request27_DoesNotWait()
         {
@@ -416,7 +436,7 @@ namespace Gordian.Engine.Tests.Events
             host.EmoteFrames = 10;
             int frames = 0;
             while (host.Printed.Count == 0 && frames++ < 100) scene.Tick(Frame);
-            Assert.InRange(frames, 10, 12);
+            Assert.InRange(frames, 11, 13); // the emote's 10 frames, held to the tick after its end (#966)
         }
 
         /// <summary>

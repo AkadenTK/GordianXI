@@ -547,44 +547,46 @@ namespace Gordian.Engine.Tests.Capture
 
         /// <summary>
         /// The script's <c>bind</c>, played on the crystal's body, holds the gate as its routine and its clip from the frame it
-        /// starts (frame 0) until it ends: its 40 ticks, 2 played on the start frame, are over on frame 19.
+        /// starts (frame 0) until it ends: its 40 ticks, tick 0 shown on the start frame, are over on frame 20, where the clip
+        /// ends; the routine ends on the frame after (#966).
         /// </summary>
         [Fact]
         public void GestureOnTheBody_HoldsTheGateAsItsRoutineAndClip_UntilItEnds()
         {
-            var rows = RunWithCrystalModel(20);
+            var rows = RunWithCrystalModel(22);
             string routine = $"routine 0x{Crystal:X8} bind", clip = $"clip 0x{Crystal:X8} kn00";
             Assert.Equal(new[] { routine, clip, $"effect 0x{Crystal:X8} bind" }, rows[0].Gate!.Value.HeldBy);
-            for (int f = 1; f <= 18; f++)
+            for (int f = 1; f <= 19; f++)
             {
                 Assert.Contains(routine, rows[f].Gate!.Value.HeldBy);
                 Assert.Contains(clip, rows[f].Gate!.Value.HeldBy);
             }
-            Assert.DoesNotContain(routine, rows[19].Gate!.Value.HeldBy);
-            Assert.DoesNotContain(clip, rows[19].Gate!.Value.HeldBy);
+            Assert.Contains(routine, rows[20].Gate!.Value.HeldBy);
+            Assert.DoesNotContain(clip, rows[20].Gate!.Value.HeldBy);
+            Assert.DoesNotContain(routine, rows[21].Gate!.Value.HeldBy);
         }
 
         /// <summary>
         /// The row lists the body's motion on the frame it happens: on frame 0 the idle is replaced and <c>bind</c> and its clip
-        /// start; on frame 19 both finish and the idle starts again.
+        /// start; on frame 20 the clip finishes and the idle starts again, and on frame 21 the routine ends (#966).
         /// </summary>
         [Fact]
         public void GestureOnTheBody_RowsListItsStartsAndEnds_OnTheirFrames()
         {
-            var rows = RunWithCrystalModel(20);
+            var rows = RunWithCrystalModel(22);
 
             var first = rows[0];
             Assert.Contains(first.Starts, s => (s.Entity, s.EntityName, s.Kind, s.Name, s.Length) == (Crystal, "Home Point #1", CaptureItemKind.Routine, "bind", 40));
             Assert.Contains(first.Starts, s => (s.Entity, s.Kind, s.Name, s.Routine, s.Loops, s.Length) == (Crystal, CaptureItemKind.Clip, "kn00", "bind", false, 40));
             Assert.Equal(new[] { new CaptureEnd(Crystal, CaptureItemKind.Clip, "idl0", MotionEndReason.Replaced) }, first.Ends);
 
-            var ended = rows[19];
-            Assert.Contains(new CaptureEnd(Crystal, CaptureItemKind.Routine, "bind", MotionEndReason.Finished), ended.Ends);
-            Assert.Contains(new CaptureEnd(Crystal, CaptureItemKind.Clip, "kn00", MotionEndReason.Finished), ended.Ends);
+            var ended = rows[20];
+            Assert.Equal(new[] { new CaptureEnd(Crystal, CaptureItemKind.Clip, "kn00", MotionEndReason.Finished) }, ended.Ends);
             Assert.Contains(ended.Starts, s => (s.Entity, s.Kind, s.Name, s.Routine, s.Loops) == (Crystal, CaptureItemKind.Clip, "idl0", null, true));
+            Assert.Equal(new[] { new CaptureEnd(Crystal, CaptureItemKind.Routine, "bind", MotionEndReason.Finished) }, rows[21].Ends);
 
             // Nothing of the gesture in between.
-            for (int f = 1; f <= 18; f++)
+            for (int f = 1; f <= 19; f++)
             {
                 Assert.Empty(rows[f].Ends);
                 Assert.DoesNotContain(rows[f].Starts, s => s.Kind != CaptureItemKind.Effect);
@@ -593,7 +595,7 @@ namespace Gordian.Engine.Tests.Capture
 
         /// <summary>
         /// The idle coming back after the gesture is a looping clip: it holds the gate from the frame it starts until its last
-        /// completed loop ends at least 120 ticks (two 60-tick cycles) into it, frame 79. Each completed cycle is a <c>loops</c>
+        /// completed loop ends at least 120 ticks (two 60-tick cycles) into it, frame 80. Each completed cycle is a <c>loops</c>
         /// entry.
         /// </summary>
         [Fact]
@@ -607,10 +609,10 @@ namespace Gordian.Engine.Tests.Capture
             var (firstFrame, firstLoop) = loops[0];
             var (secondFrame, secondLoop) = loops[1];
             Assert.Equal((new CaptureLoop(Crystal, "idl0", 1), new CaptureLoop(Crystal, "idl0", 2)), (firstLoop, secondLoop));
-            // The idle starts on frame 19, whose two ticks finished the gesture: its cycles end 30 and 60 frames later.
-            Assert.Equal((49L, 79L), (firstFrame, secondFrame));
+            // The idle starts on frame 20, whose two ticks finished the gesture: its cycles end 30 and 60 frames later.
+            Assert.Equal((50L, 80L), (firstFrame, secondFrame));
 
-            for (int f = 19; f < secondFrame; f++) Assert.Contains(idle, rows[f].Gate!.Value.HeldBy);
+            for (int f = 20; f < secondFrame; f++) Assert.Contains(idle, rows[f].Gate!.Value.HeldBy);
             Assert.DoesNotContain(idle, rows[(int)secondFrame].Gate!.Value.HeldBy);
         }
 

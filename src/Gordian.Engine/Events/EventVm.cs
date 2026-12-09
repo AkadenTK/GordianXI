@@ -70,6 +70,8 @@ namespace Gordian.Engine.Events
             /// <summary>Frames (1/60 s) left of a timed walk (0x31).</summary>
             public float MoveTime;
             public float WaitTime;
+            /// <summary>Ticks (1/60 s) left of a 0x5B / 0x66 waiting for its motion resource to be read (0: none).</summary>
+            public float MotionReadTime;
             public int Slot;
             public byte RequestFlag;
             public uint Who;
@@ -649,7 +651,10 @@ namespace Gordian.Engine.Events
         /// until the actor has started it and 0x29 until the actor has finished it. The waits are kept in the running
         /// stack's request flag (1 = queued, 2 = started). Referenced from XiEvents OpCodes 0x0027-0x0029; the
         /// decompiled status tests read inverted against the opcodes' names (start wait / end wait) and would never
-        /// release an end wait, so the waits here follow the names.
+        /// release an end wait, so the waits here follow the names. What the decompile does show is kept: 0x29 leaves the
+        /// queued state only by setting the started flag and yielding, so it goes on one frame after the request is gone, never
+        /// on the frame it first sees it gone (#970: event 3504 starts each gesture after a line, and shows each line after a
+        /// gesture, 2 ticks later in retail than GordianXI did).
         /// </summary>
         private void ExecRequest(byte op)
         {
@@ -683,8 +688,9 @@ namespace Gordian.Engine.Events
                     _retFlag = true; // still queued behind the actor's more urgent work
                     return;
                 }
-                if (op == 0x29 && status == 0)
+                if (op == 0x29)
                 {
+                    // Running or already gone: started, and this frame yields either way.
                     stack.RequestFlag = 2;
                     _retFlag = true;
                     return;
@@ -1396,12 +1402,17 @@ namespace Gordian.Engine.Events
                     return;
                 case 0x5B:
                 case 0x66:
-                    // Both yield a frame after starting the motion (RetFlag = 1).
-                    if (op == 0x5B) ExecEntityMotion(EventMotionSource.Bank, EventMotionBank.MotionBankFileId(GetWork(1)), 3);
-                    else ExecEntityMotion(EventMotionSource.Package, GetWork(1), 3);
-                    _pc += 15;
+                {
+                    var source = op == 0x5B ? EventMotionSource.Bank : EventMotionSource.Package;
+                    int resource = op == 0x5B ? EventMotionBank.MotionBankFileId(GetWork(1)) : GetWork(1);
+                    // Both yield a frame after starting the motion (RetFlag = 1), and every frame before it while the motion
+                    // resource is still being read.
                     _retFlag = true;
+                    if (!MotionResourceRead(source, resource, 3)) return;
+                    ExecEntityMotion(source, resource, 3);
+                    _pc += 15;
                     return;
+                }
                 case 0x5F:
                     ExecMotionDispatch();
                     return;
@@ -2135,6 +2146,39 @@ namespace Gordian.Engine.Events
                 }
             }
             _pc += 13;
+        }
+
+        /// <summary>
+        /// How long 0x5B / 0x66 wait for a motion resource read onto the actor for the first time in the event (60 Hz ticks):
+        /// retail reads it, then yields each frame until the read is complete (XiEvents OpCodes/0x005B,
+        /// <c>IsReadCompleteResList</c>) and only then starts the motion. *Calibrated (#970)* on Southern San d'Oria event
+        /// 3504 at 30 fps: the first gesture of each package (<c>oro0</c>, <c>tlb0</c>, <c>dis0</c>) starts 6 ticks after
+        /// GordianXI's, once REQEW's frame is counted, in every retail run (a second run in the same zone too: the event's
+        /// banks are dropped when it ends). A package already on the actor waits for nothing (<c>oro1</c>, <c>tlb1</c>,
+        /// <c>pas0</c>, the second <c>tlk0</c>).
+        /// **Beyond XiEvents:** the read's length.
+        /// </summary>
+        internal const float MotionResourceReadTicks = 6f;
+
+        /// <summary>
+        /// Whether the 0x5B / 0x66 at the program counter may start its motion: false while the actor still reads the
+        /// motion resource (<see cref="MotionResourceReadTicks"/> from when the op first runs, if the resource is new to the
+        /// actor in this event).
+        /// </summary>
+        private bool MotionResourceRead(EventMotionSource source, int resource, int actorOffset)
+        {
+            ref float left = ref _stacks[_runPos].MotionReadTime;
+            if (left <= 0f)
+            {
+                if (!TryTaskActors(Code32(actorOffset), Code32(actorOffset + 4), out uint actor, out _)) return true;
+                if (!_host.LoadEntityMotion(actor, source, resource)) return true;
+                left = MotionResourceReadTicks;
+                return false;
+            }
+            left -= _frameDelay;
+            if (left > 0.001f) return false;
+            left = 0f;
+            return true;
         }
 
         /// <summary>

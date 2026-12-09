@@ -178,7 +178,8 @@ namespace Gordian.Core.Animation
         /// <summary>
         /// Whether the renderer should loop <see cref="CurrentClip"/>: stance and locomotion clips loop, stance transitions and
         /// one-shot action clips play once and hold, a looping action step (a chant) loops, and the held end of a state routine
-        /// (a worm underground, #710) holds.
+        /// (a worm underground, #710) holds. A routine's clip the body was left on (<c>EndAction</c> with <c>keepPose</c>) keeps
+        /// its step's looping until another clip replaces it.
         /// </summary>
         public bool LoopsCurrentClip
         {
@@ -186,9 +187,19 @@ namespace Gordian.Core.Animation
             {
                 if (IsPlayingTransition) return false;
                 if (ActiveRoutine != null) return _segmentIndex >= 0 && ActiveRoutine.Segments[_segmentIndex].Loops != 1;
-                return _statePhase == StateRoutinePhase.Resting ? _restLoops : Current != AnimationCategory.Death;
+                if (_statePhase == StateRoutinePhase.Resting) return _restLoops;
+                if (_keptClip != null && ReferenceEquals(_keptClip, CurrentClip)) return _keptClipLoops;
+                return Current != AnimationCategory.Death;
             }
         }
+
+        /// <summary>
+        /// The routine clip <c>EndAction</c> left the body on (<c>keepPose</c>) and whether its step looped, so the next action
+        /// blends from it as it was playing (#968: a looping talk clip read as playing once jumped to its last frame). Cleared
+        /// when another clip takes over.
+        /// </summary>
+        private AnimationClip? _keptClip;
+        private bool _keptClipLoops;
 
         /// <summary>
         /// Weapon placement the current action asks for: true in the hands, false where the clip puts it, null to follow
@@ -462,20 +473,21 @@ namespace Gordian.Core.Animation
 
         /// <summary>
         /// Loads an event motion bank onto the entity (opcode 0x5B; thread-safe): its routines play for event gestures
-        /// before the model's own. Loading the same bank again changes nothing.
+        /// before the model's own. Loading the same bank again changes nothing. Returns whether the bank was new to the entity.
         /// </summary>
-        public void AddEventMotionBank(EventMotionBank bank)
+        public bool AddEventMotionBank(EventMotionBank bank)
         {
             ArgumentNullException.ThrowIfNull(bank);
             var banks = _eventBanks;
             foreach (var loaded in banks)
             {
-                if (ReferenceEquals(loaded, bank)) return;
+                if (ReferenceEquals(loaded, bank)) return false;
             }
             var next = new EventMotionBank[banks.Length + 1];
             banks.CopyTo(next, 0);
             next[^1] = bank;
             _eventBanks = next;
+            return true;
         }
 
         /// <summary>Drops the event motion banks (the event ended; thread-safe).</summary>
@@ -752,7 +764,10 @@ namespace Gordian.Core.Animation
             // 3. Start the next action once the body is free (not changing stance; while dead, only a raise being accepted).
             if (!IsPlayingTransition && TryStartNextAction(model, isLocomotion, now, dead: newCategory == AnimationCategory.Death))
             {
-                AdvanceAction(dt, model);
+                // An event gesture shows its tick 0 on the frame it starts and plays from the next one (#966: retail's frame
+                // +k matches GordianXI's +k-1 when it advanced here). One that caught up has already been advanced.
+                bool firstFrame = _actionRequest?.Motion == ActionMotion.EventMotion && _actionTicks == 0f;
+                AdvanceAction(firstFrame ? 0f : dt, model);
                 return;
             }
 
@@ -1084,6 +1099,8 @@ namespace Gordian.Core.Animation
         private void StartAction(EntityModel model, ActionRequest? request, MotionRoutine routine, bool allowsLocomotion, WeaponMotion weaponMotion, long now,
             EventMotionBank? bank = null)
         {
+            // The clip the body is on now, read before this action replaces the routine it may belong to (#968).
+            bool previousLoops = LoopsCurrentClip;
             _isWorkSchedule = false;
             _statePhase = StateRoutinePhase.None;
             _blendingOutOfUnderlay = false;
@@ -1109,7 +1126,7 @@ namespace Gordian.Core.Animation
             ApplyWeaponChanges(routine);
             AddControlLocks(routine, request, weaponMotion == WeaponMotion.None ? ActionFreezeSource.Actions : ActionFreezeSource.Engage, now);
             request?.MarkStarted(now, _actionHitTick, routine.HitTicks.Count > 0 ? routine.HitTargetStepTicks : 0);
-            EnterSegment(model, 0);
+            EnterSegment(model, 0, previousLoops);
         }
 
         /// <summary>Applies the routine's weapon show / hide changes the routine clock has reached.</summary>
@@ -1136,9 +1153,11 @@ namespace Gordian.Core.Animation
             return Math.Min(routine.TotalTicks, 36);
         }
 
-        private void EnterSegment(EntityModel model, int index)
+        private void EnterSegment(EntityModel model, int index) => EnterSegment(model, index, LoopsCurrentClip);
+
+        /// <param name="previousLoops">Whether the clip the step blends from loops (it keeps playing through the blend).</param>
+        private void EnterSegment(EntityModel model, int index, bool previousLoops)
         {
-            bool previousLoops = LoopsCurrentClip;
             _segmentIndex = index;
             var segment = ActiveRoutine!.Segments[index];
             AnimationClip? clip = null;
@@ -1342,7 +1361,12 @@ namespace Gordian.Core.Animation
                 : BlendDuration;
             _actionSpeed = 1f;
             _blendingOutOfUnderlay = false;
-            if (keepPose) return;
+            if (keepPose)
+            {
+                _keptClip = CurrentClip;
+                _keptClipLoops = actionClipLoops;
+                return;
+            }
             AnimationClip? stanceClip = NpcStanceResolver.ResolveTargetClip(model, Current, CurrentStance);
             if (blend)
             {
@@ -1980,6 +2004,7 @@ namespace Gordian.Core.Animation
         {
             if (targetClip == null) return;
             if (_statePhase == StateRoutinePhase.Resting) _statePhase = StateRoutinePhase.None;
+            _keptClip = null;
 
             if (CurrentClip != null && (CurrentClip != targetClip || restart) && blendSeconds > 0.001f)
             {

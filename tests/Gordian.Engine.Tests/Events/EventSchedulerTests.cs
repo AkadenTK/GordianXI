@@ -336,7 +336,34 @@ namespace Gordian.Engine.Tests.Events
             Assert.Empty(host.Printed); // 0x5B yields a frame
 
             int ticks = TicksUntilPrinted(vm, host, 1);
-            Assert.InRange(ticks, 19, 21);
+            Assert.InRange(ticks, 20, 22); // its 20 frames, held to the tick after its end (#966)
+        }
+
+        /// <summary>
+        /// 0x66 waits while its motion package is read onto the actor for the first time in the event (#970: retail starts
+        /// those gestures 6 ticks later, XiEvents OpCodes/0x005B IsReadCompleteResList); a package already on it starts at once.
+        /// </summary>
+        [Fact]
+        public void PackageGesture_FirstUse_WaitsForTheRead_ThenNotAgain()
+        {
+            static IEnumerable<byte> Gesture(string routine) =>
+                new byte[] { 0x66 }.Concat(Ref(0)).Concat(U32(0x7FFFFFF8)).Concat(U32(0x7FFFFFF8)).Concat(Tag(routine));
+            // 66 pkg self self oro0 ; 66 pkg self self oro1 ; 00
+            var code = Gesture("oro0").Concat(Gesture("oro1")).Concat(new byte[] { 0x00 }).ToArray();
+            var host = new RecordingHost { ReadsMotionResources = true };
+            var vm = Make(code, host, new uint[] { 26 });
+
+            int ticks = 0;
+            while (host.Motions.Count == 0 && ticks < 100)
+            {
+                vm.Tick(Frame);
+                ticks++;
+            }
+            Assert.Equal(1 + (int)EventVm.MotionResourceReadTicks, ticks); // the read starts on tick 1, the gesture 6 ticks on
+            Assert.Equal((Npc, EventMotionSource.Package, 26, "oro0"), host.Motions[0]);
+
+            vm.Tick(Frame); // 0x66 yields a frame after starting its motion; the next one, from the same package, starts at once
+            Assert.Equal("oro1", host.Motions[^1].Routine);
         }
 
         /// <summary>0x6E actor emote (7 bytes).</summary>

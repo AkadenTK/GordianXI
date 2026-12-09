@@ -145,6 +145,14 @@ namespace Gordian.Core.Animation
         private int? _pendingStanceBlend;
 
         /// <summary>
+        /// An event gesture that played to its end, reported ended on the next advance (#966): retail counts a routine as
+        /// playing until the frame after its last clip ends (event 3504: <c>or20</c> finished at c814, <c>oro1</c> ended at
+        /// c816). <see cref="_traceEndFresh"/> is set on the advance it finished, which does not report it yet.
+        /// </summary>
+        private MotionRoutine? _traceEndNext;
+        private bool _traceEndFresh;
+
+        /// <summary>
         /// Starts tracing into <paramref name="sink"/> and returns what the body plays now: the running routine and the clip,
         /// as <see cref="MotionTraceKind.Started"/> records, a looping clip's with the loops it has completed. Call on the thread that advances the animation, or while it waits. A second viewport advancing the body
         /// meanwhile can leave the snapshot inconsistent, or make it throw; the caller then tries again.
@@ -154,6 +162,7 @@ namespace Gordian.Core.Animation
             ArgumentNullException.ThrowIfNull(sink);
             _traceRoutine = null;
             _traceClip = null;
+            _traceEndNext = null;
             var now = new List<MotionTrace>(2);
             if (ActiveRoutine is { } routine && !RoutinePassOver(routine))
             {
@@ -227,6 +236,7 @@ namespace Gordian.Core.Animation
         private void TraceActionStarting(MotionRoutine routine)
         {
             if (Trace is not { } sink) return;
+            FlushRoutineEnd(sink);
             // A step of the routine before (kept as the pose this one blends from) that reached its duration finished.
             FinishStepIfReached(sink);
             if (_traceRoutine != null) TraceActionEnded(MotionEndReason.Replaced);
@@ -251,7 +261,31 @@ namespace Gordian.Core.Animation
             else if (ActiveRoutine is { Segments.Count: > 0 } ending) _pendingStanceBlend = ending.Segments[^1].BlendOutTicks;
             if (_traceRoutine is not { } routine) return;
             _traceRoutine = null;
+            ReportRoutineEnded(sink, routine, why);
+        }
+
+        /// <summary>
+        /// Reports <paramref name="routine"/> ended, or for an event gesture that finished, keeps it for the next advance
+        /// (<see cref="_traceEndNext"/>).
+        /// </summary>
+        private void ReportRoutineEnded(Action<MotionTrace> sink, MotionRoutine routine, MotionEndReason why)
+        {
+            if (why == MotionEndReason.Finished && _actionRequest?.Motion == ActionMotion.EventMotion)
+            {
+                FlushRoutineEnd(sink);
+                _traceEndNext = routine;
+                _traceEndFresh = true;
+                return;
+            }
             sink(RoutineRecord(MotionTraceKind.Ended, routine) with { Why = why });
+        }
+
+        /// <summary>Reports the event gesture kept from an earlier advance as ended (before anything else starts or ends).</summary>
+        private void FlushRoutineEnd(Action<MotionTrace> sink)
+        {
+            if (_traceEndNext is not { } routine) return;
+            _traceEndNext = null;
+            sink(RoutineRecord(MotionTraceKind.Ended, routine) with { Why = MotionEndReason.Finished });
         }
 
         /// <summary>A routine's step started its clip (<c>EnterSegment</c>).</summary>
@@ -275,11 +309,18 @@ namespace Gordian.Core.Animation
         private void TraceAfterAdvance()
         {
             if (Trace is not { } sink) return;
+            if (!_traceEndFresh) FlushRoutineEnd(sink);
+            TraceAfterAdvance(sink);
+            _traceEndFresh = false;
+        }
+
+        private void TraceAfterAdvance(Action<MotionTrace> sink)
+        {
             if (_traceRoutine is { } routine && ReferenceEquals(routine, ActiveRoutine) && RoutinePassOver(routine))
             {
                 // A routine whose last clip loops on (tlk0) or a chant: its one pass is over, the clip carries on.
                 _traceRoutine = null;
-                sink(RoutineRecord(MotionTraceKind.Ended, routine) with { Why = MotionEndReason.Finished });
+                ReportRoutineEnded(sink, routine, MotionEndReason.Finished);
             }
 
             var clip = CurrentClip;

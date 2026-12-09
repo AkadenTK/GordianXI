@@ -169,7 +169,11 @@ namespace Gordian.Engine.Events
             public float RemainingFrames;
         }
 
-        /// <summary>An action an entity plays for the event (0x2C / 0x5B / 0x66), until its routine's length has passed.</summary>
+        /// <summary>
+        /// An action an entity plays for the event (0x2C / 0x5B / 0x66), until the tick after its routine's length has passed:
+        /// retail counts a routine as playing until the frame after its last clip ends (#966; event 3504 answer 1, where
+        /// 0x53 on <c>tlb1</c> lets <c>pas0</c> start 88 ticks after <c>tlb1</c>, 80 long, against GordianXI's 84 before).
+        /// </summary>
         private struct EntityAction
         {
             public uint Tag;
@@ -195,9 +199,13 @@ namespace Gordian.Engine.Events
                 foreach (uint id in new List<uint>(_entityActions.Keys))
                 {
                     var action = _entityActions[id];
+                    if (action.RemainingFrames <= 0)
+                    {
+                        _entityActions.Remove(id); // its length ran out on the tick before
+                        continue;
+                    }
                     action.RemainingFrames -= frames;
-                    if (action.RemainingFrames <= 0) _entityActions.Remove(id);
-                    else _entityActions[id] = action;
+                    _entityActions[id] = action;
                 }
             }
             if (_turns.Count > 0)
