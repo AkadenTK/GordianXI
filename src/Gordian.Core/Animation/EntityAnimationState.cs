@@ -532,18 +532,29 @@ namespace Gordian.Core.Animation
         private long _lastFrameClaim;
 
         /// <summary>
-        /// The share of <paramref name="dt"/> this entity has not been advanced by yet in wall time (#307, round 2 test D11):
-        /// every viewport that draws the entity advances it, so two viewports on one world (the main window and a pop-out
-        /// viewport) played every motion twice as fast. Returns at most <paramref name="dt"/>, and only the wall time since
-        /// the last claim, so the second viewport drawing the same frame gets about 0. Renderers call it before
-        /// <see cref="Advance(float, AnimationCategory, byte, EntityModel?)"/>; tests drive <c>Advance</c> directly.
+        /// The longest a claim gives when the entity was last claimed long ago (it was not drawn or stepped): as one effect
+        /// frame may be (<c>ZoneTerrainRenderer.UpdateActionEffects</c> clamps its delta to the same), unless the frame
+        /// itself was longer.
+        /// </summary>
+        public const float MaxFrameClaimSeconds = 0.25f;
+
+        /// <summary>
+        /// The wall time this entity has not been advanced by yet (#307, round 2 test D11): every viewport that draws the
+        /// entity advances it, so two viewports on one world (the main window and a pop-out viewport) played every motion
+        /// twice as fast. It returns the wall time since the last claim, so the second viewport drawing the same frame gets
+        /// about 0, at most <paramref name="dt"/> or <see cref="MaxFrameClaimSeconds"/>, whichever is longer. It used to be
+        /// at most <paramref name="dt"/>, which, taken at another point of the frame, lost the excess of every frame
+        /// that ran long and never gave it back: with uneven frames the routine clock ran at about 0.88 of real time, so
+        /// a weapon skill's body, sounds and result fell behind its effects, which advance on the frame's own delta
+        /// (Upheaval, LSB, 2026-12-09: its tick-142 sound 0.32 s late, its hit 0.4 s; #885, #786). Renderers call it
+        /// before <see cref="Advance(float, AnimationCategory, byte, EntityModel?)"/>; tests drive <c>Advance</c> directly.
         /// </summary>
         public float ClaimFrameTime(float dt)
         {
             long now = Now;
             long last = Interlocked.Exchange(ref _lastFrameClaim, now);
             if (last == 0 || dt <= 0f) return Math.Max(dt, 0f);
-            return Math.Clamp(Seconds(last, now), 0f, dt);
+            return Math.Clamp(Seconds(last, now), 0f, Math.Max(dt, MaxFrameClaimSeconds));
         }
 
         /// <summary>
@@ -879,7 +890,21 @@ namespace Gordian.Core.Animation
                     continue;
                 }
 
-                if (IsBasicAttackSwing(request)) CountRoundHit(request.ReceivedTimestamp);
+                if (IsBasicAttackSwing(request))
+                {
+                    CountRoundHit(request.ReceivedTimestamp);
+                    if (HasActionOtherThanSwings())
+                    {
+                        // A melee round that comes while another action plays or waits draws no swing: its result shows at once (#877).
+                        GordianLog.Debug(LogCategories.Anim, $"Swing on {request.ActorId:X8} not drawn: {_actionRequest?.Category.ToString() ?? "an action"} holds the body; its hit shows now (#877).");
+                        request.DeliverHits(now);
+                        continue;
+                    }
+                }
+                else if (TakesOverFromSwings(request))
+                {
+                    CutSwings(request, now);
+                }
 
                 // A sustained action (a chant) or a held event pose gives way at once to whatever comes next (its release, a swing).
                 if ((ActiveRoutine is { IsSustained: true } || _holdsLastClip) && _queuedActions.Count == 0 && _lastModel != null)
@@ -898,6 +923,50 @@ namespace Gordian.Core.Animation
 
         private static bool IsBasicAttackSwing(ActionRequest request) =>
             request.Motion == ActionMotion.Swing && request.Category == ActionCategory.BasicAttack;
+
+        /// <summary>
+        /// Whether an action takes the body from melee swings (#877): every S2C 0x028 action but a melee round (a weapon skill,
+        /// job ability, spell, item, ranged attack, monster move and their start packets). A counter and an event gesture do not.
+        /// </summary>
+        private static bool TakesOverFromSwings(ActionRequest request) =>
+            !IsBasicAttackSwing(request) && request.Motion is not (ActionMotion.Counter or ActionMotion.EventMotion or ActionMotion.EventMotionStop
+                or ActionMotion.Interrupt or ActionMotion.None);
+
+        /// <summary>Whether an action that takes the body from swings is playing or waiting to (#877).</summary>
+        private bool HasActionOtherThanSwings()
+        {
+            if (ActiveRoutine != null && _actionRequest is { } playing && TakesOverFromSwings(playing)) return true;
+            foreach (var queued in _queuedActions)
+            {
+                if (TakesOverFromSwings(queued)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Starts <paramref name="request"/> ahead of the melee swings (#877): the swing playing ends and those waiting are
+        /// dropped, their results shown now. Retail starts a weapon skill's <c>main</c> about 0.1 s after its finish packet even
+        /// with a swing under way (Upheaval, LSB, 2026-12-09: the ready pillars and the whoosh on time), where waiting for the
+        /// swing made the whole weapon skill 0.5-0.75 s late.
+        /// </summary>
+        private void CutSwings(ActionRequest request, long now)
+        {
+            int dropped = 0;
+            for (int i = _queuedActions.Count - 1; i >= 0; i--)
+            {
+                if (!IsBasicAttackSwing(_queuedActions[i])) continue;
+                _queuedActions[i].DeliverHits(now);
+                _queuedActions.RemoveAt(i);
+                dropped++;
+            }
+            bool cut = ActiveRoutine != null && _actionRequest is { } playing && IsBasicAttackSwing(playing) && _lastModel != null;
+            // Ending it shows its result.
+            if (cut) EndAction(_lastModel!, blend: true);
+            if (cut || dropped > 0)
+            {
+                GordianLog.Debug(LogCategories.Anim, $"{request.Category} on {request.ActorId:X8} cuts the swings ({(cut ? "the one playing ended, " : "")}{dropped} waiting dropped), their hits shown now (#877).");
+            }
+        }
 
         /// <summary>
         /// Counts a melee hit into its round: the hits of one S2C 0x028 basic attack share their arrival timestamp. A new
@@ -1094,6 +1163,12 @@ namespace Gordian.Core.Animation
             ApplyWeaponChanges(routine);
             AddControlLocks(routine, request, weaponMotion == WeaponMotion.None ? ActionFreezeSource.Actions : ActionFreezeSource.Engage, now);
             request?.MarkStarted(now, _actionHitTick, routine.HitTicks.Count > 0 ? routine.HitTargetStepTicks : 0);
+            if (request != null && request.Motion != ActionMotion.EventMotion)
+            {
+                // When each action's body starts against its packet: what a late weapon skill or a queued swing is timed by (#877).
+                GordianLog.Debug(LogCategories.Anim, $"Action {routine.Name} ({request.Category}) starts on {request.ActorId:X8} " +
+                    $"{Seconds(request.ReceivedTimestamp, now) * 1000f:F0} ms after its packet, hit at tick {_actionHitTick}, {_queuedActions.Count} queued behind.");
+            }
             EnterSegment(model, 0);
         }
 
@@ -1346,6 +1421,9 @@ namespace Gordian.Core.Animation
         /// Picks the routine an action plays on this model, and whether it may keep playing while the actor moves (the moving
         /// swings are authored for it).
         /// </summary>
+        /// <summary>The routine S2C 0x028's skill start names (<c>cmd_arg</c> "cate", LandSandBoat <c>SKILL_USE</c>).</summary>
+        public const string SkillStartRoutine = "cate";
+
         internal (MotionRoutine? Routine, bool AllowsLocomotion) ResolveRoutine(EntityModel model, ActionRequest request, bool isMoving)
         {
             var routines = model.MotionRoutines;
@@ -1364,8 +1442,11 @@ namespace Gordian.Core.Animation
 
                 case ActionMotion.Routine:
                     if (routines.TryGetValue(request.Routine, out var named)) return (named, false);
-                    // A monster without the specific chant uses its generic one.
-                    if (request.Routine.StartsWith("ca", StringComparison.Ordinal) && routines.TryGetValue("cast", out var cast)) return (cast, false);
+                    // A monster without the specific chant uses its generic one. A skill's start (cate: a weapon skill or TP move
+                    // readied) is not a chant: no player model has it, and retail does not move the body for it (#877; the chant
+                    // stood in and raised the weapon about 0.25 s before retail's weapon skill began).
+                    if (request.Routine.StartsWith("ca", StringComparison.Ordinal) && request.Routine != SkillStartRoutine
+                        && routines.TryGetValue("cast", out var cast)) return (cast, false);
                     return (null, false);
 
                 case ActionMotion.CastRelease:
