@@ -579,18 +579,30 @@ namespace Gordian.Core.Resources
         internal static void ApplyChairPack(EntityModel model, CharacterRace race, Func<int, RawDatContainer?> packByFileId)
         {
             var (packId, waistId) = CharacterEquipmentResolver.GetChairPackFileIds(race);
-            if (packId < 0 || packByFileId(packId) is not { } pack) return;
+            if (JoinRacePack(model, packId, waistId, packByFileId) is not { } joined) return;
+            foreach (var clip in joined.Clips) model.Animations.TryAdd(clip.Name, clip);
+            AddRoutines(model, joined.Pack.Routines);
+            model.RebuildMotionRoutines();
+        }
+
+        /// <summary>
+        /// A race motion pack stored as a parts file (legs and upper body) and a waist file (<paramref name="waistId"/>, read
+        /// when present), its clips joined by stem (<see cref="JoinBodyRegionParts"/>); null when the parts file is missing or
+        /// any clip keys a joint <paramref name="model"/>'s skeleton lacks, as a pack meant for another skeleton would: it
+        /// never replaces the race's own clips then. Used by the chair pack and the NPC motion set.
+        /// </summary>
+        private static (RawDatContainer Pack, List<AnimationClip> Clips)? JoinRacePack(EntityModel model, int partsId, int waistId, Func<int, RawDatContainer?> packByFileId)
+        {
+            if (partsId < 0 || packByFileId(partsId) is not { } pack) return null;
             var clips = new List<AnimationClip>(pack.Animations);
             if (packByFileId(waistId) is { } waist) clips.AddRange(waist.Animations);
             int count = model.Skeleton?.Count ?? 0;
-            foreach (var joined in JoinBodyRegionParts(clips))
+            var joined = JoinBodyRegionParts(clips);
+            foreach (var clip in joined)
             {
-                // A pack meant for another skeleton would key joints this one lacks; never let it replace the race's own clips.
-                foreach (int joint in joined.Tracks.Keys) if (count > 0 && joint >= count) return;
-                model.Animations.TryAdd(joined.Name, joined);
+                foreach (int joint in clip.Tracks.Keys) if (count > 0 && joint >= count) return null;
             }
-            AddRoutines(model, pack.Routines);
-            model.RebuildMotionRoutines();
+            return (pack, joined);
         }
 
         /// <summary>
@@ -604,16 +616,8 @@ namespace Gordian.Core.Resources
         internal static void ApplyNpcMotionSet(EntityModel model, CharacterRace race, bool secondWaistSet, Func<int, RawDatContainer?> packByFileId)
         {
             var (partsId, waistId) = CharacterEquipmentResolver.GetNpcMotionSetFileIds(race, secondWaistSet);
-            if (partsId < 0 || packByFileId(partsId) is not { } parts) return;
-            var clips = new List<AnimationClip>(parts.Animations);
-            if (packByFileId(waistId) is { } waist) clips.AddRange(waist.Animations);
-            int count = model.Skeleton?.Count ?? 0;
-            var joined = JoinBodyRegionParts(clips);
-            foreach (var clip in joined)
-            {
-                foreach (int joint in clip.Tracks.Keys) if (count > 0 && joint >= count) return;
-            }
-            foreach (var clip in joined)
+            if (JoinRacePack(model, partsId, waistId, packByFileId) is not { } joined) return;
+            foreach (var clip in joined.Clips)
             {
                 string? key = clip.Name switch
                 {
