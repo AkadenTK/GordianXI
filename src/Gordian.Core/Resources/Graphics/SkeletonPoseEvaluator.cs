@@ -304,7 +304,7 @@ namespace Gordian.Core.Resources.Graphics
             public AnimationClip Clip { get; }
 
             /// <summary>The clip's time, in seconds; the owner advances it while the blend runs.</summary>
-            public float Time { get; set; }
+            public float Time { get; internal set; }
 
             public bool Loop { get; }
 
