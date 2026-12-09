@@ -1457,10 +1457,11 @@ namespace Gordian.Core.Animation
 
                 case ActionMotion.Routine:
                     if (routines.TryGetValue(request.Routine, out var named)) return (named, false);
-                    // A monster without the specific chant uses its generic one. A skill's start (cate: a weapon skill or TP move
-                    // readied) is not a chant: no player model has it, and retail does not move the body for it (#877; the chant
-                    // stood in and raised the weapon about 0.25 s before retail's weapon skill began).
-                    if (request.Routine.StartsWith("ca", StringComparison.Ordinal) && request.Routine != SkillStartRoutine
+                    // A monster without the specific chant uses its generic one. A character's weapon skill start (cate) is not a
+                    // chant: no character model has it, and retail does not move the body for it (#877, LSB rig, 2026-12-09; the
+                    // chant stood in and raised the weapon about 0.25 s before retail's weapon skill began). A monster readying a
+                    // TP move keeps the chant: not compared with retail.
+                    if (request.Routine.StartsWith("ca", StringComparison.Ordinal) && !(model.IsCharacter && request.Routine == SkillStartRoutine)
                         && routines.TryGetValue("cast", out var cast)) return (cast, false);
                     return (null, false);
 

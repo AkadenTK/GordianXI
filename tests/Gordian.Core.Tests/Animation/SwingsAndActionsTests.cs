@@ -149,8 +149,8 @@ namespace Gordian.Core.Tests.Animation
         }
 
         /// <summary>
-        /// A skill's start (<c>cate</c>) is not a chant: without a <c>cate</c> of its own the model plays nothing, where the
-        /// generic chant <c>cast</c> stood in and raised the weapon about 0.25 s before retail moved (#877).
+        /// A character's weapon skill start (<c>cate</c>) is not a chant: it plays nothing, where the generic chant <c>cast</c>
+        /// stood in and raised the weapon about 0.25 s before retail moved (#877). A monster keeps the chant.
         /// </summary>
         [Fact]
         public void SkillStartPlaysNoChant()
@@ -167,6 +167,8 @@ namespace Gordian.Core.Tests.Animation
             };
             Assert.Null(state.ResolveRoutine(model, start, isMoving: false).Routine);
             Assert.Equal("cast", state.ResolveRoutine(model, new ActionRequest { Motion = ActionMotion.Routine, Routine = "cabk" }, false).Routine?.Name);
+            model.IsCharacter = false;
+            Assert.Equal("cast", state.ResolveRoutine(model, start, isMoving: false).Routine?.Name);
         }
     }
 }
