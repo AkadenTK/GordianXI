@@ -121,12 +121,6 @@ namespace Gordian.Engine.Capture
         /// <summary>Whether an answer is queued.</summary>
         public bool HasChoice { get { lock (_sync) return _choices.Count > 0; } }
 
-        /// <summary>The next answer, without taking it, or null.</summary>
-        public int? PeekChoice()
-        {
-            lock (_sync) return _choices.Count > 0 ? _choices.Peek() : null;
-        }
-
         /// <summary>Takes the next answer, or null.</summary>
         public int? TakeChoice()
         {

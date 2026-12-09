@@ -10,8 +10,7 @@ namespace Gordian.Engine.Capture
         None,
 
         /// <summary>
-        /// A run starts: this frame is an event's tick 0. The run keeps the frames presented up to
-        /// <see cref="CaptureRunTracker.PreSeconds"/> before it.
+        /// A run starts: this frame is an event's tick 0. The run keeps the frames presented up to <c>pre</c> seconds before it.
         /// </summary>
         Start,
 
@@ -45,9 +44,6 @@ namespace Gordian.Engine.Capture
 
         /// <summary>Whether a run is recording.</summary>
         public bool IsRecording => _recording;
-
-        /// <summary>The pre window the run keeps before its first event's tick 0.</summary>
-        public double PreSeconds => _settings.PreSeconds;
 
         /// <summary>
         /// Takes one frame: its present time, whether an event's tick 0 was on it, whether an event ended on it, and whether

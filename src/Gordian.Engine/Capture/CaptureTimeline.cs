@@ -73,7 +73,6 @@ namespace Gordian.Engine.Capture
         private readonly List<CapturePacket> _framePackets = new();
         private int? _beganId;
         private (int Id, string Why)? _ended;
-        private CutsceneEventInfo? _lastEvent;
 
         private readonly Dictionary<uint, WorldEntity> _actors = new();
         private readonly Dictionary<uint, ActorMotion> _motions = new();
@@ -122,20 +121,50 @@ namespace Gordian.Engine.Capture
         /// <summary>The session this timeline watches (<see cref="For"/>), or null.</summary>
         public CharacterSession? Session { get; private init; }
 
-        /// <summary>The event the timeline saw last (running or ended), for the status line.</summary>
-        public CutsceneEventInfo? LastEvent => _lastEvent;
 
         /// <summary>The 60 Hz frames this frame's update advanced the game by (set by the App before the tick).</summary>
         public int StepFrames { get; set; } = GameFrameClock.MinStepFrames;
 
         #region Sources (other threads)
 
-        /// <summary>A packet seen on the session (network thread): an event packet goes in the next frame's row.</summary>
+        /// <summary>
+        /// A packet seen on the session (network thread): an event packet goes in the next frame's row. An outbound packet is
+        /// logged more than once: by its module when it is queued (the payload alone, when the module logs on routing) and
+        /// with every datagram that carries it, which repeats it until the server acknowledges it. A copy of one already
+        /// listed (the same payload) is the same packet, not a new one.
+        /// </summary>
         public void OnPacket(object? sender, PacketLogEntry entry)
         {
+            ArgumentNullException.ThrowIfNull(entry);
             bool inbound = entry.Direction == PacketDirection.Inbound;
             if (!IsEventPacket(inbound, entry.PacketId)) return;
-            lock (_pendingLock) _pendingPackets.Add(new CapturePacket(inbound, entry.PacketId));
+            lock (_pendingLock)
+            {
+                if (!inbound)
+                {
+                    string payload = OutboundPayload(entry.RawBytes);
+                    if (_recentOutbound.Contains(payload)) return;
+                    _recentOutbound.Enqueue(payload);
+                    if (_recentOutbound.Count > RecentOutboundKept) _recentOutbound.Dequeue();
+                }
+                _pendingPackets.Add(new CapturePacket(inbound, entry.PacketId));
+            }
+        }
+
+        /// <summary>Outbound event packets remembered to recognise a resent copy.</summary>
+        private const int RecentOutboundKept = 8;
+
+        private readonly Queue<string> _recentOutbound = new();
+
+        /// <summary>
+        /// A logged outbound packet's payload, as text: a whole sub-packet (its header's size byte matching its length) loses
+        /// its 4-byte header, which holds the sequence number each datagram rewrites; a payload logged alone stays as it is.
+        /// </summary>
+        internal static string OutboundPayload(byte[] raw)
+        {
+            ArgumentNullException.ThrowIfNull(raw);
+            bool whole = raw.Length >= 4 && (raw[1] & 0xFE) * 2 == raw.Length;
+            return whole ? Convert.ToHexString(raw, 4, raw.Length - 4) : Convert.ToHexString(raw);
         }
 
         private void OnActorEffect(ActorEffectRequest request)
@@ -146,7 +175,6 @@ namespace Gordian.Engine.Capture
         private void OnEventBegan(EventScene scene, CutsceneEventInfo info)
         {
             _beganId = info.EventPara;
-            _lastEvent = info;
             if (_tracedScene != null) _tracedScene.TaskTrace = null;
             _tracedScene = scene;
             _tasks.Clear();

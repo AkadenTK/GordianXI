@@ -31,6 +31,11 @@ namespace Gordian.App.Capture
         /// <summary>How long the render thread waits for a free buffer before it gives a frame up (and reports it).</summary>
         private static readonly TimeSpan BufferWait = TimeSpan.FromSeconds(2);
 
+        /// <summary>The JSON the files are written with: text as it is (names, <c>&gt;</c>, <c>'</c>), not escaped.</summary>
+        private static readonly JsonWriterOptions JsonOptions = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+        private static readonly JsonSerializerOptions SerializerOptions = new() { Encoder = JsonOptions.Encoder };
+
         /// <summary>The spec version the files follow.</summary>
         public const int SpecVersion = 0;
 
@@ -352,7 +357,7 @@ namespace Gordian.App.Capture
                                 if (frame.Pixels != null) mkv.WriteBlock(MatroskaStreamWriter.VideoTrack, presentUs, frame.Pixels);
                             }
                             jsonBuffer.Clear();
-                            using (var json = new Utf8JsonWriter(jsonBuffer))
+                            using (var json = new Utf8JsonWriter(jsonBuffer, JsonOptions))
                             {
                                 frame.Row.WriteJson(json, presentUs);
                             }
@@ -407,9 +412,11 @@ namespace Gordian.App.Capture
                     GordianLog.Warn(LogCategories.Graphics, $"Capture: the timeline could not be written: {ex.Message}");
                 }
                 long lastUs = kept > 0 ? rows[kept - 1].PresentUs : 0;
+                // Halfway to the first frame cut off: the next frame may have come sooner than 1/30 s.
+                long cutUs = kept < rows.Count ? (lastUs + rows[kept].PresentUs) / 2 : lastUs + 1_000_000 / FramesPerSecond;
                 if (encoderError == null && File.Exists(partVideo))
                 {
-                    encoderError = CutVideo(partVideo, video, lastUs + 1_000_000 / FramesPerSecond);
+                    encoderError = CutVideo(partVideo, video, kept, cutUs);
                 }
                 long lastFrame = kept > 0 ? rows[kept - 1].Frame : firstFrame;
                 WriteRunJson(kept, firstFrame, lastFrame, events, late, hasAudio, audio, audioStart, firstPresent, encoderError);
@@ -418,7 +425,7 @@ namespace Gordian.App.Capture
             }
 
             private string HeaderJson() =>
-                $"{{\"type\":\"header\",\"spec\":{SpecVersion},\"impl\":{JsonSerializer.Serialize(_owner._impl)},\"fps\":{FramesPerSecond},\"width\":{_width},\"height\":{_height}}}";
+                $"{{\"type\":\"header\",\"spec\":{SpecVersion},\"impl\":{JsonSerializer.Serialize(_owner._impl, SerializerOptions)},\"fps\":{FramesPerSecond},\"width\":{_width},\"height\":{_height}}}";
 
             /// <summary>
             /// Starts ffmpeg reading the Matroska stream on its input: FFV1 (every frame a keyframe, the alpha dropped) and
@@ -453,6 +460,15 @@ namespace Gordian.App.Capture
                 try
                 {
                     var process = Process.Start(info) ?? throw new InvalidOperationException("ffmpeg did not start.");
+                    try
+                    {
+                        // The encoder gives way to the game: its CPU use must not delay the frames it records.
+                        process.PriorityClass = ProcessPriorityClass.BelowNormal;
+                    }
+                    catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or PlatformNotSupportedException)
+                    {
+                        GordianLog.Debug(LogCategories.Graphics, $"Capture: the encoder's priority could not be lowered: {ex.Message}");
+                    }
                     var stderr = new StringBuilder();
                     process.ErrorDataReceived += (_, e) =>
                     {
@@ -502,13 +518,17 @@ namespace Gordian.App.Capture
                 return error;
             }
 
-            /// <summary>Cuts the recorded video to <paramref name="durationUs"/> with a stream copy, then drops the uncut file.</summary>
-            private string? CutVideo(string part, string video, long durationUs)
+            /// <summary>
+            /// Cuts the recorded video to its first <paramref name="frames"/> frames and the audio to <paramref name="durationUs"/>
+            /// with a stream copy (every frame is a keyframe), then drops the uncut file.
+            /// </summary>
+            private string? CutVideo(string part, string video, int frames, long durationUs)
             {
                 var info = new ProcessStartInfo(_owner._ffmpeg) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true };
                 foreach (string arg in new[]
                 {
                     "-hide_banner", "-nostats", "-loglevel", "error", "-i", part, "-map", "0", "-c", "copy",
+                    "-frames:v", frames.ToString(CultureInfo.InvariantCulture),
                     "-t", (durationUs / 1_000_000.0).ToString("0.000000", CultureInfo.InvariantCulture), "-y", video,
                 })
                 {
@@ -536,7 +556,7 @@ namespace Gordian.App.Capture
                 try
                 {
                     using var file = File.Create(Path.Combine(Directory, "run.json"));
-                    using var json = new Utf8JsonWriter(file, new JsonWriterOptions { Indented = true });
+                    using var json = new Utf8JsonWriter(file, new JsonWriterOptions { Indented = true, Encoder = JsonOptions.Encoder });
                     json.WriteStartObject();
                     json.WriteString("impl", _owner._impl);
                     json.WriteNumber("spec", SpecVersion);

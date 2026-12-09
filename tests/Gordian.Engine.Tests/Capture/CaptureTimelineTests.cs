@@ -144,6 +144,19 @@ namespace Gordian.Engine.Tests.Capture
         }
 
         [Fact]
+        public void OutboundPacket_LoggedAgainOrResent_IsListedOnce()
+        {
+            var rig = Start();
+            // 0x05B, 20 bytes: the module logs the payload, each datagram the whole sub-packet with its own sequence.
+            byte[] payload = Enumerable.Range(1, 16).Select(i => (byte)i).ToArray();
+            byte[] Whole(ushort sequence) => new byte[] { 0x5B, 0x0A, (byte)sequence, (byte)(sequence >> 8) }.Concat(payload).ToArray();
+            rig.Timeline.OnPacket(null, new PacketLogEntry { Direction = PacketDirection.Outbound, PacketId = 0x05B, RawBytes = payload });
+            rig.Timeline.OnPacket(null, new PacketLogEntry { Direction = PacketDirection.Outbound, PacketId = 0x05B, RawBytes = Whole(7) });
+            rig.Timeline.OnPacket(null, new PacketLogEntry { Direction = PacketDirection.Outbound, PacketId = 0x05B, RawBytes = Whole(8) });
+            Assert.Equal(new[] { new CapturePacket(false, 0x05B) }, rig.Frame().Packets);
+        }
+
+        [Fact]
         public void ManualMode_NeverPresses()
         {
             var rig = Start();

@@ -222,9 +222,34 @@ namespace Gordian.App.Capture
         /// <summary>The frame was presented (under the GPU lock): its present time, and the frames the GPU has finished copying go to the recorder.</summary>
         public void FramePresented(GraphicsDevice gd)
         {
-            if (_copied is { } copied) copied.PresentTimestamp = Stopwatch.GetTimestamp();
+            long now = Stopwatch.GetTimestamp();
+            if (_copied is { } copied) copied.PresentTimestamp = now;
             _copied = null;
+            NotePresent(now);
             _readback?.CollectReady(gd, OnFrameRead);
+        }
+
+        private readonly System.Collections.Generic.List<double> _eventIntervals = new();
+        private long _lastPresent;
+
+        /// <summary>
+        /// The present intervals of each event, logged when it ends (armed or not), so the cost of reading frames back can be
+        /// compared with capture on and off (the spec's verification asks for both).
+        /// </summary>
+        private void NotePresent(long now)
+        {
+            var row = _result?.Row;
+            if (_lastPresent != 0 && row?.Event != null) _eventIntervals.Add((now - _lastPresent) * 1000.0 / Stopwatch.Frequency);
+            _lastPresent = now;
+            if (row?.EventEnd is not { } ended || _eventIntervals.Count == 0) return;
+            _eventIntervals.Sort();
+            double mean = 0;
+            foreach (double interval in _eventIntervals) mean += interval;
+            mean /= _eventIntervals.Count;
+            int over = _eventIntervals.FindAll(i => i > 40.0).Count;
+            GordianLog.Info(LogCategories.App, FormattableString.Invariant(
+                $"Capture: event {ended.Id} presented {_eventIntervals.Count + 1} frames ({(_armed ? "recording" : "disarmed")}): interval ms mean {mean:0.00}, median {_eventIntervals[_eventIntervals.Count / 2]:0.00}, p95 {_eventIntervals[(int)(_eventIntervals.Count * 0.95)]:0.00}, max {_eventIntervals[^1]:0.00}, over 40 ms {over}."));
+            _eventIntervals.Clear();
         }
 
         private void OnFrameRead(object token, ReadOnlySpan<byte> rows, int width, int height, int rowPitch, bool bgra)
