@@ -2195,7 +2195,7 @@ namespace Gordian.Engine.Events
             uint tag = unchecked((uint)Code32(actorOffset + 8));
             if (tag == 0 || tag == 0x78787878) return;
             int frames = _host.PlayEntityMotion(actor, source, resource, FourCc(tag), target);
-            Scene.SetEntityAction(actor, tag, frames);
+            Scene.SetEntityAction(actor, tag, frames, gesture: true);
         }
 
         #endregion

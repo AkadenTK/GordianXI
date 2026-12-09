@@ -462,7 +462,7 @@ namespace Gordian.Engine.Tests.Events
             host.EmoteFrames = 10;
             int frames = 0;
             while (host.Printed.Count == 0 && frames++ < 100) scene.Tick(Frame);
-            Assert.InRange(frames, 11, 13); // the emote's 10 frames, held to the tick after its end (#966)
+            Assert.InRange(frames, 10, 12); // the emote's 10 frames (not held past its end as a gesture is, #966)
         }
 
         /// <summary>

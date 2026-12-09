@@ -127,7 +127,7 @@ namespace Gordian.Core.Tests.Animation
             state.Advance(Tick, AnimationCategory.Idle, 0, model);
             Assert.Equal("tk00", state.PreviousClip!.Name);
             Assert.True(state.PreviousClipLoops);
-            Assert.Equal(elapsed, state.PreviousElapsedSeconds, 4);
+            Assert.Equal(elapsed + Tick, state.PreviousElapsedSeconds, 4); // the talk loop plays on through the start frame
             Assert.Equal(0f, state.BlendWeight); // tick 0 of the blend on the start frame
 
             state.EnqueueAction(ScriptGesture("kesu"));

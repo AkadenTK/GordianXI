@@ -764,10 +764,16 @@ namespace Gordian.Core.Animation
             // 3. Start the next action once the body is free (not changing stance; while dead, only a raise being accepted).
             if (!IsPlayingTransition && TryStartNextAction(model, isLocomotion, now, dead: newCategory == AnimationCategory.Death))
             {
-                // An event gesture shows its tick 0 on the frame it starts and plays from the next one (#966: retail's frame
-                // +k matches GordianXI's +k-1 when it advanced here). One that caught up has already been advanced.
-                bool firstFrame = _actionRequest is { IsScriptGesture: true } && _actionTicks == 0f;
-                AdvanceAction(firstFrame ? 0f : dt, model);
+                // A script's event gesture shows its tick 0 on the frame it starts and plays from the next one (#966: retail's
+                // frame +k matches GordianXI's +k-1 when it advanced here). The clip it blends from plays on through that
+                // frame, as retail's does (event 3504: or10 under oro1's first frame moves as on the frame before). One that
+                // caught up has already been advanced.
+                if (_actionRequest is { IsScriptGesture: true } && _actionTicks == 0f)
+                {
+                    AdvanceAction(0f, model);
+                    if (IsBlending) PreviousElapsedSeconds += dt;
+                }
+                else AdvanceAction(dt, model);
                 return;
             }
 
