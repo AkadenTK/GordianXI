@@ -780,6 +780,7 @@ namespace Gordian.App.Audio
                 id => world.TryGetByServerId(id, out WorldEntity? e) ? ActionSoundTracker.Snapshot(e) : null, _actionEvents);
             foreach (ActionSoundEvent sound in _actionEvents)
             {
+                if (!sound.Stop) GordianLog.Debug(LogCategories.Audio, $"Action sound {sound.SoundId} plays (actor {sound.Actor:X8}, held by {sound.HeldBy:X8}).");
                 var emitter = new AudioEmitter(sound.Position, ActionSoundRange.Near, ActionSoundRange.Far);
                 if (sound.Stop && sound.HeldBy != 0)
                 {
