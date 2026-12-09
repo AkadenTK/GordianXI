@@ -175,10 +175,11 @@ namespace Gordian.Engine.Tests.Capture
             int press = rig.Rows.FindIndex(r => r.Press != null);
             Assert.Equal(75, press);
             Assert.Equal(("advance", (int?)null, false), rig.Rows[press].Press);
-            Assert.StartsWith("F000075 E0155 c00150 | ADV", rig.Rows[press].Stamp);
-            // The press went through the input: the prompt closed on that frame, and the script went on to its end.
+            Assert.StartsWith("F000075 E0155 c00150 | GATE ADV", rig.Rows[press].Stamp);
+            // The press went through the input: the prompt closed on that frame, and the script went on to its end. The press
+            // row keeps the gate it was pressed under.
             Assert.Equal("none", rig.Rows[press].Dialog!.Value.State);
-            Assert.Null(rig.Rows[press].Gate);
+            Assert.Equal("open", rig.Rows[press].Gate!.Value.State);
             var end = rig.Rows[^1];
             Assert.Equal((155, "finished"), end.EventEnd);
             Assert.Null(end.Event);
@@ -217,24 +218,41 @@ namespace Gordian.Engine.Tests.Capture
             var first = rig.Rows[0];
             Assert.Equal(("choice", (int?)0), (first.Dialog!.Value.State, first.Dialog.Value.Message));
             Assert.Equal(new[] { "I'd love to.", "I'm not sure it's for me." }, first.Dialog.Value.Options);
-            // Nothing holds the gate: open on frame 0, the cursor moves down one row on frame 15, Confirm on frame 16.
+            // Nothing holds the gate: open on frame 0, where the answer is taken; the cursor moves down a row on frame 1, during
+            // the hold, and the confirm comes on frame 15, the hold's end.
             Assert.Equal("open", first.Gate!.Value.State);
             int press = rig.Rows.FindIndex(r => r.Press != null);
-            Assert.Equal(16, press);
+            Assert.Equal(15, press);
             var pressed = rig.Rows[press];
             Assert.Equal(("choice", (int?)2, false), pressed.Press);
-            Assert.Equal("F000016 E0155 c00032 | ADV", pressed.Stamp);
-            // The press frame and the frames until the menu closes: the gate is open, nothing waits, nothing pauses.
+            Assert.Equal("F000015 E0155 c00030 | GATE ADV", pressed.Stamp);
+            // The press frame and the frames until the menu closes: the gate is open (and stamped), nothing waits or pauses.
             for (int f = press; f < rig.Rows.Count && rig.Rows[f].Dialog is { State: "choice" }; f++)
             {
                 Assert.Equal("open", rig.Rows[f].Gate!.Value.State);
                 Assert.Null(rig.Rows[f].Pause);
                 Assert.DoesNotContain("CHOICE", rig.Rows[f].Stamp);
-                Assert.DoesNotContain("GATE", rig.Rows[f].Stamp);
+                Assert.Contains("GATE", rig.Rows[f].Stamp);
             }
             Assert.DoesNotContain(rig.Rows, r => r.Pause != null || r.Gate is { State: "waiting" });
             Assert.Equal((155, "finished"), rig.Rows[^1].EventEnd);
             Assert.Equal(1, rig.Events.WorkZone.Selection); // the second row, 0-based
+        }
+
+        [Fact]
+        public void QueryConfirm_WaitsUntilTheCursorIsOnTheRow()
+        {
+            // A one-frame hold: the gate asks for the press on frame 1, but the cursor reaches row 2 only on frame 1, so the
+            // confirm waits a frame for it.
+            var rig = Start(query: true);
+            rig.Settings.SetChoices(new[] { 2 });
+            rig.Settings.HoldFrames = 1;
+            rig.Parser.Progression.StartEvent(Crystal, 0x89, 0, 155, 0);
+            do rig.Frame(); while (rig.Rows.Count < 60 && rig.Rows[^1].EventEnd == null);
+            int press = rig.Rows.FindIndex(r => r.Press != null);
+            Assert.Equal(2, press);
+            Assert.Equal(("choice", (int?)2, false), rig.Rows[press].Press);
+            Assert.Equal(1, rig.Events.WorkZone.Selection);
         }
 
         [Fact]

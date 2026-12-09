@@ -47,14 +47,14 @@ namespace Gordian.Engine.Capture
         /// <summary>The advance mode.</summary>
         public CaptureAdvanceMode Mode { get { lock (_sync) return _mode; } }
 
-        /// <summary>The frames <c>hold N</c> mode presses after a prompt appears.</summary>
+        /// <summary>The frames <c>hold N</c> mode presses after a prompt appears (at least 1).</summary>
         public int ModeHoldFrames { get { lock (_sync) return _modeHoldFrames; } }
 
-        /// <summary>Frames between the gate opening and the press, in gated mode.</summary>
+        /// <summary>Frames the gate stays open before the press, in gated mode (at least 1: the press is always on a later frame).</summary>
         public int HoldFrames
         {
             get { lock (_sync) return _holdFrames; }
-            set { lock (_sync) _holdFrames = Math.Max(0, value); }
+            set { lock (_sync) _holdFrames = Math.Max(1, value); }
         }
 
         /// <summary>Whether the stamp is drawn. Turning it off changes nothing else.</summary>
@@ -108,7 +108,7 @@ namespace Gordian.Engine.Capture
             lock (_sync)
             {
                 _mode = mode;
-                if (mode == CaptureAdvanceMode.Hold) _modeHoldFrames = Math.Max(0, holdFrames);
+                if (mode == CaptureAdvanceMode.Hold) _modeHoldFrames = Math.Max(1, holdFrames);
             }
         }
 

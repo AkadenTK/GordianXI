@@ -36,7 +36,7 @@ namespace Gordian.Engine.Capture
                     return $"Capture: mode {settings.ModeText}.";
                 case "hold" when words.Length == 2 && TryFrames(words[1], out int hold):
                     settings.HoldFrames = hold;
-                    return $"Capture: gate hold {hold} frames.";
+                    return $"Capture: gate hold {settings.HoldFrames} frames.";
                 case "choices" when CaptureSettings.TryParseChoices(rest, out var answers):
                     settings.SetChoices(answers);
                     return $"Capture: choices {(answers.Count > 0 ? settings.ChoicesText : "none")}.";

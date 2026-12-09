@@ -122,6 +122,52 @@ namespace Gordian.Engine.Tests.Capture
             Assert.Equal((CaptureGateState.Open, false, true, false), (answered.State, answered.Pause, answered.PressNext, answered.ForcedNext));
         }
 
+        /// <summary>Runs a prompt with <paramref name="holdsAt"/> deciding what holds it each frame; returns the press frames (and whether forced).</summary>
+        private static List<(int Frame, bool Forced)> Presses(Func<int, bool> heldAt, int frames, int hold = 15, Action<CaptureGate, int>? afterFrame = null)
+        {
+            var gate = new CaptureGate();
+            var presses = new List<(int, bool)>();
+            bool pressNext = false, forcedNext = false;
+            for (int f = 0; f < frames; f++)
+            {
+                if (pressNext)
+                {
+                    presses.Add((f, forcedNext));
+                }
+                var result = gate.Update(CaptureDialogState.Prompt, 1, heldAt(f) ? new[] { "clip 0x010E7001 tk00" } : Array.Empty<string>(),
+                    CaptureAdvanceMode.Gated, hold, 0, false);
+                if (pressNext) gate.PressSent();
+                (pressNext, forcedNext) = (result.PressNext, result.ForcedNext);
+                afterFrame?.Invoke(gate, f);
+            }
+            return presses;
+        }
+
+        [Fact]
+        public void SomethingStartingBeforeThePress_ClosesTheGate_AndTheHoldStartsOverWhenItReopens()
+        {
+            // Open on frame 0, an effect starts on frame 10 and holds it until frame 20: the press comes 15 frames after 20.
+            var presses = Presses(f => f >= 10 && f < 20, 40);
+            Assert.Equal(new[] { (35, false) }, presses);
+        }
+
+        [Fact]
+        public void HoldIsAtLeastOneFrame() => Assert.Equal(new[] { (1, false) }, Presses(_ => false, 3, hold: 0)); // open on 0, pressed on 1
+
+        [Fact]
+        public void Timeout_CountsFromThePromptAppearing_NotFromTheLastClose()
+        {
+            // Open for its first 5 frames (hold 15: no press yet), then closed for good: forced 900 frames after the prompt appeared.
+            Assert.Equal(new[] { (900, true) }, Presses(f => f >= 5, 950));
+        }
+
+        [Fact]
+        public void APressThatDoesNotTake_IsRepeatedSixtyFramesLater()
+        {
+            // Nothing holds it: pressed on frame 15, the same prompt still there, pressed again on 75 and 135.
+            Assert.Equal(new[] { (15, false), (75, false), (135, false) }, Presses(_ => false, 150));
+        }
+
         [Fact]
         public void NewPrompt_StartsTheGateOver()
         {

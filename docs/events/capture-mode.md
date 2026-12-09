@@ -89,12 +89,13 @@ The spec separates what the script asks for from what the body plays. A **routin
 - **Attaching** returns the routine and clip already playing, with the clip's completed loops, so an idle that started long before the event counts as settled.
 
 - **Names.** A routine's name is `MotionRoutine.Name`, the four characters the DAT spells. A clip is reported by its part-0 DAT name. GordianXI joins a clip's body-region parts (`idl0`, `idl1`, `idl2`; `or20`, `or21`, `or22`) into one clip named by the stem (`idl`, `or2`). The trace reports such a joined clip as the stem plus `0` (`idl0`, `or20`). That name is derived.
-- **Length.** A routine's is `EntityAnimationState.OnePassTicks`, the same value `event-trace.cs` prints. A clip's is one pass of the clip at its step's speed.
+- **Length.** A routine's is its whole length, `EntityAnimationState.OnePassTicks`, the same value `event-trace.cs` prints. A routine's clip gives its step's duration (one cycle of the clip at the step's speed for a looping step). A clip no routine started (the idle) gives its cycle. Scheduler tasks give their frames; actor effects give none.
+- **Routines the script didn't name** (a work schedule `@scd`, a weapon draw `in 0`, a server's S2C 0x038 routine on an actor) are reported too, by their own names. GordianXI turns an actor after a look-at procedurally, with no routine, so nothing is reported for that turn.
 - **A clip loops** when its step loops until replaced (loop count 0) or repeats (a chant), or for the stance.
 
 ## The advance gate
 
-`CaptureGate` is checked on every frame whose dialog is `prompt` or `choice`, after the frame's update and scene pass. It opens on the first frame nothing holds it, and stays open for that prompt. `held_by` lists, in this order:
+`CaptureGate` is checked on every frame whose dialog is `prompt` or `choice`, after the frame's update and scene pass. It is open on every frame nothing holds it. Anything that starts before the press (an effect, a routine, an idle restarting) closes it again, and when it reopens the hold starts over (the spec as of 2026-12-09, from the retail plugin's notes). `held_by` lists, in this order:
 
 - `routine pending 0xID name`: an event gesture asked for but not started on the body (the coordinator's ruling of 2026-12-08).
 - `routine 0xID name`: a running routine, on the body or a scheduler task, until it ends.
@@ -104,9 +105,9 @@ The spec separates what the script asks for from what the body plays. A **routin
 
 Time for these rules is the clip's own clock and the game clock, in 60 Hz ticks. The hold (15 frames) and the timeout (900 frames, 30 s at 30 fps) count frames.
 
-In `gated` mode the capture presses `hold` frames after the gate opened. A gate closed for 900 frames presses anyway, with `"forced": true`. `hold N` presses N frames after the prompt appears, and `manual` never presses. In both, the gate is still computed and stamped. A query with no answer left reports `waiting`, marks `pause`, and waits for `/capture choose N`. Waiting frames count toward neither the hold nor the timeout.
+In `gated` mode the capture presses on the frame after the gate has been open `hold` frames in a row (at least 1). A gate still closed 900 frames after the prompt appeared presses anyway, with `"forced": true`. `hold N` presses N frames after the prompt appears (at least 1), and `manual` never presses. In both, the gate is still computed and stamped. A query with no answer left reports `waiting`, marks `pause`, and waits for `/capture choose N`; it is never forced. `choose N` sent while no query waits becomes the next answer. A press that doesn't take (the same prompt still waiting 60 frames after it) is repeated.
 
-**The press** goes through the session's `InputState`, the path a key pressed in the viewport takes. The key is the input profile's first plain keyboard key for the action. Confirm on a line. On a query, `MenuDown` / `MenuUp` one key per frame until the cursor is on the answer's row, then Confirm. The key goes down before the frame's update and up after it, so it is held for exactly one update. The `press` row (`advance`, or `choice` with `value`) is the Confirm frame. A choice's `value` is the shown row, 1-based, not counting rows the script hides. Input is only sent while an event runs and its dialog is a prompt or a query. From taking a query's answer (the cursor moving, the Confirm) until the menu closes, the query is answered: the gate stays `open`, nothing waits or pauses, and `GATE` is not stamped on the press frame or after it.
+**The press** goes through the session's `InputState`, the path a key pressed in the viewport takes. The key is the input profile's first plain keyboard key for the action. Confirm on a line. On a query, the next answer is taken when the gate opens (when the prompt appears in `hold N` mode), and the cursor moves to its row during the hold, `MenuDown` / `MenuUp` one key per frame. The press confirms once the cursor is on that row, waiting for it when it isn't there yet. The key goes down before the frame's update and up after it, so it is held for exactly one update. The `press` row (`advance`, or `choice` with `value`) is the Confirm frame; cursor moves are not presses. It keeps the `gate` it was pressed under, even when the press closes the prompt in that same frame. A choice's `value` is the shown row, 1-based, not counting rows the script hides. Input is only sent while an event runs and its dialog is a prompt or a query. From taking a query's answer until the menu closes, the query is answered: nothing waits or pauses.
 
 ## The stamp
 
@@ -116,9 +117,11 @@ In `gated` mode the capture presses `hold` frames after the gate opened. A gate 
 F001391 E3504 c00584 | GATE | oro1>Gondebaud
 ```
 
-`F` frame, `E` event id and `c` event clock (`----` outside an event), then the flags in the order `GATE ADV CHOICE FORCED`, then up to three of the frame's starts as `name>entity name`, routines first, then clips no routine started (an idle restarting), with `+N` for the rest (a routine's clips, effects, starts past three). `GATE` shows on every frame the gate is open, `ADV` on the press frame, `CHOICE` while a query waits and `FORCED` on a forced press. The stamp is drawn only while armed. Turning it off removes the `stamp` field and nothing else.
+`F` frame, `E` event id and `c` event clock (`E---- c----` outside an event), then, after one `| `, the flags separated by spaces in the order `GATE ADV CHOICE FORCED`, then up to three of the frame's starts as `name>entity name`, routines first, then clips no routine started (an idle restarting), with `+N` for the rest (a routine's clips, effects, starts past three). `GATE` shows on every frame the gate is open (the press frame included, from the gate it was pressed under), `ADV` on any press (a query's confirm included), `CHOICE` while a query waits and `FORCED` on a forced press. The stamp is drawn only while armed. Turning it off removes the `stamp` field and nothing else.
 
 On the first run (event 3504, 1920x1080) the stamp stayed clear of the query window and the log, which sit at the bottom of the screen.
+
+Text fields (`options`, `entity_name`) are UTF-8 as they are: GordianXI holds them decoded from the game's own encoding, and the files are written without escaping (`CaptureRecorderTextTests`).
 
 ## Recording
 

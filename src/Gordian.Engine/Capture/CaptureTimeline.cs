@@ -267,27 +267,27 @@ namespace Gordian.Engine.Capture
             if (dialog.State != CaptureDialogState.Choice)
             {
                 _answering = false;
-                _answerConfirmed = false;
+                _choiceTarget = -1;
+                _pressWaiting = false;
             }
-            if (_pressThisFrame is { Kind: "choice" }) _answerConfirmed = true;
 
             // The gate, on the state this frame shows.
             var holds = scene != null ? CollectHolds(cameraMoving, moving, fade) : (IReadOnlyList<string>)Array.Empty<string>();
             var gate = _gate.Update(dialog.State, dialog.Message, holds, _settings.Mode, _settings.HoldFrames, _settings.ModeHoldFrames,
                 _settings.HasChoice || _answering);
+            // The press row keeps the gate it was pressed under, even when the press closed the prompt in this same frame.
+            var rowGate = gate.Checked ? (GateText(gate.State), gate.HeldBy) : _pressThisFrame != null ? _pressGate : null;
 
             var flags = CaptureStampFlags.None;
-            // GATE marks a gate open and not yet acted on: not on the press frame, nor while an answered query closes.
-            if (gate.Checked && gate.State == CaptureGateState.Open && _pressThisFrame == null && !_answerConfirmed) flags |= CaptureStampFlags.Gate;
+            if (rowGate is { State: "open" }) flags |= CaptureStampFlags.Gate;
             if (gate.Pause) flags |= CaptureStampFlags.Choice;
             if (_pressThisFrame is { } pressed)
             {
                 flags |= CaptureStampFlags.Advance;
                 if (pressed.Forced) flags |= CaptureStampFlags.Forced;
                 GordianLog.Info(LogCategories.Event, $"Capture: pressed {pressed.Kind}{(pressed.Value is { } v ? $" {v}" : string.Empty)}{(pressed.Forced ? " (forced)" : string.Empty)} on frame {frame}.");
-                // Still the same line after the press: the gate starts it over (a press that did not take). An answered query
-                // closes on the script's next update, so the frames until then are not a new wait.
-                if (dialog.State == CaptureDialogState.Prompt) _gate.PressFinished();
+                // If the same prompt is still there a while later, the gate presses again.
+                _gate.PressSent();
             }
             PlanPress(gate, dialog);
 
@@ -310,7 +310,7 @@ namespace Gordian.Engine.Capture
                 Moving = moving,
                 Fade = fade switch { ScreenFade.Out => "out", ScreenFade.In => "in", _ => null },
                 Dialog = scene != null ? (StateText(dialog.State), dialog.Message, dialog.Options) : null,
-                Gate = gate.Checked ? (GateText(gate.State), gate.HeldBy) : null,
+                Gate = rowGate,
                 Press = _pressThisFrame,
                 Pause = gate.Pause ? "choice" : null,
                 Stamp = stamp,
@@ -498,63 +498,68 @@ namespace Gordian.Engine.Capture
         }
 
         /// <summary>
-        /// Plans the next frame's key: a press the gate asked for (Confirm on a line; on a query, the next answer: the
-        /// cursor moved to its row one key a frame, then Confirm), or the next step of an answer under way.
+        /// Plans the next frame's key, one a frame: Confirm on a line when the gate asks for the press; on a query, the next
+        /// answer is taken once the gate opens (on the prompt in <c>hold N</c> mode) and the cursor moves to its row during the
+        /// hold, one key a frame; the press confirms once the cursor is on that row, waiting for it if it is not there yet.
         /// </summary>
         private void PlanPress(CaptureGateFrame gate, CaptureDialog dialog)
         {
-            if (_choiceTarget >= 0)
-            {
-                if (dialog.State != CaptureDialogState.Choice)
-                {
-                    _choiceTarget = -1;
-                    return;
-                }
-                PlanChoiceStep(dialog);
-                return;
-            }
-            if (!gate.PressNext) return;
             if (dialog.State == CaptureDialogState.Prompt)
             {
-                Plan(InputAction.Confirm, GordianKey.Enter, ("advance", null, gate.ForcedNext));
+                if (gate.PressNext) PlanConfirm(gate, ("advance", null, gate.ForcedNext));
                 return;
             }
-            if (dialog.State != CaptureDialogState.Choice || _settings.TakeChoice() is not { } answer) return;
-            int rows = dialog.Options.Count;
-            if (answer > rows)
+            if (dialog.State != CaptureDialogState.Choice) return;
+            var mode = _settings.Mode;
+            if (!_answering && mode != CaptureAdvanceMode.Manual && (mode == CaptureAdvanceMode.Hold || gate.State == CaptureGateState.Open)
+                && _settings.TakeChoice() is { } answer)
             {
-                GordianLog.Warn(LogCategories.Event, $"Capture: choice {answer} asked for, the query shows {rows} rows; row {rows} is taken.");
-                answer = rows;
+                int rows = dialog.Options.Count;
+                if (answer > rows)
+                {
+                    GordianLog.Warn(LogCategories.Event, $"Capture: choice {answer} asked for, the query shows {rows} rows; row {rows} is taken.");
+                    answer = rows;
+                }
+                _choiceTarget = answer - 1;
+                _choiceValue = answer;
+                _answering = true;
             }
-            _choiceTarget = answer - 1;
-            _choiceValue = answer;
-            _answering = true;
-            _choiceForced = gate.ForcedNext;
-            PlanChoiceStep(dialog);
-        }
-
-        private bool _choiceForced;
-
-        /// <summary>Whether the open query's answer has been taken from the queue (until the menu closes).</summary>
-        private bool _answering;
-
-        /// <summary>Whether the open query's answer has been confirmed (until the menu closes).</summary>
-        private bool _answerConfirmed;
-
-        /// <summary>The actions already warned about having no plain key.</summary>
-        private readonly HashSet<InputAction> _warnedUnbound = new();
-
-        private void PlanChoiceStep(CaptureDialog dialog)
-        {
+            if (!_answering) return;
+            if (gate.PressNext)
+            {
+                _pressWaiting = true;
+                _pressWaitingForced = gate.ForcedNext;
+            }
             if (dialog.CursorRow == _choiceTarget)
             {
-                Plan(InputAction.Confirm, GordianKey.Enter, ("choice", _choiceValue, _choiceForced));
-                _choiceTarget = -1;
+                if (!_pressWaiting) return;
+                _pressWaiting = false;
+                PlanConfirm(gate, ("choice", _choiceValue, _pressWaitingForced));
                 return;
             }
             if (dialog.CursorRow < _choiceTarget) Plan(InputAction.MenuDown, GordianKey.Down, null);
             else Plan(InputAction.MenuUp, GordianKey.Up, null);
         }
+
+        /// <summary>The next frame presses Confirm for <paramref name="press"/>, under this frame's gate (which its row keeps).</summary>
+        private void PlanConfirm(CaptureGateFrame gate, (string Kind, int? Value, bool Forced) press)
+        {
+            Plan(InputAction.Confirm, GordianKey.Enter, press);
+            _pressGate = gate.Checked ? (GateText(gate.State), gate.HeldBy) : null;
+        }
+
+        /// <summary>The gate the planned press is made under, for its row.</summary>
+        private (string State, IReadOnlyList<string> HeldBy)? _pressGate;
+
+        /// <summary>Whether the gate asked for the press while the cursor was still moving to the answer, and if it was forced.</summary>
+        private bool _pressWaiting;
+        private bool _pressWaitingForced;
+
+        /// <summary>Whether the open query's answer has been taken from the queue (until the menu closes).</summary>
+        private bool _answering;
+
+        /// <summary>The actions already warned about having no plain key.</summary>
+        private readonly HashSet<InputAction> _warnedUnbound = new();
 
         /// <summary>The next frame holds the key the input profile binds to <paramref name="action"/> (its first plain key chord).</summary>
         private void Plan(InputAction action, GordianKey fallback, (string Kind, int? Value, bool Forced)? press)

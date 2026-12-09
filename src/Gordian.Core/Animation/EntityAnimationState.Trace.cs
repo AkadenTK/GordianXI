@@ -59,7 +59,10 @@ namespace Gordian.Core.Animation
     /// </param>
     /// <param name="Parent">For a clip a routine plays, that routine's name; null for the stance by itself.</param>
     /// <param name="Loops">For a clip, whether it loops (until replaced, or a set number of times); false for a routine.</param>
-    /// <param name="LengthTicks">A routine's length (<see cref="EntityAnimationState.OnePassTicks"/>), or one pass of a clip; 0 when unknown.</param>
+    /// <param name="LengthTicks">
+    /// A routine's whole length (<see cref="EntityAnimationState.OnePassTicks"/>); a routine's clip, its step's duration (one
+    /// cycle for a looping step); a clip no routine started (the idle), its cycle. 0 when unknown.
+    /// </param>
     /// <param name="ElapsedTicks">On the snapshot taken when tracing begins, how far into it the body is; 0 otherwise.</param>
     /// <param name="LoopEndTicks">
     /// For a clip on <see cref="MotionTraceKind.Looped"/>, the clip's clock at the loop's end, from the clip's start; on the
@@ -126,6 +129,12 @@ namespace Gordian.Core.Animation
 
         /// <summary>The traced clip's blend-in as the DAT gives it, or null.</summary>
         private int? _traceClipBlendIn;
+
+        /// <summary>
+        /// The traced clip's length as reported (spec "Timeline", <c>length</c>): a routine step's duration, one cycle for a
+        /// looping step or a clip no routine started; null to use the clip's cycle.
+        /// </summary>
+        private int? _traceClipLength;
 
         /// <summary>
         /// For a routine's step that plays once, the routine that plays it and the routine tick its duration is reached at
@@ -303,6 +312,7 @@ namespace Gordian.Core.Animation
             _traceClipFinished = false;
             _traceLoopCount = 0;
             _traceClipBlendIn = null;
+            _traceClipLength = null;
             _traceStepRoutine = null;
             _traceStepEnd = float.NaN;
         }
@@ -314,6 +324,7 @@ namespace Gordian.Core.Animation
         private void BeginStep(MotionRoutine routine, MotionSegment segment, AnimationClip clip)
         {
             if (segment.Loops != 1) return;
+            if (segment.DurationTicks > 0) _traceClipLength = segment.DurationTicks;
             _traceStepRoutine = routine;
             _traceStepEnd = segment.StartTick + (segment.DurationTicks > 0 ? segment.DurationTicks : CycleTicks(clip, segment.Speed));
         }
@@ -351,7 +362,7 @@ namespace Gordian.Core.Animation
 
         private MotionTrace ClipRecord(MotionTraceKind kind) =>
             new(kind, MotionTracePart.Clip, TraceName(_traceClip!.Name), _traceClipParent, _traceClipLoops,
-                CycleTicks(_traceClip, _traceClipSpeed), 0, 0, 0, default, kind == MotionTraceKind.Started ? _traceClipBlendIn : null);
+                _traceClipLength ?? CycleTicks(_traceClip, _traceClipSpeed), 0, 0, 0, default, kind == MotionTraceKind.Started ? _traceClipBlendIn : null);
 
         private static bool ClipPlayedThrough(AnimationClip clip, float elapsedSeconds) =>
             clip.DurationSeconds > 0.0001f && elapsedSeconds >= clip.DurationSeconds - 0.0001f;

@@ -33,12 +33,14 @@ namespace Gordian.Engine.Capture
         bool ForcedNext);
 
     /// <summary>
-    /// The advance gate (cutscene capture spec, "The advance gate"): checked on every frame whose event dialog is a prompt or
-    /// a query. It opens on the first frame nothing on screen holds it, stays open for that prompt, and the capture presses
-    /// <see cref="CaptureSettings.HoldFrames"/> frames later (gated mode); <c>hold N</c> presses N frames after the prompt
-    /// appears and <c>manual</c> never presses, the gate still computed. A gate closed for <see cref="TimeoutFrames"/>
-    /// presses anyway, forced. A query with no answer left waits, and those frames count neither toward the hold nor the
-    /// timeout.
+    /// The advance gate (cutscene capture spec, "The advance gate", as of 2026-12-09): checked on every frame whose event
+    /// dialog is a prompt or a query, and open on every frame nothing on screen holds it. Anything that starts before the
+    /// press closes it again, and when it reopens the hold starts over: in gated mode the capture presses on the frame after
+    /// the gate has been open for <see cref="CaptureSettings.HoldFrames"/> frames in a row (at least 1). <c>hold N</c>
+    /// presses N frames after the prompt appears and <c>manual</c> never presses, the gate still computed. A gate still
+    /// closed <see cref="TimeoutFrames"/> frames after the prompt appeared presses anyway, forced; a query with no answer left
+    /// waits and is never forced. A press that did not take (the same prompt still waiting <see cref="RetryFrames"/> frames
+    /// after it went out, <see cref="PressSent"/>) is repeated.
     /// <para>
     /// The settle rules for one thing on screen are the static helpers (<see cref="IsLoopSettled"/>,
     /// <see cref="IsEffectSettled"/>); the timeline turns what it sees into the list of holds this class takes.
@@ -46,8 +48,11 @@ namespace Gordian.Engine.Capture
     /// </summary>
     public sealed class CaptureGate
     {
-        /// <summary>How long a gate may stay closed before the capture presses anyway: 30 s at 30 fps (spec "Timeout").</summary>
+        /// <summary>Frames from the prompt appearing after which a closed gate presses anyway (30 s at 30 fps).</summary>
         public const int TimeoutFrames = 900;
+
+        /// <summary>Frames after a press with the same prompt still waiting before it is pressed again.</summary>
+        public const int RetryFrames = 60;
 
         /// <summary>
         /// The least time, in 60 Hz ticks, a looping clip or a running effect holds the gate (2 s): a loop settles at its first
@@ -59,9 +64,9 @@ namespace Gordian.Engine.Capture
         private CaptureDialogState _dialog;
         private int? _message;
         private int _promptFrames;
-        private int _closedFrames;
-        private int _openAt = -1;
+        private int _openSince = -1;
         private bool _pressPlanned;
+        private int _pressedAt = -1;
 
         /// <summary>
         /// Whether a looping clip has settled: its last completed loop ended at least max(one cycle,
@@ -75,7 +80,7 @@ namespace Gordian.Engine.Capture
 
         /// <summary>
         /// Takes one frame: the dialog after the frame's update, its message, what holds the gate (empty: everything has
-        /// settled), the advance settings, and whether a query answer is queued.
+        /// settled), the advance settings, and whether a query answer is queued (or being given).
         /// </summary>
         public CaptureGateFrame Update(CaptureDialogState dialog, int? message, IReadOnlyList<string> holds, CaptureAdvanceMode mode,
             int holdFrames, int modeHoldFrames, bool answerQueued)
@@ -99,27 +104,33 @@ namespace Gordian.Engine.Capture
             }
 
             bool waiting = dialog == CaptureDialogState.Choice && !answerQueued;
+            bool open = holds.Count == 0;
             bool openedNow = false;
-            if (_openAt < 0 && holds.Count == 0)
+            if (!open) _openSince = -1;
+            else if (_openSince < 0)
             {
-                _openAt = _promptFrames;
+                _openSince = _promptFrames;
                 openedNow = true;
             }
-            bool open = _openAt >= 0;
-            if (!open && !waiting) _closedFrames++;
 
+            int next = _promptFrames + 1;
+            // The same prompt still waiting a while after the press went out: that press did not take.
+            if (_pressPlanned && _pressedAt >= 0 && next >= _pressedAt + RetryFrames)
+            {
+                _pressPlanned = false;
+                _pressedAt = -1;
+            }
             bool press = false, forced = false;
             if (!waiting && !_pressPlanned)
             {
-                int next = _promptFrames + 1;
                 switch (mode)
                 {
                     case CaptureAdvanceMode.Gated:
-                        if (open) press = next >= _openAt + holdFrames;
-                        else if (_closedFrames >= TimeoutFrames) press = forced = true;
+                        if (open) press = next >= _openSince + Math.Max(1, holdFrames);
+                        else if (next >= TimeoutFrames) press = forced = true;
                         break;
                     case CaptureAdvanceMode.Hold:
-                        press = next >= modeHoldFrames;
+                        press = next >= Math.Max(1, modeHoldFrames);
                         break;
                 }
                 _pressPlanned = press;
@@ -129,27 +140,19 @@ namespace Gordian.Engine.Capture
             return new CaptureGateFrame(true, state, open ? Array.Empty<string>() : holds, openedNow, waiting, press, forced);
         }
 
-        /// <summary>
-        /// The press went out and the prompt is still there (a query being answered, or a press that did not take): the
-        /// gate starts this prompt over, so it can press again.
-        /// </summary>
-        public void PressFinished()
+        /// <summary>The planned press went out on this frame (after its <see cref="Update"/>): it is repeated if the prompt stays.</summary>
+        public void PressSent()
         {
-            var (dialog, message) = (_dialog, _message);
-            bool active = _active;
-            Reset();
-            _active = active;
-            _dialog = dialog;
-            _message = message;
+            if (_active && _pressPlanned) _pressedAt = _promptFrames;
         }
 
         private void Reset()
         {
             _active = false;
             _promptFrames = 0;
-            _closedFrames = 0;
-            _openAt = -1;
+            _openSince = -1;
             _pressPlanned = false;
+            _pressedAt = -1;
         }
     }
 }

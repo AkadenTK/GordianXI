@@ -33,7 +33,7 @@ namespace Gordian.App.Capture
         private static readonly TimeSpan BufferWait = TimeSpan.FromSeconds(2);
 
         /// <summary>The JSON the files are written with: text as it is (names, <c>&gt;</c>, <c>'</c>), not escaped.</summary>
-        private static readonly JsonWriterOptions JsonOptions = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+        internal static readonly JsonWriterOptions JsonOptions = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
         private static readonly JsonSerializerOptions SerializerOptions = new() { Encoder = JsonOptions.Encoder };
 

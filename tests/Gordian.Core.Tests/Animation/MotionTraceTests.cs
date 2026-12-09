@@ -164,6 +164,7 @@ namespace Gordian.Core.Tests.Animation
         public void StepShorterThanItsClip_FinishesAtTheStepsDuration()
         {
             var traces = Play("pas0", 110);
+            Assert.Equal(206, Single(traces, MotionTraceKind.Started, MotionTracePart.Clip, "ps00").Trace.LengthTicks); // the step's duration
             // The step's 206 ticks, not the clip's 210: frame 102.
             var ended = Single(traces, MotionTraceKind.Ended, MotionTracePart.Clip, "ps00");
             Assert.Equal((102, MotionEndReason.Finished), (ended.Frame, ended.Trace.Why));
