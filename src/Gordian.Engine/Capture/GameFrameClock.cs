@@ -1,27 +1,33 @@
 // src/Gordian.Engine/Capture/GameFrameClock.cs
 using System;
+using System.Diagnostics;
 using System.Threading;
 
 namespace Gordian.Engine.Capture
 {
     /// <summary>
-    /// The capture mode's game clock (<c>docs/events/capture-mode.md</c>): each presented frame's real interval becomes a
-    /// whole number of 60 Hz frames, the remainder carried to the next frame, and the game (event VM, animation, event
-    /// camera, fades, actor effects) advances by exactly that. An on-time frame at 30 fps steps 2, a late one 3 or more;
-    /// no frame steps 1 or a fraction. Present times stay real; this clock is what the game counted.
+    /// The capture mode's game clock (<c>docs/events/capture-mode.md</c>), stepped the way the retail client was measured to
+    /// step its own (cutscene capture spec, "Frame rate": 7,649 updates of a 4.5-minute event, reproduced to 99.5%). Each
+    /// presented frame advances the game (event VM, animation, event camera, fades, actor effects) by a whole number of 60 Hz
+    /// frames: the mean of the four previous frame durations (present to present, the frame being stepped not included)
+    /// times 60, truncated, at least <see cref="MinStepFrames"/>. Nothing is carried, so the game falls behind real time
+    /// whenever frames run long, and one long frame raises the step of the next four: a 200 ms hitch gives four steps of 4.
     /// </summary>
     public sealed class GameFrameClock
     {
-        /// <summary>The 60 Hz frames a presented frame steps at least (30 fps: one game update per two 60 Hz frames).</summary>
+        /// <summary>The 60 Hz frames a presented frame steps at least (30 fps; a step of 1 was never seen on retail).</summary>
         public const int MinStepFrames = 2;
 
-        /// <summary>
-        /// The most one frame steps (ten seconds). The clock follows real time through any ordinary stall (a zone load), so
-        /// the clocks that still read the wall clock stay within a 60 Hz frame of it; only a longer stall drops the rest.
-        /// </summary>
+        /// <summary>The most one frame steps (ten seconds): a longer stall is not caught up.</summary>
         public const int MaxStepFrames = 600;
 
-        private double _carrySeconds;
+        /// <summary>Frame durations the step is the mean of.</summary>
+        public const int StepWindow = 4;
+
+        private readonly double[] _durations = new double[StepWindow];
+        private int _count;
+        private int _next;
+        private long _lastFrameEnd;
         private long _totalFrames;
 
         /// <summary>Creates a clock reading <paramref name="startSeconds"/> (seconds on the wall clock's scale).</summary>
@@ -39,19 +45,38 @@ namespace Gordian.Engine.Capture
         /// <summary>The clock now, in seconds on the wall clock's scale: the start plus the frames stepped.</summary>
         public double Seconds => StartSeconds + TotalFrames / 60.0;
 
-        /// <summary>The clock now in <see cref="System.Diagnostics.Stopwatch"/> ticks (rounded up to a whole tick).</summary>
-        public long Timestamp => (long)Math.Ceiling(Seconds * System.Diagnostics.Stopwatch.Frequency);
+        /// <summary>The clock now in <see cref="Stopwatch"/> ticks (rounded up to a whole tick).</summary>
+        public long Timestamp => (long)Math.Ceiling(Seconds * Stopwatch.Frequency);
 
         /// <summary>
-        /// Steps the clock for a frame that took <paramref name="elapsedSeconds"/> of real time and returns the 60 Hz frames it
-        /// advanced: floor((elapsed + carry) * 60), at least <see cref="MinStepFrames"/>, at most <see cref="MaxStepFrames"/>.
+        /// A frame ended at <paramref name="timestamp"/> (<see cref="Stopwatch"/> ticks: its present): its duration, from the
+        /// previous frame's end, joins the window the next steps are the mean of.
         /// </summary>
-        public int Step(double elapsedSeconds)
+        public void NoteFrameEnd(long timestamp)
         {
-            double available = Math.Max(0.0, elapsedSeconds) + _carrySeconds;
-            int frames = (int)Math.Floor(available * 60.0 + 1e-9);
-            frames = Math.Clamp(frames, MinStepFrames, MaxStepFrames);
-            _carrySeconds = Math.Clamp(available - frames / 60.0, 0.0, 1.0 / 60.0);
+            if (_lastFrameEnd != 0 && timestamp > _lastFrameEnd)
+            {
+                _durations[_next] = (timestamp - _lastFrameEnd) / (double)Stopwatch.Frequency;
+                _next = (_next + 1) % StepWindow;
+                _count = Math.Min(_count + 1, StepWindow);
+            }
+            _lastFrameEnd = timestamp;
+        }
+
+        /// <summary>
+        /// Steps the clock for the frame starting now and returns the 60 Hz frames it advanced: the mean of the last four
+        /// frame durations (fewer at the start, <see cref="MinStepFrames"/> with none) times 60, truncated, at least
+        /// <see cref="MinStepFrames"/>, at most <see cref="MaxStepFrames"/>.
+        /// </summary>
+        public int Step()
+        {
+            int frames = MinStepFrames;
+            if (_count > 0)
+            {
+                double sum = 0;
+                for (int i = 0; i < _count; i++) sum += _durations[i];
+                frames = (int)Math.Clamp(Math.Floor(sum / _count * 60.0), MinStepFrames, MaxStepFrames);
+            }
             Interlocked.Add(ref _totalFrames, frames);
             return frames;
         }

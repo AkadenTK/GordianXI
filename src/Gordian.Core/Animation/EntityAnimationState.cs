@@ -78,15 +78,17 @@ namespace Gordian.Core.Animation
         /// </summary>
         internal Func<long>? Clock { get; set; }
 
-        /// <summary>The current timestamp on <see cref="Clock"/>, else <see cref="ClockOverride"/>, else the wall clock.</summary>
-        internal long Now => Clock?.Invoke() ?? ClockOverride?.Invoke() ?? Stopwatch.GetTimestamp();
+        /// <summary>The current timestamp on <see cref="Clock"/> (the wall clock by default).</summary>
+        internal long Now => Clock?.Invoke() ?? Stopwatch.GetTimestamp();
 
         /// <summary>
-        /// A clock that replaces the wall clock for every entity's animation in the process, in <see cref="Stopwatch"/> ticks,
-        /// or null. The cutscene capture sets its game clock here (<c>docs/events/capture-mode.md</c>), so the frame-time claim
-        /// (<see cref="ClaimFrameTime"/>) gives each frame exactly the game's step.
+        /// A clock the frame-time claim (<see cref="ClaimFrameTime"/>) reads instead of <see cref="Now"/>, in
+        /// <see cref="Stopwatch"/> ticks, for every entity in the process, or null. The cutscene capture sets its game clock
+        /// here (<c>docs/events/capture-mode.md</c>), so each frame gives every body exactly the game's step. Only the claim
+        /// reads it: the game clock falls behind the wall clock when frames run long, and the stale-action and catch-up checks
+        /// compare against the wall-clock times the requests carry.
         /// </summary>
-        public static Func<long>? ClockOverride { get; set; }
+        public static Func<long>? FrameClockOverride { get; set; }
 
         /// <summary>How close to a frame's whole step a claim counts as the whole step (rounding between clocks).</summary>
         private const float ClaimToleranceSeconds = 0.00001f;
@@ -550,7 +552,7 @@ namespace Gordian.Core.Animation
         /// </summary>
         public float ClaimFrameTime(float dt)
         {
-            long now = Now;
+            long now = FrameClockOverride?.Invoke() ?? Now;
             long last = Interlocked.Exchange(ref _lastFrameClaim, now);
             if (last == 0 || dt <= 0f) return Math.Max(dt, 0f);
             float since = Seconds(last, now);

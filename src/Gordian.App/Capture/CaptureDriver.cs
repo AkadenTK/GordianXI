@@ -61,7 +61,7 @@ namespace Gordian.App.Capture
         private readonly Thread _worker;
         private long _scheduleStart;
         private long _slots;
-        private long _lastFrameStart;
+        private bool _presented;
         private int _step = GameFrameClock.MinStepFrames;
         private long _frame = -1;
         private bool _armed;
@@ -83,7 +83,7 @@ namespace Gordian.App.Capture
             // Actor colour fades and actor effects run on the game clock, in step with the event VM.
             ActorColorTrack.ClockOverride = () => Clock.Seconds;
             // So does the animation's frame-time claim: each frame gets exactly the game's step.
-            Gordian.Core.Animation.EntityAnimationState.ClockOverride = () => Clock.Timestamp;
+            Gordian.Core.Animation.EntityAnimationState.FrameClockOverride = () => Clock.Timestamp;
             OutputDirectory = options.ResolveOutputDirectory(GordianStorage.RootDataDirectory);
             _worker = new Thread(Work) { IsBackground = true, Name = "GordianXI Capture Readback" };
             _worker.Start();
@@ -152,9 +152,10 @@ namespace Gordian.App.Capture
             if (token.IsCancellationRequested) return false;
             long start = Stopwatch.GetTimestamp();
             _frameStart = start;
-            double elapsed = _lastFrameStart == 0 ? GameFrameClock.MinStepFrames / 60.0 : (start - _lastFrameStart) / (double)Stopwatch.Frequency;
-            _lastFrameStart = start;
-            _step = Clock.Step(elapsed);
+            // A frame that did not reach the capture's present (the lobby, a black screen) ends where this one starts.
+            if (!_presented) Clock.NoteFrameEnd(start);
+            _presented = false;
+            _step = Clock.Step();
             if (_inEvent && _step > GameFrameClock.MinStepFrames) _costs.AddLate();
             deltaSeconds = _step / 60f;
             _result = null;
@@ -245,6 +246,8 @@ namespace Gordian.App.Capture
         public void FramePresented(GraphicsDevice gd, object gpuLock)
         {
             long now = Stopwatch.GetTimestamp();
+            Clock.NoteFrameEnd(now);
+            _presented = true;
             if (_copied is { } copied && _result is { } result) _work.Add(new WorkItem(gd, gpuLock, copied, result.Row, now));
             else if (_copied != null) _readback.Give(_copied);
             _copied = null;
@@ -336,8 +339,9 @@ namespace Gordian.App.Capture
         }
 
         /// <summary>
-        /// Waits for this frame's slot: slots are 1/30 s apart on a fixed schedule, so the frames average exactly 30 fps and
-        /// the 60 Hz carry absorbs the jitter; a frame that misses a whole slot starts the schedule again from now.
+        /// Waits for this frame's slot: slots are 1/30 s apart on a fixed schedule, so the frames average exactly 30 fps (retail
+        /// targets the same 33.3 ms and overshoots by up to about 1 ms); a frame that misses a whole slot starts the schedule
+        /// again from now.
         /// </summary>
         private void WaitForSlot(CancellationToken token)
         {
@@ -388,7 +392,7 @@ namespace Gordian.App.Capture
             _recorder?.Dispose();
             if (_audio != null) GameAudioService.Instance.Engine.CaptureTap = null;
             ActorColorTrack.ClockOverride = null;
-            Gordian.Core.Animation.EntityAnimationState.ClockOverride = null;
+            Gordian.Core.Animation.EntityAnimationState.FrameClockOverride = null;
         }
     }
 }

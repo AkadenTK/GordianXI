@@ -31,8 +31,8 @@ The spec asks for 30 fps and one game update per presented frame. GordianXI norm
 
 In capture mode the first main viewport to render drives the game (`CaptureDriver`):
 
-1. It waits for the frame's slot. Slots are 1/30 s apart on a fixed schedule, so frames average exactly 30 fps. A frame that misses a whole slot restarts the schedule from now. VSync is off, and the viewport never drops to the background rate.
-2. It steps the game clock (`GameFrameClock`). The real interval since the last frame becomes whole 60 Hz frames: `floor((elapsed + carry) * 60)`, at least 2, with the remainder carried to the next frame. An on-time frame steps exactly 2 and a late one 3 or more. No frame steps 1 or a fraction (the coordinator's ruling of 2026-12-08). The step is capped at 600 (10 s), so the game clock stays within a 60 Hz frame of the wall clock through a zone load.
+1. It waits for the frame's slot. Slots are 1/30 s apart on a fixed schedule, so frames average exactly 30 fps, the 33.3 ms retail targets (retail overshoots by up to about 1 ms). A frame that misses a whole slot restarts the schedule from now. VSync is off, and the viewport never drops to the background rate.
+2. It steps the game clock (`GameFrameClock`) the way retail was measured to (the spec's "Frame rate", 2026-12-08: 7,649 updates of a 4.5-minute event, reproduced to 99.5%). The step is the mean of the four previous frame durations, present to present, the frame being stepped not included, times 60, truncated, at least 2. Nothing is carried, so the game falls behind real time whenever frames run long. One long frame raises the next four steps: a 200 ms hitch gives four steps of 4 (`GameFrameClockTests`). A frame that does not reach the capture's present (the lobby, a black screen) ends where the next frame starts. The step is capped at 600 (10 s).
 3. It runs one input-loop tick (every session's update) on the UI thread with that step, and waits for it. The 16 ms timer leaves the sessions alone while a viewport drives. The tick stays on the UI thread, so key events and slash commands are still handled in order with it. The wait is cancellable, so closing the viewport cannot deadlock.
 4. It renders with the same step: the renderer's `deltaSeconds` is the step, not the measured interval.
 
@@ -41,9 +41,9 @@ The same game clock replaces the wall clock for:
 - the event VM's frame delay. The update's `TimeSpan` is the step rounded up to a whole 100 ns tick (`GameFrameClock.StepTime`), so the VM's `elapsed * 60` is never below the whole frames and a wait never ends a frame late;
 - the event camera, fades, flashes, blur and scene sounds (`EventPresentation.Clock` of the captured session);
 - actor colour fades and actor effects (`ActorColorTrack.ClockOverride`);
-- the animation's frame-time claim (`EntityAnimationState.ClockOverride`). Each frame then gives every body exactly the game's step. A claim within 10 µs of the step counts as the whole step (`ClaimFrameTime`).
+- the animation's frame-time claim (`EntityAnimationState.FrameClockOverride`). Each frame then gives every body exactly the game's step. A claim within 10 µs of the step counts as the whole step (`ClaimFrameTime`).
 
-Other wall-clock readers are left alone: remote characters' motion playback, stale-action checks and the like. They stay within a 60 Hz frame of the game clock.
+Other wall-clock readers are left alone: remote characters' motion playback, and the animation's stale-action, catch-up and motion-bank waits, which compare against the wall-clock times requests carry. The game clock falls behind the wall clock as frames run long, so only the frame claim reads it.
 
 Present times stay real: `present_us` is the time `Present` returned, relative to the run's first frame.
 
@@ -137,7 +137,7 @@ At 1080p the near-lossless video comes to 32-37 MB per second and FFV1 to about 
 
 First runs, 2026-12-08, LSB, Southern San d'Oria (230), event 3504 (Gondebaud), set up with `!completequest 1 92` and talked to at `!pos 123.754 0 92.125`, at 1920x1080 under gamescope.
 
-- **Answer 1.** 1,185 frames, video and rows matching, 3 late frames (steps of 3 and 4), 13 presses including the choice. The query opened at clock 584, two updates after `oro1` started (580). The gate held for `oro1` until it finished (clock 674), then for the idle that came back after it until its first 128-tick cycle ended. It opened at clock 802 and pressed 15 frames later.
+- **Answer 1** (before the measured clock steps: the real interval with the remainder carried). 1,185 frames, video and rows matching, 3 late frames (steps of 3 and 4), 13 presses including the choice. The query opened at clock 584, two updates after `oro1` started (580). The gate held for `oro1` until it finished (clock 674), then for the idle that came back after it until its first 128-tick cycle ended. It opened at clock 802 and pressed 15 frames later.
 - **Answer 2, recording against disarmed.** The same event presented 549 frames both times. Present intervals over the event:
 
 | | mean | median | p95 | max | over 40 ms |
