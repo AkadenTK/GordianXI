@@ -67,6 +67,11 @@ namespace Gordian.Core.Animation
     /// </param>
     /// <param name="Count">On <see cref="MotionTraceKind.Looped"/> (and the snapshot), the cycles completed since the clip started.</param>
     /// <param name="Why">On <see cref="MotionTraceKind.Ended"/>, why it ended.</param>
+    /// <param name="BlendInTicks">
+    /// On a clip's <see cref="MotionTraceKind.Started"/>, its blend-in as the DAT gives it (60 Hz ticks): a routine step's
+    /// blend-in, or for the stance returning after a routine, that routine's last step's blend-out; null when the DAT gives
+    /// none (the engine's own blend between stance clips).
+    /// </param>
     public readonly record struct MotionTrace(
         MotionTraceKind Kind,
         MotionTracePart Part,
@@ -77,15 +82,22 @@ namespace Gordian.Core.Animation
         int ElapsedTicks,
         int LoopEndTicks,
         int Count,
-        MotionEndReason Why);
+        MotionEndReason Why,
+        int? BlendInTicks = null);
 
     /// <summary>
     /// The motion trace (cutscene capture, see <c>docs/events/capture-mode.md</c>): while a sink is attached, every start and
     /// end of the body's routines and clips, and every finished loop of a looping clip, is reported as it happens, on the
     /// thread that advances the animation (the renderer's). Routines report from <see cref="StartAction"/> and
-    /// <c>EndAction</c>, a routine's clips from <c>EnterSegment</c>, so several in one frame are all seen; a clip playing to
-    /// its end, a loop, a routine's one pass and the stance clip are checked after each advance. Nothing runs while no sink
-    /// is attached.
+    /// <c>EndAction</c>, a routine's clips from <c>EnterSegment</c>, so several in one frame are all seen; a step reaching
+    /// its duration, a loop, a routine's one pass and the stance clip are checked after each advance. Nothing runs while no
+    /// sink is attached.
+    /// <para>
+    /// When a clip starts and ends follows the cutscene capture spec ("Clip", 2026-12-09): a clip starts on the frame its
+    /// blend-in begins (a routine's step at the step's start, the stance at the blend from the routine before it), and
+    /// ends <c>finished</c> on the frame its step's duration is reached, even when the next step takes over on that same
+    /// frame; <c>replaced</c> when something takes over before that.
+    /// </para>
     /// </summary>
     public sealed partial class EntityAnimationState
     {
@@ -112,6 +124,19 @@ namespace Gordian.Core.Animation
         /// <summary>Loops the traced clip has completed so far.</summary>
         private int _traceLoopCount;
 
+        /// <summary>The traced clip's blend-in as the DAT gives it, or null.</summary>
+        private int? _traceClipBlendIn;
+
+        /// <summary>
+        /// For a routine's step that plays once, the routine that plays it and the routine tick its duration is reached at
+        /// (the step's start plus its duration); null / NaN for the stance or a looping step.
+        /// </summary>
+        private MotionRoutine? _traceStepRoutine;
+        private float _traceStepEnd = float.NaN;
+
+        /// <summary>The blend-out of the routine that just ended, for the stance clip its end brings back on the same advance.</summary>
+        private int? _pendingStanceBlend;
+
         /// <summary>
         /// Starts tracing into <paramref name="sink"/> and returns what the body plays now: the running routine and the clip,
         /// as <see cref="MotionTraceKind.Started"/> records whose <see cref="MotionTrace.ElapsedTicks"/> say how far in they
@@ -134,8 +159,9 @@ namespace Gordian.Core.Animation
                 bool inAction = ActiveRoutine != null && _segmentIndex >= 0;
                 float speed = inAction ? ActiveRoutine!.Segments[_segmentIndex].Speed : 1f;
                 BeginClip(clip, inAction ? ActiveRoutine!.Name : null, LoopsCurrentClip, speed);
+                if (inAction) BeginStep(ActiveRoutine!, ActiveRoutine!.Segments[_segmentIndex], clip);
                 _traceClipElapsed = ElapsedSeconds;
-                _traceClipFinished = !_traceClipLoops && ClipPlayedThrough(clip, ElapsedSeconds);
+                _traceClipFinished = !_traceClipLoops && (inAction ? StepReached() : ClipPlayedThrough(clip, ElapsedSeconds));
                 _traceLoopCount = _traceClipLoops ? CompletedLoops(clip, ElapsedSeconds) : 0;
                 if (!_traceClipFinished)
                 {
@@ -183,6 +209,8 @@ namespace Gordian.Core.Animation
         private void TraceActionStarting(EntityModel model, MotionRoutine routine)
         {
             if (Trace is not { } sink) return;
+            // A step of the routine before (kept as the pose this one blends from) that reached its duration finished.
+            FinishStepIfReached(sink);
             if (_traceRoutine != null) TraceActionEnded(MotionEndReason.Replaced);
             _traceRoutine = routine;
             sink(RoutineRecord(MotionTraceKind.Started, routine));
@@ -192,15 +220,12 @@ namespace Gordian.Core.Animation
         private void TraceActionEnded(MotionEndReason why)
         {
             if (Trace is not { } sink) return;
-            // The routine's clip goes with it: played through on this same advance, or the next routine's clip or the stance
-            // replaces it, or the stop ends it.
-            if (_traceClipParent != null && _traceClip is { } clip && !_traceClipLoops && !_traceClipFinished
-                && ReferenceEquals(clip, CurrentClip) && ClipPlayedThrough(clip, ElapsedSeconds))
-            {
-                _traceClipFinished = true;
-                sink(ClipRecord(MotionTraceKind.Ended) with { Why = MotionEndReason.Finished });
-            }
+            // The routine's clip goes with it: finished when its step's duration was reached on this same advance, else the
+            // next routine's clip or the stance replaces it, or the stop ends it.
+            FinishStepIfReached(sink);
             if (_traceClipParent != null && why == MotionEndReason.Stopped) EndClip(MotionEndReason.Stopped);
+            // The stance this end brings back blends in over the routine's last step's blend-out.
+            if (ActiveRoutine is { Segments.Count: > 0 } ending) _pendingStanceBlend = ending.Segments[^1].BlendOutTicks;
             if (_traceRoutine is not { } routine) return;
             _traceRoutine = null;
             sink(RoutineRecord(MotionTraceKind.Ended, routine) with { Why = why });
@@ -210,8 +235,12 @@ namespace Gordian.Core.Animation
         private void TraceClipEntered(AnimationClip clip, MotionSegment segment)
         {
             if (Trace is not { } sink) return;
+            // The step before finished if its duration was reached: the step taking over on the same advance does not replace it.
+            FinishStepIfReached(sink);
             EndClip(MotionEndReason.Replaced);
             BeginClip(clip, ActiveRoutine?.Name, segment.Loops != 1, segment.Speed);
+            _traceClipBlendIn = segment.BlendInTicks;
+            if (ActiveRoutine is { } routine) BeginStep(routine, segment, clip);
             _traceClipElapsed = 0f;
             sink(ClipRecord(MotionTraceKind.Started));
         }
@@ -241,15 +270,19 @@ namespace Gordian.Core.Animation
                     if (clip != null)
                     {
                         BeginClip(clip, null, LoopsCurrentClip, 1f);
+                        _traceClipBlendIn = _pendingStanceBlend;
                         sink(ClipRecord(MotionTraceKind.Started));
                     }
                 }
             }
+            _pendingStanceBlend = null;
             if (_traceClip is not { } traced || !ReferenceEquals(traced, clip)) return;
             _traceClipElapsed = ElapsedSeconds;
             if (!_traceClipLoops)
             {
-                if (_traceClipFinished || !ClipPlayedThrough(traced, ElapsedSeconds)) return;
+                bool reached = _traceStepRoutine != null ? ReferenceEquals(_traceStepRoutine, ActiveRoutine) && StepReached()
+                    : ClipPlayedThrough(traced, ElapsedSeconds);
+                if (_traceClipFinished || !reached) return;
                 // Played through: it holds its last pose until something replaces it, which is no longer this clip playing.
                 _traceClipFinished = true;
                 sink(ClipRecord(MotionTraceKind.Ended) with { Why = MotionEndReason.Finished });
@@ -269,6 +302,35 @@ namespace Gordian.Core.Animation
             _traceClipSpeed = speed > 0f ? speed : 1f;
             _traceClipFinished = false;
             _traceLoopCount = 0;
+            _traceClipBlendIn = null;
+            _traceStepRoutine = null;
+            _traceStepEnd = float.NaN;
+        }
+
+        /// <summary>
+        /// The traced clip is <paramref name="routine"/>'s <paramref name="segment"/>: one that plays once finishes at the
+        /// step's start plus its duration (the clip's own length when the DAT gives the step none).
+        /// </summary>
+        private void BeginStep(MotionRoutine routine, MotionSegment segment, AnimationClip clip)
+        {
+            if (segment.Loops != 1) return;
+            _traceStepRoutine = routine;
+            _traceStepEnd = segment.StartTick + (segment.DurationTicks > 0 ? segment.DurationTicks : CycleTicks(clip, segment.Speed));
+        }
+
+        /// <summary>Whether the routine clock has reached the traced step's duration.</summary>
+        private bool StepReached() => !float.IsNaN(_traceStepEnd) && _actionTicks >= _traceStepEnd - 0.001f;
+
+        /// <summary>
+        /// Ends the traced step <c>finished</c> when the playing routine's clock has reached its duration (called before a
+        /// step, routine or stance takes over on the same advance).
+        /// </summary>
+        private void FinishStepIfReached(Action<MotionTrace> sink)
+        {
+            if (_traceClip == null || _traceClipFinished || _traceStepRoutine == null || !ReferenceEquals(_traceStepRoutine, ActiveRoutine)
+                || !StepReached()) return;
+            _traceClipFinished = true;
+            sink(ClipRecord(MotionTraceKind.Ended) with { Why = MotionEndReason.Finished });
         }
 
         /// <summary>The traced clip ended for <paramref name="why"/>, unless it already finished.</summary>
@@ -289,7 +351,7 @@ namespace Gordian.Core.Animation
 
         private MotionTrace ClipRecord(MotionTraceKind kind) =>
             new(kind, MotionTracePart.Clip, TraceName(_traceClip!.Name), _traceClipParent, _traceClipLoops,
-                CycleTicks(_traceClip, _traceClipSpeed), 0, 0, 0, default);
+                CycleTicks(_traceClip, _traceClipSpeed), 0, 0, 0, default, kind == MotionTraceKind.Started ? _traceClipBlendIn : null);
 
         private static bool ClipPlayedThrough(AnimationClip clip, float elapsedSeconds) =>
             clip.DurationSeconds > 0.0001f && elapsedSeconds >= clip.DurationSeconds - 0.0001f;

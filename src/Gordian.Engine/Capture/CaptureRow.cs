@@ -24,10 +24,11 @@ namespace Gordian.Engine.Capture
 
     /// <summary>
     /// A start on an event actor: the entity (server id) and its name, what started and its name; for a clip, the routine
-    /// that plays it (null: the stance by itself) and whether it loops; the length in 60 Hz frames (0: unknown).
+    /// that plays it (null: the stance by itself), whether it loops and its blend-in (60 Hz frames, null when the DAT gives
+    /// none); the length in 60 Hz frames (0: unknown).
     /// </summary>
     public readonly record struct CaptureStart(uint Entity, string EntityName, CaptureItemKind Kind, string Name, string? Routine = null,
-        bool Loops = false, int Length = 0);
+        bool Loops = false, int Length = 0, int? BlendIn = null);
 
     /// <summary>An end on an event actor: <c>finished</c>, <c>replaced</c> or <c>stopped</c>.</summary>
     public readonly record struct CaptureEnd(uint Entity, CaptureItemKind Kind, string Name, string Why);
@@ -149,6 +150,7 @@ namespace Gordian.Engine.Capture
                     {
                         if (start.Routine != null) json.WriteString("routine", start.Routine);
                         json.WriteBoolean("loops", start.Loops);
+                        if (start.BlendIn is { } blendIn) json.WriteNumber("blend_in", blendIn);
                     }
                     if (start.Length > 0) json.WriteNumber("length", start.Length);
                     json.WriteEndObject();

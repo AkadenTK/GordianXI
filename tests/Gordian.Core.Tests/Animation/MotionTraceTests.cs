@@ -38,8 +38,17 @@ namespace Gordian.Core.Tests.Animation
             model.Animations["kn0"] = Clip("kn0", 40 / 60f);
             model.Animations["or2"] = Clip("or2", 86 / 60f);
             model.Animations["tk0"] = Clip("tk0", 30 / 60f);
+            model.Animations["ta0"] = Clip("ta0", 53 / 60f);
+            model.Animations["ps0"] = Clip("ps0", 210 / 60f);
             model.RawMotionRoutines["kesu"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(40,
-                MotionRoutineBuilder.PlayClip("kn0?", 0, 40, 0, 0, 1)), "kesu")!;
+                MotionRoutineBuilder.PlayClip("kn0?", 0, 40, 0, 8, 1)), "kesu")!;
+            // Two steps, as Gondebaud's tlk0 (file 32400): ta0 for 53 ticks (blend-in 4), then tk0 from tick 53, looping (blend-in 6).
+            model.RawMotionRoutines["tlk2"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(83,
+                MotionRoutineBuilder.PlayClip("ta0?", 53, 53, 4, 0, 1),
+                MotionRoutineBuilder.PlayClip("tk0?", 0, 30, 6, 0, 0)), "tlk2")!;
+            // A step shorter than its clip: ps0 runs 210 ticks, the step 206.
+            model.RawMotionRoutines["pas0"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(206,
+                MotionRoutineBuilder.PlayClip("ps0?", 0, 206, 0, 0, 1)), "pas0")!;
             model.RawMotionRoutines["oro1"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(96,
                 MotionRoutineBuilder.PlayClip("or2?", 0, 86, 0, 0, 1)), "oro1")!;
             model.RawMotionRoutines["tlk0"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(30,
@@ -134,6 +143,38 @@ namespace Gordian.Core.Tests.Animation
             var replaced = Single(traces, MotionTraceKind.Ended, MotionTracePart.Clip, "tk00");
             Assert.Equal((46, MotionEndReason.Replaced), (replaced.Frame, replaced.Trace.Why));
             Assert.Equal(46, Single(traces, MotionTraceKind.Started, MotionTracePart.Routine, "kesu").Frame);
+        }
+
+        [Fact]
+        public void StepThatReachesItsDuration_FinishesEvenAsTheNextStepTakesOverThatFrame()
+        {
+            var traces = Play("tlk2", 30);
+
+            var first = Single(traces, MotionTraceKind.Started, MotionTracePart.Clip, "ta00");
+            Assert.Equal((0, (int?)4), (first.Frame, first.Trace.BlendInTicks));
+            // Tick 53 is reached on frame 26 (2 ticks a frame, 2 on the start frame): ta00 finishes as tk00 starts.
+            var ended = Single(traces, MotionTraceKind.Ended, MotionTracePart.Clip, "ta00");
+            Assert.Equal((26, MotionEndReason.Finished), (ended.Frame, ended.Trace.Why));
+            var next = Single(traces, MotionTraceKind.Started, MotionTracePart.Clip, "tk00");
+            Assert.Equal((26, (int?)6), (next.Frame, next.Trace.BlendInTicks));
+            Assert.True(traces.IndexOf(ended) < traces.IndexOf(next));
+        }
+
+        [Fact]
+        public void StepShorterThanItsClip_FinishesAtTheStepsDuration()
+        {
+            var traces = Play("pas0", 110);
+            // The step's 206 ticks, not the clip's 210: frame 102.
+            var ended = Single(traces, MotionTraceKind.Ended, MotionTracePart.Clip, "ps00");
+            Assert.Equal((102, MotionEndReason.Finished), (ended.Frame, ended.Trace.Why));
+        }
+
+        [Fact]
+        public void IdleAfterAGesture_StartsAsItsBlendBegins_WithTheGesturesBlendOut()
+        {
+            var traces = Play("kesu", 25);
+            var idle = Assert.Single(traces, t => t.Trace is { Kind: MotionTraceKind.Started, Part: MotionTracePart.Clip, Name: "idl0" });
+            Assert.Equal((19, (int?)8), (idle.Frame, idle.Trace.BlendInTicks)); // the frame kesu ends, blending over kesu's 8-tick blend-out
         }
 
         [Fact]

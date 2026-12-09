@@ -375,7 +375,7 @@ namespace Gordian.Engine.Capture
                 switch (trace.Kind)
                 {
                     case MotionTraceKind.Started:
-                        starts.Add(new CaptureStart(id, NameOf(id), kind, trace.Name, trace.Parent, trace.Loops, trace.LengthTicks));
+                        starts.Add(new CaptureStart(id, NameOf(id), kind, trace.Name, trace.Parent, trace.Loops, trace.LengthTicks, trace.BlendInTicks));
                         break;
                     case MotionTraceKind.Ended:
                         ends.Add(new CaptureEnd(id, kind, trace.Name, WhyText(trace.Why)));

@@ -257,6 +257,25 @@ namespace Gordian.Engine.Tests.Capture
         }
 
         [Fact]
+        public void ClipStart_WritesItsRoutineLoopsAndBlendIn_ARoutineStartNoneOfThem()
+        {
+            var row = new CaptureRow
+            {
+                Frame = 7,
+                Starts = new[]
+                {
+                    new CaptureStart(0x010E62B1, "Gondebaud", CaptureItemKind.Routine, "tlk0", Length: 239),
+                    new CaptureStart(0x010E62B1, "Gondebaud", CaptureItemKind.Clip, "ta00", "tlk0", false, 53, BlendIn: 4),
+                    new CaptureStart(0x010E62B1, "Gondebaud", CaptureItemKind.Clip, "idl0", null, true, 128),
+                },
+            };
+            string json = Json(row);
+            Assert.Contains("{\"entity\":\"0x010E62B1\",\"entity_name\":\"Gondebaud\",\"kind\":\"routine\",\"name\":\"tlk0\",\"length\":239}", json);
+            Assert.Contains("{\"entity\":\"0x010E62B1\",\"entity_name\":\"Gondebaud\",\"kind\":\"clip\",\"name\":\"ta00\",\"routine\":\"tlk0\",\"loops\":false,\"blend_in\":4,\"length\":53}", json);
+            Assert.Contains("{\"entity\":\"0x010E62B1\",\"entity_name\":\"Gondebaud\",\"kind\":\"clip\",\"name\":\"idl0\",\"loops\":true,\"length\":128}", json);
+        }
+
+        [Fact]
         public void ManualMode_NeverPresses()
         {
             var rig = Start();
