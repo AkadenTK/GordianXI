@@ -118,6 +118,20 @@ namespace Gordian.App.Tests.Graphics
             Assert.True(ZoneTerrainRenderer.TakesDecalBias(entrance));
         }
 
+        [Fact]
+        public void VesselLayers_PushOnlyTheAlphaBlendedOverlayUnderTheSea()
+        {
+            // The Selbina ship (zone 220): col1's tint goes under the sea, sea1's additive waves stay on it (#430, #758).
+            var col1 = new WeatherSkyLayer { IsWorldEffect = true, OnVessel = true, BlendFunc = ParticleBlendFunc.SrcInvSrcAdd, DepthOffset = 5f };
+            var sea1 = new WeatherSkyLayer { IsWorldEffect = true, OnVessel = true, BlendFunc = ParticleBlendFunc.SrcOneAdd, DepthOffset = 10f };
+            Assert.True(ZoneTerrainRenderer.PushesDepth(col1, pushDepth: false));
+            Assert.False(ZoneTerrainRenderer.PushesDepth(sea1, pushDepth: false));
+            // A model's effect is pushed whatever its blend; sky-scale offsets are painter weights, never pushes.
+            Assert.True(ZoneTerrainRenderer.PushesDepth(new WeatherSkyLayer { BlendFunc = ParticleBlendFunc.SrcOneAdd, DepthOffset = 10f }, pushDepth: true));
+            Assert.False(ZoneTerrainRenderer.PushesDepth(new WeatherSkyLayer { OnVessel = true, BlendFunc = ParticleBlendFunc.SrcInvSrcAdd, DepthOffset = 10000f }, pushDepth: false));
+            Assert.False(ZoneTerrainRenderer.PushesDepth(new WeatherSkyLayer { OnVessel = true, BlendFunc = ParticleBlendFunc.SrcInvSrcAdd, DepthOffset = -1f }, pushDepth: false));
+        }
+
         private static WeatherSkyLayer Particles(ParticleBillBoardType billboard) => new()
         {
             IsWorldEffect = true,
