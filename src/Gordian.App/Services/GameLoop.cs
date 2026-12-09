@@ -63,7 +63,7 @@ namespace Gordian.App.Services
             var schedule = new FrameSlotSchedule();
             while (!token.IsCancellationRequested)
             {
-                schedule.Wait(token);
+                schedule.Wait(token, spin: false);
                 if (token.IsCancellationRequested) break;
                 try
                 {
