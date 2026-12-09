@@ -319,6 +319,19 @@ namespace Gordian.App.Graphics
         internal static bool TakesDecalBias(WeatherSkyLayer layer) => layer.IsWorldEffect && !layer.DepthWrite && !FacesTheCamera(layer);
 
         /// <summary>
+        /// Whether a layer's positive generator z offset (op 0x30, up to <see cref="WeatherSkyLayer.MaxDepthOffsetDistance"/>)
+        /// is depth-tested that many yalms farther along the view ray: always for a model's or worn weapon's effect
+        /// (<paramref name="pushDepth"/>, #8), and for a vessel's alpha-blended overlay, which then lies under the sea tiles
+        /// (the Selbina ship's col1, +5: retail shows none of its tint, #430). A vessel's additive layer stays where it is:
+        /// retail draws sea1's (+10) wave streaks over the near sea by day, and with them our near sea matched retail's colour
+        /// (#758, 09:00-09:15 over the rail, (83, 98, 102) against (83, 98, 101)). PROVISIONAL: the blend rule is inferred
+        /// from those two layers, which zones 221, 227 and 228 share.
+        /// </summary>
+        internal static bool PushesDepth(WeatherSkyLayer layer, bool pushDepth) =>
+            (pushDepth || layer.OnVessel && layer.BlendFunc == ParticleBlendFunc.SrcInvSrcAdd)
+            && layer.DepthOffset > 0 && layer.DepthOffset <= WeatherSkyLayer.MaxDepthOffsetDistance;
+
+        /// <summary>
         /// Whether a layer's particles turn to face the camera (XYZ, XZ and Camera billboards): such a card never lies on a
         /// surface, so it is depth-tested where it is, without the decal bias (#851). The bias is constant in depth-buffer
         /// units, so it pulled the lamp glows about 0.0015 d² yalms toward the eye (0.6 at 20 yalms, 3 at 45). Retail draws
@@ -1821,7 +1834,7 @@ namespace Gordian.App.Graphics
             };
         }
 
-        private static bool IsFoliageGroup(MeshGroup group) => group.IsFoliage || group.Name.StartsWith("_");
+        private static bool IsFoliageGroup(MeshGroup group) => group.IsAlphaTested;
 
         private static bool IsWaterGroup(MeshGroup group) => group.IsWater || ZoneDefDecoder.IsWaterSurface(group.IsBlend, group.Name, group.TextureName);
 
@@ -3106,7 +3119,7 @@ namespace Gordian.App.Graphics
         /// given transform, UV offset (or lens-flare centre) and texture factor. Lens flares are deferred to the flare pass.
         /// A world effect with <paramref name="cullFront"/> 0 or 1 culls its back faces (see <see cref="_culledEffectPipelines"/>);
         /// -1 draws both sides. <paramref name="pushDepth"/> depth-tests a positive generator z offset that many yalms farther
-        /// along the view ray, as a vessel's overlays are (a model's or worn weapon's effect, #8); <paramref name="pullDepth"/>
+        /// along the view ray, as a vessel's alpha-blended overlays are (a model's or worn weapon's effect, #8); <paramref name="pullDepth"/>
         /// depth-tests a negative one nearer the eye (an action effect, <see cref="MaxPullDepth"/>).
         /// </summary>
         private bool SubmitGeneratorDraw(
@@ -3168,7 +3181,7 @@ namespace Gordian.App.Graphics
                 layer.FogEnabled ? 1.0f : 0.0f,
                 layer.BlendFunc == ParticleBlendFunc.SrcOneAdd ? 1.0f : 0.0f,
                 layer.IsWorldEffect && layer.LightingEnabled ? 1.0f : 0.0f,
-                (layer.OnVessel || pushDepth) && layer.DepthOffset > 0 && layer.DepthOffset <= WeatherSkyLayer.MaxDepthOffsetDistance
+                PushesDepth(layer, pushDepth)
                     ? 2.0f + layer.DepthOffset
                     : pullDepth && layer.DepthOffset < 0 && layer.DepthOffset >= -MaxPullDepth
                         ? -1.0f + layer.DepthOffset
