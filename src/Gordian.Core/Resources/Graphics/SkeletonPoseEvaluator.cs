@@ -261,7 +261,8 @@ namespace Gordian.Core.Resources.Graphics
 
         /// <summary>
         /// Samples joint <paramref name="joint"/> of one side of a blend: the clip, or with <paramref name="under"/> the blend
-        /// from that clip into it (a joint one of the two has no track for counts as the bind pose there).
+        /// from that (itself possibly blended) clip into it (a joint one of the two has no track for counts as the bind pose
+        /// there).
         /// </summary>
         private static bool SampleSide(AnimationClip? clip, float time, bool loop, UnderClip? under, int joint,
             out Quaternion rot, out Vector3 trans, out Vector3 scale)
@@ -269,13 +270,10 @@ namespace Gordian.Core.Resources.Graphics
             (rot, trans, scale) = (Quaternion.Identity, Vector3.Zero, Vector3.One);
             bool has = clip != null && clip.TrySample(joint, time, loop, out rot, out trans, out scale);
             if (!has) (rot, trans, scale) = (Quaternion.Identity, Vector3.Zero, Vector3.One);
-            if (under is not { } u) return has;
-            if (!u.Clip.TrySample(joint, u.Time, u.Loop, out var rotU, out var transU, out var scaleU))
-            {
-                if (!has) return false;
-                (rotU, transU, scaleU) = (Quaternion.Identity, Vector3.Zero, Vector3.One);
-            }
-            float w = Math.Clamp(u.Weight, 0f, 1f);
+            if (under == null) return has;
+            bool hasUnder = SampleSide(under.Clip, under.Time, under.Loop, under.Under, joint, out var rotU, out var transU, out var scaleU);
+            if (!has && !hasUnder) return false;
+            float w = Math.Clamp(under.Weight, 0f, 1f);
             if (Quaternion.Dot(rotU, rot) < 0f) rot = -rot;
             rot = Quaternion.Normalize(Quaternion.Lerp(rotU, rot, w));
             trans = Vector3.Lerp(transU, trans, w);
@@ -283,11 +281,40 @@ namespace Gordian.Core.Resources.Graphics
             return true;
         }
 
+        private static bool UnderIsResting(UnderClip? under) => under == null || (IsRestingClip(under.Clip) && UnderIsResting(under.Under));
+
+        private static bool UnderHasTrack(UnderClip? under, int joint) => under != null && (under.Clip.HasTrack(joint) || UnderHasTrack(under.Under, joint));
+
         /// <summary>
-        /// A clip under the blend's first clip: the first side is itself a blend from this clip into clipA at
-        /// <see cref="Weight"/> (clipA's share), a blend that was still running when the next clip started (#969).
+        /// A clip under the blend's first clip: the first side is itself a blend from this clip (and whatever it was blending
+        /// from, <see cref="Under"/>) into clipA at <see cref="Weight"/> (clipA's share), a blend that was still running when
+        /// the next clip started (#969). Its weight stays where the blend had come; its time runs on.
         /// </summary>
-        public readonly record struct UnderClip(AnimationClip Clip, float Time, bool Loop, float Weight);
+        public sealed class UnderClip
+        {
+            public UnderClip(AnimationClip clip, float time, bool loop, float weight, UnderClip? under = null)
+            {
+                Clip = clip;
+                Time = time;
+                Loop = loop;
+                Weight = weight;
+                Under = under;
+            }
+
+            public AnimationClip Clip { get; }
+
+            /// <summary>The clip's time, in seconds; the owner advances it while the blend runs.</summary>
+            public float Time { get; set; }
+
+            public bool Loop { get; }
+
+            public float Weight { get; }
+
+            public UnderClip? Under { get; internal set; }
+
+            /// <summary>How many clips deep the chain is (this one included).</summary>
+            public int Depth => 1 + (Under?.Depth ?? 0);
+        }
 
         /// <summary>
         /// Evaluates world rotation/translation/scale for each joint by interpolating between two animation clips
@@ -312,11 +339,11 @@ namespace Gordian.Core.Resources.Graphics
             PoseBuffer? into = null,
             UnderClip? underA = null)
         {
-            if (underA is { } under && (under.Weight >= 1f || clipA == null)) underA = null;
+            if (underA != null && (underA.Weight >= 1f || clipA == null)) underA = null;
             if (blendWeight <= 0f || clipB == null)
             {
                 return underA is { } u
-                    ? EvaluateBlendedPose(skeleton, u.Clip, u.Time, u.Loop, clipA, timeA, loopA, u.Weight, parentOverrides, overlay, layers, into)
+                    ? EvaluateBlendedPose(skeleton, u.Clip, u.Time, u.Loop, clipA, timeA, loopA, u.Weight, parentOverrides, overlay, layers, into, u.Under)
                     : EvaluatePose(skeleton, clipA, timeA, loopA, parentOverrides, overlay, layers, into);
             }
             if (blendWeight >= 1f || clipA == null)
@@ -335,7 +362,7 @@ namespace Gordian.Core.Resources.Graphics
 
             float w = Math.Clamp(blendWeight, 0f, 1f);
             bool isResting = (clipA == null || IsRestingClip(clipA)) && (clipB == null || IsRestingClip(clipB))
-                && (underA is not { } restingUnder || IsRestingClip(restingUnder.Clip));
+                && UnderIsResting(underA);
 
             bool missing;
             int passes = 0;
@@ -353,7 +380,7 @@ namespace Gordian.Core.Resources.Graphics
                     // so 1-handers rest on the hip, 2-handers rest on the back, and off-hand weapons rest on the opposite hip.
                     // Reference: xi-model-viewer (https://github.com/vekien/xi-model-viewer) pose.js.
                     if (parentOverrides != null && !(isResting && ((clipA != null && clipA.HasTrack(i)) || (clipB != null && clipB.HasTrack(i))
-                            || (underA is { } trackUnder && trackUnder.Clip.HasTrack(i))))
+                            || UnderHasTrack(underA, i)))
                         && parentOverrides.TryGetValue(i, out int overrideParent))
                     {
                         if (overrideParent >= 0 && overrideParent < n && !computed[overrideParent])

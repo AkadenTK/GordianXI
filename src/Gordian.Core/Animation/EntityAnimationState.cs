@@ -108,9 +108,13 @@ namespace Gordian.Core.Animation
         /// The clip <see cref="PreviousClip"/> was still blending in from when the current clip started, with its time and how
         /// far that blend had come (frozen there): the pose blended out of is the one on screen then, not
         /// <see cref="PreviousClip"/> at full weight (#969: the turn routine's 15-tick walk step, blended in over 30 ticks,
-        /// hands over to its idle step half blended in). Null when the blend out started from a settled clip.
+        /// hands over to its idle step half blended in). Null when the blend out started from a settled clip; it chains when a
+        /// change comes inside a blend that already had one.
         /// </summary>
-        private (AnimationClip Clip, float Elapsed, bool Loops, float Weight)? _underPrevious;
+        private SkeletonPoseEvaluator.UnderClip? _underPrevious;
+
+        /// <summary>How many blends deep the faded-out pose is kept; a deeper one's last share is dropped.</summary>
+        private const int MaxUnderDepth = 4;
 
         public float PreviousElapsedSeconds { get; private set; }
         public float BlendWeight { get; private set; } = 1.0f;
@@ -1312,9 +1316,7 @@ namespace Gordian.Core.Animation
             var pose = IsBlending && PreviousClip != null
                 ? SkeletonPoseEvaluator.EvaluateBlendedPose(skeleton, PreviousClip, PreviousElapsedSeconds, PreviousClipLoops,
                     CurrentClip, ElapsedSeconds, LoopsCurrentClip, BlendWeight, parentOverrides, layers: layers, into: buffers?.Main,
-                    underA: _underPrevious is { } under
-                        ? new SkeletonPoseEvaluator.UnderClip(under.Clip, under.Elapsed, under.Loops, under.Weight)
-                        : null)
+                    underA: _underPrevious)
                 : SkeletonPoseEvaluator.EvaluatePose(skeleton, CurrentClip, ElapsedSeconds, LoopsCurrentClip, parentOverrides, layers: layers,
                     into: buffers?.Main);
             if (LowerBodyClip is { } lowerBody)
@@ -2144,18 +2146,21 @@ namespace Gordian.Core.Animation
 
         /// <summary>
         /// The current clip starts fading out (a new one takes over). If it was itself still blending in, the blend so far is
-        /// kept as what fades out (<see cref="_underPrevious"/>), so the body does not jump to the current clip at full weight.
+        /// kept as what fades out (<see cref="_underPrevious"/>, a chain up to <see cref="MaxUnderDepth"/> blends deep), so the
+        /// body does not jump to the current clip at full weight.
         /// </summary>
         private void BeginBlendOut(bool previousLoops)
         {
-            var under = IsBlending && PreviousClip is { } still && BlendWeight > 0f
-                ? (still, PreviousElapsedSeconds, PreviousClipLoops, BlendWeight)
-                : ((AnimationClip, float, bool, float)?)null;
-            // One level deep: a change inside a blend that already ran over an earlier one keeps, of the two clips it faded
-            // between, the one carrying more of the pose on screen.
-            if (under != null && _underPrevious is { } older && older.Weight < 0.5f)
+            SkeletonPoseEvaluator.UnderClip? under = null;
+            if (IsBlending && PreviousClip is { } still && BlendWeight > 0f)
             {
-                under = (older.Clip, older.Elapsed, older.Loops, BlendWeight);
+                under = new SkeletonPoseEvaluator.UnderClip(still, PreviousElapsedSeconds, PreviousClipLoops, BlendWeight, _underPrevious);
+                if (under.Depth > MaxUnderDepth)
+                {
+                    var last = under;
+                    while (last.Under?.Under != null) last = last.Under;
+                    last.Under = null;
+                }
             }
             PreviousClipLoops = previousLoops;
             PreviousClip = CurrentClip;
@@ -2168,7 +2173,7 @@ namespace Gordian.Core.Animation
         {
             if (!IsBlending) return;
             PreviousElapsedSeconds += dt;
-            if (_underPrevious is { } under) _underPrevious = under with { Elapsed = under.Elapsed + dt };
+            for (var under = _underPrevious; under != null; under = under.Under) under.Time += dt;
             float duration = _activeBlendDuration > 0.001f ? _activeBlendDuration : DefaultBlendDuration;
             BlendWeight = Math.Clamp(BlendWeight + (dt / duration), 0f, 1f);
             if (BlendWeight >= 1.0f)

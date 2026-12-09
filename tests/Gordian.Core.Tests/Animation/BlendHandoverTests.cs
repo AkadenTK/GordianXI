@@ -74,5 +74,56 @@ namespace Gordian.Core.Tests.Animation
             // And the pose moves smoothly through the handover: no frame jumps.
             for (int i = 1; i < angles.Count; i++) Assert.True(MathF.Abs(angles[i] - angles[i - 1]) < 3f, $"tick {i}: {angles[i - 1]:0.0} -> {angles[i]:0.0}");
         }
+
+        /// <summary>Three steps each shorter than its blend-in: every handover keeps the pose on screen, so nothing jumps.</summary>
+        [Fact]
+        public void StepsStartingInsideEarlierHandovers_KeepThePoseOnScreen()
+        {
+            var model = new EntityModel { Name = "Chain" };
+            model.Animations["idl"] = Held("idl", 0f);
+            model.Animations["aa0"] = Held("aa0", 60f);
+            model.Animations["bb0"] = Held("bb0", -60f);
+            model.Animations["cc0"] = Held("cc0", 30f);
+            model.RawMotionRoutines["chn0"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(120,
+                MotionRoutineBuilder.PlayClip("aa0?", 6, 6, 30, 0, 1),
+                MotionRoutineBuilder.PlayClip("bb0?", 6, 6, 30, 0, 1),
+                MotionRoutineBuilder.PlayClip("cc0?", 108, 108, 30, 0, 1)), "chn0")!;
+            model.RebuildMotionRoutines();
+            var skeleton = TwoJoints();
+
+            var state = new EntityAnimationState();
+            state.Advance(0f, AnimationCategory.Idle, 0, model);
+            state.EnqueueAction(new ActionRequest { Motion = ActionMotion.EventMotion, Routine = "chn0", ReceivedTimestamp = Stopwatch.GetTimestamp() });
+            float previous = JointDegrees(state, skeleton);
+            for (int tick = 0; tick < 50; tick++)
+            {
+                state.Advance(Tick, AnimationCategory.Idle, 0, model);
+                float now = JointDegrees(state, skeleton);
+                Assert.True(MathF.Abs(now - previous) < 4f, $"tick {tick}: {previous:0.0} -> {now:0.0}");
+                previous = now;
+            }
+        }
+
+        /// <summary>
+        /// The under clip's joints count in the blend: a joint only the under clip tracks blends from it toward the bind pose,
+        /// and a joint only clipA tracks blends from the bind pose toward clipA.
+        /// </summary>
+        [Fact]
+        public void UnderClip_TracksTheOtherClipLacks_BlendWithTheBindPose()
+        {
+            var skeleton = TwoJoints();
+            var underOnly = Held("und", 90f);
+            var empty = new AnimationClip { Name = "emp", NumFrames = 31, KeyFrameDuration = 1f / 15f, Tracks = new Dictionary<int, BoneAnimationTrack>() };
+
+            var halfUnder = SkeletonPoseEvaluator.EvaluateBlendedPose(skeleton, empty, 0f, true, empty, 0f, true, 0f,
+                underA: new SkeletonPoseEvaluator.UnderClip(underOnly, 0f, true, 0.5f));
+            Assert.Equal(45f, Degrees(halfUnder.Rotations[1]), 1);
+
+            var halfA = SkeletonPoseEvaluator.EvaluateBlendedPose(skeleton, underOnly, 0f, true, empty, 0f, true, 0f,
+                underA: new SkeletonPoseEvaluator.UnderClip(empty, 0f, true, 0.5f));
+            Assert.Equal(45f, Degrees(halfA.Rotations[1]), 1);
+        }
+
+        private static float Degrees(Quaternion rot) => 2f * MathF.Acos(Math.Clamp(MathF.Abs(rot.W), 0f, 1f)) * 180f / MathF.PI;
     }
 }
