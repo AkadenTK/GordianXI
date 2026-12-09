@@ -1,6 +1,7 @@
 // src/Gordian.Core/Resources/EntityModelLoader.cs
 using System;
 using System.Collections.Generic;
+using Gordian.Core.Animation;
 using Gordian.Core.Diagnostics;
 using Gordian.Core.Resources.Containers;
 using Gordian.Core.Resources.Graphics;
@@ -501,6 +502,7 @@ namespace Gordian.Core.Resources
 
             // Last, as the motion packs above regroup the clips.
             ApplyChairPack(model, race, packByFileId);
+            ApplyNpcMotionSet(model, race, secondWaistSet, packByFileId);
             if (key.Mannequin) ApplyMannequinPose(model, race, packByPath);
 
             var packRoutines = new Dictionary<string, RawMotionRoutine>(StringComparer.Ordinal);
@@ -589,6 +591,39 @@ namespace Gordian.Core.Resources
             }
             AddRoutines(model, pack.Routines);
             model.RebuildMotionRoutines();
+        }
+
+        /// <summary>
+        /// The race's NPC motion set (#967, <see cref="CharacterEquipmentResolver.GetNpcMotionSetFileIds"/>): its idle, walk and
+        /// run, joined from the set's legs and upper body and the waist file's parts, go in beside the race's own under
+        /// <see cref="NpcStanceResolver.NpcIdleClip"/>, <see cref="NpcStanceResolver.NpcWalkClip"/> and
+        /// <see cref="NpcStanceResolver.NpcRunClip"/>, keeping their names (<c>idl</c>, <c>wlk</c>, <c>run</c>), as the retail
+        /// client reports Gondebaud's NPC idle as <c>idl0</c>. <see cref="NpcStanceResolver"/> plays them for a race-model NPC
+        /// sent with sub-animation 1. A set keyed to joints this skeleton lacks is left out.
+        /// </summary>
+        internal static void ApplyNpcMotionSet(EntityModel model, CharacterRace race, bool secondWaistSet, Func<int, RawDatContainer?> packByFileId)
+        {
+            var (partsId, waistId) = CharacterEquipmentResolver.GetNpcMotionSetFileIds(race, secondWaistSet);
+            if (partsId < 0 || packByFileId(partsId) is not { } parts) return;
+            var clips = new List<AnimationClip>(parts.Animations);
+            if (packByFileId(waistId) is { } waist) clips.AddRange(waist.Animations);
+            int count = model.Skeleton?.Count ?? 0;
+            var joined = JoinBodyRegionParts(clips);
+            foreach (var clip in joined)
+            {
+                foreach (int joint in clip.Tracks.Keys) if (count > 0 && joint >= count) return;
+            }
+            foreach (var clip in joined)
+            {
+                string? key = clip.Name switch
+                {
+                    "idl" => NpcStanceResolver.NpcIdleClip,
+                    "wlk" => NpcStanceResolver.NpcWalkClip,
+                    "run" => NpcStanceResolver.NpcRunClip,
+                    _ => null,
+                };
+                if (key != null) model.Animations[key] = clip;
+            }
         }
 
         /// <summary>
