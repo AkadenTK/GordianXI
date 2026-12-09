@@ -24,9 +24,19 @@ namespace Gordian.App.Services
         /// <summary>The game clock, one for the process (every character's scene runs on it).</summary>
         public static GameFrameClock Clock { get; } = new(Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency);
 
+        /// <summary>Seconds between the game loop's Debug lines on how late its thread woke for a slot.</summary>
+        private const double LatenessLogSeconds = 60.0;
+
         private static readonly object Gate = new();
         private static CancellationTokenSource? _stop;
         private static Action<TimeSpan>? _step;
+
+        /// <summary>
+        /// True on the UI thread while a step runs: the scene clock then reads the step itself, so what the event VM schedules
+        /// in it (shots, fades, sounds, colours) starts on the step's whole frames, not on how late the step reached the thread.
+        /// </summary>
+        [ThreadStatic]
+        private static bool t_inStep;
 
         /// <summary>
         /// Starts the loop (UI thread, once the main window is up): <paramref name="step"/> runs on the UI thread at every slot
@@ -40,7 +50,8 @@ namespace Gordian.App.Services
             {
                 if (_stop != null) return;
                 _step = step;
-                if (Capture.CaptureDriver.Current == null) SceneClock.Override = () => Clock.SecondsAt(Stopwatch.GetTimestamp());
+                if (Capture.CaptureDriver.Current == null)
+                    SceneClock.Override = () => t_inStep ? Clock.Seconds : Clock.SecondsAt(Stopwatch.GetTimestamp());
                 var stop = new CancellationTokenSource();
                 _stop = stop;
                 new Thread(() => Run(stop.Token)) { IsBackground = true, Name = "GordianXI Game Loop" }.Start();
@@ -61,15 +72,31 @@ namespace Gordian.App.Services
         private static void Run(CancellationToken token)
         {
             var schedule = new FrameSlotSchedule();
+            int failures = 0;
+            // How late the thread wakes for its slot: the scene holds for that long before each step (the reading between
+            // steps stops two frames past the last one), so it is logged for the platforms whose timers are coarse.
+            long lateMax = 0, lateSum = 0, lateCount = 0, lateSince = Stopwatch.GetTimestamp();
             while (!token.IsCancellationRequested)
             {
                 long slot = schedule.Wait(token, spin: false);
                 if (token.IsCancellationRequested) break;
+                long woke = Stopwatch.GetTimestamp();
+                lateMax = Math.Max(lateMax, woke - slot);
+                lateSum += woke - slot;
+                lateCount++;
+                if (woke - lateSince >= LatenessLogSeconds * Stopwatch.Frequency)
+                {
+                    GordianLog.Debug(LogCategories.App, $"Game loop: woke {Ms(lateSum / (double)lateCount):0.00} ms from its slot on average (early is negative), at most {Ms(lateMax):0.00} ms late ({lateCount} steps).");
+                    lateMax = lateSum = lateCount = 0;
+                    lateSince = woke;
+                }
                 try
                 {
                     // Waited for, so a slow update delays the next slot instead of queueing steps behind it: the late step
                     // then measures the long interval and steps more, as retail's does.
                     Dispatcher.UIThread.InvokeAsync(() => RunStep(slot), DispatcherPriority.Send).GetTask().Wait(token);
+                    if (failures > 1) GordianLog.Info(LogCategories.App, $"Game loop: the game step runs again after {failures} failed steps.");
+                    failures = 0;
                 }
                 catch (OperationCanceledException)
                 {
@@ -77,10 +104,13 @@ namespace Gordian.App.Services
                 }
                 catch (AggregateException ex)
                 {
-                    GordianLog.Error(LogCategories.App, "Game loop: the game step failed.", ex.InnerException ?? ex);
+                    // Once per run of failures: a step that keeps throwing would otherwise log 30 times a second.
+                    if (failures++ == 0) GordianLog.Error(LogCategories.App, "Game loop: the game step failed; repeats are not logged until a step succeeds.", ex.InnerException ?? ex);
                 }
             }
         }
+
+        private static double Ms(double ticks) => ticks * 1000.0 / Stopwatch.Frequency;
 
         /// <summary>
         /// One game step (UI thread) for the slot due at <paramref name="slot"/>: the clock steps by the update interval it
@@ -93,7 +123,15 @@ namespace Gordian.App.Services
             // The capturing viewport steps the clock and the game itself, once per presented frame.
             if (Capture.CaptureDriver.Current is { DrivesTicks: true }) return;
             int frames = Clock.Advance(Stopwatch.GetTimestamp(), slot);
-            step(GameFrameClock.StepTime(frames));
+            t_inStep = true;
+            try
+            {
+                step(GameFrameClock.StepTime(frames));
+            }
+            finally
+            {
+                t_inStep = false;
+            }
         }
     }
 }
