@@ -238,10 +238,12 @@ namespace Gordian.Engine.Events
             public float DoneTicks;
             public bool Started;
             public Action? OnStart;
-            public Action? OnDone;
         }
 
         private readonly Dictionary<uint, EventTurn> _turns = new();
+
+        /// <summary>The turn routine (<c>@tl0</c> / <c>@tr0</c>) a turn started on each entity, until 0x70 cancels it.</summary>
+        private readonly Dictionary<uint, string> _turnRoutines = new();
 
         private const float TurnTickTolerance = 1e-3f;
         private int _nextTaskId;
@@ -286,31 +288,34 @@ namespace Gordian.Engine.Events
                         turn.Started = true;
                         turn.OnStart?.Invoke();
                     }
-                    if (turn.Started && turn.Elapsed >= turn.StartTicks + turn.DoneTicks - TurnTickTolerance)
-                    {
-                        _turns.Remove(id);
-                        turn.OnDone?.Invoke();
-                    }
-                    else
-                    {
-                        _turns[id] = turn;
-                    }
+                    if (turn.Started && turn.Elapsed >= turn.StartTicks + turn.DoneTicks - TurnTickTolerance) _turns.Remove(id);
+                    else _turns[id] = turn;
                 }
             }
         }
 
         /// <summary>
         /// An entity turns toward a new event heading: it starts <paramref name="startTicks"/> (60 Hz) later, running
-        /// <paramref name="onStart"/> then, and is turning for <paramref name="doneTicks"/> after that, running
-        /// <paramref name="onDone"/> when it is done. A turn that replaces one still running ends that one first (its
-        /// <paramref name="onDone"/> runs if it had started); <paramref name="doneTicks"/> of 0 or less only ends it.
+        /// <paramref name="onStart"/> then (at once for a start of 0), and is turning for <paramref name="doneTicks"/> after
+        /// that. It replaces a turn still running; <paramref name="doneTicks"/> of 0 or less only ends that one.
         /// </summary>
-        internal void StartTurn(uint serverId, float startTicks, float doneTicks, Action? onStart = null, Action? onDone = null)
+        internal void StartTurn(uint serverId, float startTicks, float doneTicks, Action? onStart = null)
         {
-            if (_turns.Remove(serverId, out var previous) && previous.Started) previous.OnDone?.Invoke();
+            _turns.Remove(serverId);
             if (doneTicks <= 0) return;
-            _turns[serverId] = new EventTurn { StartTicks = startTicks, DoneTicks = doneTicks, OnStart = onStart, OnDone = onDone };
+            bool now = startTicks <= 0;
+            _turns[serverId] = new EventTurn { StartTicks = startTicks, DoneTicks = doneTicks, OnStart = onStart, Started = now };
+            if (now) onStart?.Invoke();
         }
+
+        /// <summary>Records the turn routine a turn started on an entity (<see cref="CancelTurnRoutine"/> ends it).</summary>
+        internal void SetTurnRoutine(uint serverId, string routine) => _turnRoutines[serverId] = routine;
+
+        /// <summary>
+        /// Retail's TurnCancel when 0x70 lets the script go: the turn routine the entity's last turn started, if any, to stop;
+        /// null when there is none. Without it the routine plays its length unless a walk or gesture replaces it.
+        /// </summary>
+        internal string? CancelTurnRoutine(uint serverId) => _turnRoutines.Remove(serverId, out var routine) ? routine : null;
 
         /// <summary>Whether an entity is still turning (0x76 / 0x70 wait on it), its start delay included.</summary>
         internal bool IsTurning(uint serverId) => _turns.ContainsKey(serverId);
