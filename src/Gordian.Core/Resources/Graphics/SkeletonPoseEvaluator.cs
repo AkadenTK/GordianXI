@@ -260,10 +260,41 @@ namespace Gordian.Core.Resources.Graphics
         }
 
         /// <summary>
+        /// Samples joint <paramref name="joint"/> of one side of a blend: the clip, or with <paramref name="under"/> the blend
+        /// from that clip into it (a joint one of the two has no track for counts as the bind pose there).
+        /// </summary>
+        private static bool SampleSide(AnimationClip? clip, float time, bool loop, UnderClip? under, int joint,
+            out Quaternion rot, out Vector3 trans, out Vector3 scale)
+        {
+            (rot, trans, scale) = (Quaternion.Identity, Vector3.Zero, Vector3.One);
+            bool has = clip != null && clip.TrySample(joint, time, loop, out rot, out trans, out scale);
+            if (!has) (rot, trans, scale) = (Quaternion.Identity, Vector3.Zero, Vector3.One);
+            if (under is not { } u) return has;
+            if (!u.Clip.TrySample(joint, u.Time, u.Loop, out var rotU, out var transU, out var scaleU))
+            {
+                if (!has) return false;
+                (rotU, transU, scaleU) = (Quaternion.Identity, Vector3.Zero, Vector3.One);
+            }
+            float w = Math.Clamp(u.Weight, 0f, 1f);
+            if (Quaternion.Dot(rotU, rot) < 0f) rot = -rot;
+            rot = Quaternion.Normalize(Quaternion.Lerp(rotU, rot, w));
+            trans = Vector3.Lerp(transU, trans, w);
+            scale = Vector3.Lerp(scaleU, scale, w);
+            return true;
+        }
+
+        /// <summary>
+        /// A clip under the blend's first clip: the first side is itself a blend from this clip into clipA at
+        /// <see cref="Weight"/> (clipA's share), a blend that was still running when the next clip started (#969).
+        /// </summary>
+        public readonly record struct UnderClip(AnimationClip Clip, float Time, bool Loop, float Weight);
+
+        /// <summary>
         /// Evaluates world rotation/translation/scale for each joint by interpolating between two animation clips
         /// in local joint space using vector Lerp (translation/scale) and quaternion NLERP (rotation) prior to
         /// hierarchy accumulation.
         /// When blendWeight is 0.0f, the pose exactly matches clipA; when blendWeight is 1.0f, it matches clipB.
+        /// With <paramref name="underA"/> the clipA side is the blend from that clip into clipA at its weight.
         /// Reference: xi-model-viewer (https://github.com/vekien/xi-model-viewer) pose.js.
         /// </summary>
         public static EvaluatedPose EvaluateBlendedPose(
@@ -278,11 +309,15 @@ namespace Gordian.Core.Resources.Graphics
             IReadOnlyDictionary<int, int>? parentOverrides = null,
             PoseOverlay? overlay = null,
             ReadOnlySpan<PoseOverlay> layers = default,
-            PoseBuffer? into = null)
+            PoseBuffer? into = null,
+            UnderClip? underA = null)
         {
+            if (underA is { } under && (under.Weight >= 1f || clipA == null)) underA = null;
             if (blendWeight <= 0f || clipB == null)
             {
-                return EvaluatePose(skeleton, clipA, timeA, loopA, parentOverrides, overlay, layers, into);
+                return underA is { } u
+                    ? EvaluateBlendedPose(skeleton, u.Clip, u.Time, u.Loop, clipA, timeA, loopA, u.Weight, parentOverrides, overlay, layers, into)
+                    : EvaluatePose(skeleton, clipA, timeA, loopA, parentOverrides, overlay, layers, into);
             }
             if (blendWeight >= 1f || clipA == null)
             {
@@ -299,7 +334,8 @@ namespace Gordian.Core.Resources.Graphics
             Span<bool> computed = n <= MaxStackJoints ? stackalloc bool[n] : new bool[n];
 
             float w = Math.Clamp(blendWeight, 0f, 1f);
-            bool isResting = (clipA == null || IsRestingClip(clipA)) && (clipB == null || IsRestingClip(clipB));
+            bool isResting = (clipA == null || IsRestingClip(clipA)) && (clipB == null || IsRestingClip(clipB))
+                && (underA is not { } restingUnder || IsRestingClip(restingUnder.Clip));
 
             bool missing;
             int passes = 0;
@@ -316,7 +352,8 @@ namespace Gordian.Core.Resources.Graphics
                     // At rest (idle, walk, run), the grip joint retains its skeletal parent and authored tracks
                     // so 1-handers rest on the hip, 2-handers rest on the back, and off-hand weapons rest on the opposite hip.
                     // Reference: xi-model-viewer (https://github.com/vekien/xi-model-viewer) pose.js.
-                    if (parentOverrides != null && !(isResting && ((clipA != null && clipA.HasTrack(i)) || (clipB != null && clipB.HasTrack(i))))
+                    if (parentOverrides != null && !(isResting && ((clipA != null && clipA.HasTrack(i)) || (clipB != null && clipB.HasTrack(i))
+                            || (underA is { } trackUnder && trackUnder.Clip.HasTrack(i))))
                         && parentOverrides.TryGetValue(i, out int overrideParent))
                     {
                         if (overrideParent >= 0 && overrideParent < n && !computed[overrideParent])
@@ -360,7 +397,7 @@ namespace Gordian.Core.Resources.Graphics
                     Vector3 transA = Vector3.Zero, transB = Vector3.Zero;
                     Vector3 scaleA = Vector3.One, scaleB = Vector3.One;
 
-                    bool hasA = clipA != null && clipA.TrySample(i, timeA, loopA, out rotA, out transA, out scaleA);
+                    bool hasA = SampleSide(clipA, timeA, loopA, underA, i, out rotA, out transA, out scaleA);
                     bool hasB = clipB != null && clipB.TrySample(i, timeB, loopB, out rotB, out transB, out scaleB);
 
                     if (hasA || hasB)
