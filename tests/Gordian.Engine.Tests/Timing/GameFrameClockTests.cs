@@ -144,5 +144,21 @@ namespace Gordian.Engine.Tests.Timing
                 last = clock.SecondsAt(t);
             }
         }
+
+        [Fact]
+        public void Advance_ReadingCarriesOnFromTheSlot_NotFromALateArrival()
+        {
+            // The step for a slot reaches the UI thread 5 ms late: the reading between steps counts from the slot, so 10 ms
+            // after the slot the scene is 10 ms on, not 5.
+            var clock = new GameFrameClock(0);
+            long slot = Stopwatch.Frequency;
+            long ms = Stopwatch.Frequency / 1000;
+            clock.Advance(slot + 5 * ms, slot);
+            double stepped = clock.Seconds;
+            Assert.Equal(stepped + 0.010, clock.SecondsAt(slot + 10 * ms), 6);
+            // A slot after the arrival (never the case) is not used: the reading never starts in the future.
+            clock.Advance(slot + 40 * ms, slot + 50 * ms);
+            Assert.Equal(clock.Seconds, clock.SecondsAt(slot + 40 * ms), 9);
+        }
     }
 }

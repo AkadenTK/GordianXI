@@ -108,15 +108,17 @@ namespace Gordian.Engine.Timing
         }
 
         /// <summary>
-        /// One normal-play update at <paramref name="timestamp"/>: the frame since the last update ends now, then the clock
-        /// steps. Returns the 60 Hz frames stepped.
+        /// One normal-play update running at <paramref name="timestamp"/>: the frame since the last update ends now, then the
+        /// clock steps. The reading between steps (<see cref="SecondsAt"/>) carries on from <paramref name="slot"/>, the
+        /// update's place on the 30 Hz schedule, when given, so a thread that wakes or reaches the UI thread a little late
+        /// does not hold the scene back for the rest of the step. Returns the 60 Hz frames stepped.
         /// </summary>
-        public int Advance(long timestamp)
+        public int Advance(long timestamp, long? slot = null)
         {
             lock (_gate)
             {
                 NoteFrameEnd(timestamp);
-                return Step(timestamp);
+                return Step(Math.Min(slot ?? timestamp, timestamp));
             }
         }
 

@@ -167,7 +167,11 @@ namespace Gordian.App.Audio
         /// The sounds the shared <c>ROM/0/0</c> hit routines play for a melee or ranged hit (#328, <see cref="SharedHitRoutines.HitSounds"/>:
         /// additional effect, critical hit, spikes), or null for none.
         /// </param>
-        /// <param name="clock">Wall time in seconds; the <see cref="System.Diagnostics.Stopwatch"/> by default.</param>
+        /// <param name="clock">
+        /// Time in seconds; the scene clock (<see cref="Gordian.Core.World.SceneClock"/>, the game clock since #964) by default,
+        /// so detached sounds (a Trust's or pet's departure) and presentation tails keep time with the bodies and effects they
+        /// belong to, which run on it too.
+        /// </param>
         /// <param name="sharedSounds">
         /// A shared <c>ROM/0/0</c> routine's sounds by name (#804, <see cref="SharedRoutineSounds.Of"/>), or null for none.
         /// </param>
@@ -184,7 +188,7 @@ namespace Gordian.App.Audio
             Func<string, IReadOnlyList<RoutineSoundCue>>? sharedSounds = null, Func<string, int>? sharedPointer = null,
             Func<EntityModel, string, IReadOnlyList<RoutineSoundCue>>? effectRoutineSounds = null)
         {
-            _clock = clock ?? (() => System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency);
+            _clock = clock ?? (() => Gordian.Core.World.SceneClock.Seconds);
             _random = random ?? Random.Shared.Next;
             _sounds = sounds ?? ((model, name, offHand) => model.GetRoutineSounds(name, offHand));
             _sharedHitSounds = sharedHitSounds;

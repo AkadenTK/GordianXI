@@ -63,13 +63,13 @@ namespace Gordian.App.Services
             var schedule = new FrameSlotSchedule();
             while (!token.IsCancellationRequested)
             {
-                schedule.Wait(token, spin: false);
+                long slot = schedule.Wait(token, spin: false);
                 if (token.IsCancellationRequested) break;
                 try
                 {
                     // Waited for, so a slow update delays the next slot instead of queueing steps behind it: the late step
                     // then measures the long interval and steps more, as retail's does.
-                    Dispatcher.UIThread.InvokeAsync(RunStep, DispatcherPriority.Send).GetTask().Wait(token);
+                    Dispatcher.UIThread.InvokeAsync(() => RunStep(slot), DispatcherPriority.Send).GetTask().Wait(token);
                 }
                 catch (OperationCanceledException)
                 {
@@ -82,14 +82,17 @@ namespace Gordian.App.Services
             }
         }
 
-        /// <summary>One game step (UI thread): the clock steps by the update interval it measures now, then the sessions step.</summary>
-        private static void RunStep()
+        /// <summary>
+        /// One game step (UI thread) for the slot due at <paramref name="slot"/>: the clock steps by the update interval it
+        /// measures now, its reading carrying on from the slot (<see cref="GameFrameClock.Advance"/>), then the sessions step.
+        /// </summary>
+        private static void RunStep(long slot)
         {
             var step = _step;
             if (step == null) return;
             // The capturing viewport steps the clock and the game itself, once per presented frame.
             if (Capture.CaptureDriver.Current is { DrivesTicks: true }) return;
-            int frames = Clock.Advance(Stopwatch.GetTimestamp());
+            int frames = Clock.Advance(Stopwatch.GetTimestamp(), slot);
             step(GameFrameClock.StepTime(frames));
         }
     }

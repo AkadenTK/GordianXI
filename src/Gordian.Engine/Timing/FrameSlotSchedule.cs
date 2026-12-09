@@ -23,8 +23,9 @@ namespace Gordian.Engine.Timing
         /// frames must land on their 33.3 ms) it sleeps most of the wait and spins the last millisecond; without it (the
         /// game loop, which runs all the time) it only sleeps: a step only changes once the intervals average 50 ms, so a
         /// slot a fraction of a millisecond late costs nothing. Returns early when <paramref name="token"/> is cancelled.
+        /// Returns the slot's time (<see cref="Stopwatch"/> ticks): when it was due, whenever the wait actually ended.
         /// </summary>
-        public void Wait(CancellationToken token, bool spin = true)
+        public long Wait(CancellationToken token, bool spin = true)
         {
             long now = Stopwatch.GetTimestamp();
             long slot = NextSlot(now, ref _scheduleStart, ref _slots, Stopwatch.Frequency);
@@ -36,6 +37,7 @@ namespace Gordian.Engine.Timing
             }
             while (spin && Stopwatch.GetTimestamp() < slot && !token.IsCancellationRequested) Thread.SpinWait(64);
             _slots++;
+            return slot;
         }
 
         /// <summary>
