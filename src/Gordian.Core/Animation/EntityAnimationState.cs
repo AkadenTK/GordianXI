@@ -542,11 +542,9 @@ namespace Gordian.Core.Animation
         /// The wall time this entity has not been advanced by yet (#307, round 2 test D11): every viewport that draws the
         /// entity advances it, so two viewports on one world (the main window and a pop-out viewport) played every motion
         /// twice as fast. It returns the wall time since the last claim, so the second viewport drawing the same frame gets
-        /// about 0, at most <paramref name="dt"/> or <see cref="MaxFrameClaimSeconds"/>, whichever is longer. It used to be
-        /// at most <paramref name="dt"/>, which, taken at another point of the frame, lost the excess of every frame
-        /// that ran long and never gave it back: with uneven frames the routine clock ran at about 0.88 of real time, so
-        /// a weapon skill's body, sounds and result fell behind its effects, which advance on the frame's own delta
-        /// (Upheaval, LSB, 2026-12-09: its tick-142 sound 0.32 s late, its hit 0.4 s; #885, #786). Renderers call it
+        /// about 0, at most <paramref name="dt"/> or <see cref="MaxFrameClaimSeconds"/>, whichever is longer. A claim capped
+        /// at <paramref name="dt"/>, taken at another point of the frame, loses the excess of every long frame, and the
+        /// routine clock falls behind the effects, which advance on the frame's own delta (#885, #786). Renderers call it
         /// before <see cref="Advance(float, AnimationCategory, byte, EntityModel?)"/>; tests drive <c>Advance</c> directly.
         /// </summary>
         public float ClaimFrameTime(float dt)
@@ -906,7 +904,8 @@ namespace Gordian.Core.Animation
                     CutSwings(request, now);
                 }
 
-                // A sustained action (a chant) or a held event pose gives way at once to whatever comes next (its release, a swing).
+                // A sustained action (a chant) or a held event pose gives way at once to what comes next (a chant to its release; a
+                // swing that comes meanwhile is not drawn, #877, so only a held event pose gives way to one).
                 if ((ActiveRoutine is { IsSustained: true } || _holdsLastClip) && _queuedActions.Count == 0 && _lastModel != null)
                 {
                     EndAction(_lastModel, blend: true);
@@ -1354,7 +1353,7 @@ namespace Gordian.Core.Animation
         /// then (or for a step that loops until replaced). Retail gives the body back there even when the step's duration runs
         /// on (#885): Yonin's <c>mot0</c> (file 4630) plays Mithra's <c>mn2?</c>, 40 ticks, in a 99-tick step from tick 60,
         /// and retail's character is back at idle by 2.0 s where GordianXI held the last frame to tick 159 (LSB, rig,
-        /// 2026-12-09). PROVISIONAL: from Yonin alone; the weapon skills filmed alongside end with steps their clips fill.
+        /// 2026-12-09). PROVISIONAL: from Yonin and Innin; the weapon skills filmed alongside end with steps their clips fill.
         /// </summary>
         private float LastClipEndTick(MotionRoutine routine)
         {
@@ -1432,13 +1431,13 @@ namespace Gordian.Core.Animation
             }
         }
 
+        /// <summary>The routine S2C 0x028's skill start names (<c>cmd_arg</c> "cate", LandSandBoat <c>SKILL_USE</c>).</summary>
+        public const string SkillStartRoutine = "cate";
+
         /// <summary>
         /// Picks the routine an action plays on this model, and whether it may keep playing while the actor moves (the moving
         /// swings are authored for it).
         /// </summary>
-        /// <summary>The routine S2C 0x028's skill start names (<c>cmd_arg</c> "cate", LandSandBoat <c>SKILL_USE</c>).</summary>
-        public const string SkillStartRoutine = "cate";
-
         internal (MotionRoutine? Routine, bool AllowsLocomotion) ResolveRoutine(EntityModel model, ActionRequest request, bool isMoving)
         {
             var routines = model.MotionRoutines;

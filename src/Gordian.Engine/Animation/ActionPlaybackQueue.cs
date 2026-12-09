@@ -129,7 +129,6 @@ namespace Gordian.Engine.Animation
             ArgumentNullException.ThrowIfNull(record);
             long now = Stopwatch.GetTimestamp();
             _world.TryGetByServerId(record.ActorId, out var actor);
-            GordianLog.Debug(LogCategories.Anim, $"Action packet {record.Category} from {record.ActorId:X8}: {record.Targets.Count} targets.");
 
             if (record.Category == ActionCategory.BasicAttack)
             {
