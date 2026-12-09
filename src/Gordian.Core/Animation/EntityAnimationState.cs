@@ -1332,7 +1332,8 @@ namespace Gordian.Core.Animation
             AdvanceBlend(dt);
 
             float endTick = !_isPresentation ? RoutineEndTick(routine)
-                : _actionRequest?.Asset is { HoldsBodyToEnd: true } ? Math.Max(routine.TotalTicks, BodyEndTick(routine)) : BodyEndTick(routine);
+                : _actionRequest?.Asset is { HoldsBodyToEnd: true } ? Math.Max(routine.TotalTicks, BodyEndTick(routine))
+                : Math.Min(BodyEndTick(routine), LastClipEndTick(routine));
             if (!_holdsLastClip && _actionTicks >= endTick)
             {
                 // The work schedule starts over at once, without a pass through the idle stance.
@@ -1346,6 +1347,20 @@ namespace Gordian.Core.Animation
                 }
                 else EndAction(model, blend: true);
             }
+        }
+
+        /// <summary>
+        /// Once a presentation is in its last clip step, the tick that step's clip has played its loops by, or infinity before
+        /// then (or for a step that loops until replaced). Retail gives the body back there even when the step's duration runs
+        /// on (#885): Yonin's <c>mot0</c> (file 4630) plays Mithra's <c>mn2?</c>, 40 ticks, in a 99-tick step from tick 60,
+        /// and retail's character is back at idle by 2.0 s where GordianXI held the last frame to tick 159 (LSB, rig,
+        /// 2026-12-09). PROVISIONAL: from Yonin alone; the weapon skills filmed alongside end with steps their clips fill.
+        /// </summary>
+        private float LastClipEndTick(MotionRoutine routine)
+        {
+            var last = routine.Segments[^1];
+            if (_segmentIndex != routine.Segments.Count - 1 || last.Loops <= 0 || CurrentClip == null || last.Speed <= 0f) return float.PositiveInfinity;
+            return last.StartTick + (last.Loops * CurrentClip.DurationSeconds * RoutineTicksPerSecond / last.Speed);
         }
 
         /// <summary>The tick an action ends at: its routine's length, or never (until replaced) for a sustained chant.</summary>

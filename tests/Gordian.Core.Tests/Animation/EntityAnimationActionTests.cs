@@ -374,6 +374,38 @@ namespace Gordian.Core.Tests.Animation
             Assert.Equal(1, sink2.Deliveries);
         }
 
+        /// <summary>
+        /// #885: a presentation gives the body back once its last clip step's clip has played, though the step runs on. Yonin
+        /// (file 4630) plays <c>mn2?</c>, 40 ticks, in a 99-tick step from tick 60; retail is back at idle by 2.0 s.
+        /// </summary>
+        [Fact]
+        public void Presentation_EndsWhenItsLastClipHasPlayed()
+        {
+            var model = Model([("mn1", 1f), ("mn2", 40 / 60f)],
+                ("mot0", MotionRoutineBuilder.Routine(159,
+                    MotionRoutineBuilder.PlayClip("mn1?", 60, 60, 10, 0, 1),
+                    MotionRoutineBuilder.PlayClip("mn2?", 99, 99, 4, 0, 1))));
+            var bank = new EventMotionBank(4630, [],
+            [
+                MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(150, MotionRoutineBuilder.Link(0x03, "mot0", 0)), "main")!
+            ]);
+            var state = new EntityAnimationState();
+            Run(state, model, AnimationCategory.Combat, 1);
+            state.EnqueueAction(new ActionRequest
+            {
+                Motion = ActionMotion.Ability,
+                Category = ActionCategory.AbilityFinish,
+                Asset = new ActionAsset(ActionAssetKind.JobAbility, 218, 4630, bank, null),
+                ReceivedTimestamp = Stopwatch.GetTimestamp()
+            });
+            Run(state, model, AnimationCategory.Combat, 1);
+            Assert.Equal("mn1", state.CurrentClip?.Name);
+            Run(state, model, AnimationCategory.Combat, 97);
+            Assert.True(state.IsPlayingAction);
+            Run(state, model, AnimationCategory.Combat, 4);
+            Assert.False(state.IsPlayingAction);
+        }
+
         /// <summary>A KO'd character's get-up: the raise presentation links its <c>stnd</c>, the <c>std?</c> clip for 200 ticks (#812).</summary>
         private static EntityModel KnockedOutModel() =>
             Model([("std", 3.4f), ("ded", 1f), ("at0", 1f)],
