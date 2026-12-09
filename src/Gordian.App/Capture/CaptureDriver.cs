@@ -1,5 +1,6 @@
 // src/Gordian.App/Capture/CaptureDriver.cs
 using System;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Threading;
 using Avalonia.Threading;
@@ -54,7 +55,10 @@ namespace Gordian.App.Capture
         private CaptureRecorder? _recorder;
         private CaptureAudioRing? _audio;
         private CaptureTimeline? _timeline;
-        private CaptureReadback? _readback;
+        private CaptureReadback _readback = new();
+        private CaptureReadback.Slot? _copied;
+        private readonly BlockingCollection<WorkItem> _work = new();
+        private readonly Thread _worker;
         private long _scheduleStart;
         private long _slots;
         private long _lastFrameStart;
@@ -62,14 +66,13 @@ namespace Gordian.App.Capture
         private long _frame = -1;
         private bool _armed;
         private CaptureFrameResult? _result;
-        private PendingFrame? _copied;
 
-        /// <summary>A frame copied for readback, waiting for its present time.</summary>
-        private sealed class PendingFrame
-        {
-            public CaptureRow Row = null!;
-            public long PresentTimestamp;
-        }
+        /// <summary>
+        /// Work for the capture's worker thread: a presented frame to read back and record (its staging texture, row and
+        /// present time), or the run to stop (disarmed, the viewport closing), with an event set once it is done.
+        /// </summary>
+        private sealed record WorkItem(GraphicsDevice? Gd, object? GpuLock, CaptureReadback.Slot? Slot, CaptureRow? Row,
+            long PresentTimestamp, string? Stop = null, ManualResetEventSlim? Done = null);
 
         private CaptureDriver(CaptureLaunchOptions options)
         {
@@ -82,6 +85,8 @@ namespace Gordian.App.Capture
             // So does the animation's frame-time claim: each frame gets exactly the game's step.
             Gordian.Core.Animation.EntityAnimationState.ClockOverride = () => Clock.Timestamp;
             OutputDirectory = options.ResolveOutputDirectory(GordianStorage.RootDataDirectory);
+            _worker = new Thread(Work) { IsBackground = true, Name = "GordianXI Capture Readback" };
+            _worker.Start();
             GordianLog.Info(LogCategories.App, $"Capture mode on: {FramesPerSecond} fps, one game update per frame; runs go to {OutputDirectory} (encoder {options.FfmpegPath}); mode {Settings.ModeText}, {(Settings.Armed ? "armed" : "disarmed")}.");
         }
 
@@ -118,16 +123,20 @@ namespace Gordian.App.Capture
         }
 
         /// <summary>
-        /// The driver viewport's render loop stopped (call under its GPU lock, on its render thread): the run in progress is
-        /// finished with the frames read back, and the timer drives the game again.
+        /// The driver viewport's render loop stopped (call on its render thread, outside the GPU lock): the frames already
+        /// copied are read back and recorded, the run in progress ends with them, the staging textures go (under
+        /// <paramref name="gpuLock"/>), and the timer drives the game again.
         /// </summary>
-        public void Release(object viewport, GraphicsDevice? gd)
+        public void Release(object viewport, object gpuLock)
         {
             if (!IsDriver(viewport)) return;
-            if (gd != null) _readback?.Drain(gd, OnFrameRead);
-            _readback?.Dispose();
-            _readback = null;
-            _recorder?.StopRun(Stopwatch.GetTimestamp(), "the viewport closed");
+            using (var done = new ManualResetEventSlim())
+            {
+                _work.Add(new WorkItem(null, null, null, null, Stopwatch.GetTimestamp(), "the viewport closed", done));
+                if (!done.Wait(TimeSpan.FromSeconds(30))) GordianLog.Warn(LogCategories.Graphics, "Capture: the readback worker did not finish within 30 s.");
+            }
+            lock (gpuLock) _readback.Dispose();
+            _readback = new CaptureReadback();
             Volatile.Write(ref _owner, null);
         }
 
@@ -142,11 +151,20 @@ namespace Gordian.App.Capture
             WaitForSlot(token);
             if (token.IsCancellationRequested) return false;
             long start = Stopwatch.GetTimestamp();
+            _frameStart = start;
             double elapsed = _lastFrameStart == 0 ? GameFrameClock.MinStepFrames / 60.0 : (start - _lastFrameStart) / (double)Stopwatch.Frequency;
             _lastFrameStart = start;
             _step = Clock.Step(elapsed);
+            if (_inEvent && _step > GameFrameClock.MinStepFrames) _costs.AddLate();
             deltaSeconds = _step / 60f;
             _result = null;
+            // The staging texture this frame copies into, reserved outside the GPU lock: the worker maps textures under it.
+            if (Settings.Armed)
+            {
+                long reserve = Stopwatch.GetTimestamp();
+                if (!_readback.Reserve(token)) return false;
+                if (_inEvent) _costs.Add("reserve", Ms(reserve, Stopwatch.GetTimestamp()));
+            }
             EnsureAudio();
             SyncTimeline(session);
             var timeline = _timeline;
@@ -170,6 +188,7 @@ namespace Gordian.App.Capture
                     }
                 }, DispatcherPriority.Send);
                 update.GetTask().Wait(token);
+                if (_inEvent) _costs.Add("update", Ms(start, Stopwatch.GetTimestamp()));
             }
             catch (OperationCanceledException)
             {
@@ -196,6 +215,7 @@ namespace Gordian.App.Capture
                 _armed = armed;
                 _frame = -1;
                 GordianLog.Info(LogCategories.App, armed ? "Capture: armed; frame numbers start at 0." : "Capture: disarmed.");
+                if (!armed) _work.Add(new WorkItem(null, null, null, null, Stopwatch.GetTimestamp(), "disarmed"));
             }
             if (armed) _frame++;
             _result = timeline.EndFrame(Math.Max(0, _frame), stamped: armed && Settings.Stamp);
@@ -205,58 +225,114 @@ namespace Gordian.App.Capture
         public void CopyFrame(GraphicsDevice gd, Framebuffer framebuffer)
         {
             _copied = null;
-            if (_result is not { } result || !_armed) return;
-            _readback ??= new CaptureReadback();
-            var pending = new PendingFrame { Row = result.Row };
+            if (_result == null || !_armed) return;
+            long begin = Stopwatch.GetTimestamp();
             try
             {
-                _readback.Copy(gd, framebuffer.ColorTargets[0].Target, pending, OnFrameRead);
-                _copied = pending;
+                _copied = _readback.Copy(gd, framebuffer.ColorTargets[0].Target);
+                if (_inEvent) _costs.Add("copy", Ms(begin, Stopwatch.GetTimestamp()));
             }
             catch (Exception ex)
             {
-                GordianLog.Warn(LogCategories.Graphics, $"Capture: frame {result.Row.Frame} could not be copied: {ex.Message}");
+                GordianLog.Warn(LogCategories.Graphics, $"Capture: frame {_result.Value.Row.Frame} could not be copied: {ex.Message}");
             }
         }
 
-        /// <summary>The frame was presented (under the GPU lock): its present time, and the frames the GPU has finished copying go to the recorder.</summary>
-        public void FramePresented(GraphicsDevice gd)
+        /// <summary>
+        /// The frame was presented (under <paramref name="gpuLock"/>): with its present time, its copy goes to the worker,
+        /// which reads it back and records it.
+        /// </summary>
+        public void FramePresented(GraphicsDevice gd, object gpuLock)
         {
             long now = Stopwatch.GetTimestamp();
-            if (_copied is { } copied) copied.PresentTimestamp = now;
+            if (_copied is { } copied && _result is { } result) _work.Add(new WorkItem(gd, gpuLock, copied, result.Row, now));
+            else if (_copied != null) _readback.Give(_copied);
             _copied = null;
+            if (_inEvent) _costs.Add("frame", Ms(_frameStart, now));
             NotePresent(now);
-            _readback?.CollectReady(gd, OnFrameRead);
         }
 
-        private readonly System.Collections.Generic.List<double> _eventIntervals = new();
+        private static double Ms(long from, long to) => (to - from) * 1000.0 / Stopwatch.Frequency;
+
+        private readonly CaptureFrameCosts _costs = new();
+        private long _frameStart;
+        private bool _inEvent;
+
         private long _lastPresent;
 
         /// <summary>
-        /// The present intervals of each event, logged when it ends (armed or not), so the cost of reading frames back can be
-        /// compared with capture on and off (the spec's verification asks for both).
+        /// Each event's frame costs (<see cref="CaptureFrameCosts"/>), logged when it ends, armed or not, so the cost of
+        /// recording can be compared with capture on and off (the spec's verification asks for both).
         /// </summary>
         private void NotePresent(long now)
         {
             var row = _result?.Row;
-            if (_lastPresent != 0 && row?.Event != null) _eventIntervals.Add((now - _lastPresent) * 1000.0 / Stopwatch.Frequency);
+            if (_lastPresent != 0 && row?.Event != null) _costs.Add("interval", Ms(_lastPresent, now));
             _lastPresent = now;
-            if (row?.EventEnd is not { } ended || _eventIntervals.Count == 0) return;
-            _eventIntervals.Sort();
-            double mean = 0;
-            foreach (double interval in _eventIntervals) mean += interval;
-            mean /= _eventIntervals.Count;
-            int over = _eventIntervals.FindAll(i => i > 40.0).Count;
-            GordianLog.Info(LogCategories.App, FormattableString.Invariant(
-                $"Capture: event {ended.Id} presented {_eventIntervals.Count + 1} frames ({(_armed ? "recording" : "disarmed")}): interval ms mean {mean:0.00}, median {_eventIntervals[_eventIntervals.Count / 2]:0.00}, p95 {_eventIntervals[(int)(_eventIntervals.Count * 0.95)]:0.00}, max {_eventIntervals[^1]:0.00}, over 40 ms {over}."));
-            _eventIntervals.Clear();
+            _inEvent = row?.Event != null;
+            if (row?.EventEnd is not { } ended || _costs.IsEmpty) return;
+            GordianLog.Info(LogCategories.App, $"Capture: event {ended.Id} ({(_armed ? "recording" : "disarmed")}), ms: {_costs.Summary()}.");
+            _costs.Clear();
         }
 
-        private void OnFrameRead(object token, ReadOnlySpan<byte> rows, int width, int height, int rowPitch, bool bgra)
+        private readonly CaptureFrameCosts _workerCosts = new();
+
+        /// <summary>
+        /// The worker thread: reads each presented frame back (waiting for its copy, mapping it under the GPU lock, copying its
+        /// rows into a pooled buffer) and hands it to the recorder, off the render thread; and stops runs when asked.
+        /// </summary>
+        private void Work()
         {
-            if (token is not PendingFrame frame) return;
-            _recorder ??= new CaptureRecorder(Settings, _audio, OutputDirectory, _options.FfmpegPath);
-            _recorder.OnFrame(frame.Row, frame.PresentTimestamp, rows, width, height, rowPitch, bgra);
+            foreach (var item in _work.GetConsumingEnumerable())
+            {
+                try
+                {
+                    if (item.Slot is { } slot && item.Row is { } row) Record(item, slot, row);
+                    else if (item.Stop == "disarmed") _recorder?.Disarm(item.PresentTimestamp);
+                    else if (item.Stop != null) _recorder?.StopRun(item.PresentTimestamp, item.Stop);
+                }
+                catch (Exception ex)
+                {
+                    GordianLog.Warn(LogCategories.Graphics, $"Capture: a frame could not be recorded: {ex.Message}");
+                }
+                finally
+                {
+                    item.Done?.Set();
+                }
+            }
+        }
+
+        private void Record(WorkItem item, CaptureReadback.Slot slot, CaptureRow row)
+        {
+            if (slot.Staging is not { } staging || item.Gd is not { } gd || item.GpuLock is not { } gpuLock)
+            {
+                _readback.Give(slot);
+                return;
+            }
+            bool measured = row.Event != null || row.EventEnd != null;
+            long begin = Stopwatch.GetTimestamp();
+            _recorder ??= new CaptureRecorder(Settings, Volatile.Read(ref _audio), OutputDirectory, _options.FfmpegPath);
+            int width = (int)staging.Width, height = (int)staging.Height;
+            byte[]? pixels = _recorder.Rent(width, height, CaptureReadback.IsBgra(staging.Format), item.PresentTimestamp);
+            long rented = Stopwatch.GetTimestamp();
+            if (pixels == null) _readback.Give(slot);
+            else
+            {
+                _readback.Read(gd, gpuLock, slot, (rows, w, h, pitch, _) =>
+                {
+                    int stride = w * 4;
+                    for (int y = 0; y < h; y++) rows.Slice(y * pitch, stride).CopyTo(pixels.AsSpan(y * stride, stride));
+                });
+            }
+            long read = Stopwatch.GetTimestamp();
+            _recorder.OnFrame(row, item.PresentTimestamp, pixels);
+            if (!measured) return;
+            _workerCosts.Add("rent", Ms(begin, rented));
+            _workerCosts.Add("read", Ms(rented, read));
+            _workerCosts.Add("record", Ms(read, Stopwatch.GetTimestamp()));
+            if (row.EventEnd is not { } ended) return;
+            GordianLog.Info(LogCategories.App, $"Capture: event {ended.Id} readback worker, ms: {_workerCosts.Summary()}.");
+            _workerCosts.Clear();
         }
 
         /// <summary>
@@ -307,6 +383,8 @@ namespace Gordian.App.Capture
         {
             _timeline?.Dispose();
             _timeline = null;
+            _work.CompleteAdding();
+            if (!_worker.Join(TimeSpan.FromSeconds(60))) GordianLog.Warn(LogCategories.Graphics, "Capture: the readback worker did not stop within 60 s.");
             _recorder?.Dispose();
             if (_audio != null) GameAudioService.Instance.Engine.CaptureTap = null;
             ActorColorTrack.ClockOverride = null;

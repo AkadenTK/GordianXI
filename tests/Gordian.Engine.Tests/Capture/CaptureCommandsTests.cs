@@ -37,6 +37,9 @@ namespace Gordian.Engine.Tests.Capture
             Assert.Equal(2, settings.TakeChoice());
             Run(settings, "stamp off");
             Assert.False(settings.Stamp);
+            Assert.False(settings.Lossless); // near-lossless by default
+            Assert.Equal("Capture: video lossless (FFV1) from the next run.", Run(settings, "lossless on"));
+            Assert.True(settings.Lossless);
             Run(settings, "pre 3.5");
             Run(settings, "post 1");
             Run(settings, "grace 12");
@@ -52,6 +55,7 @@ namespace Gordian.Engine.Tests.Capture
         [InlineData("stamp maybe")]
         [InlineData("pre -2")]
         [InlineData("arm now")]
+        [InlineData("lossless")]
         public void BadArguments_GiveTheUsage_AndChangeNothing(string args)
         {
             var settings = new CaptureSettings();

@@ -17,6 +17,7 @@ namespace Gordian.App.Capture
     /// <item><c>--capture-mode gated|hold:N|manual</c>, <c>--capture-hold N</c>, <c>--capture-choices 2,1</c>,
     /// <c>--capture-stamp on|off</c>, <c>--capture-pre S</c>, <c>--capture-post S</c>, <c>--capture-grace S</c>,
     /// <c>--capture-arm on|off</c>.</item>
+    /// <item><c>--capture-lossless</c>: lossless FFV1 video instead of the near-lossless H.264 default.</item>
     /// </list>
     /// Other arguments are left alone; a capture option without <c>--capture</c> does nothing.
     /// </summary>
@@ -43,6 +44,11 @@ namespace Gordian.App.Capture
                 if (name == "--capture")
                 {
                     enabled = true;
+                    continue;
+                }
+                if (name == "--capture-lossless")
+                {
+                    steps.Add(s => s.Lossless = true);
                     continue;
                 }
                 if (!name.StartsWith("--capture-", StringComparison.Ordinal)) continue;

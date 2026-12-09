@@ -1403,7 +1403,7 @@ namespace Gordian.App.Graphics
 
                             // Final composite present
                             PresentFrame();
-                            if (capturing) capture!.FramePresented(_deviceManager.Device!);
+                            if (capturing) capture!.FramePresented(_deviceManager.Device!, _renderLock);
                             _lastFrameError = null;
                         }
                         catch (Exception ex)
@@ -1451,7 +1451,7 @@ namespace Gordian.App.Graphics
             }
             if (!IsThumbnail && Gordian.App.Capture.CaptureDriver.Current is { } stopped)
             {
-                lock (_renderLock) stopped.Release(this, _deviceManager.IsInitialized ? _deviceManager.Device : null);
+                stopped.Release(this, _renderLock);
             }
         }
 

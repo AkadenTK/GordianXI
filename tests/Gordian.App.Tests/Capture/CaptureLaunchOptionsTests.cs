@@ -22,7 +22,7 @@ namespace Gordian.App.Tests.Capture
             var options = CaptureLaunchOptions.Parse([
                 "--profile", "Claude", "--capture", "--capture-out", "runs", "--capture-ffmpeg", "/opt/ffmpeg",
                 "--capture-mode", "hold:20", "--capture-hold", "10", "--capture-choices", "2,1", "--capture-stamp", "off",
-                "--capture-pre", "3", "--capture-post", "1.5", "--capture-grace", "12", "--capture-arm", "off"]);
+                "--capture-pre", "3", "--capture-post", "1.5", "--capture-grace", "12", "--capture-arm", "off", "--capture-lossless"]);
             Assert.True(options.Enabled);
             Assert.Empty(options.Errors);
             Assert.Equal("/opt/ffmpeg", options.FfmpegPath);
@@ -32,7 +32,7 @@ namespace Gordian.App.Tests.Capture
             options.ApplyTo(settings);
             Assert.Equal((CaptureAdvanceMode.Hold, 20, 10), (settings.Mode, settings.ModeHoldFrames, settings.HoldFrames));
             Assert.Equal("2,1", settings.ChoicesText);
-            Assert.Equal((false, false), (settings.Stamp, settings.Armed));
+            Assert.Equal((false, false, true), (settings.Stamp, settings.Armed, settings.Lossless));
             Assert.Equal((3.0, 1.5, 12.0), (settings.PreSeconds, settings.PostSeconds, settings.GraceSeconds));
         }
 
@@ -44,7 +44,7 @@ namespace Gordian.App.Tests.Capture
             options.ApplyTo(settings);
             Assert.Equal("ffmpeg", options.FfmpegPath);
             Assert.Equal(Path.GetFullPath(Path.Combine("/data", "captures")), options.ResolveOutputDirectory("/data"));
-            Assert.Equal((CaptureAdvanceMode.Gated, 15, true, true), (settings.Mode, settings.HoldFrames, settings.Armed, settings.Stamp));
+            Assert.Equal((CaptureAdvanceMode.Gated, 15, true, true, false), (settings.Mode, settings.HoldFrames, settings.Armed, settings.Stamp, settings.Lossless));
         }
 
         [Fact]

@@ -12,7 +12,7 @@ namespace Gordian.Engine.Capture
     {
         /// <summary>The usage line.</summary>
         public const string Usage =
-            "Usage: /capture [status | arm | disarm | mode gated|hold N|manual | hold N | choices 2,1 | choose N | stamp on|off | pre S | post S | grace S]";
+            "Usage: /capture [status | arm | disarm | mode gated|hold N|manual | hold N | choices 2,1 | choose N | stamp on|off | lossless on|off | pre S | post S | grace S]";
 
         /// <summary>Applies <paramref name="args"/> to <paramref name="settings"/> and returns the reply; <paramref name="status"/> gives the status line.</summary>
         public static string Apply(CaptureSettings settings, string args, Func<string> status)
@@ -46,6 +46,9 @@ namespace Gordian.Engine.Capture
                 case "stamp" when words.Length == 2 && words[1].ToLowerInvariant() is "on" or "off":
                     settings.Stamp = words[1].Equals("on", StringComparison.OrdinalIgnoreCase);
                     return $"Capture: stamp {(settings.Stamp ? "on" : "off")}.";
+                case "lossless" when words.Length == 2 && words[1].ToLowerInvariant() is "on" or "off":
+                    settings.Lossless = words[1].Equals("on", StringComparison.OrdinalIgnoreCase);
+                    return $"Capture: video {(settings.Lossless ? "lossless (FFV1)" : "near-lossless (H.264, QP 6)")} from the next run.";
                 case "pre" or "post" or "grace" when words.Length == 2 && TrySeconds(words[1], out double seconds):
                     if (verb == "pre") settings.PreSeconds = seconds;
                     else if (verb == "post") settings.PostSeconds = seconds;

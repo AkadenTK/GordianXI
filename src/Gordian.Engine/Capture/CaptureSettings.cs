@@ -40,6 +40,7 @@ namespace Gordian.Engine.Capture
         private int _holdFrames = DefaultHoldFrames;
         private int _modeHoldFrames = DefaultHoldFrames;
         private bool _stamp = true;
+        private bool _lossless;
         private bool _armed = true;
         private double _pre = DefaultPreSeconds, _post = DefaultPostSeconds, _grace = DefaultGraceSeconds;
 
@@ -61,6 +62,16 @@ namespace Gordian.Engine.Capture
         {
             get { lock (_sync) return _stamp; }
             set { lock (_sync) _stamp = value; }
+        }
+
+        /// <summary>
+        /// Whether runs are recorded lossless (FFV1) rather than near-lossless (all-intra H.264 at QP 6, 4:4:4), the spec's
+        /// default. Read when a run starts.
+        /// </summary>
+        public bool Lossless
+        {
+            get { lock (_sync) return _lossless; }
+            set { lock (_sync) _lossless = value; }
         }
 
         /// <summary>Whether frames are captured into the rolling buffer and events start runs.</summary>

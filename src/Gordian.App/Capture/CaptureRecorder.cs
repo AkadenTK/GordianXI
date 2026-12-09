@@ -15,8 +15,9 @@ using Gordian.Engine.Capture;
 namespace Gordian.App.Capture
 {
     /// <summary>
-    /// Records the capture's runs (cutscene capture spec, "Recording"; <c>docs/events/capture-mode.md</c>). Frames come in as
-    /// the readback delivers them, each with its timeline row and present time, in presentation order. While armed they go
+    /// Records the capture's runs (cutscene capture spec, "Recording"; <c>docs/events/capture-mode.md</c>). Frames come in on
+    /// the capture's worker thread (every member but <see cref="Status"/> is called there), each with its timeline row and
+    /// present time, in presentation order. While armed they go
     /// through a rolling pre-roll of pooled buffers allocated once when arming (sized from <c>pre</c> and the back buffer);
     /// an event's tick 0 starts a run, which takes the pre-roll's last <c>pre</c> seconds and every frame after, until
     /// <see cref="CaptureRunTracker"/> ends it. A run's frames and the mixer's audio go to an external ffmpeg through a
@@ -35,6 +36,30 @@ namespace Gordian.App.Capture
         private static readonly JsonWriterOptions JsonOptions = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
         private static readonly JsonSerializerOptions SerializerOptions = new() { Encoder = JsonOptions.Encoder };
+
+        /// <summary>
+        /// The near-lossless video (the spec's default): all-intra H.264 at QP 6, 4:4:4, converted from the frame's RGB with the
+        /// BT.709 matrix at full range and tagged so, which players and ffmpeg's own conversion back to RGB follow. A 1080p
+        /// frame comes back within about 47 dB PSNR of the lossless one. The <c>ultrafast</c> preset encodes 1080p at 30 fps on
+        /// about one core (<c>veryfast</c> and FFV1 take about 2.8, competing with the game for the CPU) for 38 MB/s against
+        /// 34 (2026-12-08, 10 s of event 3504). Three threads still encode 3.4 times faster than the frames come, so the
+        /// pre-roll a run starts with clears in well under a second without the encoder taking every core meanwhile.
+        /// </summary>
+        private static readonly string[] NearLosslessVideo =
+        {
+            "-vf", "scale=out_color_matrix=bt709:out_range=full",
+            "-c:v", "libx264", "-preset", "ultrafast", "-qp", "6", "-g", "1", "-pix_fmt", "yuv444p", "-threads", "3",
+            "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "iec61966-2-1", "-color_range", "pc",
+        };
+
+        /// <summary>
+        /// The lossless video: FFV1, every frame a keyframe, the alpha dropped. About 50 MB/s at 1080p, and about 2.8 cores at
+        /// 30 fps: six threads keep it 1.5 times faster than the frames come.
+        /// </summary>
+        private static readonly string[] LosslessVideo =
+        {
+            "-c:v", "ffv1", "-level", "3", "-g", "1", "-slices", "16", "-slicecrc", "1", "-pix_fmt", "bgr0", "-threads", "6",
+        };
 
         /// <summary>The spec version the files follow.</summary>
         public const int SpecVersion = 0;
@@ -91,7 +116,7 @@ namespace Gordian.App.Capture
                 string previous = _lastRunDirectory != null ? $"; last run {_lastRunDirectory}" : string.Empty;
                 return $"Capture: {(_settings.Armed ? "armed" : "disarmed")}, {state}, {_runsFinished} run(s) finished, {last}; " +
                     $"mode {_settings.ModeText}, hold {_settings.HoldFrames}, choices {(_settings.ChoicesText is { Length: > 0 } c ? c : "none")}, " +
-                    $"stamp {(_settings.Stamp ? "on" : "off")}, pre {_settings.PreSeconds:0.##} s, post {_settings.PostSeconds:0.##} s, " +
+                    $"stamp {(_settings.Stamp ? "on" : "off")}, video {(_settings.Lossless ? "lossless" : "near-lossless")}, pre {_settings.PreSeconds:0.##} s, post {_settings.PostSeconds:0.##} s, " +
                     $"grace {_settings.GraceSeconds:0.##} s{previous}.";
             }
         }
@@ -100,35 +125,32 @@ namespace Gordian.App.Capture
         public bool IsRecording => _run != null;
 
         /// <summary>
-        /// Takes a frame the readback delivered (render thread): its row, its present time (<see cref="Stopwatch"/> ticks) and
-        /// its pixels, <paramref name="rowPitch"/> bytes per row.
+        /// A free frame buffer for a frame of <paramref name="width"/> x <paramref name="height"/> (the capture's worker thread),
+        /// allocating the pool when arming or after the back buffer changed size (a run in progress ends first). Waits for the
+        /// encoder when every buffer is in use; null after <see cref="BufferWait"/>, and the frame is reported, not recorded.
         /// </summary>
-        public void OnFrame(CaptureRow row, long presentTimestamp, ReadOnlySpan<byte> pixels, int width, int height, int rowPitch, bool bgra)
+        public byte[]? Rent(int width, int height, bool bgra, long presentTimestamp)
         {
-            if (row.EventBegin is { } began) _lastEventId = began;
-            if (!_settings.Armed)
-            {
-                if (_run != null) StopRun(presentTimestamp, "disarmed");
-                ReleasePool();
-                return;
-            }
             if (_poolWidth != width || _poolHeight != height || _bgra != bgra || _poolFrames != PoolSize())
             {
                 if (_run != null) StopRun(presentTimestamp, "the back buffer changed size");
                 AllocatePool(width, height, bgra);
             }
+            return TakeBuffer();
+        }
 
-            var frame = new Frame { Row = row, PresentTimestamp = presentTimestamp };
-            frame.Pixels = TakeBuffer();
-            if (frame.Pixels == null)
+        /// <summary>
+        /// Takes a frame (the capture's worker thread, in presentation order): its row, its present time (<see cref="Stopwatch"/>
+        /// ticks) and its pixels in a buffer from <see cref="Rent"/>, rows packed; null when no buffer was free.
+        /// </summary>
+        public void OnFrame(CaptureRow row, long presentTimestamp, byte[]? pixels)
+        {
+            if (row.EventBegin is { } began) _lastEventId = began;
+            var frame = new Frame { Row = row, PresentTimestamp = presentTimestamp, Pixels = pixels };
+            if (pixels == null)
             {
                 GordianLog.Warn(LogCategories.Graphics, $"Capture: no free frame buffer for frame {row.Frame}; it is not recorded.");
                 _run?.NoteDropped(row.Frame);
-            }
-            else
-            {
-                int stride = width * 4;
-                for (int y = 0; y < height; y++) pixels.Slice(y * rowPitch, stride).CopyTo(frame.Pixels.AsSpan(y * stride, stride));
             }
 
             double seconds = presentTimestamp / (double)Stopwatch.Frequency;
@@ -148,6 +170,13 @@ namespace Gordian.App.Capture
             }
             _run.Enqueue(frame);
             if (decision.Action == CaptureRunAction.End) FinishRun(decision.KeepUntilSeconds);
+        }
+
+        /// <summary>Disarmed: a run in progress ends, keeping what it has, and the frame buffers go.</summary>
+        public void Disarm(long presentTimestamp)
+        {
+            StopRun(presentTimestamp, "disarmed");
+            ReleasePool();
         }
 
         /// <summary>Ends a run in progress now (the capture stopping or disarmed), keeping what was recorded.</summary>
@@ -267,6 +296,7 @@ namespace Gordian.App.Capture
                 _width = width;
                 _height = height;
                 _bgra = bgra;
+                _lossless = owner._settings.Lossless;
                 System.IO.Directory.CreateDirectory(directory);
                 _thread = new Thread(Write) { IsBackground = true, Name = "GordianXI Capture Writer" };
                 _thread.Start();
@@ -440,16 +470,11 @@ namespace Gordian.App.Capture
                     UseShellExecute = false,
                     CreateNoWindow = true,
                 };
-                foreach (string arg in new[]
-                {
-                    "-hide_banner", "-nostats", "-loglevel", "error",
-                    "-f", "matroska", "-i", "pipe:0",
-                    "-map", "0", "-fps_mode", "passthrough",
-                    "-c:v", "ffv1", "-level", "3", "-g", "1", "-slices", "16", "-slicecrc", "1", "-pix_fmt", "bgr0",
-                })
+                foreach (string arg in new[] { "-hide_banner", "-nostats", "-loglevel", "error", "-filter_threads", "2", "-f", "matroska", "-i", "pipe:0", "-map", "0", "-fps_mode", "passthrough" })
                 {
                     info.ArgumentList.Add(arg);
                 }
+                foreach (string arg in _lossless ? LosslessVideo : NearLosslessVideo) info.ArgumentList.Add(arg);
                 if (audioRate > 0)
                 {
                     info.ArgumentList.Add("-c:a");
@@ -492,6 +517,9 @@ namespace Gordian.App.Capture
             }
 
             private Stream? _encoderInput;
+
+            /// <summary>Whether this run's video is lossless (<see cref="CaptureSettings.Lossless"/> when it started).</summary>
+            private readonly bool _lossless;
 
             private string? CloseEncoder(Process? encoder, string? error)
             {
@@ -586,6 +614,7 @@ namespace Gordian.App.Capture
                     json.WriteNumber("post", settings.PostSeconds);
                     json.WriteNumber("grace", settings.GraceSeconds);
                     json.WriteString("encoder", _owner._ffmpeg);
+                    json.WriteString("video", _lossless ? "lossless: FFV1, bgr0" : "near-lossless: H.264 all-intra, QP 6, yuv444p, BT.709 full range");
                     json.WriteEndObject();
                     if (hasAudio && audio != null)
                     {

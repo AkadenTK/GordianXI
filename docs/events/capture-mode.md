@@ -17,12 +17,13 @@ Code: `Gordian.Engine.Capture` (clock, timeline, gate, stamp text, run windows, 
 | `--capture-hold N` | Frames between the gate opening and the press | 15 |
 | `--capture-choices 2,1` | Answers for the queries, in order | none |
 | `--capture-stamp on\|off` | The stamp | on |
+| `--capture-lossless` | Lossless FFV1 video instead of near-lossless H.264 | off |
 | `--capture-arm on\|off` | Armed at start | on |
 | `--capture-pre S`, `--capture-post S`, `--capture-grace S` | The run window (below) | 2, 2, 10 |
 
 A capture option without `--capture` does nothing. A value it cannot read is logged and left at its default.
 
-`/capture` exists only in capture mode; without `--capture` it answers like an unknown command and is not in `/help`. `/capture` or `/capture status` prints whether capture is armed, the run in progress and its frame count, the runs finished, the last event and the settings. The rest: `arm`, `disarm`, `mode gated|hold N|manual`, `hold N`, `choices 2,1`, `choose N` (adds an answer, for a query that waits), `stamp on|off`, `pre S`, `post S`, `grace S`.
+`/capture` exists only in capture mode; without `--capture` it answers like an unknown command and is not in `/help`. `/capture` or `/capture status` prints whether capture is armed, the run in progress and its frame count, the runs finished, the last event and the settings. The rest: `arm`, `disarm`, `mode gated|hold N|manual`, `hold N`, `choices 2,1`, `choose N` (adds an answer, for a query that waits), `stamp on|off`, `lossless on|off` (from the next run), `pre S`, `post S`, `grace S`.
 
 ## Frames and the game clock
 
@@ -108,15 +109,19 @@ On the first run (event 3504, 1920x1080) the stamp stayed clear of the query win
 
 ## Recording
 
-1. **Readback** (`CaptureReadback`). After the stamp, the back buffer is copied into one of three staging textures with a fence, then presented. A slot is read two frames later, when the GPU has long finished. Only a ring that comes round to an unfinished copy waits.
-2. **Pre-roll** (`CaptureRecorder`). While armed, frames go into a pool of buffers allocated once at arming: `ceil(pre * 30) + 1` frames of pre-roll plus 15 for the encoder to fall behind by, at the back buffer's size. At 1080p and 2 s that is 78 buffers, 616 MB. With no free buffer the render thread waits up to 2 s, then gives the frame up and lists it in `run.json` under `known_bad_frames`.
+1. **Readback** (`CaptureReadback`). Only the staging copy and its fence run on the render thread. Before its frame, outside the GPU lock, the render thread reserves one of four staging textures. After the stamp it copies the back buffer into that texture and submits the copy with a fence, then presents. The capture's worker thread takes the presented frame, waits for its fence, maps the texture under the GPU lock (the lock every window draws under; D3D11 maps through the device's one context), copies its rows into a pooled buffer and gives the texture back. The render thread only waits when all four textures are still with the worker.
+2. **Pre-roll** (`CaptureRecorder`, on the worker thread). While armed, frames go into a pool of buffers allocated once at arming: `ceil(pre * 30) + 1` frames of pre-roll plus 15 for the encoder to fall behind by, at the back buffer's size. At 1080p and 2 s that is 78 buffers, 616 MB. With no free buffer the worker waits up to 2 s, then gives the frame up and lists it in `run.json` under `known_bad_frames`.
 3. **Runs** (`CaptureRunTracker`). An event's tick 0 starts a run, which keeps the pre-roll frames presented within `pre` seconds before it. After an event ends, another event starting within `grace` seconds joins the run. Otherwise the run ends `post` seconds after the last end. That is only known once the grace window has passed, so the run records on until then and is cut back at the end. Disarming, a back buffer resize or closing the viewport ends a run early, keeping what it has.
-4. **Encoder.** A raw pipe into ffmpeg has no per-frame time, so the frames go in a Matroska stream written in-process (`MatroskaStreamWriter`, RFC 9559). It has a `V_UNCOMPRESSED` track whose FourCC is `BGRA` or `RGBA` per the swapchain, and an `A_PCM/INT/LIT` 48 kHz stereo track. Every block carries a µs timestamp in a cluster of its own. A writer thread feeds `ffmpeg -f matroska -i pipe:0 -fps_mode passthrough -c:v ffv1 -level 3 -g 1 -slices 16 -slicecrc 1 -pix_fmt bgr0 -c:a flac`, at below-normal priority. At the end, `ffmpeg -c copy -frames:v N -t T` cuts the video to the kept frames. Every frame is a keyframe, so the cut is exact. ffmpeg's Matroska output stores timestamps in milliseconds; `present_us` in the timeline keeps microseconds.
+4. **Encoder.** A raw pipe into ffmpeg has no per-frame time, so the frames go in a Matroska stream written in-process (`MatroskaStreamWriter`, RFC 9559). It has a `V_UNCOMPRESSED` track whose FourCC is `BGRA` or `RGBA` per the swapchain, and an `A_PCM/INT/LIT` 48 kHz stereo track. Every block carries a µs timestamp in a cluster of its own. A writer thread feeds `ffmpeg -filter_threads 2 -f matroska -i pipe:0 -fps_mode passthrough`, at below-normal priority, with audio to FLAC and one of two videos:
+   - **Near-lossless**, the spec's default: `-vf scale=out_color_matrix=bt709:out_range=full -c:v libx264 -preset ultrafast -qp 6 -g 1 -pix_fmt yuv444p -threads 3`, tagged BT.709 full range so players and ffmpeg's own conversion back to RGB use the same matrix. A 1080p frame comes back within about 47 dB PSNR of the lossless one, with default decode options too. The `ultrafast` preset encodes 1080p at 30 fps on about one core, where `veryfast` and FFV1 each take about 2.8 and compete with the game for the CPU. It is 14% bigger than `veryfast` (38 against 34 MB/s on the same 10 s). Three threads still encode 3.4 times faster than the frames come, so a run's pre-roll clears quickly without the encoder taking every core.
+   - **Lossless** (`--capture-lossless`, `/capture lossless on`): `-c:v ffv1 -level 3 -g 1 -slices 16 -slicecrc 1 -pix_fmt bgr0 -threads 6`. Six threads keep it 1.5 times faster than the frames come.
+
+   At the end, `ffmpeg -c copy -frames:v N -t T` cuts the video to the kept frames. Every frame is a keyframe, so the cut is exact. ffmpeg's Matroska output stores timestamps in milliseconds; `present_us` in the timeline keeps microseconds.
 5. **Audio** (`CaptureAudioRing`). `AudioEngine.CaptureTap` gets every chunk the mixer hands the device, with its index and the time it was mixed. A sample's time comes from the median offset of the last 256 chunks. A sound lands at the frame whose update started it, within one 512-frame chunk (about 11 ms). The output device's queue (about 43 ms, `AudioEngine.TargetLatencyFrames`) is not included; `run.json` says so and gives `audio_drift_samples` over the run. Without an audio device, `run.json` says `"audio": "none"`.
 
 A run directory, `<YYYYMMDD>_<HHMMSS>_<first event id>`, holds `video.mkv` (video and audio), `timeline.jsonl` and `run.json`. `run.json` has the implementation and spec version, size, frame count, `first_frame` and `last_frame`, the events with their begin and end frames, the settings, the audio source, `known_bad_frames`, `late_frames` (frames whose update stepped more than 2) and any encoder error.
 
-FFV1 at 1080p comes to about 50 MB per second (2.0 GB for the first run's 39.6 s).
+At 1080p the near-lossless video comes to 32-37 MB per second and FFV1 to about 52 (event 3504, answer 1: 1.5 GB and 2.1 GB for the run's 39.5 s). `run.json` names the video under `settings.video`.
 
 ## Verification
 
@@ -131,7 +136,21 @@ First runs, 2026-12-08, LSB, Southern San d'Oria (230), event 3504 (Gondebaud), 
 | recording, run 2 | 33.34 ms | 33.30 ms | 41.35 ms | 70.83 ms | 40 |
 | disarmed (no readback) | 33.33 ms | 33.31 ms | 35.28 ms | 38.25 ms | 0 |
 
-Reading back and encoding adds present-time jitter but not late updates: the frame slots and game steps don't depend on when `Present` returns. The `Capture: event N presented ...` log line gives these numbers for every event, armed or not.
+Those runs read frames back on the render thread and encoded FFV1.
+
+- **The readback moved off the render thread, near-lossless video** (2026-12-08, answer 1, the 21 s event, 1186-1187 frames a run). The host was busy throughout (load average 14 on 16 cores, another client running). Run back to back, recording and disarmed match:
+
+| answer 1 | interval p95 | over 40 ms | frame work p95 | late frames |
+|---|---|---|---|---|
+| before: render-thread readback, FFV1, recording | 37.09-37.14 ms | 11-13 | 10.3-12.2 ms | 0 (3 in the first run, 20261208_195312) |
+| before: disarmed | 36.07 ms | 4 | 10.2 ms | 0 |
+| after: worker readback, H.264, recording (2 runs) | 36.60, 36.61 ms | 7, 10 | 11.4, 11.8 ms | 0, 0 |
+| after: disarmed, between them (2 runs) | 36.07, 36.59 ms | 2, 4 | 9.4, 10.4 ms | 0, 0 |
+| after: lossless FFV1, recording | 37.17 ms | 12 | 13.5 ms | 0 |
+
+Before the move, the render thread spent 1 ms a frame on average reading back (up to 10.6 ms). Now it spends 0.02 ms copying; the worker's map and row copy take 1-1.4 ms on average. The rest of the cost is the encoder's CPU use: about one core for `ultrafast` against 2.8 for FFV1. One late frame came in a run made right after a fresh build (frame 975 of 20261208_203922, mid-event, while another client loaded the host). The frame slots and game steps don't depend on when `Present` returns, so present-time jitter never shifts the timeline.
+
+The `Capture: event N (recording|disarmed), ms: ...` log line gives these numbers for every event, armed or not, and `Capture: event N readback worker, ms: ...` the worker's.
 
 - **Against `event-trace.cs`.** Each motion's start is the frame the script asked for it. Each one-shot motion ends `length - 2` ticks after its start on the event clock: `oro1` 96, 580 to 674; `tlb1` 80, 1392 to 1470; `pas0` 206, 1476 to 1680; `dis0` 93, 1878 to 1970. `event-trace.cs` runs the VM at 60 updates a second and capture mode at 30. A script step that takes one update (opcode 0x66 starting `oro1`, then a return, then 0x24 opening the query) lasts 1 tick in the trace and 2 here. So the query opens 2 ticks after `oro1` in the trace and 4 in the capture, and `tlk0` starts at tick 18 in the trace and 20 in the capture. Compare by update count, not raw ticks.
 
@@ -141,7 +160,7 @@ The gate cases of the spec are unit tests (`CaptureGateTests`), as are the stamp
 
 - **A motion plays two ticks on the frame it starts.** GordianXI advances an action on its first frame, so a 40-tick motion started on frame 0 ends on frame 19, not 20 (`MotionTraceTests`). The timeline shows GordianXI's real body. If retail shows tick 0 on the start frame, every one-shot motion ends one frame earlier here.
 - **An off-screen actor's event gesture starts late.** The renderer advances only the entities it draws. A gesture given to one off screen waits in its queue, holding the gate as `motion pending`, and starts with catch-up once drawn. The timeline shows that late start.
-- **The stance resumes as a new motion.** When a one-shot gesture ends, the stance clip starts again, and the gate holds it like any new looping motion, at least 2 s. On event 3504 that adds 2.1 s after `oro1` before the query is answered. That follows the spec as written. If retail's plugin sees the idle the same way, the two agree.
+- **The stance resumes as a new motion.** When a one-shot gesture ends, the stance clip starts again, and the gate holds it like any new looping motion, at least 2 s. On event 3504 that adds 2.1 s after `oro1` before the query is answered. The spec now says so explicitly (Blake, 2026-12-08).
 - **Effects never end** in the timeline. They hold the gate for their first 2 s.
 - **Number input** (opcode 0xD4's number entry in the chat line) is never answered by the capture.
 - **The capturing viewport** is the first main viewport whose render loop runs. It follows that viewport's character.
