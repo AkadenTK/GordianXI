@@ -78,10 +78,11 @@ namespace Gordian.Core.Tests.World
         }
 
         [Fact]
-        public void FrameClaim_InNormalPlay_IsAtMostTheFramesDelta()
+        public void FrameClaim_InNormalPlay_CatchesUpAtMostMaxFrameClaim()
         {
             // Normal play (#964): the game clock carried on between steps, each viewport drawing by its change. A claim is
-            // the scene time since the last one, at most the frame's delta, so a body drawn again after a gap is not caught up.
+            // the scene time since the last one (#885), so a body drawn again after a gap catches up at most
+            // MaxFrameClaimSeconds (or the frame's delta, when longer), not the whole gap.
             var previous = SceneClock.Override;
             try
             {
@@ -95,7 +96,7 @@ namespace Gordian.Core.Tests.World
                 Assert.Equal(0f, state.ClaimFrameTime(Frame)); // a second viewport on the same frame
 
                 game += 60.0; // not drawn for a minute
-                Assert.Equal(Frame, state.ClaimFrameTime(Frame));
+                Assert.Equal(EntityAnimationState.MaxFrameClaimSeconds, state.ClaimFrameTime(Frame));
             }
             finally
             {

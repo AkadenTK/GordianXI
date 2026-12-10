@@ -73,28 +73,32 @@ namespace Gordian.App.Services
         {
             var schedule = new FrameSlotSchedule();
             int failures = 0;
-            // How late the thread wakes for its slot: the scene holds for that long before each step (the reading between
-            // steps stops two frames past the last one), so it is logged for the platforms whose timers are coarse.
-            long lateMax = 0, lateSum = 0, lateCount = 0, lateSince = Stopwatch.GetTimestamp();
+            // How late the thread wakes for its slot, and how late the step then runs on the UI thread (the wake plus the wait
+            // for the dispatcher): the scene holds for the second before each step (the reading between steps stops two frames
+            // past the last one), so both are logged, for platforms with a coarse timer or a busy UI thread.
+            var woke = new Lateness();
+            var ran = new Lateness();
+            long logSince = Stopwatch.GetTimestamp();
             while (!token.IsCancellationRequested)
             {
                 long slot = schedule.Wait(token, spin: false);
                 if (token.IsCancellationRequested) break;
-                long woke = Stopwatch.GetTimestamp();
-                lateMax = Math.Max(lateMax, woke - slot);
-                lateSum += woke - slot;
-                lateCount++;
-                if (woke - lateSince >= LatenessLogSeconds * Stopwatch.Frequency)
+                long now = Stopwatch.GetTimestamp();
+                woke.Add(now - slot);
+                if (now - logSince >= LatenessLogSeconds * Stopwatch.Frequency)
                 {
-                    GordianLog.Debug(LogCategories.App, $"Game loop: woke {Ms(lateSum / (double)lateCount):0.00} ms from its slot on average (early is negative), at most {Ms(lateMax):0.00} ms late ({lateCount} steps).");
-                    lateMax = lateSum = lateCount = 0;
-                    lateSince = woke;
+                    GordianLog.Debug(LogCategories.App, $"Game loop, ms from the slot (early is negative): woke {woke}; step ran {ran}.");
+                    woke = new Lateness();
+                    ran = new Lateness();
+                    logSince = now;
                 }
                 try
                 {
                     // Waited for, so a slow update delays the next slot instead of queueing steps behind it: the late step
                     // then measures the long interval and steps more, as retail's does.
-                    Dispatcher.UIThread.InvokeAsync(() => RunStep(slot), DispatcherPriority.Send).GetTask().Wait(token);
+                    long started = 0;
+                    Dispatcher.UIThread.InvokeAsync(() => started = RunStep(slot), DispatcherPriority.Send).GetTask().Wait(token);
+                    if (started != 0) ran.Add(started - slot);
                     if (failures > 1) GordianLog.Info(LogCategories.App, $"Game loop: the game step runs again after {failures} failed steps.");
                     failures = 0;
                 }
@@ -110,19 +114,37 @@ namespace Gordian.App.Services
             }
         }
 
-        private static double Ms(double ticks) => ticks * 1000.0 / Stopwatch.Frequency;
+        /// <summary>Lateness against the slot over a minute: mean and worst, in ms when printed.</summary>
+        private sealed class Lateness
+        {
+            private long _sum;
+            private long _max = long.MinValue;
+            private int _count;
+
+            public void Add(long ticks)
+            {
+                _sum += ticks;
+                _max = Math.Max(_max, ticks);
+                _count++;
+            }
+
+            public override string ToString() => _count == 0 ? "no steps"
+                : $"{_sum * 1000.0 / _count / Stopwatch.Frequency:0.00} on average, at most {_max * 1000.0 / Stopwatch.Frequency:0.00} ({_count} steps)";
+        }
 
         /// <summary>
         /// One game step (UI thread) for the slot due at <paramref name="slot"/>: the clock steps by the update interval it
         /// measures now, its reading carrying on from the slot (<see cref="GameFrameClock.Advance"/>), then the sessions step.
+        /// Returns when it began (<see cref="Stopwatch"/> ticks), or 0 when it did not run.
         /// </summary>
-        private static void RunStep(long slot)
+        private static long RunStep(long slot)
         {
             var step = _step;
-            if (step == null) return;
+            if (step == null) return 0;
             // The capturing viewport steps the clock and the game itself, once per presented frame.
-            if (Capture.CaptureDriver.Current is { DrivesTicks: true }) return;
-            int frames = Clock.Advance(Stopwatch.GetTimestamp(), slot);
+            if (Capture.CaptureDriver.Current is { DrivesTicks: true }) return 0;
+            long started = Stopwatch.GetTimestamp();
+            int frames = Clock.Advance(started, slot);
             t_inStep = true;
             try
             {
@@ -132,6 +154,7 @@ namespace Gordian.App.Services
             {
                 t_inStep = false;
             }
+            return started;
         }
     }
 }
