@@ -384,7 +384,8 @@ namespace Gordian.Core.Animation
             if (segment.Loops == 0 || (!once && segment.DurationTicks <= 0)) return;
             if (once && segment.DurationTicks > 0) _traceClipLength = segment.DurationTicks;
             _traceStepRoutine = routine;
-            // A step with no duration of its own ends with its clip, which counts from the clip origin (#983).
+            // A step's own duration counts from its start, as retail's step ends were measured (or00, or20, dis0, ta00); one
+            // with no duration ends with its clip, which counts from the clip origin (#983).
             _traceStepEnd = segment.DurationTicks > 0 ? segment.StartTick + segment.DurationTicks : _segmentClipOrigin + CycleTicks(clip, segment.Speed);
         }
 
