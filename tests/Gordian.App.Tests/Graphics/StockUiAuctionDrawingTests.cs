@@ -1,8 +1,11 @@
 // tests/Gordian.App.Tests/Graphics/StockUiAuctionDrawingTests.cs
 using System;
+using System.Buffers.Binary;
 using Gordian.App.Graphics;
 using Gordian.Core.Resources;
+using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources.Models;
+using Gordian.Core.Resources.Tables;
 using Gordian.Core.Resources.Ui;
 using Gordian.Engine.Ui;
 using Xunit;
@@ -11,7 +14,7 @@ namespace Gordian.App.Tests.Graphics
 {
     /// <summary>
     /// The Auction House drawing against retail's 1:1 captures (#948; local LSB, 2026-12-08 and 2026-12-10, Bastok Markets): the
-    /// Price Set field's separators and cursor, the history's cut names, which questions are left-aligned, the help bar's
+    /// Price Set field's separators and cursor, the history's cut names, the help bar's
     /// title room and the item info window's job list. These run without a GPU; the retail-data ones need the install.
     /// </summary>
     public class StockUiAuctionDrawingTests
@@ -78,23 +81,6 @@ namespace Gordian.App.Tests.Graphics
             Assert.Equal(1, StockUiAuctionWindow.HistoryFirstSaleRow(saleHistory));
         }
 
-        [Fact]
-        public void Questions_OverAnAuctionWindow_AreLeftAligned()
-        {
-            var list = new StockUiOpenMenu(Menu(StockUiAuction.ListMenu), null, Array.Empty<string>(), null) { AuctionView = StockUiAuctionView.List };
-            var history = new StockUiOpenMenu(Menu(StockUiAuction.HistoryMenu), list, Array.Empty<string>(), null) { AuctionView = StockUiAuctionView.History };
-            var sellList = new StockUiOpenMenu(Menu(StockUiItems.ListMenu), null, Array.Empty<string>(), null) { ItemListKind = StockUiItemListKind.AuctionSell };
-            var items = new StockUiOpenMenu(Menu(StockUiItems.ListMenu), null, Array.Empty<string>(), null) { ItemListKind = StockUiItemListKind.Items };
-
-            Assert.True(StockUiAuctionWindow.IsAuctionQuestion(Question(list)));     // the bid
-            Assert.True(StockUiAuctionWindow.IsAuctionQuestion(Question(history)));  // a window further down the stack
-            Assert.True(StockUiAuctionWindow.IsAuctionQuestion(Question(sellList))); // "Place ... ?"
-            Assert.False(StockUiAuctionWindow.IsAuctionQuestion(Question(items)));
-            Assert.False(StockUiAuctionWindow.IsAuctionQuestion(Question(null)));
-            // Only the message Yes / No: the list itself is not a question.
-            Assert.False(StockUiAuctionWindow.IsAuctionQuestion(history));
-        }
-
         /// <summary>Retail keeps the sell list drawn under a sale's fee and "Place ... ?" questions (2026-12-10).</summary>
         [Fact]
         public void SellList_StaysDrawnUnderASalesQuestion()
@@ -150,6 +136,49 @@ namespace Gordian.App.Tests.Graphics
             var misericorde = new ItemRecord { ItemId = 16753, Name = "Misericorde", Level = 71, JobsMask = jobs, RacesMask = 0x1FE, ItemType = 4 };
             Assert.Equal(new[] { "Lv.71 WAR/BLM/RDM/THF/PLD/DRK/", "BST/BRD/RNG/SAM/NIN/DRG/SMN/SCH/", "GEO" },
                 StockUiItemDescription.LevelLines(misericorde, measure));
+        }
+
+        /// <summary>
+        /// The joined resistances wrap as retail's do with each element icon measured <see cref="StockUiAugments.IconWrapExtraPx"/>
+        /// wider, in the log font's measure the item info window wraps with (#800; retail on local LSB, 2026-12-05): 793-796 and
+        /// 797-800 break after the fifth icon at both 1 and 31. At 797-800's 1 "[fire]-2 ... [water]-2" must not fit; at
+        /// 793-796's 31 "[fire]+32 [ice]+64 [wind]+32 [earth]+64 [lightning]+32" must.
+        /// </summary>
+        [Fact]
+        public void Augments_ResistancesBreakAfterTheFifthIcon_AsRetails()
+        {
+            var (font, logFont) = Fonts();
+            var resources = Resources();
+            var measure = StockUiTextBoxes.Measure(font, logFont);
+            string? Strings(int row) => resources.TryGetString(DMsgCategory.AugmentStrings, row, out var text) ? text : null;
+            var record = new ItemRecord
+            {
+                ItemId = 16465, Name = "Bronze Knife", LogName = "bronze knife", Level = 1, JobsMask = 0x7FFFFE, Skill = 2,
+                EquipSlotsMask = 1 << (int)EquipSlotId.Main, RacesMask = 0x1FE, Description = "DMG:4 Delay:195",
+            };
+            string[] Lines(int firstId, int v)
+            {
+                var ext = new byte[24];
+                ext[0] = StockUiAugments.KindAugments;
+                ext[1] = 3;
+                for (int i = 0; i < 4; i++) BinaryPrimitives.WriteUInt16LittleEndian(ext.AsSpan(2 + i * 2), (ushort)(firstId + i | v << 11));
+                var lines = StockUiAugments.Describe(record, ext, measure, Strings).Lines;
+                var texts = new string[lines.Count];
+                for (int i = 0; i < texts.Length; i++) texts[i] = lines[i].Text;
+                return texts;
+            }
+            // The resistances from element first (0 fire ... 7 dark), as "[fire]+2 [ice]+4".
+            static string Resists(int first, params string[] values)
+            {
+                var parts = new string[values.Length];
+                for (int i = 0; i < values.Length; i++) parts[i] = ElementGlyphs.IconChar(first + i) + values[i];
+                return string.Join(" ", parts);
+            }
+
+            Assert.Equal(new[] { Resists(0, "+2", "+4", "+2", "+4", "+2"), Resists(5, "+4", "+2", "+4") }, Lines(793, 1));
+            Assert.Equal(new[] { Resists(0, "+32", "+64", "+32", "+64", "+32"), Resists(5, "+64", "+32", "+64") }, Lines(793, 31));
+            Assert.Equal(new[] { Resists(0, "-2", "-2", "-2", "-2", "-2"), Resists(5, "-2", "-2", "-2") }, Lines(797, 1));
+            Assert.Equal(new[] { Resists(0, "-32", "-32", "-32", "-32", "-32"), Resists(5, "-32", "-32", "-32") }, Lines(797, 31));
         }
 
         private static ResourceManager? s_resources;

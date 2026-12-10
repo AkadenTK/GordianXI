@@ -91,7 +91,8 @@ namespace Gordian.Engine.Ui
     /// and <c>aucammo</c> under Weapons); a leaf lists its items in <c>auclist</c> (16,48, 366 x 190, ten 16 px rows at an 18 px
     /// pitch, cursor <c>anc_auct</c>) with the item described under it.</item>
     /// <item><c>auc3</c> over a listed item: Price History (<c>auchisto</c>, "Sales data for the last ten transactions"), Bid
-    /// (the price in <c>moneyctr</c>, then <c>aucyn</c> "Place this bid?") and Sort (<c>wepsort</c> / <c>armsort</c>, not built).</item>
+    /// (the price in <c>moneyctr</c>, then the message Yes / No <c>comyn</c> "Make a bid of N gil / for the ...?", ROM/165/73
+    /// #30) and Sort (<c>wepsort</c> / <c>armsort</c>, not built).</item>
     /// <item>Sell: the inventory in the item list (help 3), the price in <c>moneyctr</c> (help 352 "Specify the price."), then
     /// <c>shopsell</c> (Sell / Cancel, #946), C2S AskCommit on Sell, the fee the server quotes in the log and a Yes / No, then
     /// "Place ... up on auction for ... gil?" (ROM/165/73 #31) and LotIn.</item>

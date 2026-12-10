@@ -228,10 +228,17 @@ namespace Gordian.Engine.Ui
                 // Another list's bid may be the one pending: an answer for another item leaves it waiting and prints from the answer.
                 lock (_sync)
                 {
-                    if (_pendingBid is { } pending && (response.ItemId == 0 || pending.Item.ItemId == response.ItemId))
+                    if (_pendingBid is { } pending)
                     {
-                        answered = pending;
-                        _pendingBid = null;
+                        if (response.ItemId == 0 || pending.Item.ItemId == response.ItemId)
+                        {
+                            answered = pending;
+                            _pendingBid = null;
+                        }
+                        else
+                        {
+                            GordianLog.Info(LogCategories.Auction, $"Bid answer for item {response.ItemId} while item {pending.Item.ItemId} is pending; left waiting.");
+                        }
                     }
                 }
             }
@@ -637,7 +644,7 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// Price Set (<c>moneyctr</c> at 130,240 beside "Current Gil", title 88, help 352 / 55 / 58): the price is typed in the
+        /// Price Set (<c>moneyctr</c> at 130,240 beside "Current Gil", title 88, help 352 for a bid, a sale and the trade gil alike): the price is typed in the
         /// shared text field (digits), or set with the frame's arrows (<see cref="StockUiAuction.StepPrice"/>: Up / Down change
         /// the digit under the cursor, Left moves it up a digit or reaches "All", Right moves it down or reaches "0"). Confirm
         /// keeps it, Cancel closes the window.
@@ -801,14 +808,14 @@ namespace Gordian.Engine.Ui
                 NoticePosted?.Invoke(StockUiAuction.SevenItemsMessage);
                 return;
             }
-            var sellList = OpenSellList();
+            var sellList = FindSellList();
             ClosePriceSet(menu);
             if (sellList != null) OpenSellConfirm(sellList, item with { Price = price });
             else AskFee(item, price);
         }
 
         /// <summary>The Auction House sell list, if it is open.</summary>
-        private StockUiOpenMenu? OpenSellList() => Array.Find(_open, m => m.ItemListKind == StockUiItemListKind.AuctionSell);
+        private StockUiOpenMenu? FindSellList() => Array.Find(_open, m => m.ItemListKind == StockUiItemListKind.AuctionSell);
 
         /// <summary>
         /// A sale's price was kept (#946, retail on local LSB, 2026-12-08 and 2026-12-10): Price History and Price Set close, the
@@ -868,7 +875,7 @@ namespace Gordian.Engine.Ui
             }
             string fee = StockUiAuction.FeeMessage(response.Price, sale.Stack ? sale.Item.StackSize : 1, MenuNoticeText);
             NoticePosted?.Invoke(fee);
-            var sellList = OpenSellList();
+            var sellList = FindSellList();
             void Asking(bool up)
             {
                 if (sellList != null) sellList.AuctionSaleConfirm = up;
@@ -904,9 +911,11 @@ namespace Gordian.Engine.Ui
                     GordianLog.Info(LogCategories.Auction, $"Placing {sale.Item.Name} (slot {sale.Item.InventorySlot}) on auction in sale slot {slot} for {sale.Price} gil.");
                     _ = SendAsync(() => list(slot, sale.Item.InventorySlot, sale.Price, sale.Stack), "Auction listing");
                 });
-                if (placeQuestion == null) Asking(false);
+                if (placeQuestion != null) placeQuestion.PromptTextLeft = true;
+                else Asking(false);
             });
-            if (feeQuestion == null) Asking(false);
+            if (feeQuestion != null) feeQuestion.PromptTextLeft = true;
+            else Asking(false);
         }
 
         /// <summary>
@@ -916,7 +925,7 @@ namespace Gordian.Engine.Ui
         private void CloseSellFlow()
         {
             if (_priceMenu is { } price) ClosePriceSet(price);
-            if (OpenSellList() is { } sellList) CloseMenu(sellList);
+            if (FindSellList() is { } sellList) CloseMenu(sellList);
         }
 
         /// <summary>
@@ -947,7 +956,7 @@ namespace Gordian.Engine.Ui
         /// <summary>Cancel sale: "Remove merchandise from auction?" (ROM/165/72 #58), then LotCancel.</summary>
         private void AskCancelSale(StockUiOpenMenu saleMenu, StockUiAuctionRow sale)
         {
-            OpenYesNo(MenuText(StockUiAuction.MessageRemovePrompt, "Remove merchandise from auction?"), defaultYes: false, answer =>
+            var prompt = OpenYesNo(MenuText(StockUiAuction.MessageRemovePrompt, "Remove merchandise from auction?"), defaultYes: false, answer =>
             {
                 if (answer != true) return;
                 CloseMenu(saleMenu);
@@ -955,6 +964,7 @@ namespace Gordian.Engine.Ui
                 GordianLog.Info(LogCategories.Auction, $"Removing {sale.Name} from auction (sale slot {sale.SaleSlot}).");
                 _ = SendAsync(() => cancel(sale.SaleSlot), "Auction cancel");
             });
+            if (prompt != null) prompt.PromptTextLeft = true;
         }
 
         /// <summary>
@@ -1011,7 +1021,8 @@ namespace Gordian.Engine.Ui
                     }
                 }, "Auction bid");
             });
-            if (prompt == null && list != null) list.AuctionBidConfirm = false;
+            if (prompt != null) prompt.PromptTextLeft = true;
+            else if (list != null) list.AuctionBidConfirm = false;
         }
     }
 }

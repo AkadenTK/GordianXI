@@ -77,9 +77,6 @@ namespace Gordian.App.Graphics
         /// </summary>
         private static readonly UiColor ChosenTint = new(0x62, 0x80, 0x67, 0x80);
 
-        /// <summary>The history's rows, <c>auchisto</c>'s buttons (layout px).</summary>
-        private const float HistoryRowHeight = 16;
-
         /// <summary>The item info's top left under the list: the shop's item info place (16, 240) less the list's (16, 48).</summary>
         private const float InfoOffsetY = 192;
 
@@ -169,22 +166,6 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// Whether <paramref name="menu"/> is a message Yes / No (<c>comyn</c>) asked over an Auction House window (the bid, the
-        /// fee, "Place ... ?", Stop Sale): retail writes those upright in the log font from the window's top left, wrapped at
-        /// spaces onto left-aligned lines ("The total transaction fee for" / "a set of 12 items is 14 gil."; local LSB,
-        /// 2026-12-08 and 2026-12-10, Bastok Markets, #948). The other questions keep their own drawing.
-        /// </summary>
-        public static bool IsAuctionQuestion(StockUiOpenMenu menu)
-        {
-            if (!string.Equals(menu.Name, StockUiMenuEntries.MessageYesNoMenu, StringComparison.OrdinalIgnoreCase)) return false;
-            for (var parent = menu.Parent; parent != null; parent = parent.Parent)
-            {
-                if (parent.IsAuctionWindow || parent.ItemListKind == StockUiItemListKind.AuctionSell) return true;
-            }
-            return false;
-        }
-
-        /// <summary>
         /// Whether a Sales Status list has a listing chosen for <c>auc4</c> (<see cref="StockUiOpenMenu.AuctionRowChosen"/>): retail
         /// draws the list see-through then, the chosen name green (2026-12-10, #948).
         /// </summary>
@@ -246,7 +227,7 @@ namespace Gordian.App.Graphics
                 return;
             }
             int offset = HistoryFirstSaleRow(menu);
-            if (menu.AuctionForSale) DrawSaleHeader(renderer, font, logFont, x, areaY, s, menu.AuctionItem);
+            if (menu.AuctionForSale) DrawSaleHeader(renderer, font, logFont, x, areaY, firstRow.Height, s, menu.AuctionItem);
             float ts = s * StockUiPartyWindow.TextScale;
             renderer.SetClip(placement.X, areaY, frame.Width * s, menu.VisibleRows * pitch * s);
             int from = Math.Max(0, (int)Math.Floor(first) - 1), to = Math.Min(menu.AuctionHistory.Count - 1, (int)Math.Ceiling(first) + menu.VisibleRows);
@@ -283,14 +264,16 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// Draws <paramref name="item"/>'s header (<see cref="SaleHeader"/>) on the row whose top is at <paramref name="rowY"/>
-        /// (screen px; the window's left at <paramref name="x"/>): the name in the log font from <see cref="HeaderNameX"/>, the
-        /// stack size in the small text ending at <see cref="HeaderStackRight"/>.
+        /// (screen px; the window's left at <paramref name="x"/>, the row <paramref name="rowHeight"/> layout px high, as
+        /// <c>auchisto</c>'s buttons): the name in the log font from <see cref="HeaderNameX"/>, the stack size in the small text
+        /// ending at <see cref="HeaderStackRight"/>.
         /// </summary>
-        private static void DrawSaleHeader(StockUiRenderer renderer, UiFont font, StockUiLogFont? logFont, float x, float rowY, float s, StockUiAuctionRow item)
+        private static void DrawSaleHeader(StockUiRenderer renderer, UiFont font, StockUiLogFont? logFont, float x, float rowY, float rowHeight, float s,
+            StockUiAuctionRow item)
         {
             var (name, stack) = SaleHeader(item);
             StockUiTextBoxes.DrawLine(renderer, font, logFont, name, x + HeaderNameX * s, rowY + StockUiItemRows.LogNameY * s, s);
-            if (stack != null) DrawSmallRight(renderer, font, stack, x + HeaderStackRight * s, rowY, HistoryRowHeight, s);
+            if (stack != null) DrawSmallRight(renderer, font, stack, x + HeaderStackRight * s, rowY, rowHeight, s);
         }
 
         /// <summary>

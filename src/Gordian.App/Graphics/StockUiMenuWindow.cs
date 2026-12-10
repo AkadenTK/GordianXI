@@ -364,7 +364,7 @@ namespace Gordian.App.Graphics
                 renderer.DrawText(font, promptTitle, placement.X + (frame.Width * s - font.MeasureWidth(promptTitle) * ts) * 0.5f, placement.Y - 7 * s, ts);
             }
 
-            if (menu.Message is { Length: > 0 } leftMessage && (menu.PromptTextLeft || StockUiAuctionWindow.IsAuctionQuestion(menu)))
+            if (menu.Message is { Length: > 0 } leftMessage && menu.PromptTextLeft)
             {
                 // The Records of Eminence question: upright, from the window's top left (retail client, 2026-11-06); so are the
                 // Auction House's (#948).

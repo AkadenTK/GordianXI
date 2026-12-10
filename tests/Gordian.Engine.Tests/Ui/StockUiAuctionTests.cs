@@ -234,6 +234,8 @@ namespace Gordian.Engine.Tests.Ui
                 (question.Name, question.Message, question.SelectedButtonId));
             Assert.Same(list, question.Parent);
             Assert.True(list.AuctionBidConfirm);
+            // Upright and left-aligned from the window's top left, as retail's (#948).
+            Assert.True(question.PromptTextLeft);
             h.Choose(1); // Yes
             SpinUntil(() => h.HasSent($"bid {BronzeDagger} 1500 single 0"));
             SpinUntil(() => !list.AuctionBidConfirm);
@@ -602,9 +604,11 @@ namespace Gordian.Engine.Tests.Ui
             h.Server(AuctionCommand.AskCommit, -1, 1, FireCrystal, 15, paramStacks: 0, paramWorkIndex: 1);
             Assert.Contains("The total transaction fee for a set of 12 items is 15 gil.", h.Notices);
             SpinUntil(() => h.Menus.Top!.Name == StockUiMenuEntries.MessageYesNoMenu);
+            SpinUntil(() => h.Menus.Top!.PromptTextLeft); // both questions left-aligned, as retail's (#948)
             h.Choose(1);
             SpinUntil(() => h.Menus.Top?.Message?.StartsWith("Place", StringComparison.Ordinal) == true);
             Assert.Equal(("Place fire crystals\nup on auction for 2,000 gil?", 2), (h.Menus.Top!.Message, h.Menus.Top!.SelectedButtonId));
+            SpinUntil(() => h.Menus.Top!.PromptTextLeft);
             Assert.False(h.HasSentAny("lotin"));
             h.Choose(1);
             SpinUntil(() => h.HasSent("lotin 1 1 2000 stack"));
@@ -936,6 +940,7 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(StockUiAuction.SaleMenu, h.Menus.Top!.Name);
             h.Choose(StockUiAuction.SaleCancelButton);
             Assert.Equal(StockUiMenuEntries.MessageYesNoMenu, h.Menus.Top!.Name);
+            Assert.True(h.Menus.Top!.PromptTextLeft); // left-aligned, as retail's (#948)
             h.Choose(1);
             SpinUntil(() => h.HasSent("lotcancel 1"));
             h.Server(AuctionCommand.LotCancel, 1, 0);
