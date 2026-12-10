@@ -1,6 +1,7 @@
 // tests/Gordian.Engine.Tests/Events/EventSchedulerTests.cs
 using System;
 using System.Collections.Generic;
+using Gordian.Core.Animation;
 using System.Linq;
 using Gordian.Engine.Events;
 using Gordian.Core.Resources.Events;
@@ -513,6 +514,114 @@ namespace Gordian.Engine.Tests.Events
             vm.Tick(Frame);
             Assert.Empty(host.SceneTasks);
             Assert.True(vm.IsFinished);
+        }
+
+        /// <summary>A quarter of a second: exactly 15 of the VM's 60 Hz frames, so a task's length runs out on a known tick.</summary>
+        private static readonly TimeSpan QuarterSecond = TimeSpan.FromSeconds(0.25);
+
+        /// <summary>Listens to the scene's task trace (as the cutscene capture does) and returns what it reports.</summary>
+        private static List<(bool Started, int FileId, string Routine, uint Caster, float Frames, MotionEndReason Why)> TraceTasks(EventVm vm)
+        {
+            var traces = new List<(bool, int, string, uint, float, MotionEndReason)>();
+            vm.Scene.TaskTrace = t => traces.Add((t.Started, t.FileId, t.Routine, t.Caster, t.Frames, t.Why));
+            return traces;
+        }
+
+        [Fact]
+        public void TaskTrace_ATaskStarts_ThenFinishesOnTheTickItsLengthRunsOut()
+        {
+            // 45 s001 on p = 136 (file 30840) ; 55 wait s001 ; 00. The routine lasts 30 frames: two ticks of 15 after its start.
+            var code = Start(0, "s001").Concat(TaskOp(0x55, 0, "s001")).Concat(new byte[] { 0x00 }).ToArray();
+            var host = new RecordingHost();
+            host.RoutineFrames["s001"] = 30;
+            var vm = Make(code, host, new uint[] { 136 });
+            var traces = TraceTasks(vm);
+
+            vm.Tick(QuarterSecond);
+            Assert.Equal(new[] { (true, 30840, "s001", Npc, 30f, MotionEndReason.Finished) }, traces);
+            vm.Tick(QuarterSecond);
+            Assert.Single(traces); // 15 frames left
+            vm.Tick(QuarterSecond);
+            Assert.Equal((false, 30840, "s001", Npc, 0f, MotionEndReason.Finished), traces[1]);
+            Assert.Equal(2, traces.Count);
+        }
+
+        [Fact]
+        public void TaskTrace_TheSameTaskStartedAgain_EndsTheOldOneAsReplaced()
+        {
+            var code = Start(0, "ovl1").Concat(Start(0, "ovl1")).Concat(new byte[] { 0x00 }).ToArray();
+            var host = new RecordingHost();
+            host.RoutineFrames["ovl1"] = 60;
+            var vm = Make(code, host, new uint[] { 200 });
+            var traces = TraceTasks(vm);
+            vm.Tick(Frame);
+            Assert.Equal(new[]
+            {
+                (true, 30904, "ovl1", Npc, 60f, MotionEndReason.Finished),
+                (false, 30904, "ovl1", Npc, 0f, MotionEndReason.Replaced),
+                (true, 30904, "ovl1", Npc, 60f, MotionEndReason.Finished),
+            }, traces);
+        }
+
+        [Fact]
+        public void TaskTrace_0x52_EndsTheTaskAsStopped()
+        {
+            // 45 s002 ; 52 end s002 ; 00. The routine would run 600 frames.
+            var code = Start(0, "s002").Concat(TaskOp(0x52, 0, "s002")).Concat(new byte[] { 0x00 }).ToArray();
+            var host = new RecordingHost();
+            host.RoutineFrames["s002"] = 600;
+            var vm = Make(code, host, new uint[] { 136 });
+            var traces = TraceTasks(vm);
+            vm.Tick(Frame);
+            Assert.Equal(new[]
+            {
+                (true, 30840, "s002", Npc, 600f, MotionEndReason.Finished),
+                (false, 30840, "s002", Npc, 0f, MotionEndReason.Stopped),
+            }, traces);
+        }
+
+        [Fact]
+        public void TaskTrace_0x52OnATaskNotRunning_ReportsNothing()
+        {
+            var code = TaskOp(0x52, 0, "s003").Concat(new byte[] { 0x00 }).ToArray();
+            var host = new RecordingHost();
+            var vm = Make(code, host, new uint[] { 136 });
+            var traces = TraceTasks(vm);
+            vm.Tick(Frame);
+            Assert.Empty(traces);
+        }
+
+        [Fact]
+        public void TaskTrace_ATaskOfNoLength_StartsAndFinishesOnTheSameTick()
+        {
+            // The resource has no routine "zzzz": the task lasts no frames.
+            var code = Start(0, "zzzz").Concat(new byte[] { 0x00 }).ToArray();
+            var host = new RecordingHost();
+            var vm = Make(code, host, new uint[] { 136 });
+            var traces = TraceTasks(vm);
+            vm.Tick(Frame);
+            Assert.Equal(new[]
+            {
+                (true, 30840, "zzzz", Npc, 0f, MotionEndReason.Finished),
+                (false, 30840, "zzzz", Npc, 0f, MotionEndReason.Finished),
+            }, traces);
+        }
+
+        [Fact]
+        public void TaskTrace_AZoneSchedulerStoppedBy0x51_IsReportedUnderTheZoneSchedulerFile()
+        {
+            // 2D sc00 ; 51 end sc00 ; 00 (the routine would run 80 frames)
+            var code = ZoneOp(0x2D, "sc00").Concat(ZoneOp(0x51, "sc00")).Concat(new byte[] { 0x00 }).ToArray();
+            var host = new RecordingHost();
+            host.ZoneRoutineFrames["sc00"] = 80;
+            var vm = Make(code, host, new uint[] { 9 });
+            var traces = TraceTasks(vm);
+            vm.Tick(Frame);
+            Assert.Equal(new[]
+            {
+                (true, EventVm.ZoneSchedulerFileId, "sc00", Npc, 80f, MotionEndReason.Finished),
+                (false, EventVm.ZoneSchedulerFileId, "sc00", Npc, 0f, MotionEndReason.Stopped),
+            }, traces);
         }
     }
 }

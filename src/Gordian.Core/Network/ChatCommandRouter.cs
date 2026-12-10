@@ -163,6 +163,11 @@ namespace Gordian.Core.Network
         Unrecognized,
         /// <summary><c>/coords [on|off]</c>: the viewport's position overlay (your X, height, Y and the distance to your target); client only.</summary>
         PositionOverlay,
+        /// <summary>
+        /// <c>/capture ...</c>: the cutscene capture mode's controls (docs/events/capture-mode.md); client only, and only while
+        /// the client runs with <c>--capture</c> (otherwise not recognized). <see cref="ChatCommandResult.Message"/> is the arguments.
+        /// </summary>
+        CaptureControl,
         /// <summary><c>/campose look|fov|off|get ...</c>: holds the viewport camera at an exact eye, aim and field of view (#766); client only, <see cref="ChatCommandResult.Message"/> is the arguments.</summary>
         CameraPose,
         /// <summary>
@@ -349,6 +354,7 @@ namespace Gordian.Core.Network
                     "stockui" => new ChatCommandResult { Kind = ChatCommandResultKind.StockUiVisibility, Message = args },
                     "perf" => new ChatCommandResult { Kind = ChatCommandResultKind.PerformanceOverlay, Message = args },
                     "coords" => new ChatCommandResult { Kind = ChatCommandResultKind.PositionOverlay, Message = args },
+                    "capture" => new ChatCommandResult { Kind = ChatCommandResultKind.CaptureControl, Message = args },
                     "campose" => new ChatCommandResult { Kind = ChatCommandResultKind.CameraPose, Message = args },
 
                     // Equipment appearance

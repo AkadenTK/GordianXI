@@ -27,7 +27,7 @@ namespace Gordian.Engine.Events
     /// character is held still, as in retail; Confirm (or Cancel) dismisses a line that waits for the player.
     /// </para>
     /// </summary>
-    public sealed class EventDialogController : IEventVmHost
+    public sealed partial class EventDialogController : IEventVmHost
     {
         /// <summary>Reads a DAT by file id (the app's resource manager, <see cref="ZoneDatLoader"/>); without it events end at once.</summary>
         public static Func<int, byte[]?>? DatLoader
@@ -665,9 +665,11 @@ namespace Gordian.Engine.Events
             _receivePending = false;
             _recipePending = false;
             _scene = scene;
+            _dialogMessageId = null;
             MarkParticipants(scene);
             ApplyCutsceneFlags(scene, (CutsceneFlags)info.Mode);
             if (_player != null) _player.IsMovementLocked = true;
+            EventBegan?.Invoke(scene, info);
             Changed?.Invoke();
         }
 
@@ -1007,6 +1009,7 @@ namespace Gordian.Engine.Events
         private void FinishEvent(EventScene scene)
         {
             var info = _info;
+            if (info != null) EventEnded?.Invoke(info, scene.IsCancelled ? EventEndReason.Player : EventEndReason.Finished);
             _scene = null;
             _info = null;
             CloseQueryMenu();
@@ -1063,6 +1066,7 @@ namespace Gordian.Engine.Events
 
         private void DropEvent()
         {
+            if (_scene != null && _info is { } dropped) EventEnded?.Invoke(dropped, EventEndReason.Server);
             _scene = null;
             _info = null;
             CloseQueryMenu();
@@ -1316,6 +1320,8 @@ namespace Gordian.Engine.Events
             }
             int length = 0;
             foreach (string line in lines) length += line.Length;
+            _dialogMessageId = messageId;
+            _dialogPrompt = decoded.AutoCloseSeconds == null && decoded.HasPrompt;
             GordianLog.Debug(LogCategories.Dialog, $"Event message {messageId} ({length} chars, prompt={decoded.HasPrompt}, closes after {decoded.AutoCloseSeconds?.ToString() ?? "-"} s): {(lines.Count > 0 ? lines[0] : string.Empty)}");
             // A timed message (0x7F 0x34 n) closes by itself; a prompt waits for Confirm.
             if (decoded.AutoCloseSeconds is int seconds) return seconds;
@@ -1348,6 +1354,7 @@ namespace Gordian.Engine.Events
                 return;
             }
             _queryStart = Environment.TickCount;
+            _dialogMessageId = messageId;
             _queryMenu = menus.OpenQuery(comments, options, cursor, result => _queryResult = result);
             if (_queryMenu == null) _queryResult = 255;
         }

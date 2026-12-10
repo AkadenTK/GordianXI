@@ -2040,7 +2040,7 @@ namespace Gordian.Engine.Events
         }
 
         /// <summary>A little-endian FourCC operand as text (trailing NULs dropped).</summary>
-        private static string FourCc(uint value)
+        internal static string FourCc(uint value)
         {
             Span<char> chars = stackalloc char[4];
             int length = 0;

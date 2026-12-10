@@ -35,6 +35,9 @@ namespace Gordian.App.Audio
         private static volatile bool _created;
 
         private readonly AudioEngine _engine;
+
+        /// <summary>The engine every sound plays through (the cutscene capture taps its mix).</summary>
+        public AudioEngine Engine => _engine;
         // Replaced together when the app switches FFXI installs (#665, UseResources); read once per use.
         private volatile SoundLibrary? _library;
         private volatile ResourceManager? _resources;

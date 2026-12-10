@@ -22,7 +22,7 @@ namespace Gordian.Core.Animation
     /// Clean-room implementation referencing FFXI animation blending specifications in xi-model-viewer (https://github.com/vekien/xi-model-viewer)
     /// and the motion routine rules in xi-tools (docs/ability/mixer.md).
     /// </summary>
-    public sealed class EntityAnimationState
+    public sealed partial class EntityAnimationState
     {
         public const float DefaultBlendDuration = 0.18f; // 180ms blend window
 
@@ -80,6 +80,9 @@ namespace Gordian.Core.Animation
 
         /// <summary>The current timestamp on <see cref="Clock"/> (the wall clock by default).</summary>
         internal long Now => Clock?.Invoke() ?? Stopwatch.GetTimestamp();
+
+        /// <summary>How close to a frame's whole step a claim counts as the whole step (rounding between clocks).</summary>
+        private const float ClaimToleranceSeconds = 0.00001f;
 
         public AnimationCategory Current { get; private set; } = AnimationCategory.Idle;
         /// <summary>The sub-animation the last <c>Advance</c> was given: the server's state, whose changes start state routines (#710).</summary>
@@ -544,15 +547,24 @@ namespace Gordian.Core.Animation
         /// twice as fast. It returns the wall time since the last claim, so the second viewport drawing the same frame gets
         /// about 0, at most <paramref name="dt"/> or <see cref="MaxFrameClaimSeconds"/>, whichever is longer. A claim capped
         /// at <paramref name="dt"/>, taken at another point of the frame, loses the excess of every long frame, and the
-        /// routine clock falls behind the effects, which advance on the frame's own delta (#885, #786). Renderers call it
+        /// routine clock falls behind the effects, which advance on the frame's own delta (#885, #786). On the capture's game
+        /// clock (<see cref="Gordian.Core.World.SceneClock"/>) it returns the whole game time since the last claim instead,
+        /// whatever <paramref name="dt"/> the viewport drew with (<c>docs/events/capture-mode.md</c>). Renderers call it
         /// before <see cref="Advance(float, AnimationCategory, byte, EntityModel?)"/>; tests drive <c>Advance</c> directly.
         /// </summary>
         public float ClaimFrameTime(float dt)
         {
-            long now = Now;
+            // The scene clock, not Now: in capture mode it is the stepped game clock, so each frame gives every body exactly the
+            // game's step. Only the claim reads it; the stale-action and catch-up checks compare against wall-clock request times.
+            long now = Clock?.Invoke() ?? Gordian.Core.World.SceneClock.Timestamp;
             long last = Interlocked.Exchange(ref _lastFrameClaim, now);
             if (last == 0 || dt <= 0f) return Math.Max(dt, 0f);
-            return Math.Clamp(Seconds(last, now), 0f, Math.Max(dt, MaxFrameClaimSeconds));
+            float since = Seconds(last, now);
+            if (Math.Abs(since - dt) <= ClaimToleranceSeconds) return dt;
+            // On the game clock the claim is the whole unclaimed step, whichever viewport draws the body first: only the
+            // capturing viewport renders with the step, the others with their wall interval.
+            if (Clock == null && Gordian.Core.World.SceneClock.Override != null) return Math.Max(since, 0f);
+            return Math.Clamp(since, 0f, Math.Max(dt, MaxFrameClaimSeconds));
         }
 
         /// <summary>
@@ -563,6 +575,8 @@ namespace Gordian.Core.Animation
         {
             AdvanceCore(dt, newCategory, subAnimation, model);
             _standingUp = IsPlayingTransition && _transitionIsStandUp;
+            if (Trace != null) TraceAfterAdvance();
+            _queuedEventMotion = QueuedEventMotion();
         }
 
         /// <summary>
@@ -637,7 +651,7 @@ namespace Gordian.Core.Animation
                 if (modelChanged || diedUnder || movedOff || movingSwingStopped || scheduleLeft)
                 {
                     if (modelChanged) _lastModel = model;
-                    EndAction(model, blend: !modelChanged);
+                    EndAction(model, blend: !modelChanged, keepPose: false, MotionEndReason.Stopped);
                 }
                 else
                 {
@@ -855,7 +869,7 @@ namespace Gordian.Core.Animation
                 if (request.Motion == ActionMotion.Interrupt)
                 {
                     // An interrupted chant or item use stops; queued work stays.
-                    if (ActiveRoutine is { IsSustained: true } && _lastModel != null) EndAction(_lastModel, blend: true);
+                    if (ActiveRoutine is { IsSustained: true } && _lastModel != null) EndAction(_lastModel, blend: true, keepPose: false, MotionEndReason.Stopped);
                     request.DeliverHits();
                     continue;
                 }
@@ -866,7 +880,7 @@ namespace Gordian.Core.Animation
                     bool any = request.Routine.Length == 0;
                     if (_lastModel != null && (any ? _actionRequest?.Motion == ActionMotion.EventMotion : ActiveRoutine?.Name == request.Routine))
                     {
-                        EndAction(_lastModel, blend: true);
+                        EndAction(_lastModel, blend: true, keepPose: false, MotionEndReason.Stopped);
                     }
                     RemoveQueuedEventMotions(any ? null : request.Routine);
                     continue;
@@ -1148,6 +1162,7 @@ namespace Gordian.Core.Animation
             _holdsLastClip = request?.Motion == ActionMotion.EventMotion && routine.HoldsLastClip;
             IsPlayingTransition = false;
             TransitionClip = null;
+            TraceActionStarting(routine);
             ActiveRoutine = routine;
             ActionSerial++;
             _actionRequest = request;
@@ -1220,6 +1235,7 @@ namespace Gordian.Core.Animation
                 _underlayClip = null;
             }
             SwitchToClip(clip, segment.BlendInTicks / RoutineTicksPerSecond / _actionSpeed, previousLoops, restart: true);
+            if (Trace != null) TraceClipEntered(clip, segment);
         }
 
         private AnimationClip? _underlayClip;
@@ -1339,15 +1355,19 @@ namespace Gordian.Core.Animation
             if (!_holdsLastClip && _actionTicks >= endTick)
             {
                 // The work schedule starts over at once, without a pass through the idle stance.
-                if (_isWorkSchedule) TryStartWorkSchedule(model, Now);
+                if (_isWorkSchedule)
+                {
+                    TraceActionEnded(MotionEndReason.Finished);
+                    TryStartWorkSchedule(model, Now);
+                }
                 else if (_statePhase == StateRoutinePhase.PlayingToHold)
                 {
                     // A state with no stance of its own rests on the routine's last pose (a worm stays under, #710).
                     _restLoops = routine.Segments[^1].Loops != 1;
-                    EndAction(model, blend: true, keepPose: true);
+                    EndAction(model, blend: true, keepPose: true, MotionEndReason.Finished);
                     _statePhase = StateRoutinePhase.Resting;
                 }
-                else EndAction(model, blend: true);
+                else EndAction(model, blend: true, keepPose: false, MotionEndReason.Finished);
             }
         }
 
@@ -1379,8 +1399,9 @@ namespace Gordian.Core.Animation
         /// Ends the playing action. With <paramref name="keepPose"/> the body stays on the action's clip where it is, for the
         /// next action to blend in from (an event gesture replacing another, #614), instead of returning to the stance.
         /// </summary>
-        private void EndAction(EntityModel model, bool blend, bool keepPose)
+        private void EndAction(EntityModel model, bool blend, bool keepPose, MotionEndReason why = MotionEndReason.Replaced)
         {
+            TraceActionEnded(why, keepPose);
             var routine = ActiveRoutine;
             var request = _actionRequest;
             bool actionClipLoops = LoopsCurrentClip;
