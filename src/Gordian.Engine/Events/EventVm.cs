@@ -435,8 +435,8 @@ namespace Gordian.Engine.Events
             float distance = freeFlight ? MathF.Sqrt(dx * dx + dy * dy + dz * dz) : MathF.Sqrt(dx * dx + dz * dz);
             float step = _mainSpeed * _frameDelay / 60f;
             if (dx * dx + dz * dz > 1e-8f) _eventDir = WorldEntity.HeadingOf(dx, dz);
-            // A tick that counts no time (the script's first, #989) walks no distance; only a speed of 0 arrives at once.
-            if (_mainSpeed > 0f && distance > step && (step > 0f || _frameDelay <= 0f))
+            // A tick that counts no time (the script's first, #989) walks no distance; only a speed of 0 or less arrives at once.
+            if (_mainSpeed > 0f && distance > step)
             {
                 // The height moves with the walk (a ground walk's goal height is often not the floor's: the Southern
                 // San d'Oria knights walk from height -2 to a goal at 0; taken at once it sank them into the floor).

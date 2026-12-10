@@ -593,7 +593,7 @@ namespace Gordian.Engine.Tests.Capture
 
         /// <summary>
         /// The script's <c>bind</c>, played on the crystal's body, holds the gate as its routine and its clip from the frame it
-        /// starts (frame 1, the script's first, #989) until it ends: its 40 ticks, tick 0 shown on the start frame, are over
+        /// starts (frame 1, the script's first, #989) until it ends: its 40 ticks, tick 0 shown on frame 1, are over
         /// on frame 21, where the clip ends; the routine ends on the frame after (#966).
         /// </summary>
         [Fact]
