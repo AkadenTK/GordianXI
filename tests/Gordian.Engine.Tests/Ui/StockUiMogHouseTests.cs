@@ -733,6 +733,9 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(menu.IsGreyed(StockUiMogHouse.RemodelButton));
             h.Choose(StockUiMogHouse.LayoutButton);
             Assert.False(h.Menus.MogHouseLayout.Active);
+            h.Choose(StockUiMogHouse.RemodelButton);
+            Assert.Same(menu, h.Menus.Top);
+            Assert.Empty(h.Notices); // both greyed rows are silent, as retail's (#951)
 
             h.House.Sent.Clear();
             h.Choose(StockUiMogHouse.OpenHouseButton);
