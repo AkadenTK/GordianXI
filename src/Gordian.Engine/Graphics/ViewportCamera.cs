@@ -30,6 +30,12 @@ namespace Gordian.Engine.Graphics
         private Matrix4x4 _viewProjectionMatrix = Matrix4x4.Identity;
         private readonly BoundingFrustum _frustum = new();
 
+        /// <summary>
+        /// Guards <see cref="_frustum"/>'s planes between the render thread, which rewrites them each frame, and
+        /// <see cref="Shows"/>, which the input loop on the UI thread calls (a talk's on-screen check, #955).
+        /// </summary>
+        private readonly object _frustumGate = new();
+
         public CameraMode Mode
         {
             get => _mode;
@@ -453,7 +459,7 @@ namespace Gordian.Engine.Graphics
             _viewMatrix = Matrix4x4.CreateLookAt(_position, _target, upVec);
             _projectionMatrix = Matrix4x4.CreatePerspectiveFieldOfView(_fov, _aspectRatio, _nearClip, _farClip);
             _viewProjectionMatrix = Matrix4x4.Multiply(_viewMatrix, _projectionMatrix);
-            _frustum.Update(_viewProjectionMatrix);
+            lock (_frustumGate) _frustum.Update(_viewProjectionMatrix);
             _viewUp = upVec;
             ViewRoll = RollOf(_target - _position, upVec);
             ViewFieldOfView = _fov;
@@ -481,7 +487,7 @@ namespace Gordian.Engine.Graphics
             _viewMatrix = Matrix4x4.CreateLookAt(_position, _target, up);
             _projectionMatrix = Matrix4x4.CreatePerspectiveFieldOfView(fov, _aspectRatio, _nearClip, _farClip);
             _viewProjectionMatrix = Matrix4x4.Multiply(_viewMatrix, _projectionMatrix);
-            _frustum.Update(_viewProjectionMatrix);
+            lock (_frustumGate) _frustum.Update(_viewProjectionMatrix);
             _viewUp = up;
             ViewRoll = -roll;
             ViewFieldOfView = fov;
@@ -551,9 +557,13 @@ namespace Gordian.Engine.Graphics
 
         /// <summary>
         /// Whether the view shows a position given in server coordinates: within <see cref="ShowsMarginYalms"/> of the
-        /// frustum of the last update. Talking to an NPC off screen is refused (#955).
+        /// frustum of the last update. Talking to an NPC off screen is refused (#955). Safe to call from another thread
+        /// than the one updating the camera.
         /// </summary>
-        public bool Shows(Vector3 serverPosition) => _frustum.IntersectsSphere(ServerToDisplay(serverPosition), ShowsMarginYalms);
+        public bool Shows(Vector3 serverPosition)
+        {
+            lock (_frustumGate) return _frustum.IntersectsSphere(ServerToDisplay(serverPosition), ShowsMarginYalms);
+        }
 
         /// <summary>
         /// The up direction (display space) of an unrolled view along <paramref name="forward"/>: world up, or north (+Z)
@@ -603,7 +613,7 @@ namespace Gordian.Engine.Graphics
             _viewMatrix = Matrix4x4.CreateLookAt(_position, _target, Vector3.UnitY);
             _projectionMatrix = Matrix4x4.CreatePerspectiveFieldOfView(fov, _aspectRatio, _nearClip, _farClip);
             _viewProjectionMatrix = Matrix4x4.Multiply(_viewMatrix, _projectionMatrix);
-            _frustum.Update(_viewProjectionMatrix);
+            lock (_frustumGate) _frustum.Update(_viewProjectionMatrix);
             _viewUp = Vector3.UnitY;
             ViewRoll = 0f;
             ViewFieldOfView = fov;
