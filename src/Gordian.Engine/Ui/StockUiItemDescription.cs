@@ -297,6 +297,9 @@ namespace Gordian.Engine.Ui
             bool equipment = StockUiItems.IsEquipment(record);
             string slotLine = equipment ? SlotLine(record) : string.Empty;
             var body = StockUiTextLayout.Wrap(record.Description, measure, TextWidth);
+            // Equipment with no description keeps an empty line for it: retail draws the Maple harp and the Flute (both with an
+            // empty description) as the name, the slot line, a blank line and "Lv.1 BRD" (local LSB, 2026-12-10, #823).
+            if (equipment && body.Count == 0) body.Add(string.Empty);
             var level = equipment ? LevelLines(record, measure) : new List<string>();
             string footer = Footer(record);
             var tone = StockUiItems.IsUsableEquipment(record) ? StockUiFooterTone.FullCharges : StockUiFooterTone.Plain;

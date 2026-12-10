@@ -50,6 +50,16 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
+        public void Equipment_WithNoDescription_KeepsABlankLineForIt()
+        {
+            // Maple harp (17353): "Maple harp" / "(String Instr.)All Races" / "" / "Lv.1 BRD".
+            var harp = Weapon((int)EquipSlotId.Ranged, 41);
+            harp.LogName = "maple harp";
+            harp.JobsMask = 1u << 10;
+            Assert.Equal(new[] { "Maple harp", "(String Instr.)All Races", "", "Lv.1 BRD" }, StockUiItemDescription.Pages(harp)[0].Lines);
+        }
+
+        [Fact]
         public void FirstPage_WithAWrappedJobList_StaysWithinTheTallestWindow()
         {
             // Eight description lines and a job list on two lines: the first page gives the second job line a description line.
