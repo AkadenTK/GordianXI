@@ -314,6 +314,45 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
+        public void BidAnswers_FromTwoLists_EachPrintTheirOwnItem()
+        {
+            // A bid on the daggers, Escape to the categories, a bid on the crystals before the first answer: each answer
+            // prints its own item, the second from the bid we sent (the answer carries no stack size).
+            var h = new Harness();
+            h.Open();
+            h.Choose(StockUiAuction.BidButton);
+            h.Choose(1);
+            h.Choose(2); // Daggers
+            var daggers = h.Menus.Top!;
+            SpinUntil(() => daggers.AuctionRows.Count == 1);
+            h.Menus.Activate();
+            h.Choose(StockUiAuction.ItemBidButton);
+            h.TypePrice("150");
+            h.Choose(1); // Yes
+            SpinUntil(() => daggers.AuctionBidPending && h.HasSentAny($"bid {BronzeDagger} "));
+
+            h.Menus.CloseTop();
+            h.Menus.CloseTop();
+            Assert.Equal(StockUiAuction.CategoryMenu, h.Menus.Top!.Name);
+            h.Choose(8); // Crystals
+            var crystals = h.Menus.Top!;
+            SpinUntil(() => crystals.AuctionRows.Count == 2);
+            crystals.SelectedButtonId = 2; // the stack
+            h.Menus.Activate();
+            h.Choose(StockUiAuction.ItemBidButton);
+            h.TypePrice("1080");
+            h.Choose(1); // Yes
+            SpinUntil(() => crystals.AuctionBidPending && h.HasSentAny($"bid {FireCrystal} "));
+
+            h.Server(AuctionCommand.Bid, 0, 1, BronzeDagger, 150, paramStacks: 1);
+            Assert.Equal("You buy the bronze dagger for 150 gil.", h.Notices[^1]);
+            Assert.True(crystals.AuctionBidPending);
+            h.Server(AuctionCommand.Bid, 0, 1, FireCrystal, 1080);
+            Assert.Equal("You buy the 12 fire crystals for 1,080 gil.", h.Notices[^1]);
+            Assert.False(crystals.AuctionBidPending);
+        }
+
+        [Fact]
         public void Bid_WhenTheSendFails_StopsPlacingTheBid()
         {
             var h = new Harness();
@@ -451,6 +490,25 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal((4, 2), (list.FirstRow, list.SelectedButtonId));
         }
 
+        [Theory]
+        [InlineData(12, 8)]
+        [InlineData(14, 10)]
+        public void ItemMenuCancel_NearTheListsEnd_ScrollsOnlyAsFarAsTheListGoes(int row, int selected)
+        {
+            // #946: 14 rows, 10 shown: the list scrolls no further than its last page, the chosen row keeps the cursor.
+            var h = new Harness();
+            var list = OpenDaggers(h, 14);
+            var keys = new MenuKeyboard(h.Menus);
+
+            keys.Press(Enumerable.Repeat(GordianKey.Down, row - 1).ToArray());
+            Assert.Equal(row, list.FirstRow + list.SelectedButtonId);
+            keys.Press(GordianKey.Enter);
+            Assert.Equal(StockUiAuction.ItemMenu, h.Menus.Top!.Name);
+            keys.Press(GordianKey.Escape);
+            Assert.Same(list, h.Menus.Top);
+            Assert.Equal((4, selected), (list.FirstRow, list.SelectedButtonId));
+        }
+
         [Fact]
         public void AuctionList_DoesNotWrapAtItsEnds()
         {
@@ -535,25 +593,15 @@ namespace Gordian.Engine.Tests.Ui
             SpinUntil(() => history.AuctionHistory.Count == 1);
             Assert.Equal(1800u, history.AuctionHistory[0].Price);
             h.TypePrice("2000");
-
-            var confirm = h.Menus.Top!;
-            Assert.Equal((StockUiAuction.SellConfirmMenu, StockUiAuctionView.SellConfirm, StockUiAuction.SellConfirmCancelButton),
-                (confirm.Name, confirm.AuctionView, confirm.SelectedButtonId));
-            Assert.Same(list, confirm.Parent);
-            Assert.True(list.AuctionRowChosen);
-            Assert.Equal((string.Empty, 421), (h.Menus.ItemHelpBarFor(list)!.Value.Title, h.Menus.ItemHelpBarFor(list)!.Value.HelpTextId));
             Assert.False(h.HasSentAny("askcommit"));
             h.Choose(StockUiAuction.SellConfirmSellButton);
             SpinUntil(() => h.HasSent($"askcommit 1 {FireCrystal} 2000 stack"));
             Assert.Same(list, h.Menus.Top);
 
-            // The fee in a Yes / No window (cursor on No) and the log (image-18); the help bar is empty.
+            // The fee in a Yes / No window and the log (image-18).
             h.Server(AuctionCommand.AskCommit, -1, 1, FireCrystal, 15, paramStacks: 0, paramWorkIndex: 1);
             Assert.Contains("The total transaction fee for a set of 12 items is 15 gil.", h.Notices);
             SpinUntil(() => h.Menus.Top!.Name == StockUiMenuEntries.MessageYesNoMenu);
-            Assert.Equal(2, h.Menus.Top!.SelectedButtonId);
-            Assert.True(list.AuctionSaleConfirm);
-            Assert.Equal((string.Empty, -1), (h.Menus.ItemHelpBarFor(list)!.Value.Title, h.Menus.ItemHelpBarFor(list)!.Value.HelpTextId));
             h.Choose(1);
             SpinUntil(() => h.Menus.Top?.Message?.StartsWith("Place", StringComparison.Ordinal) == true);
             Assert.Equal(("Place fire crystals\nup on auction for 2,000 gil?", 2), (h.Menus.Top!.Message, h.Menus.Top!.SelectedButtonId));
@@ -568,6 +616,35 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Contains("If merchandise remains unsold after 30 weeks (Vana'diel time), it will be returned to your current residence.", h.Notices);
             Assert.Equal((StockUiAuction.MainMenu, StockUiAuction.SellButton), (h.Menus.Top!.Name, h.Menus.Top!.SelectedButtonId));
             Assert.Single(h.Menus.OpenMenus);
+        }
+
+        [Fact]
+        public void Sell_SellCancelStartsOnCancel_AndTheFeeQuestionEmptiesTheHelpBar()
+        {
+            // Retail on local LSB, 2026-12-10 (#946, #948): Sell / Cancel over the sell list, the cursor on Cancel, the help
+            // bar on 421; the fee's Yes / No starts on No with an empty help bar.
+            var h = new Harness();
+            h.Open();
+            h.Choose(StockUiAuction.SellButton);
+            var list = h.Menus.Top!;
+            list.SelectedButtonId = list.ItemRows.ToList().FindIndex(r => r.ItemId == FireCrystal) + 1;
+            h.Menus.Activate();
+            h.TypePrice("2000");
+
+            var confirm = h.Menus.Top!;
+            Assert.Equal((StockUiAuction.SellConfirmMenu, StockUiAuctionView.SellConfirm, StockUiAuction.SellConfirmCancelButton),
+                (confirm.Name, confirm.AuctionView, confirm.SelectedButtonId));
+            Assert.Same(list, confirm.Parent);
+            Assert.True(list.AuctionRowChosen);
+            Assert.Equal((string.Empty, 421), (h.Menus.ItemHelpBarFor(list)!.Value.Title, h.Menus.ItemHelpBarFor(list)!.Value.HelpTextId));
+
+            h.Choose(StockUiAuction.SellConfirmSellButton);
+            SpinUntil(() => h.HasSentAny("askcommit"));
+            h.Server(AuctionCommand.AskCommit, -1, 1, FireCrystal, 15, paramStacks: 0, paramWorkIndex: 1);
+            SpinUntil(() => h.Menus.Top!.Name == StockUiMenuEntries.MessageYesNoMenu);
+            Assert.Equal(2, h.Menus.Top!.SelectedButtonId);
+            Assert.True(list.AuctionSaleConfirm);
+            Assert.Equal((string.Empty, -1), (h.Menus.ItemHelpBarFor(list)!.Value.Title, h.Menus.ItemHelpBarFor(list)!.Value.HelpTextId));
         }
 
         /// <summary>

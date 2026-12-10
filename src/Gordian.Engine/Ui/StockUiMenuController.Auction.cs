@@ -225,10 +225,14 @@ namespace Gordian.Engine.Ui
             PendingBid? answered = null;
             if (bidAnswer)
             {
+                // Another list's bid may be the one pending: an answer for another item leaves it waiting and prints from the answer.
                 lock (_sync)
                 {
-                    answered = _pendingBid;
-                    _pendingBid = null;
+                    if (_pendingBid is { } pending && (response.ItemId == 0 || pending.Item.ItemId == response.ItemId))
+                    {
+                        answered = pending;
+                        _pendingBid = null;
+                    }
                 }
             }
             string? message = bidAnswer && BidAnswerLine(response, answered) is { } bidLine ? bidLine : StockUiAuction.ResultMessage(response, MenuMessageText);
