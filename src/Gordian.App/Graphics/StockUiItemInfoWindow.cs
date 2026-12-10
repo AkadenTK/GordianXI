@@ -42,10 +42,11 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// The footer's right end (where its pen stops), in layout px before the window's right edge. Retail ends the
-        /// footer's ink 7 px inside the edge (the Blind ring's "&lt;100/100 0:30/[1:00, 0:30]&gt;" to x 374 of a window at
-        /// 16-381, local LSB, 2026-12-10, #823), and the last glyph's ink ends 2 px before its pen.
+        /// footer's ink on x 374 of a window whose pixels run 16-381 (the Blind ring's "&lt;100/100 0:30/[1:00, 0:30]&gt;" and
+        /// the Skeleton robe's, local LSB, 2026-12-10, #823): its last ink column 358 of the window's 366, and the last glyph's
+        /// ink ends 2 px before its pen. With 5 GordianXI's ink ended a pixel further right, on x 375.
         /// </summary>
-        private const float FooterRightInset = 5;
+        private const float FooterRightInset = 6;
 
         /// <summary>
         /// The page arrow's pen, in layout px from the window's right edge, and the gap between the footer's pen and the
