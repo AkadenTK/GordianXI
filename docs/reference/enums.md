@@ -211,7 +211,7 @@ Values not listed (the fishing family 38-62, numbered unknowns) are not read.
 
 ## Sub-animation (MonStat)
 
-0x00E Flags3 bits 16-18 (`S2C_0x00E_CharNpc.AnimationSub`), interpreted per monster family by `NpcStanceResolver.ResolveEffectiveStance`, which picks stance 0, 1 or 2 of the model's clip families. Family values from LandSandBoat family mixins (cited in the resolver).
+0x00E Flags3 bits 16-18 (`S2C_0x00E_CharNpc.AnimationSub`), interpreted per monster family by `NpcStanceResolver.ResolveEffectiveStance`, which picks stance 0, 1 or 2 of the model's clip families. Family values from LandSandBoat family mixins (cited in the resolver). On a race-model NPC (a character model) only 1 means something: the race's NPC motion set (`NpcMotionStance`, [#967](https://github.com/GordianXI/GordianXI/issues/967)). **Beyond XiPackets.**
 
 | Family (detected by clip names) | Value → stance | Source |
 |---|---|---|

@@ -100,7 +100,7 @@ LandSandBoat's name prefixes also set CharmFlag on the Garrison pool and a few m
 | 6 | PetFlag | a pet | 0x40 for a triggerable NPC and for a mob at status Normal; part of the Trust 0x45 | 0x00D `IsPet` decoded, not used |
 | 7 | OcclusionoffFlag | skip entity occlusion tests | | 0x00E `IsOcclusionExempt`, not used: GordianXI runs no entity occlusion tests (frustum culling only) |
 | 8-15 | BallistaTeam | Ballista team (nation flags, Wyverns, Griffons) | the entity's allegiance (packet 0x29) | not decoded |
-| 16-18 | MonStat | sub-animation (2 or 3 bits depending on the entity) | `animationsub` (packet 0x2A) | 0x00E `AnimationSub` (payload 0x26 low 3 bits) → `NpcStanceResolver` |
+| 16-18 | MonStat | sub-animation (2 or 3 bits depending on the entity) | `animationsub` (packet 0x2A) | 0x00E `AnimationSub` (payload 0x26 low 3 bits) → `NpcStanceResolver`; on a race-model NPC, 1 selects the race's NPC idle, walk and run ([#967](https://github.com/GordianXI/GordianXI/issues/967)) |
 | 19 | | language-specific | | |
 | 20 | | unused | | |
 | 21 | SilenceFlag | no footstep sounds | Sneak or a GM hiding (`char_update.cpp`: `m_isGMHidden \|\| HasStatusEffect(Sneak)`, General updates only) | 0x00D `IsSilent` (General updates only) → `WorldEntity.IsSilent`: `FootstepTracker` plays no step sound for the character; its footprints and foot effects are still drawn ([#595](https://github.com/GordianXI/GordianXI/issues/595), [audio.md](../design/audio.md#sneak-595)). Invisible alone does not set it, so an invisible player without Sneak is still heard. The local player's own flag comes in 0x037 Flags3 bit 2 (below) |
