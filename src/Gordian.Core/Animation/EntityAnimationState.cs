@@ -284,8 +284,8 @@ namespace Gordian.Core.Animation
         private int _segmentIndex = -1;
 
         /// <summary>
-        /// The routine tick the playing step's clip clock counts from (#983). For a script's event gesture, a step after the
-        /// first counts from the retail frame before the one that reaches its start: retail runs the routine on 2-tick frames
+        /// The routine tick the playing step's clip clock counts from (#983). For a script's event gesture, a step that starts
+        /// after tick 0 counts from the retail frame before the one that reaches its start: retail runs the routine on 2-tick frames
         /// from its start frame (tick 0 there, #966), and the frame that reaches a step's start plays wholly on the new clip,
         /// which so starts up to 2 ticks before the step's start (event 3504: <c>or10</c>, step start 72, completes its
         /// 112-tick loops at <c>oro0</c> ticks 182 and 294, not 184 and 296; Valdemar's <c>ta20</c>, step start 53, 253.3
@@ -1180,7 +1180,7 @@ namespace Gordian.Core.Animation
         {
             _segmentIndex = index;
             var segment = ActiveRoutine!.Segments[index];
-            _segmentClipOrigin = index > 0 && _actionRequest is { IsScriptGesture: true }
+            _segmentClipOrigin = segment.StartTick > 0 && _actionRequest is { IsScriptGesture: true }
                 ? MathF.Ceiling(segment.StartTick / RetailFrameTicks) * RetailFrameTicks - RetailFrameTicks
                 : segment.StartTick;
             AnimationClip? clip = null;
