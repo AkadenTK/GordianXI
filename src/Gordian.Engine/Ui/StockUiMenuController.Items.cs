@@ -800,9 +800,13 @@ namespace Gordian.Engine.Ui
             }
             if (!ReferenceEquals(baseWindow, window) || open.Length == 0) return null;
             var top = open[^1];
+            // A sale's Sell / Cancel window leaves the title box empty, and its fee and "Place ... ?" questions the whole bar
+            // (retail on local LSB, 2026-12-10, #946).
+            if (window.AuctionSaleConfirm) return new StockUiItemHelpBar(string.Empty, null, null, -1);
             var trade = window.IsTradeWindow ? window : window.Picker != null && window.Parent is { IsTradeWindow: true } owner ? owner : null;
             string title = window.ItemListKind == StockUiItemListKind.AuctionSell
-                    ? top.AuctionView == StockUiAuctionView.Price ? StockUiAuction.PriceTitle : StockUiAuction.AuctionTitle
+                    ? top.AuctionView == StockUiAuctionView.Price ? StockUiAuction.PriceTitle
+                        : top.AuctionView == StockUiAuctionView.SellConfirm ? string.Empty : StockUiAuction.AuctionTitle
                 : trade != null ? StockUiTrade.HelpTitle(trade.IsNpcTrade)
                 : top.IsQuantity ? StockUiItems.TitleQuantity
                 : window.ItemListKind == StockUiItemListKind.RecycleBin ? StockUiItems.TitleRecycleBin
