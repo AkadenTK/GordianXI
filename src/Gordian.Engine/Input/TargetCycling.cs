@@ -94,6 +94,31 @@ namespace Gordian.Engine.Input
         }
 
         /// <summary>
+        /// Whether <paramref name="position"/> is on screen, seen from <paramref name="camera"/> with the player at
+        /// <paramref name="playerPosition"/>: inside the view's horizontal field, past the near plane, as
+        /// <see cref="Gather"/> counts a candidate. Talking to an NPC off screen is refused (#955).
+        /// </summary>
+        public static bool IsOnScreen(ViewportCamera camera, Vector3 playerPosition, Vector3 position)
+        {
+            ArgumentNullException.ThrowIfNull(camera);
+            var (eye, forward, right) = ViewBasis(camera, playerPosition);
+            return OnScreen(camera, eye, forward, right, position, out _, out _);
+        }
+
+        /// <summary>The half width of the view at depth 1, from the lens the camera draws with (first person's is wider, #746).</summary>
+        private static float HalfWidth(ViewportCamera camera) => 1.0f / camera.ProjectionMatrix.M11;
+
+        /// <summary>A position's depth and lateral offset in the view's ground plane, and whether that is on screen.</summary>
+        private static bool OnScreen(ViewportCamera camera, Vector2 eye, Vector2 forward, Vector2 right, Vector3 position,
+            out float depth, out float lateral)
+        {
+            Vector2 toEntity = ToViewPlane(position) - eye;
+            depth = Vector2.Dot(toEntity, forward);
+            lateral = Vector2.Dot(toEntity, right);
+            return depth > camera.NearClip && MathF.Abs(lateral) <= depth * HalfWidth(camera);
+        }
+
+        /// <summary>
         /// The candidates around the player at <paramref name="playerPosition"/> that are on screen, seen from
         /// <paramref name="camera"/>, plus the current target (<paramref name="currentServerId"/>) wherever it is.
         /// </summary>
@@ -102,8 +127,7 @@ namespace Gordian.Engine.Input
         {
             var result = new List<Candidate>();
             var (eye, forward, right) = ViewBasis(camera, playerPosition);
-            // The half width of the view at depth 1, from the lens the camera draws with (first person's is wider, #746).
-            float halfWidth = 1.0f / camera.ProjectionMatrix.M11;
+            float halfWidth = HalfWidth(camera);
             foreach (var entity in nearby)
             {
                 if (!IsTargetable(entity)) continue;
@@ -112,10 +136,7 @@ namespace Gordian.Engine.Input
                 float distanceSquared = Vector3.DistanceSquared(playerPosition, entity.Position);
                 if (distanceSquared > Range * Range && !isCurrent) continue;
 
-                Vector2 toEntity = ToViewPlane(entity.Position) - eye;
-                float depth = Vector2.Dot(toEntity, forward);
-                float lateral = Vector2.Dot(toEntity, right);
-                bool onScreen = depth > camera.NearClip && MathF.Abs(lateral) <= depth * halfWidth;
+                bool onScreen = OnScreen(camera, eye, forward, right, entity.Position, out float depth, out float lateral);
                 if (onScreen && distanceSquared <= Range * Range)
                 {
                     result.Add(new Candidate(entity.ServerId, lateral / (depth * halfWidth), distanceSquared, isSelf));

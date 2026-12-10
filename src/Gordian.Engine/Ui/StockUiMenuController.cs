@@ -491,6 +491,9 @@ namespace Gordian.Engine.Ui
         /// <summary>Posts a client message to the log in the error colour (the attack key's "Cannot attack target.", #739).</summary>
         public void PostError(string message) => ErrorPosted?.Invoke(message);
 
+        /// <summary>Posts a client message to the log in the echo colour (talking to an NPC out of range, "Target out of range.", #955).</summary>
+        public void PostEcho(string message) => EchoPosted?.Invoke(message);
+
         /// <summary>Posts a notice drawn in its own colour.</summary>
         public void PostTinted(string message, UiColor tint) => TintedNoticePosted?.Invoke(message, tint);
 

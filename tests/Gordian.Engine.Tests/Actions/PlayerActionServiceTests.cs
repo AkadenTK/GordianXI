@@ -354,40 +354,60 @@ namespace Gordian.Engine.Tests.Actions
             self!.IsInvisible = invisible;
         }
 
-        private List<string> CaptureErrors()
+        /// <summary>The lines the talk refusals print, in the echo colour as retail's (#954, #955).</summary>
+        private List<string> CaptureEchoes()
         {
-            var errors = new List<string>();
-            _actionService.Menus.ErrorPosted += errors.Add;
-            return errors;
+            var lines = new List<string>();
+            _actionService.Menus.EchoPosted += lines.Add;
+            return lines;
         }
 
-        /// <summary>Inside the talk range the 0x01A talk goes out and nothing is printed (#955).</summary>
+        /// <summary>At the talk range the 0x01A talk goes out and nothing is printed (#955: retail talks at 6.0).</summary>
         [Fact]
-        public async Task TalkToTarget_InRange_SendsTheTalk()
+        public async Task TalkToTarget_AtTheRange_SendsTheTalk()
         {
-            TargetNpcAt(PlayerActionService.TalkRangeYalms - 0.1f);
-            var errors = CaptureErrors();
+            TargetNpcAt(PlayerActionService.TalkRangeYalms);
+            var echoes = CaptureEchoes();
 
             var res = await _actionService.TalkToTargetAsync();
 
             Assert.True(res.Success);
             Assert.Equal((ushort)CliActionId.Talk, ActionIdOf(Assert.Single(_sentChunks)));
-            Assert.Empty(errors);
+            Assert.Empty(echoes);
         }
 
-        /// <summary>From the talk range on retail prints "Target out of range." and sends nothing (#955).</summary>
+        /// <summary>Past the talk range retail prints "Target out of range." and sends nothing (#955: refused at 6.125).</summary>
         [Fact]
         public async Task TalkToTarget_OutOfRange_PrintsTheRefusalAndSendsNothing()
         {
-            var npc = TargetNpcAt(PlayerActionService.TalkRangeYalms);
-            var errors = CaptureErrors();
+            var npc = TargetNpcAt(6.1f);
+            var echoes = CaptureEchoes();
 
             var res = await _actionService.TalkToTargetAsync();
 
             Assert.False(res.Success);
-            Assert.Equal(new[] { "Target out of range." }, errors);
+            Assert.Equal(new[] { "Target out of range." }, echoes);
             Assert.Empty(_sentChunks);
             Assert.NotEqual(npc.ServerId, _actionService.LastTalkedToId);
+        }
+
+        /// <summary>An NPC off screen is refused as out of range, however near (#955); the check is given the player and the NPC.</summary>
+        [Fact]
+        public async Task TalkToTarget_OffScreen_PrintsOutOfRange()
+        {
+            var npc = TargetNpcAt(2f);
+            var echoes = CaptureEchoes();
+            var asked = new List<(Vector3, Vector3)>();
+
+            var res = await _actionService.TalkToTargetAsync((player, target) => { asked.Add((player, target)); return false; });
+
+            Assert.False(res.Success);
+            Assert.Equal(new[] { "Target out of range." }, echoes);
+            Assert.Empty(_sentChunks);
+            Assert.Equal(new[] { (new Vector3(10.0f, 5.0f, 20.0f), npc.Position) }, asked);
+
+            Assert.True((await _actionService.TalkToTargetAsync((_, _) => true)).Success);
+            Assert.Single(_sentChunks);
         }
 
         /// <summary>While invisible retail refuses to talk to an NPC with the client's own line and sends nothing (#954).</summary>
@@ -396,17 +416,43 @@ namespace Gordian.Engine.Tests.Actions
         {
             TargetNpcAt(2f);
             SetPlayerInvisible(true);
-            var errors = CaptureErrors();
+            var echoes = CaptureEchoes();
 
             var res = await _actionService.TalkToTargetAsync();
 
             Assert.False(res.Success);
-            Assert.Equal(new[] { PlayerActionService.InvisibleRefusal }, errors);
+            Assert.Equal(new[] { PlayerActionService.InvisibleRefusal }, echoes);
             Assert.Empty(_sentChunks);
 
             SetPlayerInvisible(false);
             Assert.True((await _actionService.TalkToTargetAsync()).Success);
             Assert.Single(_sentChunks);
+        }
+
+        /// <summary>A door is refused while invisible too (#954: retail, Sea Serpent Grotto's door <c>_4w0</c>).</summary>
+        [Fact]
+        public async Task TalkToTarget_DoorWhileInvisible_PrintsTheRefusal()
+        {
+            TargetNpcAt(2f, EntityType.Door);
+            SetPlayerInvisible(true);
+            var echoes = CaptureEchoes();
+
+            Assert.False((await _actionService.TalkToTargetAsync()).Success);
+            Assert.Equal(new[] { PlayerActionService.InvisibleRefusal }, echoes);
+            Assert.Empty(_sentChunks);
+        }
+
+        /// <summary>Invisible and out of range, retail prints the invisible line (#954, #955: checked first).</summary>
+        [Fact]
+        public async Task TalkToTarget_InvisibleAndOutOfRange_PrintsTheInvisibleLine()
+        {
+            TargetNpcAt(7f);
+            SetPlayerInvisible(true);
+            var echoes = CaptureEchoes();
+
+            await _actionService.TalkToTargetAsync((_, _) => false);
+
+            Assert.Equal(new[] { PlayerActionService.InvisibleRefusal }, echoes);
         }
 
         /// <summary>The refusal's text comes from the client's system message table when it is loaded (#954, #955).</summary>
@@ -417,12 +463,12 @@ namespace Gordian.Engine.Tests.Actions
             SetPlayerInvisible(true);
             var asked = new List<int>();
             _actionService.Menus.SystemMessageText = (id, _) => { asked.Add(id); return $"table {id}"; };
-            var errors = CaptureErrors();
+            var echoes = CaptureEchoes();
 
             await _actionService.TalkToTargetAsync();
 
             Assert.Equal(new[] { PlayerActionService.InvisibleRefusalMessage }, asked);
-            Assert.Equal(new[] { $"table {PlayerActionService.InvisibleRefusalMessage}" }, errors);
+            Assert.Equal(new[] { $"table {PlayerActionService.InvisibleRefusalMessage}" }, echoes);
         }
 
         [Fact]
