@@ -116,7 +116,7 @@ namespace Gordian.App.Graphics
             if (!menu.ShowsQuantity)
             {
                 // The capture (0:55-1:20): the item under the cursor is described under the list.
-                StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu, placement with { Y = placement.Y + InfoOffsetY * s }, timestamp, emptyWhenNone: true);
+                StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu, placement with { Y = placement.Y + InfoOffsetY * s }, emptyWhenNone: true);
             }
         }
 
@@ -134,7 +134,7 @@ namespace Gordian.App.Graphics
             StockUiPlacement placement, long timestamp)
         {
             float s = placement.Scale;
-            StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu, placement with { Y = placement.Y + BidInfoOffsetY * s }, timestamp, emptyWhenNone: true);
+            StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu, placement with { Y = placement.Y + BidInfoOffsetY * s }, emptyWhenNone: true);
             if (menu.Inventory != null && library.TryGetMenu(StockUiItems.GilMenu, out var gil))
             {
                 StockUiMenuWindow.DrawGilWindow(renderer, font, gil, StockUiWindowPlacement.Beside(placement, menu.Menu.Frame, gil.Frame), StockUiShop.Gil(menu.Inventory));
@@ -176,7 +176,7 @@ namespace Gordian.App.Graphics
             }
             else
             {
-                StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu, placement with { Y = placement.Y + InfoOffsetY * s }, timestamp, emptyWhenNone: true);
+                StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu, placement with { Y = placement.Y + InfoOffsetY * s }, emptyWhenNone: true);
             }
             if (menu.AuctionHistory.Count == 0)
             {

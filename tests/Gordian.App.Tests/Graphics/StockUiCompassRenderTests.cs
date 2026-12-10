@@ -128,7 +128,7 @@ namespace Gordian.App.Tests.Graphics
                 coverFrom = r.DrawnWindows.Count;
                 float h = StockUiItemInfoWindow.HeightOf(screen.Library, null, 1);
                 StockUiItemInfoWindow.Draw(r, screen.Library, screen.Font, screen.LogFont, null, 0, null,
-                    new StockUiPlacement(16, logTop - h, 1, false), 0);
+                    new StockUiPlacement(16, logTop - h, 1, false));
             });
             Assert.True(screen.Renderer.DrawnWindows.Count > coverFrom);
             Assert.True(StockUiCompass.IsCovered(StockUiCompass.Bounds(StockUiCompass.LineBottom(logTop, 480, 1), 1),

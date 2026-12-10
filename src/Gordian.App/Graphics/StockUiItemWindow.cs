@@ -45,7 +45,7 @@ namespace Gordian.App.Graphics
         private static readonly UiColor GreyTint = new(0x48, 0x48, 0x48, 0x80);
 
         /// <summary>Worn items' names (retail capture: peak (183, 255, 213), light green).</summary>
-        private static readonly UiColor EquippedTint = new(0x5C, 0x80, 0x6A, 0x80);
+        internal static readonly UiColor EquippedTint = new(0x5C, 0x80, 0x6A, 0x80);
 
         /// <summary>
         /// Temporary items' names (#596): pale peach, sampled peak (255, 231, 198) on the retail client on local LSB
@@ -382,7 +382,7 @@ namespace Gordian.App.Graphics
             float y = top ?? (onLog ? StockUiWindowPlacement.TopOnLog(screen, s, h, at.Y) : at.Y);
             // Anything at the bottom left sits on Window 1 and rises with it (the maintainer's notes, 2026-10-12).
             if (aboveLog && screen.Window1Top is { } logTop) y = Math.Min(y, logTop - h);
-            StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu, at with { Y = Math.Max(0, y) }, timestamp, emptyWhenNone,
+            StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu, at with { Y = Math.Max(0, y) }, emptyWhenNone,
                 onLog ? UiAnchor.BottomLeft : UiAnchor.TopLeft);
         }
 

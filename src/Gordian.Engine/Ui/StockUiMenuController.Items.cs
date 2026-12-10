@@ -275,21 +275,32 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The live footer of the described enchanted equipment (<see cref="StockUiItems.UseFooter"/>: charges left and the
-        /// countdown), for an item list's row or the Equipment grid's slot; null for anything else (the page's own footer).
+        /// countdown) and its colour by the charges left (#892), for an item list's row or the Equipment grid's slot; null for
+        /// anything else (the page's own footer).
         /// </summary>
-        public string? DescribedUseFooter(DateTime utcNow)
+        public StockUiUseFooter? DescribedUseFooter(DateTime utcNow)
         {
             if (IsItemList)
             {
                 if (SelectedItemRow is not { IsStorageOptions: false, UsableWhileWorn: true } row || ItemLookup?.Invoke(row.ItemId) is not { } known) return null;
-                return StockUiItems.UseFooter(known, row.ChargesLeft, row.UseReadyAtUtc, utcNow, row.Equipped);
+                return new StockUiUseFooter(StockUiItems.UseFooter(known, row.ChargesLeft, row.UseReadyAtUtc, utcNow, row.Equipped),
+                    StockUiItems.UseFooterTone(known, row.ChargesLeft));
             }
             if (!IsEquipment || !StockUiCheck.TryGetSlot(SelectedButtonId, out var slot) || Inventory is not { } inventory) return null;
             if (StockUiItems.EquippedItem(inventory, slot) is not { } item || ItemLookup?.Invoke(item.ItemId) is not { } record
                 || StockUiItems.IsUsable(record) || !StockUiItems.IsUsableEquipment(record)) return null;
             var ready = StockUiItems.UsableAtUtc(record, item.ExtData, inventory.GetEquippedAtUtc(slot), utcNow, ItemOwner?.Clock);
-            return StockUiItems.UseFooter(record, StockUiItems.ChargesLeft(record, item.ExtData), ready, utcNow);
+            int charges = StockUiItems.ChargesLeft(record, item.ExtData);
+            return new StockUiUseFooter(StockUiItems.UseFooter(record, charges, ready, utcNow), StockUiItems.UseFooterTone(record, charges));
         }
+
+        /// <summary>
+        /// Whether <see cref="DescribedItem"/> is one we wear: an item list's equipped row, or the Equipment grid's slot. Retail
+        /// draws its name green in the item info window (#892: the Chocobo beret and Chrono bullet, local LSB, 2026-12-07).
+        /// </summary>
+        public bool DescribedItemWorn =>
+            IsItemList ? SelectedItemRow is { IsStorageOptions: false, Equipped: true }
+            : IsEquipment && DescribedItem != 0;
 
         /// <summary>
         /// The description pages built for one item, its extra data and the font measure they were wrapped with
@@ -307,6 +318,9 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// The description pages of <see cref="DescribedItem"/> (empty without an item or its record), its augment page last
         /// (#800), built once per item and extra data (and again when the HUD's font measure arrives) rather than on every read.
+        /// An item <see cref="ItemLookup"/> has no record for stays empty until the item changes: the lookup is fixed for the
+        /// window's life and reads the install's item tables, so its answer for an id does not change. Until #863 an empty
+        /// build was rebuilt on every read, which the item info windows do every frame.
         /// </summary>
         public IReadOnlyList<StockUiItemDescriptionPage> DescriptionPages => CurrentDescription().Pages;
 
@@ -318,8 +332,7 @@ namespace Gordian.Engine.Ui
             var extData = ExtDataOf(described);
             var measure = StockUiItemDescription.FontMeasure;
             var build = _descriptionBuild;
-            if (build == null || build.ItemId != id || build.ExtData != extData || !ReferenceEquals(build.Measure, measure)
-                || (id != 0 && build.Pages.Count == 0))
+            if (build == null || build.ItemId != id || build.ExtData != extData || !ReferenceEquals(build.Measure, measure))
             {
                 // Two threads may build at once; each builds from what it read and publishes in one write, so the later write
                 // wins and is whole.

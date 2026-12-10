@@ -13,7 +13,8 @@ namespace Gordian.App.Graphics
     /// <para>
     /// Spacing is proportional (checked against a retail capture of every keyboard character, 2026-09-27): each
     /// cell is drawn at the pen and the pen moves to two pixels past the glyph's rightmost ink; a space is 7 px, and
-    /// every digit takes the widest digit's advance (retail spaces digits evenly, so timestamps line up).
+    /// every digit takes the widest digit's advance (retail spaces digits evenly, so timestamps line up). Fourteen glyphs
+    /// take retail's own advance instead, a pixel or two off the rule (<see cref="RetailAdvances"/>, #823).
     /// Retail draws the text with a dark outline, added here as a one-pixel dilation of the mask under the glyph.
     /// The ASCII cells are copied into a small atlas of their own (with room for the outline) that the stock UI
     /// renderer draws like any other texture. The atlas keeps a transparent <see cref="Gutter"/> between its cells: a glyph
@@ -271,8 +272,33 @@ namespace Gordian.App.Graphics
             float digit = 0;
             for (char c = '0'; c <= '9'; c++) digit = Math.Max(digit, font._advances[c - FirstChar]);
             for (char c = '0'; c <= '9'; c++) font._advances[c - FirstChar] = digit;
+
+            // The glyphs retail spaces otherwise than the ink rule, where the sheet's glyph is the native one (its ink gives
+            // the advance the table expects): a font mod's or a synthetic sheet's glyph keeps its own measure.
+            if (!antiAliased && sourceCell == NativeCell)
+            {
+                foreach (var (c, inkAdvance, retailAdvance) in RetailAdvances)
+                {
+                    if (font._advances[c - FirstChar] == inkAdvance) font._advances[c - FirstChar] = retailAdvance;
+                }
+            }
             return font;
         }
+
+        /// <summary>
+        /// The ASCII glyphs whose retail advance is not the ink rule's (rightmost ink + 2), with the advance the native sheet's
+        /// ink gives and retail's (#823). Measured on the retail client under Ashita on local LSB (2026-12-10): every printable
+        /// character echoed six times in a row (<c>/echo !!!!!!   """"""   ...</c>), the advance read as the period of each
+        /// run in the log, and the same lines in GordianXI, whose periods matched the ink rule for every glyph. These fourteen
+        /// differ, the rest match; the space (7) and the digits (9) match too. With the ink rule the item info window's lines
+        /// ran a few pixels longer than retail's (the Apkallufa's first line 5 px: one "w", three "r", one "l") and broke
+        /// where retail's fit.
+        /// </summary>
+        private static readonly (char Char, int InkAdvance, int RetailAdvance)[] RetailAdvances =
+        {
+            ('!', 6, 7), ('(', 7, 8), (')', 7, 8), ('.', 4, 5), ('[', 7, 8), ('\\', 7, 8), (']', 7, 8), ('`', 6, 7), ('|', 4, 6),
+            ('l', 6, 5), ('r', 7, 6), ('V', 12, 11), ('W', 15, 14), ('w', 12, 11),
+        };
 
         /// <summary>Whether any pixel of the sheet's ASCII cells has an alpha between 0 and 255 (an anti-aliased font mod).</summary>
         private static bool HasSoftAlpha(DecodedTexture moji, int sourceCell)

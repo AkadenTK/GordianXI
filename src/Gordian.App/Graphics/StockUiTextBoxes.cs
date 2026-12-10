@@ -112,12 +112,12 @@ namespace Gordian.App.Graphics
         /// Draws <paramref name="lines"/> from (<paramref name="x"/>, <paramref name="y"/>) (screen px) one pitch apart, clipped to
         /// a box <paramref name="width"/> x <paramref name="height"/> layout px wide and tall at scale <paramref name="scale"/>;
         /// lines past the box's height are left out. <paramref name="linePitch"/> overrides the font's pitch (the shop info's 14 px);
-        /// a line whose <paramref name="tinted"/> flag is set takes <paramref name="tint"/> instead of <paramref name="color"/> (an
-        /// augment page's lines, #800).
+        /// a line with a colour in <paramref name="lineColors"/> takes it instead of <paramref name="color"/> (an augment page's
+        /// lines, #800; a worn item's name, #892).
         /// </summary>
         public static void DrawLines(StockUiRenderer renderer, UiFont font, StockUiLogFont? logFont, IReadOnlyList<string> lines,
             float x, float y, float width, float height, float scale, UiColor? color = null, float? linePitch = null,
-            IReadOnlyList<bool>? tinted = null, UiColor? tint = null)
+            IReadOnlyList<UiColor?>? lineColors = null)
         {
             if (lines.Count == 0 || width <= 0 || height <= 0) return;
             float pitch = linePitch ?? LinePitch(font, logFont);
@@ -125,7 +125,7 @@ namespace Gordian.App.Graphics
             renderer.SetClip(x, y, width * scale, height * scale);
             for (int i = 0; i < fit; i++)
             {
-                DrawLine(renderer, font, logFont, lines[i], x, y + i * pitch * scale, scale, tinted != null && i < tinted.Count && tinted[i] ? tint : color);
+                DrawLine(renderer, font, logFont, lines[i], x, y + i * pitch * scale, scale, lineColors != null && i < lineColors.Count && lineColors[i] is { } own ? own : color);
             }
             renderer.ClearClip();
         }

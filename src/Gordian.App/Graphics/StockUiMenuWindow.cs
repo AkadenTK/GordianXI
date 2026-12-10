@@ -166,7 +166,7 @@ namespace Gordian.App.Graphics
             }
             else if (font != null && menu.Check is { } check)
             {
-                StockUiCheckWindow.Draw(renderer, library, font, logFont, menu, check, placement, screen ?? default, timestamp);
+                StockUiCheckWindow.Draw(renderer, library, font, logFont, menu, check, placement, screen ?? default);
             }
             else if (font != null && menu.IsItemList)
             {
@@ -174,11 +174,11 @@ namespace Gordian.App.Graphics
             }
             else if (font != null && menu.IsTradeWindow)
             {
-                StockUiTradeWindow.Draw(renderer, library, font, logFont, menu, placement, timestamp, screen ?? default);
+                StockUiTradeWindow.Draw(renderer, library, font, logFont, menu, placement, screen ?? default);
             }
             else if (font != null && menu.IsSynthesisGrid)
             {
-                StockUiSynthesisWindow.Draw(renderer, library, font, logFont, menu, placement, timestamp, screen ?? default);
+                StockUiSynthesisWindow.Draw(renderer, library, font, logFont, menu, placement, screen ?? default);
             }
             else if (font != null && menu.IsEquipment)
             {
@@ -736,8 +736,7 @@ namespace Gordian.App.Graphics
             if (!library.TryGetMenu(StockUiShop.ListMenu, out var list) || !library.TryGetMenu(StockUiShop.GilMenu, out var gil)) return;
             float s = placement.Scale;
             var at = StockUiWindowPlacement.Beside(placement, list.Frame, gil.Frame);
-            StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu, at with { X = at.X + InfoOffsetX * s + shift.X, Y = at.Y + shift.Y },
-                timestamp, emptyWhenNone: true);
+            StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu, at with { X = at.X + InfoOffsetX * s + shift.X, Y = at.Y + shift.Y }, emptyWhenNone: true);
         }
 
         /// <summary>

@@ -221,7 +221,7 @@ namespace Gordian.App.Graphics
             if (StockUiItemInfoWindow.FrameOf(library, menu.ShownDescriptionPage) is { } info)
             {
                 StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu,
-                    StockUiWindowPlacement.Beside(placement, frame, info.Frame.X, StockUiItemInfoWindow.DefaultTop), timestamp, emptyWhenNone: true);
+                    StockUiWindowPlacement.Beside(placement, frame, info.Frame.X, StockUiItemInfoWindow.DefaultTop), emptyWhenNone: true);
             }
         }
     }
