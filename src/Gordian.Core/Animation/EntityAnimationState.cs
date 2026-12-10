@@ -282,6 +282,20 @@ namespace Gordian.Core.Animation
         private int _roundHits;
         private float _swingBudgetSeconds;
         private int _segmentIndex = -1;
+
+        /// <summary>
+        /// The routine tick the playing step's clip clock counts from (#983). For a script's event gesture, a step that starts
+        /// after tick 0 counts from the retail frame before the one that reaches its start: retail runs the routine on 2-tick frames
+        /// from its start frame (tick 0 there, #966), and the frame that reaches a step's start plays wholly on the new clip,
+        /// which so starts up to 2 ticks before the step's start (event 3504: <c>or10</c>, step start 72, completes its
+        /// 112-tick loops at <c>oro0</c> ticks 182 and 294, not 184 and 296; Valdemar's <c>ta20</c>, step start 53, 253.3
+        /// ticks, at step start + 252). Measured on event gestures only, so other routines count from the step's start.
+        /// </summary>
+        private float _segmentClipOrigin;
+
+        /// <summary>One frame of the retail client's game clock (30 updates a second), in 60 Hz ticks.</summary>
+        private const float RetailFrameTicks = 2f;
+
         private bool _actionAllowsLocomotion;
         private int _actionHitTick = -1;
         private WeaponMotion _weaponMotion;
@@ -1243,6 +1257,9 @@ namespace Gordian.Core.Animation
         {
             _segmentIndex = index;
             var segment = ActiveRoutine!.Segments[index];
+            _segmentClipOrigin = segment.StartTick > 0 && _actionRequest is { IsScriptGesture: true }
+                ? MathF.Ceiling(segment.StartTick / RetailFrameTicks) * RetailFrameTicks - RetailFrameTicks
+                : segment.StartTick;
             AnimationClip? clip = null;
             if (_actionBank != null && _actionBank.Clips.TryGetValue(segment.ClipName, out var bankClip)) clip = bankClip;
             else if (!model.Animations.TryGetValue(segment.ClipName, out clip)) return;
@@ -1366,7 +1383,7 @@ namespace Gordian.Core.Animation
             }
 
             var segment = routine.Segments[Math.Max(0, _segmentIndex)];
-            float clipSeconds = (_actionTicks - segment.StartTick) / RoutineTicksPerSecond * segment.Speed;
+            float clipSeconds = (_actionTicks - _segmentClipOrigin) / RoutineTicksPerSecond * segment.Speed;
             if (segment.Loops == 1 && CurrentClip != null)
             {
                 clipSeconds = Math.Min(clipSeconds, CurrentClip.DurationSeconds); // play once, hold the last frame
