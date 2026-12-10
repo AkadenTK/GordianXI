@@ -336,6 +336,33 @@ namespace Gordian.App.Capture
         private static readonly TimeSpan WriterExitWait = TimeSpan.FromMinutes(5);
 
         /// <summary>
+        /// Starts <paramref name="info"/> and sets the process up with <paramref name="attach"/>. When that throws, the
+        /// process is killed and disposed before the exception goes on, so no encoder is left running with nothing to feed it.
+        /// </summary>
+        internal static Process StartAttached(ProcessStartInfo info, Action<Process> attach)
+        {
+            var process = Process.Start(info) ?? throw new InvalidOperationException($"{info.FileName} did not start.");
+            try
+            {
+                attach(process);
+                return process;
+            }
+            catch
+            {
+                try
+                {
+                    if (!process.HasExited) process.Kill(entireProcessTree: true);
+                }
+                catch (Exception kill) when (kill is InvalidOperationException or System.ComponentModel.Win32Exception)
+                {
+                    // It exited meanwhile.
+                }
+                process.Dispose();
+                throw;
+            }
+        }
+
+        /// <summary>
         /// One run: its directory, the queue to the writer thread, the encoder and the timeline. The writer thread owns the
         /// encoder, the files and the audio position; the render thread only enqueues.
         /// </summary>
@@ -572,25 +599,28 @@ namespace Gordian.App.Capture
                 info.ArgumentList.Add(path);
                 try
                 {
-                    var process = Process.Start(info) ?? throw new InvalidOperationException("ffmpeg did not start.");
-                    try
+                    MatroskaStreamWriter? writer = null;
+                    var process = StartAttached(info, started =>
                     {
-                        // The encoder gives way to the game: its CPU use must not delay the frames it records.
-                        process.PriorityClass = ProcessPriorityClass.BelowNormal;
-                    }
-                    catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or PlatformNotSupportedException)
-                    {
-                        GordianLog.Debug(LogCategories.Capture, $"Capture: the encoder's priority could not be lowered ({ex.Message}).");
-                    }
-                    process.ErrorDataReceived += (_, e) =>
-                    {
-                        if (e.Data != null) GordianLog.Warn(LogCategories.Capture, $"Capture ffmpeg: {e.Data}");
-                    };
-                    process.BeginErrorReadLine();
-                    var stream = new BufferedStream(process.StandardInput.BaseStream, 1 << 20);
-                    var writer = new MatroskaStreamWriter(stream);
-                    writer.WriteHeader(_width, _height, _bgra ? "BGRA" : "RGBA", audioRate);
-                    _encoderInput = stream;
+                        try
+                        {
+                            // The encoder gives way to the game: its CPU use must not delay the frames it records.
+                            started.PriorityClass = ProcessPriorityClass.BelowNormal;
+                        }
+                        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or PlatformNotSupportedException)
+                        {
+                            GordianLog.Debug(LogCategories.Capture, $"Capture: the encoder's priority could not be lowered ({ex.Message}).");
+                        }
+                        started.ErrorDataReceived += (_, e) =>
+                        {
+                            if (e.Data != null) GordianLog.Warn(LogCategories.Capture, $"Capture ffmpeg: {e.Data}");
+                        };
+                        started.BeginErrorReadLine();
+                        var stream = new BufferedStream(started.StandardInput.BaseStream, 1 << 20);
+                        writer = new MatroskaStreamWriter(stream);
+                        writer.WriteHeader(_width, _height, _bgra ? "BGRA" : "RGBA", audioRate);
+                        _encoderInput = stream;
+                    });
                     return (process, writer, null);
                 }
                 catch (Exception ex)
@@ -633,14 +663,15 @@ namespace Gordian.App.Capture
 
             /// <summary>
             /// Cuts the recorded video to its first <paramref name="frames"/> frames and the audio to <paramref name="durationUs"/>
-            /// with a stream copy (every frame is a keyframe), then drops the uncut file.
+            /// with a stream copy (every frame is a keyframe), then drops the uncut file. <c>-nostdin</c>: the cut must not read
+            /// the console it inherits (under <c>dotnet run</c>).
             /// </summary>
             private string? CutVideo(string part, string video, int frames, long durationUs)
             {
                 var info = new ProcessStartInfo(_owner._ffmpeg) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true };
                 foreach (string arg in new[]
                 {
-                    "-hide_banner", "-nostats", "-loglevel", "error", "-i", part, "-map", "0", "-c", "copy",
+                    "-nostdin", "-hide_banner", "-nostats", "-loglevel", "error", "-i", part, "-map", "0", "-c", "copy",
                     "-frames:v", frames.ToString(CultureInfo.InvariantCulture),
                     "-t", (durationUs / 1_000_000.0).ToString("0.000000", CultureInfo.InvariantCulture), "-y", video,
                 })
