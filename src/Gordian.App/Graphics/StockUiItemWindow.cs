@@ -122,6 +122,8 @@ namespace Gordian.App.Graphics
             // The help bar and the description keep to the storage's place while the inventory beside it has the cursor (#23).
             if (menu.StorageInventorySide) placement = placement with { X = placement.X - (StockUiViewHouse.InventoryX - frame.X) * s };
             if (menu.ItemHelpBar is { } bar) DrawHelpBar(renderer, library, font, logFont, menu, bar, placement, screen);
+            // Retail draws no item info while the Auction House's Sell / Cancel is open over the sell list (2026-12-10, #948).
+            if (menu.ItemListKind == StockUiItemListKind.AuctionSell && menu.AuctionRowChosen && !menu.AuctionSaleConfirm) return;
             if (menu.ItemListKind == StockUiItemListKind.Equipment) DrawDescription(renderer, library, font, logFont, menu, placement, timestamp,
                 menu.EquipSetNumber > 0 ? EquipSetDescriptionX : StockUiItems.EquipDescriptionX, placement.Y + (DescriptionTop - frame.Y) * s);
             else if (menu.ItemListKind == StockUiItemListKind.Picker && menu.Parent is { IsTradeWindow: true }) DrawDescription(renderer, library, font, logFont, menu, placement, timestamp,
@@ -135,6 +137,10 @@ namespace Gordian.App.Graphics
                 DrawDescription(renderer, library, font, logFont, menu, placement, timestamp, StockUiSynthesis.DescriptionX,
                     placement.Y + (DescriptionTop - frame.Y) * s);
             }
+            // The sell list under the Auction House's fee or "Place ... ?" question: the item under the list, at the list's bottom
+            // (retail on local LSB, 2026-12-10, #946, #948); browsing it, at the bottom left as the Items list's.
+            else if (menu.AuctionSaleConfirm) DrawDescription(renderer, library, font, logFont, menu, placement, timestamp, frame.X,
+                placement.Y + (DescriptionTop - frame.Y) * s);
             else if (menu.HasItemActionOver) DrawDescription(renderer, library, font, logFont, menu, placement, timestamp,
                 frame.X, placement.Y + (frame.Height + 2) * s, screen, aboveLog: true);
             else DrawDescription(renderer, library, font, logFont, menu, placement, timestamp, frame.X, null, screen);

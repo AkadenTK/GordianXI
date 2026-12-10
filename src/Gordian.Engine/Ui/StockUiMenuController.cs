@@ -377,8 +377,10 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public bool OverlapsAuthored(StockUiOpenMenu other)
         {
-            // An Auction House list under a bid's Yes / No keeps its item info and "Current Gil" drawn (image-27).
-            if (other.AuctionBidConfirm) return false;
+            // An Auction House list under a bid's Yes / No keeps its item info and "Current Gil" drawn (image-27), and the sell list
+            // stays drawn with the item under it while a sale's fee or "Place ... ?" question is up (retail on local LSB,
+            // 2026-12-10, #948).
+            if (other.AuctionBidConfirm || other.AuctionSaleConfirm) return false;
             // A set's options lie 17 px over the Equipment Sets list's frame, and the list stays drawn beside them (#385, retail
             // capture 2026-11-08; round 1 of 2026-11-12: the list went away while the options were open).
             if (IsEquipSetOptions && other.IsEquipSetList) return false;

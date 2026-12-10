@@ -72,6 +72,12 @@ namespace Gordian.App.Graphics
         /// </summary>
         private static readonly UiColor PriceCursorTint = new(0x80, 0x63, 0x46, 0x80);
 
+        /// <summary>
+        /// The name of the listing chosen for <c>auc4</c> (Price History / Stop Sale) over Sales Status: retail's "Fire Crystal"
+        /// cores read (195, 255, 206) while the list behind is see-through (local LSB, 2026-12-10, Bastok Markets, #948).
+        /// </summary>
+        private static readonly UiColor ChosenTint = new(0x62, 0x80, 0x67, 0x80);
+
         /// <summary>The history's rows, <c>auchisto</c>'s buttons (layout px).</summary>
         private const float HistoryRowHeight = 16;
 
@@ -116,14 +122,16 @@ namespace Gordian.App.Graphics
                 renderer.SetClip(placement.X, areaY, frame.Width * s, menu.VisibleRows * pitch * s);
                 int from = Math.Max(0, (int)Math.Floor(first) - 1), to = Math.Min(menu.AuctionRows.Count - 1, (int)Math.Ceiling(first) + menu.VisibleRows);
                 float rightEdge = placement.X + frame.Width * s;
+                int chosen = ShowsChosenRow(menu) ? menu.EntryIndex(menu.SelectedButtonId) : -1;
                 for (int i = from; i <= to; i++)
                 {
                     var row = menu.AuctionRows[i];
                     float ry = areaY + (i - first) * pitch * s;
                     // Items none of are listed are not greyed (round 1, N2); the name's tone says equippable, worn or stack, and the
-                    // cursor's row keeps it (#948: retail does not turn it orange). The names are in the log font, as retail's.
+                    // cursor's row keeps it (#948: retail does not turn it orange). The names are in the log font, as retail's. A
+                    // listing chosen for auc4 is green.
                     StockUiItemRows.Draw(renderer, font, menu.ItemLookup, StockUiItemRowStyle.FramedList, placement.X, ry, firstRow.Height, s,
-                        row.ItemId, row.Name, RowTint(row.Tone), count: row.Stack ? row.StackSize : null, logFont: logFont);
+                        row.ItemId, row.Name, i == chosen ? ChosenTint : RowTint(row.Tone), count: row.Stack ? row.StackSize : null, logFont: logFont);
                     // The listings ("[7]", nothing when none are listed; image-15) or a sale's price, in the small text at the right.
                     string right = menu.AuctionView == StockUiAuctionView.Sales ? StockUiShop.FormatPrice(row.Price) : StockUiAuction.ListingsText(row.Listings);
                     if (right.Length > 0) DrawSmallRight(renderer, font, right, rightEdge - ListingsInset * s, ry, firstRow.Height, s);
@@ -176,6 +184,12 @@ namespace Gordian.App.Graphics
             }
             return false;
         }
+
+        /// <summary>
+        /// Whether a Sales Status list has a listing chosen for <c>auc4</c> (<see cref="StockUiOpenMenu.AuctionRowChosen"/>): retail
+        /// draws the list see-through then, the chosen name green (2026-12-10, #948).
+        /// </summary>
+        public static bool ShowsChosenRow(StockUiOpenMenu menu) => menu.AuctionView == StockUiAuctionView.Sales && menu.AuctionRowChosen;
 
         /// <summary>A list row's name colour by its tone (null: the font's white).</summary>
         private static UiColor? RowTint(StockUiAuctionTone tone) => tone switch
@@ -235,9 +249,10 @@ namespace Gordian.App.Graphics
             int offset = 0;
             if (menu.AuctionForSale)
             {
-                // The category's name and the item's listings are not in the menu's state: the header is drawn without them.
+                // A sale's history has no category name (the client does not know the item's AH category): the row starts with
+                // the item's name in its place.
                 var item = menu.AuctionItem;
-                DrawSaleHeader(renderer, font, logFont, x, areaY, s, category: null, item.Name, item.Stack ? item.StackSize : null, listings: 0);
+                DrawSaleHeader(renderer, font, logFont, x, areaY, s, menu.AuctionCategoryName, item.Name, item.Stack ? item.StackSize : null, item.Listings);
                 offset = 1;
             }
             float ts = s * StockUiPartyWindow.TextScale;
@@ -337,7 +352,8 @@ namespace Gordian.App.Graphics
             float ts = s * StockUiPartyWindow.TextScale;
             uint cap = StockUiAuction.PriceCap(menu.PriceFor, StockUiShop.Gil(menu.Inventory));
             renderer.DrawText(font, "/" + StockUiShop.FormatPrice(cap), placement.X + PriceCapX * s, placement.Y + PriceCapY * s, ts);
-            if (menu.Inventory != null && library.TryGetMenu(StockUiItems.GilMenu, out var gil))
+            // A bid's Price Set stands over the list's bid layout, which draws "Current Gil" itself (DrawBidConfirm).
+            if (menu.Parent is not { AuctionBidConfirm: true } && menu.Inventory != null && library.TryGetMenu(StockUiItems.GilMenu, out var gil))
             {
                 StockUiMenuWindow.DrawGilWindow(renderer, font, gil, StockUiWindowPlacement.Beside(placement, frame, gil.Frame), StockUiShop.Gil(menu.Inventory));
             }

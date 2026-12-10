@@ -63,8 +63,10 @@ namespace Gordian.App.Graphics
             // into their frame: it is retail's marker for the lowest Maximum lines value, 4 of 20 (retail capture 2026-10-18,
             // image-2). It stays drawn, under the fill, as in retail.
             renderer.DrawMenu(definition, placement, includeButtons: false,
-                // A trade side without the cursor is see-through, as the unselected log (#913 follow-up).
-                opaqueBody: !menu.IsTradeWindow || menu.TradeActiveSide == StockUiTradeSide.Own, frameImage: menu.FrameImage,
+                // A trade side without the cursor is see-through, as the unselected log (#913 follow-up), and so is Sales Status
+                // while auc4 is open over a listing (#948).
+                opaqueBody: (!menu.IsTradeWindow || menu.TradeActiveSide == StockUiTradeSide.Own) && !StockUiAuctionWindow.ShowsChosenRow(menu),
+                frameImage: menu.FrameImage,
                 // A client-sized frame stretches its images from their authored height to its own: a Status page fitted
                 // to its rows, or an event query with more or fewer rows than the DAT's three, so the background meets
                 // the bottom border (round 2, O7).
