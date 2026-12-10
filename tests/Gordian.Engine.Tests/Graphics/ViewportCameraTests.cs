@@ -24,6 +24,25 @@ namespace Gordian.Engine.Tests.Graphics
             Assert.False(camera.Shows(player + new Vector3(0f, 0f, 15f)));
         }
 
+        /// <summary>
+        /// #955 round 2: a position just below the bottom edge (an NPC's model standing up into the picture) still counts
+        /// as shown, within <see cref="ViewportCamera.ShowsMarginYalms"/>; well past it, it does not.
+        /// </summary>
+        [Fact]
+        public void Shows_KeepsAMarginPastTheEdge()
+        {
+            var player = new Vector3(100f, -5f, 50f);
+            var camera = new ViewportCamera();
+            camera.Update(ViewportCamera.ServerToDisplay(player), pitch: 10f, yaw: 0f, distance: 6f, aspectRatio: 16f / 9f);
+
+            // Walk down (server +Y) from a point ahead until it leaves the frustum.
+            var edge = player + new Vector3(4f, 0f, 0f);
+            while (camera.Frustum.ContainsPoint(ViewportCamera.ServerToDisplay(edge))) edge.Y += 0.05f;
+
+            Assert.True(camera.Shows(edge + new Vector3(0f, 0.5f, 0f)));
+            Assert.False(camera.Shows(edge + new Vector3(0f, 3f, 0f)));
+        }
+
         [Fact]
         public void ViewportCamera_AimPoint_TurnsTheViewTowardItWithoutMovingTheCamera()
         {
