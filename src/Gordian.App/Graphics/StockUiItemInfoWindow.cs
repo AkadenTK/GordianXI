@@ -1,6 +1,5 @@
 // src/Gordian.App/Graphics/StockUiItemInfoWindow.cs
 using System;
-using System.Collections.Generic;
 using System.Globalization;
 using Gordian.Core.Resources.Models;
 using Gordian.Core.Resources.Ui;
@@ -165,7 +164,8 @@ namespace Gordian.App.Graphics
             // The text box: from (51,4) to the right edge, the window's height (StockUiTextBoxes clips to it). An augment page
             // (#800) draws its augment lines in the augment colour; the name is the worn green while we wear the item (#892).
             StockUiTextBoxes.DrawLines(renderer, font, logFont, page.Lines, at.X + TextX * s, at.Y + TextY * s,
-                info.Frame.Width - TextX, info.Frame.Height - TextY, s, lineColors: LineColors(page, worn));
+                info.Frame.Width - TextX, info.Frame.Height - TextY, s,
+                tinted: page.AugmentLines, tint: AugmentTint, firstLineColor: worn ? StockUiItemWindow.EquippedTint : null);
             DrawMarks(renderer, library, marks, at);
             // Enchanted equipment's live footer (its countdown) in place of the page's (#624 round 3), but not on an augment page.
             var live = page.IsAugmentPage ? null : useFooter;
@@ -213,19 +213,6 @@ namespace Gordian.App.Graphics
             if (page == null && !emptyWhenNone) return;
             Draw(renderer, library, font, logFont, menu.ItemLookup, menu.DescribedItem, page, at, menu.DescribedStackCount, menu.DescribedLinkshellColor,
                 menu.DescribedUseFooter(DateTime.UtcNow), page != null ? menu.DescribedItemMarks : StockUiItemMarks.None, fixedCorner, menu.DescribedItemWorn);
-        }
-
-        /// <summary>Each line's colour on a page: the augment lines' (#800), the name's while worn (#892); null for white.</summary>
-        private static UiColor?[]? LineColors(StockUiItemDescriptionPage page, bool worn)
-        {
-            if (page.AugmentLines == null && !worn) return null;
-            var colors = new UiColor?[page.Lines.Count];
-            for (int i = 0; i < colors.Length; i++)
-            {
-                if (page.AugmentLines is { } augment && i < augment.Count && augment[i]) colors[i] = AugmentTint;
-            }
-            if (worn && colors.Length > 0) colors[0] = StockUiItemWindow.EquippedTint;
-            return colors;
         }
 
         /// <summary>
