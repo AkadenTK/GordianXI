@@ -245,6 +245,7 @@ namespace Gordian.Engine.Tests.Ui
             h.Choose(StockUiMogHouse.LayoutButton);
             Assert.False(h.Menus.MogHouseLayout.Active);
             Assert.Empty(h.House.Sent);
+            Assert.Empty(h.Notices); // retail does nothing visible there (#951)
         }
 
         [Fact]
@@ -505,6 +506,8 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(("t9", "h42"), StockUiMenuHelpBar.Of(main, id => $"t{id}", id => $"h{id}"));
             h.Menus.Activate();
             Assert.Same(main, h.Menus.Top);
+            // Retail prints nothing either (#951): not "Map is not available.", the row's DAT label.
+            Assert.Empty(h.Notices);
         }
 
         /// <summary>
