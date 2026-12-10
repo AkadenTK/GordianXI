@@ -995,7 +995,8 @@ namespace Gordian.Engine.Actions
         /// The farthest an NPC or door can be talked to from, in yalms centre to centre (3D, as the NPC trade's
         /// <see cref="StockUiTrade.Range"/>). Retail on local LSB (2026-12-10, #955, the West Ronfaure Field Manual on flat
         /// ground, the character moved with <c>setPos</c> along one axis at eight headings): talks at 6.0, "Target out of
-        /// range." at 6.125, at every heading where the book stayed on screen.
+        /// range." at 6.125, at every heading where the book stayed on screen. Doors the same: Sea Serpent Grotto's door
+        /// <c>_4w0</c>, its centre 1.3 yalms below the floor, opened from 5.63 yalms (3D) and was refused from 6.14.
         /// </summary>
         public const float TalkRangeYalms = 6.0f;
 
