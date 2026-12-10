@@ -265,9 +265,31 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Same(grid, h.Menus.Top);
             Assert.Equal(new StockUiSynthesisSlot(Seashell, 3, 5), grid.SynthesisSlots[0]);
             Assert.Equal(2, grid.SelectedButtonId);
-            Assert.True(grid.CompanionRows.Single(r => r.ItemId == Seashell && r.Slot == 5).Picked);
+            Assert.Equal(StockUiRowPlacedIn.SynthesisGrid, grid.CompanionRows.Single(r => r.ItemId == Seashell && r.Slot == 5).PlacedIn);
             grid.SelectedButtonId = 1;
             Assert.Equal(Seashell, grid.DescribedItem);
+        }
+
+        /// <summary>
+        /// #657: a grid slot is described with the marks of the inventory item placed in it, and only while that slot still
+        /// holds it (here a material that is equipment and augmented: Aug, Ex).
+        /// </summary>
+        [Fact]
+        public void Grid_DescribesThePlacedItemsMarks_WhileItsSlotStillHoldsIt()
+        {
+            var h = new Harness();
+            var piece = new ItemRecord { ItemId = Seashell, Name = "Seashell", StackSize = 12, EquipSlotsMask = 1 << (int)EquipSlotId.Head };
+            h.Menus.ItemLookup = id => id == Seashell ? piece : Records.TryGetValue(id, out var r) ? r : null;
+            var grid = h.OpenGrid(WindCrystal);
+            grid.SynthesisSlots[0] = new StockUiSynthesisSlot(Seashell, 1, 5);
+            grid.SelectedButtonId = 1;
+            Assert.Equal(StockUiItemMarks.None, grid.DescribedItemMarks);
+            h.Inventory.SetItemAttributes(ContainerId.Inventory, 5, Seashell, 14, 0, ItemLockFlag.Normal, ItemExtDataBuilder.OneAugment());
+            Assert.Equal(StockUiItemMarks.Augmented | StockUiItemMarks.Exclusive, grid.DescribedItemMarks);
+            // The slot's inventory item changed under the grid: its extra data is not the placed item's.
+            h.Inventory.SetItemAttributes(ContainerId.Inventory, 5, ZincOre, 1, 0, ItemLockFlag.Normal, ItemExtDataBuilder.OneAugment());
+            Assert.Equal(Seashell, grid.DescribedItem);
+            Assert.Equal(StockUiItemMarks.None, grid.DescribedItemMarks);
         }
 
         [Fact]

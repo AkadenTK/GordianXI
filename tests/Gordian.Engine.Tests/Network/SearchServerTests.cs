@@ -982,6 +982,39 @@ namespace Gordian.Engine.Tests.Network
         }
 
         [Fact]
+        public async Task SeaCommand_LogsTheServersTotal_AndNotesATruncatedList()
+        {
+            // #643: retail /sea all (2026-11-23) logged the server's total and a note when the list held fewer.
+            var (session, social) = SeaSession();
+            var listed = Enumerable.Range(1, 20).Select(id => new Gordian.Engine.Ui.StockUiPerson($"Cybin{id}", CharacterId: (uint)id)).ToArray();
+            social.SearchResult = new(listed) { Total = 785 };
+
+            var result = await session.Actions.PlayerSearchAsync("all");
+
+            Assert.Equal("Search result: 785 people found in all known areas.\n(※ Note: The list of people found has been truncated.)", result.Message);
+            Assert.Equal("[785]", session.Actions.Menus.Top!.Rows[0].Value);
+        }
+
+        [Theory]
+        [InlineData(785, 785, true)] // #643: LandSandBoat counts every match (answer offset 0x0E) and lists the first 20
+        [InlineData(0, 2, false)] // a short header reads a total of 0 (SearchAnswerHeader): the players listed are counted
+        public async Task SocialSearch_CarriesTheServersTotal(int sent, int total, bool truncated)
+        {
+            var session = NewSession(_ => new[]
+            {
+                (EntityAnswer(0, sent, true, false, ("Ayame", 230, 3, 4, 75, 37, 0, 1, 0), ("Hidden", 230, 0, 0, 0, 0, 0x4000, 2, 0)), 0)
+            });
+            session.Actions.SearchService = session.Parser.Search;
+            var social = new Gordian.Engine.Ui.StockUiSocialActions(session.Actions, session.Parser.Party, session.Parser.PartyModule,
+                session.Parser.ChatModule, () => 1, () => "Cybin", () => 230);
+
+            var result = await social.SearchAsync(new SearchQuery { AllAreas = true });
+
+            Assert.Equal((total, 2, truncated), (result.Total, result.People.Count, result.IsTruncated));
+            Assert.True(result.People[1].IsAnonymous);
+        }
+
+        [Fact]
         public async Task SeaCommand_ATargetThatIsNoPlayer_OpensTheEmptyWindow()
         {
             // Retail client on local LSB, 2026-11-06: nothing targeted opens the "[0]" window with this line.

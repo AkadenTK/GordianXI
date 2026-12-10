@@ -56,19 +56,27 @@ namespace Gordian.Core.World
         private ushort _currentZoneId;
         private volatile Collision.ZoneCollisionMesh? _collision;
         private volatile Collision.ZoneCollisionMesh? _subAreaCollision;
+        private volatile Collision.ZoneCollisionMesh? _furnishedCollision;
+        private IReadOnlyList<Collision.CollisionTriangle> _furnitureTriangles = Array.Empty<Collision.CollisionTriangle>();
+        private readonly object _collisionSync = new();
 
         /// <summary>
         /// The current zone's player-collision mesh, set once the zone's geometry is loaded and cleared on zone change;
         /// null while unavailable, in which case movement is not collision-checked. While building interiors are near the
         /// player it reads the zone's mesh with their collision added (<see cref="SubAreas"/>, #68); setting it sets the
-        /// zone's own mesh and drops the interiors.
+        /// zone's own mesh and drops the interiors. In a Mog House room it reads the room's mesh with the placed furniture added
+        /// (<see cref="SetMogHouseFurnitureCollision"/>, #509).
         /// </summary>
         public Collision.ZoneCollisionMesh? Collision
         {
-            get => _subAreaCollision ?? _collision;
+            get => _subAreaCollision ?? _furnishedCollision ?? _collision;
             set
             {
-                _collision = value;
+                lock (_collisionSync)
+                {
+                    _collision = value;
+                    _furnishedCollision = Furnish(value);
+                }
                 _subAreaCollision = null;
                 SubAreas.Reset();
                 // A Mog House room's door is the client's own entity (#354): it comes with the room's collision.
@@ -94,7 +102,52 @@ namespace Gordian.Core.World
         /// so Andreas, on the platform, was drawn a yalm into it.
         /// </summary>
         public Collision.ZoneCollisionMesh? CollisionFor(Collision.ZoneCollisionMesh? zone) =>
-            ReferenceEquals(zone, _collision) ? _subAreaCollision ?? zone : zone;
+            ReferenceEquals(zone, _collision) ? _subAreaCollision ?? _furnishedCollision ?? zone : zone;
+
+        /// <summary>
+        /// The Mog House furniture's collision (#509, <see cref="MogHouseFurniture.CollisionTriangles"/>), added to the room's
+        /// mesh now and to whichever mesh <see cref="Collision"/> is set to next, until it is replaced; empty for none. The
+        /// session sets it whenever the furniture or the room changes, so it holds only the room shown's pieces.
+        /// </summary>
+        internal void SetMogHouseFurnitureCollision(IReadOnlyList<Collision.CollisionTriangle> triangles)
+        {
+            ArgumentNullException.ThrowIfNull(triangles);
+            lock (_collisionSync)
+            {
+                // The furniture is read again on every Mog Safe slot and char sync; the room's mesh is rebuilt only for a change.
+                if (SameTriangles(_furnitureTriangles, triangles)) return;
+                _furnitureTriangles = triangles;
+                _furnishedCollision = Furnish(_collision);
+            }
+            GordianLog.Debug(LogCategories.Moghouse, $"Furniture collision: {triangles.Count} triangle(s).");
+        }
+
+        private static bool SameTriangles(IReadOnlyList<Collision.CollisionTriangle> a, IReadOnlyList<Collision.CollisionTriangle> b)
+        {
+            if (a.Count != b.Count) return false;
+            for (int i = 0; i < a.Count; i++)
+            {
+                if (!a[i].Equals(b[i])) return false;
+            }
+            return true;
+        }
+
+        /// <summary>The room's mesh with the furniture's triangles added, keeping its doors and volumes; null with no furniture.</summary>
+        private Collision.ZoneCollisionMesh? Furnish(Collision.ZoneCollisionMesh? room)
+        {
+            var furniture = _furnitureTriangles;
+            if (room == null || furniture.Count == 0) return null;
+            var triangles = new List<Collision.CollisionTriangle>(room.TriangleCount + furniture.Count);
+            foreach (var triangle in room.Triangles) triangles.Add(triangle);
+            triangles.AddRange(furniture);
+            return new Collision.ZoneCollisionMesh(triangles)
+            {
+                MovingPlatforms = room.MovingPlatforms,
+                Doors = room.Doors,
+                ZoneLineVolumes = room.ZoneLineVolumes,
+                SubAreaVolumes = room.SubAreaVolumes,
+            };
+        }
 
         /// <summary>
         /// Puts the zone's mesh with interiors added in front of it (<see cref="SubAreaTracker"/>); ignored when the zone's
@@ -128,7 +181,11 @@ namespace Gordian.Core.World
                     if (_currentZoneId != value)
                     {
                         _currentZoneId = value;
-                        _collision = null;
+                        lock (_collisionSync)
+                        {
+                            _collision = null;
+                            _furnishedCollision = null;
+                        }
                         _eventZoneId = 0;
                         _eventActorsRemade = false;
                         _mapSchedulers.Clear();
@@ -324,7 +381,14 @@ namespace Gordian.Core.World
                 if (_actorEffects.Count >= MaxPendingMapSchedulers) _actorEffects.RemoveAt(0);
                 _actorEffects.Add(request with { ZoneId = _currentZoneId, PostedAt = ActorColorTrack.Now });
             }
+            ActorEffectPosted?.Invoke(request);
         }
+
+        /// <summary>
+        /// Raised after an actor effect is queued (<see cref="PostActorEffect"/>), on the thread that queued it (the network
+        /// thread for S2C 0x038 / 0x03A, the game tick for an event's 0x2C): the cutscene capture's timeline lists it.
+        /// </summary>
+        public event Action<ActorEffectRequest>? ActorEffectPosted;
 
         /// <summary>
         /// How long a queued actor effect waits for a viewport before it is dropped, in seconds: as long as a queued body
@@ -919,12 +983,6 @@ namespace Gordian.Core.World
     public readonly record struct MapSchedulerRequest(ushort ZoneId, string Routine, uint CasterServerId, uint TargetServerId, bool Stop = false);
 
     /// <summary>
-    /// An effect the viewport plays on actor <paramref name="ActorServerId"/> toward <paramref name="TargetServerId"/>
-    /// (#311): the effects of the actor's routine <paramref name="Routine"/> (an S2C 0x038 actor scheduler: the model's own
-    /// generators and the shared <c>ROM/0/0</c> routine of that name), or of the presentation file
-    /// <paramref name="Asset"/> (an S2C 0x03A magic scheduler).
-    /// </summary>
-    /// <summary>
     /// A sound generator <paramref name="Generator"/> that a zone routine of <paramref name="Directory"/> started on
     /// <paramref name="CasterServerId"/> / <paramref name="TargetServerId"/> (0 = none), for the audio side.
     /// </summary>
@@ -934,6 +992,12 @@ namespace Gordian.Core.World
         public ushort ZoneId { get; init; }
     }
 
+    /// <summary>
+    /// An effect the viewport plays on actor <paramref name="ActorServerId"/> toward <paramref name="TargetServerId"/>
+    /// (#311): the effects of the actor's routine <paramref name="Routine"/> (an S2C 0x038 actor scheduler or an event's
+    /// 0x2C, #750: the model's own generators, target-side ones on the target, and the shared <c>ROM/0/0</c> routine of
+    /// that name), or of the presentation file <paramref name="Asset"/> (an S2C 0x03A magic scheduler).
+    /// </summary>
     public sealed record ActorEffectRequest(uint ActorServerId, uint TargetServerId, string Routine, Animation.ActionAsset? Asset = null)
     {
         /// <summary>The zone the request was queued in (set by <see cref="WorldState.PostActorEffect"/>).</summary>
@@ -949,5 +1013,13 @@ namespace Gordian.Core.World
         /// routine of that name. Started twice, a one-burst generator would emit twice.
         /// </summary>
         public bool PlaysAsMotion { get; init; }
+
+        /// <summary>
+        /// Whether an event's 0x2C asked for it (#750) rather than the server. The event has already put the shared
+        /// routine's colour commands on the actor (<c>kesu</c> fades it out), so that the end of the event can take them off
+        /// again, and of the model's own generators only those that end by themselves start: no kill routine runs on an
+        /// actor's effects, so one that emits until killed (an <c>efon</c> an <c>efof</c> would stop) would never stop.
+        /// </summary>
+        public bool FromEvent { get; init; }
     }
 }

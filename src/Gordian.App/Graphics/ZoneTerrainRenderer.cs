@@ -73,7 +73,6 @@ namespace Gordian.App.Graphics
         /// <summary>Pins a voyage zone's Route, progress and direction (offscreen comparisons with retail); null uses the timetable.</summary>
         public (string Route, float Progress, bool Reversed)? VoyagePositionOverride { get; set; }
         private DoorAnimator? _doorAnimator;
-        private static readonly double TimestampSeconds = 1.0 / System.Diagnostics.Stopwatch.Frequency;
 
         /// <summary>
         /// The displayed session's world, whose elevator entities drive the zone's moving platforms.
@@ -183,29 +182,39 @@ namespace Gordian.App.Graphics
         private readonly Pipeline[,,] _culledEffectPipelines = new Pipeline[5, 2, 2];
         private Pipeline _lensFlarePipeline = null!;
 
-        // Heat haze (#603): the Distortion quads queued this frame, the pipeline that draws them over a copy of the scene, and
-        // whether last frame had any (which draws this frame offscreen, where the scene can be copied).
+        // Heat haze (#603) and shifted copies (#882): the Distortion quads queued this frame, the pipeline that draws them over
+        // a copy of the scene, and whether last frame had any (which draws this frame offscreen, where the scene can be copied).
         private Pipeline _distortionPipeline = null!;
-        private readonly List<(GpuWeatherSkySubmesh Mesh, ZoneSceneUniform Uniform)> _pendingDistortions = new();
+        private readonly List<PendingDistortion> _pendingDistortions = new();
         private Texture? _distortionSceneCopy;
         private ResourceSet? _distortionSceneSet;
         private bool _drewDistortion;
         private uint _renderHeight = 1;
 
         /// <summary>
-        /// A heat-haze quad whose warp would move the scene by less than this many pixels is not drawn (#603 round 1): a
-        /// waterfall's haze far across the zone changes nothing visible, but drawing it would take the frame offscreen.
+        /// A heat-haze quad whose warp, or a shifted copy (#882) whose move, would shift the scene by less than this many
+        /// pixels is not drawn (#603 round 1): a waterfall's haze far across the zone changes nothing visible, but drawing it
+        /// would take the frame offscreen.
         /// </summary>
         public const float MinHazePixels = 0.5f;
 
-        /// <summary>Whether heat-haze distortions (#603) are drawn. On by default, as in retail.</summary>
-        public bool EnableHeatHaze { get; set; } = true;
+        /// <summary>
+        /// The share of a shifted copy's move (#882) along each screen axis: retail moves Utsusemi's images diagonally up
+        /// and to the right in every view (from the caster's left, right and behind), whatever the quad's rotation, so the
+        /// move is 45 degrees on screen. PROVISIONAL: from the 2026-12-07 captures on #882.
+        /// </summary>
+        public const float ShiftedCopyAxisShare = 0.70710678f;
 
-        /// <summary>Heat-haze quads drawn last frame (#603).</summary>
+        /// <summary>Whether distortions are drawn: heat haze (#603) and shifted copies (#882). On by default, as in retail.</summary>
+        public bool EnableDistortions { get; set; } = true;
+
+        /// <summary>Distortion quads drawn last frame: heat haze (#603) and shifted copies (#882).</summary>
         public int DistortionDraws { get; private set; }
         private readonly List<(GpuWeatherSkySubmesh Mesh, ZoneSceneUniform Uniform, ResourceSet Texture)> _pendingLensFlares = new();
         private readonly Dictionary<ParticleAttachType, (Vector3 Eye, Vector3 Direction, bool Visible)> _lightSourceVisibility = new();
         private CommandList _commandList = null!;
+        /// <summary>Whether <c>_commandList</c> is recording: still true after a frame threw before ending it (<see cref="FrameRecording"/>).</summary>
+        private bool _recording;
         private GpuTextureCache _textureCache = null!;
         private EntityRenderer? _entityRenderer;
         public EntityRenderer? EntityRenderer => _entityRenderer;
@@ -229,6 +238,8 @@ namespace Gordian.App.Graphics
         // across zones, and one running instance per spawned actor, dropped on zone change or despawn.
         private readonly Dictionary<ActorEffectSet, Dictionary<WeatherSkyLayer, List<GpuWeatherSkySubmesh>>> _actorEffectMeshes = new(ReferenceEqualityComparer.Instance);
         private readonly Dictionary<uint, ActorEffectInstance> _actorEffects = new();
+        private readonly HashSet<uint> _effectTargets = new();
+        private readonly Dictionary<uint, ZoneParticleFrame> _effectTargetFrames = new();
         private readonly HashSet<uint> _liveEffectActors = new();
 
         /// <summary>
@@ -266,10 +277,16 @@ namespace Gordian.App.Graphics
         /// generator z offset is drawn as a depth push behind the wearer (<see cref="WeatherSkyLayer.DepthOffset"/>, #8).
         /// <paramref name="Surface"/> marks a zone layer drawn as a static mesh (no emitter): a river or sea surface, a cave
         /// mouth's fog gradient, a lamp's light overlay (<see cref="EffectDrawOrder"/>).
-        /// <paramref name="PullDepth"/> marks an action effect, whose negative generator z offset is depth-tested that many
-        /// yalms nearer the eye (<see cref="MaxPullDepth"/>), so the actor it plays on does not hide it (#581 round 2).
+        /// <paramref name="Action"/> marks an action effect, whose negative generator z offset is depth-tested that many
+        /// yalms nearer the eye (<see cref="MaxPullDepth"/>), so the actor it plays on does not hide it (#581 round 2), and
+        /// whose alpha-blended meshes keep their alpha (<see cref="SnapsOpaque"/>, #731).
+        /// <paramref name="SpanLength"/> stretches the particles' positions (not their size) along the generator's +X before the
+        /// anchor: the line's length for an action effect generator that spans the two actors
+        /// (<see cref="ActionEffectPlayer.SpansToTheOtherActor"/>, #731).
+        /// <paramref name="SizeScale"/> multiplies each particle's size before the anchor: what a generator that names an actor
+        /// takes on top of its frame (<see cref="ActorScaledSize"/>, #813).
         /// </summary>
-        internal readonly record struct EffectDraw(GpuWeatherSkySubmesh Mesh, float Distance, ZoneParticleEmitter? Emitter, Matrix4x4? Anchor, bool OnModel = false, bool Surface = false, bool PullDepth = false);
+        internal readonly record struct EffectDraw(GpuWeatherSkySubmesh Mesh, float Distance, ZoneParticleEmitter? Emitter, Matrix4x4? Anchor, bool OnModel = false, bool Surface = false, bool Action = false, float SpanLength = 1f, float SizeScale = 1f);
 
         /// <summary>
         /// The largest negative generator z offset (op 0x30) drawn as a pull toward the eye, in yalms. The level up text
@@ -282,14 +299,55 @@ namespace Gordian.App.Graphics
         internal const float MaxPullDepth = 1.0f;
 
         /// <summary>
-        /// Whether a generator layer is drawn with the decal depth bias, so it wins the depth test against the zone surface it
-        /// lies on: a world effect that writes no depth (a cave mouth's fog gradient).
+        /// The client's opaque snap: an alpha-blended particle mesh at half alpha or more draws fully opaque (xi-model-viewer,
+        /// https://github.com/vekien/xi-model-viewer, ui/js/particle/runtime.js, after xim on Bibiki Bay's sea), except a
+        /// spell's or ability's, which keeps its alpha (xi-model-viewer's Utsusemi shell, keyframed to half alpha, turned
+        /// solid). Spirits Within's ground swirl (<c>g001</c>, mesh <c>0813</c>, a dark blue caustic texture at half alpha)
+        /// drew as an opaque dark ring around the attacker where retail shows a faint blue swirl (LSB, West Sarutabaruta,
+        /// 2026-12-01, #731, <c>ffxi rig</c>). A shifted copy (#882) keeps its alpha too, in a scene file as in an action:
+        /// snapped, it would replace the picture with the copy.
         /// </summary>
-        internal static bool TakesDecalBias(WeatherSkyLayer layer) => layer.IsWorldEffect && !layer.DepthWrite;
+        internal static bool SnapsOpaque(WeatherSkyLayer layer, float alpha, bool action) =>
+            !action && !layer.IsShiftedCopy && layer.IsParticleMesh && layer.BlendFunc == ParticleBlendFunc.SrcInvSrcAdd && alpha >= 127.0f / 255.0f;
 
         /// <summary>
-        /// How far toward the eye a static zone overlay that writes depth and carries a negative generator z offset (op 0x30)
-        /// is depth-tested, in yalms along the view ray (0 for any other layer). East Ronfaure's gate-interior light overlay
+        /// Whether a generator layer is drawn with the decal depth bias, so it wins the depth test against the zone surface it
+        /// lies on: a world effect that writes no depth (a cave mouth's fog gradient), unless its particles face the camera
+        /// (<see cref="FacesTheCamera"/>).
+        /// </summary>
+        internal static bool TakesDecalBias(WeatherSkyLayer layer) => layer.IsWorldEffect && !layer.DepthWrite && !FacesTheCamera(layer);
+
+        /// <summary>
+        /// Whether a layer's positive generator z offset (op 0x30, up to <see cref="WeatherSkyLayer.MaxDepthOffsetDistance"/>)
+        /// is depth-tested that many yalms farther along the view ray: always for a model's or worn weapon's effect
+        /// (<paramref name="pushDepth"/>, #8), and for a vessel's alpha-blended overlay, which then lies under the sea tiles
+        /// (the Selbina ship's col1, +5: retail shows none of its tint, #430). A vessel's additive layer stays where it is:
+        /// retail draws sea1's (+10) wave streaks over the near sea by day, and with them our near sea matched retail's colour
+        /// (#758, 09:00-09:15 over the rail, (83, 98, 102) against (83, 98, 101)). PROVISIONAL: the blend rule is inferred
+        /// from those two layers, which zones 221, 227 and 228 share.
+        /// </summary>
+        internal static bool PushesDepth(WeatherSkyLayer layer, bool pushDepth) =>
+            (pushDepth || layer.OnVessel && layer.BlendFunc == ParticleBlendFunc.SrcInvSrcAdd)
+            && layer.DepthOffset > 0 && layer.DepthOffset <= WeatherSkyLayer.MaxDepthOffsetDistance;
+
+        /// <summary>
+        /// Whether a layer's particles turn to face the camera (XYZ, XZ and Camera billboards): such a card never lies on a
+        /// surface, so it is depth-tested where it is, without the decal bias (#851). The bias is constant in depth-buffer
+        /// units, so it pulled the lamp glows about 0.0015 d² yalms toward the eye (0.6 at 20 yalms, 3 at 45). Retail draws
+        /// them unbiased: at the West Sarutabaruta outpost tunnel (LSB, 22:20, 2026-12-06) the arch ribs and recess edges cut
+        /// the glows (<c>lig2</c>, <c>lt*</c>) off at 4, 8, 20 and 45 yalms, and at West Ronfaure's gate (01:15, 50 yalms) each
+        /// lantern's body stands in front of its glow (<c>ligh</c>, <c>kg*</c>), where the bias drew the glow over it. Flat
+        /// particles (ripples, wave crests, ramp planes) keep the bias.
+        /// </summary>
+        internal static bool FacesTheCamera(WeatherSkyLayer layer) =>
+            layer.Emitter?.Definition is { } definition &&
+            (FacesTheCameraInWorld(definition) || definition.Setup?.BillBoardType == ParticleBillBoardType.Camera);
+
+        /// <summary>
+        /// How far toward the eye a static zone overlay is depth-tested when it writes depth and carries a negative generator
+        /// z offset (op 0x30), or is a light overlay (<see cref="WeatherSkyLayer.IsLightOverlay"/>) that writes no depth and
+        /// carries an offset of 0 or less, in yalms along the view ray
+        /// (0 for any other layer). East Ronfaure's gate-interior light overlay
         /// <c>gin1</c> (<c>f_ro/mode/ligh/g_li/san_</c>, zones 101 and 81) copies the gatehouse walls, floor and ceiling,
         /// writes depth and carries -1.5; drawn without a pull it z-fought the walls it copies, as dark blotches with hatched
         /// edges that moved with the camera (#592). The decal bias (0.00015 of clip w) fixed that but is a constant in
@@ -298,9 +356,25 @@ namespace Gordian.App.Graphics
         /// image-8). A fixed <see cref="StaticOverlayPullDistance"/> along the view ray clears the z-fight on the 32-bit
         /// float depth buffer without reaching through the beams. The authored offset itself (1.5 yalms) is not applied:
         /// pulling the overlay that far would light actors near the walls.
+        /// <para>
+        /// West Ronfaure's gate-interior overlays <c>gin1</c> / <c>gin2</c> (zone 100, the same kind of additive copy, -1)
+        /// write no depth, so they kept the decal bias and showed the same lit slivers along the ceiling beams and pillar
+        /// edges (#636). Every light overlay with a negative offset takes the pull: copies of the zone's walls whose vertices
+        /// lie on the zone's (the outposts' <c>ghu1</c>, Port Bastok's <c>gtlt</c>, lamp-sized copies). Other world effects
+        /// that write no depth (entrance overlays, seas, water) keep the decal bias.
+        /// </para>
+        /// <para>
+        /// A light overlay that writes no depth takes the pull with an offset of 0 as well (#636 round 2): the decal bias
+        /// pulled Bastok Mines' Auction House plane <c>grid</c> about 3.7 yalms forward at 50 yalms, in front of the pillars
+        /// between the arches it lights from behind, and West Ronfaure's gate light volumes over the stone lintel.
+        /// </para>
         /// </summary>
         internal static float StaticOverlayPull(WeatherSkyLayer layer, bool staticSurface) =>
-            staticSurface && layer.IsWorldEffect && layer.DepthWrite && layer.DepthOffset < 0 ? -StaticOverlayPullDistance : 0.0f;
+            staticSurface && layer.IsWorldEffect && (layer.DepthWrite
+                ? layer.DepthOffset < 0
+                : layer.IsLightOverlay && layer.DepthOffset <= 0)
+                ? -StaticOverlayPullDistance
+                : 0.0f;
 
         /// <summary>The static overlay pull (#592): 0.05 yalms, about 8 depth-buffer steps at 100 yalms, a tenth of a beam.</summary>
         internal const float StaticOverlayPullDistance = 0.05f;
@@ -338,6 +412,14 @@ namespace Gordian.App.Graphics
         /// Set by the main viewport from Settings; pop-outs, PiP thumbnails and the offscreen tests leave it at 1.0.
         /// </summary>
         public float RenderScale { get; set; } = 1.0f;
+
+        /// <summary>
+        /// The Sharpness slider (#742): AMD CAS on the 3D scene, 0-1, folded into the render scale's resample
+        /// (<see cref="SceneScaler"/>). At Native and above 0 the scene draws offscreen at the target's size for it (one extra
+        /// pass); 0 (default) keeps Native's pipeline exactly. Set by the main viewport from Settings; pop-outs, PiP
+        /// thumbnails and the offscreen tests leave it at 0. The stock UI and ImGui draw after it, never sharpened.
+        /// </summary>
+        public float Sharpness { get; set; }
 
         /// <summary>The size the last frame's scene was drawn at, and the scale used after the clamps (the overlay shows it).</summary>
         public RenderSize LastRenderSize { get; private set; }
@@ -1024,7 +1106,7 @@ namespace Gordian.App.Graphics
                 }
             }
 
-            // 9f. Heat-haze Pipeline (#603): Distortion quads blended over a copy of the scene, depth-tested, no depth write.
+            // 9f. Distortion Pipeline, heat haze (#603) and shifted copies (#882): quads blended over a copy of the scene, depth-tested, no depth write.
             var distortionDesc = weatherSkyPipelineDesc;
             Shader[] distortionShaders = factory.CreateFromSpirv(vsZoneEffectDesc,
                 new ShaderDescription(ShaderStages.Fragment, Encoding.UTF8.GetBytes(ZoneShaders.FragmentShaderDistortionGlsl), "main"));
@@ -1110,6 +1192,7 @@ namespace Gordian.App.Graphics
             _lightSourceVisibility.Clear();
             _actorEffects.Clear();
             ClearWeaponEffects();
+            ClearIndiAuras();
             ClearActionEffects();
             ResetFootEffects(zone);
             _subEnvironmentUniforms.Clear();
@@ -1750,7 +1833,7 @@ namespace Gordian.App.Graphics
             };
         }
 
-        private static bool IsFoliageGroup(MeshGroup group) => group.IsFoliage || group.Name.StartsWith("_");
+        private static bool IsFoliageGroup(MeshGroup group) => group.IsAlphaTested;
 
         private static bool IsWaterGroup(MeshGroup group) => group.IsWater || ZoneDefDecoder.IsWaterSurface(group.IsBlend, group.Name, group.TextureName);
 
@@ -1893,7 +1976,8 @@ namespace Gordian.App.Graphics
                 : Matrix4x4.Identity;
             sceneUniform.World = _sceneryTransform;
             ResolveShownInteriors();
-            UpdateZoneVisibility(camera.Position, environment, camera.FieldOfView, height);
+            // The lens the frame is drawn with: an event's or a /campose pose's own, not the orbit's (#766).
+            UpdateZoneVisibility(camera.Position, environment, camera.ViewFieldOfView, height);
 
             // 2. Select submesh list (loaded zone or fallback scene)
             // A cutscene stage zone draws only what it places (#459: stage zone 542, Lower Delkfutt's Tower event 37, places
@@ -1910,12 +1994,14 @@ namespace Gordian.App.Graphics
                 ? new RenderSize(finalTarget.Width, finalTarget.Height, 1.0f)
                 : Gordian.App.Graphics.RenderScale.RenderSize(finalTarget.Width, finalTarget.Height, RenderScale,
                     _maxTextureSize ??= SceneScaler.MaxTextureSizeOf(_gd));
-            bool scaled = !renderSize.IsNative;
+            // Sharpening (#742) reads the scene offscreen too, through the same resample: at Native a copy plus CAS.
+            float sharpness = SceneScaler.SnapSharpness(Sharpness);
+            bool scaled = !renderSize.IsNative || sharpness > 0f;
             LastRenderSize = renderSize;
             if (scaled) _scaler ??= new SceneScaler(_gd, finalTarget.OutputDescription, _uploads.DisposeLater);
             else if (_scaler != null)
             {
-                // Back at Native nothing of the render scale stays: its targets (up to 265 MB at 2.0 of 4K) are freed once the
+                // Back at Native without sharpening nothing of the render scale stays: its targets (up to 265 MB at 2.0 of 4K) are freed once the
                 // frames still drawing into them are finished.
                 _scaler.Dispose();
                 _scaler = null;
@@ -1927,10 +2013,10 @@ namespace Gordian.App.Graphics
             var dissolve = presentation?.CrossDissolve ?? default;
             bool cutscene = presentation != null &&
                             (blur.IsActive || dissolve.Sequence != 0 || presentation.IsCameraHeld || presentation.TryGetCamera(out _));
-            // A blur aura on screen (#82) draws offscreen too: its edge blur samples the avatar as drawn. Heat haze on screen
-            // last frame (#603): it refracts a copy of the scene, which needs it offscreen. A scaled scene is offscreen
+            // A blur aura on screen (#82) draws offscreen too: its edge blur samples the avatar as drawn. Heat haze or a shifted
+            // copy on screen last frame (#603, #882): each samples a copy of the scene, which needs it offscreen. A scaled scene is offscreen
             // already, so only a cutscene's blur and dissolve need the post-process then.
-            bool sampledScene = _entityRenderer is { DrewBlurAura: true, EnableAuraSmear: true } || (_drewDistortion && EnableHeatHaze);
+            bool sampledScene = _entityRenderer is { DrewBlurAura: true, EnableAuraSmear: true } || (_drewDistortion && EnableDistortions);
             bool postProcess = EnablePostProcess && (cutscene || (sampledScene && !scaled));
             bool offscreen = postProcess || scaled;
             if (postProcess) _postProcess ??= new ScenePostProcess(_gd, finalTarget.OutputDescription, _uploads.DisposeLater);
@@ -1940,7 +2026,7 @@ namespace Gordian.App.Graphics
             // the frame is submitted: no buffer is updated inside the scene pass (#695). The point-light table, shared by
             // the windows, is the one update left in the command list, before the pass begins.
             _uploads.BeginFrame();
-            _commandList.Begin();
+            FrameRecording.Begin(_gd, _commandList, ref _recording);
             var renderTarget = scaled ? _scaler!.Begin(finalTarget, renderSize) : finalTarget;
             var sceneTarget = postProcess ? _postProcess!.BeginScene(renderTarget) : renderTarget;
 
@@ -2186,6 +2272,7 @@ namespace Gordian.App.Graphics
             }
             UpdateActorEffects(camera, environment, entities, resourceManager, deltaSeconds);
             UpdateWeaponEffects(camera, environment, entities, resourceManager, deltaSeconds);
+            UpdateIndiAuras(camera, environment, entities, resourceManager, deltaSeconds);
             UpdateSceneEffects(camera, environment, entities, resourceManager, deltaSeconds);
             UpdateActionEffects(camera, environment, entities, resourceManager, deltaSeconds);
             UpdateFootEffects(camera, environment, entities, resourceManager, deltaSeconds);
@@ -2265,7 +2352,7 @@ namespace Gordian.App.Graphics
 
             // Pass 3a: World-space zone effects (sea surfaces, sunset glints on the water) from Section 0x05 generators.
             // Depth-writing surfaces (e.g. Bibiki Bay's open sea) draw first, then the rest back to front.
-            if (EnableZoneEffects && (_effectSubmeshes.Count > 0 || _actorEffects.Count > 0 || WeaponEffectCount > 0 || _sceneEffects.Count > 0 || ActionEffectCount > 0 ||
+            if (EnableZoneEffects && (_effectSubmeshes.Count > 0 || _actorEffects.Count > 0 || WeaponEffectCount > 0 || IndiAuraCount > 0 || _sceneEffects.Count > 0 || ActionEffectCount > 0 ||
                                       FootEffectCount > 0 || HasInteriorEffects()))
             {
                 string effectWeather = ResolveLayerWeather(_effectSubmeshes, environment.WeatherId ?? "fine");
@@ -2297,6 +2384,7 @@ namespace Gordian.App.Graphics
                 }
                 AddActorEffectDraws(camera);
                 AddWeaponEffectDraws(camera);
+                AddIndiAuraDraws(camera);
                 AddAttachedEffectDraws(camera);
                 AddSceneEffectDraws(camera);
                 AddActionEffectDraws(camera);
@@ -2306,12 +2394,12 @@ namespace Gordian.App.Graphics
 
 
                 Pipeline? currentEffectPipeline = null;
-                foreach (var (effectMesh, _, emitter, anchor, onModel, _, pullDepth) in _effectDrawList)
+                foreach (var (effectMesh, _, emitter, anchor, onModel, _, action, spanLength, sizeScale) in _effectDrawList)
                 {
                     var effectUniform = EffectSceneUniform(effectMesh.Layer, sceneUniform);
                     if (emitter != null)
                     {
-                        draws += DrawEmitterParticles(effectMesh, emitter, camera, effectUniform, ref currentEffectPipeline, anchor, onModel, pullDepth);
+                        draws += DrawEmitterParticles(effectMesh, emitter, camera, effectUniform, ref currentEffectPipeline, anchor, onModel, action, spanLength, sizeScale);
                         visible++;
                     }
                     else if (DrawSkyGenerator(effectMesh, camera, effectSunDir, effectUniform, effectDayOfWeek, effectMoonPhase, effectDayFraction, ref currentEffectPipeline))
@@ -2405,11 +2493,11 @@ namespace Gordian.App.Graphics
             }
             if (scaled)
             {
-                _scaler!.Resample(_commandList, (postProcess ? _postProcess!.Result : null) ?? _scaler.Color!, finalTarget);
+                _scaler!.Resample(_commandList, (postProcess ? _postProcess!.Result : null) ?? _scaler.Color!, finalTarget, sharpness);
                 draws++;
             }
 
-            _commandList.End();
+            FrameRecording.End(_commandList, ref _recording);
 
             // 4. Upload the frame's slices, submit & present
             BeforeSubmit?.Invoke();
@@ -2869,6 +2957,12 @@ namespace Gordian.App.Graphics
                 {
                     textureFactor.W *= ZoneParticleEmitter.FallOff(Vector3.Distance(camera.Position, center), layer.FadeNear, layer.FadeFar);
                 }
+                // The 0x48 band (#636): Bastok Mines' Auction House plane grid (20, 100, 50, 40) is not drawn within 20 yalms,
+                // so retail shows no sheet across the arches up close, only the warm openings from the plaza.
+                if (layer.DistanceBand is { } band)
+                {
+                    textureFactor.W *= band.Weight(Vector3.Distance(camera.Position, center) + DistanceBand.ScaleAllowance * MathF.Abs(scale.X));
+                }
                 if (layer.IsParticleMesh && layer.BlendFunc == ParticleBlendFunc.SrcInvSrcAdd && textureFactor.W >= 127.0f / 255.0f)
                 {
                     textureFactor.W = 1.0f;
@@ -2921,7 +3015,7 @@ namespace Gordian.App.Graphics
         /// Draws every live particle of a surf / wave-crest emitter with its own transform, texture factor and UV offset.
         /// Returns the number of draw calls issued.
         /// </summary>
-        private int DrawEmitterParticles(GpuWeatherSkySubmesh skyMesh, ZoneParticleEmitter emitter, ViewportCamera camera, ZoneSceneUniform sceneUniform, ref Pipeline? currentPipeline, Matrix4x4? anchor = null, bool onModel = false, bool pullDepth = false)
+        private int DrawEmitterParticles(GpuWeatherSkySubmesh skyMesh, ZoneParticleEmitter emitter, ViewportCamera camera, ZoneSceneUniform sceneUniform, ref Pipeline? currentPipeline, Matrix4x4? anchor = null, bool onModel = false, bool action = false, float spanLength = 1f, float sizeScale = 1f)
         {
             var layer = skyMesh.Layer;
             int drawn = 0;
@@ -2932,22 +3026,27 @@ namespace Gordian.App.Graphics
             // which face the camera in world space).
             Vector3 eye = camera.Position;
             if (anchor is { } toWorld && Matrix4x4.Invert(toWorld, out var fromWorld)) eye = Vector3.Transform(camera.Position, fromWorld);
-            bool worldFacing = billboard is ParticleBillBoardType.XYZ or ParticleBillBoardType.XZ;
+            bool worldFacing = FacesTheCameraInWorld(emitter.Template.Definition);
+            // Particles turned with the actor's frame take its size too; those facing the camera in world space do not.
+            float frameSize = anchor is { } sized && !worldFacing ? AnchorScale(sized) : 1f;
             foreach (var particle in emitter.Particles)
             {
                 if (particle.IsExpired || particle.IsOcclusionProbe) continue;
                 if (skyMesh.CardIndex >= 0 && skyMesh.CardIndex != particle.SpriteIndex) continue;
                 Vector4 textureFactor = Vector4.Clamp(particle.TextureFactor, Vector4.Zero, Vector4.One);
-                if (layer.IsParticleMesh && layer.BlendFunc == ParticleBlendFunc.SrcInvSrcAdd && textureFactor.W >= 127.0f / 255.0f)
-                {
-                    textureFactor.W = 1.0f;
-                }
+                if (SnapsOpaque(layer, textureFactor.W, action)) textureFactor.W = 1.0f;
                 if (textureFactor.W <= 0.001f) continue;
 
+                // A spanning action effect's positions, and so its travel, stretch along +X to the other actor (#731).
+                Vector3 spanned = particle.WorldPosition with { X = particle.WorldPosition.X * spanLength };
+                Vector3 movement = particle.LastMovement with { X = particle.LastMovement.X * spanLength };
                 // Particle rotation is in raw DAT axes; the (-x, -y, z) display flip negates X and Y rotations. It applies Z,
                 // Y, then X, or X, Y, then Z with setup flag 0x0200 (StandardParticleSetup.RotationOrderZyx, #40).
                 Vector3 rotation = particle.NegateRotationY ? particle.Rotation with { Y = -particle.Rotation.Y } : particle.Rotation;
-                Matrix4x4 local = Matrix4x4.CreateScale(particle.Scale) *
+                // A shifted copy's quad stays upright on screen (#882): retail's Utsusemi: Ni images fill a rectangle with
+                // level and upright edges, though its ds00 / ds01 are turned 135 and -45 degrees (ops 0x09, 0x3B).
+                if (layer.IsShiftedCopy) rotation = Vector3.Zero;
+                Matrix4x4 local = Matrix4x4.CreateScale(particle.Scale * sizeScale) *
                                   (emitter.Template.Definition.Setup?.RotationOrderZyx == true
                                       ? Matrix4x4.CreateRotationX(-rotation.X) * Matrix4x4.CreateRotationY(-rotation.Y) * Matrix4x4.CreateRotationZ(rotation.Z)
                                       : Matrix4x4.CreateRotationZ(rotation.Z) * Matrix4x4.CreateRotationY(-rotation.Y) * Matrix4x4.CreateRotationX(-rotation.X));
@@ -2956,21 +3055,21 @@ namespace Gordian.App.Graphics
                 Matrix4x4 facing = billboard switch
                 {
                     ParticleBillBoardType.XYZ => CreateBillboardBasis(camera.Right, camera.Up, camera.Forward),
-                    ParticleBillBoardType.XZ => CreateBillboardBasis(camera.Right, Vector3.UnitY, camera.Forward),
+                    ParticleBillBoardType.XZ => CreateBillboardBasis(camera.LevelRight, Vector3.UnitY, camera.Forward),
                     _ => Matrix4x4.Identity
                 };
                 // Movement billboards turn toward the particle's travel (horizontal travel only for MovementHorizontal),
                 // Camera billboards toward the eye; batched particles ignore movement orientation.
                 Vector3? direction = billboard switch
                 {
-                    ParticleBillBoardType.Movement when particle.SubOffsets == null => particle.LastMovement,
-                    ParticleBillBoardType.MovementHorizontal when particle.SubOffsets == null => particle.LastMovement with { Y = 0.0f },
-                    ParticleBillBoardType.Camera => ToDisplay(eye) - particle.WorldPosition,
+                    ParticleBillBoardType.Movement when particle.SubOffsets == null => movement,
+                    ParticleBillBoardType.MovementHorizontal when particle.SubOffsets == null => movement with { Y = 0.0f },
+                    ParticleBillBoardType.Camera => ToDisplay(eye) - spanned,
                     _ => null
                 };
                 if (direction is { } towards) local *= ToDisplayRotation(ZoneParticleEmitter.CreateDirectionOrientation(towards));
 
-                float radius = skyMesh.BoundingRadius * MathF.Max(MathF.Abs(particle.Scale.X), MathF.Max(MathF.Abs(particle.Scale.Y), MathF.Abs(particle.Scale.Z)));
+                float radius = sizeScale * frameSize * skyMesh.BoundingRadius * MathF.Max(MathF.Abs(particle.Scale.X), MathF.Max(MathF.Abs(particle.Scale.Y), MathF.Abs(particle.Scale.Z)));
                 Matrix4x4 oriented = local * facing;
                 (DeviceBuffer Buffer, uint Offset)? blended = null;
                 if (skyMesh.Morph is { } morph && skyMesh.MorphVertices is { } morphVertices)
@@ -2979,7 +3078,7 @@ namespace Gordian.App.Graphics
                     morph.Blend(particle.MeshWeights ?? FirstMorphTarget, morphVertices);
                     blended = _uploads.PushGeometry<MeshVertex>(morphVertices);
                 }
-                Vector3 position = ToDisplay(particle.WorldPosition);
+                Vector3 position = ToDisplay(spanned);
                 var subOffsets = particle.SubOffsets;
                 int drawCount = subOffsets?.Length ?? 1;
                 for (int i = 0; i < drawCount; i++)
@@ -2993,7 +3092,7 @@ namespace Gordian.App.Graphics
                         world = worldFacing ? oriented * Matrix4x4.CreateTranslation(center) : world * actorFrame;
                     }
                     if (!frustum.IntersectsSphere(center, radius)) continue;
-                    if (SubmitGeneratorDraw(skyMesh, world, particle.TexCoordTranslate, 3.0f, textureFactor, sceneUniform, ref currentPipeline, pushDepth: onModel, pullDepth: pullDepth, vertices: blended))
+                    if (SubmitGeneratorDraw(skyMesh, world, particle.TexCoordTranslate, 3.0f, textureFactor, sceneUniform, ref currentPipeline, pushDepth: onModel, pullDepth: action, vertices: blended))
                     {
                         drawn++;
                     }
@@ -3019,7 +3118,7 @@ namespace Gordian.App.Graphics
         /// given transform, UV offset (or lens-flare centre) and texture factor. Lens flares are deferred to the flare pass.
         /// A world effect with <paramref name="cullFront"/> 0 or 1 culls its back faces (see <see cref="_culledEffectPipelines"/>);
         /// -1 draws both sides. <paramref name="pushDepth"/> depth-tests a positive generator z offset that many yalms farther
-        /// along the view ray, as a vessel's overlays are (a model's or worn weapon's effect, #8); <paramref name="pullDepth"/>
+        /// along the view ray, as a vessel's alpha-blended overlays are (a model's or worn weapon's effect, #8); <paramref name="pullDepth"/>
         /// depth-tests a negative one nearer the eye (an action effect, <see cref="MaxPullDepth"/>).
         /// </summary>
         private bool SubmitGeneratorDraw(
@@ -3081,7 +3180,7 @@ namespace Gordian.App.Graphics
                 layer.FogEnabled ? 1.0f : 0.0f,
                 layer.BlendFunc == ParticleBlendFunc.SrcOneAdd ? 1.0f : 0.0f,
                 layer.IsWorldEffect && layer.LightingEnabled ? 1.0f : 0.0f,
-                (layer.OnVessel || pushDepth) && layer.DepthOffset > 0 && layer.DepthOffset <= WeatherSkyLayer.MaxDepthOffsetDistance
+                PushesDepth(layer, pushDepth)
                     ? 2.0f + layer.DepthOffset
                     : pullDepth && layer.DepthOffset < 0 && layer.DepthOffset >= -MaxPullDepth
                         ? -1.0f + layer.DepthOffset
@@ -3102,16 +3201,30 @@ namespace Gordian.App.Graphics
             }
             if (layer.IsDistortion)
             {
-                if (!EnableHeatHaze) return false;
-                // The warp's size on screen: the haze offset (yalms) at the quad's distance, through the projection.
+                if (!EnableDistortions) return false;
+                // Yalms at the quad's distance to pixels, through the projection; the unit quad spans 2 x its particle's scale.
                 float eyeDistance = Vector3.Distance(world.Translation, new Vector3(sceneUniform.EyePosition.X, sceneUniform.EyePosition.Y, sceneUniform.EyePosition.Z));
-                float hazePixels = layer.HazeOffset * sceneUniform.Projection.M22 * 0.5f * _renderHeight / MathF.Max(eyeDistance, 0.1f);
-                if (hazePixels < MinHazePixels) return false;
-                // The haze offset (yalms) in the quad's texture units: the unit quad spans 2 x its particle's scale.
+                float pixelsPerYalm = sceneUniform.Projection.M22 * 0.5f * _renderHeight / MathF.Max(eyeDistance, 0.1f);
                 float scale = MathF.Max(new Vector3(world.M11, world.M12, world.M13).Length(), 1e-4f);
+                if (layer.IsShiftedCopy)
+                {
+                    // An action's or scene's distortion (#882) copies the picture up and to the right. The shader blends the
+                    // copy whatever the generator's blend: Meditate's additive g002 / g003 (20 quads each) added up to a white
+                    // glare, where retail shows tinted copies over a ground of its own colour.
+                    if (ShiftedCopySampleOffset(layer.HazeOffset, scale, pixelsPerYalm) is not { } sample) return false;
+                    layerUniform.WeatherParams = new Vector4(sample.X, sample.Y, 0.0f, 0.0f);
+                    layerUniform.SkyLayerParams = new Vector4(layer.FogEnabled ? 1.0f : 0.0f, 1.0f, 0.0f, 0.0f);
+                    _pendingDistortions.Add(new PendingDistortion(skyMesh, layerUniform, true,
+                        QuadScreenBounds(world, sceneUniform.View * sceneUniform.Projection), sample.Y + 2.0f));
+                    return true;
+                }
+                // The warp's size on screen: the haze offset (yalms) at the quad's distance.
+                float hazePixels = layer.HazeOffset * pixelsPerYalm;
+                if (hazePixels < MinHazePixels) return false;
+                // The haze offset (yalms) in the quad's texture units.
                 layerUniform.WeatherParams = new Vector4(0.0f, 0.0f, layer.HazeOffset / (2.0f * scale), _cloudAccumulatedTime);
                 layerUniform.SkyLayerParams = new Vector4(layer.FogEnabled ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
-                _pendingDistortions.Add((skyMesh, layerUniform));
+                _pendingDistortions.Add(new PendingDistortion(skyMesh, layerUniform, false, default, 0.0f));
                 return true;
             }
 
@@ -3125,9 +3238,10 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// Draws the heat-haze quads queued this frame (#603) over a copy of the scene drawn so far. Without an offscreen
-        /// scene (<paramref name="scene"/> null) nothing can be copied: the quads are dropped and the next frame is drawn
-        /// offscreen. Returns the draws.
+        /// Draws the distortion quads queued this frame over a copy of the scene drawn so far: the heat hazes (#603) share
+        /// one copy, and each shifted copy (#882) takes a fresh one, so it copies the copies drawn before it (Utsusemi: Ni's
+        /// two quads show three bodies in retail). Without an offscreen scene (<paramref name="scene"/> null) nothing can be
+        /// copied: the quads are dropped and the next frame is drawn offscreen. Returns the draws.
         /// </summary>
         private int DrawDistortions(Framebuffer? scene)
         {
@@ -3146,10 +3260,23 @@ namespace Gordian.App.Graphics
                     _distortionSceneCopy = factory.CreateTexture(TextureDescription.Texture2D(color.Width, color.Height, 1, 1, color.Format, TextureUsage.Sampled));
                     _distortionSceneSet = factory.CreateResourceSet(new ResourceSetDescription(_textureLayout, _distortionSceneCopy, _gd.LinearSampler));
                 }
-                _commandList.CopyTexture(color, _distortionSceneCopy);
-                _commandList.SetPipeline(_distortionPipeline);
-                foreach (var (mesh, uniform) in _pendingDistortions)
+                bool copiedWhole = false;
+                foreach (var (mesh, uniform, shiftedCopy, bounds, pad) in _pendingDistortions)
                 {
+                    if (shiftedCopy)
+                    {
+                        // Only the screen the quad covers, grown by its shift, is copied: Meditate's two generators keep 40
+                        // quads alive, each taking its own copy.
+                        var rect = ScreenRect.Pixels(bounds, color.Width, color.Height, pad, _gd.IsClipSpaceYInverted);
+                        if (rect.Width == 0) continue;
+                        _commandList.CopyTexture(color, rect.X, rect.Y, 0, 0, 0, _distortionSceneCopy, rect.X, rect.Y, 0, 0, 0, rect.Width, rect.Height, 1, 1);
+                    }
+                    else if (!copiedWhole)
+                    {
+                        _commandList.CopyTexture(color, _distortionSceneCopy);
+                        copiedWhole = true;
+                    }
+                    _commandList.SetPipeline(_distortionPipeline);
                     _commandList.SetGraphicsResourceSet(0, _uploads.PushUniform(_sceneLayout, uniform));
                     _commandList.SetGraphicsResourceSet(1, _distortionSceneSet!);
                     _commandList.SetVertexBuffer(0, mesh.VertexBuffer);
@@ -3160,6 +3287,40 @@ namespace Gordian.App.Graphics
             }
             _pendingDistortions.Clear();
             return drawn;
+        }
+
+        /// <summary>A distortion quad queued for <see cref="DrawDistortions"/>: a heat haze, or a shifted copy (#882) with the
+        /// NDC rectangle its quad covers and the pixels its copy reaches beyond it.</summary>
+        private readonly record struct PendingDistortion(GpuWeatherSkySubmesh Mesh, ZoneSceneUniform Uniform, bool ShiftedCopy, Vector4 Bounds,
+            float PadPixels);
+
+        /// <summary>
+        /// The NDC rectangle (min x, min y, max x, max y) a distortion's unit quad (+-1 in X and Y) covers under
+        /// <paramref name="world"/>; the whole screen when a corner is behind the eye.
+        /// </summary>
+        internal static Vector4 QuadScreenBounds(Matrix4x4 world, Matrix4x4 viewProjection)
+        {
+            var ndc = ScreenRect.Empty;
+            for (int corner = 0; corner < 4; corner++)
+            {
+                var p = Vector3.Transform(new Vector3((corner & 1) != 0 ? 1f : -1f, (corner & 2) != 0 ? 1f : -1f, 0f), world);
+                if (!ScreenRect.Include(p, viewProjection, ref ndc)) return ScreenRect.FullScreen;
+            }
+            return ScreenRect.Clamp(ndc);
+        }
+
+        /// <summary>
+        /// Where a shifted copy (#882) samples the scene copy, in framebuffer pixels from its own (y runs down): its haze
+        /// offset in the unit quad's own units, <paramref name="hazeOffset"/> x the quad's half-size <paramref name="scale"/>
+        /// yalms, turned into pixels and split evenly between left and down so the copy shows up and to the right
+        /// (<see cref="ShiftedCopyAxisShare"/>). Null when the move is under <see cref="MinHazePixels"/>.
+        /// </summary>
+        internal static Vector2? ShiftedCopySampleOffset(float hazeOffset, float scale, float pixelsPerYalm)
+        {
+            float shiftPixels = hazeOffset * scale * pixelsPerYalm;
+            if (shiftPixels < MinHazePixels) return null;
+            float axisPixels = shiftPixels * ShiftedCopyAxisShare;
+            return new Vector2(-axisPixels, axisPixels);
         }
 
         /// <summary>
@@ -3205,6 +3366,7 @@ namespace Gordian.App.Graphics
                     if (!_actorEffects.TryGetValue(entity.ServerId, out var instance) || !ReferenceEquals(instance.Effects, effects))
                     {
                         instance = new ActorEffectInstance(effects, unchecked((int)entity.ServerId));
+                        StartLuopanBubble(modelId, instance);
                         _actorEffects[entity.ServerId] = instance;
                         UploadActorEffectMeshes(effects);
                     }
@@ -3213,7 +3375,19 @@ namespace Gordian.App.Graphics
                     if (!Matrix4x4.Invert(anchor.ModelToWorld, out var worldToModel)) continue;
                     var frame = new ZoneParticleFrame(Vector3.Transform(camera.Position, worldToModel), dayFraction, daylight,
                         Vector3.Normalize(Vector3.TransformNormal(camera.Forward, worldToModel)), dayOfWeek, moonPhase);
-                    instance.Update(frames, frame);
+                    // The generators that ride a routine's target run in its model space (#750); with the target out of
+                    // view they stay on the actor.
+                    _effectTargets.Clear();
+                    _effectTargetFrames.Clear();
+                    instance.CollectTargets(_effectTargets);
+                    foreach (uint targetId in _effectTargets)
+                    {
+                        if (targetId == entity.ServerId || !_entityRenderer.ActorAnchors.TryGetValue(targetId, out var target)
+                            || !Matrix4x4.Invert(target.ModelToWorld, out var worldToTarget)) continue;
+                        _effectTargetFrames[targetId] = new ZoneParticleFrame(Vector3.Transform(camera.Position, worldToTarget), dayFraction, daylight,
+                            Vector3.Normalize(Vector3.TransformNormal(camera.Forward, worldToTarget)), dayOfWeek, moonPhase);
+                    }
+                    instance.Update(frames, frame, _effectTargetFrames.Count > 0 ? _effectTargetFrames : null);
                 }
             }
 
@@ -3245,25 +3419,131 @@ namespace Gordian.App.Graphics
         private void AddActorEffectDraws(ViewportCamera camera)
         {
             if (_entityRenderer == null) return;
-            foreach (var (serverId, instance) in _actorEffects) AddActorInstanceDraws(camera, serverId, instance);
+            foreach (var (serverId, instance) in _actorEffects)
+            {
+                // A body its routine colour hides takes its own glow and sparkles with it, else Carbuncle's show alone at its
+                // feet before its appearance starts, where retail shows nothing (#889).
+                if (!_entityRenderer.IsHiddenByRoutine(serverId)) AddActorInstanceDraws(camera, serverId, instance);
+            }
         }
 
-        /// <summary>Queues one actor-effect instance's live particle layers, placed on the actor <paramref name="serverId"/>.</summary>
-        private void AddActorInstanceDraws(ViewportCamera camera, uint serverId, ActorEffectInstance instance)
+        /// <summary>
+        /// Queues one actor-effect instance's live particle layers, placed on the actor <paramref name="serverId"/>, or on
+        /// the target of their routine for those that ride it (<see cref="ActorEffectInstance.TargetOf"/>, #750) while the
+        /// target is drawn, there at the joint frame an action effect's target-side generator takes (the hit point toward
+        /// the actor for references 49 / 50, <c>ActionJointFrame</c>). On the actor, a generator started toward no target
+        /// takes its target reference, 0 included (<see cref="ActorEffectInstance.GetJointReference"/>: a luopan's orb, #825).
+        /// </summary>
+        /// <param name="camera">The view.</param>
+        /// <param name="serverId">The actor the instance rides.</param>
+        /// <param name="instance">The instance.</param>
+        /// <param name="ownScale">
+        /// For effects drawn away from their model (an Indi- aura, #813): the scale they are drawn at in world units, their
+        /// joint references resolved on their own model's skeleton (<see cref="ActorEffectSet.OwnJointReference"/>) at the
+        /// actor's place on the ground (<see cref="ActorAnchor.Ground"/>: a rider's seat shift left out) instead of on the
+        /// actor's; null for the actor's own effects.
+        /// </param>
+        private void AddActorInstanceDraws(ViewportCamera camera, uint serverId, ActorEffectInstance instance, float? ownScale = null)
         {
-            if (_entityRenderer == null || !_entityRenderer.ActorAnchors.TryGetValue(serverId, out var anchor) ||
+            if (_entityRenderer == null || !_entityRenderer.ActorAnchors.TryGetValue(serverId, out var actor) ||
                 !_actorEffectMeshes.TryGetValue(instance.Effects, out var byLayer)) return;
-            float distance = Vector3.Distance(camera.Position, anchor.ModelToWorld.Translation);
-            var pose = anchor.Pose;
+            if (ownScale is { } scale) actor = actor with { ModelToWorld = RescaledAnchor(actor.Ground, scale) };
             foreach (var (layer, emitter) in instance.Emitters)
             {
                 if (emitter.Particles.Count == 0 || !byLayer.TryGetValue(layer, out var meshes)) continue;
                 // A child generator rides its parent's attachment, not its own header's (#593).
-                Vector3 joint = Skeleton.ResolveJointReference(anchor.Skeleton, pose.Translations, pose.Rotations, pose.Scales,
-                    ActorEffectInstance.GetJointReference(instance.PlacementOf(emitter.Template)));
-                Matrix4x4 frame = DisplayFlip * Matrix4x4.CreateTranslation(joint) * anchor.ModelToWorld;
-                foreach (var mesh in meshes) _effectDrawList.Add(new EffectDraw(mesh, distance, emitter, frame, OnModel: true));
+                var definition = instance.PlacementOf(emitter.Template);
+                uint targetId = instance.TargetOf(emitter.Template);
+                var anchor = actor;
+                Matrix4x4 joint;
+                float spanLength = 1f;
+                bool onTarget = false;
+                if (targetId != 0 && targetId != serverId && _entityRenderer.ActorAnchors.TryGetValue(targetId, out var target))
+                {
+                    onTarget = true;
+                    anchor = target;
+                    joint = ActionJointFrame(definition, targetId, target, target.ModelToWorld, serverId, actor.ModelToWorld, out spanLength);
+                }
+                else
+                {
+                    // On the actor itself: a generator its routine played toward no target keeps its target reference (#825).
+                    int reference = ActorEffectInstance.GetJointReference(definition, towardTarget: targetId != 0);
+                    var pose = actor.Pose;
+                    joint = Matrix4x4.CreateTranslation(ownScale != null
+                        ? instance.Effects.OwnJointReference(reference)
+                        : Skeleton.ResolveJointReference(actor.Skeleton, pose.Translations, pose.Rotations, pose.Scales, reference));
+                }
+                Matrix4x4 frame = DisplayFlip * joint * anchor.ModelToWorld;
+                float sizeScale = 1f;
+                var own = emitter.Template.Definition;
+                if (!onTarget && ActorEffectScale.NamesAnActor(own))
+                {
+                    // A generator that names an actor scales by the model the effects belong to (#813): the actor's own, or
+                    // for effects drawn away from it their own model's skeleton at the scale they are drawn at.
+                    float drawn = AnchorScale(anchor.ModelToWorld);
+                    var skeleton = ownScale != null ? instance.Effects.Skeleton : actor.Skeleton;
+                    float position = ActorEffectScale.Of(own.ScalePositionActor, own.ScalePositionAmount, drawn, skeleton);
+                    float size = ActorEffectScale.Of(own.ScaleSizeActor, own.ScaleSizeAmount, drawn, skeleton);
+                    frame = ActorScaledFrame(joint, anchor.ModelToWorld, position);
+                    sizeScale = ActorScaledSize(own, size, position);
+                }
+                float distance = ModelEffectSortDistance(Vector3.Distance(camera.Position, anchor.ModelToWorld.Translation), own);
+                foreach (var mesh in meshes) _effectDrawList.Add(new EffectDraw(mesh, distance, emitter, frame, OnModel: true, SpanLength: spanLength, SizeScale: sizeScale));
             }
+        }
+
+        /// <summary>
+        /// The painter's distance of a model's own generator: the anchor's distance plus the generator's own z offset
+        /// (op 0x30 / 0x72, <see cref="ParticleGeneratorDefinition.ProjectionBias"/>; a child's, not its parent's), so
+        /// generators with a more negative offset draw later, over the others. Every generator of a model sits at the same anchor, so without the offset they tied and
+        /// drew in an arbitrary order (#826). A geomancy bubble's dark glow <c>gl05</c> (-0.2, alpha-blended near black)
+        /// then drew over the additive burst (<c>gl02</c>-<c>gl04</c> -1, <c>fla1</c> -1.3) as a grey disc above the
+        /// caster, where retail goes white. xim and xi-model-viewer (https://github.com/vekien/xi-model-viewer,
+        /// ui/js/particleDrawer.js) sort each particle by its view distance plus this offset.
+        /// </summary>
+        internal static float ModelEffectSortDistance(float anchorDistance, ParticleGeneratorDefinition definition) =>
+            anchorDistance + definition.ProjectionBias;
+
+        /// <summary>
+        /// The frame of an actor effect generator that names an actor (<see cref="ActorEffectScale"/>): the joint stays on the
+        /// drawn body, and the particles' positions scale by <paramref name="positionScale"/> in place of the actor's draw
+        /// scale. Particles turned with the frame take their size from it too, so <see cref="ActorScaledSize"/> divides it out.
+        /// </summary>
+        internal static Matrix4x4 ActorScaledFrame(in Matrix4x4 joint, in Matrix4x4 modelToWorld, float positionScale)
+        {
+            float drawn = AnchorScale(modelToWorld);
+            return drawn <= 1e-6f
+                ? DisplayFlip * joint * modelToWorld
+                : DisplayFlip * Matrix4x4.CreateScale(positionScale / drawn) * joint * modelToWorld;
+        }
+
+        /// <summary>
+        /// The size factor a particle of <paramref name="definition"/> takes on top of <see cref="ActorScaledFrame"/> to be
+        /// drawn at <paramref name="sizeScale"/>: all of it for particles facing the camera in world space, which take only
+        /// their position from the frame, the part beyond the frame's <paramref name="positionScale"/> for the rest.
+        /// </summary>
+        internal static float ActorScaledSize(ParticleGeneratorDefinition definition, float sizeScale, float positionScale) =>
+            FacesTheCameraInWorld(definition) || positionScale <= 1e-6f ? sizeScale : sizeScale / positionScale;
+
+        /// <summary>The uniform scale of a model-to-world transform (<c>EntityRenderer</c>'s size class scale): a basis row's length.</summary>
+        internal static float AnchorScale(in Matrix4x4 modelToWorld) => new Vector3(modelToWorld.M11, modelToWorld.M12, modelToWorld.M13).Length();
+
+        /// <summary>
+        /// Whether a generator's particles face the camera in world space (XYZ and XZ billboards): they take only their
+        /// position from the actor's frame (<see cref="DrawEmitterParticles"/>).
+        /// </summary>
+        internal static bool FacesTheCameraInWorld(ParticleGeneratorDefinition definition) =>
+            definition.Setup?.BillBoardType is ParticleBillBoardType.XYZ or ParticleBillBoardType.XZ;
+
+        /// <summary>
+        /// An actor's model-to-world transform with its own size taken out and <paramref name="scale"/> put in: the model's
+        /// size class scale is uniform and stands before its heading and position (<c>EntityRenderer</c>), so it is the
+        /// length of a basis row.
+        /// </summary>
+        internal static Matrix4x4 RescaledAnchor(in Matrix4x4 modelToWorld, float scale)
+        {
+            float size = AnchorScale(modelToWorld);
+            return size <= 1e-6f ? modelToWorld : Matrix4x4.CreateScale(scale / size) * modelToWorld;
         }
 
         /// <summary>
@@ -3890,7 +4170,7 @@ namespace Gordian.App.Graphics
         private void DrawDoors(ZoneSceneUniform sceneUniform, BoundingFrustum frustum, ref int draws, ref int visible, ref int culled)
         {
             if (_doorSubmeshes.Count == 0) return;
-            double now = System.Diagnostics.Stopwatch.GetTimestamp() * TimestampSeconds;
+            double now = Gordian.Core.World.SceneClock.Seconds;
             if (World != null) _doorAnimator?.Update(World, now);
 
             foreach (var submesh in _doorSubmeshes)
@@ -3903,7 +4183,7 @@ namespace Gordian.App.Graphics
                 // A vessel's doors stay in the passengers' frame (#403 round 2); the scenery's move with it.
                 bool vesselDoor = LoadedZone?.Vessel?.DoorLeaves.ContainsKey(submesh.DoorId) == true;
                 if (!PassesZoneVisibility(submesh, sceneryFrame: !vesselDoor)) continue;
-                TransformBounds(submesh.MinBounds, submesh.MaxBounds, world, out var min, out var max);
+                var (min, max) = BoxBounds.Transform(submesh.MinBounds, submesh.MaxBounds, world);
                 if (!(vesselDoor ? _cameraFrustum ?? frustum : frustum).IntersectsBox(min, max))
                 {
                     culled++;
@@ -3947,7 +4227,7 @@ namespace Gordian.App.Graphics
                 var meshes = model.Submeshes;
                 foreach (var submesh in meshes)
                 {
-                    TransformBounds(submesh.MinBounds, submesh.MaxBounds, piece.World, out var min, out var max);
+                    var (min, max) = BoxBounds.Transform(submesh.MinBounds, submesh.MaxBounds, piece.World);
                     if (!frustum.IntersectsBox(min, max))
                     {
                         culled++;
@@ -3999,25 +4279,6 @@ namespace Gordian.App.Graphics
             foreach (var model in _furnitureMeshes.Values) _shared.ZoneModels.Release(model);
             _furnitureMeshes.Clear();
             _furnitureLoads.Clear();
-        }
-
-        /// <summary>The axis-aligned bounds of a box after a transform (its eight corners).</summary>
-        private static void TransformBounds(Vector3 min, Vector3 max, in Matrix4x4 transform, out Vector3 outMin, out Vector3 outMax)
-        {
-            if (transform.IsIdentity)
-            {
-                outMin = min;
-                outMax = max;
-                return;
-            }
-            outMin = new Vector3(float.MaxValue);
-            outMax = new Vector3(float.MinValue);
-            for (int corner = 0; corner < 8; corner++)
-            {
-                var point = Vector3.Transform(new Vector3((corner & 1) != 0 ? max.X : min.X, (corner & 2) != 0 ? max.Y : min.Y, (corner & 4) != 0 ? max.Z : min.Z), transform);
-                outMin = Vector3.Min(outMin, point);
-                outMax = Vector3.Max(outMax, point);
-            }
         }
 
         /// <summary>The frame's scene uniform set for a zone submesh: its sub-environment's, else the zone's.</summary>

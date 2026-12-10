@@ -171,7 +171,7 @@ namespace Gordian.Engine.Ui
             _captureLeft -= elapsed;
             if (keyboardCancel || _captureLeft <= TimeSpan.Zero)
             {
-                if (keyboardCancel) SoundCue?.Invoke(StockUiSoundCue.Close);
+                if (keyboardCancel) SoundCue?.Invoke(StockUiSoundCue.MenuCancel);
                 EndGamepadCapture(list, release: false);
             }
             return true;

@@ -58,6 +58,13 @@ namespace Gordian.Core.Resources
             LazyInitializer.EnsureInitialized(ref _recordsOfEminence, () => new Lazy<Tables.RecordsOfEminenceTables?>(
                 () => Tables.RecordsOfEminenceTables.Load(LoadDatBytes))).Value;
 
+        private Lazy<Tables.AugmentBundleTable?>? _augmentBundles;
+
+        /// <summary>The bundled augment table (ROM/118/114; #800), read once on first use; null without it.</summary>
+        public Tables.AugmentBundleTable? AugmentBundles =>
+            LazyInitializer.EnsureInitialized(ref _augmentBundles, () => new Lazy<Tables.AugmentBundleTable?>(
+                () => Tables.AugmentBundleTable.Load(LoadDatBytes))).Value;
+
         private Lazy<AutoTranslateCatalog>? _autoTranslate;
         /// <summary>Installed English dictionary; missing/invalid data yields an explicitly empty catalog.</summary>
         public AutoTranslateCatalog AutoTranslate => LazyInitializer.EnsureInitialized(ref _autoTranslate,
@@ -65,7 +72,13 @@ namespace Gordian.Core.Resources
             {
                 var bytes = LoadDatBytes(Path.Combine("ROM", "168", "25.DAT"));
                 if (bytes == null) return AutoTranslateCatalog.Empty;
-                try { return AutoTranslateCatalog.Parse(bytes, ResolveAutoTranslate); }
+                try
+                {
+                    var catalog = AutoTranslateCatalog.Parse(bytes, ResolveAutoTranslate);
+                    if (catalog.UnresolvedCount > 0)
+                        GordianLog.Warn(LogCategories.Res, $"Auto-translate dictionary: {catalog.UnresolvedCount} phrase references unresolved; left out.");
+                    return catalog;
+                }
                 catch (InvalidDataException) { GordianLog.Warn(LogCategories.Res, "Auto-translate dictionary is invalid."); return AutoTranslateCatalog.Empty; }
             })).Value;
 
@@ -458,6 +471,8 @@ namespace Gordian.Core.Resources
             DMsgCategory.Abilities => Path.Combine("ROM", "181", "72.DAT"),
             DMsgCategory.AbilityHelp => Path.Combine("ROM", "181", "74.DAT"),
             DMsgCategory.StatusNames => Path.Combine("ROM", "180", "102.DAT"),
+            DMsgCategory.AugmentStrings => Path.Combine("ROM", "220", "58.DAT"),
+            DMsgCategory.TrustMessages => Path.Combine("ROM", "311", "74.DAT"),
             DMsgCategory.Titles => Path.Combine("ROM", "180", "78.DAT"),
             DMsgCategory.Jobs => Path.Combine("ROM", "165", "86.DAT"),
             DMsgCategory.KeyItems => Path.Combine("ROM", "175", "35.DAT"),
@@ -904,8 +919,8 @@ namespace Gordian.Core.Resources
 
         /// <summary>
         /// The particle effects of a cutscene scene resource DAT (the files the scheduler opcodes 0x45 / 0x9F load, see
-        /// <see cref="Events.EventSceneResource"/>), camera-following generators included, or null when it has none.
-        /// Cached per file id.
+        /// <see cref="Events.EventSceneResource"/>) or of an action presentation, camera-following generators included and
+        /// Distortion generators as shifted copies (#882), or null when it has none. Cached per file id.
         /// </summary>
         public Gordian.Core.Resources.Graphics.ActorEffectSet? GetSceneEffects(int fileId)
         {
@@ -976,6 +991,26 @@ namespace Gordian.Core.Resources
             }
         }
 
+        private Gordian.Core.Resources.Graphics.SharedRoutineSounds? _sharedRoutineSounds;
+
+        /// <summary>
+        /// The sounds of the shared effects DAT <c>ROM/0/0</c>'s routines (#804: the chant circles' and release flashes'),
+        /// or null when it cannot be read. Built on first use from <see cref="GetSharedRoutineEffects"/>'s routines.
+        /// </summary>
+        public Gordian.Core.Resources.Graphics.SharedRoutineSounds? GetSharedRoutineSounds()
+        {
+            if (Volatile.Read(ref _sharedRoutineSounds) is { } sounds) return sounds;
+            lock (_lock)
+            {
+                // Under the lock a reload takes to clear it, so it is never built from the previous install's routines.
+                if (_sharedRoutineSounds == null && GetSharedRoutineEffects() is { } shared)
+                {
+                    _sharedRoutineSounds = new Gordian.Core.Resources.Graphics.SharedRoutineSounds(shared.Routines);
+                }
+                return _sharedRoutineSounds;
+            }
+        }
+
         // Generations are drawn from one counter for the whole process, so no two resource managers (or two states of one)
         // ever share a number: a holder keyed by the generation alone (GPU model keys, the stock UI library, item icons,
         // footwear) rebuilds when the app switches installs (#665) just as it does after a VFS reload.
@@ -1038,6 +1073,7 @@ namespace Gordian.Core.Resources
             {
                 _sharedRoutineEffects = null;
                 _sharedRoutineEffectsLoaded = false;
+                _sharedRoutineSounds = null;
             }
             _itemCache.Clear();
             _loadedItemTables.Clear();

@@ -117,6 +117,60 @@ namespace Gordian.Core.Tests.Resources
             Assert.Empty(all);
         }
 
+        private static RawMotionRoutine Raw(string name, int totalTicks, params byte[][] commands) =>
+            MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(totalTicks, commands), name)!;
+
+        /// <summary>
+        /// #772: a spell's <c>main</c> waits (0x3C) on the caster's release <c>shwh</c>, which says 1 tick and then waits
+        /// (0x3B) on the shared <c>wash</c> (60). The release lasts 61 ticks, so the result after it lands at 4 + 61, not 4 + 1.
+        /// </summary>
+        [Fact]
+        public void WaitTicks_ARoutineLastsUntilTheSharedReleaseItWaitsOnEnds()
+        {
+            var routines = new Dictionary<string, RawMotionRoutine>
+            {
+                ["main"] = Raw("main", 200, MotionRoutineBuilder.Link(0x3C, "shwh", 4), MotionRoutineBuilder.Link(0x03, "mdam", 0)),
+                ["shwh"] = Raw("shwh", 1, MotionRoutineBuilder.Link(0x03, "stwh", 1), MotionRoutineBuilder.Link(0x3B, "wash", 0)),
+            };
+
+            Assert.Equal(61, MotionRoutineDecoder.WaitTicks(routines["shwh"], routines));
+            Assert.Equal(new[] { 65 }, MotionRoutineDecoder.Build(routines, "main", _ => true)!.HitTicks);
+        }
+
+        /// <summary>
+        /// A shared wait holds the routine's end, not its later commands: monster 1365's <c>shso</c> waits on <c>waso</c> at
+        /// tick 1 and plays <c>ma3?</c> at 77 of its 148, so a link waiting on it waits 148.
+        /// </summary>
+        [Fact]
+        public void WaitTicks_ASharedWaitDoesNotPushTheRoutinesLaterCommands()
+        {
+            var routines = new Dictionary<string, RawMotionRoutine>
+            {
+                ["shso"] = Raw("shso", 148, MotionRoutineBuilder.PlayClip("ma2?", 1, 77, 15, 5, 2),
+                    MotionRoutineBuilder.Link(0x3B, "waso", 76), MotionRoutineBuilder.PlayClip("ma3?", 71, 71, 10, 24, 1)),
+            };
+
+            Assert.Equal(148, MotionRoutineDecoder.WaitTicks(routines["shso"], routines));
+            var built = MotionRoutineDecoder.Build(routines, "shso", _ => true)!;
+            Assert.Equal(new[] { 0, 77 }, new[] { built.Segments[0].StartTick, built.Segments[1].StartTick });
+        }
+
+        /// <summary>A child's own waiting links add to its length, as <see cref="MotionRoutineDecoder.Build"/> lays the child out.</summary>
+        [Fact]
+        public void WaitTicks_AddsTheChildsOwnWaitingLinks()
+        {
+            var routines = new Dictionary<string, RawMotionRoutine>
+            {
+                ["outr"] = Raw("outr", 100, MotionRoutineBuilder.Link(0x3B, "innr", 10)),
+                ["innr"] = Raw("innr", 50, MotionRoutineBuilder.PlayClip("aa0?", 50, 50, 0, 0, 1)),
+                ["main"] = Raw("main", 0, MotionRoutineBuilder.Link(0x3B, "outr", 0), MotionRoutineBuilder.Link(0x03, "dada", 0)),
+            };
+
+            Assert.Equal(150, MotionRoutineDecoder.WaitTicks(routines["outr"], routines));
+            Assert.Equal(150, MotionRoutineDecoder.Build(routines, "outr", _ => true)!.TotalTicks);
+            Assert.Equal(new[] { 150 }, MotionRoutineDecoder.Build(routines, "main", _ => true)!.HitTicks);
+        }
+
         [Fact]
         public void Decode_RejectsShortPayloadAndBadOffset()
         {

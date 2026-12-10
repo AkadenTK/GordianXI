@@ -16,6 +16,7 @@ using Gordian.Core.Network.LandSandBoat;
 using Gordian.Core.Network.Lobby;
 using Gordian.Core.Network.Retail;
 using Gordian.Core.Profiles;
+using Gordian.Engine.Ui.Lobby;
 using Gordian.Engine.Sessions;
 
 namespace Gordian.App.ViewModels
@@ -550,7 +551,11 @@ namespace Gordian.App.ViewModels
         public ICommand CreateFolderCommand { get; }
         public ICommand OpenViewportWindowCommand => Viewport.LaunchViewportCommand;
 
-        public MainWindowViewModel(SessionRegistry? registry = null)
+        /// <param name="loadProfilesLater">
+        /// Leave the launch list empty for <see cref="LoadProfilesAsync"/> to fill once the window is up: reading
+        /// <c>profiles.json</c> looks up the master key, and an OS key store may ask to unlock first (#531).
+        /// </param>
+        public MainWindowViewModel(SessionRegistry? registry = null, bool loadProfilesLater = false)
         {
             _sessionRegistry = registry ?? SessionRegistry.Default;
             Console = new CommandConsoleViewModel(_sessionRegistry);
@@ -604,7 +609,7 @@ namespace Gordian.App.ViewModels
             // ...and a pop-out window's character when that window gets the focus (#29 round 4).
             AttachViewportFocus(ViewportWindowManager.Default.WindowFocus);
 
-            LoadProfiles();
+            if (!loadProfilesLater) LoadProfiles();
             LsbAccounts = new LsbAccountsViewModel(
                 new LsbLoginClient { ConfirmServerCertificate = ConfirmServerCertificateAsync },
                 () => Profiles.Select(p => p.Profile),
@@ -612,13 +617,32 @@ namespace Gordian.App.ViewModels
                 SaveChangedProfile);
         }
 
-        public void LoadProfiles()
+        /// <summary>
+        /// Whether the launch list holds the saved profiles. Until then nothing writes <c>profiles.json</c>
+        /// (<see cref="SaveProfilesToStore"/>), so an empty list never saves over it.
+        /// </summary>
+        public bool ProfilesLoaded { get; private set; }
+
+        public void LoadProfiles() => ShowProfiles(ProfileStorageService.Load(GordianStorage.ProfilesDirectory));
+
+        /// <summary>
+        /// Reads <c>profiles.json</c> off the UI thread, then fills the launch list. Decrypting the saved secrets looks up
+        /// the master key, which on Linux and macOS can wait on a keyring unlock or access prompt (#531, PR #830): the
+        /// launcher window stays up and responsive meanwhile, with the status box saying why.
+        /// </summary>
+        public async Task LoadProfilesAsync()
+        {
+            StatusMessage = "Reading the saved profiles...";
+            string profilesDir = GordianStorage.ProfilesDirectory;
+            var doc = await Task.Run(() => ProfileStorageService.Load(profilesDir));
+            ShowProfiles(doc);
+            if (StatusMessage == "Reading the saved profiles...") StatusMessage = $"Loaded {Profiles.Count} profile(s).";
+        }
+
+        private void ShowProfiles(ProfileStoreDocument doc)
         {
             Profiles.Clear();
             LaunchTree.Clear();
-            string profilesDir = GordianStorage.ProfilesDirectory;
-
-            var doc = ProfileStorageService.Load(profilesDir);
             _loadingProfiles = true;
             try { DefaultGameDirectory = doc.DefaultGameDirectory; }
             finally { _loadingProfiles = false; }
@@ -636,6 +660,9 @@ namespace Gordian.App.ViewModels
                 AddProfileToTree(profile);
             }
 
+            ProfilesLoaded = true;
+            ReportUnreadableSecrets(doc.Profiles);
+
             // An empty store stays empty: a first launch shows no profiles and writes nothing.
             foreach (var node in LaunchTree)
             {
@@ -644,6 +671,27 @@ namespace Gordian.App.ViewModels
                     folder.UpdateCheckStateFromChildren();
                 }
             }
+        }
+
+        /// <summary>
+        /// Tells the player when the profile master key could not be read or a saved secret did not decrypt (#531): the
+        /// profiles named must have their passwords and authenticator keys entered again, and refuse to launch until then.
+        /// </summary>
+        private void ReportUnreadableSecrets(IEnumerable<AccountProfile> profiles)
+        {
+            var list = profiles.ToList();
+            var names = list.Where(p => p.SecretsNeedReentry).Select(p => p.ProfileName).ToList();
+            var locked = list.Where(p => p.SecretsLocked).Select(p => p.ProfileName).ToList();
+            string? keyProblem = MasterKeyStore.Problem;
+            if (names.Count == 0 && locked.Count == 0 && keyProblem == null) return;
+            var parts = new List<string>();
+            if (keyProblem != null) parts.Add(keyProblem);
+            if (locked.Count > 0) parts.Add($"Profiles waiting for the key store: {string.Join(", ", locked)}.");
+            if (names.Count > 0)
+                parts.Add($"Saved passwords or authenticator keys could not be decrypted for: {string.Join(", ", names)}. Open each profile's editor and enter them again.");
+            string message = string.Join(" ", parts);
+            GordianLog.Warn(LogCategories.Profile, message);
+            StatusMessage = message;
         }
 
         public void SelectAll()
@@ -1424,28 +1472,29 @@ namespace Gordian.App.ViewModels
         }
 
         /// <summary>
-        /// Saves a session's settled camera zoom on its account profile (#550): on the profile now in the launch list with
-        /// that id (an edit while logged in replaces the instance, #638), or the one the session launched with. Writes only
-        /// when the zoom changed.
+        /// Whether the editor's secret fields hold something the locked key store can't save: a secret typed or changed
+        /// compared with <paramref name="existing"/>. Looks the key up only when there is such a secret or the profile is
+        /// itself locked.
         /// </summary>
-        private void SaveCameraZoom(AccountProfile launched, CameraZoom zoom)
+        private bool LockedStoreBlocksSave(AccountProfile? existing)
         {
-            var target = Profiles.FirstOrDefault(p => string.Equals(p.Profile.Id, launched.Id, StringComparison.Ordinal))?.Profile ?? launched;
-            bool changed = target.CameraZoom != zoom;
-            launched.CameraZoom = target.CameraZoom = zoom;
-            if (!changed) return;
-            try
-            {
-                SaveProfilesToStore();
-            }
-            catch (Exception ex)
-            {
-                GordianLog.Warn(LogCategories.Session, $"Saving '{launched.ProfileName}''s camera zoom failed: {ex.Message}");
-            }
+            bool lsb = FormIsLsb;
+            string password = FormPassword, polPassword = lsb ? string.Empty : FormPolPassword, otpSeed = FormOtpSeed.Trim();
+            bool changed = !string.Equals(password, existing?.Password ?? string.Empty, StringComparison.Ordinal)
+                || !string.Equals(polPassword, existing?.PolPassword ?? string.Empty, StringComparison.Ordinal)
+                || !string.Equals(otpSeed, existing?.OtpSeed ?? string.Empty, StringComparison.Ordinal);
+            bool hasSecret = password.Length > 0 || polPassword.Length > 0 || otpSeed.Length > 0;
+            if (!(changed && hasSecret)) return false;
+            return MasterKeyStore.IsLocked;
         }
 
         public void SaveProfilesToStore()
         {
+            if (!ProfilesLoaded)
+            {
+                GordianLog.Debug(LogCategories.Profile, "Not saving the profiles: they have not loaded yet.");
+                return;
+            }
             var doc = new ProfileStoreDocument();
             CollectFolderEntries(LaunchTree, doc.Folders);
             CollectProfilesInTreeOrder(LaunchTree, doc.Profiles);
@@ -1581,6 +1630,8 @@ namespace Gordian.App.ViewModels
         /// <summary>Saves a profile changed outside the editor (a password or key from the LSB Accounts tab) and refreshes its card.</summary>
         public void SaveChangedProfile(AccountProfile profile)
         {
+            if (MasterKeyStore.IsLocked)
+                StatusMessage = $"'{profile.ProfileName}': the new password or key is not saved while the OS key store is locked or refuses access. Unlock it (or allow access), restart GordianXI and save it again.";
             profile.SaveToFile(GordianStorage.ProfilesDirectory);
             SaveProfilesToStore();
             Profiles.FirstOrDefault(p => ReferenceEquals(p.Profile, profile))?.RefreshProfile();
@@ -1660,6 +1711,11 @@ namespace Gordian.App.ViewModels
 
         private void SaveProfile()
         {
+            if (!ProfilesLoaded)
+            {
+                StatusMessage = "The saved profiles are still loading; try again in a moment.";
+                return;
+            }
             string? problem = ValidateForm();
             if (problem != null)
             {
@@ -1693,6 +1749,15 @@ namespace Gordian.App.ViewModels
 
             bool isSelected = existing?.IsSelectedForLaunch == true;
 
+            // While the OS key store refuses the master key nothing can be encrypted (#531, PR #830): a typed secret would
+            // be lost, and a locked profile's saved ones must not be saved over.
+            if (LockedStoreBlocksSave(existing?.Profile))
+            {
+                StatusMessage = "The OS key store is locked or refuses access, so passwords and authenticator keys can't be saved now. " +
+                    "Unlock it (or allow GordianXI access) and restart GordianXI, or leave the password and key fields as they were to save the other changes.";
+                return;
+            }
+
             // Only the chosen server type's fields are kept, so a profile switched from one type to the other carries
             // nothing of the old one.
             bool lsb = FormIsLsb;
@@ -1719,9 +1784,13 @@ namespace Gordian.App.ViewModels
                 OtpSeed = FormOtpSeed.Trim(),
                 TwoFactor = FormTwoFactorMode,
                 IsSelectedForLaunch = existing != null ? isSelected : true,
-                // Not on the form: the camera zoom the profile saved in game (#550) carries over.
-                CameraZoom = existing?.Profile.CameraZoom
+                // Not on the form: the zoom an older build saved on the profile carries over, to seed its characters (#680).
+                // SecretsNeedReentry is left false: the player has seen the editor, with any undecryptable secret empty (#531).
+                LegacyCameraZoom = existing?.Profile.LegacyCameraZoom,
             };
+
+            // A locked profile's saved secrets go back to the file exactly as they were.
+            if (existing != null) profile.KeepHeldSecretsFrom(existing.Profile);
 
             profile.SaveToFile(GordianStorage.ProfilesDirectory);
 
@@ -2209,6 +2278,7 @@ namespace Gordian.App.ViewModels
             var text = resources != null ? Gordian.Core.Resources.Tables.LobbyTextTables.Load(resources.LoadDatBytes) : null;
             // The licence page shows once per launch, not again when a Log Out returns to the title menu.
             var lobby = new Gordian.Engine.Ui.Lobby.LobbyController(lobbySession, library, text, showLicence);
+            ConfigureLobby(lobby, afterLogout: !showLicence);
 
             lobby.CharacterSelected += ticket => _ = Task.Run(async () =>
             {
@@ -2241,6 +2311,23 @@ namespace Gordian.App.ViewModels
             GordianLog.Info(LogCategories.LsbLogin, $"Profile '{profile.ProfileName}' has no character set: opening the character select screen ({lobbySession.Characters.Count} content ids).");
             ViewportWindowManager.Default.ShowLobby(lobby);
             Avalonia.Threading.Dispatcher.UIThread.Post(() => StatusMessage = $"[{profile.ProfileName}] Character select: choose a character in the viewport.");
+        }
+
+        /// <summary>
+        /// The lobby Config window's side (#554): the client-wide lobby settings (<see cref="LobbySettingsStore"/>,
+        /// <c>app_settings.json</c>) go in, every change is applied to the title music and its volume and saved there, the
+        /// gamepad list edits the shared input profile, and a Log Out with the destination set to Select Character opens on
+        /// the character list.
+        /// </summary>
+        private static void ConfigureLobby(Gordian.Engine.Ui.Lobby.LobbyController lobby, bool afterLogout)
+        {
+            var settings = LobbySettingsStore.Current;
+            lobby.Settings = settings;
+            GordianLog.Info(LogCategories.Lobby, $"Lobby settings: {settings}.");
+            lobby.GamepadProfile = () => Gordian.Engine.Input.InputProfileHub.Default.Profile;
+            lobby.GamepadProfileEdited = edit => Gordian.Engine.Input.InputProfileHub.Default.Edit(edit, lobby);
+            lobby.SettingsChanged += LobbySettingsStore.Update;
+            if (afterLogout && settings.LogoutDestination == LobbyLogoutDestination.SelectCharacter) lobby.ShowCharacterSelect();
         }
 
         /// <summary>
@@ -2320,6 +2407,7 @@ namespace Gordian.App.ViewModels
             var library = resources != null ? Gordian.Core.Resources.Ui.UiResourceLibrary.LoadLobby(resources) : null;
             var text = resources != null ? Gordian.Core.Resources.Tables.LobbyTextTables.Load(resources.LoadDatBytes) : null;
             var lobby = new Gordian.Engine.Ui.Lobby.LobbyController(lobbySession, library, text, showLicence);
+            ConfigureLobby(lobby, afterLogout: !showLicence);
 
             lobby.CharacterSelected += ticket => _ = Task.Run(async () =>
             {
@@ -2405,13 +2493,22 @@ namespace Gordian.App.ViewModels
                 netManager.Parser.Search.Configure(ticket.SearchIp, ticket.SearchPort, retail: ticket.RetailMapProtocol);
             }
 
+            // A non-default-port server's files move from the host's folder to <host>_<port> once (#683).
+            // This runs off the UI thread: a copy of the launch list (CopyTo, which an edit at the same moment can't make
+            // throw) is enough to see which ports the profiles use with this host.
+            var allProfiles = Profiles.ToArray().Where(p => p != null).Select(p => p.Profile).Append(profile).ToList();
+            ServerFolderMigration.MoveLegacyFolders(profile, allProfiles);
+
+            // The character's saved camera zoom comes back before the first frame and settled zooms are saved in its
+            // ui_settings.json; one with none yet starts from the zoom an older build saved on the profile (#550, #680).
             var session = new CharacterSession(
                 netManager.CharacterName,
                 ticket.CharacterId,
                 profile.Username,
                 netManager,
                 serverName: profile.ServerFolderName,
-                worldName: ticket.WorldName
+                worldName: ticket.WorldName,
+                seedCameraZoom: profile.LegacyCameraZoom
             )
             {
                 ProfileName = profile.ProfileName,
@@ -2422,22 +2519,12 @@ namespace Gordian.App.ViewModels
             // The install cannot switch while a character is logged in (#665), so the session keeps this one.
             session.World.ModelBodies = AppResourceManager.Instance?.ModelBodies;
 
-            // The profile's saved camera zoom comes back before the first frame; a settled zoom is saved on it (#550).
-            session.Locomotion.RestoreZoom(profile.CameraZoom);
-            session.Locomotion.ZoomSettled += zoom => Avalonia.Threading.Dispatcher.UIThread.Post(() => SaveCameraZoom(profile, zoom));
-
             bool timedOut = false;
             bool returningToLobby = false;
             int endedOnce = 0;
             int disconnectReported = 0;
             netManager.StateChanged += (s, state) =>
             {
-                if (state == SessionState.Disconnected)
-                {
-                    // Logging out within ZoomSaveDelaySeconds of a zoom still keeps it.
-                    var lastZoom = session.Locomotion.CurrentZoom;
-                    Avalonia.Threading.Dispatcher.UIThread.Post(() => SaveCameraZoom(profile, lastZoom));
-                }
                 if (state == SessionState.Disconnected && ended != null && !Volatile.Read(ref returningToLobby) &&
                     Interlocked.Exchange(ref endedOnce, 1) == 0)
                 {
@@ -2587,14 +2674,15 @@ namespace Gordian.App.ViewModels
             if (!ReferenceEquals(Console.SelectedSession, focused)) Console.SelectedSession = focused;
         }
 
+        /// <summary>
+        /// A character logged in or out, raised on the thread that registered it: the profile list's online lights are
+        /// refreshed on the UI thread, as everything a view binds must be (#859). The Controls page and the rendering
+        /// session follow the console's character, which the console itself moves on the UI thread (the
+        /// <see cref="CommandConsoleViewModel.SelectedSession"/> handler in the constructor).
+        /// </summary>
         private void OnSessionRegistryChanged(object? sender, CharacterSession session)
         {
-            RefreshAllStatuses();
-            Controls.SetSession(Console.SelectedSession);
-            if (Console.SelectedSession != null)
-            {
-                _sessionRegistry.SetPrimaryRenderingSession(Console.SelectedSession);
-            }
+            Avalonia.Threading.Dispatcher.UIThread.Post(RefreshAllStatuses);
         }
 
         public void Dispose()

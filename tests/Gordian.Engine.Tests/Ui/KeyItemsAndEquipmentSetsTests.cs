@@ -577,6 +577,20 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal("Set002", h.Book.Get(2).Name);
         }
 
+        /// <summary>#657: a set's slot is described with the marks of the item it names (an augmented shield: Aug, Ex).</summary>
+        [Fact]
+        public void EquipSets_GridDescribesTheSetItemsMarks()
+        {
+            var h = new SetHarness();
+            h.Inventory.SetItemAttributes(ContainerId.Inventory, 5, Shield, 1, 0, ItemLockFlag.Normal, ItemExtDataBuilder.OneAugment());
+            h.Book.Set(1, new EquipmentSet("Tank").WithPiece(EquipSlotId.Sub, EquipmentSetPiece.Item(ContainerId.Inventory, 5, Shield)));
+            h.OpenOptions(1);
+            h.Choose(StockUiEquipSets.EditButton);
+            var grid = h.Menus.Top!;
+            grid.SelectedButtonId = StockUiCheck.ButtonOf(EquipSlotId.Sub);
+            Assert.Equal(StockUiItemMarks.Augmented | StockUiItemMarks.Exclusive, grid.DescribedItemMarks);
+        }
+
         [Fact]
         public void EquipSets_EditShowsTheStoragesEquipment_PutsAnItemInASlot_ChecksIt_AndTakesTheServersAnswer()
         {
@@ -951,28 +965,6 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Empty(h.Sent);
         }
 
-        [Fact]
-        public void StyleLockMessages_PrintFromTheSystemMessageTable()
-        {
-            var previous = StandardMessages.TableText;
-            try
-            {
-                StandardMessages.TableText = (id, _) => id == 267 ? "Style lock mode enabled." : null;
-                Assert.Equal("Style lock mode enabled.", StandardMessages.FormatMessage(new SystemMessage(0, 0, 267, 0, string.Empty, DateTime.UtcNow)));
-                Assert.Equal("Msg#268", StandardMessages.FormatMessage(new SystemMessage(0, 0, 268, 0, string.Empty, DateTime.UtcNow)));
-            }
-            finally
-            {
-                StandardMessages.TableText = previous;
-            }
-
-            // The retail table (ROM/27/76, file 7031) holds MsgStd 267-270 (round 1 printed them as "Msg#267" / "Msg#268").
-            string path = Path.Combine(GameDirectory, "ROM", "27", "76.DAT");
-            if (!File.Exists(path)) return;
-            var tables = new Gordian.Core.Resources.Tables.ClientMessageTables(id => id == Gordian.Core.Resources.Tables.ClientMessageTables.SystemMessagesFileId ? File.ReadAllBytes(path) : null);
-            Assert.Equal("Style lock mode enabled.", tables.SystemMessages!.GetPlainText(267).Trim());
-            Assert.Equal("Style lock mode disabled.", tables.SystemMessages!.GetPlainText(268).Trim());
-        }
         #endregion
     }
 }

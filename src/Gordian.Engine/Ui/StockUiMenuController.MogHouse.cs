@@ -18,8 +18,14 @@ namespace Gordian.Engine.Ui
         public bool IsMannequinWindow => Mannequin != null;
 
         /// <summary>The item a mannequin wears in the slot a grid button shows (0 when empty).</summary>
-        public ushort MannequinItemIn(int buttonId) =>
-            Mannequin is { } mannequin && ItemOwner != null && StockUiCheck.TryGetSlot(buttonId, out var slot) ? ItemOwner.MannequinItem(mannequin, slot) : (ushort)0;
+        public ushort MannequinItemIn(int buttonId) => MannequinPiece(buttonId).ItemId;
+
+        /// <summary>The Storage item a mannequin wears in the slot a grid button shows, and where it is (none when empty).</summary>
+        private DescribedInstance MannequinPiece(int buttonId) =>
+            Mannequin is { } mannequin && ItemOwner != null && StockUiCheck.TryGetSlot(buttonId, out var slot)
+                && ItemOwner.MannequinStorageItem(mannequin, slot) is { } item
+                ? new(item.ItemId, DescribedOrigin.Own, item.Container, item.Slot)
+                : default;
 
         /// <summary>Help lines that replace a button's own (the main menu's Mog House); null for none.</summary>
         public IReadOnlyDictionary<int, int>? HelpOverrides { get; internal set; }
@@ -27,6 +33,13 @@ namespace Gordian.Engine.Ui
         /// <summary>The help line of a button.</summary>
         public int HelpTextIdOf(UiMenuButton button) =>
             HelpOverrides != null && HelpOverrides.TryGetValue(button.ButtonId, out int help) ? help : button.HelpTextId;
+
+        /// <summary>Titles (ROM/165/76) that replace a button's own in the help bar (the main menu's Mog House, Close Mog); null for none.</summary>
+        public IReadOnlyDictionary<int, int>? TitleOverrides { get; internal set; }
+
+        /// <summary>The help bar title of a button.</summary>
+        public int TitleTextIdOf(UiMenuButton button) =>
+            TitleOverrides != null && TitleOverrides.TryGetValue(button.ButtonId, out int title) ? title : button.TitleTextId;
     }
 
     public sealed partial class StockUiMenuController
@@ -73,10 +86,17 @@ namespace Gordian.Engine.Ui
             Changed?.Invoke();
         }
 
-        /// <summary>The Mog Safes changed (S2C 0x020, 0x0FA): the furniture is read again.</summary>
+        /// <summary>
+        /// The furniture was read again (<see cref="OnMogHouseFurnitureChanged"/>): <see cref="MogHouseLayout"/>'s pieces are
+        /// the room's now (the session gives the room their collision, #509).
+        /// </summary>
+        public event Action? MogHouseFurnitureRead;
+
+        /// <summary>The Mog Safes changed (S2C 0x020, 0x0FA), or the room or the furniture table did: the furniture is read again.</summary>
         public void OnMogHouseFurnitureChanged()
         {
             RefreshFurniture();
+            MogHouseFurnitureRead?.Invoke();
             var layout = MogHouseLayout;
             if (!layout.Active) return;
             if (layout.Selected == null) layout.SelectFirst();
@@ -89,9 +109,10 @@ namespace Gordian.Engine.Ui
             if (MogHouse is { } house)
             {
                 MogHouseLayout.SecondFloor = house.OnSecondFloor;
-                shown = house.ShowsOwnFurniture;
+                shown = house.ShowsFurniture;
             }
-            // Your furniture stands only in your home nation's house, never in another city's or a host's (#591, #509).
+            // Furniture stands only in a home nation's house: yours, or on a visit the host's, whose pieces the server puts in
+            // your Mog Safes (#591, #509).
             if (Inventory is { } inventory) MogHouseLayout.SetPieces(shown ? MogHouseFurniture.Snapshot(inventory, ItemLookup) : new List<FurniturePlacement>());
         }
 
@@ -107,7 +128,14 @@ namespace Gordian.Engine.Ui
                 {
                     [StockUiMogHouse.MainMenuButton] = new(0, StockUiMogHouse.MogHouseLabelImage, StockUiParty.LabelGroup),
                 };
-                menu.HelpOverrides = new Dictionary<int, int> { [StockUiMogHouse.MainMenuButton] = StockUiMogHouse.MogHouseHelp };
+                // On a visit retail greys it, with its own help, and Confirm opens nothing (#509).
+                bool visiting = MogHouse is { Visiting: true };
+                menu.HelpOverrides = new Dictionary<int, int>
+                {
+                    [StockUiMogHouse.MainMenuButton] = visiting ? StockUiMogHouse.VisitingMogHouseHelp : StockUiMogHouse.MogHouseHelp,
+                };
+                menu.TitleOverrides = new Dictionary<int, int> { [StockUiMogHouse.MainMenuButton] = StockUiMogHouse.MogHouseTitle };
+                menu.SetGreyed(visiting ? new HashSet<int> { StockUiMogHouse.MainMenuButton } : null);
             }
             else if (menu.Name.Equals(StockUiMogHouse.MoogleMenu, StringComparison.OrdinalIgnoreCase))
             {
@@ -115,6 +143,9 @@ namespace Gordian.Engine.Ui
                 menu.LabelImages = open
                     ? new Dictionary<int, UiShapeReference> { [StockUiMogHouse.OpenHouseButton] = new(0, StockUiMogHouse.CloseMogLabelImage, StockUiParty.LabelGroup) }
                     : StockUiOpenMenu.NoLabelImages;
+                // Close Mog's own help bar, "Close Mog House" / "Close your Mog House to visitors." (retail host, 2026-12-08).
+                menu.HelpOverrides = open ? new Dictionary<int, int> { [StockUiMogHouse.OpenHouseButton] = StockUiMogHouse.CloseMogHelp } : null;
+                menu.TitleOverrides = open ? new Dictionary<int, int> { [StockUiMogHouse.OpenHouseButton] = StockUiMogHouse.CloseMogTitle } : null;
                 // Layout is greyed outside the home nation's house (#591) as well as while the house is open.
                 var greyed = new HashSet<int>();
                 if (open) { greyed.Add(StockUiMogHouse.LayoutButton); greyed.Add(StockUiMogHouse.RemodelButton); }
@@ -200,7 +231,7 @@ namespace Gordian.Engine.Ui
             switch (action)
             {
                 case StockUiMogHouseAction.Layout:
-                    if (!house.ShowsOwnFurniture) return; // greyed: not your home nation's house, or a visit (#591)
+                    if (!house.ShowsOwnFurniture) return; // greyed: not your home nation's house, or a visit (#591, #509)
                     BeginLayout(house);
                     break;
                 case StockUiMogHouseAction.OpenHouse:
@@ -376,7 +407,7 @@ namespace Gordian.Engine.Ui
         {
             var layout = MogHouseLayout;
             if (!layout.Active || MogHouse is not { } house) return;
-            SoundCue?.Invoke(StockUiSoundCue.Close);
+            SoundCue?.Invoke(StockUiSoundCue.MenuCancel);
             if (layout.Held != null)
             {
                 layout.Held = null;
@@ -473,22 +504,20 @@ namespace Gordian.Engine.Ui
             Changed?.Invoke();
         }
 
-        /// <summary>Open Mog / Close Mog: asks, then C2S 0x0CB Open or Close.</summary>
+        /// <summary>
+        /// Open Mog / Close Mog: C2S 0x0CB Open or Close at once, the row turning to the other and Layout and Remodel greyed
+        /// while open. Retail asks nothing and prints nothing either way (retail host on LSB, 2026-12-08, #509).
+        /// </summary>
         private void ToggleHouseOpen(IStockUiMogHouse house)
         {
             bool open = !MogHouseOpenToVisitors;
-            OpenYesNo(open ? StockUiMogHouse.OpenHouseQuestion : StockUiMogHouse.CloseHouseQuestion, defaultYes: true, answer =>
+            MogHouseOpenToVisitors = open;
+            lock (_sync)
             {
-                if (answer != true) return;
-                MogHouseOpenToVisitors = open;
-                NoticePosted?.Invoke(open ? StockUiMogHouse.HouseOpenedNotice : StockUiMogHouse.HouseClosedNotice);
-                lock (_sync)
-                {
-                    foreach (var menu in _open) RefreshMogHouseMenu(menu);
-                }
-                Changed?.Invoke();
-                _ = SendMogHouseAsync(() => house.SetHouseOpenAsync(open), "Open Mog House");
-            });
+                foreach (var menu in _open) RefreshMogHouseMenu(menu);
+            }
+            Changed?.Invoke();
+            _ = SendMogHouseAsync(() => house.SetHouseOpenAsync(open), open ? "Open Mog House" : "Close Mog House");
         }
 
         /// <summary>
@@ -615,12 +644,12 @@ namespace Gordian.Engine.Ui
             return true;
         }
 
-        /// <summary>What a mannequin wears in an equipment slot, by item id.</summary>
-        internal ushort MannequinItem(FurniturePlacement mannequin, EquipSlotId slot)
+        /// <summary>The Storage item a mannequin wears in an equipment slot, or null.</summary>
+        internal InventoryItem? MannequinStorageItem(FurniturePlacement mannequin, EquipSlotId slot)
         {
             int index = StockUiMogHouse.MannequinIndex(slot);
             byte storageSlot = index >= 0 ? MannequinGearOf(mannequin)[index] : (byte)0;
-            return storageSlot != 0 && StorageItem(storageSlot) is { } item ? item.ItemId : (ushort)0;
+            return storageSlot != 0 ? StorageItem(storageSlot) : null;
         }
 
         /// <summary>Greys the Mog Safes' placed furniture in a View House list: it cannot leave the safe while it stands in the room (round 2).</summary>

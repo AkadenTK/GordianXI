@@ -4,6 +4,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
+using Gordian.Core.Diagnostics;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources.Graphics;
 using Gordian.Core.Resources.Models;
@@ -21,7 +22,7 @@ namespace Gordian.Core.Animation
     /// Clean-room implementation referencing FFXI animation blending specifications in xi-model-viewer (https://github.com/vekien/xi-model-viewer)
     /// and the motion routine rules in xi-tools (docs/ability/mixer.md).
     /// </summary>
-    public sealed class EntityAnimationState
+    public sealed partial class EntityAnimationState
     {
         public const float DefaultBlendDuration = 0.18f; // 180ms blend window
 
@@ -79,6 +80,9 @@ namespace Gordian.Core.Animation
 
         /// <summary>The current timestamp on <see cref="Clock"/> (the wall clock by default).</summary>
         internal long Now => Clock?.Invoke() ?? Stopwatch.GetTimestamp();
+
+        /// <summary>How close to a frame's whole step a claim counts as the whole step (rounding between clocks).</summary>
+        private const float ClaimToleranceSeconds = 0.00001f;
 
         public AnimationCategory Current { get; private set; } = AnimationCategory.Idle;
         /// <summary>The sub-animation the last <c>Advance</c> was given: the server's state, whose changes start state routines (#710).</summary>
@@ -174,7 +178,8 @@ namespace Gordian.Core.Animation
         /// <summary>
         /// Whether the renderer should loop <see cref="CurrentClip"/>: stance and locomotion clips loop, stance transitions and
         /// one-shot action clips play once and hold, a looping action step (a chant) loops, and the held end of a state routine
-        /// (a worm underground, #710) holds.
+        /// (a worm underground, #710) holds. A routine's clip the body was left on (<c>EndAction</c> with <c>keepPose</c>) keeps
+        /// its step's looping until another clip replaces it.
         /// </summary>
         public bool LoopsCurrentClip
         {
@@ -182,9 +187,19 @@ namespace Gordian.Core.Animation
             {
                 if (IsPlayingTransition) return false;
                 if (ActiveRoutine != null) return _segmentIndex >= 0 && ActiveRoutine.Segments[_segmentIndex].Loops != 1;
-                return _statePhase == StateRoutinePhase.Resting ? _restLoops : Current != AnimationCategory.Death;
+                if (_statePhase == StateRoutinePhase.Resting) return _restLoops;
+                if (_keptClip != null && ReferenceEquals(_keptClip, CurrentClip)) return _keptClipLoops;
+                return Current != AnimationCategory.Death;
             }
         }
+
+        /// <summary>
+        /// The routine clip <c>EndAction</c> left the body on (<c>keepPose</c>) and whether its step looped, so the next action
+        /// blends from it as it was playing (#968: a looping talk clip read as playing once jumped to its last frame). Cleared
+        /// when another clip takes over.
+        /// </summary>
+        private AnimationClip? _keptClip;
+        private bool _keptClipLoops;
 
         /// <summary>
         /// Weapon placement the current action asks for: true in the hands, false where the clip puts it, null to follow
@@ -458,20 +473,21 @@ namespace Gordian.Core.Animation
 
         /// <summary>
         /// Loads an event motion bank onto the entity (opcode 0x5B; thread-safe): its routines play for event gestures
-        /// before the model's own. Loading the same bank again changes nothing.
+        /// before the model's own. Loading the same bank again changes nothing. Returns whether the bank was new to the entity.
         /// </summary>
-        public void AddEventMotionBank(EventMotionBank bank)
+        public bool AddEventMotionBank(EventMotionBank bank)
         {
             ArgumentNullException.ThrowIfNull(bank);
             var banks = _eventBanks;
             foreach (var loaded in banks)
             {
-                if (ReferenceEquals(loaded, bank)) return;
+                if (ReferenceEquals(loaded, bank)) return false;
             }
             var next = new EventMotionBank[banks.Length + 1];
             banks.CopyTo(next, 0);
             next[^1] = bank;
             _eventBanks = next;
+            return true;
         }
 
         /// <summary>Drops the event motion banks (the event ended; thread-safe).</summary>
@@ -531,18 +547,36 @@ namespace Gordian.Core.Animation
         private long _lastFrameClaim;
 
         /// <summary>
-        /// The share of <paramref name="dt"/> this entity has not been advanced by yet in wall time (#307, round 2 test D11):
-        /// every viewport that draws the entity advances it, so two viewports on one world (the main window and a pop-out
-        /// viewport) played every motion twice as fast. Returns at most <paramref name="dt"/>, and only the wall time since
-        /// the last claim, so the second viewport drawing the same frame gets about 0. Renderers call it before
-        /// <see cref="Advance(float, AnimationCategory, byte, EntityModel?)"/>; tests drive <c>Advance</c> directly.
+        /// The longest a claim gives when the entity was last claimed long ago (it was not drawn or stepped): as one effect
+        /// frame may be (<c>ZoneTerrainRenderer.UpdateActionEffects</c> clamps its delta to the same), unless the frame
+        /// itself was longer.
+        /// </summary>
+        public const float MaxFrameClaimSeconds = 0.25f;
+
+        /// <summary>
+        /// The wall time this entity has not been advanced by yet (#307, round 2 test D11): every viewport that draws the
+        /// entity advances it, so two viewports on one world (the main window and a pop-out viewport) played every motion
+        /// twice as fast. It returns the wall time since the last claim, so the second viewport drawing the same frame gets
+        /// about 0, at most <paramref name="dt"/> or <see cref="MaxFrameClaimSeconds"/>, whichever is longer. A claim capped
+        /// at <paramref name="dt"/>, taken at another point of the frame, loses the excess of every long frame, and the
+        /// routine clock falls behind the effects, which advance on the frame's own delta (#885, #786). On the capture's game
+        /// clock (<see cref="Gordian.Core.World.SceneClock"/>) it returns the whole game time since the last claim instead,
+        /// whatever <paramref name="dt"/> the viewport drew with (<c>docs/events/capture-mode.md</c>). Renderers call it
+        /// before <see cref="Advance(float, AnimationCategory, byte, EntityModel?)"/>; tests drive <c>Advance</c> directly.
         /// </summary>
         public float ClaimFrameTime(float dt)
         {
-            long now = Now;
+            // The scene clock, not Now: in capture mode it is the stepped game clock, so each frame gives every body exactly the
+            // game's step. Only the claim reads it; the stale-action and catch-up checks compare against wall-clock request times.
+            long now = Clock?.Invoke() ?? Gordian.Core.World.SceneClock.Timestamp;
             long last = Interlocked.Exchange(ref _lastFrameClaim, now);
             if (last == 0 || dt <= 0f) return Math.Max(dt, 0f);
-            return Math.Clamp(Seconds(last, now), 0f, dt);
+            float since = Seconds(last, now);
+            if (Math.Abs(since - dt) <= ClaimToleranceSeconds) return dt;
+            // On the game clock the claim is the whole unclaimed step, whichever viewport draws the body first: only the
+            // capturing viewport renders with the step, the others with their wall interval.
+            if (Clock == null && Gordian.Core.World.SceneClock.Override != null) return Math.Max(since, 0f);
+            return Math.Clamp(since, 0f, Math.Max(dt, MaxFrameClaimSeconds));
         }
 
         /// <summary>
@@ -553,6 +587,8 @@ namespace Gordian.Core.Animation
         {
             AdvanceCore(dt, newCategory, subAnimation, model);
             _standingUp = IsPlayingTransition && _transitionIsStandUp;
+            if (Trace != null) TraceAfterAdvance();
+            _queuedEventMotion = QueuedEventMotion();
         }
 
         /// <summary>
@@ -610,8 +646,9 @@ namespace Gordian.Core.Animation
 
             AdvanceReactions(dt, model, now);
 
-            // An action keeps the body until it ends. Death and a new model end it at once; moving ends a standing swing,
-            // chant or gesture, and stopping ends a moving swing once its hit has landed (so it does not slide in place).
+            // An action keeps the body until it ends. Death (but for a raise being accepted, #812) and a new model end it at
+            // once; moving ends a standing swing, chant or gesture, and stopping ends a moving swing once its hit has landed
+            // (so it does not slide in place).
             // Weapon draws and sheathes, presentations and finish routines keep the body while the entity moves: it slides
             // across the ground in the action's motion, as retail shows an action used while moving (#511 round 1).
             if (ActiveRoutine != null)
@@ -619,10 +656,14 @@ namespace Gordian.Core.Animation
                 bool movingSwingStopped = !isLocomotion && _actionAllowsLocomotion && (_actionHitTick < 0 || _actionTicks >= _actionHitTick);
                 bool scheduleLeft = _isWorkSchedule && !PlaysWorkSchedule(newCategory, subAnimation);
                 bool movedOff = isLocomotion && !_actionAllowsLocomotion && !SlidesWhileMoving;
-                if (modelChanged || newCategory == AnimationCategory.Death || movedOff || movingSwingStopped || scheduleLeft)
+                // A raise being accepted plays on the dead body, until the character has come alive: a second KO then ends it.
+                // A released avatar's departure plays on its body under status 3 the same way (#889).
+                bool diedUnder = newCategory == AnimationCategory.Death
+                    && !(_actionRequest?.PlaysWhileDead == true && Current == AnimationCategory.Death);
+                if (modelChanged || diedUnder || movedOff || movingSwingStopped || scheduleLeft)
                 {
                     if (modelChanged) _lastModel = model;
-                    EndAction(model, blend: !modelChanged);
+                    EndAction(model, blend: !modelChanged, keepPose: false, MotionEndReason.Stopped);
                 }
                 else
                 {
@@ -729,10 +770,19 @@ namespace Gordian.Core.Animation
                 }
             }
 
-            // 3. Start the next action once the body is free (not dying, not changing stance).
-            if (!IsPlayingTransition && newCategory != AnimationCategory.Death && TryStartNextAction(model, isLocomotion, now))
+            // 3. Start the next action once the body is free (not changing stance; while dead, only a raise being accepted).
+            if (!IsPlayingTransition && TryStartNextAction(model, isLocomotion, now, dead: newCategory == AnimationCategory.Death))
             {
-                AdvanceAction(dt, model);
+                // A script's event gesture shows its tick 0 on the frame it starts and plays from the next one (#966: retail's
+                // frame +k matches GordianXI's +k-1 when it advanced here). The clip it blends from plays on through that
+                // frame, as retail's does (event 3504: or10 under oro1's first frame moves as on the frame before). One that
+                // caught up has already been advanced.
+                if (_actionRequest is { IsScriptGesture: true } && _actionTicks == 0f)
+                {
+                    AdvanceAction(0f, model);
+                    if (IsBlending) PreviousElapsedSeconds += dt;
+                }
+                else AdvanceAction(dt, model);
                 return;
             }
 
@@ -840,7 +890,7 @@ namespace Gordian.Core.Animation
                 if (request.Motion == ActionMotion.Interrupt)
                 {
                     // An interrupted chant or item use stops; queued work stays.
-                    if (ActiveRoutine is { IsSustained: true } && _lastModel != null) EndAction(_lastModel, blend: true);
+                    if (ActiveRoutine is { IsSustained: true } && _lastModel != null) EndAction(_lastModel, blend: true, keepPose: false, MotionEndReason.Stopped);
                     request.DeliverHits();
                     continue;
                 }
@@ -851,7 +901,7 @@ namespace Gordian.Core.Animation
                     bool any = request.Routine.Length == 0;
                     if (_lastModel != null && (any ? _actionRequest?.Motion == ActionMotion.EventMotion : ActiveRoutine?.Name == request.Routine))
                     {
-                        EndAction(_lastModel, blend: true);
+                        EndAction(_lastModel, blend: true, keepPose: false, MotionEndReason.Stopped);
                     }
                     RemoveQueuedEventMotions(any ? null : request.Routine);
                     continue;
@@ -873,7 +923,21 @@ namespace Gordian.Core.Animation
                     continue;
                 }
 
-                if (IsBasicAttackSwing(request)) CountRoundHit(request.ReceivedTimestamp);
+                if (IsBasicAttackSwing(request))
+                {
+                    CountRoundHit(request.ReceivedTimestamp);
+                    if (HasActionOtherThanSwings())
+                    {
+                        // A melee round that comes while another action plays or waits draws no swing: its result shows at once (#877).
+                        GordianLog.Debug(LogCategories.Anim, $"Swing on {request.ActorId:X8} not drawn: {_actionRequest?.Category.ToString() ?? "an action"} holds the body; its hit shows now (#877).");
+                        request.DeliverHits(now);
+                        continue;
+                    }
+                }
+                else if (TakesOverFromSwings(request))
+                {
+                    CutSwings(request, now);
+                }
 
                 // A sustained action (a chant) or a held event pose gives way at once to whatever comes next (its release, a swing).
                 if ((ActiveRoutine is { IsSustained: true } || _holdsLastClip) && _queuedActions.Count == 0 && _lastModel != null)
@@ -892,6 +956,53 @@ namespace Gordian.Core.Animation
 
         private static bool IsBasicAttackSwing(ActionRequest request) =>
             request.Motion == ActionMotion.Swing && request.Category == ActionCategory.BasicAttack;
+
+        /// <summary>
+        /// Whether an action takes the body from melee swings (#877): every S2C 0x028 action but a melee round (a weapon skill,
+        /// job ability, spell, item, ranged attack, monster move and their start packets). A counter and an event gesture do not.
+        /// </summary>
+        private static bool TakesOverFromSwings(ActionRequest request) =>
+            !IsBasicAttackSwing(request) && request.Motion is not (ActionMotion.Counter or ActionMotion.EventMotion or ActionMotion.EventMotionStop
+                or ActionMotion.Interrupt or ActionMotion.None);
+
+        /// <summary>
+        /// Whether an action that takes the body from swings is playing or waiting to (#877). A chant playing does not count:
+        /// it gives way to the swing as before, so one whose release never comes does not hide the swings until its 30 s end.
+        /// </summary>
+        private bool HasActionOtherThanSwings()
+        {
+            if (ActiveRoutine is { IsSustained: false } && _actionRequest is { } playing && TakesOverFromSwings(playing)) return true;
+            foreach (var queued in _queuedActions)
+            {
+                if (TakesOverFromSwings(queued)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Starts <paramref name="request"/> ahead of the melee swings (#877): the swing playing ends and those waiting are
+        /// dropped, their results shown now. Retail starts a weapon skill's <c>main</c> about 0.1 s after its finish packet even
+        /// with a swing under way (Upheaval, LSB, 2026-12-09: the ready pillars and the whoosh on time), where waiting for the
+        /// swing made the whole weapon skill 0.5-0.75 s late.
+        /// </summary>
+        private void CutSwings(ActionRequest request, long now)
+        {
+            int dropped = 0;
+            for (int i = _queuedActions.Count - 1; i >= 0; i--)
+            {
+                if (!IsBasicAttackSwing(_queuedActions[i])) continue;
+                _queuedActions[i].DeliverHits(now);
+                _queuedActions.RemoveAt(i);
+                dropped++;
+            }
+            bool cut = ActiveRoutine != null && _actionRequest is { } playing && IsBasicAttackSwing(playing) && _lastModel != null;
+            // Ending it shows its result.
+            if (cut) EndAction(_lastModel!, blend: true);
+            if (cut || dropped > 0)
+            {
+                GordianLog.Debug(LogCategories.Anim, $"{request.Category} on {request.ActorId:X8} cuts the swings ({(cut ? "the one playing ended, " : "")}{dropped} waiting dropped), their hits shown now (#877).");
+            }
+        }
 
         /// <summary>
         /// Counts a melee hit into its round: the hits of one S2C 0x028 basic attack share their arrival timestamp. A new
@@ -932,21 +1043,31 @@ namespace Gordian.Core.Animation
             return Math.Clamp(speed, 1f, MaxSwingSpeed);
         }
 
-        private bool TryStartNextAction(EntityModel model, bool isMoving, long now)
+        /// <summary>
+        /// Starts the oldest queued action that is not stale. While the entity is <paramref name="dead"/>, only one that
+        /// <see cref="ActionRequest.PlaysWhileDead"/> starts (a Raise accepted, #812; a released avatar's departure, #889); any
+        /// other waits at the head.
+        /// </summary>
+        private bool TryStartNextAction(EntityModel model, bool isMoving, long now, bool dead)
         {
             while (_queuedActions.Count > 0)
             {
                 var request = _queuedActions[0];
                 _queuedActions.RemoveAt(0);
 
-                // An event gesture is never stale: the renderer advances only entities on screen, and a gesture given while
-                // the camera looked away (Joachim's kneel during Port Jeuno 324's blink, #193) still shows when it comes back.
+                // An event gesture is never stale: the renderer advances only the entities it steps, and a gesture given while
+                // its entity was not stepped (Joachim's kneel during Port Jeuno 324's blink, #193) still shows when it comes back.
                 bool isEventMotion = request.Motion == ActionMotion.EventMotion;
                 float waited = Seconds(request.ReceivedTimestamp, now);
                 if (!isEventMotion && waited > StaleActionSeconds)
                 {
                     request.DeliverHits();
                     continue;
+                }
+                if (dead && !request.PlaysWhileDead)
+                {
+                    _queuedActions.Insert(0, request);
+                    return false;
                 }
 
                 EventMotionBank? bank = null;
@@ -1054,6 +1175,8 @@ namespace Gordian.Core.Animation
         private void StartAction(EntityModel model, ActionRequest? request, MotionRoutine routine, bool allowsLocomotion, WeaponMotion weaponMotion, long now,
             EventMotionBank? bank = null)
         {
+            // The clip the body is on now, read before this action replaces the routine it may belong to (#968).
+            bool previousLoops = LoopsCurrentClip;
             _isWorkSchedule = false;
             _statePhase = StateRoutinePhase.None;
             _blendingOutOfUnderlay = false;
@@ -1062,6 +1185,7 @@ namespace Gordian.Core.Animation
             _holdsLastClip = request?.Motion == ActionMotion.EventMotion && routine.HoldsLastClip;
             IsPlayingTransition = false;
             TransitionClip = null;
+            TraceActionStarting(routine);
             ActiveRoutine = routine;
             ActionSerial++;
             _actionRequest = request;
@@ -1077,8 +1201,14 @@ namespace Gordian.Core.Animation
             _weaponChangeIndex = 0;
             ApplyWeaponChanges(routine);
             AddControlLocks(routine, request, weaponMotion == WeaponMotion.None ? ActionFreezeSource.Actions : ActionFreezeSource.Engage, now);
-            request?.MarkStarted(now, _actionHitTick);
-            EnterSegment(model, 0);
+            request?.MarkStarted(now, _actionHitTick, routine.HitTicks.Count > 0 ? routine.HitTargetStepTicks : 0);
+            if (request != null && request.Motion != ActionMotion.EventMotion)
+            {
+                // When each action's body starts against its packet: what a late weapon skill or a queued swing is timed by (#877).
+                GordianLog.Debug(LogCategories.Anim, $"Action {routine.Name} ({request.Category}) starts on {request.ActorId:X8} " +
+                    $"{Seconds(request.ReceivedTimestamp, now) * 1000f:F0} ms after its packet, hit at tick {_actionHitTick}, {_queuedActions.Count} queued behind.");
+            }
+            EnterSegment(model, 0, previousLoops);
         }
 
         /// <summary>Applies the routine's weapon show / hide changes the routine clock has reached.</summary>
@@ -1105,9 +1235,11 @@ namespace Gordian.Core.Animation
             return Math.Min(routine.TotalTicks, 36);
         }
 
-        private void EnterSegment(EntityModel model, int index)
+        private void EnterSegment(EntityModel model, int index) => EnterSegment(model, index, LoopsCurrentClip);
+
+        /// <param name="previousLoops">Whether the clip the step blends from loops (it keeps playing through the blend).</param>
+        private void EnterSegment(EntityModel model, int index, bool previousLoops)
         {
-            bool previousLoops = LoopsCurrentClip;
             _segmentIndex = index;
             var segment = ActiveRoutine!.Segments[index];
             AnimationClip? clip = null;
@@ -1128,6 +1260,7 @@ namespace Gordian.Core.Animation
                 _underlayClip = null;
             }
             SwitchToClip(clip, segment.BlendInTicks / RoutineTicksPerSecond / _actionSpeed, previousLoops, restart: true);
+            if (Trace != null) TraceClipEntered(clip, segment);
         }
 
         private AnimationClip? _underlayClip;
@@ -1241,20 +1374,40 @@ namespace Gordian.Core.Animation
             AdvanceBlend(dt);
 
             float endTick = !_isPresentation ? RoutineEndTick(routine)
-                : _actionRequest?.Asset is { HoldsBodyToEnd: true } ? Math.Max(routine.TotalTicks, BodyEndTick(routine)) : BodyEndTick(routine);
+                : _actionRequest?.Asset is { HoldsBodyToEnd: true } ? Math.Max(routine.TotalTicks, BodyEndTick(routine))
+                : _actionRequest?.Asset is { Kind: ActionAssetKind.JobAbility } ? Math.Min(BodyEndTick(routine), LastClipEndTick(routine))
+                : BodyEndTick(routine);
             if (!_holdsLastClip && _actionTicks >= endTick)
             {
                 // The work schedule starts over at once, without a pass through the idle stance.
-                if (_isWorkSchedule) TryStartWorkSchedule(model, Now);
+                if (_isWorkSchedule)
+                {
+                    TraceActionEnded(MotionEndReason.Finished);
+                    TryStartWorkSchedule(model, Now);
+                }
                 else if (_statePhase == StateRoutinePhase.PlayingToHold)
                 {
                     // A state with no stance of its own rests on the routine's last pose (a worm stays under, #710).
                     _restLoops = routine.Segments[^1].Loops != 1;
-                    EndAction(model, blend: true, keepPose: true);
+                    EndAction(model, blend: true, keepPose: true, MotionEndReason.Finished);
                     _statePhase = StateRoutinePhase.Resting;
                 }
-                else EndAction(model, blend: true);
+                else EndAction(model, blend: true, keepPose: false, MotionEndReason.Finished);
             }
+        }
+
+        /// <summary>
+        /// Once a job ability's presentation is in its last clip step, the tick that step's clip has played its loops by, or infinity before
+        /// then (or for a step that loops until replaced). Retail gives the body back there even when the step's duration runs
+        /// on (#885): Yonin's <c>mot0</c> (file 4630) plays Mithra's <c>mn2?</c>, 40 ticks, in a 99-tick step from tick 60,
+        /// and retail's character is back at idle by 2.0 s where GordianXI held the last frame to tick 159 (LSB, rig,
+        /// 2026-12-09). PROVISIONAL: from Yonin and Innin, so job abilities only; spells, weapon skills and monster moves keep the step's length (not compared).
+        /// </summary>
+        private float LastClipEndTick(MotionRoutine routine)
+        {
+            var last = routine.Segments[^1];
+            if (_segmentIndex != routine.Segments.Count - 1 || last.Loops <= 0 || CurrentClip == null || last.Speed <= 0f) return float.PositiveInfinity;
+            return last.StartTick + (last.Loops * CurrentClip.DurationSeconds * RoutineTicksPerSecond / last.Speed);
         }
 
         /// <summary>The tick an action ends at: its routine's length, or never (until replaced) for a sustained chant.</summary>
@@ -1271,8 +1424,9 @@ namespace Gordian.Core.Animation
         /// Ends the playing action. With <paramref name="keepPose"/> the body stays on the action's clip where it is, for the
         /// next action to blend in from (an event gesture replacing another, #614), instead of returning to the stance.
         /// </summary>
-        private void EndAction(EntityModel model, bool blend, bool keepPose)
+        private void EndAction(EntityModel model, bool blend, bool keepPose, MotionEndReason why = MotionEndReason.Replaced)
         {
+            TraceActionEnded(why, keepPose);
             var routine = ActiveRoutine;
             var request = _actionRequest;
             bool actionClipLoops = LoopsCurrentClip;
@@ -1305,7 +1459,12 @@ namespace Gordian.Core.Animation
                 : BlendDuration;
             _actionSpeed = 1f;
             _blendingOutOfUnderlay = false;
-            if (keepPose) return;
+            if (keepPose)
+            {
+                _keptClip = CurrentClip;
+                _keptClipLoops = actionClipLoops;
+                return;
+            }
             AnimationClip? stanceClip = NpcStanceResolver.ResolveTargetClip(model, Current, CurrentStance);
             if (blend)
             {
@@ -1340,7 +1499,7 @@ namespace Gordian.Core.Animation
                     // The dual-wield off-hand pack has its own moving swings (#308); the hand-to-hand packs' bti* do not.
                     return prefix == "bti" && routines.ContainsKey("btf0")
                         ? ResolveSwing(model, prefix, "btf0", "btb0", "btl0", "btr0", isMoving)
-                        : ResolveSwing(model, prefix, "atf0", "atb0", "atl0", "atr0", isMoving);
+                        : ResolveSwing(model, prefix, "atf0", "atb0", "atl0", "atr0", isMoving, request);
 
                 case ActionMotion.Counter:
                     var counter = ResolveSwing(model, "cni", "cnf0", "cnb0", "cnl0", "cnr0", isMoving);
@@ -1348,8 +1507,12 @@ namespace Gordian.Core.Animation
 
                 case ActionMotion.Routine:
                     if (routines.TryGetValue(request.Routine, out var named)) return (named, false);
-                    // A monster without the specific chant uses its generic one.
-                    if (request.Routine.StartsWith("ca", StringComparison.Ordinal) && routines.TryGetValue("cast", out var cast)) return (cast, false);
+                    // A monster without the specific chant uses its generic one. A character's weapon skill start (cate) is not a
+                    // chant: no character model has it, and retail does not move the body for it (#877, LSB rig, 2026-12-09; the
+                    // chant stood in and raised the weapon about 0.25 s before retail's weapon skill began). A monster readying a
+                    // TP move keeps the chant: not compared with retail.
+                    if (request.Routine.StartsWith("ca", StringComparison.Ordinal) && !(model.IsCharacter && request.Routine == SchedulerKeys.SkillUse)
+                        && routines.TryGetValue("cast", out var cast)) return (cast, false);
                     return (null, false);
 
                 case ActionMotion.CastRelease:
@@ -1374,8 +1537,7 @@ namespace Gordian.Core.Animation
         /// </summary>
         internal static MotionRoutine? ResolvePresentation(EntityModel model, ActionRequest request)
         {
-            if (request.Asset?.Motion is not { } bank) return null;
-            var routine = bank.BuildOnModel(model, ActionAsset.MainRoutine);
+            var routine = request.PresentationOn(model);
             return routine != null && routine.Segments.Count > 0 ? routine : null;
         }
 
@@ -1440,8 +1602,24 @@ namespace Gordian.Core.Animation
             return "ati";
         }
 
+        /// <summary>
+        /// The direction swings a model may carry, by the target's bearing from its facing in eighths of a turn clockwise:
+        /// compass points with the model facing north (<c>nn</c> in front, <c>ee</c> on its right, <c>ss</c> behind, <c>ww</c>
+        /// on its left). A scan of the retail DATs (2026-12-07) finds the eight together in 78 files. Retail plays the one for the target's bearing (#637: Fafnir, model 783, fought from each of the eight
+        /// centres under LandSandBoat <c>NO_TURN</c>, 58 rounds, every one matching).
+        /// </summary>
+        internal static readonly string[] DirectionSwings = { "atnn", "atne", "atee", "ates", "atss", "atsw", "atww", "atwn" };
+
+        /// <summary>
+        /// The direction swing for a target at <paramref name="bearingRadians"/> clockwise from the actor's facing: the
+        /// eighth of a turn centred on it (#637). PROVISIONAL: only the eight centres were checked against retail, so the
+        /// boundaries halfway between them are the simplest fit, not a measured one.
+        /// </summary>
+        internal static string DirectionSwingFor(float bearingRadians) =>
+            DirectionSwings[(int)MathF.Round(bearingRadians / (MathF.Tau / DirectionSwings.Length)) & (DirectionSwings.Length - 1)];
+
         private (MotionRoutine? Routine, bool AllowsLocomotion) ResolveSwing(EntityModel model, string standingPrefix,
-            string forward, string back, string left, string right, bool isMoving)
+            string forward, string back, string left, string right, bool isMoving, ActionRequest? request = null)
         {
             var routines = model.MotionRoutines;
             if (isMoving)
@@ -1455,6 +1633,15 @@ namespace Gordian.Core.Animation
                 };
                 // No moving swing on this model: nothing plays (a standing swing would slide), the hit still lands.
                 return routines.TryGetValue(name, out var moving) && moving.Segments.Count > 0 ? (moving, true) : (null, true);
+            }
+
+            // A model with the direction swings (Fafnir's front lunge, side swings, tail sweeps) swings at where its target
+            // stands, not at random (#637).
+            if (standingPrefix == "ati" && request?.TargetBearingRadians is { } bearing &&
+                routines.TryGetValue(DirectionSwingFor(bearing), out var directed) && directed.Segments.Count > 0)
+            {
+                GordianLog.Debug(LogCategories.Anim, $"Swing {directed.Name} on {request.ActorId:X8}: target at {bearing * (180f / MathF.PI):F0} degrees from its facing (#637).");
+                return (directed, false);
             }
 
             Span<int> found = stackalloc int[10];
@@ -1919,6 +2106,7 @@ namespace Gordian.Core.Animation
         {
             if (targetClip == null) return;
             if (_statePhase == StateRoutinePhase.Resting) _statePhase = StateRoutinePhase.None;
+            _keptClip = null;
 
             if (CurrentClip != null && (CurrentClip != targetClip || restart) && blendSeconds > 0.001f)
             {

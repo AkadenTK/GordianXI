@@ -64,17 +64,18 @@ namespace Gordian.Engine.Ui
             {
                 // The menus may have closed while the search server answered.
                 if (parent != null && Array.IndexOf(_open, parent) < 0) return;
-                OpenPeopleList(purpose, result.People, parent, menuName);
+                OpenPeopleList(purpose, result.People, parent, menuName, total: result.Total);
             }
         }
 
         /// <summary>
         /// Pushes a people list (<c>scresult</c>, or another window of its frame) with a row per player: the name at the left,
         /// the jobs and area at the right. A list with nobody in it posts a notice instead. Without a
-        /// <paramref name="parent"/> the list opens on its own (<c>/sea</c>, #495). Call under the lock.
+        /// <paramref name="parent"/> the list opens on its own (<c>/sea</c>, #495). A search's bar shows
+        /// <paramref name="total"/>, the server's count, which can be more than it listed (#643). Call under the lock.
         /// </summary>
         private StockUiOpenMenu? OpenPeopleList(StockUiPeoplePurpose purpose, IReadOnlyList<StockUiPerson> people, StockUiOpenMenu? parent,
-            string menuName = StockUiPeople.ResultsMenu, bool opensEmpty = false)
+            string menuName = StockUiPeople.ResultsMenu, bool opensEmpty = false, int total = 0)
         {
             // The friend list and the messages open empty, as retail's do ("No friends registered.", image-39; the message
             // list's column bar, image-40), and so does /sea (its "[0]" bar, 2026-11-06); the others post why there is nothing to list.
@@ -92,7 +93,7 @@ namespace Gordian.Engine.Ui
             }
             var rows = new List<StockUiListRow>(people.Count + 1);
             int offset = purpose == StockUiPeoplePurpose.SearchResults ? 1 : 0;
-            if (offset > 0) rows.Add(new StockUiListRow(1, StockUiPeople.ResultsHeader, false, Value: "[" + people.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) + "]"));
+            if (offset > 0) rows.Add(new StockUiListRow(1, StockUiPeople.ResultsHeader, false, Value: "[" + total.ToString(System.Globalization.CultureInfo.InvariantCulture) + "]"));
             foreach (var person in people) rows.Add(new StockUiListRow(rows.Count + 1, person.Name, false, Value: person.Detail));
             var menu = new StockUiOpenMenu(definition, parent, Array.Empty<string>(), null, VisibleRowsOf(definition), StockUiListKind.People)
             {

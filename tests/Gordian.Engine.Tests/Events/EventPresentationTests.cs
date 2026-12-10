@@ -195,6 +195,183 @@ namespace Gordian.Engine.Tests.Events
         }
 
         [Fact]
+        public void Route_OneKeyWithEasing_MovesFromTheStartPoseToItsKey()
+        {
+            var route = new CameraRoute { Mode = 4, Keys = new[] { Key(10, 0, focal: 192f) } };
+            Assert.True(route.MovesFromCurrentPose);
+            var start = new CameraRoutePose(Vector3.Zero, new Vector3(0, 0, 2), 1.0f, 0.2f);
+            var half = route.EvaluateFrom(start, 0.5f);
+            Assert.Equal(5f, half.Eye.X, 3);
+            Assert.Equal(5f, half.LookAt.X, 3);
+            Assert.Equal(0.1f, half.Roll, 3);
+            // Mode 4 eases in and out: a quarter of the way in time is 0.15625 of the way.
+            Assert.Equal(1.5625f, route.EvaluateFrom(start, 0.25f).Eye.X, 3);
+            var end = route.EvaluateFrom(start, 1f);
+            Assert.Equal(10f, end.Eye.X, 3);
+            Assert.Equal(MathF.PI / 2f, end.FieldOfView, 3);
+            // One key without an easing (mode 0) and routes of two keys play as before.
+            Assert.False(new CameraRoute { Mode = 0, Keys = new[] { Key(10, 0) } }.MovesFromCurrentPose);
+            Assert.False(new CameraRoute { Mode = 4, Keys = new[] { Key(0, 0), Key(10, 1) } }.MovesFromCurrentPose);
+        }
+
+        /// <summary>
+        /// Lower Delkfutt's Tower's event 39 opening (#613): <c>w000</c> cuts to <c>e000</c> (one key, 0 frames) and
+        /// <c>w001</c>, started on the same tick, plays <c>e001</c> (one key, mode 4) over 200 frames. The camera glides
+        /// from <c>e000</c> to <c>e001</c> as retail's does, instead of jumping to <c>e001</c> and holding it.
+        /// </summary>
+        [Fact]
+        public void OneKeyMoveShot_GlidesFromTheShotItReplaces()
+        {
+            var dat = SceneDat(
+                (0x06, "e000", RoutePayload(4, Key(0, 0))),
+                (0x06, "e001", RoutePayload(4, Key(10, 0))),
+                (0x07, "w000", RoutinePayload(0, Command(0x04, 6, 0, 0, System.Text.Encoding.ASCII.GetBytes("e000")))),
+                (0x07, "w001", RoutinePayload(60, Command(0x04, 6, 0, 60, System.Text.Encoding.ASCII.GetBytes("e001")))));
+            var resource = EventSceneResource.Parse(dat);
+            resource.TryGetRoutine("w000", out var cut);
+            resource.TryGetRoutine("w001", out var move);
+            double now = 100;
+            var presentation = new EventPresentation { Clock = () => now };
+            presentation.SetCameraHeld(true);
+            presentation.Play(1, resource, cut, Vector3.Zero);
+            presentation.Play(2, resource, move, Vector3.Zero);
+            Assert.True(presentation.TryGetCamera(out var start));
+            Assert.Equal(0f, start.Eye.X, 3);
+            now += 0.5;
+            Assert.True(presentation.TryGetCamera(out var half));
+            Assert.Equal(5f, half.Eye.X, 3);
+            now += 5;
+            Assert.True(presentation.TryGetCamera(out var held));
+            Assert.Equal(10f, held.Eye.X, 3);
+        }
+
+        /// <summary>
+        /// A one-key move stopped (0x52) before any frame has drawn it still stops where the glide had reached, not on its key.
+        /// </summary>
+        [Fact]
+        public void OneKeyMoveStoppedBeforeItWasDrawn_KeepsTheGlidePose()
+        {
+            var dat = SceneDat(
+                (0x06, "e000", RoutePayload(4, Key(0, 0))),
+                (0x06, "e001", RoutePayload(4, Key(10, 0))),
+                (0x07, "w000", RoutinePayload(0, Command(0x04, 6, 0, 0, System.Text.Encoding.ASCII.GetBytes("e000")))),
+                (0x07, "w001", RoutinePayload(60, Command(0x04, 6, 0, 60, System.Text.Encoding.ASCII.GetBytes("e001")))));
+            var resource = EventSceneResource.Parse(dat);
+            resource.TryGetRoutine("w000", out var cut);
+            resource.TryGetRoutine("w001", out var move);
+            double now = 100;
+            var presentation = new EventPresentation { Clock = () => now };
+            presentation.SetCameraHeld(true);
+            presentation.Play(1, resource, cut, Vector3.Zero);
+            presentation.Play(2, resource, move, Vector3.Zero);
+            now += 0.5;
+            presentation.Stop(2);
+            now += 5;
+            Assert.True(presentation.TryGetCamera(out var pose));
+            Assert.Equal(5f, pose.Eye.X, 3);
+        }
+
+        /// <summary>
+        /// A one-key move that replaces another one-key move no frame has drawn yet starts where that move had glided to,
+        /// not at its key.
+        /// </summary>
+        [Fact]
+        public void OneKeyMoveAfterAnUndrawnMove_StartsWhereThatMoveHadReached()
+        {
+            var dat = SceneDat(
+                (0x06, "e000", RoutePayload(4, Key(0, 0))),
+                (0x06, "e001", RoutePayload(4, Key(10, 0))),
+                (0x06, "e002", RoutePayload(4, Key(20, 0))),
+                (0x07, "w000", RoutinePayload(0, Command(0x04, 6, 0, 0, System.Text.Encoding.ASCII.GetBytes("e000")))),
+                (0x07, "w001", RoutinePayload(60, Command(0x04, 6, 0, 60, System.Text.Encoding.ASCII.GetBytes("e001")))),
+                (0x07, "w002", RoutinePayload(90, Command(0x01, 2, 30, 0, Array.Empty<byte>()), Command(0x04, 6, 0, 60, System.Text.Encoding.ASCII.GetBytes("e002")))));
+            var resource = EventSceneResource.Parse(dat);
+            resource.TryGetRoutine("w000", out var cut);
+            resource.TryGetRoutine("w001", out var first);
+            resource.TryGetRoutine("w002", out var second);
+            double now = 100;
+            var presentation = new EventPresentation { Clock = () => now };
+            presentation.SetCameraHeld(true);
+            presentation.Play(1, resource, cut, Vector3.Zero);
+            presentation.Play(2, resource, first, Vector3.Zero);
+            presentation.Play(3, resource, second, Vector3.Zero);
+            // No frame until the second move starts (0.5 s in): the first had reached half way (mode 4 at 0.5).
+            now += 0.5;
+            Assert.True(presentation.TryGetCamera(out var start));
+            Assert.Equal(5f, start.Eye.X, 3);
+            now += 5;
+            Assert.True(presentation.TryGetCamera(out var end));
+            Assert.Equal(20f, end.Eye.X, 3);
+        }
+
+        [Fact]
+        public void OneKeyShotWithoutEasing_HoldsItsKey()
+        {
+            var dat = SceneDat(
+                (0x06, "c000", RoutePayload(0, Key(0, 0))),
+                (0x06, "c001", RoutePayload(0, Key(10, 0))),
+                (0x07, "s000", RoutinePayload(0, Command(0x04, 6, 0, 0, System.Text.Encoding.ASCII.GetBytes("c000")))),
+                (0x07, "s001", RoutinePayload(60, Command(0x04, 6, 0, 60, System.Text.Encoding.ASCII.GetBytes("c001")))));
+            var resource = EventSceneResource.Parse(dat);
+            resource.TryGetRoutine("s000", out var still);
+            resource.TryGetRoutine("s001", out var held);
+            double now = 100;
+            var presentation = new EventPresentation { Clock = () => now };
+            presentation.SetCameraHeld(true);
+            presentation.Play(1, resource, still, Vector3.Zero);
+            Assert.True(presentation.TryGetCamera(out _));
+            presentation.Play(2, resource, held, Vector3.Zero);
+            now += 0.5;
+            Assert.True(presentation.TryGetCamera(out var pose));
+            Assert.Equal(10f, pose.Eye.X, 3);
+        }
+
+        [Fact]
+        public void OneKeyMoveWithNoShotBefore_HoldsItsKey()
+        {
+            var dat = SceneDat(
+                (0x06, "c002", RoutePayload(1, Key(20, 0))),
+                (0x07, "s002", RoutinePayload(60, Command(0x04, 6, 0, 60, System.Text.Encoding.ASCII.GetBytes("c002")))));
+            var resource = EventSceneResource.Parse(dat);
+            resource.TryGetRoutine("s002", out var move);
+            double now = 100;
+            var presentation = new EventPresentation { Clock = () => now };
+            presentation.SetCameraHeld(true);
+            presentation.Play(1, resource, move, Vector3.Zero);
+            Assert.True(presentation.TryGetCamera(out var first));
+            Assert.Equal(20f, first.Eye.X, 3);
+            now += 0.5;
+            Assert.True(presentation.TryGetCamera(out var later));
+            Assert.Equal(20f, later.Eye.X, 3);
+        }
+
+        /// <summary>
+        /// Lower Delkfutt's Tower's event 36 (#613, file 30760): <c>x001</c> cuts to <c>d001</c> at the corridor's arch and
+        /// <c>x000</c> moves from there to <c>d000</c>'s one key over 270 frames, the dolly past the pillars retail shows
+        /// (<c>!cs 36</c>, 2026-12-06). Skipped without the retail install.
+        /// </summary>
+        [Fact]
+        public void LowerDelkfuttEvent36_OpeningShotMovesFromTheArchToItsKey()
+        {
+            var rm = OpenGame();
+            if (rm == null) return;
+            var bytes = rm.LoadDatBytesByFileId(30760);
+            if (bytes == null) return;
+            var resource = EventSceneResource.Parse(bytes);
+            Assert.True(resource.TryGetRoute("d000", out var d000));
+            Assert.True(resource.TryGetRoute("d001", out var d001));
+            Assert.True(d000.MovesFromCurrentPose);
+            Assert.False(d001.MovesFromCurrentPose);
+            Assert.True(resource.TryGetRoutine("x000", out var x000));
+            Assert.Equal(270, x000.Commands.Single(c => c.Kind == SceneCommandKind.Camera).Duration);
+            var arch = d001.Evaluate(0f);
+            var halfway = d000.EvaluateFrom(arch, 0.5f);
+            // Half way in time is half way along with mode 4: the eye is between the arch (z -93.4) and d000 (z -58.8).
+            Assert.InRange(halfway.Eye.Z, -77f, -75f);
+            Assert.Equal(d000.Keys[0].Eye.Z, d000.EvaluateFrom(arch, 1f).Eye.Z, 3);
+        }
+
+        [Fact]
         public void StoppedShot_KeepsThePoseItReached()
         {
             var dat = SceneDat(
@@ -275,6 +452,45 @@ namespace Gordian.Engine.Tests.Events
             Assert.Equal(new Vector3(0x44, 0x30, 0x3A) / 255f, EventPresentation.FlashColorOf(c[6].Color));
             Assert.Equal((SceneCommandKind.Sound, "8158"), (c[7].Kind, c[7].Reference)); // a sound (#167)
             Assert.False(c[6].IsEffect);
+        }
+
+        /// <summary>A 0x3D sound pointer section's payload: the magic, then the sound id.</summary>
+        private static byte[] SoundPointer(int soundId)
+        {
+            var payload = new byte[16];
+            System.Text.Encoding.ASCII.GetBytes("SeSep").CopyTo(payload, 0);
+            BinaryPrimitives.WriteInt32LittleEndian(payload.AsSpan(8), soundId);
+            return payload;
+        }
+
+        /// <summary>
+        /// The event's end drops the sounds still to come and a held sound that is due (it would loop on after the audio
+        /// stopped the scene's loops), but hands out a sound command already due (#757: 30905 <c>qstc</c>, the
+        /// quest-complete jingle, starts on the cipher event's last tick).
+        /// </summary>
+        [Fact]
+        public void Reset_KeepsADueSoundCommand_AndDropsLaterOnesAndHeldSounds()
+        {
+            var dat = SceneDat(
+                (0x3D, "0008", SoundPointer(8)),
+                (0x3D, "0009", SoundPointer(9)),
+                (0x3D, "2088", SoundPointer(2088)),
+                (0x07, "qstc", RoutinePayload(0, Command(0x60, 8, 0, 0, Name("0008", 24)), Command(0x8A, 4, 0, 0, Name("2088")))),
+                (0x07, "late", RoutinePayload(60,
+                    Command(0x72, 3, 30, 0, new byte[] { 0, 0, 0, 0x80 }), // a delay applies to the commands after it
+                    Command(0x60, 8, 0, 0, Name("0009", 24)))));
+            var resource = EventSceneResource.Parse(dat);
+            double now = 0;
+            var presentation = new EventPresentation { Clock = () => now };
+            presentation.Play(1, resource, resource.Routines["late"], Vector3.Zero, 1, 1, 1, 0f);
+            presentation.Play(2, resource, resource.Routines["qstc"], Vector3.Zero, 1, 1, 1, 0f);
+            int resets = presentation.SoundResets;
+            presentation.Reset();
+            Assert.Equal(resets + 1, presentation.SoundResets);
+            now = 10;
+            var sounds = new List<EventPresentation.SceneSound>();
+            presentation.TakeDueSounds(sounds);
+            Assert.Equal(8, Assert.Single(sounds).SoundId); // 0009 was half a second away
         }
 
         [Fact]
@@ -448,6 +664,142 @@ namespace Gordian.Engine.Tests.Events
             Assert.Equal(0x00808080u, Assert.Single(common.Routines["blof"].Commands, c => c.Kind == SceneCommandKind.Blur).Color);
             Assert.Equal(60, Assert.Single(common.Routines["ovl1"].Commands, c => c.Kind == SceneCommandKind.CrossDissolve).Duration);
             Assert.Equal(120, Assert.Single(common.Routines["ovl2"].Commands, c => c.Kind == SceneCommandKind.CrossDissolve).Duration);
+        }
+
+        /// <summary>
+        /// Shots for the capture's camera rule: <c>s000</c> a still one-key shot, then routines that play <c>c001</c> (two
+        /// keys) over 60 frames, as a still, or after a 30-frame wait; <c>e001</c>, one key with easing (a move from the pose
+        /// before it); and <c>c002</c>, one key with no easing (it holds its key).
+        /// </summary>
+        private static EventSceneResource CaptureShots() => EventSceneResource.Parse(SceneDat(
+            (0x06, "c000", RoutePayload(0, Key(-5, 0))),
+            (0x06, "c001", RoutePayload(0, Key(0, 0), Key(10, 1))),
+            (0x06, "c002", RoutePayload(0, Key(20, 0))),
+            (0x06, "e001", RoutePayload(4, Key(10, 0))),
+            (0x07, "s000", RoutinePayload(0, Command(0x04, 6, 0, 0, Name("c000")))),
+            (0x07, "move", RoutinePayload(60, Command(0x04, 6, 0, 60, Name("c001")))),
+            (0x07, "stil", RoutinePayload(0, Command(0x04, 6, 0, 0, Name("c001")))),
+            (0x07, "late", RoutinePayload(90, Command(0x01, 2, 30, 0, Array.Empty<byte>()), Command(0x04, 6, 0, 60, Name("c001")))),
+            (0x07, "glid", RoutinePayload(60, Command(0x04, 6, 0, 60, Name("e001")))),
+            (0x07, "hold", RoutinePayload(60, Command(0x04, 6, 0, 60, Name("c002"))))));
+
+        /// <summary>
+        /// The capture's <c>camera</c> field (<c>docs/events/capture-mode.md</c>): moving while the shot on screen is a route
+        /// of more than one key, or a one-key move from the pose before it, that has not reached its end. Each case first
+        /// shows the still <c>s000</c>, then plays the routine under test and samples it <paramref name="after"/> seconds later.
+        /// </summary>
+        [Theory]
+        [InlineData("move", 0.0, true)]   // two keys, at its start
+        [InlineData("move", 0.5, true)]   // half way
+        [InlineData("move", 1.0, false)]  // at its end: it holds its last key
+        [InlineData("move", 5.0, false)]  // held long after
+        [InlineData("stil", 0.5, false)]  // two keys played as a still (duration 0) hold the first
+        [InlineData("glid", 0.5, true)]   // one key with easing: moves from s000's pose
+        [InlineData("glid", 1.0, false)]
+        [InlineData("hold", 0.5, false)]  // one key, no easing: holds its key over its duration
+        [InlineData("late", 0.25, false)] // its shot starts after 30 frames: s000 is still on screen
+        [InlineData("late", 0.75, true)]
+        public void IsCameraMovingAt_FollowsTheShotOnScreen(string routine, double after, bool moving)
+        {
+            var resource = CaptureShots();
+            double now = 100;
+            var presentation = new EventPresentation { Clock = () => now };
+            presentation.SetCameraHeld(true);
+            presentation.Play(1, resource, resource.Routines["s000"], Vector3.Zero);
+            now += 1;
+            presentation.Play(2, resource, resource.Routines[routine], Vector3.Zero);
+            Assert.Equal(moving, presentation.IsCameraMovingAt(now + after));
+        }
+
+        [Fact]
+        public void IsCameraMovingAt_NoShot_IsStill()
+        {
+            var presentation = new EventPresentation { Clock = () => 100 };
+            Assert.False(presentation.IsCameraMovingAt(100));
+        }
+
+        [Fact]
+        public void IsCameraMovingAt_AOneKeyMoveWithNoShotBefore_IsStill()
+        {
+            // With nothing to move from, the move holds its key (OneKeyMoveWithNoShotBefore_HoldsItsKey): the camera is still.
+            var resource = CaptureShots();
+            double now = 100;
+            var presentation = new EventPresentation { Clock = () => now };
+            presentation.SetCameraHeld(true);
+            presentation.Play(1, resource, resource.Routines["glid"], Vector3.Zero);
+            Assert.False(presentation.IsCameraMovingAt(now + 0.5));
+        }
+
+        [Fact]
+        public void IsCameraMovingAt_AStoppedMove_IsStill()
+        {
+            var resource = CaptureShots();
+            double now = 100;
+            var presentation = new EventPresentation { Clock = () => now };
+            presentation.SetCameraHeld(true);
+            presentation.Play(1, resource, resource.Routines["move"], Vector3.Zero);
+            now += 0.25;
+            Assert.True(presentation.IsCameraMovingAt(now));
+            presentation.Stop(1); // 0x52: the camera stays on the pose it reached
+            Assert.False(presentation.IsCameraMovingAt(now));
+            Assert.False(presentation.IsCameraMovingAt(now + 0.25));
+        }
+
+        [Fact]
+        public void IsCameraMovingAt_TheCameraReleased_IsStill()
+        {
+            var resource = CaptureShots();
+            double now = 100;
+            var presentation = new EventPresentation { Clock = () => now };
+            presentation.SetCameraHeld(true);
+            presentation.Play(1, resource, resource.Routines["move"], Vector3.Zero);
+            presentation.SetCameraHeld(false); // 0x46 00 ends every camera move
+            Assert.False(presentation.IsCameraMovingAt(now + 0.5));
+        }
+
+        /// <summary>The fade routines of the capture's <c>fade</c> field: <c>fdo1</c> / <c>fdi1</c> to black and back, <c>who1</c> / <c>whi1</c> to white and back, each over 60 frames.</summary>
+        private static EventSceneResource CaptureFades() => EventSceneResource.Parse(SceneDat(
+            (0x07, "fdo1", RoutinePayload(60, Command(0x0F, 3, 0, 60, new byte[] { 0, 0, 0, 0x80 }))),
+            (0x07, "fdi1", RoutinePayload(60, Command(0x0F, 3, 0, 60, new byte[] { 0x80, 0x80, 0x80, 0 }))),
+            (0x07, "who1", RoutinePayload(60, Command(0x72, 3, 0, 60, new byte[] { 0xFF, 0xFF, 0xFF, 0x80 }))),
+            (0x07, "whi1", RoutinePayload(60, Command(0x72, 3, 0, 60, new byte[] { 0, 0, 0, 0x80 })))));
+
+        /// <summary>
+        /// The capture's <c>fade</c> field: <paramref name="first"/> plays at 0 and <paramref name="second"/> (when given) at
+        /// 1.5 s, after the first has ended; the fade is sampled at <paramref name="at"/>.
+        /// </summary>
+        [Theory]
+        [InlineData("", "", 0.5, ScreenFade.None)]
+        [InlineData("fdo1", "", 0.5, ScreenFade.Out)]       // the scene darkens
+        [InlineData("fdo1", "", 1.5, ScreenFade.None)]      // done: black is held, nothing fades
+        [InlineData("fdo1", "fdi1", 2.0, ScreenFade.In)]    // back from black
+        [InlineData("fdi1", "", 0.5, ScreenFade.None)]      // to the colour already on screen: nothing changes
+        [InlineData("who1", "", 0.5, ScreenFade.Out)]       // the white fade whitens the screen
+        [InlineData("who1", "whi1", 2.0, ScreenFade.In)]    // and comes back
+        [InlineData("who1", "", 1.5, ScreenFade.None)]
+        public void FadeAt_TellsOutFromIn(string first, string second, double at, ScreenFade expected)
+        {
+            var resource = CaptureFades();
+            double now = 0;
+            var presentation = new EventPresentation { Clock = () => now };
+            if (first.Length > 0) presentation.Play(1, resource, resource.Routines[first], Vector3.Zero);
+            now = 1.5;
+            if (second.Length > 0) presentation.Play(2, resource, resource.Routines[second], Vector3.Zero);
+            Assert.Equal(expected, presentation.FadeAt(at));
+        }
+
+        [Fact]
+        public void FadeAt_ASceneFade_GoesBeforeAWhiteFade()
+        {
+            // The screen is black; fdi1 brings it back while who1 whitens it: the scene fade is the one reported.
+            var resource = CaptureFades();
+            double now = 0;
+            var presentation = new EventPresentation { Clock = () => now };
+            presentation.Play(1, resource, resource.Routines["fdo1"], Vector3.Zero);
+            now = 1.5;
+            presentation.Play(2, resource, resource.Routines["fdi1"], Vector3.Zero);
+            presentation.Play(3, resource, resource.Routines["who1"], Vector3.Zero);
+            Assert.Equal(ScreenFade.In, presentation.FadeAt(2.0));
         }
     }
 }

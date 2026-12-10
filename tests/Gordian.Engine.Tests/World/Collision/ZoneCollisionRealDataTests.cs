@@ -85,9 +85,9 @@ namespace Gordian.Engine.Tests.World.Collision
                 var moved = collision.ResolveWalls(feet, feet with { X = feet.X - 0.01f }, PlayerLocomotionController.BodyRadius, PlayerLocomotionController.StepUpHeight, PlayerLocomotionController.BodyHeight);
                 Assert.True(MathF.Abs(moved.Z - feet.Z) < 0.05f && moved.X < feet.X, $"blocked at {feet}");
                 // The risers are short vertical faces (#632), but each is topped by a level tread, a floor.
-                Assert.False(collision.CrossesLowWall(feet, moved, PlayerLocomotionController.StepUpHeight, PlayerLocomotionController.FootRadius, 60.0f, out _, out _), $"riser blocks at {feet}");
+                Assert.False(collision.CrossesLowWall(feet, moved, PlayerLocomotionController.StepUpHeight, PlayerLocomotionController.FootRadius, PlayerLocomotionController.RoundedStepHeight, 60.0f, out _, out _), $"riser blocks at {feet}");
                 feet = moved;
-                Assert.True(collision.TryGetSteppedGround(feet, PlayerLocomotionController.StepUpHeight, 60.0f, PlayerLocomotionController.FootRadius, out var ground));
+                Assert.True(collision.TryGetSteppedGround(feet, PlayerLocomotionController.StepUpHeight, 60.0f, PlayerLocomotionController.FootRadius, PlayerLocomotionController.RoundedStepHeight, out var ground));
                 feet.Y = ground.Height;
                 if (feet.X > RetailStairClimb[next].X) continue;
 
@@ -319,7 +319,7 @@ namespace Gordian.Engine.Tests.World.Collision
 
         /// <summary>
         /// #632 round 2 (2026-11-22): going up Northern San d'Oria's stairs at (-168.88, 1.5, 198.06), heading 84 degrees,
-        /// the player jumped up every other step. The steps are exactly 0.5 (the step-up height) at heights such as 1.499999
+        /// the player jumped up every other step. The steps are exactly 0.5 (the foot rounding height) at heights such as 1.499999
         /// and 0.999999, and float rounding left the next tread just out of reach (<see cref="ZoneCollisionMesh.StepTolerance"/>).
         /// Every step must now ease up over the foot rounding: no tick rises more than 0.15.
         /// </summary>
@@ -345,6 +345,97 @@ namespace Gordian.Engine.Tests.World.Collision
             _output.WriteLine($"from {startHeight:F3} to {me.Position.Y:F3}; biggest rise in a tick {biggest:F3}");
             Assert.True(startHeight - me.Position.Y >= 1.4f, $"did not climb: {me.Position}");
             Assert.True(biggest <= 0.15f, $"jumped {biggest:F3} in one tick");
+        }
+
+        /// <summary>
+        /// #810: Northern San d'Oria's two wooden flights at F-4 sit 1/128 yalm above the street, so their bottom riser is
+        /// 0.5078 (street 12.0, first tread 11.492188) and their top one 0.4922. The player walked down them but stood at
+        /// the foot going up; retail (2026-12-06, LandSandBoat) walks up both. Walked from the street at 45 degrees, up
+        /// the flight, from three points along each bottom step.
+        /// </summary>
+        [Theory]
+        [InlineData(-128.0f, 208.0f)] // the wide flight, its bottom step from (-128.54, 205.96) to (-123.96, 210.54)
+        [InlineData(-126.6f, 209.4f)]
+        [InlineData(-125.2f, 210.8f)]
+        [InlineData(-143.0f, 185.4f)] // the narrow flight, its bottom step from (-142.55, 183.95) to (-140.25, 186.25)
+        [InlineData(-142.3f, 186.1f)]
+        [InlineData(-141.6f, 186.8f)]
+        public void Ground_NorthernSanDoriaF4Stairs_AreWalkedUp(float x, float y)
+        {
+            RetailData.SkipIfMissing();
+            var rm = new ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            var collision = rm.TryLoadZoneCollision(231);
+            if (collision == null) return;
+
+            var (controller, me) = StartWalk(collision, x, 12.0f, y, 45.0f);
+            float start = me.Position.Y;
+            for (int i = 0; i < 120; i++) controller.Update(TimeSpan.FromSeconds(1.0 / 60));
+            _output.WriteLine($"from ({x}, {y}): to {me.Position}, {start - me.Position.Y:F3} yalms up");
+            Assert.True(start - me.Position.Y >= 1.4f, $"stopped at {me.Position}"); // internal -Y is up; three treads or more
+        }
+
+        /// <summary>
+        /// #810: retail under Ashita on LandSandBoat (2026-12-06), walking straight at a ledge from a server (x, height, y)
+        /// start, toward (<paramref name="dx"/>, <paramref name="dy"/>), as far as its goal (<paramref name="walk"/> yalms):
+        /// it steps up the 0.509-0.603 ledges and stops at the foot of the 0.750-0.830 ones (each riser one full-height
+        /// face). The 0.756 and 0.775 ledges in Metalworks are walked at the spots retail stopped at (z 30 and 22); retail
+        /// climbs both further along, where the riser is split into short faces (not modelled).
+        /// </summary>
+        [Theory]
+        [InlineData(237, 131.21f, -18.474f, -40.71f, -0.7071f, 0.7071f, 2.6f, 0.509f, true)]   // Metalworks
+        [InlineData(234, 60.6f, 7.0f, -30.6f, 0.7071f, 0.7071f, 2.8f, 0.575f, true)]           // Bastok Mines, a crate
+        [InlineData(237, -56.21f, -5.457f, -29.71f, 0.7071f, 0.7071f, 2.35f, 0.584f, true)]     // Metalworks
+        [InlineData(231, -220.0f, 8.0f, 10.0f, 1.0f, 0.0f, 2.65f, 0.602f, true)]                // Northern San d'Oria
+        [InlineData(231, 118.71f, -0.199f, 0.79f, -0.7071f, 0.7071f, 2.55f, 0.603f, true)]      // Northern San d'Oria
+        [InlineData(230, 95.79f, 2.75f, 5.21f, 0.7071f, -0.7071f, 2.25f, 0.750f, false)]        // Southern San d'Oria
+        [InlineData(237, -17.5f, -9.244f, 30.0f, -1.0f, 0.0f, 2.6f, 0.756f, false)]            // Metalworks
+        [InlineData(237, -52.5f, 2.775f, 22.0f, -1.0f, 0.0f, 2.3f, 0.775f, false)]             // Metalworks
+        [InlineData(237, -13.5f, -10.0f, -24.5f, 1.0f, 0.0f, 2.5f, 0.830f, false)]             // Metalworks
+        public void Ledges_AreSteppedUpAsRetail(int zone, float x, float height, float y, float dx, float dy, float walk, float rise, bool climbs)
+        {
+            RetailData.SkipIfMissing();
+            var rm = new ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            var collision = rm.TryLoadZoneCollision(zone);
+            if (collision == null) return;
+
+            float yaw = MathF.Atan2(-dy, dx) * 180.0f / MathF.PI; // 0 walks +X, 90 walks -Y
+            var (controller, me) = StartWalk(collision, x, height, y, yaw < 0 ? yaw + 360.0f : yaw);
+            var from = me.Position;
+            for (int i = 0; i < 90 && new Vector2(me.Position.X - from.X, me.Position.Z - from.Z).Length() < walk; i++)
+            {
+                controller.Update(TimeSpan.FromSeconds(1.0 / 60));
+            }
+            float climbed = from.Y - me.Position.Y; // internal -Y is up
+            _output.WriteLine($"zone {zone} from ({x}, {height}, {y}): to {me.Position}, {climbed:F3} up");
+            if (climbs) Assert.True(MathF.Abs(climbed - rise) < 0.01f, $"stopped at {me.Position}");
+            else Assert.True(MathF.Abs(climbed) < 0.01f, $"climbed to {me.Position}");
+        }
+
+        /// <summary>
+        /// #810: retail walking beside Northern San d'Oria's 0.602 ledge (edge at x -218.55), 0.55 yalm from its edge, stays
+        /// on the street at 8.0 (2026-12-06), though it climbs the ledge walking at it.
+        /// </summary>
+        [Fact]
+        public void Ledge_NorthernSanDoria_WalkedBesideWithoutRising()
+        {
+            RetailData.SkipIfMissing();
+            var rm = new ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            var collision = rm.TryLoadZoneCollision(231);
+            if (collision == null) return;
+
+            var (controller, me) = StartWalk(collision, -219.1f, 8.0f, 9.0f, 270.0f); // walking +Y along the edge
+            float highest = me.Position.Y;
+            for (int i = 0; i < 60; i++)
+            {
+                controller.Update(TimeSpan.FromSeconds(1.0 / 60));
+                highest = MathF.Min(highest, me.Position.Y);
+            }
+            _output.WriteLine($"to {me.Position}, highest {highest:F3}");
+            Assert.True(me.Position.Z > 12.0f, $"stopped at {me.Position}");
+            Assert.Equal(8.0f, highest, 3);
         }
 
         /// <summary>
@@ -375,7 +466,7 @@ namespace Gordian.Engine.Tests.World.Collision
                 var origin = spot - (direction * 1.5f);
                 if (!collision.TryGetGround(origin with { Y = origin.Y - 3.0f }, 0.0f, 6.0f, out var start)) continue;
                 origin.Y = start.Height;
-                if (collision.CrossesLowWall(origin, origin + (direction * 3.0f), PlayerLocomotionController.StepUpHeight, PlayerLocomotionController.FootRadius, 60.0f, out var normal, out float distance))
+                if (collision.CrossesLowWall(origin, origin + (direction * 3.0f), PlayerLocomotionController.StepUpHeight, PlayerLocomotionController.FootRadius, PlayerLocomotionController.RoundedStepHeight, 60.0f, out var normal, out float distance))
                 {
                     blocked++;
                     _output.WriteLine($"toward {angle * 180 / MathF.PI:F0} deg: riser n={normal} after {distance:F3}");
@@ -386,8 +477,9 @@ namespace Gordian.Engine.Tests.World.Collision
         }
 
         /// <summary>
-        /// #632 round 2: the basket of apples in Bastok Markets at (-222.8, -6.62, -94.3) stands 0.57 above the street, more
-        /// than a step; retail cannot walk onto it, and no walk at it from the street ends up on it.
+        /// #632 round 2: the basket of apples in Bastok Markets at (-222.8, -6.62, -94.3) stands 0.57 above the street (under
+        /// the 0.61 step since #810; the stall and a large crate box it in); retail cannot walk onto it, and no walk at it from
+        /// the street ends up on it.
         /// </summary>
         [Fact]
         public void Ground_BastokMarketsAppleBasket_IsNotClimbed()
@@ -435,7 +527,7 @@ namespace Gordian.Engine.Tests.World.Collision
             {
                 float angle = i * MathF.PI / 16.0f;
                 var end = feet + (new Vector3(MathF.Cos(angle), 0, MathF.Sin(angle)) * 0.5f);
-                Assert.False(collision.CrossesLowWall(feet, end, PlayerLocomotionController.StepUpHeight, PlayerLocomotionController.FootRadius, 60.0f, out var normal, out _),
+                Assert.False(collision.CrossesLowWall(feet, end, PlayerLocomotionController.StepUpHeight, PlayerLocomotionController.FootRadius, PlayerLocomotionController.RoundedStepHeight, 60.0f, out var normal, out _),
                     $"blocked toward {angle * 180 / MathF.PI:F0} deg by n={normal}");
             }
         }
@@ -443,15 +535,16 @@ namespace Gordian.Engine.Tests.World.Collision
         /// <summary>
         /// #610: the maintainer climbed a rock in Valkurm Dunes from server position (86.78, -0.98, -103.80); retail stops
         /// them where its 40-42 degree sand triangles meet the stone ones above (round 3: the edges drawn on their
-        /// screenshot), about a yalm up. With Stone's own limit runs from around the spot stay on the sand (they reached 5.3
-        /// yalms with one 46-degree limit, 10.9 with 55); its stopping faces are in no plane, so the plane exemption (round 5)
-        /// leaves them alone. Bastok Mines' Path ramp (zone 234) is still walked up onto its landing, 4.35 yalms up, which its
-        /// 45-degree top face kept a 46-degree limit from. City stairs modelled as smooth Stone planes are walked up (round 5):
+        /// screenshot), about a yalm up; retail's stop points from seven headings later climbed 1.2-3.5 yalms (#629). With
+        /// Stone's own limit (43, #748) runs from around the spot climb at most 3.79 yalms (5.3 with one 46-degree limit,
+        /// 10.9 with 55); its stopping faces are in no plane, so the plane exemption (round 5) leaves them alone. Bastok
+        /// Mines' Path ramp (zone 234) is still walked up onto its landing, 4.35 yalms up, which its 45-degree top face kept
+        /// a 46-degree limit from. City stairs modelled as smooth Stone planes are walked up (round 5):
         /// Bastok Mines' 45-degree flight at server (-40, 7.6, -112), a plane of 17.7 square yalms, 4 yalms up, and Northern
-        /// San d'Oria's 27-degree ramp at server (-197, -8, 153), 26.6-degree faces under Stone's 27, 5 yalms up.
+        /// San d'Oria's 27-degree ramp at server (-197, -8, 153), 26.6-degree faces under Stone's limit, 5 yalms up.
         /// </summary>
         [Theory]
-        [InlineData(103, 86.78f, -0.98f, -103.80f, 0.0f, 3.0f)]
+        [InlineData(103, 86.78f, -0.98f, -103.80f, 0.0f, 4.0f)]
         [InlineData(234, -146.0f, -1.9f, -44.0f, 4.0f, 100.0f)]
         [InlineData(234, -40.0f, -7.6f, -112.0f, 3.5f, 100.0f)]
         [InlineData(231, -196.9f, 8.0f, 152.8f, 4.5f, 100.0f)]
@@ -491,6 +584,34 @@ namespace Gordian.Engine.Tests.World.Collision
             }
             _output.WriteLine($"Zone {zoneId}: highest climb {best:F2} yalms");
             Assert.InRange(best, minRise, maxRise);
+        }
+
+        /// <summary>
+        /// #748: Sea Serpent Grotto's floor is Stone, and its slopes are lone faces and small quads. Retail on LandSandBoat
+        /// (2026-12-04) walks east up the 32-degree slope at the reported spot (46.3, 8.0, 222.0) from (43.97, 9.24, 220.85)
+        /// to (49.43, 6.59, 222.01), 2.65 yalms up, and from (7.97, 1.77, 133.85) up a 42.1-degree face to (6.64, 0.22,
+        /// 132.83), 1.55 yalms up. With Stone's limit at 27 the player stopped after 1.0 and 0.43 yalms.
+        /// </summary>
+        [Theory]
+        [InlineData(43.97f, 9.24f, 220.85f, 0.0f, 2.6f)]
+        [InlineData(7.97f, 1.77f, 133.85f, 157.5f, 1.5f)]
+        public void ClimbLimit_SeaSerpentGrottoSlopes_AreWalkedUp(float x, float height, float y, float yaw, float minRise)
+        {
+            RetailData.SkipIfMissing();
+            var rm = new ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            var collision = rm.TryLoadZoneCollision(176);
+            if (collision == null) return;
+
+            var (controller, me) = StartWalk(collision, x, height, y, yaw);
+            float start = me.Position.Y, highest = start;
+            for (int i = 0; i < 180; i++)
+            {
+                controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+                highest = MathF.Min(highest, me.Position.Y); // internal -Y is up
+            }
+            _output.WriteLine($"from ({x}, {height}, {y}) yaw {yaw}: to {me.Position}, {start - highest:F2} yalms up");
+            Assert.True(start - highest >= minRise, $"climbed {start - highest:F2} yalms, stopped at {me.Position}");
         }
     }
 }

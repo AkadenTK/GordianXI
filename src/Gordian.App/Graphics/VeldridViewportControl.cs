@@ -415,6 +415,9 @@ namespace Gordian.App.Graphics
         // to a resident zone meanwhile) does not replace it.
         private int _zoneLoadSerial;
 
+        /// <summary>The message of the error the last frame threw, or null after a frame drawn: a new error is logged with its stack trace.</summary>
+        private string? _lastFrameError;
+
         /// <summary>A zone loaded while the screen was still fading out, waiting for full black (under <see cref="_renderLock"/>).</summary>
         private (ushort Zone, ZoneGeometry Geometry, ZoneTerrainRenderer.ResidentZone Resident, int Generation, int Serial)? _deferredZone;
 
@@ -906,6 +909,7 @@ namespace Gordian.App.Graphics
                 DisposeOverlays();
                 _blackCommands?.Dispose();
                 _blackCommands = null;
+                _blackRecording = false;
                 _screenshot.Dispose();
             }
             // This window's swapchain; the last window to close also disposes the shared device. Outside the render lock,
@@ -1110,15 +1114,22 @@ namespace Gordian.App.Graphics
                 }
                 if (cancellationToken.IsCancellationRequested) break;
                 ApplyPendingSurfaceSize(sw.ElapsedTicks);
+                // Capture mode (docs/events/capture-mode.md): this viewport paces the frames at 30 fps and runs one game
+                // update per frame, and the frame renders with the game's step instead of the real interval.
+                var capture = IsThumbnail ? null : Gordian.App.Capture.CaptureDriver.Current;
+                bool capturing = capture != null && capture.TryClaim(this);
+                float captureStep = 0f;
+                if (capturing && !capture!.BeginFrame(_activeSession, cancellationToken, out captureStep)) break;
                 long currentTicks = sw.ElapsedTicks;
-                float deltaSeconds = (float)(currentTicks - lastTicks) / Stopwatch.Frequency;
+                float deltaSeconds = capturing ? captureStep : (float)(currentTicks - lastTicks) / Stopwatch.Frequency;
                 lastTicks = currentTicks;
 
                 var frameStart = Stopwatch.GetTimestamp();
 
                 // #301: the focused window draws every frame, the others at the background rate, and a minimised, hidden or
-                // covered one not at all (its game logic still ticks).
+                // covered one not at all (its game logic still ticks). The capturing viewport draws every frame it can.
                 var mode = EffectiveRenderMode();
+                if (capturing && mode != ViewportRenderMode.Paused) mode = ViewportRenderMode.Full;
                 ApplyDeferredSession();
                 if (!IsThumbnail) PreloadSessionZones();
                 if (mode == ViewportRenderMode.Paused)
@@ -1132,10 +1143,10 @@ namespace Gordian.App.Graphics
                         fpsLastTicks = currentTicks;
                         Dispatcher.UIThread.Post(() => CurrentFps = 0);
                     }
-                    WaitForNextFrame(frameStart, ViewportRenderPolicy.PausedTickInterval, cancellationToken);
+                    if (!capturing) WaitForNextFrame(frameStart, ViewportRenderPolicy.PausedTickInterval, cancellationToken);
                     continue;
                 }
-                UpdateSwapchainSync(mode);
+                UpdateSwapchainSync(mode, capturing);
                 RecordPerformanceFrame(frameStart, mode);
                 ApplyRenderScale();
 
@@ -1145,7 +1156,7 @@ namespace Gordian.App.Graphics
                     _fadeInWorld = null; // the world shown after the lobby shows without fade-ins (#575)
                     SilenceWorldAudio(deltaSeconds, lobby);
                     RenderLobbyFrame(lobby, deltaSeconds);
-                    ThrottleFrame(frameStart, mode, cancellationToken);
+                    if (!capturing) ThrottleFrame(frameStart, mode, cancellationToken);
                     continue;
                 }
                 _lobbyShown = null;
@@ -1157,6 +1168,7 @@ namespace Gordian.App.Graphics
                 {
                     SilenceWorldAudio(deltaSeconds, null);
                     RenderBlackFrame();
+                    if (capturing) continue;
                     if (mode == ViewportRenderMode.Background) ThrottleFrame(frameStart, mode, cancellationToken);
                     else Thread.Sleep(15);
                     continue;
@@ -1187,6 +1199,11 @@ namespace Gordian.App.Graphics
                     ? held
                     : UpdateSessionCamera(view, _activeSession, WorldState, snap ? 0.0f : deltaSeconds, aspect);
                 _heldCameraFrame = cameraFrame;
+                // /campose get (#766): the view this frame is drawn with, once asked for.
+                if (!IsThumbnail && _activeSession is { Locomotion: { } reportLocomotion } reportSession)
+                {
+                    using (GordianLog.BeginScope(reportSession.LogScope)) reportLocomotion.CameraOverride.Drawn(Camera, _view.CameraName);
+                }
                 Vector3 playerPos = cameraFrame.PlayerPosition;
                 bool hasPlayerPos = cameraFrame.HasPlayerPosition;
                 Vector3? displayPlayerPos = cameraFrame.DisplayPlayerPosition;
@@ -1229,6 +1246,7 @@ namespace Gordian.App.Graphics
                         if (Environment.DrawDistanceMultiplier != drawPolicy.LargeMultiplier || Environment.FogDistanceMultiplier != drawPolicy.FogMultiplier) _lastVanaHour = -1f;
                         drawPolicy.ApplyTo(Environment);
                         _renderer.SubPixelCull = drawPolicy.SubPixelCull;
+                        _renderer.EnableCullingTables = !ViewportRenderSettings.DrawFullZone;
                         _renderer.SwayRange = drawPolicy.SwayRange;
                         // Config > Misc. "Shadows" (High / Normal / Off) picks which actor shadows are drawn (#7 round 2).
                         if (_renderer.EntityRenderer is { } shadowRenderer && _activeSession?.ActionService.UiSettings is { } uiSettings)
@@ -1313,12 +1331,12 @@ namespace Gordian.App.Graphics
                                 // until the zone change takes it over (ZoneLoadingScreen.TakeOverEventBlack).
                                 var scene = fadeSession.Events.Presentation.SceneColor;
                                 float sceneLevel = MathF.Max(scene.X, MathF.Max(scene.Y, scene.Z));
-                                if (_eventSceneBlack && sceneLevel > 0.5f) _loadingScreen.TakeOverEventBlack(Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency);
+                                if (_eventSceneBlack && sceneLevel > 0.5f) _loadingScreen.TakeOverEventBlack(Gordian.Core.World.SceneClock.Seconds);
                                 _eventSceneBlack = sceneLevel < 0.02f;
                             }
                             StockUi.LoadingOpacity = _activeSession is { } loadingSession
                                 ? _loadingScreen.Update(loadingSession.State, loadingSession.World.MapZoneId, loadingSession.World.EventZoneId, _loadedZoneId,
-                                    Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency, LocalPlayerModelReady(loadingSession, localPlayerServerId) && ArrivalReady(loadingSession),
+                                    Gordian.Core.World.SceneClock.Seconds, LocalPlayerModelReady(loadingSession, localPlayerServerId) && ArrivalReady(loadingSession),
                                     loadingSession.NetworkManager.ZoneLines.PendingId != null, ZoneSwapPending(loadingSession),
                                     loadingSession.World.EventZoneId != 0 && !loadingSession.Events.Presentation.TryGetCamera(out _))
                                 : 0f;
@@ -1341,8 +1359,10 @@ namespace Gordian.App.Graphics
                                 }
                                 // First person looks out of the character's eyes, so its own body is not drawn (#305), except
                                 // while an event's camera holds the view.
+                                // A /campose pose hides it too: the posed camera usually stands where the character does (#766).
                                 fadeEntities.HideLocalPlayer = (Camera.Mode == CameraMode.FirstPerson
                                     && !(_activeSession?.Events.Presentation.TryGetCamera(out _) ?? false))
+                                    || _view.Posed
                                     // The Layout's view of the room has no character in it (video, #93).
                                     || _activeSession?.ActionService.Menus.MogHouseCamera.InUse == true;
                             }
@@ -1367,6 +1387,8 @@ namespace Gordian.App.Graphics
 
                             EndPerformancePass(ViewportPass.Scene);
                             _screenshot.CaptureIfDue(_deviceManager.Device!, _deviceManager.Framebuffer!, uiDrawn: false);
+                            // The frame's motion starts have happened: its timeline row and stamp.
+                            if (capturing) capture!.AfterScene();
 
                             // Tier 2: Stock FFXI 2D UI Pass (gated by StockUiVisibilityState); a thumbnail shows the scene only
                             if (!IsThumbnail) RenderTier2_StockUi();
@@ -1377,13 +1399,19 @@ namespace Gordian.App.Graphics
                             EndPerformancePass(ViewportPass.Overlay);
                             EndPerformanceFrame();
                             _screenshot.CaptureIfDue(_deviceManager.Device!, _deviceManager.Framebuffer!, uiDrawn: true);
+                            if (capturing) capture!.CopyFrame(_deviceManager.Device!, _deviceManager.Framebuffer!);
 
                             // Final composite present
                             PresentFrame();
+                            if (capturing) capture!.FramePresented(_deviceManager.Device!, _renderLock);
+                            _lastFrameError = null;
                         }
                         catch (Exception ex)
                         {
-                            GordianLog.Warn(LogCategories.Graphics, $"Frame render error: {ex.Message}");
+                            // A new error is logged with where it was thrown; the same one again on the next frames, by its message.
+                            bool repeated = ex.Message == _lastFrameError;
+                            _lastFrameError = ex.Message;
+                            GordianLog.Warn(LogCategories.Graphics, $"Frame render error: {(repeated ? ex.Message : ex.ToString())}");
                         }
                     }
                 }
@@ -1419,7 +1447,11 @@ namespace Gordian.App.Graphics
                     });
                 }
 
-                ThrottleFrame(frameStart, mode, cancellationToken);
+                if (!capturing) ThrottleFrame(frameStart, mode, cancellationToken);
+            }
+            if (!IsThumbnail && Gordian.App.Capture.CaptureDriver.Current is { } stopped)
+            {
+                stopped.Release(this, _renderLock);
             }
         }
 
@@ -1454,6 +1486,12 @@ namespace Gordian.App.Graphics
             public float UnwrappedCameraYaw { get; set; }
             public bool HasYaw { get; set; }
             public bool FreeCamActive { get; set; }
+
+            /// <summary>Whether the last update drew a <c>/campose</c> pose (#766): the first update after it places the camera outright.</summary>
+            public bool Posed { get; set; }
+
+            /// <summary>The camera the last update drew with, named where it was chosen, for a <c>/campose get</c> report (#766).</summary>
+            public string CameraName { get; set; } = "third person";
 
             /// <summary>The camera mode of the last frame drawn outside the free camera (where a free camera is entered from).</summary>
             public CameraMode ViewModeBeforeFreeCam { get; set; } = CameraMode.ThirdPersonOrbital;
@@ -1513,6 +1551,11 @@ namespace Gordian.App.Graphics
         private CameraFrame UpdateSessionCamera(SessionView view, CharacterSession? session, WorldState? world, float deltaSeconds, float aspect)
         {
             var camera = view.Camera;
+            // A /campose pose (#766) holds the view; once it lets go the character's own camera is placed outright where it
+            // now is (no follow-height ease or collision release from where it stood when the pose was set).
+            var pose = session?.Locomotion?.CameraOverride.Pose;
+            if (view.Posed && pose == null) deltaSeconds = 0.0f;
+            view.Posed = pose != null;
             bool snap = deltaSeconds <= 0.0f;
             // A zone-in settled onto the floor (#350): take the new height at once rather than easing the drop into view.
             if (session?.Locomotion is { } arrivalLocomotion && arrivalLocomotion.ArrivalSettleCount != view.ArrivalSettleCount)
@@ -1688,11 +1731,17 @@ namespace Gordian.App.Graphics
             // The far clip is the zone environment's draw distance, as the client's (#70).
             camera.FarClip = ZoneVisibility.GlobalDrawDistance(Environment.DrawDistance, Environment.DrawDistanceMultiplier);
 
-            if (session?.Events.Presentation is { } presentation && presentation.TryGetCamera(out var shot))
+            if (pose != null)
+            {
+                // The pose overrides every other camera, an event's included; the others keep their state for afterwards.
+                camera.SetPose(pose, aspect);
+                view.CameraName = "posed";
+            }
+            else if (session?.Events.Presentation is { } presentation && presentation.TryGetCamera(out var shot))
             {
                 // An event's cutscene camera (#165) holds the view; the orbit camera keeps its state for afterwards.
-                camera.SetEventView(new Vector3(-shot.Eye.X, -shot.Eye.Y, shot.Eye.Z), new Vector3(-shot.LookAt.X, -shot.LookAt.Y, shot.LookAt.Z),
-                    shot.FieldOfView, shot.Roll, aspect);
+                camera.SetEventView(ViewportCamera.ServerToDisplay(shot.Eye), ViewportCamera.ServerToDisplay(shot.LookAt), shot.FieldOfView, shot.Roll, aspect);
+                view.CameraName = "event camera";
             }
             else if (camera.Mode == CameraMode.FreeCam && session?.Locomotion is { } freeLocomotion)
             {
@@ -1713,12 +1762,17 @@ namespace Gordian.App.Graphics
                 }
                 var look = freeLocomotion.FreeCamLook;
                 camera.SetFreeCamPose(view.FreeCamStart + (controllerEye - view.FreeCamControllerStart), look.Pitch, look.Yaw, aspect);
+                view.CameraName = "free camera";
             }
             else if (camera.Mode != CameraMode.FreeCam)
             {
                 view.FreeCamActive = false;
                 view.ViewModeBeforeFreeCam = camera.Mode;
                 camera.FirstPersonEyeHeight = camera.Mode == CameraMode.FirstPerson ? FirstPersonEyeHeight(cameraEntity) : null;
+                // The first-person eye sits behind the drawn heading (#746).
+                camera.FirstPersonHeading = camera.Mode != CameraMode.FirstPerson ? null
+                    : displayHeading ?? (cameraEntity != null ? cameraEntity.Direction / 256.0f * MathF.Tau : null);
+                view.CameraName = camera.Mode == CameraMode.FirstPerson ? "first person" : "third person";
                 if (displayPlayerPos.HasValue)
                 {
                     camera.Update(displayPlayerPos.Value, camera.Pitch, camera.Yaw, camera.Distance, aspect, deltaSeconds);
@@ -1732,10 +1786,11 @@ namespace Gordian.App.Graphics
             if (session?.ActionService.Menus is { } layoutMenus)
             {
                 if (!IsThumbnail) session.UpdateMogHouseView(deltaSeconds);
-                if (layoutMenus.MogHouseCamera.InUse)
+                if (layoutMenus.MogHouseCamera.InUse && pose == null)
                 {
                     var (eye, target, up) = layoutMenus.MogHouseCamera.View(camera.Position, camera.Target);
                     camera.SetLookAt(eye, target, up);
+                    view.CameraName = "Mog House layout";
                 }
             }
             else
@@ -1813,7 +1868,7 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// Gives the renderer this frame's render scale (#410), read from Settings each frame so a change applies on the next
+        /// Gives the renderer this frame's render scale (#410) and sharpness (#742), read from Settings each frame so a change applies on the next
         /// frame, and reports the main viewport's window and scene sizes (from the last frame) for Settings' readout.
         /// </summary>
         private void ApplyRenderScale()
@@ -1821,6 +1876,7 @@ namespace Gordian.App.Graphics
             if (_renderer is not { } renderer) return;
             bool main = IsMainViewport && !IsThumbnail;
             renderer.RenderScale = main ? ViewportRenderSettings.EffectiveRenderScale : 1.0f;
+            renderer.Sharpness = main ? ViewportRenderSettings.Sharpness : 0f;
             if (main && renderer.LastRenderSize.Width != 0)
                 ViewportRenderSettings.ReportMainRenderSize(_deviceManager.CurrentWidth, _deviceManager.CurrentHeight, renderer.LastRenderSize);
         }
@@ -1885,9 +1941,10 @@ namespace Gordian.App.Graphics
         /// viewport (#694, #702) never wait for it (<see cref="ViewportRenderPolicy.PresentsOnVerticalBlank"/>). A change
         /// rebuilds the swapchain, so on Wayland it is never rebuilt for VSync.
         /// </summary>
-        private void UpdateSwapchainSync(ViewportRenderMode mode)
+        private void UpdateSwapchainSync(ViewportRenderMode mode, bool capturing = false)
         {
-            bool vsync = ViewportRenderPolicy.PresentsOnVerticalBlank(mode, ViewportRenderSettings.VsyncEnabled, _presentsToWayland);
+            // The capturing viewport paces itself at 30 fps and never waits for the vertical blank.
+            bool vsync = !capturing && ViewportRenderPolicy.PresentsOnVerticalBlank(mode, ViewportRenderSettings.VsyncEnabled, _presentsToWayland);
             if (vsync == _swapchainVsync) return;
             _swapchainVsync = vsync;
             lock (_renderLock)
@@ -2078,10 +2135,10 @@ namespace Gordian.App.Graphics
                 try
                 {
                     _blackCommands ??= gd.ResourceFactory.CreateCommandList();
-                    _blackCommands.Begin();
+                    FrameRecording.Begin(gd, _blackCommands, ref _blackRecording);
                     _blackCommands.SetFramebuffer(framebuffer);
                     _blackCommands.ClearColorTarget(0, RgbaFloat.Black);
-                    _blackCommands.End();
+                    FrameRecording.End(_blackCommands, ref _blackRecording);
                     gd.SubmitCommands(_blackCommands);
                     PresentFrame();
                 }
@@ -2092,6 +2149,8 @@ namespace Gordian.App.Graphics
             }
         }
         private CommandList? _blackCommands;
+        /// <summary>Whether <c>_blackCommands</c> is recording: still true after a frame threw before ending it (<see cref="FrameRecording"/>).</summary>
+        private bool _blackRecording;
 
         /// <summary>The viewport's size in rendering-surface pixels (for the lobby's mouse hit tests).</summary>
         public (uint Width, uint Height) SurfaceSize => (_deviceManager.CurrentWidth, _deviceManager.CurrentHeight);

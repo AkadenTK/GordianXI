@@ -20,6 +20,10 @@ namespace Gordian.App.ViewModels
         private GraphicsBackendPreference _selectedBackend = GraphicsBackendPreference.Auto;
         private ViewportDisplayMode _selectedDisplayMode = ViewportDisplayMode.BorderlessWindow;
         private ViewportTabStyle _selectedTabStyle = ViewportTabStyle.FloatingPill;
+        private SideRailEdge _sideRailEdge = SideRailEdge.Left;
+        private TopRibbonEdge _topRibbonEdge = TopRibbonEdge.Top;
+        private int _switcherAutoHideDelayMs = ViewportSwitcherDock.DefaultAutoHideDelayMs;
+        private int _switcherRevealEdgeDip = ViewportSwitcherDock.DefaultRevealEdgeDip;
         private bool _autoLaunchOnConnect = true;
         private bool _isPipEnabled = false;
         private int _maxPipStreams = 5;
@@ -36,8 +40,10 @@ namespace Gordian.App.ViewModels
         private PerformanceOverlayMode _performanceOverlay = PerformanceOverlayMode.Hidden;
         private bool _zoneBackFaceCulling = true;
         private ZoneDrawPreset _drawDistancePreset = ZoneDrawPreset.Retail;
+        private bool _drawFullZone;
         private RenderScaleMode _renderScaleMode = RenderScaleMode.Native;
         private float _simpleRenderScale = 1.0f;
+        private float _sharpness;
         private int _anisotropy = TextureSampling.DefaultAnisotropy;
         private int _mipLevels = TextureSampling.DefaultMipLevels;
         private readonly object _saveLock = new();
@@ -68,6 +74,10 @@ namespace Gordian.App.ViewModels
                 _settings.SelectedBackend = _selectedBackend;
                 _settings.SelectedDisplayMode = _selectedDisplayMode;
                 _settings.SelectedTabStyle = _selectedTabStyle;
+                _settings.SideRailEdge = _sideRailEdge;
+                _settings.TopRibbonEdge = _topRibbonEdge;
+                _settings.SwitcherAutoHideDelayMs = _switcherAutoHideDelayMs;
+                _settings.SwitcherRevealEdgeDip = _switcherRevealEdgeDip;
                 _settings.AutoLaunchOnConnect = _autoLaunchOnConnect;
                 _settings.IsPipEnabled = _isPipEnabled;
                 _settings.MaxPipStreams = _maxPipStreams;
@@ -79,8 +89,10 @@ namespace Gordian.App.ViewModels
                 _settings.PerformanceOverlay = _performanceOverlay;
                 _settings.ZoneBackFaceCulling = _zoneBackFaceCulling;
                 _settings.DrawDistancePreset = _drawDistancePreset;
+                _settings.DrawFullZone = _drawFullZone;
                 _settings.RenderScaleMode = _renderScaleMode;
                 _settings.SimpleRenderScale = _simpleRenderScale;
+                _settings.Sharpness = _sharpness;
                 _settings.Anisotropy = _anisotropy;
                 _settings.MipLevels = _mipLevels;
                 // The overlay mode can change on a viewport's render or key thread (Ctrl+F12, /perf).
@@ -123,6 +135,10 @@ namespace Gordian.App.ViewModels
             }
             _selectedDisplayMode = _settings.SelectedDisplayMode;
             _selectedTabStyle = _settings.SelectedTabStyle;
+            _sideRailEdge = Enum.IsDefined(_settings.SideRailEdge) ? _settings.SideRailEdge : SideRailEdge.Left;
+            _topRibbonEdge = Enum.IsDefined(_settings.TopRibbonEdge) ? _settings.TopRibbonEdge : TopRibbonEdge.Top;
+            _switcherAutoHideDelayMs = ViewportSwitcherDock.ClampAutoHideDelay(_settings.SwitcherAutoHideDelayMs);
+            _switcherRevealEdgeDip = ViewportSwitcherDock.ClampRevealEdge(_settings.SwitcherRevealEdgeDip);
             _autoLaunchOnConnect = _settings.AutoLaunchOnConnect;
             _isPipEnabled = _settings.IsPipEnabled;
             _maxPipStreams = _settings.MaxPipStreams;
@@ -134,8 +150,10 @@ namespace Gordian.App.ViewModels
             _performanceOverlay = _settings.PerformanceOverlay;
             _zoneBackFaceCulling = _settings.ZoneBackFaceCulling;
             _drawDistancePreset = Enum.IsDefined(_settings.DrawDistancePreset) ? _settings.DrawDistancePreset : ZoneDrawPreset.Retail;
+            _drawFullZone = _settings.DrawFullZone;
             _renderScaleMode = Enum.IsDefined(_settings.RenderScaleMode) ? _settings.RenderScaleMode : RenderScaleMode.Native;
             _simpleRenderScale = RenderScale.SnapSimple(_settings.SimpleRenderScale);
+            _sharpness = SceneScaler.SnapSharpness(_settings.Sharpness);
             _anisotropy = TextureSampling.SnapAnisotropy(_settings.Anisotropy);
             _mipLevels = TextureSampling.ClampMipLevels(_settings.MipLevels);
             // Every viewport window reads these each frame (#301, #322).
@@ -308,6 +326,61 @@ namespace Gordian.App.ViewModels
                 }
             }
         }
+
+        /// <summary>The edge the Side Rail docks on (#321): left by default.</summary>
+        public SideRailEdge SideRailEdge
+        {
+            get => _sideRailEdge;
+            set
+            {
+                if (SetProperty(ref _sideRailEdge, value)) AutoSaveSettings();
+            }
+        }
+
+        /// <summary>The edge the Top Ribbon docks on (#321): top by default.</summary>
+        public TopRibbonEdge TopRibbonEdge
+        {
+            get => _topRibbonEdge;
+            set
+            {
+                if (SetProperty(ref _topRibbonEdge, value)) AutoSaveSettings();
+            }
+        }
+
+        /// <summary>How long (ms) a revealed ribbon or rail stays after the pointer leaves it (#321): 300 by default.</summary>
+        public int SwitcherAutoHideDelayMs
+        {
+            get => _switcherAutoHideDelayMs;
+            set
+            {
+                if (SetProperty(ref _switcherAutoHideDelayMs, ViewportSwitcherDock.ClampAutoHideDelay(value))) AutoSaveSettings();
+            }
+        }
+
+        /// <summary>How close (device-independent pixels) to its edge the pointer reveals the ribbon or rail (#321): 6 by default.</summary>
+        public int SwitcherRevealEdgeDip
+        {
+            get => _switcherRevealEdgeDip;
+            set
+            {
+                if (SetProperty(ref _switcherRevealEdgeDip, ViewportSwitcherDock.ClampRevealEdge(value))) AutoSaveSettings();
+            }
+        }
+
+        public ObservableCollection<SideRailEdge> AvailableSideRailEdges { get; } = new() { SideRailEdge.Left, SideRailEdge.Right };
+
+        public ObservableCollection<TopRibbonEdge> AvailableTopRibbonEdges { get; } = new() { TopRibbonEdge.Top, TopRibbonEdge.Bottom };
+
+        /// <summary>The auto-hide delays offered (ms), with the saved one added when a settings file holds another.</summary>
+        public ObservableCollection<int> AvailableSwitcherAutoHideDelays => _availableAutoHideDelays ??= WithValue(ViewportSwitcherDock.AutoHideDelayChoices, _switcherAutoHideDelayMs);
+        private ObservableCollection<int>? _availableAutoHideDelays;
+
+        /// <summary>The reveal edge sizes offered (DIP), with the saved one added when a settings file holds another.</summary>
+        public ObservableCollection<int> AvailableSwitcherRevealEdges => _availableRevealEdges ??= WithValue(ViewportSwitcherDock.RevealEdgeChoices, _switcherRevealEdgeDip);
+        private ObservableCollection<int>? _availableRevealEdges;
+
+        private static ObservableCollection<int> WithValue(int[] choices, int value) =>
+            new(choices.Contains(value) ? choices : choices.Append(value).Order());
 
         public bool IsFloatingPill => SelectedTabStyle == ViewportTabStyle.FloatingPill;
         public bool IsTopRibbon => SelectedTabStyle == ViewportTabStyle.TopRibbon;
@@ -537,6 +610,22 @@ namespace Gordian.App.ViewModels
             }
         }
 
+        /// <summary>
+        /// Draw the full zone, ignoring the culling tables (#500); off by default (retail). Every window at once.
+        /// </summary>
+        public bool DrawFullZone
+        {
+            get => _drawFullZone;
+            set
+            {
+                if (SetProperty(ref _drawFullZone, value))
+                {
+                    ViewportRenderSettings.DrawFullZone = value;
+                    AutoSaveSettings();
+                }
+            }
+        }
+
         /// <summary>An anisotropic filtering level as Settings lists it ("4x").</summary>
         public sealed record AnisotropyOption(int Level)
         {
@@ -637,6 +726,32 @@ namespace Gordian.App.ViewModels
                 }
             }
         }
+
+        /// <summary>
+        /// Sharpness of the main viewport's 3D scene (#742): AMD CAS, 0 (off, default) to 1 in 0.05 steps, in every render
+        /// scale mode. Above 0 at Native the scene takes one extra pass. Applies on the next frame.
+        /// </summary>
+        public double Sharpness
+        {
+            get => _sharpness;
+            set
+            {
+                float snapped = SceneScaler.SnapSharpness((float)value);
+                if (SetProperty(ref _sharpness, snapped))
+                {
+                    ViewportRenderSettings.Sharpness = snapped;
+                    AutoSaveSettings();
+                    OnPropertyChanged(nameof(SharpnessReadout));
+                }
+            }
+        }
+
+        /// <summary>The Sharpness as Settings shows it: "Off" at 0, else a percentage.</summary>
+        public string SharpnessReadout => FormatSharpness(_sharpness);
+
+        /// <summary>The text of <see cref="SharpnessReadout"/>.</summary>
+        public static string FormatSharpness(float sharpness) =>
+            sharpness <= 0f ? "Off" : string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:0}%", sharpness * 100f);
 
         /// <summary>Whether the Simple slider and its readout show.</summary>
         public bool IsSimpleRenderScale => _renderScaleMode == RenderScaleMode.Simple;

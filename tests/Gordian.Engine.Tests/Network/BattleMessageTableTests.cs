@@ -6,6 +6,7 @@ using System.Text;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources;
 using Gordian.Core.Resources.Tables;
+using Gordian.Engine.Events;
 using Gordian.Engine.Ui;
 using Xunit;
 
@@ -177,10 +178,29 @@ namespace Gordian.Engine.Tests.Network
         }
 
         [Fact]
-        public void ActionWithoutAMessage_KeepsTheHandWrittenText()
+        public void ActionWithAMessageTheTableLacks_KeepsTheHandWrittenText()
         {
             Assert.Equal(new[] { "Knot hits Wild Rabbit for 9 points of damage." },
-                ActionLines(Action(ActionCategory.BasicAttack, 0, new CombatActionResult { Resolution = ActionResolution.Hit, Param = 9, MessageId = 0 })));
+                ActionLines(Action(ActionCategory.BasicAttack, 0, new CombatActionResult { Resolution = ActionResolution.Hit, Param = 9, MessageId = 15 })));
+        }
+
+        [Fact]
+        public void TrustSummonFinish_WithMessageZero_PrintsNoLine()
+        {
+            // #815: a Trust's summon finishes with message 0 ("dummy" in the table); retail logs nothing for it, where the
+            // hand-written text used to print "Knot casts Kupipi." and "Knot takes 0 points of damage.".
+            Assert.Empty(ActionLines(Action(ActionCategory.MagicFinish, 898, new CombatActionResult { Resolution = ActionResolution.Hit, Animation = 939 })));
+        }
+
+        [Fact]
+        public void ResultWithMessageZero_StillPrintsItsAddedEffectAndReaction()
+        {
+            Assert.Equal(new[] { "Additional effect: 12 points of damage." },
+                ActionLines(Action(ActionCategory.BasicAttack, 0,
+                    new CombatActionResult { Resolution = ActionResolution.Hit, HasProc = true, ProcParam = 12, ProcMessageId = 163 })));
+            Assert.Equal(new[] { "The Wild Rabbit's spikes deal 6 points of damage to Knot." },
+                ActionLines(Action(ActionCategory.BasicAttack, 0,
+                    new CombatActionResult { Resolution = ActionResolution.Hit, HasReaction = true, ReactionParam = 6, ReactionMessageId = 44 })));
         }
 
         [Fact]
@@ -226,6 +246,98 @@ namespace Gordian.Engine.Tests.Network
             Assert.Equal("Heat Wave", catalog.CombatSkillName(512));
             Assert.Equal("Meteorite", catalog.CombatSkillName(910));
             Assert.Equal("Spike Flail", catalog.CombatSkillName(952));
+        }
+
+        /// <summary>
+        /// An interrupted start (LSB's "spwh" / "spit" / "splg" with message 0) prints no line; it used to fall back to
+        /// "Gemini acts on Gemini (MagicStart): 0 points." (GordianXI chat logs, 2026-11-28 to 12-02; #633 audit).
+        /// </summary>
+        [Theory]
+        [InlineData(ActionCategory.MagicStart)]
+        [InlineData(ActionCategory.ItemStart)]
+        [InlineData(ActionCategory.RangedStart)]
+        [InlineData(ActionCategory.SkillStart)]
+        public void InterruptedStart_PrintsNothing(ActionCategory category)
+        {
+            Assert.Empty(ActionLines(Action(category, 0x6B627073, new CombatActionResult { MessageId = 0 })));
+        }
+
+        /// <summary>
+        /// Basic message 711 (LandSandBoat TRUST_PARTY_MESSAGE, S2C 0x02D): "(" entity 0 ") " then 0x01 kind 0x88 naming
+        /// number 0's row of the Trust message table (#815; the layout of the retail message, written by hand).
+        /// </summary>
+        [Fact]
+        public void TrustPartyMessage_NamesTheTrustsLineByItsKind88Tag()
+        {
+            var raw = Bytes("(", Entity(0), ") ", new byte[] { 0x01, 0x05, EventMessageFormatter.TrustMessageKind, 0x82, 0x80, 0x80, 0x80 }, Prompt);
+            var context = new SimpleMessageContext(new[] { 201, 0 },
+                resolveName: (kind, id) => kind == EventMessageFormatter.TrustMessageKind && id == 201 ? "Trust line 201" : null)
+            {
+                Entities = new MessageEntity?[] { new MessageEntity("Kupipi"), new MessageEntity("Knot") },
+            };
+
+            Assert.Equal(new[] { "(Kupipi) Trust line 201" }, EventMessageFormatter.FormatLines(EventMessageDecoder.Decode(raw), context));
+        }
+
+        /// <summary>
+        /// The retail tables: message 711 with LandSandBoat's numbers prints the Trust's line as the retail client did for
+        /// Kupipi's summon (id 201) on local LandSandBoat, 2026-12-06: "(Kupipi) You can entrust e～verything to the
+        /// meticulous Kupipi!" (the issue's other Trust, Monberaux, is row 12001). Skipped without the game install.
+        /// </summary>
+        [Fact]
+        public void RetailTable_TrustPartyMessage_PrintsTheTrustsLine()
+        {
+            RetailData.SkipIfMissing();
+            var rm = new ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            var message = new ClientMessageTables(rm.LoadDatBytesByFileId).BattleMessages!.GetMessage(711)!;
+
+            string Line(string trust, int id) => Assert.Single(EventMessageFormatter.FormatLines(message,
+                new SimpleMessageContext(new[] { id, 0 }, resolveName: (kind, row) => EventMessageNames.Resolve(rm, kind, row))
+                {
+                    Entities = new MessageEntity?[] { new MessageEntity(trust), new MessageEntity("Gemini") },
+                }));
+
+            Assert.Equal("(Kupipi) You can entrust e～verything to the meticulous Kupipi!", Line("Kupipi", 201));
+            Assert.Equal("(Monberaux) I am Doctor Monberaux. My services are available for any affliction.", Line("Monberaux", 12001));
+        }
+
+        /// <summary>
+        /// A monster TP move on LandSandBoat (#633): category 7 (SkillStart) with message 43 (MsgBasic ReadiesWeaponskill) and
+        /// the skill id as the result's value, sent when the move has a prepare time (LSB <c>CMobSkillState</c>; Fafnir's
+        /// Dragon Breath, mob skill 953, prepares 2 s), then category 11 with the move's id as the action id. Read from the
+        /// retail table and monster ability names: "The Fafnir readies Dragon Breath." then "... uses Dragon Breath." and the
+        /// damage line. Skipped without the game install.
+        /// </summary>
+        [Fact]
+        public void RetailTable_MonsterTpMovePrintsReadiesThenUsesAndItsResult()
+        {
+            RetailData.SkipIfMissing();
+            var rm = new ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            var table = new ClientMessageTables(rm.LoadDatBytesByFileId).BattleMessages!;
+            var catalog = Gordian.Engine.Actions.ActionCatalog.Load(rm);
+            const uint Fafnir = 0x01104801;
+            string? Name(uint id) => id == Fafnir ? "Fafnir" : id == Knot ? "Gemini" : null;
+
+            var readies = CombatLogFormatter.FormatActionLines(
+                new CombatActionRecord
+                {
+                    ActorId = Fafnir, Category = ActionCategory.SkillStart, ActionId = 1702125923, // FourCC SkillUse
+                    Targets = { new CombatActionTargetRecord { TargetId = Knot, Results = new() { new CombatActionResult { Param = 953, MessageId = 43 } } } },
+                },
+                Name, entityTakesArticle: id => id == Fafnir, battleMessages: table.GetMessage, catalog: catalog);
+            Assert.Equal(new[] { "The Fafnir readies Dragon Breath." }, readies.Select(l => l.Text));
+            Assert.Contains(readies[0].Runs!, r => r.Category == ChatLogRunCategory.Ability && readies[0].Text.Substring(r.Start, r.Length) == "Dragon Breath");
+
+            var uses = CombatLogFormatter.FormatActionLines(
+                new CombatActionRecord
+                {
+                    ActorId = Fafnir, Category = ActionCategory.MobSkillFinish, ActionId = 953,
+                    Targets = { new CombatActionTargetRecord { TargetId = Knot, Results = new() { new CombatActionResult { Param = 312, MessageId = 185 } } } },
+                },
+                Name, entityTakesArticle: id => id == Fafnir, battleMessages: table.GetMessage, catalog: catalog);
+            Assert.Equal(new[] { "The Fafnir uses Dragon Breath.", "Gemini takes 312 points of damage." }, uses.Select(l => l.Text));
         }
 
         /// <summary>

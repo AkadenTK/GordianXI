@@ -70,6 +70,11 @@ namespace Gordian.Engine.Events
             /// <summary>Frames (1/60 s) left of a timed walk (0x31).</summary>
             public float MoveTime;
             public float WaitTime;
+            /// <summary>
+            /// The event clock (<see cref="EventScene.ClockFrames"/>) a 0x5B / 0x66 waiting for its motion resource may start
+            /// at (0: none). A clock, not a countdown on the stack: the read goes on while a more urgent request runs.
+            /// </summary>
+            public double MotionReadDone;
             public int Slot;
             public byte RequestFlag;
             public uint Who;
@@ -649,7 +654,10 @@ namespace Gordian.Engine.Events
         /// until the actor has started it and 0x29 until the actor has finished it. The waits are kept in the running
         /// stack's request flag (1 = queued, 2 = started). Referenced from XiEvents OpCodes 0x0027-0x0029; the
         /// decompiled status tests read inverted against the opcodes' names (start wait / end wait) and would never
-        /// release an end wait, so the waits here follow the names.
+        /// release an end wait, so the waits here follow the names. What the decompile does show is kept: 0x29 leaves the
+        /// queued state only by setting the started flag and yielding, so it goes on one frame after the request is gone, never
+        /// on the frame it first sees it gone (#970: event 3504 starts each gesture after a line, and shows each line after a
+        /// gesture, 2 ticks later in retail than GordianXI did).
         /// </summary>
         private void ExecRequest(byte op)
         {
@@ -683,8 +691,9 @@ namespace Gordian.Engine.Events
                     _retFlag = true; // still queued behind the actor's more urgent work
                     return;
                 }
-                if (op == 0x29 && status == 0)
+                if (op == 0x29)
                 {
+                    // Running or already gone: started, and this frame yields either way.
                     stack.RequestFlag = 2;
                     _retFlag = true;
                     return;
@@ -757,6 +766,52 @@ namespace Gordian.Engine.Events
             }
             if (key >= 0x7FFF) return 0;
             return _host.GetEntityValue(0, key - 0x7F80);
+        }
+
+        /// <summary>The event VM's party slots: 0 the player, 1-5 the rest of the party, 6-17 the alliance's other parties.</summary>
+        internal const int PartySlots = 18;
+
+        /// <summary>
+        /// 0xC2, the party's Mog Houses (#509; XiEvents OpCodes/0x00C2, which reads the party state for "valid party members
+        /// that can be visited"). <c>C2 01 dest</c> stores a mask with bit n set for each party slot n (1-17) whose member has
+        /// opened their Mog House (S2C 0x0DD <c>MoghouseFlg</c>); the visit NPCs' scripts XOR it with 0xFFFFFFFE to show
+        /// "Visit the Mog House of a party member." and those members' names under "Whose Mog House will you visit?".
+        /// <c>C2 02 slot dest</c> stores the member's character id when their house is open, else 0: the script ends the event
+        /// with it, and LandSandBoat's <c>visitNpcOnEventFinish</c> takes the option as the host's character id. Any other sub
+        /// steps 2.
+        /// </summary>
+        private void ExecPartyMogHouses()
+        {
+            switch (Code8(1))
+            {
+                case 1:
+                {
+                    int mask = 0;
+                    for (int slot = 1; slot < PartySlots; slot++)
+                    {
+                        if (OpenMogHouseOf(slot) != 0) mask |= 1 << slot;
+                    }
+                    SetWork(2, mask);
+                    _pc += 4;
+                    return;
+                }
+                case 2:
+                    SetWork(4, unchecked((int)OpenMogHouseOf(GetWork(2))));
+                    _pc += 6;
+                    return;
+                default:
+                    _host.OnSkippedOpcode(0xC2, _pc);
+                    _pc += 2;
+                    return;
+            }
+        }
+
+        /// <summary>The character id of the party slot's member when their Mog House is open, else 0.</summary>
+        private uint OpenMogHouseOf(int slot)
+        {
+            if (slot <= 0 || slot >= PartySlots) return 0;
+            if (!_host.TryGetPartyMember(slot / 6, slot % 6, out uint serverId, out _) || serverId == 0) return 0;
+            return _host.IsPartyMemberMogHouseOpen(serverId) ? serverId : 0;
         }
 
         /// <summary>Writes a work reference read at <paramref name="offset"/> (XiEvents' <c>setworkofs</c>).</summary>
@@ -1350,12 +1405,17 @@ namespace Gordian.Engine.Events
                     return;
                 case 0x5B:
                 case 0x66:
-                    // Both yield a frame after starting the motion (RetFlag = 1).
-                    if (op == 0x5B) ExecEntityMotion(EventMotionSource.Bank, EventMotionBank.MotionBankFileId(GetWork(1)), 3);
-                    else ExecEntityMotion(EventMotionSource.Package, GetWork(1), 3);
-                    _pc += 15;
+                {
+                    var source = op == 0x5B ? EventMotionSource.Bank : EventMotionSource.Package;
+                    int resource = op == 0x5B ? EventMotionBank.MotionBankFileId(GetWork(1)) : GetWork(1);
+                    // Both yield a frame after starting the motion (RetFlag = 1), and every frame before it while the motion
+                    // resource is still being read.
                     _retFlag = true;
+                    if (!MotionResourceRead(source, resource, 3)) return;
+                    ExecEntityMotion(source, resource, 3);
+                    _pc += 15;
                     return;
+                }
                 case 0x5F:
                     ExecMotionDispatch();
                     return;
@@ -1641,6 +1701,9 @@ namespace Gordian.Engine.Events
                 }
                 case 0x9D:
                     ExecTable();
+                    return;
+                case 0xC2:
+                    ExecPartyMogHouses();
                     return;
                 case 0xBE:
                     SetWork(1, unchecked((int)_stacks[_runPos].Who)); // who asked for the running request
@@ -1991,7 +2054,7 @@ namespace Gordian.Engine.Events
         }
 
         /// <summary>A little-endian FourCC operand as text (trailing NULs dropped).</summary>
-        private static string FourCc(uint value)
+        internal static string FourCc(uint value)
         {
             Span<char> chars = stackalloc char[4];
             int length = 0;
@@ -2089,6 +2152,38 @@ namespace Gordian.Engine.Events
         }
 
         /// <summary>
+        /// How long 0x5B / 0x66 wait for a motion resource read onto the actor for the first time in the event (60 Hz ticks):
+        /// retail reads it, then yields each frame until the read is complete (XiEvents OpCodes/0x005B,
+        /// <c>IsReadCompleteResList</c>) and only then starts the motion. *Calibrated (#970)* on Southern San d'Oria event
+        /// 3504 at 30 fps: the first gesture of each package (<c>oro0</c>, <c>tlb0</c>, <c>dis0</c>) starts 6 ticks after
+        /// GordianXI's, once REQEW's frame is counted, in every retail run (a second run in the same zone too: the event's
+        /// banks are dropped when it ends). A package already on the actor waits for nothing (<c>oro1</c>, <c>tlb1</c>,
+        /// <c>pas0</c>, the second <c>tlk0</c>).
+        /// **Beyond XiEvents:** the read's length.
+        /// </summary>
+        internal const float MotionResourceReadTicks = 6f;
+
+        /// <summary>
+        /// Whether the 0x5B / 0x66 at the program counter may start its motion: false while the actor still reads the
+        /// motion resource (<see cref="MotionResourceReadTicks"/> from when the op first runs, if the resource is new to the
+        /// actor in this event).
+        /// </summary>
+        private bool MotionResourceRead(EventMotionSource source, int resource, int actorOffset)
+        {
+            ref double done = ref _stacks[_runPos].MotionReadDone;
+            if (done <= 0)
+            {
+                if (!TryTaskActors(Code32(actorOffset), Code32(actorOffset + 4), out uint actor, out _)) return true;
+                if (!_host.LoadEntityMotion(actor, source, resource)) return true;
+                done = Scene.ClockFrames + MotionResourceReadTicks;
+                return false;
+            }
+            if (Scene.ClockFrames < done - 0.001) return false;
+            done = 0;
+            return true;
+        }
+
+        /// <summary>
         /// 0x2C (CodeSCHEDULOR: <c>op actor:u32 target:u32 routine:u32</c>), 0x5B and 0x66 (CodeLOADEXTSCHEDULER:
         /// <c>op resource:u16 actor:u32 target:u32 routine:u32</c>): the actor plays a motion routine toward the target,
         /// from its own motions, from an event motion DAT loaded onto it first (0x5B) or from its player-model motion
@@ -2100,7 +2195,7 @@ namespace Gordian.Engine.Events
             uint tag = unchecked((uint)Code32(actorOffset + 8));
             if (tag == 0 || tag == 0x78787878) return;
             int frames = _host.PlayEntityMotion(actor, source, resource, FourCc(tag), target);
-            Scene.SetEntityAction(actor, tag, frames);
+            Scene.SetEntityAction(actor, tag, frames, gesture: true);
         }
 
         #endregion

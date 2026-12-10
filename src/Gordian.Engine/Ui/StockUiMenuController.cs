@@ -189,6 +189,7 @@ namespace Gordian.Engine.Ui
             {
                 if (_selectedButtonId != value) ResetDescriptionPage(); // the item description starts on its first page
                 _selectedButtonId = value;
+                if (IsTradeWindow) NoteTradeSelection(value);
             }
         }
 
@@ -487,11 +488,23 @@ namespace Gordian.Engine.Ui
         /// <summary>Posts a client message to the log, as the menus' own notices are (used by windows driven from outside, like the dead window).</summary>
         public void PostNotice(string message) => NoticePosted?.Invoke(message);
 
+        /// <summary>Posts a client message to the log in the error colour (the attack key's "Cannot attack target.", #739).</summary>
+        public void PostError(string message) => ErrorPosted?.Invoke(message);
+
         /// <summary>Posts a notice drawn in its own colour.</summary>
         public void PostTinted(string message, UiColor tint) => TintedNoticePosted?.Invoke(message, tint);
 
-        /// <summary>A system sound the keyboard / gamepad menu input calls for (cursor, select, close, open, page).</summary>
+        /// <summary>
+        /// A system sound the stock UI calls for: the menus' keyboard / gamepad input (cursor, select, cancel, open, page),
+        /// and the cues others raise through <see cref="RaiseSoundCue"/>.
+        /// </summary>
         public event Action<StockUiSoundCue>? SoundCue;
+
+        /// <summary>
+        /// Raises a system sound for stock UI input handled outside the menus: Confirm on a target (#705) and on an
+        /// event's message page (#706).
+        /// </summary>
+        public void RaiseSoundCue(StockUiSoundCue cue) => SoundCue?.Invoke(cue);
 
         /// <summary>Moves the cursor and cues the cursor sound when the selection (or a slider / count) changed.</summary>
         private void MoveWithCue(InputAction direction)
@@ -521,6 +534,14 @@ namespace Gordian.Engine.Ui
 
         /// <summary>Called after the player confirms "Log out?"; the argument is true for Shut Down.</summary>
         public Func<bool, Task>? LogoutRequested { get; set; }
+
+        /// <summary>
+        /// Whether the character is unconscious (<c>LocalPlayerState.IsDead</c>). While it is, the main menu and its
+        /// keyboard shortcuts open nothing (#843): retail under Ashita on LSB after <c>!hp 0</c>, 2026-12-07, opens no
+        /// window for the menu key or Ctrl+I, E, M, J and W, which all open theirs once the character is raised. So the
+        /// menu's Log Out cannot get round the refused <c>/logout</c>.
+        /// </summary>
+        public Func<bool> IsUnconscious { get; set; } = () => false;
 
         /// <summary>
         /// The session's Vana'diel clock (<see cref="WorldState.Clock"/>) for the "Current Time" entry; without one the
@@ -638,19 +659,28 @@ namespace Gordian.Engine.Ui
             }
         }
 
-        /// <summary>Closes the command menu and everything opened from it (the target changed or went away).</summary>
+        /// <summary>
+        /// Closes the command menu and everything opened from it (the target changed or went away). A player trade window
+        /// over it stays open until the trade ends, and the command menu closes with it (#756).
+        /// </summary>
         public void CloseCommandMenu()
         {
-            if (CommandMenuTarget != null) CloseAll();
+            if (CommandMenuTarget == null) return;
+            if (TradeWindow is { IsNpcTrade: false })
+            {
+                _closeMenusAfterTrade = true;
+                return;
+            }
+            CloseAll();
         }
 
-        /// <summary>Opens the main menu on the page it was last on; false when the UI resources are not loaded.</summary>
+        /// <summary>Opens the main menu on the page it was last on; false when the UI resources are not loaded or the character is unconscious (#843).</summary>
         public bool OpenMainMenu()
         {
+            if (IsUnconscious()) return false;
             lock (_sync)
             {
-                // Over a pinned window alone (the dead character's home point window) the main menu still opens.
-                // The main menu also opens over the target command menu (the maintainer's round 1 note, 2026-10-12).
+                // The main menu opens over the target command menu (the maintainer's round 1 note, 2026-10-12).
                 if (_open.Length > 0 && !(_open.Length == 1 && (_open[0].Pinned || _open[0].IsCommandMenu))) return true;
                 return Push(_mainMenuPage, null, StockUiMenuEntries.MainMenuPages, null, null) != null;
             }
@@ -671,7 +701,7 @@ namespace Gordian.Engine.Ui
         /// <summary>Closes the top menu (a prompt closes as "No").</summary>
         public void CloseTop()
         {
-            if (TryCancelTrade()) return; // the trade window asks "Cancel trade transaction?" (#486)
+            if (TryCancelTrade()) return; // on a trade window the key only moves the cursor to Cancel (#756)
             StockUiOpenMenu? closed;
             lock (_sync)
             {
@@ -1236,7 +1266,7 @@ namespace Gordian.Engine.Ui
         {
             if (ProcessGamepadCapture(input, elapsed)) return true;
             if (ProcessKeyboardCapture(input, elapsed)) return true;
-            if (_suspended) return true; // the sub-target cursor has the input
+            if (CursorHasInput) return true;
             if (ProcessAuctionPrice(input)) return true; // the Auction House's Price Set (#90)
             if (ProcessMacroField(input)) return true; // a macro title or line being typed (#339)
             if (ProcessMogHouseLayout(input, elapsed)) return true; // the Mog House layout grid (#93)
@@ -1282,7 +1312,8 @@ namespace Gordian.Engine.Ui
                 // The command menu stays up while fighting (the maintainer's round 1 note, 2026-10-12).
                 if (_open.Length == 1 && Top is { IsCommandMenu: true } && InCombat?.Invoke() == true) return true;
                 CloseTop();
-                SoundCue?.Invoke(StockUiSoundCue.Close);
+                // Retail plays se3, not "Close Menu" (se15), when Cancel closes the main or the command menu (#705).
+                SoundCue?.Invoke(StockUiSoundCue.MenuCancel);
                 return true;
             }
             if (input.WasActionTriggered(InputAction.Confirm))
@@ -1383,6 +1414,11 @@ namespace Gordian.Engine.Ui
                         // gamepad list's twenty) the edge rows scroll it instead, as the other lists do. Without this the
                         // gamepad list's last rows (Reset to Default) could never be reached (round 1, B5).
                         changed = ScrollList(top, direction == InputAction.MenuDown);
+                    }
+                    else if (horizontal && top.ListKind == StockUiListKind.People && top.PeoplePurpose == StockUiPeoplePurpose.SearchResults)
+                    {
+                        // Left and right turn the search results' page, as the shop list's do (#642, round 6 of the 2026-11-22 wave).
+                        changed = PageList(top, direction == InputAction.MenuRight);
                     }
                     else if (link >= 0 && link != button.ButtonId && top.Menu.FindButton(link) != null && IsPopulated(top, link))
                     {
@@ -2204,6 +2240,11 @@ namespace Gordian.Engine.Ui
                     _ = RunTargetCommandAsync(entry, checkTarget);
                     break;
 
+                case StockUiMenuCommand.SwitchTarget when CommandMenuTarget is { } switchFrom:
+                    // The sub-target cursor opens over the menu, which stays on screen (retail, #770).
+                    _ = RunTargetCommandAsync(entry, switchFrom);
+                    break;
+
                 case StockUiMenuCommand.Attack:
                 case StockUiMenuCommand.Disengage:
                 case StockUiMenuCommand.CallForHelp:
@@ -2663,6 +2704,8 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public bool OnMouseMove(float x, float y)
         {
+            // Held menus still follow the pointer (retail on local LSB, 2026-12-03, #770); set-aside ones are not drawn.
+            if (_suspended) return false;
             (StockUiSettingKey Key, int Value)? edit = null;
             bool changed = false, over;
             lock (_sync)
@@ -2693,7 +2736,7 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public bool OnMouseDown(MouseButton mouseButton, float x, float y)
         {
-            if (mouseButton is not (MouseButton.Left or MouseButton.Right)) return false;
+            if (mouseButton is not (MouseButton.Left or MouseButton.Right) || CursorHasInput) return false;
             StockUiOpenMenu[] closed = Array.Empty<StockUiOpenMenu>();
             (StockUiSettingKey Key, int Value)? edit = null;
             bool activate = false, changed = false;
@@ -2791,6 +2834,7 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public bool OnMouseWheel(float x, float y, float delta)
         {
+            if (CursorHasInput) return false;
             bool changed = false;
             lock (_sync)
             {

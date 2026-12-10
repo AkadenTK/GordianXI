@@ -35,7 +35,8 @@ namespace Gordian.App.Graphics
         /// list menus) at the selected button's origin plus the cursor offsets.
         /// </summary>
         public static void Draw(StockUiRenderer renderer, UiResourceLibrary library, UiFont? font, StockUiOpenMenu menu, StockUiPlacement placement,
-            long timestamp, (float X, float Y) companionShift = default, StockUiLogFont? logFont = null, StockUiScreen? screen = null)
+            long timestamp, (float X, float Y) companionShift = default, StockUiLogFont? logFont = null, StockUiScreen? screen = null,
+            bool border = true)
         {
             if (font != null && menu.AuctionBidConfirm)
             {
@@ -62,11 +63,14 @@ namespace Gordian.App.Graphics
             // into their frame: it is retail's marker for the lowest Maximum lines value, 4 of 20 (retail capture 2026-10-18,
             // image-2). It stays drawn, under the fill, as in retail.
             renderer.DrawMenu(definition, placement, includeButtons: false,
-                opaqueBody: true, frameImage: menu.FrameImage,
+                // A trade side without the cursor is see-through, as the unselected log (#913 follow-up).
+                opaqueBody: !menu.IsTradeWindow || menu.TradeActiveSide == StockUiTradeSide.Own, frameImage: menu.FrameImage,
                 // A client-sized frame stretches its images from their authored height to its own: a Status page fitted
                 // to its rows, or an event query with more or fewer rows than the DAT's three, so the background meets
                 // the bottom border (round 2, O7).
-                frameHeight: frame.AuthoredHeight > 0 ? frame.Height : null);
+                frameHeight: frame.AuthoredHeight > 0 ? frame.Height : null,
+                // The lobby's windows have no client border lines (the lobby Config window, #554).
+                border: border);
 
             if (font != null) StockUiStatusPagesWindow.DrawJobPointTitle(renderer, library, font, menu, placement);
             if (font != null && menu.IsQuestFrameList) StockUiQuestLogWindow.DrawRoeTitle(renderer, library, font, logFont, menu, placement);
@@ -80,7 +84,8 @@ namespace Gordian.App.Graphics
                 // a deeper one; the darkening glyph shadows keep their colour. A button's alternate (kind 4) image is
                 // the greyed look where the controller says so (Invite you cannot send, chat modes without a
                 // linkshell or Unity); elsewhere (Synthesis, Party, Gamepad) its meaning is still unknown, so it is not drawn.
-                bool isSelected = button.ButtonId == menu.SelectedButtonId;
+                // A trade window tints each side's last selection, the cursor's or not (#913 follow-up).
+                bool isSelected = button.ButtonId == (menu.IsTradeWindow ? menu.TradeOwnSelection : menu.SelectedButtonId);
                 float bx = placement.X + button.X * s, by = placement.Y + button.Y * s;
                 // A label the controller swaps in (the Party lists' "Play Solo" while seeking, #489) stands for the button's own.
                 if ((menu.LabelImages.TryGetValue(button.ButtonId, out var swapped) && library.TryGetImage(swapped, out var label))
@@ -384,7 +389,10 @@ namespace Gordian.App.Graphics
             // So does the trade window's gil field (round 1 of the 2026-10-31 test, image-25).
             string? cursorGroup = ((menu.IsCheck || menu.IsMannequinWindow) && selected?.ButtonId == StockUiCheck.ViewWaresButton) || (menu.IsTradeWindow && selected?.ButtonId == StockUiTrade.GilButton)
                 ? DefaultCursorGroup : null;
-            if (selected != null) DrawMenuCursor(renderer, library, frame, selected, placement, timestamp, cursorGroup);
+            // A trade window's cursor only while it has the cursor: under the picker or a prompt, only the tint marks the
+            // selection; the picker and its count prompt hide theirs under the prompt (#913 follow-up).
+            bool hidden = (menu.IsTradeWindow && menu.TradeActiveSide == StockUiTradeSide.None) || menu.HidesTradeCursor;
+            if (selected != null && !hidden) DrawMenuCursor(renderer, library, frame, selected, placement, timestamp, cursorGroup);
         }
 
         /// <summary>
@@ -572,6 +580,22 @@ namespace Gordian.App.Graphics
 
         /// <summary>The pet in a blood pact list's info window (retail image-46): name 6 px in at y 4, its gauge 23 px right and 12 px down.</summary>
         private const float InfoPetX = 6, InfoPetY = 4, InfoPetGaugeDx = 23, InfoPetGaugeDy = 12;
+
+        /// <summary>
+        /// A group's image's first part scaled to <paramref name="box"/> px wide, its top left at (<paramref name="x"/>,
+        /// <paramref name="y"/>): a 32-px <c>keytops3</c> icon drawn at a list row's size, without the caption some carry in
+        /// their other parts (#96's "Invisible", #642). False when the image is not loaded.
+        /// </summary>
+        internal static bool DrawImageInBox(StockUiRenderer renderer, UiResourceLibrary library, string group, int index, float x, float y, float box, float s)
+        {
+            if (!library.TryGetGroup(group, out var images) || index >= images.Images.Count) return false;
+            var image = images.Images[index];
+            if (image.Parts.Length == 0) return false;
+            var part = image.Parts[0];
+            float size = Math.Max(1f, part.TopRight.X - part.TopLeft.X), k = box / size;
+            renderer.DrawPart(part, x - part.TopLeft.X * k * s, y - part.TopLeft.Y * k * s, s * k);
+            return true;
+        }
 
         /// <summary>Draws an element-group image scaled so its bounds fill a square of <paramref name="size"/> pixels.</summary>
         internal static void DrawIcon(StockUiRenderer renderer, UiImage image, float x, float y, float size)

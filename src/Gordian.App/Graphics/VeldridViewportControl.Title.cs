@@ -233,8 +233,7 @@ namespace Gordian.App.Graphics
         internal static void PlaceTitleCamera(ViewportCamera camera, CameraRoutePose pose, ZoneEnvironmentSettings environment, float aspect)
         {
             camera.FarClip = ZoneVisibility.GlobalDrawDistance(environment.DrawDistance, environment.DrawDistanceMultiplier);
-            camera.SetEventView(new Vector3(-pose.Eye.X, -pose.Eye.Y, pose.Eye.Z), new Vector3(-pose.LookAt.X, -pose.LookAt.Y, pose.LookAt.Z),
-                pose.FieldOfView, pose.Roll, aspect);
+            camera.SetEventView(ViewportCamera.ServerToDisplay(pose.Eye), ViewportCamera.ServerToDisplay(pose.LookAt), pose.FieldOfView, pose.Roll, aspect);
         }
 
         /// <summary>

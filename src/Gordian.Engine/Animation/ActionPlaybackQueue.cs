@@ -16,7 +16,9 @@ namespace Gordian.Engine.Animation
     /// one or more <see cref="ActionRequest"/>s on its actor's <see cref="EntityAnimationState"/> (a basic attack round plays
     /// one swing per result), and each request's results become <see cref="HitReaction"/>s on the targets when the actor's
     /// routine reaches its hit. When the actor is not being animated (off screen, no model) the queue shows the hits itself,
-    /// shortly after they would have landed, so targets never miss their reactions.
+    /// shortly after they would have landed, so targets never miss their reactions. A presentation whose result comes from
+    /// its per-target block shows the targets' results one after another (#773, <see cref="ActionRequest.DeliverHits(long)"/>):
+    /// the queue delivers the later ones as they fall due.
     /// <para>
     /// What the action plays follows the packet's <c>cmd_no</c> / <c>cmd_arg</c> (XiPackets 0x0028): a basic attack's
     /// <c>cmd_arg</c> is the routine <c>atk0</c>, which dispatches to the weapon's swings; the start packets of casts, item
@@ -44,6 +46,12 @@ namespace Gordian.Engine.Animation
         private readonly CombatState _combat;
         private readonly WorldState _world;
         private readonly List<ActionRequest> _outstanding = new();
+
+        /// <summary>The requests <see cref="Update(long)"/> shows hits of this frame, kept to spare a list a frame (under <see cref="_updateLock"/>).</summary>
+        private readonly List<ActionRequest> _due = new();
+
+        /// <summary>Serializes <see cref="Update(long)"/>, whose <see cref="_due"/> list is shared.</summary>
+        private readonly object _updateLock = new();
         private readonly object _lock = new();
 
         /// <summary>Raised on the delivering thread when a hit lands on a target (after its reaction is queued).</summary>
@@ -61,10 +69,17 @@ namespace Gordian.Engine.Animation
             _world = world ?? throw new ArgumentNullException(nameof(world));
             Library = library;
             _combat.ActionExecuted += Dispatch;
+            _world.EntityUpdated += FadeOutInvisibleBodyWithNoHitComing;
         }
 
         /// <summary>Where action presentations are read from, or null for the stand-ins.</summary>
         public ActionMotionLibrary? Library { get; }
+
+        /// <summary>The requests whose hits have not all been shown yet, oldest first (a copy).</summary>
+        internal ActionRequest[] Outstanding()
+        {
+            lock (_lock) return _outstanding.ToArray();
+        }
 
         /// <summary>Requests whose hits have not been shown yet.</summary>
         public int OutstandingCount
@@ -83,6 +98,14 @@ namespace Gordian.Engine.Animation
 
         /// <summary>Knockback level 0-7 from the upper three bits of a result's <c>scale</c> (LandSandBoat <c>Knockback</c>).</summary>
         public static byte KnockbackLevelOf(byte scale) => (byte)((scale >> 2) & 7);
+
+        /// <summary>
+        /// The routine a KO'd character's body plays when it accepts a Raise (#812) and its presentation cannot be read: its
+        /// get-up (a race's <c>std?</c> clip, 200 ticks), not the release a finished spell plays. The raise presentations run
+        /// it on the character with op 0x09, at tick 29 (Raise III at 64; <see cref="EventMotionBank.BuildOnModel"/>'s
+        /// <c>onItself</c>).
+        /// </summary>
+        public const string RaiseStandRoutine = "stnd";
 
         /// <summary>
         /// Reads a 0x028 <c>cmd_arg</c> as the routine FourCC it carries (little-endian ASCII, e.g. 812348513 = <c>atk0</c>),
@@ -112,6 +135,8 @@ namespace Gordian.Engine.Animation
                 // One swing per result: a double attack or dual wield round swings each hit in turn.
                 foreach (var target in record.Targets)
                 {
+                    _world.TryGetByServerId(target.TargetId, out var targetEntity);
+                    float? bearing = BearingOf(actor, targetEntity);
                     foreach (var result in target.Results)
                     {
                         Post(actor, new ActionRequest
@@ -120,6 +145,7 @@ namespace Gordian.Engine.Animation
                             Category = record.Category,
                             Motion = ActionMotion.Swing,
                             SubKind = result.Animation,
+                            TargetBearingRadians = bearing,
                             Hits = [new ActionHit(target.TargetId, result)],
                             ReceivedTimestamp = now,
                             Sink = this
@@ -140,6 +166,10 @@ namespace Gordian.Engine.Animation
 
             // Start packets name the actor as their only target; they show nothing on it.
             if (IsStart(record.Category)) hits.Clear();
+            if (record.IsRaiseAccept)
+            {
+                GordianLog.Debug(LogCategories.Anim, $"Action MagicFinish on {record.ActorId:X8}: raise accept, plays on the dead body ({(asset != null ? "presentation" : routine)}).");
+            }
 
             Post(actor, new ActionRequest
             {
@@ -150,6 +180,7 @@ namespace Gordian.Engine.Animation
                 SubKind = subKind,
                 Hits = hits,
                 Asset = asset,
+                IsRaiseAccept = record.IsRaiseAccept,
                 ReceivedTimestamp = now,
                 Sink = this
             });
@@ -202,7 +233,7 @@ namespace Gordian.Engine.Animation
                     return fourCc.StartsWith("sp", StringComparison.Ordinal) ? (ActionMotion.Interrupt, fourCc) : (ActionMotion.Routine, fourCc);
 
                 case ActionCategory.MagicFinish:
-                    return (ActionMotion.CastRelease, string.Empty);
+                    return record.IsRaiseAccept ? (ActionMotion.Routine, RaiseStandRoutine) : (ActionMotion.CastRelease, string.Empty);
 
                 case ActionCategory.ItemFinish:
                     return (ActionMotion.Routine, "shit");
@@ -240,33 +271,41 @@ namespace Gordian.Engine.Animation
         }
 
         /// <summary>
-        /// Shows the hits of requests whose actor is not animating them in time (render thread, once per frame).
+        /// Shows the hits of requests whose actor is not animating them in time, and the later targets' hits of requests
+        /// whose first hit has shown (render thread, once per frame).
         /// </summary>
         public void Update() => Update(Stopwatch.GetTimestamp());
 
         /// <summary><see cref="Update()"/> at a given <see cref="Stopwatch"/> timestamp.</summary>
         public void Update(long now)
         {
-            List<ActionRequest>? due = null;
-            lock (_lock)
+            // Two viewports may tick one session (a pop-out showing the same character); _due is theirs one at a time.
+            lock (_updateLock)
             {
-                for (int i = _outstanding.Count - 1; i >= 0; i--)
+                var due = _due;
+                due.Clear();
+                lock (_lock)
                 {
-                    var request = _outstanding[i];
-                    if (request.HitsDelivered)
+                    for (int i = _outstanding.Count - 1; i >= 0; i--)
                     {
-                        _outstanding.RemoveAt(i);
-                    }
-                    else if (IsOverdue(request, now))
-                    {
-                        _outstanding.RemoveAt(i);
-                        (due ??= new List<ActionRequest>()).Add(request);
+                        var request = _outstanding[i];
+                        if (request.HitsDelivered)
+                        {
+                            _outstanding.RemoveAt(i);
+                        }
+                        else if (request.HitsStarted || IsOverdue(request, now))
+                        {
+                            due.Add(request);
+                        }
                     }
                 }
-            }
 
-            if (due == null) return;
-            for (int i = due.Count - 1; i >= 0; i--) due[i].DeliverHits();
+                if (due.Count == 0) return;
+                for (int i = due.Count - 1; i >= 0; i--) due[i].DeliverHits(now);
+                due.Clear();
+                // A request stays until every target's hit has shown (#773).
+                lock (_lock) _outstanding.RemoveAll(r => r.HitsDelivered);
+            }
         }
 
         private static bool IsOverdue(ActionRequest request, long now)
@@ -290,21 +329,80 @@ namespace Gordian.Engine.Animation
 
         private static float Seconds(long from, long to) => (float)(to - from) / Stopwatch.Frequency;
 
-        /// <summary>Queues each hit's reaction on its target (called once per request, on whichever thread shows it).</summary>
-        public void DeliverHits(ActionRequest request)
+        /// <summary>
+        /// Queues the reactions of <paramref name="count"/> of the request's hits from <paramref name="first"/> on their targets
+        /// (each hit once, on whichever thread shows it).
+        /// </summary>
+        public void DeliverHits(ActionRequest request, int first, int count)
         {
             ArgumentNullException.ThrowIfNull(request);
             long now = Stopwatch.GetTimestamp();
             _world.TryGetByServerId(request.ActorId, out var actor);
-
-            foreach (var hit in request.Hits)
+            if (request.HitTargetStepTicks > 0 && request.HasSeveralTargets)
             {
+                GordianLog.Debug(LogCategories.Anim, $"Results {first + 1}-{first + count} of {request.Hits.Count} from {request.ActorId:X8} " +
+                    $"({request.Category}, one target every {request.HitTargetStepTicks} ticks).");
+            }
+
+            for (int i = Math.Max(0, first); i < Math.Min(request.Hits.Count, first + count); i++)
+            {
+                var hit = request.Hits[i];
                 if (!_world.TryGetByServerId(hit.TargetId, out var target) || target == null) continue;
 
                 var reaction = BuildReaction(actor, target, hit, now, request.Category);
                 target.Animation.EnqueueReaction(reaction);
+                GordianLog.Debug(LogCategories.Anim, $"Hit of {request.Category} from {request.ActorId:X8} lands on {hit.TargetId:X8} " +
+                    $"{Seconds(request.ReceivedTimestamp, now) * 1000f:F0} ms after its packet.");
+                // The action that turned the target invisible has landed: its body fades out now (#777).
+                if (target.FadeOutInvisibleBody(WorldEntity.ClockSeconds))
+                {
+                    GordianLog.Debug(LogCategories.Anim, $"0x{target.ServerId:X8} is invisible and the hit landed: body fades out now (#777).");
+                }
                 HitLanded?.Invoke(target, reaction);
             }
+        }
+
+        /// <summary>Whether an action still to land has a hit on <paramref name="targetId"/>.</summary>
+        internal bool HasHitPendingOn(uint targetId)
+        {
+            lock (_lock)
+            {
+                foreach (var request in _outstanding)
+                {
+                    if (request.HasHitPendingOn(targetId)) return true;
+                }
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Starts the fade of a body kept under InvisFlag at once when no action still to land is aimed at the entity (#777):
+        /// the flag came after the hit, or from something other than an action (a GM hiding). Retail keeps the body of a
+        /// character turning invisible until the spell or item that made it so lands on it (the maintainer's check,
+        /// 2026-12-06, West Ronfaure: the body stays through Invisible's effect and is gone about 3.8 s after the finish
+        /// packet); <see cref="DeliverHits"/> starts the fade then.
+        /// </summary>
+        private void FadeOutInvisibleBodyWithNoHitComing(WorldEntity entity)
+        {
+            if (!entity.KeepsInvisibleBody || HasHitPendingOn(entity.ServerId)) return;
+            if (entity.FadeOutInvisibleBody(WorldEntity.ClockSeconds))
+            {
+                GordianLog.Debug(LogCategories.Anim, $"0x{entity.ServerId:X8} turned invisible with no hit coming: body fades out now (#777).");
+            }
+        }
+
+        /// <summary>
+        /// Where <paramref name="target"/> stands as seen from <paramref name="actor"/>: radians clockwise from the actor's
+        /// server heading, in [0, 2π). Null when either is unknown or they stand on the same spot (#637).
+        /// </summary>
+        internal static float? BearingOf(WorldEntity? actor, WorldEntity? target)
+        {
+            if (actor == null || target == null || ReferenceEquals(actor, target)) return null;
+            float dx = target.Position.X - actor.Position.X;
+            float dz = target.Position.Z - actor.Position.Z;
+            if ((dx * dx) + (dz * dz) < 1e-6f) return null;
+            float bearing = WorldEntity.HeadingOf(dx, dz) - actor.HeadingRadians;
+            return bearing < 0f ? bearing + MathF.Tau : bearing;
         }
 
         /// <summary>
@@ -345,6 +443,7 @@ namespace Gordian.Engine.Animation
         public void Dispose()
         {
             _combat.ActionExecuted -= Dispatch;
+            _world.EntityUpdated -= FadeOutInvisibleBodyWithNoHitComing;
         }
     }
 }

@@ -337,14 +337,15 @@ namespace Gordian.Core.Network.Packets
         /// </summary>
         public byte Flags5 => _payload.Length > 0x3E ? _payload[0x3E] : (byte)0;
 
-        /// <summary>The Indi- aura's element (Flags5 bits 0-3).</summary>
-        public byte GeoIndiElement => (byte)(Flags5 & 0x0F);
+        /// <summary>The Indi- aura as a whole (<see cref="Flags5"/>, #813); a General update's only, when <see cref="HasFlags5"/>.</summary>
+        public GeoIndiAura GeoIndiAura => GeoIndiAura.FromWire(Flags5);
 
-        /// <summary>The Indi- aura's size (Flags5 bits 4-5).</summary>
-        public byte GeoIndiSize => (byte)((Flags5 >> 4) & 0x03);
-
-        /// <summary>Whether an Indi- aura is up (Flags5 bit 6).</summary>
-        public bool HasGeoIndi => (Flags5 & 0x40) != 0;
+        /// <summary>
+        /// Whether the packet is long enough to carry Flags5 (#813): a General update shorter than LandSandBoat sends (it sizes
+        /// every General update past Flags6, <c>char_update.cpp</c> <c>general_size</c>) carries none, and reading it as 0
+        /// would take a geomancer's aura away.
+        /// </summary>
+        public bool HasFlags5 => _payload.Length > 0x3E;
 
         /// <summary>
         /// <c>ModelHitboxSize</c> (payload 0x3F): the model's hitbox size in tenths; <see cref="ModelHitboxRadius"/> is the float the
@@ -782,6 +783,16 @@ namespace Gordian.Core.Network.Packets
         public bool HidesShadow => ((Flags2 >> 25) & 0x01) != 0;
 
         /// <summary>
+        /// <c>CharmFlag</c> (Flags2 bit 27) on 0x00E: the entity's master is a player. LandSandBoat ORs 0x08 into packet byte
+        /// 0x27 for a mob whose master is a player (a wyvern, avatar, jug pet, luopan or charmed monster), and its name
+        /// prefixes set the bit on the Luopan and Garrison pools and on a few allies (Prishe, Ajido-Marujido). Retail draws
+        /// such an entity as a player's pet even when no player's S2C 0x00D names it (#906). Referenced from XiPackets
+        /// (https://github.com/atom0s/XiPackets) world/server/0x000E flags2_t and LandSandBoat
+        /// (https://github.com/LandSandBoat/server) src/map/packets/entity_update.cpp.
+        /// </summary>
+        public bool HasPlayerMaster => ((Flags2 >> 27) & 0x01) != 0;
+
+        /// <summary>
         /// <c>NamedFlag</c> (Flags2 bit 29): a proper name; mentions of the entity take no "The". LandSandBoat's name prefix
         /// (packet 0x27) 0x20 lands here: 338 notorious monster pools (Adelheid, Amikiri...) and every dynamic NPC.
         /// Referenced from XiPackets (https://github.com/atom0s/XiPackets) world/server/0x000E flags2_t and LandSandBoat
@@ -812,7 +823,8 @@ namespace Gordian.Core.Network.Packets
 
         /// <summary>
         /// PS2 <c>PetKillFlag</c> (Flags3 bit 3; XiPackets <c>unknown_0_3</c>, purpose unknown). LandSandBoat sets it for a mob
-        /// in its death animation that still has HP. Referenced from XiPackets (https://github.com/atom0s/XiPackets)
+        /// in its death animation that still has HP, and with status 3 on a released avatar, whose model then plays its
+        /// departure (<c>WorldEntity.IsPetDeparting</c>, #889). Referenced from XiPackets (https://github.com/atom0s/XiPackets)
         /// world/server/0x000E flags3_t and LandSandBoat (https://github.com/LandSandBoat/server) packets/entity_update.cpp.
         /// </summary>
         public bool IsPetKill => ((Flags3 >> 3) & 0x01) != 0;
@@ -1233,8 +1245,15 @@ namespace Gordian.Core.Network.Packets
         /// </summary>
         public uint DeadCounter2Ticks { get; }
 
-        /// <summary>Flags4 (payload 0x54): bit 7 JobMasterFlag. 0 when the packet is too short.</summary>
+        /// <summary>
+        /// Flags4 (payload 0x54): bits 0-3 the Indi- aura's element, bits 4-5 its size, bit 6 the aura is up
+        /// (<see cref="GeoIndiAura"/>, #813), bit 7 JobMasterFlag. 0 when the packet is too short. Layout referenced from
+        /// LandSandBoat (https://github.com/LandSandBoat/server, char_status.cpp <c>flags4_t</c>).
+        /// </summary>
         public byte Flags4 => _flags4;
+
+        /// <summary>The local player's own Indi- aura (<see cref="Flags4"/> bits 0-6, #813).</summary>
+        public GeoIndiAura GeoIndiAura => GeoIndiAura.FromWire(_flags4);
 
         private readonly byte _flags4;
 

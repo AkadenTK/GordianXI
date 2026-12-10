@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Text;
+using Gordian.Core.Animation;
 using Gordian.Core.Resources;
 using Gordian.Core.Resources.Containers;
 using Gordian.Core.Resources.Graphics;
@@ -896,6 +897,111 @@ namespace Gordian.Core.Tests.Resources
             var model = EntityModelLoader.AssembleCharacter(CharacterRace.HumeMale, 1, grap, rm.LoadDatBytes, rm.LoadDatBytesByFileId);
             Assert.NotNull(model);
             Assert.Contains(model!.AnimatedMeshGroups, g => g.WeaponSlot == 0 && g.TextureName.Contains("hf_sti1_"));
+        }
+
+        /// <summary>
+        /// #805: a DAT's routines spawn and kill its sound generators by name. A spawn of one whose linked data is a sound
+        /// pointer plays that pointer: the DAT's own (the face's <c>vsng</c>), or the shared file's when the DAT has no pointer
+        /// of that name (the race base's flute <c>sefl</c>); spawns and kills of other generators are dropped, as in a DAT with
+        /// no sound generator.
+        /// </summary>
+        [Fact]
+        public void ParseDatContainer_ResolvesTheRoutinesSoundGenerators()
+        {
+            byte[] routine = PresentationDatBuilder.Routine("lc01", 60,
+                MotionRoutineBuilder.Link(0x02, "vsng", 0), MotionRoutineBuilder.Link(0x02, "sefl", 5),
+                MotionRoutineBuilder.Link(0x02, "spk0", 10), MotionRoutineBuilder.Link(0x1E, "spk0", 20), MotionRoutineBuilder.Link(0x1E, "vsng", 30));
+            byte[] dat = PresentationDatBuilder.Dat(routine,
+                ParticleGeneratorDecoderTests.GeneratorSection("vsng", "vsng"), PresentationDatBuilder.SoundPointer("vsng", 21005),
+                ParticleGeneratorDecoderTests.GeneratorSection("sefl", "sefl"), ParticleGeneratorDecoderTests.GeneratorSection("spk0", "clod", ParticleLinkedDataType.StaticMesh));
+
+            var commands = Assert.Single(EntityModelLoader.ParseDatContainer(dat).Routines).SoundCommands;
+
+            Assert.Equal(new[] { (0x02, "vsng", 21005, ""), (0x02, "sefl", 0, "sefl"), (0x1E, "vsng", 0, "") },
+                commands.Select(c => ((int)c.Op, c.Name, c.SoundId, c.Pointer)));
+            var bare = Assert.Single(EntityModelLoader.ParseDatContainer(PresentationDatBuilder.Dat(routine)).Routines);
+            Assert.DoesNotContain(bare.SoundCommands, c => c.Op is 0x02 or 0x1E);
+        }
+
+        /// <summary>A sound generator section too short to decode is skipped: the routine still loads, its spawn dropped.</summary>
+        [Fact]
+        public void ParseDatContainer_SkipsAMalformedSoundGenerator()
+        {
+            byte[] routine = PresentationDatBuilder.Routine("lc00", 60, MotionRoutineBuilder.Link(0x02, "vsng", 0));
+            byte[] truncated = PresentationDatBuilder.Section("vsng", DatSectionType.ParticleGenerator, new byte[16]);
+            byte[] dat = PresentationDatBuilder.Dat(routine, truncated, PresentationDatBuilder.SoundPointer("vsng", 21005));
+
+            var parsed = Assert.Single(EntityModelLoader.ParseDatContainer(dat).Routines);
+
+            Assert.Equal("lc00", parsed.Name);
+            Assert.DoesNotContain(parsed.SoundCommands, c => c.Op == 0x02);
+        }
+
+        /// <summary>A clip keying <paramref name="joints"/> with one identity key each.</summary>
+        private static AnimationClip PartClip(string name, params int[] joints) => new()
+        {
+            Name = name,
+            NumFrames = 2,
+            KeyFrameDuration = 0.25f,
+            Tracks = joints.ToDictionary(j => j, j => new BoneAnimationTrack { JointIndex = j, Rotations = new[] { Quaternion.Identity, Quaternion.Identity } }),
+        };
+
+        private static EntityModelLoader.RawDatContainer Pack(params AnimationClip[] clips) =>
+            new(null, new List<SkeletonMeshGroup>(), new Dictionary<string, DecodedTexture>(), clips.ToList(), new List<RawMotionRoutine>());
+
+        private static EntityModel CharacterWithJoints(int count) => new()
+        {
+            Name = "Npc",
+            IsCharacter = true,
+            Skeleton = new Skeleton(Enumerable.Range(0, count).Select(i => new SkeletonJoint(i - 1, Quaternion.Identity, Vector3.Zero)).ToArray()),
+        };
+
+        /// <summary>
+        /// #967: the NPC motion set's legs, upper body and waist parts join under the NPC keys with their own names; the
+        /// race's own clips are left alone, and other stems (<c>id1</c>) are not added.
+        /// </summary>
+        [Fact]
+        public void ApplyNpcMotionSet_JoinsTheSetUnderTheNpcKeys()
+        {
+            var model = CharacterWithJoints(6);
+            var own = PartClip("idl", 0, 1, 2, 3, 4, 5);
+            model.Animations["idl"] = own;
+            var (parts, waist) = CharacterEquipmentResolver.GetNpcMotionSetFileIds(CharacterRace.ElvaanMale);
+            var files = new Dictionary<int, EntityModelLoader.RawDatContainer>
+            {
+                [parts] = Pack(PartClip("idl0", 0, 1), PartClip("idl1", 2, 3), PartClip("wlk0", 0, 1), PartClip("wlk1", 2, 3),
+                    PartClip("run0", 0, 1), PartClip("run1", 2, 3), PartClip("id10", 0, 1), PartClip("id11", 2, 3)),
+                [waist] = Pack(PartClip("idl2", 4, 5)),
+            };
+            EntityModelLoader.ApplyNpcMotionSet(model, CharacterRace.ElvaanMale, false, id => files.TryGetValue(id, out var f) ? f : null);
+
+            var idle = model.Animations[NpcStanceResolver.NpcIdleClip];
+            Assert.Equal("idl", idle.Name);
+            Assert.Equal(new[] { 0, 1, 2, 3, 4, 5 }, idle.Tracks.Keys.Order());
+            Assert.Equal("wlk", model.Animations[NpcStanceResolver.NpcWalkClip].Name);
+            Assert.Equal("run", model.Animations[NpcStanceResolver.NpcRunClip].Name);
+            Assert.Same(own, model.Animations["idl"]);
+            Assert.False(model.Animations.ContainsKey("id1"));
+            Assert.Equal(4, model.Animations.Count);
+        }
+
+        /// <summary>A set keyed to a joint the skeleton lacks, or with no parts file, leaves the model as it was.</summary>
+        [Fact]
+        public void ApplyNpcMotionSet_LeavesOutASetForAnotherSkeleton()
+        {
+            var (parts, waist) = CharacterEquipmentResolver.GetNpcMotionSetFileIds(CharacterRace.HumeMale);
+            var files = new Dictionary<int, EntityModelLoader.RawDatContainer>
+            {
+                [parts] = Pack(PartClip("idl0", 0, 1), PartClip("idl1", 2, 3), PartClip("wlk0", 0, 1), PartClip("wlk1", 2, 9)),
+                [waist] = Pack(PartClip("idl2", 4, 5)),
+            };
+            var model = CharacterWithJoints(6);
+            EntityModelLoader.ApplyNpcMotionSet(model, CharacterRace.HumeMale, false, id => files.TryGetValue(id, out var f) ? f : null);
+            Assert.Empty(model.Animations);
+
+            var missing = CharacterWithJoints(6);
+            EntityModelLoader.ApplyNpcMotionSet(missing, CharacterRace.HumeMale, false, _ => null);
+            Assert.Empty(missing.Animations);
         }
     }
 }

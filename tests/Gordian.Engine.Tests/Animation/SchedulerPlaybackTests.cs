@@ -27,17 +27,6 @@ namespace Gordian.Engine.Tests.Animation
         private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private const uint Caster = 0x01000010, Target = 0x01000020;
 
-        private static byte[] ColorCommand(byte op, ushort delay, ushort duration, uint bgra)
-        {
-            var cmd = new byte[16];
-            cmd[0] = op;
-            cmd[1] = 0x04;
-            BinaryPrimitives.WriteUInt16LittleEndian(cmd.AsSpan(4), delay);
-            BinaryPrimitives.WriteUInt16LittleEndian(cmd.AsSpan(6), duration);
-            BinaryPrimitives.WriteUInt32LittleEndian(cmd.AsSpan(8), bgra);
-            return cmd;
-        }
-
         private static byte[] Hold(ushort delay, ushort duration)
         {
             var cmd = new byte[8];
@@ -53,12 +42,12 @@ namespace Gordian.Engine.Tests.Animation
 
         /// <summary>wp00 as in file 5013: white over 0-60, a 150-frame hold, then alpha 0 over 90-150.</summary>
         private static SceneRoutine Wp00() => Routine(150,
-            ColorCommand(0x29, 0, 60, 0x80FFFFFF), Hold(0, 150), EffectRoutineBuilder.Command(0x02, 90, 0, "g006"), ColorCommand(0x29, 0, 60, 0x00808080));
+            EffectRoutineBuilder.ColorCommand(0x29, 0, 60, 0x80FFFFFF), Hold(0, 150), EffectRoutineBuilder.Command(0x02, 90, 0, "g006"), EffectRoutineBuilder.ColorCommand(0x29, 0, 60, 0x00808080));
 
         [Fact]
         public void Decode_ReadsColourHoldAndActorLinks()
         {
-            var routine = Routine(90, ColorCommand(0x29, 90, 90, 0x00808080), Hold(0, 120), EffectRoutineBuilder.Command(0x57, 0, 0, "eflg"));
+            var routine = Routine(90, EffectRoutineBuilder.ColorCommand(0x29, 90, 90, 0x00808080), Hold(0, 120), EffectRoutineBuilder.Command(0x57, 0, 0, "eflg"));
             // The payload opens with the 0x01 every routine starts with.
             Assert.Equal(0x01, routine.Commands[0].Opcode);
             routine = new SceneRoutine { Name = routine.Name, TotalFrames = routine.TotalFrames, Commands = routine.Commands.Skip(1).ToList() };
@@ -76,7 +65,7 @@ namespace Gordian.Engine.Tests.Animation
         public void Kesu_FadesTheActorOutOverNinetyFrames_AndStaysOut()
         {
             var track = new ActorColorTrack();
-            Assert.True(track.Schedule(Routine(90, ColorCommand(0x29, 90, 90, 0x00808080)), 10.0));
+            Assert.True(track.Schedule(Routine(90, EffectRoutineBuilder.ColorCommand(0x29, 90, 90, 0x00808080)), 10.0));
             Assert.Equal(1f, track.Sample(10.0).W, 3);
             Assert.Equal(0.5f, track.Sample(10.75).W, 3);
             Assert.Equal(0f, track.Sample(11.5).W, 3);
@@ -102,12 +91,49 @@ namespace Gordian.Engine.Tests.Animation
         {
             // 5014: 80808000 at once, FFFFFF80 over 20-60, 80808080 over 60-120, held 120.
             var track = new ActorColorTrack();
-            track.Schedule(Routine(170, ColorCommand(0x29, 0, 0, 0x00808080), Hold(20, 120), ColorCommand(0x29, 40, 40, 0x80FFFFFF),
-                ColorCommand(0x29, 110, 60, 0x80808080)), 0.0);
+            track.Schedule(Routine(170, EffectRoutineBuilder.ColorCommand(0x29, 0, 0, 0x00808080), Hold(20, 120), EffectRoutineBuilder.ColorCommand(0x29, 40, 40, 0x80FFFFFF),
+                EffectRoutineBuilder.ColorCommand(0x29, 110, 60, 0x80808080)), 0.0);
             Assert.Equal(0f, track.Sample(0.1).W, 3);
             Assert.Equal(1f, track.Sample(1.0).W, 3);
             Assert.Equal(255f / 128f, track.Sample(1.0).X, 3);
             Assert.Equal(1f, track.Sample(1.99).X, 1);
+        }
+
+        /// <summary>
+        /// #889: an avatar's departure (Carbuncle's 608, file 3408: alpha 0 over ticks 127-178 under a 256-tick 0x2E) ends after
+        /// the server's kesu (no hold) has faded it out: the departure's hold drops its own changes, not kesu's, so the avatar
+        /// stays out until its despawn.
+        /// </summary>
+        [Fact]
+        public void AHold_DropsItsOwnRoutinesChanges_NotALaterFade()
+        {
+            var track = new ActorColorTrack();
+            track.Schedule(Routine(256, Hold(127, 256), EffectRoutineBuilder.ColorCommand(0x29, 0, 51, 0x00808080)), 0.0);
+            track.Schedule(Routine(90, EffectRoutineBuilder.ColorCommand(0x29, 90, 90, 0x00808080)), 2.45);
+            Assert.Equal(0f, track.Sample(4.0).W, 3);  // kesu takes over at 2.45 s and is out by 3.95 s
+            Assert.Equal(0f, track.Sample(4.5).W, 3); // past the departure's hold (4.27 s): kesu's fade stays
+            Assert.True(track.IsActive);
+        }
+
+        /// <summary>A routine whose hold has no colour change of its own holds nothing: an earlier fade stays when it ends.</summary>
+        [Fact]
+        public void AHoldWithoutColour_LeavesTheOtherFadesAlone()
+        {
+            var track = new ActorColorTrack();
+            track.Schedule(Routine(90, EffectRoutineBuilder.ColorCommand(0x29, 90, 30, 0x00808080)), 0.0);
+            track.Schedule(Routine(30, Hold(0, 30)), 0.0);
+            Assert.Equal(0f, track.Sample(1.0).W, 3); // past the hold's end (0.5 s): the fade to alpha 0 stays
+            Assert.True(track.IsActive);
+        }
+
+        /// <summary>An event's starting alpha (0x6C) given with the routine is dropped with the routine's own changes at its hold's end.</summary>
+        [Fact]
+        public void AStartingColour_IsDroppedWithTheRoutinesHold()
+        {
+            var track = new ActorColorTrack();
+            Assert.True(track.Schedule(Routine(60, Hold(30, 60), EffectRoutineBuilder.ColorCommand(0x29, 30, 30, 0x40808080)), 0.0, from: ActorColorTrack.AsDrawn with { W = 0f }));
+            Assert.Equal(0f, track.Sample(0.1).W, 3);
+            Assert.Equal(ActorColorTrack.AsDrawn, track.Sample(1.1));
         }
 
         [Fact]
@@ -190,6 +216,35 @@ namespace Gordian.Engine.Tests.Animation
             world.TakeActorEffects(100, taken);
             Assert.Equal(("open", false), (Assert.Single(taken).Routine, taken[0].PlaysAsMotion));
             Assert.Equal(1, actor.Animation.IncomingActionCount);
+        }
+
+        /// <summary>
+        /// #793: the server's <c>kesu</c> on a Trust starts its departure (with its model, for the sounds); a monster's
+        /// <c>kesu</c>, a Trust's other routines and a Trust whose model has not loaded start none.
+        /// </summary>
+        [Theory]
+        [InlineData(EntityType.Trust, "kesu", true, true)]
+        [InlineData(EntityType.Monster, "kesu", true, false)]
+        [InlineData(EntityType.Trust, "hitl", true, false)]
+        [InlineData(EntityType.Trust, "kesu", false, false)]
+        public void ActorScheduler_KesuOnATrust_StartsItsDeparture(EntityType type, string routine, bool loaded, bool departs)
+        {
+            var world = new WorldState { CurrentZoneId = 100 };
+            var actor = new WorldEntity(Caster, 1, type);
+            var model = new EntityModel { Name = "Trust" };
+            model.Animations["idl"] = new AnimationClip { Name = "idl", KeyFrameDuration = 1f, NumFrames = 31 };
+            model.RebuildMotionRoutines();
+            if (loaded) actor.Animation.Advance(0f, AnimationCategory.Idle, 0, model);
+            world.UpsertEntity(actor);
+            var scheduler = new SchedulerState();
+            var playback = new SchedulerPlayback(scheduler, world, library: null);
+            var departed = new List<(WorldEntity, EntityModel)>();
+            playback.TrustDepartureStarted += (entity, m) => departed.Add((entity, m));
+
+            // Found by its index alone, as when the server id is not sent.
+            scheduler.PostActor(new ActorSchedulerRequest(100, routine, 0, 0, 0, 1, 0));
+
+            Assert.Equal(departs ? new[] { (actor, model) } : Array.Empty<(WorldEntity, EntityModel)>(), departed);
         }
 
         [Fact]

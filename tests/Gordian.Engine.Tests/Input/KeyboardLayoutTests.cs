@@ -105,7 +105,7 @@ public class KeyboardLayoutTests
     {
         var chat = new Gordian.Engine.Ui.StockUiChat();
         var profile = KeyboardLayout.Resolve(InputProfile.CreateDefault(), mode);
-        Assert.True(chat.TryOpen(GordianKey.P, InputModifiers.Control, profile, false));
+        Assert.True(chat.TryOpen(GordianKey.P, InputModifiers.Control, profile));
         Assert.Equal(Gordian.Engine.Ui.ChatInputMode.Party, chat.Input.Mode);
         Assert.True(chat.Input.IsOpen);
     }
@@ -151,7 +151,7 @@ public class KeyboardLayoutTests
         foreach (var modifier in new[] { InputModifiers.Control, InputModifiers.Alt })
         {
             var chat = new Gordian.Engine.Ui.StockUiChat();
-            Assert.True(chat.TryOpen(key, modifier, KeyboardLayout.Resolve(InputProfile.CreateDefault(), KeyboardMode.Full), false));
+            Assert.True(chat.TryOpen(key, modifier, KeyboardLayout.Resolve(InputProfile.CreateDefault(), KeyboardMode.Full)));
             Assert.Equal(mode, chat.Input.Mode);
             Assert.Equal(key == GordianKey.T ? "/tell " : "", chat.Input.Text);
         }
@@ -163,8 +163,8 @@ public class KeyboardLayoutTests
         var p = InputProfile.CreateDefault();
         p.KeyboardLayout!.Overrides["OpenChat"] = new();
         var chat = new Gordian.Engine.Ui.StockUiChat();
-        Assert.False(chat.TryOpen(GordianKey.Space, InputModifiers.None, KeyboardLayout.Resolve(p, KeyboardMode.Full), false));
-        Assert.False(chat.TryOpen(GordianKey.Enter, InputModifiers.None, KeyboardLayout.Resolve(p, KeyboardMode.Full), false));
+        Assert.False(chat.TryOpen(GordianKey.Space, InputModifiers.None, KeyboardLayout.Resolve(p, KeyboardMode.Full)));
+        Assert.False(chat.TryOpen(GordianKey.Enter, InputModifiers.None, KeyboardLayout.Resolve(p, KeyboardMode.Full)));
     }
 
     [Theory]
@@ -180,12 +180,11 @@ public class KeyboardLayoutTests
             Assert.True(profile.TryGetAction(new InputChord(key), out var action));
             Assert.Equal(InputAction.Confirm, action);
             var chat = new Gordian.Engine.Ui.StockUiChat();
-            Assert.False(chat.TryOpen(key, InputModifiers.None, profile, false));
-            Assert.False(chat.TryOpen(key, InputModifiers.None, profile, false, confirmTaken: true));
+            Assert.False(chat.TryOpen(key, InputModifiers.None, profile));
             Assert.False(chat.Input.IsOpen);
         }
         var spaceChat = new Gordian.Engine.Ui.StockUiChat();
-        Assert.True(spaceChat.TryOpen(GordianKey.Space, InputModifiers.None, profile, false, " "));
+        Assert.True(spaceChat.TryOpen(GordianKey.Space, InputModifiers.None, profile, " "));
         Assert.Empty(spaceChat.Input.Text);
     }
 
@@ -201,11 +200,11 @@ public class KeyboardLayoutTests
         Assert.True(profile.TryGetAction(new InputChord(GordianKey.Enter), out var action));
         Assert.Equal(InputAction.Confirm, action);
         var chat = new Gordian.Engine.Ui.StockUiChat();
-        Assert.False(chat.TryOpen(GordianKey.Enter, InputModifiers.None, profile, false));
-        Assert.False(chat.TryOpen(GordianKey.NumPadEnter, InputModifiers.None, profile, false));
+        Assert.False(chat.TryOpen(GordianKey.Enter, InputModifiers.None, profile));
+        Assert.False(chat.TryOpen(GordianKey.NumPadEnter, InputModifiers.None, profile));
         Assert.False(chat.Input.IsOpen);
         // The legacy chat key still opens the line.
-        Assert.True(chat.TryOpen(GordianKey.OemSlash, InputModifiers.None, profile, false, "/"));
+        Assert.True(chat.TryOpen(GordianKey.OemSlash, InputModifiers.None, profile, "/"));
     }
 
     [Fact]

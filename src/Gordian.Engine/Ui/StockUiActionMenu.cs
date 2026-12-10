@@ -54,11 +54,12 @@ namespace Gordian.Engine.Ui
     /// none) and the small icon to fall back on, the MP it costs (spells; -1 otherwise), its recast's end
     /// (<see cref="System.Diagnostics.Stopwatch"/> ticks, 0 when ready), why it is greyed (null when usable), whether a
     /// running recast greys it (job abilities, retail D2 note 2026-10-12), its help line, and for a pet command that opens
-    /// a list, that list's command type.
+    /// a list, that list's command type, and for a spell its magic type (the spell kind, 1-8; 0 when not given), which the
+    /// spell order groups by (<see cref="StockUiSpellOrder"/>).
     /// </summary>
     public readonly record struct StockUiActionRow(StockUiActionType Type, ushort Id, string Name, ActionTargetFlags TargetFlags,
         int Icon, int MpCost, long RecastEndsAt, string? GreyedReason, int SmallIcon = -1, bool GreyedInRecast = false,
-        string? Help = null, int OpensPetList = 0)
+        string? Help = null, int OpensPetList = 0, int SpellKind = 0)
     {
         /// <summary>Whether the row is greyed by a reason (level, MP, TP, out of combat).</summary>
         public bool IsGreyed => GreyedReason != null;
@@ -79,6 +80,13 @@ namespace Gordian.Engine.Ui
         public Func<ushort, bool> HasWeaponSkill { get; init; } = _ => false;
         public Func<ushort, bool> HasTrait { get; init; } = _ => false;
         public Func<ushort, bool> HasPetAbility { get; init; } = _ => false;
+
+        /// <summary>Whether a blue spell is set in the Blue Mage slots (S2C 0x044); only set blue spells can be cast (#686).</summary>
+        public Func<ushort, bool> IsBlueSpellSet { get; init; } = _ => false;
+
+        /// <summary>Whether a status effect is on the character (the Unbridled spells need Unbridled Learning or Wisdom).</summary>
+        public Func<ushort, bool> HasStatusEffect { get; init; } = _ => false;
+
         public JobId MainJob { get; init; }
         public int MainJobLevel { get; init; }
         public JobId SubJob { get; init; }
@@ -105,8 +113,7 @@ namespace Gordian.Engine.Ui
     /// <list type="bullet">
     /// <item><c>mgcmenu</c> (top right, "Magic Spells"): White Magic, Black Magic, Songs, Ninjutsu, Summoning, Blue Magic,
     /// Geomancy, Trust, opened by the main menu's Magic. Each lists every spell of that kind you have learned, the ones
-    /// your jobs and levels cannot cast greyed (Foe Requiem VIII on a Bard below its level), in the spell table's menu
-    /// order (Foe Requiem VIII, menu 738, before Foe Lullaby, 739, although its id is lower).</item>
+    /// your jobs and levels cannot cast greyed (Foe Requiem VIII on a Bard below its level), in spell id order.</item>
     /// <item>The target command menu's Magic: Confirm lists all the magic you can cast (every kind but Trust); right
     /// opens <c>magselec</c> (beside the menu, the categories without Trust), whose entries list the castable spells of
     /// that kind. Its Trust lists the trusts.</item>
@@ -201,6 +208,40 @@ namespace Gordian.Engine.Ui
 
         public const int TrustKind = 8, BlueMagicKind = 6;
 
+        /// <summary>Why an unset blue spell is greyed in the main menu's Blue Magic list (#686: retail on local LandSandBoat, 2026-12-05).</summary>
+        public const string BlueSpellNotSetText = "You cannot cast blue magic spells that have not been set.";
+
+        /// <summary>
+        /// The Unbridled spells, Thunderbolt (736) to Tearing Gust (753): blue spells no slot takes, cast only while
+        /// Unbridled Learning (<see cref="UnbridledLearningEffect"/>) or Unbridled Wisdom (<see cref="UnbridledWisdomEffect"/>)
+        /// is on. LandSandBoat marks 736-743 with <c>spell_list.requirements</c> 16 and names the two effects in
+        /// <c>scripts/enum/effect.lua</c>; retail on local LandSandBoat (#686, 2026-12-05, Blue Mage 99 with nothing set) greys
+        /// 736-743 in the main menu with <see cref="UnbridledInactiveText"/>, and under Unbridled Learning lists them in the
+        /// command menu and in white. The command menu's lists (its list of all magic and its Blue Magic) show them greyed
+        /// without the effect, and Set Spells never offers them (#837, #852: retail on local LandSandBoat, 2026-12-06, Blue
+        /// Mage 99; the maintainer's retail video on PR #860, 2026-12-07, for the list of all magic). The spell table puts them at Blue Mage 95-99, so Blue Mage as the support job never lists them.
+        /// PROVISIONAL: 744-753, which LandSandBoat has no rows for.
+        /// </summary>
+        public const int FirstUnbridledSpell = 736, LastUnbridledSpell = 753;
+
+        /// <summary>Whether a spell is one of the Unbridled spells (<see cref="FirstUnbridledSpell"/> to <see cref="LastUnbridledSpell"/>).</summary>
+        public static bool IsUnbridled(int id) => id is >= FirstUnbridledSpell and <= LastUnbridledSpell;
+
+        /// <summary>The status effects that let the Unbridled spells be cast (LandSandBoat <c>scripts/enum/effect.lua</c>).</summary>
+        public const ushort UnbridledLearningEffect = 485, UnbridledWisdomEffect = 505;
+
+        /// <summary>Why an Unbridled spell is greyed without the effect (#686: retail on local LandSandBoat, 2026-12-05).</summary>
+        public const string UnbridledInactiveText = "Incorrect job, job level too low, or required ability not activated.";
+
+        /// <summary>
+        /// Why a blue spell the jobs can cast is still not castable: an Unbridled spell without Unbridled Learning or Wisdom,
+        /// any other spell while it is not set (#686); null when it can be cast.
+        /// </summary>
+        private static string? BlueSpellBlock(int id, StockUiActionState state)
+            => IsUnbridled(id)
+                ? state.HasStatusEffect(UnbridledLearningEffect) || state.HasStatusEffect(UnbridledWisdomEffect) ? null : UnbridledInactiveText
+                : state.IsBlueSpellSet((ushort)id) ? null : BlueSpellNotSetText;
+
         /// <summary>The category names, by spell kind, for notices.</summary>
         public static string CategoryName(int kind) => kind switch
         {
@@ -253,15 +294,19 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The spells of a kind (0: every kind but Trust). From the main menu (<paramref name="usableOnly"/> false) every
-        /// learned spell, greyed when neither job can cast it at its level; from the command menu every spell your jobs can
-        /// cast, whatever its target can take (retail note C5, 2026-10-12: the cursor then picks a valid target). Sorted
-        /// by the spell table's menu index. The icon is the spell's picture (+0x42) when it has one (retail image-39, the
-        /// Cures), else its small icon (+0x40: the songs' notes, image-14).
+        /// learned spell, greyed when neither job can cast it at its level or, for blue magic, when it is not set (an Unbridled
+        /// spell: without Unbridled Learning or Wisdom); from the command menu every spell your jobs can cast, whatever its
+        /// target can take (retail note C5, 2026-10-12: the cursor then picks a valid target), so only the set blue spells
+        /// and the Unbridled ones your level reaches: castable under the effect (#686: retail on local LandSandBoat,
+        /// 2026-12-05), greyed without it (#852). Every list is in spell id order, the list of all magic too (#836: retail on local LandSandBoat,
+        /// 2026-12-06, across every kind; a Red Mage's list puts Refresh II, id 473, after the black magic). The icon is the
+        /// spell's picture (+0x42) when it has one (retail image-39, the Cures), else its small icon (+0x40: the songs' notes,
+        /// image-14).
         /// </summary>
         public static List<StockUiActionRow> SpellRows(ActionCatalog catalog, StockUiActionState state, int kind, StockUiTargetContext? target,
             bool usableOnly = false)
         {
-            var found = new List<(int Order, StockUiActionRow Row)>();
+            var rows = new List<StockUiActionRow>();
             var spells = catalog.Tables.Spells;
             for (int id = 0; id < spells.Count; id++)
             {
@@ -271,17 +316,17 @@ namespace Gordian.Engine.Ui
                 int? main = spell.LevelFor((int)state.MainJob), sub = spell.LevelFor((int)state.SubJob);
                 bool trust = spell.Kind == TrustKind;
                 bool castable = trust || (main is { } m && m <= state.MainJobLevel) || (sub is { } s && s <= state.SubJobLevel);
-                if (usableOnly && !castable) continue;
-                string? reason = !castable ? $"You cannot cast {name} on your current job and level." : null;
+                string? blocked = spell.Kind == BlueMagicKind ? BlueSpellBlock(id, state) : null;
+                if (usableOnly && (!castable || (blocked != null && !IsUnbridled(id)))) continue;
+                string? reason = !castable ? $"You cannot cast {name} on your current job and level." : blocked;
                 if (reason == null && spell.MpCost > state.CurrentMp) reason = $"You do not have enough MP to cast {name}.";
-                var flags = (ActionTargetFlags)(spell.TargetFlags & 0x3F);
+                var flags = TableTargetFlags.From(spell.TargetFlags);
                 long ends = EndsAt(state, state.SpellRecast((ushort)id));
                 int icon = spell.Icon2 != 0xFFFF ? spell.Icon2 : spell.Icon;
-                found.Add((spell.MenuIndex, new StockUiActionRow(StockUiActionType.Spell, (ushort)id, name, flags, icon, spell.MpCost, ends, reason,
-                    SmallIcon: spell.Icon, GreyedInRecast: true, Help: catalog.SpellHelp(id))));
+                rows.Add(new StockUiActionRow(StockUiActionType.Spell, (ushort)id, name, flags, icon, spell.MpCost, ends, reason,
+                    SmallIcon: spell.Icon, GreyedInRecast: true, Help: catalog.SpellHelp(id), SpellKind: spell.Kind));
             }
-            found.Sort((a, b) => a.Order != b.Order ? a.Order.CompareTo(b.Order) : a.Row.Id.CompareTo(b.Row.Id));
-            return found.ConvertAll(f => f.Row);
+            return rows;
         }
 
         /// <summary>
@@ -370,7 +415,7 @@ namespace Gordian.Engine.Ui
 
         private static StockUiActionRow AbilityRow(ActionCatalog catalog, StockUiActionState state, CommandRecord record, ushort id, string name)
         {
-            var flags = (ActionTargetFlags)(record.TargetFlags & 0x3F);
+            var flags = TableTargetFlags.From(record.TargetFlags);
             string? reason = record.TpCost > 0 && state.CurrentTp < record.TpCost ? $"You do not have enough TP to use {name}." : null;
             return new StockUiActionRow(StockUiActionType.JobAbility, id, name, flags, CommandIcon(record), -1,
                 EndsAt(state, state.AbilityRecast(record.RecastId)), reason, SmallIcon: record.Icon, GreyedInRecast: true,
@@ -387,7 +432,7 @@ namespace Gordian.Engine.Ui
             for (int id = 0; id < 256; id++)
             {
                 if (!state.HasWeaponSkill((ushort)id) || catalog.GetWeaponSkill(id) is not { } record || catalog.WeaponSkillName(id) is not { } name) continue;
-                var flags = (ActionTargetFlags)(record.TargetFlags & 0x3F);
+                var flags = TableTargetFlags.From(record.TargetFlags);
                 string? reason = !state.Engaged ? $"You must be engaged to use {name}."
                     : state.CurrentTp < WeaponSkillTp ? $"You do not have enough TP to use {name}." : null;
                 rows.Add(new StockUiActionRow(StockUiActionType.WeaponSkill, (ushort)id, name, flags, CommandIcon(record), -1, 0, reason,
@@ -423,13 +468,15 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Whether an action's target bits allow a command-menu target of this kind. A player may be in your party or
-        /// alliance or neither, so any of those bits will do; pets and trusts count as party members (PROVISIONAL).
+        /// alliance or neither, and a trust yours or another player's, so any of those bits will do; a pet is an outsider
+        /// whoever owns it (retail, #811).
         /// </summary>
         public static bool Accepts(ActionTargetFlags flags, StockUiTargetKind kind) => kind switch
         {
             StockUiTargetKind.Self => (flags & ActionTargetFlags.Self) != 0,
-            StockUiTargetKind.Player => (flags & (ActionTargetFlags.Player | ActionTargetFlags.Party | ActionTargetFlags.Alliance)) != 0,
-            StockUiTargetKind.Pet or StockUiTargetKind.Trust => (flags & (ActionTargetFlags.Player | ActionTargetFlags.Party | ActionTargetFlags.Alliance)) != 0,
+            StockUiTargetKind.Player => (flags & (ActionTargetFlags.Party | ActionTargetFlags.Alliance | ActionTargetFlags.Outsider)) != 0,
+            StockUiTargetKind.Pet => (flags & (ActionTargetFlags.Pet | ActionTargetFlags.Outsider)) != 0,
+            StockUiTargetKind.Trust => (flags & ActionTargetFlags.NoTrust) == 0 && (flags & (ActionTargetFlags.Party | ActionTargetFlags.Outsider)) != 0,
             StockUiTargetKind.Monster => (flags & ActionTargetFlags.Enemy) != 0,
             _ => false,
         };

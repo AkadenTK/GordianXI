@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using Gordian.Core.Resources.Events;
 using Gordian.Core.Resources.Models;
 
 namespace Gordian.Core.Resources.Graphics
@@ -33,6 +34,11 @@ namespace Gordian.Core.Resources.Graphics
         private const byte OpRandomClose = 0x3E;
         private const byte OpEmptyChoice = 0x50;
         private const byte OpLinkActor = 0x57;
+        private const byte OpSpawnGenerator = 0x02;
+        private const byte OpKillGenerator = RoutineSoundCue.KillGeneratorOp;
+
+        /// <summary>Whether an op runs the actor's <c>lc&lt;NN&gt;</c> / <c>ls&lt;NN&gt;</c> (<see cref="MotionRoutineDecoder.RangedRoutineName"/>).</summary>
+        internal static bool IsRangedOp(byte op) => op is MotionRoutineDecoder.OpRangedStart or MotionRoutineDecoder.OpRangedFinish;
 
         /// <summary>Whether an op is a sound command.</summary>
         public static bool IsSoundOp(byte op) => op is 0x0A or 0x0B or 0x4A or 0x53 or 0x60;
@@ -41,9 +47,11 @@ namespace Gordian.Core.Resources.Graphics
 
         /// <summary>
         /// Records one command if it matters for sound (called by <see cref="MotionRoutineDecoder.Decode"/> for each
-        /// command; <paramref name="group"/> / <paramref name="groups"/> track the random choice the command is in).
+        /// command; <paramref name="group"/> / <paramref name="groups"/> track the random choice the command is in;
+        /// <paramref name="targetStep"/> is its per-target step, <see cref="MotionRoutineDecoder.TargetSteps"/>).
         /// </summary>
-        internal static void ReadCommand(byte op, ReadOnlySpan<byte> command, int start, List<RoutineSoundCommand> into, ref int group, ref int groups)
+        internal static void ReadCommand(byte op, ReadOnlySpan<byte> command, int start, List<RoutineSoundCommand> into, ref int group, ref int groups,
+            int targetStep = 0)
         {
             switch (op)
             {
@@ -54,45 +62,71 @@ namespace Gordian.Core.Resources.Graphics
                     group = -1;
                     return;
                 case OpEmptyChoice when group >= 0:
-                    into.Add(new RoutineSoundCommand(op, start, string.Empty, 0, group));
+                    into.Add(new RoutineSoundCommand(op, start, string.Empty, 0, group, TargetStepTicks: targetStep));
                     return;
             }
 
-            if ((IsSoundOp(op) || IsLinkOp(op) || op == OpLinkTarget) && command.Length >= 12)
+            if (IsRangedOp(op))
+            {
+                into.Add(new RoutineSoundCommand(op, start, string.Empty, 0, group, MotionRoutineDecoder.ReadRangedKind(command), TargetStepTicks: targetStep));
+                return;
+            }
+
+            // Generator spawns and kills are kept until ResolveSoundIds knows which generators play a sound (#805).
+            if ((IsSoundOp(op) || IsLinkOp(op) || op is OpLinkTarget or OpSpawnGenerator or OpKillGenerator) && command.Length >= 12)
             {
                 string name = ReadName(command.Slice(8, 4));
                 if (name.Length > 0)
                 {
-                    into.Add(new RoutineSoundCommand(op, start, name, 0, group));
+                    into.Add(new RoutineSoundCommand(op, start, name, 0, group, TargetStepTicks: targetStep));
                 }
             }
         }
 
         /// <summary>
         /// Resolves the sound pointer names of a DAT's routines against that DAT's Section 0x3D pointers
-        /// (<paramref name="pointers"/>: name to sound id). Returns the routine itself when nothing changes.
+        /// (<paramref name="pointers"/>: name to sound id), and its generator spawns (op 0x02) and kills (0x1E) against its
+        /// sound generators (<paramref name="audioGenerators"/>: generator name to the name of the sound pointer it links,
+        /// #805): a spawn of one plays that pointer's sound, from this DAT or, when the pointer is not here, from the shared
+        /// <c>ROM/0/0</c> (<see cref="RoutineSoundCommand.Pointer"/>); a spawn or kill of any other generator is dropped, as it
+        /// plays no sound. Returns the routine itself when nothing changes.
         /// </summary>
-        public static RawMotionRoutine ResolveSoundIds(RawMotionRoutine routine, IReadOnlyDictionary<string, int> pointers)
+        public static RawMotionRoutine ResolveSoundIds(RawMotionRoutine routine, IReadOnlyDictionary<string, int> pointers,
+            IReadOnlyDictionary<string, string>? audioGenerators = null)
         {
             ArgumentNullException.ThrowIfNull(routine);
             ArgumentNullException.ThrowIfNull(pointers);
-            if (routine.SoundCommands.Count == 0 || pointers.Count == 0)
+            if (routine.SoundCommands.Count == 0)
             {
                 return routine;
             }
 
-            var resolved = new RoutineSoundCommand[routine.SoundCommands.Count];
+            var resolved = new List<RoutineSoundCommand>(routine.SoundCommands.Count);
             bool changed = false;
-            for (int i = 0; i < resolved.Length; i++)
+            foreach (RoutineSoundCommand original in routine.SoundCommands)
             {
-                RoutineSoundCommand command = routine.SoundCommands[i];
-                if (IsSoundOp(command.Op) && command.SoundId == 0 && pointers.TryGetValue(command.Name, out int id))
+                RoutineSoundCommand command = original;
+                if (command.Op is OpSpawnGenerator or OpKillGenerator)
+                {
+                    if (audioGenerators == null || !audioGenerators.TryGetValue(command.Name, out string? pointer))
+                    {
+                        changed = true;
+                        continue;
+                    }
+
+                    if (command.Op == OpSpawnGenerator)
+                    {
+                        command = pointers.TryGetValue(pointer, out int own) ? command with { SoundId = own } : command with { Pointer = pointer };
+                        changed = true;
+                    }
+                }
+                else if (IsSoundOp(command.Op) && command.SoundId == 0 && pointers.TryGetValue(command.Name, out int id))
                 {
                     command = command with { SoundId = id };
                     changed = true;
                 }
 
-                resolved[i] = command;
+                resolved.Add(command);
             }
 
             return changed
@@ -103,12 +137,18 @@ namespace Gordian.Core.Resources.Graphics
         /// <summary>
         /// Flattens the sounds of routine <paramref name="name"/>, following its links into <paramref name="routines"/>
         /// (a blocking link, 0x3B / 0x3C, pushes the rest back by the child's length, as for the clips). Sorted by tick.
-        /// Empty when the routine is unknown or plays no sound.
+        /// Empty when the routine is unknown or plays no sound. A sound reached from a per-target block carries the block's
+        /// step (<see cref="RoutineSoundCue.TargetStepTicks"/>, <see cref="MotionRoutineDecoder.TargetSteps"/>, #773).
         /// </summary>
         /// <param name="routines">The actor's routines by name.</param>
         /// <param name="name">The routine.</param>
         /// <param name="offHand">An off-hand action: links follow <see cref="OffHandRoutine"/> where the sub weapon has one.</param>
-        public static IReadOnlyList<RoutineSoundCue> Collect(IReadOnlyDictionary<string, RawMotionRoutine> routines, string name, bool offHand = false)
+        /// <param name="rangeType">
+        /// The ranged slot's RangeType (-1 for none): ops 0x76 / 0x77 run the <c>lc</c> / <c>ls</c> routine it and their kind
+        /// pick (<see cref="MotionRoutineDecoder.RangedRoutineName"/>: a song's singing <c>lc00</c>, geomancy's <c>lc10</c>, #804).
+        /// </param>
+        public static IReadOnlyList<RoutineSoundCue> Collect(IReadOnlyDictionary<string, RawMotionRoutine> routines, string name, bool offHand = false,
+            int rangeType = -1)
         {
             ArgumentNullException.ThrowIfNull(routines);
             if (string.IsNullOrEmpty(name) || !routines.TryGetValue(name, out RawMotionRoutine? root))
@@ -117,29 +157,31 @@ namespace Gordian.Core.Resources.Graphics
             }
 
             var cues = new List<RoutineSoundCue>();
-            Walk(root, 0, 0);
+            Walk(root, 0, 0, 0);
             if (cues.Count == 0)
             {
                 return Array.Empty<RoutineSoundCue>();
             }
 
             cues.Sort((a, b) => a.Tick.CompareTo(b.Tick));
-            return DropTargetSoundVariants(cues);
+            return cues;
 
             RawMotionRoutine? Resolve(string link) => ResolveLink(routines, link, offHand);
 
-            void Walk(RawMotionRoutine routine, int baseTick, int depth)
+            // targetStep: the per-target step of the block the link reaching this routine was in (an outer block's wins), or 0.
+            void Walk(RawMotionRoutine routine, int baseTick, int depth, int targetStep)
             {
                 int shift = 0;
-                var groups = new SortedDictionary<int, (int Tick, byte Op, List<int> Choices)>();
+                var groups = new SortedDictionary<int, (int Tick, byte Op, List<int> Choices, int Step)>();
                 foreach (RoutineSoundCommand command in routine.SoundCommands)
                 {
                     int at = baseTick + command.StartTick + shift;
+                    int step = targetStep != 0 ? targetStep : command.TargetStepTicks;
                     if (command.ChoiceGroup >= 0)
                     {
                         if (!groups.TryGetValue(command.ChoiceGroup, out var group))
                         {
-                            group = (at, (byte)0, new List<int>());
+                            group = (at, (byte)0, new List<int>(), step);
                         }
 
                         // A member that is not a resolved sound (0x50, a link, an unknown pointer) is a silent pick.
@@ -157,17 +199,32 @@ namespace Gordian.Core.Resources.Graphics
                     {
                         if (command.SoundId > 0)
                         {
-                            cues.Add(new RoutineSoundCue(at, new[] { command.SoundId }, command.Op));
+                            cues.Add(new RoutineSoundCue(at, new[] { command.SoundId }, command.Op, TargetStepTicks: step));
                         }
                     }
                     else if (command.Op == OpLinkTarget)
                     {
-                        cues.Add(new RoutineSoundCue(at, Array.Empty<int>(), command.Op, command.Name));
+                        cues.Add(new RoutineSoundCue(at, Array.Empty<int>(), command.Op, command.Name, TargetStepTicks: step));
+                    }
+                    else if (command.Op == OpSpawnGenerator && (command.SoundId > 0 || command.Pointer.Length > 0))
+                    {
+                        // A sound generator of the actor's (#805: the face's singing voice vsng, the race base's flute sefl).
+                        cues.Add(new RoutineSoundCue(at, command.SoundId > 0 ? new[] { command.SoundId } : Array.Empty<int>(), command.Op,
+                            Generator: command.Name, SharedPointer: command.SoundId > 0 ? string.Empty : command.Pointer, TargetStepTicks: step));
+                    }
+                    else if (command.Op == OpKillGenerator)
+                    {
+                        cues.Add(new RoutineSoundCue(at, Array.Empty<int>(), command.Op, Generator: command.Name, TargetStepTicks: step));
+                    }
+                    else if (IsRangedOp(command.Op) && depth < MaxLinkDepth
+                             && routines.TryGetValue(MotionRoutineDecoder.RangedRoutineName(command.Op == MotionRoutineDecoder.OpRangedFinish, command.RangedKind, rangeType), out var ranged))
+                    {
+                        Walk(ranged, at, depth + 1, step);
                     }
                     else if (IsLinkOp(command.Op) && depth < MaxLinkDepth && command.Name != routine.Name
                              && Resolve(command.Name) is { } child)
                     {
-                        Walk(child, at, depth + 1);
+                        Walk(child, at, depth + 1, step);
                         if (command.Op is OpLinkWait or OpLinkActorWait)
                         {
                             shift += MotionRoutineDecoder.WaitTicks(child, routines);
@@ -179,46 +236,183 @@ namespace Gordian.Core.Resources.Graphics
                 {
                     if (group.Choices.Exists(id => id > 0))
                     {
-                        cues.Add(new RoutineSoundCue(group.Tick, group.Choices.ToArray(), group.Op));
+                        cues.Add(new RoutineSoundCue(group.Tick, group.Choices.ToArray(), group.Op, TargetStepTicks: group.Step));
                     }
                 }
             }
         }
 
         /// <summary>
-        /// Keeps one of the target sound commands that play the same sound at the same tick: 0x0B at the target, 0x4A
-        /// (PS2 <c>IdlePlayerTargetSound</c>) and 0x53 (<c>IdleNearTargetSound</c>) are variants of it for different viewers
-        /// (op names from xi-tools docs/reference/ps2_beta_2001.md). Which one retail picks for which viewer is not known, so
-        /// one plays. Cure's <c>main</c> carries 0x53 and 0x0B on its pointer <c>0303</c> at tick 2, which round 1 played twice
-        /// (#328, in-game test D8).
+        /// The sounds routine <paramref name="name"/> of an effect file plays (a presentation DAT, or the shared
+        /// <c>ROM/0/0</c>), through the routines it starts (0x03, one pass of 0x73, four deep), by tick: its sound
+        /// generators (op 0x02, or the one an 0x3F swaps in, whose linked data is a sound pointer) and, with
+        /// <paramref name="commands"/>, its sound commands (0x0A...). With <paramref name="holdSustained"/>, a sound from a
+        /// routine that runs until stopped (<see cref="SceneRoutine.IsSustained"/>) is <see cref="RoutineSoundCue.Held"/>: the
+        /// shared chant circles' sounds (#804), 25-second files the release's stop routine kills (<c>stwh</c>: op 0x1E on
+        /// <c>gn2s</c>). The walk and the generator-to-sound reading are the cutscene scene files' (<c>EventPresentation</c>).
         /// </summary>
-        internal static List<RoutineSoundCue> DropTargetSoundVariants(List<RoutineSoundCue> cues)
+        /// <param name="resource">The effect file's routines.</param>
+        /// <param name="name">The routine.</param>
+        /// <param name="commands">
+        /// Whether sound commands count: a presentation's come through its motion routines instead
+        /// (<see cref="Gordian.Core.Animation.EventMotionBank.GetSoundsOnModel"/>).
+        /// </param>
+        /// <param name="holdSustained">
+        /// Whether sustained routines' sounds are held: only the shared <c>ROM/0/0</c> routines' (<see cref="SharedRoutineSounds"/>).
+        /// A presentation's own long routines are not chant circles (five monster TP moves run 612-795 frames), so their
+        /// sounds play out.
+        /// </param>
+        /// <param name="actorWait">
+        /// How long a waiting link (0x3C, <see cref="SceneCommand.Waits"/>) to the actor's routine of that name holds the rest
+        /// of its routine back (a spell's <c>main</c> on the caster's release, #772: <c>EventMotionBank.ActorWaitOnModel</c>;
+        /// <c>SceneEffectPlayer</c> does the same); null for none.
+        /// </param>
+        /// <remarks>
+        /// A sound reached from a per-target block (<see cref="SceneCommand.TargetStepTicks"/>) carries the block's step
+        /// (<see cref="RoutineSoundCue.TargetStepTicks"/>, #773).
+        /// </remarks>
+        public static IReadOnlyList<RoutineSoundCue> CollectScene(EventSceneResource resource, string name, bool commands, bool holdSustained = false,
+            Func<string, int>? actorWait = null)
         {
-            for (int i = cues.Count - 1; i > 0; i--)
+            ArgumentNullException.ThrowIfNull(resource);
+            if (string.IsNullOrEmpty(name) || !resource.TryGetRoutine(name, out var root)) return Array.Empty<RoutineSoundCue>();
+            var cues = new List<RoutineSoundCue>();
+            Walk(root, 0, 0, 0);
+            if (cues.Count == 0) return Array.Empty<RoutineSoundCue>();
+            cues.Sort((a, b) => a.Tick.CompareTo(b.Tick));
+            return cues;
+
+            // targetStep: the per-target step of the block the start reaching this routine was in (an outer block's wins), or 0.
+            void Walk(SceneRoutine routine, int start, int depth, int targetStep)
             {
-                var cue = cues[i];
-                if (!IsTargetSoundOp(cue.Op)) continue;
-                for (int j = i - 1; j >= 0 && cues[j].Tick == cue.Tick; j--)
+                bool held = holdSustained && routine.IsSustained;
+                int shift = 0;
+                foreach (var command in routine.Commands)
                 {
-                    if (IsTargetSoundOp(cues[j].Op) && SameChoices(cues[j].Choices, cue.Choices))
+                    int at = start + command.StartFrame + shift;
+                    int step = targetStep != 0 ? targetStep : command.TargetStepTicks;
+                    switch (command.Kind)
                     {
-                        cues.RemoveAt(i);
-                        break;
+                        case SceneCommandKind.LinkActorRoutine when command.Waits && actorWait != null:
+                            shift += Math.Max(0, actorWait(command.Reference));
+                            break;
+                        case SceneCommandKind.SpawnGenerator when resource.TryGetGeneratorSound(command.Reference, out var spawned):
+                            cues.Add(new RoutineSoundCue(at, new[] { spawned.SoundId }, OpSpawnGenerator, Held: held, Generator: command.Reference, TargetStepTicks: step,
+                                TargetSide: spawned.RidesTarget));
+                            break;
+                        case SceneCommandKind.ReplaceGenerator:
+                            // The outgoing generator is killed, as in a cutscene (EventPresentation.AddSounds).
+                            if (resource.TryGetGeneratorSound(command.Reference, out _))
+                            {
+                                cues.Add(new RoutineSoundCue(at, Array.Empty<int>(), OpKillGenerator, Generator: command.Reference, TargetStepTicks: step));
+                            }
+
+                            if (resource.TryGetGeneratorSound(command.Reference2, out var replacement))
+                            {
+                                cues.Add(new RoutineSoundCue(at, new[] { replacement.SoundId }, OpSpawnGenerator, Held: held, Generator: command.Reference2, TargetStepTicks: step,
+                                    TargetSide: replacement.RidesTarget));
+                            }
+
+                            break;
+                        case SceneCommandKind.KillGenerator when resource.TryGetGeneratorSound(command.Reference, out _):
+                            // A release's stop routine kills its chant's sound (stwh: gn2s, #804).
+                            cues.Add(new RoutineSoundCue(at, Array.Empty<int>(), OpKillGenerator, Generator: command.Reference, TargetStepTicks: step));
+                            break;
+                        case SceneCommandKind.Sound when commands && resource.TryGetSound(command.Reference, out int sound):
+                            cues.Add(new RoutineSoundCue(at, new[] { sound }, command.Opcode, Held: held, TargetStepTicks: step));
+                            break;
+                        case SceneCommandKind.StartRoutine or SceneCommandKind.LoopRoutine when depth < MaxLinkDepth
+                            && command.Reference != routine.Name && resource.TryGetRoutine(command.Reference, out var child):
+                            Walk(child, at, depth + 1, step);
+                            break;
                     }
                 }
             }
-            return cues;
+        }
 
-            static bool IsTargetSoundOp(byte op) => op is 0x0B or 0x4A or 0x53;
-            static bool SameChoices(IReadOnlyList<int> a, IReadOnlyList<int> b)
+        /// <summary>
+        /// <paramref name="sounds"/> with each generator sound whose pointer is in the shared <c>ROM/0/0</c>
+        /// (<see cref="RoutineSoundCue.SharedPointer"/>) given that pointer's sound (#805: the race base's flute <c>sefl</c>
+        /// plays 21001, the harp <c>sehp</c> 21002). Returns <paramref name="sounds"/> itself when none needs it.
+        /// </summary>
+        /// <param name="sounds">The routine's sounds.</param>
+        /// <param name="pointer">A shared sound pointer's sound id by name, 0 when there is none (<see cref="SharedRoutineSounds.Pointer"/>).</param>
+        public static IReadOnlyList<RoutineSoundCue> ResolveSharedPointers(IReadOnlyList<RoutineSoundCue> sounds, Func<string, int> pointer)
+        {
+            ArgumentNullException.ThrowIfNull(sounds);
+            ArgumentNullException.ThrowIfNull(pointer);
+            RoutineSoundCue[]? resolved = null;
+            for (int i = 0; i < sounds.Count; i++)
             {
-                if (a.Count != b.Count) return false;
-                for (int k = 0; k < a.Count; k++)
-                {
-                    if (a[k] != b[k]) return false;
-                }
-                return true;
+                if (sounds[i].SharedPointer.Length == 0) continue;
+                resolved ??= System.Linq.Enumerable.ToArray(sounds);
+                int id = pointer(sounds[i].SharedPointer);
+                resolved[i] = sounds[i] with { Choices = id > 0 ? new[] { id } : Array.Empty<int>(), SharedPointer = string.Empty };
             }
+
+            return resolved ?? sounds;
+        }
+
+        /// <summary>
+        /// <paramref name="sounds"/> with the sounds of the shared routines <paramref name="effects"/> starts added at their
+        /// cue ticks, by tick (#804). Chants and releases link routines of the shared effects file <c>ROM/0/0</c>, which hold
+        /// their sounds: the white-magic chant <c>cawh</c> its circle <c>ner2</c> (sound 5032), the release <c>shwh</c> its
+        /// flash <c>eis4</c> (5017). Model routines and spell effects among the cues are not shared routines and add nothing.
+        /// Returns <paramref name="sounds"/> itself when nothing is added.
+        /// </summary>
+        /// <param name="sounds">The routine's own sounds.</param>
+        /// <param name="effects">The effects the routine starts (<see cref="RoutineEffectCollector.Collect"/>).</param>
+        /// <param name="shared">A shared routine's sounds by name (<see cref="SharedRoutineSounds.Of"/>).</param>
+        public static IReadOnlyList<RoutineSoundCue> AddSharedSounds(IReadOnlyList<RoutineSoundCue> sounds, IReadOnlyList<RoutineEffectCue> effects,
+            Func<string, IReadOnlyList<RoutineSoundCue>> shared)
+        {
+            ArgumentNullException.ThrowIfNull(shared);
+            return AddEffectSounds(sounds, effects, effect => effect.IsModelRoutine || effect.IsSpellEffect ? Array.Empty<RoutineSoundCue>() : shared(effect.Routine));
+        }
+
+        /// <summary>
+        /// <paramref name="cues"/> with their sound generators' sounds held (<see cref="RoutineSoundCue.Held"/>): those of a
+        /// routine that runs until replaced (a chant's own: #805, a bard's voice, flute or harp), which sound until a kill or
+        /// the next action. The same list when there are none.
+        /// </summary>
+        public static IReadOnlyList<RoutineSoundCue> HoldGenerators(IReadOnlyList<RoutineSoundCue> cues)
+        {
+            ArgumentNullException.ThrowIfNull(cues);
+            RoutineSoundCue[]? held = null;
+            for (int i = 0; i < cues.Count; i++)
+            {
+                if (cues[i] is { IsKill: false, Held: false, Generator.Length: > 0 })
+                {
+                    held ??= System.Linq.Enumerable.ToArray(cues);
+                    held[i] = cues[i] with { Held = true };
+                }
+            }
+
+            return held ?? cues;
+        }
+
+        /// <summary>
+        /// <paramref name="sounds"/> with the sounds <paramref name="soundsOf"/> gives each of <paramref name="effects"/>, at
+        /// the effect's tick plus their own, by tick; <paramref name="sounds"/> itself when none adds any. A stable sort: the
+        /// routine's own sounds stay ahead of the added ones at the same tick.
+        /// </summary>
+        public static IReadOnlyList<RoutineSoundCue> AddEffectSounds(IReadOnlyList<RoutineSoundCue> sounds, IReadOnlyList<RoutineEffectCue> effects,
+            Func<RoutineEffectCue, IReadOnlyList<RoutineSoundCue>> soundsOf)
+        {
+            ArgumentNullException.ThrowIfNull(sounds);
+            ArgumentNullException.ThrowIfNull(effects);
+            ArgumentNullException.ThrowIfNull(soundsOf);
+            List<RoutineSoundCue>? all = null;
+            foreach (var effect in effects)
+            {
+                foreach (var cue in soundsOf(effect))
+                {
+                    all ??= new List<RoutineSoundCue>(sounds);
+                    all.Add(cue with { Tick = effect.Tick + cue.Tick });
+                }
+            }
+
+            return all == null ? sounds : System.Linq.Enumerable.ToArray(System.Linq.Enumerable.OrderBy(all, c => c.Tick));
         }
 
         /// <summary>

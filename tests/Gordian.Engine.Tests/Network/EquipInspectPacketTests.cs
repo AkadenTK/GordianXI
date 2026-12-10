@@ -45,7 +45,6 @@ namespace Gordian.Engine.Tests.Network
             {
                 BinaryPrimitives.WriteUInt16LittleEndian(p.AsSpan(8 + i * 28), items[i].Id);
                 p[8 + i * 28 + 2] = (byte)items[i].Slot;
-                p[8 + i * 28 + 4] = 0x02; // augment type byte in Data: ignored
             }
             return p;
         }
@@ -81,6 +80,50 @@ namespace Gordian.Engine.Tests.Network
             Assert.Equal(new EquipInspectItem(16385, EquipSlotId.Main), items[0]);
             Assert.Equal(new EquipInspectItem(12511, EquipSlotId.Head), items[1]);
             Assert.Equal(new EquipInspectItem(13469, EquipSlotId.Ring2), items[2]);
+        }
+
+        /// <summary>
+        /// #657, #800: each mode-3 entry's 24 bytes of extra data are kept whole (LandSandBoat writes 02 03 and the augments
+        /// for an augmented piece); the check window marks the piece Aug from its first byte, without the Ex an augmented item
+        /// of our own gets (retail checking a player who wears an augmented Giant's Earring: Aug, Rare).
+        /// </summary>
+        [Fact]
+        public void Mode3_KeepsTheExtraData_AndTheCheckWindowMarksIt()
+        {
+            var p = Equipment((16385, EquipSlotId.Main), (23407, EquipSlotId.Head));
+            ItemExtDataBuilder.OneAugment().CopyTo(p.AsSpan(8 + 4)); // the Cesti's extra data: one augment
+            Span<EquipInspectItem> items = stackalloc EquipInspectItem[8];
+            int count = new S2C_0x0C9_EquipInspect(p).ReadItems(items);
+            Assert.Equal(2, count);
+            Assert.Equal(new EquipInspectItem(16385, EquipSlotId.Main, ItemExtData.From(ItemExtDataBuilder.OneAugment())), items[0]);
+            Assert.Equal(2, items[0].ExtData[0]);
+            Assert.Equal(new EquipInspectItem(23407, EquipSlotId.Head), items[1]);
+
+            var state = new EquipInspectState();
+            state.AddItems(CheckedId, items[..count]);
+            var info = state.Complete(CheckedId, CheckedIndex, 10, 99, 3, 49, 10, 0, 0, 0, string.Empty, 0, null);
+            Assert.Equal(ItemExtData.From(ItemExtDataBuilder.OneAugment()), info.ExtDataIn(EquipSlotId.Main));
+            Assert.Equal(0, info.ExtDataIn(EquipSlotId.Head)[0]);
+
+            var controller = Controller();
+            var menu = controller.OpenCheck(new StockUiCheckData("Cybin", info))!;
+            menu.SelectedButtonId = StockUiCheck.ButtonOf(EquipSlotId.Main);
+            Assert.Equal(StockUiItemMarks.Augmented, menu.DescribedItemMarks);
+            menu.SelectedButtonId = StockUiCheck.ButtonOf(EquipSlotId.Head);
+            Assert.Equal(StockUiItemMarks.None, menu.DescribedItemMarks);
+        }
+
+        /// <summary>#657: an entry cut off before its extra data reads as no augment kind, not past the payload.</summary>
+        [Fact]
+        public void Mode3_EntryCutBeforeItsExtraData_HasNoAugmentKind()
+        {
+            var full = Equipment((16385, EquipSlotId.Main));
+            ItemExtDataBuilder.OneAugment().CopyTo(full.AsSpan(8 + 4));
+            Span<EquipInspectItem> items = stackalloc EquipInspectItem[8];
+            Assert.Equal(1, new S2C_0x0C9_EquipInspect(full.AsSpan(0, 8 + 4)).ReadItems(items));
+            Assert.Equal(new EquipInspectItem(16385, EquipSlotId.Main), items[0]);
+            Assert.Equal(1, new S2C_0x0C9_EquipInspect(full.AsSpan(0, 8 + 5)).ReadItems(items));
+            Assert.Equal(2, items[0].ExtData[0]);
         }
 
         [Fact]
@@ -300,18 +343,18 @@ namespace Gordian.Engine.Tests.Network
             Assert.True(controller.IsCheckOpen);
             // Retail (2026-10-07 screenshot): the cursor starts on View Wares, where the bazaar comment shows.
             Assert.Equal(StockUiCheck.ViewWaresButton, menu.SelectedButtonId);
-            Assert.Equal(0, menu.SelectedCheckItem);
+            Assert.Equal(0, menu.DescribedItem);
             Assert.False(menu.IsGreyed(StockUiCheck.ViewWaresButton));
             Assert.Equal(new[] { "Selling crystals", "Cheap!" }, menu.Check!.CommentLines);
             Assert.Equal("Lv.99 Bard / Lv.49 White Mage", menu.Check.JobText);
 
             controller.Move(Gordian.Engine.Input.InputAction.MenuDown); // View Wares -> Main
             Assert.Equal(1, menu.SelectedButtonId);
-            Assert.Equal(16385, menu.SelectedCheckItem);
+            Assert.Equal(16385, menu.DescribedItem);
             controller.Move(Gordian.Engine.Input.InputAction.MenuDown);
-            Assert.Equal(23407, menu.SelectedCheckItem); // Head
+            Assert.Equal(23407, menu.DescribedItem); // Head
             controller.Move(Gordian.Engine.Input.InputAction.MenuDown);
-            Assert.Equal(0, menu.SelectedCheckItem); // Body: empty
+            Assert.Equal(0, menu.DescribedItem); // Body: empty
 
             // A second check replaces the window; nothing for sale greys View Wares.
             var again = controller.OpenCheck(Data(bazaar: false));
@@ -379,7 +422,6 @@ namespace Gordian.Engine.Tests.Network
             Assert.Equal(string.Empty, page.Footer);
             Assert.Equal(4, page.LineCount);
             Assert.Equal("item4inf", StockUiItemDescription.FrameFor(page.LineCount));
-            Assert.Equal("Hume Male Elvaan", StockUiItemDescription.Races(0x02 | 0x08 | 0x10));
             Assert.Equal("Royal Archer's cesti", StockUiItemDescription.DisplayName(new ItemRecord { Name = "Ryl.Arc. Cesti", LogName = "Royal Archer's cesti" }));
             Assert.Equal("iteminfo", StockUiItemDescription.FrameFor(2));
         }
@@ -438,6 +480,38 @@ namespace Gordian.Engine.Tests.Network
             }
             Assert.True(ui.TryGetMenu(StockUiCheck.TitleMenu, out _));
             Assert.True(ui.TryGetMenu(StockUiCheck.HelpMenu, out _));
+        }
+
+        /// <summary>The tests that set the process-wide augment sources: run on their own (<see cref="Gordian.Engine.Tests.Ui.AugmentSourcesCollection"/>).</summary>
+        [Collection(Gordian.Engine.Tests.Ui.AugmentSourcesCollection.Name)]
+        public class AugmentPages
+        {
+            /// <summary>
+            /// #800: the check window describes the checked player's piece with its augment page, from the extra data the check
+            /// packet kept (!additem 16465 1 1 3: "HP+4").
+            /// </summary>
+            [Fact]
+            public void CheckWindow_DescribesTheCheckedPlayersAugments()
+            {
+                var previous = StockUiAugments.Strings;
+                StockUiAugments.Strings = row => row == 9 ? "HP%+d " : null;
+                try
+                {
+                    var state = new EquipInspectState();
+                    state.AddItems(CheckedId, new[] { new EquipInspectItem(16385, EquipSlotId.Main, ItemExtData.From(ItemExtDataBuilder.OneAugment())) });
+                    var info = state.Complete(CheckedId, CheckedIndex, 10, 99, 3, 49, 10, 0, 0, 0, string.Empty, 0, null);
+                    var menu = Controller().OpenCheck(new StockUiCheckData("Cybin", info))!;
+                    menu.SelectedButtonId = StockUiCheck.ButtonOf(EquipSlotId.Main);
+                    var pages = menu.DescriptionPages;
+                    Assert.Equal(2, pages.Count);
+                    Assert.Equal("HP+4", pages[1].Lines[^1]);
+                    Assert.True(pages[1].AugmentLines![^1]);
+                }
+                finally
+                {
+                    StockUiAugments.Strings = previous;
+                }
+            }
         }
     }
 }

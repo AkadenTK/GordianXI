@@ -51,20 +51,21 @@ public class StockUiKeyboardChatTests
     }
 
     [Theory]
-    [InlineData(false, false, true)]
-    [InlineData(true, false, false)]
-    [InlineData(false, true, false)]
-    public void CompactSpace_OpensChatUnlessConfirmIsTaken(bool menu, bool confirm, bool opens)
+    [InlineData(KeyboardMode.Compact1)]
+    [InlineData(KeyboardMode.Compact2)]
+    public void CompactSpace_OpensChatAndIsNotTyped(KeyboardMode mode)
     {
+        // Space is also Confirm in the Compact layouts, but the chat line takes it first wherever the line can
+        // open (retail, #780); Confirm keeps it only while the stock chat or the log is hidden.
+        var profile = KeyboardLayout.Resolve(InputProfile.CreateDefault(), mode);
+        Assert.True(profile.TryGetAction(new InputChord(GordianKey.Space), out var action));
+        Assert.Equal(InputAction.Confirm, action);
         var chat = new StockUiChat();
-        Assert.Equal(opens, chat.TryOpen(GordianKey.Space, InputModifiers.None, InputProfile.CreateCompact(), menu, " ", confirm));
+        Assert.True(chat.TryOpen(GordianKey.Space, InputModifiers.None, profile, " "));
         Assert.Empty(chat.Input.Text);
-        if (opens)
-        {
-            chat.Input.InsertText(" ");
-            Assert.Empty(chat.Input.Text);
-            chat.Input.InsertText("a");
-            Assert.Equal("a", chat.Input.Text);
-        }
+        chat.Input.InsertText(" ");
+        Assert.Empty(chat.Input.Text);
+        chat.Input.InsertText("a");
+        Assert.Equal("a", chat.Input.Text);
     }
 }

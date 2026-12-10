@@ -70,6 +70,8 @@ void main()
         private readonly Sampler _sampler;
         private readonly Pipeline _pipeline;
         private readonly CommandList _commandList;
+        /// <summary>Whether <c>_commandList</c> is recording: still true after a frame threw before ending it (<see cref="FrameRecording"/>).</summary>
+        private bool _recording;
         private DeviceBuffer _vertexBuffer;
         private DeviceBuffer _indexBuffer;
 
@@ -157,7 +159,7 @@ void main()
             float sy = _gd.IsClipSpaceYInverted ? 2f / size.Y : -2f / size.Y;
             var transform = new Vector4(sx, sy, -1f - origin.X * sx, (_gd.IsClipSpaceYInverted ? -1f : 1f) - origin.Y * sy);
 
-            _commandList.Begin();
+            FrameRecording.Begin(_gd, _commandList, ref _recording);
             _commandList.UpdateBuffer(_uniformBuffer, 0, transform);
             ref var lists = ref drawData.CmdLists;
             uint vertexOffset = 0, indexOffset = 0;
@@ -212,7 +214,7 @@ void main()
                 vertexOffset += (uint)list.VtxBuffer.Size;
                 indexOffset += (uint)list.IdxBuffer.Size;
             }
-            _commandList.End();
+            FrameRecording.End(_commandList, ref _recording);
             BeforeSubmit?.Invoke();
             _gd.SubmitCommands(_commandList);
             LastDrawCalls = draws;

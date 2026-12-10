@@ -139,7 +139,9 @@ namespace Gordian.Engine.Tests.Ui
             menus.Activate();
             menus.Move(InputAction.MenuUp); // Yes
             menus.Activate();
-            await Task.Delay(50, TestContext.Current.CancellationToken);
+            // The prompt's answer resumes on the thread pool: wait for the send rather than a fixed 50 ms, which a busy
+            // test run can outlast.
+            Assert.True(SpinWait.SpinUntil(() => sent != null, TimeSpan.FromSeconds(10)));
             Assert.Equal(leader, sent);
             Assert.False(menus.IsOpen);
         }

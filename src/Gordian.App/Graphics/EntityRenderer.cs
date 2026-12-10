@@ -27,7 +27,18 @@ namespace Gordian.App.Graphics
     /// <param name="ModelToWorld">Raw model space (Y down) to display space: the entity's model transform.</param>
     /// <param name="Skeleton">The model's skeleton (null until a skinned model was drawn).</param>
     /// <param name="Pose">The skeleton's last drawn pose, in model space.</param>
-    public readonly record struct ActorAnchor(Matrix4x4 ModelToWorld, Skeleton? Skeleton, SkeletonPoseEvaluator.EvaluatedPose Pose);
+    public readonly record struct ActorAnchor(Matrix4x4 ModelToWorld, Skeleton? Skeleton, SkeletonPoseEvaluator.EvaluatedPose Pose)
+    {
+        /// <summary>
+        /// The entity's frame on the ground: <see cref="ModelToWorld"/> before a rider's seat shift, kept current while the body
+        /// is off screen (#813: an Indi- aura stands on the ground under a riding geomancer); the default (all zero) for an
+        /// anchor that does not set it, such as a mount's own.
+        /// </summary>
+        public Matrix4x4 GroundToWorld { get; init; }
+
+        /// <summary><see cref="GroundToWorld"/> where it is set, else <see cref="ModelToWorld"/>.</summary>
+        public Matrix4x4 Ground => GroundToWorld == default ? ModelToWorld : GroundToWorld;
+    }
 
     /// <summary>An entity's overhead point this frame (display space), where its name plate is centred.</summary>
     public readonly record struct OverheadAnchor(uint ServerId, Vector3 Point);
@@ -65,7 +76,7 @@ namespace Gordian.App.Graphics
 
         // FFXI Entity DAT -> Screen transform: 180-degree turn about X axis: diag(1, -1, -1, 1).
         // Entity geometry is authored Y-down; this maps it to Y-up without reflection or mirroring.
-        private static readonly Matrix4x4 EntityRotMatrix = new(
+        internal static readonly Matrix4x4 EntityRotMatrix = new(
             1.0f,  0.0f,  0.0f, 0.0f,
             0.0f, -1.0f,  0.0f, 0.0f,
             0.0f,  0.0f, -1.0f, 0.0f,
@@ -91,7 +102,6 @@ namespace Gordian.App.Graphics
 
         // Per entity: where its floor was last probed and the sub-environment that floor links (null = outdoors).
         private readonly Dictionary<uint, (Vector3 Probe, string? EnvironmentId)> _entityEnvironments = new();
-        private readonly Vector4[] _paletteScratch = new Vector4[ZoneShaders.MaxPaletteJoints * 3];
         private GpuEntityModel? _fallbackPlayerProxy;
 
         /// <summary>
@@ -162,6 +172,15 @@ namespace Gordian.App.Graphics
         private readonly List<OverheadAnchor> _overheadAnchors = new();
 
         /// <summary>
+        /// Whether the last frame left <paramref name="serverId"/>'s body out because its routine colour had faded it out
+        /// (a summoned avatar before its presentation brings it in, a released one after; #889): its own model's effects are
+        /// not drawn either.
+        /// </summary>
+        public bool IsHiddenByRoutine(uint serverId) => _hiddenByRoutine.Contains(serverId);
+
+        private readonly HashSet<uint> _hiddenByRoutine = new();
+
+        /// <summary>
         /// Where each spawned entity was placed this frame: its model-to-display transform and, for a skinned model drawn
         /// this frame or earlier, its last pose. Actor effects attach to it (joint references and the actor's facing).
         /// </summary>
@@ -216,8 +235,8 @@ namespace Gordian.App.Graphics
         /// </summary>
         private readonly ConditionalWeakTable<EntityModel, StrongBox<float>> _cursorHeightByModel = new();
 
-        /// <summary>Poses sampled across the idle loop for the fallback in <see cref="CursorHeight"/>.</summary>
-        private const int CursorHeightSamples = 32;
+        /// <summary>The overhead point of a model drawn without a skeleton (a fallback proxy), in yalms above the feet.</summary>
+        private const float ProxyOverheadHeight = 2.2f;
 
         internal sealed class GpuSubmesh : IDisposable
         {
@@ -225,6 +244,18 @@ namespace Gordian.App.Graphics
             public DeviceBuffer VertexBuffer { get; init; } = null!;
             public DeviceBuffer IndexBuffer { get; init; } = null!;
             public uint IndexCount { get; init; }
+
+            /// <summary>The piece's first index in <see cref="IndexBuffer"/>: 0 for buffers of its own (#736).</summary>
+            public uint IndexStart { get; init; }
+
+            /// <summary>The piece's first vertex in <see cref="VertexBuffer"/> (the draw's base vertex): 0 for buffers of its own.</summary>
+            public int VertexStart { get; init; }
+
+            /// <summary>The pool holding the piece's ranges (<see cref="Slot"/>), or null when the buffers are its own (#736).</summary>
+            public EntityMeshPool? Pool { get; init; }
+
+            /// <summary>The piece's ranges in <see cref="Pool"/>.</summary>
+            public EntityMeshPool.Slot Slot { get; init; }
 
             /// <summary>
             /// 16-bit indices, or 32-bit when the piece has more than 65,535 vertices (#573: an HD asset pack's piece would
@@ -238,8 +269,16 @@ namespace Gordian.App.Graphics
             /// <summary>The mesh piece's ambient multiplier (<see cref="AnimatedMeshGroup.AmbientMultiplier"/>).</summary>
             public float AmbientMultiplier { get; init; } = 1.0f;
 
+            /// <summary>One past the highest palette joint the piece's vertices read (<see cref="JointLimitOf"/>, #754).</summary>
+            public int JointLimit { get; init; } = ZoneShaders.MaxPaletteJoints;
+
             public void Dispose()
             {
+                if (Pool != null)
+                {
+                    Pool.Free(Slot);
+                    return;
+                }
                 VertexBuffer?.Dispose();
                 IndexBuffer?.Dispose();
             }
@@ -260,6 +299,12 @@ namespace Gordian.App.Graphics
             public Vector3 MaxBounds { get; init; } = Vector3.One;
             public IReadOnlyDictionary<string, DecodedTexture>? Textures { get; init; }
             public bool IsSkinned { get; init; }
+
+            /// <summary>
+            /// One past the highest palette joint any of the model's pieces reads (#754): the joints its palette is written
+            /// for. A Hume's or Galka's pieces read fewer joints than the skeleton has, and none reads the palette's padding.
+            /// </summary>
+            public int JointLimit { get; set; }
 
             /// <summary>When the model was last drawn or worn by a live entity (<see cref="Stopwatch"/> timestamp, #572).</summary>
             public long LastUsed { get; set; } = Stopwatch.GetTimestamp();
@@ -288,6 +333,9 @@ namespace Gordian.App.Graphics
 
         /// <summary>The palette factory, one delegate for every lookup (#724).</summary>
         private static readonly Func<uint, JointPaletteEntry> NewJointPalette = static _ => new JointPaletteEntry();
+
+        /// <summary>Bytes of a skinned vertex (<see cref="SkinnedGpuVertex"/>), the stride of <see cref="EntityMeshPool"/>'s vertex chunks.</summary>
+        internal static readonly uint SkinnedVertexStride = (uint)Marshal.SizeOf<SkinnedGpuVertex>();
 
         [StructLayout(LayoutKind.Sequential)]
         private struct SkinnedGpuVertex
@@ -421,13 +469,14 @@ namespace Gordian.App.Graphics
             });
 
         /// <summary>
-        /// Whether an event has faded the entity (0x6C, <see cref="WorldEntity.EventAlpha"/> under opaque), or it is fading in
-        /// (#575). A faded entity is drawn after the others, first into depth only and then blended over what is behind it,
-        /// so it shows as one see-through body rather than its inner layers.
+        /// Whether an event has faded the entity (0x6C, <see cref="WorldEntity.EventAlpha"/> under opaque), it is fading in
+        /// (#575), or fading out under InvisFlag (#777). A faded entity is drawn after the others, first into depth only and
+        /// then blended over what is behind it, so it shows as one see-through body rather than its inner layers.
         /// </summary>
         private bool IsFaded(WorldEntity entity, uint localPlayerServerId, bool fadeIn, double nowSeconds) =>
             entity.EventAlpha < WorldEntity.OpaqueEventAlpha || entity.IsHalfTransparent || DrawsSeeThroughAsSelf(entity, localPlayerServerId)
-            || (fadeIn && _fadeIn.IsFading(entity.ServerId, nowSeconds));
+            || (fadeIn && _fadeIn.IsFading(entity.ServerId, nowSeconds))
+            || (FadesInvisibleBody(entity, localPlayerServerId) && entity.InvisibleBodyOpacity(nowSeconds) < 1f);
 
         /// <summary>
         /// The local player under the server's InvisFlag: retail draws it to itself at half alpha, keeping its shadow
@@ -435,6 +484,13 @@ namespace Gordian.App.Graphics
         /// </summary>
         private static bool DrawsSeeThroughAsSelf(WorldEntity entity, uint localPlayerServerId) =>
             entity.IsInvisible && !entity.IsInEvent && localPlayerServerId != 0 && entity.ServerId == localPlayerServerId;
+
+        /// <summary>
+        /// Whether the entity's body is drawn with its InvisFlag fade (<see cref="WorldEntity.InvisibleBodyOpacity"/>, #777):
+        /// someone else under the flag, not in the running event.
+        /// </summary>
+        internal static bool FadesInvisibleBody(WorldEntity entity, uint localPlayerServerId) =>
+            entity.IsInvisible && !entity.IsInEvent && (localPlayerServerId == 0 || entity.ServerId != localPlayerServerId);
 
         /// <summary>
         /// Whether this frame fades in the entities it draws for the first time (#575): not for the lobby's preview, while
@@ -456,7 +512,8 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// Whether this viewport draws the entity: its own local player by <see cref="WorldEntity.IsDrawn"/> (an invisible
         /// self is drawn see-through), everyone else by <see cref="WorldEntity.IsDrawnToOthers"/> (an invisible character is
-        /// not drawn at all). The effect passes that follow a body use it too.
+        /// not drawn, except the body one turning invisible in view keeps until its fade-out, #777). The effect passes that
+        /// follow a body use it too.
         /// </summary>
         public bool Draws(WorldEntity entity) =>
             entity.ServerId == LocalPlayerServerId && LocalPlayerServerId != 0 ? entity.IsDrawn : entity.IsDrawnToOthers;
@@ -471,10 +528,8 @@ namespace Gordian.App.Graphics
         /// </summary>
         private static void AdvanceHiddenEventActor(WorldEntity entity, EntityModel? model, float deltaSeconds)
         {
-            if (model is not { Skeleton.Count: > 0 } || entity.IsMotionFrozen) return;
-            float frameSeconds = entity.Animation.ClaimFrameTime(deltaSeconds);
-            bool engaged = entity.ClaimServerId != 0 || entity.AnimationState == 1;
-            entity.Animation.Advance(frameSeconds, AnimationStateClassifier.Classify(entity, engaged), entity.AnimationSub, model);
+            if (entity.IsMotionFrozen) return;
+            AdvanceOffScreen(entity, model, mounted: false, MountFrame.None, null, localPlayerServerId: 0, isLocalPlayerEngaged: false, deltaSeconds);
         }
 
         /// <summary>
@@ -501,6 +556,7 @@ namespace Gordian.App.Graphics
         {
             _entityEnvironments.Clear();
             _actorAnchors.Clear();
+            _rideCullBoxes.Clear();
             _shadowLights.Clear();
             _shadowGrounds.Clear();
         }
@@ -553,6 +609,7 @@ namespace Gordian.App.Graphics
             TargetAnchor = null;
             SubTargetAnchor = null;
             _overheadAnchors.Clear();
+            _hiddenByRoutine.Clear();
 
             float fogFar = (environment.FogEnabled && environment.FogEnd > environment.FogStart) ? environment.FogEnd : -1.0f;
             float fogRange = Math.Max(0.001f, fogFar - environment.FogStart);
@@ -600,6 +657,7 @@ namespace Gordian.App.Graphics
                     _actorAnchors.Remove(entity.ServerId);
                     _actorAnchors.Remove(MountModels.ActorKey(entity.ServerId));
                     _faces.Remove(entity.ServerId);
+                    _rideCullBoxes.Remove(entity.ServerId);
                     continue;
                 }
 
@@ -677,8 +735,6 @@ namespace Gordian.App.Graphics
                     : (entity.ServerId == localPlayerServerId && localPlayerDisplayPos.HasValue)
                     ? localPlayerDisplayPos.Value
                     : new Vector3(-shownPosition.X, -EntityGrounding.GetDisplayHeight(entity, shownPosition, collision, platforms), shownPosition.Z);
-                Vector3 minBox = pos + new Vector3(-1.0f, -0.2f, -1.0f);
-                Vector3 maxBox = pos + new Vector3(1.0f, 2.2f, 1.0f);
 
                 // Heading angle is the wire convention: 0=East(+X), 64=South(-Z), 128=West(-X), 192=North(+Z).
                 // In display space (pos = (-x, -y, z)), entity model at rest faces (+1, 0, 0),
@@ -700,7 +756,8 @@ namespace Gordian.App.Graphics
 
                 // Actor effects follow the entity even while its body is off screen; the pose is the last one drawn.
                 _actorAnchors.TryGetValue(entity.ServerId, out var previousAnchor);
-                _actorAnchors[entity.ServerId] = previousAnchor with { ModelToWorld = EntityRotMatrix * sizeScale * headingRot * Matrix4x4.CreateTranslation(pos) };
+                var groundFrame = EntityRotMatrix * sizeScale * headingRot * Matrix4x4.CreateTranslation(pos);
+                _actorAnchors[entity.ServerId] = previousAnchor with { ModelToWorld = groundFrame, GroundToWorld = groundFrame };
 
                 // Resolve the model, on screen or off. The local player's model is built here if it has to be; everyone else's
                 // is built on a worker (#573), so a newly seen player appears a few frames later instead of stalling the frame.
@@ -728,7 +785,8 @@ namespace Gordian.App.Graphics
                 if (drawScale != anchorScale)
                 {
                     sizeScale = Matrix4x4.CreateScale(drawScale);
-                    _actorAnchors[entity.ServerId] = _actorAnchors[entity.ServerId] with { ModelToWorld = EntityRotMatrix * sizeScale * headingRot * Matrix4x4.CreateTranslation(pos) };
+                    var scaledGround = EntityRotMatrix * sizeScale * headingRot * Matrix4x4.CreateTranslation(pos);
+                    _actorAnchors[entity.ServerId] = _actorAnchors[entity.ServerId] with { ModelToWorld = scaledGround, GroundToWorld = scaledGround };
                 }
                 // An entity drawn with a model for the first time fades in (#575), timed from its first frame on or off
                 // screen: turning to an entity that came into range behind the camera shows it as it is by now.
@@ -738,26 +796,49 @@ namespace Gordian.App.Graphics
 
                 // An event's actors are never culled by their placement: a held event motion can carry the body far from it
                 // (#459: Lower Delkfutt's Tower event 37's Bahamut ends hou0 22 yalms ahead of his placement, where camera d002
-                // looks, with the placement itself behind the camera). A scene has few actors.
-                if (eventPose == null && !frustum.IntersectsBox(minBox, maxBox))
+                // looks, with the placement itself behind the camera). A scene has few actors. Anyone else is culled against its
+                // model's own box (#752), with its mount while it rides (CullBoxFor).
+                bool rides = mounted || mountFrame.Departing;
+                ModelBox? ownBox = entityModel != null ? CullBox(entityModel) : null;
+                // A ride box belongs to the ride it was drawn with: it goes as soon as the entity is on foot.
+                if (!rides) _rideCullBoxes.Remove(entity.ServerId);
+                var (cullBox, rideUnboxed) = CullBoxFor(rides, mountFrame.Departing,
+                    _rideCullBoxes.TryGetValue(entity.ServerId, out var rideBox) ? rideBox : null, ownBox);
+                var (minBox, maxBox) = WorldCullBox(cullBox, _actorAnchors[entity.ServerId].ModelToWorld, pos);
+                if (eventPose == null && !rideUnboxed && !frustum.IntersectsBox(minBox, maxBox))
                 {
                     culled++;
+                    AdvanceOffScreen(entity, entityModel, mounted, mountFrame, resourceManager, localPlayerServerId, isLocalPlayerEngaged, deltaSeconds);
                     continue;
                 }
 
                 // An event faded it out completely (0x6C to alpha 0): nothing to draw.
                 int eventAlpha = entity.EventAlpha;
+                // Another character turning invisible: its body fades out once the action that made it so lands (#777).
+                if (FadesInvisibleBody(entity, localPlayerServerId))
+                {
+                    eventAlpha = Math.Min(eventAlpha, (int)MathF.Round(entity.InvisibleBodyOpacity(now) * WorldEntity.OpaqueEventAlpha));
+                }
+                if (eventAlpha <= 0) continue;
                 // A routine's colour fade (0x29: kesu on a despawning entity, the battlefield warps; #206 / #311), and its
-                // RGB (level down's darkening to black and back, #590).
+                // RGB (level down's darkening to black and back, #590). A summoned pet or Trust faded out by it alone is still
+                // there: it animates and keeps its overhead point and name plate, with nothing of it drawn. Retail shows a summoned
+                // avatar's name before its presentation brings the body in, and a released one's grey name until its despawn,
+                // after kesu has faded the body (#889). Any other entity faded out is left out whole, as before (retail not
+                // compared for a despawning mob).
                 var routineColor = Vector3.One;
+                bool routineHidden = false;
                 if (entity.ActorColor.IsActive)
                 {
                     var sampled = entity.ActorColor.Sample(ActorColorTrack.Now);
                     float routineAlpha = Math.Clamp(sampled.W, 0f, 1f);
                     eventAlpha = Math.Min(eventAlpha, (int)MathF.Round(routineAlpha * WorldEntity.OpaqueEventAlpha));
+                    // A summoned pet or Trust (spawned with the PetNewFlag, or leaving with the PetKillFlag): an avatar is sent as
+                    // a monster, so its type does not tell.
+                    routineHidden = eventAlpha <= 0 && (entity.PetSpawnTimestamp != 0 || entity.IsPetDeparting);
+                    if (eventAlpha <= 0 && !routineHidden) continue;
                     routineColor = new Vector3(sampled.X, sampled.Y, sampled.Z);
                 }
-                if (eventAlpha <= 0) continue;
                 // 0x00E Flags3 bit 31 (LandSandBoat ghost_phase): retail draws the entity at alpha 0.5 (XiPackets 0x000E).
                 if (entity.IsHalfTransparent) eventAlpha = Math.Min(eventAlpha, WorldEntity.OpaqueEventAlpha / 2);
                 // A see-through body casts no shadow, except the invisible local player's, which keeps it as on retail.
@@ -858,7 +939,8 @@ namespace Gordian.App.Graphics
                     lights = indoorLights;
                 }
                 lights.ApplyTo(ref uniform);
-                ApplyActorColor(ref uniform, routineColor);
+                // An aura's rings tint the body it surrounds (#889: Carbuncle pale cyan, not the texture's teal).
+                ApplyActorColor(ref uniform, entityModel?.BlurAura is { } bodyAura ? routineColor * AuraBodyTint(bodyAura) : routineColor);
 
                 var entitySet = SceneSet(uniform);
 
@@ -866,6 +948,12 @@ namespace Gordian.App.Graphics
                 // Mounted, the same meshes play the riding pack (#87).
                 if (skinnedModel != null && mounted) skinnedModel = RiderOrSelf(entity, mountFrame, skinnedModel, resourceManager);
                 bool isSkinned = skinnedModel != null;
+                // The ride's cull box for the next frames: the rider model drawn (its riding pack) on its seat, with its mount.
+                ModelBox? rideDrawn = rides && ride is { } boxedRide && skinnedModel != null
+                    ? RideCullBox(CullBox(skinnedModel), CullBox(boxedRide.Mount), boxedRide.RiderShift, boxedRide.Scale, boxedRide.ForwardYalms, drawScale)
+                    : null;
+                if (RideBoxToKeep(rides, rideDrawn, ownBox) is { } keptRide) _rideCullBoxes[entity.ServerId] = keptRide;
+                else _rideCullBoxes.Remove(entity.ServerId);
 
                 cl.SetPipeline(faded ? (isSkinned ? _skinnedDepthPipeline : _depthPipeline) : (isSkinned ? _skinnedPipeline : _pipeline));
                 ResourceSet? paletteSet = null;
@@ -891,18 +979,10 @@ namespace Gordian.App.Graphics
                             $"(Speed={entity.Speed}, ElapsedSincePacket={elapsedSincePacketMs:F0}ms, DistRemaining={distToTarget:F2}, MovTime={entity.LastMovTime})");
                     }
 
-                    // MotStopFlag (petrify, terror): the motion scheduler is paused, so the pose freezes where it is (XiPackets
-                    // 0x000D / 0x000E flags3_t). An entity with nothing playing yet still starts its motion, and an event actor
-                    // plays its event gestures through it (#583).
-                    if (!entity.IsMotionFrozen || entity.Animation.CurrentClip == null)
+                    // The freeze rule (MotStopFlag) is StepMotion's, shared with the entities off screen.
+                    if (StepMotion(entity, frameSeconds, category, skinnedModel) && NpcStanceResolver.IsStateDriven(skinnedModel))
                     {
-                        entity.Animation.Advance(frameSeconds, category, entity.AnimationSub, skinnedModel);
-                        if (NpcStanceResolver.IsStateDriven(skinnedModel)) LogStateDrivenClip(entity, category);
-                    }
-                    else
-                    {
-                        // Frozen, it still takes its hits: their sounds play (#328, D29: the Macro Test dummies).
-                        entity.Animation.TakeReactionsWhileStopped();
+                        LogStateDrivenClip(entity, category);
                     }
 
                     // Weapons sit in the hands while engaged; the draw and sheathe move them partway through.
@@ -910,14 +990,14 @@ namespace Gordian.App.Graphics
                     var palette = _jointPaletteByEntity.GetOrAdd(entity.ServerId, NewJointPalette);
                     var headTurn = HeadTurn(entity, eventPose?.Position ?? shownPosition, headingRad, deltaSeconds);
                     var face = Face(entity, skinnedModel, category, deltaSeconds);
-                    palette.Set = UpdateJointPalette(skinnedModel, entity.Animation, weaponsInHands ? skinnedModel.ParentOverrides : null, headTurn, face, palette.Poses, out var pose);
+                    palette.Set = UpdateJointPalette(skinnedModel, gpuModel.JointLimit, entity.Animation, weaponsInHands ? skinnedModel.ParentOverrides : null, headTurn, face, palette.Poses, out var pose);
                     _actorAnchors[entity.ServerId] = _actorAnchors[entity.ServerId] with { Skeleton = skinnedModel.Skeleton, Pose = pose };
                     cl.SetGraphicsResourceSet(2, palette.Set);
                     paletteSet = palette.Set;
                     hiddenWeapons = entity.Animation.HiddenWeaponSlots;
                 }
 
-                float overheadHeight = isSkinned ? CursorHeight(entityModel!) * drawScale : maxBox.Y - pos.Y;
+                float overheadHeight = isSkinned ? CursorHeight(entityModel!) * drawScale : ProxyOverheadHeight;
                 // A rider's name plate (#87, round 2 H12): its own overhead point over the mount's seat, about a yalm over the
                 // seated head as in retail (image-9.png), not over the head itself.
                 if (ride is { } plated && isSkinned) overheadHeight += plated.PlateLift * drawScale;
@@ -926,7 +1006,8 @@ namespace Gordian.App.Graphics
                 if (isTarget) TargetAnchor = overhead;
                 if (SubTargetServerId != 0 && entity.ServerId == SubTargetServerId) SubTargetAnchor = overhead;
 
-                if (HideLocalPlayer && entity.ServerId == localPlayerServerId) continue;
+                if (routineHidden) _hiddenByRoutine.Add(entity.ServerId);
+                if (routineHidden || (HideLocalPlayer && entity.ServerId == localPlayerServerId)) continue;
 
                 draws += DrawSubmeshes(cl, gpuModel, hiddenWeapons, uniform);
                 if (!faded && paletteSet != null && skinnedModel?.BlurAura is { } aura) QueueBlurAura(uniform, paletteSet, gpuModel, hiddenWeapons, aura, entity.ServerId, _actorAnchors[entity.ServerId].Pose);
@@ -1007,6 +1088,9 @@ namespace Gordian.App.Graphics
         {
             int draws = 0;
             float currentAmbient = 1.0f;
+            // Pooled pieces share their chunks (#736): bind each buffer once per model, not once per piece (Vulkan rebinds
+            // an index buffer bound already; D3D11 skips it).
+            DeviceBuffer? boundVertices = null, boundIndices = null;
             for (int m = 0; m < gpuModel.Submeshes.Count; m++)
             {
                 var submesh = gpuModel.Submeshes[m];
@@ -1024,9 +1108,17 @@ namespace Gordian.App.Graphics
                 var texSet = _textureCache.GetOrCreateResourceSet(submesh.TextureName, gpuModel.Textures);
 
                 cl.SetGraphicsResourceSet(1, texSet);
-                cl.SetVertexBuffer(0, submesh.VertexBuffer);
-                cl.SetIndexBuffer(submesh.IndexBuffer, submesh.IndexFormat);
-                cl.DrawIndexed(submesh.IndexCount, 1, 0, 0, 0);
+                if (submesh.VertexBuffer != boundVertices)
+                {
+                    cl.SetVertexBuffer(0, submesh.VertexBuffer);
+                    boundVertices = submesh.VertexBuffer;
+                }
+                if (submesh.IndexBuffer != boundIndices)
+                {
+                    cl.SetIndexBuffer(submesh.IndexBuffer, submesh.IndexFormat);
+                    boundIndices = submesh.IndexBuffer;
+                }
+                cl.DrawIndexed(submesh.IndexCount, 1, submesh.IndexStart, submesh.VertexStart, 0);
                 draws++;
             }
             return draws;
@@ -1069,16 +1161,7 @@ namespace Gordian.App.Graphics
                 }
             }
 
-            var idle = NpcStanceResolver.ResolveTargetClip(model, AnimationCategory.Idle);
-            float top = 0.0f;
-            int samples = idle != null ? CursorHeightSamples : 1;
-            for (int i = 0; i < samples; i++)
-            {
-                var pose = idle != null
-                    ? SkeletonPoseEvaluator.EvaluatePose(skeleton, idle, i * idle.DurationSeconds / samples, loop: true)
-                    : SkeletonPoseEvaluator.ComputeBindPose(skeleton);
-                foreach (var t in pose.Translations) top = Math.Max(top, -t.Y);
-            }
+            float top = MathF.Max(0.0f, -IdleMotionOf(model).IdleMin.Y);
             top += TargetAnchorClearance;
             _cursorHeightByModel.AddOrUpdate(model, new StrongBox<float>(top));
             return top;
@@ -1215,6 +1298,42 @@ namespace Gordian.App.Graphics
             return face;
         }
 
+        /// <summary>
+        /// Moves an entity's motion on while it is off screen, without posing or drawing it: its routine clock is what its
+        /// action sounds and effects follow, so a monster swinging from behind the camera or a caster at the side was silent
+        /// until it came into view (#875: retail plays them from every direction, LSB West Sarutabaruta, 2026-12-08). The same
+        /// claim of the frame's time, state and freeze rule as the drawn path, which takes over where this leaves off.
+        /// </summary>
+        private static void AdvanceOffScreen(WorldEntity entity, EntityModel? entityModel, bool mounted, in MountFrame mountFrame,
+            ResourceManager? resourceManager, uint localPlayerServerId, bool isLocalPlayerEngaged, float deltaSeconds)
+        {
+            if (entityModel?.Skeleton is not { Count: > 0 }) return;
+            EntityModel skinnedModel = mounted ? RiderOrSelf(entity, mountFrame, entityModel, resourceManager) : entityModel;
+            float frameSeconds = entity.Animation.ClaimFrameTime(deltaSeconds);
+            bool isLocalPlayer = entity.ServerId == localPlayerServerId;
+            bool engaged = isLocalPlayer ? isLocalPlayerEngaged : (entity.ClaimServerId != 0 || entity.AnimationState == 1);
+            StepMotion(entity, frameSeconds, AnimationStateClassifier.Classify(entity, engaged, isLocalPlayer), skinnedModel);
+        }
+
+        /// <summary>
+        /// Advances an entity's motion by <paramref name="frameSeconds"/>, on screen or off (<see cref="AdvanceOffScreen"/>).
+        /// MotStopFlag (petrify, terror): the motion scheduler is paused, so the pose freezes where it is (XiPackets 0x000D /
+        /// 0x000E flags3_t); an entity with nothing playing yet still starts its motion, and an event actor plays its event
+        /// gestures through it (#583). Frozen, it still takes its hits, so their sounds play (#328, D29: the Macro Test
+        /// dummies). Returns whether the motion advanced.
+        /// </summary>
+        private static bool StepMotion(WorldEntity entity, float frameSeconds, AnimationCategory category, EntityModel skinnedModel)
+        {
+            if (!entity.IsMotionFrozen || entity.Animation.CurrentClip == null)
+            {
+                entity.Animation.Advance(frameSeconds, category, entity.AnimationSub, skinnedModel);
+                return true;
+            }
+
+            entity.Animation.TakeReactionsWhileStopped();
+            return false;
+        }
+
         /// <summary>Logs a state-driven model's clip change at Info, with what drove it (#582 round 2).</summary>
         private void LogStateDrivenClip(WorldEntity entity, AnimationCategory category)
         {
@@ -1234,8 +1353,8 @@ namespace Gordian.App.Graphics
         /// kept in <see cref="ActorAnchors"/>) until the character is posed again next frame. Every reader of an anchor's pose
         /// (head look, look points, actor and weapon effects, foot effects, blur auras) runs on the render thread.
         /// </remarks>
-        private ResourceSet UpdateJointPalette(EntityModel model, EntityAnimationState animState, IReadOnlyDictionary<int, int>? parentOverrides, Vector2 headTurn, FaceMotion? face,
-            AnimationPoseBuffers poses, out SkeletonPoseEvaluator.EvaluatedPose pose)
+        private ResourceSet UpdateJointPalette(EntityModel model, int jointLimit, EntityAnimationState animState, IReadOnlyDictionary<int, int>? parentOverrides,
+            Vector2 headTurn, FaceMotion? face, AnimationPoseBuffers poses, out SkeletonPoseEvaluator.EvaluatedPose pose)
         {
             var skeleton = model.Skeleton!;
             pose = animState.EvaluatePose(skeleton, parentOverrides, poses);
@@ -1243,35 +1362,52 @@ namespace Gordian.App.Graphics
             // the head joint and what hangs from it.
             face?.Apply(model, pose);
             HeadLook.Apply(skeleton, pose, HeadLook.HeadJoint(skeleton), headTurn.X, headTurn.Y);
-            int count = pose.Rotations.Length;
 
-            if (count > ZoneShaders.MaxPaletteJoints)
+            if (pose.Rotations.Length > ZoneShaders.MaxPaletteJoints && !_loggedPaletteOverflow)
             {
-                if (!_loggedPaletteOverflow)
-                {
-                    GordianLog.Warn(LogCategories.Gfx, $"Skeleton has {count} joints, exceeding MaxPaletteJoints ({ZoneShaders.MaxPaletteJoints}); clamping.");
-                    _loggedPaletteOverflow = true;
-                }
-                count = ZoneShaders.MaxPaletteJoints;
+                GordianLog.Warn(LogCategories.Gfx, $"Skeleton has {pose.Rotations.Length} joints, exceeding MaxPaletteJoints ({ZoneShaders.MaxPaletteJoints}); clamping.");
+                _loggedPaletteOverflow = true;
             }
 
-            for (int i = 0; i < count; i++)
-            {
-                var r = pose.Rotations[i];
-                _paletteScratch[i] = new Vector4(r.X, r.Y, r.Z, r.W);
-                var t = pose.Translations[i];
-                _paletteScratch[ZoneShaders.MaxPaletteJoints + i] = new Vector4(t.X, t.Y, t.Z, 0f);
-                var s = i < pose.Scales.Length ? pose.Scales[i] : Vector3.One;
-                _paletteScratch[(ZoneShaders.MaxPaletteJoints * 2) + i] = new Vector4(s.X, s.Y, s.Z, 1f);
-            }
-            for (int i = count; i < ZoneShaders.MaxPaletteJoints; i++)
-            {
-                _paletteScratch[i] = new Vector4(0f, 0f, 0f, 1f);
-                _paletteScratch[ZoneShaders.MaxPaletteJoints + i] = Vector4.Zero;
-                _paletteScratch[(ZoneShaders.MaxPaletteJoints * 2) + i] = Vector4.One;
-            }
+            // Posed straight into the frame's slice (#754): no scratch copy, and only the joints the model's pieces read.
+            var set = _uploads.ReserveUniform(_jointPaletteLayout, JointPaletteBytes, out var destination);
+            WriteJointPalette(MemoryMarshal.Cast<byte, Vector4>(destination), pose, jointLimit);
+            return set;
+        }
 
-            return _uploads.PushUniform(_jointPaletteLayout, MemoryMarshal.AsBytes(_paletteScratch.AsSpan()));
+        /// <summary>The joint palette block's size: vec4 uRot[N], uTrans[N], uScale[N] with N = <see cref="ZoneShaders.MaxPaletteJoints"/>.</summary>
+        internal const uint JointPaletteBytes = ZoneShaders.MaxPaletteJoints * 3 * 16;
+
+        /// <summary>
+        /// Writes a pose into a joint palette block (vec4 uRot[N], uTrans[N], uScale[N]) for joints 0 to
+        /// <paramref name="jointLimit"/> - 1, the joints the model's vertices read (<see cref="GpuEntityModel.JointLimit"/>);
+        /// a joint the skeleton lacks is the identity. The rest of the block is left as it is (#754): the ring reuses its
+        /// memory, so it holds an earlier frame's data, which no vertex of this model reads.
+        /// </summary>
+        internal static void WriteJointPalette(Span<Vector4> palette, SkeletonPoseEvaluator.EvaluatedPose pose, int jointLimit)
+        {
+            const int n = ZoneShaders.MaxPaletteJoints;
+            var rotations = palette[..n];
+            var translations = palette.Slice(n, n);
+            var scales = palette.Slice(n * 2, n);
+            int limit = Math.Clamp(jointLimit, 0, n);
+            int posed = Math.Min(limit, pose.Rotations.Length);
+            var poseRotations = pose.Rotations;
+            var poseTranslations = pose.Translations;
+            var poseScales = pose.Scales;
+            for (int i = 0; i < posed; i++)
+            {
+                var r = poseRotations[i];
+                rotations[i] = new Vector4(r.X, r.Y, r.Z, r.W);
+                translations[i] = new Vector4(poseTranslations[i], 0f);
+                scales[i] = i < poseScales.Length ? new Vector4(poseScales[i], 1f) : Vector4.One;
+            }
+            for (int i = posed; i < limit; i++)
+            {
+                rotations[i] = new Vector4(0f, 0f, 0f, 1f);
+                translations[i] = Vector4.Zero;
+                scales[i] = Vector4.One;
+            }
         }
 
         /// <summary>
@@ -1325,13 +1461,17 @@ namespace Gordian.App.Graphics
                     _shared.EntityMeshes[mg] = submesh;
                 }
                 gpuModel.Submeshes.Add(submesh);
+                gpuModel.JointLimit = Math.Max(gpuModel.JointLimit, submesh.JointLimit);
             }
 
             _gpuModelCache[model] = gpuModel;
             return gpuModel;
         }
 
-        /// <summary>Uploads one mesh piece: its skinned vertices and its indices (32-bit when it needs them).</summary>
+        /// <summary>
+        /// Uploads one mesh piece: its skinned vertices and its indices, into the shared chunks (<see cref="EntityMeshPool"/>,
+        /// #736), or into buffers of its own when it needs 32-bit indices.
+        /// </summary>
         private GpuSubmesh UploadSubmesh(AnimatedMeshGroup mg)
         {
             var factory = _gd.ResourceFactory;
@@ -1354,29 +1494,37 @@ namespace Gordian.App.Graphics
                 };
             }
 
+            if (mg.Vertices.Length <= ushort.MaxValue + 1)
+            {
+                // 16-bit indices go in the shared chunks (#736), drawn with the piece's first index and base vertex.
+                var ushortIndices = new ushort[mg.Indices.Length];
+                for (int k = 0; k < mg.Indices.Length; k++) ushortIndices[k] = (ushort)mg.Indices[k];
+                var slot = _shared.EntityMeshPool.Add(gpuVerts, ushortIndices);
+                return new GpuSubmesh
+                {
+                    TextureName = mg.TextureName,
+                    VertexBuffer = slot.VertexBuffer,
+                    IndexBuffer = slot.IndexBuffer,
+                    IndexCount = (uint)mg.Indices.Length,
+                    IndexStart = slot.IndexStart,
+                    VertexStart = slot.VertexStart,
+                    Pool = _shared.EntityMeshPool,
+                    Slot = slot,
+                    IndexFormat = IndexFormat.UInt16,
+                    WeaponSlot = mg.WeaponSlot,
+                    AmbientMultiplier = mg.AmbientMultiplier
+                };
+            }
+
             var vb = factory.CreateBuffer(new BufferDescription(
                 (uint)(gpuVerts.Length * Marshal.SizeOf<SkinnedGpuVertex>()),
                 BufferUsage.VertexBuffer));
             _gd.UpdateBuffer(vb, 0, gpuVerts);
 
-            DeviceBuffer ib;
-            IndexFormat format;
-            if (mg.Vertices.Length <= ushort.MaxValue + 1)
-            {
-                var ushortIndices = new ushort[mg.Indices.Length];
-                for (int k = 0; k < mg.Indices.Length; k++) ushortIndices[k] = (ushort)mg.Indices[k];
-                ib = factory.CreateBuffer(new BufferDescription((uint)(ushortIndices.Length * sizeof(ushort)), BufferUsage.IndexBuffer));
-                _gd.UpdateBuffer(ib, 0, ushortIndices);
-                format = IndexFormat.UInt16;
-            }
-            else
-            {
-                var uintIndices = new uint[mg.Indices.Length];
-                for (int k = 0; k < mg.Indices.Length; k++) uintIndices[k] = (uint)mg.Indices[k];
-                ib = factory.CreateBuffer(new BufferDescription((uint)(uintIndices.Length * sizeof(uint)), BufferUsage.IndexBuffer));
-                _gd.UpdateBuffer(ib, 0, uintIndices);
-                format = IndexFormat.UInt32;
-            }
+            var uintIndices = new uint[mg.Indices.Length];
+            for (int k = 0; k < mg.Indices.Length; k++) uintIndices[k] = (uint)mg.Indices[k];
+            var ib = factory.CreateBuffer(new BufferDescription((uint)(uintIndices.Length * sizeof(uint)), BufferUsage.IndexBuffer));
+            _gd.UpdateBuffer(ib, 0, uintIndices);
 
             return new GpuSubmesh
             {
@@ -1384,10 +1532,30 @@ namespace Gordian.App.Graphics
                 VertexBuffer = vb,
                 IndexBuffer = ib,
                 IndexCount = (uint)mg.Indices.Length,
-                IndexFormat = format,
+                IndexFormat = IndexFormat.UInt32,
                 WeaponSlot = mg.WeaponSlot,
-                AmbientMultiplier = mg.AmbientMultiplier
+                AmbientMultiplier = mg.AmbientMultiplier,
+                JointLimit = JointLimitOf(mg.Vertices)
             };
+        }
+
+        /// <summary>
+        /// One past the highest palette joint the skinning shaders read for <paramref name="vertices"/> (#754): each vertex
+        /// reads its first joint, and its second when it has one (a negative second joint means none), each clamped to the
+        /// palette as the shaders clamp it.
+        /// </summary>
+        internal static int JointLimitOf(ReadOnlySpan<AnimatedMeshVertex> vertices)
+        {
+            int highest = -1;
+            foreach (ref readonly var v in vertices)
+            {
+                int j0 = (int)v.Joint0;
+                if (j0 > highest) highest = j0;
+                int j1 = (int)v.Joint1;
+                if (j1 > highest) highest = j1;
+            }
+            // The shaders clamp to [0, N - 1]: a negative first joint reads joint 0.
+            return Math.Clamp(highest + 1, 1, ZoneShaders.MaxPaletteJoints);
         }
 
         private static bool HasOwnModelReference(WorldEntity entity)

@@ -9,7 +9,7 @@ namespace Gordian.Engine.Events
     /// Resolves the names a dialog line's 0x01 tags ask for (<see cref="IEventMessageContext.ResolveName"/>) from the
     /// game's own tables: items (the item DATs' name, log name and plural log name), key items (name and plural), zone
     /// names (d_msg ROM/165/84), weather nouns and adjectives (d_msg ROM/165/79), status names and adjectives (d_msg
-    /// ROM/180/102, the basic-message table's 0x01 kinds 0x13 / 0x14) and Unity leader names (d_msg ROM/165/61 rows 419-429). The kinds come from <see cref="EventMessageFormatter"/>, which maps the other tag kinds
+    /// ROM/180/102, the basic-message table's 0x01 kinds 0x13 / 0x14), Records of Eminence objective names (ROM/307/16), Unity leader names (d_msg ROM/165/61 rows 419-429) and Trust lines (d_msg ROM/311/74, kind 0x88). The kinds come from <see cref="EventMessageFormatter"/>, which maps the other tag kinds
     /// onto these.
     /// </summary>
     public static class EventMessageNames
@@ -60,6 +60,8 @@ namespace Gordian.Engine.Events
                 case EventMessageFormatter.UnityLeaderKind:
                     return id is > 0 and <= UnityLeaderCount
                         && resources.TryGetString(DMsgCategory.MiscStrings, UnityLeaderRow + id, out var leader) ? leader : null;
+                case EventMessageFormatter.TrustMessageKind:
+                    return resources.TryGetString(DMsgCategory.TrustMessages, id, out var trustLine) ? trustLine : null;
                 default:
                     return null;
             }

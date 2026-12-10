@@ -27,7 +27,7 @@ namespace Gordian.Engine.Events
     /// character is held still, as in retail; Confirm (or Cancel) dismisses a line that waits for the player.
     /// </para>
     /// </summary>
-    public sealed class EventDialogController : IEventVmHost
+    public sealed partial class EventDialogController : IEventVmHost
     {
         /// <summary>Reads a DAT by file id (the app's resource manager, <see cref="ZoneDatLoader"/>); without it events end at once.</summary>
         public static Func<int, byte[]?>? DatLoader
@@ -42,7 +42,15 @@ namespace Gordian.Engine.Events
         /// <summary>Names an item / key item / zone by id for the 0x01 codes of the text; null names show as &lt;#id&gt;.</summary>
         public static Func<byte, int, string?>? NameResolver { get; set; }
 
+        /// <summary>
+        /// The routines of the shared effects DAT <c>ROM/0/0</c> (the app's resource manager reads them once), whose colour
+        /// commands an event 0x2C of the same name puts on its actor (#750); null while they are not loaded.
+        /// </summary>
+        public static Func<EventSceneResource?>? SharedRoutines { get; set; }
+
         private readonly Func<int, byte[]?>? _datLoader;
+        private readonly Func<EventSceneResource?>? _sharedRoutines;
+        private readonly Func<Gordian.Engine.Actions.ActionCatalog?>? _actionCatalog;
 
         /// <summary>A controller that reads its DATs through the static <see cref="DatLoader"/> (the app's).</summary>
         public EventDialogController()
@@ -50,12 +58,17 @@ namespace Gordian.Engine.Events
         }
 
         /// <summary>
-        /// A controller that reads its DATs by file id through <paramref name="datLoader"/> instead of the static
-        /// <see cref="DatLoader"/>, so tests running in parallel do not share (and race on) one global loader.
+        /// A controller that reads its DATs by file id through <paramref name="datLoader"/>, the shared routines through
+        /// <paramref name="sharedRoutines"/> and the spell names through <paramref name="actionCatalog"/> instead of the
+        /// static <see cref="DatLoader"/>, <see cref="SharedRoutines"/> and <see cref="Gordian.Engine.Actions.ActionCatalog.Provider"/>,
+        /// so tests running in parallel do not share (and race on) one global loader.
         /// </summary>
-        public EventDialogController(Func<int, byte[]?> datLoader)
+        public EventDialogController(Func<int, byte[]?> datLoader, Func<EventSceneResource?>? sharedRoutines = null,
+            Func<Gordian.Engine.Actions.ActionCatalog?>? actionCatalog = null)
         {
             _datLoader = datLoader;
+            _sharedRoutines = sharedRoutines;
+            _actionCatalog = actionCatalog;
         }
 
         /// <summary>This controller's DAT loader: its own when one was given, else the static <see cref="DatLoader"/>.</summary>
@@ -110,6 +123,13 @@ namespace Gordian.Engine.Events
         /// the event's lines show on the screen (<see cref="EventText"/>) instead of the log.
         /// </summary>
         public bool IsCutsceneHud => _cutsceneHud;
+
+        /// <summary>
+        /// Whether the event message mode hides the log windows now: in that mode the log, and the chat input line over it,
+        /// is drawn only while a line waits for Confirm (#369) or a chat line is open on it, so the line never takes the keys
+        /// unseen; no chat key opens the line while the log is hidden (#780).
+        /// </summary>
+        public bool HidesLog => _cutsceneHud && !IsWaitingForConfirm && !(_chat?.Input.IsOpen ?? false);
 
         /// <summary>
         /// The line the event shows on the screen in its event message mode while it is open, or null. Read by the
@@ -560,12 +580,17 @@ namespace Gordian.Engine.Events
             Changed?.Invoke();
         }
 
-        /// <summary>Dismisses the line the running event waits on (Confirm or Cancel on it).</summary>
+        /// <summary>
+        /// Dismisses the line the running event waits on (Confirm on it, or a click), with the page sound: retail plays se15
+        /// for each page dismissed, the last one included (#706, 2026-12-06). A page closed by Cancel (<see cref="CancelLine"/>)
+        /// or by its own timer plays nothing (retail not checked for Cancel).
+        /// </summary>
         public void Confirm()
         {
             var scene = _scene;
             if (scene == null || !scene.IsWaitingForConfirm) return;
             scene.Confirm();
+            _menus?.RaiseSoundCue(StockUiSoundCue.MessageDismiss);
             Changed?.Invoke();
         }
 
@@ -640,9 +665,11 @@ namespace Gordian.Engine.Events
             _receivePending = false;
             _recipePending = false;
             _scene = scene;
+            _dialogMessageId = null;
             MarkParticipants(scene);
             ApplyCutsceneFlags(scene, (CutsceneFlags)info.Mode);
             if (_player != null) _player.IsMovementLocked = true;
+            EventBegan?.Invoke(scene, info);
             Changed?.Invoke();
         }
 
@@ -982,6 +1009,7 @@ namespace Gordian.Engine.Events
         private void FinishEvent(EventScene scene)
         {
             var info = _info;
+            if (info != null) EventEnded?.Invoke(info, scene.IsCancelled ? EventEndReason.Player : EventEndReason.Finished);
             _scene = null;
             _info = null;
             CloseQueryMenu();
@@ -1038,6 +1066,7 @@ namespace Gordian.Engine.Events
 
         private void DropEvent()
         {
+            if (_scene != null && _info is { } dropped) EventEnded?.Invoke(dropped, EventEndReason.Server);
             _scene = null;
             _info = null;
             CloseQueryMenu();
@@ -1146,7 +1175,7 @@ namespace Gordian.Engine.Events
         /// </summary>
         private string? PartyMemberName(int n)
         {
-            if (n < 0 || n >= 18) return null;
+            if (n < 0 || n >= EventVm.PartySlots) return null;
             if (n == 0) return _playerName();
             if (!TryGetPartyMember(n / 6, n % 6, out uint serverId, out _)) return null;
             return EntityNameById(serverId);
@@ -1182,6 +1211,23 @@ namespace Gordian.Engine.Events
 
         private static string? ResolveName(byte kind, int id) => NameResolver?.Invoke(kind, id);
 
+        /// <summary>The code of a spell's name from a number parameter in the zone dialog tables (xi-tools EVENT_SPELL_NAME).</summary>
+        internal const byte EventSpellNameCode = 0x11;
+
+        /// <summary>
+        /// Names the action-name codes of the zone dialog lines: <see cref="EventSpellNameCode"/> n, the spell whose id is
+        /// number n, from the client's spell name table (<see cref="Gordian.Engine.Actions.ActionCatalog.SpellName"/>).
+        /// LandSandBoat's trust NPCs send the trust's spell id as number 1 of YOU_LEARNED_TRUST, "You learned Trust:
+        /// {11 01}!", which retail prints as "You learned Trust: Valaineral!" (#757; retail on local LSB, 2026-12-03).
+        /// Null for other codes, or when the name is not known.
+        /// </summary>
+        internal static string? DialogActionName(byte code, int id, Gordian.Engine.Actions.ActionCatalog? catalog) =>
+            code == EventSpellNameCode ? catalog?.SpellName(id) : null;
+
+        /// <summary><see cref="DialogActionName(byte, int, Gordian.Engine.Actions.ActionCatalog?)"/> with this controller's catalog.</summary>
+        private string? DialogActionName(byte code, int id) =>
+            DialogActionName(code, id, (_actionCatalog ?? Gordian.Engine.Actions.ActionCatalog.Provider)?.Invoke());
+
         /// <summary>Prints the lines of a message; the first carries the speaker's name when there is one.</summary>
         /// <summary>
         /// How many lines each log window had received (<see cref="StockUiChatLog.AddedCount"/>) before the event line now waiting
@@ -1191,7 +1237,7 @@ namespace Gordian.Engine.Events
 
         private long _dialogMark1, _dialogMark2;
 
-        private void PrintLines(IReadOnlyList<string> lines, string? speaker, ChatLogChannel channel)
+        private void PrintLines(IReadOnlyList<ChatLogText> lines, string? speaker, ChatLogChannel channel)
         {
             var chat = _chat;
             if (chat == null) return;
@@ -1202,8 +1248,8 @@ namespace Gordian.Engine.Events
             }
             for (int i = 0; i < lines.Count; i++)
             {
-                string line = i == 0 && !string.IsNullOrEmpty(speaker) ? $"{speaker} : {lines[i]}" : lines[i];
-                chat.Log.Add(channel, line);
+                var line = i == 0 && !string.IsNullOrEmpty(speaker) ? lines[i].Prefixed($"{speaker} : ") : lines[i];
+                chat.Log.Add(new ChatLogLine(channel, line, DateTime.Now));
             }
         }
 
@@ -1222,8 +1268,9 @@ namespace Gordian.Engine.Events
             var context = new SimpleMessageContext(message.Numbers, _playerName(), speaker, ResolveName, PartyMemberName, EntityNameById)
             {
                 Strings = message.Strings,
+                ActionNames = DialogActionName,
             };
-            var lines = EventMessageFormatter.FormatLines(decoded, context);
+            var lines = EventMessageFormatter.FormatRichLines(decoded, context);
             PrintLines(lines, speaker, message.HideName ? ChatLogChannel.Message : ChatLogChannel.Dialog);
         }
 
@@ -1247,7 +1294,8 @@ namespace Gordian.Engine.Events
                 return 0;
             }
             string name = speaker == EventSpeaker.Entity ? EntityName(speakerServerId, speakerIndex) : string.Empty;
-            var lines = EventMessageFormatter.FormatLines(decoded, EventContext(name));
+            var rich = EventMessageFormatter.FormatRichLines(decoded, EventContext(name));
+            var lines = rich.ConvertAll(l => l.Text);
             _talker = null;
             if (speaker == EventSpeaker.Entity && SpeakingEntity(speakerServerId, speakerIndex) is { } talker)
             {
@@ -1268,10 +1316,12 @@ namespace Gordian.Engine.Events
             }
             else
             {
-                PrintLines(lines, speaker == EventSpeaker.Entity ? name : null, ChatLogChannel.Dialog);
+                PrintLines(rich, speaker == EventSpeaker.Entity ? name : null, ChatLogChannel.Dialog);
             }
             int length = 0;
             foreach (string line in lines) length += line.Length;
+            _dialogMessageId = messageId;
+            _dialogPrompt = decoded.AutoCloseSeconds == null && decoded.HasPrompt;
             GordianLog.Debug(LogCategories.Dialog, $"Event message {messageId} ({length} chars, prompt={decoded.HasPrompt}, closes after {decoded.AutoCloseSeconds?.ToString() ?? "-"} s): {(lines.Count > 0 ? lines[0] : string.Empty)}");
             // A timed message (0x7F 0x34 n) closes by itself; a prompt waits for Confirm.
             if (decoded.AutoCloseSeconds is int seconds) return seconds;
@@ -1304,6 +1354,7 @@ namespace Gordian.Engine.Events
                 return;
             }
             _queryStart = Environment.TickCount;
+            _dialogMessageId = messageId;
             _queryMenu = menus.OpenQuery(comments, options, cursor, result => _queryResult = result);
             if (_queryMenu == null) _queryResult = 255;
         }
@@ -1401,6 +1452,16 @@ namespace Gordian.Engine.Events
 
         bool IEventVmHost.TryGetPartyMember(int party, int slot, out uint serverId, out ushort index) =>
             TryGetPartyMember(party, slot, out serverId, out index);
+
+        bool IEventVmHost.IsPartyMemberMogHouseOpen(uint serverId)
+        {
+            if (_party == null) return false;
+            foreach (var member in _party.Members)
+            {
+                if (member.ServerId == serverId) return member.IsMogHouseOpen;
+            }
+            return false;
+        }
 
         bool IEventVmHost.TryGetEntityPose(uint serverId, out System.Numerics.Vector3 position, out float heading, out float speed)
         {
@@ -1676,9 +1737,11 @@ namespace Gordian.Engine.Events
         /// 976 opens 288 (0x120, file 388) for its bedroom scene, where the zone id 288 drew Escha - Zi'Tah. The interior
         /// ids form one series with these numbers (259-640, file 100 + the id below 625), and 288-292 belong to no zone's
         /// interiors. The event predates zone 288, so the id cannot mean it; *inference* that the client opens it as a room.
+        /// The rooms from 0x200 (the second floors 615-618, the Ronfaure front 745) are left as zones: those ids are also cutscene
+        /// stage zones (#233), and no event is known to open them as rooms.
         /// </summary>
         internal static int EventZoneKey(int zoneId) =>
-            zoneId >= 0x100 && Gordian.Core.World.MogHouseRooms.IsKnownRoom(zoneId) ? Gordian.Core.World.MogHouseRooms.ZoneKey(zoneId) : zoneId;
+            zoneId is >= 0x100 and < 0x200 && Gordian.Core.World.MogHouseRooms.IsKnownRoom(zoneId) ? Gordian.Core.World.MogHouseRooms.ZoneKey(zoneId) : zoneId;
 
         void IEventVmHost.OpenEventZone(int zoneId) => ((IEventVmHost)this).OpenEventZone(zoneId, removesActors: false);
 
@@ -1941,22 +2004,33 @@ namespace Gordian.Engine.Events
             PlaySceneMotion(fileId, routine, casterServerId);
             // The routine's colour commands (0x29 fades, 0x2E holds: the battlefield warps wp00 / wp01) fade its actor (#206),
             // with those of the routines it starts (Iroha's kie0 / eff0, #237).
-            SceneRoutine? Resolve(string name) => resource.TryGetRoutine(name, out var started) ? started : null;
-            if (_world != null && _world.TryGetByServerId(casterServerId, out var colored) && HasActorColor(scene, Resolve, 0))
+            if (_world != null && _world.TryGetByServerId(casterServerId, out var colored))
             {
-                // Retail's 0x6C (CodeTRANSPAR) and a routine's 0x29 write the same actor colour alpha (#238): Northern San
-                // d'Oria 898 makes the Trust Mumor invisible with 0x6C and brings her in only with 70612's main. The routine
-                // takes the alpha over from where 0x6C left it. *Inferred from that scene.*
-                double now = ActorColorTrack.Now;
-                if (colored.EventAlpha < WorldEntity.OpaqueEventAlpha)
-                {
-                    colored.ActorColor.FadeTo(now, 0, ActorColorTrack.AsDrawn with { W = Math.Max(0, colored.EventAlpha) / (float)WorldEntity.OpaqueEventAlpha });
-                    colored.EventAlpha = WorldEntity.OpaqueEventAlpha;
-                }
-                colored.ActorColor.Schedule(scene, now, Resolve);
-                if (!_colored.Contains(colored)) _colored.Add(colored);
+                ScheduleActorColor(colored, scene, name => resource.TryGetRoutine(name, out var started) ? started : null);
             }
             return scene.TotalFrames;
+        }
+
+        /// <summary>
+        /// Puts the colour commands of <paramref name="routine"/> and the routines it starts (0x29 fades, 0x2E holds) on
+        /// <paramref name="entity"/> until the event ends; nothing when it has none. Returns whether it had any.
+        /// </summary>
+        private bool ScheduleActorColor(WorldEntity entity, SceneRoutine routine, Func<string, SceneRoutine?> resolve)
+        {
+            if (!HasActorColor(routine, resolve, 0)) return false;
+            // Retail's 0x6C (CodeTRANSPAR) and a routine's 0x29 write the same actor colour alpha (#238): Northern San
+            // d'Oria 898 makes the Trust Mumor invisible with 0x6C and brings her in only with 70612's main. The routine
+            // takes the alpha over from where 0x6C left it. *Inferred from that scene.*
+            // The routine's own hold (0x2E) drops that starting alpha with the routine's changes.
+            Vector4? from = null;
+            if (entity.EventAlpha < WorldEntity.OpaqueEventAlpha)
+            {
+                from = ActorColorTrack.AsDrawn with { W = Math.Max(0, entity.EventAlpha) / (float)WorldEntity.OpaqueEventAlpha };
+                entity.EventAlpha = WorldEntity.OpaqueEventAlpha;
+            }
+            entity.ActorColor.Schedule(routine, ActorColorTrack.Now, resolve, from);
+            if (!_colored.Contains(entity)) _colored.Add(entity);
+            return true;
         }
 
         /// <summary>
@@ -2050,19 +2124,31 @@ namespace Gordian.Engine.Events
 
         void IEventVmHost.SetEventCamera(bool held) => Presentation.SetCameraHeld(held);
 
+        bool IEventVmHost.LoadEntityMotion(uint serverId, EventMotionSource source, int resource)
+        {
+            if (serverId == 0) serverId = _player?.ServerId ?? 0;
+            return _world != null && _world.TryGetByServerId(serverId, out var entity) && LoadEntityMotion(entity, source, resource);
+        }
+
+        /// <summary>Puts the motion resource of a 0x5B / 0x66 on the entity; true when it was not there yet in this event.</summary>
+        private bool LoadEntityMotion(WorldEntity entity, EventMotionSource source, int resource)
+        {
+            var bank = source switch
+            {
+                EventMotionSource.Bank => LoadMotionBank(resource),
+                EventMotionSource.Package => LoadMotionPackage(resource),
+                _ => null,
+            };
+            bool added = bank != null && entity.Animation.AddEventMotionBank(bank);
+            if (!_banked.Contains(entity)) _banked.Add(entity);
+            return added;
+        }
+
         int IEventVmHost.PlayEntityMotion(uint serverId, EventMotionSource source, int resource, string routine, uint targetServerId)
         {
             if (serverId == 0) serverId = _player?.ServerId ?? 0;
             if (_world == null || !_world.TryGetByServerId(serverId, out var entity)) return 0;
-            if (source == EventMotionSource.Bank)
-            {
-                if (LoadMotionBank(resource) is { } bank) entity.Animation.AddEventMotionBank(bank);
-            }
-            else if (source == EventMotionSource.Package)
-            {
-                if (LoadMotionPackage(resource) is { } package) entity.Animation.AddEventMotionBank(package);
-            }
-            if (!_banked.Contains(entity)) _banked.Add(entity);
+            LoadEntityMotion(entity, source, resource);
             // A name of no letters (0xFEFEFE00 in Jade Sepulcher's event 4) only loads the bank onto the actor: it starts no
             // gesture, so it neither stops the one playing nor drops one still waiting for this bank (#459 round 3, the Wivre's
             // hil2). *Inferred from that scene.*
@@ -2076,9 +2162,32 @@ namespace Gordian.Engine.Events
                 ActorId = serverId,
                 Motion = ActionMotion.EventMotion,
                 Routine = routine,
+                IsScriptGesture = true,
+                // Where the model's generators the motion brings play their target side (ActionEffectTracker), as 0x038's.
+                TargetId = targetServerId,
                 ReceivedTimestamp = System.Diagnostics.Stopwatch.GetTimestamp(),
             });
+            if (source == EventMotionSource.Own) PlayRoutineEffects(_world, entity, targetServerId, routine);
             return entity.Animation.GetRoutineFrames(routine);
+        }
+
+        /// <summary>
+        /// The effects of 0x2C's routine, as an S2C 0x038's (#750, <see cref="SchedulerPlayback.PlayActor"/>): the viewport
+        /// plays the model's own generators of that routine toward the target (the Home Point crystal's <c>bind</c>: a flash
+        /// on the crystal, then a ring on the player) and the shared <c>ROM/0/0</c> routine of that name. Its colour commands
+        /// (<c>kesu</c> fades the actor out, <c>deru</c> in) start here rather than in the viewport, so that the end of the
+        /// event takes them off however soon it comes.
+        /// </summary>
+        private void PlayRoutineEffects(WorldState world, WorldEntity entity, uint targetServerId, string routine)
+        {
+            bool coloured = (_sharedRoutines ?? SharedRoutines)?.Invoke() is { } shared && shared.TryGetRoutine(routine, out var scene)
+                && ScheduleActorColor(entity, scene, name => shared.TryGetRoutine(name, out var started) ? started : null);
+            world.PostActorEffect(new ActorEffectRequest(entity.ServerId, targetServerId, routine)
+            {
+                PlaysAsMotion = SchedulerPlayback.BodyPlaysModelRoutine(entity.Animation, routine),
+                FromEvent = true,
+            });
+            GordianLog.Debug(LogCategories.Event, $"Event routine '{routine}' on 0x{entity.ServerId:X8} toward 0x{targetServerId:X8}: effects posted, actor colour {(coloured ? "scheduled" : "none")}.");
         }
 
         int IEventVmHost.PlayEntityEmote(uint serverId, int emote, int variant)
@@ -2228,6 +2337,8 @@ namespace Gordian.Engine.Events
                 _strings != null && index >= 0 && index < _strings.Length && !string.IsNullOrEmpty(_strings[index]) ? _strings[index] : null;
 
             public string? ResolveName(byte kind, int id) => EventDialogController.ResolveName(kind, id);
+
+            public string? ResolveActionName(byte code, int id) => _owner.DialogActionName(code, id);
         }
     }
 }

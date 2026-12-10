@@ -168,14 +168,28 @@ namespace Gordian.App.Services
             });
         }
 
-        /// <summary>Pop-out windows follow the switcher style chosen in the settings (they show their one character).</summary>
+        /// <summary>
+        /// Pop-out windows follow the switcher style, dock edges and auto-hide timing (#321) chosen in the settings (they
+        /// show their one character).
+        /// </summary>
         private void OnPrimaryViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
-            if (e.PropertyName != nameof(ViewportViewModel.SelectedTabStyle)) return;
+            if (e.PropertyName is not (nameof(ViewportViewModel.SelectedTabStyle) or nameof(ViewportViewModel.SideRailEdge)
+                or nameof(ViewportViewModel.TopRibbonEdge) or nameof(ViewportViewModel.SwitcherAutoHideDelayMs)
+                or nameof(ViewportViewModel.SwitcherRevealEdgeDip))) return;
             foreach (var window in _secondaryWindows.Values)
             {
-                if (window.DataContext is ViewportViewModel secondary) secondary.SelectedTabStyle = _primaryViewModel.SelectedTabStyle;
+                if (window.DataContext is ViewportViewModel secondary) CopySwitcherSettings(secondary);
             }
+        }
+
+        private void CopySwitcherSettings(ViewportViewModel secondary)
+        {
+            secondary.SelectedTabStyle = _primaryViewModel.SelectedTabStyle;
+            secondary.SideRailEdge = _primaryViewModel.SideRailEdge;
+            secondary.TopRibbonEdge = _primaryViewModel.TopRibbonEdge;
+            secondary.SwitcherAutoHideDelayMs = _primaryViewModel.SwitcherAutoHideDelayMs;
+            secondary.SwitcherRevealEdgeDip = _primaryViewModel.SwitcherRevealEdgeDip;
         }
 
         /// <summary>Reports a viewport window's focus and the character it shows to <see cref="WindowFocus"/> until it closes.</summary>
@@ -327,6 +341,8 @@ namespace Gordian.App.Services
             session.ActionService.PerformanceOverlayCommand = Gordian.App.Graphics.PerformanceOverlayModes.HandleCommand;
             // /coords drives the position overlay, also process-wide.
             session.ActionService.PositionOverlayCommand = Gordian.App.Graphics.PositionOverlay.HandleCommand;
+            // /capture exists only in capture mode (--capture, docs/events/capture-mode.md).
+            if (Gordian.App.Capture.CaptureDriver.Current is { } capture) session.ActionService.CaptureCommand = capture.HandleCommand;
             PostToUi(() =>
             {
                 _primaryViewModel.AddSession(session);
@@ -382,6 +398,7 @@ namespace Gordian.App.Services
                     SelectedDisplayMode = ViewportDisplayMode.Windowed,
                     SelectedTabStyle = _primaryViewModel.SelectedTabStyle
                 };
+                CopySwitcherSettings(secondaryVm);
 
                 var secondaryTab = secondaryVm.AddSession(tab.Session);
                 secondaryVm.ActiveTab = secondaryTab;

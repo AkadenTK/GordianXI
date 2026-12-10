@@ -78,6 +78,27 @@ namespace Gordian.Engine.Ui
             }
         }
 
+        private volatile bool _inputHeld;
+
+        /// <summary>
+        /// The open menus stay on screen but take no keys, buttons, clicks or wheel: the sub-target cursor drawn over them has
+        /// them, and a click on a row confirms the cursor (the engaged command menu's Switch Target, #770). The pointer still
+        /// moves their highlight, and the help bar with it (retail on local LSB, 2026-12-03: hovering Disengage showed
+        /// "Cancel auto-attack.", and the click then sent change-target, not Disengage).
+        /// </summary>
+        public bool InputHeld
+        {
+            get => _inputHeld;
+            set => _inputHeld = value;
+        }
+
+        /// <summary>
+        /// The sub-target cursor has the keys, buttons, clicks and wheel: the menus are set aside (<see cref="Suspended"/>) or
+        /// held on screen (<see cref="InputHeld"/>). Mouse input to set-aside menus is refused too: their last placements are
+        /// stale.
+        /// </summary>
+        private bool CursorHasInput => _suspended || _inputHeld;
+
         /// <summary>
         /// Opens a spell, job ability, weapon skill, trait, pet command or mount list over <paramref name="parent"/>. An
         /// empty list opens with its "No ... available." text. Returns the list, or null without the window or the tables.
@@ -105,6 +126,8 @@ namespace Gordian.Engine.Ui
                 NoticePosted?.Invoke("Magic and abilities are not available in this session (the game's spell tables are not loaded).");
                 return null;
             }
+            GordianLog.Debug(LogCategories.Ui, $"{list} list {category} opened from the {(target != null ? $"command menu on {target.Value.TargetName}" : "main menu")}: "
+                + $"{rows.Count} rows, {rows.Count(r => r.IsGreyed)} greyed.");
             var menu = new StockUiOpenMenu(definition, parent, Array.Empty<string>(), null, StockUiActionMenu.VisibleRows)
             {
                 ActionList = list,
@@ -300,8 +323,9 @@ namespace Gordian.Engine.Ui
             : CanSetBlueSpells ? StockUiBlueMagic.OptionsMenu : StockUiActionMenu.BlueOptionsMenu;
 
         /// <summary>
-        /// The Options window: Auto sorts the list back into the spell table's order and returns to it; Manual returns to the
-        /// list to move spells, as the item list's Manual (#476; the maintainer: every Manual sort works the same).
+        /// The Options window: Auto puts the list's spells back in their Auto places (<see cref="StockUiSpellOrder"/>) and
+        /// returns to it; Manual returns to the list to move spells, as the item list's Manual (#476; the maintainer: every
+        /// Manual sort works the same).
         /// </summary>
         private void ActivateActionOptions(StockUiOpenMenu options, int buttonId)
         {
@@ -331,9 +355,10 @@ namespace Gordian.Engine.Ui
             CloseMenu(options);
             if (options.Parent is { } list)
             {
+                // Auto in a type's list puts only that type back; in the list of all magic, every spell (#897).
+                SpellOrder.ResetKind(list.ActionCategory);
                 lock (_sync)
                 {
-                    _actionOrder.Remove(list.ActionCategory);
                     list.FirstRow = 0;
                     list.ScrollFrom = 0;
                     list.SelectedButtonId = list.ActionRows.Count > 0 ? 1 : 0;
@@ -342,20 +367,25 @@ namespace Gordian.Engine.Ui
             RefreshActionLists();
         }
 
-        /// <summary>
-        /// The spell kinds' Manual orders (spell ids, by <see cref="StockUiOpenMenu.ActionCategory"/>). The client's, as the
-        /// item lists' are: nothing to send, kept for the session. A kind's order also applies where the command menu lists it.
-        /// </summary>
-        private readonly Dictionary<int, List<ushort>> _actionOrder = new();
+        private volatile StockUiSpellOrder _spellOrder = new();
 
-        /// <summary>A spell list's rows in its Manual order: the ordered spells first, any others after them in table order.</summary>
-        private IReadOnlyList<StockUiActionRow> OrderedActionRows(StockUiActionList list, int category, IReadOnlyList<StockUiActionRow> rows)
+        /// <summary>
+        /// The character's one spell order (#897), which every spell list shows filtered to its magic type (the command menu's
+        /// list of all magic unfiltered): set by the session from its per-character store; a fresh Auto order until then.
+        /// </summary>
+        public StockUiSpellOrder SpellOrder
         {
-            if (list != StockUiActionList.Spells || !_actionOrder.TryGetValue(category, out var order)) return rows;
-            var rank = new Dictionary<ushort, int>(order.Count);
-            for (int i = 0; i < order.Count; i++) rank[order[i]] = i;
-            return rows.OrderBy(r => rank.TryGetValue(r.Id, out int place) ? place : int.MaxValue).ToList(); // stable
+            get => _spellOrder;
+            set => _spellOrder = value ?? throw new ArgumentNullException(nameof(value));
         }
+
+        /// <summary>A spell list's rows in the spell order; other lists keep the order they were composed in.</summary>
+        private IReadOnlyList<StockUiActionRow> OrderedActionRows(StockUiActionList list, int category, IReadOnlyList<StockUiActionRow> rows) =>
+            list != StockUiActionList.Spells ? rows : SpellOrder.Arrange(rows, r => SpellOrderEntry(r, category));
+
+        /// <summary>A row's place key: its magic type, or the list's when the row does not carry one.</summary>
+        private static StockUiSpellOrderEntry SpellOrderEntry(StockUiActionRow row, int category) =>
+            new(row.Id, row.SpellKind != 0 ? row.SpellKind : category);
 
         /// <summary>
         /// Manual sort: the first Confirm picks the spell, the second the place; the first takes the second's place and the
@@ -377,7 +407,8 @@ namespace Gordian.Engine.Ui
                     var moved = rows[from];
                     rows.RemoveAt(from);
                     rows.Insert(index, moved);
-                    _actionOrder[list.ActionCategory] = rows.ConvertAll(r => r.Id);
+                    // The list's spells take the places they held in the one order (#897).
+                    SpellOrder.Reorder(rows.ConvertAll(r => SpellOrderEntry(r, list.ActionCategory)));
                     list.ManualSortFrom = null;
                     SetActionRows(list, rows);
                 }

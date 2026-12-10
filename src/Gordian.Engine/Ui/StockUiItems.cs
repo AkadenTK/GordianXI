@@ -45,15 +45,31 @@ namespace Gordian.Engine.Ui
         Picker,
     }
 
+    /// <summary>Where an item list row's stack is already placed, which colours its name in the list beside that window.</summary>
+    public enum StockUiRowPlacedIn
+    {
+        None = 0,
+
+        /// <summary>In the synthesis grid: red (the 2026-10-16 video; PROVISIONAL shade).</summary>
+        SynthesisGrid,
+
+        /// <summary>
+        /// In a trade window's slot: orange, and still refused with "Already placed in trade slot." (retail on local LSB,
+        /// 2026-12-07, #913).
+        /// </summary>
+        TradeSlot,
+    }
+
     /// <summary>
     /// One row of an item list (the Items and Equipment windows share the list, #351 / #352): the item, its count and where
     /// it lives (sent in C2S 0x037 / 0x028 / 0x029 / 0x050). <see cref="Greyed"/> rows show why on Confirm
     /// (<see cref="GreyedReason"/>); <see cref="Equipped"/> marks an item worn in some slot; <see cref="IsStorageOptions"/> is
-    /// the Equipment list's first row, "Storage Options ▶", which opens the storage choice.
+    /// the Equipment list's first row, "Storage Options ▶", which opens the storage choice; <see cref="PlacedIn"/> marks a
+    /// stack already in the synthesis grid or a trade slot.
     /// </summary>
     public readonly record struct StockUiItemRow(ushort ItemId, string Name, uint Count, ContainerId Container, byte Slot,
         int StackSize = 1, bool Equipped = false, bool Greyed = false, string? GreyedReason = null, bool IsStorageOptions = false,
-        StockUiSetRowAction SetAction = StockUiSetRowAction.None, bool Picked = false)
+        StockUiSetRowAction SetAction = StockUiSetRowAction.None, StockUiRowPlacedIn PlacedIn = StockUiRowPlacedIn.None)
     {
         /// <summary>A linkshell item's colour (<see cref="StockUiItems.LinkshellColorOf"/>): its icon is drawn in it; 0 for other items.</summary>
         public ushort LinkshellColor { get; init; }
@@ -97,6 +113,12 @@ namespace Gordian.Engine.Ui
         /// when ready at the time the row was built. Drives the description's countdown (<see cref="StockUiItems.UseFooter"/>).
         /// </summary>
         public DateTime? UseReadyAtUtc { get; init; }
+
+        /// <summary>
+        /// The augment kind the Aug mark reads from the item's extra data (<see cref="StockUiItems.AugmentKindOf"/>); 0 for an
+        /// item without augments. The trade window greys our augmented equipment by it, as Ex (#798).
+        /// </summary>
+        public byte AugmentKind { get; init; }
 
         /// <summary>Whether the count is drawn over the icon: stackable items and stacks of more than one.</summary>
         public bool ShowsCount => !IsStorageOptions && SetAction == StockUiSetRowAction.None && (StackSize > 1 || Count > 1);
@@ -200,6 +222,12 @@ namespace Gordian.Engine.Ui
 
         /// <summary>The item flags of Rare and Ex items (LandSandBoat <c>ItemFlag::Rare</c>, <c>ItemFlag::Exclusive</c>).</summary>
         public const uint RareFlag = 0x8000, ExclusiveFlag = 0x4000;
+
+        /// <summary>
+        /// The item flag of items that can be sent to the account's other characters, "Alt" in the item info window (#657;
+        /// LandSandBoat <c>can_send_account</c>, https://github.com/LandSandBoat/server/blob/base/data/enums/item_flag.yaml).
+        /// </summary>
+        public const uint AltFlag = 0x0010;
 
         /// <summary>
         /// Whether dropping the item asks a second Yes / No: Rare and Ex items (the maintainer, round 3 of 2026-11-07).
@@ -398,6 +426,21 @@ namespace Gordian.Engine.Ui
         /// <summary>ExtData header of an item's timer record (LandSandBoat <c>Exdata::ItemTimerInfo</c>: "must be 1 for client to recognize timer data").</summary>
         public const byte TimerExtDataHeader = 1;
 
+        /// <summary>
+        /// Whether an equipment piece's augment kind (its extra data's first byte) marks it augmented: 2 (augments: standard,
+        /// Magian trial, serialized, crafting shield, evolith) or 3 (bundled: Odyssey, Dynamis-Divergence necks), LandSandBoat
+        /// <c>Exdata::AugmentKindFlags</c> (https://github.com/LandSandBoat/server/blob/base/src/map/enums/exdata.h). Retail marks
+        /// both with Aug: kind 2 with every sub-kind and kind 3 (the Nyame helm, bundled; local LSB, 2026-12-04/05, #800).
+        /// </summary>
+        public static bool IsAugmentKind(byte augmentKind) => augmentKind is StockUiAugments.KindAugments or StockUiAugments.KindBundled;
+
+        /// <summary>
+        /// The augment kind the Aug mark reads from an item's extra data: its first byte, but 0 for a serial number (kind 2,
+        /// sub-kind 0x10), which retail does not mark Aug (Lu Shang's fishing rod +1 shows Rare, Ex; local LSB, 2026-12-04, #800).
+        /// </summary>
+        public static byte AugmentKindOf(ReadOnlySpan<byte> extData) =>
+            extData.Length < 2 || (extData[0] == StockUiAugments.KindAugments && (extData[1] & StockUiAugments.SubSerialized) != 0) ? (byte)0 : extData[0];
+
         /// <summary>The timer record's byte 3 flag "ready to use" (LandSandBoat <c>0x020_item_attr.cpp</c>): bytes 4-7 then hold no wait.</summary>
         public const byte TimerReadyFlag = 0x40;
 
@@ -525,6 +568,7 @@ namespace Gordian.Engine.Ui
                     UsableWhileWorn = enchanted,
                     ChargesLeft = enchanted ? ChargesLeft(known!, item.ExtData) : 0,
                     UseReadyAtUtc = readyAt,
+                    AugmentKind = AugmentKindOf(item.ExtData),
                 });
             }
             return rows;

@@ -6,6 +6,7 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using Gordian.App.Graphics;
 using Gordian.Core.Resources.Ui;
+using Gordian.Core.World;
 using Gordian.Engine.Ui;
 using Xunit;
 
@@ -29,18 +30,18 @@ namespace Gordian.App.Tests.Graphics
         }
 
         [Theory]
-        [InlineData("Cybin", "Cybin")]
-        [InlineData("Tarudra", "Tarudra")]
-        [InlineData("Tarudrake", "Tarudra..")] // as the retail party list shows it beside 9999 HP
-        public void FitName_TruncatesLikeRetail(string name, string expected)
+        [InlineData("Zenith", "Zenith")]
+        [InlineData("Mayakov", "Mayakov")]
+        [InlineData("Abquhbah", "Abquhbah")] // eight characters stay whole, running into the HP number
+        [InlineData("Amchuchu", "Amchuchu")] // wider than "Shantotto", still whole: retail counts characters
+        [InlineData("Shantotto", "Shantot...")]
+        [InlineData("Excenmille", "Excenmi...")]
+        [InlineData("Inclinometer", "Inclino...")]
+        [InlineData("KuyinHathdenna", "KuyinHa...")]
+        public void FitName_CutsLikeRetail(string name, string expected)
         {
-            RetailData.SkipIfMissing();
-            var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
-            rm.InitializeFileTable();
-            var library = UiResourceLibrary.Load(rm);
-            var font = library != null ? UiFont.FromLibrary(library) : null;
-            if (font == null) return;
-            Assert.Equal(expected, StockUiPartyWindow.FitName(font, name));
+            // Retail under Ashita on LSB, 2026-12-08 (#926): Zenith's party of Trusts and Inclinometer in another zone.
+            Assert.Equal(expected, StockUiPartyWindow.FitName(name));
         }
 
         [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
@@ -129,6 +130,171 @@ namespace Gordian.App.Tests.Graphics
                 Assert.True(outside.G > outside.B, $"outside party window {outside}");
 
                 framebuffer.Dispose(); depth.Dispose(); color.Dispose(); cl.Dispose();
+            }
+            finally
+            {
+                devices.Dispose();
+                DestroyWindow(hwnd);
+            }
+        }
+
+        /// <summary>
+        /// The main menu drawn at twice the size has no dark line down its rows (#621 round 2): each row's plate is two parts
+        /// side by side (<c>buttonto</c> 16,0 and 0,16), and bilinear filtering at their scaled edges used to blend in the
+        /// texels beyond each rectangle. Along the last row's plate the darkest pixel across the seam stays near the row's
+        /// median (it was some 55 levels darker). Writes menu_2x.png when GORDIAN_UI_DUMP is set.
+        /// </summary>
+        [Fact]
+        public void MainMenuAtTwiceTheSize_HasNoSeamDownItsRows()
+        {
+            RetailData.SkipIfMissing(windowsOnly: true);
+            var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            var library = UiResourceLibrary.Load(rm);
+            var font = library != null ? UiFont.FromLibrary(library) : null;
+            if (library == null || font == null) return;
+
+            const uint width = 320, height = 460;
+            const float scale = 2, x0 = 20, y0 = 10;
+            IntPtr hwnd = CreateWindowExW(0, "static", "StockUiSeamTest", unchecked((int)0x80000000), 0, 0, (int)width, (int)height, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            var devices = new VeldridDeviceManager();
+            devices.Initialize(NeoVeldrid.SwapchainSource.CreateWin32(hwnd, IntPtr.Zero), width, height, GraphicsBackendPreference.Direct3D11, vsync: false);
+            var gd = devices.Device;
+            if (gd == null) { DestroyWindow(hwnd); return; }
+            try
+            {
+                var format = gd.SwapchainFramebuffer.ColorTargets[0].Target.Format;
+                var color = gd.ResourceFactory.CreateTexture(NeoVeldrid.TextureDescription.Texture2D(width, height, 1, 1, format, NeoVeldrid.TextureUsage.RenderTarget | NeoVeldrid.TextureUsage.Sampled));
+                var framebuffer = gd.ResourceFactory.CreateFramebuffer(new NeoVeldrid.FramebufferDescription(null, color));
+                var cl = gd.ResourceFactory.CreateCommandList();
+                cl.Begin();
+                cl.SetFramebuffer(framebuffer);
+                cl.ClearColorTarget(0, new NeoVeldrid.RgbaFloat(0.9f, 0.9f, 0.9f, 1.0f));
+                cl.End();
+                gd.SubmitCommands(cl);
+
+                var menus = new StockUiMenuController { Library = library };
+                Assert.True(menus.OpenMainMenu());
+                using var renderer = new StockUiRenderer(gd, framebuffer.OutputDescription);
+                renderer.Begin(library);
+                StockUiMenuWindow.Draw(renderer, library, font, menus.OpenMenus[0], new StockUiPlacement(x0, y0, scale, false), 0);
+                renderer.End(framebuffer, width, height);
+
+                var pixels = ReadBack(gd, color, width, height);
+                string? dumpDir = Environment.GetEnvironmentVariable("GORDIAN_UI_DUMP");
+                if (!string.IsNullOrEmpty(dumpDir))
+                {
+                    Directory.CreateDirectory(dumpDir);
+                    SavePng(Path.Combine(dumpDir, "menu_2x.png"), pixels, (int)width, (int)height);
+                }
+
+                // The last row ("Map") spans layout y 184-200; its plate's halves meet near x 64-66, right of the label.
+                int y = (int)(y0 + 188 * scale);
+                var levels = new System.Collections.Generic.List<int>();
+                for (int x = (int)(x0 + 56 * scale); x < (int)(x0 + 76 * scale); x++)
+                {
+                    var p = Pixel(pixels, width, x, y);
+                    levels.Add((p.R + p.G + p.B) / 3);
+                }
+                levels.Sort();
+                int darkest = levels[0], median = levels[levels.Count / 2];
+                Assert.True(darkest >= median - 15, $"darkest {darkest} against the row's median {median}: a seam down the row");
+            }
+            finally
+            {
+                devices.Dispose();
+                DestroyWindow(hwnd);
+            }
+        }
+
+        /// <summary>
+        /// Log-font text drawn at a size of its own (the event text, a resized log; #621 round 3) has no dark lines along its
+        /// glyphs' edges: each glyph's quad is filtered bilinearly, and at the quad's edge the filter reads the texel just outside
+        /// its atlas cell, which was the next cell's outline before the atlas kept a transparent gutter between cells. Every
+        /// printable character is drawn at 1.5x over a light background; for each glyph whose cell's outer ring (its outline pad)
+        /// is empty, the quad's outermost screen pixels must be the background. Writes logfont_1_5x.png when GORDIAN_UI_DUMP is set.
+        /// </summary>
+        [Fact]
+        public void LogFontAtOneAndAHalf_HasNoLinesAlongItsGlyphs()
+        {
+            RetailData.SkipIfMissing(windowsOnly: true);
+            var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            var library = UiResourceLibrary.Load(rm);
+            var logFont = library != null ? StockUiLogFont.FromLibrary(library) : null;
+            if (library == null || logFont == null) return;
+
+            const uint width = 720, height = 280;
+            const float scale = 1.5f, pitch = 44;
+            IntPtr hwnd = CreateWindowExW(0, "static", "StockUiLogFontEdgeTest", unchecked((int)0x80000000), 0, 0, (int)width, (int)height, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            var devices = new VeldridDeviceManager();
+            devices.Initialize(NeoVeldrid.SwapchainSource.CreateWin32(hwnd, IntPtr.Zero), width, height, GraphicsBackendPreference.Direct3D11, vsync: false);
+            var gd = devices.Device;
+            if (gd == null) { DestroyWindow(hwnd); return; }
+            try
+            {
+                var format = gd.SwapchainFramebuffer.ColorTargets[0].Target.Format;
+                var color = gd.ResourceFactory.CreateTexture(NeoVeldrid.TextureDescription.Texture2D(width, height, 1, 1, format, NeoVeldrid.TextureUsage.RenderTarget | NeoVeldrid.TextureUsage.Sampled));
+                var framebuffer = gd.ResourceFactory.CreateFramebuffer(new NeoVeldrid.FramebufferDescription(null, color));
+                var cl = gd.ResourceFactory.CreateCommandList();
+                cl.Begin();
+                cl.SetFramebuffer(framebuffer);
+                cl.ClearColorTarget(0, new NeoVeldrid.RgbaFloat(0.9f, 0.9f, 0.9f, 1.0f));
+                cl.End();
+                gd.SubmitCommands(cl);
+
+                // Each character on its own, its quad's top left at a whole pixel (StockUiLogFont.Draw snaps it there).
+                int pad = Math.Max(1, logFont.SourceCell / 16), cell = logFont.SourceCell + 2 * pad;
+                float quad = cell * 16f / logFont.SourceCell * scale, screenPad = pad * 16f / logFont.SourceCell * scale;
+                var placed = new System.Collections.Generic.List<(char C, int X, int Y)>();
+                using var renderer = new StockUiRenderer(gd, framebuffer.OutputDescription);
+                renderer.Begin(library);
+                for (char c = '!'; c <= '~'; c++)
+                {
+                    int i = c - '!';
+                    float x = 10 + i % 16 * pitch, y = 10 + i / 16 * pitch;
+                    logFont.Draw(renderer, c.ToString(), x + screenPad, y + screenPad, scale, new UiColor(0x80, 0x80, 0x80, 0x80));
+                    placed.Add((c, (int)MathF.Round(x), (int)MathF.Round(y)));
+                }
+                renderer.End(framebuffer, width, height);
+
+                var pixels = ReadBack(gd, color, width, height);
+                string? dumpDir = Environment.GetEnvironmentVariable("GORDIAN_UI_DUMP");
+                if (!string.IsNullOrEmpty(dumpDir))
+                {
+                    Directory.CreateDirectory(dumpDir);
+                    SavePng(Path.Combine(dumpDir, "logfont_1_5x.png"), pixels, (int)width, (int)height);
+                }
+
+                var background = Pixel(pixels, width, 2, 2);
+                int checkedGlyphs = 0;
+                var lines = new System.Collections.Generic.List<string>();
+                foreach (var (c, qx, qy) in placed)
+                {
+                    // Only glyphs whose own outline pad is empty: their quad's edge must show nothing at all.
+                    var (ax, ay) = logFont.CellOrigin(c);
+                    bool emptyRing = true;
+                    for (int k = 0; k < cell && emptyRing; k++)
+                    {
+                        emptyRing = Alpha(ax + k, ay) == 0 && Alpha(ax + k, ay + cell - 1) == 0
+                            && Alpha(ax, ay + k) == 0 && Alpha(ax + cell - 1, ay + k) == 0;
+                    }
+                    if (!emptyRing) continue;
+                    checkedGlyphs++;
+                    int size = (int)MathF.Floor(quad);
+                    for (int k = 0; k < size; k++)
+                    {
+                        foreach (var (px, py) in new[] { (qx + k, qy), (qx + k, qy + size - 1), (qx, qy + k), (qx + size - 1, qy + k) })
+                        {
+                            var p = Pixel(pixels, width, px, py);
+                            int diff = Math.Abs(p.R - background.R) + Math.Abs(p.G - background.G) + Math.Abs(p.B - background.B);
+                            if (diff > 12) lines.Add($"'{c}' at ({px},{py}): {p}");
+                        }
+                    }
+                }
+                Assert.True(checkedGlyphs > 40, $"only {checkedGlyphs} glyphs with an empty outline ring");
+                Assert.True(lines.Count == 0, $"{lines.Count} edge pixels off the background, e.g. {string.Join("; ", lines.GetRange(0, Math.Min(5, lines.Count)))}");
+                byte Alpha(int x, int y) => logFont.Atlas.RgbaPixels[(y * logFont.Atlas.Width + x) * 4 + 3];
             }
             finally
             {
@@ -853,7 +1019,7 @@ namespace Gordian.App.Tests.Graphics
         }
 
         /// <summary>
-        /// Renders a two-member party window at 1:1 with the values of a Windower capture (Tarudrake 9999 / 2794, leader, shown "Tarudra..";
+        /// Renders a two-member party window at 1:1 with the values of a Windower capture (Tarudrake 9999 / 2794, leader, shown "Tarudra...", #926;
         /// Cybin 1658 / 571) for side-by-side comparison; writes party_rows.png when GORDIAN_UI_DUMP is set.
         /// </summary>
         [Fact]
@@ -908,6 +1074,9 @@ namespace Gordian.App.Tests.Graphics
                 // The full HP gauge is pink in its middle (retail fill 255, 155, 155).
                 var hp = Pixel(pixels, width, (int)placement.X + 3 + 60, (int)placement.Y + 7 + 11);
                 Assert.True(hp.R > 200 && hp.G < 190, $"HP gauge {hp}");
+                // The full MP gauge, at 3/4 size from the row's (48, 16), is pale green (retail 216, 244, 154) on its fill rows.
+                var mp = Pixel(pixels, width, (int)placement.X + 3 + 56, (int)placement.Y + 7 + 19);
+                Assert.True(mp.G > 200 && mp.G > mp.R && mp.B < mp.G - 40, $"MP gauge {mp}");
 
                 framebuffer.Dispose(); color.Dispose(); cl.Dispose();
             }
@@ -1082,6 +1251,24 @@ namespace Gordian.App.Tests.Graphics
                     }
                 }
                 Assert.True(orange, "selected tab orange");
+
+                // The input line opened over the full log (#780) takes its bottom: the rows end above it, and the log is
+                // see-through: an empty spot of its body sits closer to the scene's colour than the opaque log's did.
+                cl.Begin();
+                cl.SetFramebuffer(framebuffer);
+                cl.ClearColorTarget(0, new NeoVeldrid.RgbaFloat(0.2f, 0.19f, 0.18f, 1.0f));
+                cl.End();
+                gd.SubmitCommands(cl);
+                renderer.Begin(library);
+                int typingRows = StockUiChatWindow.DrawFullLog(renderer, library, logFont, chat, 8, height - 8, 600, 1, 2, null,
+                    bottomRoom: 23, seeThrough: true);
+                renderer.End(framebuffer, width, height);
+                Assert.Equal(rows - 1, typingRows); // 570 px tall: 34 rows, 33 above the line
+                var typing = ReadBack(gd, color, width, height);
+                static int FromScene((byte R, byte G, byte B) p) => Math.Abs(p.R - 51) + Math.Abs(p.G - 48) + Math.Abs(p.B - 46);
+                var opaqueBody = Pixel(pixels, width, 500, 300);
+                var seeThroughBody = Pixel(typing, width, 500, 300);
+                Assert.True(FromScene(seeThroughBody) < FromScene(opaqueBody), $"see-through {seeThroughBody}, opaque {opaqueBody}");
                 framebuffer.Dispose(); color.Dispose(); cl.Dispose();
             }
             finally
@@ -1196,6 +1383,99 @@ namespace Gordian.App.Tests.Graphics
         }
 
         /// <summary>
+        /// An eight-line Window 1 with the input line under its rows, the help bar, and the unlocked overlay's resize handle
+        /// (#621) on the window's top-right corner. Writes log_resize_handle.png when GORDIAN_UI_DUMP is set.
+        /// </summary>
+        [Fact]
+        public void RendersTheLogAndHelpBar_WithAResizeHandle()
+        {
+            RetailData.SkipIfMissing(windowsOnly: true);
+            var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            var library = UiResourceLibrary.Load(rm);
+            var font = library != null ? UiFont.FromLibrary(library) : null;
+            var logFont = library != null ? StockUiLogFont.FromLibrary(library) : null;
+            if (library == null || font == null || logFont == null || !library.TryGetMenu("log8", out var log)
+                || !library.TryGetMenu("inline", out var inline)) return;
+
+            const uint width = 900, height = 330;
+            IntPtr hwnd = CreateWindowExW(0, "static", "StockUiResizeHandleTest", unchecked((int)0x80000000), 0, 0, (int)width, (int)height, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            var devices = new VeldridDeviceManager();
+            devices.Initialize(NeoVeldrid.SwapchainSource.CreateWin32(hwnd, IntPtr.Zero), width, height, GraphicsBackendPreference.Direct3D11, vsync: false);
+            var gd = devices.Device;
+            if (gd == null) { DestroyWindow(hwnd); return; }
+
+            try
+            {
+                var format = gd.SwapchainFramebuffer.ColorTargets[0].Target.Format;
+                var color = gd.ResourceFactory.CreateTexture(NeoVeldrid.TextureDescription.Texture2D(width, height, 1, 1, format, NeoVeldrid.TextureUsage.RenderTarget | NeoVeldrid.TextureUsage.Sampled));
+                var framebuffer = gd.ResourceFactory.CreateFramebuffer(new NeoVeldrid.FramebufferDescription(null, color));
+                var cl = gd.ResourceFactory.CreateCommandList();
+                cl.Begin();
+                cl.SetFramebuffer(framebuffer);
+                cl.ClearColorTarget(0, new NeoVeldrid.RgbaFloat(0.2f, 0.19f, 0.18f, 1.0f));
+                cl.End();
+                gd.SubmitCommands(cl);
+
+                var t = new DateTime(2026, 12, 7, 7, 37, 35);
+                var lines = new[]
+                {
+                    new ChatLogLine(ChatLogChannel.System, "=== Area: Bibiki Bay ===", t),
+                    new ChatLogLine(ChatLogChannel.Say, "Tarudrake : the log reads better at one and a half", t.AddSeconds(7)),
+                    new ChatLogLine(ChatLogChannel.Tell, ">>Cybin : timestamps keep their spacing", t.AddSeconds(12)),
+                    new ChatLogLine(ChatLogChannel.Party, "(Tarudrake) 11:11 and 08:08 line up", t.AddSeconds(15)),
+                };
+                var input = new StockUiChatInput();
+                input.Open();
+                input.InsertText("/uilayout log scale 1.5");
+
+                using var renderer = new StockUiRenderer(gd, framebuffer.OutputDescription);
+                renderer.Begin(library);
+                float frameHeight = log.Frame.Height + StockUiChatWindow.TitleBand;
+                const float width1 = 520;
+                var window1 = new StockUiPlacement(4, height - 4 - frameHeight, 1, false);
+                float strip = inline.Frame.Height;
+                int rows = StockUiChatWindow.RowsThatFit(frameHeight - strip - 1, 8);
+                Assert.Equal(6, rows); // six 16-px rows above the 22-px input line
+                StockUiChatWindow.DrawLog(renderer, library, log, logFont, font, window1, width1, frameHeight, rows, lines,
+                    timestampMode: 2, scrolledBack: false, "Window 1:Say", selected: false);
+                StockUiChatWindow.DrawInput(renderer, library, logFont, inline,
+                    new StockUiPlacement(4, window1.Y + frameHeight - strip, 1, false), width1, input, 0);
+                StockUiHelpBar.DrawOnScreen(renderer, library, font, logFont, "Equipment", "Shows the equipment you have on.", 1, width, height);
+
+                // The unlocked overlay's outline and resize handle on the log (anchored bottom-left: handle top-right).
+                var region = new StockUiDragRegion(StockUiWindowIds.Log, log.Frame, window1.X, window1.Y + StockUiChatWindow.TitleBand, 1,
+                    window1.X, window1.Y, width1, frameHeight, false, UiAnchor.BottomLeft, StockUiDragController.HandleUnits);
+                StockUiDragOverlay.Draw(renderer, font, new[] { region }, StockUiWindowIds.Log, StockUiWindowIds.Log,
+                    StockUiWindowIds.Log, StockUiWindowIds.Log, 1.5f);
+                renderer.End(framebuffer, width, height);
+
+                var pixels = ReadBack(gd, color, width, height);
+                string? dumpDir = Environment.GetEnvironmentVariable("GORDIAN_UI_DUMP");
+                if (!string.IsNullOrEmpty(dumpDir))
+                {
+                    Directory.CreateDirectory(dumpDir);
+                    SavePng(Path.Combine(dumpDir, "log_resize_handle.png"), pixels, (int)width, (int)height);
+                }
+
+                // The input line's body is opaque navy, near its top too.
+                var body = Pixel(pixels, width, 400, (int)(window1.Y + frameHeight - strip + 4));
+                Assert.True(body.B > body.R + 20, $"input line body {body}");
+                // The handle's dark fill on the window's top-right corner, just inside it.
+                var (hx, hy, _, _) = region.HandleRect;
+                var handle = Pixel(pixels, width, (int)(hx + 4), (int)(hy + 6));
+                Assert.True(handle.R < 90 && handle.G < 90, $"handle {handle}");
+
+                framebuffer.Dispose(); color.Dispose(); cl.Dispose();
+            }
+            finally
+            {
+                devices.Dispose();
+                DestroyWindow(hwnd);
+            }
+        }
+
+        /// <summary>
         /// Renders the target window (claimed "Island Rarab" at 30%) above the Solo party window, and a row of status
         /// icons, at 1:1 for comparison with a Windower capture; writes target_status.png when GORDIAN_UI_DUMP is set.
         /// </summary>
@@ -1240,7 +1520,7 @@ namespace Gordian.App.Tests.Graphics
                 StockUiPartyWindow.Draw(renderer, font, solo, party, new[] { new PartyRowVitals("Tarudrake", 9999, 100, 2794, 100, 0, false) }, showTp: false);
                 var targetPlacement = layout.Resolve(StockUiWindowIds.Target, target.Frame, width, height) with { Y = party.Y - (target.Frame.Height + 2) };
                 renderer.DrawMenu(target, targetPlacement, includeButtons: false);
-                StockUiTargetWindow.Draw(renderer, font, target, targetPlacement, "Island Rarab", 30, TargetNameKind.ClaimedByParty);
+                StockUiTargetWindow.Draw(renderer, font, target, targetPlacement, "Island Rarab", 30, StockUiTargetWindow.ClaimedNameColor);
                 StockUiTargetWindow.DrawStatusIcons(renderer, icons, grid, layout.Resolve(StockUiWindowIds.StatusIcons, grid.Frame, width, height),
                     new ushort[] { 42, 42, 40, 40, 43, 116, 41, 41, 42, 42, 44, 91 });
                 renderer.End(framebuffer, width, height);
@@ -1288,6 +1568,71 @@ namespace Gordian.App.Tests.Graphics
         }
 
         /// <summary>
+        /// #902: a pet's owner takes one more line, in brackets, laid out as a wrapped name's next line; it comes out of the
+        /// name's allowance and is cut with ".." when too long. Retail: "Luopan" / "(Inclinometer)".
+        /// </summary>
+        [Fact]
+        public void TargetLines_AddThePetsOwner()
+        {
+            static float Measure(ReadOnlySpan<char> text) => text.Length * 6f;
+            static string Lines(string name, string? owner, bool gauge) =>
+                string.Join("|", StockUiTargetWindow.TargetLines(Measure, name, owner, gauge));
+
+            Assert.Equal("Luopan|(Inclinometer)", Lines("Luopan", "Inclinometer", true));
+            Assert.Equal("Luopan", Lines("Luopan", null, true));
+            Assert.Equal("Luopan", Lines("Luopan", " ", true));
+            // With the gauge a two-line name keeps one line and the owner the other.
+            Assert.Equal("Generous Arthur..|(Tally)", Lines("Generous Arthur Bbbb", "Tally", true));
+            Assert.Equal("Generous|Arthur Bbbb|(Tally)", Lines("Generous Arthur Bbbb", "Tally", false));
+            // The owner's line is the name's next line, LineIndent narrower: 98 - 4 = 94 px is 15 characters here.
+            Assert.Equal("Azure|(Abcdefghijklmn..", Lines("Azure", "Abcdefghijklmnopq", true));
+        }
+
+        /// <summary>
+        /// #907: the icon's cell sits at (88, -8) from the window's corner, scaled with the window: at 1:1 the "?" lands on
+        /// retail's pixels (local LandSandBoat, 2026-12-07).
+        /// </summary>
+        [Fact]
+        public void IconPosition_IsAboveTheTopRightCorner()
+        {
+            Assert.Equal(new Vector2(1788 + 88, 976 - 8), StockUiTargetWindow.IconPosition(new StockUiPlacement(1788, 976, 1f, false)));
+            Assert.Equal(new Vector2(100 + 176, 200 - 16), StockUiTargetWindow.IconPosition(new StockUiPlacement(100, 200, 2f, false)));
+        }
+
+        /// <summary>#902: the owner line names a pet's owner when the owner is in the world with a name, and nothing else.</summary>
+        [Fact]
+        public void OwnerOf_NamesAPetsOwnerOnly()
+        {
+            var world = new WorldState();
+            world.UpsertEntity(new PlayerEntity(0x19, 0x401) { Name = "Inclinometer" });
+            var luopan = new WorldEntity(0x0106483A, 0x73A, EntityType.Pet) { Name = "Luopan", OwnerTargetIndex = 0x401 };
+            world.UpsertEntity(luopan);
+
+            Assert.Equal("Inclinometer", StockUiTargetWindow.OwnerOf(world, luopan));
+            luopan.OwnerTargetIndex = 0x402; // the owner is out of view
+            Assert.Null(StockUiTargetWindow.OwnerOf(world, luopan));
+            luopan.OwnerTargetIndex = 0;
+            Assert.Null(StockUiTargetWindow.OwnerOf(world, luopan));
+            var trust = new WorldEntity(0x01000700, 0x700, EntityType.Trust) { Name = "Volker", OwnerTargetIndex = 0x401 };
+            Assert.Null(StockUiTargetWindow.OwnerOf(world, trust));
+        }
+
+        /// <summary>
+        /// #902: the window's name takes the name plate's colour, with the monster colours sampled from the window itself.
+        /// </summary>
+        [Fact]
+        public void NameColor_FollowsThePlateExceptForMonsters()
+        {
+            var library = new UiResourceLibrary();
+            Assert.Equal(StockUiTargetWindow.UnclaimedNameColor, StockUiTargetWindow.NameColor(library, NamePlateColor.UnclaimedMonster));
+            Assert.Equal(StockUiTargetWindow.ClaimedNameColor, StockUiTargetWindow.NameColor(library, NamePlateColor.ClaimedByParty));
+            Assert.Equal(StockUiTargetWindow.OtherClaimNameColor, StockUiTargetWindow.NameColor(library, NamePlateColor.ClaimedByOther));
+            Assert.Equal(StockUiNamePlates.ColorOf(library, NamePlateColor.Party), StockUiTargetWindow.NameColor(library, NamePlateColor.Party));
+            Assert.Equal(StockUiNamePlates.ColorOf(library, NamePlateColor.Npc), StockUiTargetWindow.NameColor(library, NamePlateColor.Npc));
+            Assert.Equal(StockUiNamePlates.ColorOf(library, NamePlateColor.Anonymous), StockUiTargetWindow.NameColor(library, NamePlateColor.Anonymous));
+        }
+
+        /// <summary>
         /// The retail target window's lines for the Port Jeuno names the maintainer checked (2026-10-04, #258/#259):
         /// NPCs with a name plate keep the gauge (two lines at most), those without one have three.
         /// </summary>
@@ -1314,7 +1659,7 @@ namespace Gordian.App.Tests.Graphics
             var library = UiResourceLibrary.Load(rm);
             var font = library != null ? UiFont.FromLibrary(library) : null;
             if (font == null) return;
-            Assert.Equal(expected, string.Join("|", StockUiTargetWindow.WrapName(font, name, gauge)));
+            Assert.Equal(expected, string.Join("|", StockUiTargetWindow.TargetLines(font, name, null, gauge)));
         }
 
         /// <summary>
@@ -1356,9 +1701,9 @@ namespace Gordian.App.Tests.Graphics
                 var withGauge = new StockUiPlacement(4, 12, 1, false);
                 var withoutGauge = new StockUiPlacement(136, 12, 1, false);
                 renderer.DrawMenu(target, withGauge, includeButtons: false);
-                StockUiTargetWindow.Draw(renderer, font, target, withGauge, "Squintrox Dryeyes", 100, TargetNameKind.Neutral, showGauge: true);
+                StockUiTargetWindow.Draw(renderer, font, target, withGauge, "Squintrox Dryeyes", 100, new UiColor(0x7F, 0x7F, 0x7F, 0x7F), showGauge: true);
                 renderer.DrawMenu(target, withoutGauge, includeButtons: false);
-                StockUiTargetWindow.Draw(renderer, font, target, withoutGauge, "Door: Jeuno Duty-Free", 100, TargetNameKind.Neutral, showGauge: false);
+                StockUiTargetWindow.Draw(renderer, font, target, withoutGauge, "Door: Jeuno Duty-Free", 100, new UiColor(0x7F, 0x7F, 0x7F, 0x7F), showGauge: false);
                 renderer.End(framebuffer, width, height);
 
                 var pixels = ReadBack(gd, color, width, height);
@@ -1637,7 +1982,7 @@ namespace Gordian.App.Tests.Graphics
 
                 var targetPlacement = layout.Resolve(StockUiWindowIds.Target, target.Frame, width, height) with { Y = party.Y - (target.Frame.Height + 2) };
                 renderer.DrawMenu(target, targetPlacement, includeButtons: false);
-                StockUiTargetWindow.Draw(renderer, font, target, targetPlacement, "Marine Dhalmel", 60, TargetNameKind.ClaimedByParty);
+                StockUiTargetWindow.Draw(renderer, font, target, targetPlacement, "Marine Dhalmel", 60, StockUiTargetWindow.ClaimedNameColor);
                 StockUiTargetWindow.DrawLockOverlay(renderer, library, targetPlacement);
 
                 var tip = new System.Numerics.Vector2(160, 200);

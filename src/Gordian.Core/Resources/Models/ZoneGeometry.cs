@@ -32,6 +32,12 @@ namespace Gordian.Core.Resources.Models
         public bool IsWater { get; set; }
         public Vector2 UVScroll { get; set; } = Vector2.Zero;
 
+        /// <summary>Whether the renderer alpha-tests the group (the cutout pass): foliage, or a mesh named <c>_...</c>.</summary>
+        public bool IsAlphaTested => IsFoliage || Name.StartsWith('_');
+
+        /// <summary>Whether the group is drawn in the opaque pass, whose shader ignores the texture's alpha (#758).</summary>
+        public bool DrawsOpaque => !IsBlend && !IsAlphaTested;
+
         /// <summary>
         /// Per-vertex wind offsets (#606), parallel to <see cref="Vertices"/>; null for a submesh that does not sway. A
         /// Section 0x2E mesh whose config word has bit 1 set (the 48-byte "vertex-blend" layout) stores a second vector per
@@ -213,6 +219,15 @@ namespace Gordian.Core.Resources.Models
         /// <c>_</c> (doors) or <c>@</c> (elevators)); see xi-tools docs/zone/format.md, "Generator-bound objects".
         /// </summary>
         public bool IsGeneratorBound => BlockId.Length > 0 && BlockId[0] != '@' && BlockId[0] != '_';
+
+        /// <summary>
+        /// True for a placement no culling table hides: any BlockID takes the record out of the client's quad-tree pass
+        /// (RenderType 0), the pass the tables gate. Door leaves and lift parts are drawn by their door or lift, the rest
+        /// by their generator. Referenced from xi-tools (https://github.com/vekien/xi-tools, docs/zone/format.md, record
+        /// <c>+0x34</c> "BlockID"). The tables do not list many door leaves (#751): Northern San d'Oria's street table
+        /// leaves out the embassy doors, and Western Adoulin's tables list none of its 32 leaves.
+        /// </summary>
+        public bool IgnoresCullingTables => BlockId.Length > 0;
     }
 
     /// <summary>

@@ -21,10 +21,20 @@ namespace Gordian.App.ViewModels
     {
         private readonly SessionRegistry _sessionRegistry;
         private readonly DispatcherTimer _telemetryTimer;
-        private readonly object _entityLock = new object();
+        // The rows and FilteredEntities belong to the UI thread (#859): Avalonia 12 pools the subscriber lists of its weak
+        // CollectionChanged and PropertyChanged events in one static, unlocked stack per event type, so a bound collection
+        // or row raising an event on the packet thread while the UI thread raises another throws "Stack empty".
         private readonly Dictionary<uint, EntityItemViewModel> _entityMap = new Dictionary<uint, EntityItemViewModel>();
 
+        // What the packet thread hands the UI thread: the entities whose rows are stale, and whether the world was cleared
+        // first. One flush takes them all, so a burst of entity packets is one dispatcher operation.
+        private readonly object _pendingLock = new object();
+        private HashSet<uint> _pendingEntities = new HashSet<uint>();
+        private bool _pendingClear;
+        private bool _flushPosted;
+
         private CharacterSession? _selectedSession;
+        private CharacterSession? _hookedSession;
         private string _entitySearchFilter = string.Empty;
         private string _entityTypeFilter = "All";
 
@@ -333,13 +343,7 @@ namespace Gordian.App.ViewModels
         public string AttackDisplay => SelectedSession != null ? $"{SelectedSession.LocalPlayer.Attack}" : "--";
         public string DefenseDisplay => SelectedSession != null ? $"{SelectedSession.LocalPlayer.Defense}" : "--";
 
-        public int TotalEntityCount
-        {
-            get
-            {
-                lock (_entityLock) return _entityMap.Count;
-            }
-        }
+        public int TotalEntityCount => _entityMap.Count;
 
         private string FormatStat(int index)
         {
@@ -459,7 +463,10 @@ namespace Gordian.App.ViewModels
             OnPropertyChanged(nameof(SessionStateDisplay));
             OnPropertyChanged(nameof(ServerAddressDisplay));
 
-            ClearEntities();
+            // The previous character's world stops feeding the list. A flush it already queued resolves against the new
+            // character's world, so it can only show what that world holds.
+            UnhookSession();
+            ClearRows();
 
             if (session != null)
             {
@@ -468,21 +475,34 @@ namespace Gordian.App.ViewModels
                     session.LocalPlayer.ServerId = session.CharacterId;
                 }
 
+                _hookedSession = session;
                 session.LocalPlayer.VitalsUpdated += RefreshVitalsOnUi;
                 session.LocalPlayer.StatsUpdated += RefreshStatsOnUi;
-                session.World.EntitySpawned += OnEntitySpawned;
-                session.World.EntityUpdated += OnEntityUpdated;
-                session.World.EntityDespawned += OnEntityDespawned;
-                session.World.WorldCleared += ClearEntities;
+                session.World.EntitySpawned += OnEntityChanged;
+                session.World.EntityUpdated += OnEntityChanged;
+                session.World.EntityDespawned += OnEntityChanged;
+                session.World.WorldCleared += OnWorldCleared;
 
-                // Populate initial entities snapshot
                 foreach (var entity in session.World.GetAllEntities())
                 {
-                    OnEntitySpawned(entity);
+                    ShowEntity(entity);
                 }
+                OnPropertyChanged(nameof(TotalEntityCount));
             }
 
             RefreshAllPlayerProperties();
+        }
+
+        private void UnhookSession()
+        {
+            if (_hookedSession is not { } session) return;
+            session.LocalPlayer.VitalsUpdated -= RefreshVitalsOnUi;
+            session.LocalPlayer.StatsUpdated -= RefreshStatsOnUi;
+            session.World.EntitySpawned -= OnEntityChanged;
+            session.World.EntityUpdated -= OnEntityChanged;
+            session.World.EntityDespawned -= OnEntityChanged;
+            session.World.WorldCleared -= OnWorldCleared;
+            _hookedSession = null;
         }
 
         private void RefreshVitalsOnUi()
@@ -533,104 +553,128 @@ namespace Gordian.App.ViewModels
             OnPropertyChanged(nameof(HeadingDisplay));
         }
 
-        private void OnEntitySpawned(WorldEntity entity)
+        /// <summary>
+        /// A spawn, update or despawn in the shown character's world, on the packet thread: marks the entity's row stale
+        /// and makes sure one <see cref="FlushPendingEntities"/> is on its way to the UI thread.
+        /// </summary>
+        private void OnEntityChanged(WorldEntity entity)
         {
-            Vector3 playerPos = SelectedSession != null
-                ? new Vector3(SelectedSession.NetworkManager.PositionX, SelectedSession.NetworkManager.PositionY, SelectedSession.NetworkManager.PositionZ)
+            bool post;
+            lock (_pendingLock)
+            {
+                _pendingEntities.Add(entity.ServerId);
+                post = !_flushPosted;
+                _flushPosted = true;
+            }
+            if (post) DispatchToUi(FlushPendingEntities);
+        }
+
+        /// <summary>
+        /// The shown character's world was emptied (a zone change), on the packet thread: the next flush rebuilds the list
+        /// from the world. A clear from the previous character's world that was already running when the character
+        /// switched therefore only shows the current world again. Internal so a test can replay such a late clear, which the
+        /// public API cannot reach once the old world is unhooked.
+        /// </summary>
+        internal void OnWorldCleared()
+        {
+            bool post;
+            lock (_pendingLock)
+            {
+                _pendingEntities.Clear();
+                _pendingClear = true;
+                post = !_flushPosted;
+                _flushPosted = true;
+            }
+            if (post) DispatchToUi(FlushPendingEntities);
+        }
+
+        /// <summary>
+        /// On the UI thread: brings every row marked stale up to date with the shown character's world, which is the truth
+        /// at this moment. An entity still there gets its row added or updated; one gone loses its row.
+        /// </summary>
+        private void FlushPendingEntities()
+        {
+            bool clear;
+            HashSet<uint> ids;
+            lock (_pendingLock)
+            {
+                _flushPosted = false;
+                clear = _pendingClear;
+                _pendingClear = false;
+                ids = _pendingEntities;
+                _pendingEntities = new HashSet<uint>();
+            }
+
+            var world = SelectedSession?.World;
+            if (clear)
+            {
+                ClearRows();
+                if (world != null)
+                {
+                    foreach (var entity in world.GetAllEntities()) ShowEntity(entity);
+                }
+            }
+            foreach (uint id in ids)
+            {
+                if (world != null && world.TryGetByServerId(id, out var entity)) ShowEntity(entity);
+                else RemoveRow(id);
+            }
+            OnPropertyChanged(nameof(TotalEntityCount));
+        }
+
+        /// <summary>Adds the entity's row, or updates the one it has. UI thread only.</summary>
+        private void ShowEntity(WorldEntity entity)
+        {
+            var session = SelectedSession;
+            Vector3 playerPos = session != null
+                ? new Vector3(session.NetworkManager.PositionX, session.NetworkManager.PositionY, session.NetworkManager.PositionZ)
                 : Vector3.Zero;
-            uint localCharId = SelectedSession?.CharacterId ?? 0;
+            uint localCharId = session?.CharacterId ?? 0;
 
-            EntityItemViewModel item;
-            lock (_entityLock)
+            if (_entityMap.TryGetValue(entity.ServerId, out var item))
             {
-                if (_entityMap.TryGetValue(entity.ServerId, out var existing))
-                {
-                    existing.Update(entity, playerPos, localCharId);
-                    item = existing;
-                }
-                else
-                {
-                    item = new EntityItemViewModel(entity, playerPos, localCharId);
-                    _entityMap[entity.ServerId] = item;
-                }
+                item.Update(entity, playerPos, localCharId);
+            }
+            else
+            {
+                item = new EntityItemViewModel(entity, playerPos, localCharId);
+                _entityMap[entity.ServerId] = item;
             }
 
-            DispatchToUi(() =>
+            if (MatchesEntityFilter(item) && !FilteredEntities.Contains(item))
             {
-                OnPropertyChanged(nameof(TotalEntityCount));
-                if (MatchesEntityFilter(item) && !FilteredEntities.Contains(item))
-                {
-                    FilteredEntities.Add(item);
-                }
-            });
-        }
-
-        private void OnEntityUpdated(WorldEntity entity)
-        {
-            Vector3 playerPos = SelectedSession != null
-                ? new Vector3(SelectedSession.NetworkManager.PositionX, SelectedSession.NetworkManager.PositionY, SelectedSession.NetworkManager.PositionZ)
-                : Vector3.Zero;
-            uint localCharId = SelectedSession?.CharacterId ?? 0;
-
-            lock (_entityLock)
-            {
-                if (_entityMap.TryGetValue(entity.ServerId, out var item))
-                {
-                    item.Update(entity, playerPos, localCharId);
-                }
+                FilteredEntities.Add(item);
             }
         }
 
-        private void OnEntityDespawned(WorldEntity entity)
+        /// <summary>Removes the row of an entity that has left the world. UI thread only.</summary>
+        private void RemoveRow(uint serverId)
         {
-            EntityItemViewModel? removed = null;
-            lock (_entityLock)
+            if (_entityMap.Remove(serverId, out var removed))
             {
-                if (_entityMap.Remove(entity.ServerId, out removed))
-                {
-                }
-            }
-
-            if (removed != null)
-            {
-                DispatchToUi(() =>
-                {
-                    FilteredEntities.Remove(removed);
-                    OnPropertyChanged(nameof(TotalEntityCount));
-                });
+                FilteredEntities.Remove(removed);
             }
         }
 
-        private void ClearEntities()
+        /// <summary>Removes every row. UI thread only.</summary>
+        private void ClearRows()
         {
-            lock (_entityLock)
-            {
-                _entityMap.Clear();
-            }
-            DispatchToUi(() =>
-            {
-                FilteredEntities.Clear();
-                OnPropertyChanged(nameof(TotalEntityCount));
-            });
+            _entityMap.Clear();
+            FilteredEntities.Clear();
+            OnPropertyChanged(nameof(TotalEntityCount));
         }
 
         private void ApplyEntityFilter()
         {
-            lock (_entityLock)
-            {
-                var matching = _entityMap.Values
-                    .Where(MatchesEntityFilter)
-                    .OrderBy(e => e.Distance)
-                    .ToList();
+            var matching = _entityMap.Values
+                .Where(MatchesEntityFilter)
+                .OrderBy(e => e.Distance)
+                .ToList();
 
-                DispatchToUi(() =>
-                {
-                    FilteredEntities.Clear();
-                    foreach (var item in matching)
-                    {
-                        FilteredEntities.Add(item);
-                    }
-                });
+            FilteredEntities.Clear();
+            foreach (var item in matching)
+            {
+                FilteredEntities.Add(item);
             }
         }
 
@@ -681,18 +725,15 @@ namespace Gordian.App.ViewModels
             // Update tracked entity distances relative to live player coordinates
             Vector3 playerPos = new Vector3(PositionX, PositionY, PositionZ);
             uint localCharId = SelectedSession.CharacterId;
-            lock (_entityLock)
+            foreach (var item in _entityMap.Values)
             {
-                foreach (var item in _entityMap.Values)
+                if (localCharId != 0 && item.ServerId == localCharId)
                 {
-                    if (localCharId != 0 && item.ServerId == localCharId)
-                    {
-                        item.Distance = 0f;
-                    }
-                    else if (playerPos != Vector3.Zero)
-                    {
-                        item.Distance = Vector3.Distance(playerPos, item.Position);
-                    }
+                    item.Distance = 0f;
+                }
+                else if (playerPos != Vector3.Zero)
+                {
+                    item.Distance = Vector3.Distance(playerPos, item.Position);
                 }
             }
 
@@ -755,15 +796,7 @@ namespace Gordian.App.ViewModels
             _telemetryTimer.Stop();
             _telemetryTimer.Tick -= OnTelemetryTimerTick;
 
-            if (SelectedSession != null)
-            {
-                SelectedSession.LocalPlayer.VitalsUpdated -= RefreshVitalsOnUi;
-                SelectedSession.LocalPlayer.StatsUpdated -= RefreshStatsOnUi;
-                SelectedSession.World.EntitySpawned -= OnEntitySpawned;
-                SelectedSession.World.EntityUpdated -= OnEntityUpdated;
-                SelectedSession.World.EntityDespawned -= OnEntityDespawned;
-                SelectedSession.World.WorldCleared -= ClearEntities;
-            }
+            UnhookSession();
 
             _sessionRegistry.SessionRegistered -= OnSessionRegistered;
             _sessionRegistry.SessionUnregistered -= OnSessionUnregistered;

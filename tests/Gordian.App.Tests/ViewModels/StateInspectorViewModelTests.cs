@@ -1,5 +1,7 @@
 // tests/Gordian.App.Tests/ViewModels/StateInspectorViewModelTests.cs
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using Gordian.App.ViewModels;
 using Gordian.Core.Network;
@@ -121,6 +123,131 @@ namespace Gordian.App.Tests.ViewModels
             Assert.Equal(1, _vm.TotalEntityCount);
             Assert.Single(_vm.FilteredEntities);
             Assert.Equal("Destin", _vm.FilteredEntities[0].Name);
+        }
+
+        [Fact]
+        public void EntityEvents_TouchNothingBoundAndQueueOneFlush()
+        {
+            var session = RegisterSession("Cybin", 12345);
+            var hare = new WorldEntity(1001, 0x020, EntityType.Monster) { Name = "Forest Hare", Position = new Vector3(10f, 0f, 5f), Hpp = 100 };
+            session.World.UpsertEntity(hare);
+            var hareRow = _vm.FilteredEntities[0];
+
+            // From here the "UI thread" runs only when the test drains the queue; world events stand for the packet thread.
+            var ui = new Queue<Action>();
+            StateInspectorViewModel.UiDispatcher = ui.Enqueue;
+            int listChanges = 0, rowChanges = 0;
+            _vm.FilteredEntities.CollectionChanged += (_, _) => listChanges++;
+            hareRow.PropertyChanged += (_, _) => rowChanges++;
+
+            hare.Hpp = 40;
+            session.World.UpsertEntity(hare);
+            session.World.UpsertEntity(hare);
+            session.World.UpsertEntity(new WorldEntity(1002, 0x021, EntityType.Player) { Name = "Destin" });
+            session.World.RemoveEntity(1001);
+
+            // #859: nothing bound changed on the packet thread, and the burst is one queued flush.
+            Assert.Equal(0, listChanges);
+            Assert.Equal(0, rowChanges);
+            Assert.Single(ui);
+        }
+
+        [Fact]
+        public void Flush_AppliesSpawnsUpdatesAndDespawns()
+        {
+            var session = RegisterSession("Cybin", 12345);
+            var hare = new WorldEntity(1001, 0x020, EntityType.Monster) { Name = "Forest Hare", Position = new Vector3(10f, 0f, 5f), Hpp = 100 };
+            session.World.UpsertEntity(hare);
+            session.World.UpsertEntity(new WorldEntity(1003, 0x022, EntityType.Monster) { Name = "Land Crab" });
+            var hareRow = _vm.FilteredEntities[0];
+
+            var ui = new Queue<Action>();
+            StateInspectorViewModel.UiDispatcher = ui.Enqueue;
+            hare.Position = new Vector3(20f, 0f, 5f);
+            hare.Hpp = 40;
+            session.World.UpsertEntity(hare);
+            session.World.UpsertEntity(new WorldEntity(1002, 0x021, EntityType.Player) { Name = "Destin" });
+            session.World.RemoveEntity(1003);
+            while (ui.Count > 0) ui.Dequeue()();
+
+            Assert.Equal(40, hareRow.Hpp);
+            Assert.Equal(20f, hareRow.Position.X);
+            Assert.Equal(new[] { "Forest Hare", "Destin" }, _vm.FilteredEntities.Select(e => e.Name));
+            Assert.Equal(2, _vm.TotalEntityCount);
+        }
+
+        [Fact]
+        public void WorldCleared_ThenSpawnsBeforeTheFlush_ShowsOnlyTheNewZone()
+        {
+            var session = RegisterSession("Cybin", 12345);
+            session.World.UpsertEntity(new WorldEntity(1001, 0x020, EntityType.Monster) { Name = "Forest Hare" });
+
+            var ui = new Queue<Action>();
+            StateInspectorViewModel.UiDispatcher = ui.Enqueue;
+            session.World.Clear();
+            session.World.UpsertEntity(new WorldEntity(2001, 0x030, EntityType.Npc) { Name = "Rabid Wolf" });
+
+            Assert.Single(_vm.FilteredEntities);
+            Assert.Single(ui);
+            ui.Dequeue()();
+
+            Assert.Equal("Rabid Wolf", Assert.Single(_vm.FilteredEntities).Name);
+            Assert.Equal(1, _vm.TotalEntityCount);
+        }
+
+        [Fact]
+        public void SwitchingCharacter_StopsTheOldWorldFeedingTheList()
+        {
+            var first = RegisterSession("Cybin", 12345);
+            var second = RegisterSession("Destin", 12346);
+            Assert.Same(first, _vm.SelectedSession);
+            first.World.UpsertEntity(new WorldEntity(1001, 0x020, EntityType.Monster) { Name = "Forest Hare" });
+
+            _vm.SelectedSession = second;
+            Assert.Empty(_vm.FilteredEntities);
+            int hpChanges = 0;
+            _vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(StateInspectorViewModel.CurrentHp)) hpChanges++; };
+
+            // The old world's events queue nothing; the new world's do.
+            var ui = new Queue<Action>();
+            StateInspectorViewModel.UiDispatcher = ui.Enqueue;
+            first.World.UpsertEntity(new WorldEntity(1002, 0x021, EntityType.Monster) { Name = "Land Crab" });
+            first.World.RemoveEntity(1001);
+            first.World.Clear();
+            first.LocalPlayer.UpdateVitals(10, 10, 10);
+            Assert.Empty(ui);
+            Assert.Equal(0, hpChanges);
+
+            second.World.UpsertEntity(new WorldEntity(2001, 0x030, EntityType.Npc) { Name = "Rabid Wolf" });
+            Assert.Single(ui);
+            ui.Dequeue()();
+            Assert.Equal("Rabid Wolf", Assert.Single(_vm.FilteredEntities).Name);
+        }
+
+        [Fact]
+        public void OldWorldsClearStillRunningAfterASwitch_LeavesTheNewCharactersRows()
+        {
+            var first = RegisterSession("Cybin", 12345);
+            var second = RegisterSession("Destin", 12346);
+            second.World.UpsertEntity(new WorldEntity(2001, 0x030, EntityType.Npc) { Name = "Rabid Wolf" });
+
+            var ui = new Queue<Action>();
+            StateInspectorViewModel.UiDispatcher = ui.Enqueue;
+            _vm.SelectedSession = second;
+
+            // The first character zones on its packet thread while the switch runs: its WorldCleared handler was already
+            // invoked (WorldState raises the event outside its lock), so it lands after the unhook.
+            _vm.OnWorldCleared();
+            while (ui.Count > 0) ui.Dequeue()();
+
+            Assert.Equal("Rabid Wolf", Assert.Single(_vm.FilteredEntities).Name);
+        }
+
+        private CharacterSession RegisterSession(string name, uint characterId)
+        {
+            var session = new CharacterSession(name, characterId, "user1", new SessionNetworkManager("127.0.0.1", 54230));
+            _registry.RegisterSession(session);
+            return session;
         }
 
         [Fact]

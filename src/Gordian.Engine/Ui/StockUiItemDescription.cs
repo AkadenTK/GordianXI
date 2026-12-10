@@ -7,11 +7,56 @@ using Gordian.Core.Resources.Models;
 
 namespace Gordian.Engine.Ui
 {
-    /// <summary>One page of an equipment description: its lines (name first) and the footer at the bottom right.</summary>
-    public sealed record StockUiItemDescriptionPage(IReadOnlyList<string> Lines, string Footer, bool HasMore)
+    /// <summary>
+    /// One page of an equipment description: its lines (name first) and the footer at the bottom right. On an augment page
+    /// (#800) <see cref="AugmentLines"/> marks, line for line, the lines drawn in the augment colour. The first page of an
+    /// item with augments carries their footer (<see cref="AugmentFooter"/>: a rank, a craftsmanship, a serial number) at
+    /// the bottom right, on a line of its own above the item's own footer when it has one ("&lt;Item Level:119&gt;");
+    /// <see cref="AugmentFooterHighlighted"/> draws it in the highlight colour (a bundle at its top rank).
+    /// </summary>
+    public sealed record StockUiItemDescriptionPage(IReadOnlyList<string> Lines, string Footer, bool HasMore, IReadOnlyList<bool>? AugmentLines = null,
+        string AugmentFooter = "", bool AugmentFooterHighlighted = false)
     {
-        /// <summary>The lines the window holds: the text lines plus the footer's line when there is a footer or a next page.</summary>
-        public int LineCount => Lines.Count + (Footer.Length > 0 || HasMore ? 1 : 0);
+        /// <summary>Whether this is an augment page (the page after the description's that lists the augments).</summary>
+        public bool IsAugmentPage => AugmentLines != null;
+
+
+        /// <summary>Whether the augment footer takes a line of its own (above the item's own footer).</summary>
+        public bool AugmentFooterOwnLine => TakesOwnLine(AugmentFooter, Footer);
+
+        /// <summary>Whether an augment footer beside the item's own footer takes a line of its own: when both are there.</summary>
+        internal static bool TakesOwnLine(string augmentFooter, string footer) => augmentFooter.Length > 0 && footer.Length > 0;
+
+        /// <summary>
+        /// The lines the window holds: the text lines, the footer's line when there is a footer or a next page, and the
+        /// augment footer's own line.
+        /// </summary>
+        public int LineCount => Lines.Count + (Footer.Length > 0 || AugmentFooter.Length > 0 || HasMore ? 1 : 0) + (AugmentFooterOwnLine ? 1 : 0);
+    }
+
+    /// <summary>
+    /// The marks retail draws at the top right of the item info window (#657), each a 16 x 16 orb with its label: "Alt",
+    /// "Aug", "Rare", "Ex" and "Tmp" (<see cref="StockUiItemDescription.Marks"/> says which an item gets).
+    /// </summary>
+    [Flags]
+    public enum StockUiItemMarks
+    {
+        None = 0,
+
+        /// <summary>"Alt": the item can be sent to the account's other characters (item flag 0x0010).</summary>
+        Alt = 1,
+
+        /// <summary>"Aug": augmented equipment.</summary>
+        Augmented = 2,
+
+        /// <summary>"Rare": one to a character (item flag 0x8000).</summary>
+        Rare = 4,
+
+        /// <summary>"Ex": cannot be traded (item flag 0x4000, and our own augmented items).</summary>
+        Exclusive = 8,
+
+        /// <summary>"Tmp": a temporary item (the Temporary Items bag).</summary>
+        Temporary = 16,
     }
 
     /// <summary>
@@ -24,9 +69,9 @@ namespace Gordian.Engine.Ui
     /// and jobs, and the footer; the next pages repeat the name and slot line and carry up to nine more description lines
     /// (the screenshots' Bihu roundlet +3: eight lines then two).
     /// <para>
-    /// PROVISIONAL (from two screenshots of one item): the race wording other than "All Races" and the Rare / Ex marks
-    /// (not drawn). The weapon line ("(Dagger)All Races") and the job list's slashes and wrapping are confirmed by the
-    /// Auction House's Misericorde (round 1 of the 2026-10-24 test, image-11).
+    /// The weapon line ("(Dagger)All Races") and the job list's slashes and wrapping are confirmed by the Auction House's
+    /// Misericorde (round 1 of the 2026-10-24 test, image-11), the race shorthand ("All ♂", "H♀") by retail on local
+    /// LandSandBoat (2026-12-07, #893, <see cref="Races"/>).
     /// </para>
     /// <para>
     /// Every line is wrapped to the window's text width (<see cref="TextWidth"/>) by the font's own measure through
@@ -110,24 +155,44 @@ namespace Gordian.Engine.Ui
             return slot + Races(record.RacesMask);
         }
 
-        /// <summary>"All Races", or the races the item fits (both sexes: the race; one: "Hume Male").</summary>
+        /// <summary>Every race (the race mask's bits 1-8: Hume ♂ ♀, Elvaan ♂ ♀, Tarutaru ♂ ♀, Mithra, Galka).</summary>
+        private const ushort AllRacesMask = 0x1FE;
+
+        /// <summary>Every male race (Hume, Elvaan and Tarutaru males, Galka): the Otoko yukata's mask.</summary>
+        private const ushort AllMalesMask = 0x12A;
+
+        /// <summary>Every female race (Hume, Elvaan and Tarutaru females, Mithra): the Onago yukata's mask.</summary>
+        private const ushort AllFemalesMask = 0x0D4;
+
+        /// <summary>
+        /// The races the item fits, in retail's shorthand (#893): "All Races"; "All ♂" or "All ♀" for every race of one sex;
+        /// otherwise each race's initial, with ♂ or ♀ after it when only one sex fits ("H♂", "E♀", "T"; Mithra "M" and Galka
+        /// "G", one sex each). Retail on local LandSandBoat (Ashita, 2026-12-07, every race mask equipment carries: 0x1FE,
+        /// 0x12A, 0x0D4 and the nine one-race masks, a scan of every item DAT record with an equip slot) writes "All ♂" with a
+        /// space before the sign and "H♂" with none.
+        /// <para>
+        /// PROVISIONAL: no equipment fits two or more races short of every race of one sex, so how retail writes such a mask
+        /// is not seen; the initials are joined by a space ("H♂ E").
+        /// </para>
+        /// </summary>
         public static string Races(ushort mask)
         {
-            const ushort all = 0x1FE;
-            if ((mask & all) == all) return "All Races";
-            var parts = new List<string>(4);
-            void Pair(int male, int female, string race)
+            if ((mask & AllRacesMask) == AllRacesMask) return "All Races";
+            if ((mask & AllRacesMask) == AllMalesMask) return "All ♂";
+            if ((mask & AllRacesMask) == AllFemalesMask) return "All ♀";
+            var parts = new List<string>(5);
+            void Pair(int male, int female, char race)
             {
                 bool m = (mask & (1 << male)) != 0, f = (mask & (1 << female)) != 0;
-                if (m && f) parts.Add(race);
-                else if (m) parts.Add(race + " Male");
-                else if (f) parts.Add(race + " Female");
+                if (m && f) parts.Add(race.ToString());
+                else if (m) parts.Add(race + "♂");
+                else if (f) parts.Add(race + "♀");
             }
-            Pair(1, 2, "Hume");
-            Pair(3, 4, "Elvaan");
-            Pair(5, 6, "Tarutaru");
-            if ((mask & (1 << 7)) != 0) parts.Add("Mithra");
-            if ((mask & (1 << 8)) != 0) parts.Add("Galka");
+            Pair(1, 2, 'H');
+            Pair(3, 4, 'E');
+            Pair(5, 6, 'T');
+            if ((mask & (1 << 7)) != 0) parts.Add("M");
+            if ((mask & (1 << 8)) != 0) parts.Add("G");
             return string.Join(' ', parts);
         }
 
@@ -187,11 +252,16 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The description's pages (at least one), every line wrapped to <see cref="TextWidth"/> by <paramref name="measure"/>
-        /// (the font the window draws with: <see cref="FontMeasure"/>, else <see cref="DefaultMeasure"/>).
+        /// (the font the window draws with: <see cref="FontMeasure"/>, else <see cref="DefaultMeasure"/>). An item with
+        /// <paramref name="augments"/> (#800, <see cref="StockUiAugments.Describe"/>) gets them on pages of their own after
+        /// the description's, under the name and slot line, and their footer on the first page. Retail
+        /// (2026-12-04): an augmented Bronze Knife shows its description, then "Bronze knife" / "(Dagger)All Races" /
+        /// "HP+4", with the page arrow on both pages, as the pages turn round.
         /// </summary>
-        public static List<StockUiItemDescriptionPage> Pages(ItemRecord record, Func<string, float>? measure = null)
+        public static List<StockUiItemDescriptionPage> Pages(ItemRecord record, Func<string, float>? measure = null, StockUiAugmentText? augments = null)
         {
             measure ??= FontMeasure ?? DefaultMeasure;
+            augments ??= StockUiAugmentText.None;
             string name = DisplayName(record);
             // Items that are not equipment (the Items window, #351) have no slot and races line nor level line (a Potion's DAT
             // record carries a level and job bits that are not an equip requirement). The description keeps the DAT's line
@@ -201,24 +271,111 @@ namespace Gordian.Engine.Ui
             var body = StockUiTextLayout.Wrap(record.Description, measure, TextWidth);
             var level = equipment ? LevelLines(record, measure) : new List<string>();
             string footer = Footer(record);
+            // The augment footer goes on the first page; beside the item's own footer it takes a line, and the page a line less
+            // of the description (retail's Nyame helm: seven lines, "<Type:B/Rank:10[15]/NextRP:11200>", "<Item Level:119>").
+            bool augmentLine = StockUiItemDescriptionPage.TakesOwnLine(augments.Footer, footer);
 
             var pages = new List<StockUiItemDescriptionPage>();
             int at = 0;
             bool first = true;
             do
             {
-                int take = Math.Min(body.Count - at, first ? FirstPageBodyLines : NextPageBodyLines);
+                int take = Math.Min(body.Count - at, first ? FirstPageBodyLines - (augmentLine ? 1 : 0) : NextPageBodyLines);
                 var lines = new List<string>(MaxLines) { name };
                 if (slotLine.Length > 0) lines.Add(slotLine);
                 lines.AddRange(body.GetRange(at, take));
                 at += take;
                 if (first) lines.AddRange(level);
+                pages.Add(new StockUiItemDescriptionPage(lines, footer, at < body.Count,
+                    AugmentFooter: first ? augments.Footer : string.Empty, AugmentFooterHighlighted: first && augments.FooterHighlighted));
                 first = false;
-                pages.Add(new StockUiItemDescriptionPage(lines, footer, at < body.Count));
             }
             while (at < body.Count);
+
+            for (int from = 0; from < augments.Lines.Count; from += NextPageBodyLines)
+            {
+                var lines = new List<string>(MaxLines) { name };
+                var tints = new List<bool>(MaxLines) { false };
+                if (slotLine.Length > 0)
+                {
+                    lines.Add(slotLine);
+                    tints.Add(false);
+                }
+                for (int i = from; i < augments.Lines.Count && i < from + NextPageBodyLines; i++)
+                {
+                    lines.Add(augments.Lines[i].Text);
+                    tints.Add(augments.Lines[i].Augment);
+                }
+                // The augment page keeps the item's own footer (retail's Nyame helm: "<Item Level:119>" under its augments).
+                pages.Add(new StockUiItemDescriptionPage(lines, footer, false, tints));
+            }
+            // With an augment page the pages turn round, and retail draws the arrow on every page.
+            if (augments.Lines.Count > 0)
+            {
+                for (int i = 0; i < pages.Count; i++) pages[i] = pages[i] with { HasMore = true };
+            }
             return pages;
         }
 
+        /// <summary>
+        /// The marks drawn left to right after the Alt mark (<see cref="MarkX"/>), in retail's order: an augmented Rare
+        /// item shows Aug, Rare, Ex, a temporary Rare one Rare, Ex, Tmp.
+        /// </summary>
+        public static readonly StockUiItemMarks[] RowOrder =
+        {
+            StockUiItemMarks.Augmented, StockUiItemMarks.Rare, StockUiItemMarks.Exclusive, StockUiItemMarks.Temporary,
+        };
+
+        /// <summary>The marks' top, in layout px from the window's top (the text's top, <c>TextY</c>).</summary>
+        public const float MarkY = 4;
+
+        /// <summary>The Alt mark's left edge and the left edge of the row after it, in layout px from the window's left.</summary>
+        public const float AltMarkX = 298, MarkRowX = 314;
+
+        /// <summary>The marks' size and the distance from one to the next: they touch.</summary>
+        public const float MarkSize = 16;
+
+        /// <summary>
+        /// The marks an item's description shows (#657). Laid out after the retail client on local LSB (2026-12-03, 25 items
+        /// checked against their item DAT flags): Alt for flag 0x0010, Rare for 0x8000, Ex for 0x4000, Tmp for an item in
+        /// the Temporary Items bag (<paramref name="temporary"/>), and Aug for equipment whose extra data says it carries
+        /// augments (<see cref="StockUiItems.IsAugmentKind"/> on <paramref name="augmentKind"/>, the extra data's first byte). An
+        /// augmented item of our own (<paramref name="own"/>) also shows Ex, whatever its flags (a Bronze Knife, flags 0x0824,
+        /// augmented: Aug, Ex); another player's does not (checking a player who wears an augmented Giant's Earring shows Aug,
+        /// Rare, where the same earring in our own bag shows Aug, Rare, Ex).
+        /// </summary>
+        public static StockUiItemMarks Marks(ItemRecord record, byte augmentKind = 0, bool temporary = false, bool own = true)
+        {
+            ArgumentNullException.ThrowIfNull(record);
+            var marks = StockUiItemMarks.None;
+            if ((record.Flags & StockUiItems.AltFlag) != 0) marks |= StockUiItemMarks.Alt;
+            if ((record.Flags & StockUiItems.RareFlag) != 0) marks |= StockUiItemMarks.Rare;
+            if ((record.Flags & StockUiItems.ExclusiveFlag) != 0) marks |= StockUiItemMarks.Exclusive;
+            if (StockUiItems.IsEquipment(record) && StockUiItems.IsAugmentKind(augmentKind))
+            {
+                marks |= StockUiItemMarks.Augmented;
+                if (own) marks |= StockUiItemMarks.Exclusive;
+            }
+            if (temporary) marks |= StockUiItemMarks.Temporary;
+            return marks;
+        }
+
+        /// <summary>
+        /// The left edge of <paramref name="mark"/> among <paramref name="marks"/>, in layout px from the window's left:
+        /// Alt at <see cref="AltMarkX"/>, the others from <see cref="MarkRowX"/> on in <see cref="RowOrder"/>, 16 px apart.
+        /// Measured on the retail captures (2026-12-03): Alt, Ex at 298 and 314; Ex alone, Rare alone at 314; Alt, Rare, Ex at
+        /// 298, 314, 330; Rare, Ex, Tmp at 314, 330, 346; Aug, Rare, Ex at 314, 330, 346.
+        /// </summary>
+        public static float MarkX(StockUiItemMarks marks, StockUiItemMarks mark)
+        {
+            if (mark == StockUiItemMarks.Alt) return AltMarkX;
+            float x = MarkRowX;
+            foreach (var before in RowOrder)
+            {
+                if (before == mark) break;
+                if ((marks & before) != 0) x += MarkSize;
+            }
+            return x;
+        }
     }
 }

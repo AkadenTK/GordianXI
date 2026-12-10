@@ -117,6 +117,22 @@ namespace Gordian.Core.Resources.Models
         /// </summary>
         MountHelp,
         /// <summary>
+        /// The augment strings (ROM/220/58.DAT, EN, 2048 rows; JP ROM/220/57): printf formats the item description fills
+        /// in ("HP%+d", "\"Store TP\"%+d", "{FIR}%+d" with <c>{FIR}</c> ... <c>{DKN}</c> standing for the element icons),
+        /// the pet headings (128 "Pet:"), weapon skill names (640-757), Magian trial objectives (1024-1145), the crafting
+        /// shields' objectives (1949-1977) and 2047 "[Trial %d]" (#800). Found 2026-12-04 by searching the DATs for an
+        /// augment's text; its id order is not the augment ids' (LandSandBoat <c>sql/augments.sql</c>).
+        /// </summary>
+        AugmentStrings,
+        /// <summary>
+        /// The Trusts' lines (ROM/311/74.DAT, EN file id 55693; JP ROM/311/73, 55573; 12201 rows, the row being the message
+        /// id): a page of 100 per Trust, the summon line at its first row (201 "You can entrust e～verything to the
+        /// meticulous Kupipi!", 12001 Monberaux's), unused rows ".". Basic message 711 (LandSandBoat TRUST_PARTY_MESSAGE)
+        /// names a row with its 0x01 kind 0x88 (#815). Found 2026-12-06 by searching the DATs for the line the retail client
+        /// printed for Kupipi on local LandSandBoat; LandSandBoat's <c>trust.lua</c> numbers the pages.
+        /// </summary>
+        TrustMessages,
+        /// <summary>
         /// The rest of the quest log's name tables (#488), each record an id (the quest's bit in its area's S2C 0x056 block),
         /// a name and the Client / Summary text: Outlands (ROM/176/65, file 55711), Aht Urhgan (ROM/176/66, 55712), Abyssea
         /// (ROM/242/64, 55713), Crystal War (ROM/196/6, 55722), Adoulin (ROM/293/70, 55739) and Coalition assignments

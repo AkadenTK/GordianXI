@@ -115,7 +115,9 @@ namespace Gordian.App
                 AutoCopyBehavior.Attach(chatListBox);
             }
 
-            _viewModel = new MainWindowViewModel();
+            // The profiles load once the window is up: reading them looks up the master key, and an OS key store may first
+            // ask to unlock or allow access (#531, PR #830).
+            _viewModel = new MainWindowViewModel(loadProfilesLater: true);
             DataContext = _viewModel;
             _viewModel.LsbAccounts.CopyToClipboard = async text =>
             {
@@ -123,10 +125,21 @@ namespace Gordian.App
                 if (clipboard != null) await clipboard.SetTextAsync(text);
             };
 
-            if (Services.DevLaunchOptions.Current.ProfileName is { } launchProfile)
+            string? launchProfile = Services.DevLaunchOptions.Current.ProfileName;
+            Opened += async (s, e) =>
             {
-                Opened += (s, e) => _viewModel.LaunchProfileByName(launchProfile);
-            }
+                try
+                {
+                    await _viewModel.LoadProfilesAsync();
+                }
+                catch (Exception ex)
+                {
+                    Gordian.Core.Diagnostics.GordianLog.Error(Gordian.Core.Diagnostics.LogCategories.Profile, $"Loading the profiles failed: {ex.Message}");
+                    _viewModel.StatusMessage = $"Loading the profiles failed: {ex.Message}";
+                    return;
+                }
+                if (launchProfile != null) _viewModel.LaunchProfileByName(launchProfile);
+            };
 
             _viewModel.Chat.RequestScrollToEnd += (s, e) =>
             {
@@ -187,12 +200,15 @@ namespace Gordian.App
             };
             _inputLoopTimer.Tick += OnInputLoopTick;
             _inputLoopTimer.Start();
+            // Capture mode: the capturing viewport runs the tick once per frame instead (docs/events/capture-mode.md).
+            if (Gordian.App.Capture.CaptureDriver.Current is { } capture) capture.GameTick = RunInputLoop;
         }
 
         protected override void OnUnloaded(RoutedEventArgs e)
         {
             _inputLoopTimer.Stop();
             _inputLoopTimer.Tick -= OnInputLoopTick;
+            if (Gordian.App.Capture.CaptureDriver.Current is { } capture) capture.GameTick = null;
 
             _gamepadDriver.Dispose();
             _viewModel.Dispose();
@@ -231,6 +247,17 @@ namespace Gordian.App
                 elapsed = TimeSpan.FromMilliseconds(100);
             }
 
+            // In capture mode the capturing viewport runs this tick once per frame, with the frame's step.
+            if (Gordian.App.Capture.CaptureDriver.Current is { DrivesTicks: true }) return;
+            RunInputLoop(elapsed);
+        }
+
+        /// <summary>
+        /// One input-loop tick: polls the gamepad and runs every session's update by <paramref name="elapsed"/>. The 16 ms
+        /// timer runs it, or in capture mode the capturing viewport, once per presented frame.
+        /// </summary>
+        private void RunInputLoop(TimeSpan elapsed)
+        {
             // The gamepad drives one character: the one in the focused viewport window (main or popped out), else the
             // one in the viewport focused last (#150). Every other character gets a disconnected pad.
             var viewports = ViewportWindowManager.Default;

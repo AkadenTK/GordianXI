@@ -178,6 +178,9 @@ namespace Gordian.App.Graphics
             Drag = session.ActionService.UiDrag;
             EnsureWindowSkin(library, Layout.WindowSkin);
             Drag.BeginFrame(Layout, width, height);
+            // The windows with a size but no place of their own (#621 round 2): the help bar, item info, the prompts on the log,
+            // the Check comment and the event text.
+            renderer.OwnWindowScale = _ownWindowScale ??= OwnWindowScale;
 
             var menus = session.ActionService.Menus;
             if (!ReferenceEquals(menus.Library, library)) menus.Library = library;
@@ -192,6 +195,9 @@ namespace Gordian.App.Graphics
                 menus.MenuTitleText = i => strings.TryGetString(DMsgCategory.MenuTitles, i, out var title) ? title : null;
                 // The menus' own texts (ROM/165/72): "Examine %s?", "Remove piece.", the equipment set prompts (#91, #92).
                 menus.MenuMessageText = i => strings.TryGetString(DMsgCategory.MenuMessages, i, out var text) ? text : null;
+                // The menus' notices (ROM/165/73, XISTRING): "You offer to trade with %s." (#756).
+                var notices = Gordian.Core.Resources.Tables.MenuNoticeTable.Load(strings.LoadDatBytes);
+                menus.MenuNoticeText = i => notices?[i] is { Length: > 0 } notice ? notice : null;
                 // The Status window's currency names (ROM/165/77, #487).
                 menus.MenuStringText = i => strings.TryGetString(DMsgCategory.MenuStrings, i, out var text) ? text : null;
                 // Job Points' and Alter Ego Points' names and info lines (ROM/314/62, ROM/384/121; #487 round 1).
@@ -236,6 +242,10 @@ namespace Gordian.App.Graphics
                 // The shop windows' names, stack sizes, icons and descriptions come from the item DATs.
                 menus.ItemLookup = id => items.TryGetItem(id, out var record) ? record : null;
                 Gordian.Engine.Ui.StandardMessages.ItemLookup ??= menus.ItemLookup;
+                // The item description's augment page (#800): the augment strings (ROM/220/58) and the bundled augment table
+                // (ROM/118/114), bound again with each session's lookup so an install switch reads the new install.
+                StockUiAugments.Bundles = () => items.AugmentBundles;
+                StockUiAugments.Strings = row => items.TryGetString(DMsgCategory.AugmentStrings, row, out var text) ? text : null;
                 menus.MogHouseLayout.InfoOf = items.GetFurnitureInfo;
                 menus.OnMogHouseFurnitureChanged();
             }
@@ -273,10 +283,12 @@ namespace Gordian.App.Graphics
             // Zoning (#350): retail closes the interface and the name plates the moment the player crosses, before the scene
             // fades, and opens them again as the next zone starts to fade in (the 2026-10-11 retail recording).
             bool zoning = InterfaceHidden;
+            // Your own party's ids, for the plates' and the target window's party cyan; reused each frame (#724).
+            var ownParty = _ownPartyIds;
+            ownParty.Clear();
+            foreach (var member in groups.Own) ownParty.Add(member.ServerId);
             if (namePlates != null && _font is { } plateFont && !zoning && (_hiddenElements & StockUiElement.NamePlates) == 0)
             {
-                var ownParty = new List<uint>();
-                foreach (var member in groups.Own) ownParty.Add(member.ServerId);
                 // The plates belong to the scene: they fade to black with it (the fdo? / fdi? fades) and come back with it.
                 var scene = presentation.SceneColor;
                 renderer.Opacity = presentation.InterfaceOpacity * Math.Clamp((scene.X + scene.Y + scene.Z) / 3f, 0f, 1f);
@@ -316,19 +328,29 @@ namespace Gordian.App.Graphics
                 _partyPlacement = party?.Placement;
                 DrawAllianceWindows(renderer, library, session, groups, width, height);
                 DrawLogWindows(renderer, library, session, party, width, height);
-                DrawTargetWindow(renderer, library, session, party?.Placement, width, height);
+                if (party?.Pet is { } petRow) DrawPetRow(renderer, session, petRow);
+                DrawTargetWindow(renderer, library, session, party?.Placement, ownParty, width, height);
                 DrawStatusIcons(renderer, library, session, width, height);
             }
             else
             {
-                // The log stays up while an event line waits for Confirm, even in the event message mode (#369).
-                if (session.Events.IsWaitingForConfirm) DrawLogWindows(renderer, library, session, null, width, height);
+                // The log stays up while an event line waits for Confirm, even in the event message mode (#369), and while
+                // a chat line is open on it (#780).
+                if (!session.Events.HidesLog) DrawLogWindows(renderer, library, session, null, width, height);
                 if (session.Events.EventText is { } eventText) DrawEventText(renderer, eventText, width, height);
             }
             if (!zoning)
             {
                 // Every window drawn from here on (menus, the item info window and other boxes they draw) hides the compass (#506).
                 int coverFrom = renderer.DrawnWindows.Count;
+                // The menus at the top left that the player has not moved go below the help bar, whatever its size (#621 round 2).
+                if (!cutscene && (_hiddenElements & StockUiElement.Menus) == 0 && menus.OpenMenus.Count > 0 && !menus.Suspended && !session.Chat.HidesMenus
+                    && StockUiHelpBar.AuthoredEdges(library) is { } helpEdges)
+                {
+                    renderer.HelpBarAuthoredTop = helpEdges.Top;
+                    renderer.HelpBarAuthoredBottom = helpEdges.Bottom;
+                    renderer.HelpBarBottom = StockUiHelpBar.OnScreenBottom(library, renderer.ScaleOf(StockUiWindowIds.HelpBar, Layout.EffectiveScale), width, height);
+                }
                 DrawMogHouseLayout(renderer, library, menus, width, height);
                 DrawMenus(renderer, library, session, menus, width, height);
                 if (!cutscene && (_hiddenElements & StockUiElement.Menus) == 0) DrawActionHelpBar(renderer, library, session, width, height);
@@ -344,11 +366,17 @@ namespace Gordian.App.Graphics
                     // Last: the help bar for an open menu whose window drew none of its own (#313).
                     DrawMenuHelpBar(renderer, library, session, width, height);
                 }
+                if (!cutscene && Drag.Unlocked) DrawResizePlaceholders(renderer, library, session, width, height);
                 // The server's FreezeFlag (S2C 0x037) removes the compass while it holds the player (XiPackets, #511).
                 if (!cutscene && (_hiddenElements & StockUiElement.Compass) == 0 && !session.LocalPlayer.IsServerFrozen)
                 {
                     DrawCompass(renderer, library, session, coverFrom, width, height);
                 }
+            }
+            // The windows drawn this frame that have a size but no place of their own get their resize handles (#621 round 2).
+            foreach (var w in renderer.ResizableWindows)
+            {
+                Drag.Register(w.WindowId, w.Frame, w.At, w.At.X, w.At.Y, w.Width, w.Height, fixedCorner: w.FixedCorner);
             }
             bool unlocked = Drag.Unlocked;
             if (unlocked)
@@ -357,7 +385,15 @@ namespace Gordian.App.Graphics
                 Drag.RegisterButton(StockUiDragController.ResetPositionsButton, button.X, button.Y, button.Width, button.Height, Layout.EffectiveScale);
             }
             Drag.EndFrame();
-            if (unlocked) StockUiDragOverlay.Draw(renderer, _font, Drag.Regions, Drag.HoveredWindow, Drag.DraggingWindow);
+            if (unlocked)
+            {
+                // The opt-in alignment grid (#211) goes under the outlines.
+                if (Layout.ShowGrid) StockUiDragOverlay.DrawGrid(renderer, width, height, StockUiSnap.CellPixels(Layout.GridSize, Layout.EffectiveScale));
+                // A window being resized (#621) shows its scale beside its id.
+                string? resizing = Drag.ResizingWindow;
+                float resizingScale = resizing != null && Drag.TryGetDragScale(resizing, out float scale) ? scale : 1;
+                StockUiDragOverlay.Draw(renderer, _font, Drag.Regions, Drag.HoveredWindow, Drag.DraggingWindow, Drag.HoveredHandle, resizing, resizingScale);
+            }
             PointerDrawn = DrawPointer(renderer, session);
             if (LoadingOpacity > 0f)
             {
@@ -368,6 +404,48 @@ namespace Gordian.App.Graphics
             DrawLoadingIndicator(renderer, library, width, height);
             renderer.End(framebuffer, width, height);
         }
+
+        private Func<string, float>? _ownWindowScale;
+
+        /// <summary>
+        /// A window's screen scale (#621): the global scale times its own, or the transient scale while its resize handle is
+        /// dragged. The renderer reads it for the windows with a size but no place of their own (<see cref="StockUiRenderer.OwnWindowScale"/>).
+        /// </summary>
+        private float OwnWindowScale(string windowId) =>
+            Math.Max(0.1f, Layout.EffectiveScale * (Drag.TryGetDragScale(windowId, out float dragging) ? dragging : Layout.WindowScale(windowId)));
+
+        /// <summary>The event text's place while none shows (#621 round 2): the message mode's own default (x 80, y 340).</summary>
+        private const float EventTextDefaultX = 80, EventTextDefaultY = 340;
+
+        private static readonly string[] EventTextSample = { "Event text" };
+
+        /// <summary>
+        /// While the UI is unlocked, the windows with a size of their own that have nothing to show are drawn empty so their
+        /// handles can be reached (#621 round 2): the help bar at its place on the screen (no menu open), the prompt on the log
+        /// (none open) and a line of event text at the message mode's default place. The item info window and the Check comment
+        /// get theirs when a menu shows them.
+        /// </summary>
+        private void DrawResizePlaceholders(StockUiRenderer renderer, UiResourceLibrary library, CharacterSession session, uint width, uint height)
+        {
+            if (_font is not { } font) return;
+            var menus = session.ActionService.Menus;
+            if ((_hiddenElements & StockUiElement.Menus) == 0)
+            {
+                if (renderer.HelpBarsDrawn == 0) StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, string.Empty, null, Layout.EffectiveScale, width, height);
+                if (!menus.OpenMenus.Any(m => m.IsPrompt) && _window1Top is { } logTop && library.TryGetMenu(PromptPlaceholderMenu, out var prompt))
+                {
+                    float ps = renderer.ScaleOf(StockUiWindowIds.Prompt, Layout.EffectiveScale);
+                    var (x, y) = StockUiWindowPlacement.OnLog(prompt.Frame, _window1Left.X, logTop, ps, width, height);
+                    var at = new StockUiPlacement(x, y, ps, false);
+                    renderer.DrawMenu(prompt, at, includeButtons: false, opaqueBody: true);
+                    renderer.ReportResizable(StockUiWindowIds.Prompt, prompt.Frame, at, prompt.Frame.Width * ps, prompt.Frame.Height * ps, UiAnchor.BottomLeft);
+                }
+            }
+            DrawEventLines(renderer, EventTextSample, EventTextDefaultX, EventTextDefaultY, height);
+        }
+
+        /// <summary>The prompt drawn empty on the log while the UI is unlocked (the stock yes / no window).</summary>
+        private const string PromptPlaceholderMenu = "comyn";
 
         /// <summary>
         /// Retail's loading indicator (#350) in the bottom-right corner while the view is loading: the menu DAT's own
@@ -394,7 +472,8 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// The help bar over the Magic and Abilities lists (the list's title and the selected action's help line) and over the
-        /// sub-target cursor (the action's name and "Select target of spell."; the retail video, 2026-10-11).
+        /// sub-target cursor (the action's name and "Select target of spell."; the retail video, 2026-10-11), except a cursor over
+        /// menus left on screen, whose own help bar shows (Switch Target, #770).
         /// </summary>
         private void DrawActionHelpBar(StockUiRenderer renderer, UiResourceLibrary library, CharacterSession session, uint width, uint height)
         {
@@ -402,8 +481,11 @@ namespace Gordian.App.Graphics
             var actions = session.ActionService;
             if (actions.SubTargeting is { } picking)
             {
-                // All three lines confirmed as retail's (the maintainer's round 2 check, 2026-10-12).
-                string line = picking.Kind switch
+                // A cursor over menus left on screen (Switch Target, #770) keeps the menu's own help bar (retail, 2026-12-03).
+                if (picking.Menus == Gordian.Engine.Actions.SubTargetMenus.Stay) return;
+                // All three lines confirmed as retail's (the maintainer's round 2 check, 2026-10-12); Trade brings its own
+                // "Select target to trade with." (retail on local LSB, 2026-12-03, #756).
+                string line = picking.Help ?? picking.Kind switch
                 {
                     Gordian.Engine.Actions.ActionKind.Spell => "Select target of spell.",
                     Gordian.Engine.Actions.ActionKind.Item => "Select target of item.",
@@ -694,7 +776,9 @@ namespace Gordian.App.Graphics
             bool compact = settings.GetValue(StockUiSettingKey.MacroPaletteSize) == 1;
             // Static: always shifted right; Dynamic: while engaged, when retail draws your own HP / MP / TP bars at its left.
             bool shifted = settings.GetValue(StockUiSettingKey.MacroPalettePosition) == 1 || session.ActionService.Combat?.IsEngaged == true;
-            StockUiMacroWindow.DrawPlayPalette(renderer, library, font, macros, compact, shifted, Layout.EffectiveScale, width, height);
+            // The palette always shows with its help bar, so it goes below that bar at its own size (#621 round 3).
+            StockUiMacroWindow.DrawPlayPalette(renderer, library, font, macros, compact, shifted, Layout.EffectiveScale, width, height,
+                (frame, scale) => BelowHelpBarPush(renderer, library, frame, scale, width, height));
             var library2 = macros.Library;
             StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, StockUiMacroMenus.PaletteTitle,
                 $"Macro Set {library2.GetBookTitle(library2.CurrentBook)} (#{library2.CurrentSet + 1})", Layout.EffectiveScale, width, height);
@@ -746,20 +830,35 @@ namespace Gordian.App.Graphics
         /// </summary>
         private void DrawEventText(StockUiRenderer renderer, Gordian.Engine.Events.EventScreenText text, uint width, uint height)
         {
+            if (text.Lines.Count == 0) return;
+            DrawEventLines(renderer, text.Lines, text.X, text.Y, height);
+        }
+
+        /// <summary>
+        /// The event's screen lines at (<paramref name="codeX"/>, <paramref name="codeY"/>) in the reference client area, at the
+        /// event text's own size (#621 round 2, <see cref="StockUiWindowIds.EventText"/>), reported for its resize handle.
+        /// </summary>
+        private void DrawEventLines(StockUiRenderer renderer, IReadOnlyList<string> lines, float codeX, float codeY, uint height)
+        {
             var font = _logFont;
-            if (font == null || text.Lines.Count == 0) return;
-            float s = Layout.EffectiveScale;
+            if (font == null || lines.Count == 0) return;
+            float s = renderer.ScaleOf(StockUiWindowIds.EventText, Layout.EffectiveScale);
             float k = height / EventTextReferenceHeight;
-            float x = text.X * k;
-            float y = text.Y * k - StockUiLogFont.CellHeight * s / 2f;
+            float x = codeX * k;
+            float y = codeY * k - StockUiLogFont.CellHeight * s / 2f;
             var shadow = new UiColor(0, 0, 0, 0x80);
             var white = new UiColor(0x80, 0x80, 0x80, 0x80);
-            for (int i = 0; i < text.Lines.Count; i++)
+            float widest = 0;
+            for (int i = 0; i < lines.Count; i++)
             {
                 float lineY = y + i * StockUiLogFont.CellHeight * s;
-                font.Draw(renderer, text.Lines[i], x + s, lineY + s, s, shadow);
-                font.Draw(renderer, text.Lines[i], x, lineY, s, white);
+                font.Draw(renderer, lines[i], x + s, lineY + s, s, shadow);
+                float end = font.Draw(renderer, lines[i], x, lineY, s, white);
+                widest = Math.Max(widest, end - x);
             }
+            float h = lines.Count * StockUiLogFont.CellHeight * s;
+            var frame = new UiMenuFrame { Width = (short)Math.Ceiling(widest / s), Height = (short)Math.Ceiling(h / s) };
+            renderer.ReportResizable(StockUiWindowIds.EventText, frame, new StockUiPlacement(x, y, s, false), widest, h, UiAnchor.TopLeft);
         }
 
         /// <summary>
@@ -770,7 +869,10 @@ namespace Gordian.App.Graphics
         /// </summary>
         private StockUiPlacement ResolveWindow(string windowId, UiMenuFrame frame, uint width, uint height, out bool moved)
         {
-            var placement = Layout.Resolve(windowId, frame, width, height);
+            // A window being resized by its handle (#621) draws at the transient scale (the layout is written on release).
+            var placement = Drag.TryGetDragScale(windowId, out float dragScale)
+                ? Layout.ResolveWithWindowScale(windowId, frame, dragScale, width, height)
+                : Layout.Resolve(windowId, frame, width, height);
             if (StockUiVisibilityState.HidesWindow(_hiddenElements, windowId, _inParty)) placement = placement with { Hidden = true };
             moved = Layout.HasPositionOverride(windowId);
             if (Drag.TryGetDragPosition(windowId, out float x, out float y))
@@ -823,6 +925,8 @@ namespace Gordian.App.Graphics
                 : open[0].IsShopMenu ? StockUiWindowIds.Shop
                 : open[0].IsCheck || open[0].IsMannequinWindow ? StockUiWindowIds.Check
                 : open[0].Pinned && open[0].Name.Equals(StockUiDeathMenu.MenuName, StringComparison.OrdinalIgnoreCase) ? StockUiWindowIds.Death
+                // A prompt opened on its own (Log Out, Shut Down) has the prompts' own size (#621 round 2) and its authored place.
+                : open[0].IsPrompt && !StockUiWindowPlacement.KeepsOwnPlace(open[0]) ? StockUiWindowIds.Prompt
                 : StockUiWindowIds.MainMenu;
             var root = ResolveWindow(rootId, rootFrame, width, height, out bool rootMoved);
             var unclampedRoot = root;
@@ -835,6 +939,8 @@ namespace Gordian.App.Graphics
                 float h = rootFrame.Height * root.Scale;
                 root = root with { Y = Math.Clamp(logTop - h, 0, Math.Max(0, height - h)) };
             }
+            // A root at its place at the top left goes below the help bar (#621 round 2); its sub-menus follow it.
+            if (!rootMoved) root = StockUiWindowPlacement.BelowHelpBar(renderer, rootFrame, root, height);
             if (root.Hidden)
             {
                 menus.SetScreenPlacements(_menuPlacements);
@@ -846,6 +952,10 @@ namespace Gordian.App.Graphics
             // bar where the main menu's windows sit, not moving with the log (round 3).
             bool rootOnLog = StockUiMogHouse.StandsOnLog(open[0].Name);
             float mainDx = unclampedRoot.X - authoredRoot.X, mainDy = unclampedRoot.Y - authoredRoot.Y;
+
+            // A companion window at its authored place (the options at the top right, Spoils Options), below the help bar.
+            StockUiPlacement AtOwnPlace(UiMenuFrame f, float scale) => StockUiWindowPlacement.BelowHelpBar(renderer, f,
+                StockUiLayout.Place(f.Anchor, f.X, f.Y, f.Width, f.Height, scale, width, height), height);
 
             for (int i = 0; i < open.Count; i++)
             {
@@ -862,25 +972,37 @@ namespace Gordian.App.Graphics
                 if (i == 0)
                 {
                     placement = root;
-                    Drag.Register(rootId, rootFrame, root);
+                    if (StockUiWindowIds.IsScaleOnly(rootId)) Drag.Register(rootId, rootFrame, root, fixedCorner: rootFrame.Anchor);
+                    else Drag.Register(rootId, rootFrame, root);
                 }
                 else
                 {
                     var frame = menu.Menu.Frame;
+                    float? promptScale = null;
                     var authored = StockUiLayout.Place(frame.Anchor, frame.X, frame.Y, frame.Width, frame.Height, root.Scale, width, height);
                     bool shopWindow = StockUiWindowPlacement.KeepsOwnPlace(menu);
                     bool underHelp = rootOnLog && !StockUiMogHouse.StandsOnLog(menu.Name);
                     float x = shopWindow ? authored.X : Math.Clamp(authored.X + (underHelp ? mainDx : dx), 0, Math.Max(0, width - frame.Width * root.Scale));
                     float y = shopWindow ? authored.Y : Math.Clamp(authored.Y + (underHelp ? mainDy : dy), 0, Math.Max(0, height - frame.Height * root.Scale));
-                    if (menu.ItemDropRow != null)
+                    // Below the help bar, whatever its size (#621 round 2): the windows at their own places at the top, and those
+                    // following a root the player has not moved (a root at the top left has already gone below it).
+                    float push = shopWindow || underHelp || !rootMoved ? StockUiWindowPlacement.HelpBarPush(renderer, frame, root.Scale) : 0;
+                    if (push > 0)
+                    {
+                        float lowest = Math.Max(0, height - frame.Height * root.Scale);
+                        y = Math.Min(lowest, shopWindow || underHelp ? y + push : Math.Max(y, authored.Y + push));
+                    }
+                    if (menu.ItemDropRow != null && menu.PickerRow == null)
                     {
                         // A Drop / Recycling Bin count box sits at the bottom left, its description beside it (retail capture 2026-10-11).
+                        // A picker's count box keeps its authored place under the trade windows, in Current Gil's (retail 2026-12-07, #868).
                         y = Math.Max(0, StockUiWindowPlacement.BottomOf(new StockUiScreen(width, height, _window1Top), root.Scale) - frame.Height * root.Scale);
                     }
                     else if (menu.PageRing.Count > 0)
                     {
                         // The main menu opened over the target command menu takes its own place, not the command menu's offset.
-                        var own = ResolveWindow(StockUiWindowIds.MainMenu, frame, width, height, out _);
+                        var own = ResolveWindow(StockUiWindowIds.MainMenu, frame, width, height, out bool ownMoved);
+                        if (!ownMoved) own = StockUiWindowPlacement.BelowHelpBar(renderer, frame, own, height);
                         x = own.X;
                         y = own.Y;
                     }
@@ -895,8 +1017,10 @@ namespace Gordian.App.Graphics
                     else if (menu.IsPrompt && !shopWindow && _window1Top is { } promptLogTop)
                     {
                         // The confirm windows (comyn, yesno) stand on Window 1's top edge whatever its line count, at their
-                        // DAT offset from its left edge (round 1 of the 2026-11-03 test; authored for the eight-line log only).
-                        (x, y) = StockUiWindowPlacement.OnLog(frame, _window1Left.X, promptLogTop, root.Scale, width, height);
+                        // DAT offset from its left edge (round 1 of the 2026-11-03 test; authored for the eight-line log only),
+                        // at the prompts' own size (#621 round 2).
+                        promptScale = renderer.ScaleOf(StockUiWindowIds.Prompt, root.Scale);
+                        (x, y) = StockUiWindowPlacement.OnLog(frame, _window1Left.X, promptLogTop, promptScale.Value, width, height);
                     }
                     else if (StockUiMogHouse.StandsOnLog(menu.Name) && _window1Top is { } roomLogTop)
                     {
@@ -910,7 +1034,7 @@ namespace Gordian.App.Graphics
                         x = authored.X;
                         y = Math.Clamp(listTop - frame.Height * root.Scale, 0, Math.Max(0, height - frame.Height * root.Scale));
                     }
-                    float scale = root.Scale;
+                    float scale = promptScale ?? root.Scale;
                     if ((menu.ListKind == StockUiListKind.MapAreas || menu.ProgressionList == StockUiProgressionList.UnityLeaders)
                         && _window1Top is { } chatTop && _window1Left.Scale > 0)
                     {
@@ -921,6 +1045,7 @@ namespace Gordian.App.Graphics
                         y = Math.Clamp(chatTop - frame.Height * scale, 0, Math.Max(0, height - frame.Height * scale));
                     }
                     placement = new StockUiPlacement(x, y, scale, false);
+                    if (promptScale != null) Drag.Register(StockUiWindowIds.Prompt, frame, placement, fixedCorner: UiAnchor.BottomLeft);
                 }
                 // A View House list with the cursor on the inventory draws at the inventory's place, the storage beside it (#23).
                 if (menu.StorageInventorySide) placement = placement with { X = placement.X + (StockUiViewHouse.InventoryX - menu.Menu.Frame.X) * placement.Scale };
@@ -934,26 +1059,26 @@ namespace Gordian.App.Graphics
                 {
                     // The Spoils Options window shows beside the Treasure Pool list (retail screenshots); + / Y puts the cursor on its Done.
                     var f = spoils.Frame;
-                    renderer.DrawMenu(spoils, StockUiLayout.Place(f.Anchor, f.X, f.Y, f.Width, f.Height, placement.Scale, width, height), opaqueBody: true);
+                    renderer.DrawMenu(spoils, AtOwnPlace(f, placement.Scale), opaqueBody: true);
                 }
                 if (menu.ItemListKind == StockUiItemListKind.Storage && i == open.Count - 1 && library.TryGetMenu(StockUiViewHouse.OptionsMenu, out var storageOptions))
                 {
                     // A storage's options ("+ : Sort": Auto, Manual, Switch) stand at the top right while its list takes input (image-8).
                     var f = storageOptions.Frame;
-                    renderer.DrawMenu(storageOptions, StockUiLayout.Place(f.Anchor, f.X, f.Y, f.Width, f.Height, placement.Scale, width, height), includeButtons: true, opaqueBody: true);
+                    renderer.DrawMenu(storageOptions, AtOwnPlace(f, placement.Scale), includeButtons: true, opaqueBody: true);
                 }
                 if (menu.ItemListKind == StockUiItemListKind.Items && i == open.Count - 1 && library.TryGetMenu(StockUiItems.OptionsMenu, out var itemOptions))
                 {
                     // The Items window's options ("+ : Sort") stand at the top right while the list takes input; + / Y puts the cursor on them.
                     var f = itemOptions.Frame;
-                    StockUiItemWindow.DrawOptions(renderer, library, StockUiLayout.Place(f.Anchor, f.X, f.Y, f.Width, f.Height, placement.Scale, width, height));
+                    StockUiItemWindow.DrawOptions(renderer, library, AtOwnPlace(f, placement.Scale));
                 }
                 if (menu.ItemListKind == StockUiItemListKind.SynthesisHistory && i == open.Count - 1 && library.TryGetMenu(StockUiSynthesis.OptionsMenu, out var synthesisOptions))
                 {
                     // "+ : Synthesis Options" (Favorite / Unfavorite) stands at the top right while the History list takes input
                     // (capture Synthesis_History.png); + / Y puts the cursor on it.
                     var f = synthesisOptions.Frame;
-                    renderer.DrawMenu(synthesisOptions, StockUiLayout.Place(f.Anchor, f.X, f.Y, f.Width, f.Height, placement.Scale, width, height), includeButtons: true, opaqueBody: true);
+                    renderer.DrawMenu(synthesisOptions, AtOwnPlace(f, placement.Scale), includeButtons: true, opaqueBody: true);
                 }
                 if (i == open.Count - 1 && menu.MacroView is StockUiMacroView.PaletteEditor or StockUiMacroView.Editor
                     && library.TryGetMenu(menu.MacroView == StockUiMacroView.PaletteEditor ? StockUiMacroMenus.ButtonOptions : StockUiMacroMenus.LineOptions, out var macroOptions))
@@ -961,13 +1086,13 @@ namespace Gordian.App.Graphics
                     // Button Edit beside the palettes and Line Edit beside the editor stand at their authored places at the top right
                     // whenever those windows have the cursor (maintainer retail capture 2026-10-13); + / Y puts the cursor on them.
                     var f = macroOptions.Frame;
-                    StockUiMacroWindow.DrawOptions(renderer, library, macroOptions, StockUiLayout.Place(f.Anchor, f.X, f.Y, f.Width, f.Height, placement.Scale, width, height));
+                    StockUiMacroWindow.DrawOptions(renderer, library, macroOptions, AtOwnPlace(f, placement.Scale));
                 }
                 if (menu.ShowsActionOptions && !open.Any(m => m.IsActionOptions)
                     && library.TryGetMenu(menus.OptionsMenuFor(menu.ActionCategory), out var options))
                 {
                     var f = options.Frame;
-                    renderer.DrawMenu(options, StockUiLayout.Place(f.Anchor, f.X, f.Y, f.Width, f.Height, placement.Scale, width, height), opaqueBody: true);
+                    renderer.DrawMenu(options, AtOwnPlace(f, placement.Scale), opaqueBody: true);
                 }
                 _menuPlacements.Add(new StockUiMenuPlacement(menu, placement.X, placement.Y, placement.Scale));
             }
@@ -993,6 +1118,9 @@ namespace Gordian.App.Graphics
 
         /// <summary>Window 1's left edge (screen px) and scale as drawn this frame: the Map window's Change Map lists sit on the log.</summary>
         private (float X, float Scale) _window1Left;
+
+        /// <summary>The log windows (Window 1, Window 2) as drawn this frame, screen px: the pet row clears them (#867).</summary>
+        private readonly List<(float X, float Y, float Width, float Height)> _logWindowRects = new();
 
         /// <summary>
         /// Over a clickable menu entry the system cursor is hidden and the hover pointer (arrow and ring) is drawn here,
@@ -1026,6 +1154,8 @@ namespace Gordian.App.Graphics
             return new PartyGroups(true, own, others);
         }
 
+        /// <summary>Your own party's server ids this frame (<see cref="Render"/>), for the name colours.</summary>
+        private readonly List<uint> _ownPartyIds = new();
 
         /// <summary>
         /// The target window shows while something is targeted. By default it sits on top of the party window with a
@@ -1033,7 +1163,7 @@ namespace Gordian.App.Graphics
         /// keeps its own placement.
         /// </summary>
         private void DrawTargetWindow(StockUiRenderer renderer, UiResourceLibrary library, CharacterSession session,
-            StockUiPlacement? party, uint width, uint height)
+            StockUiPlacement? party, IReadOnlyCollection<uint> ownParty, uint width, uint height)
         {
             // The target window follows the sub-target cursor while it is up (retail note C3 and image-26, 2026-10-12).
             var picking = session.ActionService.SubTargeting;
@@ -1071,14 +1201,32 @@ namespace Gordian.App.Graphics
             renderer.DrawMenu(menu, placement, includeButtons: false, opaqueBody: true);
             Drag.Register(StockUiWindowIds.Target, menu.Frame, placement);
 
-            var partyIds = new List<uint>();
-            foreach (var member in session.Party.Members) partyIds.Add(member.ServerId);
-            var kind = StockUiTargetWindow.Classify(target, session.LocalPlayer.ServerId, partyIds);
+            // The name takes its plate's colour (#902): claims count for the whole party and alliance, the party cyan for
+            // your own party only.
+            var flags = StockUiNamePlates.FlagsOf(session, target);
+            var color = StockUiTargetWindow.NameColor(library,
+                NamePlateStyle.Color(target, flags, session.LocalPlayer.ServerId, ownParty, StockUiNamePlates.ClaimGroup(session)));
+            string? owner = StockUiTargetWindow.OwnerOf(session.World, target);
             // No HP gauge for an NPC without a name plate (#259); its name then has room for a third line (#258).
             bool showGauge = NamePlateStyle.ShowsTargetHealthBar(target, target.NamePlate);
-            StockUiTargetWindow.Draw(renderer, font, menu, placement, target.Name, target.Hpp, kind, showGauge);
+            StockUiTargetWindow.Draw(renderer, font, menu, placement, target.Name, target.Hpp, color, showGauge, owner);
+            // The plate's icon (the new adventurer "?", away...) sits above the window's top-right corner (#907).
+            var (icon, iconTint) = StockUiNamePlates.IconOf(session, target, flags);
+            StockUiTargetWindow.DrawIcon(renderer, font, placement, icon, iconTint);
 
             if (session.ActionService.IsLockedOn && picking == null) StockUiTargetWindow.DrawLockOverlay(renderer, library, placement);
+        }
+
+        /// <summary>
+        /// How far (screen px) a window authored at <paramref name="frame"/>, drawn at <paramref name="scale"/>, moves down to
+        /// clear the help bar at its own size (#621 round 3), whether or not a help bar shows this frame; 0 at the bar's retail
+        /// size, or for a window not hanging from the top below the bar's top (<see cref="StockUiWindowPlacement.HelpBarPush(float?, float, float, UiMenuFrame, float)"/>).
+        /// </summary>
+        private float BelowHelpBarPush(StockUiRenderer renderer, UiResourceLibrary library, UiMenuFrame frame, float scale, uint width, uint height)
+        {
+            if (StockUiHelpBar.AuthoredEdges(library) is not { } edges) return 0;
+            float? bottom = StockUiHelpBar.OnScreenBottom(library, renderer.ScaleOf(StockUiWindowIds.HelpBar, Layout.EffectiveScale), width, height);
+            return StockUiWindowPlacement.HelpBarPush(bottom, edges.Top, edges.Bottom, frame, scale);
         }
 
         private readonly List<float> _statusOpacities = new();
@@ -1089,8 +1237,15 @@ namespace Gordian.App.Graphics
             var icons = _statusIcons;
             if (icons == null || !library.TryGetMenu("buff", out var grid)) return;
             var ids = session.LocalPlayer.GetStatusEffectIds();
-            var placement = ResolveWindow(StockUiWindowIds.StatusIcons, grid.Frame, width, height, out _);
+            var placement = ResolveWindow(StockUiWindowIds.StatusIcons, grid.Frame, width, height, out bool moved);
             if (placement.Hidden) return;
+            // Unless moved, the icons stand below the help bar at its own size (#621 round 3), whether or not one shows this
+            // frame, so they do not jump as menus open and close; at the bar's retail size nothing moves.
+            if (!moved)
+            {
+                float push = BelowHelpBarPush(renderer, library, grid.Frame, placement.Scale, width, height);
+                if (push > 0) placement = placement with { Y = placement.Y + push };
+            }
             // The grid's frame is only a strip; the draggable extent is the icon slots in use (all of them when empty).
             var extent = StockUiTargetWindow.StatusGridExtent(grid, placement, ids.Count);
             if (ids.Count == 0)
@@ -1135,6 +1290,7 @@ namespace Gordian.App.Graphics
             chat.SetMultiWindow(multi != 0);
             var logFont = _logFont;
             _window1Top = null;
+            _logWindowRects.Clear();
             UseLogSession(session);
             // Reactive sizing picks each window's line count (and so its frame) from the lines arriving; it shows the
             // maximum while the player reads the window (selected, scrolled back, typing, or placing the UI).
@@ -1144,14 +1300,19 @@ namespace Gordian.App.Graphics
             // The drawn height follows the line count smoothly: the frame is the next whole line count up, drawn
             // shorter, its rows held against the bottom edge (StockUiChatWindow.DrawLog's riseRows).
             float display1 = _logSizing[0].DisplayLines;
-            if (!TryGetLogFrame(library, (int)Math.Ceiling(display1), out var menu1, out int maxRows1)) return;
-            var placement = ResolveWindow(StockUiWindowIds.Log, menu1.Frame, width, height, out _);
+            if (!TryGetLogFrame(library, (int)Math.Ceiling(display1), out var menu1, out int maxRows1)
+                || !TryGetLogFrame(library, 8, out var place1, out _)) return;
+            // Window 1 is placed by the eight-line frame whatever its line count (#621 round 3), as Window 2 is: a moved log's
+            // saved position is that frame's corner, so the log keeps its bottom edge as reactive sizing grows and shrinks it
+            // (placed by the frame of the moment, a moved log kept its top instead, and its bottom rose as it shrank). The
+            // authored frames log1..log8 share their bottom edge (layout y 432), so a log at its retail place is unchanged.
+            var placement = ResolveWindow(StockUiWindowIds.Log, place1.Frame, width, height, out _);
             if (placement.Hidden) return;
             float s = placement.Scale;
 
             // Retail leaves a 2-pixel gap between the log and the party window (366 wide at 16 vs 384), measured in
             // the retail arrangement: the log at its authored left edge, the party window at its authored place.
-            var retailLog = StockUiLayout.Place(menu1.Frame.Anchor, menu1.Frame.X, menu1.Frame.Y, menu1.Frame.Width, menu1.Frame.Height, s, width, height);
+            var retailLog = StockUiLayout.Place(place1.Frame.Anchor, place1.Frame.X, place1.Frame.Y, place1.Frame.Width, place1.Frame.Height, s, width, height);
             float rightEdge = width - 16 * s;
             if (party is { Placement.Hidden: false } p)
             {
@@ -1159,10 +1320,12 @@ namespace Gordian.App.Graphics
                 float partyLeft = p.Moved ? StockUiLayout.Place(pf.Anchor, pf.X, pf.Y, pf.Width, pf.Height, p.Placement.Scale, width, height).X : p.Placement.X;
                 rightEdge = partyLeft - 2 * s;
             }
-            float fullWidth = Math.Max(menu1.Frame.Width, (rightEdge - retailLog.X) / s);
+            // Never wider than the screen (#621 round 4): a log scaled past the width that fits keeps growing in height and
+            // text, its width capped at the screen and its lines wrapped there.
+            float fullWidth = Math.Min(Math.Max(place1.Frame.Width, (rightEdge - retailLog.X) / s), width / s);
             // A moved log keeps that width, so keep it on screen.
             placement = placement with { X = Math.Clamp(placement.X, 0, Math.Max(0, width - fullWidth * s)) };
-            float logBottom = placement.Y + menu1.Frame.Height * s;
+            float logBottom = placement.Y + place1.Frame.Height * s;
 
             bool horizontal = multi == 2;
             float width1 = fullWidth, width2 = 0;
@@ -1174,26 +1337,7 @@ namespace Gordian.App.Graphics
             width1 = ApplyWidthSetting(width1, StockUiSettingKey.Window1Width);
             _logTextWidth[0] = width1 - StockUiChatWindow.TextLeft - StockUiChatWindow.TextRight;
 
-            // The full-screen log (Confirm with the log selected) takes the log's place: Window 1's left edge and width,
-            // from near the top of the screen down to the log's bottom edge.
-            if (chat.FullLogOpen && logFont != null)
-            {
-                int pageRows = StockUiChatWindow.DrawFullLog(renderer, library, logFont, chat, placement.X, logBottom, width1, s,
-                    Settings.GetValue(StockUiSettingKey.LogTimestamp), Settings);
-                if (pageRows > 0) chat.FullLogPageLines = pageRows;
-                _window1Top = StockUiChatWindow.FullLogTop * s;
-                _window1Left = (placement.X, s);
-                return;
-            }
-
             var input = chat.Input;
-            string modeLabel = StockUiChatInput.Label(input.Mode);
-            float fullHeight1 = menu1.Frame.Height + StockUiChatWindow.TitleBand;
-            float height1 = Math.Min(fullHeight1, StockUiChatWindow.WindowHeight(display1));
-            float rise1 = (fullHeight1 - height1) / StockUiChatWindow.RowPitch;
-            var window1 = new StockUiPlacement(placement.X, logBottom - height1 * s, s, false);
-            _window1Top = window1.Y;
-            _window1Left = (placement.X, s);
             bool hasInline = library.TryGetMenu("inline", out var inline);
             bool inputOpen = input.IsOpen && hasInline;
 
@@ -1207,48 +1351,110 @@ namespace Gordian.App.Graphics
                 inputPlacement = inputMoved ? chatPlacement : new StockUiPlacement(placement.X, logBottom - inline.Frame.Height * s, s, chatPlacement.Hidden);
             }
             bool inputOnWindow1 = inputOpen && !inputMoved && !inputPlacement.Hidden;
-            float textBottom1 = inputOnWindow1 ? fullHeight1 - inline.Frame.Height - 1 : fullHeight1 - StockUiChatWindow.BottomPadding;
+            // The room below the rows of Window 1 or the full log: the input line and 1 px above it, else the padding.
+            float bottomRoom = inputOnWindow1 ? inline.Frame.Height + 1 : StockUiChatWindow.BottomPadding;
+
+            // The full-screen log (Confirm with the log selected) takes the log's place: Window 1's left edge and width,
+            // from near the top of the screen down to the log's bottom edge. An input line opened over it (Space, the chat
+            // key) takes its bottom as it takes Window 1's, and the log is drawn see-through while the line is open
+            // (retail, 2026-12-03, #780).
+            if (chat.FullLogOpen && logFont != null)
+            {
+                int pageRows = StockUiChatWindow.DrawFullLog(renderer, library, logFont, chat, placement.X, logBottom, width1, s,
+                    Settings.GetValue(StockUiSettingKey.LogTimestamp), Settings, bottomRoom, inputOpen);
+                if (pageRows > 0) chat.FullLogPageLines = pageRows;
+                _window1Top = StockUiChatWindow.FullLogTop * s;
+                _window1Left = (placement.X, s);
+                DrawInputLine();
+                return;
+            }
+
+            string modeLabel = StockUiChatInput.Label(input.Mode);
+            float fullHeight1 = menu1.Frame.Height + StockUiChatWindow.TitleBand;
+            float height1 = Math.Min(fullHeight1, StockUiChatWindow.WindowHeight(display1));
+            float rise1 = (fullHeight1 - height1) / StockUiChatWindow.RowPitch;
+            var window1 = new StockUiPlacement(placement.X, logBottom - height1 * s, s, false);
+            _window1Top = window1.Y;
+            _window1Left = (placement.X, s);
+            float textBottom1 = fullHeight1 - bottomRoom;
             // Minimum lines 0: a quiet log closes entirely (the command menu then sits on its bottom edge).
             if (display1 > 0.01f)
             {
                 DrawLog(renderer, library, chat.Log, 1, menu1, window1, width1, height1,
                     StockUiChatWindow.RowsThatFit(textBottom1, maxRows1), multi != 0 ? $"Window 1:{modeLabel}" : modeLabel,
                     chat.IsLogSelected, logFont, rise1);
-                Drag.Register(StockUiWindowIds.Log, menu1.Frame, placement, window1.X, window1.Y, width1 * s, height1 * s);
+                Drag.Register(StockUiWindowIds.Log, place1.Frame, placement, window1.X, window1.Y, width1 * s, height1 * s);
+                _logWindowRects.Add((window1.X, window1.Y, width1 * s, height1 * s));
             }
 
             float display2 = _logSizing[1].DisplayLines;
-            if (multi != 0 && display2 > 0.01f && TryGetLogFrame(library, (int)Math.Ceiling(display2), out var menu2, out int maxRows2))
+            if (multi != 0 && display2 > 0.01f && TryGetLogFrame(library, (int)Math.Ceiling(display2), out var menu2, out int maxRows2)
+                && TryGetLogFrame(library, 8, out var place2, out _))
             {
-                if (!horizontal) width2 = fullWidth;
-                width2 = ApplyWidthSetting(width2, StockUiSettingKey.Window2Width);
-                _logTextWidth[1] = width2 - StockUiChatWindow.TextLeft - StockUiChatWindow.TextRight;
-                float fullHeight2 = menu2.Frame.Height + StockUiChatWindow.TitleBand;
-                float height2 = Math.Min(fullHeight2, StockUiChatWindow.WindowHeight(display2));
-                float rise2 = (fullHeight2 - height2) / StockUiChatWindow.RowPitch;
-                var window2 = horizontal
-                    ? new StockUiPlacement(placement.X + (fullWidth - width2) * s, logBottom - height2 * s, s, false)
-                    : new StockUiPlacement(placement.X, window1.Y - (height2 + 2) * s, s, false);
-                DrawLog(renderer, library, chat.Log, 2, menu2, window2, width2, height2,
-                    StockUiChatWindow.RowsThatFit(fullHeight2 - StockUiChatWindow.BottomPadding, maxRows2), "Window 2",
-                    chat.IsLogSelected, logFont, rise2);
-                Drag.Register(StockUiWindowIds.Log, menu1.Frame, placement, window2.X, window2.Y, width2 * s, height2 * s);
+                // Window 2 is placed and sized on its own (#621 round 2, "log2"), by the eight-line frame whatever its line count, so
+                // a moved Window 2 keeps its bottom edge as it grows and shrinks. Until moved it stands above Window 1 (Vertical)
+                // or at the right of the log's width beside it (Horizontal), and follows Window 1.
+                var placement2 = ResolveWindow(StockUiWindowIds.Log2, place2.Frame, width, height, out bool moved2);
+                if (!placement2.Hidden)
+                {
+                    float s2 = placement2.Scale;
+                    // Vertical: Window 2 shares the log's full width on the screen whatever its own scale (#621 round 4), so a
+                    // larger Window 2 has larger text in the same width. Either way never wider than the screen.
+                    if (!horizontal) width2 = fullWidth * s / s2;
+                    width2 = Math.Min(ApplyWidthSetting(width2, StockUiSettingKey.Window2Width), width / s2);
+                    _logTextWidth[1] = width2 - StockUiChatWindow.TextLeft - StockUiChatWindow.TextRight;
+                    float fullHeight2 = menu2.Frame.Height + StockUiChatWindow.TitleBand;
+                    float height2 = Math.Min(fullHeight2, StockUiChatWindow.WindowHeight(display2));
+                    float rise2 = (fullHeight2 - height2) / StockUiChatWindow.RowPitch;
+                    float x2, bottom2;
+                    if (moved2)
+                    {
+                        x2 = Math.Clamp(placement2.X, 0, Math.Max(0, width - width2 * s2));
+                        bottom2 = Math.Clamp(placement2.Y + place2.Frame.Height * s2, Math.Min(height2 * s2, height), height);
+                    }
+                    else if (horizontal)
+                    {
+                        x2 = Math.Max(0, placement.X + fullWidth * s - width2 * s2);
+                        bottom2 = logBottom;
+                    }
+                    else
+                    {
+                        x2 = placement.X;
+                        bottom2 = window1.Y - 2 * s;
+                    }
+                    var window2 = new StockUiPlacement(x2, bottom2 - height2 * s2, s2, false);
+                    DrawLog(renderer, library, chat.Log, 2, menu2, window2, width2, height2,
+                        StockUiChatWindow.RowsThatFit(fullHeight2 - StockUiChatWindow.BottomPadding, maxRows2), "Window 2",
+                        chat.IsLogSelected, logFont, rise2);
+                    var origin2 = new StockUiPlacement(x2, bottom2 - place2.Frame.Height * s2, s2, false);
+                    Drag.Register(StockUiWindowIds.Log2, place2.Frame, origin2, window2.X, window2.Y, width2 * s2, height2 * s2,
+                        fixedCorner: horizontal ? UiAnchor.BottomRight : UiAnchor.BottomLeft);
+                    _logWindowRects.Add((window2.X, window2.Y, width2 * s2, height2 * s2));
+                }
             }
 
-            if (!hasInline || inputPlacement.Hidden) return;
-            float inputWidth = width1;
-            if (inputMoved) inputPlacement = inputPlacement with { X = Math.Clamp(inputPlacement.X, 0, Math.Max(0, width - inputWidth * s)) };
-            if (!inputOpen || logFont == null)
+            DrawInputLine();
+
+            void DrawInputLine()
             {
-                if (Drag.Unlocked)
+                if (!hasInline || inputPlacement.Hidden) return;
+                float inputScale = inputPlacement.Scale;
+                // Window 1's width, never wider than the screen at the line's own scale when it was moved (#621 round 4).
+                float inputWidth = Math.Min(width1, width / inputScale);
+                if (inputMoved) inputPlacement = inputPlacement with { X = Math.Clamp(inputPlacement.X, 0, Math.Max(0, width - inputWidth * inputScale)) };
+                float stripHeight = inline.Frame.Height;
+                if (!inputOpen || logFont == null)
                 {
-                    renderer.DrawMenu(inline, inputPlacement, includeButtons: false, inputWidth, opaqueBody: true);
-                    Drag.Register(StockUiWindowIds.ChatInput, inline.Frame, inputPlacement, hitWidth: inputWidth * s, placeholder: true);
+                    if (Drag.Unlocked)
+                    {
+                        renderer.DrawMenu(inline, inputPlacement, includeButtons: false, inputWidth, opaqueBody: true);
+                        Drag.Register(StockUiWindowIds.ChatInput, inline.Frame, inputPlacement, hitWidth: inputWidth * inputScale, hitHeight: stripHeight * inputScale, placeholder: true);
+                    }
+                    return;
                 }
-                return;
+                StockUiChatWindow.DrawInput(renderer, library, logFont, inline, inputPlacement, inputWidth, input, Stopwatch.GetTimestamp());
+                Drag.Register(StockUiWindowIds.ChatInput, inline.Frame, inputPlacement, hitWidth: inputWidth * inputScale, hitHeight: stripHeight * inputScale);
             }
-            StockUiChatWindow.DrawInput(renderer, library, logFont, inline, inputPlacement, inputWidth, input, Stopwatch.GetTimestamp());
-            Drag.Register(StockUiWindowIds.ChatInput, inline.Frame, inputPlacement, hitWidth: inputWidth * s);
         }
 
         private void DrawLog(StockUiRenderer renderer, UiResourceLibrary library, StockUiChatLog log, int window,
@@ -1441,8 +1647,25 @@ namespace Gordian.App.Graphics
         /// The party window shows your own party: "ptw0" (titled Solo) outside a party and "ptw1".."ptw6" by member
         /// count in one (or in an alliance).
         /// </summary>
-        /// <summary>The party window as drawn this frame: its placement, its frame and whether the player moved it.</summary>
-        private readonly record struct PartyWindow(StockUiPlacement Placement, UiMenuFrame Frame, bool Moved);
+        /// <summary>
+        /// The party window as drawn this frame: its placement, its frame, whether the player moved it, and the pet row to draw
+        /// beside it once the log is drawn (null with no pet).
+        /// </summary>
+        private readonly record struct PartyWindow(StockUiPlacement Placement, UiMenuFrame Frame, bool Moved, PetRow? Pet = null);
+
+        /// <summary>The pet row: the pet's name and HP, and its place beside the party window's bottom row (name's top-left, screen px).</summary>
+        private readonly record struct PetRow(string Name, int Hpp, float X, float Y, float Scale);
+
+        /// <summary>
+        /// The pet row, drawn after the log windows, which it clears: lifted above the one that covers its place while the log
+        /// is shown, and not drawn while the full-screen log is open (#867, <see cref="StockUiPartyWindow.PetRowTop"/>).
+        /// </summary>
+        private void DrawPetRow(StockUiRenderer renderer, CharacterSession session, PetRow pet)
+        {
+            if (_font is not { } font
+                || StockUiPartyWindow.PetRowTop(pet.X, pet.Y, pet.Scale, _logWindowRects, session.Chat.FullLogOpen) is not { } y) return;
+            StockUiPartyWindow.DrawPetRow(renderer, font, pet.Name, pet.Hpp, pet.X, y, pet.Scale);
+        }
 
         private PartyWindow? DrawPartyWindow(StockUiRenderer renderer, UiResourceLibrary library, CharacterSession session,
             PartyGroups groups, uint width, uint height)
@@ -1463,11 +1686,13 @@ namespace Gordian.App.Graphics
             StockUiPartyWindow.Draw(renderer, font, menu, placement, rows, Layout.ShowPartyTp);
             var memberIds = groups.InGroup ? groups.Own.Take(count).Select(m => m.ServerId).ToList() : new List<uint> { session.LocalPlayer.ServerId };
             DrawRowSelector(renderer, library, session, menu, placement, memberIds);
-            // The pet beside your own row (retail image-45 / -48), unless a blood pact list shows it in its info window (image-46).
-            if (session.Pet.Current is { } pet && !ShowsPetInInfo(session.ActionService.Menus))
+            // The pet beside the window's bottom row (#904), unless a blood pact list shows it in its info window (image-46).
+            // It is drawn after the log, which it clears (#867).
+            if (session.Pet.Current is { } pet && !ShowsPetInInfo(session.ActionService.Menus)
+                && StockUiPartyWindow.PetRowPlace(menu, placement, count) is { } petPlace)
             {
                 string petName = string.IsNullOrEmpty(pet.Name) && session.World.TryGetByServerId(pet.ServerId, out var petEntity) && petEntity != null ? petEntity.Name : pet.Name;
-                StockUiPartyWindow.DrawPetRow(renderer, font, menu, placement, Math.Max(0, memberIds.IndexOf(session.LocalPlayer.ServerId)), petName, pet.Hpp);
+                result = result with { Pet = new PetRow(petName, pet.Hpp, petPlace.X, petPlace.Y, placement.Scale) };
             }
             if (RollTexts(session, groups.InGroup ? groups.Own.Take(count).Select(m => m.ServerId) : new[] { session.LocalPlayer.ServerId }) is { } rolls)
             {
@@ -1516,16 +1741,18 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// The sub-target cursor's selector beside its member's row in the party or an alliance window (retail image-26,
-        /// 2026-10-12): the half-size menu cursor, its tip at the row's left edge, level with the name (6 px down).
+        /// 2026-10-12): the half-size menu cursor, its tip at the row's left edge, level with the name (6 px down). The current
+        /// target gets the same one on its row, however it was picked (#675; <c>PlayerActionService.PartyListCursorId</c>).
         /// </summary>
         private static void DrawRowSelector(StockUiRenderer renderer, UiResourceLibrary library, CharacterSession session, UiMenuDefinition menu,
             StockUiPlacement placement, IReadOnlyList<uint> memberIds)
         {
-            if (session.ActionService.SubTargeting is not { } picking) return;
+            uint cursorId = session.ActionService.PartyListCursorId;
+            if (cursorId == 0) return;
             int index = -1;
             for (int i = 0; i < memberIds.Count && i < menu.Buttons.Count; i++)
             {
-                if (memberIds[i] == picking.Current.ServerId) index = i;
+                if (memberIds[i] == cursorId) index = i;
             }
             if (index < 0) return;
             var button = menu.Buttons[index];

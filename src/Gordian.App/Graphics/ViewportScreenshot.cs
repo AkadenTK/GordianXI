@@ -21,6 +21,8 @@ namespace Gordian.App.Graphics
         private ScreenshotRequest? _copied;
         private Texture? _staging;
         private CommandList? _commands;
+        /// <summary>Whether <c>_commands</c> is recording: still true after a copy threw before ending it (<see cref="FrameRecording"/>).</summary>
+        private bool _recording;
         private int _saving;
 
         /// <summary>Called with the line for the chat log when a screenshot is saved or fails, on any thread.</summary>
@@ -48,9 +50,9 @@ namespace Gordian.App.Graphics
                 _staging = device.ResourceFactory.CreateTexture(TextureDescription.Texture2D(
                     source.Width, source.Height, 1, 1, source.Format, TextureUsage.Staging));
                 _commands ??= device.ResourceFactory.CreateCommandList();
-                _commands.Begin();
+                FrameRecording.Begin(device, _commands, ref _recording);
                 _commands.CopyTexture(source, _staging);
-                _commands.End();
+                FrameRecording.End(_commands, ref _recording);
                 device.SubmitCommands(_commands);
                 Volatile.Write(ref _copied, request);
             }
@@ -130,7 +132,8 @@ namespace Gordian.App.Graphics
             Report?.Invoke($"Screenshot failed: {ex.Message}");
         }
 
-        private static bool IsBgra(PixelFormat format) => format switch
+        /// <summary>Whether a frame format's bytes are blue-green-red-alpha (else red-green-blue-alpha); also the capture readback's.</summary>
+        internal static bool IsBgra(PixelFormat format) => format switch
         {
             PixelFormat.B8_G8_R8_A8_UNorm or PixelFormat.B8_G8_R8_A8_UNorm_SRgb => true,
             PixelFormat.R8_G8_B8_A8_UNorm or PixelFormat.R8_G8_B8_A8_UNorm_SRgb => false,
@@ -149,6 +152,7 @@ namespace Gordian.App.Graphics
             DisposeStaging();
             _commands?.Dispose();
             _commands = null;
+            _recording = false;
         }
     }
 }

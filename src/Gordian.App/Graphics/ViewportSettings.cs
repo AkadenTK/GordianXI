@@ -24,6 +24,18 @@ namespace Gordian.App.Graphics
         public GraphicsBackendPreference SelectedBackend { get; set; } = GraphicsBackendPreference.Auto;
         public ViewportDisplayMode SelectedDisplayMode { get; set; } = ViewportDisplayMode.BorderlessWindow;
         public ViewportTabStyle SelectedTabStyle { get; set; } = ViewportTabStyle.FloatingPill;
+
+        /// <summary>The edge the Side Rail switcher docks on (#321): left by default.</summary>
+        public SideRailEdge SideRailEdge { get; set; } = SideRailEdge.Left;
+
+        /// <summary>The edge the Top Ribbon switcher docks on (#321): top by default.</summary>
+        public TopRibbonEdge TopRibbonEdge { get; set; } = TopRibbonEdge.Top;
+
+        /// <summary>How long (ms) a revealed ribbon or rail stays after the pointer leaves it (#321): 300 by default.</summary>
+        public int SwitcherAutoHideDelayMs { get; set; } = ViewportSwitcherDock.DefaultAutoHideDelayMs;
+
+        /// <summary>How close (device-independent pixels) to its edge the pointer reveals the ribbon or rail (#321): 6 by default.</summary>
+        public int SwitcherRevealEdgeDip { get; set; } = ViewportSwitcherDock.DefaultRevealEdgeDip;
         public bool AutoLaunchOnConnect { get; set; } = true;
         public bool IsPipEnabled { get; set; } = false;
         public int MaxPipStreams { get; set; } = 5;
@@ -66,11 +78,24 @@ namespace Gordian.App.Graphics
         /// </summary>
         public Gordian.Engine.Graphics.ZoneDrawPreset DrawDistancePreset { get; set; } = Gordian.Engine.Graphics.ZoneDrawPreset.Retail;
 
+        /// <summary>
+        /// Draw the full zone, ignoring the culling tables (#500): every placement within its draw distance draws, wherever
+        /// the camera stands. Off by default, as the retail client, which draws only what the culling table of the floor
+        /// under the camera lists.
+        /// </summary>
+        public bool DrawFullZone { get; set; }
+
         /// <summary>The main viewport's render scale mode (#410): Native (default) or Simple.</summary>
         public RenderScaleMode RenderScaleMode { get; set; } = RenderScaleMode.Native;
 
         /// <summary>The Simple mode's scale, 0.5-2.0 in 0.05 steps (#410); 1.0 draws as Native.</summary>
         public float SimpleRenderScale { get; set; } = 1.0f;
+
+        /// <summary>
+        /// Sharpness of the main viewport's 3D scene (#742, AMD CAS): 0 (off, default) to 1 in 0.05 steps, in every render
+        /// scale mode.
+        /// </summary>
+        public float Sharpness { get; set; }
 
         /// <summary>Anisotropic filtering of zone and entity textures (#743): 1, 2, 4 (default), 8 or 16.</summary>
         public int Anisotropy { get; set; } = TextureSampling.DefaultAnisotropy;

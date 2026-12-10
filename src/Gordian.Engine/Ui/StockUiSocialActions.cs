@@ -147,7 +147,8 @@ namespace Gordian.Engine.Ui
             if (search is not { IsConfigured: true }) return StockUiPeopleResult.Failed("Search is unavailable: the search server address is not known yet.");
             var result = await search.SearchAsync(query).ConfigureAwait(false);
             if (result.Players.Count == 0 && !result.Complete) return StockUiPeopleResult.Failed("The search server did not answer.");
-            return new StockUiPeopleResult(result.Players.Select(p => Row(p)).ToList());
+            // The server's count of every match, which can be more than it listed (#643).
+            return new StockUiPeopleResult(result.Players.Select(p => Row(p)).ToList()) { Total = Math.Max(result.Total, result.Players.Count) };
         }
 
         public async Task<StockUiPeopleResult> LinkshellMembersAsync(int slot)
@@ -324,7 +325,7 @@ namespace Gordian.Engine.Ui
                 var person = new StockUiPerson(entity.Name, entity.ServerId, entity.TargetIndex);
                 if (await RunAsync(command, person).ConfigureAwait(false) is { Length: > 0 } notice) _actions.Menus.PostNotice(notice);
                 return PlayerActionResult.Ok(string.Empty);
-            }, resumeMenus: true);
+            }, menus: SubTargetMenus.StepAside, walksYou: true);
             return result.Kind is PlayerActionResultKind.Warning or PlayerActionResultKind.Error ? result.Message : null;
         }
 

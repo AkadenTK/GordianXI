@@ -23,7 +23,12 @@ namespace Gordian.Engine.Ui
         public StockUiChat()
         {
             Input.RichSubmitted += (line, mode) => _ = SubmitAsync(line, mode);
-            Input.ScrollRequested += (window, amount, pages) => Log.Scroll(window, pages ? amount * Math.Max(1, PageSize(window) - 1) : amount);
+            // Over the full-screen log the line's Page Up / Page Down scroll it a page, not the hidden windows (#780).
+            Input.ScrollRequested += (window, amount, pages) =>
+            {
+                if (FullLogOpen) ScrollFullLog(pages ? amount * Math.Max(1, FullLogPageLines - 1) : amount);
+                else Log.Scroll(window, pages ? amount * Math.Max(1, PageSize(window) - 1) : amount);
+            };
             Input.OpenChanged += open =>
             {
                 if (!open) Log.ScrollToNewest();
@@ -53,7 +58,17 @@ namespace Gordian.Engine.Ui
 
         public Func<ChatCommandResult, ChatText, Task<PlayerActionResult>>? ExecuteRich { get; set; }
 
-        /// <summary>Resolves a canonical leading command phrase; preserves all chat-body identities.</summary>
+        /// <summary>
+        /// The refusal for a line the character can't use now, or null (<see cref="PlayerActionService.RefuseWhileUnconscious"/>,
+        /// #843). A line with phrases is checked here, since it skips <see cref="Execute"/>, which checks its own.
+        /// </summary>
+        public Func<ChatCommandResult, PlayerActionResult?>? Refuse { get; set; }
+
+        /// <summary>
+        /// Sends a line holding auto-translate phrases. Resolves a canonical leading command phrase; preserves all
+        /// chat-body identities. Chat, tells, <c>/echo</c> and server <c>!</c> commands carry phrases; any other
+        /// command with a phrase is refused.
+        /// </summary>
         public async Task SubmitAsync(ChatText line, ChatInputMode mode)
         {
             if (line.Phrases.Count == 0) { await SubmitAsync(line.Text, mode).ConfigureAwait(false); return; }
@@ -83,7 +98,11 @@ namespace Gordian.Engine.Ui
             }
             var parsed = command || defaultTell ? ChatCommandRouter.Parse(rich.Text, SendKindOf(mode))
                 : new ChatCommandResult { Kind = ChatCommandResultKind.SendChat, SpeechKind = SendKindOf(mode), Message = rich.Text };
+            if (Refuse?.Invoke(parsed) is { } refused) { Log.Add(ChatLogChannel.Error, refused.Message); return; }
+            // A server !command keeps the phrases in its arguments: LSB's !zone reads a zone name phrase's marker bytes (#779).
+            bool serverCommand = parsed.Kind == ChatCommandResultKind.ServerCommand;
             if (parsed.Kind is not (ChatCommandResultKind.SendChat or ChatCommandResultKind.SendTell or ChatCommandResultKind.LocalEcho)
+                    && !serverCommand
                 || !rich.Text.EndsWith(parsed.Message, StringComparison.Ordinal))
             { Log.Add(ChatLogChannel.Error, "Auto-translate phrases are supported in chat message bodies only."); return; }
             var body = rich.Slice(rich.Text.Length - parsed.Message.Length, parsed.Message.Length);
@@ -91,16 +110,17 @@ namespace Gordian.Engine.Ui
             { Log.Add(ChatLogChannel.Error, "A phrase cannot be used as a command or recipient."); return; }
             try
             {
-                if (ExpandTokens is { } expand) body = body.TransformPlain(expand);
+                // A !command goes out as typed, as on the plain-text path.
+                if (ExpandTokens is { } expand && !serverCommand) body = body.TransformPlain(expand);
                 // Check after expansion, before any send; no marker or multibyte text is truncated.
                 body.Encode(new byte[128]);
-                if (parsed.Kind == ChatCommandResultKind.LocalEcho) { Log.Add(ChatLogChannel.Echo, body.Display); return; }
+                if (parsed.Kind == ChatCommandResultKind.LocalEcho) { AddPhraseLine(ChatLogChannel.Echo, body.Display, body); return; }
                 if (ExecuteRich == null) { Log.Add(ChatLogChannel.Error, "Auto-translate sending is unavailable."); return; }
                 var result = await ExecuteRich(parsed, body).ConfigureAwait(false);
                 if (!result.Success) { Log.Add(ChatLogChannel.Error, result.Message); return; }
                 if (parsed.Kind == ChatCommandResultKind.SendTell)
-                { Input.TellTarget = parsed.Recipient; Log.Add(ChatLogChannel.Tell, $">>{parsed.Recipient} : {body.Display}"); }
-                else Log.Add(ChannelOf(parsed.SpeechKind), FormatOutgoing(parsed.SpeechKind, CharacterName(), body.Display));
+                { Input.TellTarget = parsed.Recipient; AddPhraseLine(ChatLogChannel.Tell, $">>{parsed.Recipient} : {body.Display}", body); }
+                else AddPhraseLine(ChannelOf(parsed.SpeechKind), FormatOutgoing(parsed.SpeechKind, CharacterName(), body.Display), body);
                 if (!command && mode == ChatInputMode.Shout) Input.SetMode(ChatInputMode.Say);
             }
             catch (Exception ex) when (ex is ArgumentException or System.Text.EncoderFallbackException)
@@ -111,17 +131,19 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Opens the input line for a key pressed in gameplay, returning true when it did (the key is then the
-        /// line's, not the character's): Space outside a menu in every layout, or a key the profile binds to
+        /// line's, not the character's): Space in every layout, or a key the profile binds to
         /// <see cref="InputAction.OpenChat"/> (the slash key, and Space in the Full layout). The character the chat
         /// key types (<paramref name="keySymbol"/>, the slash) starts the new line; Space's is not typed.
-        /// With <paramref name="confirmTaken"/> (a target is selected, or an event dialog runs) the built-in Space is
-        /// left to the Compact layouts' Confirm. Enter never opens the line: in every layout it is Confirm, which
-        /// targets the closest thing when nothing is targeted (retail, #673).
+        /// Space opens the line whatever else is up: a target, the engaged command menu or any other menu, the
+        /// sub-target cursor, an event dialog, a selected log or the full-screen log all stay as they were under it
+        /// (retail Compact layout on LSB, 2026-12-03, #780). The Compact layouts' Space Confirm is reached only while the
+        /// stock chat is hidden or an event's message mode hides the log (the caller does not ask then). Enter never opens
+        /// the line: in every layout it is Confirm, which targets the closest thing when nothing is targeted (retail,
+        /// #673).
         /// A layout that overrides <see cref="InputAction.OpenChat"/>, or the action the pressed key carries, turns the
         /// built-in Space off (a migrated legacy profile keeps exactly its own chat keys, #669).
         /// </summary>
-        public bool TryOpen(GordianKey key, InputModifiers modifiers, InputProfile? profile, bool menuOpen, string? keySymbol = null,
-            bool confirmTaken = false)
+        public bool TryOpen(GordianKey key, InputModifiers modifiers, InputProfile? profile, string? keySymbol = null)
         {
             if (Input.IsOpen) return false;
             if (profile != null && profile.TryGetAction(new InputChord(key, modifiers), out var shortcut)
@@ -144,8 +166,7 @@ namespace Gordian.Engine.Ui
                 && (keyboard.Overrides.ContainsKey(nameof(InputAction.OpenChat))
                     || (profile.TryGetAction(new InputChord(key, modifiers), out var custom)
                         && keyboard.Overrides.ContainsKey(custom.ToString())));
-            bool open = !explicitChat && !menuOpen && !confirmTaken && modifiers == InputModifiers.None
-                && key == GordianKey.Space;
+            bool open = !explicitChat && modifiers == InputModifiers.None && key == GordianKey.Space;
             if (!open && profile != null)
             {
                 var chord = new InputChord(key, modifiers);
@@ -397,9 +418,9 @@ namespace Gordian.Engine.Ui
             {
                 // A message may span lines (a monster check prints its level, then its defense and evasion).
                 uint me = LocalPlayerId();
-                foreach (string line in CombatLogFormatter.FormatBattleMessage(record, resolveEntityName, entityTakesArticle: entityTakesArticle, entityIsFemale: entityIsFemale).Split('\n'))
+                foreach (var line in CombatLogFormatter.FormatBattleMessageLines(record, resolveEntityName, entityTakesArticle: entityTakesArticle, entityIsFemale: entityIsFemale))
                 {
-                    if (line.Length > 0) Log.Add(StockUiCombatLog.LineFor(line, record.MessageId, record.TargetId, me, DateTime.Now));
+                    if (line.Text.Length > 0) Log.Add(StockUiCombatLog.LineFor(line, record.MessageId, record.TargetId, me, DateTime.Now));
                 }
             };
             menus.NoticePosted += message => Log.Add(ChatLogChannel.Notice, message);
@@ -472,7 +493,7 @@ namespace Gordian.Engine.Ui
             if (HasSystemBanner(msg.Type)) Log.Add(channel, SystemMessageBanner);
             if (lines == null)
             {
-                Log.Add(channel, FormatIncoming(msg.Type, msg.Sender, msg.Message));
+                Log.Add(new ChatLogLine(channel, PhraseText(FormatIncoming(msg.Type, msg.Sender, msg.Message), msg.Message, msg.Phrases), DateTime.Now));
                 return;
             }
             foreach (string line in lines) Log.Add(channel, line);
@@ -808,6 +829,26 @@ namespace Gordian.Engine.Ui
                 _ => message,
             };
         }
+
+        /// <summary>
+        /// A chat line whose message part (<paramref name="message"/>, at the line's end after the sender prefix) holds
+        /// auto-translate phrases at <paramref name="phrases"/> (spans of the message covering "{label}" with its braces):
+        /// the line with a green opening and a red closing marker around each phrase and the phrase in the line's colour.
+        /// Without phrases, or when the line does not end with the message, the plain line: typed braces stay text (#650).
+        /// </summary>
+        public static ChatLogText PhraseText(string line, string message, IReadOnlyList<ChatPhraseSpan>? phrases)
+        {
+            if (phrases is not { Count: > 0 } || string.IsNullOrEmpty(message) || !line.EndsWith(message, StringComparison.Ordinal))
+                return ChatLogText.Plain(line);
+            int offset = line.Length - message.Length;
+            var spans = new List<(int, int)>(phrases.Count);
+            foreach (var phrase in phrases) spans.Add((phrase.Start + offset, phrase.Length));
+            return ChatLogText.WithPhrases(line, spans);
+        }
+
+        /// <summary>Logs your own chat line with the phrases of <paramref name="body"/> (its <see cref="ChatText.Display"/> ends the line).</summary>
+        private void AddPhraseLine(ChatLogChannel channel, string line, ChatText body) =>
+            Log.Add(new ChatLogLine(channel, PhraseText(line, body.Display, body.DisplayPhrases), DateTime.Now));
 
         /// <summary>Your own line as the log shows it (the incoming format with your name).</summary>
         public static string FormatOutgoing(ChatSendKind kind, string name, string message) => kind switch

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using Gordian.Core.Resources.Tables;
+using Gordian.Engine.Ui;
 
 namespace Gordian.Engine.Events
 {
@@ -29,7 +30,8 @@ namespace Gordian.Engine.Events
         /// The name of the thing a 0x01 block refers to: <paramref name="kind"/> is its type byte and
         /// <paramref name="id"/> the thing's id. The formatter asks only for '#' (0x23) item name, 0x24 item log name
         /// (singular), 0x25 item log name (plural), '3' (0x33) key item name, '5' (0x35) key item plural, '8' (0x38) zone
-        /// name, 0x17 weather adjective, 0x18 weather noun; the other kinds are mapped onto these first. Null when unknown.
+        /// name, 0x17 weather adjective, 0x18 weather noun, 'A' (0x41) Records of Eminence objective; the other kinds are
+        /// mapped onto these first. Null when unknown.
         /// </summary>
         string? ResolveName(byte kind, int id);
 
@@ -131,13 +133,25 @@ namespace Gordian.Engine.Events
         /// </summary>
         public const byte UnityLeaderKind = 0x89;
 
+        /// <summary>
+        /// A Trust's line by message id (0x01 kind 0x88): the Trust message table, <c>ROM/311/74</c> row = id (#815). Basic
+        /// message 711, "({entity 0}) {88 number 0}", is how a Trust speaks to its party; retail prints Kupipi's summon line
+        /// (id 201) as "(Kupipi) You can entrust e～verything to the meticulous Kupipi!" (retail client on local
+        /// LandSandBoat, 2026-12-06).
+        /// </summary>
+        public const byte TrustMessageKind = 0x88;
+
         /// <summary>A merit's name by number (0x7F 0xB0: the merit id / 2, as LandSandBoat's S2C 0x029 carries it).</summary>
         public const byte MeritKind = 0xB0;
 
         /// <summary>A job point category's name by number (0x7F 0xB1: job x 32 + k).</summary>
         public const byte JobPointKind = 0xB1;
 
-        /// <summary>A Records of Eminence objective's name by objective id (0x01 kind 0x41; messages 697, 704, 705).</summary>
+        /// <summary>
+        /// A Records of Eminence objective's name by objective id: 0x01 kind 0x41 in the basic-message table (messages 697,
+        /// 704, 705), kind 0x40 in the zone tables (402 lines, every one naming an objective; Rabao 11914 "Y-you have yet
+        /// to complete the Records of Eminence objective ...?").
+        /// </summary>
         public const byte RoeObjectiveKind = (byte)'A';
 
         /// <summary>The 0x01 kind with no value (01 01 01) that stands for the article of the item tag after it.</summary>
@@ -150,36 +164,84 @@ namespace Gordian.Engine.Events
         private static readonly DateTimeOffset VanadielEpochUtc = new(2001, 12, 31, 15, 0, 0, TimeSpan.Zero);
 
         /// <summary>Every line of the message (choices included, one per line).</summary>
-        public static List<string> FormatLines(EventMessage message, IEventMessageContext context)
-        {
-            var (comments, choices) = FormatQuery(message, context);
-            comments.AddRange(choices);
-            return comments;
-        }
+        public static List<string> FormatLines(EventMessage message, IEventMessageContext context) => Texts(FormatRichLines(message, context));
 
         /// <summary>The lines before the choice list, and the choices (empty without a 0x0B code).</summary>
         public static (List<string> Comments, List<string> Choices) FormatQuery(EventMessage message, IEventMessageContext context)
         {
-            var comments = new List<string>();
-            var choices = new List<string>();
+            var (comments, choices) = FormatRichQuery(message, context);
+            return (Texts(comments), Texts(choices));
+        }
+
+        /// <summary><see cref="FormatLines"/> with each line's styled runs (#633).</summary>
+        public static List<ChatLogText> FormatRichLines(EventMessage message, IEventMessageContext context)
+        {
+            var (comments, choices) = FormatRichQuery(message, context);
+            comments.AddRange(choices);
+            return comments;
+        }
+
+        private static List<string> Texts(List<ChatLogText> lines)
+        {
+            var texts = new List<string>(lines.Count);
+            foreach (var line in lines) texts.Add(line.Text);
+            return texts;
+        }
+
+        /// <summary>
+        /// <see cref="FormatQuery"/> with each line's styled runs (#633): the text a <c>1F c</c> colour code or a
+        /// <c>1E n</c> highlight covers, and every substitution tagged with what it is (an item, a key item, a spell, an
+        /// ability, a name, a number; <see cref="ChatLogRunCategory"/>), each with its colour from
+        /// <see cref="StockUiTextColors"/>. A colour code holds until the next one, across the message's line breaks; a
+        /// highlight until <c>1E 01</c>.
+        /// </summary>
+        public static (List<ChatLogText> Comments, List<ChatLogText> Choices) FormatRichQuery(EventMessage message, IEventMessageContext context)
+        {
+            var comments = new List<ChatLogText>();
+            var choices = new List<ChatLogText>();
             var line = new StringBuilder();
+            var runs = new List<ChatLogRun>();
             bool inChoices = false;
             int caseMode = 0;
+            byte? colourCode = null, highlight = null;
 
             void Flush()
             {
-                string text = line.ToString();
+                var text = new ChatLogText(line.ToString(), runs.ToArray());
                 line.Clear();
+                runs.Clear();
                 if (inChoices) choices.Add(text);
-                else if (text.Length > 0 || comments.Count > 0) comments.Add(text);
+                else if (text.Text.Length > 0 || comments.Count > 0) comments.Add(text);
+            }
+
+            // Text in the current colour code / highlight, or a substitution of a category (its own colour first).
+            void Append(string text, ChatLogRunCategory category = ChatLogRunCategory.None)
+            {
+                if (string.IsNullOrEmpty(text)) return;
+                int start = line.Length;
+                line.Append(text);
+                var (runCategory, code) = category != ChatLogRunCategory.None && StockUiTextColors.ForCategory(category) != null ? (category, (byte)0)
+                    : highlight is { } h ? (ChatLogRunCategory.Highlight, h)
+                    : colourCode is { } c ? (ChatLogRunCategory.Code, c)
+                    : (category, (byte)0);
+                if (runCategory == ChatLogRunCategory.None) return;
+                var run = new ChatLogRun(start, text.Length, Color: StockUiTextColors.Resolve(runCategory, code), Category: runCategory, Code: code);
+                if (runs.Count > 0 && runs[^1] is var last && last.End == start && last with { Length = run.Length, Start = run.Start } == run)
+                {
+                    runs[^1] = last with { Length = last.Length + run.Length };
+                }
+                else
+                {
+                    runs.Add(run);
+                }
             }
 
             // A substitution, capitalised when a 0x7F 0x80 1 code stands before it.
-            void Substitute(string text)
+            void Substitute(string text, ChatLogRunCategory category = ChatLogRunCategory.None)
             {
                 if (caseMode == 1 && text.Length > 0) text = char.ToUpperInvariant(text[0]) + text.Substring(1);
                 caseMode = 0;
-                line.Append(text);
+                Append(text, category);
             }
 
             var segments = message.Segments;
@@ -189,7 +251,7 @@ namespace Gordian.Engine.Events
                 switch (segment.Kind)
                 {
                     case EventMessageSegmentKind.Text:
-                        line.Append(HalfWidthParentheses(segment.Text));
+                        Append(HalfWidthParentheses(segment.Text));
                         break;
                     case EventMessageSegmentKind.LineBreak:
                         Flush();
@@ -198,17 +260,30 @@ namespace Gordian.Engine.Events
                         if (line.Length > 0) Flush();
                         inChoices = true;
                         break;
+                    case EventMessageSegmentKind.Colour:
+                        // 1F c: the text after it is drawn in colour c. 1F 01 is the reset seen after the inline uses.
+                        colourCode = segment.Argument is > 0 and not 0x01 ? (byte)segment.Argument : null;
+                        break;
+                    case EventMessageSegmentKind.Unknown when segment.Code == HighlightCode:
+                        // 1E n: 1E 05 ... 1E 01 around a word of a dialog line ("Your 1E 05 EF Badge 1E 01 vanishes!").
+                        highlight = segment.Argument is > 1 and < 0x100 ? (byte)segment.Argument : null;
+                        break;
                     case EventMessageSegmentKind.Number:
-                        Substitute(FormatNumber(segment.Code, context.GetNumber(segment.Argument)));
+                        Substitute(FormatNumber(segment.Code, context.GetNumber(segment.Argument)), ChatLogRunCategory.Number);
                         break;
                     case EventMessageSegmentKind.DateField:
-                        Substitute(FormatDateField(segment.Code, context.GetNumber(segment.Argument), context.TimeZone));
+                        Substitute(FormatDateField(segment.Code, context.GetNumber(segment.Argument), context.TimeZone), ChatLogRunCategory.Number);
                         break;
                     case EventMessageSegmentKind.Name:
-                        Substitute(segment.Code == ArticleKind && segment.Values is not { Count: > 0 }
-                            || (segment.Code == 0x04 && context.CountOneIsArticle && segment.Values is { Count: > 0 } countValues && context.GetNumber(countValues[0]) == 1)
-                            ? Article(segments, s, context)
-                            : FormatName(segment, context));
+                        if (segment.Code == ArticleKind && segment.Values is not { Count: > 0 }
+                            || (segment.Code == 0x04 && context.CountOneIsArticle && segment.Values is { Count: > 0 } countValues && context.GetNumber(countValues[0]) == 1))
+                        {
+                            Substitute(Article(segments, s, context));
+                        }
+                        else
+                        {
+                            Substitute(FormatName(segment, context), NameCategory(segment));
+                        }
                         break;
                     case EventMessageSegmentKind.Selector:
                     {
@@ -233,25 +308,26 @@ namespace Gordian.Engine.Events
                         break;
                     case EventMessageSegmentKind.ArticleSelector when segment.Alternatives is { Count: >= 2 } articles:
                         // No entity, or one without an article: the second word (empty in "[the /]").
-                        line.Append(context.GetMessageEntity(segment.Argument) is { TakesArticle: true } ? articles[0] : articles[1]);
+                        Append(context.GetMessageEntity(segment.Argument) is { TakesArticle: true } ? articles[0] : articles[1]);
                         break;
                     case EventMessageSegmentKind.Heading:
                         Substitute(context.Heading ?? string.Empty);
                         break;
                     case EventMessageSegmentKind.Unknown when segment.Code == 0x84:
-                        line.Append(context.ModifierText);
+                        Append(context.ModifierText);
                         break;
                     case EventMessageSegmentKind.ActionName:
                     {
                         int action = context.GetNumber(segment.Argument);
-                        Substitute(context.ResolveActionName(segment.Code, action) ?? context.ResolveName(segment.Code, action) ?? string.Empty);
+                        Substitute(context.ResolveActionName(segment.Code, action) ?? context.ResolveName(segment.Code, action) ?? string.Empty,
+                            segment.Code switch { 0x10 => ChatLogRunCategory.Spell, 0x16 or 0x8F => ChatLogRunCategory.Ability, _ => ChatLogRunCategory.None });
                         break;
                     }
                     case EventMessageSegmentKind.PlayerName:
-                        Substitute(context.PlayerName);
+                        Substitute(context.PlayerName, ChatLogRunCategory.Name);
                         break;
                     case EventMessageSegmentKind.NpcName:
-                        Substitute(context.NpcName);
+                        Substitute(context.NpcName, ChatLogRunCategory.Name);
                         break;
                     case EventMessageSegmentKind.EntityName:
                     {
@@ -261,7 +337,7 @@ namespace Gordian.Engine.Events
                             0x18 => context.GetEntityNameById(unchecked((uint)context.GetNumber(segment.Argument))),
                             _ => null, // 0x7F 0x93: whose name is not known
                         };
-                        Substitute(name ?? string.Empty);
+                        Substitute(name ?? string.Empty, ChatLogRunCategory.Name);
                         break;
                     }
                     case EventMessageSegmentKind.EventString:
@@ -274,10 +350,23 @@ namespace Gordian.Engine.Events
             }
             if (line.Length > 0 || (inChoices && choices.Count == 0)) Flush();
             // Trailing empty lines (a prompt after a line break) are not rows.
-            while (comments.Count > 0 && comments[^1].Length == 0) comments.RemoveAt(comments.Count - 1);
-            while (choices.Count > 0 && choices[^1].Length == 0) choices.RemoveAt(choices.Count - 1);
+            while (comments.Count > 0 && comments[^1].Text.Length == 0) comments.RemoveAt(comments.Count - 1);
+            while (choices.Count > 0 && choices[^1].Text.Length == 0) choices.RemoveAt(choices.Count - 1);
             return (comments, choices);
         }
+
+        /// <summary>The in-line highlight code (<c>1E n</c>; xi-tools gives it one argument byte).</summary>
+        public const byte HighlightCode = 0x1E;
+
+        /// <summary>What a 0x01 tag names (<see cref="ChatLogRunCategory"/>), which picks its run's colour.</summary>
+        private static ChatLogRunCategory NameCategory(in EventMessageSegment segment) => segment.Code switch
+        {
+            >= 0x23 and <= 0x2A => ChatLogRunCategory.Item,
+            0x33 or 0x35 or 0x36 => ChatLogRunCategory.KeyItem,
+            0x03 or 0x04 => ChatLogRunCategory.Number,
+            MessageEntityKind or MessageEntityKind + 1 when segment.Values is not { Count: > 0 } => ChatLogRunCategory.Name,
+            _ => ChatLogRunCategory.None,
+        };
 
         /// <summary>
         /// The full-width parentheses of the event text (CP932 0x8169 / 0x816A) as the stock fonts show them: the home point
@@ -341,7 +430,8 @@ namespace Gordian.Engine.Events
         /// The text of a 0x01 tag. Item kinds 0x23-0x2A (xi-tools docs/dialog/format.md): 0x23 the item's name, 0x24 and
         /// 0x26-0x28 its singular log name, 0x25 its plural log name, 0x29 / 0x2A (two values: count parameter, item
         /// parameter) the singular or plural log name by the count; 0x03 / 0x04 a number; 0x33 / 0x36 a key item's name,
-        /// 0x35 its plural; 0x37 / 0x38 a zone's name; 0x17 a weather's adjective, 0x18 its noun. Others, and names the context cannot resolve, print as
+        /// 0x35 its plural; 0x37 / 0x38 a zone's name; 0x17 a weather's adjective, 0x18 its noun; 0x40 / 0x41 a Records of
+        /// Eminence objective's name; 0x88 a Trust's line. Others, and names the context cannot resolve, print as
         /// &lt;kind id&gt;.
         /// </summary>
         private static string FormatName(EventMessageSegment segment, IEventMessageContext context)
@@ -383,6 +473,9 @@ namespace Gordian.Engine.Events
                     break;
                 case 0x37:
                     resolveAs = ZoneKind;
+                    break;
+                case 0x40:
+                    resolveAs = RoeObjectiveKind;
                     break;
             }
             // A kind that is not a printable character (0x17, 0x84...) shows as hex, never as a control character.

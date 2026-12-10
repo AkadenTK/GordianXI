@@ -1,14 +1,14 @@
 # GordianXI Technical Documentation
 
-How each subsystem works, what the retail data looks like, and how our behaviour was calibrated against the legacy client (Windower captures). Project status lives in [ROADMAP.md](../ROADMAP.md); open tasks live in [GitHub Issues](https://github.com/jimmy58663/GordianXI/issues).
+How each subsystem works, what the retail data looks like, and how our behaviour was calibrated against the legacy client (Windower captures). Project status lives in [ROADMAP.md](../ROADMAP.md); open tasks live in [GitHub Issues](https://github.com/GordianXI/GordianXI/issues).
 
 All formats described here were researched clean-room from public sources (LandSandBoat, XiPackets, xi-tools, xi-model-viewer) and retail data; see `AGENTS.md` for the attribution rules.
 
 | Area | Doc | Covers |
 |---|---|---|
 | Architecture | [architecture.md](architecture.md) | Assembly layers (Core, Engine, Addons, Automation, App), where new code goes, how the split is enforced |
-| App | [app/desktop-shell.md](app/desktop-shell.md) | Avalonia shell, account profiles, packet inspector |
-| App | [app/logging.md](app/logging.md) | Log folders (system, network, status, chat), levels and categories, `logging.json`, character scope, retention |
+| App | [app/desktop-shell.md](app/desktop-shell.md) | Avalonia shell, account profiles, packet inspector, data folder per OS, app_settings.json and the Application tab |
+| App | [app/logging.md](app/logging.md) | Log folders (system, network, status, chat), levels and categories, the `logging` section of `app_settings.json`, character scope, retention |
 | Network | [network/session-and-packets.md](network/session-and-packets.md) | LSB login, Blowfish, UDP framing, packet registry, 0x015 timing, packet audit gaps |
 | Network | [network/retail-login-research.md](network/retail-login-research.md) | Clean-room policy for a direct, POL-bypassing retail login: repo split, off-limits research repo, spec handoff, ToS/legal caveats, guardrails |
 | Network | [network/retail-login-spec-format.md](network/retail-login-spec-format.md) | Required shape of a derived retail-login spec before GordianXI implements from it |
@@ -26,6 +26,7 @@ All formats described here were researched clean-room from public sources (LandS
 | UI | [ui/macros.md](ui/macros.md) | Macro books, sets and palettes, storage, the retail macro files and their import, running macros, the macro windows, macro commands and chat placeholders |
 | UI | [ui/retail-user-files.md](ui/retail-user-files.md) | The retail client's per-character `USER` files (cnf.dat colours and settings) and the retail import |
 | Events | [events/vm.md](events/vm.md) | Event files, the event VM, request stacks, cutscene staging and schedulers, the event session |
+| Events | [events/capture-mode.md](events/capture-mode.md) | Cutscene capture mode (`--capture`): 30 fps on a 60 Hz game clock, the per-frame timeline, the advance gate and self-press, the stamp, recording through ffmpeg |
 | Design | [design/character-lobby.md](design/character-lobby.md) | Phase 5G plan (MVP-blocking) |
 | Design | [design/audio.md](design/audio.md) | Phase 5H: backend recommendation, `.bgw` / `.spw` formats, music slots, ambience, footsteps, zone sound generators, event music |
 | Audio | [audio/atrac3.md](audio/atrac3.md) | ATRAC3 decoding spec (clean-room): FFXI's frame obfuscation and loop points, bitstream, tables, IMDCT, gain control, QMF, reference harness |

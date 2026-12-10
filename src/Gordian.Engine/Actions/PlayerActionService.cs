@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Numerics;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Gordian.Core.Animation;
 using Gordian.Core.Config;
@@ -351,6 +352,7 @@ namespace Gordian.Engine.Actions
                 LogoutRequested = shutdown => _lifecycleModule.RequestLogoutAsync(
                     shutdown ? ReqLogoutMode.ShutdownOn : ReqLogoutMode.LogoutOn,
                     shutdown ? ReqLogoutKind.Shutdown : ReqLogoutKind.Logout),
+                IsUnconscious = () => _localPlayer.IsDead,
                 CurrentWindowSkin = () => UiLayout.WindowSkin,
                 WindowSkinSelected = skin => UiLayout.SetWindowSkin(skin),
                 CurrentPartyIcons = () => UiLayout.ShowPartyStatusIcons,
@@ -425,7 +427,7 @@ namespace Gordian.Engine.Actions
         private void OnAssistTargetReceived(uint serverId)
         {
             bool answersAssist = _assistRequestedAt != 0
-                && System.Diagnostics.Stopwatch.GetElapsedTime(_assistRequestedAt) < AssistAnswerWindow;
+                && System.Diagnostics.Stopwatch.GetElapsedTime(_assistRequestedAt) < ServerAnswerWindow;
             if (serverId == 0 || serverId == _localPlayer.ServerId) return;
             if (!_world.TryGetByServerId(serverId, out var entity) || entity == null) return;
             _assistRequestedAt = 0;
@@ -434,15 +436,20 @@ namespace Gordian.Engine.Actions
             if (answersAssist || combat == null) return;
             if (!combat.IsEngaged && _localPlayer.ServerStatus != StatusEngaged) return;
             if (combat.IsEngaged && combat.TargetServerId == serverId) return; // the engage's own 0x058
+            GordianLog.Info(LogCategories.Action, $"Server moved the engagement to 0x{serverId:X8} (S2C 0x058).");
             combat.Engage(serverId, entity.TargetIndex);
-            if (_relockAfterTargetDied != 0 && System.Diagnostics.Stopwatch.GetElapsedTime(_relockAfterTargetDied) < AssistAnswerWindow)
+            if (_relockAfterTargetDied != 0 && System.Diagnostics.Stopwatch.GetElapsedTime(_relockAfterTargetDied) < ServerAnswerWindow)
                 SetLockOn(true);
             _relockAfterTargetDied = 0;
             if (Menus.OpenMenus.Count == 0) OpenTargetCommandMenu();
         }
 
-        /// <summary>How long after our <c>/assist</c> (or the engaged target's death) a 0x058 counts as its answer (or swap).</summary>
-        private static readonly TimeSpan AssistAnswerWindow = TimeSpan.FromSeconds(5);
+        /// <summary>
+        /// How long after our <c>/assist</c> (or the engaged target's death) a 0x058 counts as its answer (or swap), and after
+        /// our Attack an engaged status does (#739; retail on LandSandBoat was answered in 0.44 s, 2026-12-02), so a refused
+        /// attack's request is not taken for an engagement the server starts later on its own.
+        /// </summary>
+        private static readonly TimeSpan ServerAnswerWindow = TimeSpan.FromSeconds(5);
 
         /// <summary>When we last sent <c>/assist</c> (a Stopwatch timestamp), 0 once answered.</summary>
         private long _assistRequestedAt;
@@ -462,6 +469,57 @@ namespace Gordian.Engine.Actions
             if (CurrentTarget != null) SetLockOn(true);
         }
 
+        #region Engagement Start
+
+        /// <summary>The text retail prints, in the error colour, for an attack it refuses itself (LandSandBoat, Ashita, 2026-12-02).</summary>
+        public const string CannotAttackTarget = "Cannot attack target.";
+
+        /// <summary>An Attack sent and not yet answered: its target's server id and when it was sent (a Stopwatch timestamp).</summary>
+        private sealed record AttackRequest(uint ServerId, long RequestedAt);
+
+        /// <summary>The last Attack sent (<see cref="AttackAsync"/>), until the server confirms an engagement; null for none.</summary>
+        private AttackRequest? _attackRequest;
+
+        /// <summary>Whether <paramref name="entity"/> is the character's own pet (S2C 0x068), which is a monster on the wire.</summary>
+        private bool IsOwnPet(WorldEntity entity) => PetSnapshot?.Invoke() is { } pet && pet.ServerId == entity.ServerId;
+
+        /// <summary>
+        /// Whether <c>/attack</c> may ask the server to engage <paramref name="target"/>: a monster or a pet entity, not your
+        /// own pet. The retail client refuses another player, itself, an NPC and its own Trust with "Cannot attack target."
+        /// and sends no 0x01A (LandSandBoat, Ashita packet log, 2026-12-02, #739); doors and your own pet are refused the same
+        /// way as an *Inference*. Another player's pet goes to the server, which refuses it. Ballista and other
+        /// player-versus-player fights are not handled.
+        /// </summary>
+        private bool CanBeAttacked(WorldEntity target) => target.Type is EntityType.Monster or EntityType.Pet && !IsOwnPet(target);
+
+        /// <summary>
+        /// The server took an attack (the character's S2C 0x037 status turned engaged): the engagement starts on the target
+        /// of the last Attack sent, or else the target the server last named (S2C 0x058, which LandSandBoat sends just
+        /// before the status), and the engaged command menu opens if no menu is up, as retail does after <c>/attack</c>
+        /// (2026-12-02). Until then the client is not engaged (#739): a refused attack (a monster another party claimed, one
+        /// out of reach, LandSandBoat's silent refusals while resting or crafting) leaves nothing to undo, and the next
+        /// <c>/attack</c> is a fresh Attack rather than a switch the server ignores. Retail on LandSandBoat drew no weapon
+        /// for an attack refused as already claimed (30 fps recording, 2026-12-02; round trip 33 ms).
+        /// </summary>
+        private void ConfirmEngagement()
+        {
+            var combat = Combat;
+            if (combat == null || combat.IsEngaged) return;
+            var request = Interlocked.Exchange(ref _attackRequest, null);
+            if (request != null && System.Diagnostics.Stopwatch.GetElapsedTime(request.RequestedAt) >= ServerAnswerWindow) request = null;
+            uint serverId = request?.ServerId ?? combat.AssistTargetServerId;
+            if (serverId == 0 || !_world.TryGetByServerId(serverId, out var target) || target == null)
+            {
+                GordianLog.Warn(LogCategories.Action, $"Server status turned engaged, but its target 0x{serverId:X8} is not known; not engaging.");
+                return;
+            }
+            GordianLog.Info(LogCategories.Action, $"Server confirmed the engagement on 0x{serverId:X8} ({(request != null ? "our attack" : "the server's target")}).");
+            combat.Engage(target.ServerId, target.TargetIndex);
+            if (request != null && Menus.OpenMenus.Count == 0) OpenTargetCommandMenu();
+        }
+
+        #endregion
+
         #region Engagement End
 
         // LandSandBoat xi.animation status values (data/enums/animation.yaml).
@@ -470,12 +528,14 @@ namespace Gordian.Engine.Actions
         private const byte StatusDead = 3;
 
         /// <summary>
-        /// The server ended the character's battle status (S2C 0x037 leaving "engaged", e.g. after the target died): the
-        /// weapon goes away (the renderer plays the sheathe) and the engaged target is dropped, as the legacy client does.
+        /// The character's S2C 0x037 status turned engaged: the server took the attack, and the engagement starts
+        /// (<see cref="ConfirmEngagement"/>). It left "engaged" (e.g. after the target died): the weapon goes away (the
+        /// renderer plays the sheathe) and the engaged target is dropped, as the legacy client does.
         /// </summary>
         private void OnLocalServerStatusChanged(byte previous, byte current)
         {
-            if (previous == StatusEngaged && current != StatusEngaged) EndEngagement();
+            if (current == StatusEngaged && previous != StatusEngaged) ConfirmEngagement();
+            else if (previous == StatusEngaged && current != StatusEngaged) EndEngagement();
         }
 
         /// <summary>
@@ -489,7 +549,15 @@ namespace Gordian.Engine.Actions
         {
             if (entity.Type == EntityType.Player && entity.ServerId == _localPlayer.ServerId) return;
             bool engagedOnIt = Combat is { IsEngaged: true } engaged && engaged.TargetServerId == entity.ServerId;
-            if (engagedOnIt && (entity.Hpp == 0 || entity.AnimationState is StatusDead or StatusDespawning))
+            bool engagedDied = engagedOnIt && (entity.Hpp == 0 || entity.AnimationState is StatusDead or StatusDespawning);
+            // A sub-target cursor on a monster that dies goes at once, as the target does (#770, the maintainer's retail check on
+            // local LSB, 2026-12-04): before, it stayed on the corpse until the despawn, and Confirm sent an Attack on it.
+            if ((engagedDied || entity.IsDeadBattleEntity) && _subTarget is { } onCorpse && onCorpse.Current.ServerId == entity.ServerId)
+            {
+                GordianLog.Info(LogCategories.Action, $"Sub-target 0x{entity.ServerId:X8} died, cancelling the {onCorpse.Name} cursor.");
+                CancelSubTarget();
+            }
+            if (engagedDied)
             {
                 EndEngagement();
                 return;
@@ -607,7 +675,9 @@ namespace Gordian.Engine.Actions
                 // Retail cannot target anything else while a check window is open (in-game check 2026-10-07); clearing
                 // the target (it went away) still goes through.
                 if (target != null && Menus.IsCheckOpen) return;
-                // The command menu is about the target it was opened on; it closes with it.
+                // The command menu is about the target it was opened on; it closes with it. A Switch Target cursor over it stays
+                // up (#770, retail on local LSB 2026-12-03: the engaged monster died, the menu closed, the cursor on another
+                // monster stayed; one on the monster that died goes with it, OnEntityUpdated).
                 if (Menus.CommandMenuTarget is { } open && open.TargetServerId != target?.ServerId) Menus.CloseCommandMenu();
                 CurrentTarget = target;
                 _localPlayer.MainTargetIndex = target?.TargetIndex ?? 0; // C2S 0x015 facetarget (#723)
@@ -696,13 +766,15 @@ namespace Gordian.Engine.Actions
         }
 
         /// <summary>
-        /// Steps through your own party in window order, including self and only members present in this zone.
-        /// With no party member selected, starts on self. Unlike F2-F6 this is relative, not a fixed slot.
+        /// D-pad Up / Down (#668, #674): steps through your own party in window order, then on into the alliance's other
+        /// parties (the upper alliance window's, then the lower's, each in window order), and wraps; only members present in
+        /// this zone, yourself included. With no party or alliance member selected, starts on self. Unlike F2-F6 this is
+        /// relative, not a fixed slot. The sub-target cursor's D-pad steps go the same way (<see cref="StepAllianceSubTarget"/>).
         /// </summary>
         public void CyclePartyTarget(int step)
         {
             var order = new List<uint>();
-            foreach (var member in OwnPartyMembers())
+            foreach (var member in AllianceMembersInWindowOrder())
             {
                 if (member.ServerId != 0 && _world.TryGetByServerId(member.ServerId, out var entity)
                     && entity != null && entity.IsSpawned && !order.Contains(member.ServerId)) order.Add(member.ServerId);
@@ -716,6 +788,25 @@ namespace Gordian.Engine.Actions
         }
 
         /// <summary>
+        /// The entity the party and alliance lists draw their cursor arrow beside, when it has a row there: the sub-target
+        /// cursor's (<c>&lt;st&gt;</c>, #240) while it is up, else the current target, however it was picked (#675, round 2:
+        /// D-pad, F1-F6, Tab or a click alike); 0 for none.
+        /// </summary>
+        public uint PartyListCursorId =>
+            SubTargeting is { } picking ? picking.Current.ServerId : CurrentTarget?.ServerId ?? 0;
+
+        /// <summary>
+        /// Your party's members, then the alliance's other parties' (by party number: the upper alliance window, then the
+        /// lower), each in the party window's order.
+        /// </summary>
+        private IEnumerable<PartyMember> AllianceMembersInWindowOrder()
+        {
+            var members = _partyModule.State.Members;
+            int ownParty = members.FirstOrDefault(m => m.ServerId == _localPlayer.ServerId)?.PartyNumber ?? 0;
+            return members.OrderBy(m => m.PartyNumber == ownParty ? -1 : m.PartyNumber).ThenBy(m => m.MemberNumber);
+        }
+
+        /// <summary>
         /// Clears the current target.
         /// </summary>
         public void ClearTarget()
@@ -724,14 +815,20 @@ namespace Gordian.Engine.Actions
             SetTarget(null);
         }
 
+        /// <summary>
+        /// The target an action goes to: the id given (its index from the world when none was given), else the entity
+        /// named, else the current target, else none (id 0). The name is the entity's whenever it is in the world, so an
+        /// id and index from a placeholder or the sub-target cursor name it too (#818); <paramref name="targetName"/> is
+        /// used only for an id the world does not know.
+        /// </summary>
         private (uint serverId, ushort targetIndex, string name) ResolveTarget(uint targetId, ushort targetIndex, string targetName)
         {
             // 1. Explicit target ID provided
             if (targetId != 0)
             {
-                if (targetIndex == 0 && _world.TryGetByServerId(targetId, out var ent) && ent != null)
+                if (_world.TryGetByServerId(targetId, out var ent) && ent != null)
                 {
-                    return (targetId, ent.TargetIndex, ent.Name);
+                    return (targetId, targetIndex == 0 ? ent.TargetIndex : targetIndex, ent.Name);
                 }
                 return (targetId, targetIndex, targetName);
             }
@@ -759,9 +856,12 @@ namespace Gordian.Engine.Actions
         #region Combat & Action Pipeline
 
         /// <summary>
-        /// Engages (or switches to) a target: <c>/attack</c>, the target menu's Attack, macros. Refused while mounted (#437
-        /// round 1): the retail client offers no attack from a mount, and LandSandBoat would knock the rider off for it
-        /// (its C2S 0x01A Attack removes the mount), which only the client can prevent.
+        /// Asks to engage (or switch to) a target: <c>/attack</c>, the target menu's Attack, macros. Refused while mounted
+        /// (#437 round 1): the retail client offers no attack from a mount, and LandSandBoat would knock the rider off for it
+        /// (its C2S 0x01A Attack removes the mount), which only the client can prevent. Anything but a monster or a pet
+        /// entity, and your own pet, is refused without a packet (<see cref="CanBeAttacked"/>). The engagement starts when the server confirms it
+        /// (<see cref="ConfirmEngagement"/>, #739), so a send prints nothing: a server refusal is the server's message. The
+        /// client's own refusal is an <see cref="PlayerActionResultKind.Error"/> result.
         /// </summary>
         public async Task<PlayerActionResult> AttackAsync(uint targetId = 0, ushort targetIndex = 0)
         {
@@ -769,38 +869,99 @@ namespace Gordian.Engine.Actions
             {
                 return PlayerActionResult.Warn("You cannot attack while mounted.", ChatCommandResultKind.CombatAttack);
             }
-            var (resolvedId, resolvedIdx, resolvedName) = ResolveTarget(targetId, targetIndex, string.Empty);
+            var (resolvedId, resolvedIdx, _) = ResolveTarget(targetId, targetIndex, string.Empty);
             if (resolvedId == 0)
             {
                 return PlayerActionResult.Warn("Cannot attack: No target selected.", ChatCommandResultKind.CombatAttack);
             }
+            if (!_world.TryGetByServerId(resolvedId, out var target) || target == null || !CanBeAttacked(target))
+            {
+                string why = target == null ? "not in the world" : IsOwnPet(target) ? "your own pet" : target.Type.ToString();
+                GordianLog.Info(LogCategories.Action, $"Not attacking 0x{resolvedId:X8} ({why}): only monsters and pet entities other than your own pet can be attacked.");
+                return PlayerActionResult.Fail(CannotAttackTarget, ChatCommandResultKind.CombatAttack);
+            }
 
+            // Retail: attacking another monster while engaged switches the engaged target (0x01A ChangeTarget) rather than
+            // engaging anew.
+            if (Combat is { IsEngaged: true } combat && combat.TargetServerId != resolvedId) return await ChangeTargetAsync(target).ConfigureAwait(false);
             try
             {
-                // Retail: attacking another monster while engaged switches the engaged target (0x01A ChangeTarget)
-                // rather than engaging anew.
-                bool switchTarget = Combat is { IsEngaged: true } combat && combat.TargetServerId != resolvedId;
-                if (switchTarget)
-                {
-                    await _combatModule.RequestActionAsync(CliActionId.ChangeTarget, resolvedId, resolvedIdx).ConfigureAwait(false);
-                }
-                else
-                {
-                    await _combatModule.RequestAttackAsync(resolvedId, resolvedIdx).ConfigureAwait(false);
-                }
-                if (resolvedId != 0 && _world.TryGetByServerId(resolvedId, out var tgtEnt) && tgtEnt != null)
-                {
-                    SetTarget(tgtEnt);
-                }
-                return switchTarget
-                    ? PlayerActionResult.Ok($"Switched target to {resolvedName} [ID: 0x{resolvedId:X8}].", ChatCommandResultKind.CombatAttack)
-                    : PlayerActionResult.Ok($"Engaged in combat with {resolvedName} [ID: 0x{resolvedId:X8}].", ChatCommandResultKind.CombatAttack);
+                // Before the send, so a quick confirmation finds it.
+                _attackRequest = new AttackRequest(resolvedId, System.Diagnostics.Stopwatch.GetTimestamp());
+                await _combatModule.RequestAttackAsync(resolvedId, resolvedIdx).ConfigureAwait(false);
+                GordianLog.Info(LogCategories.Action, $"Sent C2S 0x01A attack on 0x{resolvedId:X8}; engaged when the server confirms (S2C 0x037).");
+                SetTarget(target);
+                return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.CombatAttack);
             }
             catch (Exception ex)
             {
+                // An Attack that never went out answers no engaged status.
+                _attackRequest = null;
                 GordianLog.Error(LogCategories.Action, $"Attack failed: {ex.Message}", ex);
                 return PlayerActionResult.Fail($"Attack failed: {ex.Message}", ChatCommandResultKind.CombatAttack);
             }
+        }
+
+        /// <summary>
+        /// Sends C2S 0x01A change-target (action 0x0F) on <paramref name="target"/> while engaged: <c>/attack</c> on another
+        /// monster, and the engaged command menu's Switch Target (#770). The engagement moves when the server names the new
+        /// target (S2C 0x058, <see cref="OnAssistTargetReceived"/>), so a switch the server refuses keeps the old one (#739);
+        /// the target cursor moves at once (retail on local LSB, 2026-12-03: the 0x058 came 0.44 s after the send).
+        /// </summary>
+        private async Task<PlayerActionResult> ChangeTargetAsync(WorldEntity target)
+        {
+            try
+            {
+                // The 0x058 that answers the switch is not an unanswered /assist's answer, which would only move the cursor.
+                _assistRequestedAt = 0;
+                await _combatModule.RequestActionAsync(CliActionId.ChangeTarget, target.ServerId, target.TargetIndex).ConfigureAwait(false);
+                GordianLog.Info(LogCategories.Action, $"Sent C2S 0x01A change-target on 0x{target.ServerId:X8}; the engagement moves when the server names it (S2C 0x058).");
+                SetTarget(target);
+                return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.CombatAttack);
+            }
+            catch (Exception ex)
+            {
+                GordianLog.Error(LogCategories.Action, $"Switching target failed: {ex.Message}", ex);
+                return PlayerActionResult.Fail($"Switching target failed: {ex.Message}", ChatCommandResultKind.CombatAttack);
+            }
+        }
+
+        /// <summary>
+        /// The engaged command menu's Switch Target (#770): the sub-target cursor over monsters, starting on the one being
+        /// fought, with the command menu left on screen (<see cref="SubTargetMenus.Stay"/>). Confirm switches the engagement to
+        /// the monster under the cursor (<see cref="SwitchEngagedTargetAsync"/>); Cancel goes back to the menu and sends nothing.
+        /// Retail on local LSB (2026-12-03, Ashita, two level-1 dummies in West Ronfaure): the cursor starts on the engaged
+        /// monster and steps between the monsters only, never onto yourself or a guard NPC on screen; the menu stays drawn
+        /// with its cursor on Switch Target and its own help bar ("Select a target to auto-attack."), and Esc leaves it as it
+        /// was. The cursor takes monsters only (<see cref="ActionTargetFlags.Enemy"/>; a player's pet is
+        /// <see cref="EntityType.Pet"/>, #906): retail passed over another character, its Carbuncle and a guard NPC. It is violet up to 25 yalms and red beyond
+        /// (<see cref="SubTargetRange.AttackRangeYalms"/>).
+        /// </summary>
+        public PlayerActionResult BeginSwitchTarget()
+        {
+            WorldEntity? engaged = null;
+            if (Combat is { IsEngaged: true } combat) _world.TryGetByServerId(combat.TargetServerId, out engaged);
+            return StartSubTarget(StockUiCommandMenu.SwitchTarget.Text, ActionTargetFlags.Enemy, SwitchEngagedTargetAsync, engaged,
+                SubTargetMenus.Stay, ActionKind.Attack, 0, default, 0);
+        }
+
+        /// <summary>
+        /// Confirm on the Switch Target cursor: change-target on the picked monster (<see cref="ChangeTargetAsync"/>), the one
+        /// already fought included (retail sent it for that too; LandSandBoat answered no 0x058), and the command menu stays up
+        /// with its cursor on Switch Target, now about the new target (retail). When the engagement ended while the cursor was
+        /// up, Confirm engages the pick afresh with an Attack (retail on local LSB, 2026-12-03: the engaged monster died, the
+        /// menu closed and the weapon was put away, the cursor on another monster stayed; Confirm sent C2S 0x01A Attack, and
+        /// the engaged menu came back once the server took it). A cursor on the monster that died is cancelled with it
+        /// (<see cref="OnEntityUpdated"/>).
+        /// </summary>
+        private async Task<PlayerActionResult> SwitchEngagedTargetAsync(WorldEntity target)
+        {
+            if (Combat is not { IsEngaged: true }) return await AttackAsync(target.ServerId, target.TargetIndex).ConfigureAwait(false);
+            var result = await ChangeTargetAsync(target).ConfigureAwait(false);
+            // Moving the target closed the menu about the old one: it opens again on the new one, its cursor on the top row
+            // (Switch Target), so it reads as retail's menu staying up.
+            OpenTargetCommandMenu();
+            return result;
         }
 
         /// <summary>
@@ -865,9 +1026,9 @@ namespace Gordian.Engine.Actions
             var kind = target.Type switch
             {
                 EntityType.Player => target.ServerId == _localPlayer.ServerId ? StockUiTargetKind.Self : StockUiTargetKind.Player,
-                // Your own pet (an avatar, a jug or charmed pet, a wyvern) is an ordinary monster entity on the wire; the pet
-                // sync (S2C 0x068) says which one is yours, and retail gives all of them the pet list.
-                EntityType.Monster => PetSnapshot?.Invoke() is { } pet && pet.ServerId == target.ServerId ? StockUiTargetKind.Pet : StockUiTargetKind.Monster,
+                EntityType.Monster => StockUiTargetKind.Monster,
+                // Any player's pet, yours or another's (an avatar, a jug or charmed pet, a wyvern, a luopan): retail gives all
+                // of them the pet list (local LandSandBoat, 2026-12-07: another player's Carbuncle, #906).
                 EntityType.Pet => StockUiTargetKind.Pet,
                 EntityType.Trust => StockUiTargetKind.Trust,
                 _ => StockUiTargetKind.None,
@@ -923,10 +1084,10 @@ namespace Gordian.Engine.Actions
             switch (command)
             {
                 case StockUiMenuCommand.Attack:
-                    var attack = await AttackAsync(entity.ServerId, entity.TargetIndex).ConfigureAwait(false);
-                    // Retail re-opens the menu at once, now the engaged list (in-game check 2026-09-28).
-                    if (attack.Success) OpenTargetCommandMenu();
-                    return attack;
+                    // The engaged list opens when the server confirms the engagement (ConfirmEngagement).
+                    return await AttackAsync(entity.ServerId, entity.TargetIndex).ConfigureAwait(false);
+                case StockUiMenuCommand.SwitchTarget:
+                    return BeginSwitchTarget();
                 case StockUiMenuCommand.Disengage:
                     return await DisengageAsync().ConfigureAwait(false);
                 case StockUiMenuCommand.CallForHelp:
@@ -993,6 +1154,11 @@ namespace Gordian.Engine.Actions
             }
         }
 
+        /// <summary>
+        /// Casts a spell (C2S 0x01A CastMagic) on the target given, else the current target, else yourself. A send prints
+        /// nothing: retail shows no client line for a cast, only the server's "starts casting" (#818, retail check
+        /// 2026-12-06), so the result is an empty <see cref="PlayerActionResult.Ok"/> and the send goes to the log.
+        /// </summary>
         public async Task<PlayerActionResult> CastMagicAsync(ushort spellId, uint targetId = 0, ushort targetIndex = 0, Vector3 targetOffset = default)
         {
             var (resolvedId, resolvedIdx, resolvedName) = ResolveTarget(targetId, targetIndex, string.Empty);
@@ -1006,7 +1172,8 @@ namespace Gordian.Engine.Actions
             try
             {
                 await _combatModule.RequestCastMagicAsync(resolvedId, resolvedIdx, spellId, targetOffset).ConfigureAwait(false);
-                return PlayerActionResult.Ok($"Casting {Catalog?.SpellName(spellId) ?? $"spell #{spellId}"} on {resolvedName}.", ChatCommandResultKind.CombatCast);
+                GordianLog.Info(LogCategories.Action, $"Sent C2S 0x01A cast of {Catalog?.SpellName(spellId) ?? $"spell #{spellId}"} on {resolvedName} (0x{resolvedId:X8}).");
+                return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.CombatCast);
             }
             catch (Exception ex)
             {
@@ -1015,6 +1182,10 @@ namespace Gordian.Engine.Actions
             }
         }
 
+        /// <summary>
+        /// Uses a weapon skill (C2S 0x01A Weaponskill) on the target given, else the current target; with neither it warns.
+        /// A send prints nothing, as for <see cref="CastMagicAsync"/> (#818): the server's lines report it.
+        /// </summary>
         public async Task<PlayerActionResult> WeaponskillAsync(ushort wsId, uint targetId = 0, ushort targetIndex = 0)
         {
             var (resolvedId, resolvedIdx, resolvedName) = ResolveTarget(targetId, targetIndex, string.Empty);
@@ -1026,7 +1197,8 @@ namespace Gordian.Engine.Actions
             try
             {
                 await _combatModule.RequestWeaponskillAsync(resolvedId, resolvedIdx, wsId).ConfigureAwait(false);
-                return PlayerActionResult.Ok($"Using {Catalog?.WeaponSkillName(wsId) ?? $"weapon skill #{wsId}"} on {resolvedName}.", ChatCommandResultKind.CombatWeaponskill);
+                GordianLog.Info(LogCategories.Action, $"Sent C2S 0x01A weapon skill {Catalog?.WeaponSkillName(wsId) ?? $"#{wsId}"} on {resolvedName} (0x{resolvedId:X8}).");
+                return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.CombatWeaponskill);
             }
             catch (Exception ex)
             {
@@ -1035,6 +1207,11 @@ namespace Gordian.Engine.Actions
             }
         }
 
+        /// <summary>
+        /// Uses a job ability or pet command (C2S 0x01A JobAbility) on the target given, else the current target, else
+        /// yourself. A send prints nothing, as for <see cref="CastMagicAsync"/>: retail shows only the server's "uses"
+        /// line (#818, retail check 2026-12-06).
+        /// </summary>
         public async Task<PlayerActionResult> JobAbilityAsync(ushort abilityId, uint targetId = 0, ushort targetIndex = 0)
         {
             var (resolvedId, resolvedIdx, resolvedName) = ResolveTarget(targetId, targetIndex, string.Empty);
@@ -1047,7 +1224,8 @@ namespace Gordian.Engine.Actions
             try
             {
                 await _combatModule.RequestJobAbilityAsync(resolvedId, resolvedIdx, abilityId).ConfigureAwait(false);
-                return PlayerActionResult.Ok($"Using {Catalog?.JobAbilityName(abilityId) ?? $"job ability #{abilityId}"} on {resolvedName}.", ChatCommandResultKind.CombatJobAbility);
+                GordianLog.Info(LogCategories.Action, $"Sent C2S 0x01A job ability {Catalog?.JobAbilityName(abilityId) ?? $"#{abilityId}"} on {resolvedName} (0x{resolvedId:X8}).");
+                return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.CombatJobAbility);
             }
             catch (Exception ex)
             {
@@ -1711,6 +1889,8 @@ namespace Gordian.Engine.Actions
                         return PerformanceOverlayUsage;
                     case "coords":
                         return PositionOverlayUsage;
+                    case "campose":
+                        return CameraPoseUsage;
                     case "heal":
                         return "Usage: /heal [on|off] - Rest to recover HP and MP faster; send it again to stand up.";
                     case "sit":
@@ -1733,6 +1913,8 @@ namespace Gordian.Engine.Actions
                         return "Usage: /widescan - List monsters and NPCs around you (Rangers and Beastmasters).";
                     case "track" or "untrack":
                         return "Usage: /track [index|name|off] - Track a Wide Scan target (your target without an argument); /untrack stops.";
+                    case "anon":
+                        return "Usage: /anon [on|off] - Hide from all searches except name searches; your name shows in blue. No option toggles it.";
                     case "mentor":
                         return "Usage: /mentor [on|off] - Turn the mentor icon by your name on or off (registered mentors only); no option toggles it.";
                     case "jobmasterdisp":
@@ -1773,6 +1955,7 @@ namespace Gordian.Engine.Actions
             sb.AppendLine("  /stockui [hide|show <el>] - Hide or show stock HUD elements until restart (target, party, chat, all...)");
             sb.AppendLine("  /perf [off|fps|full]      - Viewport performance overlay (Ctrl+F12 cycles)");
             sb.AppendLine("  /coords [on|off]          - Viewport position overlay: position, heading, distance to target (Ctrl+Shift+F10)");
+            sb.AppendLine("  /campose look|fov|off|get - Hold the camera at an exact eye, aim and field of view (for retail comparisons)");
             sb.AppendLine("  /lockstyle [on|off]       - Lock your equipment's appearance, or show whether it is locked");
             sb.AppendLine("  /item \"<name>\" [target]   - Use an item (<me>, <t> or a name; yourself or your target without one)");
             sb.AppendLine("  /equip <slot> [\"<name>\"]  - Equip an item in a slot, or without a name remove the slot's item (/eq)");
@@ -1815,6 +1998,7 @@ namespace Gordian.Engine.Actions
             sb.AppendLine("  /widescan, /track [target|off] - Wide Scan (Ranger, Beastmaster) and tracking");
             sb.AppendLine("  /conquest                 - Conquest points and Imperial Standing (/cq)");
             sb.AppendLine("  /jobmasterdisp on|off     - Show or hide the job mastery mark");
+            sb.AppendLine("  /anon [on|off]            - Hide from all searches except name searches (blue name)");
             sb.AppendLine("  /mentor [on|off]          - Show or hide the mentor icon by your name (registered mentors)");
             sb.AppendLine("  /logout [on|off]          - Log out to the character select screen (30 seconds)");
             sb.AppendLine("  /shutdown [on|off]        - Shut down and close the session (30 seconds)");
@@ -2179,27 +2363,45 @@ namespace Gordian.Engine.Actions
         /// mentor status unlocked (0x0B4 <c>MentorUnlocked</c>), then answers with S2C 0x0B4, 0x037 (the player's own plate) and a
         /// General entity update (everyone else's), so the "M" follows the server. Without the unlock nothing is sent.
         /// </summary>
-        public async Task<PlayerActionResult> MentorAsync(RestMode mode)
+        public Task<PlayerActionResult> MentorAsync(RestMode mode)
         {
             const ChatCommandResultKind Kind = ChatCommandResultKind.Mentor;
+            var state = _configModule?.State;
+            if (state is { Received: true } && !state.IsSet(PlayerConfigFlags.MentorUnlocked)) return Task.FromResult(PlayerActionResult.Fail("You are not a registered mentor.", Kind));
+            return SetConfigFlagCommandAsync("/mentor", Kind, PlayerConfigFlags.Mentor, mode, on => $"Mentor icon {(on ? "on" : "off")} requested.");
+        }
+
+        /// <summary>
+        /// <c>/anon [on|off]</c> (#802): sets the anonymity flag with C2S 0x0DC, the same flag as Config > Misc.'s "Character
+        /// Information: Hide". The server prints the result: LandSandBoat answers a change with S2C 0x053 (system messages
+        /// <c>CharacterInfoHidden</c> / <c>CharacterInfoShown</c>) and prints nothing when the flag already has that value.
+        /// </summary>
+        public Task<PlayerActionResult> AnonymityAsync(RestMode mode) =>
+            SetConfigFlagCommandAsync("/anon", ChatCommandResultKind.Anonymity, PlayerConfigFlags.Anonymity, mode, _ => string.Empty);
+
+        /// <summary>
+        /// The <c>on|off|&lt;none = toggle&gt;</c> commands that set one C2S 0x0DC flag (<c>/mentor</c>, <c>/anon</c>): refused until
+        /// the server's 0x0B4 has arrived, since a toggle needs the flag's current value.
+        /// </summary>
+        private async Task<PlayerActionResult> SetConfigFlagCommandAsync(string command, ChatCommandResultKind kind, PlayerConfigFlags flag, RestMode mode, Func<bool, string> doneMessage)
+        {
             var module = _configModule;
-            if (module == null || !module.State.Received) return PlayerActionResult.Fail("/mentor is unavailable: the character configuration has not arrived.", Kind);
-            if (!module.State.IsSet(PlayerConfigFlags.MentorUnlocked)) return PlayerActionResult.Fail("You are not a registered mentor.", Kind);
+            if (module == null || !module.State.Received) return PlayerActionResult.Fail($"{command} is unavailable: the character configuration has not arrived.", kind);
             bool on = mode switch
             {
                 RestMode.On => true,
                 RestMode.Off => false,
-                _ => !module.State.IsSet(PlayerConfigFlags.Mentor),
+                _ => !module.State.IsSet(flag),
             };
             try
             {
-                await module.SetFlagAsync(PlayerConfigFlags.Mentor, on).ConfigureAwait(false);
-                return PlayerActionResult.Ok($"Mentor icon {(on ? "on" : "off")} requested.", Kind);
+                await module.SetFlagAsync(flag, on).ConfigureAwait(false);
+                return PlayerActionResult.Ok(doneMessage(on), kind);
             }
             catch (Exception ex)
             {
-                GordianLog.Error(LogCategories.Action, $"/mentor failed: {ex.Message}", ex);
-                return PlayerActionResult.Fail($"/mentor failed: {ex.Message}", Kind);
+                GordianLog.Error(LogCategories.Action, $"{command} failed: {ex.Message}", ex);
+                return PlayerActionResult.Fail($"{command} failed: {ex.Message}", kind);
             }
         }
 
@@ -2266,8 +2468,9 @@ namespace Gordian.Engine.Actions
                 {
                     var people = nobody ? new StockUiPeopleResult(Array.Empty<StockUiPerson>()) : await social.SearchAsync(query).ConfigureAwait(false);
                     if (people.Error is { Length: > 0 } error) return PlayerActionResult.Warn(error, Kind);
-                    Menus.OpenSearchResults(people.People);
-                    return PlayerActionResult.Info(SearchResultLine(query, people.People.Count), Kind);
+                    Menus.OpenSearchResults(people);
+                    string line = SearchResultLine(query, people.Total);
+                    return PlayerActionResult.Info(people.IsTruncated ? line + "\n" + SearchTruncatedNote : line, Kind);
                 }
                 catch (Exception ex)
                 {
@@ -2304,10 +2507,15 @@ namespace Gordian.Engine.Actions
         /// Sea_Found_Lines.png): "Search result: 0 people found in this area." / "... in all known areas.", "Search result: Only
         /// one person found in this area." / "... in the entire world." (<c>/sea all</c> finding one, name or not), "Search
         /// result: 2 people found in this area." / "... in all known areas.". A search of another named zone says "this area" too.
+        /// The count is the server's total, which can be more than it listed (#643; retail, 2026-11-23: "785 people found" over
+        /// a shorter list).
         /// </summary>
         private static string SearchResultLine(SearchQuery query, int found) => found == 1
             ? $"Search result: Only one person found in {(query.AllAreas ? "the entire world" : "this area")}."
             : $"Search result: {found} people found in {(query.AllAreas ? "all known areas" : "this area")}.";
+
+        /// <summary>The line retail prints after <see cref="SearchResultLine"/> when the server listed fewer than it found (#643, 2026-11-23).</summary>
+        private const string SearchTruncatedNote = "(※ Note: The list of people found has been truncated.)";
 
         /// <summary>
         /// <c>/sea &lt;t&gt;</c> (#495 round 2): a placeholder is the player's name, as <c>/sea Cybin</c>. It leaves the arguments,
@@ -2958,15 +3166,16 @@ namespace Gordian.Engine.Actions
         }
 
         private const string UiLayoutUsage =
-            "Usage: /uilayout [unlock | lock | scale <n> | display <auto|off> | skin <1-8> | tp <on|off> | merits <on|off> | buffs <on|off|left|right> | names <n|default> | reset [positions]] or /uilayout <window> <hide | show | reset | scale <n|default> | move <x> <y> [topleft|topright|bottomleft|bottomright]>. " +
-            "Windows: log, chat, party, alliance1, alliance2, target, status, menu, query, command, shop, dead, check. Positions are 512x448 layout pixels, measured from the side of the window's anchor corner. " +
-            "While unlocked, drag the outlined windows with the mouse.";
+            "Usage: /uilayout [unlock | lock | grid <on|off|4-64> | snap <on|off> | snap edges <on|off> | scale <n> | display <auto|off> | skin <1-8> | tp <on|off> | merits <on|off> | buffs <on|off|left|right> | names <n|default> | reset [positions|sizes]] or /uilayout <window> <hide | show | reset | scale <n|default> | move <x> <y> [topleft|topright|bottomleft|bottomright]>. " +
+            "Windows: log, log2, chat, party, alliance1, alliance2, target, status, menu, query, command, shop, dead, check; help, iteminfo, prompt, comment and eventtext take scale and reset only. Positions are 512x448 layout pixels, measured from the side of the window's anchor corner. " +
+            "While unlocked, drag the outlined windows with the mouse, and their corner handles to resize them.";
 
         private static readonly string[] UiWindowIds =
         {
             StockUiWindowIds.Log, StockUiWindowIds.ChatInput, StockUiWindowIds.Party, StockUiWindowIds.Alliance1, StockUiWindowIds.Alliance2,
             StockUiWindowIds.Target, StockUiWindowIds.StatusIcons, StockUiWindowIds.MainMenu, StockUiWindowIds.Query, StockUiWindowIds.CommandMenu,
-            StockUiWindowIds.Shop, StockUiWindowIds.Death, StockUiWindowIds.Check,
+            StockUiWindowIds.Shop, StockUiWindowIds.Death, StockUiWindowIds.Check, StockUiWindowIds.Log2,
+            StockUiWindowIds.HelpBar, StockUiWindowIds.ItemInfo, StockUiWindowIds.Prompt, StockUiWindowIds.CheckComment, StockUiWindowIds.EventText,
         };
 
         /// <summary>
@@ -2994,6 +3203,12 @@ namespace Gordian.Engine.Actions
                 layout.ResetPositions();
                 return PlayerActionResult.Ok("Every stock window is back at its retail position.", Kind);
             }
+            if (first == "reset" && parts.Length == 2 && parts[1].Equals("sizes", StringComparison.OrdinalIgnoreCase))
+            {
+                // #621: drops every window's own scale (set by its resize handle or /uilayout <window> scale).
+                layout.ResetSizes();
+                return PlayerActionResult.Ok("Every stock window is back at the global scale.", Kind);
+            }
             if (first is "unlock" or "lock" && parts.Length == 1)
             {
                 // Opt-in (not in the legacy client): while unlocked the HUD outlines the persistent windows and the
@@ -3001,8 +3216,37 @@ namespace Gordian.Engine.Actions
                 UiDrag.Layout = layout;
                 layout.SetUnlocked(first == "unlock");
                 return PlayerActionResult.Ok(layout.Unlocked
-                    ? "Stock UI unlocked: drag the outlined windows with the mouse; Default positions resets them; Esc or /uilayout lock when done."
+                    ? "Stock UI unlocked: drag the outlined windows with the mouse, and a window's corner handle to resize it; Default layout resets them; Esc or /uilayout lock when done."
                     : "Stock UI locked.", Kind);
+            }
+            if (first == "grid" && parts.Length == 2 && (parts[1].ToLowerInvariant() is "on" or "off" || int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out _)))
+            {
+                // Opt-in (#211, not in the legacy client): the unlocked UI's alignment grid; a number sets its cell in UI units.
+                if (int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int gridSize))
+                {
+                    layout.SetGridSize(gridSize);
+                    return PlayerActionResult.Ok($"Stock UI grid {layout.GridSize} UI units{(layout.ShowGrid ? string.Empty : " (hidden: /uilayout grid on to show it while unlocked)")}.", Kind);
+                }
+                layout.SetShowGrid(parts[1].Equals("on", StringComparison.OrdinalIgnoreCase));
+                return PlayerActionResult.Ok(layout.ShowGrid
+                    ? $"Stock UI grid ({layout.GridSize} UI units) shown while the UI is unlocked."
+                    : "Stock UI grid hidden.", Kind);
+            }
+            if (first == "snap" && parts.Length == 2 && parts[1].ToLowerInvariant() is "on" or "off")
+            {
+                // Opt-in (#211): dragged windows snap to the grid, shown or not.
+                layout.SetSnapToGrid(parts[1].Equals("on", StringComparison.OrdinalIgnoreCase));
+                return PlayerActionResult.Ok(layout.SnapToGrid
+                    ? $"Dragged windows snap to the {layout.GridSize}-unit grid."
+                    : "Dragged windows no longer snap to the grid.", Kind);
+            }
+            if (first == "snap" && parts.Length == 3 && parts[1].Equals("edges", StringComparison.OrdinalIgnoreCase) && parts[2].ToLowerInvariant() is "on" or "off")
+            {
+                // Opt-in (#211): dragged windows snap to the screen's and the other windows' edges.
+                layout.SetSnapToEdges(parts[2].Equals("on", StringComparison.OrdinalIgnoreCase));
+                return PlayerActionResult.Ok(layout.SnapToEdges
+                    ? "Dragged windows snap to the screen's and the other windows' edges."
+                    : "Dragged windows no longer snap to edges.", Kind);
             }
             if (first == "skin" && parts.Length == 2 && int.TryParse(parts[1], out int skin))
             {
@@ -3055,6 +3299,11 @@ namespace Gordian.Engine.Actions
 
             string? window = Array.Find(UiWindowIds, id => id == first);
             if (window == null || parts.Length < 2) return PlayerActionResult.Warn(UiLayoutUsage, Kind);
+            // The windows that follow their parent or the screen have a size of their own but no place (#621 round 2).
+            if (StockUiWindowIds.IsScaleOnly(window) && parts[1].ToLowerInvariant() is not ("scale" or "reset"))
+            {
+                return PlayerActionResult.Warn($"The {window} window goes where its menu or the screen puts it: /uilayout {window} <scale <n|default> | reset>.", Kind);
+            }
 
             // The log and its input line are one chat window to hide or show: "chat" alone used to take only the input line.
             string? chatPartner = window switch
@@ -3110,7 +3359,10 @@ namespace Gordian.Engine.Actions
             var sb = new StringBuilder($"Stock UI scale {layout.Scale:0.##}{DescribeDisplayScale(layout)}, window skin {layout.WindowSkin}{(layout.ShowPartyTp ? ", party TP shown" : string.Empty)}" +
                 (layout.ShowPartyStatusIcons ? $", party status icons on the {layout.PartyStatusIconSide.ToString().ToLowerInvariant()}" : string.Empty) +
                 (layout.ShowMeritCategoryTotals ? ", merit category totals shown" : string.Empty) +
-                (layout.NamePlateScale != 1.0f ? $", name plates {layout.NamePlateScale:0.##}x" : string.Empty));
+                (layout.NamePlateScale != 1.0f ? $", name plates {layout.NamePlateScale:0.##}x" : string.Empty) +
+                (layout.ShowGrid ? $", grid shown ({layout.GridSize} units)" : string.Empty) +
+                (layout.SnapToGrid ? $", snap to the {layout.GridSize}-unit grid" : string.Empty) +
+                (layout.SnapToEdges ? ", snap to edges" : string.Empty));
             var overrides = layout.GetOverrides();
             if (overrides.Count == 0) return sb.Append("; every window at its retail placement.").ToString();
             foreach (var (id, o) in overrides)
@@ -3127,6 +3379,86 @@ namespace Gordian.Engine.Actions
 
         #region Unified Command Router Dispatcher
 
+        /// <summary>The line retail prints, in the error colour, for a command it refuses while the character is unconscious (#843).</summary>
+        public const string UnconsciousRefusal = "You cannot use that command while unconscious.";
+
+        /// <summary>
+        /// The refusal for a parsed line while the character is unconscious and the line is not one retail still
+        /// takes (<see cref="UsableWhileUnconscious"/>), or null when it may run (#843). Typed lines, macros and the
+        /// command console come here through <see cref="ExecuteCommandAsync"/>; lines with auto-translate phrases
+        /// through the chat's own check, and the desktop chat panel, which dispatches on its own, calls it directly.
+        /// </summary>
+        public PlayerActionResult? RefuseWhileUnconscious(ChatCommandResult cmd)
+        {
+            if (!_localPlayer.IsDead || UsableWhileUnconscious(cmd)) return null;
+            GordianLog.Info(LogCategories.Action, $"Refused {cmd.Kind} while unconscious.");
+            return PlayerActionResult.Fail(UnconsciousRefusal, cmd.Kind);
+        }
+
+        /// <summary>
+        /// Whether a key that stands for a command (Log Out, Heal, Attack, Check) is refused because the character is
+        /// unconscious and the command is one <see cref="UsableWhileUnconscious"/> refuses (#843). With
+        /// <paramref name="say"/> the refusal prints in the error colour, as retail does for its Heal keys (H, and keypad
+        /// <c>*</c> with nothing targeted); retail's Pause (Log Out), Ctrl+A and Ctrl+C print nothing while KO'd (retail
+        /// under Ashita on LandSandBoat after <c>!hp 0</c>, 2026-12-07).
+        /// </summary>
+        public bool RefuseKeyWhileUnconscious(ChatCommandResultKind kind, bool say)
+        {
+            if (RefuseWhileUnconscious(new ChatCommandResult { Kind = kind }) is not { } refused) return false;
+            if (say) Menus.PostError(refused.Message);
+            return true;
+        }
+
+        /// <summary>
+        /// Whether a line still works while the character is unconscious (#843). Retail refuses every command it
+        /// knows but a few chat channels and settings, with <see cref="UnconsciousRefusal"/> (retail client under Ashita on LandSandBoat after <c>!hp 0</c>, 2026-12-06):
+        /// <list type="bullet">
+        /// <item>Taken: <c>/p</c>, <c>/l</c>, <c>/l2</c>, <c>/unity</c>, <c>/assistj</c>, <c>/assiste</c> and a plain line in those
+        /// modes, <c>/t</c>, <c>/blockaid</c>, <c>/lockstyle</c>, <c>/lockstyleset</c>, <c>/itemsearch</c>,
+        /// <c>/servmes</c>, <c>/chatmode</c> and <c>/ignorepet</c>.</item>
+        /// <item>Refused: GM <c>!</c> commands, <c>/say</c>, <c>/sh</c>, <c>/yell</c> and a plain line in those modes,
+        /// emotes, <c>/echo</c>, <c>/help</c>, <c>/target</c>, <c>/lockon</c>, <c>/check</c>, <c>/attack</c>,
+        /// <c>/attackoff</c>, <c>/ma</c>, <c>/ja</c>, <c>/ws</c>, <c>/pet</c>, <c>/ra</c>, <c>/assist</c>,
+        /// <c>/item</c>, <c>/equip</c>, <c>/equipset</c>, <c>/heal</c>, <c>/sit</c>, <c>/sitchair</c>, <c>/logout</c>,
+        /// <c>/random</c>, <c>/nominate</c>, <c>/vote</c>, <c>/sea</c>, <c>/blist</c>, <c>/pcmd</c>, <c>/acmd</c>,
+        /// <c>/invite</c>, <c>/join</c>, <c>/decline</c>, <c>/macro</c>, <c>/recast</c>, <c>/targetnpc</c>,
+        /// <c>/targetbnpc</c>, <c>/lastsynth</c>, <c>/fish</c>, <c>/sprint</c>, <c>/dig</c>, <c>/mount</c>,
+        /// <c>/dismount</c>, <c>/refa</c>, <c>/jump</c>, <c>/monsterskill</c>, <c>/mentor</c>, <c>/anon</c> and
+        /// <c>/jobmasterdisp</c>.</item>
+        /// </list>
+        /// GordianXI's other names for a retail command go with it (<c>/leave</c>, <c>/breakup</c> and <c>/kick</c> are
+        /// <c>/pcmd</c>'s, <c>/aoff</c> is <c>/attackoff</c>, <c>/callforhelp</c> is retail's <c>/help</c>), and so do
+        /// the other spellings of a refused verb (the help listings <c>/commands</c>, <c>/cmds</c>, <c>/?</c>, <c>/help gm</c>
+        /// and <c>/gmhelp</c>, which share <c>/help</c>'s kinds). Commands
+        /// retail doesn't have stand in for its menus, which stay shut while KO'd, so the game actions among them are
+        /// refused (<c>/lot</c>, <c>/pass</c>, <c>/widescan</c>, <c>/track</c>, <c>/conquest</c>, <c>/moveto</c>,
+        /// <c>/synth</c>, <c>/guild</c>). <c>/cancel</c>, <c>/screenshot</c> and
+        /// <c>/wait</c> stay usable, as do GordianXI's own client commands, which send nothing (readouts, overlays,
+        /// layout, camera, debug), and the death-menu commands <c>/homepoint</c>, <c>/acceptraise</c> and
+        /// <c>/accepttractor</c>.
+        /// </summary>
+        public static bool UsableWhileUnconscious(ChatCommandResult cmd) => cmd.Kind switch
+        {
+            ChatCommandResultKind.SendChat => cmd.SpeechKind is ChatSendKind.Party or ChatSendKind.Linkshell1 or ChatSendKind.Linkshell2
+                or ChatSendKind.Unity or ChatSendKind.AssistJ or ChatSendKind.AssistE,
+            ChatCommandResultKind.SendTell
+                or ChatCommandResultKind.Blockaid or ChatCommandResultKind.Lockstyle or ChatCommandResultKind.LockstyleSet
+                or ChatCommandResultKind.ItemSearch or ChatCommandResultKind.ServerMessage
+                // Not retail commands, and no game action a KO'd character can't take.
+                or ChatCommandResultKind.CombatBuffCancel or ChatCommandResultKind.Screenshot or ChatCommandResultKind.Wait
+                // The death menus' commands.
+                or ChatCommandResultKind.HomePoint or ChatCommandResultKind.RaiseAnswer or ChatCommandResultKind.TractorAnswer
+                // GordianXI's client commands, and the router's own notices.
+                or ChatCommandResultKind.InspectPos or ChatCommandResultKind.InspectTargetInfo or ChatCommandResultKind.InspectNearby
+                or ChatCommandResultKind.InspectVitals
+                or ChatCommandResultKind.CollisionToggle or ChatCommandResultKind.AnchorToggle or ChatCommandResultKind.ActionFreezeToggle
+                or ChatCommandResultKind.UiLayout or ChatCommandResultKind.StockUiVisibility or ChatCommandResultKind.PerformanceOverlay
+                or ChatCommandResultKind.PositionOverlay or ChatCommandResultKind.CameraPose or ChatCommandResultKind.CaptureControl
+                or ChatCommandResultKind.DebugPlaySound or ChatCommandResultKind.DebugPlayMusic or ChatCommandResultKind.DebugPlayRoutine
+                or ChatCommandResultKind.ReloadDats or ChatCommandResultKind.LocalNotice or ChatCommandResultKind.Unrecognized => true,
+            _ => false
+        };
+
         /// <summary>
         /// Parses and executes a raw slash command, server !command, or speech line.
         /// </summary>
@@ -3138,6 +3470,7 @@ namespace Gordian.Engine.Actions
             }
 
             var cmd = ChatCommandRouter.Parse(rawInput, defaultSpeechKind, _world);
+            if (RefuseWhileUnconscious(cmd) is { } refused) return refused;
 
             switch (cmd.Kind)
             {
@@ -3208,7 +3541,9 @@ namespace Gordian.Engine.Actions
                         return PlayerActionResult.Warn("Cannot lock on: No target selected.", ChatCommandResultKind.ToggleLockOn);
                     }
                     ToggleLockOn();
-                    return PlayerActionResult.Ok(IsLockedOn ? $"Locked on to {CurrentTarget.Name}." : "Lock-on released.", ChatCommandResultKind.ToggleLockOn);
+                    // A nameless door can be targeted (#747): it is named by its index, as /track does.
+                    string lockedName = CurrentTarget.Name.Length > 0 ? CurrentTarget.Name : "#" + CurrentTarget.TargetIndex;
+                    return PlayerActionResult.Ok(IsLockedOn ? $"Locked on to {lockedName}." : "Lock-on released.", ChatCommandResultKind.ToggleLockOn);
 
                 case ChatCommandResultKind.CollisionToggle:
                     return ApplyCollisionCommand(cmd.Message ?? string.Empty);
@@ -3230,6 +3565,12 @@ namespace Gordian.Engine.Actions
 
                 case ChatCommandResultKind.PositionOverlay:
                     return PositionOverlayCommandResult(cmd.Message ?? string.Empty);
+
+                case ChatCommandResultKind.CaptureControl:
+                    return CaptureCommandResult(cmd.Message ?? string.Empty);
+
+                case ChatCommandResultKind.CameraPose:
+                    return ApplyCameraPoseCommand(cmd.Message ?? string.Empty);
 
                 case ChatCommandResultKind.TreasureLot:
                     return await TreasureAsync(cmd.Message ?? string.Empty, lot: true).ConfigureAwait(false);
@@ -3296,6 +3637,9 @@ namespace Gordian.Engine.Actions
 
                 case ChatCommandResultKind.Mentor:
                     return await MentorAsync(cmd.Rest).ConfigureAwait(false);
+
+                case ChatCommandResultKind.Anonymity:
+                    return await AnonymityAsync(cmd.Rest).ConfigureAwait(false);
 
                 case ChatCommandResultKind.Lockstyle:
                     return await LockstyleAsync(cmd.Message ?? string.Empty).ConfigureAwait(false);

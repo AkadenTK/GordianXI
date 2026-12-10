@@ -137,6 +137,32 @@ namespace Gordian.Engine.Tests.Resources
             // The Assist Channel line (A1/A2/A0 at A3:A9 (JST)): shown here in local time; whether retail keeps JST for it is
             // not known.
             Assert.Equal("You will be able to use the Assist Channel until 10/9/2026 at 20:00 (JST).", Line(channel, 6380, 781790400));
+
+            // 01 05 40 (a Records of Eminence objective in the zone tables): Jourdenaux in Rabao, event 155, names objective 1;
+            // the retail client prints the same line on local LSB (2026-12-05, #817).
+            var rabao = ZoneDialogTable.Parse(rm.LoadDatBytesByFileId(ZoneDialogTable.GetFileId(247))!)!;
+            Assert.Equal("Y-you have yet to complete the Records of Eminence objective First Step Forward? A dark day for mankind, indeed.",
+                Line(rabao, 11914, 1));
+        }
+
+        /// <summary>
+        /// YOU_LEARNED_TRUST (Southern San d'Oria 6502, "You learned Trust: {11 01}!"), with the numbers LandSandBoat's
+        /// Gondebaud sends after a Valaineral cipher (0, 910), reads as retail prints it on local LSB (2026-12-03, #757).
+        /// </summary>
+        [Fact]
+        public void YouLearnedTrust_NamesTheTrustFromTheSpellTable()
+        {
+            var rm = Open();
+            if (rm == null) return;
+            var catalog = Gordian.Engine.Actions.ActionCatalog.Load(rm);
+            Assert.NotNull(catalog);
+            var table = ZoneDialogTable.Parse(rm.LoadDatBytesByFileId(ZoneDialogTable.GetFileId(SouthernSandoria))!)!;
+            var context = new Gordian.Engine.Events.SimpleMessageContext(new[] { 0, 910 })
+            {
+                ActionNames = (code, id) => Gordian.Engine.Events.EventDialogController.DialogActionName(code, id, catalog),
+            };
+            var lines = Gordian.Engine.Events.EventMessageFormatter.FormatLines(table.GetMessage(6502)!, context);
+            Assert.Equal("You learned Trust: Valaineral!", Assert.Single(lines));
         }
 
         [Fact]

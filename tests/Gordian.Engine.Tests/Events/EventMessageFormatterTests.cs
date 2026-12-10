@@ -129,6 +129,18 @@ namespace Gordian.Engine.Tests.Events
         }
 
         [Fact]
+        public void FormatLines_ZoneTableObjectiveTagNamesTheRecordsOfEminenceObjective()
+        {
+            // "... the Records of Eminence objective " {01 05 40 p0} "?" (Rabao 11914, #817): the zone tables' kind 0x40
+            // names the objective as the basic-message table's 0x41 does.
+            string? Objective(byte kind, int id) => kind == EventMessageFormatter.RoeObjectiveKind && id == 1 ? "First Step Forward" : null;
+            var line = EventMessageDecoder.Decode(Ascii("objective ").Concat(Tag(0x40, 0)).Concat(Ascii("?")).ToArray());
+            Assert.Equal("objective First Step Forward?",
+                Assert.Single(EventMessageFormatter.FormatLines(line, new SimpleMessageContext(new[] { 1 }, resolveName: Objective))));
+            Assert.Equal("objective <@7>?", Assert.Single(EventMessageFormatter.FormatLines(line, new SimpleMessageContext(new[] { 7 }, resolveName: Objective))));
+        }
+
+        [Fact]
         public void FormatLines_WeatherTagsNameTheWeather()
         {
             // "will be " {01 05 17 p0} " with a chance of " {01 05 18 p1} (the weather reporters' forecast lines, #125).
@@ -208,6 +220,28 @@ namespace Gordian.Engine.Tests.Events
             public string? ResolveName(byte kind, int id) => null;
             public string? GetEventString(int index) => index == 0 ? eventString : null;
             public string? GetEntityNameById(uint serverId) => $"Entity{serverId:X8}";
+        }
+
+        /// <summary>
+        /// "You learned Trust: {11 01}!" (#757): 0x11 n names the spell whose id is number n (xi-tools EVENT_SPELL_NAME), as
+        /// the other action-name codes do. Without a name (no spell table) it prints nothing.
+        /// </summary>
+        [Fact]
+        public void EventSpellName_NamesTheSpellFromItsNumber()
+        {
+            // Southern San d'Oria message 6502, as the retail table writes it.
+            var raw = Ascii("You learned Trust: ").Concat(new byte[] { 0x11, 0x01 }).Concat(Ascii("!")).Concat(new byte[] { 0x00, 0x07 }).ToArray();
+            var message = EventMessageDecoder.Decode(raw);
+            Assert.Contains(message.Segments, s => s.Kind == EventMessageSegmentKind.ActionName && s.Code == 0x11 && s.Argument == 1);
+            var catalog = Gordian.Engine.Tests.Actions.TestCatalog.Build();
+            int[] numbers = { 0, Gordian.Engine.Tests.Actions.TestCatalog.Shantotto };
+            var context = new SimpleMessageContext(numbers)
+            {
+                ActionNames = (code, id) => EventDialogController.DialogActionName(code, id, catalog),
+            };
+            Assert.Equal("You learned Trust: Shantotto!", Assert.Single(EventMessageFormatter.FormatLines(message, context)));
+            Assert.Null(EventDialogController.DialogActionName(0x10, numbers[1], catalog)); // only 0x11 is a zone-line spell name
+            Assert.Equal("You learned Trust: !", Assert.Single(EventMessageFormatter.FormatLines(message, new SimpleMessageContext(numbers))));
         }
 
         [Fact]

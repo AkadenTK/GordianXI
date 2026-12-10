@@ -1,5 +1,6 @@
 // tests/Gordian.Engine.Tests/Input/PlayerLocomotionControllerTests.cs
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using System.Threading.Tasks;
 using Gordian.Engine.Actions;
@@ -654,6 +655,84 @@ namespace Gordian.Engine.Tests.Input
             Assert.Equal(15.0f, controller.CameraPitch);
         }
 
+        /// <summary>
+        /// #746: first person starts 2.9 degrees below level, as retail's settles; going back to third person brings the
+        /// orbit pitch back.
+        /// </summary>
+        [Fact]
+        public void FirstPerson_StartsBelowLevel_AndThirdPersonGetsItsPitchBack()
+        {
+            var (controller, _, _, _, _) = CreateTestHarness();
+            controller.CameraPitch = 30f;
+
+            controller.ToggleCameraMode();
+            Assert.Equal(CameraMode.FirstPerson, controller.CameraMode);
+            Assert.Equal(PlayerLocomotionController.FirstPersonPitch, controller.CameraPitch);
+
+            controller.CameraPitch = 20f; // a look up
+            controller.CameraMode = CameraMode.ThirdPersonOrbital;
+            Assert.Equal(30f, controller.CameraPitch);
+
+            controller.RestoreZoom(new Gordian.Core.Profiles.CameraZoom { Distance = 0.5f, FirstPerson = true });
+            Assert.Equal(PlayerLocomotionController.FirstPersonPitch, controller.CameraPitch);
+        }
+
+        /// <summary>#746: Reset Camera in first person looks 2.9 degrees down along the heading (it looked 15 degrees up).</summary>
+        [Fact]
+        public void ResetCamera_InFirstPerson_LooksAlongTheHeadingBelowLevel()
+        {
+            var (controller, input, _, _, localEnt) = CreateTestHarness();
+            localEnt.Direction = 64;
+            controller.CameraMode = CameraMode.FirstPerson;
+            controller.CameraYaw = 270f;
+            controller.CameraPitch = 40f;
+
+            input.SetKeyDown(GordianKey.End); // ResetCamera
+            controller.Update(TimeSpan.FromMilliseconds(16));
+
+            Assert.InRange(controller.CameraYaw, 89.0f, 91.0f);
+            Assert.Equal(PlayerLocomotionController.FirstPersonPitch, controller.CameraPitch);
+        }
+
+        /// <summary>
+        /// #746: in first person a heading the server sets (<c>setPos</c> with a rotation) turns the view at once, as
+        /// retail's does; in third person the camera keeps its angle.
+        /// </summary>
+        [Theory]
+        [InlineData(CameraMode.FirstPerson, 270f)]
+        [InlineData(CameraMode.ThirdPersonOrbital, 10f)]
+        public void ServerHeading_TurnsTheFirstPersonView(CameraMode mode, float expectedYaw)
+        {
+            var (controller, _, _, _, localEnt) = CreateTestHarness();
+            controller.CameraMode = mode;
+            controller.CameraYaw = 10f;
+            controller.Update(TimeSpan.FromMilliseconds(16));
+
+            localEnt.Direction = 192; // north, from outside the controller
+            controller.Update(TimeSpan.FromMilliseconds(16));
+
+            Assert.Equal(expectedYaw, controller.CameraYaw, 1);
+        }
+
+        /// <summary>
+        /// #746: a heading that arrives as a correction (an S2C rotate-only move, an event's placement, a charm) turns the
+        /// first-person view too, not only one written straight onto the entity.
+        /// </summary>
+        [Fact]
+        public void HeadingCorrection_TurnsTheFirstPersonView()
+        {
+            var (controller, _, _, player, _) = CreateTestHarness();
+            controller.CameraMode = CameraMode.FirstPerson;
+            controller.CameraYaw = 10f;
+            controller.Update(TimeSpan.FromMilliseconds(16));
+
+            player.RequestPositionCorrection(null, 192); // north
+            controller.Update(TimeSpan.FromMilliseconds(16));
+            controller.Update(TimeSpan.FromMilliseconds(16));
+
+            Assert.Equal(270f, controller.CameraYaw, 1);
+        }
+
         [Fact]
         public void ToggleCameraMode_CyclesModesCorrectly()
         {
@@ -798,6 +877,92 @@ namespace Gordian.Engine.Tests.Input
         }
 
         [Fact]
+        public void Update_EnterOnAMonster_PlaysTargetMenuOpen()
+        {
+            // Retail plays se11 when Confirm opens the command menu (#705, 2026-12-06).
+            var (controller, input, world, _, _, actionService) = CreateTestHarnessWithActionService();
+            controller.Update(TimeSpan.FromMilliseconds(16));
+            var (leftMob, _) = PlaceTwoMobs(controller, world);
+            actionService.Menus.Library = Gordian.Engine.Tests.Ui.StockUiMenuControllerTests.SyntheticLibrary();
+            actionService.SetTarget(leftMob);
+            var cues = new List<Gordian.Engine.Ui.StockUiSoundCue>();
+            actionService.Menus.SoundCue += cues.Add;
+
+            input.SetKeyDown(GordianKey.Enter);
+            controller.Update(TimeSpan.FromMilliseconds(16));
+
+            Assert.True(actionService.Menus.IsOpen);
+            Assert.Equal(new[] { Gordian.Engine.Ui.StockUiSoundCue.TargetMenuOpen }, cues);
+        }
+
+        [Fact]
+        public void CancelOnTheCommandMenu_PlaysMenuCancel()
+        {
+            // Retail plays se3 when Escape closes the target command menu (#705, 2026-12-06).
+            var (controller, input, world, _, _, actionService) = CreateTestHarnessWithActionService();
+            controller.Update(TimeSpan.FromMilliseconds(16));
+            var (leftMob, _) = PlaceTwoMobs(controller, world);
+            actionService.Menus.Library = Gordian.Engine.Tests.Ui.StockUiMenuControllerTests.SyntheticLibrary();
+            actionService.SetTarget(leftMob);
+            input.SetKeyDown(GordianKey.Enter);
+            controller.Update(TimeSpan.FromMilliseconds(16));
+            Assert.True(actionService.Menus.Top is { IsCommandMenu: true });
+            var cues = new List<Gordian.Engine.Ui.StockUiSoundCue>();
+            actionService.Menus.SoundCue += cues.Add;
+
+            var profile = InputProfile.CreateCompact();
+            var menuInput = new InputState();
+            var dt = TimeSpan.FromMilliseconds(16);
+            menuInput.SetKeyDown(GordianKey.Escape);
+            menuInput.MenuContext = true;
+            menuInput.Update(profile, dt);
+            actionService.Menus.ProcessInput(menuInput, dt);
+
+            Assert.False(actionService.Menus.IsOpen);
+            Assert.Equal(new[] { Gordian.Engine.Ui.StockUiSoundCue.MenuCancel }, cues);
+        }
+
+        [Fact]
+        public void Update_EnterOnAMonster_WithNoMenuToOpen_PlaysNothing()
+        {
+            // No UI loaded: the command menu cannot open, so no sound.
+            var (controller, input, world, _, _, actionService) = CreateTestHarnessWithActionService();
+            controller.Update(TimeSpan.FromMilliseconds(16));
+            var (leftMob, _) = PlaceTwoMobs(controller, world);
+            actionService.SetTarget(leftMob);
+            var cues = new List<Gordian.Engine.Ui.StockUiSoundCue>();
+            actionService.Menus.SoundCue += cues.Add;
+
+            input.SetKeyDown(GordianKey.Enter);
+            controller.Update(TimeSpan.FromMilliseconds(16));
+
+            Assert.False(actionService.Menus.IsOpen);
+            Assert.Empty(cues);
+        }
+
+        [Fact]
+        public void Update_EnterOnAnNpc_TalksAndPlaysTargetSelect()
+        {
+            // Retail plays se9 when Confirm on a targeted NPC talks to it (#705, #706, 2026-12-06).
+            var (controller, input, world, _, _, actionService) = CreateTestHarnessWithActionService();
+            controller.Update(TimeSpan.FromMilliseconds(16));
+            var npc = new WorldEntity(0x01000040, 0x40, EntityType.Npc)
+            {
+                Name = "Leonie", Position = TargetCyclingTests.InView(controller.Camera, Vector3.Zero, 4, 0), IsSpawned = true,
+            };
+            world.UpsertEntity(npc);
+            actionService.SetTarget(npc);
+            var cues = new List<Gordian.Engine.Ui.StockUiSoundCue>();
+            actionService.Menus.SoundCue += cues.Add;
+
+            input.SetKeyDown(GordianKey.Enter);
+            controller.Update(TimeSpan.FromMilliseconds(16));
+
+            Assert.Equal(npc.ServerId, actionService.LastTalkedToId);
+            Assert.Equal(new[] { Gordian.Engine.Ui.StockUiSoundCue.TargetSelect }, cues);
+        }
+
+        [Fact]
         public void Update_GamepadAWithNoTarget_TargetsClosest()
         {
             var (controller, input, world, _, _, actionService) = CreateTestHarnessWithActionService();
@@ -826,6 +991,50 @@ namespace Gordian.Engine.Tests.Input
             input.SetGamepadState(Pad(GamepadButton.DPadLeft));
             controller.Update(TimeSpan.FromMilliseconds(16));
             Assert.Equal(0x30u, actionService.CurrentTarget?.ServerId);
+        }
+
+        /// <summary>
+        /// #739: the attack key on an NPC is refused by the client, as a typed <c>/attack</c> is: "Cannot attack target." in the
+        /// error colour, and nothing else from the key path.
+        /// </summary>
+        [Fact]
+        public async Task AttackKey_OnAnNpc_PostsTheRefusalInTheErrorColour()
+        {
+            var (controller, input, world, _, _, actionService) = CreateTestHarnessWithActionService();
+            controller.Profile.Bind(InputAction.ToggleAttack, new InputChord(GordianKey.A, InputModifiers.Control));
+            var npc = new WorldEntity(0x01000100, 0x100, EntityType.Npc) { Name = "Guard", Position = new Vector3(0f, 0f, 3f), IsSpawned = true };
+            world.UpsertEntity(npc);
+            actionService.SetTarget(npc);
+            var errors = new List<string>();
+            actionService.Menus.ErrorPosted += message => { lock (errors) errors.Add(message); };
+
+            input.SetKeyDown(GordianKey.A);
+            input.SetModifiers(InputModifiers.Control);
+            controller.Update(TimeSpan.FromMilliseconds(16));
+            for (int i = 0; i < 100 && errors.Count == 0; i++) await Task.Delay(10, TestContext.Current.CancellationToken);
+
+            Assert.Equal(new[] { PlayerActionService.CannotAttackTarget }, errors);
+            Assert.False(actionService.Combat!.IsEngaged);
+        }
+
+        /// <summary>#739: the attack key with nothing targeted is a warning, which the key path does not print.</summary>
+        [Fact]
+        public async Task AttackKey_WithNothingTargeted_PrintsNothing()
+        {
+            var (controller, input, _, _, _, actionService) = CreateTestHarnessWithActionService();
+            controller.Profile.Bind(InputAction.ToggleAttack, new InputChord(GordianKey.A, InputModifiers.Control));
+            actionService.ClearTarget();
+            var posted = new List<string>();
+            actionService.Menus.ErrorPosted += message => { lock (posted) posted.Add(message); };
+            actionService.Menus.NoticePosted += message => { lock (posted) posted.Add(message); };
+
+            input.SetKeyDown(GordianKey.A);
+            input.SetModifiers(InputModifiers.Control);
+            controller.Update(TimeSpan.FromMilliseconds(16));
+            var result = await actionService.AttackAsync();
+
+            Assert.Equal(PlayerActionResultKind.Warning, result.Kind);
+            Assert.Empty(posted);
         }
 
         // Retail recording 2026-10-03 (docs/input/console-and-input.md): lock-on neither turns the character nor
@@ -1466,6 +1675,35 @@ namespace Gordian.Engine.Tests.Input
             controller.ApplyLockOnAim(camera);
             Assert.Equal(new Vector3(-3f, 0f, 11f), camera.AimPoint);
             Assert.True(camera.AimBlend > 0.99f);
+        }
+
+        /// <summary>Strafing round a locked-on target carries the camera along the arc's edge.</summary>
+        [Fact]
+        public void LockOnArc_CarriesTheCamera()
+        {
+            var (before, after) = LockOnStrafeYaw(posed: false);
+            Assert.NotEqual(before, after);
+        }
+
+        /// <summary>A /campose pose (#766) holds the camera: the arc does not carry it.</summary>
+        [Fact]
+        public void LockOnArc_DoesNotCarryAPosedCamera()
+        {
+            var (before, after) = LockOnStrafeYaw(posed: true);
+            Assert.Equal(before, after);
+        }
+
+        /// <summary>The camera yaw before and after strafing right round a locked-on mob 10 yalms north for 2 s.</summary>
+        private (float Before, float After) LockOnStrafeYaw(bool posed)
+        {
+            var (controller, input, _, _, _, _) = EngagedHarness(lockOn: true);
+            controller.CameraYaw = NorthYaw;
+            controller.Update(TimeSpan.FromMilliseconds(16));
+            float before = controller.CameraYaw;
+            if (posed) controller.CameraOverride.Look(Vector3.Zero, Vector3.UnitZ, 0f);
+            input.SetKeyDown(GordianKey.D);
+            for (int i = 0; i < 60; i++) controller.Update(TimeSpan.FromMilliseconds(33));
+            return (before, controller.CameraYaw);
         }
 
         /// <summary>

@@ -1,6 +1,7 @@
 // src/Gordian.Engine/Events/EventScene.cs
 using System;
 using System.Collections.Generic;
+using Gordian.Core.Animation;
 
 namespace Gordian.Engine.Events
 {
@@ -124,12 +125,30 @@ namespace Gordian.Engine.Events
             return true;
         }
 
+        /// <summary>
+        /// The event clock (cutscene capture, <c>docs/events/capture-mode.md</c>): the 60 Hz frames the script's timing has
+        /// counted since the event's first tick, which reads 0. Each later tick adds its frame delay, the value its waits
+        /// subtract, so the clock is what the waits counted, not a number derived from frames presented.
+        /// </summary>
+        public double ClockFrames { get; private set; }
+
+        /// <summary>Whether the first tick (tick 0) has run.</summary>
+        public bool HasTicked { get; private set; }
+
+        /// <summary>
+        /// Reports the main scheduler's tasks as they start and end (0x45 / 0x52, zone schedulers, a task running out), for
+        /// the cutscene capture's timeline; null when nobody listens.
+        /// </summary>
+        internal Action<SceneTaskTrace>? TaskTrace { get; set; }
+
         /// <summary>Runs one frame: each entity's most urgent request, in start order, until the event ends.</summary>
         public void Tick(TimeSpan elapsed)
         {
             if (_messageOpenSeconds > 0) _messageOpenSeconds = Math.Max(0, _messageOpenSeconds - elapsed.TotalSeconds);
             // Retail's frame delay: the 60 Hz frames since the last tick, the same for every opcode of the tick.
             float frameDelay = (float)(elapsed.TotalSeconds * 60.0);
+            if (HasTicked) ClockFrames += frameDelay;
+            HasTicked = true;
             AdvanceTasks(frameDelay);
             for (int i = 0; i < _actors.Count && !IsEnded; i++) _actors[i].Run(frameDelay);
         }
@@ -150,11 +169,17 @@ namespace Gordian.Engine.Events
             public float RemainingFrames;
         }
 
-        /// <summary>An action an entity plays for the event (0x2C / 0x5B / 0x66), until its routine's length has passed.</summary>
+        /// <summary>
+        /// An action an entity plays for the event (0x2C / 0x5B / 0x66, 0x6E), until its routine's length has passed. A gesture
+        /// (<see cref="HoldsTickAfterEnd"/>) plays until the tick after: retail counts a routine as playing until the frame after
+        /// its last clip ends (#966; event 3504 answer 1, where 0x53 on <c>tlb1</c> lets <c>pas0</c> start 88 ticks after
+        /// <c>tlb1</c>, 80 long, against GordianXI's 84 before). An emote is not measured and keeps its length.
+        /// </summary>
         private struct EntityAction
         {
             public uint Tag;
             public float RemainingFrames;
+            public bool HoldsTickAfterEnd;
         }
 
         private readonly List<SchedulerTask> _tasks = new();
@@ -167,15 +192,22 @@ namespace Gordian.Engine.Events
             for (int i = _tasks.Count - 1; i >= 0; i--)
             {
                 _tasks[i].RemainingFrames -= frames;
-                if (_tasks[i].RemainingFrames <= 0) _tasks.RemoveAt(i);
+                if (_tasks[i].RemainingFrames > 0) continue;
+                TaskTrace?.Invoke(SceneTaskTrace.Ended(_tasks[i].FileId, _tasks[i].Tag, _tasks[i].Caster, _tasks[i].Target, MotionEndReason.Finished));
+                _tasks.RemoveAt(i);
             }
             if (_entityActions.Count > 0)
             {
                 foreach (uint id in new List<uint>(_entityActions.Keys))
                 {
                     var action = _entityActions[id];
+                    if (action.RemainingFrames <= 0)
+                    {
+                        _entityActions.Remove(id); // a gesture whose length ran out on the tick before
+                        continue;
+                    }
                     action.RemainingFrames -= frames;
-                    if (action.RemainingFrames <= 0) _entityActions.Remove(id);
+                    if (action.RemainingFrames <= 0 && !action.HoldsTickAfterEnd) _entityActions.Remove(id);
                     else _entityActions[id] = action;
                 }
             }
@@ -214,8 +246,15 @@ namespace Gordian.Engine.Events
         {
             int existing = FindTask(fileId, tag, caster, target);
             int replaced = existing >= 0 ? _tasks[existing].Id : -1;
-            if (existing >= 0) _tasks.RemoveAt(existing);
+            if (existing >= 0)
+            {
+                _tasks.RemoveAt(existing);
+                TaskTrace?.Invoke(SceneTaskTrace.Ended(fileId, tag, caster, target, MotionEndReason.Replaced));
+            }
+            TaskTrace?.Invoke(new SceneTaskTrace(true, fileId, tag, caster, target, frames, MotionEndReason.Finished));
             if (frames > 0) _tasks.Add(new SchedulerTask { Id = id, FileId = fileId, Tag = tag, Caster = caster, Target = target, RemainingFrames = frames });
+            // A task of no length is over at once.
+            else TaskTrace?.Invoke(SceneTaskTrace.Ended(fileId, tag, caster, target, MotionEndReason.Finished));
             return replaced;
         }
 
@@ -226,16 +265,20 @@ namespace Gordian.Engine.Events
             if (index < 0) return -1;
             int id = _tasks[index].Id;
             _tasks.RemoveAt(index);
+            TaskTrace?.Invoke(SceneTaskTrace.Ended(fileId, tag, caster, target, MotionEndReason.Stopped));
             return id;
         }
 
         /// <summary>Whether a task is still running (0x55 waits on it).</summary>
         internal bool IsTaskRunning(int fileId, uint tag, uint caster, uint target) => FindTask(fileId, tag, caster, target) >= 0;
 
-        /// <summary>An entity's event action started (it replaces the one it was playing).</summary>
-        internal void SetEntityAction(uint serverId, uint tag, float frames)
+        /// <summary>
+        /// An entity's event action started (it replaces the one it was playing); a <paramref name="gesture"/> plays until the
+        /// tick after its length.
+        /// </summary>
+        internal void SetEntityAction(uint serverId, uint tag, float frames, bool gesture = false)
         {
-            if (frames > 0) _entityActions[serverId] = new EntityAction { Tag = tag, RemainingFrames = frames };
+            if (frames > 0) _entityActions[serverId] = new EntityAction { Tag = tag, RemainingFrames = frames, HoldsTickAfterEnd = gesture };
             else _entityActions.Remove(serverId);
         }
 
@@ -284,5 +327,19 @@ namespace Gordian.Engine.Events
             _messageOpenSeconds = Math.Max(0, seconds);
             IsMessageCancelled = false;
         }
+    }
+
+    /// <summary>
+    /// A task of the event's main scheduler starting (<paramref name="Started"/>) or ending, for the cutscene capture's
+    /// timeline: its resource file (<see cref="EventVm.ZoneSchedulerFileId"/> for a zone scheduler), routine tag, caster,
+    /// target and, on a start, its length in 60 Hz frames (0: unknown, over at once). The same routine from one caster on
+    /// two targets is two tasks.
+    /// </summary>
+    public readonly record struct SceneTaskTrace(bool Started, int FileId, uint Tag, uint Caster, uint Target, float Frames, MotionEndReason Why)
+    {
+        /// <summary>The routine's four-character name.</summary>
+        public string Routine => EventVm.FourCc(Tag);
+
+        internal static SceneTaskTrace Ended(int fileId, uint tag, uint caster, uint target, MotionEndReason why) => new(false, fileId, tag, caster, target, 0, why);
     }
 }

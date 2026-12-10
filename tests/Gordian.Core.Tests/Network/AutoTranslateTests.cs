@@ -1,5 +1,4 @@
 using System;
-using System.Buffers.Binary;
 using System.Text;
 using Gordian.Core.Network;
 using Gordian.Core.Network.Packets;
@@ -9,18 +8,8 @@ using Xunit;
 namespace Gordian.Core.Tests.Network;
 public class AutoTranslateTests
 {
-    public static byte[] Dictionary(string label = "Synthetic greeting")
-    {
-        var text = Encoding.ASCII.GetBytes(label);
-        var data = new byte[76 + 6 + text.Length];
-        data[0] = data[1] = 2; data[2] = 1;
-        Encoding.ASCII.GetBytes("Test category").CopyTo(data, 4);
-        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(68), 1);
-        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(72), (uint)(6 + text.Length));
-        data[76] = data[77] = 2; data[78] = 1; data[79] = 5;
-        data[80] = (byte)(text.Length + 1); text.CopyTo(data, 81);
-        return data;
-    }
+    public static byte[] Dictionary(string label = "Synthetic greeting") =>
+        AutoTranslateDatBuilder.Build([("Test category", [label])], firstEntry: 5);
     [Fact]
     public void LiteralDictionaryIdentitySurvivesWireAndIncomingDisplay()
     {
@@ -75,6 +64,30 @@ public class AutoTranslateTests
         Assert.Equal("Fixture spell", Assert.Single(catalog.Phrases).Label);
         Assert.Equal(0, catalog.UnresolvedCount);
         Assert.Empty(AutoTranslateCatalog.Parse(Dictionary("@Cbad!"), (_, _) => "fake").Phrases);
+    }
+
+    /// <summary>
+    /// Received phrases keep their identity (#650): a span over "{label}" with the phrase key for every well-formed phrase,
+    /// the unknown one included; typed braces and a malformed marker get none.
+    /// </summary>
+    [Fact]
+    public void IncomingPhrasesKeepTheirIdentityAsSpans()
+    {
+        var catalog = AutoTranslateCatalog.Parse(Dictionary());
+        var phrases = new System.Collections.Generic.List<ChatPhraseSpan>();
+        byte[] wire = [253, 2, 2, 1, 5, 253, .. Encoding.ASCII.GetBytes(" {typed} "), 253, 2, 7, 1, 5, 253, 253, 120];
+        string text = ChatText.Decode(wire, catalog, phrases);
+        Assert.Equal("{Synthetic greeting} {typed} {Unknown phrase}[invalid phrase]x", text);
+        Assert.Equal(new[] { new ChatPhraseSpan(0, 20, 0x05010202), new ChatPhraseSpan(29, 16, 0x05010702) }, phrases);
+        Assert.Equal(text, ChatText.Decode(wire, catalog));
+    }
+
+    [Fact]
+    public void DisplayPhrasesCoverTheBracesOfTheDisplay()
+    {
+        var text = new ChatText("x greeting y greeting", [new(2, 8, 0x05010202), new(13, 8, 0x05010202)]);
+        Assert.Equal("x {greeting} y {greeting}", text.Display);
+        Assert.Equal(new[] { new ChatPhraseSpan(2, 10, 0x05010202), new ChatPhraseSpan(15, 10, 0x05010202) }, text.DisplayPhrases);
     }
 
     [Fact]

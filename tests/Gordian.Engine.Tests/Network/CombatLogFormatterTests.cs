@@ -221,6 +221,26 @@ namespace Gordian.Engine.Tests.Network
         }
 
         [Fact]
+        public void FormatActionLines_RaiseAccept_PrintsNothing()
+        {
+            // LandSandBoat's raise accept: spell 0 on the raised character, the Raise animation, message 0. Retail logs no
+            // line for it; the fallback used to print "Cybin casts (NULL)." and "Cybin takes 0 points of damage." (#812).
+            var action = new CombatActionRecord
+            {
+                ActorId = 1001,
+                Category = ActionCategory.MagicFinish,
+                ActionId = 0,
+                Targets = new List<CombatActionTargetRecord>
+                {
+                    new() { TargetId = 1001, Results = new List<CombatActionResult> { new() { Resolution = ActionResolution.Hit, Animation = 511 } } }
+                }
+            };
+
+            Assert.Empty(CombatLogFormatter.FormatActionLines(action, MockEntityResolver, catalog: TestCatalog.Build()));
+            Assert.Empty(CombatLogFormatter.FormatAction(action, MockEntityResolver, catalog: TestCatalog.Build()));
+        }
+
+        [Fact]
         public void FormatAction_SkillFinish_FastBlade_FormatsDamage()
         {
             var action = new CombatActionRecord
@@ -304,7 +324,7 @@ namespace Gordian.Engine.Tests.Network
             Assert.Equal("Ability #31", CombatLogFormatter.ResolveAbilityName(31));
             Assert.Equal("Weapon Skill #32", CombatLogFormatter.ResolveWeaponSkillName(32));
 
-            // An ability result in an S2C 0x028 action names the ability by its command row.
+            // An ability result in an S2C 0x028 action names the ability by its command row (message 100, "uses").
             var action = new CombatActionRecord
             {
                 ActorId = 1001,
@@ -312,7 +332,7 @@ namespace Gordian.Engine.Tests.Network
                 ActionId = TestCatalog.Provoke,
                 Targets = new List<CombatActionTargetRecord>
                 {
-                    new() { TargetId = 2001, Results = new List<CombatActionResult> { new() { Resolution = ActionResolution.Hit, MessageId = 0 } } },
+                    new() { TargetId = 2001, Results = new List<CombatActionResult> { new() { Resolution = ActionResolution.Hit, MessageId = 100 } } },
                 },
             };
             Assert.Equal("Cybin uses Provoke on Wild Rabbit.", CombatLogFormatter.FormatAction(action, MockEntityResolver, catalog: catalog)[0]);

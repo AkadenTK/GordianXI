@@ -18,6 +18,12 @@ namespace Gordian.Core.World
         Player = 0,
         Npc = 1,
         Monster = 2,
+
+        /// <summary>
+        /// A player's pet (a wyvern, avatar, jug pet, luopan, automaton or charmed monster), yours or another player's: the
+        /// server sends it as a monster, and S2C 0x00E's <c>CharmFlag</c>, the owner's S2C 0x00D pet index or your own
+        /// pet sync (S2C 0x068) make it a pet (#906).
+        /// </summary>
         Pet = 3,
         Trust = 4,
         Elevator = 5,
@@ -239,6 +245,9 @@ namespace Gordian.Core.World
         /// (<see cref="AdvanceMotionTo"/>).
         /// </summary>
         public static double ClockSeconds => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+
+        /// <summary>One frame of the retail client, which draws at 30 fps (the unit retail's fades are counted in).</summary>
+        public const double RetailFrameSeconds = 1.0 / 30.0;
 
         private readonly record struct MotionSample(double Time, Vector3 Position, byte Direction);
 
@@ -958,10 +967,17 @@ namespace Gordian.Core.World
         public uint ClaimServerId { get; set; }
 
         /// <summary>
-        /// The target index of the entity's owner: a pet's master or a Trust's summoner, from S2C 0x067 / 0x068
-        /// (<see cref="EntitySyncPacket"/>); 0 when it has none or none was reported.
+        /// The target index of the entity's owner: a pet's master (your own pet's from S2C 0x068, another player's from
+        /// that player's S2C 0x00D pet index, #906) or a Trust's summoner (S2C 0x067, <see cref="EntitySyncPacket"/>); 0
+        /// when it has none or none was reported.
         /// </summary>
         public ushort OwnerTargetIndex { get; set; }
+
+        /// <summary>
+        /// S2C 0x00E <c>CharmFlag</c> (Flags2 bit 27, General updates): the entity's master is a player, so it is drawn as a
+        /// player's pet even before, or without, an owner's pet index naming it (#906).
+        /// </summary>
+        public bool HasPlayerMaster { get; set; }
 
         /// <summary>The raw <c>NameFlags</c> of the last S2C 0x067 / 0x068 for this entity (Campaign, Pankration, Level Sync icon bits); 0 until one arrives.</summary>
         public uint SyncNameFlags { get; set; }
@@ -1023,6 +1039,12 @@ namespace Gordian.Core.World
         /// <summary>What the player rides (#87; S2C 0x00D, or 0x037 for the local player); <see cref="MountAppearance.None"/> on foot.</summary>
         public MountAppearance Mount { get; set; }
 
+        /// <summary>
+        /// The geomancer's Indi- aura on the player (#813; S2C 0x00D General updates, or 0x037 for the local player), which the
+        /// renderer draws from <see cref="GeomancyModels.IndiAuraModelId"/>; <see cref="GeoIndiAura.None"/> without one.
+        /// </summary>
+        public GeoIndiAura GeoIndiAura { get; internal set; }
+
         /// <summary>The last mount number S2C 0x00D's Flags6 carried for the player (#87), for updates without it.</summary>
         public byte MountWire { get; set; }
 
@@ -1031,10 +1053,79 @@ namespace Gordian.Core.World
 
         public bool IsSpawned { get; set; } = true;
 
+        private volatile bool _isInvisible;
+
         /// <summary>
-        /// Invisible and untargetable (InvisFlag).
+        /// Invisible and untargetable (InvisFlag). An entity update applies it with <see cref="ApplyInvisible"/>.
         /// </summary>
-        public bool IsInvisible { get; set; }
+        public bool IsInvisible
+        {
+            get => _isInvisible;
+            set => _isInvisible = value;
+        }
+
+        /// <summary>
+        /// How long another client takes to fade out the body of a character that turned invisible (#777): 16 retail frames
+        /// (0.53 s). PROVISIONAL: estimated, not measured. Retail's fade was seen only every 0.4 s (the maintainer's check,
+        /// 2026-12-06: fading from about 3.0 s after the Invisible finish packet, faint at 3.4-3.7 s, gone by 3.8-4.0 s), so it
+        /// may last up to about 0.8 s. GordianXI's hit lands 3.1-3.3 s after the finish packet (live test on LandSandBoat,
+        /// 2026-12-06), so the body is gone by about 3.6-3.8 s. (The fade-in, <c>EntityFadeIn.FadeSeconds</c>, measured the same length.)
+        /// </summary>
+        public const double InvisibleFadeOutSeconds = 16 * RetailFrameSeconds;
+
+        // The body other clients still draw under InvisFlag (#777), on the ClockSeconds clock: NaN draws none, positive
+        // infinity draws it whole until the action that made the character invisible lands, a time fades it out from then.
+        private double _invisibleBodyFadeStart = double.NaN;
+
+        /// <summary>
+        /// Applies InvisFlag from an entity update. Retail keeps drawing a character that turns invisible in view until the
+        /// action that made it so lands on it, then fades the body out (#777), so turning it on for an entity already in
+        /// view keeps the body (<see cref="FadeOutInvisibleBody"/> starts the fade). An entity that is invisible when it
+        /// comes into view is never drawn to others.
+        /// </summary>
+        /// <param name="invisible">The update's InvisFlag.</param>
+        /// <param name="wasInView">Whether the entity was already spawned before this update.</param>
+        internal void ApplyInvisible(bool invisible, bool wasInView)
+        {
+            // The body is kept before the flag shows, so the renderer never sees the flag without it. An entity coming into
+            // view (an NPC back from a despawn keeps its object) keeps nothing from before.
+            if (!wasInView) Volatile.Write(ref _invisibleBodyFadeStart, double.NaN);
+            else if (invisible && !IsInvisible) Volatile.Write(ref _invisibleBodyFadeStart, double.PositiveInfinity);
+            IsInvisible = invisible;
+        }
+
+        /// <summary>
+        /// Whether another client still draws the body whole after InvisFlag came on, waiting for the action that made the
+        /// character invisible to land (<see cref="ApplyInvisible"/>).
+        /// </summary>
+        public bool KeepsInvisibleBody => IsInvisible && double.IsPositiveInfinity(Volatile.Read(ref _invisibleBodyFadeStart));
+
+        /// <summary>
+        /// Starts fading out the body kept under InvisFlag (<see cref="KeepsInvisibleBody"/>) at <paramref name="nowSeconds"/>
+        /// (<see cref="ClockSeconds"/>): the action that made the character invisible landed on it, or none is coming. Does
+        /// nothing when no body is kept.
+        /// </summary>
+        /// <returns>Whether a kept body started fading.</returns>
+        internal bool FadeOutInvisibleBody(double nowSeconds)
+        {
+            if (!KeepsInvisibleBody) return false;
+            Volatile.Write(ref _invisibleBodyFadeStart, nowSeconds);
+            return true;
+        }
+
+        /// <summary>
+        /// The opacity (0-1) another client draws the body with at <paramref name="nowSeconds"/> (<see cref="ClockSeconds"/>):
+        /// 1 while the character is not invisible or its body is kept, then down to 0 over <see cref="InvisibleFadeOutSeconds"/>
+        /// (#777); 0 for a character invisible when it came into view or whose fade is over.
+        /// </summary>
+        public float InvisibleBodyOpacity(double nowSeconds)
+        {
+            if (!IsInvisible) return 1f;
+            double fadeStart = Volatile.Read(ref _invisibleBodyFadeStart);
+            if (double.IsNaN(fadeStart)) return 0f;
+            if (double.IsPositiveInfinity(fadeStart)) return 1f;
+            return (float)Math.Clamp(1.0 - (nowSeconds - fadeStart) / InvisibleFadeOutSeconds, 0.0, 1.0);
+        }
 
         /// <summary>
         /// Body size class from the entity update (0 = small, 1 = medium, 2 = large); sizes its bump collision.
@@ -1126,6 +1217,29 @@ namespace Gordian.Core.World
         public long PetSpawnTimestamp { get; set; }
 
         /// <summary>
+        /// The server's PetKillFlag (0x00E Flags3 bit 3): a pet or Trust leaving, whose model then plays its departure
+        /// (<c>sdep</c>, <c>ActionEffectTracker</c>, #889). LandSandBoat sends it with status 3 about 0.4 s after a Release,
+        /// 2.4 s before its S2C 0x038 <c>kesu</c> (retail and LandSandBoat packet logs, West Sarutabaruta, 2026-12-07).
+        /// The flag stays as last sent: see <see cref="PetDepartureTimestamp"/>.
+        /// </summary>
+        public bool IsPetDeparting
+        {
+            get => _isPetDeparting;
+            set
+            {
+                if (value && !_isPetDeparting) PetDepartureTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
+                _isPetDeparting = value;
+            }
+        }
+        private bool _isPetDeparting;
+
+        /// <summary>
+        /// When <see cref="IsPetDeparting"/> was last raised (<see cref="System.Diagnostics.Stopwatch"/> ticks; 0 never), so the
+        /// departure plays once, and only while it is recent, as for <see cref="PetSpawnTimestamp"/>.
+        /// </summary>
+        public long PetDepartureTimestamp { get; set; }
+
+        /// <summary>
         /// The server's MotStopFlag (Flags3 bit 4): the motion is paused, so the entity freezes in its current pose (petrify,
         /// terror; XiPackets). The renderer stops advancing its animation and its head look.
         /// </summary>
@@ -1169,7 +1283,8 @@ namespace Gordian.Core.World
 
         /// <summary>
         /// Whether the server's state lets the entity be targeted: not hidden, invisible, asleep (SleepFlag), TargetOff,
-        /// auto-target only, or a dead monster. Targeting also needs a name and a spawned entity (<c>TargetCycling</c>).
+        /// auto-target only, or a dead monster. Targeting also needs a spawned entity that is not a transport
+        /// (<c>TargetCycling</c>); a name is not needed (#747).
         /// </summary>
         public bool IsServerTargetable =>
             !IsHidden && !IsInvisible && !IsSleeping && !IsTargetOff && !IsAutoTargetOnly && !IsDeadBattleEntity;
@@ -1203,12 +1318,13 @@ namespace Gordian.Core.World
 
         /// <summary>
         /// Whether another character's client draws the entity: <see cref="IsDrawn"/>, and not under the server's InvisFlag
-        /// (Invisible, Prism Powder) unless it takes part in the running event. Retail draws an invisible character to
-        /// nobody else, with no body, shadow or name plate, but draws it to itself at half alpha with its shadow and no plate
-        /// (capture-retail on local LandSandBoat, 2026-11-15, West Ronfaure: Gemini and Claude each under Invisible). The
-        /// renderer uses this for every entity but its own local player (<c>EntityRenderer.Draws</c>).
+        /// (Invisible, Prism Powder) unless it takes part in the running event or its body is still kept or fading out
+        /// (<see cref="InvisibleBodyOpacity"/>, #777). Retail draws an invisible character to nobody else, with no body,
+        /// shadow or name plate, but draws it to itself at half alpha with its shadow and no plate (capture-retail on local
+        /// LandSandBoat, 2026-11-15, West Ronfaure: Gemini and Claude each under Invisible). The renderer uses this for every
+        /// entity but its own local player (<c>EntityRenderer.Draws</c>).
         /// </summary>
-        public bool IsDrawnToOthers => IsDrawn && (!IsInvisible || IsInEvent);
+        public bool IsDrawnToOthers => IsDrawn && (!IsInvisible || IsInEvent || InvisibleBodyOpacity(ClockSeconds) > 0f);
 
         private volatile EventPose? _eventPose;
         private volatile EventLook? _eventLook;

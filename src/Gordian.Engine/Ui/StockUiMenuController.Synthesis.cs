@@ -34,11 +34,6 @@ namespace Gordian.Engine.Ui
 
         /// <summary>The material row a synthesis count prompt is for; null for other prompts.</summary>
         public StockUiItemRow? SynthesisPickRow { get; init; }
-
-        /// <summary>The grid's slot item under the cursor, or (History, on OK / Cancel) the recipe's result.</summary>
-        public ushort SynthesisGridItem =>
-            SelectedButtonId is >= 1 and <= StockUiSynthesis.SlotCount && SynthesisSlots[SelectedButtonId - 1] is { } s ? s.ItemId
-            : IsSynthesisHistory && SynthesisRecipe is { } r ? r.ResultItemId : (ushort)0;
     }
 
     public sealed partial class StockUiMenuController

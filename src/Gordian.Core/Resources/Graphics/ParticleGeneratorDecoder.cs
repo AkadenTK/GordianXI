@@ -41,6 +41,21 @@ namespace Gordian.Core.Resources.Graphics
     }
 
     /// <summary>
+    /// The actor whose size scales a generator's particles (<see cref="ParticleGeneratorDefinition.ScalePositionActor"/>,
+    /// <see cref="ParticleGeneratorDefinition.ScaleSizeActor"/>). Referenced from xi-model-viewer
+    /// (https://github.com/vekien/xi-model-viewer, ui/js/particle/types.js ActorScaleTarget, after xim).
+    /// </summary>
+    public enum ParticleActorScale
+    {
+        /// <summary>No actor: the particles keep their authored size.</summary>
+        None,
+        /// <summary>The actor the effect comes from.</summary>
+        Source,
+        /// <summary>The actor the effect is aimed at.</summary>
+        Target
+    }
+
+    /// <summary>
     /// Particle blend function selected by Section 2 Opcode 0x1E.
     /// Mapping referenced from xi-model-viewer (https://github.com/vekien/xi-model-viewer,
     /// ui/js/particle/ops/initializers.js BlendFuncInitializer, after xim).
@@ -132,6 +147,17 @@ namespace Gordian.Core.Resources.Graphics
         /// </summary>
         public bool IgnoreTextureAlpha { get; set; }
 
+        /// <summary>
+        /// Render-state bit 0x0010: the mesh is a heat haze, refracting the scene behind it in its own shape rather than
+        /// drawing its colour. Named <c>hazeEffect</c> by xi-model-viewer (https://github.com/vekien/xi-model-viewer,
+        /// ui/js/particle/ops/initializers.js), which reads but does not draw it. Of the presentation files 2800-5199 and
+        /// the weapon skill banks 33200-33799 / 36000-36699, 606 generators set it (2026-12-01): all carry op 0x32's haze
+        /// offset, 604 are alpha-blended meshes and many are named <c>dis0</c>-<c>dis2</c>. Spirits Within's <c>g001</c>
+        /// (mesh <c>0813</c>, a ring) drew as a dark ring around the attacker where retail shows none (#731).
+        /// <b>Beyond xi-model-viewer.</b>
+        /// </summary>
+        public bool HazeEffect { get; set; }
+
         public string LinkedDataId { get; set; } = string.Empty;
         public ParticleLinkedDataType LinkedDataType { get; set; } = ParticleLinkedDataType.Unknown;
         public Vector3 BasePosition { get; set; } = Vector3.Zero;
@@ -154,8 +180,23 @@ namespace Gordian.Core.Resources.Graphics
         public int AttachedJoint1 { get; set; }
         public bool AttachSourceOriented { get; set; }
 
-        // Scale parameters (+0x10)
+        /// <summary>
+        /// The actor whose size scales the particles' positions (<c>ActorEffectScale</c>): additional attach flags
+        /// (+0x02) bit 6 the source, bit 7 the target. Layout referenced from xi-model-viewer
+        /// (https://github.com/vekien/xi-model-viewer, ui/js/particle/parser.js, after xim).
+        /// </summary>
+        public ParticleActorScale ScalePositionActor { get; set; }
+
+        /// <summary>The actor whose size scales the particles' sizes (<c>ActorEffectScale</c>): bit 10 the source, bit 11 the target.</summary>
+        public ParticleActorScale ScaleSizeActor { get; set; }
+
+        /// <summary>
+        /// The f32 at +0x10: how much of the actor's size step <see cref="ScalePositionActor"/> applies, 0 counting as all of it
+        /// (<c>ActorEffectScale</c>, #827). xim names it the growth amount.
+        /// </summary>
         public float ScalePositionAmount { get; set; }
+
+        /// <summary>The f32 at +0x14, the amount for <see cref="ScaleSizeActor"/>, as <see cref="ScalePositionAmount"/>.</summary>
         public float ScaleSizeAmount { get; set; }
 
         // Environment & unknown identifiers (+0x50)
@@ -197,6 +238,16 @@ namespace Gordian.Core.Resources.Graphics
 
         /// <inheritdoc cref="FadeNear"/>
         public float FadeFar { get; set; }
+
+        /// <summary>
+        /// Distance band from Section 3 Opcode 0x48 (DoubleRangeDrawDistanceUpdater): the generator is drawn only inside a
+        /// band of camera distances, fading in between the first two values and out between the last two
+        /// (<see cref="DistanceBand.Weight"/>). Null when the generator has none.
+        /// Opcode layout referenced from xi-model-viewer (https://github.com/vekien/xi-model-viewer,
+        /// ui/js/particle/ops/updaters.js DoubleRangeDrawDistanceUpdater, after xim) and xi-tools
+        /// (docs/fx/effects.md, "a second, per-particle draw-distance fade").
+        /// </summary>
+        public DistanceBand? DistanceBand { get; set; }
 
         // Blend state from Section 2 Opcode 0x1E (default Src_One_Add / additive)
         public ParticleBlendFunc BlendFunc { get; set; } = ParticleBlendFunc.SrcOneAdd;
@@ -346,6 +397,13 @@ namespace Gordian.Core.Resources.Graphics
         public const int MinimumHeaderSize = 0x80; // 128 bytes (excluding 16-byte chunk header)
 
         /// <summary>
+        /// The sound pointer (Section 0x3D name) <paramref name="generator"/> plays: its setup's linked data when that is
+        /// audio, as in the zone, cutscene and actor DATs' sound generators; null for any other generator.
+        /// </summary>
+        public static string? SoundPointerOf(ParticleGeneratorDefinition? generator) =>
+            generator?.Setup is { LinkedDataType: ParticleLinkedDataType.Audio, LinkedDataId: { Length: > 0 } pointer } ? pointer : null;
+
+        /// <summary>
         /// Decodes a Section 0x05 payload into a <see cref="ParticleGeneratorDefinition"/>.
         /// </summary>
         /// <param name="payload">Section 0x05 payload excluding the 16-byte chunk header.</param>
@@ -375,6 +433,8 @@ namespace Gordian.Core.Resources.Graphics
 
             ushort additionalAttachFlags = BinaryPrimitives.ReadUInt16LittleEndian(payload.Slice(0x02, 2));
             def.AttachSourceOriented = (additionalAttachFlags & 0x0001) != 0;
+            def.ScalePositionActor = ActorScaleFrom(additionalAttachFlags >> 6);
+            def.ScaleSizeActor = ActorScaleFrom(additionalAttachFlags >> 10);
 
             // Offset +0x10: Actor scale amounts
             def.ScalePositionAmount = BinaryPrimitives.ReadSingleLittleEndian(payload.Slice(0x10, 4));
@@ -569,6 +629,7 @@ namespace Gordian.Core.Resources.Graphics
                         setup.CameraAttachedBasePosition = (renderStateFlags & 0x0400) != 0;
                         setup.LowPriorityDraw = (renderStateFlags & 0x0800) != 0;
                         setup.IgnoreTextureAlpha = (renderStateFlags & 0x1000) != 0;
+                        setup.HazeEffect = (renderStateFlags & 0x0010) != 0;
 
                         setup.LinkedDataId = ReadDatId(opPayload.Slice(12, 4));
 
@@ -675,6 +736,17 @@ namespace Gordian.Core.Resources.Graphics
         {
             switch (opCode)
             {
+                case 0x48: // DoubleRangeDrawDistanceUpdater: four floats after the opcode word (near in, near full, far full, far out)
+                    if (opPayload.Length >= 20)
+                    {
+                        def.DistanceBand = new DistanceBand(
+                            BinaryPrimitives.ReadSingleLittleEndian(opPayload.Slice(4, 4)),
+                            BinaryPrimitives.ReadSingleLittleEndian(opPayload.Slice(8, 4)),
+                            BinaryPrimitives.ReadSingleLittleEndian(opPayload.Slice(12, 4)),
+                            BinaryPrimitives.ReadSingleLittleEndian(opPayload.Slice(16, 4)));
+                    }
+                    break;
+
                 case 0x05: // RotationUpdater: rotation += velocity per frame
                     if (rotationVelocities.TryGetValue(allocationOffset, out var rotationVelocity))
                     {
@@ -758,6 +830,10 @@ namespace Gordian.Core.Resources.Graphics
                     break;
             }
         }
+
+        /// <summary>The actor a generator's position or size scales with, from two bits of its additional attach flags.</summary>
+        private static ParticleActorScale ActorScaleFrom(int bits) =>
+            (bits & 0x1) != 0 ? ParticleActorScale.Source : (bits & 0x2) != 0 ? ParticleActorScale.Target : ParticleActorScale.None;
 
         private static ParticleOpcode ToParticleOpcode(byte opCode, ushort allocationOffset, ReadOnlySpan<byte> opPayload)
         {

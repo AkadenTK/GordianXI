@@ -29,6 +29,8 @@ namespace Gordian.App.Graphics
         private readonly StockUiRenderer _background;
         private readonly StockUiRenderer _foreground;
         private readonly CommandList _commands;
+        /// <summary>Whether <c>_commands</c> is recording: still true after a frame threw before ending it (<see cref="FrameRecording"/>).</summary>
+        private bool _recording;
         private readonly ViewportCamera _camera = new() { FarClip = 200f, NearClip = 0.1f };
         private readonly ZoneEnvironmentSettings _environment = ZoneEnvironmentSettings.CreateDay();
         private UiResourceLibrary? _fontLibrary;
@@ -68,12 +70,12 @@ namespace Gordian.App.Graphics
             if (creating && !lobby.IsRenaming) preview.Show(lobby.PreviewCreation);
             else preview.Show(lobby.PreviewCharacter ?? lobby.RenamingCharacter);
 
-            _commands.Begin();
+            FrameRecording.Begin(_gd, _commands, ref _recording);
             _commands.SetFramebuffer(framebuffer);
             // Over the fly-through only the depth is cleared, for the preview model.
             if (!scene.Drawn) _commands.ClearColorTarget(0, RgbaFloat.Black);
             _commands.ClearDepthStencil(1f);
-            _commands.End();
+            FrameRecording.End(_commands, ref _recording);
             _gd.SubmitCommands(_commands);
 
             if (library != null)
@@ -93,10 +95,10 @@ namespace Gordian.App.Graphics
                 _camera.SetEventView(eye, target, fov, 0f, width / (float)height);
                 // The preview's uniforms and palette are slices of the entity renderer's upload ring (#695).
                 entities.Uploads.BeginFrame();
-                _commands.Begin();
+                FrameRecording.Begin(_gd, _commands, ref _recording);
                 _commands.SetFramebuffer(framebuffer);
                 entities.RenderEntities(_commands, _camera, _environment, preview.World.Entities, resources, deltaSeconds, LobbyPreview.EntityId, fadeIn: false);
-                _commands.End();
+                FrameRecording.End(_commands, ref _recording);
                 entities.Uploads.Submit(_commands);
             }
 

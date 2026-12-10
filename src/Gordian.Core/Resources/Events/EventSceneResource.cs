@@ -36,6 +36,17 @@ namespace Gordian.Core.Resources.Events
     /// bit 0 (seen on a ship shot and on the shared twelve-direction orbit shots, whose points lie a few yalms around
     /// the origin) places the route relative to the task's first actor.
     /// </para>
+    /// <para>
+    /// A route with one key and an easing mode (1-4) played over a duration moves from the pose the camera has when it
+    /// starts to that key (<see cref="MovesFromCurrentPose"/>, <see cref="EvaluateFrom"/>; #613). Lower Delkfutt's Tower's
+    /// events 36, 38 and 39 (file 30760) cut to one route with a still (<c>d001</c>, <c>b000</c>, <c>e000</c>, 0 frames)
+    /// and then play a one-key mode 4 route over 200-270 frames (<c>d000</c>, <c>b001</c>, <c>e001</c>); retail's camera
+    /// glides between the two over that time (<c>!cs 36</c>, LandSandBoat, 2026-12-06). xi-tools' notes on a client
+    /// reimplementation name camera tasks that start at the current position (cutscenes.md, <c>START_AT_CURRENT_POS</c>).
+    /// PROVISIONAL: only mode 4 is measured. That modes 1-3 move the same way, that a one-key mode 0 route played over a
+    /// duration (6,694 of the 8,470 such commands in the scene files) holds its key, and that a move with no shot before
+    /// it holds its key (retail may start it from the player's camera) are not checked against retail.
+    /// </para>
     /// </summary>
     public sealed class CameraRoute
     {
@@ -54,6 +65,27 @@ namespace Gordian.Core.Resources.Events
 
         /// <summary>Whether the points are offsets from the task's first actor rather than zone positions.</summary>
         public bool IsActorRelative => (Flags & 1) != 0;
+
+        /// <summary>
+        /// Whether a play of this route over a duration moves from the camera's pose at its start to the route's one key
+        /// (one key and an easing mode 1-4; see the class notes) rather than holding the key.
+        /// </summary>
+        public bool MovesFromCurrentPose => Keys.Count == 1 && Mode is >= 1 and <= 4;
+
+        /// <summary>
+        /// The pose at <paramref name="progress"/> of a move from <paramref name="start"/> (the camera's pose when the
+        /// route started) to the route's last key, eased by <see cref="Mode"/>; eye, look-at, field of view and roll move
+        /// in a straight line. <paramref name="origin"/> places the key of an actor-relative route, as in
+        /// <see cref="Evaluate"/>.
+        /// </summary>
+        public CameraRoutePose EvaluateFrom(CameraRoutePose start, float progress, Vector3 origin = default)
+        {
+            if (Keys.Count == 0) return start;
+            var end = Pose(Keys[^1], IsActorRelative ? origin : Vector3.Zero);
+            float u = Ease(Math.Clamp(float.IsFinite(progress) ? progress : 1f, 0f, 1f), Mode);
+            return new CameraRoutePose(Vector3.Lerp(start.Eye, end.Eye, u), Vector3.Lerp(start.LookAt, end.LookAt, u),
+                Lerp(start.FieldOfView, end.FieldOfView, u), Lerp(start.Roll, end.Roll, u));
+        }
 
         public static CameraRoute? Decode(ReadOnlySpan<byte> payload, string name)
         {
@@ -310,13 +342,23 @@ namespace Gordian.Core.Resources.Events
     /// One command of a scene routine, starting <see cref="StartFrame"/> 60 Hz frames into it and lasting
     /// <see cref="Duration"/> frames. <see cref="Color"/> is B, G, R, A from the low byte, 0x80 = unchanged.
     /// <see cref="Reference2"/> is the second FourCC of op 0x3F, <see cref="Factor"/> the float of op 0x0E,
-    /// <see cref="Number"/> the u32 operand of ops 0x7B, 0x7D and 0xAF.
+    /// <see cref="Number"/> the u32 operand of ops 0x7B, 0x7D and 0xAF. <see cref="TargetStepTicks"/>: for a command inside
+    /// the routine's per-target block (ops 0x31 / 0x32, <see cref="Graphics.MotionRoutineDecoder.TargetSteps"/>), the frames
+    /// between one target's pass of it and the next's; 0 outside one (#773).
     /// </summary>
-    public readonly record struct SceneCommand(byte Opcode, SceneCommandKind Kind, int StartFrame, int Duration, string Reference, uint Color, string Reference2 = "", float Factor = 1f, uint Number = 0)
+    public readonly record struct SceneCommand(byte Opcode, SceneCommandKind Kind, int StartFrame, int Duration, string Reference, uint Color, string Reference2 = "", float Factor = 1f, uint Number = 0,
+        int TargetStepTicks = 0)
     {
         /// <summary>Whether the command runs a particle generator or a routine (what <c>SceneEffectPlayer</c> plays).</summary>
         public bool IsEffect => Kind is SceneCommandKind.SpawnGenerator or SceneCommandKind.KillGenerator or SceneCommandKind.ReplaceGenerator
             or SceneCommandKind.StartRoutine or SceneCommandKind.LoopRoutine or SceneCommandKind.StopRoutine or SceneCommandKind.StopGenerator;
+
+        /// <summary>
+        /// Whether the command is a link to the actor's routine that holds the rest of its routine back until that routine
+        /// ends: op 0x3C (<see cref="SceneCommandKind.LinkActorRoutine"/>; 0x57 does not wait). A spell's <c>main</c> waits on
+        /// the caster's release this way (#772).
+        /// </summary>
+        public bool Waits => Kind == SceneCommandKind.LinkActorRoutine && Opcode == Graphics.MotionRoutineDecoder.OpLinkActorWait;
     }
 
     /// <summary>
@@ -356,6 +398,15 @@ namespace Gordian.Core.Resources.Events
         /// <summary>The routine's length in 60 Hz frames (header +0x1C, else the sum of its delays).</summary>
         public int TotalFrames { get; init; }
 
+        /// <summary>
+        /// Routines at least this long (60 Hz frames) run until something stops them: the chant circles of <c>ROM/0/0</c>
+        /// (<c>ner2</c>, <c>ner1</c>... 1800 frames), which the release's stop routine (<c>stwh</c>...) ends.
+        /// </summary>
+        public const int SustainedFrames = 600;
+
+        /// <summary>Whether the routine runs until something stops it (<see cref="SustainedFrames"/>).</summary>
+        public bool IsSustained => TotalFrames >= SustainedFrames;
+
         public IReadOnlyList<SceneCommand> Commands { get; init; } = Array.Empty<SceneCommand>();
 
         public static SceneRoutine? Decode(ReadOnlySpan<byte> payload, string name)
@@ -366,6 +417,7 @@ namespace Gordian.Core.Resources.Events
             if (commandsOffset < 0 || commandsOffset >= payload.Length) return null;
 
             var commands = new List<SceneCommand>();
+            int[]? targetSteps = Graphics.MotionRoutineDecoder.TargetSteps(payload, commandsOffset);
             int clock = 0;
             int p = commandsOffset;
             while (p + 8 <= payload.Length)
@@ -446,7 +498,7 @@ namespace Gordian.Core.Resources.Events
                     if (op == 0x3F && size >= 20 && p + 20 <= payload.Length) reference2 = ReadFourCc(payload.Slice(p + 16, 4));
                     if (reference.Length > 0) kind = effect;
                 }
-                commands.Add(new SceneCommand(op, kind, start, duration, reference, color, reference2, factor, number));
+                commands.Add(new SceneCommand(op, kind, start, duration, reference, color, reference2, factor, number, targetSteps?[commands.Count] ?? 0));
                 p += size;
             }
             return new SceneRoutine { Name = name, TotalFrames = total > 0 ? total : clock, Commands = commands };
@@ -503,9 +555,15 @@ namespace Gordian.Core.Resources.Events
     /// <summary>
     /// A sound generator of a scene file: its sound and its audible range (init op 0x4C <c>f32 far, f32 near</c>).
     /// Port Jeuno 324's lightning (57129 <c>6041</c>, <c>2088</c>, played on the sky-flash marker) is authored with
-    /// far = 3000 yalms, so it is heard from anywhere; the <c>7124</c> rumble on the player 15.
+    /// far = 3000 yalms, so it is heard from anywhere; the <c>7124</c> rumble on the player 15. <see cref="Attach"/>: whom
+    /// it rides in an action presentation (#875: Fire IV's <c>gs00</c> rides the target).
     /// </summary>
-    public readonly record struct SceneSoundGenerator(int SoundId, float Far, float Near);
+    public readonly record struct SceneSoundGenerator(int SoundId, float Far, float Near,
+        Graphics.ParticleAttachType Attach = Graphics.ParticleAttachType.None)
+    {
+        /// <summary>Whether it rides the action's target (attach types 2, 4 and 6), as the effects with those types do.</summary>
+        public bool RidesTarget => Graphics.ParticleAttachTypes.RidesTarget(Attach);
+    }
 
     public sealed class EventSceneResource
     {
@@ -593,7 +651,7 @@ namespace Gordian.Core.Resources.Events
             var routes = new Dictionary<string, CameraRoute>(StringComparer.Ordinal);
             var routines = new Dictionary<string, SceneRoutine>(StringComparer.Ordinal);
             var sounds = new Dictionary<string, int>(StringComparer.Ordinal);
-            var soundGenerators = new Dictionary<string, (string Pointer, float Far, float Near)>(StringComparer.Ordinal);
+            var soundGenerators = new Dictionary<string, (string Pointer, float Far, float Near, Graphics.ParticleAttachType Attach)>(StringComparer.Ordinal);
             foreach (var header in DatSectionWalker.ReadHeaders(file))
             {
                 if (header.DataOffset + header.DataSizeBytes > file.Length) continue;
@@ -614,7 +672,8 @@ namespace Gordian.Core.Resources.Events
                 {
                     try
                     {
-                        if (Graphics.ParticleGeneratorDecoder.DecodeGenerator(payload, header.DatId) is { Setup: { LinkedDataType: Graphics.ParticleLinkedDataType.Audio } setup } def)
+                        var def = Graphics.ParticleGeneratorDecoder.DecodeGenerator(payload, header.DatId);
+                        if (def is not null && Graphics.ParticleGeneratorDecoder.SoundPointerOf(def) is { } pointer)
                         {
                             float far = 0f, near = 0f;
                             foreach (var op in def.Initializers)
@@ -626,7 +685,7 @@ namespace Gordian.Core.Resources.Events
                                 }
                             }
 
-                            soundGenerators.TryAdd(header.DatId, (setup.LinkedDataId, float.IsFinite(far) ? far : 0f, float.IsFinite(near) ? near : 0f));
+                            soundGenerators.TryAdd(header.DatId, (pointer, float.IsFinite(far) ? far : 0f, float.IsFinite(near) ? near : 0f, def.AttachType));
                         }
                     }
                     catch (Exception)
@@ -639,7 +698,7 @@ namespace Gordian.Core.Resources.Events
             foreach (var (name, id) in sounds) resource._sounds[name] = id;
             foreach (var (generator, link) in soundGenerators)
             {
-                if (sounds.TryGetValue(link.Pointer, out int id)) resource._generatorSounds[generator] = new SceneSoundGenerator(id, link.Far, link.Near);
+                if (sounds.TryGetValue(link.Pointer, out int id)) resource._generatorSounds[generator] = new SceneSoundGenerator(id, link.Far, link.Near, link.Attach);
             }
             return resource;
         }

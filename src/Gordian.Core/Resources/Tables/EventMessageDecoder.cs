@@ -321,10 +321,12 @@ namespace Gordian.Core.Resources.Tables
                         break;
                     case 0x05:
                     case 0x10:
+                    case 0x11:
                     case 0x16:
                         // A skill, spell or ability name from number parameter n: the basic-message table (file 7027)
                         // writes "{05 00} skill rises", "casts {10 00}.", "readies {16 01}." (xi-tools SKILL_TEXT,
-                        // SPELL_NAME, ABILITY_NAME).
+                        // SPELL_NAME, ABILITY_NAME); the zone tables write "You learned Trust: {11 01}!" (xi-tools
+                        // EVENT_SPELL_NAME, #757).
                         segments.Add(new EventMessageSegment(EventMessageSegmentKind.ActionName, Argument: ArgumentAt(raw, i + 1), Code: b));
                         i += 2;
                         break;

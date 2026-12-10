@@ -520,7 +520,10 @@ namespace Gordian.Engine.Tests.Ui
         public void SearchRows_TakeRetailsColumns()
         {
             Assert.Equal("[MNK99/RDM49]Elv", StockUiPeople.JobsColumn(2, 99, 5, 49, 3, null));
-            Assert.Equal("[WAR75]Gal", StockUiPeople.JobsColumn(1, 75, 13, 0, 8, null));
+            // #642: two-digit levels and a blank slot for a missing sub job (retail client on local LSB, 2026-12-03).
+            Assert.Equal("[WAR75/     ]Gal", StockUiPeople.JobsColumn(1, 75, 13, 0, 8, null));
+            Assert.Equal("[THF09/     ]Elv", StockUiPeople.JobsColumn(6, 9, 0, 4, 3, null));
+            Assert.Equal("[PLD05/WAR02]Elv", StockUiPeople.JobsColumn(7, 5, 1, 2, 3, null));
             Assert.Equal("E F", StockUiPeople.LanguageLetters(0x02 | 0x08));
             Assert.Null(StockUiPeople.LanguageLetters(0));
 
@@ -534,8 +537,55 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Null(row.Area); // your own area is left blank
             Assert.Equal("Port Jeuno", StockUiPeople.FromSearch(entity with { ZoneId = 246 }, null, z => "Port Jeuno", currentZone: 243).Area);
 
+            // #642: an anonymous player keeps the empty job slots ("[     /     ]", no race) and the anonymous icon.
             var anonymous = StockUiPeople.FromSearch(entity with { Flags1 = (uint)SearchFlags.Anonymous }, null, null, 243);
-            Assert.Equal((null, (byte)0), (anonymous.Jobs, anonymous.MissionRank));
+            Assert.Equal(("[     /     ]", (byte)0, true), (anonymous.Jobs, anonymous.MissionRank, anonymous.IsAnonymous));
+            Assert.Equal(StockUiPeople.AnonymousJobsColumn.Length, StockUiPeople.JobsColumn(2, 99, 5, 49, 0, null).Length);
+            Assert.False(row.IsAnonymous);
+        }
+
+        [Fact]
+        public void SearchResults_LeftAndRightTurnThePage()
+        {
+            // #642 (round 6 of the 2026-11-22 wave): left and right in the search results turn the page, as page up / page down.
+            var menus = new StockUiMenuController { Library = UiResourceLibrary.FromDefinitions(SharedMenus()) };
+            var people = Enumerable.Range(1, 40).Select(i => new StockUiPerson($"Player{i}", CharacterId: (uint)i)).ToArray();
+            menus.OpenSearchResults(new StockUiPeopleResult(people));
+            var list = menus.Top!;
+            Assert.Equal(15, list.VisibleRows);
+            menus.Move(InputAction.MenuDown);
+            menus.Move(InputAction.MenuDown);
+            Assert.Equal(3, list.SelectedButtonId);
+
+            menus.Move(InputAction.MenuRight);
+            Assert.Equal((15, 3), (list.FirstRow, list.SelectedButtonId)); // the next page, the cursor on the same row
+            Assert.Equal("Player17", list.SelectedPerson!.Value.Name);
+            menus.Move(InputAction.MenuRight);
+            Assert.Equal(26, list.FirstRow); // the last page ends at the last player (the bar and 40 rows)
+            menus.Move(InputAction.MenuRight);
+            Assert.Equal("Player40", list.SelectedPerson!.Value.Name);
+
+            menus.Move(InputAction.MenuLeft);
+            Assert.Equal(11, list.FirstRow);
+            menus.Move(InputAction.MenuLeft);
+            menus.Move(InputAction.MenuLeft);
+            Assert.Equal((0, 1), (list.FirstRow, list.SelectedButtonId)); // the first page, then the bar
+        }
+
+        [Fact]
+        public void SearchResults_TheBarCountsTheServersTotal()
+        {
+            // #643: the server found 785 and listed 20; the bar says "[785]" (retail /sea all, 2026-11-23).
+            var menus = new StockUiMenuController { Library = UiResourceLibrary.FromDefinitions(SharedMenus()) };
+            var people = Enumerable.Range(1, 20).Select(i => new StockUiPerson($"Player{i}", CharacterId: (uint)i)).ToArray();
+            var result = new StockUiPeopleResult(people) { Total = 785 };
+            Assert.True(result.IsTruncated);
+            menus.OpenSearchResults(result);
+            Assert.Equal("[785]", menus.Top!.Rows[0].Value);
+            Assert.Equal(20, menus.Top.People.Count);
+
+            var whole = new StockUiPeopleResult(people);
+            Assert.Equal((20, false), (whole.Total, whole.IsTruncated));
         }
 
         [Fact]

@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Gordian.Engine.Input;
 using Gordian.Engine.Actions;
@@ -650,7 +651,7 @@ namespace Gordian.Engine.Tests.Ui
             Press(GordianKey.Down);     // cursor
             Press(GordianKey.OemMinus); // page
             Press(GordianKey.Escape);   // close
-            Assert.Equal(new[] { StockUiSoundCue.MainMenuOpen, StockUiSoundCue.CursorMove, StockUiSoundCue.PageSwitch, StockUiSoundCue.Close }, cues);
+            Assert.Equal(new[] { StockUiSoundCue.MainMenuOpen, StockUiSoundCue.CursorMove, StockUiSoundCue.PageSwitch, StockUiSoundCue.MenuCancel }, cues);
         }
 
         [Fact]
@@ -900,6 +901,82 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(menus.OnMouseUp(MouseButton.Left, config.X, config.Y)); // the release is the menu's too
         }
 
+        /// <summary>
+        /// #621: a menu resized in the unlocked UI is drawn at a quarter-step scale (1.25 here); the pointer still lands on the
+        /// row under it, and keys still move the cursor (navigation does not depend on the scale).
+        /// </summary>
+        [Fact]
+        public void Mouse_HitsTheRightRow_AtAQuarterStepScale()
+        {
+            var menus = Controller();
+            menus.OpenMainMenu();
+            menus.Move(InputAction.MenuRight); // page 2: 1, 2, 7 (Config), 12
+            const float scale = 1.25f;
+            menus.SetScreenPlacements(new[] { new StockUiMenuPlacement(menus.Top!, 200, 100, scale) });
+            (float X, float Y) RowAt(int index) => (200 + (16 + 44) * scale, 100 + (6 + 16 * index + 8) * scale);
+
+            Assert.True(menus.OnMouseMove(RowAt(2).X, RowAt(2).Y));
+            Assert.Equal(7, menus.Top!.SelectedButtonId);
+            Assert.True(menus.OnMouseMove(RowAt(0).X, RowAt(0).Y));
+            Assert.Equal(1, menus.Top.SelectedButtonId);
+            menus.Move(InputAction.MenuDown);
+            Assert.Equal(2, menus.Top.SelectedButtonId);
+            Assert.True(menus.OnMouseDown(MouseButton.Left, RowAt(2).X, RowAt(2).Y));
+            Assert.Equal(StockUiMenuEntries.ConfigMenu, menus.Top!.Name);
+        }
+
+        /// <summary>The main menu's page 2 placed at (200, 100), and a held Down key.</summary>
+        private static (StockUiMenuController Menus, (float X, float Y) Config, InputState Down) PlacedPage2()
+        {
+            var menus = Controller();
+            menus.OpenMainMenu();
+            menus.Move(InputAction.MenuRight); // page 2: 1, 2, 7 (Config), 12
+            Place(menus, (200, 100));
+            var down = new InputState { MenuContext = true };
+            down.SetKeyDown(GordianKey.Down);
+            down.Update(InputProfile.CreateCompact(), TimeSpan.FromMilliseconds(20));
+            return (menus, Row(200, 100, 2), down);
+        }
+
+        /// <summary>
+        /// #770, retail on local LSB (2026-12-03): menus held on screen under Switch Target's cursor take no key, click or
+        /// wheel (a click falls through to the cursor), but the pointer still moves their highlight.
+        /// </summary>
+        [Fact]
+        public void HeldMenus_FollowThePointer_ButTakeNoClickWheelOrKey()
+        {
+            var (menus, config, down) = PlacedPage2();
+            var (name, first) = (menus.Top!.Name, menus.Top.SelectedButtonId);
+            menus.InputHeld = true;
+
+            Assert.True(menus.ProcessInput(down, TimeSpan.FromMilliseconds(20)));
+            Assert.Equal(first, menus.Top!.SelectedButtonId);
+            Assert.False(menus.OnMouseDown(MouseButton.Left, config.X, config.Y));
+            Assert.False(menus.OnMouseUp(MouseButton.Left, config.X, config.Y));
+            Assert.False(menus.OnMouseWheel(config.X, config.Y, 1));
+            Assert.True(menus.OnMouseMove(config.X, config.Y));
+            Assert.Equal((name, 7), (menus.Top!.Name, menus.Top.SelectedButtonId));
+        }
+
+        /// <summary>Menus set aside for a sub-target cursor (not drawn) take no pointer, click, wheel or key until it ends.</summary>
+        [Fact]
+        public void SetAsideMenus_TakeNoMouseOrKey_UntilTheCursorEnds()
+        {
+            var (menus, config, down) = PlacedPage2();
+            var (name, first) = (menus.Top!.Name, menus.Top.SelectedButtonId);
+            menus.Suspended = true;
+
+            Assert.True(menus.ProcessInput(down, TimeSpan.FromMilliseconds(20)));
+            Assert.False(menus.OnMouseMove(config.X, config.Y));
+            Assert.False(menus.OnMouseDown(MouseButton.Left, config.X, config.Y));
+            Assert.False(menus.OnMouseWheel(config.X, config.Y, 1));
+            Assert.Equal((name, first), (menus.Top!.Name, menus.Top.SelectedButtonId));
+
+            menus.Suspended = false;
+            Assert.True(menus.OnMouseMove(config.X, config.Y));
+            Assert.Equal(7, menus.Top!.SelectedButtonId);
+        }
+
         [Fact]
         public void Mouse_ClickOutsideMenusIsGameInput_ClickOnBodyIsSwallowed()
         {
@@ -1128,6 +1205,78 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.Move(InputAction.MenuUp);
             Assert.Equal(4431, list.DescribedItem);
             Assert.Equal(0, list.DescriptionPage);
+        }
+
+        /// <summary>
+        /// #828: the render thread reads the shown page of the row under the cursor while the UI thread moves the cursor to the
+        /// next row, builds its description and turns it. The render thread's page is from its own item's build and on that
+        /// item's page (the turn was for the next row); its build, finished last, is not kept for the next row.
+        /// </summary>
+        [Fact]
+        public async Task ShownDescriptionPage_ReadMidMoveOnAnotherThread_KeepsItsItemsPagesAndPage()
+        {
+            var cancel = TestContext.Current.CancellationToken;
+            var h = new ShopHarness();
+            var lookup = h.Menus.ItemLookup!;
+            // Two rows with two pages each: Grilled Hare, and here a Ronfaure Chestnut with a long description.
+            var chestnut = new ItemRecord { ItemId = 639, Name = "Ronfaure Chestnut", StackSize = 12, Description = string.Join('\n', Enumerable.Range(1, 10).Select(i => $"Nut {i}.")) };
+            using var renderInLookup = new ManualResetEventSlim();
+            using var releaseRender = new ManualResetEventSlim();
+            int armed = 0;
+            h.Menus.ItemLookup = id =>
+            {
+                // The first Grilled Hare lookup once armed holds its thread inside the build.
+                if (id == 4431 && Interlocked.Exchange(ref armed, 0) == 1)
+                {
+                    renderInLookup.Set();
+                    releaseRender.Wait(TimeSpan.FromSeconds(10));
+                }
+                return id == 639 ? chestnut : lookup(id);
+            };
+            h.OpenCapturedShop();
+            h.Menus.Activate(); // Buy
+            var list = h.Menus.Top!;
+            h.Menus.Move(InputAction.MenuDown);
+            Assert.Equal(4431, list.DescribedItem);
+
+            Volatile.Write(ref armed, 1);
+            var render = Task.Run(() => list.ShownDescriptionPage, cancel);
+            Assert.True(renderInLookup.Wait(TimeSpan.FromSeconds(10), cancel));
+
+            h.Menus.Move(InputAction.MenuDown); // the chestnut, built and turned on this thread while the render thread is mid-build
+            Assert.Equal(639, list.DescribedItem);
+            Assert.True(h.Menus.NextItemPage());
+
+            releaseRender.Set();
+            var renderPage = await render.WaitAsync(TimeSpan.FromSeconds(10), cancel);
+            Assert.Equal("Grilled Hare", renderPage!.Lines[0]);
+            Assert.Contains("Line 1.", renderPage.Lines); // the hare's first page, not the second the chestnut's turn names
+
+            Assert.Equal("Ronfaure Chestnut", list.DescriptionPages[0].Lines[0]);
+            Assert.Equal(1, list.DescriptionPage); // the turn stays with the chestnut
+            Assert.Same(list.DescriptionPages[1], list.ShownDescriptionPage);
+        }
+
+        /// <summary>
+        /// #657: a shop knows its rows by id, so their marks come from the flags alone: Alt, Rare, Ex, and no Aug even when an
+        /// augmented copy of the item sits in the inventory.
+        /// </summary>
+        [Fact]
+        public void Shop_RowMarksComeFromTheFlagsAlone()
+        {
+            var h = new ShopHarness();
+            var water = new ItemRecord
+            {
+                ItemId = 4389, Name = "Distilled Water", EquipSlotsMask = 1 << (int)EquipSlotId.Head,
+                Flags = StockUiItems.AltFlag | StockUiItems.RareFlag | StockUiItems.ExclusiveFlag,
+            };
+            h.Menus.ItemLookup = id => id == 4389 ? water : null;
+            h.Inventory.SetItemAttributes(ContainerId.Inventory, 1, 4389, 1, 0, ItemLockFlag.Normal, ItemExtDataBuilder.OneAugment());
+            h.OpenCapturedShop();
+            h.Menus.Activate(); // Buy
+            var list = h.Menus.Top!;
+            Assert.Equal(4389, list.DescribedItem);
+            Assert.Equal(StockUiItemMarks.Alt | StockUiItemMarks.Rare | StockUiItemMarks.Exclusive, list.DescribedItemMarks);
         }
 
         [Fact]

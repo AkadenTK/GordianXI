@@ -23,6 +23,14 @@ namespace Gordian.Engine.Ui
         Other,
     }
 
+    /// <summary>A side of a trade window: ours, the partner's, or neither (the picker or a prompt has the cursor).</summary>
+    public enum StockUiTradeSide
+    {
+        None = 0,
+        Own,
+        Partner,
+    }
+
     /// <summary>A trade target resolved from the world: its ids, name and kind.</summary>
     public readonly record struct StockUiTradeTarget(uint ServerId, ushort Index, string Name, StockUiTradeTargetKind Kind);
 
@@ -49,8 +57,10 @@ namespace Gordian.Engine.Ui
     /// Round 1 of the 2026-10-31 test (a retail client as the partner, image-24 / image-25): each side's name in its window's
     /// top band, orange once that side pressed OK; the partner's window has no OK / Cancel; the cursor reaches the partner's
     /// slots; the gil field takes the arrow cursor; Trade with a request waiting opens that trade whatever is targeted.
-    /// PROVISIONAL: the partner window's place (a second <c>trade</c> frame under ours), whether retail asks "Cancel trade
-    /// transaction?" before cancelling, the lines of the S2C 0x022 error kinds.
+    /// Retail on local LSB, 2026-12-03 (#756): Cancel sends C2S 0x033 Cancel with no prompt (the client has the question,
+    /// ROM/165/77 #45, but trade does not ask it), and the Cancel key only moves the cursor to the Cancel button.
+    /// PROVISIONAL: the partner window's place (a second <c>trade</c> frame under ours), the lines of the S2C 0x022 error
+    /// kinds.
     /// </summary>
     public static class StockUiTrade
     {
@@ -64,15 +74,15 @@ namespace Gordian.Engine.Ui
         /// <summary>Layout y of the partner's offer: under ours (48 + 94) with a 2 px gap. PROVISIONAL.</summary>
         public const int PartnerY = 144;
 
-        /// <summary>Layout x / y of the item description under the windows (as the synthesis grid's, 16,240).</summary>
-        public const int DescriptionX = 16;
+        /// <summary>
+        /// Layout x of the item description under the windows (top at y 240), beside "Current Gil" (<c>money</c>, 16,240), as
+        /// the shop and the Equipment window have them; the item picker's too (retail on local LSB, 2026-12-07, #868).
+        /// </summary>
+        public const int DescriptionX = StockUiItems.EquipDescriptionX;
 
         /// <summary>The gil's trade slot and item id (LandSandBoat <c>PlayerTradeTransaction::GilSlot</c>, <c>ITEMID::GIL</c>).</summary>
         public const byte GilTradeIndex = 0;
         public const ushort GilItemId = InventoryState.GilItemId;
-
-        /// <summary>The item flag of Ex items, which cannot go to another player (LandSandBoat <c>ItemFlag::Exclusive</c>).</summary>
-        public const uint ExclusiveFlag = 0x4000;
 
         /// <summary>The most gil a trade carries (C2S 0x034's count is a u32; the client's field is nine digits).</summary>
         public const uint MaxGil = StockUiAuction.MaxPrice;
@@ -80,8 +90,23 @@ namespace Gordian.Engine.Ui
         /// <summary>Help texts (ROM/165/75): the main menu's Trade, and "Select target to trade with.".</summary>
         public const int HelpTrade = 327, HelpSelectTarget = 45;
 
-        /// <summary>The help bar's title (ROM/165/76 #10).</summary>
+        /// <summary>The help bar's title (ROM/165/76 #10): the hand-over window's, and the sub-target cursor's.</summary>
         public const string Title = "Trade";
+
+        /// <summary>
+        /// The help bar's title over a trade window, its item picker, the picker's count prompt and the gil prompt: "Items"
+        /// in a player trade (with the inventory's used / total after it), "Trade" in the hand-over window (retail on local
+        /// LSB, 2026-12-07, #912).
+        /// </summary>
+        public static string HelpTitle(bool npc) => npc ? Title : StockUiItems.TitleItems;
+
+        /// <summary>
+        /// Whether a slot draws its count: an item that stacks, even one of it ("1" on one Fire Crystal from a stack of 12),
+        /// and never a single item that does not (a Bronze Knife; retail on local LSB, 2026-12-07, #913), as the item lists'
+        /// <see cref="StockUiItemRow.ShowsCount"/>.
+        /// </summary>
+        public static bool ShowsCount(StockUiTradeSlot slot, Func<ushort, ItemRecord?>? lookup) =>
+            slot.Count > 1 || lookup?.Invoke(slot.ItemId) is { StackSize: > 1 };
 
         /// <summary>The menu message of a stack already in a slot (ROM/165/72 #128).</summary>
         public const int AlreadyPlacedMenuMessage = 128;
@@ -90,11 +115,14 @@ namespace Gordian.Engine.Ui
         public const int WishesToTrade = 24, AlreadyRequested = 25, CannotTradeNow = 26, CannotTradeItem = 27,
             CannotTradeTarget = 28, SelectTarget = 29, TradeComplete = 30, AlreadyInWindow = 104, OutOfRange = 9;
 
-        /// <summary>The prompt before cancelling a trade (ROM/165/77 #45).</summary>
-        public const string CancelQuestion = "Cancel trade transaction?";
+        /// <summary>"You offer to trade with %s." in the menus' notices (ROM/165/73, <see cref="Gordian.Core.Resources.Tables.MenuNoticeTable"/>).</summary>
+        public const int OfferToTrade = Gordian.Core.Resources.Tables.MenuNoticeTable.OfferToTrade;
 
-        /// <summary>A request stays pending this long on the server (LandSandBoat: a new invite to the target is refused within 60 s).</summary>
-        public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(60);
+        /// <summary>The line retail prints when it asks a player to trade (#756), for when ROM/165/73 is not loaded.</summary>
+        public static string OfferFallback(string name) => $"You offer to trade with {name}.";
+
+        /// <summary>The help bar's line while the sub-target cursor picks whom to trade with (ROM/165/75 #45).</summary>
+        public const string SelectTargetHelp = "Select target to trade with.";
 
         /// <summary>
         /// How far apart the two sides may be, in yalms. LandSandBoat checks it (3D, <c>withinTradeRange</c> in
@@ -210,12 +238,19 @@ namespace Gordian.Engine.Ui
         public static bool Closes(TradeResultKind kind) =>
             kind is TradeResultKind.Cancel or TradeResultKind.End || kind >= TradeResultKind.ErrEtc;
 
-        /// <summary>Whether an item may go to another player (Ex items may not; any item may go to an NPC).</summary>
-        public static bool IsTradeable(ItemRecord? record, bool npc) => npc || record == null || (record.Flags & ExclusiveFlag) == 0;
+        /// <summary>
+        /// Whether an item of ours may go to another player: not when its item info window shows Ex
+        /// (<see cref="StockUiItemDescription.Marks"/>), which is flag Ex and also our augmented equipment, whatever its flags
+        /// (<paramref name="augmentKind"/>, <see cref="StockUiItems.AugmentKindOf"/>; a Bronze Knife, flags 0x0824, augmented:
+        /// Aug, Ex; #798). Any item may go to an NPC.
+        /// </summary>
+        public static bool IsTradeable(ItemRecord? record, bool npc, byte augmentKind) =>
+            npc || record == null || (StockUiItemDescription.Marks(record, augmentKind) & StockUiItemMarks.Exclusive) == 0;
 
         /// <summary>
-        /// The picker's rows: the inventory in the client's order, worn and (to a player) Ex items greyed, stacks already in
-        /// a slot marked and greyed ("Already placed in trade slot.").
+        /// The picker's rows: the inventory in the client's order, worn and (to a player) Ex items greyed (our augmented
+        /// equipment among them, <see cref="IsTradeable"/>), stacks already in a slot marked (<see cref="StockUiRowPlacedIn.TradeSlot"/>,
+        /// drawn orange) and refused ("Already placed in trade slot.").
         /// </summary>
         public static List<StockUiItemRow> OfferRows(List<StockUiItemRow> inventoryRows, IReadOnlyList<StockUiTradeSlot?> slots, Func<ushort, ItemRecord?>? lookup,
             bool npc, string partnerName, Func<int, string?>? menuMessage)
@@ -225,10 +260,10 @@ namespace Gordian.Engine.Ui
             {
                 bool placed = false;
                 foreach (var slot in slots) placed |= slot is { } s && s.InventorySlot == row.Slot && s.ItemId == row.ItemId;
-                var r = row with { Picked = placed };
+                var r = row with { PlacedIn = placed ? StockUiRowPlacedIn.TradeSlot : StockUiRowPlacedIn.None };
                 if (placed) r = r with { Greyed = true, GreyedReason = menuMessage?.Invoke(AlreadyPlacedMenuMessage) ?? "Already placed in trade slot." };
                 else if (row.Equipped) r = r with { Greyed = true, GreyedReason = $"{row.Name} is equipped." };
-                else if (!IsTradeable(lookup?.Invoke(row.ItemId), npc))
+                else if (!IsTradeable(lookup?.Invoke(row.ItemId), npc, row.AugmentKind))
                     r = r with { Greyed = true, GreyedReason = FallbackText(CannotTradeItem, partnerName, StockUiShop.LongName(StockUiShop.Lookup(lookup, row.ItemId))) };
                 rows.Add(r);
             }

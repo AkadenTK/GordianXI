@@ -15,7 +15,9 @@ namespace Gordian.Engine.Events
     /// camera moves and fades at the frame's time so they run smoothly between ticks.
     /// <para>
     /// A camera command plays its route over its duration and then holds the route's last pose until another shot
-    /// starts or the camera is released (a still, duration 0, holds its first key). The shot started last wins. A
+    /// starts or the camera is released (a still, duration 0, holds its first key). A one-key route with an easing mode
+    /// played over a duration moves from the pose of the shot it replaces to its key instead (<see cref="CameraRoute"/>,
+    /// #613). The shot started last wins. A
     /// fade moves from the colour on screen when it starts to its target over its duration and stays there. When the
     /// camera is released (0x46 00, retail kills every camera task then) the viewport's own camera takes over again;
     /// when the event ends everything returns to normal.
@@ -61,6 +63,19 @@ namespace Gordian.Engine.Events
         public bool IsActive => Amount > 0.001f;
     }
 
+    /// <summary>A screen fade in progress (<see cref="EventPresentation.FadeAt"/>).</summary>
+    public enum ScreenFade : byte
+    {
+        /// <summary>No fade runs.</summary>
+        None,
+
+        /// <summary>The screen fades out (to black or white).</summary>
+        Out,
+
+        /// <summary>The screen fades back in.</summary>
+        In,
+    }
+
     public sealed class EventPresentation
     {
         private sealed class Shot
@@ -68,6 +83,12 @@ namespace Gordian.Engine.Events
             public int TaskId;
             public CameraRoute? Route;
             public CameraRoutePose FixedPose;
+
+            /// <summary>
+            /// Where a route that moves from the current pose (<see cref="CameraRoute.MovesFromCurrentPose"/>) starts: the
+            /// pose of the shot it replaced at its start, found when it takes over or is stopped (null until then, or with no shot before it).
+            /// </summary>
+            public CameraRoutePose? From;
             public Vector3 Origin;
             public double Start;
             public double Duration;
@@ -112,8 +133,11 @@ namespace Gordian.Engine.Events
         }
         private volatile bool _cameraHeld;
 
-        /// <summary>The time in seconds commands are scheduled and sampled against (replaceable for tests).</summary>
-        public Func<double> Clock { get; set; } = () => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+        /// <summary>
+        /// The time in seconds commands are scheduled and sampled against: the scene clock (the cutscene capture's stepped game
+        /// clock while capture mode runs, else the wall clock); replaceable for tests.
+        /// </summary>
+        public Func<double> Clock { get; set; } = () => Gordian.Core.World.SceneClock.Seconds;
 
         /// <summary>Frames per second of the routines' timing.</summary>
         public const double FramesPerSecond = 60.0;
@@ -224,6 +248,7 @@ namespace Gordian.Engine.Events
                         _shots.RemoveAt(i);
                         continue;
                     }
+                    ResolveMoveStart(i);
                     shot.FixedPose = Sample(shot, now);
                     shot.Route = null;
                 }
@@ -279,7 +304,11 @@ namespace Gordian.Engine.Events
         /// <param name="Far">The generator's audible range (0x4C), 0 when not a generator.</param>
         /// <param name="Near">The generator's full-volume radius.</param>
         public readonly record struct SceneSound(int TaskId, double Start, int SoundId, byte Opcode, Vector3 Origin, uint CasterServerId,
-            double Duration = 0, int FileId = 0, string Generator = "", float Far = 0f, float Near = 0f);
+            double Duration = 0, int FileId = 0, string Generator = "", float Far = 0f, float Near = 0f)
+        {
+            /// <summary>A sound command, played once (not a sound generator's start or kill, 0x02 / 0x1E).</summary>
+            public bool IsOneShot => Opcode is not (0x02 or 0x1E);
+        }
 
         private readonly List<SceneSound> _sounds = new();
 
@@ -373,12 +402,19 @@ namespace Gordian.Engine.Events
             lock (_lock) _shots.Clear();
         }
 
-        /// <summary>The event ended: the camera goes back to the player and the fades to normal.</summary>
+        /// <summary>
+        /// The event ended: the camera goes back to the player and the fades to normal. Sounds that have not started are
+        /// dropped, but a sound command already due stays to be handed out: a one-shot sound plays to its end after the
+        /// event, as in retail (#757: a trust NPC's cipher event starts 30905 <c>qstc</c>, the quest-complete jingle,
+        /// sound 8, on its last tick, and retail plays all four seconds of it after the event ends). Sound generators and
+        /// held sounds are dropped with the rest (the audio stops the scene's loops at the reset).
+        /// </summary>
         public void Reset()
         {
             _cameraHeld = false;
             lock (_lock)
             {
+                double now = Clock();
                 _shots.Clear();
                 _sceneFades.Clear();
                 _interfaceFades.Clear();
@@ -386,7 +422,7 @@ namespace Gordian.Engine.Events
                 _blurTints.Clear();
                 _blurAmounts.Clear();
                 _dissolves.Clear();
-                _sounds.Clear();
+                _sounds.RemoveAll(s => s.Start > now || !s.IsOneShot);
                 Interlocked.Increment(ref _soundResets);
                 _sceneBase = Vector3.One;
                 _interfaceBase = Vector3.One;
@@ -416,11 +452,66 @@ namespace Gordian.Engine.Events
                     return false;
                 }
                 var shot = _shots[current];
+                ResolveMoveStart(current);
                 // Shots the current one replaced are done with.
                 _shots.RemoveAll(s => s != shot && s.Start <= shot.Start);
                 pose = Sample(shot, now);
                 return true;
             }
+        }
+
+        /// <summary>
+        /// Whether the event moves the camera at <paramref name="now"/> (cutscene capture, <c>docs/events/capture-mode.md</c>):
+        /// the shot on screen is a route of more than one key, or a one-key move from the pose before it, that has not reached
+        /// its end. A held shot, a stopped one, a one-key move with no shot before it and a shot not started yet leave the
+        /// camera still.
+        /// </summary>
+        public bool IsCameraMovingAt(double now)
+        {
+            lock (_lock)
+            {
+                int index = -1;
+                for (int i = 0; i < _shots.Count; i++)
+                {
+                    if (_shots[i].Start <= now && (index < 0 || _shots[i].Start >= _shots[index].Start)) index = i;
+                }
+                if (index < 0) return false;
+                // A one-key move starts from the pose before it; with no shot before it, it holds its key.
+                ResolveMoveStart(index);
+                var current = _shots[index];
+                return current is { Route: { } route } && current.Duration > 0 && now < current.Start + current.Duration
+                    && (route.Keys.Count > 1 || (route.MovesFromCurrentPose && current.From != null));
+            }
+        }
+
+        /// <summary>
+        /// The screen fade running at <paramref name="now"/>: the scene fade (<c>fdo?</c> / <c>fdi?</c>), else the white fade
+        /// (<c>who?</c> / <c>whi?</c>); out when it darkens (or whitens) the screen, in when it brings it back.
+        /// </summary>
+        public ScreenFade FadeAt(double now)
+        {
+            lock (_lock)
+            {
+                var scene = Running(_sceneFades, now);
+                if (scene != null) return Sum(scene.Target) < Sum(scene.From) ? ScreenFade.Out : ScreenFade.In;
+                var flash = Running(_flashFades, now);
+                if (flash != null) return Sum(flash.Target) > Sum(flash.From) ? ScreenFade.Out : ScreenFade.In;
+                return ScreenFade.None;
+            }
+
+            static float Sum(Vector3 v) => v.X + v.Y + v.Z;
+        }
+
+        /// <summary>The fade of <paramref name="fades"/> in progress at <paramref name="now"/> that changes the colour, or null.</summary>
+        private static Fade? Running(List<Fade> fades, double now)
+        {
+            Fade? running = null;
+            foreach (var fade in fades)
+            {
+                if (fade.Start > now) break;
+                running = fade.Duration > 0 && now < fade.Start + fade.Duration && fade.Target != fade.From ? fade : null;
+            }
+            return running;
         }
 
         /// <summary>The colour the 3D scene is multiplied by now (1 = as drawn, 0 = black; the <c>fdo?</c> / <c>fdi?</c> fades).</summary>
@@ -496,11 +587,34 @@ namespace Gordian.Engine.Events
             }
         }
 
+        /// <summary>
+        /// Finds where the one-key move at <paramref name="index"/> starts (<see cref="Shot.From"/>, #613): the pose at its
+        /// start of the shot it replaces, the latest-started shot before it (on a tie, the one added before it: Lower
+        /// Delkfutt's event 39 starts <c>e000</c> and <c>e001</c> together). Called under the lock when the move first
+        /// takes the camera or is stopped; a move with no shot before it keeps <see cref="Shot.From"/> null and holds its key.
+        /// </summary>
+        private void ResolveMoveStart(int index)
+        {
+            var shot = _shots[index];
+            if (shot.From != null || shot.Route is not { MovesFromCurrentPose: true } || shot.Duration <= 0) return;
+            int previous = -1;
+            for (int i = 0; i < _shots.Count; i++)
+            {
+                var other = _shots[i];
+                if (i == index || other.Start > shot.Start || (other.Start == shot.Start && i > index)) continue;
+                if (previous < 0 || other.Start >= _shots[previous].Start) previous = i;
+            }
+            if (previous < 0) return;
+            // The shot it replaces may be a one-key move no frame has sampled yet.
+            ResolveMoveStart(previous);
+            shot.From = Sample(_shots[previous], shot.Start);
+        }
+
         private static CameraRoutePose Sample(Shot shot, double now)
         {
             if (shot.Route == null) return shot.FixedPose;
             float progress = shot.Duration > 0 ? (float)((now - shot.Start) / shot.Duration) : 0f;
-            return shot.Route.Evaluate(progress, shot.Origin);
+            return shot.From is { } from ? shot.Route.EvaluateFrom(from, progress, shot.Origin) : shot.Route.Evaluate(progress, shot.Origin);
         }
 
         /// <summary>Adds a fade in start order and works out where every fade starts from.</summary>

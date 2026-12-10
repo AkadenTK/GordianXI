@@ -10,6 +10,8 @@ using Gordian.Core.Config;
 using Gordian.Engine.Input;
 using Gordian.Core.Network;
 using Gordian.Core.Network.Packets;
+using Gordian.Core.Resources.Containers;
+using Gordian.Core.Resources.Tables;
 using Gordian.Core.Resources.Ui;
 using Gordian.Engine.Ui;
 using Gordian.Core.World;
@@ -99,7 +101,43 @@ namespace Gordian.Engine.Tests.Actions
 
             Assert.True(result.Success, result.Message);
             Assert.Equal((SelfId, SelfIndex, CliActionId.CastMagic, (uint)TestCatalog.Shantotto), LastAction());
-            Assert.Contains("Shantotto", result.Message);
+        }
+
+        /// <summary>
+        /// #818: a cast, job ability or weapon skill that goes out prints nothing (retail shows only the server's lines), on
+        /// yourself, a placeholder, a name or no target alike. It used to print "Casting Stone on ." with no name.
+        /// </summary>
+        [Fact]
+        public async Task SentActions_PrintNoClientLine_WhateverTheTarget()
+        {
+            _service.SetTargetByName("Forest_Hare");
+            foreach (string command in new[]
+            {
+                "/ma \"Cure\" <me>", "/ma Cure Tarudrake", "/ma \"Cure\" <t>", "/ma shantotto",
+                "/ja Berserk", "/ja provoke <t>", "/ws \"Fast Blade\" <t>", "/ws Fast Blade Forest_Hare",
+            })
+            {
+                int before = SentCount;
+                var result = await _service.ExecuteCommandAsync(command);
+
+                Assert.True(result.Success, $"{command}: {result.Message}");
+                Assert.Equal(before + 1, SentCount);
+                Assert.Equal(PlayerActionResultKind.Success, result.Kind);
+                Assert.Equal(string.Empty, result.Message);
+            }
+        }
+
+        /// <summary>
+        /// #818: an action given an id and an index (a placeholder, the sub-target cursor, a menu) names the entity in the
+        /// notices that keep one, rather than an empty name.
+        /// </summary>
+        [Fact]
+        public async Task ActionsGivenAnIdAndIndex_NameTheTarget()
+        {
+            Assert.Equal("Fired ranged attack at Forest_Hare.", (await _service.ShootAsync(HareId, HareIndex)).Message);
+            Assert.Equal("Checking Forest_Hare.", (await _service.CheckAsync(HareId, HareIndex)).Message);
+            Assert.Equal("Assisting Tarudrake.", (await _service.AssistAsync(FriendId, FriendIndex)).Message);
+            Assert.Equal((FriendId, FriendIndex), (LastAction().Target, LastAction().Index));
         }
 
         [Fact]
@@ -220,14 +258,14 @@ namespace Gordian.Engine.Tests.Actions
             _party.UpsertMember(new PartyMember { ServerId = FriendId, TargetIndex = FriendIndex, Name = "Tarudrake", MemberNumber = 1 });
             _service.SetTargetByName("Tarudrake");
 
-            // Without Pianissimo a song lands only on yourself: no target given casts it at once, and <st> stays on you
-            // with the area guide drawn.
+            // Without Pianissimo a song lands only on yourself: no target given casts it at once, and <st> starts on you
+            // with the area guide drawn. The typed cursor still moves to anyone, as retail's does whatever the spell (#811).
             Assert.True((await _service.ExecuteCommandAsync("/ma \"Valor Minuet\"")).Success);
             Assert.Equal((SelfId, SelfIndex, CliActionId.CastMagic, (uint)TestCatalog.ValorMinuet), LastAction());
             await _service.ExecuteCommandAsync("/ma \"Valor Minuet\" <st>");
             Assert.Equal(SelfId, _service.SubTargeting!.Current.ServerId);
-            Assert.False(_service.MoveSubTarget(FriendId));
             Assert.NotNull(_service.AreaOfEffect);
+            Assert.True(_service.MoveSubTarget(FriendId));
             _service.CancelSubTarget();
 
             // Pianissimo (status effect 409: low byte 0x99, high bits 1) on: the cursor starts on the targeted party
@@ -312,6 +350,32 @@ namespace Gordian.Engine.Tests.Actions
             var self = new StockUiTargetContext(StockUiTargetKind.Self, SelfId, "Gemini");
             var blackOnSelf = StockUiActionMenu.SpellRows(catalog, State(JobId.BlackMage, 20, 50), 2, self, usableOnly: true);
             Assert.Null(Assert.Single(blackOnSelf).GreyedReason);
+        }
+
+        /// <summary>
+        /// #836: every spell list is in spell id order, not the table's menu index. Retail on local LandSandBoat, 2026-12-06:
+        /// White Magic runs Curaga V, Raise, Raise II (Cura, menu index 12, comes later), and a Red Mage / White Mage's
+        /// command menu Magic list puts Refresh II (473) after the black magic, though its menu index is in the white block.
+        /// </summary>
+        [Fact]
+        public void SpellRows_AreInSpellIdOrder_NotTheMenuIndex()
+        {
+            const int Rdm = (int)JobId.RedMage;
+            const ushort Cure = 1, Raise = 12, Cura = 93, Fire = 144, RefreshII = 473;
+            var names = new Dictionary<int, string> { [Cure] = "Cure", [Raise] = "Raise", [Cura] = "Cura", [Fire] = "Fire", [RefreshII] = "Refresh II" };
+            var spells = new byte[SpellCommandTables.SpellRecordSize * 1024];
+            TestCatalog.Spell(spells, Cure, kind: 1, flags: 0x3F, mp: 8, menu: 1, (Rdm, 3));
+            TestCatalog.Spell(spells, Cura, kind: 1, flags: 0x01, mp: 30, menu: 12, (Rdm, 30));
+            TestCatalog.Spell(spells, Raise, kind: 1, flags: 0x3F, mp: 150, menu: 16, (Rdm, 35));
+            TestCatalog.Spell(spells, RefreshII, kind: 1, flags: 0x3F, mp: 60, menu: 150, (Rdm, 82));
+            TestCatalog.Spell(spells, Fire, kind: 2, flags: 0x20, mp: 7, menu: 197, (Rdm, 24));
+            var tables = SpellCommandTables.Parse(TestCatalog.Section("mgc_", DatSectionType.SpellList, spells))!;
+            var catalog = new ActionCatalog(tables, id => names.GetValueOrDefault(id), _ => null);
+            var state = new StockUiActionState { HasSpell = id => names.ContainsKey(id), MainJob = JobId.RedMage, MainJobLevel = 99, CurrentMp = 999 };
+
+            Assert.Equal(new[] { "Cure", "Raise", "Cura", "Refresh II" }, StockUiActionMenu.SpellRows(catalog, state, 1, null).Select(r => r.Name));
+            Assert.Equal(new[] { "Cure", "Raise", "Cura", "Fire", "Refresh II" },
+                StockUiActionMenu.SpellRows(catalog, state, 0, null, usableOnly: true).Select(r => r.Name));
         }
 
         [Fact]
@@ -554,7 +618,7 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal(ActionTargetFlags.Self, ItemTargetFlags.ToActionTargets(0x01));
             Assert.Equal(ActionTargetFlags.Self | ActionTargetFlags.Party, ItemTargetFlags.ToActionTargets(0x03));
             Assert.Equal(ActionTargetFlags.Enemy, ItemTargetFlags.ToActionTargets(0x04));
-            Assert.Equal(ActionTargetFlags.Alliance | ActionTargetFlags.Player | ActionTargetFlags.Npc, ItemTargetFlags.ToActionTargets(0x08 | 0x10 | 0x40));
+            Assert.Equal(ActionTargetFlags.Party | ActionTargetFlags.Alliance | ActionTargetFlags.Outsider | ActionTargetFlags.Npc, ItemTargetFlags.ToActionTargets(0x08 | 0x10 | 0x40));
             Assert.Equal(ActionTargetFlags.None, ItemTargetFlags.ToActionTargets(0x20)); // dead players: no cursor bit
         }
 
@@ -637,6 +701,371 @@ namespace Gordian.Engine.Tests.Actions
             for (int i = 0; i < 100 && _service.SubTargeting == null; i++) await Task.Delay(10, TestContext.Current.CancellationToken);
             Assert.Equal(HareId, _service.SubTargeting!.Current.ServerId);
             _service.CancelSubTarget();
+        }
+
+        /// <summary>
+        /// #739: retail opens the engaged command menu after <c>/attack</c>; it opens when the server confirms the engagement
+        /// (S2C 0x037 status engaged), not when the Attack is sent, and a refused attack opens nothing.
+        /// </summary>
+        [Fact]
+        public async Task CommandMenu_OpensWhenTheServerConfirmsAnAttack()
+        {
+            LoadMenus();
+            var menus = _service.Menus;
+
+            await _service.ExecuteCommandAsync("/attack Forest_Hare");
+            Assert.Empty(menus.OpenMenus);
+
+            var status = new byte[0x60];
+            status[44] = 1; // engaged
+            _localPlayer.UpdateFromCharStatus(new S2C_0x037_CharStatus(status));
+
+            Assert.True(_combat.IsEngaged);
+            Assert.True(menus.Top!.IsCommandMenu);
+        }
+
+        /// <summary>
+        /// #686: the service builds the Magic lists from the Blue Mage slots of S2C 0x044 and the status effects of S2C 0x037,
+        /// and an open list follows a new 0x044 and the effects.
+        /// </summary>
+        [Fact]
+        public void CommandMenuMagic_FollowsTheBlueMageSlotsAndUnbridledLearning()
+        {
+            const ushort VenomShell = 513, Sandspin = 524, Thunderbolt = 736;
+            LoadMenus();
+            _service.Catalog = Gordian.Engine.Tests.Ui.StockUiBlueMagicTests.Catalog();
+            Learn(VenomShell, Sandspin, Thunderbolt);
+            var job = new byte[92];
+            job[4] = (byte)JobId.BlueMage;
+            job[68 + (int)JobId.BlueMage] = 99;
+            _localPlayer.UpdateFromJobInfo(new S2C_0x01B_JobInfo(job));
+            _localPlayer.UpdateVitals(100, 500, 0);
+            void SetSpells(params byte[] slots)
+            {
+                var payload = new byte[S2C_0x044_ExtendedJob.FullPayloadLength];
+                payload[0] = (byte)JobId.BlueMage;
+                slots.CopyTo(payload, 4);
+                Assert.True(_localPlayer.ApplyExtendedJob(new S2C_0x044_ExtendedJob(payload)));
+            }
+            SetSpells(Sandspin - 512);
+
+            var menus = _service.Menus;
+            Assert.True(menus.OpenCommandMenu(new StockUiTargetContext(StockUiTargetKind.Monster, HareId, "Forest_Hare")));
+            var magic = menus.OpenActionList(StockUiActionList.Spells, 0, menus.Top!)!;
+            Assert.Equal(new[] { "Sandspin", "Thunderbolt" }, magic.ActionRows.Select(r => r.Name));
+            Assert.Equal(StockUiActionMenu.UnbridledInactiveText, magic.ActionRows[1].GreyedReason); // greyed until Unbridled Learning (#852)
+
+            // The server's answer to a set (a new S2C 0x044) reaches the open list.
+            SetSpells(Sandspin - 512, VenomShell - 512);
+            Assert.Equal(new[] { "Venom Shell", "Sandspin", "Thunderbolt" }, magic.ActionRows.Select(r => r.Name));
+
+            // Unbridled Learning (485: low byte 0xE5 in slot 0, its high bits 1) makes Thunderbolt castable.
+            var status = new byte[0x60];
+            Array.Fill(status, (byte)0xFF, 0, 32);
+            status[0] = 0xE5;
+            status[72] = 1;
+            _localPlayer.UpdateFromCharStatus(new S2C_0x037_CharStatus(status));
+            Assert.Equal(new[] { "Venom Shell", "Sandspin", "Thunderbolt" }, magic.ActionRows.Select(r => r.Name));
+            Assert.Null(magic.ActionRows[2].GreyedReason);
+        }
+
+        private const uint RabbitId = 0x02020203, GuardId = 0x01100101;
+        private const ushort RabbitIndex = 26, GuardIndex = 257;
+
+        /// <summary>
+        /// Engaged on the hare (an Attack the server took) with a rabbit and a guard NPC about, the engaged command menu up on
+        /// the hare, then Confirm on its first row, Switch Target. Returns once the sub-target cursor is up.
+        /// </summary>
+        private async Task OpenSwitchTargetAsync()
+        {
+            LoadMenus();
+            _world.UpsertEntity(new WorldEntity(RabbitId, RabbitIndex, EntityType.Monster) { Name = "Wild_Rabbit", Position = new Vector3(14, 5, 18), Hpp = 100 });
+            _world.UpsertEntity(new WorldEntity(GuardId, GuardIndex, EntityType.Npc) { Name = "Colmaie", Position = new Vector3(12, 5, 24) });
+            await _service.ExecuteCommandAsync("/attack Forest_Hare");
+            var status = new byte[0x60];
+            status[44] = 1; // engaged
+            _localPlayer.UpdateFromCharStatus(new S2C_0x037_CharStatus(status));
+            var menus = _service.Menus;
+            Assert.Equal("Switch Target", menus.Top!.CommandRows[0].Label.Text);
+            Assert.Equal(1, menus.Top.SelectedButtonId);
+            // Retail's help line for the row, "Select a target to auto-attack." (not attackmo 1's own 513).
+            Assert.Equal(37, menus.Top.Menu.Buttons[0].HelpTextId);
+            menus.Activate();
+            for (int i = 0; i < 100 && _service.SubTargeting == null; i++) await Task.Delay(10, TestContext.Current.CancellationToken);
+        }
+
+        /// <summary>
+        /// #770, retail on local LSB (2026-12-03): Switch Target opens the sub-target cursor on the monster being fought, over
+        /// the command menu, which stays on screen without input; the cursor has no range colour.
+        /// </summary>
+        [Fact]
+        public async Task SwitchTarget_OpensTheCursorOnTheEngagedMonster_OverTheMenu()
+        {
+            await OpenSwitchTargetAsync();
+            var menus = _service.Menus;
+
+            var picking = _service.SubTargeting!;
+            Assert.Equal(("Switch Target", HareId, SubTargetMenus.Stay), (picking.Name, picking.Current.ServerId, picking.Menus));
+            Assert.True(menus.Top!.IsCommandMenu);
+            Assert.False(menus.Suspended);
+            Assert.True(menus.InputHeld); // on screen, but the cursor has the keys and the mouse
+            Assert.Null(SubTargetRange.RangeOf(picking, _service.Catalog)); // no range colour (not spell 0's 20 yalms)
+        }
+
+        /// <summary>#770, retail: the cursor steps between monsters only, never onto yourself, a player or an NPC.</summary>
+        [Fact]
+        public async Task SwitchTarget_TakesMonstersOnly()
+        {
+            await OpenSwitchTargetAsync();
+
+            Assert.False(_service.MoveSubTarget(SelfId));
+            Assert.False(_service.MoveSubTarget(GuardId));
+            Assert.False(_service.MoveSubTarget(FriendId));
+            Assert.True(_service.MoveSubTarget(RabbitId));
+        }
+
+        /// <summary>
+        /// #770, retail: Confirm sends C2S 0x01A change-target on the picked monster, and the menu stays up, now about it, its
+        /// cursor on Switch Target. The engagement stays until the server names the new target.
+        /// </summary>
+        [Fact]
+        public async Task SwitchTarget_Confirm_SendsChangeTarget_AndKeepsTheMenuOnTheNewTarget()
+        {
+            await OpenSwitchTargetAsync();
+            Assert.True(_service.MoveSubTarget(RabbitId));
+            int before = SentCount;
+
+            var result = await _service.ConfirmSubTargetAsync();
+
+            Assert.True(result.Success, result.Message);
+            Assert.False(_service.Menus.InputHeld);
+            Assert.Equal(before + 1, SentCount);
+            Assert.Equal((RabbitId, RabbitIndex, CliActionId.ChangeTarget), (LastAction().Target, LastAction().Index, LastAction().Action));
+            Assert.Equal(RabbitId, _service.CurrentTarget!.ServerId);
+            Assert.Equal(HareId, _combat.TargetServerId);
+            var menu = Assert.Single(_service.Menus.OpenMenus);
+            Assert.Equal((true, RabbitId, 1), (menu.IsCommandMenu, menu.Target!.Value.TargetServerId, menu.SelectedButtonId));
+        }
+
+        /// <summary>#770 (#739): the server's S2C 0x058 for the picked monster moves the engagement; the menu stays on it.</summary>
+        [Fact]
+        public async Task SwitchTarget_TheServersTargetMovesTheEngagement()
+        {
+            await OpenSwitchTargetAsync();
+            Assert.True(_service.MoveSubTarget(RabbitId));
+            await _service.ConfirmSubTargetAsync();
+
+            _combat.ApplyAssistTarget(RabbitId);
+
+            Assert.Equal(RabbitId, _combat.TargetServerId);
+            Assert.Equal(RabbitId, Assert.Single(_service.Menus.OpenMenus).Target!.Value.TargetServerId);
+        }
+
+        /// <summary>#770, retail: Esc drops the cursor and leaves the menu as it was; nothing is sent.</summary>
+        [Fact]
+        public async Task SwitchTarget_Cancel_SendsNothing_AndKeepsTheMenu()
+        {
+            await OpenSwitchTargetAsync();
+            int before = SentCount;
+
+            _service.CancelSubTarget();
+
+            Assert.Null(_service.SubTargeting);
+            Assert.False(_service.Menus.InputHeld); // the menu takes its keys again
+            Assert.Equal(before, SentCount);
+            var menu = Assert.Single(_service.Menus.OpenMenus);
+            Assert.Equal((true, HareId, 1), (menu.IsCommandMenu, menu.Target!.Value.TargetServerId, menu.SelectedButtonId));
+            Assert.Equal(HareId, _service.CurrentTarget!.ServerId);
+        }
+
+        /// <summary>#770, retail: Confirm on the monster already fought still sends change-target on it (LandSandBoat answered no 0x058).</summary>
+        [Fact]
+        public async Task SwitchTarget_ConfirmOnTheEngagedMonster_SendsChangeTargetOnIt()
+        {
+            await OpenSwitchTargetAsync();
+
+            await _service.ConfirmSubTargetAsync();
+
+            Assert.Equal((HareId, HareIndex, CliActionId.ChangeTarget), (LastAction().Target, LastAction().Index, LastAction().Action));
+            Assert.True(Assert.Single(_service.Menus.OpenMenus).IsCommandMenu);
+        }
+
+        /// <summary>
+        /// #770, retail on local LSB (2026-12-03): the engaged monster dies while the cursor is up; the menu closes but the
+        /// cursor stays, and Confirm then engages the pick afresh with an Attack.
+        /// </summary>
+        [Fact]
+        public async Task SwitchTarget_TheEngagedMonsterDies_TheCursorStays_AndConfirmSendsAnAttack()
+        {
+            await OpenSwitchTargetAsync();
+            Assert.True(_service.MoveSubTarget(RabbitId));
+            int before = SentCount;
+
+            _localPlayer.UpdateFromCharStatus(new S2C_0x037_CharStatus(new byte[0x60])); // status idle: the engagement ends
+
+            Assert.False(_combat.IsEngaged);
+            Assert.Empty(_service.Menus.OpenMenus);
+            Assert.Equal(RabbitId, _service.SubTargeting!.Current.ServerId);
+            Assert.Equal(before, SentCount);
+
+            await _service.ConfirmSubTargetAsync();
+
+            Assert.False(_service.Menus.InputHeld);
+            Assert.Equal((RabbitId, RabbitIndex, CliActionId.Attack), (LastAction().Target, LastAction().Index, LastAction().Action));
+        }
+
+        /// <summary>
+        /// #770 (the maintainer's retail check on local LSB, 2026-12-04): the engaged monster dies with the cursor on it; the
+        /// cursor goes at once, nothing is sent, and the target is dropped.
+        /// </summary>
+        [Fact]
+        public async Task SwitchTarget_TheMonsterUnderTheCursorDies_CancelsTheCursor()
+        {
+            await OpenSwitchTargetAsync();
+            Assert.Equal(HareId, _service.SubTargeting!.Current.ServerId);
+            int before = SentCount;
+            Assert.True(_world.TryGetByServerId(HareId, out var hare));
+
+            hare!.Hpp = 0;
+            hare.AnimationState = 3; // dead
+            _world.UpsertEntity(hare);
+
+            Assert.Null(_service.SubTargeting);
+            Assert.False(_service.Menus.InputHeld);
+            Assert.Null(_service.CurrentTarget);
+            Assert.Equal(before, SentCount);
+        }
+
+        /// <summary>#770: a monster that is not being fought dies with the cursor on it; the cursor goes at once too.</summary>
+        [Fact]
+        public async Task SwitchTarget_AnotherMonsterDiesUnderTheCursor_CancelsTheCursor()
+        {
+            await OpenSwitchTargetAsync();
+            Assert.True(_service.MoveSubTarget(RabbitId));
+            Assert.True(_world.TryGetByServerId(RabbitId, out var rabbit));
+
+            rabbit!.Hpp = 0;
+            rabbit.AnimationState = 3; // dead
+            _world.UpsertEntity(rabbit);
+
+            Assert.Null(_service.SubTargeting);
+            Assert.True(_combat.IsEngaged);
+            Assert.True(Assert.Single(_service.Menus.OpenMenus).IsCommandMenu);
+        }
+
+        /// <summary>
+        /// #770: the server moves the fight to another monster while the cursor is up (an unasked-for S2C 0x058, #439); the
+        /// engaged menu opens on the new target under the cursor, which stays (PROVISIONAL: LandSandBoat did not do this in the
+        /// retail check).
+        /// </summary>
+        [Fact]
+        public async Task SwitchTarget_TheServerMovesTheFight_TheMenuOpensOnTheNewTarget_UnderTheCursor()
+        {
+            await OpenSwitchTargetAsync();
+            int before = SentCount;
+
+            _combat.ApplyAssistTarget(RabbitId);
+
+            Assert.NotNull(_service.SubTargeting);
+            Assert.True(_service.Menus.InputHeld);
+            Assert.Equal(before, SentCount);
+            Assert.Equal(RabbitId, _combat.TargetServerId);
+            var menu = Assert.Single(_service.Menus.OpenMenus);
+            Assert.Equal((true, RabbitId), (menu.IsCommandMenu, menu.Target!.Value.TargetServerId));
+        }
+
+        /// <summary>
+        /// #770: the engaged menu opened on yourself (one list for any target while engaged) starts the cursor on the monster
+        /// being fought, not on you (PROVISIONAL, not captured).
+        /// </summary>
+        [Fact]
+        public async Task SwitchTarget_FromTheEngagedMenuOnYourself_StartsOnTheEngagedMonster()
+        {
+            await OpenSwitchTargetAsync();
+            _service.CancelSubTarget();
+            _service.SetTargetByName("Gemini"); // closes the hare's menu
+            Assert.True(_service.OpenTargetCommandMenu());
+            Assert.Equal(StockUiTargetKind.Self, _service.Menus.CommandMenuTarget!.Value.Kind);
+
+            _service.Menus.Activate();
+            for (int i = 0; i < 100 && _service.SubTargeting == null; i++) await Task.Delay(10, TestContext.Current.CancellationToken);
+
+            Assert.Equal(HareId, _service.SubTargeting!.Current.ServerId);
+        }
+
+        /// <summary>
+        /// #770, retail on local LSB (2026-12-03): the cursor passes over another player's pet (Carbuncle, named by that
+        /// player's S2C 0x00D, which Core types a pet, #906), as it does over the player.
+        /// </summary>
+        [Fact]
+        public async Task SwitchTarget_PassesOverAnotherPlayersPet()
+        {
+            await OpenSwitchTargetAsync();
+            _world.UpsertEntity(new PlayerEntity(0x01040404, 12) { Name = "Ledger", Position = new Vector3(13, 5, 21) });
+            Assert.True(_world.TryGetByServerId(RabbitId, out var rabbit));
+            rabbit!.Type = EntityType.Pet;
+            rabbit.OwnerTargetIndex = 12;
+
+            Assert.False(_service.MoveSubTarget(RabbitId));
+        }
+
+        /// <summary>#770, retail on local LSB (2026-12-03): the cursor is violet up to 25 yalms and red beyond, never yellow.</summary>
+        [Theory]
+        [InlineData(24.95f, SubTargetRangeBand.InRange)]
+        [InlineData(25.05f, SubTargetRangeBand.OutOfRange)]
+        [InlineData(25.5f, SubTargetRangeBand.OutOfRange)]
+        public async Task SwitchTarget_IsVioletTo25Yalms_ThenRed(float yalms, SubTargetRangeBand band)
+        {
+            await OpenSwitchTargetAsync();
+            Assert.True(_world.TryGetByServerId(RabbitId, out var rabbit));
+            rabbit!.Position = new Vector3(10 + yalms, 5, 20);
+            Assert.True(_service.MoveSubTarget(RabbitId));
+
+            Assert.Equal(band, _service.SubTargetBand);
+        }
+
+        /// <summary>#770: your own pet is a monster on the wire, but not one to switch to (<c>/attack</c> refuses it too).</summary>
+        [Fact]
+        public async Task SwitchTarget_PassesOverYourOwnPet()
+        {
+            _service.PetSnapshot = () => new LocalPet(RabbitId, RabbitIndex, 10, 100, 100, 0, 0, "Wild_Rabbit");
+            await OpenSwitchTargetAsync();
+            // Core types your own pet a pet from the pet sync (#906).
+            Assert.True(_world.TryGetByServerId(RabbitId, out var rabbit));
+            rabbit!.Type = EntityType.Pet;
+
+            Assert.False(_service.MoveSubTarget(RabbitId));
+        }
+
+        /// <summary>
+        /// #906, retail on local LandSandBoat (2026-12-07): Confirm on another player's pet opens the pet list (Magic,
+        /// Abilities, Trust, Items), not a monster's Attack and Check.
+        /// </summary>
+        [Fact]
+        public void CommandMenu_OnAnotherPlayersPet_IsThePetList()
+        {
+            LoadMenus();
+            _world.UpsertEntity(new WorldEntity(0x01064847, 1863, EntityType.Pet) { Name = "Luopan", Position = new Vector3(11, 5, 20), Hpp = 100, OwnerTargetIndex = 12 });
+            _service.SetTargetByName("Luopan");
+
+            Assert.True(_service.OpenTargetCommandMenu());
+
+            Assert.Equal(StockUiTargetKind.Pet, _service.Menus.CommandMenuTarget!.Value.Kind);
+        }
+
+        /// <summary>#739: an engagement the server starts without an Attack of ours (S2C 0x058, then 0x037) opens no menu.</summary>
+        [Fact]
+        public void CommandMenu_StaysClosedForAnEngagementTheServerStarts()
+        {
+            LoadMenus();
+            _combat.ApplyAssistTarget(HareId);
+
+            var status = new byte[0x60];
+            status[44] = 1; // engaged
+            _localPlayer.UpdateFromCharStatus(new S2C_0x037_CharStatus(status));
+
+            Assert.True(_combat.IsEngaged);
+            Assert.Empty(_service.Menus.OpenMenus);
         }
 
         [Fact]
@@ -728,7 +1157,7 @@ namespace Gordian.Engine.Tests.Actions
             _party.UpsertMember(new PartyMember { ServerId = 0x01050505, Name = "Gordian", MemberNumber = 1, ZoneId = 250 });
             WorldEntity? picked = null;
             _service.BeginSubTarget("Rmv. Member", ActionTargetFlags.Self | ActionTargetFlags.Party,
-                entity => { picked = entity; return Task.FromResult(PlayerActionResult.Ok("")); }, resumeMenus: true);
+                entity => { picked = entity; return Task.FromResult(PlayerActionResult.Ok("")); }, menus: SubTargetMenus.StepAside, walksYou: true);
             Assert.Equal(SelfId, _service.SubTargeting!.Current.ServerId);
             uint next = _service.StepPartySubTarget(1);
             Assert.Equal(0x01050505u, next);

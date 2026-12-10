@@ -241,6 +241,35 @@ namespace Gordian.Engine.Sessions
                 GordianLog.Info(LogCategories.Input, $"'{CharacterName}': Mouse/Cam. rows seeded from the pre-#672 input profile: {string.Join(" ", seeded)}.");
         }
 
+        /// <summary>
+        /// Puts the character's saved camera zoom back before the first frame (#550, #680) and saves each settled zoom in
+        /// the character's <c>ui_settings.json</c>. A character with no zoom of its own yet is seeded once from
+        /// <paramref name="seed"/>, the zoom older builds saved on the launching profile, so nobody loses theirs.
+        /// </summary>
+        private void RestoreCameraZoom(Gordian.Core.Profiles.CameraZoom? seed)
+        {
+            var settings = ActionService.UiSettings;
+            if (settings.CameraZoom == null && seed != null)
+            {
+                settings.SetCameraZoom(seed);
+                GordianLog.Info(LogCategories.Storage, $"'{CharacterName}': camera zoom seeded from the launching profile ({seed.Distance:0.##} yalms{(seed.FirstPerson ? ", first person" : string.Empty)}).");
+            }
+            Locomotion.RestoreZoom(settings.CameraZoom);
+            Locomotion.ZoomSettled += SaveCameraZoom;
+        }
+
+        /// <summary>
+        /// Saves <paramref name="zoom"/> as the character's camera zoom when it differs from the saved one (the default
+        /// zoom counts as saved, so a character that never zooms writes nothing).
+        /// </summary>
+        private void SaveCameraZoom(Gordian.Core.Profiles.CameraZoom zoom)
+        {
+            var settings = ActionService.UiSettings;
+            var saved = settings.CameraZoom ?? new Gordian.Core.Profiles.CameraZoom { Distance = Input.PlayerLocomotionController.DefaultCameraDistance };
+            if (zoom == saved) return;
+            settings.SetCameraZoom(zoom);
+        }
+
         /// <summary>The shared input profile this session copies (#314).</summary>
         private readonly Input.InputProfileHub _inputProfiles;
 
@@ -260,7 +289,8 @@ namespace Gordian.Engine.Sessions
             SessionNetworkManager networkManager,
             Input.InputProfileHub? inputProfiles = null,
             string? serverName = null,
-            string? worldName = null)
+            string? worldName = null,
+            Gordian.Core.Profiles.CameraZoom? seedCameraZoom = null)
         {
             _inputProfiles = inputProfiles ?? Input.InputProfileHub.Default;
             CharacterName = characterName ?? throw new ArgumentNullException(nameof(characterName));
@@ -280,6 +310,8 @@ namespace Gordian.Engine.Sessions
             ActionService.LocalPlayerMoved += (pos, dir) => NetworkManager.SetLocalPosition(pos, dir);
             ActionService.UiLayout = Ui.StockUiLayoutStore.GetForCharacter(Folder);
             ActionService.UiSettings = Ui.StockUiSettingsStore.GetForCharacter(Folder);
+            // One spell order per character, kept across relogs (#897).
+            ActionService.Menus.SpellOrder = Ui.StockUiSpellOrderStore.GetForCharacter(Folder);
             Macros = new Gordian.Engine.Macros.MacroController(Gordian.Engine.Macros.MacroStore.GetForCharacter(Folder));
             // Every character runs on its own copy of the user's input profile (#314); see InputProfileHub.
             Locomotion = new Input.PlayerLocomotionController(
@@ -296,6 +328,12 @@ namespace Gordian.Engine.Sessions
             };
             OnSharedInputProfileChanged(null);
             ApplyCameraInversion();
+            RestoreCameraZoom(seedCameraZoom);
+            NetworkManager.StateChanged += (_, state) =>
+            {
+                // Logging out within ZoomSaveDelaySeconds of a zoom still keeps it.
+                if (state == SessionState.Disconnected) SaveCameraZoom(Locomotion.CurrentZoom);
+            };
             _inputProfiles.Changed += OnSharedInputProfileChanged;
             // A knockback in an action result slides the player (the server trusts the position it then reports), unless
             // Anchor is on and the server allows it.
@@ -321,10 +359,13 @@ namespace Gordian.Engine.Sessions
             Chat.PageSize = window => ActionService.UiSettings.GetValue(
                 window == 2 ? Ui.StockUiSettingKey.Window2MaxLines : Ui.StockUiSettingKey.Window1MaxLines);
             Chat.Execute = (line, kind) => ActionService.ExecuteCommandAsync(line, kind);
+            Chat.Refuse = ActionService.RefuseWhileUnconscious;
             Chat.ExecuteRich = async (parsed, text) =>
             {
                 if (parsed.Kind == ChatCommandResultKind.SendTell) await ChatModule.SendTellAsync(parsed.Recipient, text).ConfigureAwait(false);
-                else if (parsed.Kind == ChatCommandResultKind.SendChat) await ChatModule.SendChatAsync(parsed.SpeechKind, text).ConfigureAwait(false);
+                // A server !command goes out as say text, as ExecuteCommandAsync sends a plain one (#779).
+                else if (parsed.Kind is ChatCommandResultKind.SendChat or ChatCommandResultKind.ServerCommand)
+                    await ChatModule.SendChatAsync(parsed.SpeechKind, text).ConfigureAwait(false);
                 else return Actions.PlayerActionResult.Warn("Unsupported phrase command.");
                 return Actions.PlayerActionResult.Ok("", parsed.Kind);
             };
@@ -379,6 +420,9 @@ namespace Gordian.Engine.Sessions
                 if (!string.IsNullOrEmpty(msg.LinkshellName)) Party.SetLinkshellEquipped(msg.Slot == LinkshellSlot.LS1 ? 1 : 2, true);
             };
             Locomotion.Chat = Chat;
+            // /campose (#766): the command sets the character's camera override; its reports print to the chat log too.
+            ActionService.CameraOverride = Locomotion.CameraOverride;
+            Locomotion.CameraOverride.Reported += line => Chat.Log.Add(Ui.ChatLogChannel.Notice, line);
             // Macros (#339, #362): the character's own books, run through the chat's submit so each line acts as typed.
             ActionService.Macros = Macros.Library;
             ActionService.Menus.Macros = Macros.Library;
@@ -417,7 +461,8 @@ namespace Gordian.Engine.Sessions
                 foreach (var item in Inventory.SnapshotShopItems())
                 {
                     if (item.ShopIndex != index) continue;
-                    Chat.Log.Add(Ui.ChatLogChannel.System, Ui.StockUiShop.BuyMessage(Ui.StockUiShop.Lookup(ActionService.Menus.ItemLookup, item.ItemId), count));
+                    Chat.Log.Add(new Ui.ChatLogLine(Ui.ChatLogChannel.System,
+                        Ui.ChatLogItemText.Describe("You buy ", Ui.StockUiShop.Lookup(ActionService.Menus.ItemLookup, item.ItemId), count, " from the shop."), DateTime.Now));
                     return;
                 }
             };
@@ -496,20 +541,20 @@ namespace Gordian.Engine.Sessions
             var treasureLog = new Ui.StockUiTreasure(id => ActionService.Menus.ItemLookup?.Invoke(id), ResolveEntityName, () => LocalPlayer.ServerId);
             Treasure.Found += found =>
             {
-                foreach (string line in treasureLog.FormatFound(found)) Chat.Log.Add(Ui.ChatLogChannel.System, line);
+                foreach (var line in treasureLog.FormatFoundRich(found)) Chat.Log.Add(new Ui.ChatLogLine(Ui.ChatLogChannel.System, line, DateTime.Now));
             };
             Treasure.Solved += solution =>
             {
-                foreach (string line in treasureLog.FormatSolution(solution)) Chat.Log.Add(Ui.ChatLogChannel.System, line);
+                foreach (var line in treasureLog.FormatSolutionRich(solution)) Chat.Log.Add(new Ui.ChatLogLine(Ui.ChatLogChannel.System, line, DateTime.Now));
             };
             // Synthesis results print to the message log as the retail client does.
             Crafting.SynthesisCompleted += outcome =>
             {
-                foreach (string line in Ui.CraftingLog.FormatOwn(outcome, id => ActionService.Menus.ItemLookup?.Invoke(id), Messages)) Chat.Log.Add(Ui.ChatLogChannel.System, line);
+                foreach (var line in Ui.CraftingLog.FormatOwnRich(outcome, id => ActionService.Menus.ItemLookup?.Invoke(id), Messages)) Chat.Log.Add(new Ui.ChatLogLine(Ui.ChatLogChannel.System, line, DateTime.Now));
             };
             Crafting.OtherSynthesisCompleted += outcome =>
             {
-                foreach (string line in Ui.CraftingLog.FormatOther(outcome, id => ActionService.Menus.ItemLookup?.Invoke(id), Messages)) Chat.Log.Add(Ui.ChatLogChannel.System, line);
+                foreach (var line in Ui.CraftingLog.FormatOtherRich(outcome, id => ActionService.Menus.ItemLookup?.Invoke(id), Messages)) Chat.Log.Add(new Ui.ChatLogLine(Ui.ChatLogChannel.System, line, DateTime.Now));
             };
             // The synthesis animation (S2C 0x030) plays on the crafters. The guild shop's purchases and sales print to the log;
             // its lists and the open status print only for /guild while the guild shop window (#330) is not up.
@@ -526,7 +571,7 @@ namespace Gordian.Engine.Sessions
             };
             Inventory.GuildTransactionReceived += t =>
             {
-                foreach (string line in Ui.GuildShopLog.FormatTransaction(t, id => ActionService.Menus.ItemLookup?.Invoke(id), Messages)) Chat.Log.Add(Ui.ChatLogChannel.System, line);
+                foreach (var line in Ui.GuildShopLog.FormatTransactionRich(t, id => ActionService.Menus.ItemLookup?.Invoke(id), Messages)) Chat.Log.Add(new Ui.ChatLogLine(Ui.ChatLogChannel.System, line, DateTime.Now));
             };
             Inventory.GuildListCompleted += (sells, items) =>
             {
@@ -563,8 +608,9 @@ namespace Gordian.Engine.Sessions
             };
             // Every zone-in prints the zone's name, as retail does (#579); held until the app attaches the zone name table.
             ZoneArrival = new Ui.ZoneArrivalLog(line => Chat.Log.Add(Ui.ChatLogChannel.System, line));
-            World.ZoneEntered += zone => ZoneArrival.OnZoneEntered(zone, ActionService.ZoneName);
-            ActionService.ZoneNamesAttached += () => ZoneArrival.OnZoneNamesAttached(ActionService.ZoneName);
+            // In a Mog House room the zone stays the city's: the room's floor picks the Mog House line instead (#509).
+            World.ZoneEntered += zone => ZoneArrival.OnZoneEntered(zone, ActionService.ZoneName, World.MogHouseRoom, ActionService.Menus.MenuMessageText);
+            ActionService.ZoneNamesAttached += () => ZoneArrival.OnZoneNamesAttached(ActionService.ZoneName, ActionService.Menus.MenuMessageText);
             // Wide scan lists and proposals print to the message log; no window for them exists yet.
             Commands.WideScan.ListCompleted += entries =>
             {

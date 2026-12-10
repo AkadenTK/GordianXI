@@ -19,8 +19,17 @@ namespace Gordian.Engine.Ui
     public readonly record struct StockUiPerson(string Name, uint ServerId = 0, ushort TargetIndex = 0, uint CharacterId = 0,
         string? Detail = null, byte LinkshellRank = 0)
     {
-        /// <summary>The left column of a retail people row: the jobs and the race, "[MNK99/RDM49]Elv"; null for none (anonymous).</summary>
+        /// <summary>
+        /// The left column of a retail people row: the jobs and the race, "[MNK99/RDM49]Elv", with blank slots for a missing sub
+        /// job or an anonymous player (<see cref="StockUiPeople.JobsColumn"/>); null for none (a list without jobs).
+        /// </summary>
         public string? Jobs { get; init; }
+
+        /// <summary>
+        /// The player hides their jobs (<c>SearchFlags.Anonymous</c>, or the entry has no main job): the anonymous icon at the
+        /// row's left (#642).
+        /// </summary>
+        public bool IsAnonymous { get; init; }
 
         /// <summary>The mission rank drawn on the nation's colour; 0 for none (anonymous, or not from the search server).</summary>
         public byte MissionRank { get; init; }
@@ -72,6 +81,16 @@ namespace Gordian.Engine.Ui
     /// <param name="Error">A notice to post instead of opening an empty list (the search server did not answer); null when fine.</param>
     public sealed record StockUiPeopleResult(IReadOnlyList<StockUiPerson> People, string? Error = null)
     {
+        /// <summary>
+        /// How many players matched: the search server's total, which can be more than it listed (#643: LandSandBoat counts
+        /// every match and lists the first 20; retail's <c>/sea all</c> showed "[785]" over its list). The listed count when
+        /// the server gave none.
+        /// </summary>
+        public int Total { get; init; } = People.Count;
+
+        /// <summary>The server found more players than it listed.</summary>
+        public bool IsTruncated => Total > People.Count;
+
         public static StockUiPeopleResult Failed(string error) => new(Array.Empty<StockUiPerson>(), error);
     }
 
@@ -305,7 +324,8 @@ namespace Gordian.Engine.Ui
             bool anonymous = entity.IsAnonymous || entity.MainJob == 0;
             return new StockUiPerson(entity.Name, CharacterId: entity.CharacterId, LinkshellRank: rank)
             {
-                Jobs = anonymous ? null : JobsColumn(entity.MainJob, entity.MainLevel, entity.SubJob, entity.SubLevel, entity.Race, jobName),
+                Jobs = anonymous ? AnonymousJobsColumn : JobsColumn(entity.MainJob, entity.MainLevel, entity.SubJob, entity.SubLevel, entity.Race, jobName),
+                IsAnonymous = anonymous,
                 MissionRank = anonymous ? (byte)0 : entity.Rank,
                 Nation = entity.Nation,
                 Area = entity.ZoneId == currentZone && currentZone != 0 ? null : zoneName?.Invoke(entity.ZoneId),
@@ -367,15 +387,31 @@ namespace Gordian.Engine.Ui
             return best;
         }
 
-        /// <summary>"[MNK99/RDM49]Elv": the jobs in brackets (no sub job when it has no level), then the race's first three letters.</summary>
+        /// <summary>
+        /// A job slot's characters: the job's three letters and a two-digit level ("THF09"). A slot with no job is as many
+        /// spaces, so every row's slash, bracket and race stand in the same columns (#642).
+        /// </summary>
+        private const int JobSlotLength = 5;
+
+        /// <summary>
+        /// An anonymous player's jobs column: both slots blank and no race, "[     /     ]" (#642; retail client on local LSB,
+        /// 2026-12-03, <c>/sea all</c> with an anonymous Bevel).
+        /// </summary>
+        public static readonly string AnonymousJobsColumn = "[" + new string(' ', JobSlotLength) + "/" + new string(' ', JobSlotLength) + "]";
+
+        /// <summary>
+        /// "[MNK99/RDM49]Elv": the jobs in brackets, then the race's first three letters. Levels take two digits and a missing
+        /// sub job (none, or no level) leaves its slot blank, "[THF09/     ]Elv" (#642; retail client on local LSB,
+        /// 2026-12-03: "[PLD05/WAR02]Elv", then "[THF09/     ]Elv" after the sub job was removed).
+        /// </summary>
         public static string JobsColumn(byte mainJob, byte mainLevel, byte subJob, byte subLevel, byte race, Func<byte, string?>? jobName)
         {
-            string main = (jobName?.Invoke(mainJob) ?? StockUiCheck.JobAbbreviation(mainJob)) + mainLevel.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            string jobs = subJob != 0 && subLevel != 0
-                ? main + "/" + (jobName?.Invoke(subJob) ?? StockUiCheck.JobAbbreviation(subJob)) + subLevel.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                : main;
-            return "[" + jobs + "]" + RaceAbbreviation(race);
+            string sub = subJob != 0 && subLevel != 0 ? JobSlot(subJob, subLevel, jobName) : new string(' ', JobSlotLength);
+            return "[" + JobSlot(mainJob, mainLevel, jobName) + "/" + sub + "]" + RaceAbbreviation(race);
         }
+
+        private static string JobSlot(byte job, byte level, Func<byte, string?>? jobName) =>
+            (jobName?.Invoke(job) ?? StockUiCheck.JobAbbreviation(job)) + level.ToString("00", System.Globalization.CultureInfo.InvariantCulture);
 
         /// <summary>
         /// The race's three letters (round 1 image-28: "Tar", "Elv"); the search server's race is the character's model race

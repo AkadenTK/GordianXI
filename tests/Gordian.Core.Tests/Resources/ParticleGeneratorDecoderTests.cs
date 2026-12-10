@@ -10,14 +10,20 @@ namespace Gordian.Core.Tests.Resources
 {
     public class ParticleGeneratorDecoderTests
     {
-        private static byte[] BuildSyntheticGeneratorPayload(
+        /// <summary>A generator section (type 0x05) linking <paramref name="linked"/>: by default a sound generator on that sound pointer.</summary>
+        internal static byte[] GeneratorSection(string name, string linked, ParticleLinkedDataType type = ParticleLinkedDataType.Audio) =>
+            PresentationDatBuilder.Section(name, Gordian.Core.Resources.Containers.DatSectionType.ParticleGenerator,
+                BuildSyntheticGeneratorPayload(linkedMeshId: linked, linkedDataType: type));
+
+        internal static byte[] BuildSyntheticGeneratorPayload(
             ParticleAttachType attachType = ParticleAttachType.None,
             bool continuousSingleton = false,
             bool autoRun = true,
             bool batched = false,
             string linkedMeshId = "clod",
             Vector2 uvScroll = default,
-            Vector3 basePos = default)
+            Vector3 basePos = default,
+            ParticleLinkedDataType linkedDataType = ParticleLinkedDataType.StaticMesh)
         {
             // Section 0x05 payload layout (starts at offset 16 from section start)
             // Minimum header size: 0x80 (128 bytes)
@@ -90,7 +96,7 @@ namespace Gordian.Core.Tests.Resources
             BinaryPrimitives.WriteSingleLittleEndian(payload.AsSpan(0xB8, 4), basePos.Y);
             BinaryPrimitives.WriteSingleLittleEndian(payload.AsSpan(0xBC, 4), basePos.Z);
             // LinkedDataType (+33)
-            payload[0xC1] = (byte)ParticleLinkedDataType.StaticMesh;
+            payload[0xC1] = (byte)linkedDataType;
             // MaxLifeSpan (+34)
             BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(0xC2, 2), 300);
 
@@ -133,6 +139,41 @@ namespace Gordian.Core.Tests.Resources
             Assert.True(gen.AutoRun);
             Assert.True(gen.Batched);
             Assert.True(gen.IsCelestial);
+        }
+
+        /// <summary>
+        /// Additional attach flags bits 6 / 7 name the actor that scales the positions (source / target), bits 10 / 11 the one
+        /// that scales the size (#813: the geomancy models' generators carry 0x0400, size by the source).
+        /// </summary>
+        [Theory]
+        [InlineData((ushort)0x0001, ParticleActorScale.None, ParticleActorScale.None)]
+        [InlineData((ushort)0x0401, ParticleActorScale.None, ParticleActorScale.Source)]
+        [InlineData((ushort)0x0840, ParticleActorScale.Source, ParticleActorScale.Target)]
+        [InlineData((ushort)0x0080, ParticleActorScale.Target, ParticleActorScale.None)]
+        public void DecodeGenerator_AdditionalAttachFlags_NameTheActorsThatScaleIt(ushort flags, ParticleActorScale position, ParticleActorScale size)
+        {
+            var payload = BuildSyntheticGeneratorPayload(attachType: ParticleAttachType.TargetActor);
+            BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(0x02, 2), flags);
+
+            var gen = ParticleGeneratorDecoder.DecodeGenerator(payload, "sen8")!;
+
+            Assert.Equal(position, gen.ScalePositionActor);
+            Assert.Equal(size, gen.ScaleSizeActor);
+        }
+
+        /// <summary>Render-state bit 0x0010 marks a heat-haze mesh (Spirits Within's <c>g001</c>, #731).</summary>
+        [Theory]
+        [InlineData((ushort)0x0010, true)]
+        [InlineData((ushort)0x0000, false)]
+        [InlineData((ushort)0x1000, false)]
+        public void DecodeGenerator_RenderStateBit0x0010_IsAHazeMesh(ushort renderState, bool expected)
+        {
+            var payload = BuildSyntheticGeneratorPayload(attachType: ParticleAttachType.SourceActor, linkedMeshId: "0813");
+            BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(0xA6, 2), renderState);
+
+            var gen = ParticleGeneratorDecoder.DecodeGenerator(payload, "g001");
+
+            Assert.Equal(expected, gen!.Setup!.HazeEffect);
         }
 
         [Fact]

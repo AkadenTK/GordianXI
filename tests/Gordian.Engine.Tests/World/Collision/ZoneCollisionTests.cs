@@ -91,7 +91,7 @@ namespace Gordian.Engine.Tests.World.Collision
                 for (float x = from; MathF.Abs(x - to) > 0.01f; x += step)
                 {
                     feet.X = x;
-                    Assert.True(mesh.TryGetSteppedGround(feet, 0.75f, 60.0f, 0.9f, out var hit));
+                    Assert.True(mesh.TryGetSteppedGround(feet, 0.75f, 60.0f, 0.9f, 0.75f, out var hit));
                     largestJump = MathF.Max(largestJump, MathF.Abs(hit.Height - feet.Y));
                     feet.Y = hit.Height;
                 }
@@ -114,7 +114,7 @@ namespace Gordian.Engine.Tests.World.Collision
                 new(new(-10, 5, -5), new(10, -5, 5), new(-10, 5, 5), up, false, CollisionTerrain.Grass, false),
             });
 
-            Assert.True(mesh.TryGetSteppedGround(new Vector3(2.0f, -1.0f, 0.0f), 0.75f, 60.0f, 0.9f, out var hit));
+            Assert.True(mesh.TryGetSteppedGround(new Vector3(2.0f, -1.0f, 0.0f), 0.75f, 60.0f, 0.9f, 0.75f, out var hit));
             Assert.Equal(-1.0f, hit.Height, 3);
         }
 
@@ -296,13 +296,16 @@ namespace Gordian.Engine.Tests.World.Collision
         }
 
         private static (PlayerLocomotionController Controller, InputState Input, PlayerEntity Player) OnRamp(float slopeDegrees, Vector3 start, byte direction,
-            CollisionTerrain terrain = CollisionTerrain.Grass, bool wall = false, bool rough = false)
+            CollisionTerrain terrain = CollisionTerrain.Grass, bool wall = false, bool rough = false) =>
+            OnMesh(new ZoneCollisionMesh(FloorAndRamp(slopeDegrees, terrain, wall, rough)), start, direction);
+
+        /// <summary>The local player standing on <paramref name="mesh"/> at <paramref name="start"/>, facing <paramref name="direction"/> with the camera behind it.</summary>
+        private static (PlayerLocomotionController Controller, InputState Input, PlayerEntity Player) OnMesh(ZoneCollisionMesh mesh, Vector3 start, byte direction)
         {
-            var world = new WorldState();
+            var world = new WorldState { Collision = mesh };
             var player = new LocalPlayerState { ServerId = 0x1001 };
             var localEnt = new PlayerEntity(player.ServerId, 1) { Position = start, Direction = direction, IsSpawned = true };
             world.UpsertEntity(localEnt);
-            world.Collision = new ZoneCollisionMesh(FloorAndRamp(slopeDegrees, terrain, wall, rough));
             var input = new InputState();
             var controller = new PlayerLocomotionController(input, InputProfile.CreateCompact(), world, player)
             {
@@ -312,9 +315,66 @@ namespace Gordian.Engine.Tests.World.Collision
         }
 
         /// <summary>
+        /// Floor at y = 0 for x below 0 and a ledge <paramref name="rise"/> yalms up from x = 0 to 5, with a vertical riser
+        /// facing -X between them (internal space).
+        /// </summary>
+        private static ZoneCollisionMesh Ledge(float rise)
+        {
+            var triangles = Floor(-10, -5, 0, 5, 0.0f).ToList();
+            triangles.AddRange(Floor(0, -5, 5, 5, -rise, CollisionTerrain.Stone));
+            var facing = new Vector3(-1.0f, 0.0f, 0.0f);
+            triangles.Add(new CollisionTriangle(new(0, 0, -5), new(0, -rise, -5), new(0, -rise, 5), facing, false, CollisionTerrain.Stone, false));
+            triangles.Add(new CollisionTriangle(new(0, 0, -5), new(0, -rise, 5), new(0, 0, 5), facing, false, CollisionTerrain.Stone, false));
+            return new ZoneCollisionMesh(triangles);
+        }
+
+        /// <summary>
+        /// #810: the player steps up a ledge of up to <see cref="PlayerLocomotionController.StepUpHeight"/> (0.61) walking
+        /// straight at it, and stops at the foot of a higher one, as retail does at 0.603 and 0.750.
+        /// </summary>
+        [Theory]
+        [InlineData(0.5f, true)]
+        [InlineData(0.6f, true)]
+        [InlineData(0.62f, false)]
+        [InlineData(0.75f, false)]
+        public void Ledge_IsSteppedUpToTheStepHeight(float rise, bool climbs)
+        {
+            var (controller, input, me) = OnMesh(Ledge(rise), new Vector3(-2.0f, 0.0f, 0.0f), direction: 0); // facing +X
+            input.SetKeyDown(GordianKey.W);
+            for (int i = 0; i < 90; i++) controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+
+            if (climbs) Assert.True(me.Position.X > 1.0f && MathF.Abs(me.Position.Y + rise) < 1e-3f, $"stopped at {me.Position}");
+            else Assert.True(me.Position.X < 0.0f && me.Position.Y == 0.0f, $"climbed to {me.Position}");
+        }
+
+        /// <summary>
+        /// #810: walking beside a ledge 0.55 yalm from its edge, the feet stay on the floor when the ledge is taller than
+        /// <see cref="PlayerLocomotionController.RoundedStepHeight"/> (retail beside a 0.602 ledge it climbs), and the foot
+        /// rounding still lifts them toward a lower one, as on stairs.
+        /// </summary>
+        [Theory]
+        [InlineData(0.6f, false)]
+        [InlineData(0.4f, true)]
+        public void Ledge_BesideIt_RoundsOnlyOntoLowTreads(float rise, bool lifted)
+        {
+            var (controller, input, me) = OnMesh(Ledge(rise), new Vector3(-0.55f, 0.0f, -3.0f), direction: 192); // facing +Z, along the edge
+            input.SetKeyDown(GordianKey.W);
+            float highest = 0.0f;
+            for (int i = 0; i < 60; i++)
+            {
+                controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+                highest = MathF.Min(highest, me.Position.Y); // internal -Y is up
+            }
+
+            Assert.True(me.Position.Z > 0.0f && me.Position.X < 0.0f, $"walked to {me.Position}");
+            if (lifted) Assert.True(highest < -0.1f, $"stayed at {highest}");
+            else Assert.Equal(0.0f, highest);
+        }
+
+        /// <summary>
         /// #610: a face steeper than its terrain's limit stops the player at its foot; shallower ramps are still walked up.
         /// Most terrain climbs to <see cref="CollisionSettings.MaxClimbSlopeDegrees"/> (55, under the 60-degree wall
-        /// limit), Stone only to <see cref="CollisionSettings.StoneClimbSlopeDegrees"/> (27) unless it is part of a
+        /// limit), Stone only to <see cref="CollisionSettings.StoneClimbSlopeDegrees"/> (43, #748) unless it is part of a
         /// flat plane of <see cref="CollisionSettings.MinStonePlaneArea"/> or more (a built stair or ramp, round 5),
         /// and a face with the wall bit not at all.
         /// </summary>
@@ -323,8 +383,9 @@ namespace Gordian.Engine.Tests.World.Collision
         [InlineData(50.0f, CollisionTerrain.Sand, false, false, true)]
         [InlineData(58.0f, CollisionTerrain.Grass, false, false, false)]
         [InlineData(20.0f, CollisionTerrain.Stone, false, true, true)]
-        [InlineData(32.0f, CollisionTerrain.Stone, false, true, false)]
-        [InlineData(32.0f, CollisionTerrain.Stone, false, false, true)]
+        [InlineData(32.0f, CollisionTerrain.Stone, false, true, true)]
+        [InlineData(46.0f, CollisionTerrain.Stone, false, true, false)]
+        [InlineData(46.0f, CollisionTerrain.Stone, false, false, true)]
         [InlineData(50.0f, CollisionTerrain.Stone, false, false, true)]
         [InlineData(58.0f, CollisionTerrain.Stone, false, false, false)]
         [InlineData(20.0f, CollisionTerrain.Grass, true, false, false)]
@@ -347,16 +408,16 @@ namespace Gordian.Engine.Tests.World.Collision
         }
 
         /// <summary>
-        /// #610: the fixed climb limits: 55 degrees, Stone 27 outside a flat plane of 17 square yalms or more (round 5); a
-        /// lone face (plane area 0) is never a plane.
+        /// #610: the fixed climb limits: 55 degrees, Stone 43 (#748) outside a flat plane of 17 square yalms or more (round 5);
+        /// a lone face (plane area 0) is never a plane.
         /// </summary>
         [Fact]
         public void ClimbLimits_ByTerrainAndPlane()
         {
             Assert.Equal(55.0f, CollisionSettings.ClimbSlopeDegrees(CollisionTerrain.Sand, 0.0f));
             Assert.Equal(55.0f, CollisionSettings.ClimbSlopeDegrees(CollisionTerrain.Grass, 100.0f));
-            Assert.Equal(27.0f, CollisionSettings.ClimbSlopeDegrees(CollisionTerrain.Stone, 0.0f));
-            Assert.Equal(27.0f, CollisionSettings.ClimbSlopeDegrees(CollisionTerrain.Stone, 16.9f));
+            Assert.Equal(43.0f, CollisionSettings.ClimbSlopeDegrees(CollisionTerrain.Stone, 0.0f));
+            Assert.Equal(43.0f, CollisionSettings.ClimbSlopeDegrees(CollisionTerrain.Stone, 16.9f));
             Assert.Equal(55.0f, CollisionSettings.ClimbSlopeDegrees(CollisionTerrain.Stone, 17.7f));
         }
 

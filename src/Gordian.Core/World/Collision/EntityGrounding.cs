@@ -14,11 +14,24 @@ namespace Gordian.Core.World.Collision
     public static class EntityGrounding
     {
         /// <summary>
-        /// Highest floor rise, in yalms, the player steps onto without being blocked (stairs, curbs, steep slopes).
-        /// Slightly more forgiving than the legacy client, which will not let the player up the low side walls of
-        /// Southern San d'Oria's ramps.
+        /// Highest floor rise, in yalms, the player steps onto without being blocked (stairs, curbs, ledges, steep slopes).
+        /// Retail under Ashita on LandSandBoat (#810, 2026-12-06), walking straight at ledges whose riser is one full-height
+        /// face: it steps up 0.508 (Northern San d'Oria's F-4 flights, which sit 1/128 yalm above the street), 0.509
+        /// (Metalworks), 0.575 (a Bastok Mines crate), 0.584 (Metalworks), 0.602 and 0.603 (Northern San d'Oria), and stops
+        /// at 0.750 (Southern San d'Oria, Port Windurst, Windurst Woods), 0.756 and 0.775 (Metalworks), 0.800 and 0.812
+        /// (Aht Urhgan Whitegate) and 0.830 (Metalworks), a Hume and a Tarutaru alike. The town zones have no clean ledge
+        /// between 0.61 and 0.74, so this is the measured lower bound. Retail also climbs some taller ledges where the riser
+        /// is split into short faces (0.756 and 0.775 in Metalworks), which is not modelled.
         /// </summary>
-        public const float StepUpHeight = 0.5f;
+        public const float StepUpHeight = 0.61f;
+
+        /// <summary>
+        /// Highest tread rise, in yalms, the foot rounding (<see cref="FootRadius"/>) eases the feet onto; a step between
+        /// this and <see cref="StepUpHeight"/> is stepped onto once the feet are over it. Retail walking beside a 0.602-yalm
+        /// ledge it climbs, 0.55 yalm from its edge, stays on the street (#810, 2026-12-06), where rounding over it would
+        /// lift the feet 0.41; the stair capture the rounding was fitted to has 0.25-yalm risers.
+        /// </summary>
+        public const float RoundedStepHeight = 0.5f;
 
         /// <summary>
         /// Radius, in yalms, of the rounded foot the player rests on, which turns stairs into a ramp as in the legacy
@@ -51,7 +64,7 @@ namespace Gordian.Core.World.Collision
         /// event places an entity (retail calibrates event positions to the floor, VCalibrate).
         /// </summary>
         public static float GetDisplayHeight(Vector3 position, ZoneCollisionMesh? collision) =>
-            GetDisplayHeight(position, collision, StepUpHeight);
+            GetDisplayHeight(position, collision, StepUpHeight, RoundedStepHeight);
 
         /// <summary>How far above an event position its floor may be (event walks move their height in a line between floors).</summary>
         public const float EventStepUpHeight = 2.5f;
@@ -93,20 +106,19 @@ namespace Gordian.Core.World.Collision
 
             GroundHit near = default;
             bool found = collision != null && collision.TryGetSteppedGround(position, StepUpHeight,
-                MaxFallDistance, FootRadius, out near);
+                MaxFallDistance, FootRadius, RoundedStepHeight, out near);
             if (MovingPlatforms.TryGetPlatformUnder(platforms, position, StepUpHeight,
                     MaxFallDistance, out var under) &&
                 (!found || under.Height <= near.Height + MovingPlatforms.LevelTolerance))
                 return under.Height;
             if (found)
             {
-                // A floor a little more than a step above that is nearer the event height wins over one further below (#614):
-                // Lower Delkfutt's Tower's event 39 runs Wolfgang down to the boy (stage zone 540, z -100.5 to -98.75) over a
-                // steep face (normal 0.60) that slopes 2 yalms under the dais floor, which lies 0.51 above his event height.
-                // The near search took the face and he sank into the floor. Buntz (Port Jeuno 324) stands on his floor at the
-                // foot of a ledge 1.2 yalms up, which is further from his height, so he stays on the ground.
+                // A floor more than a step above that is nearer the event height wins over one further below, or replaces a
+                // steep face under it (#614: Lower Delkfutt's Tower's event 39 runs Wolfgang over a steep face that slopes under
+                // the dais floor; entities-and-animation.md). Buntz (Port Jeuno 324) stands on his floor at the foot of a ledge
+                // 1.2 yalms up, which is further from his height, so he stays on the ground.
                 if (near.Height > position.Y
-                    && collision!.TryGetSteppedGround(position, EventStepUpHeight, MaxFallDistance, FootRadius, out var upper)
+                    && collision!.TryGetSteppedGround(position, EventStepUpHeight, MaxFallDistance, FootRadius, EventStepUpHeight, out var upper)
                     && upper.Height < near.Height
                     && (MathF.Abs(upper.Height - position.Y) < MathF.Abs(near.Height - position.Y)
                         || (near.Normal.Y > -EventFlatFloorNormalY && upper.Normal.Y <= -EventFlatFloorNormalY)))
@@ -119,7 +131,7 @@ namespace Gordian.Core.World.Collision
                 if (near.Normal.Y > -EventFlatFloorNormalY && FlatFloorAround(position, collision!) is { } beside) return beside;
                 return near.Height;
             }
-            return collision == null ? position.Y : GetDisplayHeight(position, collision, EventStepUpHeight);
+            return collision == null ? position.Y : GetDisplayHeight(position, collision, EventStepUpHeight, EventStepUpHeight);
         }
 
         /// <summary>
@@ -143,10 +155,13 @@ namespace Gordian.Core.World.Collision
             return best;
         }
 
-        /// <summary>As <see cref="GetDisplayHeight(Vector3, ZoneCollisionMesh?)"/>, with the floor allowed up to <paramref name="stepUp"/> above.</summary>
-        public static float GetDisplayHeight(Vector3 position, ZoneCollisionMesh? collision, float stepUp) =>
+        /// <summary>
+        /// As <see cref="GetDisplayHeight(Vector3, ZoneCollisionMesh?)"/>, with the floor allowed up to <paramref name="stepUp"/>
+        /// above and the foot rounded onto treads up to <paramref name="roundUp"/> above.
+        /// </summary>
+        public static float GetDisplayHeight(Vector3 position, ZoneCollisionMesh? collision, float stepUp, float roundUp) =>
             collision != null && collision.TryGetSteppedGround(position, stepUp,
-                MaxFallDistance, FootRadius, out var ground)
+                MaxFallDistance, FootRadius, roundUp, out var ground)
                 ? ground.Height
                 : position.Y;
 
@@ -186,7 +201,7 @@ namespace Gordian.Core.World.Collision
             float stepUp = StepUpHeight, maxDrop = MaxFallDistance;
             GroundHit ground = default;
             bool found = collision != null &&
-                         collision.TryGetSteppedGround(position, stepUp, maxDrop, FootRadius, out ground);
+                         collision.TryGetSteppedGround(position, stepUp, maxDrop, FootRadius, RoundedStepHeight, out ground);
             if (MovingPlatforms.TryGetPlatformUnder(platforms, position, stepUp, maxDrop, out var under) &&
                 (!found || under.Height <= ground.Height + MovingPlatforms.LevelTolerance))
             {

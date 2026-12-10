@@ -10,9 +10,15 @@ namespace Gordian.Core.Network;
 public readonly record struct ChatPhraseSpan(int Start, int Length, uint Key);
 
 /// <summary>
-/// Display text plus explicit phrase identities, never magic Unicode markers. Wire format:
-/// FD/type/language/group/id/FD (https://github.com/jimmy58663/GordianXI/issues/388).
-/// Ordinary text uses CP932; selected phrases alone become six-byte codes.
+/// Display text plus explicit phrase identities, never magic Unicode markers. Ordinary text uses CP932; selected
+/// phrases alone become six-byte auto-translate codes: <c>FD</c>, type, language, category (group), index, <c>FD</c>.
+/// <see cref="ChatPhraseSpan.Key"/> holds the four middle bytes in wire order, read little-endian (so the type is the
+/// low byte: fixed phrases are type 2, English language 2, <c>Key &amp; 0xFFFF == 0x0202</c>); a zero byte cannot go
+/// on the wire.
+/// Auto-translate code layout referenced from LandSandBoat (https://github.com/LandSandBoat/server,
+/// <c>src/map/autotranslate.cpp</c>, <c>replaceBytes</c>: "0xFD type language category index 0xFD") and XiPackets
+/// (https://github.com/atom0s/XiPackets, <c>world/server/0x0047</c>: the item tag the client builds, <c>FD</c>, type,
+/// language index + 1, id high, id low, <c>FD</c>).
 /// </summary>
 public sealed class ChatText
 {
@@ -98,7 +104,28 @@ public sealed class ChatText
         }
         return size;
     }
-    public static string Decode(ReadOnlySpan<byte> wire, AutoTranslateCatalog catalog)
+    /// <summary>
+    /// The phrases of <see cref="Display"/>: each span covers a phrase with its two braces, so the log can draw the
+    /// markers from the identity rather than from the braces (#650).
+    /// </summary>
+    public IReadOnlyList<ChatPhraseSpan> DisplayPhrases
+    {
+        get
+        {
+            var spans = new ChatPhraseSpan[Phrases.Count];
+            for (int i = 0; i < spans.Length; i++) spans[i] = Phrases[i] with { Start = Phrases[i].Start + 2 * i, Length = Phrases[i].Length + 2 };
+            return spans;
+        }
+    }
+
+    public static string Decode(ReadOnlySpan<byte> wire, AutoTranslateCatalog catalog) => Decode(wire, catalog, null);
+
+    /// <summary>
+    /// Decodes received chat: CP932 text, and each well-formed 0xFD phrase as "{label}" ("{Unknown phrase}" for an id the
+    /// catalogue does not know). With <paramref name="phrases"/>, adds a span for each such phrase, covering its braces,
+    /// with the phrase's key: the phrase identity the log draws its markers from, which typed braces never have (#650).
+    /// </summary>
+    public static string Decode(ReadOnlySpan<byte> wire, AutoTranslateCatalog catalog, List<ChatPhraseSpan>? phrases)
     {
         var text = new StringBuilder(); int i = 0;
         while (i < wire.Length && wire[i] != 0)
@@ -108,7 +135,9 @@ public sealed class ChatText
                 if (wire.Length - i >= 6 && wire[i + 5] == 0xFD)
                 {
                     uint key = BinaryPrimitives.ReadUInt32LittleEndian(wire[(i + 1)..]);
+                    int phraseStart = text.Length;
                     text.Append('{').Append(catalog.Resolve(key) ?? "Unknown phrase").Append('}'); i += 6;
+                    phrases?.Add(new ChatPhraseSpan(phraseStart, text.Length - phraseStart, key));
                 }
                 else { text.Append("[invalid phrase]"); i++; }
                 continue;

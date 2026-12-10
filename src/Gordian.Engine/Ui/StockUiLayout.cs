@@ -80,6 +80,42 @@ namespace Gordian.Engine.Ui
 
         /// <summary>The player check window ("inspect", top-left); its item and comment windows follow it.</summary>
         public const string Check = "check";
+
+        /// <summary>
+        /// Log Window 2 (#621 round 2): placed and sized on its own. Until moved it sits above Window 1 (Vertical) or beside it
+        /// (Horizontal), as retail has it.
+        /// </summary>
+        public const string Log2 = "log2";
+
+        /// <summary>The help bar at the top of the screen (<c>titlewin</c> and <c>helpwind</c>): one size wherever it shows (#621 round 2).</summary>
+        public const string HelpBar = "help";
+
+        /// <summary>The item info window, whichever window it describes an item for (#621 round 2).</summary>
+        public const string ItemInfo = "iteminfo";
+
+        /// <summary>The yes / no prompts on the log (Log Out, Shut Down and the like: <c>comyn</c>, <c>yesno</c>; #621 round 2).</summary>
+        public const string Prompt = "prompt";
+
+        /// <summary>The Check window's bazaar comment (<c>comment</c>), on the log (#621 round 2).</summary>
+        public const string CheckComment = "comment";
+
+        /// <summary>The event's screen text in its message mode (#621 round 2).</summary>
+        public const string EventText = "eventtext";
+
+        /// <summary>
+        /// Windows with a size of their own but no place of their own (#621 round 2): each goes where its parent or the screen
+        /// puts it, so the unlocked UI resizes them but does not move them, and <c>/uilayout &lt;window&gt;</c> only scales or
+        /// resets them.
+        /// </summary>
+        public static bool IsScaleOnly(string windowId) => windowId is HelpBar or ItemInfo or Prompt or CheckComment or EventText;
+
+        /// <summary>
+        /// Windows whose width follows the screen rather than their scale (#621 round 4): the log windows (Window 1 stretched to
+        /// the party window or the Window Width setting, Window 2 sharing it) and the chat input line, whose width is Window 1's.
+        /// Their drawn width is capped at the screen, so their scale may grow past the width that would fit: the text and rows
+        /// grow and the lines wrap at the capped width. Resizing them is limited by the screen's height only.
+        /// </summary>
+        public static bool WidthFollowsScreen(string windowId) => windowId is Log or Log2 or ChatInput;
     }
 
     /// <summary>
@@ -192,6 +228,35 @@ namespace Gordian.Engine.Ui
         public bool Unlocked { get; set; }
 
         /// <summary>
+        /// Opt-in (#211, not in the legacy client): draw the alignment grid over the screen while the UI is unlocked
+        /// (<c>/uilayout grid on</c>). Independent of <see cref="SnapToGrid"/>.
+        /// </summary>
+        public bool ShowGrid { get; set; }
+
+        /// <summary>
+        /// Opt-in (#211): a dragged window's top-left lands on the nearest grid line (<c>/uilayout snap on</c>), whether
+        /// or not the grid is shown.
+        /// </summary>
+        public bool SnapToGrid { get; set; }
+
+        /// <summary>
+        /// Opt-in (#211): a dragged window's edges land on the screen's and the other windows' edges within a few UI units
+        /// (<c>/uilayout snap edges on</c>); wins over the grid.
+        /// </summary>
+        public bool SnapToEdges { get; set; }
+
+        /// <summary>The grid's cell in UI units (#211; times the UI scale on screen): <see cref="MinGridSize"/>-<see cref="MaxGridSize"/>, 32 by default (maintainer's pick, round 1).</summary>
+        public int GridSize { get; set; } = DefaultGridSize;
+
+        public const int DefaultGridSize = 32, MinGridSize = 4, MaxGridSize = 64;
+
+        /// <summary>
+        /// The range and step of a window's own scale set by dragging its resize handle in the unlocked UI (#621): 0.5x to 3x in
+        /// quarter steps. <c>/uilayout &lt;window&gt; scale</c> still takes any value in its wider range.
+        /// </summary>
+        public const float MinWindowScale = 0.5f, MaxWindowScale = 3.0f, WindowScaleStep = 0.25f;
+
+        /// <summary>
         /// Overrides keyed by logical window id (<see cref="StockUiWindowIds"/>), case-insensitive. Ids are logical
         /// rather than menu names because a window swaps layouts at runtime (the party window uses "ptw1".."ptw6" by
         /// member count, the log window "log1".."log8" by line count), all sharing one anchor.
@@ -224,6 +289,59 @@ namespace Gordian.Engine.Ui
             return Place(anchor, x, y, frame.Width, frame.Height, scale, screenWidth, screenHeight, hidden);
         }
 
+        /// <summary>The window's own scale (its override's, else 1), which multiplies <see cref="EffectiveScale"/>.</summary>
+        public float WindowScale(string windowId)
+        {
+            lock (_sync) return Windows.TryGetValue(windowId, out var o) && o.Scale is { } s ? s : 1.0f;
+        }
+
+        /// <summary>The corner the window hugs: its override's anchor, else the authored one.</summary>
+        public UiAnchor AnchorOf(string windowId, UiMenuFrame frame)
+        {
+            lock (_sync) return Windows.TryGetValue(windowId, out var o) && o.Anchor is { } a ? a : frame.Anchor;
+        }
+
+        /// <summary>
+        /// Resolves a window's placement as <see cref="Resolve"/> does, but with <paramref name="windowScale"/> in place of its
+        /// own scale (the unlocked UI's resize preview, #621).
+        /// </summary>
+        public StockUiPlacement ResolveWithWindowScale(string windowId, UiMenuFrame frame, float windowScale, float screenWidth, float screenHeight)
+        {
+            UiAnchor anchor;
+            float x, y, scale;
+            bool hidden;
+            lock (_sync)
+            {
+                Windows.TryGetValue(windowId, out var o);
+                anchor = o?.Anchor ?? frame.Anchor;
+                x = o?.X ?? frame.X;
+                y = o?.Y ?? frame.Y;
+                scale = Math.Max(0.1f, EffectiveScaleLocked() * windowScale);
+                hidden = o?.Hidden ?? false;
+            }
+            return Place(anchor, x, y, frame.Width, frame.Height, scale, screenWidth, screenHeight, hidden);
+        }
+
+        /// <summary>
+        /// Sets a window's own scale from the unlocked UI's resize handle (#621), in one change: <paramref name="windowScale"/> (1
+        /// drops the override) and, when <paramref name="screenX"/> / <paramref name="screenY"/> are given (a window the player
+        /// has placed, whose anchored corner stays where it was), its new top-left on screen, re-anchored as <see cref="MoveTo"/>
+        /// does. A window at its retail place keeps its authored position, so the HUD keeps stacking it (the target window on
+        /// the party window, the command menu on the log); its anchored corner then keeps its authored distance from the screen
+        /// edges, scaled with the window.
+        /// </summary>
+        public void ResizeTo(string windowId, UiMenuFrame frame, float windowScale, float? screenX, float? screenY, float screenWidth, float screenHeight)
+        {
+            lock (_sync)
+            {
+                var o = GetOrAdd(windowId);
+                o.Scale = Math.Abs(windowScale - 1.0f) < 0.001f ? null : Math.Clamp(windowScale, 0.25f, 8.0f);
+                if (screenX is { } sx && screenY is { } sy) MoveToLocked(o, frame, sx, sy, screenWidth, screenHeight);
+                Prune(windowId);
+            }
+            Changed?.Invoke();
+        }
+
         /// <summary>True when the player has moved or re-anchored the window.</summary>
         public bool HasPositionOverride(string windowId)
         {
@@ -252,20 +370,21 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public void MoveTo(string windowId, UiMenuFrame frame, float screenX, float screenY, float screenWidth, float screenHeight)
         {
-            lock (_sync)
-            {
-                var o = GetOrAdd(windowId);
-                float scale = Math.Max(0.1f, EffectiveScaleLocked() * (o.Scale ?? 1.0f));
-                float centerX = screenX + frame.Width * scale * 0.5f;
-                float centerY = screenY + frame.Height * scale * 0.5f;
-                bool right = centerX > screenWidth * 0.5f;
-                bool bottom = centerY > screenHeight * 0.5f;
-
-                o.Anchor = (UiAnchor)((right ? 1 : 0) | (bottom ? 2 : 0));
-                o.X = right ? UiResourceLibrary.LayoutWidth - (screenWidth - screenX) / scale : screenX / scale;
-                o.Y = bottom ? UiResourceLibrary.LayoutHeight - (screenHeight - screenY) / scale : screenY / scale;
-            }
+            lock (_sync) MoveToLocked(GetOrAdd(windowId), frame, screenX, screenY, screenWidth, screenHeight);
             Changed?.Invoke();
+        }
+
+        private void MoveToLocked(StockUiWindowOverride o, UiMenuFrame frame, float screenX, float screenY, float screenWidth, float screenHeight)
+        {
+            float scale = Math.Max(0.1f, EffectiveScaleLocked() * (o.Scale ?? 1.0f));
+            float centerX = screenX + frame.Width * scale * 0.5f;
+            float centerY = screenY + frame.Height * scale * 0.5f;
+            bool right = centerX > screenWidth * 0.5f;
+            bool bottom = centerY > screenHeight * 0.5f;
+
+            o.Anchor = (UiAnchor)((right ? 1 : 0) | (bottom ? 2 : 0));
+            o.X = right ? UiResourceLibrary.LayoutWidth - (screenWidth - screenX) / scale : screenX / scale;
+            o.Y = bottom ? UiResourceLibrary.LayoutHeight - (screenHeight - screenY) / scale : screenY / scale;
         }
 
         /// <summary>
@@ -359,6 +478,34 @@ namespace Gordian.Engine.Ui
             Changed?.Invoke();
         }
 
+        /// <summary>Shows or hides the unlocked UI's alignment grid (#211).</summary>
+        public void SetShowGrid(bool show)
+        {
+            lock (_sync) ShowGrid = show;
+            Changed?.Invoke();
+        }
+
+        /// <summary>Turns grid snapping for dragged windows on or off (#211).</summary>
+        public void SetSnapToGrid(bool snap)
+        {
+            lock (_sync) SnapToGrid = snap;
+            Changed?.Invoke();
+        }
+
+        /// <summary>Turns edge snapping for dragged windows on or off (#211).</summary>
+        public void SetSnapToEdges(bool snap)
+        {
+            lock (_sync) SnapToEdges = snap;
+            Changed?.Invoke();
+        }
+
+        /// <summary>Sets the grid's cell in UI units (#211), clamped to <see cref="MinGridSize"/>-<see cref="MaxGridSize"/>.</summary>
+        public void SetGridSize(int size)
+        {
+            lock (_sync) GridSize = Math.Clamp(size, MinGridSize, MaxGridSize);
+            Changed?.Invoke();
+        }
+
         /// <summary>Restores one window's authored placement.</summary>
         public void Reset(string windowId)
         {
@@ -368,7 +515,8 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// Puts every window back at its retail position (the unlocked UI's "Default positions" button), keeping
+        /// Puts every window back at its retail position (<c>/uilayout reset positions</c>; the unlocked UI's button also resets
+        /// sizes, <see cref="ResetPositionsAndSizes"/>), keeping
         /// per-window scales and hidden flags, the global scale, the skin and the other options.
         /// </summary>
         public void ResetPositions()
@@ -387,6 +535,44 @@ namespace Gordian.Engine.Ui
             Changed?.Invoke();
         }
 
+        /// <summary>
+        /// Drops every window's own scale (<c>/uilayout reset sizes</c>, #621), keeping positions, hidden flags and the other
+        /// options.
+        /// </summary>
+        public void ResetSizes()
+        {
+            lock (_sync)
+            {
+                foreach (var id in new List<string>(Windows.Keys))
+                {
+                    Windows[id].Scale = null;
+                    Prune(id);
+                }
+            }
+            Changed?.Invoke();
+        }
+
+        /// <summary>
+        /// Puts every window back at its retail position and size (the unlocked UI's "Default layout" button, #621): drops
+        /// every position, anchor and scale override, keeping hidden flags, the global scale, the skin and the other options.
+        /// </summary>
+        public void ResetPositionsAndSizes()
+        {
+            lock (_sync)
+            {
+                foreach (var id in new List<string>(Windows.Keys))
+                {
+                    var o = Windows[id];
+                    o.X = null;
+                    o.Y = null;
+                    o.Anchor = null;
+                    o.Scale = null;
+                    Prune(id);
+                }
+            }
+            Changed?.Invoke();
+        }
+
         /// <summary>Restores the authored layout for every window, the retail scale and the locked UI.</summary>
         public void ResetAll()
         {
@@ -397,6 +583,10 @@ namespace Gordian.Engine.Ui
                 DisplayScaling = StockUiDisplayScaling.Auto;
                 WindowSkin = 1;
                 Unlocked = false;
+                ShowGrid = false;
+                SnapToGrid = false;
+                SnapToEdges = false;
+                GridSize = DefaultGridSize;
                 ShowPartyTp = false;
                 ShowPartyStatusIcons = false;
                 ShowMeritCategoryTotals = false;
@@ -453,6 +643,7 @@ namespace Gordian.Engine.Ui
                         layout.Windows = new Dictionary<string, StockUiWindowOverride>(layout.Windows, StringComparer.OrdinalIgnoreCase);
                         layout.Scale = Math.Clamp(layout.Scale, 0.25f, 8.0f);
                         layout.WindowSkin = Math.Clamp(layout.WindowSkin, 1, UiResourceLibrary.WindowSkinCount);
+                        layout.GridSize = Math.Clamp(layout.GridSize, MinGridSize, MaxGridSize);
                         return layout;
                     }
                 }

@@ -29,14 +29,32 @@ namespace Gordian.Engine.Input
 
         public ViewportCamera Camera => _camera;
 
+        /// <summary>
+        /// The character's <c>/campose</c> override (#766). While it holds a pose the camera takes no input (look, zoom,
+        /// view changes, the lock-on swing and the follow behind a runner all wait), so turning it off shows the view the
+        /// character had; movement keeps driving the character, in the free camera too.
+        /// </summary>
+        public CameraPoseOverride CameraOverride { get; } = new();
+
         public CameraMode CameraMode
         {
             get => _camera.Mode;
             set
             {
+                var previous = _camera.Mode;
                 // The free camera remembers the view it was entered from, for the zoom that is saved meanwhile (#550).
-                if (value == CameraMode.FreeCam && _camera.Mode != CameraMode.FreeCam) _modeBeforeFreeCam = _camera.Mode;
+                if (value == CameraMode.FreeCam && previous != CameraMode.FreeCam) _modeBeforeFreeCam = previous;
                 if (value != CameraMode.FreeCam) lock (_freeCamLock) _pendingFreeCamLook = null;
+                // First person starts a little below level, as retail's does (#746); the orbit pitch comes back with third person.
+                if (value == CameraMode.FirstPerson && previous != CameraMode.FirstPerson)
+                {
+                    if (previous == CameraMode.ThirdPersonOrbital) _orbitPitchBeforeFirstPerson = CameraPitch;
+                    CameraPitch = FirstPersonPitch;
+                }
+                else if (previous == CameraMode.FirstPerson && value == CameraMode.ThirdPersonOrbital)
+                {
+                    CameraPitch = _orbitPitchBeforeFirstPerson;
+                }
                 _camera.Mode = value;
             }
         }
@@ -67,6 +85,17 @@ namespace Gordian.Engine.Input
         }
 
         private CameraMode _modeBeforeFreeCam = CameraMode.ThirdPersonOrbital;
+        private float _orbitPitchBeforeFirstPerson = DefaultCameraPitch;
+
+        /// <summary>The third-person camera's pitch at start and after Reset Camera (Home), in degrees above its target.</summary>
+        public const float DefaultCameraPitch = 15.0f;
+
+        /// <summary>
+        /// The first-person view's pitch on entering first person and after Reset Camera (Home), in degrees (negative looks
+        /// down): retail settles 2.9 degrees below level in both cases (#746, LSB 2026-12-07, Elvaan M). Retail also eases
+        /// the pitch in over about a second and springs a keyboard look back to it; GordianXI keeps the look where it is left.
+        /// </summary>
+        public const float FirstPersonPitch = -2.9f;
 
         public void ToggleCameraMode()
         {
@@ -123,6 +152,9 @@ namespace Gordian.Engine.Input
 
         /// <summary>See <see cref="EntityGrounding.FootRadius"/>.</summary>
         public const float FootRadius = EntityGrounding.FootRadius;
+
+        /// <summary>See <see cref="EntityGrounding.RoundedStepHeight"/>.</summary>
+        public const float RoundedStepHeight = EntityGrounding.RoundedStepHeight;
 
         /// <summary>
         /// Deepest drop, in yalms, the player falls to a floor below; beyond it the height is left alone.
@@ -313,7 +345,7 @@ namespace Gordian.Engine.Input
         public CollisionLayers EffectiveCollision => Collision.GetEffective(_actionService?.Profile);
 
         // Camera Spherical Angles (in degrees and yalms)
-        public float CameraPitch { get; set; } = 15.0f; // degrees (-80 to +80)
+        public float CameraPitch { get; set; } = DefaultCameraPitch; // degrees (-80 to +80)
         public float CameraYaw { get; set; } = 0.0f;    // degrees (0 to 360)
         public float CameraDistance { get; set; } = DefaultCameraDistance; // yalms (0.5 to 30.0)
 
@@ -341,7 +373,8 @@ namespace Gordian.Engine.Input
 
         /// <summary>
         /// Raised (on the input thread) once the zoom has stayed at a new value for <see cref="ZoomSaveDelaySeconds"/>:
-        /// the shell saves it on the account profile (#550). Not raised for the zoom <see cref="RestoreZoom"/> put back.
+        /// the session saves it in the character's <c>ui_settings.json</c> (#550, #680). Not raised for the zoom
+        /// <see cref="RestoreZoom"/> put back.
         /// </summary>
         public event Action<CameraZoom>? ZoomSettled;
 
@@ -356,7 +389,7 @@ namespace Gordian.Engine.Input
             FirstPerson = (_camera.Mode == CameraMode.FreeCam ? _modeBeforeFreeCam : _camera.Mode) == CameraMode.FirstPerson,
         };
 
-        // The default zoom counts as saved: a profile that never zooms writes nothing.
+        // The default zoom counts as saved: a character that never zooms writes nothing.
         private CameraZoom _settledZoom = new() { Distance = DefaultCameraDistance };
         private CameraZoom _watchedZoom = new() { Distance = DefaultCameraDistance };
         private float _zoomQuietSeconds;
@@ -371,14 +404,14 @@ namespace Gordian.Engine.Input
             float distance = float.IsFinite(zoom.Distance) ? Math.Clamp(zoom.Distance, MinCameraDistance, MaxCameraDistance) : DefaultCameraDistance;
             if (zoom.FirstPerson)
             {
-                _camera.Mode = CameraMode.FirstPerson;
+                CameraMode = CameraMode.FirstPerson;
                 // Zoomed in to first person, the distance is the first-person one; switched by Change View, the third-person
                 // distance it keeps for the way back.
                 CameraDistance = distance;
             }
             else
             {
-                if (_camera.Mode == CameraMode.FirstPerson) _camera.Mode = CameraMode.ThirdPersonOrbital;
+                if (_camera.Mode == CameraMode.FirstPerson) CameraMode = CameraMode.ThirdPersonOrbital;
                 // A third-person distance inside the first-person threshold would zoom straight into first person.
                 CameraDistance = distance <= FirstPersonZoomThreshold ? FirstPersonExitDistance : distance;
             }
@@ -519,6 +552,9 @@ namespace Gordian.Engine.Input
             LastUpdateTimestamp = stamp;
             try
             {
+                // Before anything else in the tick: an early return (the chat line opening) still publishes the tick, which
+                // takes the new heading up, and the view would miss it.
+                if (!CameraOverride.IsPosed && FollowServerHeadingInFirstPerson()) CameraUpdated?.Invoke(CameraPitch, CameraYaw, CameraDistance);
                 UpdateTick(elapsed);
             }
             finally
@@ -546,6 +582,8 @@ namespace Gordian.Engine.Input
         private void UpdateTick(TimeSpan elapsed)
         {
             _updateSeconds = elapsed.TotalSeconds;
+            // The pause between pushes into a character counts on every tick, moving or not (#714).
+            _entityBump.Advance((float)elapsed.TotalSeconds);
 
             // 1. Evaluate physical keys and mouse against active profile. While a stock menu is open the menu
             //    navigation bindings win over the camera/party-targeting keys they share (retail behaviour).
@@ -572,7 +610,12 @@ namespace Gordian.Engine.Input
             string? macroBlock = Gordian.Engine.Macros.MacroController.BlockReason(menus, chat, subTargeting);
             Macros?.Update(_inputState, blocked: macroBlock != null, _profile, macroBlock);
 
-            // 1b. The stock chat. While the input line is open the keyboard is its own (the window feeds it directly):
+            // 1b. A running event's dialog advances on the game tick, also while the chat line or a selected log has the
+            //     input below (Space opens the line during a dialog, #780); its Confirm/Cancel are taken at 1d.
+            var events = Events;
+            events?.Tick(elapsed);
+
+            // 1c. The stock chat. While the input line is open the keyboard is its own (the window feeds it directly):
             //     the gamepad's cancel button drops it as Escape does, and Tab / Shift+Tab still cycle targets. The
             //     chat button opens it; keypad + (gamepad Y) cycles the log window selected for scrolling.
             if (chat != null)
@@ -585,7 +628,8 @@ namespace Gordian.Engine.Input
                     UpdateLocomotion(elapsed);
                     return;
                 }
-                if (_inputState.WasActionTriggered(InputAction.OpenChat) && !menuOpen)
+                // Not while an event's message mode hides the log the line is drawn on (#780).
+                if (_inputState.WasActionTriggered(InputAction.OpenChat) && !menuOpen && !(events?.HidesLog ?? false))
                 {
                     chat.Input.Open();
                     return;
@@ -618,15 +662,9 @@ namespace Gordian.Engine.Input
                 }
             }
 
-            // 1c. A running event: its dialog advances on the game tick; a waiting line takes Confirm/Cancel. Its
-            //     query window is an open menu and takes the menu input below.
-            var events = Events;
-            bool inEvent = false;
-            if (events != null)
-            {
-                events.Tick(elapsed);
-                inEvent = !menuOpen && events.ProcessInput(_inputState);
-            }
+            // 1d. A running event: a waiting line takes Confirm/Cancel. Its query window is an open menu and takes the
+            //     menu input below.
+            bool inEvent = events != null && !menuOpen && events.ProcessInput(_inputState);
 
             // 2. Feed the stock menus: with one open, Confirm/Cancel and targeting belong to it (movement keys and
             //    the left stick still move the character, as in retail).
@@ -656,7 +694,7 @@ namespace Gordian.Engine.Input
             //     UpdateCamera ran before the move, so riding the arc limit the yaw trailed the player by a tick: it was
             //     stamped with this tick's time but took the previous tick's step, which after a long tick (31 ms) left
             //     the view behind and then caught it up double, a visible jerk at the edge of the arc while strafing.
-            if (ClampLockOnCamera()) CameraUpdated?.Invoke(CameraPitch, CameraYaw, CameraDistance);
+            if (!CameraOverride.IsPosed && ClampLockOnCamera()) CameraUpdated?.Invoke(CameraPitch, CameraYaw, CameraDistance);
 
             // 4b. Lock-on works with a stock menu open too (the command menu stays up while engaged in retail, 2026-10-03
             //     recording); before #137 it sat behind the menu gate below, so T / NumPad * did nothing while it was open.
@@ -809,6 +847,13 @@ namespace Gordian.Engine.Input
 
         private void UpdateCamera(TimeSpan elapsed)
         {
+            if (CameraOverride.IsPosed)
+            {
+                // A /campose pose holds the view (#766): drop the mouse movement so it does not turn the camera afterwards.
+                _inputState.ConsumeMouseDeltas(out _, out _, out _);
+                _cameraYawInputThisFrame = false;
+                return;
+            }
             float dt = (float)elapsed.TotalSeconds;
             bool cameraChanged = false;
             TrackZoomForSave(dt);
@@ -939,7 +984,7 @@ namespace Gordian.Engine.Input
                 {
                     CameraYaw = LocalHeadingDegrees(localEnt);
                 }
-                CameraPitch = 15.0f;
+                CameraPitch = _camera.Mode == CameraMode.FirstPerson ? FirstPersonPitch : DefaultCameraPitch;
                 cameraChanged = true;
             }
 
@@ -952,12 +997,12 @@ namespace Gordian.Engine.Input
                 // Smooth First-Person / Orbital transition on zoom
                 if (_camera.Mode == CameraMode.FirstPerson && zoomDelta > 0)
                 {
-                    _camera.Mode = CameraMode.ThirdPersonOrbital;
+                    CameraMode = CameraMode.ThirdPersonOrbital;
                     CameraDistance = FirstPersonExitDistance;
                 }
                 else if (_camera.Mode == CameraMode.ThirdPersonOrbital && CameraDistance <= FirstPersonZoomThreshold && zoomDelta < 0)
                 {
-                    _camera.Mode = CameraMode.FirstPerson;
+                    CameraMode = CameraMode.FirstPerson;
                     CameraDistance = FirstPersonCameraDistance;
                 }
                 else
@@ -1110,9 +1155,10 @@ namespace Gordian.Engine.Input
         private void UpdateLocomotion(TimeSpan elapsed)
         {
             UpdateHealCancel();
-            if (_camera.Mode == CameraMode.FreeCam)
+            if (_camera.Mode == CameraMode.FreeCam && !CameraOverride.IsPosed)
             {
-                // In FreeCam, player entity remains stationary while camera flies
+                // In FreeCam, player entity remains stationary while camera flies (a /campose pose holds the free camera,
+                // so the character moves, #766)
                 return;
             }
 
@@ -1145,7 +1191,14 @@ namespace Gordian.Engine.Input
                     _airborne = false; // a placement in mid-air holds until the player moves
                     _fallSpeed = 0.0f;
                 }
+                bool turned = localEnt.Direction != correctedDirection;
                 localEnt.Direction = correctedDirection;
+                // In first person the view turns with a heading the server or an event sets, as retail's does (#746).
+                if (turned && _camera.Mode == CameraMode.FirstPerson && !CameraOverride.IsPosed)
+                {
+                    CameraYaw = LocalHeadingDegrees(localEnt);
+                    CameraUpdated?.Invoke(CameraPitch, CameraYaw, CameraDistance);
+                }
                 CancelKnockback(); // a server placement ends any slide
             }
 
@@ -1623,7 +1676,7 @@ namespace Gordian.Engine.Input
         /// </summary>
         private Vector3 LimitLowWalls(ZoneCollisionMesh collision, Vector3 start, Vector3 target)
         {
-            if (!collision.CrossesLowWall(start, target, StepUpHeight, FootRadius, MaxFallDistance, out Vector3 normal, out float distance)) return target;
+            if (!collision.CrossesLowWall(start, target, StepUpHeight, FootRadius, RoundedStepHeight, MaxFallDistance, out Vector3 normal, out float distance)) return target;
 
             var across = new Vector2(normal.X, normal.Z);
             if (across.LengthSquared() > 1e-8f)
@@ -1635,7 +1688,7 @@ namespace Gordian.Engine.Input
                 {
                     var slid = collision.ResolveWalls(start, new Vector3(start.X + move.X, start.Y, start.Z + move.Y), BodyRadius, StepUpHeight, BodyHeight);
                     if (TryFindGround(collision, slid, 0.0f, out _)
-                        && !collision.CrossesLowWall(start, slid, StepUpHeight, FootRadius, MaxFallDistance, out _, out _)) return slid;
+                        && !collision.CrossesLowWall(start, slid, StepUpHeight, FootRadius, RoundedStepHeight, MaxFallDistance, out _, out _)) return slid;
                 }
             }
 
@@ -1646,7 +1699,7 @@ namespace Gordian.Engine.Input
             {
                 var stop = start + (new Vector3(full.X, 0.0f, full.Y) * (reach / full.Length()));
                 if (TryFindGround(collision, stop, 0.0f, out _)
-                    && !collision.CrossesLowWall(start, stop, StepUpHeight, FootRadius, MaxFallDistance, out _, out _)) return stop;
+                    && !collision.CrossesLowWall(start, stop, StepUpHeight, FootRadius, RoundedStepHeight, MaxFallDistance, out _, out _)) return stop;
             }
             return start;
         }
@@ -1764,7 +1817,7 @@ namespace Gordian.Engine.Input
         private bool TryFindGround(ZoneCollisionMesh collision, Vector3 feet, float footRadius, out GroundHit ground)
         {
             bool found = footRadius > 0.0f
-                ? collision.TryGetSteppedGround(feet, StepUpHeight, MaxFallDistance, footRadius, out ground)
+                ? collision.TryGetSteppedGround(feet, StepUpHeight, MaxFallDistance, footRadius, RoundedStepHeight, out ground)
                 : collision.TryGetGround(feet, StepUpHeight, MaxFallDistance, out ground);
             return MovingPlatforms.TryOverride(_platforms, feet, StepUpHeight, MaxFallDistance, found, ref ground) || found;
         }
@@ -1883,9 +1936,26 @@ namespace Gordian.Engine.Input
             _hasLocalHeading = true;
         }
 
+        /// <summary>
+        /// In first person a heading written straight onto the entity from outside (a server placement that rebuilds the
+        /// entity) turns the view to it at once, as retail's does (#746: <c>setPos</c> with a rotation turned retail's view
+        /// the next frame). Corrections through <c>LocalPlayerState.RequestPositionCorrection</c> turn it where they are
+        /// applied. True when it turned.
+        /// </summary>
+        private bool FollowServerHeadingInFirstPerson()
+        {
+            if (_camera.Mode != CameraMode.FirstPerson) return false;
+            uint localId = GetOrResolveLocalServerId();
+            if (localId == 0 || !_world.TryGetByServerId(localId, out var localEnt) || localEnt == null) return false;
+            // Only a change that did not come through SetLocalHeading: the byte no longer matches the one kept here.
+            if (!_hasLocalHeading || _localHeadingEntity != localEnt.ServerId || _localHeadingByte == localEnt.Direction) return false;
+            CameraYaw = LocalHeadingDegrees(localEnt);
+            return true;
+        }
+
         private void FollowHeadingWithCamera(WorldEntity localEnt, float dt)
         {
-            if (_cameraYawInputThisFrame || _camera.Mode != CameraMode.ThirdPersonOrbital) return;
+            if (_cameraYawInputThisFrame || _camera.Mode != CameraMode.ThirdPersonOrbital || CameraOverride.IsPosed) return;
 
             float headingDeg = LocalHeadingDegrees(localEnt);
             float diff = WrapDegrees(headingDeg - CameraYaw);
@@ -1998,6 +2068,16 @@ namespace Gordian.Engine.Input
                     return;
                 }
             }
+            // Up / Down (the D-pad's, or the arrow keys': Menu Up / Down win the shared buttons while the cursor's menus are
+            // up) walk the party and alliance windows' rows, as D-pad party cycling does outside the cursor (#675 round 2);
+            // Left / Right and Tab keep screen order.
+            int partyStep = _inputState.WasActionTriggered(InputAction.MenuDown) || _inputState.WasActionTriggered(InputAction.TargetPartyDown) ? 1
+                : _inputState.WasActionTriggered(InputAction.MenuUp) || _inputState.WasActionTriggered(InputAction.TargetPartyUp) ? -1 : 0;
+            if (partyStep != 0 && service.StepAllianceSubTarget(partyStep) is var partyPick and not 0)
+            {
+                service.MoveSubTarget(partyPick);
+                return;
+            }
             int step = 0;
             if (_inputState.WasActionTriggered(InputAction.MenuRight) || _inputState.WasActionTriggered(InputAction.MenuDown)
                 || _inputState.WasActionTriggered(InputAction.TargetCursorRight) || _inputState.WasActionTriggered(InputAction.TargetNearest)) step = 1;
@@ -2006,7 +2086,7 @@ namespace Gordian.Engine.Input
             if (step == 0) return;
             // A party-only cursor walks the party window's rows in order; any other moves in screen order.
             uint pick = service.StepPartySubTarget(step);
-            if (pick == 0) pick = SubTargetSelection.Step(service.SubTargetCandidates(_camera), selection.Current.ServerId, step);
+            if (pick == 0) pick = SubTargetSelection.Step(service.SubTargetCandidates(_camera), selection.Current.ServerId, step, _localPlayer.ServerId);
             service.MoveSubTarget(pick);
         }
 
@@ -2036,7 +2116,7 @@ namespace Gordian.Engine.Input
                     _actionService.ToggleLockOn();
                     Gordian.Core.Diagnostics.GordianLog.Info(Gordian.Core.Diagnostics.LogCategories.LockOn, $"Lock-on toggled by L3: locked={_actionService.IsLockedOn}, target={_actionService.CurrentTarget?.Name ?? "none"}");
                 }
-                else
+                else if (!_actionService.RefuseKeyWhileUnconscious(Gordian.Core.Network.ChatCommandResultKind.Heal, say: true))
                 {
                     var service = _actionService;
                     _ = System.Threading.Tasks.Task.Run(async () =>
@@ -2046,7 +2126,7 @@ namespace Gordian.Engine.Input
                     });
                 }
             }
-            if (_inputState.WasActionTriggered(InputAction.Heal))
+            if (_inputState.WasActionTriggered(InputAction.Heal) && !_actionService.RefuseKeyWhileUnconscious(Gordian.Core.Network.ChatCommandResultKind.Heal, say: true))
             {
                 // Retail's Heal key (H on the compact keyboard): /heal.
                 var service = _actionService;
@@ -2064,9 +2144,23 @@ namespace Gordian.Engine.Input
         private void UpdateCombatShortcuts()
         {
             if (_actionService == null) return;
-            if (_inputState.WasActionTriggered(InputAction.ToggleAttack))
-                _ = _actionService.Combat is { IsEngaged: true } ? _actionService.DisengageAsync() : _actionService.AttackAsync();
-            if (_inputState.WasActionTriggered(InputAction.CheckTarget)) _ = _actionService.CheckAsync();
+            if (_inputState.WasActionTriggered(InputAction.ToggleAttack) && !_actionService.RefuseKeyWhileUnconscious(Gordian.Core.Network.ChatCommandResultKind.CombatAttack, say: false))
+            {
+                if (_actionService.Combat is { IsEngaged: true }) _ = _actionService.DisengageAsync();
+                else _ = AttackByKeyAsync(_actionService);
+            }
+            if (_inputState.WasActionTriggered(InputAction.CheckTarget) && !_actionService.RefuseKeyWhileUnconscious(Gordian.Core.Network.ChatCommandResultKind.Check, say: false))
+                _ = _actionService.CheckAsync();
+        }
+
+        /// <summary>
+        /// The attack key's <c>/attack</c>: an error result (the client's own "Cannot attack target.", #739, or a failed send)
+        /// goes to the log in the error colour, as a typed one does. Warnings (nothing targeted, mounted) print nothing.
+        /// </summary>
+        private static async Task AttackByKeyAsync(PlayerActionService service)
+        {
+            var result = await service.AttackAsync().ConfigureAwait(false);
+            if (result.Kind == PlayerActionResultKind.Error && !string.IsNullOrEmpty(result.Message)) service.Menus.PostError(result.Message);
         }
 
         private void UpdateActionTriggers()
@@ -2074,7 +2168,7 @@ namespace Gordian.Engine.Input
             if (_actionService == null) return;
 
             // Start (retail): /logout, a toggle (again cancels the 30 s countdown).
-            if (_inputState.WasActionTriggered(InputAction.Logout))
+            if (_inputState.WasActionTriggered(InputAction.Logout) && !_actionService.RefuseKeyWhileUnconscious(Gordian.Core.Network.ChatCommandResultKind.Logout, say: false))
             {
                 var service = _actionService;
                 _ = System.Threading.Tasks.Task.Run(async () =>
@@ -2096,14 +2190,18 @@ namespace Gordian.Engine.Input
                 _actionService.ScreenshotHandler?.Invoke(new ScreenshotRequest(false, null));
             UpdateCombatShortcuts();
 
-            // Explicit keyboard requests use the same menu constructors as their main-menu entries.
+            // Explicit keyboard requests use the same menu constructors as their main-menu entries, and like the main
+            // menu open nothing while the character is unconscious (#843).
             var menus = _actionService.Menus;
-            if (_inputState.WasActionTriggered(InputAction.OpenEquipment)) menus.OpenEquipment(null);
-            if (_inputState.WasActionTriggered(InputAction.OpenItems)) menus.OpenItems(null);
-            if (_inputState.WasActionTriggered(InputAction.OpenPetCommands)) menus.OpenActionList(Ui.StockUiActionList.PetCommands, 0, null);
-            if (_inputState.WasActionTriggered(InputAction.OpenJobAbilities)) menus.OpenActionList(Ui.StockUiActionList.JobAbilities, 0, null);
-            if (_inputState.WasActionTriggered(InputAction.OpenWeaponSkills)) menus.OpenActionList(Ui.StockUiActionList.WeaponSkills, 0, null);
-            if (_inputState.WasActionTriggered(InputAction.OpenMagic)) menus.OpenActionList(Ui.StockUiActionList.Spells, 0, null);
+            if (!menus.IsUnconscious())
+            {
+                if (_inputState.WasActionTriggered(InputAction.OpenEquipment)) menus.OpenEquipment(null);
+                if (_inputState.WasActionTriggered(InputAction.OpenItems)) menus.OpenItems(null);
+                if (_inputState.WasActionTriggered(InputAction.OpenPetCommands)) menus.OpenActionList(Ui.StockUiActionList.PetCommands, 0, null);
+                if (_inputState.WasActionTriggered(InputAction.OpenJobAbilities)) menus.OpenActionList(Ui.StockUiActionList.JobAbilities, 0, null);
+                if (_inputState.WasActionTriggered(InputAction.OpenWeaponSkills)) menus.OpenActionList(Ui.StockUiActionList.WeaponSkills, 0, null);
+                if (_inputState.WasActionTriggered(InputAction.OpenMagic)) menus.OpenActionList(Ui.StockUiActionList.Spells, 0, null);
+            }
 
             UpdateTargetCycling();
             if (_inputState.WasActionTriggered(InputAction.TargetNearestNpc)) _actionService.TargetClosestCharacter(false);
@@ -2130,12 +2228,17 @@ namespace Gordian.Engine.Input
             // Confirm on a targeted NPC or door talks to it; on yourself, another player, a monster, a pet or a trust
             // it opens the target command menu (retail). With nothing targeted, Confirm targets the closest thing, from
             // the gamepad (A) and every keyboard Confirm key alike: Enter and keypad Enter in every layout, Y and Space in
-            // the Compact layouts (#673). Space reaches here only when the chat line does not take it first.
+            // the Compact layouts (#673). Space reaches here only when the chat line does not take it first. Talking plays
+            // "Target Selection" (se9) and the command menu "Target Menu Open" (se11), as retail does (#705, 2026-12-06).
             if (_inputState.WasActionTriggered(InputAction.Confirm))
             {
                 if (_actionService.CurrentTarget == null) CycleTarget(TargetCycleMode.Closest);
-                else if (_actionService.CanTalkToTarget) _ = _actionService.TalkToTargetAsync();
-                else _actionService.OpenTargetCommandMenu();
+                else if (_actionService.CanTalkToTarget)
+                {
+                    _actionService.Menus.RaiseSoundCue(Ui.StockUiSoundCue.TargetSelect);
+                    _ = _actionService.TalkToTargetAsync();
+                }
+                else if (_actionService.OpenTargetCommandMenu()) _actionService.Menus.RaiseSoundCue(Ui.StockUiSoundCue.TargetMenuOpen);
             }
 
             // Cancel with no menu open hides the mouse cursor until the mouse moves again (retail, #605).
@@ -2180,24 +2283,27 @@ namespace Gordian.Engine.Input
         }
 
         // Locked-on camera, measured from the maintainer's retail recording of 2026-10-03 (1438p, 10 fps frames t001-t287,
-        // where tNNN is (NNN - 1) / 10 s). Method: with the stock 60 degree vertical field of view (16:9, 91 degree
-        // horizontal) the character's screen offset from the view centre at each limit gives the angle between the view
-        // and the character, and the camera-to-character parallax (target 10 yalms away, camera about 3 yalms behind) adds
-        // about 6 degrees to get the camera's yaw against the character-to-target line.
+        // where tNNN is (NNN - 1) / 10 s). Method: through retail's third-person lens (57.5 degrees vertical, 5.5% wide
+        // stretch: fx 346 px at 640 wide, #746; first worked out through an assumed 60-degree lens) the character's screen
+        // offset from the view centre at each limit gives the angle between the view and the character, and the
+        // camera-to-character parallax (target 10 yalms away, camera about 3 yalms behind) adds about 7 degrees to get the
+        // camera's yaw against the character-to-target line.
 
         /// <summary>
         /// Furthest the locked-on camera may swing RIGHT of the character-to-target line (degrees). Retail recording
         /// 2026-10-03, about 10.2-10.6 s: the camera sits at its right limit with the character at x = 175 of 640
-        /// (145 px left of centre, 24.9 degrees of view, about 32 degrees of yaw with parallax).
+        /// (145 px left of centre: 22.7 degrees of view through retail's lens, fx 346 px at 640 wide (#746), about 30
+        /// degrees of yaw with parallax; 32 when the angle was taken through a 60-degree lens).
         /// </summary>
-        public const float LockOnCameraArcRightDegrees = 32.0f;
+        public const float LockOnCameraArcRightDegrees = 30.0f;
 
         /// <summary>
         /// Furthest the locked-on camera may swing LEFT of the line (degrees). Retail recording 2026-10-03, about
-        /// 11.8-12.6 s: left limit with the character at x = 460 of 640 (140 px right of centre, 24.2 degrees of view,
-        /// about 31 degrees of yaw). Left and right agree within the measuring error.
+        /// 11.8-12.6 s: left limit with the character at x = 460 of 640 (140 px right of centre, 22.0 degrees of view
+        /// through retail's lens, about 29 degrees of yaw; 31 through a 60-degree lens). Left and right agree within the
+        /// measuring error.
         /// </summary>
-        public const float LockOnCameraArcLeftDegrees = 31.0f;
+        public const float LockOnCameraArcLeftDegrees = 29.0f;
 
         /// <summary>
         /// Lowest the locked-on camera pitch may go (degrees above the horizon looking down; 0 = level). Retail recording
@@ -2207,10 +2313,11 @@ namespace Gordian.Engine.Input
 
         /// <summary>
         /// Highest the locked-on camera pitch may go (degrees looking down). Retail recording 2026-10-03, 16.7-17.3 s:
-        /// the distant horizon sits 120 of 540 rows above the view centre, atan(120 / 270 x tan 30 degrees) = 14.4 degrees
-        /// down. Estimated from the horizon of far hills, so good to a few degrees.
+        /// the distant horizon sits 120 of 540 rows above the view centre: atan(120 / 270 x tan 28.75 degrees) = 13.7 degrees
+        /// down through retail's 57.5-degree lens (#746; 14.4 through the 60-degree lens first assumed). Estimated from the
+        /// horizon of far hills, so good to a few degrees.
         /// </summary>
-        public const float LockOnCameraPitchMaxDegrees = 14.5f;
+        public const float LockOnCameraPitchMaxDegrees = 13.7f;
 
         /// <summary>
         /// Locking on pulls the camera in to this share of its distance. Retail recording 2026-10-03, 4.2-4.5 s (engage):

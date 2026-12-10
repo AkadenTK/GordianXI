@@ -1,6 +1,7 @@
 // src/Gordian.Core/Resources/EntityModelLoader.cs
 using System;
 using System.Collections.Generic;
+using Gordian.Core.Animation;
 using Gordian.Core.Diagnostics;
 using Gordian.Core.Resources.Containers;
 using Gordian.Core.Resources.Graphics;
@@ -44,6 +45,7 @@ namespace Gordian.Core.Resources
             var animations = new List<AnimationClip>();
             var routines = new List<RawMotionRoutine>();
             Dictionary<string, int>? soundPointers = null;
+            Dictionary<string, (int Offset, int Size)>? generators = null;
             Skeleton? skeleton = null;
 
             var headers = DatSectionWalker.ReadHeaders(datBytes);
@@ -112,6 +114,15 @@ namespace Gordian.Core.Resources
                             }
                             break;
 
+                        case DatSectionType.ParticleGenerator:
+                            // Kept by name: a routine that spawns one with a sound plays that sound (#805, decoded below).
+                            if (h.DatId.Length > 0)
+                            {
+                                generators ??= new Dictionary<string, (int, int)>(StringComparer.Ordinal);
+                                generators.TryAdd(h.DatId, (h.DataOffset, h.DataSizeBytes));
+                            }
+                            break;
+
                         case DatSectionType.SoundEffectPointer:
                             // The routines' sound commands name these (#41); the first of a name wins.
                             if (Gordian.Core.Resources.Containers.SoundEffectPointer.TryDecode(payload, out int soundId) && h.DatId.Length > 0)
@@ -128,15 +139,51 @@ namespace Gordian.Core.Resources
                 }
             }
 
-            if (soundPointers != null)
+            // Spawns and kills of generators without a sound are dropped here.
+            var audioGenerators = AudioGenerators(datBytes, routines, generators, sourceName);
+            for (int i = 0; i < routines.Count; i++)
             {
-                for (int i = 0; i < routines.Count; i++)
-                {
-                    routines[i] = RoutineSoundCollector.ResolveSoundIds(routines[i], soundPointers);
-                }
+                routines[i] = RoutineSoundCollector.ResolveSoundIds(routines[i], soundPointers ?? EmptyPointers, audioGenerators);
             }
 
             return new RawDatContainer(skeleton, meshes, textures, animations, routines);
+        }
+
+        private static readonly Dictionary<string, int> EmptyPointers = new(StringComparer.Ordinal);
+
+        /// <summary>
+        /// The DAT's sound generators that its routines spawn or kill (op 0x02 / 0x1E), by name, each with the name of the
+        /// sound pointer it links (#805): generators whose setup links audio data (<see cref="ParticleLinkedDataType.Audio"/>).
+        /// The face's <c>vsng</c> links its own pointer (Hume male 21005), the race base's <c>sefl</c> / <c>sehp</c> pointers
+        /// of the shared <c>ROM/0/0</c> (21001 / 21002); read from the retail DATs, 2026-12-04. Only the generators routines
+        /// name are decoded; null when none links audio.
+        /// </summary>
+        private static Dictionary<string, string>? AudioGenerators(ReadOnlySpan<byte> datBytes, List<RawMotionRoutine> routines,
+            Dictionary<string, (int Offset, int Size)>? generators, string sourceName)
+        {
+            if (generators == null) return null;
+            Dictionary<string, string>? audio = null;
+            var read = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var routine in routines)
+            {
+                foreach (var command in routine.SoundCommands)
+                {
+                    // Each generator is decoded (and a malformed one logged) once, whichever routines name it.
+                    if (command.Op is not (0x02 or 0x1E) || !generators.TryGetValue(command.Name, out var section) || !read.Add(command.Name)) continue;
+                    try
+                    {
+                        if (ParticleGeneratorDecoder.SoundPointerOf(ParticleGeneratorDecoder.DecodeGenerator(datBytes.Slice(section.Offset, section.Size), command.Name)) is { } pointer)
+                        {
+                            (audio ??= new Dictionary<string, string>(StringComparer.Ordinal))[command.Name] = pointer;
+                        }
+                    }
+                    catch (Exception ex) when (ex is ArgumentException or IndexOutOfRangeException or InvalidOperationException or OverflowException)
+                    {
+                        GordianLog.Warn(LogCategories.Res, $"{sourceName}: generator '{command.Name}' not read for its sound: {ex.GetType().Name}");
+                    }
+                }
+            }
+            return audio;
         }
 
         /// <summary>
@@ -455,6 +502,7 @@ namespace Gordian.Core.Resources
 
             // Last, as the motion packs above regroup the clips.
             ApplyChairPack(model, race, packByFileId);
+            ApplyNpcMotionSet(model, race, secondWaistSet, packByFileId);
             if (key.Mannequin) ApplyMannequinPose(model, race, packByPath);
 
             var packRoutines = new Dictionary<string, RawMotionRoutine>(StringComparer.Ordinal);
@@ -531,18 +579,55 @@ namespace Gordian.Core.Resources
         internal static void ApplyChairPack(EntityModel model, CharacterRace race, Func<int, RawDatContainer?> packByFileId)
         {
             var (packId, waistId) = CharacterEquipmentResolver.GetChairPackFileIds(race);
-            if (packId < 0 || packByFileId(packId) is not { } pack) return;
+            if (JoinRacePack(model, packId, waistId, packByFileId) is not { } joined) return;
+            foreach (var clip in joined.Clips) model.Animations.TryAdd(clip.Name, clip);
+            AddRoutines(model, joined.Pack.Routines);
+            model.RebuildMotionRoutines();
+        }
+
+        /// <summary>
+        /// A race motion pack stored as a parts file (legs and upper body) and a waist file (<paramref name="waistId"/>, read
+        /// when present), its clips joined by stem (<see cref="JoinBodyRegionParts"/>); null when the parts file is missing or
+        /// any clip keys a joint <paramref name="model"/>'s skeleton lacks, as a pack meant for another skeleton would: it
+        /// never replaces the race's own clips then. Used by the chair pack and the NPC motion set.
+        /// </summary>
+        private static (RawDatContainer Pack, List<AnimationClip> Clips)? JoinRacePack(EntityModel model, int partsId, int waistId, Func<int, RawDatContainer?> packByFileId)
+        {
+            if (partsId < 0 || packByFileId(partsId) is not { } pack) return null;
             var clips = new List<AnimationClip>(pack.Animations);
             if (packByFileId(waistId) is { } waist) clips.AddRange(waist.Animations);
             int count = model.Skeleton?.Count ?? 0;
-            foreach (var joined in JoinBodyRegionParts(clips))
+            var joined = JoinBodyRegionParts(clips);
+            foreach (var clip in joined)
             {
-                // A pack meant for another skeleton would key joints this one lacks; never let it replace the race's own clips.
-                foreach (int joint in joined.Tracks.Keys) if (count > 0 && joint >= count) return;
-                model.Animations.TryAdd(joined.Name, joined);
+                foreach (int joint in clip.Tracks.Keys) if (count > 0 && joint >= count) return null;
             }
-            AddRoutines(model, pack.Routines);
-            model.RebuildMotionRoutines();
+            return (pack, joined);
+        }
+
+        /// <summary>
+        /// The race's NPC motion set (#967, <see cref="CharacterEquipmentResolver.GetNpcMotionSetFileIds"/>): its idle, walk and
+        /// run, joined from the set's legs and upper body and the waist file's parts, go in beside the race's own under
+        /// <see cref="NpcStanceResolver.NpcIdleClip"/>, <see cref="NpcStanceResolver.NpcWalkClip"/> and
+        /// <see cref="NpcStanceResolver.NpcRunClip"/>, keeping their names (<c>idl</c>, <c>wlk</c>, <c>run</c>), as the retail
+        /// client reports Gondebaud's NPC idle as <c>idl0</c>. <see cref="NpcStanceResolver"/> plays them for a race-model NPC
+        /// sent with sub-animation 1. A set keyed to joints this skeleton lacks is left out.
+        /// </summary>
+        internal static void ApplyNpcMotionSet(EntityModel model, CharacterRace race, bool secondWaistSet, Func<int, RawDatContainer?> packByFileId)
+        {
+            var (partsId, waistId) = CharacterEquipmentResolver.GetNpcMotionSetFileIds(race, secondWaistSet);
+            if (JoinRacePack(model, partsId, waistId, packByFileId) is not { } joined) return;
+            foreach (var clip in joined.Clips)
+            {
+                string? key = clip.Name switch
+                {
+                    "idl" => NpcStanceResolver.NpcIdleClip,
+                    "wlk" => NpcStanceResolver.NpcWalkClip,
+                    "run" => NpcStanceResolver.NpcRunClip,
+                    _ => null,
+                };
+                if (key != null) model.Animations[key] = clip;
+            }
         }
 
         /// <summary>
@@ -1207,7 +1292,7 @@ namespace Gordian.Core.Resources
         /// malformed section is skipped, as <see cref="ParseDatContainer"/> skips it (#310), so the read and the built model
         /// take the same skeleton.
         /// </summary>
-        /// <param name="source">The DAT's label or path, for the log line.</param>
+        /// <param name="source">The DAT's label or path and the read it serves, for the log line.</param>
         internal static Skeleton? ReadSkeleton(ReadOnlySpan<byte> dat, string source)
         {
             var headers = DatSectionWalker.ReadHeaders(dat);
@@ -1221,7 +1306,7 @@ namespace Gordian.Core.Resources
                 }
                 catch (Exception ex) when (ex is ArgumentException or IndexOutOfRangeException or InvalidOperationException or OverflowException)
                 {
-                    GordianLog.Warn(LogCategories.Res, $"{source}: body read skipped malformed skeleton section '{h.DatId}' at 0x{h.Offset:X}: {ex.GetType().Name}.");
+                    GordianLog.Warn(LogCategories.Res, $"{source}: skeleton read skipped malformed skeleton section '{h.DatId}' at 0x{h.Offset:X}: {ex.GetType().Name}.");
                     continue;
                 }
                 if (skeleton != null) return skeleton;

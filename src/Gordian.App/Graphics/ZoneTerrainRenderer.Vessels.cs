@@ -56,7 +56,7 @@ namespace Gordian.App.Graphics
                 // Blended water and the blended parts of alpha-tested meshes draw after the entities, as the zone's do
                 // (round 1: the Manaclipper's lamp glows drew as solid yellow panels in the opaque pass).
                 if (submesh.Pass.IsDeferred() != deferred) continue;
-                TransformBounds(submesh.MinBounds, submesh.MaxBounds, world, out var min, out var max);
+                var (min, max) = BoxBounds.Transform(submesh.MinBounds, submesh.MaxBounds, world);
                 if (!frustum.IntersectsBox(min, max))
                 {
                     culled++;

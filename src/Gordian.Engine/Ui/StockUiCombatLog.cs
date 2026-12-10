@@ -119,12 +119,26 @@ namespace Gordian.Engine.Ui
         {
             var effect = EffectOf(line);
             bool self = localPlayerId != 0 && line.TargetId == localPlayerId;
-            return new ChatLogLine(ChatLogChannel.Combat, line.Text, timestamp, FontColorOf(effect, self), TypeOf(effect, self));
+            return new ChatLogLine(ChatLogChannel.Combat, new ChatLogText(line.Text, line.Runs ?? System.Array.Empty<ChatLogRun>()), timestamp,
+                FontColorOf(effect, self), TypeOf(effect, self));
         }
 
         /// <summary>A combat log line for a battle message (0x029): its subject is the message's target.</summary>
-        public static ChatLogLine LineFor(string text, ushort messageId, uint targetId, uint localPlayerId, System.DateTime timestamp)
+        public static ChatLogLine LineFor(string text, ushort messageId, uint targetId, uint localPlayerId, System.DateTime timestamp) =>
+            LineFor(ChatLogText.Plain(text), messageId, targetId, localPlayerId, timestamp);
+
+        /// <summary>
+        /// Basic message 711 (LandSandBoat TRUST_PARTY_MESSAGE, S2C 0x02D): a Trust speaking to its party, "(Kupipi) You can
+        /// entrust e～verything to the meticulous Kupipi!". Retail draws it in the party chat colour, not a battle colour (local
+        /// LSB, 2026-12-06, #815), so it is a party line here. PROVISIONAL: which Log page and chat filter retail puts it under
+        /// is not checked.
+        /// </summary>
+        public const ushort TrustPartyMessageId = 711;
+
+        /// <summary><see cref="LineFor(string, ushort, uint, uint, System.DateTime)"/> with the line's styled runs.</summary>
+        public static ChatLogLine LineFor(ChatLogText text, ushort messageId, uint targetId, uint localPlayerId, System.DateTime timestamp)
         {
+            if (messageId == TrustPartyMessageId) return new ChatLogLine(ChatLogChannel.Party, text, timestamp);
             var effect = EffectOf(messageId);
             bool self = localPlayerId != 0 && targetId == localPlayerId;
             return new ChatLogLine(ChatLogChannel.Combat, text, timestamp, FontColorOf(effect, self), TypeOf(effect, self));

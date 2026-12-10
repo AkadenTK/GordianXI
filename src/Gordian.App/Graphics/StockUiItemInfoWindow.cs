@@ -22,6 +22,8 @@ namespace Gordian.App.Graphics
     /// stack of Fire crystals, round 2 of the 2026-10-24 test, image-27, #464);</item>
     /// <item>the footer ("&lt;Item Level:119&gt;") right-aligned 8 px from the right edge under the lines, with the log's
     /// page-wait arrow (<c>kaipage</c>) after it while another page follows;</item>
+    /// <item>the Alt / Aug / Rare / Ex / Tmp marks at the top right (<see cref="StockUiItemDescription.MarkX"/>, #657), the
+    /// menu DAT's <c>windowps</c> orbs, on every page (PROVISIONAL: only first pages were compared with retail);</item>
     /// <item>without an item (an empty grid slot, the guild Sell list's "Select from your inventory.") the empty
     /// <c>iteminfo</c> window with its bare slot box (the synthesis video and the guild shop's image-5, 2026-10-16).</item>
     /// </list>
@@ -46,6 +48,29 @@ namespace Gordian.App.Graphics
         /// <summary>The count's colour, (226, 226, 134) at the 0x80 half scale.</summary>
         internal static readonly UiColor CountTint = new(0x71, 0x71, 0x43, 0x80);
 
+        /// <summary>
+        /// The augment lines' colour (#800), at the 0x80 half scale: retail's text cores read (255, 255, 214-223) where plain
+        /// lines read white, ours (255, 251, 218) on the same knife side by side (local LSB, 2026-12-05).
+        /// </summary>
+        internal static readonly UiColor AugmentTint = new(0x80, 0x80, 0x6D, 0x80);
+
+        /// <summary>A highlighted footer's colour (a bundle at its top rank): retail's cores read (175, 255, 255). PROVISIONAL.</summary>
+        internal static readonly UiColor FooterHighlightTint = new(0x58, 0x80, 0x80, 0x80);
+
+        /// <summary>The element group that holds the marks' orbs (the English menu DAT, ROM/119/51).</summary>
+        internal const string MarkGroup = "windowps";
+
+        /// <summary>
+        /// Each mark's image in <see cref="MarkGroup"/>, each one 16 x 16 part: 293 Aug, 294 Rare, 295 Ex and 296 Tmp from the
+        /// <c>itemgenr</c> texture, 842 Alt from <c>itm2genr</c> (the only images that use either texture; found by listing every
+        /// <c>windowps</c> image's parts, 2026-12-03). <c>itm2genr</c> also holds Rare, Ex and Tmp, which no image uses.
+        /// </summary>
+        internal static readonly (StockUiItemMarks Mark, int Image)[] MarkImages =
+        {
+            (StockUiItemMarks.Alt, 842), (StockUiItemMarks.Augmented, 293), (StockUiItemMarks.Rare, 294),
+            (StockUiItemMarks.Exclusive, 295), (StockUiItemMarks.Temporary, 296),
+        };
+
         /// <summary>The window for a page (sized to its lines), or the empty <c>iteminfo</c> window without one; null when the UI DAT lacks it.</summary>
         public static UiMenuDefinition? FrameOf(UiResourceLibrary library, StockUiItemDescriptionPage? page)
         {
@@ -54,6 +79,9 @@ namespace Gordian.App.Graphics
             return null;
         }
 
+        /// <summary>The window's own screen scale (#621 round 2), else its parent's <paramref name="parentScale"/>.</summary>
+        public static float ScaleOf(StockUiRenderer renderer, float parentScale) => renderer.ScaleOf(StockUiWindowIds.ItemInfo, parentScale);
+
         /// <summary>The window's height in screen px at <paramref name="scale"/> for a page (0 when the UI DAT lacks it).</summary>
         public static float HeightOf(UiResourceLibrary library, StockUiItemDescriptionPage? page, float scale) =>
             FrameOf(library, page) is { } info ? info.Frame.Height * scale : 0;
@@ -61,14 +89,24 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// Draws the item info window with its top left at <paramref name="at"/>: the item's icon (with
         /// <paramref name="stackCount"/> over it when given) and the page's lines, footer and page arrow, or the empty window
-        /// when <paramref name="page"/> is null. A linkshell item's icon takes its <paramref name="linkshellColor"/> (#490 round 6).
+        /// when <paramref name="page"/> is null. A linkshell item's icon takes its <paramref name="linkshellColor"/> (#490 round 6);
+        /// <paramref name="marks"/> are drawn at the top right (#657).
+        /// <para>
+        /// The window has a size of its own wherever it shows (#621 round 2, <see cref="StockUiWindowIds.ItemInfo"/>): drawn at
+        /// <see cref="StockUiRenderer.ScaleOf"/> rather than <paramref name="at"/>'s scale, its <paramref name="fixedCorner"/>
+        /// (the top left, or the bottom left for a window standing on the log, whose caller places it by <see cref="HeightOf"/> at
+        /// that scale) where <paramref name="at"/> puts it.
+        /// </para>
         /// </summary>
         public static void Draw(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont,
             Func<ushort, ItemRecord?>? itemLookup, ushort itemId, StockUiItemDescriptionPage? page, StockUiPlacement at, long timestamp,
-            int? stackCount = null, ushort linkshellColor = 0, string? footer = null)
+            int? stackCount = null, ushort linkshellColor = 0, string? footer = null, StockUiItemMarks marks = StockUiItemMarks.None,
+            UiAnchor fixedCorner = UiAnchor.TopLeft)
         {
             if (FrameOf(library, page) is not { } info) return;
+            at = at with { Scale = ScaleOf(renderer, at.Scale) };
             float s = at.Scale;
+            renderer.ReportResizable(StockUiWindowIds.ItemInfo, info.Frame, at, info.Frame.Width * s, info.Frame.Height * s, fixedCorner);
             if (page == null)
             {
                 renderer.DrawMenu(info, at, includeButtons: true, opaqueBody: true);
@@ -84,13 +122,32 @@ namespace Gordian.App.Graphics
             StockUiMenuWindow.DrawItemIcon(renderer, itemLookup, itemId, at.X + IconX * s, at.Y + IconY * s, IconSize * s, iconTint);
             if (stackCount is { } count) DrawCount(renderer, font, count, at);
             // The text box: from (48,4) to 8 px before the right edge, the window's height (StockUiTextBoxes clips to it).
+            // An augment page (#800) draws its augment lines in the augment colour, the name and slot line plain.
             StockUiTextBoxes.DrawLines(renderer, font, logFont, page.Lines, at.X + TextX * s, at.Y + TextY * s,
-                info.Frame.Width - TextX - RightInset, info.Frame.Height - TextY, s);
-            // Enchanted equipment's live footer (its countdown) in place of the page's (#624 round 3).
-            footer ??= page.Footer;
-            if (footer.Length == 0 && !page.HasMore) return;
-            float footerY = at.Y + (TextY + page.Lines.Count * StockUiLogFont.CellHeight) * s;
+                info.Frame.Width - TextX - RightInset, info.Frame.Height - TextY, s,
+                tinted: page.AugmentLines, tint: AugmentTint);
+            DrawMarks(renderer, library, marks, at);
+            // Enchanted equipment's live footer (its countdown) in place of the page's (#624 round 3), but not on an augment page.
+            footer = page.IsAugmentPage ? page.Footer : footer ?? page.Footer;
             float right = at.X + (info.Frame.Width - RightInset) * s;
+            float footerY = at.Y + (TextY + page.Lines.Count * StockUiLogFont.CellHeight) * s;
+            // The augments' footer (#800): on a line of its own above the item's own footer, else in the footer's place.
+            var footerTint = (UiColor?)null;
+            if (page.AugmentFooter.Length > 0)
+            {
+                var augmentTint = page.AugmentFooterHighlighted ? FooterHighlightTint : (UiColor?)null;
+                if (page.AugmentFooterOwnLine)
+                {
+                    StockUiTextBoxes.DrawLine(renderer, font, logFont, page.AugmentFooter, right - StockUiTextBoxes.MeasureLine(font, logFont, page.AugmentFooter) * s, footerY, s, augmentTint);
+                    footerY += StockUiLogFont.CellHeight * s;
+                }
+                else
+                {
+                    footer = page.AugmentFooter;
+                    footerTint = augmentTint;
+                }
+            }
+            if (footer.Length == 0 && !page.HasMore) return;
             if (page.HasMore && library.TryGetGroup("kaipage", out var arrow) && arrow.Images.Count > 0)
             {
                 // The page arrow after the footer: the log's page-wait arrow, stepped like the target cursor.
@@ -101,7 +158,9 @@ namespace Gordian.App.Graphics
                 right -= 12 * s;
                 renderer.DrawImage(arrow.Images[index], right + 2 * s, footerY + 3 * s, s);
             }
-            StockUiTextBoxes.DrawLine(renderer, font, logFont, footer, right - StockUiTextBoxes.MeasureLine(font, logFont, footer) * s, footerY, s);
+            // Right-aligned, but never left of the text box (a footer wider than the box ran off the window's left, #621 round 2).
+            float footerX = Math.Max(at.X + TextX * s, right - StockUiTextBoxes.MeasureLine(font, logFont, footer) * s);
+            StockUiTextBoxes.DrawLine(renderer, font, logFont, footer, footerX, footerY, s, footerTint);
         }
 
         /// <summary>
@@ -110,12 +169,30 @@ namespace Gordian.App.Graphics
         /// <paramref name="emptyWhenNone"/> and nothing is described, else nothing.
         /// </summary>
         public static void Draw(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont,
-            StockUiOpenMenu menu, StockUiPlacement at, long timestamp, bool emptyWhenNone = false)
+            StockUiOpenMenu menu, StockUiPlacement at, long timestamp, bool emptyWhenNone = false, UiAnchor fixedCorner = UiAnchor.TopLeft)
         {
             var page = menu.ShownDescriptionPage;
             if (page == null && !emptyWhenNone) return;
             Draw(renderer, library, font, logFont, menu.ItemLookup, menu.DescribedItem, page, at, timestamp, menu.DescribedStackCount, menu.DescribedLinkshellColor,
-                menu.DescribedUseFooter(DateTime.UtcNow));
+                menu.DescribedUseFooter(DateTime.UtcNow), page != null ? menu.DescribedItemMarks : StockUiItemMarks.None, fixedCorner);
+        }
+
+        /// <summary>
+        /// The item's marks over the window's top right, each at its <see cref="StockUiItemDescription.MarkX"/>, added onto the
+        /// window rather than blended over it. The DAT gives the parts the plain alpha blend of any button, but retail's orbs
+        /// are the texture plus the window behind them: on the 2026-12-03 captures that predicts retail's pixels to 9-16
+        /// levels on average where the alpha blend is 46-56 levels too dark, and the "Tmp" letters (alpha 0) show the window.
+        /// </summary>
+        private static void DrawMarks(StockUiRenderer renderer, UiResourceLibrary library, StockUiItemMarks marks, StockUiPlacement at)
+        {
+            if (marks == StockUiItemMarks.None || !library.TryGetGroup(MarkGroup, out var group)) return;
+            float s = at.Scale;
+            foreach (var (mark, image) in MarkImages)
+            {
+                if ((marks & mark) == 0 || image >= group.Images.Count) continue;
+                float x = StockUiItemDescription.MarkX(marks, mark);
+                renderer.DrawImage(group.Images[image], at.X + x * s, at.Y + StockUiItemDescription.MarkY * s, s, blend: UiBlendMode.Add);
+            }
         }
 
         /// <summary>The stack count right-aligned on the icon's bottom right, in <c>fontshp</c> with its own outline.</summary>

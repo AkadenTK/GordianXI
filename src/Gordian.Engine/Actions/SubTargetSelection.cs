@@ -8,6 +8,25 @@ using Gordian.Core.World;
 
 namespace Gordian.Engine.Actions
 {
+    /// <summary>What the open stock menus do while the sub-target cursor is up.</summary>
+    public enum SubTargetMenus
+    {
+        /// <summary>They close (a typed command's cursor).</summary>
+        Close,
+
+        /// <summary>
+        /// They leave the screen and take no input, and come back as they were when the cursor ends (an action chosen in a
+        /// menu: retail video 2026-10-11).
+        /// </summary>
+        StepAside,
+
+        /// <summary>
+        /// They stay on screen, with their own help bar, while the cursor takes the input (the engaged command menu's Switch
+        /// Target, #770: retail on local LSB, 2026-12-03).
+        /// </summary>
+        Stay,
+    }
+
     /// <summary>
     /// The sub-target cursor (retail's <c>&lt;st&gt;</c>, and what every spell or ability chosen in a menu opens): an
     /// action waiting for its target. The cursor starts on the preferred entity (the command menu's target) when the
@@ -44,20 +63,47 @@ namespace Gordian.Engine.Actions
         /// <summary>The entity kinds the cursor may land on.</summary>
         public ActionTargetFlags Allowed { get; }
 
+        /// <summary>
+        /// When set, what the cursor may land on in place of <see cref="Allowed"/>'s kinds: a typed placeholder's
+        /// (<c>&lt;stpc&gt;</c>, <c>&lt;stnpc&gt;</c>...) own set (#811).
+        /// </summary>
+        public Func<WorldEntity, bool>? Accepts { get; init; }
+
         /// <summary>The entity under the cursor.</summary>
         public WorldEntity Current { get; internal set; }
 
         /// <summary>Runs the action on the picked entity (Confirm).</summary>
         public Func<WorldEntity, Task<PlayerActionResult>> Run { get; }
 
-        /// <summary>Whether the stock menus were set aside for the cursor and come back when it ends (a menu choice).</summary>
-        public bool ResumesMenus { get; init; }
+        /// <summary>What the open stock menus do while the cursor is up.</summary>
+        public SubTargetMenus Menus { get; init; }
 
-        /// <summary>What waits: a spell, ability or weapon skill (<see cref="Id"/>), or an item (<see cref="ItemContainer"/> / <see cref="ItemSlot"/>).</summary>
+        /// <summary>
+        /// What waits: a spell, ability or weapon skill (<see cref="Id"/>), an item (<see cref="ItemContainer"/> /
+        /// <see cref="ItemSlot"/>), or a monster to fight (<see cref="ActionKind.Attack"/>, Switch Target).
+        /// </summary>
         public ActionKind Kind { get; init; }
 
         /// <summary>The spell, ability or weapon skill id, or the item id for an item.</summary>
         public ushort Id { get; init; }
+
+        /// <summary>
+        /// Whether a party-only cursor's walk down the party window's rows includes you: the Party menu's own cursors do
+        /// (#489); an action's (Curaga, Regen) leaves you out, as retail's Tab never comes back to the caster (#811).
+        /// </summary>
+        public bool WalksYou { get; init; }
+
+        /// <summary>
+        /// The help bar's line under <see cref="Name"/>, for a cursor that is not a spell, ability or item (Trade's "Select
+        /// target to trade with.", #756); null for the line <see cref="Kind"/> picks.
+        /// </summary>
+        public string? Help { get; init; }
+
+        /// <summary>
+        /// Narrows <see cref="Allowed"/> for a cursor whose flags take more than it may land on (Trade: players and NPCs
+        /// only, #756); null for none.
+        /// </summary>
+        public Func<WorldEntity, bool>? Filter { get; init; }
 
         /// <summary>Runs once when the cursor ends, after Confirm (the use sent) or Cancel: Lane B's Items list comes back through it.</summary>
         public Action? OnFinished { get; init; }
@@ -74,9 +120,11 @@ namespace Gordian.Engine.Actions
 
         /// <summary>
         /// The server id the cursor moves to: the next candidate to the right (<paramref name="step"/> &gt; 0) or left in
-        /// screen order from <paramref name="currentServerId"/>, wrapping at the ends; 0 when there is none.
+        /// screen order from <paramref name="currentServerId"/>, wrapping at the ends, passing over
+        /// <paramref name="skipServerId"/> (yourself: retail's Tab leaves the caster for the next one to the right and never
+        /// comes back, #811); 0 when there is none.
         /// </summary>
-        public static uint Step(IReadOnlyList<TargetCycling.Candidate> candidates, uint currentServerId, int step)
+        public static uint Step(IReadOnlyList<TargetCycling.Candidate> candidates, uint currentServerId, int step, uint skipServerId = 0)
         {
             if (candidates.Count == 0) return 0;
             var ordered = new List<TargetCycling.Candidate>(candidates);
@@ -88,9 +136,14 @@ namespace Gordian.Engine.Actions
                 return byDistance != 0 ? byDistance : a.ServerId.CompareTo(b.ServerId);
             });
             int index = ordered.FindIndex(c => c.ServerId == currentServerId);
-            if (index < 0) return ordered[step >= 0 ? 0 : ordered.Count - 1].ServerId;
-            int next = ((index + Math.Sign(step)) % ordered.Count + ordered.Count) % ordered.Count;
-            return ordered[next].ServerId;
+            // Gone from the ring (a monster that died under the cursor): from just past the end the step comes in from.
+            int next = index >= 0 ? index : step >= 0 ? -1 : ordered.Count;
+            for (int tries = 0; tries < ordered.Count; tries++)
+            {
+                next = ((next + (step >= 0 ? 1 : -1)) % ordered.Count + ordered.Count) % ordered.Count;
+                if (ordered[next].ServerId != skipServerId) return ordered[next].ServerId == currentServerId ? 0 : ordered[next].ServerId;
+            }
+            return 0;
         }
     }
 }

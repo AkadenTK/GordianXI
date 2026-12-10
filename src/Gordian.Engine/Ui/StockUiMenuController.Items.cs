@@ -113,27 +113,84 @@ namespace Gordian.Engine.Ui
             || IsSynthesisGrid || IsSynthesisOptions || IsTradeWindow || IsMannequinWindow;
 
         /// <summary>The item worn in the slot a grid button shows (0 when empty or not the Equipment grid).</summary>
-        public ushort EquippedItemIn(int buttonId) =>
-            IsEquipment && StockUiCheck.TryGetSlot(buttonId, out var slot) ? StockUiItems.EquippedItem(Inventory, slot)?.ItemId ?? 0 : (ushort)0;
+        public ushort EquippedItemIn(int buttonId) => IsEquipment ? WornPiece(buttonId).ItemId : (ushort)0;
+
+        /// <summary>The item worn in the slot a grid button shows, and where it is (none when empty).</summary>
+        private DescribedInstance WornPiece(int buttonId) =>
+            StockUiCheck.TryGetSlot(buttonId, out var slot) && StockUiItems.EquippedItem(Inventory, slot) is { } worn
+                ? new(worn.ItemId, DescribedOrigin.Own, worn.Container, worn.Slot)
+                : default;
 
         /// <summary>
         /// The item whose description the window shows in the item info window (#418: one source for every window that has
-        /// one): an item list's row under the cursor, the Equipment, Equipment Sets or synthesis grid's slot, the check
-        /// window's slot, the Treasure Pool's row or the shop's row; 0 for none.
+        /// one, <see cref="Described"/>): an item list's row under the cursor, the Equipment, Equipment Sets, mannequin, synthesis
+        /// or trade grid's slot, the check window's slot, the Treasure Pool's, shop's or Auction House's row; 0 for none.
         /// </summary>
-        public ushort DescribedItem =>
-            IsItemList ? SelectedItemRow is { IsStorageOptions: false } row ? row.ItemId : (ushort)0
-            : IsSynthesisGrid ? SynthesisGridItem
-            : IsTradeWindow ? TradeGridItem
-            : IsEquipSetGrid ? EquipSetItemIn(SelectedButtonId)
-            : IsEquipment ? EquippedItemIn(SelectedButtonId)
-            : IsMannequinWindow ? MannequinItemIn(SelectedButtonId)
-            : IsCheck ? SelectedCheckItem
-            : IsTreasureList ? SelectedTreasureRow?.ItemId ?? 0
-            : IsShopList ? SelectedShopRow?.ItemId ?? 0
-            : IsAuctionList ? SelectedAuctionRow?.ItemId ?? 0
-            : AuctionView == StockUiAuctionView.History ? AuctionItem.ItemId
-            : (ushort)0;
+        public ushort DescribedItem => Described().ItemId;
+
+        /// <summary>Whose item <see cref="DescribedItem"/> is, and so where its own data (extra data, bag) is read.</summary>
+        private enum DescribedOrigin : byte
+        {
+            /// <summary>Known by id only (the Treasure Pool, shops, the Auction House, a synthesis recipe's result).</summary>
+            None,
+
+            /// <summary>One of our items: <see cref="DescribedInstance.Container"/> and <see cref="DescribedInstance.Slot"/>.</summary>
+            Own,
+
+            /// <summary>The checked player's: equipment slot <see cref="DescribedInstance.Slot"/> of the check.</summary>
+            Checked,
+
+            /// <summary>The trade partner's: trade slot <see cref="DescribedInstance.Slot"/> of their offer.</summary>
+            Partner,
+        }
+
+        /// <summary>The described item and where it is (<see cref="Described"/>).</summary>
+        private readonly record struct DescribedInstance(ushort ItemId, DescribedOrigin Origin = DescribedOrigin.None, ContainerId Container = default, byte Slot = 0);
+
+        /// <summary>
+        /// The item each kind of window describes and where it is: the one place a window says what its item info window
+        /// shows (<see cref="DescribedItem"/>, <see cref="DescribedItemMarks"/>).
+        /// </summary>
+        private DescribedInstance Described()
+        {
+            int button = SelectedButtonId;
+            if (IsItemList)
+            {
+                return SelectedItemRow is { IsStorageOptions: false } row ? new(row.ItemId, DescribedOrigin.Own, row.Container, row.Slot) : default;
+            }
+            if (IsSynthesisGrid)
+            {
+                // A slot's material, or (History, on OK / Cancel) the recipe's result.
+                return button is >= 1 and <= StockUiSynthesis.SlotCount && SynthesisSlots[button - 1] is { } s
+                    ? new(s.ItemId, DescribedOrigin.Own, ContainerId.Inventory, s.InventorySlot)
+                    : IsSynthesisHistory && SynthesisRecipe is { } recipe ? new(recipe.ResultItemId) : default;
+            }
+            if (IsTradeWindow)
+            {
+                if (button is >= 1 and <= StockUiTrade.SlotCount && TradeSlots[button - 1] is { } mine)
+                {
+                    return new(mine.ItemId, DescribedOrigin.Own, ContainerId.Inventory, mine.InventorySlot);
+                }
+                // The partner's offer is keyed by trade slot, one above the window's index (StockUiTrade.FromOffer).
+                return StockUiTrade.IsPartnerSlot(button, out int i) && PartnerSlots[i] is { } theirs
+                    ? new(theirs.ItemId, DescribedOrigin.Partner, Slot: (byte)(i + 1))
+                    : default;
+            }
+            if (IsEquipSetGrid) return EquipSetPiece(button);
+            if (IsEquipment) return WornPiece(button);
+            if (IsMannequinWindow) return MannequinPiece(button);
+            if (IsCheck)
+            {
+                return Check is { } check && StockUiCheck.TryGetSlot(button, out var checkedSlot)
+                    ? new(check.Info.ItemIn(checkedSlot), DescribedOrigin.Checked, Slot: (byte)checkedSlot)
+                    : default;
+            }
+            return new(IsTreasureList ? SelectedTreasureRow?.ItemId ?? 0
+                : IsShopList ? SelectedShopRow?.ItemId ?? 0
+                : IsAuctionList ? SelectedAuctionRow?.ItemId ?? 0
+                : AuctionView == StockUiAuctionView.History ? AuctionItem.ItemId
+                : (ushort)0);
+        }
 
         /// <summary>
         /// The stack size the item info window draws over <see cref="DescribedItem"/>'s icon when the window describes a
@@ -150,6 +207,71 @@ namespace Gordian.Engine.Ui
         /// sack or shell row's (#490 round 6, as its row's icon); 0 for anything else.
         /// </summary>
         public ushort DescribedLinkshellColor => IsItemList && SelectedItemRow is { IsStorageOptions: false } row ? row.LinkshellColor : (ushort)0;
+
+        /// <summary>
+        /// The marks the item info window draws for <see cref="DescribedItem"/> (#657, <see cref="StockUiItemDescription.Marks"/>):
+        /// Alt, Rare and Ex from its flags in every window; Tmp for an item in the Temporary Items bag; Aug from the item's
+        /// extra data where the window knows the item itself (ours in the item lists, Equipment, Equipment Sets, the
+        /// mannequins, the synthesis grid and our side of a trade; the trade partner's; the checked player's), with the
+        /// added Ex for ours only. The Treasure Pool, shops and the Auction House know the item by id, so they show no Aug.
+        /// </summary>
+        public StockUiItemMarks DescribedItemMarks
+        {
+            get
+            {
+                var described = Described();
+                if (described.ItemId == 0 || ItemLookup?.Invoke(described.ItemId) is not { } record) return StockUiItemMarks.None;
+                var extData = ExtDataOf(described);
+                byte augmentKind = StockUiItems.AugmentKindOf(extData);
+                bool own = described.Origin == DescribedOrigin.Own;
+                bool temporary = described.Origin == DescribedOrigin.Own && described.Container == ContainerId.TempItems;
+                return StockUiItemDescription.Marks(record, augmentKind, temporary, own);
+            }
+        }
+
+        /// <summary>The trade partner's item extra data as read for one offer and trade slot (<see cref="ExtDataOf"/>).</summary>
+        private sealed record PartnerExtDataRead(StockUiTradeSlot?[]? Offer, byte Slot, ItemExtData ExtData);
+
+        /// <summary>
+        /// The trade partner's item extra data last read; null before the first. The render thread and the UI thread both read it,
+        /// so it is replaced whole and read once (#828).
+        /// </summary>
+        private PartnerExtDataRead? _partnerExtData;
+
+        /// <summary>
+        /// The described item's 24 bytes of extra data (its augments, #657, #800): ours from the inventory, the trade partner's
+        /// from their offer, the checked player's from the check packet; all 0 where the window knows the item by id only.
+        /// </summary>
+        private ItemExtData ExtDataOf(DescribedInstance described)
+        {
+            var inventory = ItemOwner?.Inventory ?? Inventory;
+            switch (described.Origin)
+            {
+                case DescribedOrigin.Checked:
+                    return Check is { } check ? check.Info.ExtDataIn((EquipSlotId)described.Slot) : default;
+                case DescribedOrigin.Partner:
+                    // Read once per offer and slot: PartnerSlots is a new array on every trade refresh. The read is a copy
+                    // taken under the inventory's lock, since the network thread changes the offer as S2C 0x023 arrives.
+                    var offer = PartnerSlots;
+                    var read = _partnerExtData;
+                    if (read == null || !ReferenceEquals(read.Offer, offer) || read.Slot != described.Slot)
+                    {
+                        var extData = inventory != null && inventory.SnapshotTrade().Partner.TryGetValue(described.Slot, out var theirs) && theirs.ItemId == described.ItemId
+                            ? ItemExtData.From(theirs.ExtData) : default;
+                        _partnerExtData = read = new PartnerExtDataRead(offer, described.Slot, extData);
+                    }
+                    return read.ExtData;
+                case DescribedOrigin.Own:
+                    // The item must still be the one described (a slot can change under a window between refreshes).
+                    return inventory != null && ItemAt(inventory, described.Container, described.Slot) is { } item && item.ItemId == described.ItemId
+                        ? ItemExtData.From(item.ExtData) : default;
+                default:
+                    return default;
+            }
+        }
+
+        private static InventoryItem? ItemAt(InventoryState inventory, ContainerId container, byte slot) =>
+            inventory.GetContainer(container).TryGetItem(slot, out var item) ? item : null;
 
         /// <summary>
         /// The live footer of the described enchanted equipment (<see cref="StockUiItems.UseFooter"/>: charges left and the
@@ -169,63 +291,96 @@ namespace Gordian.Engine.Ui
             return StockUiItems.UseFooter(record, StockUiItems.ChargesLeft(record, item.ExtData), ready, utcNow);
         }
 
-        private ushort _pagesItem;
-        private Func<string, float>? _pagesMeasure;
-        private IReadOnlyList<StockUiItemDescriptionPage> _pages = Array.Empty<StockUiItemDescriptionPage>();
+        /// <summary>
+        /// The description pages built for one item, its extra data and the font measure they were wrapped with
+        /// (<see cref="DescriptionPages"/>).
+        /// </summary>
+        private sealed record DescriptionBuild(ushort ItemId, ItemExtData ExtData, Func<string, float>? Measure, IReadOnlyList<StockUiItemDescriptionPage> Pages);
 
         /// <summary>
-        /// The description pages of <see cref="DescribedItem"/> (empty without an item or its record), built once per item
-        /// (and again when the HUD's font measure arrives) rather than on every read.
+        /// The last description built; null before the first. The render thread (the item info windows) and the UI thread (a page
+        /// turn) both build it, so it is replaced whole and read once: a reader never pairs one item's key with another's pages
+        /// (#828).
         /// </summary>
-        public IReadOnlyList<StockUiItemDescriptionPage> DescriptionPages
+        private DescriptionBuild? _descriptionBuild;
+
+        /// <summary>
+        /// The description pages of <see cref="DescribedItem"/> (empty without an item or its record), its augment page last
+        /// (#800), built once per item and extra data (and again when the HUD's font measure arrives) rather than on every read.
+        /// </summary>
+        public IReadOnlyList<StockUiItemDescriptionPage> DescriptionPages => CurrentDescription().Pages;
+
+        /// <summary>The build of <see cref="DescribedItem"/>'s description: the last one when it is still that item's, else a new one.</summary>
+        private DescriptionBuild CurrentDescription()
         {
-            get
+            var described = Described();
+            ushort id = described.ItemId;
+            var extData = ExtDataOf(described);
+            var measure = StockUiItemDescription.FontMeasure;
+            var build = _descriptionBuild;
+            if (build == null || build.ItemId != id || build.ExtData != extData || !ReferenceEquals(build.Measure, measure)
+                || (id != 0 && build.Pages.Count == 0))
             {
-                ushort id = DescribedItem;
-                var measure = StockUiItemDescription.FontMeasure;
-                if (id != _pagesItem || !ReferenceEquals(measure, _pagesMeasure) || (id != 0 && _pages.Count == 0))
-                {
-                    _pages = id != 0 && ItemLookup?.Invoke(id) is { } record
-                        ? StockUiItemDescription.Pages(record)
-                        : Array.Empty<StockUiItemDescriptionPage>();
-                    _pagesItem = id;
-                    _pagesMeasure = measure;
-                }
-                return _pages;
+                // Two threads may build at once; each builds from what it read and publishes in one write, so the later write
+                // wins and is whole.
+                _descriptionBuild = build = new DescriptionBuild(id, extData, measure, BuildDescription(id, extData, measure));
             }
+            return build;
         }
 
-        private ushort _pageItem;
-        private int _page;
+        /// <summary>The description pages of item <paramref name="id"/> with <paramref name="extData"/>, wrapped by <paramref name="measure"/>.</summary>
+        private IReadOnlyList<StockUiItemDescriptionPage> BuildDescription(ushort id, ItemExtData extData, Func<string, float>? measure)
+        {
+            if (id == 0 || ItemLookup?.Invoke(id) is not { } record) return Array.Empty<StockUiItemDescriptionPage>();
+            var augments = StockUiAugments.Describe(record, extData, measure);
+            if (augments.Unknown > 0)
+            {
+                GordianLog.Debug(LogCategories.Item, $"Item {id}: {augments.Unknown} augment id(s) or index(es) no table knows; extra data {Convert.ToHexString(extData[..12])}.");
+            }
+            return StockUiItemDescription.Pages(record, measure, augments);
+        }
+
+        /// <summary>A turned description: the item it was turned for and the page (<see cref="DescriptionPage"/>).</summary>
+        private sealed record DescriptionTurn(ushort ItemId, int Page);
+
+        /// <summary>
+        /// The description's turned page; null on the first page. Turned on the UI thread and read on the render thread, so it is
+        /// replaced whole (#828).
+        /// </summary>
+        private DescriptionTurn? _descriptionTurn;
 
         /// <summary>
         /// The description page shown (0 = the first); it goes back to the first whenever the cursor moves or the described
         /// item changes.
         /// </summary>
-        public int DescriptionPage => _pageItem == DescribedItem ? _page : 0;
+        public int DescriptionPage => PageOf(_descriptionTurn, DescribedItem);
+
+        /// <summary>The page <paramref name="turn"/> shows of item <paramref name="item"/>'s description: 0 when it was turned for another.</summary>
+        private static int PageOf(DescriptionTurn? turn, ushort item) => turn != null && turn.ItemId == item ? turn.Page : 0;
 
         /// <summary>The page of <see cref="DescriptionPages"/> shown, null when there is no description.</summary>
         public StockUiItemDescriptionPage? ShownDescriptionPage
         {
             get
             {
-                var pages = DescriptionPages;
-                return pages.Count == 0 ? null : pages[Math.Clamp(DescriptionPage, 0, pages.Count - 1)];
+                var build = CurrentDescription();
+                var pages = build.Pages;
+                return pages.Count == 0 ? null : pages[Math.Clamp(PageOf(_descriptionTurn, build.ItemId), 0, pages.Count - 1)];
             }
         }
 
         /// <summary>Turns the description to its next page, wrapping; false when it has one page.</summary>
         internal bool NextDescriptionPage()
         {
-            int count = DescriptionPages.Count;
+            var build = CurrentDescription();
+            int count = build.Pages.Count;
             if (count <= 1) return false;
-            _page = (DescriptionPage + 1) % count;
-            _pageItem = DescribedItem;
+            _descriptionTurn = new DescriptionTurn(build.ItemId, (PageOf(_descriptionTurn, build.ItemId) + 1) % count);
             return true;
         }
 
         /// <summary>Back to the description's first page (the cursor moved).</summary>
-        private void ResetDescriptionPage() => _page = 0;
+        private void ResetDescriptionPage() => _descriptionTurn = null;
     }
 
     public sealed partial class StockUiMenuController
@@ -631,7 +786,9 @@ namespace Gordian.Engine.Ui
         /// "Recycling Bin", "No. of Items" while a count is chosen), the fraction after it ("29/30" used / total for the
         /// inventory, "2/29" listed / held for the command menu's usable items, the bin's "0/10"; none for Equipment), and the
         /// help of the window taking input (its selected button's, else its own; the list's "Select an item.", Manual sort's
-        /// "Select item to move.", Auto's "Sort list?"). Only the item list or grid nearest the top draws it.
+        /// "Select item to move.", Auto's "Sort list?"). Only the item list or grid nearest the top draws it. A trade keeps
+        /// its title and fraction over its picker, the picker's count prompt and the gil prompt (<see cref="StockUiTrade.HelpTitle"/>:
+        /// "Items 2/80" with a player, "Trade" in the hand-over; retail on local LSB, 2026-12-07, #912).
         /// </summary>
         internal StockUiItemHelpBar? ItemHelpBarFor(StockUiOpenMenu window)
         {
@@ -643,21 +800,26 @@ namespace Gordian.Engine.Ui
             }
             if (!ReferenceEquals(baseWindow, window) || open.Length == 0) return null;
             var top = open[^1];
+            var trade = window.IsTradeWindow ? window : window.Picker != null && window.Parent is { IsTradeWindow: true } owner ? owner : null;
             string title = window.ItemListKind == StockUiItemListKind.AuctionSell
                     ? top.AuctionView == StockUiAuctionView.Price ? StockUiAuction.PriceTitle : StockUiAuction.AuctionTitle
+                : trade != null ? StockUiTrade.HelpTitle(trade.IsNpcTrade)
                 : top.IsQuantity ? StockUiItems.TitleQuantity
                 : window.ItemListKind == StockUiItemListKind.RecycleBin ? StockUiItems.TitleRecycleBin
                 // View House: the storage's short name, or "Items" with the cursor on the inventory (round 2, retail).
                 : window.ItemListKind == StockUiItemListKind.Storage ? window.StorageInventorySide ? StockUiItems.TitleItems : StockUiViewHouse.Title(window.StorageContainer)
                 : window.IsSynthesisGrid || window.ItemListKind == StockUiItemListKind.SynthesisHistory ? StockUiSynthesis.Title
                 : window.Picker is { } picker ? picker.Title
-                : window.IsTradeWindow ? StockUiTrade.Title
                 : window.IsMannequinWindow ? StockUiMogHouse.LayoutTitle
                 : window.EquipSetNumber > 0 ? StockUiEquipSets.Title
                 : window.IsEquipment || window.ItemListKind == StockUiItemListKind.Equipment ? StockUiItems.TitleEquipment
                 : StockUiItems.TitleItems;
             int? numerator = null, denominator = null;
-            if (!top.IsQuantity)
+            if (trade is { IsNpcTrade: false })
+            {
+                (numerator, denominator) = StockUiItems.Fill(Inventory, ContainerId.Inventory);
+            }
+            else if (!top.IsQuantity)
             {
                 switch (window.ItemListKind)
                 {

@@ -186,7 +186,7 @@ namespace Gordian.Engine.Ui
             {
                 if (key == GordianKey.Escape)
                 {
-                    SoundCue?.Invoke(StockUiSoundCue.Close);
+                    SoundCue?.Invoke(StockUiSoundCue.MenuCancel);
                     EndKeyCapture(list, release: true);
                     return true;
                 }

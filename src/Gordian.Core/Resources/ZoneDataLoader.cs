@@ -336,6 +336,16 @@ namespace Gordian.Core.Resources
             return false;
         }
 
+        /// <summary>Whether a directory path (<c>f_ro/mode/ligh/g_li</c>, <c>t_ba/effe/ligh</c>) is in a zone's light directory (#636).</summary>
+        private static bool IsLightPath(string path)
+        {
+            foreach (var part in path.Split('/'))
+            {
+                if (string.Equals(part, "ligh", StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
+        }
+
         /// <summary>Whether a directory path (<c>t_ju/mode/entr</c>) is a zone's entrance-overlay directory (#414).</summary>
         private static bool IsEntrancePath(string path)
         {
@@ -614,10 +624,87 @@ namespace Gordian.Core.Resources
         }
 
         /// <summary>
+        /// The point list <paramref name="listId"/> a generator in <paramref name="directory"/> names: looked up in that
+        /// directory and its parents, then anywhere in the file, then, for an action or actor effect, in the shared effects
+        /// DAT (<paramref name="shared"/>, null for a zone's own effects): Astral Flow's <c>sann</c> is only there (#889).
+        /// </summary>
+        internal static Vector3[]? ResolvePointList(string listId, string? directory, IReadOnlyDictionary<string, Vector3[]> pointLists,
+            SharedEffectResources? shared)
+        {
+            Vector3[]? found = null;
+            string dir = directory ?? string.Empty;
+            while (found == null)
+            {
+                pointLists.TryGetValue($"dir:{dir}/{listId}", out found);
+                if (dir.Length == 0) break;
+                int slash = dir.LastIndexOf('/');
+                dir = slash < 0 ? string.Empty : dir.Substring(0, slash);
+            }
+            if (found == null) pointLists.TryGetValue(listId, out found);
+            if (found == null) shared?.PointLists.TryGetValue(listId, out found);
+            return found;
+        }
+
+        /// <summary>
+        /// Builds the mip chain of each texture a container decoded, on the loader's thread so the upload only copies it
+        /// (#743). A texture that only opaque zone meshes draw gets a plain colour average, since the opaque pass ignores
+        /// its alpha (#758, the Selbina ship's sea); one any blended, alpha-tested or generator-drawn mesh uses, or none
+        /// does, keeps the alpha-weighted filter.
+        /// </summary>
+        internal static void BuildMipChains(List<DecodedTexture> textures, List<MeshGroup> submeshes, ZoneGeometry zone)
+        {
+            var opaque = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var withAlpha = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            // The placed groups too: a placement named _... makes its group alpha-tested whatever the template's name.
+            foreach (var group in submeshes.Concat(PlacedGroups(zone))) AddTextureKeys(group.DrawsOpaque ? opaque : withAlpha, group.TextureName);
+            var footLayers = zone.FootEffects?.Effects.Layers ?? (IReadOnlyList<Graphics.WeatherSkyLayer>)Array.Empty<Graphics.WeatherSkyLayer>();
+            foreach (var layer in zone.EffectLayers.Concat(zone.WeatherSkyLayers).Concat(footLayers))
+            {
+                AddTextureKeys(withAlpha, layer.TextureName);
+                foreach (var group in layer.MeshGroups) AddTextureKeys(withAlpha, group.TextureName);
+            }
+
+            int plain = 0;
+            foreach (var texture in textures)
+            {
+                bool opaqueOnly = UsesTexture(opaque, texture.Name) && !UsesTexture(withAlpha, texture.Name);
+                if (opaqueOnly) plain++;
+                texture.EnsureMipChain(alphaIsCoverage: !opaqueOnly);
+            }
+            if (plain > 0) GordianLog.Debug(LogCategories.Res, $"Mip chains: {plain} of {textures.Count} textures drawn only opaque, colour averaged plainly.");
+
+            // A name is matched whole and by the part after its 8-character kind prefix ("model   em_umi01"), as the
+            // texture dictionary's aliases are.
+            static void AddTextureKeys(HashSet<string> keys, string? name)
+            {
+                if (string.IsNullOrWhiteSpace(name)) return;
+                keys.Add(name.Trim());
+                if (name.Length > 8) keys.Add(name.Substring(8).Trim());
+            }
+            static bool UsesTexture(HashSet<string> keys, string name) =>
+                keys.Contains(name.Trim()) || name.Length > 8 && keys.Contains(name.Substring(8).Trim());
+        }
+
+        /// <summary>Every placed mesh group of a zone: the scenery's, its lifts', its doors' and its vessel's.</summary>
+        private static IEnumerable<MeshGroup> PlacedGroups(ZoneGeometry zone)
+        {
+            IEnumerable<MeshGroup> groups = zone.MeshGroups
+                .Concat(zone.MovingPlatformGroups.Values.SelectMany(g => g))
+                .Concat(zone.DoorLeaves.Values.SelectMany(leaves => leaves).SelectMany(leaf => leaf.Submeshes));
+            if (zone.Vessel is { } vessel)
+            {
+                groups = groups.Concat(vessel.MeshGroups)
+                    .Concat(vessel.DoorLeaves.Values.SelectMany(leaves => leaves).SelectMany(leaf => leaf.Submeshes));
+            }
+            return groups;
+        }
+
+        /// <summary>
         /// Parses an entire Zone DAT container buffer into structured ZoneGeometry and DecodedTextures.
         /// <paramref name="actorEffects"/> reads a model or scene DAT's generators as an actor's effects (see
         /// <see cref="Gordian.Core.Resources.Graphics.ActorEffectLoader"/>); <paramref name="cameraEffects"/> keeps its
-        /// camera-following generators too (a cutscene scene DAT's screen overlays). <paramref name="interior"/> marks a
+        /// camera-following generators too (a cutscene scene DAT's screen overlays) and loads its Distortion generators as
+        /// shifted copies (an action presentation's or scene DAT's, Utsusemi's images, #882). <paramref name="interior"/> marks a
         /// building interior's DAT (sub-area, #68), whose placements flagged <see cref="ZonePlacement.InteriorLightsOnly"/>
         /// keep their point lights.
         /// </summary>
@@ -641,6 +728,7 @@ namespace Gordian.Core.Resources
             var templates = meshTemplates.Templates;
             var realMeshNames = meshTemplates.RealNames;
             var raw0x2ESubmeshes = new List<MeshGroup>();
+            var containerTextures = new List<DecodedTexture>();
             var pendingSkyMeshes = new List<(string Name, string DatId, string? Weather, List<MeshGroup> Submeshes)>();
             var generatorPlacements = new List<(string DatId, string? Weather, string? ParentDir, ParticleGeneratorDefinition Generator)>();
             var spriteSheets = new Dictionary<string, SpriteSheetMesh>(StringComparer.OrdinalIgnoreCase);
@@ -681,8 +769,7 @@ namespace Gordian.Core.Resources
                         if (texture != null)
                         {
                             texture.Source = DecodedTexture.SourceOf(datSource, header.Offset);
-                            // Mips are built here, on the loader's thread, so the upload only copies them (#743).
-                            texture.EnsureMipChain();
+                            containerTextures.Add(texture);
                         }
                         if (texture != null && outTextures != null)
                         {
@@ -716,7 +803,12 @@ namespace Gordian.Core.Resources
                         }
 
                         var submeshes = ZoneMeshDecoder.ParseZoneMesh(workingCopy);
-                        if (submeshes.Count > 0)
+                        if (submeshes.Count == 0)
+                        {
+                            // A mesh with a name and bounds but no triangles still owns its id in its directory (#636).
+                            ZoneMeshTemplates.AddEmptySection(zoneMeshSections, ZoneMeshTemplates.DirectoryKey(DirectoryPath(dirStack), header.DatId));
+                        }
+                        else
                         {
                             raw0x2ESubmeshes.AddRange(submeshes);
                             string primaryName = submeshes[0].Name;
@@ -1351,9 +1443,9 @@ namespace Gordian.Core.Resources
                     for (int s = 0; s < templateSubmeshes.Count; s++)
                     {
                         var instantiated = ZoneDefDecoder.InstantiateSubmesh(templateSubmeshes[s], trsMatrix, placement.MeshId);
-                        // Generator-bound records leave the quad-tree pass, which is what the culling tables gate (xi-tools
-                        // docs/zone/format.md "BlockID"): they keep their distance and detail level but no table hides them.
-                        instantiated.Visibility = new PlacementVisibility(placement.IsGeneratorBound ? -1 : placement.RecordIndex, origin,
+                        // Records with a BlockID (doors, lifts, generator-bound objects) keep their distance and detail
+                        // level, but no culling table hides them (ZonePlacement.IgnoresCullingTables).
+                        instantiated.Visibility = new PlacementVisibility(placement.IgnoresCullingTables ? -1 : placement.RecordIndex, origin,
                                                                           ownDistance, slots, placement.LodNear, placement.LodMid);
                         instantiated.EnvironmentId = placement.EnvironmentId;
                         // A placement flagged at +0x46 bit 0 takes no point lights, even where it references some;
@@ -1493,9 +1585,9 @@ namespace Gordian.Core.Resources
                 bool isDistortion = setup.LinkedDataType == ParticleLinkedDataType.Distortion;
                 if (setup.LinkedDataType != ParticleLinkedDataType.StaticMesh && !isSprite && !isWeighted && !isDistortion) continue;
                 if (skyGenerators.Contains(gen)) continue;
-                // Heat haze (#603) is drawn where the zone places it; actor-attached distortions (every zone's foot effect
-                // ai90) and those of model DATs are not drawn.
-                if (isDistortion && (actorEffects || gen.AttachType != ParticleAttachType.None)) continue;
+                // Heat haze (#603) is drawn where the zone places it; actor-attached distortions in zone DATs (every zone's
+                // foot effect ai90) are not drawn. Which actor DATs' distortions load is decided in BuildEffectLayer.
+                if (isDistortion && !actorEffects && gen.AttachType != ParticleAttachType.None) continue;
                 if (!actorEffects && generatorPaths.TryGetValue(gen, out string? footPath) &&
                     Gordian.Core.Resources.Graphics.ZoneFootEffects.IsFootEffectDirectory(footPath, out bool footRain))
                 {
@@ -1579,6 +1671,7 @@ namespace Gordian.Core.Resources
                 }
                 effect.OwnerDoorId = ownerDoor;
                 effect.IsEntranceOverlay = IsEntrancePath(genPath);
+                effect.IsLightOverlay = !effect.IsParticleMesh && IsLightPath(genPath);
                 effect.GeneratorPath = genPath;
                 effect.OnVessel = IsVesselPath(genPath) || IsOnVessel(zone.Vessel, effect);
                 zone.EffectLayers.Add(effect);
@@ -1774,9 +1867,10 @@ namespace Gordian.Core.Resources
                 if (setup == null) return null;
                 bool isSprite = setup.LinkedDataType == ParticleLinkedDataType.SpriteSheet;
                 bool isWeighted = setup.LinkedDataType == ParticleLinkedDataType.WeightedMesh;
-                // A distortion (heat haze, #603) draws a camera-facing unit quad that refracts the scene behind it; only
-                // zone-placed ones in zone DATs are loaded (not actors' or the foot effects' ai90).
-                bool isDistortion = setup.LinkedDataType == ParticleLinkedDataType.Distortion && !actorEffects;
+                // A distortion draws a camera-facing unit quad over the scene behind it: a zone DAT's as heat haze (#603), an
+                // action presentation's or scene file's (cameraEffects) as a shifted copy (#882). Model and worn-gear DATs'
+                // are not loaded, nor the zones' actor-attached foot effects (ai90).
+                bool isDistortion = setup.LinkedDataType == ParticleLinkedDataType.Distortion && (!actorEffects || cameraEffects);
                 if (setup.LinkedDataType != ParticleLinkedDataType.StaticMesh && !isSprite && !isWeighted && !isDistortion) return null;
 
                 string linkId = setup.LinkedDataId;
@@ -1818,6 +1912,7 @@ namespace Gordian.Core.Resources
                 if (effectMeshes == null)
                 {
                     isParticleMesh = false;
+                    // An empty in-scope section (no triangles) ends the search: the generator draws nothing (#636).
                     effectMeshes = ZoneMeshTemplates.FindInScope(zoneMeshSections, generatorPaths.GetValueOrDefault(gen), linkId);
                     if (effectMeshes == null && !string.IsNullOrEmpty(genWeather)) zoneMeshSections.TryGetValue($"{genWeather}/{linkId}", out effectMeshes);
                     if (effectMeshes == null) zoneMeshSections.TryGetValue(linkId, out effectMeshes);
@@ -1843,38 +1938,30 @@ namespace Gordian.Core.Resources
                     IsParticleMesh = isParticleMesh || isSprite,
                     FadeNear = gen.FadeNear,
                     FadeFar = gen.FadeFar,
+                    DistanceBand = gen.DistanceBand,
                     IsBlend = true,
                     NoCull = true
                 };
                 ApplyGeneratorRenderState(effect, gen, genWeather, envData, authoredOrder);
                 if (!string.IsNullOrEmpty(genWeather)) effect.WeatherIds.Add(genWeather);
                 if (isSprite) effect.IsSpriteSheet = true;
-                if (isDistortion)
+                // An actor effect's heat-haze mesh (setup render-state bit 0x0010) refracts in its own shape (#731). That
+                // covers every actorEffects read: actions, models and worn gear, and cutscene scene-effect files (Port
+                // Jeuno's blink cards in 51402, checked against retail in game, #769). Zone generators keep their path.
+                if (isDistortion || (actorEffects && setup.HazeEffect))
                 {
                     effect.IsDistortion = true;
                     effect.HazeOffset = HazeOffsetOf(gen);
+                    effect.IsShiftedCopy = isDistortion && actorEffects;
                 }
                 effect.WeightedMesh = weightedMesh;
                 if (isEmitter || isSprite)
                 {
                     effect.Emitter = new Gordian.Core.Resources.Graphics.ZoneEmitterTemplate(gen, ResolveEmitterCurves(gen, genWeather, parentDir, envData),
                         schedule, scheduleLoop, isSprite ? effectMeshes.Count : 0, childOnly, isWeather: !string.IsNullOrEmpty(genWeather));
-                    // Point lists, looked up in the generator's directory and its parents, then anywhere: paths (0x54 names
-                    // one at +16) and spawn points (0x4E / 0x4F name one at +4, xi-model-viewer FixedPointPositionVarianceSetup).
-                    Vector3[]? FindPointList(string listId)
-                    {
-                        Vector3[]? found = null;
-                        string dir = parentDir ?? string.Empty;
-                        while (found == null)
-                        {
-                            pointLists.TryGetValue($"dir:{dir}/{listId}", out found);
-                            if (dir.Length == 0) break;
-                            int slash = dir.LastIndexOf('/');
-                            dir = slash < 0 ? string.Empty : dir.Substring(0, slash);
-                        }
-                        if (found == null) pointLists.TryGetValue(listId, out found);
-                        return found;
-                    }
+                    // Point lists: paths (0x54 names one at +16) and spawn points (0x4E / 0x4F name one at +4, xi-model-viewer
+                    // FixedPointPositionVarianceSetup).
+                    Vector3[]? FindPointList(string listId) => ResolvePointList(listId, parentDir, pointLists, sharedMeshes ? sharedEffects : null);
                     foreach (var op in gen.Initializers)
                     {
                         if (op.OpCode == 0x54 && op.Args.Length >= 5 && FourCcOf(op.Args[4]) is { Length: > 0 } pathId &&
@@ -1951,6 +2038,8 @@ namespace Gordian.Core.Resources
                     });
                 }
             }
+
+            BuildMipChains(containerTextures, raw0x2ESubmeshes, zone);
 
             GordianLog.Debug(LogCategories.Res, $"ParseZoneContainer(zone={zoneId}): {headers.Count} sections, {texCount} textures, {meshSectionCount} ZoneMesh(0x2E) sections, {zone.Placements.Count} placements → {zone.MeshGroups.Count} submeshes (placed={placedCount}). keysProvided={!table1.IsEmpty && !table2.IsEmpty}");
 

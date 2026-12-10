@@ -681,10 +681,11 @@ namespace Gordian.Engine.Tests.Network
 
         // ---- the event VM ----
 
-        private static (EventDialogController Controller, PacketParser Parser, PacketDispatcher Dispatcher, List<(ChatLogChannel Channel, string Text)> Lines) Dialog(byte[]? dialogTable = null)
+        private static (EventDialogController Controller, PacketParser Parser, PacketDispatcher Dispatcher, List<(ChatLogChannel Channel, string Text)> Lines) Dialog(
+            byte[]? dialogTable = null, Gordian.Engine.Actions.ActionCatalog? catalog = null)
         {
             var parser = NewParser(out var dispatcher);
-            var controller = new EventDialogController(id => id == ZoneDialogTable.GetFileId(0) ? dialogTable : null);
+            var controller = new EventDialogController(id => id == ZoneDialogTable.GetFileId(0) ? dialogTable : null, actionCatalog: () => catalog);
             var chat = new StockUiChat();
             var lines = Lines(chat);
             controller.Attach(parser.Progression, parser.ProgressionModule, parser.World, parser.LocalPlayer, chat, new StockUiMenuController(), () => "Cybin");
@@ -746,6 +747,25 @@ namespace Gordian.Engine.Tests.Network
 
             // 0x043's name is the text's string, not the speaker: the line is headed by the entity's own name.
             Assert.Equal(new[] { (ChatLogChannel.Message, "Cybin caught 3 fish!"), (ChatLogChannel.Dialog, "Moogle : Hello, Cybin.") }, lines);
+        }
+
+        /// <summary>
+        /// The trust NPC's YOU_LEARNED_TRUST (#757): S2C 0x02A with the no-name bit and the trust's spell id as number 1
+        /// prints "You learned Trust: {11 01}!" with the spell's name, as retail does ("You learned Trust: Valaineral!").
+        /// </summary>
+        [Fact]
+        public void TalkNumWork_NamesTheTrustTheServerTaught()
+        {
+            var table = DialogTable(Msg("You learned Trust: ", 0x11, 0x01, "!", 0x00, 0x07));
+            var (_, _, dispatcher, lines) = Dialog(table, Gordian.Engine.Tests.Actions.TestCatalog.Build());
+
+            var p = new byte[60];
+            BinaryPrimitives.WriteUInt32LittleEndian(p.AsSpan(0), LocalId);
+            BinaryPrimitives.WriteInt32LittleEndian(p.AsSpan(8), Gordian.Engine.Tests.Actions.TestCatalog.Shantotto);
+            BinaryPrimitives.WriteUInt16LittleEndian(p.AsSpan(0x16), 0x8000 | 0);
+            Receive(dispatcher, 0x02A, p);
+
+            Assert.Equal((ChatLogChannel.Message, "You learned Trust: Shantotto!"), Assert.Single(lines));
         }
 
         // ---- retail data ----

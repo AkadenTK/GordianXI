@@ -45,6 +45,16 @@ namespace Gordian.Engine.Animation
             scheduler.MagicSchedulerPosted += PlayMagic;
         }
 
+        /// <summary>
+        /// A Trust is leaving: the server's S2C 0x038 <c>kesu</c> on it (raised on the network thread, with its model), which
+        /// LandSandBoat sends about 2.9 s before the despawn. Its departure routine (<c>ActionEffectTracker.DepartedRoutine</c>,
+        /// #793) starts here: the audio service plays its sounds where the Trust stands. Retail capture (LSB, West
+        /// Sarutabaruta, 2026-12-04, Excenmille and Kupipi dismissed with <c>/refa</c>): the departure sound 16163 starts
+        /// 0.55 s after the 0x038. *Inference* that the 0x038 starts it: no reference names it. Only Trusts were checked,
+        /// so other actors keep the fade alone.
+        /// </summary>
+        public event Action<WorldEntity, Gordian.Core.Resources.Models.EntityModel>? TrustDepartureStarted;
+
         /// <summary>The action category whose presentation files a 0x03A type plays, or null when it is not known.</summary>
         public static ActionCategory? CategoryOf(MagicSchedulerType type) => (byte)type switch
         {
@@ -54,6 +64,18 @@ namespace Gordian.Engine.Animation
             9 => ActionCategory.MobSkillFinish,
             _ => null
         };
+
+        /// <summary>
+        /// Whether the body plays <paramref name="routine"/> as the model's own motion routine, which brings the model's
+        /// generators of that routine with it on its clock (<c>ActionEffectTracker</c>, <see cref="ActorEffectRequest.PlaysAsMotion"/>).
+        /// A routine of an event motion bank (which <see cref="EntityAnimationState.GetRoutineFrames"/> looks in first) or one
+        /// with no motion (the Home Point's <c>bind</c>) brings none, so the viewport starts them.
+        /// </summary>
+        public static bool BodyPlaysModelRoutine(EntityAnimationState animation, string routine)
+        {
+            ArgumentNullException.ThrowIfNull(animation);
+            return animation.GetRoutineFrames(routine) > 0 && !animation.EventMotionBanks.Any(bank => bank.Routines.ContainsKey(routine));
+        }
 
         /// <summary>Plays an S2C 0x038 on its caster.</summary>
         public void PlayActor(ActorSchedulerRequest request)
@@ -73,11 +95,15 @@ namespace Gordian.Engine.Animation
                     ReceivedTimestamp = Stopwatch.GetTimestamp(),
                 });
             }
-            // The tracker brings the model's generators with the motion only for the model's own routine: one of an event
-            // motion bank (which GetRoutineFrames looks in first) brings none, so the viewport starts them.
-            bool modelMoves = moves && !caster.Animation.EventMotionBanks.Any(bank => bank.Routines.ContainsKey(request.Routine));
-            _world.PostActorEffect(new ActorEffectRequest(caster.ServerId, target, request.Routine) { PlaysAsMotion = modelMoves });
+            _world.PostActorEffect(new ActorEffectRequest(caster.ServerId, target, request.Routine)
+            {
+                PlaysAsMotion = BodyPlaysModelRoutine(caster.Animation, request.Routine),
+            });
             GordianLog.Debug(LogCategories.Anim, $"Actor scheduler '{request.Routine}' on {caster.ServerId:X8} toward {target:X8}{(moves ? string.Empty : " (no motion of that name)")}.");
+            if (request.Routine == SchedulerKeys.FadeOut && caster.Type == EntityType.Trust && caster.Animation.Model is { } model)
+            {
+                TrustDepartureStarted?.Invoke(caster, model);
+            }
         }
 
         /// <summary>Plays an S2C 0x03A on its caster toward its target.</summary>
