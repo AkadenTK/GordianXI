@@ -130,7 +130,9 @@ namespace Gordian.Engine.Tests.Events
                 if (printed < 0 && host.Printed.Count > 0) printed = tick;
             }
             Assert.True(printed > (int)EventVm.MotionResourceReadTicks + 1); // the urgent request outlasted the read
-            Assert.Equal(printed + 1, tick); // the gesture starts on the actor's next frame, with no read left to wait for
+            // The print yields (#984), the request ends on the next frame, and the gesture starts on the frame after, with no
+            // read left to wait for.
+            Assert.Equal(printed + 2, tick);
         }
 
         [Fact]
@@ -202,6 +204,7 @@ namespace Gordian.Engine.Tests.Events
             var director = Block(Director, new uint[] { 900 }, Code(0x29, 8, Id(0x010E6099), 1, 0x48, Ref(0), 0x21));
             var (scene, host) = Scene(director);
             scene.Tick(Frame);
+            scene.Tick(Frame); // the print yields a frame (#984)
             Assert.True(scene.IsFinished);
             Assert.Equal(new[] { 900 }, Messages(host));
         }

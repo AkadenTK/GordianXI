@@ -311,6 +311,8 @@ namespace Gordian.Engine.Tests.Events
             vm.Tick(Frame);
             Assert.Equal(2, host.Printed.Count);
             Assert.Equal(501, host.Printed[1].Message);
+            Assert.False(vm.IsFinished); // a print yields a frame (#984)
+            vm.Tick(Frame);
             Assert.True(vm.IsFinished); // message 501 has no prompt: 23 passes, 21 ends
             Assert.False(vm.IsCancelled);
             Assert.Equal(0u, vm.EndParameter);
@@ -329,7 +331,41 @@ namespace Gordian.Engine.Tests.Events
             Assert.True(vm.IsWaitingForConfirm);
             Assert.False(vm.IsFinished);
             vm.Tick(TimeSpan.FromSeconds(0.6));
-            Assert.False(vm.IsWaitingForConfirm);
+            Assert.False(vm.IsWaitingForConfirm); // the window closes on time
+            Assert.False(vm.IsFinished);
+            // 0x23 waits 4 ticks more after a message that closed by itself (#984)
+            for (int i = 0; i < (int)EventScene.TimedMessageCloseTicks - 1; i++) vm.Tick(Frame);
+            Assert.False(vm.IsFinished);
+            vm.Tick(Frame);
+            Assert.True(vm.IsFinished);
+        }
+
+        [Fact]
+        public void ConfirmedMessage_ReleasesTheWaitOnTheNextTick_WithoutTheTimedHold()
+        {
+            var code = new byte[] { 0x1D, 0x00, 0x80, 0x23, 0x21 };
+            var host = new RecordingHost();
+            host.PromptMessages.Add(500);
+            var vm = Make(code, host, references: new uint[] { 500 });
+            vm.Tick(Frame);
+            vm.Confirm();
+            vm.Tick(Frame);
+            Assert.True(vm.IsFinished);
+        }
+
+        [Fact]
+        public void Print_YieldsAFrame_BeforeTheNextOpcode()
+        {
+            // 48 msg(ref0) ; 48 msg(ref1) ; 21: no message waits, so only the print's yield parts them (#984)
+            var code = new byte[] { 0x48, 0x00, 0x80, 0x48, 0x01, 0x80, 0x21 };
+            var host = new RecordingHost();
+            var vm = Make(code, host, references: new uint[] { 500, 501 });
+            vm.Tick(Frame);
+            Assert.Single(host.Printed);
+            vm.Tick(Frame);
+            Assert.Equal(2, host.Printed.Count);
+            Assert.False(vm.IsFinished);
+            vm.Tick(Frame);
             Assert.True(vm.IsFinished);
         }
 
@@ -401,6 +437,7 @@ namespace Gordian.Engine.Tests.Events
             var host = new RecordingHost();
             var vm = Make(code, host, references: new uint[] { 5, 5, 700, 701 });
             vm.Tick(Frame);
+            vm.Tick(Frame); // the print yields a frame (#984)
             Assert.Equal(701, Assert.Single(host.Printed).Message);
             Assert.True(vm.IsFinished);
         }
@@ -412,7 +449,7 @@ namespace Gordian.Engine.Tests.Events
             var code = new byte[] { 0x1A, 0x07, 0x00, 0x48, 0x00, 0x80, 0x00, 0x48, 0x01, 0x80, 0x1B };
             var host = new RecordingHost();
             var vm = Make(code, host, references: new uint[] { 10, 11 });
-            vm.Tick(Frame);
+            for (int i = 0; i < 3; i++) vm.Tick(Frame); // each print yields a frame (#984)
             Assert.Equal(new[] { 11, 10 }, host.Printed.ConvertAll(p => p.Message));
             Assert.True(vm.IsFinished);
         }
@@ -530,6 +567,7 @@ namespace Gordian.Engine.Tests.Events
             vm.Tick(TimeSpan.FromSeconds(0.3)); // the wait runs out and yields (as retail's 0x1C does)
             vm.Tick(Frame);
             Assert.Single(host.Printed);
+            vm.Tick(Frame); // the print yields a frame (#984)
             Assert.True(vm.IsFinished);
         }
 
@@ -549,6 +587,7 @@ namespace Gordian.Engine.Tests.Events
             var host = new RecordingHost();
             var vm = Make(code, host, references: new uint[] { 9, 10 });
             vm.Tick(Frame);
+            vm.Tick(Frame); // the print yields a frame (#984)
             Assert.Equal(new[] { true }, host.Locks);
             Assert.Equal(9, Assert.Single(host.Printed).Message);
             Assert.Contains((byte)0x7D, host.Skipped);
@@ -658,6 +697,7 @@ namespace Gordian.Engine.Tests.Events
             var host = new RecordingHost();
             var vm = new EventVm(block, 100, new EventWorkZone(), host, 0x010E6001, 1);
             vm.Tick(Frame);
+            vm.Tick(Frame); // the print yields a frame (#984)
             Assert.Equal(17734, Assert.Single(host.Printed).Message);
             Assert.True(vm.IsFinished);
             Assert.Equal(3, vm.ProgramCounter); // ended on its own 0x21
@@ -677,17 +717,18 @@ namespace Gordian.Engine.Tests.Events
         [Fact]
         public void Sleep_Opcode6F_CountsTheTicksFramesEvenAfterOtherOpcodes()
         {
-            // 48 ref0 ; 6F (16-frame sleep) ; 48 ref1 ; 00
-            var code = new byte[] { 0x48, 0x00, 0x80, 0x6F, 0x48, 0x01, 0x80, 0x00 };
+            // 03 local0 = ref0 ; 6F (16-frame sleep) ; 48 ref1 ; 00
+            var code = new byte[] { 0x03, 0x00, 0x00, 0x00, 0x80, 0x6F, 0x48, 0x01, 0x80, 0x00 };
             var host = new RecordingHost();
             var vm = Make(code, host, references: new uint[] { 1, 2 });
             var tenFrames = TimeSpan.FromSeconds(10.0 / 60);
-            vm.Tick(tenFrames); // prints, then the sleep takes this tick's 10 frames: 6 left
-            Assert.Single(host.Printed);
+            vm.Tick(tenFrames); // sets the value, then the sleep takes this tick's 10 frames: 6 left
+            Assert.Empty(host.Printed);
             vm.Tick(tenFrames); // runs out and yields
-            Assert.Single(host.Printed);
+            Assert.Empty(host.Printed);
             vm.Tick(Frame);
-            Assert.Equal(2, host.Printed.Count);
+            Assert.Single(host.Printed);
+            vm.Tick(Frame); // the print yields a frame (#984)
             Assert.True(vm.IsFinished);
         }
     }

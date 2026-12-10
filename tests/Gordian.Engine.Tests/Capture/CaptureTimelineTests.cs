@@ -407,8 +407,8 @@ namespace Gordian.Engine.Tests.Capture
         }
 
         /// <summary>
-        /// A task of the main scheduler on the crystal holds the gate as a routine from the frame it starts until its length
-        /// runs out: 10 frames, at 2 a frame, end on the fifth update after it starts.
+        /// A task of the main scheduler on the crystal holds the gate as a routine from the frame it starts until the update
+        /// after its length runs out (#984): 10 frames, at 2 a frame, end on the sixth update after it starts.
         /// </summary>
         [Fact]
         public void SchedulerTask_HoldsTheGateAsARoutine_UntilItRunsOut()
@@ -418,21 +418,21 @@ namespace Gordian.Engine.Tests.Capture
             rig.Frame();
             var scene = rig.Events.RunningScene!;
             scene.AddTask(scene.NewTaskId(), 30840, BitConverter.ToUInt32(Encoding.ASCII.GetBytes("s001")), Crystal, Crystal, 10);
-            for (int f = 0; f < 6; f++) rig.Frame();
+            for (int f = 0; f < 7; f++) rig.Frame();
 
             string hold = $"routine 0x{Crystal:X8} s001";
             var started = rig.Rows[1];
             Assert.Equal(new[] { hold, $"effect 0x{Crystal:X8} bind" }, started.Gate!.Value.HeldBy);
             Assert.Contains(started.Starts, s => (s.Entity, s.Kind, s.Name, s.Length) == (Crystal, CaptureItemKind.Routine, "s001", 10));
-            for (int f = 2; f <= 4; f++) Assert.Contains(hold, rig.Rows[f].Gate!.Value.HeldBy);
-            var ended = rig.Rows[5];
+            for (int f = 2; f <= 5; f++) Assert.Contains(hold, rig.Rows[f].Gate!.Value.HeldBy);
+            var ended = rig.Rows[6];
             Assert.DoesNotContain(hold, ended.Gate!.Value.HeldBy);
             Assert.Contains(ended.Ends, e => (e.Entity, e.Kind, e.Name, e.Why) == (Crystal, CaptureItemKind.Routine, "s001", MotionEndReason.Finished));
         }
 
         /// <summary>
         /// Two tasks with the same file, routine and caster but different targets are two tasks: when the shorter one runs
-        /// out (4 frames, on the second update), the longer one (10 frames) still holds the gate until its own end.
+        /// out (4 frames, ending on the third update), the longer one (10 frames) still holds the gate until its own end.
         /// </summary>
         [Fact]
         public void SchedulerTasks_OnDifferentTargets_HoldTheGateUntilTheLastEnds()
@@ -444,14 +444,15 @@ namespace Gordian.Engine.Tests.Capture
             uint tag = BitConverter.ToUInt32(Encoding.ASCII.GetBytes("s001"));
             scene.AddTask(scene.NewTaskId(), 30840, tag, Crystal, Crystal, 4);
             scene.AddTask(scene.NewTaskId(), 30840, tag, Crystal, Player, 10);
-            for (int f = 0; f < 6; f++) rig.Frame();
+            for (int f = 0; f < 7; f++) rig.Frame();
 
             string hold = $"routine 0x{Crystal:X8} s001";
             Assert.Equal(2, rig.Rows[1].Gate!.Value.HeldBy.Count(h => h == hold));
-            var firstEnded = rig.Rows[2];
+            Assert.Equal(2, rig.Rows[2].Gate!.Value.HeldBy.Count(h => h == hold));
+            var firstEnded = rig.Rows[3];
             Assert.Single(firstEnded.Ends, e => (e.Entity, e.Kind, e.Name, e.Why) == (Crystal, CaptureItemKind.Routine, "s001", MotionEndReason.Finished));
-            for (int f = 2; f <= 4; f++) Assert.Single(rig.Rows[f].Gate!.Value.HeldBy, h => h == hold);
-            Assert.DoesNotContain(hold, rig.Rows[5].Gate!.Value.HeldBy);
+            for (int f = 3; f <= 5; f++) Assert.Single(rig.Rows[f].Gate!.Value.HeldBy, h => h == hold);
+            Assert.DoesNotContain(hold, rig.Rows[6].Gate!.Value.HeldBy);
         }
 
         /// <summary>A line that closes by itself (0x7F 0x34 n, then the prompt code) shows as <c>showing</c>, not a prompt.</summary>
