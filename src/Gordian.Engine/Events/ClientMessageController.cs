@@ -89,6 +89,13 @@ namespace Gordian.Engine.Events
         public IReadOnlyList<string>? FormatTableMessage(int messageId, IReadOnlyList<int> numbers, IReadOnlyList<string>? strings = null) =>
             FormatTableMessageRich(messageId, numbers, strings)?.ConvertAll(l => l.Text);
 
+        /// <summary>
+        /// <see cref="FormatTableMessage"/> as one log line: the lines joined with a space and trimmed (a bid's answer, an
+        /// S2C 0x009 message the client's short list does not know). Null when the table or the message is not available.
+        /// </summary>
+        public string? FormatTableLine(int messageId, IReadOnlyList<int> numbers) =>
+            FormatTableMessage(messageId, numbers) is { } lines ? string.Join(" ", lines).Trim() : null;
+
         /// <summary><see cref="FormatTableMessage"/> with each line's styled runs (the item's name as an item run, #633).</summary>
         public List<ChatLogText>? FormatTableMessageRich(int messageId, IReadOnlyList<int> numbers, IReadOnlyList<string>? strings = null)
         {

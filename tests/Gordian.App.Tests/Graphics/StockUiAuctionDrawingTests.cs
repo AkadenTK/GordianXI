@@ -33,23 +33,17 @@ namespace Gordian.App.Tests.Graphics
         [InlineData("1234567", 6, "1,234,567", 0)]
         [InlineData("1234567", 0, "1,234,567", 8)]
         [InlineData("1234567", 9, "1,234,567", 0)] // past the top digit: the top digit
+        [InlineData("999999999", 0, "999,999,999", 10)]
+        [InlineData("999999999", 2, "999,999,999", 8)]
+        [InlineData("999999999", 3, "999,999,999", 6)]
+        [InlineData("999999999", 5, "999,999,999", 4)]
+        [InlineData("999999999", 6, "999,999,999", 2)]
+        [InlineData("999999999", 8, "999,999,999", 0)]
         public void PriceField_SeparatesThousands_AndTheCursorStaysOnItsDigit(string digits, int cursorDigit, string text, int cursor)
         {
             var field = StockUiAuctionWindow.PriceFieldText(digits, cursorDigit);
             Assert.Equal((text, cursor), field);
             Assert.NotEqual(',', field.Text[field.Cursor]);
-        }
-
-        [Fact]
-        public void PriceField_EveryDigitCanTakeTheCursor()
-        {
-            for (int d = 0; d < 9; d++)
-            {
-                var (text, cursor) = StockUiAuctionWindow.PriceFieldText("999999999", d);
-                Assert.Equal("999,999,999", text);
-                Assert.True(char.IsDigit(text[cursor]), $"digit {d}");
-                Assert.Equal(d, text.Substring(cursor + 1).Replace(",", string.Empty).Length);
-            }
         }
 
         [Theory]
@@ -61,17 +55,16 @@ namespace Gordian.App.Tests.Graphics
             Assert.Equal(shown, StockUiAuctionWindow.HistoryName(name));
 
         /// <summary>
-        /// A sale's Price History header row (retail's "Crystals :   Fire Crystal   12   [83]", 2026-12-10, #948): the name at 122,
-        /// the stack size and the listings right-aligned at 278 and 345, no category; the first sale one row down. A bid's
-        /// history has no header.
+        /// A sale's Price History header row (retail's "Crystals :   Fire Crystal   12   [83]", 2026-12-10, #948): the name and a
+        /// stack's size, no category or listings; the first sale one row down. A bid's history has no header.
         /// </summary>
         [Fact]
         public void SaleHistory_HasAHeaderRow_AndItsSalesStartARowDown()
         {
             var stack = new StockUiAuctionRow(4096, "Fire Crystal", true, 12, 83);
-            Assert.Equal(new SaleHeaderText("Fire Crystal", 122, "12", 278, "[83]", 345), StockUiAuctionWindow.SaleHeader(stack));
+            Assert.Equal(("Fire Crystal", (string?)"12"), StockUiAuctionWindow.SaleHeader(stack));
             var single = new StockUiAuctionRow(16535, "Bronze Sword", false, 1, 0);
-            Assert.Equal(new SaleHeaderText("Bronze Sword", 122, null, 278, null, 345), StockUiAuctionWindow.SaleHeader(single));
+            Assert.Equal(("Bronze Sword", (string?)null), StockUiAuctionWindow.SaleHeader(single));
 
             var list = new StockUiOpenMenu(Menu(StockUiAuction.ListMenu), null, Array.Empty<string>(), null) { AuctionView = StockUiAuctionView.List };
             var bidHistory = new StockUiOpenMenu(Menu(StockUiAuction.HistoryMenu), list, Array.Empty<string>(), null) { AuctionView = StockUiAuctionView.History };

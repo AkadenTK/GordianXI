@@ -40,8 +40,7 @@ namespace Gordian.Engine.Sessions
                 int[] numbers = Gordian.Engine.Ui.StandardMessages.TryGetNumbers(parameters, out uint first, out uint second)
                     ? new[] { unchecked((int)first), unchecked((int)second) }
                     : Array.Empty<int>();
-                var lines = Messages.FormatTableMessage(id, numbers);
-                return lines == null ? null : string.Join(" ", lines).Trim();
+                return Messages.FormatTableLine(id, numbers);
             };
 
             // The style lock: the server's on / off messages, zone-ins and job changes.

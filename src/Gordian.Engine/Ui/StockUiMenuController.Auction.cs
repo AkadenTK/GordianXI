@@ -54,7 +54,7 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// A category list whose bid waits for the server's answer: the help bar reads <see cref="StockUiAuction.PlacingBidText"/>
-        /// (retail on local LSB, 2026-12-08, #947).
+        /// (retail on local LSB, 2026-12-08, #947), and Confirm on the list does nothing until the answer.
         /// </summary>
         public bool AuctionBidPending { get; internal set; }
 
@@ -132,8 +132,13 @@ namespace Gordian.Engine.Ui
         private bool _priceCommitted;
         private string _priceText = string.Empty;
         private (StockUiAuctionRow Item, uint Price, bool Stack)? _pendingSale;
-        private (StockUiAuctionRow Item, uint Price, StockUiOpenMenu? List)? _pendingBid;
         private System.Numerics.Vector3? _auctionAnchor;
+
+        /// <summary>The bid waiting for its answer, read and written under <c>_sync</c>: the question's Yes sets it on the thread pool, the answer takes it on the network thread.</summary>
+        private PendingBid? _pendingBid;
+
+        /// <summary>A bid sent and not yet answered: the item, the price and the category list it was placed from.</summary>
+        private readonly record struct PendingBid(StockUiAuctionRow Item, uint Price, StockUiOpenMenu? List);
 
         /// <summary>Whether the Auction House window is open.</summary>
         public bool IsAuctionOpen => _auctionOpen;
@@ -196,7 +201,7 @@ namespace Gordian.Engine.Ui
             if (!_auctionOpen) return;
             _auctionOpen = false;
             _pendingSale = null;
-            _pendingBid = null;
+            lock (_sync) _pendingBid = null;
             _auctionAnchor = null;
             StockUiOpenMenu? root = null;
             foreach (var menu in _open)
@@ -217,15 +222,23 @@ namespace Gordian.Engine.Ui
         public void OnAuctionResponse(AuctionResponse response)
         {
             bool bidAnswer = response.Command == AuctionCommand.Bid && response.ResultCode != AuctionResultCode.Interim;
-            string? message = bidAnswer && BidAnswerLine(response) is { } bidLine ? bidLine : StockUiAuction.ResultMessage(response, MenuMessageText);
+            PendingBid? answered = null;
+            if (bidAnswer)
+            {
+                lock (_sync)
+                {
+                    answered = _pendingBid;
+                    _pendingBid = null;
+                }
+            }
+            string? message = bidAnswer && BidAnswerLine(response, answered) is { } bidLine ? bidLine : StockUiAuction.ResultMessage(response, MenuMessageText);
             if (message is { Length: > 0 })
             {
                 foreach (string line in message.Split('\n')) NoticePosted?.Invoke(line);
             }
-            if (bidAnswer && _pendingBid is { } answered)
+            if (answered is { } bid)
             {
-                _pendingBid = null;
-                if (answered.List != null) answered.List.AuctionBidPending = false;
+                if (bid.List != null) bid.List.AuctionBidPending = false;
                 Changed?.Invoke();
             }
             if (!_auctionOpen) return;
@@ -245,14 +258,13 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// A bid's answer as retail prints it (#947): "You buy the 12 fire crystals for 1,080 gil." / "You were unable to buy the
-        /// bronze sword for 150 gil." from the bid we sent (the answer's own item, count and price when none is pending); null when
-        /// another line applies (<see cref="StockUiAuction.BidMessage"/>). The answer's <c>ParamStacks</c> is the stack size for a
+        /// bronze sword for 150 gil." from the bid we sent (<paramref name="pending"/>; the answer's own item, count and price
+        /// when none was pending); null when another line applies (<see cref="StockUiAuction.BidMessage"/>). The answer's <c>ParamStacks</c> is the stack size for a
         /// stack and 1 for a single (LandSandBoat's Bid answer; packet logs on local LSB, 2026-12-08 and 2026-12-10: item 4096
         /// bid as a stack carried 12, item 16535 as a single 1), unlike the AskCommit answer's 0 for a stack.
         /// </summary>
-        private string? BidAnswerLine(AuctionResponse response)
+        private string? BidAnswerLine(AuctionResponse response, PendingBid? pending)
         {
-            var pending = _pendingBid;
             ushort itemId = pending?.Item.ItemId ?? response.ItemId;
             bool stack = pending?.Item.Stack ?? response.ParamStacks > 1;
             uint price = pending?.Price ?? response.Price;
@@ -471,11 +483,12 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// Confirm on a list row: <c>auc3</c> (Price History, Bid, Sort) over a category list, <c>auc4</c> over a listing. Both
         /// open on their last choice (retail on local LSB, 2026-12-08, #946: Bid after a bid), the cursor the menus remember;
-        /// a greyed Bid gives way to the first entry (PROVISIONAL: not captured).
+        /// a greyed Bid gives way to the first entry (PROVISIONAL: not captured). While the list's bid waits for the server's answer
+        /// (<see cref="StockUiOpenMenu.AuctionBidPending"/>) Confirm does nothing, so one bid is pending at a time.
         /// </summary>
         private void ActivateAuctionRow(StockUiOpenMenu list)
         {
-            if (list.SelectedAuctionRow is not { } row) return;
+            if (list.AuctionBidPending || list.SelectedAuctionRow is not { } row) return;
             var library = _library;
             string name = list.AuctionView == StockUiAuctionView.Sales ? StockUiAuction.SaleMenu : StockUiAuction.ItemMenu;
             if (library == null || !library.TryGetMenu(name, out var definition)) return;
@@ -784,21 +797,14 @@ namespace Gordian.Engine.Ui
                 NoticePosted?.Invoke(StockUiAuction.SevenItemsMessage);
                 return;
             }
-            var sellList = SellListUnder(menu);
+            var sellList = OpenSellList();
             ClosePriceSet(menu);
             if (sellList != null) OpenSellConfirm(sellList, item with { Price = price });
             else AskFee(item, price);
         }
 
-        /// <summary>The Auction House sell list a window was opened over, if any.</summary>
-        private static StockUiOpenMenu? SellListUnder(StockUiOpenMenu menu)
-        {
-            for (var at = menu.Parent; at != null; at = at.Parent)
-            {
-                if (at.ItemListKind == StockUiItemListKind.AuctionSell) return at;
-            }
-            return null;
-        }
+        /// <summary>The Auction House sell list, if it is open.</summary>
+        private StockUiOpenMenu? OpenSellList() => Array.Find(_open, m => m.ItemListKind == StockUiItemListKind.AuctionSell);
 
         /// <summary>
         /// A sale's price was kept (#946, retail on local LSB, 2026-12-08 and 2026-12-10): Price History and Price Set close, the
@@ -858,7 +864,7 @@ namespace Gordian.Engine.Ui
             }
             string fee = StockUiAuction.FeeMessage(response.Price, sale.Stack ? sale.Item.StackSize : 1, MenuNoticeText);
             NoticePosted?.Invoke(fee);
-            var sellList = Array.Find(_open, m => m.ItemListKind == StockUiItemListKind.AuctionSell);
+            var sellList = OpenSellList();
             void Asking(bool up)
             {
                 if (sellList != null) sellList.AuctionSaleConfirm = up;
@@ -906,7 +912,7 @@ namespace Gordian.Engine.Ui
         private void CloseSellFlow()
         {
             if (_priceMenu is { } price) ClosePriceSet(price);
-            if (Array.Find(_open, m => m.ItemListKind == StockUiItemListKind.AuctionSell) is { } sellList) CloseMenu(sellList);
+            if (OpenSellList() is { } sellList) CloseMenu(sellList);
         }
 
         /// <summary>
@@ -977,7 +983,8 @@ namespace Gordian.Engine.Ui
                     return;
                 }
                 sbyte slot = Math.Max((sbyte)0, AuctionHouse?.Invoke()?.NextFreeSlot ?? 0);
-                _pendingBid = (item, price, list);
+                var sent = new PendingBid(item, price, list);
+                lock (_sync) _pendingBid = sent;
                 if (list != null) list.AuctionBidPending = true;
                 Changed?.Invoke();
                 GordianLog.Info(LogCategories.Auction, $"Bidding {price} gil on {(item.Stack ? "a stack of " : string.Empty)}{item.Name} (item {item.ItemId}).");
@@ -990,7 +997,10 @@ namespace Gordian.Engine.Ui
                     catch
                     {
                         // No answer will come: the help bar must not keep "Placing bid . . .".
-                        _pendingBid = null;
+                        lock (_sync)
+                        {
+                            if (_pendingBid == sent) _pendingBid = null;
+                        }
                         if (list != null) list.AuctionBidPending = false;
                         Changed?.Invoke();
                         throw;

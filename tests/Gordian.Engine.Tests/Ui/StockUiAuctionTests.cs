@@ -570,6 +570,116 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Single(h.Menus.OpenMenus);
         }
 
+        /// <summary>
+        /// Sells the inventory's Fire Crystal stack for 2,000 gil up to the server's fee quote of <paramref name="fee"/> and
+        /// waits for the fee's Yes / No; returns the sell list.
+        /// </summary>
+        private static StockUiOpenMenu QuoteFee(Harness h, uint fee)
+        {
+            h.Open();
+            h.Choose(StockUiAuction.SellButton);
+            var list = h.Menus.Top!;
+            list.SelectedButtonId = list.ItemRows.ToList().FindIndex(r => r.ItemId == FireCrystal) + 1;
+            h.Menus.Activate();
+            h.TypePrice("2000");
+            h.Choose(StockUiAuction.SellConfirmSellButton);
+            SpinUntil(() => h.HasSentAny("askcommit"));
+            h.Server(AuctionCommand.AskCommit, -1, 1, FireCrystal, fee, paramStacks: 0, paramWorkIndex: 1);
+            SpinUntil(() => h.Menus.Top!.Name == StockUiMenuEntries.MessageYesNoMenu);
+            Assert.True(list.AuctionSaleConfirm);
+            return list;
+        }
+
+        [Fact]
+        public void Sell_NoOnTheFee_ListsNothing()
+        {
+            var h = new Harness();
+            var list = QuoteFee(h, 15);
+            h.Choose(2); // No
+            SpinUntil(() => !list.AuctionSaleConfirm);
+            Assert.False(h.HasSentAny("lotin"));
+        }
+
+        [Fact]
+        public void Sell_NoOnPlace_ListsNothing()
+        {
+            var h = new Harness();
+            var list = QuoteFee(h, 15);
+            h.Choose(1); // the fee: Yes
+            SpinUntil(() => h.Menus.Top?.Message?.StartsWith("Place", StringComparison.Ordinal) == true);
+            Assert.True(list.AuctionSaleConfirm);
+            h.Choose(2); // Place: No
+            SpinUntil(() => !list.AuctionSaleConfirm);
+            Assert.False(h.HasSentAny("lotin"));
+        }
+
+        [Fact]
+        public void Sell_FeeAboveTheGil_IsRefused()
+        {
+            var h = new Harness(); // 5,000 gil
+            var list = QuoteFee(h, 6000);
+            h.Choose(1); // the fee: Yes
+            SpinUntil(() => !list.AuctionSaleConfirm);
+            Assert.Contains("You do not have enough gil to pay the transaction fee.", h.Notices);
+            Assert.False(h.HasSentAny("lotin"));
+        }
+
+        [Fact]
+        public void ItemMenu_RememberedBid_GivesWayToPriceHistoryWhenBidIsGreyed()
+        {
+            var h = new Harness();
+            h.Menus.AuctionListRequested = _ => Task.FromResult<IReadOnlyList<AuctionListItem>?>(new[]
+            {
+                new AuctionListItem(BronzeDagger, 3, 0),
+                new AuctionListItem(BronzeCap, 0, 0),
+            });
+            h.Open();
+            h.Choose(StockUiAuction.BidButton);
+            h.Choose(1);
+            h.Choose(2); // Daggers
+            var list = h.Menus.Top!;
+            SpinUntil(() => list.AuctionRows.Count == 2);
+            int Row(ushort itemId) => list.AuctionRows.ToList().FindIndex(r => r.ItemId == itemId) + 1;
+
+            list.SelectedButtonId = Row(BronzeDagger);
+            h.Menus.Activate();
+            h.Choose(StockUiAuction.ItemBidButton); // auc3 remembers Bid
+            h.Menus.CloseTop(); // Price Set
+            Assert.Same(list, h.Menus.Top);
+
+            list.SelectedButtonId = Row(BronzeCap); // none listed: Bid is greyed
+            h.Menus.Activate();
+            Assert.Equal((StockUiAuction.ItemMenu, StockUiAuction.ItemHistoryButton), (h.Menus.Top!.Name, h.Menus.Top!.SelectedButtonId));
+        }
+
+        [Fact]
+        public void Bid_WhilePlacingABid_ConfirmOnTheListDoesNothing()
+        {
+            // One bid at a time: a second bid would take the first one's answer line.
+            var h = new Harness();
+            h.Open();
+            h.Choose(StockUiAuction.BidButton);
+            h.Choose(1);
+            h.Choose(2); // Daggers
+            var list = h.Menus.Top!;
+            SpinUntil(() => list.AuctionRows.Count == 1);
+            h.Menus.Activate();
+            h.Choose(StockUiAuction.ItemBidButton);
+            h.TypePrice("150");
+            h.Choose(1); // Yes
+            SpinUntil(() => list.AuctionBidPending && h.HasSentAny("bid "));
+
+            h.Menus.Activate();
+            Assert.Same(list, h.Menus.Top);
+            Assert.False(list.AuctionRowChosen);
+
+            h.Server(AuctionCommand.Bid, 0, 1, BronzeDagger, 150);
+            Assert.Equal("You buy the bronze dagger for 150 gil.", h.Notices[^1]);
+            Assert.False(list.AuctionBidPending);
+            h.Menus.Activate();
+            Assert.Equal(StockUiAuction.ItemMenu, h.Menus.Top!.Name);
+        }
+
         [Fact]
         public void Sell_CancelOnSellCancel_GoesBackToTheSellList()
         {
