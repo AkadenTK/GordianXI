@@ -86,6 +86,8 @@ Dates in the evidence column are the dates the docs give.
 | detail thresholds × 5/3 | `ZoneVisibility.DefaultLodDistanceScale` | chosen (not retail) | the maintainer asked for full detail to about 50 yalms (round 1, 2026-10-31); moves West Ronfaure's 30-yalm tree switch to 50 (#70) | [viewport](../rendering/viewport-and-terrain.md#zone-visibility-70) |
 | culling-table floor reach 30 yalms below the camera eye | `ZoneVisibility.CameraFloorReach` | estimated | from 200 yalms over Valkurm retail draws the whole area around (`image-20`, round 1), where the hilltop's table would hide most of it; the Metalworks ledge view (24 yalms) passed in game (#70) | [viewport](../rendering/viewport-and-terrain.md#zone-visibility-70) |
 | 50 yalm targeting range | `TargetCycling.Range` | estimated | "the monster draw distance"; the cycling order was checked in retail (2026-09-29, #134), the range was not | [input](../input/console-and-input.md#target-cycling) |
+| 6.0 yalm talk range, centre to centre (3D) | `PlayerActionService.TalkRangeYalms` | measured | retail under Ashita on LSB, 2026-12-10 (#955): West Ronfaure Field Manual, the character moved with `setPos` at eight headings, talks at 6.0 and "Target out of range." at 6.125 wherever the book stayed on screen | [input](../input/console-and-input.md#target-cycling) |
+| an NPC counts as on screen within 1 yalm of the view frustum | `ViewportCamera.ShowsMarginYalms` | guessed | #955 round 2: a point test refused the Field Manual with its model showing at the bottom edge; retail refused only with the book wholly out of the picture, its edge not measured. Settle: retail with the NPC just past each screen edge | [input](../input/console-and-input.md#target-cycling) |
 
 ## Network timing and remote movement
 

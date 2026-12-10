@@ -542,10 +542,18 @@ namespace Gordian.Engine.Graphics
         public static Vector3 ServerToDisplay(Vector3 server) => new(-server.X, -server.Y, server.Z);
 
         /// <summary>
-        /// Whether the view shows a point given in server coordinates: inside the frustum of the last update. Talking to an
-        /// NPC whose position is off screen is refused (#955).
+        /// How far round a position <see cref="Shows"/> still counts as shown, in yalms: an NPC's model stands up from its
+        /// ground position, so a book whose position is just below the bottom edge is still on screen (#955 round 2, West
+        /// Ronfaure's Field Manual). PROVISIONAL: retail's own edge was not measured; it refused only with the book wholly
+        /// out of the picture.
         /// </summary>
-        public bool Shows(Vector3 serverPosition) => _frustum.ContainsPoint(ServerToDisplay(serverPosition));
+        public const float ShowsMarginYalms = 1.0f;
+
+        /// <summary>
+        /// Whether the view shows a position given in server coordinates: within <see cref="ShowsMarginYalms"/> of the
+        /// frustum of the last update. Talking to an NPC off screen is refused (#955).
+        /// </summary>
+        public bool Shows(Vector3 serverPosition) => _frustum.IntersectsSphere(ServerToDisplay(serverPosition), ShowsMarginYalms);
 
         /// <summary>
         /// The up direction (display space) of an unrolled view along <paramref name="forward"/>: world up, or north (+Z)

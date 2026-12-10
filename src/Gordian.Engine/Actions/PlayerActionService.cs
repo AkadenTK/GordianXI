@@ -1042,7 +1042,7 @@ namespace Gordian.Engine.Actions
             {
                 string text = Menus.SystemMessageText?.Invoke(refusal, string.Empty)
                     ?? (refusal == InvisibleRefusalMessage ? InvisibleRefusal : StockUiTrade.FallbackText(refusal));
-                GordianLog.Info(LogCategories.Action, $"Not talking to {target.Name}: {text}");
+                GordianLog.Info(LogCategories.Action, $"Not talking to {target.Name} (0x{target.ServerId:X8}): {text}");
                 Menus.PostEcho(text);
                 return PlayerActionResult.Fail(text, ChatCommandResultKind.Talk);
             }
