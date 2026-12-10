@@ -50,7 +50,7 @@ When a change makes an opcode run, update its row and detail section in the same
 | 0x1B | | 1 | runs | 4,980 | Returns from the last call; with nothing to return to it frees the running stack. |
 | 0x1C | | 3 | runs | 28,161 | Waits a number of 60 Hz frames, yielding each frame. |
 | 0x1D | | 3 | runs | 17,009 | Prints a dialog message with the event's own entity as the speaker. |
-| 0x1E | | 5 | runs | 16,101 | Turns the event's entity toward an actor and has it look at the actor ([#174](https://github.com/GordianXI/GordianXI/issues/174)). An NPC's turn starts a frame after the opcode, the player's on the opcode's tick; it plays `@tl0` / `@tr0` beyond 45 degrees unless the entity plays a gesture, and counts as turning until 0.025 rad remain, at least 16 ticks ([vm.md](vm.md), [#969](https://github.com/GordianXI/GordianXI/issues/969)). **Beyond XiEvents.** |
+| 0x1E | | 5 | runs | 16,101 | Turns the event's entity toward an actor and has it look at the actor ([#174](https://github.com/GordianXI/GordianXI/issues/174)). The turn starts a frame after the opcode (the player's on the script's first tick: on that tick); it plays `@tl0` / `@tr0` beyond 45 degrees unless the entity plays a gesture, and counts as turning until 0.025 rad remain, at least 16 ticks ([vm.md](vm.md), [#969](https://github.com/GordianXI/GordianXI/issues/969)). **Beyond XiEvents.** |
 | 0x1F | `CodeMOVE` | by sub | runs | 25,020 | Stores a walk goal (sub 0), then walks the entity there on the ground one frame at a time (sub 1). |
 | 0x20 | | 2 | runs | 15,139 | Locks or releases the player's control of the character. |
 | 0x21 | | 1 | runs | 31,959 | Ends the whole event on every entity. |
@@ -94,7 +94,7 @@ When a change makes an opcode run, update its row and detail section in the same
 | 0x47 | | by sub | runs | 1,931 | Sends a position update (C2S 0x05C) for the player or waits for the answer. |
 | 0x48 | | 3 | runs | 12,944 | Prints a dialog message with no speaker (narration). |
 | 0x49 | | 7 | runs | 52 | Prints a dialog message with no speaker prefix, an actor's name bound for the text. |
-| 0x4A | `CodeDTURA` | 9 | partial | 8,753 | Turns one actor toward another and has it look at it. An NPC's turn starts a frame after the opcode, the player's on the opcode's tick; it plays `@tl0` / `@tr0` beyond 45 degrees on the player only, none on an NPC ([vm.md](vm.md), [#969](https://github.com/GordianXI/GordianXI/issues/969)). How long it counts as turning is not measured. **Beyond XiEvents.** |
+| 0x4A | `CodeDTURA` | 9 | partial | 8,753 | Turns one actor toward another and has it look at it. The turn starts a frame after the opcode (the player's on the script's first tick: on that tick); it plays `@tl0` / `@tr0` beyond 45 degrees on the player only, none on an NPC ([vm.md](vm.md), [#969](https://github.com/GordianXI/GordianXI/issues/969)). How long it counts as turning is not measured. **Beyond XiEvents.** |
 | 0x4B | | 7 | partial | 2,253 | Sets an actor's heading. Not measured on retail: a turn at once with no routine, as before #969. |
 | 0x4C | | 1 | runs | 884 | Opens the event's entity as a door (event status 8, `WorldEntity.EventStatus`, [#200](https://github.com/GordianXI/GordianXI/issues/200)); the door opens through `DoorAnimator` ([#15](https://github.com/GordianXI/GordianXI/issues/15)). |
 | 0x4D | | 1 | runs | 777 | Closes the event's entity as a door (event status 9, [#200](https://github.com/GordianXI/GordianXI/issues/200)). |
@@ -554,7 +554,7 @@ When a change makes an opcode run, update its row and detail section in the same
 ### 0x70, 0x76
 
 - Layout: `70`; `76 actor:u32`. Retail yields while `Render.Flags3` bit 1 (a turn in progress) is set; 0x70 checks the event's own entity, 0x76 a named actor whose model is ready, and both cancel the turn when it is over (XiEvents OpCodes/0x0070, 0x0076).
-- GordianXI: the turn's timing differs by opcode ([events/vm.md](vm.md), [#969](https://github.com/GordianXI/GordianXI/issues/969)): 0x1E and 0x4A start a frame after the opcode (the player's on its tick) and 0x1E counts as turning until 0.025 rad remain (at least 16 ticks), both measured on retail; 0x4A's turning time and 0x39 / 0x4B are timed as before (`ln(angle / 0.05) / 8` s from the opcode). 0x70 / 0x76 yield while `EventScene.IsTurning`.
+- GordianXI: the turn's timing differs by opcode ([events/vm.md](vm.md), [#969](https://github.com/GordianXI/GordianXI/issues/969)): 0x1E and 0x4A start a frame after the opcode (the player's on the script's first tick: at once) and 0x1E counts as turning until 0.025 rad remain (at least 16 ticks), both measured on retail; 0x4A's turning time and 0x39 / 0x4B are timed as before (`ln(angle / 0.05) / 8` s from the opcode). 0x70 / 0x76 yield while `EventScene.IsTurning`.
 
 ### 0x71 `CodeOPENPASSWIN`
 

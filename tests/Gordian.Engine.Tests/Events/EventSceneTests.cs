@@ -550,8 +550,8 @@ namespace Gordian.Engine.Tests.Events
         }
 
         /// <summary>
-        /// #969: 0x4A turning the player plays its turn routine (event 3504 and Bastok event 7) on the opcode's own tick, and
-        /// with no 0x70 on the player the routine runs its own length.
+        /// #969: 0x4A turning the player plays its turn routine (event 3504 and Bastok event 7); on the script's first tick it
+        /// starts on that tick (event 3504), and with no 0x70 on the player the routine runs its own length.
         /// </summary>
         [Fact]
         public void Opcode4A_OnThePlayer_PlaysTheTurnRoutine()
@@ -570,6 +570,31 @@ namespace Gordian.Engine.Tests.Events
             Assert.Equal((0x00012345u, EventMotionSource.Turn, 0, "@tr0"), Assert.Single(host.Motions));
             for (int i = 0; i < 60; i++) scene.Tick(Frame);
             Assert.Empty(host.StoppedMotions);
+        }
+
+        /// <summary>#969: the player turned by 0x4A after the script's first tick starts a frame later, as NPCs do (Bastok event 7).</summary>
+        [Fact]
+        public void Opcode4A_OnThePlayerLaterInTheEvent_StartsAFrameLater()
+        {
+            // 6F (16 ticks) ; 4A player actor ; 6F ; 00
+            var director = Block(Director, Array.Empty<uint>(), Code(0x6F, 0x4A, Id(0x7FFFFFF0), Id(Actor), 0x6F, 0x00));
+            var player = Block(0x7FFFFFF0, Array.Empty<uint>(), Code(0x00));
+            var host = new RecordingHost();
+            host.Entities[Actor] = (new System.Numerics.Vector3(5, 0, 0), 0f, 0f);
+            host.Entities[0x00012345] = (new System.Numerics.Vector3(5, 0, 10), 0f, 0f);
+            var scene = new EventScene(new EventWorkZone()) { PlayerServerId = 0x00012345 };
+            _ = new EventVm(director, EventId, scene, host, Director, 1);
+            _ = new EventVm(player, EventId, scene, host, 0x00012345, 2);
+
+            int looked = -1, turned = -1;
+            for (int tick = 0; tick < 60 && turned < 0; tick++)
+            {
+                scene.Tick(Frame);
+                if (looked < 0 && host.Looks.Count > 0) looked = tick;
+                if (host.Motions.Count > 0) turned = tick;
+            }
+            Assert.True(looked > 0);
+            Assert.Equal(looked + 2, turned);
         }
 
         /// <summary>A turn replacing one not started yet: only the second one starts.</summary>

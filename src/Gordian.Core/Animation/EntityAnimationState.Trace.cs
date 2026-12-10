@@ -251,7 +251,11 @@ namespace Gordian.Core.Animation
         /// routine rests on its last pose, or a stopped turn routine's idle step carries on as the stance): that clip carries
         /// on as it is, no stance starts, and a stop does not end it.
         /// </summary>
-        private void TraceActionEnded(MotionEndReason why, bool keepPose = false)
+        /// <param name="cutShort">
+        /// A turn routine cut by TurnCancel: reported as finished on this tick, as retail does (Gondebaud's @tl0, event 3504,
+        /// #969), not a frame later like a gesture that played to its end.
+        /// </param>
+        private void TraceActionEnded(MotionEndReason why, bool keepPose = false, bool cutShort = false)
         {
             if (Trace is not { } sink) return;
             // The routine's clip goes with it: finished when its step's duration was reached on this same advance, else the
@@ -263,7 +267,8 @@ namespace Gordian.Core.Animation
             else if (ActiveRoutine is { Segments.Count: > 0 } ending) _pendingStanceBlend = ending.Segments[^1].BlendOutTicks;
             if (_traceRoutine is not { } routine) return;
             _traceRoutine = null;
-            ReportRoutineEnded(sink, routine, why);
+            if (cutShort) sink(RoutineRecord(MotionTraceKind.Ended, routine) with { Why = MotionEndReason.Finished });
+            else ReportRoutineEnded(sink, routine, why);
         }
 
         /// <summary>

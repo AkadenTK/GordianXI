@@ -141,7 +141,7 @@ namespace Gordian.Core.Tests.Animation
         }
 
         /// <summary>
-        /// #969: a turn routine stopped on its idle step (0x70's TurnCancel) leaves that idle playing as the stance, with no
+        /// #969: a turn routine stopped on its idle step (0x70's TurnCancel) leaves that idle playing, looping, with no
         /// restart and no new clip in the trace (retail carries Gondebaud's idle on from @tl0's end to tlk0).
         /// </summary>
         [Fact]
@@ -161,7 +161,9 @@ namespace Gordian.Core.Tests.Animation
             Assert.Null(state.ActiveRequest);
             Assert.Same(idle, state.CurrentClip);
             Assert.True(state.ElapsedSeconds > elapsed);
+            Assert.True(state.LoopsCurrentClip);
             Assert.True(!traces.Any(t => t.Part == MotionTracePart.Clip), string.Join("; ", traces));
+            Assert.Equal(MotionEndReason.Finished, Assert.Single(traces, t => t.Part == MotionTracePart.Routine).Why);
         }
 
         /// <summary>#969: a turn routine that plays its idle step to the end restarts the idle, as retail does after the player's @tr0.</summary>

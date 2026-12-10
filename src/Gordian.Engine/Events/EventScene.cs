@@ -152,6 +152,9 @@ namespace Gordian.Engine.Events
         /// <summary>Whether the script has run its first tick.</summary>
         private bool _scriptStarted;
 
+        /// <summary>Whether the script's first tick is running (the event's actors run their first opcodes).</summary>
+        internal bool IsFirstTick { get; private set; }
+
         /// <summary>
         /// Reports the main scheduler's tasks as they start and end (0x45 / 0x52, zone schedulers, a task running out), for
         /// the cutscene capture's timeline; null when nobody listens.
@@ -183,6 +186,7 @@ namespace Gordian.Engine.Events
                 if (_messageOpenSeconds <= 0) _messageClosingFrames = TimedMessageCloseTicks;
             }
             ClockFrames += frameDelay;
+            IsFirstTick = !_scriptStarted;
             if (!_scriptStarted)
             {
                 _scriptStarted = true;
@@ -190,6 +194,7 @@ namespace Gordian.Engine.Events
             }
             AdvanceTasks(frameDelay);
             for (int i = 0; i < _actors.Count && !IsEnded; i++) _actors[i].Run(frameDelay);
+            IsFirstTick = false;
         }
 
         #region Scheduler tasks
