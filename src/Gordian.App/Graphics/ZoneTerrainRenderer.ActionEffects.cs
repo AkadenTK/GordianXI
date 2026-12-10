@@ -109,7 +109,7 @@ namespace Gordian.App.Graphics
             UpdateMountEffects(camera, environment, entities, resourceManager, deltaSeconds);
             if (ActionEffectCount == 0) return;
 
-            float frames = Math.Clamp(deltaSeconds, 0.0f, 0.25f) * 60.0f;
+            float frames = Math.Clamp(deltaSeconds, 0.0f, EntityAnimationState.MaxFrameClaimSeconds) * 60.0f;
             float dayFraction = environment.TimeOfDayHours / 24.0f;
             Vector3 daylight = StrongestLight(environment);
             int dayOfWeek = CurrentDayOfWeek();

@@ -1,6 +1,7 @@
 // src/Gordian.Core/Resources/EntityModelLoader.cs
 using System;
 using System.Collections.Generic;
+using Gordian.Core.Animation;
 using Gordian.Core.Diagnostics;
 using Gordian.Core.Resources.Containers;
 using Gordian.Core.Resources.Graphics;
@@ -501,6 +502,7 @@ namespace Gordian.Core.Resources
 
             // Last, as the motion packs above regroup the clips.
             ApplyChairPack(model, race, packByFileId);
+            ApplyNpcMotionSet(model, race, secondWaistSet, packByFileId);
             if (key.Mannequin) ApplyMannequinPose(model, race, packByPath);
 
             var packRoutines = new Dictionary<string, RawMotionRoutine>(StringComparer.Ordinal);
@@ -577,18 +579,55 @@ namespace Gordian.Core.Resources
         internal static void ApplyChairPack(EntityModel model, CharacterRace race, Func<int, RawDatContainer?> packByFileId)
         {
             var (packId, waistId) = CharacterEquipmentResolver.GetChairPackFileIds(race);
-            if (packId < 0 || packByFileId(packId) is not { } pack) return;
+            if (JoinRacePack(model, packId, waistId, packByFileId) is not { } joined) return;
+            foreach (var clip in joined.Clips) model.Animations.TryAdd(clip.Name, clip);
+            AddRoutines(model, joined.Pack.Routines);
+            model.RebuildMotionRoutines();
+        }
+
+        /// <summary>
+        /// A race motion pack stored as a parts file (legs and upper body) and a waist file (<paramref name="waistId"/>, read
+        /// when present), its clips joined by stem (<see cref="JoinBodyRegionParts"/>); null when the parts file is missing or
+        /// any clip keys a joint <paramref name="model"/>'s skeleton lacks, as a pack meant for another skeleton would: it
+        /// never replaces the race's own clips then. Used by the chair pack and the NPC motion set.
+        /// </summary>
+        private static (RawDatContainer Pack, List<AnimationClip> Clips)? JoinRacePack(EntityModel model, int partsId, int waistId, Func<int, RawDatContainer?> packByFileId)
+        {
+            if (partsId < 0 || packByFileId(partsId) is not { } pack) return null;
             var clips = new List<AnimationClip>(pack.Animations);
             if (packByFileId(waistId) is { } waist) clips.AddRange(waist.Animations);
             int count = model.Skeleton?.Count ?? 0;
-            foreach (var joined in JoinBodyRegionParts(clips))
+            var joined = JoinBodyRegionParts(clips);
+            foreach (var clip in joined)
             {
-                // A pack meant for another skeleton would key joints this one lacks; never let it replace the race's own clips.
-                foreach (int joint in joined.Tracks.Keys) if (count > 0 && joint >= count) return;
-                model.Animations.TryAdd(joined.Name, joined);
+                foreach (int joint in clip.Tracks.Keys) if (count > 0 && joint >= count) return null;
             }
-            AddRoutines(model, pack.Routines);
-            model.RebuildMotionRoutines();
+            return (pack, joined);
+        }
+
+        /// <summary>
+        /// The race's NPC motion set (#967, <see cref="CharacterEquipmentResolver.GetNpcMotionSetFileIds"/>): its idle, walk and
+        /// run, joined from the set's legs and upper body and the waist file's parts, go in beside the race's own under
+        /// <see cref="NpcStanceResolver.NpcIdleClip"/>, <see cref="NpcStanceResolver.NpcWalkClip"/> and
+        /// <see cref="NpcStanceResolver.NpcRunClip"/>, keeping their names (<c>idl</c>, <c>wlk</c>, <c>run</c>), as the retail
+        /// client reports Gondebaud's NPC idle as <c>idl0</c>. <see cref="NpcStanceResolver"/> plays them for a race-model NPC
+        /// sent with sub-animation 1. A set keyed to joints this skeleton lacks is left out.
+        /// </summary>
+        internal static void ApplyNpcMotionSet(EntityModel model, CharacterRace race, bool secondWaistSet, Func<int, RawDatContainer?> packByFileId)
+        {
+            var (partsId, waistId) = CharacterEquipmentResolver.GetNpcMotionSetFileIds(race, secondWaistSet);
+            if (JoinRacePack(model, partsId, waistId, packByFileId) is not { } joined) return;
+            foreach (var clip in joined.Clips)
+            {
+                string? key = clip.Name switch
+                {
+                    "idl" => NpcStanceResolver.NpcIdleClip,
+                    "wlk" => NpcStanceResolver.NpcWalkClip,
+                    "run" => NpcStanceResolver.NpcRunClip,
+                    _ => null,
+                };
+                if (key != null) model.Animations[key] = clip;
+            }
         }
 
         /// <summary>
