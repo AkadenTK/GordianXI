@@ -76,11 +76,11 @@ namespace Gordian.Core.Tests.Animation
         };
 
         /// <summary>The traces of <paramref name="frames"/> frames after <paramref name="routine"/> is asked for, each with its frame.</summary>
-        private static List<(int Frame, MotionTrace Trace)> Play(string routine, int frames, string? then = null, int thenAt = -1)
+        private static List<(int Frame, MotionTrace Trace)> Play(string routine, int frames, string? then = null, int thenAt = -1, float step = Frame)
         {
             var model = Model();
             var state = new EntityAnimationState();
-            state.Advance(Frame, AnimationCategory.Idle, 0, model);
+            state.Advance(step, AnimationCategory.Idle, 0, model);
             var traces = new List<(int Frame, MotionTrace Trace)>();
             int frame = 0;
             state.AttachTrace(t => traces.Add((frame, t)));
@@ -88,7 +88,7 @@ namespace Gordian.Core.Tests.Animation
             for (frame = 0; frame < frames; frame++)
             {
                 if (frame == thenAt && then != null) state.EnqueueAction(Gesture(then));
-                state.Advance(Frame, AnimationCategory.Idle, 0, model);
+                state.Advance(step, AnimationCategory.Idle, 0, model);
             }
             return traces;
         }
@@ -195,10 +195,20 @@ namespace Gordian.Core.Tests.Animation
         }
 
         [Fact]
-        public void LaterLoopingStep_EnteredPartWayThroughAFrame_DropsTheTickBeforeItsStart()
+        public void LaterLoopingStep_LoopsAtTheSameRoutineTick_AtAHigherFrameRate()
         {
-            // tk0 starts at tick 53, reached on frame 27 (tick 54): it shows 2 ticks there, not 1, and is 2 ticks short of its
-            // first 30-tick loop 14 frames later (Gondebaud's tlk0 and tlb0 steps loop where retail's do with this, #983).
+            // At 144 fps the step still counts from retail's 2-tick frame grid: or10's first loop ends at oro0 tick 182, first
+            // reached on frame 437 (tick 0 on the start frame).
+            var traces = Play("oro0", 500, step: 1f / 144f);
+            var loop = traces.Find(t => t.Trace.Kind == MotionTraceKind.Looped && t.Trace.Name == "or10");
+            Assert.Equal(437, loop.Frame);
+        }
+
+        [Fact]
+        public void LaterLoopingStep_EnteredPartWayThroughAFrame_TakesTheWholeFrame()
+        {
+            // tk0 starts at tick 53, reached on frame 27 (tick 54): the whole frame plays on it, so it shows 2 ticks there, not 1,
+            // and completes its first 30-tick loop 14 frames later (Gondebaud's tlk0 and tlb0 steps loop where retail's do, #983).
             var traces = Play("tlk2", 50);
             var loop = traces.Find(t => t.Trace.Kind == MotionTraceKind.Looped && t.Trace.Name == "tk00");
             Assert.Equal(41, loop.Frame);
