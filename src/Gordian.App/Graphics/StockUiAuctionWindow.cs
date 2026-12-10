@@ -245,9 +245,12 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// The help bar's title and help line over the top Auction House window (the capture: the window's title in the title box,
-        /// the selected entry's help line), or null when the top window is not one.
+        /// the selected entry's help line), or null when the top window is not one. A menu of the DAT shows its frame's title
+        /// (<paramref name="titleText"/>, ROM/165/76): "Weapons" over <c>aucweapo</c> (retail on local LSB, 2026-12-08, #948; before,
+        /// "Auction"), "Armor", "Magic Scrolls" and so on over the other category menus, "Auction" over <c>auc1</c> to <c>auc4</c>.
+        /// While a bid waits for the server the help reads "Placing bid . . ." (#947).
         /// </summary>
-        public static (string Title, string? Help)? HelpBar(StockUiOpenMenu top, Func<int, string?>? helpText)
+        public static (string Title, string? Help)? HelpBar(StockUiOpenMenu top, Func<int, string?>? helpText, Func<int, string?>? titleText = null)
         {
             if (!top.IsAuctionWindow && top.ItemListKind != StockUiItemListKind.AuctionSell) return null;
             // Under a bid's Yes / No the bar reads only "Auction" (image-27).
@@ -257,8 +260,10 @@ namespace Gordian.App.Graphics
                 StockUiAuctionView.List => top.AuctionTitle ?? StockUiAuction.BidTitle,
                 StockUiAuctionView.History => StockUiAuction.HistoryTitle,
                 StockUiAuctionView.Price => StockUiAuction.PriceTitle,
+                StockUiAuctionView.None when top.Menu.Frame.TitleTextId >= 0 && titleText?.Invoke(top.Menu.Frame.TitleTextId) is { Length: > 0 } framed => framed,
                 _ => StockUiAuction.AuctionTitle,
             };
+            if (top.AuctionBidPending) return (title, StockUiAuction.PlacingBidText);
             int helpId = top.SelectedButton is { HelpTextId: >= 0 } button && top.AuctionView == StockUiAuctionView.None ? button.HelpTextId
                 : top.AuctionView == StockUiAuctionView.History ? top.Menu.Frame.HelpTextId
                 : top.AuctionView == StockUiAuctionView.Sales && top.SelectedAuctionRow is { } sale ? StockUiAuction.SaleHelp(sale.Stat)
