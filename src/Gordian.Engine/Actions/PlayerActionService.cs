@@ -1025,7 +1025,7 @@ namespace Gordian.Engine.Actions
         /// Talks to the current target (Confirm on a targeted NPC or door): sends the 0x01A interaction, after which
         /// the server starts the NPC's event or prints its line. Refused with retail's line and no packet
         /// (<see cref="TalkRefusal"/>). Retail prints the refusals in the
-        /// echo colour, pale yellow (glyph cores (255, 255, 242), the same capture), not the error pink.
+        /// echo colour, pale yellow (glyph cores (255, 255, 242); retail on local LSB, 2026-12-10, #955), not the error pink.
         /// </summary>
         public async Task<PlayerActionResult> TalkToTargetAsync()
         {

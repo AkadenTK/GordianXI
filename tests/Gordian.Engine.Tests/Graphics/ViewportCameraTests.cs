@@ -35,12 +35,13 @@ namespace Gordian.Engine.Tests.Graphics
             var camera = new ViewportCamera();
             camera.Update(ViewportCamera.ServerToDisplay(player), pitch: 10f, yaw: 0f, distance: 6f, aspectRatio: 16f / 9f);
 
-            // Walk down (server +Y) from a point ahead until it leaves the frustum.
-            var edge = player + new Vector3(4f, 0f, 0f);
-            while (camera.Frustum.ContainsPoint(ViewportCamera.ServerToDisplay(edge))) edge.Y += 0.05f;
+            // 4 yalms ahead, the bottom edge is at server height 0.62 for this pose: 1.0 is just below it, 3.6 well below.
+            var justBelow = new Vector3(104f, 1.0f, 50f);
+            var wellBelow = new Vector3(104f, 3.6f, 50f);
+            Assert.False(camera.Frustum.ContainsPoint(ViewportCamera.ServerToDisplay(justBelow)));
 
-            Assert.True(camera.Shows(edge + new Vector3(0f, 0.5f, 0f)));
-            Assert.False(camera.Shows(edge + new Vector3(0f, 3f, 0f)));
+            Assert.True(camera.Shows(justBelow));
+            Assert.False(camera.Shows(wellBelow));
         }
 
         [Fact]
