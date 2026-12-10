@@ -11,7 +11,8 @@ namespace Gordian.App.Tests.Graphics
     /// <summary>
     /// The compass above the log (#485) rendered from the retail menu DAT on D3D11, set up as the maintainer's turned
     /// capture (image-2, 2026-10-31): Iceday 11:25 in Lower Jeuno (J-5), the camera looking about 123 degrees, an NPC dot
-    /// and a player dot, plus a party member, a pet and a monster's empty kind (#925). GORDIAN_UI_DUMP writes <c>gpu_compass.png</c>.
+    /// and a player dot, plus a party member, a pet and a monster's empty kind (#925). GORDIAN_UI_DUMP writes
+    /// <c>gpu_compass.png</c>.
     /// </summary>
     public class StockUiCompassRenderTests
     {

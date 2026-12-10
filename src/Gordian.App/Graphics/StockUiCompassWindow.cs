@@ -13,8 +13,9 @@ namespace Gordian.App.Graphics
 
     /// <summary>
     /// Draws retail's compass above the log (#485; layout and evidence on <see cref="StockUiCompass"/>): the menu DAT's
-    /// <c>compass</c> ring flattened and turned with the camera, the radar dots (in the order given, later on top), the four letters, the weather's element
-    /// icons at its top left (#604), then the day's orb, the time and the map square under it.
+    /// <c>compass</c> ring flattened and turned with the camera, the radar dots (in the order given, later on top), the
+    /// four letters, the weather's element icons at its top left (#604), then the day's orb, the time and the map square
+    /// under it.
     /// </summary>
     public static class StockUiCompassWindow
     {
@@ -23,8 +24,10 @@ namespace Gordian.App.Graphics
         /// Ronfaure, 1920 x 1080, #925): NPC green (104, 183, 133), player blue (104, 135, 202), party and alliance member
         /// pink (200, 151, 198), pet and Trust yellow (197, 205, 109).
         /// </summary>
-        public static readonly UiColor NpcDotColor = new(0x34, 0x5C, 0x42, 0x80), PlayerDotColor = new(0x34, 0x44, 0x65, 0x80),
-            PartyMemberDotColor = new(0x64, 0x4C, 0x63, 0x80), PetDotColor = new(0x63, 0x67, 0x37, 0x80);
+        public static readonly UiColor NpcDotColor = new(0x34, 0x5C, 0x42, 0x80),
+            PlayerDotColor = new(0x34, 0x44, 0x65, 0x80),
+            PartyMemberDotColor = new(0x64, 0x4C, 0x63, 0x80),
+            PetDotColor = new(0x63, 0x67, 0x37, 0x80);
 
         /// <summary>The colour of a dot kind's dot; <see cref="StockUiCompass.DotKind.None"/> has none.</summary>
         public static UiColor? ColorOf(StockUiCompass.DotKind kind) => kind switch

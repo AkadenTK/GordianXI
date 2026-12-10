@@ -160,6 +160,24 @@ namespace Gordian.Engine.Ui
         };
 
         /// <summary>
+        /// The radar's dots from the entities <paramref name="near"/> the local player <paramref name="me"/> (#925), into
+        /// <paramref name="into"/> (cleared first) in the order they are drawn: entity index order, as retail draws them, so
+        /// a pet or Trust (index 0x700 and up) lies over its master. Leaves out the player, entities not spawned or not drawn,
+        /// and those <see cref="Classify"/> gives no dot. Sorts <paramref name="near"/> in place.
+        /// </summary>
+        public static void RadarDots(List<WorldEntity> near, WorldEntity me, PartyState party, List<(WorldEntity Entity, DotKind Kind)> into)
+        {
+            into.Clear();
+            near.Sort(static (a, b) => a.TargetIndex.CompareTo(b.TargetIndex));
+            foreach (var entity in near)
+            {
+                if (ReferenceEquals(entity, me) || !entity.IsSpawned || !entity.IsDrawn) continue;
+                var kind = Classify(entity.Type, party.HasMember(entity.ServerId));
+                if (kind != DotKind.None) into.Add((entity, kind));
+            }
+        }
+
+        /// <summary>
         /// A bearing in degrees clockwise from north [0, 360) of a direction (<paramref name="east"/>, <paramref name="north"/>)
         /// in world terms (+X east, +Z north).
         /// </summary>

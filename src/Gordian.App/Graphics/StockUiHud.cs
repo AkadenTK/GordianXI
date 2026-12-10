@@ -604,6 +604,7 @@ namespace Gordian.App.Graphics
         }
 
         private readonly List<StockUiCompassDot> _compassDots = new();
+        private readonly List<(WorldEntity Entity, StockUiCompass.DotKind Kind)> _radarEntities = new();
 
         /// <summary>
         /// The compass above the log (#485): hidden while a window sits in its place (the target command menu and the like),
@@ -623,15 +624,9 @@ namespace Gordian.App.Graphics
             string? grid = null;
             if (world.TryGetByServerId(session.LocalPlayer.ServerId, out var me) && me != null)
             {
-                // In entity index order, as retail draws them: a pet or Trust's dot (index 0x700 and up) lies over its
-                // master's (#925).
-                var near = world.GetEntitiesInRadius(me.Position, StockUiCompass.RangeYalms);
-                near.Sort(static (a, b) => a.TargetIndex.CompareTo(b.TargetIndex));
-                foreach (var entity in near)
+                StockUiCompass.RadarDots(world.GetEntitiesInRadius(me.Position, StockUiCompass.RangeYalms), me, session.Party, _radarEntities);
+                foreach (var (entity, kind) in _radarEntities)
                 {
-                    if (ReferenceEquals(entity, me) || !entity.IsSpawned || !entity.IsDrawn) continue;
-                    var kind = StockUiCompass.Classify(entity.Type, session.Party.HasMember(entity.ServerId));
-                    if (kind == StockUiCompass.DotKind.None) continue;
                     var offset = entity.Position - me.Position;
                     if (StockUiCompass.DotOffset(offset.X, offset.Z, CameraBearing) is { } at)
                         _compassDots.Add(new StockUiCompassDot(at, kind));
