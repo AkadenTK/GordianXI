@@ -8,6 +8,22 @@ namespace Gordian.Engine.Tests.Graphics
 {
     public class ViewportCameraTests
     {
+        /// <summary>
+        /// #955: the talk's on-screen check takes server coordinates. Yaw 0 looks east (+X): a point ahead of the player is
+        /// shown; one behind the camera or far off to the side is not.
+        /// </summary>
+        [Fact]
+        public void Shows_TakesServerCoordinates()
+        {
+            var player = new Vector3(100f, -5f, 50f);
+            var camera = new ViewportCamera();
+            camera.Update(ViewportCamera.ServerToDisplay(player), pitch: 10f, yaw: 0f, distance: 6f, aspectRatio: 16f / 9f);
+
+            Assert.True(camera.Shows(player + new Vector3(4f, 0f, 0f)));
+            Assert.False(camera.Shows(player - new Vector3(10f, 0f, 0f)));
+            Assert.False(camera.Shows(player + new Vector3(0f, 0f, 15f)));
+        }
+
         [Fact]
         public void ViewportCamera_AimPoint_TurnsTheViewTowardItWithoutMovingTheCamera()
         {

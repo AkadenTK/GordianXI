@@ -146,21 +146,6 @@ namespace Gordian.Engine.Tests.Input
             Assert.Empty(TargetCycling.Gather([door], Self, 0, player, camera));
         }
 
-        /// <summary>
-        /// #955: the talk's on-screen check. A book just behind the player is on screen (the camera is 6 yalms back); one
-        /// behind the camera, or far out to the side, is not.
-        /// </summary>
-        [Fact]
-        public void IsOnScreen_TakesTheViewsHorizontalField()
-        {
-            var player = new Vector3(100, 0, 50);
-            var camera = CameraAt(player);
-            Assert.True(TargetCycling.IsOnScreen(camera, player, InView(camera, player, 3, 1)));
-            Assert.True(TargetCycling.IsOnScreen(camera, player, InView(camera, player, -2, 0)));
-            Assert.False(TargetCycling.IsOnScreen(camera, player, InView(camera, player, -8, 0)));
-            Assert.False(TargetCycling.IsOnScreen(camera, player, InView(camera, player, 0, 6)));
-        }
-
         [Fact]
         public void Gather_KeepsOnScreenTargetables_WithScreenSide()
         {

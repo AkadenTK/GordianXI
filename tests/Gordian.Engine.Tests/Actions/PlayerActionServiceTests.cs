@@ -391,22 +391,24 @@ namespace Gordian.Engine.Tests.Actions
             Assert.NotEqual(npc.ServerId, _actionService.LastTalkedToId);
         }
 
-        /// <summary>An NPC off screen is refused as out of range, however near (#955); the check is given the player and the NPC.</summary>
+        /// <summary>An NPC off screen is refused as out of range, however near (#955); the check is given the NPC's position.</summary>
         [Fact]
         public async Task TalkToTarget_OffScreen_PrintsOutOfRange()
         {
             var npc = TargetNpcAt(2f);
             var echoes = CaptureEchoes();
-            var asked = new List<(Vector3, Vector3)>();
+            var asked = new List<Vector3>();
 
-            var res = await _actionService.TalkToTargetAsync((player, target) => { asked.Add((player, target)); return false; });
+            _actionService.ViewShows = position => { asked.Add(position); return false; };
+            var res = await _actionService.TalkToTargetAsync();
 
             Assert.False(res.Success);
             Assert.Equal(new[] { "Target out of range." }, echoes);
             Assert.Empty(_sentChunks);
-            Assert.Equal(new[] { (new Vector3(10.0f, 5.0f, 20.0f), npc.Position) }, asked);
+            Assert.Equal(new[] { npc.Position }, asked);
 
-            Assert.True((await _actionService.TalkToTargetAsync((_, _) => true)).Success);
+            _actionService.ViewShows = _ => true;
+            Assert.True((await _actionService.TalkToTargetAsync()).Success);
             Assert.Single(_sentChunks);
         }
 
@@ -450,7 +452,8 @@ namespace Gordian.Engine.Tests.Actions
             SetPlayerInvisible(true);
             var echoes = CaptureEchoes();
 
-            await _actionService.TalkToTargetAsync((_, _) => false);
+            _actionService.ViewShows = _ => false;
+            await _actionService.TalkToTargetAsync();
 
             Assert.Equal(new[] { PlayerActionService.InvisibleRefusal }, echoes);
         }

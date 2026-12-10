@@ -192,7 +192,11 @@ namespace Gordian.App.Graphics
                 {
                     if (_activeSession != null)
                     {
-                        if (!IsThumbnail) _activeSession.ActionService.ScreenshotHandler = null;
+                        if (!IsThumbnail)
+                        {
+                            _activeSession.ActionService.ScreenshotHandler = null;
+                            _activeSession.ActionService.ViewShows = null;
+                        }
                         _activeSession.World.MapZoneChanged -= OnWorldZoneChanged;
                         if (_activeSession.Locomotion != null)
                         {
@@ -218,6 +222,8 @@ namespace Gordian.App.Graphics
                             var chat = _activeSession.Chat;
                             _screenshot.Report = line => chat.Log.Add(Gordian.Engine.Ui.ChatLogChannel.System, line);
                             _activeSession.ActionService.ScreenshotHandler = _screenshot.Request;
+                            // Talking to an NPC this view does not show is refused (#955).
+                            _activeSession.ActionService.ViewShows = position => Camera.Shows(position);
                         }
                         _activeSession.World.MapZoneChanged += OnWorldZoneChanged;
                         if (_activeSession.Locomotion != null)

@@ -542,6 +542,12 @@ namespace Gordian.Engine.Graphics
         public static Vector3 ServerToDisplay(Vector3 server) => new(-server.X, -server.Y, server.Z);
 
         /// <summary>
+        /// Whether the view shows a point given in server coordinates: inside the frustum of the last update. Talking to an
+        /// NPC whose position is off screen is refused (#955).
+        /// </summary>
+        public bool Shows(Vector3 serverPosition) => _frustum.ContainsPoint(ServerToDisplay(serverPosition));
+
+        /// <summary>
         /// The up direction (display space) of an unrolled view along <paramref name="forward"/>: world up, or north (+Z)
         /// for a look straight up or down, which has no up of its own (#766: the top of the picture is north, as a pose
         /// nudged a hair north of vertical would show looking down).
