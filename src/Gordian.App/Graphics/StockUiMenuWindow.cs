@@ -355,9 +355,10 @@ namespace Gordian.App.Graphics
                 renderer.DrawText(font, promptTitle, placement.X + (frame.Width * s - font.MeasureWidth(promptTitle) * ts) * 0.5f, placement.Y - 7 * s, ts);
             }
 
-            if (menu.Message is { Length: > 0 } leftMessage && menu.PromptTextLeft)
+            if (menu.Message is { Length: > 0 } leftMessage && (menu.PromptTextLeft || StockUiAuctionWindow.IsAuctionQuestion(menu)))
             {
-                // The Records of Eminence question: upright, from the window's top left (retail client, 2026-11-06).
+                // The Records of Eminence question: upright, from the window's top left (retail client, 2026-11-06); so are the
+                // Auction House's (#948).
                 StockUiTextBoxes.DrawWrapped(renderer, font!, logFont, leftMessage, placement.X + PromptTextLeftX * s, placement.Y + PromptTextLeftY * s,
                     frame.Width - 2 * PromptTextLeftX, frame.Height - 34, s, White);
             }
@@ -896,10 +897,15 @@ namespace Gordian.App.Graphics
             (112, 54, 51), (124, 66, 61), (116, 63, 61), (100, 51, 51), (99, 50, 52), (87, 53, 60), (77, 49, 59), (62, 33, 49),
         ];
 
-        /// <summary>Draws <see cref="MapRowBarShades"/> as horizontal strips filling the row from <paramref name="left"/> to <paramref name="right"/>.</summary>
-        /// <summary>Where a left-aligned prompt's text starts.</summary>
-        private const float PromptTextLeftX = 4, PromptTextLeftY = 6;
+        /// <summary>
+        /// Where a left-aligned prompt's text starts: the log font's cell, whose capitals' first ink is a pixel right of and
+        /// three below it. Retail's glyphs start at (5,7) in the window (the Equipment Sets prompts; the Auction House's bid
+        /// and fee questions on the 1:1 captures of 2026-12-08 and 2026-12-10, local LSB, Bastok Markets, #948: "M" and "T" at
+        /// 5 and 7 px in), the item info window's text at the same depth from its y 4. The y was 6 until #948.
+        /// </summary>
+        private const float PromptTextLeftX = 4, PromptTextLeftY = 4;
 
+        /// <summary>Draws <see cref="MapRowBarShades"/> as horizontal strips filling the row from <paramref name="left"/> to <paramref name="right"/>.</summary>
         internal static void DrawMapRowBar(StockUiRenderer renderer, float left, float top, float right, float height) =>
             DrawShades(renderer, MapRowBarShades, left, top, right, height);
 

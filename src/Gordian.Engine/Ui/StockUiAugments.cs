@@ -563,10 +563,12 @@ namespace Gordian.Engine.Ui
         /// LandSandBoat (2026-12-05) breaks 793-796 and 797-800 after the fifth resistance at both 1 and 31 ("[fire]+2
         /// [ice]+4 [wind]+2 [earth]+4 [lightning]+2" / "[water]+4 [light]+2 [dark]+4"; "[fire]-32 ... [lightning]-32" /
         /// "[water]-32 ..."), which neither the icon's drawn width (seven fit) nor the <c>{FIR}</c> token as text (four
-        /// fit) gives: with the font's measure the four breaks put a measured icon between 28.8 and 29.4 px, 13 more than
-        /// the 16 it is drawn. PROVISIONAL: a pixel off in the font's measure moves that window.
+        /// fit) gives: with the font's measure and the 314-px text box (#948) the four breaks put a measured icon above 29.5
+        /// px ("[fire]-2 ... [water]-2" must not fit) and at most 30.2 ("[fire]+32 ... [lightning]+32" must), 14 more than the
+        /// 16 it is drawn (13 with the 310-px box before #948, the window then 28.8 to 29.4). PROVISIONAL: a pixel off in the
+        /// font's measure or the box moves that window.
         /// </summary>
-        internal const float IconWrapExtraPx = 13f;
+        internal const float IconWrapExtraPx = 14f;
 
         /// <summary>A line's width as retail measures it for wrapping: the font's measure, each element icon <see cref="IconWrapExtraPx"/> wider.</summary>
         private static float WrapWidth(Func<string, float> measure, string line)

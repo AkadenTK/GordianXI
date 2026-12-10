@@ -16,8 +16,9 @@ namespace Gordian.App.Graphics
     /// <list type="bullet">
     /// <item>the window is sized to the page's lines (<see cref="StockUiItemDescription.FrameFor"/>: <c>iteminfo</c> up to
     /// three, <c>item4inf</c> ... <c>item12in</c>, 8 + 16 n px tall, 366 wide);</item>
-    /// <item>the 32 x 32 icon at (8,12); the lines in the log font 16 px apart from (48,4), clipped to the window
-    /// (<see cref="StockUiTextBoxes"/>);</item>
+    /// <item>the 32 x 32 icon at (8,12); the lines in the log font 16 px apart from (52,4) to the window's right edge, clipped
+    /// to the window (<see cref="StockUiTextBoxes"/>; from (48,4) to 8 px before the edge until #948,
+    /// <see cref="StockUiItemDescription.TextX"/>);</item>
     /// <item>a stack's size over the icon's bottom right in pale yellow <c>fontshp</c> (the Auction House's bid question on a
     /// stack of Fire crystals, round 2 of the 2026-10-24 test, image-27, #464);</item>
     /// <item>the footer ("&lt;Item Level:119&gt;") right-aligned 8 px from the right edge under the lines, with the log's
@@ -36,7 +37,7 @@ namespace Gordian.App.Graphics
         /// <summary>The window's top under a list or a grid: layout y 240, the DAT's item info place.</summary>
         public const float DefaultTop = 240;
 
-        private const float IconX = 8, IconY = 12, IconSize = 32, TextX = 48, TextY = 4, RightInset = 8;
+        private const float IconX = 8, IconY = 12, IconSize = 32, TextX = StockUiItemDescription.TextX, TextY = 4, RightInset = 8;
 
         /// <summary>
         /// The stack count's place, measured on image-27 (UI 1:1 on the 2556-px capture): the digits' ink (9 px tall, the
@@ -56,6 +57,16 @@ namespace Gordian.App.Graphics
 
         /// <summary>A highlighted footer's colour (a bundle at its top rank): retail's cores read (175, 255, 255). PROVISIONAL.</summary>
         internal static readonly UiColor FooterHighlightTint = new(0x58, 0x80, 0x80, 0x80);
+
+        /// <summary>
+        /// The name line's yellow over the Auction House's bid question (#948): retail on local LSB (2026-12-08, Bastok Markets)
+        /// draws "Fire crystal" with cores of (235, 234, 160) where the white line under it reads (243, 242, 248), so
+        /// (255, 255, 170) at white's scale, the Auction House list's equippable yellow.
+        /// </summary>
+        internal static readonly UiColor NameHighlightTint = new(0x80, 0x80, 0x55, 0x80);
+
+        /// <summary>The <see cref="StockUiTextBoxes.DrawLines"/> flags that tint a page's first line (the name) alone.</summary>
+        private static readonly bool[] NameLineOnly = { true };
 
         /// <summary>The element group that holds the marks' orbs (the English menu DAT, ROM/119/51).</summary>
         internal const string MarkGroup = "windowps";
@@ -90,7 +101,8 @@ namespace Gordian.App.Graphics
         /// Draws the item info window with its top left at <paramref name="at"/>: the item's icon (with
         /// <paramref name="stackCount"/> over it when given) and the page's lines, footer and page arrow, or the empty window
         /// when <paramref name="page"/> is null. A linkshell item's icon takes its <paramref name="linkshellColor"/> (#490 round 6);
-        /// <paramref name="marks"/> are drawn at the top right (#657).
+        /// <paramref name="marks"/> are drawn at the top right (#657); <paramref name="nameTint"/>, when given, colours the page's
+        /// first line (the bid question's yellow name, #948).
         /// <para>
         /// The window has a size of its own wherever it shows (#621 round 2, <see cref="StockUiWindowIds.ItemInfo"/>): drawn at
         /// <see cref="StockUiRenderer.ScaleOf"/> rather than <paramref name="at"/>'s scale, its <paramref name="fixedCorner"/>
@@ -101,7 +113,7 @@ namespace Gordian.App.Graphics
         public static void Draw(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont,
             Func<ushort, ItemRecord?>? itemLookup, ushort itemId, StockUiItemDescriptionPage? page, StockUiPlacement at, long timestamp,
             int? stackCount = null, ushort linkshellColor = 0, string? footer = null, StockUiItemMarks marks = StockUiItemMarks.None,
-            UiAnchor fixedCorner = UiAnchor.TopLeft)
+            UiAnchor fixedCorner = UiAnchor.TopLeft, UiColor? nameTint = null)
         {
             if (FrameOf(library, page) is not { } info) return;
             at = at with { Scale = ScaleOf(renderer, at.Scale) };
@@ -121,11 +133,20 @@ namespace Gordian.App.Graphics
             }
             StockUiMenuWindow.DrawItemIcon(renderer, itemLookup, itemId, at.X + IconX * s, at.Y + IconY * s, IconSize * s, iconTint);
             if (stackCount is { } count) DrawCount(renderer, font, count, at);
-            // The text box: from (48,4) to 8 px before the right edge, the window's height (StockUiTextBoxes clips to it).
-            // An augment page (#800) draws its augment lines in the augment colour, the name and slot line plain.
-            StockUiTextBoxes.DrawLines(renderer, font, logFont, page.Lines, at.X + TextX * s, at.Y + TextY * s,
-                info.Frame.Width - TextX - RightInset, info.Frame.Height - TextY, s,
-                tinted: page.AugmentLines, tint: AugmentTint);
+            // The text box: from (52,4) to the window's right edge, the window's height (StockUiTextBoxes clips to it; #948).
+            // An augment page (#800) draws its augment lines in the augment colour, the name and slot line plain; the bid
+            // question's item draws its name line in nameTint.
+            if (nameTint is { } nameColor && page.Lines.Count > 0)
+            {
+                StockUiTextBoxes.DrawLines(renderer, font, logFont, page.Lines, at.X + TextX * s, at.Y + TextY * s,
+                    StockUiItemDescription.TextWidth, info.Frame.Height - TextY, s, tinted: NameLineOnly, tint: nameColor);
+            }
+            else
+            {
+                StockUiTextBoxes.DrawLines(renderer, font, logFont, page.Lines, at.X + TextX * s, at.Y + TextY * s,
+                    StockUiItemDescription.TextWidth, info.Frame.Height - TextY, s,
+                    tinted: page.AugmentLines, tint: AugmentTint);
+            }
             DrawMarks(renderer, library, marks, at);
             // Enchanted equipment's live footer (its countdown) in place of the page's (#624 round 3), but not on an augment page.
             footer = page.IsAugmentPage ? page.Footer : footer ?? page.Footer;
@@ -166,15 +187,16 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// Draws the description a window shows (<see cref="StockUiOpenMenu.DescribedItem"/> on its
         /// <see cref="StockUiOpenMenu.ShownDescriptionPage"/>) with its top left at <paramref name="at"/>; the empty window when
-        /// <paramref name="emptyWhenNone"/> and nothing is described, else nothing.
+        /// <paramref name="emptyWhenNone"/> and nothing is described, else nothing; <paramref name="nameTint"/> colours the name line.
         /// </summary>
         public static void Draw(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont,
-            StockUiOpenMenu menu, StockUiPlacement at, long timestamp, bool emptyWhenNone = false, UiAnchor fixedCorner = UiAnchor.TopLeft)
+            StockUiOpenMenu menu, StockUiPlacement at, long timestamp, bool emptyWhenNone = false, UiAnchor fixedCorner = UiAnchor.TopLeft,
+            UiColor? nameTint = null)
         {
             var page = menu.ShownDescriptionPage;
             if (page == null && !emptyWhenNone) return;
             Draw(renderer, library, font, logFont, menu.ItemLookup, menu.DescribedItem, page, at, timestamp, menu.DescribedStackCount, menu.DescribedLinkshellColor,
-                menu.DescribedUseFooter(DateTime.UtcNow), page != null ? menu.DescribedItemMarks : StockUiItemMarks.None, fixedCorner);
+                menu.DescribedUseFooter(DateTime.UtcNow), page != null ? menu.DescribedItemMarks : StockUiItemMarks.None, fixedCorner, nameTint);
         }
 
         /// <summary>
