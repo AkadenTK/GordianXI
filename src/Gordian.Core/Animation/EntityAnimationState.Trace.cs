@@ -271,7 +271,7 @@ namespace Gordian.Core.Animation
                 _traceClipLength = null;
             }
             // The stance this end brings back blends in over the routine's last step's blend-out.
-            else if (ActiveRoutine is { Segments.Count: > 0 } ending) _pendingStanceBlend = ending.Segments[^1].BlendOutTicks;
+            else if (!keepPose && ActiveRoutine is { Segments.Count: > 0 } ending) _pendingStanceBlend = ending.Segments[^1].BlendOutTicks;
             if (_traceRoutine is not { } routine) return;
             _traceRoutine = null;
             if (cutShort) sink(RoutineRecord(MotionTraceKind.Ended, routine) with { Why = MotionEndReason.Finished });
