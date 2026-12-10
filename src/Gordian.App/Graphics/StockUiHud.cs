@@ -604,6 +604,7 @@ namespace Gordian.App.Graphics
         }
 
         private readonly List<StockUiCompassDot> _compassDots = new();
+        private readonly List<(WorldEntity Entity, StockUiCompass.DotKind Kind)> _radarEntities = new();
 
         /// <summary>
         /// The compass above the log (#485): hidden while a window sits in its place (the target command menu and the like),
@@ -623,12 +624,12 @@ namespace Gordian.App.Graphics
             string? grid = null;
             if (world.TryGetByServerId(session.LocalPlayer.ServerId, out var me) && me != null)
             {
-                foreach (var entity in world.GetEntitiesInRadius(me.Position, StockUiCompass.RangeYalms))
+                StockUiCompass.RadarDots(world.GetEntitiesInRadius(me.Position, StockUiCompass.RangeYalms), me, session.Party, _radarEntities);
+                foreach (var (entity, kind) in _radarEntities)
                 {
-                    if (ReferenceEquals(entity, me) || !entity.IsSpawned || !entity.IsDrawn) continue;
                     var offset = entity.Position - me.Position;
                     if (StockUiCompass.DotOffset(offset.X, offset.Z, CameraBearing) is { } at)
-                        _compassDots.Add(new StockUiCompassDot(at, StockUiCompass.Classify(entity.Type)));
+                        _compassDots.Add(new StockUiCompassDot(at, kind));
                 }
                 grid = CompassGrid(world, me.Position);
             }
