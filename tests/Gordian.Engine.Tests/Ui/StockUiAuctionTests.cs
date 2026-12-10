@@ -413,6 +413,7 @@ namespace Gordian.Engine.Tests.Ui
             list.SelectedButtonId = 5; // the fifth item
             keys.Press(GordianKey.Enter);
             Assert.Equal(StockUiAuction.ItemHistoryButton, h.Menus.Top!.SelectedButtonId);
+            Assert.True(list.AuctionRowChosen); // under auc3 the list shows no cursor (#948)
             keys.Press(GordianKey.Down, GordianKey.Enter); // Bid
             Assert.Equal(StockUiAuctionView.Price, h.Menus.Top!.AuctionView);
             keys.Press(GordianKey.Escape);

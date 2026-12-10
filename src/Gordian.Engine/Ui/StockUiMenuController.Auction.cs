@@ -64,13 +64,14 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public bool AuctionSaleConfirm { get; internal set; }
 
-        /// <summary>The window opened over this list's chosen row (<c>auc4</c> over Sales Status, Sell / Cancel over the sell list).</summary>
+        /// <summary>The window opened over this list's chosen row (<c>auc3</c> over a category list, <c>auc4</c> over Sales Status, Sell / Cancel over the sell list).</summary>
         internal StockUiOpenMenu? AuctionChoiceMenu { get; set; }
 
         /// <summary>
         /// Whether a window is open over this list's chosen row: while <c>auc4</c> is up retail dims the Sales Status list and
         /// draws the chosen listing's name green (local LSB, 2026-12-08, #946); over the sell list the Sell / Cancel window keeps
-        /// the chosen row in the selected colour (2026-12-10). The chosen row is the one under the cursor.
+        /// the chosen row in the selected colour (2026-12-10). Under <c>auc3</c> and <c>auc4</c> the list shows no cursor or
+        /// highlight bar (retail on local LSB, 2026-12-10, #948). The chosen row is the one under the cursor.
         /// </summary>
         public bool AuctionRowChosen => AuctionChoiceMenu is { Cancelled: false };
 
@@ -489,7 +490,7 @@ namespace Gordian.Engine.Ui
             {
                 menu.SelectedButtonId = _lastSelection.TryGetValue(name, out int last) && definition.FindButton(last) is { } remembered
                     && IsSelectable(remembered) && !menu.IsGreyed(last) ? last : FirstSelectable(definition);
-                if (list.AuctionView == StockUiAuctionView.Sales) list.AuctionChoiceMenu = menu;
+                list.AuctionChoiceMenu = menu;
                 PushOpen(menu);
             }
             Changed?.Invoke();
@@ -642,8 +643,9 @@ namespace Gordian.Engine.Ui
                 MacroField = MacroField,
                 Inventory = Inventory,
             };
-            // A sale's Price Set reads "Specify the price." (the frame's help 352, image-17).
-            menu.AuctionHelpId = purpose == StockUiAuctionPriceFor.Bid ? StockUiAuction.HelpSpecifyBid : definition.Frame.HelpTextId;
+            // Price Set reads "Specify the price." (the frame's help 352) for a sale (image-17) and a bid alike (retail on local
+            // LSB, 2026-12-10, #948; help 58 "Specify your bid." is not what retail shows).
+            menu.AuctionHelpId = definition.Frame.HelpTextId;
             if (MacroField.IsOpen) MacroField.Commit();
             lock (_sync)
             {

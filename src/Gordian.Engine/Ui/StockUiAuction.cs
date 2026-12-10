@@ -123,7 +123,7 @@ namespace Gordian.Engine.Ui
         public const string AuctionTitle = "Auction", BidTitle = "Bid", PriceTitle = "Price Set", HistoryTitle = "Price History";
 
         /// <summary>The help lines (ROM/165/75) the windows show where the DAT button carries none.</summary>
-        public const int HelpSetReserve = 55, HelpPlaceOnAuction = 56, HelpSpecifyBid = 58, HelpPlaceBid = 59,
+        public const int HelpSetReserve = 55, HelpPlaceOnAuction = 56, HelpPlaceBid = 59,
             HelpSelectBidItem = 554, HelpSaleOnAuction = 67, HelpSelectItem = 3;
 
         /// <summary>
