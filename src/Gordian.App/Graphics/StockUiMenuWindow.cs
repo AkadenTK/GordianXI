@@ -29,17 +29,17 @@ namespace Gordian.App.Graphics
         private const float SocialFieldInset = 10, CommentDotSize = 8;
 
         /// <summary>
-        /// Draws one open menu: the frame, its buttons' label sprites (the page arrows only on a paged menu; the
-        /// selected entry tinted orange, glyphs and capsule, as retail does), the red bar under the
-        /// option in effect, a prompt's message, and the animated DAT cursor (the frame's kind-6 reference, "anc_s" on
-        /// list menus) at the selected button's origin plus the cursor offsets.
-        /// </summary>
-        /// <summary>
         /// Whether an Auction House category or Sales Status list has <c>auc3</c> / <c>auc4</c> open over its chosen row: retail
         /// then draws neither its highlight bar nor its cursor (local LSB, 2026-12-10, #948).
         /// </summary>
         private static bool HidesAuctionCursor(StockUiOpenMenu menu) => menu.IsAuctionList && menu.AuctionRowChosen;
 
+        /// <summary>
+        /// Draws one open menu: the frame, its buttons' label sprites (the page arrows only on a paged menu; the
+        /// selected entry tinted orange, glyphs and capsule, as retail does), the red bar under the
+        /// option in effect, a prompt's message, and the animated DAT cursor (the frame's kind-6 reference, "anc_s" on
+        /// list menus) at the selected button's origin plus the cursor offsets.
+        /// </summary>
         public static void Draw(StockUiRenderer renderer, UiResourceLibrary library, UiFont? font, StockUiOpenMenu menu, StockUiPlacement placement,
             long timestamp, (float X, float Y) companionShift = default, StockUiLogFont? logFont = null, StockUiScreen? screen = null,
             bool border = true)
@@ -910,7 +910,7 @@ namespace Gordian.App.Graphics
         /// Where a left-aligned prompt's text starts: the log font's cell, whose capitals' first ink is a pixel right of and
         /// three below it. Retail's glyphs start at (5,7) in the window (the Equipment Sets prompts; the Auction House's bid
         /// and fee questions on the 1:1 captures of 2026-12-08 and 2026-12-10, local LSB, Bastok Markets, #948: "M" and "T" at
-        /// 5 and 7 px in), the item info window's text at the same depth from its y 4. The y was 6 until #948.
+        /// 5 and 7 px in), the item info window's text at the same depth from its y 4.
         /// </summary>
         private const float PromptTextLeftX = 4, PromptTextLeftY = 4;
 

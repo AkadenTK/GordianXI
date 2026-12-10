@@ -60,6 +60,31 @@ namespace Gordian.App.Tests.Graphics
         public void HistoryNames_LongerThanSevenCharacters_AreCutWithDots(string name, string shown) =>
             Assert.Equal(shown, StockUiAuctionWindow.HistoryName(name));
 
+        /// <summary>
+        /// A sale's Price History header row (retail's "Crystals :   Fire Crystal   12   [83]", 2026-12-10, #948): the name at 122,
+        /// the stack size and the listings right-aligned at 278 and 345, no category; the first sale one row down. A bid's
+        /// history has no header.
+        /// </summary>
+        [Fact]
+        public void SaleHistory_HasAHeaderRow_AndItsSalesStartARowDown()
+        {
+            var stack = new StockUiAuctionRow(4096, "Fire Crystal", true, 12, 83);
+            Assert.Equal(new SaleHeaderText("Fire Crystal", 122, "12", 278, "[83]", 345), StockUiAuctionWindow.SaleHeader(stack));
+            var single = new StockUiAuctionRow(16535, "Bronze Sword", false, 1, 0);
+            Assert.Equal(new SaleHeaderText("Bronze Sword", 122, null, 278, null, 345), StockUiAuctionWindow.SaleHeader(single));
+
+            var list = new StockUiOpenMenu(Menu(StockUiAuction.ListMenu), null, Array.Empty<string>(), null) { AuctionView = StockUiAuctionView.List };
+            var bidHistory = new StockUiOpenMenu(Menu(StockUiAuction.HistoryMenu), list, Array.Empty<string>(), null) { AuctionView = StockUiAuctionView.History };
+            var saleHistory = new StockUiOpenMenu(Menu(StockUiAuction.HistoryMenu), null, Array.Empty<string>(), null)
+            {
+                AuctionView = StockUiAuctionView.History,
+                AuctionForSale = true,
+                AuctionItem = stack,
+            };
+            Assert.Equal(0, StockUiAuctionWindow.HistoryFirstSaleRow(bidHistory));
+            Assert.Equal(1, StockUiAuctionWindow.HistoryFirstSaleRow(saleHistory));
+        }
+
         [Fact]
         public void Questions_OverAnAuctionWindow_AreLeftAligned()
         {

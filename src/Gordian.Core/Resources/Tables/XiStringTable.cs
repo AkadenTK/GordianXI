@@ -23,7 +23,7 @@ namespace Gordian.Core.Resources.Tables
         /// The first four bytes of a parameter code: <c>FA 40 8C 03</c>, then 0x80 + the parameter's number, then 0x80 (six
         /// bytes). Read from ROM/165/73 on 2026-12-10 (#946, #947): #30 "Make a bid of {param1} gil / for the {param0}?" and
         /// #31 "Place {param0} / up on auction for {param1} gil?", whose retail texts (local LSB, 2026-12-08) put the item's
-        /// name in parameter 0 and the gil in parameter 1. Decoded as CP932 the code was mojibake ("ⅰ・÷").
+        /// name in parameter 0 and the gil in parameter 1. Decoded as CP932 the code reads as mojibake ("ⅰ・÷").
         /// </summary>
         public static ReadOnlySpan<byte> ParamCodePrefix => new byte[] { 0xFA, 0x40, 0x8C, 0x03 };
 

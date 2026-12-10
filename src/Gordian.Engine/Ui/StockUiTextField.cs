@@ -35,9 +35,9 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// Whether the game's keys are not the field's (Price Set, #944): <see cref="HandleKey"/> leaves the arrow keys (returns
         /// false) so the viewport hands them to the game input, where the window under the field steps its price (retail's Left x3,
-        /// Up gives 1,000; before, the field took the arrows and the price never moved), and a typed "/" opens the chat line
-        /// (<see cref="OpensChatWith"/>; retail opens it from Price Set, so "/logout" works there). Digits are still typed into the
-        /// field, by the maintainer's choice (2026-12-10): retail's Price Set takes no typed digits.
+        /// Up gives 1,000), and a typed "/" opens the chat line (<see cref="OpensChatWith"/>; retail opens it from Price Set, so
+        /// "/logout" works there). Digits are still typed into the field, by the maintainer's choice (2026-12-10): retail's Price
+        /// Set takes no typed digits.
         /// </summary>
         public bool PassesGameKeys { get; private set; }
 

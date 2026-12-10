@@ -124,7 +124,7 @@ namespace Gordian.Engine.Ui
 
         /// <summary>The help lines (ROM/165/75) the windows show where the DAT button carries none.</summary>
         public const int HelpSetReserve = 55, HelpPlaceOnAuction = 56, HelpPlaceBid = 59,
-            HelpSelectBidItem = 554, HelpSaleOnAuction = 67, HelpSelectItem = 3;
+            HelpSelectBidItem = 554, HelpSelectItem = 3;
 
         /// <summary>
         /// Texts the round 1 captures show that the menu tables (ROM/165/72, 75) do not hold: an empty Price History (image-12)
@@ -142,7 +142,6 @@ namespace Gordian.Engine.Ui
         /// <summary>The item flag that keeps an item off the Auction House (LandSandBoat <c>ItemFlag::NoAuction</c>).</summary>
         public const uint NoAuctionFlag = 0x0040;
 
-        /// <summary>Messages XiPackets gives for 0x04C result codes (world/server/0x004C) that ROM/165/72 does not hold.</summary>
         /// <summary>
         /// The menus' notices (ROM/165/73) the Auction House uses (#946, #947; read 2026-12-10): 27 "You can only place a single
         /// item or a set of %d such items on auction.", 28 "You have to pay a transaction fee of %s gil.", 29 "The total
@@ -166,6 +165,7 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public const string PlacingBidText = "Placing bid . . .";
 
+        /// <summary>Messages XiPackets gives for 0x04C result codes (world/server/0x004C) that ROM/165/72 does not hold.</summary>
         public const string SevenItemsMessage = "You can only place seven items on auction at once.",
             CannotRemoveMessage = "You cannot remove that item from auction.",
             CannotBidMessage = "You cannot bid on that merchandise.",
@@ -237,23 +237,6 @@ namespace Gordian.Engine.Ui
                 return true;
             }
             return false;
-        }
-
-        /// <summary>
-        /// A leaf category's name ("Crystals" for 35), or null for 0 and unknown numbers: the first part of Price History's top
-        /// row (retail on local LSB, 2026-12-08: "Crystals :   Fire Crystal   12   [81]", #948).
-        /// </summary>
-        public static string? CategoryName(byte category)
-        {
-            if (category == 0) return null;
-            foreach (var entries in Categories.Values)
-            {
-                foreach (var entry in entries)
-                {
-                    if (entry.Opens == null && entry.Category == category) return entry.Name;
-                }
-            }
-            return null;
         }
 
         /// <summary>Every leaf category number of the menus (for tests).</summary>
@@ -361,8 +344,8 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The help line of a Sales Status row by its parcel state (ROM/165/75 60-66): sold, returned and the pending states; a
-        /// row still on auction reads 3 "Select an item." (retail on local LSB, 2026-12-08, #948; before, 67 "Merchandise
-        /// currently on auction. ..."). The other states' lines are not captured and keep the parcel's.
+        /// row still on auction reads 3 "Select an item." (retail on local LSB, 2026-12-08, #948). The other states' lines are
+        /// not captured and keep the parcel's.
         /// </summary>
         public static int SaleHelp(AuctionParcelStat stat) => stat switch
         {
@@ -442,10 +425,6 @@ namespace Gordian.Engine.Ui
             string verb = message is BidBoughtMessage or BidBoughtStackMessage ? "You buy" : "You were unable to buy";
             return $"{verb} the {name} for {StockUiShop.FormatGil(price)} gil.";
         }
-
-        /// <summary>An item's log name with its article ("an ice crystal"), as the menus' questions name a single.</summary>
-        public static string WithArticle(string name) =>
-            (name.Length > 0 && "aeiouAEIOU".IndexOf(name[0]) >= 0 ? "an " : "a ") + name;
 
         /// <summary>
         /// A ROM/165/73 notice with its <c>{paramN}</c> markers (<see cref="Gordian.Core.Resources.Tables.XiStringTable.ParamMarker"/>)

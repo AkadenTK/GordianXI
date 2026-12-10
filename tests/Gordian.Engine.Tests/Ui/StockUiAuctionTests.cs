@@ -213,8 +213,6 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(StockUiAuctionView.History, history.AuctionView);
             Assert.Same(list, history.Parent); // Price History / Bid / Sort gives way: Cancel goes back to the list
             Assert.Equal(BronzeDagger, history.DescribedItem);
-            // The top row names the list's category and its listings (#948).
-            Assert.Equal(("Daggers", 3u), (history.AuctionCategoryName, history.AuctionItem.Listings));
             SpinUntil(() => history.AuctionHistory.Count == 1);
             string date = DateTimeOffset.FromUnixTimeSeconds(1_700_000_000).ToLocalTime().ToString("yy/M/d", System.Globalization.CultureInfo.InvariantCulture);
             Assert.Equal(new StockUiAuctionHistoryRow(date, "Seller", "Buyer", 160, 1_700_000_000), history.AuctionHistory[0]);
@@ -303,6 +301,43 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
+        public void BidAnswer_WithNoBidPending_ReadsAStacksSizeFromTheAnswer()
+        {
+            // LandSandBoat's Bid answer carries the stack size for a stack and 1 for a single (packet logs on local LSB,
+            // 2026-12-08 and 2026-12-10: item 4096 as a stack 12, item 16535 as a single 1).
+            var h = new Harness();
+            h.Open();
+            h.Server(AuctionCommand.Bid, 0, 1, FireCrystal, 1080, paramStacks: 12);
+            Assert.Equal("You buy the 12 fire crystals for 1,080 gil.", h.Notices[^1]);
+            h.Server(AuctionCommand.Bid, 0, 1, BronzeDagger, 150, paramStacks: 1);
+            Assert.Equal("You buy the bronze dagger for 150 gil.", h.Notices[^1]);
+        }
+
+        [Fact]
+        public void Bid_WhenTheSendFails_StopsPlacingTheBid()
+        {
+            var h = new Harness();
+            bool tried = false;
+            h.Menus.AuctionBid = (_, _, _, _) =>
+            {
+                tried = true;
+                throw new InvalidOperationException("not connected");
+            };
+            h.Open();
+            h.Choose(StockUiAuction.BidButton);
+            h.Choose(1);
+            h.Choose(2); // Daggers
+            var list = h.Menus.Top!;
+            SpinUntil(() => list.AuctionRows.Count == 1);
+            h.Menus.Activate();
+            h.Choose(StockUiAuction.ItemBidButton);
+            h.TypePrice("150");
+            h.Choose(1); // Yes
+            SpinUntil(() => tried && h.Notices.Exists(n => n.StartsWith("Auction bid failed", StringComparison.Ordinal)));
+            Assert.False(list.AuctionBidPending); // the help bar does not keep "Placing bid . . ."
+        }
+
+        [Fact]
         public void BidAnswer_PrintsTheSystemMessageTablesLines()
         {
             RetailData.SkipIfMissing();
@@ -388,27 +423,13 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public void ItemMenus_ReopenOnTheirLastChoice_CancelScrollsTheRowToTheTop_AndTheListDoesNotWrap()
+        public void ItemMenus_ReopenOnTheirLastChoice_AndCancelScrollsTheRowToTheTop()
         {
             // #946: auc3 reopens on Bid after a bid's Price Set; Escape from Price Set goes back to the list; Cancel on auc3
-            // puts the chosen row at the list's top; Up on the first row and Down on the last do nothing.
+            // puts the chosen row at the list's top.
             var h = new Harness();
-            h.Menus.AuctionListRequested = _ =>
-            {
-                var items = new List<AuctionListItem>();
-                for (int i = 0; i < 14; i++) items.Add(new AuctionListItem((ushort)(20000 + i), 1, 0));
-                return Task.FromResult<IReadOnlyList<AuctionListItem>?>(items);
-            };
+            var list = OpenDaggers(h, 14);
             var keys = new MenuKeyboard(h.Menus);
-            h.Open();
-            h.Choose(StockUiAuction.BidButton);
-            h.Choose(1);
-            h.Choose(2); // Daggers
-            var list = h.Menus.Top!;
-            SpinUntil(() => list.AuctionRows.Count == 14);
-
-            keys.Press(GordianKey.Up);
-            Assert.Equal((0, 1), (list.FirstRow, list.SelectedButtonId));
 
             list.SelectedButtonId = 5; // the fifth item
             keys.Press(GordianKey.Enter);
@@ -428,9 +449,42 @@ namespace Gordian.Engine.Tests.Ui
 
             keys.Press(GordianKey.Down);
             Assert.Equal((4, 2), (list.FirstRow, list.SelectedButtonId));
-            list.SelectedButtonId = 10; // the last row
+        }
+
+        [Fact]
+        public void AuctionList_DoesNotWrapAtItsEnds()
+        {
+            // #946: Up on the first row and Down on the last do nothing.
+            var h = new Harness();
+            var list = OpenDaggers(h, 14);
+            var keys = new MenuKeyboard(h.Menus);
+
+            keys.Press(GordianKey.Up);
+            Assert.Equal((0, 1), (list.FirstRow, list.SelectedButtonId));
+
+            keys.Press(Enumerable.Repeat(GordianKey.Down, 13).ToArray());
+            Assert.Equal(13, list.FirstRow + list.SelectedButtonId - 1); // the last row
+            var last = (list.FirstRow, list.SelectedButtonId);
             keys.Press(GordianKey.Down);
-            Assert.Equal((4, 10), (list.FirstRow, list.SelectedButtonId));
+            Assert.Equal(last, (list.FirstRow, list.SelectedButtonId));
+        }
+
+        /// <summary>Opens Bid, Weapons, Daggers with <paramref name="count"/> single items listed and waits for the rows.</summary>
+        private static StockUiOpenMenu OpenDaggers(Harness h, int count)
+        {
+            h.Menus.AuctionListRequested = _ =>
+            {
+                var items = new List<AuctionListItem>();
+                for (int i = 0; i < count; i++) items.Add(new AuctionListItem((ushort)(20000 + i), 1, 0));
+                return Task.FromResult<IReadOnlyList<AuctionListItem>?>(items);
+            };
+            h.Open();
+            h.Choose(StockUiAuction.BidButton);
+            h.Choose(1);
+            h.Choose(2); // Daggers
+            var list = h.Menus.Top!;
+            SpinUntil(() => list.AuctionRows.Count == count);
+            return list;
         }
 
         [Fact]
@@ -478,7 +532,6 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(352, price.AuctionHelpId);
             var history = price.Parent!;
             Assert.True(history.AuctionForSale);
-            Assert.Null(history.AuctionCategoryName); // a sale's item has no known category
             SpinUntil(() => history.AuctionHistory.Count == 1);
             Assert.Equal(1800u, history.AuctionHistory[0].Price);
             h.TypePrice("2000");
@@ -657,8 +710,8 @@ namespace Gordian.Engine.Tests.Ui
             };
             Assert.Equal(("Only 12.", "Fee 2.", "Set of 12: 1,400."), (StockUiAuction.PartialStackMessage(12, Table), StockUiAuction.FeeMessage(2, 1, Table), StockUiAuction.FeeMessage(1400, 12, Table)));
             Assert.Equal(("Bid 1,000 on fire crystals?", "Place an ice crystal for 100?"),
-                (StockUiAuction.BidPrompt(1000, "fire crystals", Table), StockUiAuction.PlacePrompt(100, StockUiAuction.WithArticle("ice crystal"), Table)));
-            Assert.Equal("Place an ice crystal\nup on auction for 100 gil?", StockUiAuction.PlacePrompt(100, StockUiAuction.WithArticle("ice crystal")));
+                (StockUiAuction.BidPrompt(1000, "fire crystals", Table), StockUiAuction.PlacePrompt(100, "an ice crystal", Table)));
+            Assert.Equal("Place an ice crystal\nup on auction for 100 gil?", StockUiAuction.PlacePrompt(100, "an ice crystal"));
             Assert.Equal("You have to pay a transaction fee of 2 gil.", StockUiAuction.FeeMessage(2));
         }
 
@@ -708,23 +761,20 @@ namespace Gordian.Engine.Tests.Ui
             // #945: retail needs two Escapes from Sales Status after Stop Sale's Yes (local LSB, 2026-12-08).
             var h = new Harness();
             var keys = new MenuKeyboard(h.Menus);
-            void Press(GordianKey key) => keys.Press(key);
             h.Open();
             h.Server(AuctionCommand.LotCancel, 0, 1, FireCrystal, 2000, quantity: 0);
             h.Choose(StockUiAuction.SalesButton);
             var list = h.Menus.Top!;
-            Press(GordianKey.Enter); // auc4
+            keys.Press(GordianKey.Enter); // auc4
             Assert.Equal(StockUiAuction.SaleMenu, h.Menus.Top!.Name);
-            Press(GordianKey.Down);
-            Press(GordianKey.Enter); // Stop Sale question
+            keys.Press(GordianKey.Down, GordianKey.Enter); // Stop Sale question
             Assert.Equal(StockUiMenuEntries.MessageYesNoMenu, h.Menus.Top!.Name);
-            Press(GordianKey.Up);
-            Press(GordianKey.Enter); // Yes
+            keys.Press(GordianKey.Up, GordianKey.Enter); // Yes
             SpinUntil(() => h.HasSent("lotcancel 0"));
             SpinUntil(() => ReferenceEquals(h.Menus.Top, list));
-            Press(GordianKey.Escape);
+            keys.Press(GordianKey.Escape);
             Assert.Equal(StockUiAuction.MainMenu, h.Menus.Top?.Name);
-            Press(GordianKey.Escape);
+            keys.Press(GordianKey.Escape);
             Assert.False(h.Menus.IsOpen);
         }
 

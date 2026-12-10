@@ -89,8 +89,7 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The text width of the item info windows (366 wide, the text from x <see cref="TextX"/> to the window's right edge), in
-        /// layout px: every line is wrapped to it. Until #948 it was 310 (from x 48 to 8 px before the edge), which broke the
-        /// Bronze Sword's jobs one early: retail on local LSB (2026-12-08, Bastok Markets) fits "Lv.1 WAR/RDM/THF/PLD/DRK/BRD/RNG/"
+        /// layout px: every line is wrapped to it. Retail on local LSB (2026-12-08, Bastok Markets) fits "Lv.1 WAR/RDM/THF/PLD/DRK/BRD/RNG/"
         /// (313 px in the log font) on one line, and still breaks the Misericorde's "Lv.71 WAR/BLM/RDM/THF/PLD/DRK/" before
         /// "BST/" (322 px with it), so the width is at least 313 and under 322.
         /// </summary>
@@ -100,7 +99,7 @@ namespace Gordian.Engine.Ui
         /// Where the item info windows' text starts (layout px from the window's left): retail's "Fire crystal" has its first
         /// ink at x 53 in the window (screen x 69 with the window at 16) on the 1:1 captures of 2026-12-08 and 2026-12-10 (the
         /// Auction House's list, bid question and sell list, local LSB, Bastok Markets, #948), where the log font's "F" starts
-        /// one pixel right of the pen. It was 48 before.
+        /// one pixel right of the pen.
         /// </summary>
         public const float TextX = 52;
 

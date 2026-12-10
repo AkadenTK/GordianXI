@@ -27,7 +27,7 @@ namespace Gordian.App.Graphics
         /// The history columns in the small text, the pens' x in the window: retail's 1:1 capture of a Fire Crystal's history
         /// (local LSB, 2026-12-10, Bastok Markets, #948; the window at 16) has the first ink of "26/12/8" at x 22, "Mogbrok..."
         /// at 86, the arrow at 166 and "Astrola..." at 187, the glyphs starting a pixel right of the pen; the price right-aligned
-        /// 16 px in (its "G" ending at 367). Until #948 the columns were 4, 74, 160 and 174, read off the scaled image-13.
+        /// 16 px in (its "G" ending at 367).
         /// </summary>
         private const float HistoryDateX = 5, HistorySellerX = 69, HistoryArrowX = 149, HistoryBuyerX = 170, HistoryPriceInset = 16;
 
@@ -41,11 +41,12 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// A sale's history header on the first row: retail draws "Crystals :   Fire Crystal   12   [83]" (2026-12-10, #948),
-        /// the category and the item's name in the log font with their first ink at x 21 and 139 (the window at 16, so pens at
-        /// 4 and 122), the stack size and the listings in the small text ending their ink at 292 and 359 (right edges 278 and
-        /// 345 in the window, the small digits' ink ending two pixels before their text's edge).
+        /// the item's name in the log font with its first ink at x 139 (the window at 16, so the pen at 122), the stack size and
+        /// the listings in the small text ending their ink at 292 and 359 (right edges 278 and 345 in the window, the small
+        /// digits' ink ending two pixels before their text's edge). The category ("Crystals :") is not drawn: the client has no
+        /// item-to-category data.
         /// </summary>
-        private const float HeaderCategoryX = 4, HeaderNameX = 122, HeaderStackRight = 278, HeaderListingsRight = 345;
+        internal const float HeaderNameX = 122, HeaderStackRight = 278, HeaderListingsRight = 345;
 
         /// <summary>Where the empty or loading text stands in a list (image-10, image-12: from (36, 26)).</summary>
         private const float EmptyTextX = 36, EmptyTextY = 26;
@@ -53,7 +54,7 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// The right column's right edge in from the frame's (the listings "[83]", a sale's "2,000 G"): retail's ink ends at x 294
         /// with the list from 16 to 382 (1:1 captures, 2026-12-08 and 2026-12-10, #948), two pixels before the text's edge, so
-        /// 86 px in. It was 10 before (image-15), and a sale's price was in the menu font at the name's size.
+        /// 86 px in.
         /// </summary>
         private const float ListingsInset = 86;
 
@@ -68,7 +69,6 @@ namespace Gordian.App.Graphics
         /// The price digit under the cursor: orange, the other digits and the separators white (retail's Price Set on local LSB,
         /// 2026-12-08 and 2026-12-10: "1,080" with the cursor on the 8, "2,000" on the 2; the cursor digit's cores read
         /// (229, 159, 116) where the white ones read (230, 206, 210) over the red field, so (255, 197, 141) at white's scale).
-        /// Until #948 the cursor digit was white and the others orange, read off image-17.
         /// </summary>
         private static readonly UiColor PriceCursorTint = new(0x80, 0x63, 0x46, 0x80);
 
@@ -246,15 +246,8 @@ namespace Gordian.App.Graphics
                 DrawEmpty(renderer, font, logFont, placement, menu.AuctionLoading ? null : StockUiAuction.NoEntriesText);
                 return;
             }
-            int offset = 0;
-            if (menu.AuctionForSale)
-            {
-                // A sale's history has no category name (the client does not know the item's AH category): the row starts with
-                // the item's name in its place.
-                var item = menu.AuctionItem;
-                DrawSaleHeader(renderer, font, logFont, x, areaY, s, menu.AuctionCategoryName, item.Name, item.Stack ? item.StackSize : null, item.Listings);
-                offset = 1;
-            }
+            int offset = HistoryFirstSaleRow(menu);
+            if (menu.AuctionForSale) DrawSaleHeader(renderer, font, logFont, x, areaY, s, SaleHeader(menu.AuctionItem));
             float ts = s * StockUiPartyWindow.TextScale;
             renderer.SetClip(placement.X, areaY, frame.Width * s, menu.VisibleRows * pitch * s);
             int from = Math.Max(0, (int)Math.Floor(first) - 1), to = Math.Min(menu.AuctionHistory.Count - 1, (int)Math.Ceiling(first) + menu.VisibleRows);
@@ -277,24 +270,31 @@ namespace Gordian.App.Graphics
         internal static string HistoryName(string name) =>
             name.Length > HistoryNameChars ? string.Concat(name.AsSpan(0, HistoryNameChars), "...") : name;
 
+        /// <summary>The row a history's first sale is drawn on: a sale's history has its header row (<see cref="SaleHeader"/>) above it.</summary>
+        internal static int HistoryFirstSaleRow(StockUiOpenMenu menu) => menu.AuctionForSale ? 1 : 0;
+
         /// <summary>
-        /// A sale's history header on the row whose top is at <paramref name="rowY"/> (screen px; the window's left at
-        /// <paramref name="x"/>): "Crystals :" and the item's name in the log font, the stack size and the listings ("[83]") in
-        /// the small text (<see cref="HeaderCategoryX"/>). A null <paramref name="category"/> or <paramref name="stackSize"/> and
-        /// no <paramref name="listings"/> are left out.
+        /// A sale's history header for <paramref name="item"/>: its name at <see cref="HeaderNameX"/>, a stack's size ending at
+        /// <see cref="HeaderStackRight"/> (null for a single) and the listings ("[83]") ending at <see cref="HeaderListingsRight"/>
+        /// (null for none), in window px.
         /// </summary>
-        internal static void DrawSaleHeader(StockUiRenderer renderer, UiFont font, StockUiLogFont? logFont, float x, float rowY, float s,
-            string? category, string name, int? stackSize, uint listings)
+        internal static SaleHeaderText SaleHeader(StockUiAuctionRow item)
         {
-            float textY = rowY + StockUiItemRows.LogNameY * s;
-            if (category is { Length: > 0 }) StockUiTextBoxes.DrawLine(renderer, font, logFont, category + " :", x + HeaderCategoryX * s, textY, s);
-            StockUiTextBoxes.DrawLine(renderer, font, logFont, name, x + HeaderNameX * s, textY, s);
-            if (stackSize is { } size)
-            {
-                DrawSmallRight(renderer, font, size.ToString(CultureInfo.InvariantCulture), x + HeaderStackRight * s, rowY, HistoryRowHeight, s);
-            }
-            string count = StockUiAuction.ListingsText(listings);
-            if (count.Length > 0) DrawSmallRight(renderer, font, count, x + HeaderListingsRight * s, rowY, HistoryRowHeight, s);
+            string listings = StockUiAuction.ListingsText(item.Listings);
+            return new SaleHeaderText(item.Name, HeaderNameX,
+                item.Stack ? item.StackSize.ToString(CultureInfo.InvariantCulture) : null, HeaderStackRight,
+                listings.Length > 0 ? listings : null, HeaderListingsRight);
+        }
+
+        /// <summary>
+        /// Draws <paramref name="header"/> on the row whose top is at <paramref name="rowY"/> (screen px; the window's left at
+        /// <paramref name="x"/>): the name in the log font, the stack size and the listings in the small text.
+        /// </summary>
+        private static void DrawSaleHeader(StockUiRenderer renderer, UiFont font, StockUiLogFont? logFont, float x, float rowY, float s, SaleHeaderText header)
+        {
+            StockUiTextBoxes.DrawLine(renderer, font, logFont, header.Name, x + header.NameX * s, rowY + StockUiItemRows.LogNameY * s, s);
+            if (header.Stack is { } stack) DrawSmallRight(renderer, font, stack, x + header.StackRight * s, rowY, HistoryRowHeight, s);
+            if (header.Listings is { } listings) DrawSmallRight(renderer, font, listings, x + header.ListingsRight * s, rowY, HistoryRowHeight, s);
         }
 
         /// <summary>
@@ -362,8 +362,8 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// The help bar's title and help line over the top Auction House window (the capture: the window's title in the title box,
         /// the selected entry's help line), or null when the top window is not one. A menu of the DAT shows its frame's title
-        /// (<paramref name="titleText"/>, ROM/165/76): "Weapons" over <c>aucweapo</c> (retail on local LSB, 2026-12-08, #948; before,
-        /// "Auction"), "Armor", "Magic Scrolls" and so on over the other category menus, "Auction" over <c>auc1</c> to <c>auc4</c>.
+        /// (<paramref name="titleText"/>, ROM/165/76): "Weapons" over <c>aucweapo</c> (retail on local LSB, 2026-12-08, #948),
+        /// "Armor", "Magic Scrolls" and so on over the other category menus, "Auction" over <c>auc1</c> to <c>auc4</c>.
         /// While a bid waits for the server the help reads "Placing bid . . ." (#947).
         /// </summary>
         public static (string Title, string? Help)? HelpBar(StockUiOpenMenu top, Func<int, string?>? helpText, Func<int, string?>? titleText = null)
@@ -387,4 +387,10 @@ namespace Gordian.App.Graphics
             return (title, helpId >= 0 ? helpText?.Invoke(helpId) : null);
         }
     }
+
+    /// <summary>
+    /// A sale's Price History header row (<see cref="StockUiAuctionWindow.SaleHeader"/>): the texts and where they stand in the
+    /// window (layout px); <see cref="Stack"/> and <see cref="Listings"/> are right-aligned and null when not shown.
+    /// </summary>
+    internal readonly record struct SaleHeaderText(string Name, float NameX, string? Stack, float StackRight, string? Listings, float ListingsRight);
 }

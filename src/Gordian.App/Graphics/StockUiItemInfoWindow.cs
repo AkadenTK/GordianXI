@@ -17,8 +17,7 @@ namespace Gordian.App.Graphics
     /// <item>the window is sized to the page's lines (<see cref="StockUiItemDescription.FrameFor"/>: <c>iteminfo</c> up to
     /// three, <c>item4inf</c> ... <c>item12in</c>, 8 + 16 n px tall, 366 wide);</item>
     /// <item>the 32 x 32 icon at (8,12); the lines in the log font 16 px apart from (52,4) to the window's right edge, clipped
-    /// to the window (<see cref="StockUiTextBoxes"/>; from (48,4) to 8 px before the edge until #948,
-    /// <see cref="StockUiItemDescription.TextX"/>);</item>
+    /// to the window (<see cref="StockUiTextBoxes"/>, <see cref="StockUiItemDescription.TextX"/>);</item>
     /// <item>a stack's size over the icon's bottom right in pale yellow <c>fontshp</c> (the Auction House's bid question on a
     /// stack of Fire crystals, round 2 of the 2026-10-24 test, image-27, #464);</item>
     /// <item>the footer ("&lt;Item Level:119&gt;") right-aligned 8 px from the right edge under the lines, with the log's
@@ -136,17 +135,10 @@ namespace Gordian.App.Graphics
             // The text box: from (52,4) to the window's right edge, the window's height (StockUiTextBoxes clips to it; #948).
             // An augment page (#800) draws its augment lines in the augment colour, the name and slot line plain; the bid
             // question's item draws its name line in nameTint.
-            if (nameTint is { } nameColor && page.Lines.Count > 0)
-            {
-                StockUiTextBoxes.DrawLines(renderer, font, logFont, page.Lines, at.X + TextX * s, at.Y + TextY * s,
-                    StockUiItemDescription.TextWidth, info.Frame.Height - TextY, s, tinted: NameLineOnly, tint: nameColor);
-            }
-            else
-            {
-                StockUiTextBoxes.DrawLines(renderer, font, logFont, page.Lines, at.X + TextX * s, at.Y + TextY * s,
-                    StockUiItemDescription.TextWidth, info.Frame.Height - TextY, s,
-                    tinted: page.AugmentLines, tint: AugmentTint);
-            }
+            bool tintsName = nameTint != null && page.Lines.Count > 0;
+            StockUiTextBoxes.DrawLines(renderer, font, logFont, page.Lines, at.X + TextX * s, at.Y + TextY * s,
+                StockUiItemDescription.TextWidth, info.Frame.Height - TextY, s,
+                tinted: tintsName ? NameLineOnly : page.AugmentLines, tint: tintsName ? nameTint : AugmentTint);
             DrawMarks(renderer, library, marks, at);
             // Enchanted equipment's live footer (its countdown) in place of the page's (#624 round 3), but not on an augment page.
             footer = page.IsAugmentPage ? page.Footer : footer ?? page.Footer;
