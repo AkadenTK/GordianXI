@@ -985,8 +985,33 @@ namespace Gordian.Engine.Actions
         public Func<ScreenshotRequest, bool>? ScreenshotHandler { get; set; }
 
         /// <summary>
+        /// The farthest an NPC or door can be talked to from, in yalms centre to centre (3D, as the NPC trade's
+        /// <see cref="StockUiTrade.Range"/>): retail refuses from this distance on (#955). PROVISIONAL until measured.
+        /// </summary>
+        public const float TalkRangeYalms = 6.0f;
+
+        /// <summary>"You cannot use that command while invisible." in the client's system messages (ROM/27/76, file 7031; #954).</summary>
+        public const int InvisibleRefusalMessage = 172;
+
+        /// <summary>The line of <see cref="InvisibleRefusalMessage"/>, for when the table is not loaded.</summary>
+        public const string InvisibleRefusal = "You cannot use that command while invisible.";
+
+        /// <summary>
+        /// The system message retail prints instead of talking to <paramref name="target"/>, or null when it talks: while
+        /// invisible (#954) and from <see cref="TalkRangeYalms"/> away (#955) the client sends nothing.
+        /// </summary>
+        private int? TalkRefusal(WorldEntity target)
+        {
+            if (LocalEntity() is not { } self) return null;
+            if (self.IsInvisible && target.Type == EntityType.Npc) return InvisibleRefusalMessage;
+            if (Vector3.Distance(self.Position, target.Position) >= TalkRangeYalms) return StockUiTrade.OutOfRange;
+            return null;
+        }
+
+        /// <summary>
         /// Talks to the current target (Confirm on a targeted NPC or door): sends the 0x01A interaction, after which
-        /// the server starts the NPC's event or prints its line.
+        /// the server starts the NPC's event or prints its line. Refused, with retail's line in the error colour and no
+        /// packet, while invisible and out of range (<see cref="TalkRefusal"/>).
         /// </summary>
         public async Task<PlayerActionResult> TalkToTargetAsync()
         {
@@ -998,6 +1023,14 @@ namespace Gordian.Engine.Actions
             {
                 MogHouseExitRequested?.Invoke();
                 return PlayerActionResult.Ok(MogHouseRooms.ExitQuestion, ChatCommandResultKind.Talk);
+            }
+            if (TalkRefusal(target) is { } refusal)
+            {
+                string text = Menus.SystemMessageText?.Invoke(refusal, string.Empty)
+                    ?? (refusal == InvisibleRefusalMessage ? InvisibleRefusal : StockUiTrade.FallbackText(refusal));
+                GordianLog.Info(LogCategories.Action, $"Not talking to {target.Name}: {text}");
+                Menus.PostError(text);
+                return PlayerActionResult.Fail(text, ChatCommandResultKind.Talk);
             }
             LastTalkedToId = target.ServerId;
             try
