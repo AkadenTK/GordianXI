@@ -171,6 +171,23 @@ namespace Gordian.Core.Tests.Animation
             Assert.DoesNotContain(traces, t => t.Part == MotionTracePart.Clip && t.Kind != MotionTraceKind.Looped);
         }
 
+        /// <summary>#969: the idle a TurnCancel left playing goes back to the stance at the event's end (an unnamed stop).</summary>
+        [Fact]
+        public void CarriedOnTurnIdle_ReturnsToTheStanceWhenTheEventEnds()
+        {
+            var (model, state) = TurningOnItsIdleStep(40);
+            state.EnqueueAction(new ActionRequest { Motion = ActionMotion.EventMotionStop, Routine = "@tl0", ReceivedTimestamp = Stopwatch.GetTimestamp() });
+            state.Advance(Tick, AnimationCategory.Idle, 0, model);
+            var carried = state.CurrentClip;
+            float elapsed = state.ElapsedSeconds;
+
+            state.EnqueueAction(new ActionRequest { Motion = ActionMotion.EventMotionStop, Routine = string.Empty, ReceivedTimestamp = Stopwatch.GetTimestamp() });
+            state.Advance(Tick, AnimationCategory.Idle, 0, model);
+
+            Assert.NotNull(carried);
+            Assert.True(state.ElapsedSeconds < elapsed, "the stance starts again");
+        }
+
         /// <summary>#969: a stop that is not 0x70's TurnCancel (the event's end, 0x5E) returns a turn routine to the stance.</summary>
         [Fact]
         public void TurnRoutineStoppedByAnUnnamedStop_ReturnsToTheStance()

@@ -498,6 +498,25 @@ namespace Gordian.Engine.Tests.Capture
             Assert.DoesNotContain(hold, rig.Rows[7].Gate!.Value.HeldBy);
         }
 
+        /// <summary>
+        /// #969: a clip first traced as a play-once step that then reports loops (a turn routine's idle step carried on after
+        /// 0x70's TurnCancel) counts as looping on its own cycle: it settles at its first loop at least max(one cycle, 120)
+        /// ticks in, not at the step's length.
+        /// </summary>
+        [Fact]
+        public void AStepThatReportsLoops_SettlesOnItsCycle()
+        {
+            var motion = new CaptureTimeline.ActorMotion();
+            CaptureTimeline.Apply(motion, new MotionTrace(MotionTraceKind.Started, MotionTracePart.Clip, "idl0", "@tl0", Loops: false,
+                LengthTicks: 240, LoopEndTicks: 0, Count: 0, MotionEndReason.Replaced));
+            CaptureTimeline.Apply(motion, new MotionTrace(MotionTraceKind.Looped, MotionTracePart.Clip, "idl0", null, Loops: true,
+                LengthTicks: 128, LoopEndTicks: 128, Count: 1, MotionEndReason.Replaced));
+
+            Assert.True(motion.Loops);
+            Assert.Equal(128, motion.CycleTicks);
+            Assert.True(CaptureGate.IsLoopSettled(motion.CycleTicks, motion.LastLoopEndTicks));
+        }
+
         /// <summary>A line that closes by itself (0x7F 0x34 n, then the prompt code) shows as <c>showing</c>, not a prompt.</summary>
         [Fact]
         public void TimedLine_IsShowing()

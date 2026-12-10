@@ -268,6 +268,7 @@ namespace Gordian.Core.Animation
                 // The turn routine's idle step carries on as a looping idle: traced as looping from here, its loops reported.
                 _traceClipLoops = true;
                 _traceStepRoutine = null;
+                _traceClipLength = null;
             }
             // The stance this end brings back blends in over the routine's last step's blend-out.
             else if (ActiveRoutine is { Segments.Count: > 0 } ending) _pendingStanceBlend = ending.Segments[^1].BlendOutTicks;

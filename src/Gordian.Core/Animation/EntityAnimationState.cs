@@ -225,6 +225,12 @@ namespace Gordian.Core.Animation
         private bool _keptClipLoops;
 
         /// <summary>
+        /// The idle step a turn routine left playing when 0x70 cancelled it (#969): an unnamed event-motion stop (the event's
+        /// end, 0x5E / 0x6B) returns it to the stance, as it would the routine. Cleared when another clip takes over.
+        /// </summary>
+        private AnimationClip? _carriedTurnIdle;
+
+        /// <summary>
         /// Weapon placement the current action asks for: true in the hands, false where the clip puts it, null to follow
         /// the engaged state. The draw and sheathe clips carry the weapons themselves (every battle pack's <c>in 0</c> /
         /// <c>out0</c> keys the weapon joints, moving the grip between its rest mount and the hand), so no grip is
@@ -922,6 +928,13 @@ namespace Gordian.Core.Animation
                 {
                     // An empty name stops any event gesture (0x5E / 0x6B, the return to idle).
                     bool any = request.Routine.Length == 0;
+                    if (any && ActiveRoutine == null && _carriedTurnIdle != null && ReferenceEquals(_carriedTurnIdle, CurrentClip)
+                        && _lastModel != null)
+                    {
+                        // The idle a turn routine left playing (TurnCancel) goes back to the stance too: the event's end, 0x5E.
+                        SwitchToClip(NpcStanceResolver.ResolveTargetClip(_lastModel, Current, CurrentStance), BlendDuration,
+                            previousLoops: true, restart: true);
+                    }
                     if (_lastModel != null && (any ? _actionRequest?.Motion == ActionMotion.EventMotion : ActiveRoutine?.Name == request.Routine))
                     {
                         // A named stop of an event turn routine is 0x70's TurnCancel (#969): its idle step carries on.
@@ -1503,6 +1516,7 @@ namespace Gordian.Core.Animation
             {
                 _keptClip = CurrentClip;
                 _keptClipLoops = true;
+                _carriedTurnIdle = CurrentClip;
                 return;
             }
             AnimationClip? stanceClip = NpcStanceResolver.ResolveTargetClip(model, Current, CurrentStance);
@@ -2144,6 +2158,7 @@ namespace Gordian.Core.Animation
             if (targetClip == null) return;
             if (_statePhase == StateRoutinePhase.Resting) _statePhase = StateRoutinePhase.None;
             _keptClip = null;
+            _carriedTurnIdle = null;
 
             if (CurrentClip != null && (CurrentClip != targetClip || restart) && blendSeconds > 0.001f)
             {

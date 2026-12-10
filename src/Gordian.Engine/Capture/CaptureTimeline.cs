@@ -35,7 +35,7 @@ namespace Gordian.Engine.Capture
         public static bool IsEventPacket(bool inbound, ushort id) => inbound ? id is 0x032 or 0x033 or 0x034 : id is 0x05B or 0x05C;
 
         /// <summary>The motion one event actor's body plays, as the trace reported it.</summary>
-        private sealed class ActorMotion
+        internal sealed class ActorMotion
         {
             /// <summary>The routine running on the body, or null.</summary>
             public string? Routine;
@@ -392,7 +392,7 @@ namespace Gordian.Engine.Capture
         }
 
         /// <summary>What an actor's body plays after <paramref name="trace"/> (a start of the snapshot included).</summary>
-        private static void Apply(ActorMotion motion, MotionTrace trace)
+        internal static void Apply(ActorMotion motion, MotionTrace trace)
         {
             if (trace.Part == MotionTracePart.Routine)
             {
@@ -414,6 +414,7 @@ namespace Gordian.Engine.Capture
                 case MotionTraceKind.Looped:
                     // A clip that reports a loop loops (a turn routine's idle step carried on after TurnCancel, #969).
                     motion.Loops = true;
+                    motion.CycleTicks = trace.LengthTicks;
                     motion.LastLoopEndTicks = trace.LoopEndTicks;
                     break;
             }
