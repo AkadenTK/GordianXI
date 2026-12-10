@@ -968,14 +968,19 @@ namespace Gordian.Core.Network.Packets
             }
         }
 
-        public async Task RequestEntityInfoAsync(ushort actIndex)
+        /// <summary>
+        /// Asks the server for the entity at a target index (C2S 0x016). Sent at once by default; with
+        /// <paramref name="sendNow"/> unset it goes in the next regular outgoing datagram, as retail sends an event's
+        /// requests for its missing NPCs (one per datagram, #986).
+        /// </summary>
+        public async Task RequestEntityInfoAsync(ushort actIndex, bool sendNow = true)
         {
             byte[] packet = EntityOutboundPackets.BuildCharReq(actIndex);
             if (LogOutboundOnRoute)
             {
                 _logPacketCallback?.Invoke(PacketDirection.Outbound, 0x016, 0, packet);
             }
-            await _sendChunkCallback(packet, true).ConfigureAwait(false);
+            await _sendChunkCallback(packet, sendNow).ConfigureAwait(false);
         }
 
         public async Task RequestEntityUnexpectedAsync(
