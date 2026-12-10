@@ -23,6 +23,7 @@ using Gordian.Engine.Capture;
 using Gordian.Engine.Events;
 using Gordian.Engine.Input;
 using Gordian.Engine.Tests.Resources;
+using Gordian.Engine.Timing;
 using Gordian.Engine.Ui;
 using Gordian.Tests.Shared;
 using Xunit;
@@ -79,6 +80,8 @@ namespace Gordian.Engine.Tests.Capture
             {
                 Timeline.StepFrames = 2;
                 Timeline.BeforeTick();
+                // The game step, then the input tick, as the capturing viewport runs them.
+                Events.Tick(GameFrameClock.StepTime(2));
                 Locomotion.Update(GameFrameClock.StepTime(2));
                 Timeline.AfterTick();
                 // The renderer's advance: with no model (the crystal's is CrystalModel, if any), a queued gesture is dropped as a
@@ -390,6 +393,7 @@ namespace Gordian.Engine.Tests.Capture
             rig.Parser.Progression.StartEvent(Crystal, 0x89, 0, 155, 0);
             rig.Timeline.StepFrames = 2;
             rig.Timeline.BeforeTick();
+            rig.Events.Tick(GameFrameClock.StepTime(2));
             rig.Locomotion.Update(GameFrameClock.StepTime(2));
             rig.Timeline.AfterTick();
             var row = rig.Timeline.EndFrame(0, stamped: false).Row;

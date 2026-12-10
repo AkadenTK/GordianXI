@@ -588,7 +588,8 @@ namespace Gordian.App.Graphics
             _shadowCollision = collision;
             if (_disposed || cl == null || entities == null) return;
             LocalPlayerServerId = localPlayerServerId;
-            // Fade-ins (#575) run on wall time, so an entity off screen for part of its fade comes back further in.
+            // Fade-ins (#575) run on the scene clock (the game clock since #964), so an entity off screen for part of its fade
+            // comes back further in.
             double now = ActorColorTrack.Now;
             bool frameFadesIn = FrameFadesIn(fadeIn, _fadeIn.IsHeldOff(now), LoadingScreenOpacity);
             bool modelsPending = false;

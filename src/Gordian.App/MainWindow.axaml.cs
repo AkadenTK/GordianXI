@@ -200,14 +200,22 @@ namespace Gordian.App
             };
             _inputLoopTimer.Tick += OnInputLoopTick;
             _inputLoopTimer.Start();
-            // Capture mode: the capturing viewport runs the tick once per frame instead (docs/events/capture-mode.md).
-            if (Gordian.App.Capture.CaptureDriver.Current is { } capture) capture.GameTick = RunInputLoop;
+            // The game itself steps 30 times a second on the game loop's schedule (#964).
+            Gordian.App.Services.GameLoop.Start(RunGameStep);
+            // Capture mode: the capturing viewport runs the game step and the input tick once per frame instead
+            // (docs/events/capture-mode.md), the step first as the game loop's would come before the input it follows.
+            if (Gordian.App.Capture.CaptureDriver.Current is { } capture) capture.GameTick = step =>
+            {
+                RunGameStep(step);
+                RunInputLoop(step);
+            };
         }
 
         protected override void OnUnloaded(RoutedEventArgs e)
         {
             _inputLoopTimer.Stop();
             _inputLoopTimer.Tick -= OnInputLoopTick;
+            Gordian.App.Services.GameLoop.Stop();
             if (Gordian.App.Capture.CaptureDriver.Current is { } capture) capture.GameTick = null;
 
             _gamepadDriver.Dispose();
@@ -250,6 +258,21 @@ namespace Gordian.App
             // In capture mode the capturing viewport runs this tick once per frame, with the frame's step.
             if (Gordian.App.Capture.CaptureDriver.Current is { DrivesTicks: true }) return;
             RunInputLoop(elapsed);
+        }
+
+        /// <summary>
+        /// One game step (#964): every session's event VM advances by <paramref name="step"/>, whole 60 Hz frames of the game
+        /// clock. The game loop runs it 30 times a second, or in capture mode the capturing viewport once per presented frame.
+        /// </summary>
+        private static void RunGameStep(TimeSpan step)
+        {
+            foreach (var session in SessionRegistry.Default.ActiveSessions)
+            {
+                using (Gordian.Core.Diagnostics.GordianLog.BeginScope(session.LogScope))
+                {
+                    session.StepGame(step);
+                }
+            }
         }
 
         /// <summary>
