@@ -924,7 +924,9 @@ namespace Gordian.Core.Animation
                     bool any = request.Routine.Length == 0;
                     if (_lastModel != null && (any ? _actionRequest?.Motion == ActionMotion.EventMotion : ActiveRoutine?.Name == request.Routine))
                     {
-                        EndAction(_lastModel, blend: true, keepPose: false, MotionEndReason.Stopped);
+                        // A named stop of an event turn routine is 0x70's TurnCancel (#969): its idle step carries on.
+                        EndAction(_lastModel, blend: true, keepPose: false, MotionEndReason.Stopped,
+                            turnCancel: !any && request.Routine is "@tl0" or "@tr0");
                     }
                     RemoveQueuedEventMotions(any ? null : request.Routine);
                     continue;
@@ -1448,14 +1450,16 @@ namespace Gordian.Core.Animation
         /// Ends the playing action. With <paramref name="keepPose"/> the body stays on the action's clip where it is, for the
         /// next action to blend in from (an event gesture replacing another, #614), instead of returning to the stance.
         /// </summary>
-        private void EndAction(EntityModel model, bool blend, bool keepPose, MotionEndReason why = MotionEndReason.Replaced)
+        /// <param name="turnCancel">
+        /// The stop is 0x70's TurnCancel of an event turn routine: on its idle step, that clip keeps playing, looping, until
+        /// something replaces it, with no return to the stance (#969: retail carries Gondebaud's idl0 on from @tl0's end to his
+        /// tlk0 with no restart, though his stance is another idle). Any other stop, and a turn routine that played its idle
+        /// step to the end (retail restarts the idle after the player's @tr0), returns to the stance.
+        /// </param>
+        private void EndAction(EntityModel model, bool blend, bool keepPose, MotionEndReason why = MotionEndReason.Replaced,
+            bool turnCancel = false)
         {
-            // An event turn routine stopped on its idle step (0x70's TurnCancel) leaves that clip playing, looping, until
-            // something replaces it: no return to the stance (#969: retail carries Gondebaud's idl0 on from @tl0's end to his
-            // tlk0 with no restart, though his stance is another idle). One that played its idle step to the end returns to
-            // the stance, restarting the idle, as retail does after the player's @tr0.
-            bool carryOn = !keepPose && why == MotionEndReason.Stopped && ActiveRoutine?.Name is "@tl0" or "@tr0"
-                && _segmentIndex > 0 && CurrentClip != null;
+            bool carryOn = turnCancel && !keepPose && _segmentIndex > 0 && CurrentClip != null;
             TraceActionEnded(why, keepPose || carryOn, cutShort: carryOn);
             var routine = ActiveRoutine;
             var request = _actionRequest;

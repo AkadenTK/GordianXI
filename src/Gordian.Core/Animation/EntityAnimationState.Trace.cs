@@ -263,6 +263,12 @@ namespace Gordian.Core.Animation
             FinishStepIfReached(sink);
             if (_traceClipParent != null && why == MotionEndReason.Stopped && !keepPose) EndClip(MotionEndReason.Stopped);
             if (keepPose) _traceClipParent = null;
+            if (cutShort)
+            {
+                // The turn routine's idle step carries on as a looping idle: traced as looping from here, its loops reported.
+                _traceClipLoops = true;
+                _traceStepRoutine = null;
+            }
             // The stance this end brings back blends in over the routine's last step's blend-out.
             else if (ActiveRoutine is { Segments.Count: > 0 } ending) _pendingStanceBlend = ending.Segments[^1].BlendOutTicks;
             if (_traceRoutine is not { } routine) return;

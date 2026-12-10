@@ -412,6 +412,8 @@ namespace Gordian.Engine.Capture
                     motion.Clip = null;
                     break;
                 case MotionTraceKind.Looped:
+                    // A clip that reports a loop loops (a turn routine's idle step carried on after TurnCancel, #969).
+                    motion.Loops = true;
                     motion.LastLoopEndTicks = trace.LoopEndTicks;
                     break;
             }

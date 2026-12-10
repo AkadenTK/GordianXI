@@ -164,6 +164,28 @@ namespace Gordian.Core.Tests.Animation
             Assert.True(state.LoopsCurrentClip);
             Assert.True(!traces.Any(t => t.Part == MotionTracePart.Clip), string.Join("; ", traces));
             Assert.Equal(MotionEndReason.Finished, Assert.Single(traces, t => t.Part == MotionTracePart.Routine).Why);
+
+            // From here the idle is traced as looping: its loops are reported, so the capture gate can settle on it.
+            for (int i = 0; i < 1000; i++) state.Advance(Tick, AnimationCategory.Idle, 0, model);
+            Assert.True(traces.Any(t => t.Part == MotionTracePart.Clip && t.Kind == MotionTraceKind.Looped), string.Join("; ", traces) + $" elapsed {state.ElapsedSeconds} clip {state.CurrentClip?.DurationSeconds}");
+            Assert.DoesNotContain(traces, t => t.Part == MotionTracePart.Clip && t.Kind != MotionTraceKind.Looped);
+        }
+
+        /// <summary>#969: a stop that is not 0x70's TurnCancel (the event's end, 0x5E) returns a turn routine to the stance.</summary>
+        [Fact]
+        public void TurnRoutineStoppedByAnUnnamedStop_ReturnsToTheStance()
+        {
+            var (model, state) = TurningOnItsIdleStep(40);
+            var traces = new List<MotionTrace>();
+            state.AttachTrace(traces.Add);
+            traces.Clear();
+
+            state.EnqueueAction(new ActionRequest { Motion = ActionMotion.EventMotionStop, Routine = string.Empty, ReceivedTimestamp = Stopwatch.GetTimestamp() });
+            state.Advance(Tick, AnimationCategory.Idle, 0, model);
+
+            Assert.Null(state.ActiveRequest);
+            Assert.Equal(MotionEndReason.Stopped, Assert.Single(traces, t => t.Part == MotionTracePart.Routine).Why);
+            Assert.Contains(traces, t => t.Part == MotionTracePart.Clip && t.Kind == MotionTraceKind.Started);
         }
 
         /// <summary>#969: a turn routine that plays its idle step to the end restarts the idle, as retail does after the player's @tr0.</summary>
