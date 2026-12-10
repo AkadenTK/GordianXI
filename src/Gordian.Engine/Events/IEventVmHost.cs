@@ -410,6 +410,13 @@ namespace Gordian.Engine.Events
         int PlayEntityMotion(uint serverId, EventMotionSource source, int resource, string routine, uint targetServerId) => 0;
 
         /// <summary>
+        /// Opcodes 0x5B / 0x66, before the motion starts: reads the event motion DAT or motion package
+        /// <paramref name="resource"/> onto the entity (server id; 0 = the local player). True when the entity did not have
+        /// it yet in this event (the opcode then waits for the read, <c>EventVm.MotionResourceReadTicks</c>).
+        /// </summary>
+        bool LoadEntityMotion(uint serverId, EventMotionSource source, int resource) => false;
+
+        /// <summary>
         /// Opcode 0x6E: an entity (server id; 0 = the local player) plays an emote (the C2S 0x05D ids: 13 = clap), with
         /// the opcode's second byte as <paramref name="variant"/>. Returns how many 60 Hz frames it plays (0 when it has none).
         /// </summary>

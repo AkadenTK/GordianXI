@@ -169,11 +169,17 @@ namespace Gordian.Engine.Events
             public float RemainingFrames;
         }
 
-        /// <summary>An action an entity plays for the event (0x2C / 0x5B / 0x66), until its routine's length has passed.</summary>
+        /// <summary>
+        /// An action an entity plays for the event (0x2C / 0x5B / 0x66, 0x6E), until its routine's length has passed. A gesture
+        /// (<see cref="HoldsTickAfterEnd"/>) plays until the tick after: retail counts a routine as playing until the frame after
+        /// its last clip ends (#966; event 3504 answer 1, where 0x53 on <c>tlb1</c> lets <c>pas0</c> start 88 ticks after
+        /// <c>tlb1</c>, 80 long, against GordianXI's 84 before). An emote is not measured and keeps its length.
+        /// </summary>
         private struct EntityAction
         {
             public uint Tag;
             public float RemainingFrames;
+            public bool HoldsTickAfterEnd;
         }
 
         private readonly List<SchedulerTask> _tasks = new();
@@ -195,8 +201,13 @@ namespace Gordian.Engine.Events
                 foreach (uint id in new List<uint>(_entityActions.Keys))
                 {
                     var action = _entityActions[id];
+                    if (action.RemainingFrames <= 0)
+                    {
+                        _entityActions.Remove(id); // a gesture whose length ran out on the tick before
+                        continue;
+                    }
                     action.RemainingFrames -= frames;
-                    if (action.RemainingFrames <= 0) _entityActions.Remove(id);
+                    if (action.RemainingFrames <= 0 && !action.HoldsTickAfterEnd) _entityActions.Remove(id);
                     else _entityActions[id] = action;
                 }
             }
@@ -261,10 +272,13 @@ namespace Gordian.Engine.Events
         /// <summary>Whether a task is still running (0x55 waits on it).</summary>
         internal bool IsTaskRunning(int fileId, uint tag, uint caster, uint target) => FindTask(fileId, tag, caster, target) >= 0;
 
-        /// <summary>An entity's event action started (it replaces the one it was playing).</summary>
-        internal void SetEntityAction(uint serverId, uint tag, float frames)
+        /// <summary>
+        /// An entity's event action started (it replaces the one it was playing); a <paramref name="gesture"/> plays until the
+        /// tick after its length.
+        /// </summary>
+        internal void SetEntityAction(uint serverId, uint tag, float frames, bool gesture = false)
         {
-            if (frames > 0) _entityActions[serverId] = new EntityAction { Tag = tag, RemainingFrames = frames };
+            if (frames > 0) _entityActions[serverId] = new EntityAction { Tag = tag, RemainingFrames = frames, HoldsTickAfterEnd = gesture };
             else _entityActions.Remove(serverId);
         }
 

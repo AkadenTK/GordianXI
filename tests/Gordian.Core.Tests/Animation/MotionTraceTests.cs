@@ -65,6 +65,7 @@ namespace Gordian.Core.Tests.Animation
         {
             Motion = ActionMotion.EventMotion,
             Routine = routine,
+            IsScriptGesture = true,
             ReceivedTimestamp = Stopwatch.GetTimestamp(),
         };
 
@@ -113,12 +114,12 @@ namespace Gordian.Core.Tests.Animation
             Assert.Equal((0, 40), (routine.Frame, routine.Trace.LengthTicks));
             var clip = Single(traces, MotionTraceKind.Started, MotionTracePart.Clip, "kn00");
             Assert.Equal((0, "kesu", false, 40), (clip.Frame, clip.Trace.Parent, clip.Trace.Loops, clip.Trace.LengthTicks));
-            // The start frame already plays two ticks of it (GordianXI advances a motion on the frame it starts), so its 40
-            // ticks are over on the 20th frame it plays: frame 19, where the idle comes back.
-            Assert.Equal((19, MotionEndReason.Finished), (Single(traces, MotionTraceKind.Ended, MotionTracePart.Clip, "kn00").Frame,
+            // The start frame shows its tick 0 (#966), so its 40 ticks are reached on frame 20, where the idle comes back; the
+            // routine ends on the frame after its last clip ends, as retail's does.
+            Assert.Equal((20, MotionEndReason.Finished), (Single(traces, MotionTraceKind.Ended, MotionTracePart.Clip, "kn00").Frame,
                 Single(traces, MotionTraceKind.Ended, MotionTracePart.Clip, "kn00").Trace.Why));
-            Assert.Equal(19, Single(traces, MotionTraceKind.Ended, MotionTracePart.Routine, "kesu").Frame);
-            Assert.Contains(traces, t => t.Frame == 19 && t.Trace is { Kind: MotionTraceKind.Started, Part: MotionTracePart.Clip, Name: "idl0", Parent: null, Loops: true });
+            Assert.Equal(21, Single(traces, MotionTraceKind.Ended, MotionTracePart.Routine, "kesu").Frame);
+            Assert.Contains(traces, t => t.Frame == 20 && t.Trace is { Kind: MotionTraceKind.Started, Part: MotionTracePart.Clip, Name: "idl0", Parent: null, Loops: true });
         }
 
         [Fact]
@@ -127,10 +128,10 @@ namespace Gordian.Core.Tests.Animation
             // A step shorter than its routine: the clip ends with its step, the routine when its whole length has played.
             var traces = Play("oro1", 60);
             var clipEnd = Single(traces, MotionTraceKind.Ended, MotionTracePart.Clip, "or20");
-            Assert.Equal((42, MotionEndReason.Finished), (clipEnd.Frame, clipEnd.Trace.Why)); // 86 ticks, 2 on the start frame
+            Assert.Equal((43, MotionEndReason.Finished), (clipEnd.Frame, clipEnd.Trace.Why)); // 86 ticks, tick 0 on the start frame
             var routineEnd = Single(traces, MotionTraceKind.Ended, MotionTracePart.Routine, "oro1");
-            Assert.Equal((47, MotionEndReason.Finished), (routineEnd.Frame, routineEnd.Trace.Why)); // 96 ticks
-            Assert.Contains(traces, t => t.Frame == 47 && t.Trace is { Kind: MotionTraceKind.Started, Name: "idl0" });
+            Assert.Equal((49, MotionEndReason.Finished), (routineEnd.Frame, routineEnd.Trace.Why)); // the frame after its 96 ticks
+            Assert.Contains(traces, t => t.Frame == 48 && t.Trace is { Kind: MotionTraceKind.Started, Name: "idl0" });
         }
 
         [Fact]
@@ -141,7 +142,7 @@ namespace Gordian.Core.Tests.Animation
             var next = Single(traces, MotionTraceKind.Started, MotionTracePart.Clip, "kn00");
             // The next step takes over on the frame the 90 ticks are reached: the looping step still played its whole length.
             Assert.Equal((next.Frame, MotionEndReason.Finished), (loopEnd.Frame, loopEnd.Trace.Why));
-            Assert.Equal(44, loopEnd.Frame); // 90 ticks, 2 on the start frame
+            Assert.Equal(45, loopEnd.Frame); // 90 ticks, tick 0 on the start frame
         }
 
         [Fact]
@@ -151,9 +152,10 @@ namespace Gordian.Core.Tests.Animation
 
             var clip = Single(traces, MotionTraceKind.Started, MotionTracePart.Clip, "tk00");
             Assert.Equal(("tlk0", true, 30), (clip.Trace.Parent, clip.Trace.Loops, clip.Trace.LengthTicks));
-            Assert.Equal(14, Single(traces, MotionTraceKind.Ended, MotionTracePart.Routine, "tlk0").Frame); // its one 30-tick pass
+            // Its one 30-tick pass is over on frame 15; the routine ends on the frame after (#966).
+            Assert.Equal(16, Single(traces, MotionTraceKind.Ended, MotionTracePart.Routine, "tlk0").Frame);
             var loops = traces.FindAll(t => t.Trace.Kind == MotionTraceKind.Looped && t.Trace.Name == "tk00");
-            Assert.Equal(new[] { (14, 1, 30), (29, 2, 60), (44, 3, 90) },
+            Assert.Equal(new[] { (15, 1, 30), (30, 2, 60), (45, 3, 90) },
                 loops.ConvertAll(l => (l.Frame, l.Trace.Count, l.Trace.LoopEndTicks)).ToArray());
             var replaced = Single(traces, MotionTraceKind.Ended, MotionTracePart.Clip, "tk00");
             Assert.Equal((46, MotionEndReason.Replaced), (replaced.Frame, replaced.Trace.Why));
@@ -167,11 +169,11 @@ namespace Gordian.Core.Tests.Animation
 
             var first = Single(traces, MotionTraceKind.Started, MotionTracePart.Clip, "ta00");
             Assert.Equal((0, (int?)4), (first.Frame, first.Trace.BlendInTicks));
-            // Tick 53 is reached on frame 26 (2 ticks a frame, 2 on the start frame): ta00 finishes as tk00 starts.
+            // Tick 53 is reached on frame 27 (2 ticks a frame, tick 0 on the start frame): ta00 finishes as tk00 starts.
             var ended = Single(traces, MotionTraceKind.Ended, MotionTracePart.Clip, "ta00");
-            Assert.Equal((26, MotionEndReason.Finished), (ended.Frame, ended.Trace.Why));
+            Assert.Equal((27, MotionEndReason.Finished), (ended.Frame, ended.Trace.Why));
             var next = Single(traces, MotionTraceKind.Started, MotionTracePart.Clip, "tk00");
-            Assert.Equal((26, (int?)6), (next.Frame, next.Trace.BlendInTicks));
+            Assert.Equal((27, (int?)6), (next.Frame, next.Trace.BlendInTicks));
             Assert.True(traces.IndexOf(ended) < traces.IndexOf(next));
         }
 
@@ -180,9 +182,9 @@ namespace Gordian.Core.Tests.Animation
         {
             var traces = Play("pas0", 110);
             Assert.Equal(206, Single(traces, MotionTraceKind.Started, MotionTracePart.Clip, "ps00").Trace.LengthTicks); // the step's duration
-            // The step's 206 ticks, not the clip's 210: frame 102.
+            // The step's 206 ticks, not the clip's 210: frame 103.
             var ended = Single(traces, MotionTraceKind.Ended, MotionTracePart.Clip, "ps00");
-            Assert.Equal((102, MotionEndReason.Finished), (ended.Frame, ended.Trace.Why));
+            Assert.Equal((103, MotionEndReason.Finished), (ended.Frame, ended.Trace.Why));
         }
 
         [Fact]
@@ -190,7 +192,7 @@ namespace Gordian.Core.Tests.Animation
         {
             var traces = Play("kesu", 25);
             var idle = Assert.Single(traces, t => t.Trace is { Kind: MotionTraceKind.Started, Part: MotionTracePart.Clip, Name: "idl0" });
-            Assert.Equal((19, (int?)8), (idle.Frame, idle.Trace.BlendInTicks)); // the frame kesu ends, blending over kesu's 8-tick blend-out
+            Assert.Equal((20, (int?)8), (idle.Frame, idle.Trace.BlendInTicks)); // the frame kesu ends, blending over kesu's 8-tick blend-out
         }
 
         [Fact]

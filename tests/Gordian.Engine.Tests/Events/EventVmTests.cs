@@ -194,6 +194,13 @@ namespace Gordian.Engine.Tests.Events
 
         public void StopEntityMotion(uint serverId, string routine) => StoppedMotions.Add((serverId, routine));
 
+        /// <summary>When true, a 0x5B / 0x66 resource is new to its entity the first time it is loaded (the opcode waits for it).</summary>
+        public bool ReadsMotionResources { get; set; }
+        private readonly HashSet<(uint, EventMotionSource, int)> _motionResources = new();
+
+        public bool LoadEntityMotion(uint serverId, EventMotionSource source, int resource) =>
+            ReadsMotionResources && _motionResources.Add((serverId, source, resource));
+
         public List<(uint Id, int Emote, int Variant)> Emotes { get; } = new();
         public int EmoteFrames { get; set; }
 

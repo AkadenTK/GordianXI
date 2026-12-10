@@ -2124,19 +2124,31 @@ namespace Gordian.Engine.Events
 
         void IEventVmHost.SetEventCamera(bool held) => Presentation.SetCameraHeld(held);
 
+        bool IEventVmHost.LoadEntityMotion(uint serverId, EventMotionSource source, int resource)
+        {
+            if (serverId == 0) serverId = _player?.ServerId ?? 0;
+            return _world != null && _world.TryGetByServerId(serverId, out var entity) && LoadEntityMotion(entity, source, resource);
+        }
+
+        /// <summary>Puts the motion resource of a 0x5B / 0x66 on the entity; true when it was not there yet in this event.</summary>
+        private bool LoadEntityMotion(WorldEntity entity, EventMotionSource source, int resource)
+        {
+            var bank = source switch
+            {
+                EventMotionSource.Bank => LoadMotionBank(resource),
+                EventMotionSource.Package => LoadMotionPackage(resource),
+                _ => null,
+            };
+            bool added = bank != null && entity.Animation.AddEventMotionBank(bank);
+            if (!_banked.Contains(entity)) _banked.Add(entity);
+            return added;
+        }
+
         int IEventVmHost.PlayEntityMotion(uint serverId, EventMotionSource source, int resource, string routine, uint targetServerId)
         {
             if (serverId == 0) serverId = _player?.ServerId ?? 0;
             if (_world == null || !_world.TryGetByServerId(serverId, out var entity)) return 0;
-            if (source == EventMotionSource.Bank)
-            {
-                if (LoadMotionBank(resource) is { } bank) entity.Animation.AddEventMotionBank(bank);
-            }
-            else if (source == EventMotionSource.Package)
-            {
-                if (LoadMotionPackage(resource) is { } package) entity.Animation.AddEventMotionBank(package);
-            }
-            if (!_banked.Contains(entity)) _banked.Add(entity);
+            LoadEntityMotion(entity, source, resource);
             // A name of no letters (0xFEFEFE00 in Jade Sepulcher's event 4) only loads the bank onto the actor: it starts no
             // gesture, so it neither stops the one playing nor drops one still waiting for this bank (#459 round 3, the Wivre's
             // hil2). *Inferred from that scene.*
@@ -2150,6 +2162,7 @@ namespace Gordian.Engine.Events
                 ActorId = serverId,
                 Motion = ActionMotion.EventMotion,
                 Routine = routine,
+                IsScriptGesture = true,
                 // Where the model's generators the motion brings play their target side (ActionEffectTracker), as 0x038's.
                 TargetId = targetServerId,
                 ReceivedTimestamp = System.Diagnostics.Stopwatch.GetTimestamp(),

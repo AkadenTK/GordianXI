@@ -59,6 +59,85 @@ namespace Gordian.Core.Tests.Animation
             for (int i = 0; i < ticks; i++) state.Advance(Tick, category, 0, model);
         }
 
+        private static ActionRequest ScriptGesture(string routine) => new()
+        {
+            Motion = ActionMotion.EventMotion,
+            Routine = routine,
+            IsScriptGesture = true,
+            ReceivedTimestamp = Stopwatch.GetTimestamp(),
+        };
+
+        /// <summary>
+        /// A script's event gesture shows its tick 0 on the frame it starts and plays from the next (#966); a swing and an
+        /// event gesture no script asked for advance on their start frame as before.
+        /// </summary>
+        [Fact]
+        public void EventMotion_ShowsTickZeroOnItsStartFrame()
+        {
+            var model = Model([("at0", 2f)], Swing("ati0", "at0", 120, 60));
+            var bank = new EventMotionBank(32174, [Clip("tl10", 0.6f)],
+                [MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(40, MotionRoutineBuilder.PlayClip("tl1?", 0, 40, 4, 4, 1)), "tlk0")!]);
+            var state = new EntityAnimationState();
+            state.Advance(0f, AnimationCategory.Idle, 0, model);
+            state.AddEventMotionBank(bank);
+
+            state.EnqueueAction(ScriptGesture("tlk0"));
+            state.Advance(2 * Tick, AnimationCategory.Idle, 0, model);
+            Assert.Equal("tlk0", state.ActiveRoutine!.Name);
+            Assert.Equal(0f, state.ActionTicks);
+            state.Advance(2 * Tick, AnimationCategory.Idle, 0, model);
+            Assert.Equal(2f, state.ActionTicks, 3);
+
+            // A swing, and an event gesture no script asked for (a mount transition, another character's emote), advance on it.
+            foreach (var request in new[] { Request(ActionMotion.Swing), Request(ActionMotion.EventMotion, routine: "tlk0") })
+            {
+                var other = new EntityAnimationState();
+                other.Advance(0f, AnimationCategory.Idle, 0, model);
+                other.AddEventMotionBank(bank);
+                other.EnqueueAction(request);
+                other.Advance(2 * Tick, AnimationCategory.Idle, 0, model);
+                Assert.True(other.ActionTicks > 0f);
+            }
+        }
+
+        /// <summary>
+        /// An event gesture that replaces another blends from the looping clip as it plays (#968): the looping clip, long past
+        /// its own length, blends on as a loop instead of jumping to its last frame; one played once blends from where it holds.
+        /// </summary>
+        [Fact]
+        public void EventMotion_ReplacingALoopingGesture_BlendsFromTheLoopAsItPlays()
+        {
+            var model = Model([]);
+            var bank = new EventMotionBank(32174, [Clip("tk00", 0.5f), Clip("kn00", 0.5f), Clip("or00", 0.6f)],
+            [
+                MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(30, MotionRoutineBuilder.PlayClip("tk0?", 0, 30, 0, 0, 0)), "tlk0")!,
+                MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(30, MotionRoutineBuilder.PlayClip("kn0?", 0, 30, 0, 0, 1)), "kesu")!,
+                MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(36, MotionRoutineBuilder.PlayClip("or0?", 0, 36, 10, 0, 1)), "oro0")!,
+            ]);
+            var state = new EntityAnimationState();
+            state.Advance(0f, AnimationCategory.Idle, 0, model);
+            state.AddEventMotionBank(bank);
+
+            state.EnqueueAction(ScriptGesture("tlk0"));
+            Run(state, model, AnimationCategory.Idle, 100); // the 30-tick talk clip, three loops and more in
+            float elapsed = state.ElapsedSeconds;
+            Assert.True(elapsed > 1.5f);
+
+            state.EnqueueAction(ScriptGesture("oro0"));
+            state.Advance(Tick, AnimationCategory.Idle, 0, model);
+            Assert.Equal("tk00", state.PreviousClip!.Name);
+            Assert.True(state.PreviousClipLoops);
+            Assert.Equal(elapsed + Tick, state.PreviousElapsedSeconds, 4); // the talk loop plays on through the start frame
+            Assert.Equal(0f, state.BlendWeight); // tick 0 of the blend on the start frame
+
+            state.EnqueueAction(ScriptGesture("kesu"));
+            Run(state, model, AnimationCategory.Idle, 3);
+            state.EnqueueAction(ScriptGesture("oro0"));
+            Run(state, model, AnimationCategory.Idle, 1);
+            Assert.Equal("kn00", state.PreviousClip!.Name);
+            Assert.False(state.PreviousClipLoops);
+        }
+
         /// <summary>
         /// An event gesture (#165) plays from the event motion bank loaded onto the entity, with the bank's clip, cutting
         /// off the action that was playing; a named stop ends it.
