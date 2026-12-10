@@ -623,12 +623,18 @@ namespace Gordian.App.Graphics
             string? grid = null;
             if (world.TryGetByServerId(session.LocalPlayer.ServerId, out var me) && me != null)
             {
-                foreach (var entity in world.GetEntitiesInRadius(me.Position, StockUiCompass.RangeYalms))
+                // In entity index order, as retail draws them: a pet or Trust's dot (index 0x700 and up) lies over its
+                // master's (#925).
+                var near = world.GetEntitiesInRadius(me.Position, StockUiCompass.RangeYalms);
+                near.Sort(static (a, b) => a.TargetIndex.CompareTo(b.TargetIndex));
+                foreach (var entity in near)
                 {
                     if (ReferenceEquals(entity, me) || !entity.IsSpawned || !entity.IsDrawn) continue;
+                    var kind = StockUiCompass.Classify(entity.Type, session.Party.HasMember(entity.ServerId));
+                    if (kind == StockUiCompass.DotKind.None) continue;
                     var offset = entity.Position - me.Position;
                     if (StockUiCompass.DotOffset(offset.X, offset.Z, CameraBearing) is { } at)
-                        _compassDots.Add(new StockUiCompassDot(at, StockUiCompass.Classify(entity.Type)));
+                        _compassDots.Add(new StockUiCompassDot(at, kind));
                 }
                 grid = CompassGrid(world, me.Position);
             }

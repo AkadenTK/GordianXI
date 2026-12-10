@@ -93,14 +93,18 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Null(StockUiCompass.DotOffset(12, 12, 0));
         }
 
-        [Fact]
-        public void Classify_ColoursNpcsMonstersAndPlayers()
+        [Theory]
+        [InlineData(EntityType.Npc, false, StockUiCompass.DotKind.Npc)]
+        [InlineData(EntityType.Door, false, StockUiCompass.DotKind.Npc)]
+        [InlineData(EntityType.Monster, false, StockUiCompass.DotKind.None)]       // retail draws no monster (#925)
+        [InlineData(EntityType.Player, false, StockUiCompass.DotKind.Player)]      // a stranger: blue
+        [InlineData(EntityType.Player, true, StockUiCompass.DotKind.PartyMember)]  // party or alliance: pink
+        [InlineData(EntityType.Pet, false, StockUiCompass.DotKind.Pet)]            // a stranger's automaton: yellow
+        [InlineData(EntityType.Pet, true, StockUiCompass.DotKind.Pet)]             // a party member's wyvern: yellow too
+        [InlineData(EntityType.Trust, true, StockUiCompass.DotKind.Pet)]           // a Trust: yellow
+        public void Classify_MatchesRetailsDots(EntityType type, bool inPartyOrAlliance, StockUiCompass.DotKind expected)
         {
-            Assert.Equal(StockUiCompass.DotKind.Npc, StockUiCompass.Classify(EntityType.Npc));
-            Assert.Equal(StockUiCompass.DotKind.Npc, StockUiCompass.Classify(EntityType.Door));
-            Assert.Equal(StockUiCompass.DotKind.Monster, StockUiCompass.Classify(EntityType.Monster));
-            Assert.Equal(StockUiCompass.DotKind.Player, StockUiCompass.Classify(EntityType.Player));
-            Assert.Equal(StockUiCompass.DotKind.Player, StockUiCompass.Classify(EntityType.Trust));
+            Assert.Equal(expected, StockUiCompass.Classify(type, inPartyOrAlliance));
         }
 
         [Fact]
