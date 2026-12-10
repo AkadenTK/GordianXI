@@ -186,9 +186,11 @@ namespace Gordian.Engine.Events
         /// turning to the player with 0x1E at nine angles, the player turned with 0x4A) and the Bastok Markets intro, event 7
         /// (0x1E and 0x4A on six NPCs and the player). Measured cases only:
         /// <list type="bullet">
-        /// <item>A 0x1E or 0x4A turn starts one 30 fps frame (<see cref="TurnStartTicks"/>) after the opcode, an NPC's 0x1E on
-        /// the event's first tick one more frame later (Gondebaud). The drawn heading eases toward the new one (exponential,
-        /// <see cref="TurnEaseRate"/> per second: the viewport's <c>EventPoseSmoother</c>).</item>
+        /// <item>A 0x1E or 0x4A turn of an NPC starts one 30 fps frame (<see cref="TurnStartTicks"/>) after the opcode (Gondebaud
+        /// on the script's first tick, the director, Gwill); the player's starts on the opcode's own tick (its @tr0 on the
+        /// script's first tick in event 3504, and with the walk started in the same tick in Bastok event 7). The drawn heading
+        /// eases toward the new one (exponential, <see cref="TurnEaseRate"/> per second: the viewport's
+        /// <c>EventPoseSmoother</c>).</item>
         /// <item>A 0x1E turn of more than <see cref="TurnRoutineRadians"/> plays the turner's turn routine, <c>@tl0</c> (heading
         /// decreasing) or <c>@tr0</c>: 45.0 degrees played none, 47.5 played it. Not on an NPC playing a gesture (Gwill's
         /// 149-degree 0x1E during <c>thk2</c>). A 0x4A turn plays it on the player only: Gwill, turned five times by 0x4A
@@ -208,7 +210,7 @@ namespace Gordian.Engine.Events
         /// <summary>The remaining angle a turn not measured on retail counts as done at (the rule before #969).</summary>
         private const float OldTurnDoneRadians = 0.05f;
 
-        /// <summary>Ticks from a 0x1E / 0x4A to the turn's start: one 30 fps frame.</summary>
+        /// <summary>Ticks from a 0x1E / 0x4A to an NPC's turn start: one 30 fps frame (the player's starts at once).</summary>
         private const float TurnStartTicks = 2f;
 
         /// <summary>The ticks one drawn frame of the turn covers at 30 fps: the ease has moved once on the start frame.</summary>
@@ -253,7 +255,7 @@ namespace Gordian.Engine.Events
                 }
                 else
                 {
-                    float start = TurnStartTicks + (opcode == TurnOpcode.Face && !player && Scene.ClockFrames < 1 ? TurnStartTicks : 0f);
+                    float start = player ? 0f : TurnStartTicks;
                     float ticks = opcode == TurnOpcode.Face
                         ? size > TurnDoneRadians ? MathF.Max(TurnMinTicks, MathF.Log(size / TurnDoneRadians) / TurnEaseRate * 60f - TurnFirstFrameTicks) : 0f
                         : size > OldTurnDoneRadians ? MathF.Max(0f, MathF.Log(size / OldTurnDoneRadians) / TurnEaseRate * 60f - start) : 0f;

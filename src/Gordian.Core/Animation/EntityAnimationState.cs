@@ -1450,7 +1450,13 @@ namespace Gordian.Core.Animation
         /// </summary>
         private void EndAction(EntityModel model, bool blend, bool keepPose, MotionEndReason why = MotionEndReason.Replaced)
         {
-            TraceActionEnded(why, keepPose);
+            // A routine stopped while its body is already on the stance clip (an event turn routine's idl? step, cut by 0x70's
+            // TurnCancel) leaves that clip playing as the stance: no restart (#969: retail carries Gondebaud's idle on from
+            // @tl0's end to his tlk0, with no new idl0). A routine that played its idle step to the end restarts it, as retail
+            // does after the player's @tr0.
+            AnimationClip? stanceClip = keepPose ? null : NpcStanceResolver.ResolveTargetClip(model, Current, CurrentStance);
+            bool carryOn = !keepPose && why == MotionEndReason.Stopped && stanceClip != null && ReferenceEquals(stanceClip, CurrentClip);
+            TraceActionEnded(why, keepPose || carryOn);
             var routine = ActiveRoutine;
             var request = _actionRequest;
             bool actionClipLoops = LoopsCurrentClip;
@@ -1489,7 +1495,7 @@ namespace Gordian.Core.Animation
                 _keptClipLoops = actionClipLoops;
                 return;
             }
-            AnimationClip? stanceClip = NpcStanceResolver.ResolveTargetClip(model, Current, CurrentStance);
+            if (carryOn) return;
             if (blend)
             {
                 SwitchToClip(stanceClip, blendOut, actionClipLoops, restart: true);

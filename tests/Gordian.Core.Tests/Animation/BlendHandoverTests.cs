@@ -124,6 +124,61 @@ namespace Gordian.Core.Tests.Animation
             Assert.Equal(45f, Degrees(halfA.Rotations[1]), 1);
         }
 
+        private static (EntityModel Model, EntityAnimationState State) TurningOnItsIdleStep(int ticks)
+        {
+            var model = new EntityModel { Name = "Turner" };
+            model.Animations["idl"] = Held("idl", 0f);
+            model.Animations["wlk"] = Held("wlk", WalkDegrees);
+            model.RawMotionRoutines["@tl0"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(255,
+                MotionRoutineBuilder.PlayClip("wlk?", 15, 48, 30, 0, 0x1001),
+                MotionRoutineBuilder.PlayClip("idl?", 240, 240, 30, 0, 0x1001)), "@tl0")!;
+            model.RebuildMotionRoutines();
+            var state = new EntityAnimationState();
+            state.Advance(0f, AnimationCategory.Idle, 0, model);
+            state.EnqueueAction(new ActionRequest { Motion = ActionMotion.EventMotion, Routine = "@tl0", ReceivedTimestamp = Stopwatch.GetTimestamp() });
+            for (int i = 0; i < ticks; i++) state.Advance(Tick, AnimationCategory.Idle, 0, model);
+            return (model, state);
+        }
+
+        /// <summary>
+        /// #969: a turn routine stopped on its idle step (0x70's TurnCancel) leaves that idle playing as the stance, with no
+        /// restart and no new clip in the trace (retail carries Gondebaud's idle on from @tl0's end to tlk0).
+        /// </summary>
+        [Fact]
+        public void TurnRoutineStoppedOnItsIdleStep_CarriesTheIdleOn()
+        {
+            var (model, state) = TurningOnItsIdleStep(40);
+            var idle = state.CurrentClip;
+            Assert.Equal("idl", idle?.Name);
+            float elapsed = state.ElapsedSeconds;
+            var traces = new List<MotionTrace>();
+            state.AttachTrace(traces.Add);
+            traces.Clear();
+
+            state.EnqueueAction(new ActionRequest { Motion = ActionMotion.EventMotionStop, Routine = "@tl0", ReceivedTimestamp = Stopwatch.GetTimestamp() });
+            state.Advance(Tick, AnimationCategory.Idle, 0, model);
+
+            Assert.Null(state.ActiveRequest);
+            Assert.Same(idle, state.CurrentClip);
+            Assert.True(state.ElapsedSeconds > elapsed);
+            Assert.True(!traces.Any(t => t.Part == MotionTracePart.Clip), string.Join("; ", traces));
+        }
+
+        /// <summary>#969: a turn routine that plays its idle step to the end restarts the idle, as retail does after the player's @tr0.</summary>
+        [Fact]
+        public void TurnRoutinePlayedToItsEnd_RestartsTheIdle()
+        {
+            var (model, state) = TurningOnItsIdleStep(250);
+            var traces = new List<MotionTrace>();
+            state.AttachTrace(traces.Add);
+            traces.Clear();
+            for (int i = 0; i < 10; i++) state.Advance(Tick, AnimationCategory.Idle, 0, model);
+
+            Assert.Null(state.ActiveRequest);
+            Assert.Contains(traces, t => t.Part == MotionTracePart.Clip && t.Kind == MotionTraceKind.Started);
+            Assert.True(state.ElapsedSeconds < 0.2f);
+        }
+
         private static float Degrees(Quaternion rot) => 2f * MathF.Acos(Math.Clamp(MathF.Abs(rot.W), 0f, 1f)) * 180f / MathF.PI;
     }
 }

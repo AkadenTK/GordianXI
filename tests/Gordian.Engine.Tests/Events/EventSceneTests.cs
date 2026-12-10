@@ -441,9 +441,10 @@ namespace Gordian.Engine.Tests.Events
         }
 
         /// <summary>
-        /// #969: an NPC's 0x1E of more than 45 degrees on the event's first tick starts 4 ticks later with its turn routine
-        /// (a quarter turn left, heading decreasing: @tl0, Gondebaud in event 3504). 0x70 waits until the eased angle is under
+        /// #969: an NPC's 0x1E of more than 45 degrees starts a frame (2 ticks) after the opcode with its turn routine (a
+        /// quarter turn left, heading decreasing: @tl0, Gondebaud in event 3504). 0x70 waits until the eased angle is under
         /// 0.025 rad, ln((π/2) / 0.025) / 8 s less one drawn frame after the start (29.1 ticks), then cancels the routine.
+        /// The script's first tick comes a frame after the event begins and counts no time (#990).
         /// </summary>
         [Fact]
         public void Opcode1E_LargeTurn_PlaysTheTurnRoutineUntil0x70LetsGo()
@@ -457,13 +458,13 @@ namespace Gordian.Engine.Tests.Events
             var scene = new EventScene(new EventWorkZone());
             _ = new EventVm(block, EventId, scene, host, Director, 1);
 
-            for (int i = 0; i < 4; i++) scene.Tick(Frame);
+            for (int i = 0; i < 2; i++) scene.Tick(Frame); // the script's first tick, then one tick
             Assert.Empty(host.Motions);
-            scene.Tick(Frame); // tick 4
+            scene.Tick(Frame); // 2 ticks after the opcode
             Assert.Equal((Director, EventMotionSource.Turn, 0, "@tl0"), Assert.Single(host.Motions));
-            int ticks = 4;
+            int ticks = 2;
             while (host.Printed.Count == 0 && ticks < 200) { scene.Tick(Frame); ticks++; }
-            Assert.Equal(4 + 30, ticks);
+            Assert.Equal(2 + 30, ticks);
             Assert.Equal((Director, "@tl0"), Assert.Single(host.StoppedMotions));
         }
 
@@ -529,7 +530,7 @@ namespace Gordian.Engine.Tests.Events
             Assert.Empty(host.StoppedMotions);
         }
 
-        /// <summary>#969: a small 0x1E turn plays no routine and holds 0x70 16 ticks from its start (Gondebaud at 7 degrees).</summary>
+        /// <summary>#969: a small 0x1E turn plays no routine and holds 0x70 16 ticks from its start, 2 after the opcode (Gondebaud at 7 degrees).</summary>
         [Fact]
         public void Opcode1E_SmallTurn_PlaysNoRoutineAndLastsAtLeast16Ticks()
         {
@@ -544,12 +545,12 @@ namespace Gordian.Engine.Tests.Events
             int ticks = 0;
             scene.Tick(Frame);
             while (host.Printed.Count == 0 && ticks < 200) { scene.Tick(Frame); ticks++; }
-            Assert.Equal(4 + 16, ticks);
+            Assert.Equal(2 + 16, ticks);
             Assert.Empty(host.Motions);
         }
 
         /// <summary>
-        /// #969: 0x4A turning the player plays its turn routine (event 3504 and Bastok event 7), 2 ticks after the opcode, and
+        /// #969: 0x4A turning the player plays its turn routine (event 3504 and Bastok event 7) on the opcode's own tick, and
         /// with no 0x70 on the player the routine runs its own length.
         /// </summary>
         [Fact]
@@ -565,10 +566,7 @@ namespace Gordian.Engine.Tests.Events
             var scene = new EventScene(new EventWorkZone()) { PlayerServerId = 0x00012345 };
             _ = new EventVm(director, EventId, scene, host, Director, 1);
             _ = new EventVm(player, EventId, scene, host, 0x00012345, 2);
-            scene.Tick(Frame);
-            scene.Tick(Frame);
-            Assert.Empty(host.Motions);
-            scene.Tick(Frame); // tick 2
+            scene.Tick(Frame); // the script's first tick: the 0x4A
             Assert.Equal((0x00012345u, EventMotionSource.Turn, 0, "@tr0"), Assert.Single(host.Motions));
             for (int i = 0; i < 60; i++) scene.Tick(Frame);
             Assert.Empty(host.StoppedMotions);
