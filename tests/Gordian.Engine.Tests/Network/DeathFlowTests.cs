@@ -234,7 +234,7 @@ namespace Gordian.Engine.Tests.Network
             }
         }
 
-        /// <summary>The DAT windows the flow uses, as the retail DAT authors them: "dead" (one button), "comyn" and the main menu.</summary>
+        /// <summary>The DAT windows the flow uses, as the retail DAT authors them: "dead" (one button), "comyn", the Raise window and the main menu.</summary>
         private static UiResourceLibrary Library()
         {
             static UiMenuButton Button(short id, short x, short y, sbyte left, sbyte right) => new()
@@ -254,6 +254,16 @@ namespace Gordian.Engine.Tests.Network
                     Name = StockUiMenuEntries.MessageYesNoMenu,
                     Frame = new UiMenuFrame { X = 130, Y = 208, Width = 252, Height = 88, Anchor = UiAnchor.BottomLeft },
                     Buttons = new List<UiMenuButton> { Button(1, 58, 66, 2, 2), Button(2, 154, 66, 1, 1) },
+                },
+                new UiMenuDefinition
+                {
+                    Name = StockUiDeathMenu.RaiseMenu,
+                    Frame = new UiMenuFrame { X = 16, Y = 240, Width = 112, Height = 64, Anchor = UiAnchor.BottomLeft },
+                    Buttons = new List<UiMenuButton>
+                    {
+                        new() { ButtonId = 1, X = 21, Y = 22, Width = 88, Height = 15, NavUp = 2, NavDown = 2, NavLeft = 1, NavRight = 1 },
+                        new() { ButtonId = 2, X = 21, Y = 38, Width = 88, Height = 15, NavUp = 1, NavDown = 1, NavLeft = 2, NavRight = 2 },
+                    },
                 },
                 new UiMenuDefinition
                 {
@@ -536,7 +546,7 @@ namespace Gordian.Engine.Tests.Network
         }
 
         [Fact]
-        public async Task RaiseOffer_OpensAPrompt_YesAccepts()
+        public async Task RaiseOffer_OpensTheRaiseWindow_YesAccepts()
         {
             var h = new Harness();
             var menus = h.Actions.Menus;
@@ -545,7 +555,9 @@ namespace Gordian.Engine.Tests.Network
             h.Player.ApplyDeathMenu(DeathMenuType.Raise);
             var prompt = menus.Top!;
             Assert.True(prompt.IsPrompt);
-            Assert.Equal(StockUiDeathMenu.RaiseQuestion, prompt.Message);
+            // Retail's own window, its question in the frame art (#1023).
+            Assert.Equal(StockUiDeathMenu.RaiseMenu, prompt.Name);
+            Assert.Null(prompt.Message);
             Assert.Equal(1, prompt.SelectedButtonId); // Yes under the cursor
 
             menus.Activate();
@@ -556,7 +568,7 @@ namespace Gordian.Engine.Tests.Network
         }
 
         [Fact]
-        public async Task TractorOffer_NoDeclines_CancelLeavesItOpen()
+        public async Task TractorOffer_NoUnderTheCursorDeclines_CancelLeavesItOpen()
         {
             var h = new Harness();
             var menus = h.Actions.Menus;
@@ -564,6 +576,7 @@ namespace Gordian.Engine.Tests.Network
 
             h.Player.ApplyDeathMenu(DeathMenuType.Tractor);
             Assert.Equal(StockUiDeathMenu.TractorQuestion, menus.Top!.Message);
+            Assert.Equal(2, menus.Top!.SelectedButtonId); // No under the cursor, as retail (#1023)
             menus.CloseTop(); // Cancel: no answer
             await Task.Delay(50, TestContext.Current.CancellationToken);
             Assert.Empty(h.SentSnapshot());
@@ -571,7 +584,6 @@ namespace Gordian.Engine.Tests.Network
 
             h.Player.ApplyDeathMenu(DeathMenuType.Tractor); // offered again: the prompt comes back
             Assert.Equal(StockUiDeathMenu.TractorQuestion, menus.Top!.Message);
-            menus.Move(InputAction.MenuRight);
             menus.Activate(); // No
             var sent = await WaitForSentAsync(h, 1);
             AssertAction(Assert.Single(sent), 1, CliActionId.TractorMenu, 1);
@@ -608,7 +620,7 @@ namespace Gordian.Engine.Tests.Network
             SendStatus(h.Player, LocalPlayerState.StatusDead, 1200);
             Assert.Equal(2, menus.OpenMenus.Count);
             Assert.Equal(StockUiDeathMenu.MenuName, menus.OpenMenus[0].Name);
-            Assert.Equal(StockUiDeathMenu.RaiseQuestion, menus.Top!.Message);
+            Assert.Equal(StockUiDeathMenu.RaiseMenu, menus.Top!.Name);
         }
 
         /// <summary>

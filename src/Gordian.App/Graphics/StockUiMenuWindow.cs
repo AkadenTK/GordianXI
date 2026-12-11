@@ -355,33 +355,12 @@ namespace Gordian.App.Graphics
                 renderer.DrawText(font, promptTitle, placement.X + (frame.Width * s - font.MeasureWidth(promptTitle) * ts) * 0.5f, placement.Y - 7 * s, ts);
             }
 
-            if (menu.Message is { Length: > 0 } leftMessage && menu.PromptTextLeft)
+            if (menu.Message is { Length: > 0 } message && font != null)
             {
-                // The Records of Eminence question: upright, from the window's top left (retail client, 2026-11-06).
-                StockUiTextBoxes.DrawWrapped(renderer, font!, logFont, leftMessage, placement.X + PromptTextLeftX * s, placement.Y + PromptTextLeftY * s,
+                // A prompt's message: upright, from the window's top left, wrapped at spaces, as retail draws every one seen
+                // (Records of Eminence, merits, equipment sets, 2026-11-06; Tractor and home point, #1023).
+                StockUiTextBoxes.DrawWrapped(renderer, font, logFont, message, placement.X + PromptTextLeftX * s, placement.Y + PromptTextLeftY * s,
                     frame.Width - 2 * PromptTextLeftX, frame.Height - 34, s, White);
-            }
-            else if (menu.Message is { Length: > 0 } message && font != null)
-            {
-                // A prompt's message, centred at y 24. One wider than the window wraps at spaces onto more lines, each centred,
-                // kept between the frame's top and the buttons (round 3: the equipment set Paste prompt, "Performing this
-                // action will overwrite the current set with a new one. Proceed?", ran out of the 252 px comyn window).
-                var lines = StockUiTextLayout.Wrap(message, t => font.MeasureWidth(t), frame.Width - 2 * MessageMargin, MessageMaxLines);
-                float pitch = font.LineHeight;
-                float buttonsTop = frame.Height;
-                foreach (var b in definition.Buttons)
-                {
-                    if (StockUiMenuController.IsSelectable(b)) buttonsTop = Math.Min(buttonsTop, b.Y);
-                }
-                float top = MessageTop + pitch * 0.5f * (1 - lines.Count);
-                top = Math.Min(top, buttonsTop - MessageButtonGap - lines.Count * pitch);
-                top = Math.Max(MessageMinTop, top);
-                for (int i = 0; i < lines.Count; i++)
-                {
-                    float textWidth = font.MeasureWidth(lines[i]) * s;
-                    float x = placement.X + Math.Max(MessageMargin * s, (frame.Width * s - textWidth) * 0.5f);
-                    renderer.DrawText(font, lines[i], x, placement.Y + (top + i * pitch) * s, s);
-                }
             }
 
             var selected = menu.SelectedButton;
@@ -403,12 +382,6 @@ namespace Gordian.App.Graphics
         /// <summary>Top of the title line's text (the "Time Left:" glyphs of the dead window start at y 5).</summary>
         private const float TitleSuffixY = 5;
 
-        /// <summary>
-        /// A prompt's message: the first line's top at y 24 (one line, as before), 8 px clear of the window's sides, at most three
-        /// lines, never above y 6 nor closer than 2 px to the buttons.
-        /// </summary>
-        private const float MessageTop = 24, MessageMargin = 8, MessageMinTop = 6, MessageButtonGap = 2;
-        private const int MessageMaxLines = 3;
 
         private const float QueryCommentX = 14, QueryCommentY = 8, QueryCommentPitch = 16, QueryOptionTextInset = 9;
 

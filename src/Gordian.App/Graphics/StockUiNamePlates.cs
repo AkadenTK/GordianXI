@@ -24,14 +24,18 @@ namespace Gordian.App.Graphics
     public readonly record struct NamePlateBounds(Vector2 Center, float Top, float GlyphHeight);
 
     /// <summary>
-    /// Draws the in-world name plates: each entity's name in the stock <c>fontshp</c> glyphs, centred on its overhead
-    /// point (<see cref="EntityRenderer.OverheadAnchors"/>) and sized in the world, coloured from the "ncol" group,
-    /// with one status icon left of it and the job mastery stars above it.
+    /// Draws the in-world name plates: each entity's name in the stock <c>fontshp</c> glyphs, with one status icon left of it,
+    /// the two centred together on its overhead point (<see cref="EntityRenderer.OverheadAnchors"/>), coloured from the "ncol"
+    /// group, and the job mastery stars above.
     /// <para>
-    /// Measured from Windower captures (2026-09-29): the plates scale with distance, not with targeting; the local
-    /// player's plate at the default camera distance has a 24 px cap height at 2560 x 1440 against the ~9 px source
-    /// glyph, which with the 60 degree camera at about 6 yalms gives 0.0128 yalms per font pixel; the default is 10%
-    /// larger than that (the maintainer's choice after the first in-game test, 2026-09-29), and players scale it with
+    /// Size (#1021, both clients posed at the same eye in Bastok Mines on local LandSandBoat, 2026-12-10, 1920 x 1080): retail
+    /// sizes a plate by its view depth alone, in screen pixels: neither the camera's field of view nor its aspect changes it
+    /// (the same plate measured the same at 40, 57.5 and 80 degrees, and with the camera turned so the entity sat 37 degrees
+    /// off the axis it took the size of its depth, not of its distance). The glyphs are 13.3 / depth times their font size
+    /// in height, never more than 2.33 times (a plate nearer than about 5.7 yalms stops growing), with no lower limit (at 28
+    /// yalms they were 0.55 times, still drawn and not faded), and 1.69 times as wide as tall: the whole plate, icon and
+    /// stars included, is stretched sideways, which is why retail's pearl and seek orb look 1.7 : 1. Sizes scale with the
+    /// screen height from 1080 (PROVISIONAL: only 1080 was measured), and players scale them with
     /// <c>/uilayout names &lt;n&gt;</c> (<see cref="StockUiLayout.NamePlateScale"/>).
     /// </para>
     /// <para>
@@ -43,19 +47,28 @@ namespace Gordian.App.Graphics
     public static class StockUiNamePlates
     {
         /// <summary>
-        /// World size of one fontshp layout pixel: 0.0128 (24 px cap / 9 px glyph at ~6 yalms, 1440 px, 60 degrees) made
-        /// 10% larger.
+        /// The glyph scale (screen pixels per font pixel, on a 1080-line screen) times the plate's view depth in yalms: a 9 px
+        /// capital is 119-120 px x yalms tall in retail between 7 and 14 yalms (#1021).
         /// </summary>
-        public const float YalmsPerFontPixel = 0.0128f * 1.1f;
+        public const float ScaleTimesDepth = 13.3f;
+
+        /// <summary>The screen height the size constants are measured at.</summary>
+        public const float ReferenceScreenHeight = 1080f;
+
+        /// <summary>
+        /// The largest glyph scale on a 1080-line screen: retail's capitals stay 21 px tall from about 5.7 yalms in (measured
+        /// at 3, 4 and 5 yalms, #1021).
+        /// </summary>
+        public const float MaxScale = 2.33f;
+
+        /// <summary>
+        /// How much wider than tall retail draws a plate: the name, the icon and the stars (#1021: 1.66-1.75 on every plate
+        /// measured, 1.69 where the glyphs are largest). PROVISIONAL whether it follows the screen's aspect: only 16:9 was measured.
+        /// </summary>
+        public const float WidthStretch = 1.69f;
 
         /// <summary>Half a texel trimmed from each glyph and icon so bilinear scaling does not pick up neighbouring atlas cells.</summary>
         private const float GlyphTexelInset = 0.5f;
-
-        /// <summary>Smallest glyph scale (screen pixels per font pixel), so distant names stay legible. Provisional.</summary>
-        public const float MinScale = 1.0f;
-
-        /// <summary>Largest glyph scale, for entities right next to the camera. Provisional.</summary>
-        public const float MaxScale = 4.0f;
 
         /// <summary>Plates nearer the camera than this (yalms) are skipped: the local player's own in first person.</summary>
         public const float NearestDepth = 1.0f;
@@ -63,8 +76,11 @@ namespace Gordian.App.Graphics
         /// <summary>S2C 0x067 mode 2 <c>NameFlags</c> bit 2: the player is under Level Sync (LandSandBoat <c>char_sync.cpp</c>).</summary>
         private const uint LevelSyncNameFlag = 0x04;
 
-        /// <summary>Font pixels between the icon and the name. Provisional.</summary>
-        public const float IconGap = 2.0f;
+        /// <summary>
+        /// Font pixels between the icon's cell and the name (before <see cref="WidthStretch"/>): retail leaves 8.4-8.9 between
+        /// the "?" icon's ink and the name's, where 2 left 6.9-7.2 (#1021).
+        /// </summary>
+        public const float IconGap = 3.5f;
 
         /// <summary>
         /// Between the name's centre and the target cursor's tip, as a share of the line height (about 0.75 of the name's
@@ -74,6 +90,14 @@ namespace Gordian.App.Graphics
 
         /// <summary>The small job mastery star: a 16 x 16 cell in the top-left block of <c>ustatsHD</c>.</summary>
         private const float SmallStarX = 112, SmallStarY = 16, SmallStarSize = 16;
+
+        /// <summary>
+        /// The job mastery stars, in font pixels from the name's top (#1021, retail Fathom and Caliper at 3-5 yalms): the large
+        /// star's 16 px cell starts <see cref="StarsHeight"/> above it, its ink ending 5.2 above the capitals; the small stars
+        /// are drawn <see cref="SmallStarDrawSize"/> square, their centres <see cref="SmallStarOffset"/> either side of the
+        /// large one's, with their ink ending about where the large star's does.
+        /// </summary>
+        private const float StarsHeight = 19, SmallStarDrawSize = 8, SmallStarOffset = 12.5f, SmallStarTop = 12.3f;
 
         /// <summary>fontshp image of the large star (ustatsHD (192, 64)).</summary>
         private const int LargeStarGlyph = 138;
@@ -86,9 +110,13 @@ namespace Gordian.App.Graphics
             new(127, 96, 64, 127), new(64, 64, 64, 127),
         };
 
-        /// <summary>Glyph scale of a plate: world sized, clamped, times the player's size setting.</summary>
-        public static float ScaleFor(float pixelsPerYalm, float sizeMultiplier = 1.0f) =>
-            Math.Clamp(pixelsPerYalm * YalmsPerFontPixel, MinScale, MaxScale) * sizeMultiplier;
+        /// <summary>
+        /// Glyph scale (screen pixels per font pixel, the height; the width is <see cref="WidthStretch"/> times it) of a plate
+        /// at <paramref name="depth"/> yalms on a screen <paramref name="screenHeight"/> pixels tall: retail's size for that
+        /// depth, capped, times the player's size setting.
+        /// </summary>
+        public static float ScaleFor(float depth, float screenHeight, float sizeMultiplier = 1.0f) =>
+            Math.Min(ScaleTimesDepth / Math.Max(depth, NearestDepth), MaxScale) * (screenHeight / ReferenceScreenHeight) * sizeMultiplier;
 
         /// <summary>A name colour from the "ncol" group (the corner colour of its image), or the fallback table.</summary>
         public static UiColor ColorOf(UiResourceLibrary library, NamePlateColor color)
@@ -220,32 +248,38 @@ namespace Gordian.App.Graphics
         public static UiColor PearlTint(byte r, byte g, byte b) => new(r, g, b, 0x80);
 
         /// <summary>
-        /// Draws one plate centred on the anchor; null when it lies off screen.
+        /// Draws one plate, its icon and name together centred on the anchor; null when it lies off screen.
         /// </summary>
         public static NamePlateBounds? DrawPlate(StockUiRenderer renderer, UiFont font, string name, NamePlateAnchor anchor,
             UiColor color, NamePlateIcon icon, UiColor? iconTint, bool jobMaster, uint width, uint height, float sizeMultiplier = 1.0f)
         {
-            float s = ScaleFor(anchor.PixelsPerYalm, sizeMultiplier);
-            float textWidth = font.MeasureWidth(name) * s;
+            float s = ScaleFor(anchor.Depth, height, sizeMultiplier);
+            float sx = s * WidthStretch;
+            float textWidth = font.MeasureWidth(name) * sx;
             float lineHeight = font.LineHeight * s;
-            float left = anchor.Screen.X - textWidth * 0.5f;
+            float iconWidth = icon != NamePlateIcon.None ? (16 + IconGap) * sx : 0;
+            // Retail centres the icon and the name together, not the name alone (#1021: the "?" plates' stars, centred on the
+            // entity, sit over the gap between the icon and the name).
+            float groupLeft = anchor.Screen.X - (iconWidth + textWidth) * 0.5f;
+            float left = groupLeft + iconWidth;
             float top = anchor.Screen.Y - lineHeight * 0.5f;
 
-            float iconWidth = icon != NamePlateIcon.None ? (16 + IconGap) * s : 0;
-            float starHeight = jobMaster ? 16 * s : 0;
-            if (left + textWidth < 0 || left - iconWidth > width || top + lineHeight < 0 || top - starHeight > height) return null;
+            float starHeight = jobMaster ? StarsHeight * s : 0;
+            if (left + textWidth < 0 || groupLeft > width || top + lineHeight < 0 || top - starHeight > height) return null;
 
             renderer.TexelInset = GlyphTexelInset;
             renderer.Depth = anchor.ClipDepth;
+            renderer.WidthScale = WidthStretch;
             if (icon != NamePlateIcon.None && (int)icon < font.Group.Images.Count)
             {
                 var image = font.Group.Images[(int)icon];
-                if (image.Parts.Length > 0) renderer.DrawImage(image, left - iconWidth, top, s, iconTint);
+                if (image.Parts.Length > 0) renderer.DrawImage(image, groupLeft, top, s, iconTint);
             }
 
             renderer.DrawText(font, name, left, top, s, color);
 
             if (jobMaster) DrawStars(renderer, font, anchor.Screen.X, top, s);
+            renderer.WidthScale = 1f;
             renderer.TexelInset = 0;
             renderer.Depth = null;
 
@@ -253,24 +287,26 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// Job mastery: a large star centred above the name between two small ones (a retail capture of Cybin). The
-        /// star sizes and spacing are provisional.
+        /// Job mastery: a large star centred over the entity between two small ones (a retail capture of Cybin; the sizes and
+        /// places measured in #1021). Drawn with the renderer's <see cref="StockUiRenderer.WidthScale"/> set to
+        /// <see cref="WidthStretch"/>.
         /// </summary>
         private static void DrawStars(StockUiRenderer renderer, UiFont font, float centerX, float nameTop, float s)
         {
-            float bigTop = nameTop - 16 * s;
+            float sx = s * WidthStretch;
+            float bigTop = nameTop - StarsHeight * s;
             if (LargeStarGlyph < font.Group.Images.Count && font.Group.Images[LargeStarGlyph].Parts.Length > 0)
             {
-                // fontshp icons are authored from y -2 to 14; lift by their own offset so the star sits on the name.
-                renderer.DrawImage(font.Group.Images[LargeStarGlyph], centerX - 8 * s, bigTop + 2 * s, s);
+                // fontshp icons are authored from y -2 to 14; lift by their own offset so the cell starts at bigTop.
+                renderer.DrawImage(font.Group.Images[LargeStarGlyph], centerX - 8 * sx, bigTop + 2 * s, s);
             }
-            float small = 10 * s;
-            float smallTop = nameTop - small - 1 * s;
+            float smallWidth = SmallStarDrawSize * sx, smallHeight = SmallStarDrawSize * s;
+            float smallTop = nameTop - SmallStarTop * s;
             var white = new UiColor(0x80, 0x80, 0x80, 0x80);
             renderer.DrawTextureRect("ustatsHD", SmallStarX, SmallStarY, SmallStarSize, SmallStarSize,
-                centerX - 8 * s - small, smallTop, small, small, white);
+                centerX - SmallStarOffset * sx - smallWidth * 0.5f, smallTop, smallWidth, smallHeight, white);
             renderer.DrawTextureRect("ustatsHD", SmallStarX, SmallStarY, SmallStarSize, SmallStarSize,
-                centerX + 8 * s, smallTop, small, small, white);
+                centerX + SmallStarOffset * sx - smallWidth * 0.5f, smallTop, smallWidth, smallHeight, white);
         }
     }
 }

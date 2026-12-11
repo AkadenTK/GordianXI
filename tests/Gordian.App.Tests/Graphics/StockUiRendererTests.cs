@@ -453,7 +453,7 @@ namespace Gordian.App.Tests.Graphics
                 var menus = new StockUiMenuController { Library = library };
                 var dead = menus.OpenPinned(StockUiDeathMenu.MenuName, () => "59:30", StockUiDeathMenu.TimeLeftX);
                 Assert.NotNull(dead);
-                Assert.NotNull(menus.OpenYesNo(StockUiDeathMenu.RaiseQuestion, defaultYes: true, _ => { }));
+                Assert.NotNull(menus.OpenYesNoWindow(StockUiDeathMenu.RaiseMenu, null, defaultYes: true, _ => { }));
 
                 var layout = new StockUiLayout();
                 using var renderer = new StockUiRenderer(gd, framebuffer.OutputDescription);

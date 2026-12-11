@@ -124,6 +124,12 @@ void main()
         /// </summary>
         public float TexelInset { get; set; }
 
+        /// <summary>
+        /// Multiplies the width of every sprite and every text advance drawn while set, 1 = none; the height is unchanged.
+        /// Retail draws the in-world name plates about 1.69 times as wide as tall (#1021); reset to 1 by <see cref="Begin"/>.
+        /// </summary>
+        public float WidthScale { get; set; } = 1f;
+
         private readonly GraphicsDevice _gd;
         private readonly Pipeline[] _pipelines;
 
@@ -295,6 +301,7 @@ void main()
             HelpBarBottom = null;
             Depth = null;
             TexelInset = 0;
+            WidthScale = 1f;
             Opacity = 1f;
         }
 
@@ -762,7 +769,7 @@ void main()
             foreach (char c in text)
             {
                 if (font.TryGetGlyph(c, out var glyph)) DrawImage(glyph, pen, y, scale, color);
-                pen += (font.GetAdvance(c) + tracking) * scale;
+                pen += (font.GetAdvance(c) + tracking) * scale * WidthScale;
             }
             return pen;
         }
@@ -858,11 +865,11 @@ void main()
 
         private static UiColor Opaque(UiColor c) => c with { A = 0x80 };
 
-        private static Vector2 Point(UiPoint p, float x, float y, float scale, UiStretch stretch)
+        private Vector2 Point(UiPoint p, float x, float y, float scale, UiStretch stretch)
         {
             float px = p.X >= stretch.PivotX ? p.X + stretch.ExtraX : p.X;
             float py = p.Y >= stretch.PivotY ? p.Y + stretch.ExtraY : p.Y;
-            return new Vector2(x + px * scale, y + py * scale);
+            return new Vector2(x + px * scale * WidthScale, y + py * scale);
         }
 
         private uint Pack(UiColor c, UiColor? tint)
