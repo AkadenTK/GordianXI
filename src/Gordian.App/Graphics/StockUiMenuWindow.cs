@@ -213,6 +213,10 @@ namespace Gordian.App.Graphics
             {
                 StockUiKeyItemWindow.Draw(renderer, library, font, logFont, menu, placement, timestamp, screen ?? default);
             }
+            else if (font != null && menu.IsMarkerList)
+            {
+                StockUiMapWindow.DrawMarkerList(renderer, library, font, logFont, menu, placement, timestamp);
+            }
             else if (font != null && menu.IsQuestLogWindow)
             {
                 StockUiQuestLogWindow.Draw(renderer, library, font, logFont, menu, placement, timestamp, screen ?? default);
@@ -896,6 +900,28 @@ namespace Gordian.App.Graphics
         internal const float ScrollbarInset = 4;
         private static readonly UiColor ScrollTrackTint = new(0x80, 0x80, 0x80, 0x30);
         private static readonly UiColor ScrollThumbTint = new(0x93, 0x6E, 0x73, 0x80);
+
+        /// <summary>
+        /// A list's page arrows, the DAT's buttons <paramref name="previous"/> and <paramref name="next"/> outside its frame,
+        /// each its first kind-0 image: the generic drawing shows arrows only for the main menu's pages. The lists that call
+        /// this wrap their pages, so both arrows always show (the equipment sets, the map's Markers).
+        /// </summary>
+        internal static void DrawPageArrows(StockUiRenderer renderer, UiResourceLibrary library, UiMenuDefinition definition, StockUiPlacement placement,
+            int previous, int next)
+        {
+            DrawArrow(previous);
+            DrawArrow(next);
+            void DrawArrow(int id)
+            {
+                if (definition.FindButton(id) is not { } arrow) return;
+                foreach (var shape in arrow.Shapes)
+                {
+                    if (shape.Kind != 0 || !library.TryGetImage(shape, out var image)) continue;
+                    renderer.DrawImage(image, placement.X + arrow.X * placement.Scale, placement.Y + arrow.Y * placement.Scale, placement.Scale);
+                    return;
+                }
+            }
+        }
 
         /// <summary>
         /// The list's first row as drawn: <see cref="StockUiOpenMenu.FirstRow"/>, eased from <see cref="StockUiOpenMenu.ScrollFrom"/>

@@ -221,6 +221,11 @@ namespace Gordian.App.Graphics
                 session.ActionService.MountName = i => mountStrings.TryGetString(DMsgCategory.MountNames, i, out var name) ? name : null;
                 session.ActionService.MountHelp = i => mountStrings.TryGetString(DMsgCategory.MountHelp, i, out var help) ? help : null;
             }
+            if (menus.PlayerMapPoint == null)
+            {
+                // Where a map marker being placed starts (#1029): the character's map point on the map shown.
+                menus.PlayerMapPoint = (zone, map) => PlayerMapPoint(session, zone, map);
+            }
             if (session.ActionService.MapSquare == null)
             {
                 // The <pos> placeholder (#387): the character's map grid square, as the compass shows it.
@@ -315,6 +320,7 @@ namespace Gordian.App.Graphics
                 StockUiTargetWindow.DrawCursor(renderer, library, tip, Layout.EffectiveScale, now, SubTargetTint(session.ActionService.SubTargetBand));
             }
             // The Map window's map goes under the party, log and target windows (retail round 1 image-4: the chat over the map).
+            _mapDrawn = false;
             if (!zoning && !cutscene && (_hiddenElements & StockUiElement.Menus) == 0) DrawMap(renderer, library, session, width, height);
             // The event map (#168) likewise goes over the scene and under the HUD, in a cutscene too (the intro's map tutorial).
             if (!zoning) DrawEventMap(renderer, library, session, width, height);
@@ -369,7 +375,8 @@ namespace Gordian.App.Graphics
                 }
                 if (!cutscene && Drag.Unlocked) DrawResizePlaceholders(renderer, library, session, width, height);
                 // The server's FreezeFlag (S2C 0x037) removes the compass while it holds the player (XiPackets, #511).
-                if (!cutscene && (_hiddenElements & StockUiElement.Compass) == 0 && !session.LocalPlayer.IsServerFrozen)
+                // Nor is it drawn over the Map window's map (#1030: retail).
+                if (!cutscene && (_hiddenElements & StockUiElement.Compass) == 0 && !session.LocalPlayer.IsServerFrozen && !_mapDrawn)
                 {
                     DrawCompass(renderer, library, session, coverFrom, width, height);
                 }
@@ -548,11 +555,15 @@ namespace Gordian.App.Graphics
                 return;
             }
             if (menus.MapWindow is not { } map) return;
+            _mapDrawn = true;
             var loaded = LoadZoneMap(map.MapZone, map.MapNumber);
             string zoneName = _resources != null && _resources.TryGetString(DMsgCategory.ZoneNames, map.MapZone, out var name) ? name : string.Empty;
             StockUiMapWindow.Draw(renderer, library, font, _logFont, map, loaded?.Texture, zoneName, Layout.EffectiveScale, width, height, loaded?.Origin,
-                PlayerOnMap(session, map.MapZone, map.MapNumber));
+                PlayerOnMap(session, map.MapZone, map.MapNumber), CharacterGrid(session), menus.MarkerList);
         }
+
+        /// <summary>Whether the Map window's map was drawn this frame: the compass is not drawn over it (#1030).</summary>
+        private bool _mapDrawn;
 
         /// <summary>The zone maps the Map window and the event map have loaded, with where each one's image sits.</summary>
         private readonly Dictionary<(int Zone, int Map), (Gordian.Core.Resources.Graphics.DecodedTexture Texture, Gordian.Core.Resources.Tables.ZoneMapOrigin? Origin)?> _zoneMaps = new();
@@ -651,13 +662,23 @@ namespace Gordian.App.Graphics
         private string? CharacterGrid(CharacterSession session) =>
             session.World.TryGetByServerId(session.LocalPlayer.ServerId, out var me) && me != null ? CompassGrid(session.World, me.Position) : null;
 
-        /// <summary>The character's world x / z when it stands in <paramref name="zone"/> on map <paramref name="mapNumber"/> (#481), else null.</summary>
-        private static (float X, float Z)? PlayerOnMap(CharacterSession session, int zone, int mapNumber)
+        /// <summary>
+        /// The character's world x / z and heading (wire radians, as drawn) when it stands in <paramref name="zone"/> on map
+        /// <paramref name="mapNumber"/> (#481), else null.
+        /// </summary>
+        private static (float X, float Z, float Heading)? PlayerOnMap(CharacterSession session, int zone, int mapNumber)
         {
             var world = session.World;
             if (world.CurrentZoneId != zone || !world.TryGetByServerId(session.LocalPlayer.ServerId, out var me) || me == null) return null;
-            return StockUiMap.FloorOf(world, me.Position) == mapNumber ? (me.Position.X, me.Position.Z) : null;
+            return StockUiMap.FloorOf(world, me.Position) == mapNumber ? (me.Position.X, me.Position.Z, me.RenderHeadingRadians) : null;
         }
+
+        /// <summary>The character's map point (map pixels) on map <paramref name="mapNumber"/> of <paramref name="zone"/>, when it stands there and the map has a known scale.</summary>
+        private (float U, float V)? PlayerMapPoint(CharacterSession session, int zone, int mapNumber) =>
+            PlayerOnMap(session, zone, mapNumber) is { } at && Gordian.Core.Resources.Tables.ZoneMapProjection.ScaleOf(zone, mapNumber) is float scale
+                && ZoneMapOrigin(zone, mapNumber) is { } origin
+                ? Gordian.Core.Resources.Tables.ZoneMapProjection.ToMap(origin, scale, at.X, at.Z)
+                : null;
 
         /// <summary>
         /// Where each zone map's image sits, read from its DAT without decoding the image (the compass's map square). Read from

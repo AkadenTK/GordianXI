@@ -303,7 +303,8 @@ namespace Gordian.Engine.Ui
         }
 
         private volatile StockUiNameEdit? _nameEdit;
-        private volatile bool _namingSet;
+        /// <summary>Whether a Change Name field (an equipment set's or a map marker's, #1029) is open, so the macro field's input stays on.</summary>
+        private volatile bool _naming;
 
         /// <summary>The set name being typed (Change Name), or null.</summary>
         public StockUiNameEdit? NameEdit => _nameEdit;
@@ -321,24 +322,34 @@ namespace Gordian.Engine.Ui
         private void BeginNameEdit(StockUiOpenMenu options, int number, EquipmentSet set)
         {
             CloseMenu(options);
-            if (MacroField.IsOpen) MacroField.Commit();
+            if (MacroField.IsOpen) MacroField.Commit(); // before the new edit: the old field's close handler runs now
             _nameEdit = new StockUiNameEdit(number, MacroField);
-            _namingSet = true;
-            MacroField.Open(set.Name, EquipmentSet.MaxNameLength, (typed, _) =>
+            OpenNameField(set.Name, EquipmentSet.MaxNameLength, name =>
             {
                 if (EquipSets?.Invoke() is { } book && EquipmentSetBook.IsValidNumber(number))
                 {
-                    string name = typed.Trim();
                     book.Set(number, book.Get(number).WithName(name.Length > 0 ? name : EquipmentSet.DefaultName(number)));
                 }
-            }, escapeKeepsText: false, verticalMoves: false);
+            }, () => _nameEdit = null);
+        }
+
+        /// <summary>
+        /// A Change Name field (an equipment set's, a map marker's, #1029): the shared <see cref="MacroField"/> opened on
+        /// <paramref name="initial"/>; Enter hands <paramref name="commit"/> the trimmed text, Escape drops it, Up / Down do
+        /// nothing, and <paramref name="closed"/> runs when the field closes either way. The caller commits a field already
+        /// open before it sets its own edit.
+        /// </summary>
+        private void OpenNameField(string initial, int maxLength, Action<string> commit, Action closed)
+        {
+            _naming = true;
+            MacroField.Open(initial, maxLength, (typed, _) => commit(typed.Trim()), escapeKeepsText: false, verticalMoves: false);
             MacroField.OpenChanged += ClearOnClose;
             void ClearOnClose(bool open)
             {
                 if (open) return;
                 MacroField.OpenChanged -= ClearOnClose;
-                _nameEdit = null;
-                _namingSet = false;
+                closed();
+                _naming = false;
                 Changed?.Invoke();
             }
             Changed?.Invoke();

@@ -174,16 +174,7 @@ namespace Gordian.App.Graphics
             }
             // The DAT's page arrows (buttons 21 / 22, outside the frame): the generic drawing shows them only for the main menu's
             // pages, so they are drawn here; the pages wrap, so both always show.
-            foreach (int id in new[] { StockUiEquipSets.PreviousPageButton, StockUiEquipSets.NextPageButton })
-            {
-                if (definition.FindButton(id) is not { } arrow) continue;
-                foreach (var shape in arrow.Shapes)
-                {
-                    if (shape.Kind != 0 || !library.TryGetImage(shape, out var image)) continue;
-                    renderer.DrawImage(image, placement.X + arrow.X * s, placement.Y + arrow.Y * s, s);
-                    break;
-                }
-            }
+            StockUiMenuWindow.DrawPageArrows(renderer, library, definition, placement, StockUiEquipSets.PreviousPageButton, StockUiEquipSets.NextPageButton);
         }
 
         /// <summary>The set's items as 32 x 32 icons over the grid's slots; "Remove piece" slots under the red X.</summary>

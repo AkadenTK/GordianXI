@@ -303,7 +303,8 @@ namespace Gordian.Engine.Ui
         private bool ProcessMacroField(InputState input)
         {
             if (!MacroField.IsOpen) return false;
-            if (!HasMacroWindow && !_namingSet)
+            // A marker's name is typed in its slot: once the Markers list has closed (the menus closed under it), it goes too.
+            if (!HasMacroWindow && (!_naming || (_markerNameEdit != null && MarkerList == null)))
             {
                 MacroField.Cancel();
                 return false;
