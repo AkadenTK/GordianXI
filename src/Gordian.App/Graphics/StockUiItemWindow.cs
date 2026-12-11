@@ -85,8 +85,12 @@ namespace Gordian.App.Graphics
         /// </summary>
         private static readonly UiColor TradePlacedTint = new(0x80, 0x5A, 0x3E, 0x80);
 
-        /// <summary>The item picked to move in Manual sort (orange, as the selected label look; PROVISIONAL).</summary>
-        internal static readonly UiColor PickedTint = new(0x80, 0x60, 0x2E, 0x80);
+        /// <summary>
+        /// The item picked to move in Manual sort: salmon, sampled peak (255, 157, 114) on the retail client on local LSB
+        /// (2026-12-11, #1090; the sample includes the window's backdrop, #849). Scaled from GordianXI's own render of the old
+        /// tint (0x80, 0x60, 0x2E), which peaked at (253, 189, 90) on the same row.
+        /// </summary>
+        internal static readonly UiColor PickedTint = new(0x80, 0x50, 0x3A, 0x80);
 
         /// <summary>The stats side's main job (peak (58, 161, 214), blue) and bonuses (peak (110, 212, 116), green).</summary>
         private static readonly UiColor MainJobTint = new(0x1D, 0x50, 0x6B, 0x80), BonusTint = new(0x37, 0x6A, 0x3A, 0x80),
@@ -141,8 +145,7 @@ namespace Gordian.App.Graphics
             // (retail on local LSB, 2026-12-10, #946, #948); browsing it, at the bottom left as the Items list's.
             else if (menu.AuctionSaleConfirm) DrawDescription(renderer, library, font, logFont, menu, placement, frame.X,
                 placement.Y + (DescriptionTop - frame.Y) * s);
-            else if (menu.HasItemActionOver) DrawDescription(renderer, library, font, logFont, menu, placement,
-                frame.X, placement.Y + (frame.Height + 2) * s, screen, aboveLog: true);
+            // With Use / Drop open too it stays at the bottom left (retail on local LSB, 2026-12-11, #1090).
             else DrawDescription(renderer, library, font, logFont, menu, placement, frame.X, null, screen);
         }
 
@@ -364,18 +367,18 @@ namespace Gordian.App.Graphics
         internal static void DrawHelpBar(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
             StockUiItemHelpBar bar, StockUiPlacement placement, StockUiScreen screen)
         {
-            string? text = bar.HelpTextId >= 0 ? menu.ItemHelpText(bar.HelpTextId) : null;
+            string? text = bar.HelpText ?? (bar.HelpTextId >= 0 ? menu.ItemHelpText(bar.HelpTextId) : null);
             StockUiHelpBar.DrawBeside(renderer, library, font, logFont, bar.Title, text, placement, menu.Menu.Frame, screen, bar.Numerator, bar.Denominator);
         }
 
         /// <summary>
         /// The described item's page in the item info window (<see cref="StockUiItemInfoWindow"/>) at layout x
         /// <paramref name="layoutX"/>: at <paramref name="top"/> (screen px) when given, else with its bottom on Window 1's top
-        /// edge or the screen's bottom (<see cref="StockUiWindowPlacement.TopOnLog"/>); <paramref name="aboveLog"/> keeps a
-        /// window placed by its top above the log. <paramref name="emptyWhenNone"/> draws the empty window off an item.
+        /// edge or the screen's bottom (<see cref="StockUiWindowPlacement.TopOnLog"/>). <paramref name="emptyWhenNone"/> draws
+        /// the empty window off an item.
         /// </summary>
         internal static void DrawDescription(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
-            StockUiPlacement placement, float layoutX, float? top, StockUiScreen screen = default, bool aboveLog = false, bool emptyWhenNone = false)
+            StockUiPlacement placement, float layoutX, float? top, StockUiScreen screen = default, bool emptyWhenNone = false)
         {
             var page = menu.ShownDescriptionPage;
             if (page == null && !emptyWhenNone) return;
@@ -386,8 +389,6 @@ namespace Gordian.App.Graphics
             var at = StockUiWindowPlacement.Beside(placement, frame, layoutX, DescriptionTop);
             bool onLog = top == null && StockUiWindowPlacement.HasScreen(screen);
             float y = top ?? (onLog ? StockUiWindowPlacement.TopOnLog(screen, s, h, at.Y) : at.Y);
-            // Anything at the bottom left sits on Window 1 and rises with it (the maintainer's notes, 2026-10-12).
-            if (aboveLog && screen.Window1Top is { } logTop) y = Math.Min(y, logTop - h);
             StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu, at with { Y = Math.Max(0, y) }, emptyWhenNone,
                 onLog ? UiAnchor.BottomLeft : UiAnchor.TopLeft);
         }

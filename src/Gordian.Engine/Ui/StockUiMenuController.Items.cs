@@ -99,9 +99,6 @@ namespace Gordian.Engine.Ui
         /// <summary>Whether the Equipment grid has its item list open over it (the list then takes the cursor and the description).</summary>
         public bool IsListOpen => ItemOwner?.HasChild(this, m => m.IsItemList) == true;
 
-        /// <summary>Whether a Use / Drop window is open over this item list (retail then shows the description right under the list).</summary>
-        public bool HasItemActionOver => ItemOwner?.HasChild(this, m => m.ItemAction != null) == true;
-
         /// <summary>The help bar this window draws: only the item list or grid nearest the top of the stack draws one.</summary>
         public StockUiItemHelpBar? ItemHelpBar => ItemOwner?.ItemHelpBarFor(this);
 
@@ -806,7 +803,7 @@ namespace Gordian.Engine.Ui
         /// "Recycling Bin", "No. of Items" while a count is chosen), the fraction after it ("29/30" used / total for the
         /// inventory, "2/29" listed / held for the command menu's usable items, the bin's "0/10"; none for Equipment), and the
         /// help of the window taking input (its selected button's, else its own; the list's "Select an item.", Manual sort's
-        /// "Select item to move.", Auto's "Sort list?"). Only the item list or grid nearest the top draws it. A trade keeps
+        /// "Select item to move.", Auto's "Sort items?"). Only the item list or grid nearest the top draws it. A trade keeps
         /// its title and fraction over its picker, the picker's count prompt and the gil prompt (<see cref="StockUiTrade.HelpTitle"/>:
         /// "Items 2/80" with a player, "Trade" in the hand-over; retail on local LSB, 2026-12-07, #912).
         /// </summary>
@@ -838,12 +835,29 @@ namespace Gordian.Engine.Ui
                 : window.EquipSetNumber > 0 ? StockUiEquipSets.Title
                 : window.IsEquipment || window.ItemListKind == StockUiItemListKind.Equipment ? StockUiItems.TitleEquipment
                 : StockUiItems.TitleItems;
+            // The options' Auto and Manual name themselves in the title box, with no count (retail on local LSB, 2026-12-11,
+            // #1090); Auto's question, Use / Drop and Drop's question show "Items" with no count.
+            int titleId = top.IsItemOptions && ReferenceEquals(top.Parent, window) && window.ItemListKind == StockUiItemListKind.Items
+                ? top.SelectedButtonId switch
+                {
+                    StockUiItems.AutoSortButton => StockUiItems.TitleAutoSortId,
+                    StockUiItems.ManualSortButton => StockUiItems.TitleManualSortId,
+                    _ => -1,
+                }
+                : -1;
+            if (titleId >= 0) title = MenuTitleText?.Invoke(titleId) is { Length: > 0 } optionTitle ? optionTitle
+                : titleId == StockUiItems.TitleAutoSortId ? StockUiItems.TitleAutoSort : StockUiItems.TitleManualSort;
+            bool countless = titleId >= 0;
+            for (int i = open.Length - 1; i >= 0 && !countless && !ReferenceEquals(open[i], window); i--)
+            {
+                countless = open[i].IsSortConfirm || open[i].ItemAction != null || open[i].ItemDropConfirm != null;
+            }
             int? numerator = null, denominator = null;
-            if (trade is { IsNpcTrade: false })
+            if (!countless && trade is { IsNpcTrade: false })
             {
                 (numerator, denominator) = StockUiItems.Fill(Inventory, ContainerId.Inventory);
             }
-            else if (!top.IsQuantity)
+            else if (!countless && !top.IsQuantity)
             {
                 switch (window.ItemListKind)
                 {
@@ -879,11 +893,13 @@ namespace Gordian.Engine.Ui
                 }
             }
             int help = -1;
-            for (int i = open.Length - 1; i >= 0 && help < 0; i--)
+            string? helpText = null;
+            for (int i = open.Length - 1; i >= 0 && help < 0 && helpText == null; i--)
             {
                 var menu = open[i];
                 if (menu.AuctionHelpId >= 0) help = menu.AuctionHelpId; // the Auction House's Sell, Price Set and prompts (#90)
-                else if (menu.IsSortConfirm) help = StockUiItems.HelpSortList;
+                // Auto's question is the menus' "Sort items?", not help 80 "Sort list?" (retail on local LSB, 2026-12-11, #1090).
+                else if (menu.IsSortConfirm) helpText = MenuStringText?.Invoke(StockUiItems.SortItemsText) is { Length: > 0 } sortText ? sortText : StockUiItems.SortItemsPrompt;
                 else if (menu.ItemDropConfirm != null) help = StockUiItems.HelpDisposeOfItem;
                 else if (menu.ItemListKind == StockUiItemListKind.SynthesisMaterials) help = StockUiSynthesis.HelpSelectMaterials;
                 else if (menu.Picker is { HelpTextId: >= 0 } pickerHelp) help = pickerHelp.HelpTextId;
@@ -901,7 +917,7 @@ namespace Gordian.Engine.Ui
                 else if (menu.IsItemList) help = StockUiItems.HelpSelectItem;
                 if (ReferenceEquals(menu, window)) break;
             }
-            return new StockUiItemHelpBar(title, numerator, denominator, help);
+            return new StockUiItemHelpBar(title, numerator, denominator, help, helpText);
         }
 
         /// <summary>
@@ -998,7 +1014,8 @@ namespace Gordian.Engine.Ui
             // (the maintainer on retail, round 2 of the 2026-11-22 test).
             bool waiting = usable && row.UsableAtUtc is { } usableAt && usableAt > DateTime.UtcNow;
             if (waiting) menu.SetGreyedUntil(StockUiItems.UseButton, row.UsableAtUtc!.Value);
-            menu.SelectedButtonId = usable && !waiting || greyed.Contains(StockUiItems.DropButton) ? StockUiItems.UseButton : StockUiItems.DropButton;
+            // Retail opens it on Use every time, a greyed Use and after a Drop included (local LSB, 2026-12-11, #1090).
+            menu.SelectedButtonId = StockUiItems.UseButton;
             lock (_sync) PushOpen(menu);
             Changed?.Invoke();
         }
@@ -1356,9 +1373,9 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Manual sort: the first Confirm picks the item, the second the place; the first item takes the second's place (below
-        /// it when it was above, above it when it was below; the maintainer's retail check, 2026-10-11). The order is the
-        /// client's (LandSandBoat has no packet to reorder a container). The mode stays for the next pair until Cancel (the
-        /// maintainer's round 1, 2026-10-12).
+        /// it when it was above, above it when it was below; the maintainer's retail check, 2026-10-11), and the cursor stays
+        /// on that row, now the moved item's (#1090). The order is the client's (LandSandBoat has no packet to reorder a
+        /// container). The mode stays for the next pair until Cancel (the maintainer's round 1, 2026-10-12).
         /// </summary>
         private void ManualSortStep(StockUiOpenMenu list)
         {
@@ -1379,7 +1396,11 @@ namespace Gordian.Engine.Ui
                     for (int i = temporary; i < list.ItemRows.Count; i++) inventoryRows.Add(list.ItemRows[i]);
                     _itemOrder[list.ItemContainer] = StockUiItems.MoveInOrder(inventoryRows, from - temporary, index - temporary);
                     list.ManualSortFrom = null;
+                    // The cursor stays on its row, where the moved item now is; it does not follow the item it was on
+                    // (retail on local LSB, 2026-12-11, #1090).
+                    (int cursor, int firstRow) = (list.SelectedButtonId, list.FirstRow);
                     FillItemRows(list);
+                    (list.SelectedButtonId, list.FirstRow, list.ScrollFrom) = (cursor, firstRow, firstRow);
                 }
             }
             Changed?.Invoke();

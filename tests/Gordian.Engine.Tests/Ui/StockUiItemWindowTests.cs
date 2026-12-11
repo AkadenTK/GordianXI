@@ -310,8 +310,8 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.Activate();
             var action = h.Menus.Top!;
             Assert.True(action.IsGreyed(StockUiItems.UseButton));
-            Assert.Equal(StockUiItems.DropButton, action.SelectedButtonId);
-            action.SelectedButtonId = StockUiItems.UseButton;
+            // Retail opens Use / Drop on Use every time, a greyed Use too (#1090).
+            Assert.Equal(StockUiItems.UseButton, action.SelectedButtonId);
             h.Menus.Activate();
             Assert.Empty(h.Uses);
             Assert.Contains("Bronze Cap cannot be used.", h.Notices);
@@ -341,8 +341,10 @@ namespace Gordian.Engine.Tests.Ui
             uint stack = list.ItemRows.First(r => r.ItemId == Chestnut).Count;
             Assert.True(stack > 1);
             h.Menus.Activate();
-            h.Menus.Activate(); // Drop (Use is greyed)
-            // Auto-sort's Yes / No under Use / Drop, "Dispose of item?", No under the cursor.
+            Assert.Equal(StockUiItems.UseButton, h.Menus.Top!.SelectedButtonId); // on Use, greyed or not (#1090)
+            h.Menus.Top!.SelectedButtonId = StockUiItems.DropButton;
+            h.Menus.Activate();
+            // Auto-sort's Yes / No under Use / Drop, "Dispose of item?", No under the cursor; "Items" with no count (#1090).
             var prompt = h.Menus.Top!;
             Assert.False(prompt.IsQuantity);
             Assert.False(list.ShowsQuantity);
@@ -350,6 +352,7 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(stack, prompt.ItemDropCount);
             Assert.Equal(StockUiItems.SortNoButton, prompt.SelectedButtonId);
             Assert.Equal(StockUiItems.HelpDisposeOfItem, list.ItemHelpBar!.Value.HelpTextId);
+            Assert.Null(list.ItemHelpBar!.Value.Numerator);
             prompt.SelectedButtonId = StockUiItems.SortYesButton;
             h.Menus.Activate();
             var dropped = await h.Dropped.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
@@ -432,7 +435,8 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.Activate();
             var action = h.Menus.Top!;
             Assert.True(action.IsGreyed(StockUiItems.DropButton));
-            Assert.True(list.HasItemActionOver);
+            // Use / Drop: "Items" with no count in the help bar (retail on local LSB, 2026-12-11, #1090).
+            Assert.Equal((StockUiItems.TitleItems, (int?)null), (list.ItemHelpBar!.Value.Title, list.ItemHelpBar!.Value.Numerator));
             action.SelectedButtonId = StockUiItems.DropButton;
             h.Menus.Activate();
             Assert.Contains("Bronze Cap is equipped and cannot be dropped.", h.Notices);
@@ -447,11 +451,19 @@ namespace Gordian.Engine.Tests.Ui
             var options = h.Menus.Top!;
             Assert.True(options.IsItemOptions);
             Assert.Equal(StockUiItems.AutoSortButton, options.SelectedButtonId);
+            // Retail on local LSB (2026-12-11, #1090): the title box names the option under the cursor, with no count.
+            Assert.Equal((StockUiItems.TitleAutoSort, (int?)null), (list.ItemHelpBar!.Value.Title, list.ItemHelpBar!.Value.Numerator));
+            options.SelectedButtonId = StockUiItems.ManualSortButton;
+            Assert.Equal(StockUiItems.TitleManualSort, list.ItemHelpBar!.Value.Title);
+            options.SelectedButtonId = StockUiItems.AutoSortButton;
             h.Menus.Activate();
             var confirm = h.Menus.Top!;
             Assert.True(confirm.IsSortConfirm);
             Assert.Equal(StockUiItems.SortNoButton, confirm.SelectedButtonId); // No under the cursor (retail capture)
-            Assert.Equal(StockUiItems.HelpSortList, list.ItemHelpBar!.Value.HelpTextId);
+            // "Sort items?" under "Items" with no count, and the options stay drawn over the Yes / No.
+            var bar = list.ItemHelpBar!.Value;
+            Assert.Equal((StockUiItems.TitleItems, (int?)null, StockUiItems.SortItemsPrompt), (bar.Title, bar.Numerator, bar.HelpText));
+            Assert.False(confirm.OverlapsAuthored(options));
             h.Menus.Activate(); // No: back to the options
             Assert.Same(options, h.Menus.Top);
             Assert.Empty(h.Sorts);
@@ -571,6 +583,8 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(list.IsManualSort); // the mode stays for the next pair (round 1, 2026-10-12)
             Assert.Null(list.ManualSortFrom);
             Assert.Equal(new ushort[] { Potion, BronzeCap, Chestnut, EchoDrops, LeatherBandana, Brass, FireCrystal }, list.ItemRows.Select(r => r.ItemId));
+            // The cursor stays on its row, now the moved item's (retail on local LSB, 2026-12-11, #1090).
+            Assert.Equal((3, Chestnut), (list.SelectedButtonId, list.SelectedItemRow!.Value.ItemId));
             // Echo Drops (fourth) onto Potion (first): it goes above it.
             list.SelectedButtonId = 4;
             h.Menus.Activate();
@@ -1167,7 +1181,12 @@ namespace Gordian.Engine.Tests.Ui
             var help = Gordian.Core.Resources.Tables.DMsgStringTable.Parse(File.ReadAllBytes(Path.Combine(GameDirectory, "ROM", "165", "75.DAT")))!;
             Assert.Equal("Select an item.", help.Records[StockUiItems.HelpSelectItem].PrimaryText);
             Assert.Equal("Select item to move.", help.Records[StockUiItems.HelpSelectItemToMove].PrimaryText);
-            Assert.Equal("Sort list?", help.Records[StockUiItems.HelpSortList].PrimaryText);
+            Assert.Equal("Select target to use item on.", help.Records[StockUiItems.HelpSelectTargetToUseItem].PrimaryText);
+            // Auto's question and the options' titles (ROM/165/77 and /76, #1090).
+            var strings = Gordian.Core.Resources.Tables.DMsgStringTable.Parse(File.ReadAllBytes(Path.Combine(GameDirectory, "ROM", "165", "77.DAT")))!;
+            Assert.Equal(StockUiItems.SortItemsPrompt, strings.Records[StockUiItems.SortItemsText].PrimaryText);
+            var titles = Gordian.Core.Resources.Tables.DMsgStringTable.Parse(File.ReadAllBytes(Path.Combine(GameDirectory, "ROM", "165", "76.DAT")))!;
+            Assert.Equal((StockUiItems.TitleAutoSort, StockUiItems.TitleManualSort), (titles.Records[StockUiItems.TitleAutoSortId].PrimaryText, titles.Records[StockUiItems.TitleManualSortId].PrimaryText));
 
             // The flows run on the retail frames.
             var h = new Harness();

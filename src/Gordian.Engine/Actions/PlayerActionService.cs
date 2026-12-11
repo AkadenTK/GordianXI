@@ -379,8 +379,11 @@ namespace Gordian.Engine.Actions
             };
             // The Items and Equipment windows (#351, #352): whom an item is used on, and the job and level gear is checked against.
             Menus.ItemUseTarget = ResolveItemUseTarget;
-            // Items go through the sub-target cursor (#353), and the list they came from comes back afterwards.
-            Menus.ItemSubTarget = (row, validTargets) => BeginItemSubTarget(row.Container, row.Slot, row.ItemId, validTargets, onFinished: () => Menus.ResumeItemWindow());
+            // Items go through the sub-target cursor (#353), and the list they came from comes back afterwards. Its help bar
+            // reads "Items" / "Select target to use item on." (retail on local LSB, 2026-12-11, #1090).
+            Menus.ItemSubTarget = (row, validTargets) => BeginItemSubTarget(row.Container, row.Slot, row.ItemId, validTargets,
+                onFinished: () => Menus.ResumeItemWindow(), helpTitle: StockUiItems.TitleItems,
+                help: Menus.MenuHelpText?.Invoke(StockUiItems.HelpSelectTargetToUseItem) is { Length: > 0 } line ? line : StockUiItems.SelectTargetToUseItem);
             Menus.EquipCharacter = () => new StockUiEquipCharacter((byte)_localPlayer.MainJob, _localPlayer.MainJobLevel);
             Menus.Settings = _uiSettings;
             DeathMenu = new StockUiDeathMenu(Menus, _localPlayer, HomePointAsync, AnswerDeathOfferAsync);
