@@ -881,7 +881,7 @@ namespace Gordian.Engine.Tests.Network
 
         /// <summary>
         /// <c>/jobemote brd</c> echoes as emote 83 (74 + 9, LSB 2026-12-10): the bard's package from the race's BST / BRD file,
-        /// on the body and as an effect toward the target (#1018).
+        /// queued as a presentation toward the target, its particles and sounds with it (#1018).
         /// </summary>
         [Fact]
         public void RetailJobEmote_PlaysThePackageWithItsEffects()
@@ -895,14 +895,16 @@ namespace Gordian.Engine.Tests.Network
             var bevel = Player(0x00054321, 0x401, "Bevel", 2);
             world.UpsertEntity(bevel);
 
+            var metronome = world.TryGetByServerId(LocalId, out var self) ? self! : throw new InvalidOperationException();
             Assert.True(controller.PlayEmoteMotion(new EmoteEcho(LocalId, LocalIndex, bevel.ServerId, bevel.TargetIndex, 83, 9, EmoteMode.All)));
-            var effects = new List<ActorEffectRequest>();
-            world.TakeActorEffects(world.CurrentZoneId, effects);
-            var effect = Assert.Single(effects);
-            Assert.Equal(LocalId, effect.ActorServerId);
-            Assert.Equal(bevel.ServerId, effect.TargetServerId);
-            Assert.Equal(ActionAssetKind.Emote, effect.Asset!.Kind);
-            Assert.True(effect.Asset.Effects!.TryGetRoutine("brd0", out _));
+            var request = metronome.Animation.PeekQueuedRequest();
+            Assert.NotNull(request);
+            Assert.Equal(bevel.ServerId, request!.TargetId);
+            Assert.Equal(ActionAssetKind.Emote, request.Asset!.Kind);
+            Assert.Equal("brd0", request.Asset.EffectsDirectory);
+            Assert.True(request.Asset.Effects!.TryGetRoutine("brd0", out _));
+            // Its sounds come with it: the bard's audio generator 4015 (retail plays sound 4015 1.6 s in, LSB 2026-12-10).
+            Assert.Contains(request.Asset.GeneratorSounds, c => c.Choices.Contains(4015));
         }
     }
 }

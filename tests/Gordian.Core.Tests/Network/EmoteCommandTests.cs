@@ -93,7 +93,7 @@ namespace Gordian.Core.Tests.Network
         {
             var res = ChatCommandRouter.Parse(input);
             Assert.Equal(ChatCommandResultKind.LocalNotice, res.Kind);
-            Assert.Equal("A command error occurred.", res.Message);
+            Assert.Equal("...A command error occurred.", res.Message);
         }
 
         [Fact]

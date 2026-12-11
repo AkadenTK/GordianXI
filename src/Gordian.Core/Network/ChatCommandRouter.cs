@@ -839,7 +839,7 @@ namespace Gordian.Core.Network
         /// and for <c>/bell</c> with an unknown note (retail packet log, 2026-12-10).
         /// </summary>
         private static ChatCommandResult CommandError() =>
-            new ChatCommandResult { Kind = ChatCommandResultKind.LocalNotice, Message = "A command error occurred." };
+            new ChatCommandResult { Kind = ChatCommandResultKind.LocalNotice, Message = "...A command error occurred." };
 
         /// <summary>
         /// Takes an emote command's trailing mode word (<c>motion</c>, <c>text</c> or <c>both</c>, any case) off its

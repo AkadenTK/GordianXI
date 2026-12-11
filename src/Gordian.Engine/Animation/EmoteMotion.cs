@@ -177,19 +177,19 @@ namespace Gordian.Engine.Animation
         /// comparing the seven clips with each weapon's own draw clip (<c>in?1</c>) on the Elvaan female and Hume male
         /// skeletons (the draw of the sword pack is <c>ye0</c>'s opening within 7°, the axe's <c>ye1</c>'s, the great sword's
         /// <c>ye4</c>'s, the polearm's and great axe's <c>ye5</c>'s, hand-to-hand <c>ye3</c>'s), and against retail recordings
-        /// of each weapon on LSB, 2026-12-10 (#1017). Katana and great katana (<c>ye2</c>) and unarmed (<c>ye6</c>) match
-        /// no draw clip; they follow the recordings. <b>Beyond XiPackets</b>, which says only that a non-zero <c>Param</c>
+        /// of each weapon on LSB, 2026-12-10 (#1017). Katana (<c>ye2</c>), great katana (<c>ye0</c>: drawn from the hip as
+        /// the sword is, checked beside retail) and unarmed (<c>ye6</c>) match no draw clip; they follow the recordings. <b>Beyond XiPackets</b>, which says only that a non-zero <c>Param</c>
         /// plays the armed motion.
         /// </summary>
         public static int HurrayVariant(int weaponSkill) => weaponSkill switch
         {
             0 => 6,
             1 => 3,
-            2 or 3 or 11 => 0,
+            2 or 3 or 10 or 11 => 0,
             5 => 1,
             4 => 4,
             6 or 7 or 8 or 12 => 5,
-            9 or 10 => 2,
+            9 => 2,
             _ => 0,
         };
 

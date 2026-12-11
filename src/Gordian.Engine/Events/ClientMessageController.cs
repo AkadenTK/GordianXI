@@ -164,8 +164,8 @@ namespace Gordian.Engine.Events
 
         /// <summary>
         /// Plays the emote's motion on the caster (<see cref="EmoteMotion.PlayerMotion"/>): a body-only emote as an event motion
-        /// from the race's emote block, loaded once per race and slot; a job emote as a presentation (the body and its
-        /// particles toward the emote's target, as S2C 0x03A plays a spell). <c>/hurray</c> picks its draw from the weapon
+        /// from the race's emote block, loaded once per race and slot; a job emote as a presentation (the body, its
+        /// particles and its sounds toward the emote's target, as an action's presentation plays). <c>/hurray</c> picks its draw from the weapon
         /// in <c>Param</c> (an item id, XiPackets world/server/0x005A). Fixed-model entities and emotes retail plays no motion
         /// for play nothing. Returns whether a motion was queued.
         /// </summary>
@@ -200,19 +200,16 @@ namespace Gordian.Engine.Events
             var asset = _library.ResolveEmotePackage(block + motion.FileIndex, $"em{motion.Routine:D2}", block + EmoteMotion.WaistBlockOffset + motion.FileIndex);
             if (asset == null) return false;
             uint target = emote.HasTarget && FindEntity(emote.TargetId, emote.TargetIndex) is { } found ? found.ServerId : entity.ServerId;
-            if (asset.Motion != null)
+            // As an action's presentation: the body plays the package's main, and the effect tracker starts its particles
+            // and generator sounds from the request (ActionEffectTracker, ActionSoundTracker).
+            entity.Animation.EnqueueAction(new ActionRequest
             {
-                // The body plays the package's main; its effects are played once, by the viewport, below.
-                entity.Animation.EnqueueAction(new ActionRequest
-                {
-                    ActorId = entity.ServerId,
-                    Motion = ActionMotion.None,
-                    Asset = new ActionAsset(asset.Kind, asset.Animation, asset.FileId, asset.Motion, null),
-                    TargetId = target,
-                    ReceivedTimestamp = now,
-                });
-            }
-            if (asset.Effects != null) _world?.PostActorEffect(new ActorEffectRequest(entity.ServerId, target, string.Empty, asset));
+                ActorId = entity.ServerId,
+                Motion = ActionMotion.None,
+                Asset = asset,
+                TargetId = target,
+                ReceivedTimestamp = now,
+            });
             return true;
         }
 
