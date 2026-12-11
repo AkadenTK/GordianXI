@@ -236,7 +236,7 @@ namespace Gordian.App.Graphics
         /// A character's cell in the jobs column, in frame pixels: <see cref="JobsCellWidth"/>, or <see cref="JobsBracketWidth"/>
         /// for a bracket (retail, 2026-12-03).
         /// </summary>
-        internal static float JobsCellOf(StockUiLogFont logFont, char c) => c is '[' or ']' ? JobsBracketWidth : JobsCellWidth;
+        internal static float JobsCellOf(char c) => c is '[' or ']' ? JobsBracketWidth : JobsCellWidth;
 
         /// <summary>
         /// The jobs column in the log font at <see cref="JobsScale"/>, monospaced as retail draws it: each character centred in
@@ -249,7 +249,7 @@ namespace Gordian.App.Graphics
             {
                 char c = jobs[i];
                 float advance = logFont.GetAdvance(c) * glyphScale;
-                float cell = JobsCellOf(logFont, c) * s;
+                float cell = JobsCellOf(c) * s;
                 if (c != ' ') logFont.Draw(renderer, jobs.AsSpan(i, 1), x + (cell - advance) * 0.5f, y, glyphScale, StockUiMenuWindow.White);
                 x += cell;
             }
