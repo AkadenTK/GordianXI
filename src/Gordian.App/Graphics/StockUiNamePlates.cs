@@ -65,7 +65,7 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// How much wider than tall retail draws a plate: the name, the icon and the stars (#1021: 1.66-1.75 on every plate
-        /// measured, 1.69 where the glyphs are largest). PROVISIONAL whether it follows the screen's aspect: only 16:9 was measured.
+        /// measured, 1.69 where the glyphs are largest). It is the aspect retail's 3D projection assumes at 1920 x 1080 (1.685, fx / fy 1.0547 on a 16:9 screen, #746), *inference* that it is the same value; PROVISIONAL whether it follows the screen's aspect: only 16:9 was measured.
         /// </summary>
         public const float WidthStretch = 1.69f;
 
