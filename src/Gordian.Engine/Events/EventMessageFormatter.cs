@@ -169,7 +169,7 @@ namespace Gordian.Engine.Events
         /// <summary><see cref="FormatLines"/> with each line's styled runs (#633).</summary>
         public static List<ChatLogText> FormatRichLines(EventMessage message, IEventMessageContext context)
         {
-            var (comments, choices) = FormatRichQuery(message, context);
+            var (comments, choices) = FormatRichQuery(message, context, null);
             comments.AddRange(choices);
             return comments;
         }
@@ -182,19 +182,9 @@ namespace Gordian.Engine.Events
         }
 
         /// <summary>
-        /// The lines before the choice list, and the choices (empty without a 0x0B code), each with its styled runs (#633): the text a <c>1F c</c> colour code or a
-        /// <c>1E n</c> highlight covers, and every substitution tagged with what it is (an item, a key item, a spell, an
-        /// ability, a name, a number; <see cref="ChatLogRunCategory"/>), each with its colour from
-        /// <see cref="StockUiTextColors"/>. A colour code holds until the next one, across the message's line breaks; a
-        /// highlight until <c>1E 01</c>.
-        /// </summary>
-        public static (List<ChatLogText> Comments, List<ChatLogText> Choices) FormatRichQuery(EventMessage message, IEventMessageContext context) =>
-            FormatRichQuery(message, context, null);
-
-        /// <summary>
-        /// <see cref="FormatRichQuery(EventMessage, IEventMessageContext)"/> with the item each choice names: the id of its first
-        /// item tag (kinds 0x23-0x2A), 0 for a choice that names none (#1033: the Sparks exchange's rows, which the item info
-        /// window describes).
+        /// The lines before the choice list, and the choices (empty without a 0x0B code), each with its styled runs
+        /// (<see cref="FormatRichQuery"/>) and the item it names: the id of its first item tag (kinds 0x23-0x2A), 0 for a choice
+        /// that names none (#1033: the Sparks exchange's rows, which the item info window describes).
         /// </summary>
         public static (List<ChatLogText> Comments, List<(ChatLogText Text, ushort ItemId)> Choices) FormatQueryOptions(EventMessage message,
             IEventMessageContext context)
@@ -206,6 +196,13 @@ namespace Gordian.Engine.Events
             return (comments, options);
         }
 
+        /// <summary>
+        /// The lines before the choice list, and the choices (empty without a 0x0B code), each with its styled runs (#633): the
+        /// text a <c>1F c</c> colour code or a <c>1E n</c> highlight covers, and every substitution tagged with what it is (an
+        /// item, a key item, a spell, an ability, a name, a number; <see cref="ChatLogRunCategory"/>), each with its colour from
+        /// <see cref="StockUiTextColors"/>. A colour code holds until the next one, across the message's line breaks; a
+        /// highlight until <c>1E 01</c>. <paramref name="choiceItems"/>, when given, gets each choice's item id.
+        /// </summary>
         private static (List<ChatLogText> Comments, List<ChatLogText> Choices) FormatRichQuery(EventMessage message, IEventMessageContext context,
             List<ushort>? choiceItems)
         {

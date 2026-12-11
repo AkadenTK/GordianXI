@@ -26,6 +26,7 @@ namespace Gordian.App.Graphics
         /// <summary>The text's colour, (213, 212, 221) at the 0x80 half scale.</summary>
         internal static readonly UiColor TextTint = new(0x6A, 0x6A, 0x6E, 0x80);
 
+        /// <summary>Draws the timer window at <paramref name="at"/> with <paramref name="frames"/> left (60 a second).</summary>
         public static void Draw(StockUiRenderer renderer, UiFont font, UiMenuDefinition window, StockUiPlacement at, int frames)
         {
             float s = at.Scale;

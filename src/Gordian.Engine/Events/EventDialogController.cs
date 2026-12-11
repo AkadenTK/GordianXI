@@ -1387,8 +1387,10 @@ namespace Gordian.Engine.Events
         /// <summary>Whether the event timer window is open (opcode 0xB4 sub 0x0A, #1035).</summary>
         private volatile bool _timerOpen;
 
-        /// <summary>The frames the timer started from, and the seconds since it opened (event thread).</summary>
+        /// <summary>The frames the timer started from (event thread).</summary>
         private int _timerStartFrames;
+
+        /// <summary>The seconds since the timer opened (event thread).</summary>
         private double _timerSeconds;
 
         /// <summary>The timer's frames left, published for the HUD.</summary>
