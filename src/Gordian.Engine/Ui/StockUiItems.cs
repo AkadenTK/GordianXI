@@ -8,6 +8,27 @@ using Gordian.Core.World;
 
 namespace Gordian.Engine.Ui
 {
+    /// <summary>
+    /// The colour an item description's footer is drawn in (#892). Retail on local LSB (2026-12-07; Otoko yukata, Moogle
+    /// suit, Orc belt, Skeleton robe, Chocobo beret) draws enchanted equipment's use footer by the charges left, whether worn
+    /// or not and whatever its countdown: pale blue with every charge, white once one is used, salmon with none. The
+    /// "&lt;Item Level:119&gt;" footer stays white.
+    /// </summary>
+    public enum StockUiFooterTone
+    {
+        /// <summary>White: an item level, or enchanted equipment with some of its charges used.</summary>
+        Plain,
+
+        /// <summary>Pale blue: enchanted equipment with every charge left.</summary>
+        FullCharges,
+
+        /// <summary>Salmon: enchanted equipment with no charge left.</summary>
+        NoCharges,
+    }
+
+    /// <summary>Enchanted equipment's live use footer (<see cref="StockUiItems.UseFooter"/>) and the colour it is drawn in.</summary>
+    public readonly record struct StockUiUseFooter(string Text, StockUiFooterTone Tone);
+
     /// <summary>Which window an item list (<see cref="StockUiItems.ListMenu"/>) belongs to.</summary>
     public enum StockUiItemListKind
     {
@@ -31,9 +52,6 @@ namespace Gordian.Engine.Ui
 
         /// <summary>Synthesis > History: the recipes done; the grid shows the one under the cursor (#330).</summary>
         SynthesisHistory,
-
-        /// <summary>The guild Sell list's "Select from your inventory.": the items the guild buys; Confirm asks the count to sell (#330).</summary>
-        GuildSell,
 
         /// <summary>View House: one storage's items; Confirm moves the item to the inventory where the storage allows it (#23).</summary>
         Storage,
@@ -417,6 +435,10 @@ namespace Gordian.Engine.Ui
             return string.Create(CultureInfo.InvariantCulture,
                 $"<{chargesLeft}/{record.MaxCharges} {Duration((long)left)}/[{Duration(record.ReuseDelay)}, {Duration(record.UseDelay)}]>");
         }
+
+        /// <summary>The colour of enchanted equipment's use footer with <paramref name="chargesLeft"/> (<see cref="StockUiFooterTone"/>).</summary>
+        public static StockUiFooterTone UseFooterTone(ItemRecord record, int chargesLeft) =>
+            chargesLeft <= 0 ? StockUiFooterTone.NoCharges : chargesLeft >= record.MaxCharges ? StockUiFooterTone.FullCharges : StockUiFooterTone.Plain;
 
         /// <summary>A delay as the item description writes it: m:ss, or h:mm:ss from an hour.</summary>
         public static string Duration(long seconds) => seconds >= 3600

@@ -28,6 +28,13 @@ namespace Gordian.App.Graphics
         /// the Treasure Pool's retail screenshots 2026-10-07).
         /// </summary>
         public static readonly StockUiItemRowStyle FramedList = new(3, 16, 22, 15, 17, 8);
+
+        /// <summary>
+        /// The shop's lists (<c>shop</c>, drawn 274 px wide): as <see cref="FramedList"/>, the price's last pixel 15 px in from the
+        /// frame's right edge (retail at UI 1:1, Mjoll's Goods, local LSB 2026-12-10, #1010: "2,698 G" ends at x 274 of a frame
+        /// ending at 290).
+        /// </summary>
+        public static readonly StockUiItemRowStyle ShopList = FramedList with { RightInset = 14 };
     }
 
     /// <summary>
@@ -41,13 +48,25 @@ namespace Gordian.App.Graphics
     public static class StockUiItemRows
     {
         /// <summary>
+        /// Where a name drawn in the log font has its cell's top, layout px below the row's: the Auction House's lists (#948),
+        /// whose "Fire Crystal" has its first ink at y 57 on the row at 53 (retail on local LSB, 1:1 capture of 2026-12-10,
+        /// Bastok Markets), the log font's capitals starting three pixels into the cell.
+        /// </summary>
+        public const float LogNameY = 1;
+
+        private static readonly UiColor White = new(0x80, 0x80, 0x80, 0x80);
+
+        /// <summary>
         /// Draws a row at (<paramref name="x"/>, <paramref name="y"/>) (screen px) <paramref name="rowHeight"/> layout px tall;
         /// <paramref name="count"/> is drawn over the icon when given, <paramref name="right"/> right-aligned before
-        /// <paramref name="rightEdge"/> (screen px) less the style's inset; both in <paramref name="nameFont"/> when given.
+        /// <paramref name="rightEdge"/> (screen px) less the style's inset, in <paramref name="rightTint"/> (else the name's),
+        /// and followed by <paramref name="rightSuffix"/> in <paramref name="suffixTint"/> (the shop's " G", #1010). The name is in the
+        /// menu font, or in <paramref name="logFont"/> when given (the Auction House's lists, #948; the item lists and the shop, #1003), its cell <see cref="LogNameY"/> below the row's top.
         /// </summary>
         public static void Draw(StockUiRenderer renderer, UiFont font, Func<ushort, ItemRecord?>? itemLookup, in StockUiItemRowStyle style,
             float x, float y, float rowHeight, float scale, ushort itemId, string name, UiColor? tint = null, int? count = null,
-            string? right = null, float rightEdge = 0, UiColor? iconTint = null, StockUiLogFont? nameFont = null)
+            string? right = null, float rightEdge = 0, UiColor? iconTint = null, StockUiLogFont? logFont = null, UiColor? rightTint = null,
+            string? rightSuffix = null, UiColor? suffixTint = null)
         {
             float s = scale;
             float iconX = x + style.IconX * s;
@@ -58,19 +77,18 @@ namespace Gordian.App.Graphics
                 string text = n.ToString(CultureInfo.InvariantCulture);
                 renderer.DrawText(font, text, iconX + style.CountRight * s - font.MeasureWidth(text) * ts, y + style.CountBottom * s - font.LineHeight * ts, ts);
             }
-            if (nameFont != null)
-            {
-                float cellY = y + (rowHeight - StockUiLogFont.CellHeight) * 0.5f * s;
-                var color = tint ?? StockUiMenuWindow.White;
-                nameFont.Draw(renderer, name, x + style.NameX * s, cellY, s, color);
-                if (!string.IsNullOrEmpty(right)) nameFont.Draw(renderer, right, rightEdge - style.RightInset * s - nameFont.MeasureWidth(right) * s, cellY, s, color);
-                return;
-            }
             float textY = TextY(font, y, rowHeight, s);
-            renderer.DrawText(font, name, x + style.NameX * s, textY, s, tint);
+            if (logFont != null) logFont.Draw(renderer, name, x + style.NameX * s, y + LogNameY * s, s, tint ?? White);
+            else renderer.DrawText(font, name, x + style.NameX * s, textY, s, tint);
             if (!string.IsNullOrEmpty(right))
             {
-                renderer.DrawText(font, right, rightEdge - style.RightInset * s - font.MeasureWidth(right) * s, textY, s, tint);
+                float end = rightEdge - style.RightInset * s;
+                if (!string.IsNullOrEmpty(rightSuffix))
+                {
+                    end -= font.MeasureWidth(rightSuffix) * s;
+                    renderer.DrawText(font, rightSuffix, end, textY, s, suffixTint ?? rightTint ?? tint);
+                }
+                renderer.DrawText(font, right, end - font.MeasureWidth(right) * s, textY, s, rightTint ?? tint);
             }
         }
 

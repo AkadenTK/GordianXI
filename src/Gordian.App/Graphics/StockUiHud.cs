@@ -690,7 +690,7 @@ namespace Gordian.App.Graphics
             if (_font is not { } font || menus.Suspended || !menus.IsAuctionOpen || menus.OpenMenus.LastOrDefault() is not { } top) return;
             if (menus.OpenMenus.Any(m => m.ItemListKind == StockUiItemListKind.AuctionSell)) return;
             var prompt = top.IsPrompt && menus.OpenMenus.Count > 1 ? top : null;
-            if (StockUiAuctionWindow.HelpBar(prompt != null && !prompt.IsAuctionWindow ? menus.OpenMenus[^2] : top, menus.MenuHelpText) is not { } bar) return;
+            if (StockUiAuctionWindow.HelpBar(prompt != null && !prompt.IsAuctionWindow ? menus.OpenMenus[^2] : top, menus.MenuHelpText, menus.MenuTitleText) is not { } bar) return;
             StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, bar.Title, bar.Help, Layout.EffectiveScale, width, height);
         }
 
@@ -1117,7 +1117,6 @@ namespace Gordian.App.Graphics
             uint width, uint height)
         {
             if (_font is not { } font) return;
-            long timestamp = Stopwatch.GetTimestamp();
             var query = _menuPlacements.LastOrDefault(p => p.Menu is { IsQuery: true });
             var described = query.Menu is { ShownDescriptionPage: not null } ? query.Menu : menus.EventItemWindow;
             if (described?.ShownDescriptionPage is { } page)
@@ -1127,7 +1126,7 @@ namespace Gordian.App.Graphics
                 float x = query.Menu != null ? query.X : _window1Left.X;
                 float bottom = query.Menu != null ? query.Y : StockUiWindowPlacement.BottomOf(new StockUiScreen(width, height, _window1Top), s);
                 var at = new StockUiPlacement(x, Math.Max(0, bottom - StockUiMenuWindow.QueryItemInfoGap * s - h), s, false);
-                StockUiItemInfoWindow.Draw(renderer, library, font, _logFont, described, at, timestamp, fixedCorner: UiAnchor.BottomLeft);
+                StockUiItemInfoWindow.Draw(renderer, library, font, _logFont, described, at, fixedCorner: UiAnchor.BottomLeft);
             }
             if (session.Events.EventTimerFrames is int frames && library.TryGetMenu(StockUiEventTimer.MenuName, out var timer))
             {

@@ -26,6 +26,24 @@ namespace Gordian.Engine.Tests.Events
             Assert.Equal(new[] { "Obtained: Fire Crystal.", "You have 250 gil right." }, lines);
         }
 
+        /// <summary>
+        /// #1009: the chocobo raising lines' 0x84 tag prints the event string its value names, the chocobo's name LandSandBoat
+        /// sends as string 0 (Bastok Mines 13187, Zopago); with no string it stays a visible placeholder.
+        /// </summary>
+        [Fact]
+        public void ChocoboNameTag_PrintsTheEventString()
+        {
+            // "Lately, " 0x01 0x05 0x84 0x82 0x80 0x80 0x80 " has been making an awful fuss at night."
+            var raw = Ascii("Lately, ").Concat(new byte[] { 0x01, 0x05, EventMessageFormatter.ChocoboNameKind, 0x82, 0x80, 0x80, 0x80 })
+                .Concat(Ascii(" has been making an awful fuss at night.")).ToArray();
+            var message = EventMessageDecoder.Decode(raw);
+
+            var named = new SimpleMessageContext(new[] { 7 }) { Strings = new[] { "GFat", "G", "Fat", "Fat" } };
+            Assert.Equal("Lately, GFat has been making an awful fuss at night.", Assert.Single(EventMessageFormatter.FormatLines(message, named)));
+            Assert.Equal("Lately, <84:0> has been making an awful fuss at night.",
+                Assert.Single(EventMessageFormatter.FormatLines(message, new SimpleMessageContext(new[] { 7 }))));
+        }
+
         /// <summary>The home point list's question (round 1 of #168): the full-width parentheses read as retail shows them.</summary>
         [Fact]
         public void FullWidthParentheses_ReadAsASpaceAndHalfWidthOnes()
@@ -283,5 +301,15 @@ namespace Gordian.Engine.Tests.Events
             var lines = EventMessageFormatter.FormatLines(EventMessageDecoder.Decode(raw), new SimpleMessageContext());
             Assert.Equal(new[] { "Home point set!" }, lines);
         }
+
+        /// <summary>
+        /// The gil code 0xB4: thousands separators and " gil" (retail's "You buy the 12 fire crystals for 1,080 gil.", local LSB
+        /// 2026-12-08, #947; "obtains 300 gil.").
+        /// </summary>
+        [Theory]
+        [InlineData(1080, "1,080 gil")]
+        [InlineData(300, "300 gil")]
+        public void FormatNumber_GilCode_SeparatesThousands(int value, string text) =>
+            Assert.Equal(text, EventMessageFormatter.FormatNumber(0xB4, value));
     }
 }
