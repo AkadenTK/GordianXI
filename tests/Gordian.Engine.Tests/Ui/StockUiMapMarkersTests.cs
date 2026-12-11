@@ -239,5 +239,20 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(4, map.MapNumber);
             Assert.Equal((120f, 340f), map.MapFocus);
         }
+
+        /// <summary>While a marker is placed the movement input moves the ball, not the map, and the ball stays on the map image.</summary>
+        [Fact]
+        public void Markers_PlacingMovesTheBallNotTheMap_AndKeepsItOnTheMap()
+        {
+            var h = new Harness();
+            var list = h.OpenList();
+            var map = h.Menus.MapWindow!;
+            h.Choose(h.Options(list, 1), StockUiMapMarkers.PlaceButton);
+            var centre = (map.MapCenterX, map.MapCenterY);
+            h.Menus.MoveMapView(1, 1, 0, 0);
+            Assert.Equal(centre, (map.MapCenterX, map.MapCenterY));
+            h.Menus.MoveMapView(-100, 100, 0, 0);
+            Assert.Equal((0f, StockUiMap.MapImageSize), (map.MarkerPlacing!.U, map.MarkerPlacing.V));
+        }
     }
 }

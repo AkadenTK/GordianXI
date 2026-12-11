@@ -37,8 +37,8 @@ namespace Gordian.Engine.Ui
         /// <summary>The list's page: 0 shows slots 1-10, 1 slots 11-20.</summary>
         public int MarkerPage { get; internal set; }
 
-        /// <summary>The slot (0-19) under the list's cursor, or the one the options are for.</summary>
-        public int MarkerSlot => IsMarkerList ? MarkerPage * StockUiMapMarkers.SlotsPerPage + SelectedButtonId - 1 : MarkerSlotNumber;
+        /// <summary>The slot (0-19) under the list's cursor.</summary>
+        public int MarkerSlot => MarkerPage * StockUiMapMarkers.SlotsPerPage + SelectedButtonId - 1;
 
         /// <summary>The slot (0-19) a slot's options are for.</summary>
         public int MarkerSlotNumber { get; init; }

@@ -128,7 +128,7 @@ namespace Gordian.App.Graphics
             StockUiHelpBar.DrawOnScreen(renderer, library, font, logFont, title, zoneName, scale, width, height);
             if (grid != null && StockUiHelpBar.OnScreenBottom(library, renderer.ScaleOf(StockUiWindowIds.HelpBar, scale), width, height) is float bar)
             {
-                renderer.DrawText(font, GridText(grid), GridX * scale, bar + GridGap * scale, scale * StockUiCompass.TextScale);
+                renderer.DrawText(font, Gordian.Engine.Macros.ChatTextTokens.MapPosition(grid), GridX * scale, bar + GridGap * scale, scale * StockUiCompass.TextScale);
             }
         }
 
@@ -176,19 +176,6 @@ namespace Gordian.App.Graphics
                 renderer.ClearClip();
             }
             StockUiMenuWindow.DrawPageArrows(renderer, library, definition, placement, StockUiMapMarkers.PreviousPageButton, StockUiMapMarkers.NextPageButton);
-        }
-
-        private static string? _gridSquare, _gridText;
-
-        /// <summary>"(G-9)" for a grid square, built once per square rather than every frame (draw thread only).</summary>
-        private static string GridText(string grid)
-        {
-            if (!ReferenceEquals(grid, _gridSquare) && grid != _gridSquare)
-            {
-                _gridSquare = grid;
-                _gridText = Gordian.Engine.Macros.ChatTextTokens.MapPosition(grid);
-            }
-            return _gridText!;
         }
 
         /// <summary>
