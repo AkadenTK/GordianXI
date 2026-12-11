@@ -8,40 +8,55 @@ namespace Gordian.Engine.Tests.Graphics
 {
     public class ViewportCameraTests
     {
-        /// <summary>
-        /// #955: the talk's on-screen check takes server coordinates. Yaw 0 looks east (+X): a point ahead of the player is
-        /// shown; one behind the camera or far off to the side is not.
-        /// </summary>
-        [Fact]
-        public void Shows_TakesServerCoordinates()
+        /// <summary>A level camera (display space) at the origin looking along +Z, 16:9.</summary>
+        private static ViewportCamera LevelCamera()
         {
-            var player = new Vector3(100f, -5f, 50f);
-            var camera = new ViewportCamera();
-            camera.Update(ViewportCamera.ServerToDisplay(player), pitch: 10f, yaw: 0f, distance: 6f, aspectRatio: 16f / 9f);
-
-            Assert.True(camera.Shows(player + new Vector3(4f, 0f, 0f)));
-            Assert.False(camera.Shows(player - new Vector3(10f, 0f, 0f)));
-            Assert.False(camera.Shows(player + new Vector3(0f, 0f, 15f)));
+            var camera = new ViewportCamera { AspectRatio = 16f / 9f };
+            camera.SetLookAt(Vector3.Zero, new Vector3(0f, 0f, 10f));
+            return camera;
         }
 
         /// <summary>
-        /// #955 round 2: a position just below the bottom edge (an NPC's model standing up into the picture) still counts
-        /// as shown, within <see cref="ViewportCamera.ShowsMarginYalms"/>; well past it, it does not.
+        /// The server position <paramref name="along"/> yalms out along the view's right edge on the ground plane, then
+        /// <paramref name="past"/> yalms square to that edge, outwards.
+        /// </summary>
+        private static Vector3 PastRightEdge(ViewportCamera camera, float along, float past, float height = 0f)
+        {
+            float halfWidth = 1f / camera.ProjectionMatrix.M11;
+            // Display space: forward +Z; the edge and its outward normal in the (lateral X, depth Z) plane.
+            var edge = Vector2.Normalize(new Vector2(halfWidth, 1f));
+            var outward = new Vector2(edge.Y, -edge.X);
+            var point = (edge * along) + (outward * past);
+            return ViewportCamera.ServerToDisplay(new Vector3(point.X, height, point.Y));
+        }
+
+        /// <summary>
+        /// #955: retail talks to an NPC up to 1 yalm past the view's left or right edge (0.94 talked, 1.09 refused at 5.8
+        /// yalms), whatever the camera's pitch.
         /// </summary>
         [Fact]
-        public void Shows_KeepsAMarginPastTheEdge()
+        public void Shows_TakesTheHorizontalFieldAndAYalmPastItsEdges()
         {
-            var player = new Vector3(100f, -5f, 50f);
-            var camera = new ViewportCamera();
-            camera.Update(ViewportCamera.ServerToDisplay(player), pitch: 10f, yaw: 0f, distance: 6f, aspectRatio: 16f / 9f);
+            var camera = LevelCamera();
+            Assert.True(camera.Shows(ViewportCamera.ServerToDisplay(new Vector3(0f, 0f, 4f))));
+            Assert.True(camera.Shows(PastRightEdge(camera, 5f, 0.9f)));
+            Assert.False(camera.Shows(PastRightEdge(camera, 5f, 1.1f)));
+            // Far above or below the picture: the pitch plays no part.
+            Assert.True(camera.Shows(PastRightEdge(camera, 5f, 0.9f, height: 40f)));
+            Assert.True(camera.Shows(ViewportCamera.ServerToDisplay(new Vector3(0f, -30f, 3f))));
+            // Behind the eye.
+            Assert.False(camera.Shows(ViewportCamera.ServerToDisplay(new Vector3(0f, 0f, -3f))));
+        }
 
-            // 4 yalms ahead, the bottom edge is at server height 0.62 for this pose: 1.0 is just below it, 3.6 well below.
-            var justBelow = new Vector3(104f, 1.0f, 50f);
-            var wellBelow = new Vector3(104f, 3.6f, 50f);
-            Assert.False(camera.Frustum.ContainsPoint(ViewportCamera.ServerToDisplay(justBelow)));
-
-            Assert.True(camera.Shows(justBelow));
-            Assert.False(camera.Shows(wellBelow));
+        /// <summary>The check takes server coordinates: the renderer's display space mirrors x (#766).</summary>
+        [Fact]
+        public void Shows_TakesServerCoordinates()
+        {
+            var camera = new ViewportCamera { AspectRatio = 16f / 9f };
+            // Display space looking along -X: server +X is in front.
+            camera.SetLookAt(Vector3.Zero, new Vector3(-10f, 0f, 0f));
+            Assert.True(camera.Shows(new Vector3(5f, 0f, 0f)));
+            Assert.False(camera.Shows(new Vector3(-5f, 0f, 0f)));
         }
 
         [Fact]

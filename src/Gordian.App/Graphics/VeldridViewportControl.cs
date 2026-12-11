@@ -165,6 +165,13 @@ namespace Gordian.App.Graphics
                 lock (_sessionGate)
                 {
                     if (ReferenceEquals(_requestedSession, value)) return;
+                    if (!IsThumbnail)
+                    {
+                        // Talking to an NPC the character's view does not show is refused (#955). The view is the
+                        // character's own camera, kept moving while a deferred switch still shows the old one.
+                        if (_requestedSession != null) _requestedSession.ActionService.ViewShows = null;
+                        if (value != null) value.ActionService.ViewShows = position => ViewFor(value).Camera.Shows(position);
+                    }
                     _requestedSession = value;
                     if (ShouldDeferSwitch(value))
                     {
@@ -192,11 +199,7 @@ namespace Gordian.App.Graphics
                 {
                     if (_activeSession != null)
                     {
-                        if (!IsThumbnail)
-                        {
-                            _activeSession.ActionService.ScreenshotHandler = null;
-                            _activeSession.ActionService.ViewShows = null;
-                        }
+                        if (!IsThumbnail) _activeSession.ActionService.ScreenshotHandler = null;
                         _activeSession.World.MapZoneChanged -= OnWorldZoneChanged;
                         if (_activeSession.Locomotion != null)
                         {
@@ -222,8 +225,6 @@ namespace Gordian.App.Graphics
                             var chat = _activeSession.Chat;
                             _screenshot.Report = line => chat.Log.Add(Gordian.Engine.Ui.ChatLogChannel.System, line);
                             _activeSession.ActionService.ScreenshotHandler = _screenshot.Request;
-                            // Talking to an NPC this view does not show is refused (#955).
-                            _activeSession.ActionService.ViewShows = position => Camera.Shows(position);
                         }
                         _activeSession.World.MapZoneChanged += OnWorldZoneChanged;
                         if (_activeSession.Locomotion != null)
