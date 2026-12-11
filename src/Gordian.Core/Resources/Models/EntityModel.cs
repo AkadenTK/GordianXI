@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using Gordian.Core.Resources.Graphics;
+using Gordian.Core.Resources.Tables;
 
 namespace Gordian.Core.Resources.Models
 {
@@ -141,6 +142,13 @@ namespace Gordian.Core.Resources.Models
         /// swings play at the retail swing pace (#307, <c>EntityAnimationState.SwingSpeed</c>); false for fixed models.
         /// </summary>
         public bool IsCharacter { get; set; }
+
+        /// <summary>
+        /// The race a player character model was assembled for (<c>AssembleCharacter</c>), or
+        /// <see cref="CharacterRace.Unknown"/> for a fixed model. The first-person eye takes its race's height (#933,
+        /// <c>FirstPersonEye</c>).
+        /// </summary>
+        public CharacterRace Race { get; set; }
 
         /// <summary>The model's blur aura (Section 0x5E: avatars, Prime avatars), or null when it has none (#82).</summary>
         public BlurAura? BlurAura { get; set; }
