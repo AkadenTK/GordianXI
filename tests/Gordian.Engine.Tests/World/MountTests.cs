@@ -393,8 +393,10 @@ namespace Gordian.Engine.Tests.World
 
         /// <summary>
         /// #768: every mount is drawn at its own <c>info</c> size for the rider's mount size class: byte 10 under a Hume,
-        /// Tarutaru or Mithra, byte 11 under an Elvaan or Galka. The raptor 85 / 100, Fenrir 60 / 60, the Magic Pot 50 / 50,
-        /// the Beetle 130 / 130, the chocobo 100 / 125. The chocobo has no ride data (its riding pack seats the rider).
+        /// Tarutaru or Mithra, byte 11 under an Elvaan or Galka, times the rider's draw scale. The raptor 85 / 100, the Magic
+        /// Pot 50 / 50, the Beetle 130 / 130, the chocobo 100 / 125; Fenrir keeps its 60 under every rider (the maintainer's
+        /// retail check, #768 review). Sizes here are as drawn, under a medium Hume (draw scale 1) and a medium Galka (0.96).
+        /// The chocobo has no ride data (its riding pack seats the rider).
         /// </summary>
         [Fact]
         public void RetailMounts_TakeTheirInfoSizeForTheRidersClass()
@@ -404,17 +406,19 @@ namespace Gordian.Engine.Tests.World
             Assert.Null(rm.GetRideData(MountAppearance.FromWire(5, 0, 1)));
             var hume = EntityModelLoader.AssembleCharacter(CharacterRace.HumeMale, 1, new ushort[9], rm.LoadDatBytes, rm.LoadDatBytesByFileId)!;
             var galka = EntityModelLoader.AssembleCharacter(CharacterRace.Galka, 1, new ushort[9], rm.LoadDatBytes, rm.LoadDatBytesByFileId)!;
-            (float Hume, float Galka) Sizes(MountAppearance mount)
+            const float HumeDraw = 1f, GalkaDraw = 0.96f;
+            void Drawn(MountAppearance mount, float underHume, float underGalka)
             {
                 Assert.True(rm.TryLoadMountModel(mount, out var model));
-                return (MountModels.MountScale(model!, hume), MountModels.MountScale(model!, galka));
+                Assert.Equal(underHume, HumeDraw * MountModels.MountScale(mount, model!, hume, HumeDraw), 3);
+                Assert.Equal(underGalka, GalkaDraw * MountModels.MountScale(mount, model!, galka, GalkaDraw), 3);
             }
             MountAppearance Mount(byte mountId) => MountAppearance.FromWire(85, (byte)(mountId + 1), 1);
-            Assert.Equal((1f, 1.25f), Sizes(MountAppearance.FromWire(5, 0, 1))); // chocobo
-            Assert.Equal((0.85f, 1f), Sizes(Mount(1))); // raptor
-            Assert.Equal((0.6f, 0.6f), Sizes(Mount(9))); // Fenrir
-            Assert.Equal((0.5f, 0.5f), Sizes(Mount(12))); // Magic Pot
-            Assert.Equal((1.3f, 1.3f), Sizes(Mount(10))); // Beetle
+            Drawn(MountAppearance.FromWire(5, 0, 1), 1f, 1.2f); // chocobo
+            Drawn(Mount(1), 0.85f, 0.96f); // raptor
+            Drawn(Mount(9), 0.6f, 0.6f); // Fenrir, one size
+            Drawn(Mount(12), 0.5f, 0.48f); // Magic Pot
+            Drawn(Mount(10), 1.3f, 1.248f); // Beetle
         }
 
         /// <summary>
