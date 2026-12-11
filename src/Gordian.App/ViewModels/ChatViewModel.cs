@@ -206,6 +206,8 @@ namespace Gordian.App.ViewModels
                 _hookedSession.Combat.ActionExecuted -= OnCombatActionExecuted;
                 _hookedSession.Combat.BattleMessageReceived -= OnBattleMessageReceived;
                 _hookedSession.ActionService.Menus.NoticePosted -= OnMenuNoticePosted;
+                _hookedSession.ActionService.Menus.SystemPosted -= OnMenuNoticePosted;
+                _hookedSession.ActionService.Menus.ErrorPosted -= OnMenuNoticePosted;
                 _hookedSession = null;
             }
 
@@ -224,6 +226,9 @@ namespace Gordian.App.ViewModels
                 session.Combat.ActionExecuted += OnCombatActionExecuted;
                 session.Combat.BattleMessageReceived += OnBattleMessageReceived;
                 session.ActionService.Menus.NoticePosted += OnMenuNoticePosted;
+                // The menus' system and error lines too (an action list's recast and weapon skill refusals, #1068, #1072).
+                session.ActionService.Menus.SystemPosted += OnMenuNoticePosted;
+                session.ActionService.Menus.ErrorPosted += OnMenuNoticePosted;
                 _hookedSession = session;
                 StatusText = $"Connected to chat stream for {session.CharacterName}";
             }
@@ -795,6 +800,8 @@ namespace Gordian.App.ViewModels
                 _hookedSession.Combat.ActionExecuted -= OnCombatActionExecuted;
                 _hookedSession.Combat.BattleMessageReceived -= OnBattleMessageReceived;
                 _hookedSession.ActionService.Menus.NoticePosted -= OnMenuNoticePosted;
+                _hookedSession.ActionService.Menus.SystemPosted -= OnMenuNoticePosted;
+                _hookedSession.ActionService.Menus.ErrorPosted -= OnMenuNoticePosted;
                 _hookedSession = null;
             }
         }

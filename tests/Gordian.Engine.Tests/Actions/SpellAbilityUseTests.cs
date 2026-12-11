@@ -272,11 +272,10 @@ namespace Gordian.Engine.Tests.Actions
             _service.SetTargetByName("Tarudrake");
             await _service.ExecuteCommandAsync("/ma \"Cure\" <st>");
             Assert.Equal(FriendId, _service.SubTargeting!.Current.ServerId);
+            Assert.Empty(cues);
             _service.CancelSubTarget();
             _service.ClearTarget();
-            cues.Clear();
 
-            cues.Clear();
             var request = new StockUiActionRequest(StockUiActionType.Spell, TestCatalog.Cure, "Cure", ActionTargetFlags.Self | ActionTargetFlags.Party, null);
             Assert.True((await _service.Menus.ActionRequested!(request)).Success);
             Assert.NotNull(_service.SubTargeting);
