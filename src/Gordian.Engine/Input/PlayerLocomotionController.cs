@@ -2235,7 +2235,7 @@ namespace Gordian.Engine.Input
                 else if (_actionService.CanTalkToTarget)
                 {
                     _actionService.Menus.RaiseSoundCue(Ui.StockUiSoundCue.TargetSelect);
-                    _ = _actionService.TalkToTargetAsync();
+                    _ = _actionService.TalkToTargetAsync(_camera);
                 }
                 else if (_actionService.OpenTargetCommandMenu()) _actionService.Menus.RaiseSoundCue(Ui.StockUiSoundCue.TargetMenuOpen);
             }
