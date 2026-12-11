@@ -828,14 +828,21 @@ namespace Gordian.Engine.Ui
         /// <paramref name="answered"/>: true on Yes, false on No, null when the prompt was cancelled or closed without
         /// an answer. Returns the open prompt (for <see cref="CloseMenu"/>), or null when the UI is not loaded.
         /// </summary>
-        public StockUiOpenMenu? OpenYesNo(string message, bool defaultYes, Action<bool?> answered)
+        public StockUiOpenMenu? OpenYesNo(string message, bool defaultYes, Action<bool?> answered) =>
+            OpenYesNoWindow(StockUiMenuEntries.MessageYesNoMenu, message, defaultYes, answered);
+
+        /// <summary>
+        /// As <see cref="OpenYesNo"/>, in a DAT window of its own whose frame carries the question and whose buttons 1 and 2
+        /// are Yes and No (the Raise window, <c>resynus</c>, #1023); <paramref name="message"/> is null for such a window.
+        /// </summary>
+        public StockUiOpenMenu? OpenYesNoWindow(string menuName, string? message, bool defaultYes, Action<bool?> answered)
         {
             ArgumentNullException.ThrowIfNull(answered);
             var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             StockUiOpenMenu? prompt;
             lock (_sync)
             {
-                prompt = Push(StockUiMenuEntries.MessageYesNoMenu, Top, Array.Empty<string>(), message, tcs);
+                prompt = Push(menuName, Top, Array.Empty<string>(), message, tcs);
                 if (prompt != null) prompt.SelectedButtonId = defaultYes ? 1 : 2;
             }
             if (prompt == null) return null;

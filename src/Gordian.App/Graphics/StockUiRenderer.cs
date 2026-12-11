@@ -124,6 +124,15 @@ void main()
         /// </summary>
         public float TexelInset { get; set; }
 
+        /// <summary>
+        /// Multiplies the width of every image part (<see cref="DrawImage(UiImage, float, float, float, UiColor?, UiStretch, UiBlendMode?)"/>,
+        /// <see cref="DrawPart(UiSpritePart, float, float, float, UiColor?, UiStretch, UiBlendMode?)"/>) and every text advance
+        /// drawn while set, 1 = none; the height is unchanged. <see cref="DrawTextureRect(string, float, float, float, float, float, float, float, float, UiColor)"/>
+        /// takes its width as given and is not affected.
+        /// Retail draws the in-world name plates about 1.69 times as wide as tall (#1021); reset to 1 by <see cref="Begin"/>.
+        /// </summary>
+        public float WidthScale { get; set; } = 1f;
+
         private readonly GraphicsDevice _gd;
         private readonly Pipeline[] _pipelines;
 
@@ -295,6 +304,7 @@ void main()
             HelpBarBottom = null;
             Depth = null;
             TexelInset = 0;
+            WidthScale = 1f;
             Opacity = 1f;
         }
 
@@ -670,7 +680,8 @@ void main()
                     if (opaqueBody) DrawBodyPlate(part, placement.X, placement.Y, placement.Scale, stretch);
                     hasBackground = true;
                 }
-                if (hasBackground && border) DrawWindowBorder(placement.X, placement.Y, borderWidth, borderHeight, placement.Scale, topBorderGap);
+                if (hasBackground && border)
+                    DrawWindowBorder(placement.X, placement.Y + BorderTop(image) * placement.Scale, borderWidth, borderHeight, placement.Scale, topBorderGap);
                 // A baked "+ : ..." hint's key glyph is left out and the key or button in use drawn in its place (#360).
                 StockUiHint? hint = HintFont != null && HintLabel?.Invoke() is { Text.Length: > 0 } label && StockUiButtonHints.HasHintGlyph(image) ? label : null;
                 foreach (var part in image.Parts)
@@ -762,7 +773,7 @@ void main()
             foreach (char c in text)
             {
                 if (font.TryGetGlyph(c, out var glyph)) DrawImage(glyph, pen, y, scale, color);
-                pen += (font.GetAdvance(c) + tracking) * scale;
+                pen += (font.GetAdvance(c) + tracking) * scale * WidthScale;
             }
             return pen;
         }
@@ -825,6 +836,21 @@ void main()
             _gd.SubmitCommands(_commandList);
         }
 
+        /// <summary>
+        /// Where a frame's client border starts, in layout pixels from the frame's top: 0, or the top of a background authored
+        /// above it. The Raise window (resynus) starts its art 8 px up, the question written in it, and retail draws the border
+        /// there (#1023); the frame's height is the art's. No other retail menu has background above its top.
+        /// </summary>
+        internal static float BorderTop(UiImage frameImage)
+        {
+            float top = 0;
+            foreach (var part in frameImage.Parts)
+            {
+                if (IsBackground(part)) top = Math.Min(top, part.TopLeft.Y);
+            }
+            return top;
+        }
+
         private static bool IsBackground(UiSpritePart part) =>
             part.TrimmedTextureName.Equals("newtex", StringComparison.OrdinalIgnoreCase);
 
@@ -858,11 +884,11 @@ void main()
 
         private static UiColor Opaque(UiColor c) => c with { A = 0x80 };
 
-        private static Vector2 Point(UiPoint p, float x, float y, float scale, UiStretch stretch)
+        private Vector2 Point(UiPoint p, float x, float y, float scale, UiStretch stretch)
         {
             float px = p.X >= stretch.PivotX ? p.X + stretch.ExtraX : p.X;
             float py = p.Y >= stretch.PivotY ? p.Y + stretch.ExtraY : p.Y;
-            return new Vector2(x + px * scale, y + py * scale);
+            return new Vector2(x + px * scale * WidthScale, y + py * scale);
         }
 
         private uint Pack(UiColor c, UiColor? tint)

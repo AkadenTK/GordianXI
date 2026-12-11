@@ -975,11 +975,9 @@ namespace Gordian.Engine.Ui
                         }
                     }, "Auction listing");
                 });
-                if (placeQuestion != null) placeQuestion.PromptTextLeft = true;
-                else Ended();
+                if (placeQuestion == null) Ended();
             });
-            if (feeQuestion != null) feeQuestion.PromptTextLeft = true;
-            else Ended();
+            if (feeQuestion == null) Ended();
         }
 
         /// <summary>
@@ -1021,7 +1019,7 @@ namespace Gordian.Engine.Ui
         /// <summary>Cancel sale: "Remove merchandise from auction?" (ROM/165/72 #58), then LotCancel.</summary>
         private void AskCancelSale(StockUiOpenMenu saleMenu, StockUiAuctionRow sale)
         {
-            var prompt = OpenYesNo(MenuText(StockUiAuction.MessageRemovePrompt, "Remove merchandise from auction?"), defaultYes: false, answer =>
+            OpenYesNo(MenuText(StockUiAuction.MessageRemovePrompt, "Remove merchandise from auction?"), defaultYes: false, answer =>
             {
                 if (answer != true) return;
                 CloseMenu(saleMenu);
@@ -1029,7 +1027,6 @@ namespace Gordian.Engine.Ui
                 GordianLog.Info(LogCategories.Auction, $"Removing {sale.Name} from auction (sale slot {sale.SaleSlot}).");
                 _ = SendAsync(() => cancel(sale.SaleSlot), "Auction cancel");
             });
-            if (prompt != null) prompt.PromptTextLeft = true;
         }
 
         /// <summary>
@@ -1086,8 +1083,7 @@ namespace Gordian.Engine.Ui
                     }
                 }, "Auction bid");
             });
-            if (prompt != null) prompt.PromptTextLeft = true;
-            else if (list != null) list.AuctionBidConfirm = false;
+            if (prompt == null && list != null) list.AuctionBidConfirm = false;
         }
     }
 }

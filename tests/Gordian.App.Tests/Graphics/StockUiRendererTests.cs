@@ -453,7 +453,7 @@ namespace Gordian.App.Tests.Graphics
                 var menus = new StockUiMenuController { Library = library };
                 var dead = menus.OpenPinned(StockUiDeathMenu.MenuName, () => "59:30", StockUiDeathMenu.TimeLeftX);
                 Assert.NotNull(dead);
-                Assert.NotNull(menus.OpenYesNo(StockUiDeathMenu.RaiseQuestion, defaultYes: true, _ => { }));
+                Assert.NotNull(menus.OpenYesNoWindow(StockUiDeathMenu.RaiseMenu, null, defaultYes: true, _ => { }));
 
                 var layout = new StockUiLayout();
                 using var renderer = new StockUiRenderer(gd, framebuffer.OutputDescription);
@@ -1789,21 +1789,20 @@ namespace Gordian.App.Tests.Graphics
                 cl.End();
                 gd.SubmitCommands(cl);
 
-                // 208 pixels per yalm is the local player at ~6 yalms on a 1440-pixel screen (scale 2.67).
                 using var renderer = new StockUiRenderer(gd, framebuffer.OutputDescription);
                 renderer.Begin(library);
                 var pearl = StockUiNamePlates.PearlTint(0x8F, 0xDF, 0xCF);
-                StockUiNamePlates.DrawPlate(renderer, font, "Tarudrake", new NamePlateAnchor(1, new Vector2(170, 60), 6, 208),
+                StockUiNamePlates.DrawPlate(renderer, font, "Tarudrake", new NamePlateAnchor(1, new Vector2(170, 60), 6),
                     StockUiNamePlates.ColorOf(library, NamePlateColor.Anonymous), NamePlateIcon.Linkshell, pearl, false, width, height);
-                StockUiNamePlates.DrawPlate(renderer, font, "Selh'teus", new NamePlateAnchor(2, new Vector2(470, 60), 6, 208),
+                StockUiNamePlates.DrawPlate(renderer, font, "Selh'teus", new NamePlateAnchor(2, new Vector2(470, 60), 6),
                     StockUiNamePlates.ColorOf(library, NamePlateColor.Party), NamePlateIcon.None, null, false, width, height);
-                StockUiNamePlates.DrawPlate(renderer, font, "Cybin", new NamePlateAnchor(3, new Vector2(170, 170), 8, 156),
+                StockUiNamePlates.DrawPlate(renderer, font, "Cybin", new NamePlateAnchor(3, new Vector2(170, 170), 8),
                     StockUiNamePlates.ColorOf(library, NamePlateColor.Party), NamePlateIcon.NewPlayer, null, true, width, height);
-                StockUiNamePlates.DrawPlate(renderer, font, "Yoran-Oran", new NamePlateAnchor(4, new Vector2(470, 170), 12, 104),
+                StockUiNamePlates.DrawPlate(renderer, font, "Yoran-Oran", new NamePlateAnchor(4, new Vector2(470, 170), 12),
                     StockUiNamePlates.ColorOf(library, NamePlateColor.SeekingParty), NamePlateIcon.SeekingParty, null, false, width, height);
-                var rarab = StockUiNamePlates.DrawPlate(renderer, font, "Island Rarab", new NamePlateAnchor(5, new Vector2(170, 290), 20, 62),
+                var rarab = StockUiNamePlates.DrawPlate(renderer, font, "Island Rarab", new NamePlateAnchor(5, new Vector2(170, 290), 20),
                     StockUiNamePlates.ColorOf(library, NamePlateColor.UnclaimedMonster), NamePlateIcon.None, null, false, width, height);
-                StockUiNamePlates.DrawPlate(renderer, font, "A.M.A.N. Liaison", new NamePlateAnchor(6, new Vector2(470, 290), 7, 178),
+                StockUiNamePlates.DrawPlate(renderer, font, "A.M.A.N. Liaison", new NamePlateAnchor(6, new Vector2(470, 290), 7),
                     StockUiNamePlates.ColorOf(library, NamePlateColor.Npc), NamePlateIcon.Info, null, false, width, height);
                 Assert.NotNull(rarab);
                 var plate = rarab!.Value;
@@ -1872,9 +1871,9 @@ namespace Gordian.App.Tests.Graphics
                 using var renderer = new StockUiRenderer(gd, framebuffer.OutputDescription);
                 renderer.Begin(library);
                 var white = StockUiNamePlates.ColorOf(library, NamePlateColor.Player);
-                StockUiNamePlates.DrawPlate(renderer, font, "Behind", new NamePlateAnchor(1, new Vector2(80, 40), 6, 208, 0.5f),
+                StockUiNamePlates.DrawPlate(renderer, font, "Behind", new NamePlateAnchor(1, new Vector2(80, 40), 6, 0.5f),
                     white, NamePlateIcon.None, null, false, width, height);
-                StockUiNamePlates.DrawPlate(renderer, font, "Front", new NamePlateAnchor(2, new Vector2(240, 40), 6, 208, 0.2f),
+                StockUiNamePlates.DrawPlate(renderer, font, "Front", new NamePlateAnchor(2, new Vector2(240, 40), 6, 0.2f),
                     white, NamePlateIcon.None, null, false, width, height);
                 renderer.DrawText(font, "Overlay", 330, 30, 2.0f, white);
                 renderer.End(framebuffer, width, height);
