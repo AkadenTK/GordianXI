@@ -528,6 +528,19 @@ namespace Gordian.App.Graphics
         private readonly List<MapSchedulerRequest> _mapSchedulerRequests = new();
         private Vector3 _viewerFloorProbe = new(float.NaN);
         private bool _viewerInSubEnvironment;
+
+        /// <summary>
+        /// The frame's floor test published for other threads (<see cref="ViewerFloor"/>): zone id × 2 + 1 when the camera
+        /// stands on a sub-environment floor, × 2 when not, -1 before the shown zone's first frame.
+        /// </summary>
+        private int _publishedViewerFloor = -1;
+
+        /// <summary>
+        /// The zone shown and whether the camera stood on a floor linked to a sub-environment in its last frame (#1026: the
+        /// indoor ambient loop), or null before that zone's first frame. Read from any thread.
+        /// </summary>
+        public (int ZoneId, bool InSubEnvironment)? ViewerFloor =>
+            System.Threading.Volatile.Read(ref _publishedViewerFloor) is int v and >= 0 ? (v >> 1, (v & 1) != 0) : null;
         private const float EmitterWarmupFrames = 1200.0f;
         private readonly List<GpuSubmesh> _fallbackSubmeshes = new();
         private GpuSubmesh? _groundPlaneSubmesh;
@@ -1263,6 +1276,7 @@ namespace Gordian.App.Graphics
             _subEnvironmentActorLights.Clear();
             _effectEnvironments.Clear();
             _viewerFloorProbe = new Vector3(float.NaN);
+            System.Threading.Volatile.Write(ref _publishedViewerFloor, -1);
             ResetZoneVisibility();
             var envWaterUv = zone?.EnvironmentData?.WaterUVScroll;
             _waterScrollVelocity = (envWaterUv.HasValue && envWaterUv.Value != Vector2.Zero)
@@ -2113,6 +2127,11 @@ namespace Gordian.App.Graphics
             _platformHeights = World != null
                 ? MovingPlatforms.Evaluate(LoadedZone?.Collision, World, World.Clock.GetEarthSecondsSinceEpoch(DateTime.UtcNow))
                 : Array.Empty<PlatformHeight>();
+
+            if (LoadedZone is { } shown)
+            {
+                System.Threading.Volatile.Write(ref _publishedViewerFloor, shown.ZoneId * 2 + (IsViewerInSubEnvironment(camera.Position) ? 1 : 0));
+            }
 
             // Zone particle emitters (surf, weather, lamp lights) advance before the world draws, so this frame's point
             // lights shine on the terrain.
@@ -3963,9 +3982,9 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// True while the floor under the camera belongs to a placement linked to a sub-environment (a cave or interior).
         /// The client picks the viewer's environment from the floor under the camera; re-cast only when the eye moves.
-        /// The sound takes the zone's indoor ambient loop there too (#1026).
+        /// The sound takes the zone's indoor ambient loop there too (#1026, <see cref="ViewerFloor"/>).
         /// </summary>
-        public bool IsViewerInSubEnvironment(Vector3 eye)
+        private bool IsViewerInSubEnvironment(Vector3 eye)
         {
             if (LoadedZone == null) return false;
             if (!(Vector3.DistanceSquared(eye, _viewerFloorProbe) < 0.25f))

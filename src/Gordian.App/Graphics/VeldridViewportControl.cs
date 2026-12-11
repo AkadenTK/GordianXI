@@ -147,9 +147,8 @@ namespace Gordian.App.Graphics
             if (session is null) return null;
             WorldState world = session.World;
             if (world.EventZoneId != 0 && world.EventZoneId != world.MapZoneId) return false;
-            return _renderer?.LoadedZone is { } zone && zone.ZoneId == world.MapZoneId
-                ? _renderer.IsViewerInSubEnvironment(Camera.Position)
-                : null;
+            // The renderer's own floor test from its last frame (taken under the render lock), once it shows this zone.
+            return _renderer?.ViewerFloor is { } floor && floor.ZoneId == world.MapZoneId ? floor.InSubEnvironment : null;
         }
 
 
