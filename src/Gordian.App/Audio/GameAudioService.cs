@@ -1198,8 +1198,9 @@ namespace Gordian.App.Audio
                     }
 
                     DatDirectoryNode tree = DatDirectoryTree.Build(dat);
-                    ZoneSoundTable table = ZoneSoundTable.Read(tree);
-                    List<ZoneSoundEmitter> emitters = ZoneSoundEmitterDecoder.Read(tree);
+                    var generatorSounds = new HashSet<DatResourceEntry>();
+                    List<ZoneSoundEmitter> emitters = ZoneSoundEmitterDecoder.Read(tree, generatorSounds);
+                    ZoneSoundTable table = ZoneSoundTable.Read(tree, generatorSounds);
                     if (Volatile.Read(ref _zoneLoadToken) == token)
                     {
                         _zoneSounds = table;

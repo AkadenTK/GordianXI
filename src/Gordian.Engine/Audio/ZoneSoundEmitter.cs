@@ -118,11 +118,15 @@ namespace Gordian.Engine.Audio
         private const int PathPointStride = 0x20;
 
         /// <summary>Every sound generator under <paramref name="root"/>.</summary>
-        public static List<ZoneSoundEmitter> Read(DatDirectoryNode root)
+        /// <param name="root">The zone model DAT's tree.</param>
+        /// <param name="linkedPointers">When given, receives every sound pointer the generators link to (<see cref="LinkedSoundPointers"/>),
+        /// so <see cref="ZoneSoundTable.Read"/> needs no second walk.</param>
+        public static List<ZoneSoundEmitter> Read(DatDirectoryNode root, ISet<DatResourceEntry>? linkedPointers = null)
         {
             var result = new List<ZoneSoundEmitter>();
             foreach ((DatResourceEntry entry, ParticleGeneratorDefinition def, DatResourceEntry pointer) in SoundGenerators(root))
             {
+                linkedPointers?.Add(pointer);
                 if (!SoundEffectPointer.TryDecode(pointer.Payload.Span, out int soundId))
                 {
                     continue;

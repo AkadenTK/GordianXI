@@ -106,10 +106,13 @@ namespace Gordian.Engine.Audio
         }
 
         /// <summary>Reads every sound pointer of a zone model DAT but those its sound generators link to.</summary>
-        public static ZoneSoundTable Read(DatDirectoryNode root)
+        /// <param name="root">The zone model DAT's tree.</param>
+        /// <param name="generatorSounds">Those pointers, when the caller has already read the generators
+        /// (<see cref="ZoneSoundEmitterDecoder.Read"/>); found here otherwise.</param>
+        public static ZoneSoundTable Read(DatDirectoryNode root, IReadOnlySet<DatResourceEntry>? generatorSounds = null)
         {
             var table = new ZoneSoundTable();
-            HashSet<DatResourceEntry> generatorSounds = ZoneSoundEmitterDecoder.LinkedSoundPointers(root);
+            generatorSounds ??= ZoneSoundEmitterDecoder.LinkedSoundPointers(root);
             foreach (DatResourceEntry entry in root.CollectByTypeRecursive(DatSectionType.SoundEffectPointer))
             {
                 if (!SoundEffectPointer.TryDecode(entry.Payload.Span, out int soundId))

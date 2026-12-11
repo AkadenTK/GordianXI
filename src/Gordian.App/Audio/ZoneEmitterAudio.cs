@@ -90,7 +90,7 @@ namespace Gordian.App.Audio
                 {
                     if (slot.Active)
                     {
-                        GordianLog.Info(LogCategories.Audio, $"Zone sound {e.Directory}/{e.Name} (sound {e.SoundId}) stops at {distance:F0} yalms, time volume {volume:F2}.");
+                        GordianLog.Info(LogCategories.Audio, $"Zone sound {e.Directory}/{e.Name} (sound {e.SoundId}) stops at {distance:F0} yalms, time volume {volume:F2}{(e.Weather is null ? "" : $", weather {weather ?? "none"}")}.");
                         Stop(slot, FadeSeconds);
                     }
 
