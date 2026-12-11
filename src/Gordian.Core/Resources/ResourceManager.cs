@@ -930,15 +930,15 @@ namespace Gordian.Core.Resources
             return _sceneEffectCache.GetOrAdd(fileId, id =>
             {
                 var bytes = LoadDatBytesByFileId(id);
-                return bytes == null ? null : LoadSceneEffects(bytes, id);
+                return bytes == null ? null : LoadSceneEffects(bytes, Graphics.DecodedTexture.FileLabel(id));
             });
         }
 
-        private Gordian.Core.Resources.Graphics.ActorEffectSet? LoadSceneEffects(byte[] bytes, int fileId)
+        private Gordian.Core.Resources.Graphics.ActorEffectSet? LoadSceneEffects(byte[] bytes, string label)
         {
             // Scene DATs can draw Section 0x2E meshes, encrypted like a zone's (#459).
             EnsureKeyTables();
-            return Gordian.Core.Resources.Graphics.ActorEffectLoader.Load(bytes, GetSharedEffects(), Graphics.DecodedTexture.FileLabel(fileId), cameraEffects: true,
+            return Gordian.Core.Resources.Graphics.ActorEffectLoader.Load(bytes, GetSharedEffects(), label, cameraEffects: true,
                 _keyTable1 ?? ReadOnlySpan<byte>.Empty, _keyTable2 ?? ReadOnlySpan<byte>.Empty);
         }
 
@@ -955,7 +955,9 @@ namespace Gordian.Core.Resources
             return _directoryEffectCache.GetOrAdd((fileId, directory), key =>
             {
                 var bytes = LoadDatBytesByFileId(key.FileId);
-                return bytes == null || Containers.DatSectionWalker.DirectorySlice(bytes, key.Directory) is not { } slice ? null : LoadSceneEffects(slice, key.FileId);
+                return bytes == null || Containers.DatSectionWalker.DirectorySlice(bytes, key.Directory) is not { } slice ? null
+                    // The textures' Source keys are offsets in the slice: the directory in the label keeps them unique.
+                    : LoadSceneEffects(slice, $"{Graphics.DecodedTexture.FileLabel(key.FileId)}/{key.Directory}");
             });
         }
 

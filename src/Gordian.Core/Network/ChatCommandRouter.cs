@@ -817,7 +817,7 @@ namespace Gordian.Core.Network
         /// <summary>
         /// <c>/em &lt;text&gt;</c> and <c>/emote &lt;text&gt;</c>: a free-text emote, C2S 0x0B5 kind <see cref="ChatSendKind.Emote"/>.
         /// The text is sent as typed even when it names an emote: retail's <c>/emote wave</c> printed "Metronome wave"
-        /// (retail packet log, 2026-12-10, #1018).
+        /// (retail packet log, 2026-12-10, #1019).
         /// </summary>
         private static ChatCommandResult ParseEmote(string args)
         {
@@ -844,7 +844,7 @@ namespace Gordian.Core.Network
         /// <summary>
         /// Takes an emote command's trailing mode word (<c>motion</c>, <c>text</c> or <c>both</c>, any case) off its
         /// arguments; what is left is the note or job and the target. Retail sent <c>/wave motion</c> as emote 8 with mode
-        /// byte 2 (retail packet log, 2026-12-10, #1018).
+        /// byte 2 (retail packet log, 2026-12-10, #1019).
         /// </summary>
         private static string TakeEmoteMode(string args, out EmoteMode mode)
         {

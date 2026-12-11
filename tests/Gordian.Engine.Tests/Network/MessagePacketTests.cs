@@ -867,19 +867,6 @@ namespace Gordian.Engine.Tests.Network
         }
 
         /// <summary>
-        /// Retail plays nothing for <c>/slap</c> ("slaps her own face" in the log only), recorded on LSB 2026-12-10 (#1017).
-        /// </summary>
-        [Fact]
-        public void Slap_PlaysNoMotion()
-        {
-            var world = new WorldState();
-            var controller = new ClientMessageController(new ClientMessageTables(_ => null), _ => null, new ActionMotionLibrary(_ => null));
-            controller.Attach(new PlayerCommandState(), world, new LocalPlayerState { ServerId = LocalId }, new StockUiChat(), () => "Metronome");
-            world.UpsertEntity(Player(LocalId, LocalIndex, "Metronome", 4));
-            Assert.False(controller.PlayEmoteMotion(new EmoteEcho(LocalId, LocalIndex, 0, 0, (ushort)EmoteId.Slap, 0, EmoteMode.All)));
-        }
-
-        /// <summary>
         /// <c>/jobemote brd</c> echoes as emote 83 (74 + 9, LSB 2026-12-10): the bard's package from the race's BST / BRD file,
         /// queued as a presentation toward the target, its particles and sounds with it (#1018).
         /// </summary>

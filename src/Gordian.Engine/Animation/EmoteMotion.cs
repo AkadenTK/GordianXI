@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using Gordian.Core.Animation;
+using Gordian.Core.Diagnostics;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources;
 using Gordian.Core.Resources.Models;
@@ -211,7 +212,11 @@ namespace Gordian.Engine.Animation
             int block = EmoteBlockFileId(race);
             if (block == 0) return null;
             int file = block + motion.FileIndex;
-            if (loadFile(file) is not { } main) return null;
+            if (loadFile(file) is not { } main)
+            {
+                GordianLog.Warn(LogCategories.Emote, $"Emote slot {motion.Slot} of {race}: file {file} could not be read.");
+                return null;
+            }
             return Bank(file, main, loadFile(file + WaistBlockOffset), motion.Routine, PlayerRoutineName(motion));
         }
 
