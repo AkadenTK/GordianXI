@@ -891,11 +891,11 @@ namespace Gordian.Engine.Tests.Network
             var world = new WorldState();
             var controller = new ClientMessageController(new ClientMessageTables(rm.LoadDatBytesByFileId), rm.LoadDatBytesByFileId, new ActionMotionLibrary(rm.LoadDatBytesByFileId));
             controller.Attach(new PlayerCommandState(), world, new LocalPlayerState { ServerId = LocalId }, new StockUiChat(), () => "Metronome");
-            world.UpsertEntity(Player(LocalId, LocalIndex, "Metronome", 4));
+            var metronome = Player(LocalId, LocalIndex, "Metronome", 4);
+            world.UpsertEntity(metronome);
             var bevel = Player(0x00054321, 0x401, "Bevel", 2);
             world.UpsertEntity(bevel);
 
-            var metronome = world.TryGetByServerId(LocalId, out var self) ? self! : throw new InvalidOperationException();
             Assert.True(controller.PlayEmoteMotion(new EmoteEcho(LocalId, LocalIndex, bevel.ServerId, bevel.TargetIndex, 83, 9, EmoteMode.All)));
             var request = metronome.Animation.PeekQueuedRequest();
             Assert.NotNull(request);

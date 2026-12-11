@@ -76,6 +76,27 @@ namespace Gordian.Engine.Tests.Animation
         [Fact]
         public void PlayerMotion_SlapHasNone() => Assert.Null(EmoteMotion.PlayerMotion(17, 0));
 
+        /// <summary>
+        /// Each weapon skill's <c>/hurray</c> draw, checked beside retail on LSB (2026-12-10, #1017): great katana is drawn from
+        /// the hip like a sword (<c>ye0</c>), katana over the shoulder (<c>ye2</c>).
+        /// </summary>
+        [Theory]
+        [InlineData(0, 6)]  // unarmed
+        [InlineData(1, 3)]  // hand-to-hand
+        [InlineData(2, 0)]  // dagger
+        [InlineData(3, 0)]  // sword
+        [InlineData(4, 4)]  // great sword
+        [InlineData(5, 1)]  // axe
+        [InlineData(6, 5)]  // great axe
+        [InlineData(7, 5)]  // scythe
+        [InlineData(8, 5)]  // polearm
+        [InlineData(9, 2)]  // katana
+        [InlineData(10, 0)] // great katana
+        [InlineData(11, 0)] // club
+        [InlineData(12, 5)] // staff
+        public void HurrayVariant_IsTheDrawOfEachWeaponSkill(int skill, int routine) =>
+            Assert.Equal(routine, EmoteMotion.HurrayVariant(skill));
+
         [Fact]
         public void JobSlot_CoversEveryJobOnce()
         {
@@ -113,28 +134,32 @@ namespace Gordian.Engine.Tests.Animation
         /// jobs of a file reuse generator names with different contents (Hume male WHM / BLM <c>8040</c>, THF <c>pp01</c>),
         /// so the whole file's by-name generators would give the second job the first one's (#1018).
         /// </summary>
-        [Fact]
-        public void JobEmotes_PlayTheirOwnDirectory()
+        [Theory]
+        [InlineData(CharacterRace.HumeMale)]
+        [InlineData(CharacterRace.HumeFemale)]
+        [InlineData(CharacterRace.ElvaanMale)]
+        [InlineData(CharacterRace.ElvaanFemale)]
+        [InlineData(CharacterRace.TaruMale)]
+        [InlineData(CharacterRace.TaruFemale)]
+        [InlineData(CharacterRace.Mithra)]
+        [InlineData(CharacterRace.Galka)]
+        public void JobEmotes_PlayTheirOwnDirectory(CharacterRace race)
         {
             RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = new ActionMotionLibrary(rm.LoadDatBytesByFileId);
-            foreach (var race in new[] { CharacterRace.HumeMale, CharacterRace.HumeFemale, CharacterRace.ElvaanMale, CharacterRace.ElvaanFemale,
-                CharacterRace.TaruMale, CharacterRace.TaruFemale, CharacterRace.Mithra, CharacterRace.Galka })
+            var directories = new HashSet<string>();
+            for (int job = 1; job <= 22; job++)
             {
-                var directories = new HashSet<string>();
-                for (int job = 1; job <= 22; job++)
-                {
-                    var motion = EmoteMotion.PlayerMotion((int)EmoteId.Job + job - 1, job - 1)!.Value;
-                    Assert.True(motion.IsPackage);
-                    int file = EmoteMotion.EmoteBlockFileId(race) + motion.FileIndex;
-                    var asset = library.ResolveEmotePackage(file, $"em{motion.Routine:D2}", file + EmoteMotion.WaistBlockOffset);
-                    Assert.True(asset?.Effects != null && asset.Motion != null, $"{race} job {job}: no package in file {file}");
-                    Assert.NotNull(asset!.EffectsDirectory);
-                    Assert.True(directories.Add($"{file}/{asset.EffectsDirectory}"), $"{race} job {job}: directory {asset.EffectsDirectory} twice");
-                    Assert.True(rm.GetSceneEffects(file, asset.EffectsDirectory) != null, $"{race} job {job}: no generators in {asset.EffectsDirectory}");
-                }
+                var motion = EmoteMotion.PlayerMotion((int)EmoteId.Job + job - 1, job - 1)!.Value;
+                Assert.True(motion.IsPackage);
+                int file = EmoteMotion.EmoteBlockFileId(race) + motion.FileIndex;
+                var asset = library.ResolveEmotePackage(file, $"em{motion.Routine:D2}", file + EmoteMotion.WaistBlockOffset);
+                Assert.True(asset?.Effects != null && asset.Motion != null, $"{race} job {job}: no package in file {file}");
+                Assert.NotNull(asset!.EffectsDirectory);
+                Assert.True(directories.Add($"{file}/{asset.EffectsDirectory}"), $"{race} job {job}: directory {asset.EffectsDirectory} twice");
+                Assert.True(rm.GetSceneEffects(file, asset.EffectsDirectory) != null, $"{race} job {job}: no generators in {asset.EffectsDirectory}");
             }
         }
 
