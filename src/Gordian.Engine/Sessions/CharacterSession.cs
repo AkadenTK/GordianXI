@@ -464,12 +464,12 @@ namespace Gordian.Engine.Sessions
             Inventory.ShopChanged += ActionService.Menus.OnShopChanged;
             Inventory.ShopPurchased += (index, count) =>
             {
-                // Retail prints the purchase itself on 0x03F ("You buy 12 Ronfaure chestnuts from the shop.").
+                // Retail prints the purchase itself on 0x03F ("You buy 12 Ronfaure chestnuts from the shop."), pale yellow (#1016).
                 foreach (var item in Inventory.SnapshotShopItems())
                 {
                     if (item.ShopIndex != index) continue;
-                    Chat.Log.Add(new Ui.ChatLogLine(Ui.ChatLogChannel.System,
-                        Ui.ChatLogItemText.Describe("You buy ", Ui.StockUiShop.Lookup(ActionService.Menus.ItemLookup, item.ItemId), count, " from the shop."), DateTime.Now));
+                    Chat.Log.Add(new Ui.ChatLogLine(Ui.ChatLogChannel.Echo,
+                        Ui.StockUiShop.BuyLine(Ui.StockUiShop.Lookup(ActionService.Menus.ItemLookup, item.ItemId), count), DateTime.Now));
                     return;
                 }
             };
@@ -578,7 +578,7 @@ namespace Gordian.Engine.Sessions
             };
             Inventory.GuildTransactionReceived += t =>
             {
-                foreach (var line in Ui.GuildShopLog.FormatTransactionRich(t, id => ActionService.Menus.ItemLookup?.Invoke(id), Messages)) Chat.Log.Add(new Ui.ChatLogLine(Ui.ChatLogChannel.System, line, DateTime.Now));
+                foreach (var line in Ui.GuildShopLog.TransactionLines(t, id => ActionService.Menus.ItemLookup?.Invoke(id), Messages, DateTime.Now)) Chat.Log.Add(line);
             };
             Inventory.GuildListCompleted += (sells, items) =>
             {

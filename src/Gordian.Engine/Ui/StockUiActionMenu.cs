@@ -293,6 +293,17 @@ namespace Gordian.Engine.Ui
         };
 
         /// <summary>
+        /// Whether the main or support job can cast a spell at its level (a Trust spell always can). The Magic window greys
+        /// the others, and a typed <c>/ma</c> for one is retail's command error (#1015).
+        /// </summary>
+        public static bool IsCastable(SpellRecord spell, int mainJob, int mainJobLevel, int subJob, int subJobLevel)
+        {
+            ArgumentNullException.ThrowIfNull(spell);
+            if (spell.Kind == TrustKind) return true;
+            return (spell.LevelFor(mainJob) is { } main && main <= mainJobLevel) || (spell.LevelFor(subJob) is { } sub && sub <= subJobLevel);
+        }
+
+        /// <summary>
         /// The spells of a kind (0: every kind but Trust). From the main menu (<paramref name="usableOnly"/> false) every
         /// learned spell, greyed when neither job can cast it at its level or, for blue magic, when it is not set (an Unbridled
         /// spell: without Unbridled Learning or Wisdom); from the command menu every spell your jobs can cast, whatever its
@@ -313,9 +324,7 @@ namespace Gordian.Engine.Ui
                 var spell = spells[id];
                 if (spell == null || !state.HasSpell((ushort)id) || catalog.SpellName(id) is not { } name) continue;
                 if (kind == 0 ? spell.Kind == TrustKind : spell.Kind != kind) continue;
-                int? main = spell.LevelFor((int)state.MainJob), sub = spell.LevelFor((int)state.SubJob);
-                bool trust = spell.Kind == TrustKind;
-                bool castable = trust || (main is { } m && m <= state.MainJobLevel) || (sub is { } s && s <= state.SubJobLevel);
+                bool castable = IsCastable(spell, (int)state.MainJob, state.MainJobLevel, (int)state.SubJob, state.SubJobLevel);
                 string? blocked = spell.Kind == BlueMagicKind ? BlueSpellBlock(id, state) : null;
                 if (usableOnly && (!castable || (blocked != null && !IsUnbridled(id)))) continue;
                 string? reason = !castable ? $"You cannot cast {name} on your current job and level." : blocked;

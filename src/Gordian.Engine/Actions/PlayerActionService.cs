@@ -26,7 +26,13 @@ namespace Gordian.Engine.Actions
         Success,
         Notice,
         Warning,
-        Error
+        Error,
+
+        /// <summary>
+        /// A command the retail client refuses itself (#1015): the log echoes the typed line as "&gt;&gt; /check" and then
+        /// prints <see cref="PlayerActionResult.CommandErrorText"/>, both white, and nothing is sent.
+        /// </summary>
+        CommandError
     }
 
     /// <summary>
@@ -50,6 +56,16 @@ namespace Gordian.Engine.Actions
 
         public static PlayerActionResult Info(string message, ChatCommandResultKind cmdKind = ChatCommandResultKind.LocalNotice)
             => new PlayerActionResult { Success = true, Kind = PlayerActionResultKind.Notice, Message = message, CommandKind = cmdKind };
+
+        /// <summary>
+        /// Retail's line for a command it refuses itself: <c>/check</c> with nothing targeted, a spell neither job can cast,
+        /// a job ability the character does not have (retail client on local LSB, 2026-12-10, #1015 and #627).
+        /// </summary>
+        public const string CommandErrorText = "...A command error occurred.";
+
+        /// <summary>A command refused by the client, as retail refuses it (<see cref="PlayerActionResultKind.CommandError"/>).</summary>
+        public static PlayerActionResult CommandError(ChatCommandResultKind cmdKind)
+            => new PlayerActionResult { Success = false, Kind = PlayerActionResultKind.CommandError, Message = CommandErrorText, CommandKind = cmdKind };
     }
 
     /// <summary>
@@ -870,10 +886,8 @@ namespace Gordian.Engine.Actions
                 return PlayerActionResult.Warn("You cannot attack while mounted.", ChatCommandResultKind.CombatAttack);
             }
             var (resolvedId, resolvedIdx, _) = ResolveTarget(targetId, targetIndex, string.Empty);
-            if (resolvedId == 0)
-            {
-                return PlayerActionResult.Warn("Cannot attack: No target selected.", ChatCommandResultKind.CombatAttack);
-            }
+            // Nothing targeted: retail prints nothing (#1015).
+            if (resolvedId == 0) return PlayerActionResult.Warn(string.Empty, ChatCommandResultKind.CombatAttack);
             if (!_world.TryGetByServerId(resolvedId, out var target) || target == null || !CanBeAttacked(target))
             {
                 string why = target == null ? "not in the world" : IsOwnPet(target) ? "your own pet" : target.Type.ToString();
@@ -1118,16 +1132,17 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// Examines a target (<c>/check</c>, the command menu's Check): sends 0x0DD, after which the server prints
         /// the check message (a monster's difficulty; a player's equipment is answered with 0x0C9, not shown yet).
-        /// With no target given, the current target.
+        /// With no target given, the current target. A send prints nothing of its own and nothing targeted is retail's
+        /// command error (#1015).
         /// </summary>
         public async Task<PlayerActionResult> CheckAsync(uint targetId = 0, ushort targetIndex = 0)
         {
-            var (resolvedId, resolvedIdx, resolvedName) = ResolveTarget(targetId, targetIndex, string.Empty);
-            if (resolvedId == 0) return PlayerActionResult.Warn("Nothing is targeted.", ChatCommandResultKind.Check);
+            var (resolvedId, resolvedIdx, _) = ResolveTarget(targetId, targetIndex, string.Empty);
+            if (resolvedId == 0) return PlayerActionResult.CommandError(ChatCommandResultKind.Check);
             try
             {
                 await _combatModule.RequestCheckAsync(resolvedId, resolvedIdx).ConfigureAwait(false);
-                return PlayerActionResult.Ok($"Checking {resolvedName}.", ChatCommandResultKind.Check);
+                return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.Check);
             }
             catch (Exception ex)
             {
@@ -1136,6 +1151,7 @@ namespace Gordian.Engine.Actions
             }
         }
 
+        /// <summary>Stops attacking (<c>/attackoff</c>, the command menu's Disengage); retail prints nothing for it (#1015).</summary>
         public async Task<PlayerActionResult> DisengageAsync()
         {
             uint tid = CurrentTarget?.ServerId ?? 0;
@@ -1145,7 +1161,7 @@ namespace Gordian.Engine.Actions
             {
                 await _combatModule.RequestAttackOffAsync(tid, tidx).ConfigureAwait(false);
                 SetLockOn(false);
-                return PlayerActionResult.Ok("Disengaged from combat.", ChatCommandResultKind.CombatAttackOff);
+                return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.CombatAttackOff);
             }
             catch (Exception ex)
             {
@@ -3536,14 +3552,10 @@ namespace Gordian.Engine.Actions
                             return PlayerActionResult.Ok(on ? "Auto lock-on when engaging: on." : "Auto lock-on when engaging: off.", ChatCommandResultKind.ToggleLockOn);
                         }
                     }
-                    if (CurrentTarget == null)
-                    {
-                        return PlayerActionResult.Warn("Cannot lock on: No target selected.", ChatCommandResultKind.ToggleLockOn);
-                    }
+                    // Retail prints nothing for /lockon, on, off or with nothing targeted (#1015).
+                    if (CurrentTarget == null) return PlayerActionResult.Warn(string.Empty, ChatCommandResultKind.ToggleLockOn);
                     ToggleLockOn();
-                    // A nameless door can be targeted (#747): it is named by its index, as /track does.
-                    string lockedName = CurrentTarget.Name.Length > 0 ? CurrentTarget.Name : "#" + CurrentTarget.TargetIndex;
-                    return PlayerActionResult.Ok(IsLockedOn ? $"Locked on to {lockedName}." : "Lock-on released.", ChatCommandResultKind.ToggleLockOn);
+                    return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.ToggleLockOn);
 
                 case ChatCommandResultKind.CollisionToggle:
                     return ApplyCollisionCommand(cmd.Message ?? string.Empty);

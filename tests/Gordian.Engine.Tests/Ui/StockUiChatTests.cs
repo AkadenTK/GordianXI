@@ -411,6 +411,28 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(ChatLogChannel.Error, lines[4].Channel);
         }
 
+        /// <summary>
+        /// #1015: a command the client refuses itself echoes the line as typed, then retail's "...A command error occurred.",
+        /// both in white system text; a command that prints nothing adds no line.
+        /// </summary>
+        [Fact]
+        public async Task Chat_CommandError_EchoesTheLineAndTheError()
+        {
+            var chat = new StockUiChat
+            {
+                Execute = (line, _) => Task.FromResult(line.StartsWith("/check")
+                    ? PlayerActionResult.CommandError(ChatCommandResultKind.Check)
+                    : PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.ToggleLockOn)),
+            };
+
+            await chat.SubmitAsync("/lockon", ChatInputMode.Say);
+            await chat.SubmitAsync("/check", ChatInputMode.Say);
+
+            var lines = GetLines(chat.Log);
+            Assert.Equal(new[] { ">> /check", "...A command error occurred." }, lines.Select(l => l.Text));
+            Assert.All(lines, l => Assert.Equal(ChatLogChannel.System, l.Channel));
+        }
+
         [Fact]
         public async Task Chat_TellModeNeedsARecipient()
         {

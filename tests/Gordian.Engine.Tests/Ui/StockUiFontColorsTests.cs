@@ -334,17 +334,23 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(StockUiFontColorId.OthersDamage, line.FontColor);
             Assert.Equal(ChatLogType.OthersLose, line.Type);
 
-            var cast = StockUiCombatLog.LineFor("Me starts casting Cure.", 3, me, me, DateTime.Now);
+            var cast = StockUiCombatLog.LineFor("Me starts casting Cure.", 3, me, me, me, DateTime.Now);
             Assert.Equal(StockUiFontColorId.StandardBattle, cast.FontColor);
             Assert.Equal(ChatLogType.StandardBattle, cast.Type);
-            var check = StockUiCombatLog.LineFor("The Rabbit seems to be level 1.", 174, mob, me, DateTime.Now);
-            Assert.Equal(StockUiFontColorId.StandardBattle, check.FontColor);
+            // A check's result is white in retail (#1016), the notorious monster's "impossible to gauge" too.
+            var check = StockUiCombatLog.LineFor("The Rabbit seems to be level 1.", 174, me, mob, me, DateTime.Now);
+            Assert.Null(check.FontColor);
             Assert.Equal(ChatLogType.StandardBattle, check.Type);
-            var help = StockUiCombatLog.LineFor("Me calls for help!", 19, 0, me, DateTime.Now);
+            Assert.Null(StockUiCombatLog.LineFor("Fafnir's strength is impossible to gauge!", 249, me, mob, me, DateTime.Now).FontColor);
+            // A defeat is about who defeats (#1016): yours the standard battle yellow, a party member's a For Others row.
+            const uint friend = 0x1002;
+            Assert.Equal(StockUiFontColorId.StandardBattle, StockUiCombatLog.LineFor("Me defeats the Rabbit.", 6, me, mob, me, DateTime.Now).FontColor);
+            Assert.Equal(StockUiFontColorId.OthersNoEffect, StockUiCombatLog.LineFor("Friend defeats the Rabbit.", 6, friend, mob, me, DateTime.Now).FontColor);
+            var help = StockUiCombatLog.LineFor("Me calls for help!", 19, me, 0, me, DateTime.Now);
             Assert.Equal(StockUiFontColorId.CallForHelp, help.FontColor);
             Assert.Equal(ChatLogType.CallsForHelp, help.Type);
             // A Trust speaking to its party (message 711) is drawn in the party colour, as retail does (#815).
-            var trust = StockUiCombatLog.LineFor("(Kupipi) You can entrust e～verything to the meticulous Kupipi!", 711, me, me, DateTime.Now);
+            var trust = StockUiCombatLog.LineFor("(Kupipi) You can entrust e～verything to the meticulous Kupipi!", 711, me, me, me, DateTime.Now);
             Assert.Equal(ChatLogChannel.Party, trust.Channel);
             Assert.Equal(StockUiFontColorId.Party, trust.FontColor);
             Assert.Equal(ChatLogType.Party, trust.Type);

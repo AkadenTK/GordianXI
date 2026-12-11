@@ -750,6 +750,35 @@ namespace Gordian.Engine.Tests.Network
         }
 
         /// <summary>
+        /// #1014: a named speaker's line that breaks prints its following lines two spaces in, under the name, as retail does
+        /// ("Olwyn : Welcome to Mjoll's Goods!" / "  What can I do for you?"); the same message with the name hidden does not.
+        /// </summary>
+        [Fact]
+        public void EventMes_IndentsTheSpeakersFollowingLines()
+        {
+            var table = DialogTable(Msg("Welcome to Mjoll's Goods!", 0x07, "What can I do for you?", Prompt));
+            var (_, parser, dispatcher, lines) = Dialog(table);
+            parser.World.UpsertEntity(new WorldEntity(0x010E6001, 1, EntityType.Npc) { Name = "Olwyn" });
+
+            // S2C 0x03B: bit 15 of the message id asks for the speaker's name.
+            var p = new byte[8];
+            BinaryPrimitives.WriteUInt32LittleEndian(p.AsSpan(0), 0x010E6001);
+            BinaryPrimitives.WriteUInt16LittleEndian(p.AsSpan(4), 1);
+            BinaryPrimitives.WriteUInt16LittleEndian(p.AsSpan(6), 0x8000);
+            Receive(dispatcher, 0x03B, p);
+            BinaryPrimitives.WriteUInt16LittleEndian(p.AsSpan(6), 0);
+            Receive(dispatcher, 0x03B, p);
+
+            Assert.Equal(new[]
+            {
+                (ChatLogChannel.Dialog, "Olwyn : Welcome to Mjoll's Goods!"),
+                (ChatLogChannel.Dialog, "  What can I do for you?"),
+                (ChatLogChannel.Message, "Welcome to Mjoll's Goods!"),
+                (ChatLogChannel.Message, "What can I do for you?"),
+            }, lines);
+        }
+
+        /// <summary>
         /// The trust NPC's YOU_LEARNED_TRUST (#757): S2C 0x02A with the no-name bit and the trust's spell id as number 1
         /// prints "You learned Trust: {11 01}!" with the spell's name, as retail does ("You learned Trust: Valaineral!").
         /// </summary>

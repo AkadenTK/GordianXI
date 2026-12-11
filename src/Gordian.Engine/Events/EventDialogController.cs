@@ -1228,7 +1228,6 @@ namespace Gordian.Engine.Events
         private string? DialogActionName(byte code, int id) =>
             DialogActionName(code, id, (_actionCatalog ?? Gordian.Engine.Actions.ActionCatalog.Provider)?.Invoke());
 
-        /// <summary>Prints the lines of a message; the first carries the speaker's name when there is one.</summary>
         /// <summary>
         /// How many lines each log window had received (<see cref="StockUiChatLog.AddedCount"/>) before the event line now waiting
         /// for Confirm was printed: the lines after it are that dialog, which the log never shrinks below (#369).
@@ -1237,6 +1236,13 @@ namespace Gordian.Engine.Events
 
         private long _dialogMark1, _dialogMark2;
 
+        /// <summary>
+        /// Where a named speaker's line breaks, retail starts each following line two spaces in, under the name (#1014:
+        /// Olwyn and Visala in Bastok Markets, Pulloie in #519, local LSB). Lines with no speaker shown stay at the edge.
+        /// </summary>
+        public const string SpeechContinuationIndent = "  ";
+
+        /// <summary>Prints the lines of a message; the first carries the speaker's name when there is one, the rest are indented under it.</summary>
         private void PrintLines(IReadOnlyList<ChatLogText> lines, string? speaker, ChatLogChannel channel)
         {
             var chat = _chat;
@@ -1246,9 +1252,10 @@ namespace Gordian.Engine.Events
                 Volatile.Write(ref _dialogMark1, chat.Log.AddedCount(1));
                 Volatile.Write(ref _dialogMark2, chat.Log.AddedCount(2));
             }
+            bool named = !string.IsNullOrEmpty(speaker);
             for (int i = 0; i < lines.Count; i++)
             {
-                var line = i == 0 && !string.IsNullOrEmpty(speaker) ? lines[i].Prefixed($"{speaker} : ") : lines[i];
+                var line = !named ? lines[i] : lines[i].Prefixed(i == 0 ? $"{speaker} : " : SpeechContinuationIndent);
                 chat.Log.Add(new ChatLogLine(channel, line, DateTime.Now));
             }
         }

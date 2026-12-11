@@ -49,6 +49,7 @@ namespace Gordian.Engine.Tests.Actions
                 Catalog = TestCatalog.Build(),
             };
             _service.Menus.NoticePosted += n => { lock (_notices) _notices.Add(n); };
+            TestCatalog.TeachEverything(_localPlayer, JobId.RedMage, JobId.Bard);
             _world.UpsertEntity(new WorldEntity(SelfId, SelfIndex, EntityType.Player) { Name = "Gemini", Position = new Vector3(10, 5, 20) });
             _world.UpsertEntity(new WorldEntity(HareId, HareIndex, EntityType.Monster) { Name = "Forest_Hare", Position = new Vector3(15, 5, 22), Hpp = 100 });
             _world.UpsertEntity(new WorldEntity(FriendId, FriendIndex, EntityType.Player) { Name = "Tarudrake", Position = new Vector3(12, 5, 20) });
@@ -135,7 +136,7 @@ namespace Gordian.Engine.Tests.Actions
         public async Task ActionsGivenAnIdAndIndex_NameTheTarget()
         {
             Assert.Equal("Fired ranged attack at Forest_Hare.", (await _service.ShootAsync(HareId, HareIndex)).Message);
-            Assert.Equal("Checking Forest_Hare.", (await _service.CheckAsync(HareId, HareIndex)).Message);
+            Assert.Equal(string.Empty, (await _service.CheckAsync(HareId, HareIndex)).Message); // retail prints only the result (#1015)
             Assert.Equal("Assisting Tarudrake.", (await _service.AssistAsync(FriendId, FriendIndex)).Message);
             Assert.Equal((FriendId, FriendIndex), (LastAction().Target, LastAction().Index));
         }
@@ -186,6 +187,41 @@ namespace Gordian.Engine.Tests.Actions
 
             var notHere = await _service.ExecuteCommandAsync("/ma \"Cure\" Nobody");
             Assert.False(notHere.Success);
+            Assert.Equal(before, SentCount);
+        }
+
+        /// <summary>
+        /// #1015, #627: retail refuses a spell neither job casts at its level, a spell not learned and a job ability the
+        /// character does not have with its command error, and sends nothing.
+        /// </summary>
+        [Fact]
+        public async Task ActionsTheCharacterCannotUse_AreTheCommandError_AndSendNothing()
+        {
+            TestCatalog.TeachEverything(_localPlayer, JobId.WhiteMage, JobId.Bard); // Fire is BLM 13 / RDM 19
+            Learn(TestCatalog.Cure, TestCatalog.Fire);
+            LearnCommands(new[] { TestCatalog.FastBlade }, new[] { TestCatalog.Berserk });
+            _service.SetTargetByName("Forest_Hare");
+            int before = SentCount;
+
+            foreach (string line in new[] { "/ma Fire <t>", "/ma Shantotto <me>", "/ja Provoke <t>" })
+            {
+                var refused = await _service.ExecuteCommandAsync(line);
+                Assert.Equal((PlayerActionResultKind.CommandError, PlayerActionResult.CommandErrorText), (refused.Kind, refused.Message));
+            }
+            Assert.Equal(before, SentCount);
+
+            Assert.True((await _service.ExecuteCommandAsync("/ma Cure <me>")).Success);
+            Assert.True((await _service.ExecuteCommandAsync("/ja Berserk")).Success);
+            Assert.Equal(before + 2, SentCount);
+        }
+
+        /// <summary>#1015: /check with nothing targeted is retail's command error and sends nothing.</summary>
+        [Fact]
+        public async Task Check_WithNothingTargeted_IsTheCommandError()
+        {
+            int before = SentCount;
+            var check = await _service.ExecuteCommandAsync("/check");
+            Assert.Equal((PlayerActionResultKind.CommandError, PlayerActionResult.CommandErrorText), (check.Kind, check.Message));
             Assert.Equal(before, SentCount);
         }
 

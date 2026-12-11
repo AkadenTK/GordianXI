@@ -21,6 +21,10 @@ namespace Gordian.Engine.Ui
         SkillUp,
         /// <summary>Experience, limit points and levels: white in retail's log (capture 2026-10-04).</summary>
         Experience,
+        /// <summary>A monster check's result (<c>/check</c>): white in retail's log (local LSB, 2026-12-10, #1016).</summary>
+        Check,
+        /// <summary>"X defeats Y.": the standard battle yellow when you defeat it, a For Others row when someone else does (#1016).</summary>
+        Defeat,
     }
 
     /// <summary>
@@ -36,6 +40,12 @@ namespace Gordian.Engine.Ui
     /// </summary>
     public static class StockUiCombatLog
     {
+        /// <summary>Battle message 6, "X defeats Y." (LandSandBoat <c>MsgBasic::DefeatsTarget</c>).</summary>
+        public const ushort DefeatMessageId = 6;
+
+        /// <summary>Battle message 249, "The X's strength is impossible to gauge!": a check of a notorious monster.</summary>
+        public const ushort CheckImpossibleMessageId = 249;
+
         private static readonly Dictionary<ushort, CombatLogEffect> Effects = Build();
 
         private static Dictionary<ushort, CombatLogEffect> Build()
@@ -61,6 +71,8 @@ namespace Gordian.Engine.Ui
             Add(CombatLogEffect.CallForHelp, 19);
             Add(CombatLogEffect.SkillUp, 38, 53);
             Add(CombatLogEffect.Experience, 8, 9, 11, 50, 253, 371, 372);
+            Add(CombatLogEffect.Check, 170, 171, 172, 173, 174, 175, 176, 177, 178, CheckImpossibleMessageId);
+            Add(CombatLogEffect.Defeat, DefeatMessageId);
             return d;
         }
 
@@ -84,7 +96,10 @@ namespace Gordian.Engine.Ui
             return effect;
         }
 
-        /// <summary>The Font Colors row for an effect on yourself or on someone else; null for experience lines (white).</summary>
+        /// <summary>
+        /// The Font Colors row for an effect on yourself or on someone else (for a defeat, whether you are the one who
+        /// defeats); null for experience and check lines (white).
+        /// </summary>
         public static StockUiFontColorId? FontColorOf(CombatLogEffect effect, bool self) => effect switch
         {
             CombatLogEffect.Recover => self ? StockUiFontColorId.SelfRecover : StockUiFontColorId.OthersRecover,
@@ -95,7 +110,11 @@ namespace Gordian.Engine.Ui
             CombatLogEffect.Evade => self ? StockUiFontColorId.SelfMiss : StockUiFontColorId.OthersMiss,
             CombatLogEffect.CallForHelp => StockUiFontColorId.CallForHelp,
             CombatLogEffect.SkillUp => StockUiFontColorId.BasicSystem,
-            CombatLogEffect.Experience => null,
+            CombatLogEffect.Experience or CombatLogEffect.Check => null,
+            // Retail on local LSB (2026-12-10, #1016, default Font Colors, a party of two): your own kill is the standard
+            // battle yellow, a party member's paler, (255, 255, 210) against (255, 255, 120) over the same log. With the
+            // backdrop added (#849), that is the Effects others resist row's (255, 255, 128), not Basic system's 160.
+            CombatLogEffect.Defeat => self ? StockUiFontColorId.StandardBattle : StockUiFontColorId.OthersNoEffect,
             // Casting starts and every other battle message: the Standard battle messages row (its sample is a cast).
             _ => StockUiFontColorId.StandardBattle,
         };
@@ -123,9 +142,11 @@ namespace Gordian.Engine.Ui
                 FontColorOf(effect, self), TypeOf(effect, self));
         }
 
-        /// <summary>A combat log line for a battle message (0x029): its subject is the message's target.</summary>
-        public static ChatLogLine LineFor(string text, ushort messageId, uint targetId, uint localPlayerId, System.DateTime timestamp) =>
-            LineFor(ChatLogText.Plain(text), messageId, targetId, localPlayerId, timestamp);
+        /// <summary>
+        /// A combat log line for a battle message (0x029): its subject is the message's target, or for a defeat its actor.
+        /// </summary>
+        public static ChatLogLine LineFor(string text, ushort messageId, uint actorId, uint targetId, uint localPlayerId, System.DateTime timestamp) =>
+            LineFor(ChatLogText.Plain(text), messageId, actorId, targetId, localPlayerId, timestamp);
 
         /// <summary>
         /// Basic message 711 (LandSandBoat TRUST_PARTY_MESSAGE, S2C 0x02D): a Trust speaking to its party, "(Kupipi) You can
@@ -135,12 +156,13 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public const ushort TrustPartyMessageId = 711;
 
-        /// <summary><see cref="LineFor(string, ushort, uint, uint, System.DateTime)"/> with the line's styled runs.</summary>
-        public static ChatLogLine LineFor(ChatLogText text, ushort messageId, uint targetId, uint localPlayerId, System.DateTime timestamp)
+        /// <summary><see cref="LineFor(string, ushort, uint, uint, uint, System.DateTime)"/> with the line's styled runs.</summary>
+        public static ChatLogLine LineFor(ChatLogText text, ushort messageId, uint actorId, uint targetId, uint localPlayerId, System.DateTime timestamp)
         {
             if (messageId == TrustPartyMessageId) return new ChatLogLine(ChatLogChannel.Party, text, timestamp);
             var effect = EffectOf(messageId);
-            bool self = localPlayerId != 0 && targetId == localPlayerId;
+            uint subject = effect == CombatLogEffect.Defeat ? actorId : targetId;
+            bool self = localPlayerId != 0 && subject == localPlayerId;
             return new ChatLogLine(ChatLogChannel.Combat, text, timestamp, FontColorOf(effect, self), TypeOf(effect, self));
         }
     }

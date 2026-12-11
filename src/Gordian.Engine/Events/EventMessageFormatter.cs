@@ -141,6 +141,15 @@ namespace Gordian.Engine.Events
         /// </summary>
         public const byte TrustMessageKind = 0x88;
 
+        /// <summary>
+        /// The raised chocobo's name in the chocobo raising lines (0x01 kind 0x84, "Lately, {84} has been making an awful fuss
+        /// at night.", Bastok Mines 13187): the event's string parameter the value names (#1009). LandSandBoat sends the
+        /// chocobo's full name as string 0 (S2C 0x05D, <c>updateEventString(fullName, firstName, lastName, ...)</c> in
+        /// <c>scripts/globals/hobbies/chocobo_raising/event_vm.lua</c>; "Chocobo" while it is unnamed), and every one of
+        /// Bastok Mines' tags names parameter 0. <b>Beyond xi-tools:</b> its kind list does not name 0x84.
+        /// </summary>
+        public const byte ChocoboNameKind = 0x84;
+
         /// <summary>A merit's name by number (0x7F 0xB0: the merit id / 2, as LandSandBoat's S2C 0x029 carries it).</summary>
         public const byte MeritKind = 0xB0;
 
@@ -431,8 +440,8 @@ namespace Gordian.Engine.Events
         /// 0x26-0x28 its singular log name, 0x25 its plural log name, 0x29 / 0x2A (two values: count parameter, item
         /// parameter) the singular or plural log name by the count; 0x03 / 0x04 a number; 0x33 / 0x36 a key item's name,
         /// 0x35 its plural; 0x37 / 0x38 a zone's name; 0x17 a weather's adjective, 0x18 its noun; 0x40 / 0x41 a Records of
-        /// Eminence objective's name; 0x88 a Trust's line. Others, and names the context cannot resolve, print as
-        /// &lt;kind id&gt;.
+        /// Eminence objective's name; 0x84 the event string the value names (the raised chocobo's name); 0x88 a Trust's
+        /// line. Others, and names the context cannot resolve, print as &lt;kind id&gt;.
         /// </summary>
         private static string FormatName(EventMessageSegment segment, IEventMessageContext context)
         {
@@ -442,6 +451,11 @@ namespace Gordian.Engine.Events
             if (kind is MessageEntityKind or MessageEntityKind + 1 && values is not { Count: > 0 })
             {
                 return context.GetMessageEntity(kind - MessageEntityKind)?.Name ?? string.Empty;
+            }
+            if (kind == ChocoboNameKind)
+            {
+                int index = values is { Count: > 0 } ? values[0] : 0;
+                return context.GetEventString(index) ?? $"<{kind:X2}:{index}>";
             }
             int first = values is { Count: > 0 } ? context.GetNumber(values[0]) : 0;
             int id = first;

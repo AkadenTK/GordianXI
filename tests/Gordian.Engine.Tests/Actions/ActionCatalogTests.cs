@@ -61,6 +61,25 @@ namespace Gordian.Engine.Tests.Actions
             return new ActionCatalog(tables, id => SpellNames.GetValueOrDefault(id), id => CommandNames.GetValueOrDefault(id));
         }
 
+        /// <summary>
+        /// Puts the player on <paramref name="main"/> 99 / <paramref name="sub"/> 49 with every spell, weapon skill, job and
+        /// pet ability learned (S2C 0x01B, 0x0AA and 0x0AC), so a typed action is not refused as one the character cannot
+        /// use (#1015).
+        /// </summary>
+        public static void TeachEverything(Gordian.Core.World.LocalPlayerState player, Gordian.Core.Network.Packets.JobId main, Gordian.Core.Network.Packets.JobId sub)
+        {
+            var job = new byte[92];
+            job[4] = (byte)main;
+            job[7] = (byte)sub;
+            job[68 + (int)main] = 99;
+            job[68 + (int)sub] = 49;
+            player.UpdateFromJobInfo(new Gordian.Core.Network.Packets.S2C_0x01B_JobInfo(job));
+            player.UpdateFromMagicData(new Gordian.Core.Network.Packets.S2C_0x0AA_MagicData(Enumerable.Repeat((byte)0xFF, 128).ToArray()));
+            var commands = Enumerable.Repeat((byte)0xFF, 224).ToArray();
+            Array.Clear(commands, 192, 32); // no traits
+            player.UpdateFromCommandData(new Gordian.Core.Network.Packets.S2C_0x0AC_CommandData(commands));
+        }
+
         internal static void Spell(byte[] table, int id, int kind, int flags, int mp, int menu, params (int Job, int Level)[] levels)
         {
             var r = table.AsSpan(id * SpellCommandTables.SpellRecordSize, SpellCommandTables.SpellRecordSize);
