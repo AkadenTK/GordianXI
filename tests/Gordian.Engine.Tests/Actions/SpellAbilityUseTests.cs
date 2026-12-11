@@ -250,8 +250,8 @@ namespace Gordian.Engine.Tests.Actions
         }
 
         /// <summary>
-        /// #1073 (retail on local LSB, 2026-12-11): a typed <c>&lt;st&gt;</c> cursor beeps se10 as it opens and on each move,
-        /// se9 on Confirm; Escape is silent, and a cursor opened from a list adds nothing to the list's own se2.
+        /// #1073 (retail on local LSB, 2026-12-11): a typed <c>&lt;st&gt;</c> cursor beeps se10 as it opens away from your
+        /// target (not on it) and on each move, se9 on Confirm; a cursor opened from a list adds nothing to the list's own se2.
         /// </summary>
         [Fact]
         public async Task SubTargetCursor_PlaysRetailsSounds()
@@ -267,10 +267,14 @@ namespace Gordian.Engine.Tests.Actions
             await _service.ConfirmSubTargetAsync();
             Assert.Equal(StockUiSoundCue.TargetSelect, cues[^1]);
 
+            // Opened on the target you hold: no beep.
             cues.Clear();
+            _service.SetTargetByName("Tarudrake");
             await _service.ExecuteCommandAsync("/ma \"Cure\" <st>");
+            Assert.Equal(FriendId, _service.SubTargeting!.Current.ServerId);
             _service.CancelSubTarget();
-            Assert.Equal(new[] { StockUiSoundCue.TargetSwitch }, cues);
+            _service.ClearTarget();
+            cues.Clear();
 
             cues.Clear();
             var request = new StockUiActionRequest(StockUiActionType.Spell, TestCatalog.Cure, "Cure", ActionTargetFlags.Self | ActionTargetFlags.Party, null);

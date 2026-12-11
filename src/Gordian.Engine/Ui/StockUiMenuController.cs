@@ -515,8 +515,8 @@ namespace Gordian.Engine.Ui
         public event Action<string>? NoticePosted;
 
         /// <summary>
-        /// A client message for the log in the Basic system messages colour, as retail prints its own system lines (an action
-        /// list's "You must wait longer to use that spell.", #1068).
+        /// A client message for the log in the Standard battle messages colour, as retail prints an action list's "You must wait
+        /// longer to use that spell." (#1068).
         /// </summary>
         public event Action<string>? SystemPosted;
 

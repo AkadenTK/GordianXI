@@ -191,8 +191,9 @@ namespace Gordian.Engine.Ui
         public const int WeaponSkillTp = 1000;
 
         /// <summary>
-        /// Retail's line for Confirm on a spell still recasting (ROM/165/70 #89), in the Basic system messages colour (#1068: retail on
-        /// local LSB, 2026-12-11; the line's glyphs peak at (239, 239, 93), the pale yellow of that Font Colors row, not the battle row's).
+        /// Retail's line for Confirm on a spell still recasting (ROM/165/70 #89), in the Standard battle messages yellow (#1068: retail on
+        /// local LSB, 2026-12-11; glyph cores (255, 255, 92-99), which less retail's additive backdrop (37, 36, 62), #849, is that row's
+        /// (255, 255, 32), not the Basic system row's (255, 255, 160)).
         /// </summary>
         public const string SpellRecastMessage = "You must wait longer to use that spell.";
 

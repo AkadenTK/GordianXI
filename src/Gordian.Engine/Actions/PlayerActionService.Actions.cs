@@ -643,9 +643,10 @@ namespace Gordian.Engine.Actions
             };
             GordianLog.Info(LogCategories.Action, $"Sub-target cursor for {name} (targets 0x{(int)allowed:X3}{(placeholder != null ? $", typed <{placeholder}>" : "")}) on {start.Name}.");
             SubTargetChanged?.Invoke();
-            // A typed command's cursor beeps as it opens (retail se10 for "/ma "Cure" <st>", #1073); one a menu Confirm opened
-            // already played that Confirm's se2, and retail adds nothing.
-            if (typed) Menus.RaiseSoundCue(StockUiSoundCue.TargetSwitch);
+            // A typed command's cursor beeps as it opens away from your target (retail se10 for "/ma "Cure" <st>" with nothing
+            // targeted, nothing when it starts on the target you hold; #1073). One a menu Confirm opened adds nothing to that
+            // Confirm's se2, whatever it starts on (retail, same day).
+            if (typed && start.ServerId != CurrentTarget?.ServerId) Menus.RaiseSoundCue(StockUiSoundCue.TargetSwitch);
             return PlayerActionResult.Info($"{name}: select a target.");
         }
 
@@ -723,7 +724,7 @@ namespace Gordian.Engine.Actions
             var selection = _subTarget;
             if (selection == null) return PlayerActionResult.Warn("No target is being selected.");
             _subTarget = null;
-            // Retail plays "Target Selection" (se9) as the cursor's Confirm takes the target (#1073); Escape plays nothing.
+            // Retail plays "Target Selection" (se9) as the cursor's Confirm takes the target (#1073).
             Menus.RaiseSoundCue(StockUiSoundCue.TargetSelect);
             EndSubTarget(selection);
             var target = selection.Current;
