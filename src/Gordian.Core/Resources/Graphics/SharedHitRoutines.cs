@@ -22,13 +22,8 @@ namespace Gordian.Core.Resources.Graphics
     /// <c>hi14</c> or <c>hi29</c>, an additional effect's <c>hit3</c>, the spikes' <c>sb00</c>), which the effect player then
     /// runs whole.
     /// <para>
-    /// Conditionals (op names from xi-tools docs/reference/ps2_beta_2001.md, 2001 PS2 client: 0x64 <c>IdleIf</c>, 0x67
-    /// <c>IdleElse</c>, 0x69 <c>IdleNestIn</c>, 0x6A <c>IdleNestOut</c>, 0x6B <c>IdleInstruction</c>; xi-tools
-    /// docs/fx/effect_system.md "conditional branch / condition, regs"). The 0x6B layout was read from the retail file
-    /// (2026-10-18): 16 bytes <c>u16 0x1C, u16 kind, u32 value</c> pushes a register (kind 3) or a constant (kind 1); 12 bytes
-    /// <c>u32 operator</c> pops two and pushes the result: 0x0C equal, 0x11 bit test, 0x0F used once (<c>atpr</c>'s "register
-    /// 0x2F against 0", read as less or equal). 0x64 pops a condition and runs the 0x69 ... 0x6A block after it, else the
-    /// block after a following 0x67. <b>Beyond xi-tools</b>, which names the ops but not their layout.
+    /// Conditionals (ops 0x64 / 0x67 / 0x69 / 0x6A / 0x6B) run through <see cref="RoutineConditions"/>, which holds their
+    /// layout and the walker the effect and motion routine decoders use too.
     /// </para>
     /// <para>
     /// Registers, matched to the S2C 0x028 result fields (XiPackets world/server/0x0028) by the values the routines test
@@ -58,13 +53,11 @@ namespace Gordian.Core.Resources.Graphics
         private const byte OpLink = 0x03;
         private const byte OpLinkTarget = 0x09;
         private const byte OpLinkWait = 0x3B;
-        private const byte OpIf = 0x64;
-        private const byte OpElse = 0x67;
-        private const byte OpNestIn = 0x69;
-        private const byte OpNestOut = 0x6A;
-        private const byte OpInstruction = 0x6B;
 
-        private readonly record struct Command(byte Op, string Name, int Kind, uint Value, int Size);
+        private readonly record struct Command(string Name, RoutineConditions.Step Step)
+        {
+            public byte Op => Step.Op;
+        }
 
         /// <summary>What one hit's routines reach: its sounds and its effect routines.</summary>
         private sealed record Reached(IReadOnlyList<int> Sounds, IReadOnlyList<SharedHitEffect> Effects);
@@ -219,9 +212,12 @@ namespace Gordian.Core.Resources.Graphics
         private void Run(string name, Func<int, int> registers, List<int> sounds, List<SharedHitEffect>? effects, int depth, bool onTarget)
         {
             if (depth > MaxDepth || !_routines.TryGetValue(name, out var commands)) return;
-            var stack = new Stack<int>();
-            int i = 0;
-            Block(commands, ref i, new Walk(registers, sounds, effects, depth, onTarget), stack, execute: true, topLevel: true);
+            var runs = RoutineConditions.Runs(commands.Length, i => commands[i].Step, r => registers(r));
+            var walk = new Walk(registers, sounds, effects, depth, onTarget);
+            for (int i = 0; i < commands.Length; i++)
+            {
+                if (runs[i]) Execute(commands[i], walk);
+            }
         }
 
         /// <summary>
@@ -253,7 +249,7 @@ namespace Gordian.Core.Resources.Graphics
             bool chooses = false, spawns = false;
             foreach (var c in commands)
             {
-                if (c.Op is OpIf or OpElse or OpInstruction or OpLinkTarget)
+                if (c.Op is RoutineConditions.OpIf or RoutineConditions.OpElse or RoutineConditions.OpInstruction or OpLinkTarget)
                 {
                     chooses = true;
                 }
@@ -271,92 +267,35 @@ namespace Gordian.Core.Resources.Graphics
             return (chooses, spawns);
         }
 
-        private void Block(Command[] commands, ref int i, in Walk walk, Stack<int> stack, bool execute, bool topLevel)
+        /// <summary>What one command of a running branch does: a sound generator or sound command sounds, a link is followed.</summary>
+        private void Execute(Command c, in Walk walk)
         {
-            while (i < commands.Length)
+            switch (c.Op)
             {
-                var c = commands[i++];
-                switch (c.Op)
-                {
-                    case OpNestOut:
-                        if (!topLevel) return;
-                        break;
+                case OpGenerator:
+                    int generated = _generatorSound(c.Name);
+                    if (generated > 0) walk.Sounds.Add(generated);
+                    break;
 
-                    case OpNestIn:
-                        Block(commands, ref i, walk, stack, execute, topLevel: false);
-                        break;
+                case OpLink or OpLinkWait:
+                    Follow(c.Name, walk, walk.OnTarget);
+                    break;
 
-                    case OpInstruction:
-                        if (execute) Instruction(c, walk.Registers, stack);
-                        break;
+                case OpLinkTarget when c.Name.StartsWith("sb", StringComparison.Ordinal):
+                    // 0x09 runs a routine on the other actor: dam0's spikes sb00-sb09 are shared routines; its damg /
+                    // sway / gurd / cnt0 are the target's own, whose sounds and motion the reaction already plays.
+                    Follow(c.Name, walk, !walk.OnTarget);
+                    break;
 
-                    case OpIf:
-                        bool condition = execute && stack.Count > 0 && stack.Pop() != 0;
-                        if (i < commands.Length && commands[i].Op == OpNestIn)
-                        {
-                            i++;
-                            Block(commands, ref i, walk, stack, execute && condition, topLevel: false);
-                        }
-                        if (i < commands.Length && commands[i].Op == OpElse)
-                        {
-                            i++;
-                            if (i < commands.Length && commands[i].Op == OpNestIn)
-                            {
-                                i++;
-                                Block(commands, ref i, walk, stack, execute && !condition, topLevel: false);
-                            }
-                        }
-                        break;
-
-                    case OpGenerator when execute:
-                        int generated = _generatorSound(c.Name);
-                        if (generated > 0) walk.Sounds.Add(generated);
-                        break;
-
-                    case OpLink or OpLinkWait when execute:
-                        Follow(c.Name, walk, walk.OnTarget);
-                        break;
-
-                    case OpLinkTarget when execute && c.Name.StartsWith("sb", StringComparison.Ordinal):
-                        // 0x09 runs a routine on the other actor: dam0's spikes sb00-sb09 are shared routines; its damg /
-                        // sway / gurd / cnt0 are the target's own, whose sounds and motion the reaction already plays.
-                        Follow(c.Name, walk, !walk.OnTarget);
-                        break;
-
-                    default:
-                        if (execute && RoutineSoundCollector.IsSoundOp(c.Op))
-                        {
-                            int id = _sound(c.Name);
-                            if (id > 0) walk.Sounds.Add(id);
-                        }
-                        break;
-                }
+                default:
+                    if (RoutineSoundCollector.IsSoundOp(c.Op))
+                    {
+                        int id = _sound(c.Name);
+                        if (id > 0) walk.Sounds.Add(id);
+                    }
+                    break;
             }
         }
-
-        private static void Instruction(Command c, Func<int, int> registers, Stack<int> stack)
-        {
-            if (c.Size >= 16)
-            {
-                stack.Push(c.Kind == 3 ? registers((int)c.Value) : (int)c.Value);
-                return;
-            }
-            if (stack.Count < 2) return;
-            int right = stack.Pop(), left = stack.Pop();
-            stack.Push(Apply(c.Value, left, right));
-        }
-
-        /// <summary>
-        /// An op 0x6B operator on two values (see the class remarks): 0x0C equal, 0x0F less or equal, 0x11 bit test; any
-        /// other gives 0. <see cref="RoutineConditions"/> evaluates the same operators.
-        /// </summary>
-        internal static int Apply(uint op, int left, int right) => op switch
-        {
-            0x0C => left == right ? 1 : 0,
-            0x0F => left <= right ? 1 : 0,
-            0x11 => (left & right) != 0 ? 1 : 0,
-            _ => 0,
-        };
 
         private static Command[]? Decode(ReadOnlySpan<byte> payload)
         {
@@ -370,19 +309,8 @@ namespace Gordian.Core.Resources.Graphics
                 int size = Math.Max(1, BinaryPrimitives.ReadUInt16LittleEndian(payload.Slice(p + 1)) & 0x1F) * 4;
                 if (op == 0) break;
                 var command = payload.Slice(p, Math.Min(size, payload.Length - p));
-                if (op == OpInstruction && command.Length >= 16)
-                {
-                    commands.Add(new Command(op, string.Empty, BinaryPrimitives.ReadUInt16LittleEndian(command.Slice(10)),
-                        BinaryPrimitives.ReadUInt32LittleEndian(command.Slice(12)), 16));
-                }
-                else if (op == OpInstruction && command.Length >= 12)
-                {
-                    commands.Add(new Command(op, string.Empty, 0, BinaryPrimitives.ReadUInt32LittleEndian(command.Slice(8)), 12));
-                }
-                else
-                {
-                    commands.Add(new Command(op, command.Length >= 12 ? ReadName(command.Slice(8, 4)) : string.Empty, 0, 0, size));
-                }
+                string name = op != RoutineConditions.OpInstruction && command.Length >= 12 ? ReadName(command.Slice(8, 4)) : string.Empty;
+                commands.Add(new Command(name, RoutineConditions.Read(command)));
                 p += size;
             }
             return commands.ToArray();

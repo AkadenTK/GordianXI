@@ -198,7 +198,7 @@ namespace Gordian.Core.Animation
 
         /// <summary>
         /// Player pet move files (<c>cmd_no</c> 13): 49391 + animation, located in the retail file table (#916, 2026-12-11).
-        /// The run lines up with LandSandBoat's <c>pet_skills.pet_anim_id</c>: Carbuncle's moves at 0-8 (49391-49399,
+        /// The run lines up with LandSandBoat's <c>pet_skills.pet_anim_id</c>: Carbuncle's moves at 0-9 (49391-49400,
         /// clips on Carbuncle's 65-joint skeleton), Fenrir 16-27, Ifrit 32-42, Titan 48-58, Leviathan 64-74, Garuda 80-90
         /// (Predator Claws 86 = 49477), Shiva 96-106, Ramuh 112-122, the wyvern's breaths 128-140, each avatar's block padded
         /// to 16 with copies of Cure's file. The same moves used by a monster sit in the monster run (Garuda's 565-573).

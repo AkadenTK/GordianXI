@@ -6,12 +6,15 @@ using System.Collections.Generic;
 namespace Gordian.Core.Resources.Graphics
 {
     /// <summary>
-    /// The if / else blocks of a Section 0x07 routine's command list, read where the effect and motion routines are decoded
-    /// (#888), with the op layout <see cref="SharedHitRoutines"/> reads for the shared hit routines (#328): 0x69 opens a
-    /// block and 0x6A closes it; 0x64 (if) pops a condition and makes the next block run only when it holds, 0x67 (else)
-    /// makes the next block run only when the if before it did not; 0x6B pushes a register (16 bytes, kind 3) or a
-    /// constant (kind 1), or applies an operator (12 bytes, <see cref="SharedHitRoutines.Apply"/>). Most registers are the
-    /// S2C 0x028 result's fields, known only when a result plays, so they are not evaluated here. The monster ready routine
+    /// The if / else blocks of a Section 0x07 routine's command list (op names from xi-tools docs/reference/ps2_beta_2001.md:
+    /// 0x64 <c>IdleIf</c>, 0x67 <c>IdleElse</c>, 0x69 <c>IdleNestIn</c>, 0x6A <c>IdleNestOut</c>, 0x6B
+    /// <c>IdleInstruction</c>; layout read from the retail files, 2026-10-18, #328, <b>Beyond xi-tools</b>): 0x6B of 16 bytes
+    /// <c>u16 0x1C, u16 kind, u32 value</c> pushes a register (kind 3) or a constant (kind 1), of 12 bytes <c>u32 operator</c>
+    /// pops two and pushes the result (<see cref="Apply"/>); 0x64 pops a condition and runs the 0x69 ... 0x6A block after it,
+    /// else the block after a following 0x67. One walker (<see cref="Runs"/>) serves the shared hit routines
+    /// (<see cref="SharedHitRoutines"/>, which know every register from the hit's result) and the effect and motion
+    /// routine decoders (#888), which know only <see cref="KnownRegisters"/>: most registers are the S2C 0x028 result's
+    /// fields, known only when a result plays. The monster ready routine
     /// <c>nrm0</c> of <c>ROM/0/0</c> (which a model's <c>cate</c> starts through <c>nerm</c>) reads
     /// <c>{ if (r[0x3D] == 0) { nm00 } else { if (r[0x3D] == 1) { nm10 } else { nm00 } } }</c>: <c>nm00</c> starts the
     /// red streaks, orange sparks and low rumble (<c>gnm0</c>, <c>gnm1</c>, <c>sgnm</c>), <c>nm10</c> nothing. About 1,500
@@ -24,117 +27,142 @@ namespace Gordian.Core.Resources.Graphics
     /// </summary>
     internal static class RoutineConditions
     {
-        private const byte OpIf = 0x64;
-        private const byte OpElse = 0x67;
-        private const byte OpOpen = 0x69;
-        private const byte OpClose = 0x6A;
-        private const byte OpPush = 0x6B;
-        private const ushort PushOperand = 0x1C;
-        private const ushort OperandRegister = 3;
-        private const ushort OperandConstant = 1;
+        internal const byte OpIf = 0x64;
+        internal const byte OpElse = 0x67;
+        internal const byte OpNestIn = 0x69;
+        internal const byte OpNestOut = 0x6A;
+        internal const byte OpInstruction = 0x6B;
+        private const int OperandRegister = 3;
 
         /// <summary>
         /// The registers whose value does not depend on the result. 0x3D, which picks the monster ready effect of
-        /// <c>nrm0</c>, reads 1 (its empty <c>nm10</c>): filmed on LandSandBoat (West Sarutabaruta, 2026-12-11, the camera rig), retail draws no
-        /// streaks round a goblin readying Goblin Rush or Garuda and Carbuncle readying a blood pact, where GordianXI drew
-        /// <c>nm00</c> for all three. PROVISIONAL: what the register holds was not found, and no case with it 0 was seen.
+        /// <c>nrm0</c>, reads 1 (its empty <c>nm10</c>): filmed on LandSandBoat (West Sarutabaruta, 2026-12-11, the camera
+        /// rig), retail draws no streaks round a goblin readying Goblin Rush or Garuda and Carbuncle readying a blood pact,
+        /// where GordianXI drew <c>nm00</c> for all three. PROVISIONAL: what the register holds was not found, and no case with
+        /// it 0 was seen.
         /// </summary>
         internal static readonly IReadOnlyDictionary<uint, int> KnownRegisters = new Dictionary<uint, int> { [0x3D] = 1 };
 
+        /// <summary>One command as the walker reads it: its op, and for 0x6B its kind, value and size (16 push, 12 operator).</summary>
+        internal readonly record struct Step(byte Op, int Kind, uint Value, int Size);
+
+        /// <summary>Reads command <paramref name="command"/> (its bytes from the op on) for the walker.</summary>
+        internal static Step Read(ReadOnlySpan<byte> command)
+        {
+            byte op = command[0];
+            if (op == OpInstruction && command.Length >= 16)
+            {
+                return new Step(op, BinaryPrimitives.ReadUInt16LittleEndian(command.Slice(10)), BinaryPrimitives.ReadUInt32LittleEndian(command.Slice(12)), 16);
+            }
+            if (op == OpInstruction && command.Length >= 12) return new Step(op, 0, BinaryPrimitives.ReadUInt32LittleEndian(command.Slice(8)), 12);
+            return new Step(op, 0, 0, command.Length);
+        }
+
         /// <summary>
-        /// Which commands of the list from <paramref name="commandsOffset"/> (by position) lie in a branch that does not run,
-        /// or null when every one runs. A block's 0x69 and 0x6A are marked as the block is, the other condition ops as the
-        /// block they stand in.
+        /// An op 0x6B operator on two values: 0x0C equal, 0x11 bit test, 0x0F less or equal (used once, <c>atpr</c>'s
+        /// "register 0x2F against 0"); null for any other.
+        /// </summary>
+        internal static int? Apply(uint op, int left, int right) => op switch
+        {
+            0x0C => left == right ? 1 : 0,
+            0x0F => left <= right ? 1 : 0,
+            0x11 => (left & right) != 0 ? 1 : 0,
+            _ => null,
+        };
+
+        /// <summary>
+        /// Which of <paramref name="count"/> commands (<paramref name="step"/> by position) run, with
+        /// <paramref name="registers"/> giving each register's value or null when it is not known. A condition that is not
+        /// known (an unknown register or operator) runs both of its branches. A block's 0x69 and 0x6A run as the block does,
+        /// the other ops as the block they stand in.
+        /// </summary>
+        internal static bool[] Runs(int count, Func<int, Step> step, Func<int, int?> registers)
+        {
+            var runs = new bool[count];
+            var stack = new Stack<int?>();
+            int i = 0;
+            Walk(count, step, registers, runs, stack, ref i, execute: true, topLevel: true);
+            return runs;
+        }
+
+        private static void Walk(int count, Func<int, Step> step, Func<int, int?> registers, bool[] runs, Stack<int?> stack, ref int i,
+            bool execute, bool topLevel)
+        {
+            while (i < count)
+            {
+                var c = step(i);
+                runs[i++] = execute;
+                switch (c.Op)
+                {
+                    case OpNestOut:
+                        if (!topLevel) return;
+                        break;
+
+                    case OpNestIn:
+                        Walk(count, step, registers, runs, stack, ref i, execute, topLevel: false);
+                        break;
+
+                    case OpInstruction when execute:
+                        if (c.Size >= 16)
+                        {
+                            stack.Push(c.Kind == OperandRegister ? registers((int)c.Value) : (int)c.Value);
+                        }
+                        else if (stack.Count >= 2)
+                        {
+                            int? right = stack.Pop(), left = stack.Pop();
+                            stack.Push(left.HasValue && right.HasValue ? Apply(c.Value, left.Value, right.Value) : null);
+                        }
+                        break;
+
+                    case OpIf:
+                    {
+                        // An empty stack reads as false; an unknown value (null) runs both branches.
+                        bool? condition = !execute ? false : stack.Count == 0 ? false : stack.Pop() is int value ? value != 0 : null;
+                        if (i < count && step(i).Op == OpNestIn)
+                        {
+                            bool then = execute && condition != false;
+                            runs[i++] = then;
+                            Walk(count, step, registers, runs, stack, ref i, then, topLevel: false);
+                        }
+                        if (i < count && step(i).Op == OpElse)
+                        {
+                            runs[i++] = execute;
+                            if (i < count && step(i).Op == OpNestIn)
+                            {
+                                bool otherwise = execute && condition != true;
+                                runs[i++] = otherwise;
+                                Walk(count, step, registers, runs, stack, ref i, otherwise, topLevel: false);
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Which commands of the list from <paramref name="commandsOffset"/> (by position) lie in a branch that does not run
+        /// on <see cref="KnownRegisters"/>, or null when every one runs (the effect and motion routine decoders, #888).
         /// </summary>
         internal static bool[]? Skipped(ReadOnlySpan<byte> payload, int commandsOffset)
         {
-            var ops = new List<(byte Op, int At)>();
+            var steps = new List<Step>();
             bool any = false;
             for (int p = commandsOffset; p >= 0 && p + 8 <= payload.Length;)
             {
                 byte op = payload[p];
                 if (op == 0x00) break;
-                ops.Add((op, p));
-                any |= op is OpIf or OpElse;
-                p += Math.Max(1, BinaryPrimitives.ReadUInt16LittleEndian(payload.Slice(p + 1)) & 0x1F) * 4;
+                int size = Math.Max(1, BinaryPrimitives.ReadUInt16LittleEndian(payload.Slice(p + 1)) & 0x1F) * 4;
+                steps.Add(Read(payload.Slice(p, Math.Min(size, payload.Length - p))));
+                any |= op is OpIf;
+                p += size;
             }
             if (!any) return null;
 
-            var skipped = new bool[ops.Count];
-            var operands = new Stack<int?>();
-            // Each open block: whether it runs, and the condition of the if that opened it (null: no if, or unknown).
-            var blocks = new Stack<(bool Runs, bool? Condition, bool OpenedByIf)>();
-            bool? pending = null;       // the branch the next block takes: true runs, false skips, null a plain block
-            bool? pendingCondition = null;
-            bool pendingIf = false;
-            bool? lastIf = null;        // the condition of the if block that closed last, for an else after it
-            bool lastWasIf = false;
+            var runs = Runs(steps.Count, i => steps[i], r => KnownRegisters.TryGetValue((uint)r, out int known) ? known : null);
+            var skipped = new bool[runs.Length];
             bool skippedAny = false;
-            for (int i = 0; i < ops.Count; i++)
-            {
-                bool runs = blocks.Count == 0 || blocks.Peek().Runs;
-                skipped[i] = !runs;
-                skippedAny |= !runs;
-                var (op, at) = ops[i];
-                switch (op)
-                {
-                    case OpPush when at + 12 <= payload.Length:
-                    {
-                        ushort kind = BinaryPrimitives.ReadUInt16LittleEndian(payload.Slice(at + 8));
-                        if (kind == PushOperand && at + 16 <= payload.Length)
-                        {
-                            ushort source = BinaryPrimitives.ReadUInt16LittleEndian(payload.Slice(at + 10));
-                            uint value = BinaryPrimitives.ReadUInt32LittleEndian(payload.Slice(at + 12));
-                            operands.Push(source switch
-                            {
-                                OperandConstant => (int)value,
-                                OperandRegister when KnownRegisters.TryGetValue(value, out int known) => known,
-                                _ => null,
-                            });
-                        }
-                        else
-                        {
-                            int? b = operands.Count > 0 ? operands.Pop() : null;
-                            int? a = operands.Count > 0 ? operands.Pop() : null;
-                            uint operation = BinaryPrimitives.ReadUInt32LittleEndian(payload.Slice(at + 8));
-                            bool known = operation is 0x0C or 0x0F or 0x11 && a.HasValue && b.HasValue;
-                            operands.Push(known ? SharedHitRoutines.Apply(operation, a!.Value, b!.Value) : null);
-                        }
-                        break;
-                    }
-                    case OpIf:
-                    {
-                        int? value = operands.Count > 0 ? operands.Pop() : null;
-                        pendingCondition = value.HasValue ? value != 0 : null;
-                        pending = pendingCondition ?? true;
-                        pendingIf = true;
-                        break;
-                    }
-                    case OpElse:
-                        pendingCondition = null;
-                        pending = lastWasIf && lastIf.HasValue ? !lastIf.Value : true;
-                        pendingIf = false;
-                        break;
-                    case OpOpen:
-                    {
-                        bool opens = runs && (pending ?? true);
-                        skipped[i] = !opens;
-                        skippedAny |= !opens;
-                        blocks.Push((opens, pendingCondition, pendingIf));
-                        pending = null;
-                        pendingCondition = null;
-                        pendingIf = false;
-                        break;
-                    }
-                    case OpClose when blocks.Count > 0:
-                    {
-                        var block = blocks.Pop();
-                        lastIf = block.Condition;
-                        lastWasIf = block.OpenedByIf;
-                        break;
-                    }
-                }
-            }
+            for (int i = 0; i < runs.Length; i++) skippedAny |= skipped[i] = !runs[i];
             return skippedAny ? skipped : null;
         }
     }
