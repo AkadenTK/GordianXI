@@ -19,7 +19,7 @@ namespace Gordian.Engine.Events
     /// <para>
     /// The scene also keeps the event's scheduler state (#165): the main scheduler's tasks (0x45 starts one, 0x52 ends
     /// it, 0x55 waits for it) and the action each entity plays for the event (0x2C / 0x5B / 0x66 start one, 0x50 ends
-    /// it, 0x53 waits for it), each running for the frames its resource says. A task whose resource is missing lasts
+    /// it, 0x53 waits for it), each running for the frames its resource says and the tick after (#966, #984). A task whose resource is missing lasts
     /// no frames, so no wait on it can hold the scene.
     /// </para>
     /// <para>
@@ -32,6 +32,17 @@ namespace Gordian.Engine.Events
     {
         private readonly List<EventVm> _actors = new();
         private double _messageOpenSeconds;
+        private float _messageClosingFrames;
+
+        /// <summary>
+        /// How long (60 Hz ticks) a message that closes by itself (0x7F 0x34, the narration of an intro) still holds 0x23 after
+        /// its window closes. *Calibrated (#984)* on the Bastok Markets intro (zone 235, event 0) at 30 fps: after each of the
+        /// seven narration lines 7417-7423 closes, the script's next step comes 4 ticks later in retail than in GordianXI
+        /// (7417 closes at c1174, the 60-tick wait after its 0x23 prints 7418 at c1238), while the lines stay open equally long
+        /// (420 ticks for 7417) and a line the player confirms releases 0x23 on the same tick in both clients.
+        /// **Beyond XiEvents:** the hold.
+        /// </summary>
+        internal const float TimedMessageCloseTicks = 4f;
 
         public EventScene(EventWorkZone zone)
         {
@@ -87,6 +98,12 @@ namespace Gordian.Engine.Events
         /// <summary>Whether a printed message is still open (the player's confirm closes it early).</summary>
         public bool IsWaitingForConfirm => _messageOpenSeconds > 0;
 
+        /// <summary>
+        /// Whether 0x23 still waits on the message: while it is open, and for <see cref="TimedMessageCloseTicks"/> after a
+        /// message that closes by itself has closed.
+        /// </summary>
+        internal bool IsMessageHeld => IsWaitingForConfirm || _messageClosingFrames > 0.001f;
+
         /// <summary>The value the end packet reports.</summary>
         public uint EndParameter => IsCancelled ? EventVm.CancelledEndParameter : unchecked((uint)Zone.EndParameter);
 
@@ -126,14 +143,14 @@ namespace Gordian.Engine.Events
         }
 
         /// <summary>
-        /// The event clock (cutscene capture, <c>docs/events/capture-mode.md</c>): the 60 Hz frames the script's timing has
-        /// counted since the event's first tick, which reads 0. Each later tick adds its frame delay, the value its waits
-        /// subtract, so the clock is what the waits counted, not a number derived from frames presented.
+        /// The event clock (cutscene capture, <c>docs/events/capture-mode.md</c>): the 60 Hz frames since the event began,
+        /// which reads 0 until the first <see cref="Tick"/> (the event begins on the frame before it, tick 0). Each tick
+        /// adds its frame delay, so the clock is what the script's waits count, not a number derived from frames presented.
         /// </summary>
         public double ClockFrames { get; private set; }
 
-        /// <summary>Whether the first tick (tick 0) has run.</summary>
-        public bool HasTicked { get; private set; }
+        /// <summary>Whether the script has run its first tick.</summary>
+        private bool _scriptStarted;
 
         /// <summary>
         /// Reports the main scheduler's tasks as they start and end (0x45 / 0x52, zone schedulers, a task running out), for
@@ -141,14 +158,36 @@ namespace Gordian.Engine.Events
         /// </summary>
         internal Action<SceneTaskTrace>? TaskTrace { get; set; }
 
-        /// <summary>Runs one frame: each entity's most urgent request, in start order, until the event ends.</summary>
+        /// <summary>
+        /// Runs one frame: each entity's most urgent request, in start order, until the event ends. The event begins on the
+        /// frame before the first tick, which runs nothing (<c>EventDialogController</c> ticks the scene from the next frame
+        /// on), and the script counts no time on its first tick.
+        /// </summary>
+        /// <remarks>
+        /// Measured for #989 on the Bastok Markets intro (zone 235, events 0 and 7) against retail at 30 fps (2026-12-09,
+        /// three retail recordings): what the script starts on its first tick (<c>s000</c>, <c>fdi2</c>, <c>fdo2</c>) shows
+        /// 2 ticks after the event begins, gestures behind the 6-tick motion read at 8, and line 7416, behind a 0x1C 10 on
+        /// that first tick and a 0x1C 120, at 134 (GordianXI: 0, 6 and 130 before this). XiEvents (Event VM Functions,
+        /// EventStartWait) sets an event up over several frames before XiEvent::EventIdle first runs it. **Beyond
+        /// XiEvents:** the frame and the zero delay are measured, not read from the client.
+        /// </remarks>
         public void Tick(TimeSpan elapsed)
         {
-            if (_messageOpenSeconds > 0) _messageOpenSeconds = Math.Max(0, _messageOpenSeconds - elapsed.TotalSeconds);
             // Retail's frame delay: the 60 Hz frames since the last tick, the same for every opcode of the tick.
             float frameDelay = (float)(elapsed.TotalSeconds * 60.0);
-            if (HasTicked) ClockFrames += frameDelay;
-            HasTicked = true;
+            if (_messageClosingFrames > 0) _messageClosingFrames -= frameDelay;
+            if (_messageOpenSeconds > 0)
+            {
+                _messageOpenSeconds = Math.Max(0, _messageOpenSeconds - elapsed.TotalSeconds);
+                // Only a message that closes by itself runs out; a prompt stays open until confirmed.
+                if (_messageOpenSeconds <= 0) _messageClosingFrames = TimedMessageCloseTicks;
+            }
+            ClockFrames += frameDelay;
+            if (!_scriptStarted)
+            {
+                _scriptStarted = true;
+                frameDelay = 0;
+            }
             AdvanceTasks(frameDelay);
             for (int i = 0; i < _actors.Count && !IsEnded; i++) _actors[i].Run(frameDelay);
         }
@@ -156,8 +195,12 @@ namespace Gordian.Engine.Events
         #region Scheduler tasks
 
         /// <summary>
-        /// A task of the main scheduler (0x45): a scene routine on two actors, identified as retail's KillScheduler /
-        /// IsMovingScheduler find it, by resource file, routine and actors.
+        /// A task of the main scheduler (0x45 and its bands) or a zone routine (0x2D / 0x60): a routine on two actors,
+        /// identified as retail's KillScheduler / IsMovingScheduler find it, by resource file, routine and actors. Like a gesture
+        /// it runs until the tick after its length (#984): Bastok Markets intro (zone 235, events 0 and 7), every scene task
+        /// on the player ends 2 ticks after its length in retail (<c>s001</c> 802 of 800, <c>s005</c> 422 of 420, <c>fdi2</c> /
+        /// <c>fdo2</c> 122 of 120, <c>ovl1</c> 62 of 60), and the 0x55 on <c>s000</c> lets the next line show 2 ticks later. The
+        /// zone routines were not measured and follow the same rule (the maintainer's call, 2026-12-09).
         /// </summary>
         private sealed class SchedulerTask
         {
@@ -191,8 +234,12 @@ namespace Gordian.Engine.Events
         {
             for (int i = _tasks.Count - 1; i >= 0; i--)
             {
-                _tasks[i].RemainingFrames -= frames;
-                if (_tasks[i].RemainingFrames > 0) continue;
+                // A task whose length ran out on the tick before ends now (see SchedulerTask).
+                if (_tasks[i].RemainingFrames > 0)
+                {
+                    _tasks[i].RemainingFrames -= frames;
+                    continue;
+                }
                 TaskTrace?.Invoke(SceneTaskTrace.Ended(_tasks[i].FileId, _tasks[i].Tag, _tasks[i].Caster, _tasks[i].Target, MotionEndReason.Finished));
                 _tasks.RemoveAt(i);
             }
@@ -325,6 +372,7 @@ namespace Gordian.Engine.Events
         internal void OpenMessage(double seconds)
         {
             _messageOpenSeconds = Math.Max(0, seconds);
+            _messageClosingFrames = 0;
             IsMessageCancelled = false;
         }
     }

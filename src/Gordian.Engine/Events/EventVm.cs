@@ -435,7 +435,8 @@ namespace Gordian.Engine.Events
             float distance = freeFlight ? MathF.Sqrt(dx * dx + dy * dy + dz * dz) : MathF.Sqrt(dx * dx + dz * dz);
             float step = _mainSpeed * _frameDelay / 60f;
             if (dx * dx + dz * dz > 1e-8f) _eventDir = WorldEntity.HeadingOf(dx, dz);
-            if (step > 0f && distance > step)
+            // A tick that counts no time (the script's first, #989) walks no distance; only a speed of 0 or less arrives at once.
+            if (_mainSpeed > 0f && distance > step)
             {
                 // The height moves with the walk (a ground walk's goal height is often not the floor's: the Southern
                 // San d'Oria knights walk from height -2 to a goal at 0; taken at once it sank them into the floor).
@@ -1008,7 +1009,7 @@ namespace Gordian.Engine.Events
                 case 0x23:
                     // A message the player cancelled where the event allows it ends the event as cancelled (#413).
                     if (Scene.IsMessageCancelled) EndEvent(true);
-                    else if (Scene.IsWaitingForConfirm) _retFlag = true;
+                    else if (Scene.IsMessageHeld) _retFlag = true;
                     else _pc++;
                     return;
                 case 0x2E:
@@ -2373,9 +2374,17 @@ namespace Gordian.Engine.Events
             _retFlag = true;
         }
 
+        /// <summary>
+        /// Prints a message (0x1D, 0x2B, 0x48, 0x49, 0xB0) and yields: the opcode after it runs on the next frame.
+        /// *Measured (#984)* on the Bastok Markets intro (zone 235) at 30 fps: a 0x1C wait right after a print ends 2 ticks
+        /// later in retail than in GordianXI, after 0x48 (event 0: 7417 at c754, its 30-tick wait starts <c>ovl1</c> at c786)
+        /// and after 0x2B (event 7: 7468 to 7469 takes 92 ticks against 90), while the same waits after other opcodes match.
+        /// A print followed by 0x23 shows no difference. **Beyond XiEvents:** the yield.
+        /// </summary>
         private void PrintMessage(int messageId, EventSpeaker speaker, uint speakerServerId, ushort speakerIndex)
         {
             Scene.OpenMessage(_host.PrintMessage(messageId, speaker, speakerServerId, speakerIndex));
+            _retFlag = true;
         }
     }
 }

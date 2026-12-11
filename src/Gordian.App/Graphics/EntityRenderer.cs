@@ -588,7 +588,8 @@ namespace Gordian.App.Graphics
             _shadowCollision = collision;
             if (_disposed || cl == null || entities == null) return;
             LocalPlayerServerId = localPlayerServerId;
-            // Fade-ins (#575) run on wall time, so an entity off screen for part of its fade comes back further in.
+            // Fade-ins (#575) run on the scene clock (the game clock since #964), so an entity off screen for part of its fade
+            // comes back further in.
             double now = ActorColorTrack.Now;
             bool frameFadesIn = FrameFadesIn(fadeIn, _fadeIn.IsHeldOff(now), LoadingScreenOpacity);
             bool modelsPending = false;
@@ -779,8 +780,8 @@ namespace Gordian.App.Graphics
                 // follow on screen or off: a running event's model size (0xB6 sub 0x0F, #704), else its model's info scale
                 // (EntityModel.SizeScaleFor): a fixed model's for its size class (#82 round 5: Fenrir at 0.75, Garuda at 0.9),
                 // a race model's for the player's build or an NPC's medium (#717: a medium Tarutaru at 0.87). Mounted, the
-                // rider and its mount together (#87; retail-confirmed in round 7: a Large Elvaan's Fenrir is larger than a
-                // Small one's).
+                // rider and its mount together (#87; retail-measured on the chocobo at three builds, #768), Fenrir excepted
+                // (MountModels.MountScale).
                 float drawScale = EntityDrawScale.Of(entity, entityModel);
                 if (drawScale != anchorScale)
                 {
@@ -902,7 +903,7 @@ namespace Gordian.App.Graphics
                 var ride = chairFrame.IsShown
                     ? PrepareChair(cl, entity, chairFrame, resourceManager, frameSeconds)
                     : mounted || _jointPaletteByEntity.ContainsKey(MountPaletteKey(entity.ServerId))
-                        ? PrepareMount(cl, entity, mountFrame, isFallback ? null : entityModel, resourceManager, engagedNow, isLocalEntity, frameSeconds)
+                        ? PrepareMount(cl, entity, mountFrame, isFallback ? null : entityModel, resourceManager, engagedNow, isLocalEntity, frameSeconds, drawScale)
                         : null;
                 var seatShift = ride is { } seated && !isFallback ? seated.RiderShift : Matrix4x4.Identity;
                 if (ride != null) _actorAnchors[entity.ServerId] = _actorAnchors[entity.ServerId] with { ModelToWorld = seatShift * EntityRotMatrix * sizeScale * headingRot * Matrix4x4.CreateTranslation(pos) };

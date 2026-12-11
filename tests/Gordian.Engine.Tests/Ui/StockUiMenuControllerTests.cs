@@ -1208,6 +1208,39 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         /// <summary>
+        /// #863: an item the lookup has no record for has no pages, and reading them again (the item info windows read every
+        /// frame) does not look the item up again until the described item changes.
+        /// </summary>
+        [Fact]
+        public void Description_OfAnItemWithNoRecord_IsNotRebuiltOnEveryRead()
+        {
+            var h = new ShopHarness();
+            var lookup = h.Menus.ItemLookup!;
+            int unknownLookups = 0;
+            h.Menus.ItemLookup = id =>
+            {
+                if (id == 9999) unknownLookups++;
+                return lookup(id);
+            };
+            h.Inventory.OpenShop(4);
+            h.Inventory.AddShopItems(new[] { new ShopItemEntry(34, 9999, 0, 0, 0), new ShopItemEntry(82, 4431, 1, 0, 0) });
+            h.Menus.Activate(); // Buy
+            var list = h.Menus.Top!;
+            Assert.Equal(9999, list.DescribedItem);
+            Assert.Null(list.ShownDescriptionPage);
+            int afterFirst = unknownLookups;
+            for (int frame = 0; frame < 10; frame++)
+            {
+                Assert.Null(list.ShownDescriptionPage);
+                Assert.Empty(list.DescriptionPages);
+            }
+            Assert.Equal(afterFirst, unknownLookups);
+
+            h.Menus.Move(InputAction.MenuDown);
+            Assert.Equal("Grilled Hare", list.ShownDescriptionPage!.Lines[0]);
+        }
+
+        /// <summary>
         /// #828: the render thread reads the shown page of the row under the cursor while the UI thread moves the cursor to the
         /// next row, builds its description and turns it. The render thread's page is from its own item's build and on that
         /// item's page (the turn was for the next row); its build, finished last, is not kept for the next row.

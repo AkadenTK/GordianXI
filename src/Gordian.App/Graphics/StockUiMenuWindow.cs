@@ -41,7 +41,7 @@ namespace Gordian.App.Graphics
             if (font != null && menu.AuctionBidConfirm)
             {
                 // An Auction House list under a bid's Yes / No shows only the item's info and "Current Gil" (image-27).
-                StockUiAuctionWindow.DrawBidConfirm(renderer, library, font, logFont, menu, placement, timestamp);
+                StockUiAuctionWindow.DrawBidConfirm(renderer, library, font, logFont, menu, placement);
                 return;
             }
             if (font != null && menu.QuestLogView == StockUiQuestLogView.Conquest)
@@ -165,11 +165,11 @@ namespace Gordian.App.Graphics
             }
             else if (font != null && menu.IsTreasureList)
             {
-                StockUiTreasureWindow.Draw(renderer, library, font, logFont, menu, placement, screen ?? default, timestamp);
+                StockUiTreasureWindow.Draw(renderer, library, font, logFont, menu, placement, screen ?? default);
             }
             else if (font != null && menu.Check is { } check)
             {
-                StockUiCheckWindow.Draw(renderer, library, font, logFont, menu, check, placement, screen ?? default, timestamp);
+                StockUiCheckWindow.Draw(renderer, library, font, logFont, menu, check, placement, screen ?? default);
             }
             else if (font != null && menu.IsItemList)
             {
@@ -177,19 +177,19 @@ namespace Gordian.App.Graphics
             }
             else if (font != null && menu.IsTradeWindow)
             {
-                StockUiTradeWindow.Draw(renderer, library, font, logFont, menu, placement, timestamp, screen ?? default);
+                StockUiTradeWindow.Draw(renderer, library, font, logFont, menu, placement, screen ?? default);
             }
             else if (font != null && menu.IsSynthesisGrid)
             {
-                StockUiSynthesisWindow.Draw(renderer, library, font, logFont, menu, placement, timestamp, screen ?? default);
+                StockUiSynthesisWindow.Draw(renderer, library, font, logFont, menu, placement, screen ?? default);
             }
             else if (font != null && menu.IsEquipment)
             {
-                StockUiItemWindow.DrawEquipment(renderer, library, font, logFont, menu, placement, timestamp, screen ?? default);
+                StockUiItemWindow.DrawEquipment(renderer, library, font, logFont, menu, placement, screen ?? default);
             }
             else if (font != null && menu.IsMannequinWindow)
             {
-                StockUiItemWindow.DrawMannequin(renderer, library, font, logFont, menu, placement, timestamp, screen ?? default);
+                StockUiItemWindow.DrawMannequin(renderer, library, font, logFont, menu, placement, screen ?? default);
             }
             else if (font != null && menu.IsMacroWindow)
             {
@@ -740,8 +740,7 @@ namespace Gordian.App.Graphics
             if (!library.TryGetMenu(StockUiShop.ListMenu, out var list) || !library.TryGetMenu(StockUiShop.GilMenu, out var gil)) return;
             float s = placement.Scale;
             var at = StockUiWindowPlacement.Beside(placement, list.Frame, gil.Frame);
-            StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu, at with { X = at.X + InfoOffsetX * s + shift.X, Y = at.Y + shift.Y },
-                timestamp, emptyWhenNone: true);
+            StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu, at with { X = at.X + InfoOffsetX * s + shift.X, Y = at.Y + shift.Y }, emptyWhenNone: true);
         }
 
         /// <summary>

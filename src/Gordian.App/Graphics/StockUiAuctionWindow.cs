@@ -138,7 +138,7 @@ namespace Gordian.App.Graphics
             if (!menu.ShowsQuantity)
             {
                 // The capture (0:55-1:20): the item under the cursor is described under the list.
-                StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu, placement with { Y = placement.Y + InfoOffsetY * s }, timestamp, emptyWhenNone: true);
+                StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu, placement with { Y = placement.Y + InfoOffsetY * s }, emptyWhenNone: true);
             }
         }
 
@@ -153,11 +153,11 @@ namespace Gordian.App.Graphics
         /// top and "Current Gil" (<c>money</c>, 16,240) at its own place.
         /// </summary>
         public static void DrawBidConfirm(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
-            StockUiPlacement placement, long timestamp)
+            StockUiPlacement placement)
         {
             float s = placement.Scale;
             // The item's name is yellow over the question, white under the list (#948).
-            StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu, placement with { Y = placement.Y + BidInfoOffsetY * s }, timestamp, emptyWhenNone: true,
+            StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu, placement with { Y = placement.Y + BidInfoOffsetY * s }, emptyWhenNone: true,
                 nameTint: StockUiItemInfoWindow.NameHighlightTint);
             if (menu.Inventory != null && library.TryGetMenu(StockUiItems.GilMenu, out var gil))
             {
@@ -213,7 +213,7 @@ namespace Gordian.App.Graphics
             float x = placement.X + firstRow.X * s;
             if (!menu.AuctionForSale)
             {
-                StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu, placement with { Y = placement.Y + InfoOffsetY * s }, timestamp, emptyWhenNone: true);
+                StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu, placement with { Y = placement.Y + InfoOffsetY * s }, emptyWhenNone: true);
             }
             if (menu.AuctionHistory.Count == 0)
             {

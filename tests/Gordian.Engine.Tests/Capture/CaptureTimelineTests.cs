@@ -23,6 +23,7 @@ using Gordian.Engine.Capture;
 using Gordian.Engine.Events;
 using Gordian.Engine.Input;
 using Gordian.Engine.Tests.Resources;
+using Gordian.Engine.Timing;
 using Gordian.Engine.Ui;
 using Gordian.Tests.Shared;
 using Xunit;
@@ -79,6 +80,8 @@ namespace Gordian.Engine.Tests.Capture
             {
                 Timeline.StepFrames = 2;
                 Timeline.BeforeTick();
+                // The game step, then the input tick, as the capturing viewport runs them.
+                Events.Tick(GameFrameClock.StepTime(2));
                 Locomotion.Update(GameFrameClock.StepTime(2));
                 Timeline.AfterTick();
                 // The renderer's advance: with no model (the crystal's is CrystalModel, if any), a queued gesture is dropped as a
@@ -181,20 +184,54 @@ namespace Gordian.Engine.Tests.Capture
             return rig;
         }
 
+        /// <summary>
+        /// The event begins on frame 0 (tick 0, clock 0) and its script runs from the next frame (#989): the effect its 0x2C
+        /// starts and the prompt behind it show on frame 1, at clock 2.
+        /// </summary>
         [Fact]
-        public void ScriptedEvent_FirstFrame_IsTickZero_WithTheEffectAndThePromptBehindIt()
+        public void ScriptedEvent_FirstFrame_IsTickZero_WithTheEffectAndThePromptOnTheNext()
         {
-            var first = RunScriptedEvent().Rows[0];
+            var rows = RunScriptedEvent().Rows;
+            var first = rows[0];
             Assert.Equal(155, first.EventBegin);
             Assert.Equal((155, Crystal, 0L), first.Event);
-            var effect = Assert.Single(first.Starts);
+            Assert.Empty(first.Starts);
+
+            var second = rows[1];
+            Assert.Null(second.EventBegin);
+            Assert.Equal((155, Crystal, 2L), second.Event);
+            var effect = Assert.Single(second.Starts);
             Assert.Equal((Crystal, "Home Point #1", CaptureItemKind.Effect, "bind"), (effect.Entity, effect.EntityName, effect.Kind, effect.Name));
-            Assert.Equal(CaptureDialogState.Prompt, first.Dialog!.Value.State);
-            Assert.Equal(0, first.Dialog.Value.Message);
-            Assert.Equal(CaptureGateState.Closed, first.Gate!.Value.State);
-            Assert.Equal(new[] { $"effect 0x{Crystal:X8} bind" }, first.Gate.Value.HeldBy);
-            Assert.Equal(false, first.CameraMoving);
-            Assert.Equal("F000000 E0155 c00000 | +1", first.Stamp); // the stamp names routines and lone clips, and counts effects
+            Assert.Equal(CaptureDialogState.Prompt, second.Dialog!.Value.State);
+            Assert.Equal(0, second.Dialog.Value.Message);
+            Assert.Equal(CaptureGateState.Closed, second.Gate!.Value.State);
+            Assert.Equal(new[] { $"effect 0x{Crystal:X8} bind" }, second.Gate.Value.HeldBy);
+            Assert.Equal(false, second.CameraMoving);
+            Assert.Equal("F000001 E0155 c00002 | +1", second.Stamp); // the stamp names routines and lone clips, and counts effects
+        }
+
+        /// <summary>
+        /// The controller does not tick the scene on the frame the event starts (tick 0): the script's 0x2C and prompt are not
+        /// run and the scene's clock reads 0; the next controller frame runs the script's first tick and the clock reads that
+        /// frame's delay (#989).
+        /// </summary>
+        [Fact]
+        public void EventStart_TheScriptRunsOnTheControllersNextFrame_AndTheClockCountsFromIt()
+        {
+            var rig = Start();
+            rig.Parser.Progression.StartEvent(Crystal, 0x89, 0, 155, 0);
+
+            rig.Events.Tick(GameFrameClock.StepTime(2));
+            var scene = rig.Events.RunningScene;
+            Assert.NotNull(scene);
+            Assert.True(rig.Events.IsActive);
+            Assert.Equal(0d, scene.ClockFrames);
+            Assert.False(rig.Events.IsWaitingForConfirm); // the 0x1D prompt is not up yet
+
+            rig.Events.Tick(GameFrameClock.StepTime(2));
+            Assert.Same(scene, rig.Events.RunningScene);
+            Assert.Equal(2d, scene.ClockFrames, 4);
+            Assert.True(rig.Events.IsWaitingForConfirm);
         }
 
         [Fact]
@@ -218,14 +255,15 @@ namespace Gordian.Engine.Tests.Capture
         public void ScriptedEvent_TheGateHoldsForTheEffect_AndThePressAdvancesIt()
         {
             var rows = RunScriptedEvent().Rows;
-            // The effect holds the gate for 2 s (120 ticks: 60 frames), then the hold of 15 frames, then the press.
+            // The effect, started on frame 1 (#989), holds the gate for 2 s (120 ticks: 60 frames), then the hold of 15
+            // frames, then the press.
             int open = rows.FindIndex(r => r.Gate is { State: CaptureGateState.Open });
-            Assert.Equal(60, open);
-            Assert.StartsWith("F000060 E0155 c00120 | GATE", rows[open].Stamp);
+            Assert.Equal(61, open);
+            Assert.StartsWith("F000061 E0155 c00122 | GATE", rows[open].Stamp);
             int press = rows.FindIndex(r => r.Press != null);
-            Assert.Equal(75, press);
+            Assert.Equal(76, press);
             Assert.Equal(new CapturePress(CapturePressKind.Advance, null, false), rows[press].Press);
-            Assert.StartsWith("F000075 E0155 c00150 | GATE ADV", rows[press].Stamp);
+            Assert.StartsWith("F000076 E0155 c00152 | GATE ADV", rows[press].Stamp);
             // The press went through the input: the prompt closed on that frame, and the script went on to its end. The press
             // row keeps the gate it was pressed under.
             Assert.Equal(CaptureDialogState.None, rows[press].Dialog!.Value.State);
@@ -239,11 +277,11 @@ namespace Gordian.Engine.Tests.Capture
         [Fact]
         public void JsonRow_LeavesEmptyFieldsOut()
         {
-            string json = Json(RunScriptedEvent().Rows[1]);
+            string json = Json(RunScriptedEvent().Rows[2]); // the frame after the script's first (#989)
             Assert.DoesNotContain("\"starts\"", json);
             Assert.DoesNotContain("\"press\"", json);
             Assert.Contains("\"gate\":{\"state\":\"closed\",\"held_by\":[\"effect 0x010E6089 bind\"]}", json);
-            Assert.Contains("\"event\":{\"id\":155,\"actor\":\"0x010E6089\",\"clock\":2}", json);
+            Assert.Contains("\"event\":{\"id\":155,\"actor\":\"0x010E6089\",\"clock\":4}", json);
         }
 
         [Fact]
@@ -267,17 +305,18 @@ namespace Gordian.Engine.Tests.Capture
             rig.Parser.Progression.StartEvent(Crystal, 0x89, 0, 155, 0);
             do rig.Frame(); while (rig.Rows.Count < 200 && rig.Rows[^1].EventEnd == null);
 
-            var first = rig.Rows[0];
+            // The query opens on frame 1, the script's first (#989).
+            var first = rig.Rows[1];
             Assert.Equal((CaptureDialogState.Choice, (int?)0), (first.Dialog!.Value.State, first.Dialog.Value.Message));
             Assert.Equal(new[] { "I'd love to.", "I'm not sure it's for me." }, first.Dialog.Value.Options);
-            // Nothing holds the gate: open on frame 0, where the answer is taken; the cursor moves down a row on frame 1, during
-            // the hold, and the confirm comes on frame 15, the hold's end.
+            // Nothing holds the gate: open on frame 1, where the answer is taken; the cursor moves down a row on frame 2, during
+            // the hold, and the confirm comes on frame 16, the hold's end.
             Assert.Equal(CaptureGateState.Open, first.Gate!.Value.State);
             int press = rig.Rows.FindIndex(r => r.Press != null);
-            Assert.Equal(15, press);
+            Assert.Equal(16, press);
             var pressed = rig.Rows[press];
             Assert.Equal(new CapturePress(CapturePressKind.Choice, 2, false), pressed.Press);
-            Assert.Equal("F000015 E0155 c00030 | GATE ADV", pressed.Stamp);
+            Assert.Equal("F000016 E0155 c00032 | GATE ADV", pressed.Stamp);
             // The press frame and the frames until the menu closes: the gate is open (and stamped), nothing waits or pauses.
             for (int f = press; f < rig.Rows.Count && rig.Rows[f].Dialog is { State: CaptureDialogState.Choice }; f++)
             {
@@ -294,15 +333,15 @@ namespace Gordian.Engine.Tests.Capture
         [Fact]
         public void QueryConfirm_WaitsUntilTheCursorIsOnTheRow()
         {
-            // A one-frame hold: the gate asks for the press on frame 1, but the cursor reaches row 2 only on frame 1, so the
-            // confirm waits a frame for it.
+            // A one-frame hold: the query opens on frame 1 (#989) and the gate asks for the press on frame 2, but the cursor
+            // reaches row 2 only on frame 2, so the confirm waits a frame for it.
             var rig = Start(query: true);
             rig.Settings.SetChoices(new[] { 2 });
             rig.Settings.HoldFrames = 1;
             rig.Parser.Progression.StartEvent(Crystal, 0x89, 0, 155, 0);
             do rig.Frame(); while (rig.Rows.Count < 60 && rig.Rows[^1].EventEnd == null);
             int press = rig.Rows.FindIndex(r => r.Press != null);
-            Assert.Equal(2, press);
+            Assert.Equal(3, press);
             Assert.Equal(new CapturePress(CapturePressKind.Choice, 2, false), rig.Rows[press].Press);
             Assert.Equal(1, rig.Events.WorkZone.Selection);
         }
@@ -313,7 +352,8 @@ namespace Gordian.Engine.Tests.Capture
             var rig = Start(query: true);
             rig.Parser.Progression.StartEvent(Crystal, 0x89, 0, 155, 0);
             for (int f = 0; f < 30; f++) rig.Frame();
-            Assert.All(rig.Rows, r => Assert.Equal((CaptureGateState.Waiting, true), (r.Gate!.Value.State, r.Pause)));
+            // From frame 1, where the script asks the query (#989).
+            Assert.All(rig.Rows.Skip(1), r => Assert.Equal((CaptureGateState.Waiting, true), (r.Gate!.Value.State, r.Pause)));
             Assert.EndsWith("| CHOICE", rig.Rows[^1].Stamp);
 
             rig.Settings.AddChoice(1);
@@ -388,11 +428,16 @@ namespace Gordian.Engine.Tests.Capture
         {
             var rig = Start();
             rig.Parser.Progression.StartEvent(Crystal, 0x89, 0, 155, 0);
-            rig.Timeline.StepFrames = 2;
-            rig.Timeline.BeforeTick();
-            rig.Locomotion.Update(GameFrameClock.StepTime(2));
-            rig.Timeline.AfterTick();
-            var row = rig.Timeline.EndFrame(0, stamped: false).Row;
+            CaptureRow row = null!;
+            for (int f = 0; f < 2; f++) // the start frame, then the script's first (#989)
+            {
+                rig.Timeline.StepFrames = 2;
+                rig.Timeline.BeforeTick();
+                rig.Events.Tick(GameFrameClock.StepTime(2));
+                rig.Locomotion.Update(GameFrameClock.StepTime(2));
+                rig.Timeline.AfterTick();
+                row = rig.Timeline.EndFrame(f, stamped: false).Row;
+            }
             // The script's 0x2C bind is both a gesture on the crystal's body and an effect; the routine comes first.
             Assert.Equal(new[] { $"routine pending 0x{Crystal:X8} bind", $"effect 0x{Crystal:X8} bind" }, row.Gate!.Value.HeldBy);
             Assert.Equal(CaptureGateState.Closed, row.Gate.Value.State);
@@ -402,13 +447,13 @@ namespace Gordian.Engine.Tests.Capture
         public void GestureDroppedByTheRenderersPass_NoLongerHoldsTheGate()
         {
             // The rig's renderer pass advances the crystal with no model, which drops the queued gesture.
-            var first = RunScriptedEvent().Rows[0];
+            var first = RunScriptedEvent().Rows[1]; // the script's first frame (#989)
             Assert.DoesNotContain(first.Gate!.Value.HeldBy, h => h.StartsWith("routine pending", StringComparison.Ordinal));
         }
 
         /// <summary>
-        /// A task of the main scheduler on the crystal holds the gate as a routine from the frame it starts until its length
-        /// runs out: 10 frames, at 2 a frame, end on the fifth update after it starts.
+        /// A task of the main scheduler on the crystal holds the gate as a routine from the frame it starts until the update
+        /// after its length runs out (#984): 10 frames, at 2 a frame, end on the sixth update after it starts.
         /// </summary>
         [Fact]
         public void SchedulerTask_HoldsTheGateAsARoutine_UntilItRunsOut()
@@ -416,23 +461,24 @@ namespace Gordian.Engine.Tests.Capture
             var rig = Start();
             rig.Parser.Progression.StartEvent(Crystal, 0x89, 0, 155, 0);
             rig.Frame();
+            rig.Frame(); // the script's first frame, which counts no time (#989)
             var scene = rig.Events.RunningScene!;
             scene.AddTask(scene.NewTaskId(), 30840, BitConverter.ToUInt32(Encoding.ASCII.GetBytes("s001")), Crystal, Crystal, 10);
-            for (int f = 0; f < 6; f++) rig.Frame();
+            for (int f = 0; f < 7; f++) rig.Frame();
 
             string hold = $"routine 0x{Crystal:X8} s001";
-            var started = rig.Rows[1];
+            var started = rig.Rows[2];
             Assert.Equal(new[] { hold, $"effect 0x{Crystal:X8} bind" }, started.Gate!.Value.HeldBy);
             Assert.Contains(started.Starts, s => (s.Entity, s.Kind, s.Name, s.Length) == (Crystal, CaptureItemKind.Routine, "s001", 10));
-            for (int f = 2; f <= 4; f++) Assert.Contains(hold, rig.Rows[f].Gate!.Value.HeldBy);
-            var ended = rig.Rows[5];
+            for (int f = 3; f <= 6; f++) Assert.Contains(hold, rig.Rows[f].Gate!.Value.HeldBy);
+            var ended = rig.Rows[7];
             Assert.DoesNotContain(hold, ended.Gate!.Value.HeldBy);
             Assert.Contains(ended.Ends, e => (e.Entity, e.Kind, e.Name, e.Why) == (Crystal, CaptureItemKind.Routine, "s001", MotionEndReason.Finished));
         }
 
         /// <summary>
         /// Two tasks with the same file, routine and caster but different targets are two tasks: when the shorter one runs
-        /// out (4 frames, on the second update), the longer one (10 frames) still holds the gate until its own end.
+        /// out (4 frames, ending on the third update), the longer one (10 frames) still holds the gate until its own end.
         /// </summary>
         [Fact]
         public void SchedulerTasks_OnDifferentTargets_HoldTheGateUntilTheLastEnds()
@@ -440,18 +486,20 @@ namespace Gordian.Engine.Tests.Capture
             var rig = Start();
             rig.Parser.Progression.StartEvent(Crystal, 0x89, 0, 155, 0);
             rig.Frame();
+            rig.Frame(); // the script's first frame, which counts no time (#989)
             var scene = rig.Events.RunningScene!;
             uint tag = BitConverter.ToUInt32(Encoding.ASCII.GetBytes("s001"));
             scene.AddTask(scene.NewTaskId(), 30840, tag, Crystal, Crystal, 4);
             scene.AddTask(scene.NewTaskId(), 30840, tag, Crystal, Player, 10);
-            for (int f = 0; f < 6; f++) rig.Frame();
+            for (int f = 0; f < 7; f++) rig.Frame();
 
             string hold = $"routine 0x{Crystal:X8} s001";
-            Assert.Equal(2, rig.Rows[1].Gate!.Value.HeldBy.Count(h => h == hold));
-            var firstEnded = rig.Rows[2];
+            Assert.Equal(2, rig.Rows[2].Gate!.Value.HeldBy.Count(h => h == hold));
+            Assert.Equal(2, rig.Rows[3].Gate!.Value.HeldBy.Count(h => h == hold));
+            var firstEnded = rig.Rows[4];
             Assert.Single(firstEnded.Ends, e => (e.Entity, e.Kind, e.Name, e.Why) == (Crystal, CaptureItemKind.Routine, "s001", MotionEndReason.Finished));
-            for (int f = 2; f <= 4; f++) Assert.Single(rig.Rows[f].Gate!.Value.HeldBy, h => h == hold);
-            Assert.DoesNotContain(hold, rig.Rows[5].Gate!.Value.HeldBy);
+            for (int f = 4; f <= 6; f++) Assert.Single(rig.Rows[f].Gate!.Value.HeldBy, h => h == hold);
+            Assert.DoesNotContain(hold, rig.Rows[7].Gate!.Value.HeldBy);
         }
 
         /// <summary>A line that closes by itself (0x7F 0x34 n, then the prompt code) shows as <c>showing</c>, not a prompt.</summary>
@@ -460,8 +508,9 @@ namespace Gordian.Engine.Tests.Capture
         {
             var rig = Start(message: Encoding.ASCII.GetBytes("The crystal hums.").Concat(new byte[] { 0x7F, 0x34, 0x02, 0x7F, 0x31, 0x00 }).ToArray());
             rig.Parser.Progression.StartEvent(Crystal, 0x89, 0, 155, 0);
-            var first = rig.Frame();
-            Assert.Equal((CaptureDialogState.Showing, (int?)0), (first.Dialog!.Value.State, first.Dialog.Value.Message));
+            rig.Frame();
+            var shown = rig.Frame(); // the script's first frame (#989)
+            Assert.Equal((CaptureDialogState.Showing, (int?)0), (shown.Dialog!.Value.State, shown.Dialog.Value.Message));
         }
 
         /// <summary>
@@ -488,6 +537,7 @@ namespace Gordian.Engine.Tests.Capture
             rig.Settings.SetMode(CaptureAdvanceMode.Manual);
             rig.Parser.Progression.StartEvent(Crystal, 0x89, 0, 155, 0);
             rig.Frame();
+            rig.Frame(); // the line shows on the script's first frame (#989)
             rig.Events.CancelLine();
             do rig.Frame(); while (rig.Rows.Count < 60 && rig.Rows[^1].EventEnd == null);
             Assert.Equal((155, EventEndReason.Player), rig.Rows[^1].EventEnd);
@@ -547,46 +597,49 @@ namespace Gordian.Engine.Tests.Capture
 
         /// <summary>
         /// The script's <c>bind</c>, played on the crystal's body, holds the gate as its routine and its clip from the frame it
-        /// starts (frame 0) until it ends: its 40 ticks, tick 0 shown on the start frame, are over on frame 20, where the clip
-        /// ends; the routine ends on the frame after (#966).
+        /// starts (frame 1, the script's first, #989) until it ends: its 40 ticks, tick 0 shown on frame 1, are over
+        /// on frame 21, where the clip ends; the routine ends on the frame after (#966).
         /// </summary>
         [Fact]
         public void GestureOnTheBody_HoldsTheGateAsItsRoutineAndClip_UntilItEnds()
         {
-            var rows = RunWithCrystalModel(22);
+            var rows = RunWithCrystalModel(23);
             string routine = $"routine 0x{Crystal:X8} bind", clip = $"clip 0x{Crystal:X8} kn00";
-            Assert.Equal(new[] { routine, clip, $"effect 0x{Crystal:X8} bind" }, rows[0].Gate!.Value.HeldBy);
-            for (int f = 1; f <= 19; f++)
+            Assert.Equal(new[] { routine, clip, $"effect 0x{Crystal:X8} bind" }, rows[1].Gate!.Value.HeldBy);
+            for (int f = 2; f <= 20; f++)
             {
                 Assert.Contains(routine, rows[f].Gate!.Value.HeldBy);
                 Assert.Contains(clip, rows[f].Gate!.Value.HeldBy);
             }
-            Assert.Contains(routine, rows[20].Gate!.Value.HeldBy);
-            Assert.DoesNotContain(clip, rows[20].Gate!.Value.HeldBy);
-            Assert.DoesNotContain(routine, rows[21].Gate!.Value.HeldBy);
+            Assert.Contains(routine, rows[21].Gate!.Value.HeldBy);
+            Assert.DoesNotContain(clip, rows[21].Gate!.Value.HeldBy);
+            Assert.DoesNotContain(routine, rows[22].Gate!.Value.HeldBy);
         }
 
         /// <summary>
-        /// The row lists the body's motion on the frame it happens: on frame 0 the idle is replaced and <c>bind</c> and its clip
-        /// start; on frame 20 the clip finishes and the idle starts again, and on frame 21 the routine ends (#966).
+        /// The row lists the body's motion on the frame it happens: on frame 1 (the script's first, #989) the idle is replaced
+        /// and <c>bind</c> and its clip start; on frame 21 the clip finishes and the idle starts again, and on frame 22 the
+        /// routine ends (#966).
         /// </summary>
         [Fact]
         public void GestureOnTheBody_RowsListItsStartsAndEnds_OnTheirFrames()
         {
-            var rows = RunWithCrystalModel(22);
+            var rows = RunWithCrystalModel(23);
+            Assert.Empty(rows[0].Starts);
+            Assert.Empty(rows[0].Ends);
 
-            var first = rows[0];
+            var first = rows[1];
             Assert.Contains(first.Starts, s => (s.Entity, s.EntityName, s.Kind, s.Name, s.Length) == (Crystal, "Home Point #1", CaptureItemKind.Routine, "bind", 40));
             Assert.Contains(first.Starts, s => (s.Entity, s.Kind, s.Name, s.Routine, s.Loops, s.Length) == (Crystal, CaptureItemKind.Clip, "kn00", "bind", false, 40));
             Assert.Equal(new[] { new CaptureEnd(Crystal, CaptureItemKind.Clip, "idl0", MotionEndReason.Replaced) }, first.Ends);
 
-            var ended = rows[20];
+            var ended = rows[21];
             Assert.Equal(new[] { new CaptureEnd(Crystal, CaptureItemKind.Clip, "kn00", MotionEndReason.Finished) }, ended.Ends);
             Assert.Contains(ended.Starts, s => (s.Entity, s.Kind, s.Name, s.Routine, s.Loops) == (Crystal, CaptureItemKind.Clip, "idl0", null, true));
-            Assert.Equal(new[] { new CaptureEnd(Crystal, CaptureItemKind.Routine, "bind", MotionEndReason.Finished) }, rows[21].Ends);
+            Assert.Equal(new[] { new CaptureEnd(Crystal, CaptureItemKind.Routine, "bind", MotionEndReason.Finished) }, rows[22].Ends);
 
             // Nothing of the gesture in between.
-            for (int f = 1; f <= 19; f++)
+            for (int f = 2; f <= 20; f++)
             {
                 Assert.Empty(rows[f].Ends);
                 Assert.DoesNotContain(rows[f].Starts, s => s.Kind != CaptureItemKind.Effect);
@@ -595,7 +648,7 @@ namespace Gordian.Engine.Tests.Capture
 
         /// <summary>
         /// The idle coming back after the gesture is a looping clip: it holds the gate from the frame it starts until its last
-        /// completed loop ends at least 120 ticks (two 60-tick cycles) into it, frame 80. Each completed cycle is a <c>loops</c>
+        /// completed loop ends at least 120 ticks (two 60-tick cycles) into it, frame 81. Each completed cycle is a <c>loops</c>
         /// entry.
         /// </summary>
         [Fact]
@@ -609,10 +662,11 @@ namespace Gordian.Engine.Tests.Capture
             var (firstFrame, firstLoop) = loops[0];
             var (secondFrame, secondLoop) = loops[1];
             Assert.Equal((new CaptureLoop(Crystal, "idl0", 1), new CaptureLoop(Crystal, "idl0", 2)), (firstLoop, secondLoop));
-            // The idle starts on frame 20, whose two ticks finished the gesture: its cycles end 30 and 60 frames later.
-            Assert.Equal((50L, 80L), (firstFrame, secondFrame));
+            // The idle starts on frame 21, whose two ticks finished the gesture (started on frame 1, #989): its cycles end 30
+            // and 60 frames later.
+            Assert.Equal((51L, 81L), (firstFrame, secondFrame));
 
-            for (int f = 20; f < secondFrame; f++) Assert.Contains(idle, rows[f].Gate!.Value.HeldBy);
+            for (int f = 21; f < secondFrame; f++) Assert.Contains(idle, rows[f].Gate!.Value.HeldBy);
             Assert.DoesNotContain(idle, rows[(int)secondFrame].Gate!.Value.HeldBy);
         }
 

@@ -867,8 +867,9 @@ namespace Gordian.Engine.Tests.Ui
             Assert.False(row.IsUseReadyAt(t0.AddSeconds(5)));
             Assert.True(row.IsUseReadyAt(t0.AddSeconds(11)));
             h.SelectItem(list, (ushort)BulletPouch.ItemId);
-            Assert.Equal("<1/1 0:05/[1:00:00, 0:10]>", list.DescribedUseFooter(t0.AddSeconds(5)));
-            Assert.Equal("<1/1 0:00/[1:00:00, 0:10]>", list.DescribedUseFooter(t0.AddSeconds(11)));
+            Assert.Equal(new StockUiUseFooter("<1/1 0:05/[1:00:00, 0:10]>", StockUiFooterTone.FullCharges), list.DescribedUseFooter(t0.AddSeconds(5)));
+            Assert.Equal(new StockUiUseFooter("<1/1 0:00/[1:00:00, 0:10]>", StockUiFooterTone.FullCharges), list.DescribedUseFooter(t0.AddSeconds(11)));
+            Assert.True(list.DescribedItemWorn);
             Assert.Equal("<1/1 0:10/[1:00:00, 0:10]>", StockUiItemDescription.Footer(BulletPouch)); // retail image-18, not worn
         }
 

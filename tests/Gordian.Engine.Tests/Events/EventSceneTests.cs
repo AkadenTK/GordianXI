@@ -108,6 +108,47 @@ namespace Gordian.Engine.Tests.Events
         }
 
         /// <summary>
+        /// The script counts no time on its first tick (#989): a 0x1C there subtracts nothing, then the frame delay on each tick
+        /// after. 0x1C 9 at 2 frames a tick: 9 on the first tick, then 7, 5, 3, 1, -1, so it goes on (and yields) on tick 6 and
+        /// the line behind it shows on tick 7, at clock 14. (An odd wait keeps the test off the boundary where a TimeSpan of
+        /// 2/60 s, a hair under or over 2 frames, would decide the tick.)
+        /// </summary>
+        [Fact]
+        public void Wait1C_OnTheScriptsFirstTick_CountsNoTime()
+        {
+            // 1C wait(ref0 = 9) ; 1D msg ref1 ; 00
+            var (scene, host) = Scene(Block(Director, new uint[] { 9, 900 }, Code(0x1C, Ref(0), 0x1D, Ref(1), 0x00)));
+            var step = TimeSpan.FromSeconds(2.0 / 60);
+
+            Assert.Equal(0d, scene.ClockFrames);
+            int ticks = 0;
+            while (host.Printed.Count == 0 && ticks++ < 20) scene.Tick(step);
+            Assert.Equal(7, ticks);
+            Assert.Equal(14d, scene.ClockFrames, 3);
+        }
+
+        /// <summary>
+        /// Bastok Markets intro (zone 235, event 0), line 7416 (#989): the script runs a 0x1C 10 on its first tick, then a
+        /// 0x1C 120, then the line, which retail shows at event clock 134 at 30 fps. Built as a minimal script, ticked with the
+        /// capture mode's 2-frame step (<c>GameFrameClock.StepTime(2)</c>, a TimeSpan a hair over 2 frames, as a 30 fps capture
+        /// ticks): the first wait counts 0 then about 2 a tick and goes on at clock 12, the second at clock 132, and the line
+        /// shows on the next tick, at clock 134.
+        /// </summary>
+        [Fact]
+        public void Waits10And120_FromTheFirstTick_ShowTheLineAtClock134_AsRetailsBastokLine7416()
+        {
+            // 1C wait(ref0 = 10) ; 1C wait(ref1 = 120) ; 1D msg ref2 ; 00
+            var (scene, host) = Scene(Block(Director, new uint[] { 10, 120, 7416 }, Code(0x1C, Ref(0), 0x1C, Ref(1), 0x1D, Ref(2), 0x00)));
+            var step = Gordian.Engine.Timing.GameFrameClock.StepTime(2);
+
+            int ticks = 0;
+            while (host.Printed.Count == 0 && ticks++ < 200) scene.Tick(step);
+            Assert.Equal(7416, Assert.Single(host.Printed).Message);
+            Assert.Equal(67, ticks);
+            Assert.Equal(134, (int)Math.Round(scene.ClockFrames));
+        }
+
+        /// <summary>
         /// The read 0x66 waits for goes on while a more urgent request runs on the actor (#970 round 1): once that request
         /// ends, a read that has had its 6 ticks of event clock lets the gesture start at once.
         /// </summary>
@@ -130,7 +171,9 @@ namespace Gordian.Engine.Tests.Events
                 if (printed < 0 && host.Printed.Count > 0) printed = tick;
             }
             Assert.True(printed > (int)EventVm.MotionResourceReadTicks + 1); // the urgent request outlasted the read
-            Assert.Equal(printed + 1, tick); // the gesture starts on the actor's next frame, with no read left to wait for
+            // The print yields (#984), the request ends on the next frame, and the gesture starts on the frame after, with no
+            // read left to wait for.
+            Assert.Equal(printed + 2, tick);
         }
 
         [Fact]
@@ -202,6 +245,7 @@ namespace Gordian.Engine.Tests.Events
             var director = Block(Director, new uint[] { 900 }, Code(0x29, 8, Id(0x010E6099), 1, 0x48, Ref(0), 0x21));
             var (scene, host) = Scene(director);
             scene.Tick(Frame);
+            scene.Tick(Frame); // the print yields a frame (#984)
             Assert.True(scene.IsFinished);
             Assert.Equal(new[] { 900 }, Messages(host));
         }
@@ -296,8 +340,9 @@ namespace Gordian.Engine.Tests.Events
 
             int frames = 0;
             while (host.Printed.Count == 0 && frames++ < 200) scene.Tick(Frame);
-            // 3 yalms at 3 yalms/s: about a second of frames, walking East (heading 0) at the script's speed.
-            Assert.InRange(frames, 59, 62);
+            // 3 yalms at 3 yalms/s: about a second of frames after the script's first tick, which counts no time (#989),
+            // walking East (heading 0) at the script's speed.
+            Assert.InRange(frames, 60, 63);
             Assert.All(host.Poses.Take(host.Poses.Count - 1), p => Assert.Equal(3f, p.Speed));
             Assert.All(host.Poses, p => Assert.Equal(0f, p.Heading, 3));
             var last = host.Poses[^1];
@@ -322,7 +367,7 @@ namespace Gordian.Engine.Tests.Events
 
             int frames = 0;
             while (host.Printed.Count == 0 && frames++ < 200) scene.Tick(Frame);
-            Assert.InRange(frames, 59, 62);
+            Assert.InRange(frames, 60, 63); // the first tick counts no time (#989)
             Assert.All(host.Poses, p => Assert.Equal(0f, p.Heading, 3));
             AssertNear(new System.Numerics.Vector3(3, 0, 0), host.Poses[^1].Position);
             Assert.DoesNotContain((byte)0x31, host.Skipped);
@@ -345,7 +390,7 @@ namespace Gordian.Engine.Tests.Events
 
             int frames = 0;
             while (host.Printed.Count == 0 && frames++ < 400) scene.Tick(Frame);
-            Assert.InRange(frames, 59, 63);
+            Assert.InRange(frames, 60, 64); // the first tick counts no time (#989)
             var last = host.Poses[^1];
             Assert.InRange(last.Position.X, 2.8f, 3.2f);
             Assert.Equal(0f, last.Speed);
@@ -445,6 +490,10 @@ namespace Gordian.Engine.Tests.Events
             var scene = new EventScene(new EventWorkZone());
             _ = new EventVm(director, EventId, scene, host, Director, 1);
             _ = new EventVm(actor, EventId, scene, host, Actor, 2);
+            scene.Tick(Frame); // the script's first tick counts no time (#989): the walk starts in place
+            var start = host.Poses.Last(p => p.Id == Director);
+            Assert.Equal(2f, start.Speed, 3);
+            Assert.Equal(0f, start.Position.X, 3);
             scene.Tick(Frame);
             var walk = host.Poses.Last(p => p.Id == Director);
             Assert.Equal(2f, walk.Speed, 3);
@@ -467,16 +516,17 @@ namespace Gordian.Engine.Tests.Events
 
         /// <summary>
         /// 0x6C (#197): fades the actor's alpha from opaque (0x80) to 0 over 4 frames, stepping it every frame and holding the
-        /// script until the time is out: the first call starts the fade and steps once in the same frame.
+        /// script until the time is out: the first call starts the fade and steps once in the same frame (a step of nothing
+        /// on the script's first tick, which counts no time, #989).
         /// </summary>
         [Fact]
         public void Opcode6C_FadesTheActorAndWaits()
         {
             var block = Block(Director, new uint[] { 0, 4, 900 }, Code(0x6C, Id(Director), Ref(0), Ref(1), 0x48, Ref(2), 0x00));
             var (scene, host) = Scene(block);
-            for (int i = 0; i < 4; i++) scene.Tick(Frame);
+            for (int i = 0; i < 5; i++) scene.Tick(Frame);
             Assert.Empty(host.Printed);
-            Assert.Equal(new[] { 96, 64, 32, 0 }, host.AlphaChanges.Select(c => c.Alpha));
+            Assert.Equal(new[] { 128, 96, 64, 32, 0 }, host.AlphaChanges.Select(c => c.Alpha));
             scene.Tick(Frame);
             Assert.Single(host.Printed);
             Assert.Equal(0, host.Alphas[Director]);

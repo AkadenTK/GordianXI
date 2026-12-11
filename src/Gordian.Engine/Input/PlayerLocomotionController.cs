@@ -610,10 +610,9 @@ namespace Gordian.Engine.Input
             string? macroBlock = Gordian.Engine.Macros.MacroController.BlockReason(menus, chat, subTargeting);
             Macros?.Update(_inputState, blocked: macroBlock != null, _profile, macroBlock);
 
-            // 1b. A running event's dialog advances on the game tick, also while the chat line or a selected log has the
-            //     input below (Space opens the line during a dialog, #780); its Confirm/Cancel are taken at 1d.
+            // 1b. A running event's dialog advances on the game step (CharacterSession.StepGame, #964), not here; its
+            //     Confirm/Cancel are taken at 1d, also while the chat line or a selected log has the input (#780).
             var events = Events;
-            events?.Tick(elapsed);
 
             // 1c. The stock chat. While the input line is open the keyboard is its own (the window feeds it directly):
             //     the gamepad's cancel button drops it as Escape does, and Tab / Shift+Tab still cycle targets. The
@@ -752,7 +751,7 @@ namespace Gordian.Engine.Input
             if (chat.IsSelecting) chat.ReleaseLogWindow();
         }
 
-        /// <summary>The session's event dialog (null outside a session); ticked here so the dialog runs with the input.</summary>
+        /// <summary>The session's event dialog (null outside a session): its input is read here; it advances on the game step.</summary>
         public Events.EventDialogController? Events { get; set; }
 
         // Held Up/Down on a selected log window repeat as menu cursors do: after 0.4 s, then every 60 ms.
@@ -2236,7 +2235,7 @@ namespace Gordian.Engine.Input
                 else if (_actionService.CanTalkToTarget)
                 {
                     _actionService.Menus.RaiseSoundCue(Ui.StockUiSoundCue.TargetSelect);
-                    _ = _actionService.TalkToTargetAsync();
+                    _ = _actionService.TalkToTargetAsync(_camera);
                 }
                 else if (_actionService.OpenTargetCommandMenu()) _actionService.Menus.RaiseSoundCue(Ui.StockUiSoundCue.TargetMenuOpen);
             }

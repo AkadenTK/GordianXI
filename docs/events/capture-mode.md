@@ -27,16 +27,16 @@ It needs ffmpeg 5.1 or newer (for `-fps_mode`) built with libx264. A capture opt
 
 ## Frames and the game clock
 
-The spec asks for 30 fps and one game update per presented frame. GordianXI normally runs the game update on the UI thread from a 16 ms timer, and draws on a render thread per viewport. Skeletal animation advances inside the render pass, and the event camera and fades are sampled at render time.
+The spec asks for 30 fps and one game update per presented frame. GordianXI normally steps the game 30 times a second on the game loop's own schedule ([the game clock](vm.md#the-game-clock), #964), runs input on the UI thread from a 16 ms timer, and draws on a render thread per viewport at the display's rate. Skeletal animation advances inside the render pass, and the event camera and fades are sampled at render time, on the game clock carried on between steps.
 
 In capture mode the first main viewport to render drives the game (`CaptureDriver`):
 
-1. It waits for the frame's slot. Slots are 1/30 s apart on a fixed schedule, so frames average exactly 30 fps, the 33.3 ms retail targets (retail overshoots by up to about 1 ms). A frame that misses a whole slot restarts the schedule from now. VSync is off, and the viewport never drops to the background rate.
-2. It steps the game clock (`GameFrameClock`) the way retail was measured to (the spec's "Frame rate", 2026-12-08: 7,649 updates of a 4.5-minute event, reproduced to 99.5%). The step is the mean of the four previous frame durations, present to present, the frame being stepped not included, times 60, truncated, at least 2. Nothing is carried, so the game falls behind real time whenever frames run long. One long frame raises the next four steps: a 200 ms hitch gives four steps of 4 (`GameFrameClockTests`). A frame that does not reach the capture's present (the lobby, a black screen) ends where the next frame starts. The step is capped at 600 (10 s).
-3. It runs one input-loop tick (every session's update) on the UI thread with that step, and waits for it. The 16 ms timer leaves the sessions alone while a viewport drives. The tick stays on the UI thread, so key events and slash commands are still handled in order with it. The wait is cancellable, so closing the viewport cannot deadlock.
+1. It waits for the frame's slot (`FrameSlotSchedule`, the game loop's). Slots are 1/30 s apart on a fixed schedule, so frames average exactly 30 fps, the 33.3 ms retail targets (retail overshoots by up to about 1 ms). A frame that misses a whole slot restarts the schedule from now. VSync is off, and the viewport never drops to the background rate.
+2. It steps the game clock (`GameFrameClock`, the process's one, which the game loop steps otherwise) the way retail was measured to (the spec's "Frame rate", 2026-12-08: 7,649 updates of a 4.5-minute event, reproduced to 99.5%). The step is the mean of the four previous frame durations, present to present, the frame being stepped not included, times 60, truncated, at least 2. Nothing is carried, so the game falls behind real time whenever frames run long. One long frame raises the next four steps: a 200 ms hitch gives four steps of 4 (`GameFrameClockTests`). A frame that does not reach the capture's present (the lobby, a black screen) ends where the next frame starts. The step is capped at 600 (10 s).
+3. It runs one game step (every session's `StepGame`: the event VM) and then one input-loop tick (every session's update) on the UI thread with that step, and waits for them. The game loop and the 16 ms timer leave the sessions alone while a viewport drives. The tick stays on the UI thread, so key events and slash commands are still handled in order with it. The wait is cancellable, so closing the viewport cannot deadlock.
 4. It renders with the same step: the renderer's `deltaSeconds` is the step, not the measured interval.
 
-The update is not clamped the way the 16 ms timer's is (100 ms). A step after a long frame can be up to 600 ticks, and the whole of it goes to the session update, the event VM included, as on retail; the clamp would leave the VM's clock behind the game clock the timeline stamps.
+The input tick is not clamped the way the 16 ms timer's is (100 ms). A step after a long frame can be up to 600 ticks, and the whole of it goes to the session update, the event VM included, as on retail; the clamp would leave the VM's clock behind the game clock the timeline stamps.
 
 The same game clock replaces the wall clock for:
 
@@ -45,11 +45,11 @@ The same game clock replaces the wall clock for:
 - actor colour fades and actor effects (`ActorColorTrack`);
 - the door leaves an event's (or the server's) `open` / `clos` moves, and the zone loading screen's fade between chained events;
 - generators, particles and routine effects, which advance by the renderer's `deltaSeconds`: the step (clamped to 15 60 Hz frames a frame, as outside capture mode);
-- the animation's frame-time claim (`EntityAnimationState.ClaimFrameTime`). Each frame then gives every body exactly the game's step. A claim within 10 µs of the step counts as the whole step. Another viewport open at the same time (a pop-out, a second session) draws with its own wall interval; the first viewport to draw a body after a step claims the whole step for it, so the body still moves by the game's step.
+- the animation's frame-time claim (`EntityAnimationState.ClaimFrameTime`). Each frame then gives every body exactly the game's step. A claim within 10 µs of the step counts as the whole step. Another viewport open at the same time (a pop-out, a second session) draws at its own rate, its scene pass moving by the game clock's change since its last frame (nothing between steps, then the step); the first viewport to draw a body after a step claims the whole step for it, so the body still moves by the game's step (`SceneClock.StepsPerFrame`). In normal play a claim is at most the viewport's own frame delta, so a body drawn again after a gap is not caught up.
 
-All of these read Core's `SceneClock`, which is the wall clock unless something sets its one override; the driver sets it to the game clock while it runs.
+All of these read Core's `SceneClock`. In normal play it is the game clock carried on between steps (`GameFrameClock.SecondsAt`); capture mode sets it to the stepped reading with nothing carried on, so each frame renders exactly the game's step.
 
-Other wall-clock readers are left alone: remote characters' motion playback, and the animation's stale-action, catch-up and motion-bank waits, which compare against the wall-clock times requests carry. The game clock falls behind the wall clock as frames run long, so only the frame claim reads it.
+Other wall-clock readers are left alone, in normal play too: remote characters' motion playback, and the animation's stale-action, catch-up and motion-bank waits, which compare against the wall-clock times requests carry. The game clock falls behind the wall clock as frames run long, so only the frame claim reads it.
 
 Present times stay real: `present_us` is the time `Present` returned, relative to the run's first frame.
 
@@ -61,7 +61,7 @@ Present times stay real: `present_us` is the time `Present` returned, relative t
 |---|---|
 | `zone` | `WorldState.CurrentZoneId` |
 | `event` | The running `EventScene`: id is the start packet's `EventPara`, `actor` its `UniqueNo`, `clock` is `EventScene.ClockFrames` rounded |
-| `event_begin` | `EventDialogController.EventBegan`, raised when the script's first tick runs (tick 0) |
+| `event_begin` | `EventDialogController.EventBegan`, raised on the frame the event begins (tick 0); the script runs its first tick on the next frame ([#989](https://github.com/GordianXI/GordianXI/issues/989), [vm.md](vm.md)) |
 | `event_end` | `EventEnded`: `finished` when the script ends, `player` when the player cancelled (query or line), `server` when the server cancelled or a zone change or new event dropped it |
 | `packets` | `PacketInspected` on the session: 0x032-0x034 in, 0x05B / 0x05C out. A packet that arrives between frames goes in the next frame's row. An outbound sub-packet is logged by its module and again with each datagram that carries it until acknowledged, so a copy of one of the last eight, with the same payload, is dropped. |
 | `starts`, `ends` (kind `routine`), `starts`, `ends`, `loops` (kind `clip`) | The motion trace on each event actor's `EntityAnimationState`, reported from the render pass. Each entry has `entity`, `entity_name`, `kind` and `name`; a clip names the `routine` that plays it, if any, and says whether it `loops` |
@@ -74,7 +74,7 @@ Present times stay real: `present_us` is the time `Present` returned, relative t
 | `gate`, `press`, `pause` | The gate (below) |
 | `stamp` | The stamp text drawn on the frame |
 
-The event clock is what the script's timing counted. Tick 0 reads 0, and each later tick adds that tick's frame delay, the value its waits subtract. At 30 fps it moves 2 a frame, and a late frame shows as a bigger step.
+The event clock is what the script's timing counted. Tick 0, the frame the event begins, reads 0, and each later tick adds that tick's frame delay, the value its waits subtract (the script's first tick, on the frame after, subtracts nothing). At 30 fps it moves 2 a frame, and a late frame shows as a bigger step.
 
 Event actors are the entities taking part in the event (`WorldEntity.IsInEvent`: every entity with a block in the event) plus the player.
 
@@ -183,7 +183,7 @@ The gate cases of the spec are unit tests (`CaptureGateTests`), as are the stamp
 
 - **Gesture timing differences from retail are GordianXI's, not the capture's.** The timeline shows GordianXI's real body; the first comparison with retail filed these as issues:
   - The idle stance after a gesture (#967).
-  - Fixed since: a routine played two ticks on the frame it started and ended two ticks early (#966), a gesture replacing another snapped (#968), and gestures after a line started early (#970). An event gesture now shows tick 0 on its start frame: a 40-tick routine started on frame 0 ends its clip on frame 20 and is reported ended on frame 21, the frame after its last clip ends, as retail reports it (`MotionTraceTests`).
+  - Fixed since: a routine played two ticks on the frame it started and ended two ticks early (#966), a gesture replacing another snapped (#968), and gestures after a line started early (#970). An event gesture now shows tick 0 on its start frame: a 40-tick routine started on frame 0 ends its clip on frame 20 and is reported ended on frame 21, the frame after its last clip ends, as retail reports it (`MotionTraceTests`). A later step's looping clip of an event gesture could complete its loops a frame after retail's (#983): `or10` in `oro0` now loops at `oro0` ticks 182 and 294 on both clients.
 - **An off-screen actor's event gesture starts late.** The renderer advances only the entities it draws. A gesture given to one off screen waits in its queue, holding the gate as `routine pending`, and starts with catch-up once drawn. The timeline shows that late start.
 - **The stance resumes as a new clip.** When a one-shot gesture ends, the stance clip starts again, and the gate holds it like any new looping clip, at least 2 s. On event 3504 that adds 2.1 s after `oro1` before the query is answered. The spec says so, as the maintainer decided.
 - **Effects never end** in the timeline. They hold the gate for their first 2 s.

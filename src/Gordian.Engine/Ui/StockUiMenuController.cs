@@ -493,6 +493,9 @@ namespace Gordian.Engine.Ui
         /// <summary>Posts a client message to the log in the error colour (the attack key's "Cannot attack target.", #739).</summary>
         public void PostError(string message) => ErrorPosted?.Invoke(message);
 
+        /// <summary>Posts a client message to the log in the echo colour (talking to an NPC out of range, "Target out of range.", #955).</summary>
+        public void PostEcho(string message) => EchoPosted?.Invoke(message);
+
         /// <summary>Posts a notice drawn in its own colour.</summary>
         public void PostTinted(string message, UiColor tint) => TintedNoticePosted?.Invoke(message, tint);
 
@@ -1845,8 +1848,11 @@ namespace Gordian.Engine.Ui
             if (!TryGetEntry(top, button.ButtonId, out var entry)) return;
             if (top.IsGreyed(button.ButtonId))
             {
-                // Lower at 0 upgrades: the retail client does nothing and says nothing.
-                if (!top.Name.Equals(StockUiProgression.MeritEditMenu, StringComparison.OrdinalIgnoreCase)) NoticePosted?.Invoke(DescribeGreyed(top, button.ButtonId, entry));
+                // Lower at 0 upgrades and the Mog House's greyed rows: the retail client does nothing and says nothing.
+                if (!top.Name.Equals(StockUiProgression.MeritEditMenu, StringComparison.OrdinalIgnoreCase) && !IsSilentMogHouseRow(top, button.ButtonId))
+                {
+                    NoticePosted?.Invoke(DescribeGreyed(top, button.ButtonId, entry));
+                }
                 return;
             }
             // An entry with both a window and a command (the command menu's Magic: Confirm lists all castable magic,

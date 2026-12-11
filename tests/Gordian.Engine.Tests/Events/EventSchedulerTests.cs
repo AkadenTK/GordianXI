@@ -64,10 +64,11 @@ namespace Gordian.Engine.Tests.Events
             var vm = Make(code, host, new uint[] { 9 });
 
             int ticks = TicksUntilPrinted(vm, host, 1);
+            vm.Tick(Frame); // the print yields a frame (#984)
             vm.Tick(Frame);
 
             Assert.Equal(("sc00", Npc, Npc), Assert.Single(host.ZoneSchedulers));
-            Assert.InRange(ticks, 80, 82); // the wait held for the routine's 80 frames
+            Assert.InRange(ticks, 81, 83); // the wait held for the routine's 80 frames and the tick after (#984)
             Assert.Equal(("sc00", Npc, Npc), Assert.Single(host.StoppedZoneSchedulers));
             Assert.Empty(host.Skipped);
             Assert.True(vm.IsFinished);
@@ -118,7 +119,7 @@ namespace Gordian.Engine.Tests.Events
             Assert.Equal(30840, task.FileId); // 30704 + 136: the Port Bastok intro's shots
             Assert.Equal("s001", task.Routine);
             Assert.Equal(Npc, task.Caster);
-            Assert.InRange(ticks, 30, 32); // the wait held for the routine's 30 frames
+            Assert.InRange(ticks, 31, 33); // the wait held for the routine's 30 frames and the tick after (#984)
         }
 
         [Fact]
@@ -134,10 +135,11 @@ namespace Gordian.Engine.Tests.Events
             var vm = Make(code, host, new uint[] { 219, 9 });
 
             int ticks = TicksUntilPrinted(vm, host, 1);
+            vm.Tick(Frame); // the print yields a frame (#984)
             vm.Tick(Frame);
 
             Assert.Equal(new[] { 51402, 51402 }, host.SceneTasks.Select(t => t.FileId)); // 51183 + 219, no remapping
-            Assert.InRange(ticks, 20, 22);
+            Assert.InRange(ticks, 21, 23); // 20 frames and the tick after (#984)
             Assert.Equal(host.SceneTasks[1].Id, Assert.Single(host.StoppedTasks));
             Assert.True(vm.IsFinished);
         }
@@ -163,11 +165,12 @@ namespace Gordian.Engine.Tests.Events
             var vm = Make(code, host, new uint[] { 8, 9 });
 
             int ticks = TicksUntilPrinted(vm, host, 1);
+            vm.Tick(Frame); // the print yields a frame (#984)
             vm.Tick(Frame);
 
             Assert.All(host.SceneTasks, t => Assert.Equal(baseFileId + 8, t.FileId));
             Assert.Equal(baseFileId + 8, EventSceneResource.GetBandFileId((byte)start, 8));
-            Assert.InRange(ticks, 12, 14);
+            Assert.InRange(ticks, 13, 15); // 12 frames and the tick after (#984)
             if (stop != null) Assert.Equal(host.SceneTasks[1].Id, Assert.Single(host.StoppedTasks));
             else Assert.Empty(host.StoppedTasks); // the 0x62 band has no stop of its own (0xA1 stops 0x45 tasks)
             Assert.True(vm.IsFinished);
@@ -555,7 +558,7 @@ namespace Gordian.Engine.Tests.Events
         }
 
         [Fact]
-        public void TaskTrace_ATaskStarts_ThenFinishesOnTheTickItsLengthRunsOut()
+        public void TaskTrace_ATaskStarts_ThenFinishesOnTheTickAfterItsLengthRunsOut()
         {
             // 45 s001 on p = 136 (file 30840) ; 55 wait s001 ; 00. The routine lasts 30 frames: two ticks of 15 after its start.
             var code = Start(0, "s001").Concat(TaskOp(0x55, 0, "s001")).Concat(new byte[] { 0x00 }).ToArray();
@@ -569,8 +572,28 @@ namespace Gordian.Engine.Tests.Events
             vm.Tick(QuarterSecond);
             Assert.Single(traces); // 15 frames left
             vm.Tick(QuarterSecond);
+            Assert.Single(traces); // its length has run out: it still runs on this tick (#984)
+            Assert.False(vm.IsFinished);
+            vm.Tick(QuarterSecond);
             Assert.Equal((false, 30840, "s001", Npc, 0f, MotionEndReason.Finished), traces[1]);
             Assert.Equal(2, traces.Count);
+            Assert.True(vm.IsFinished); // and 0x55 lets go on the tick it ends
+        }
+
+        /// <summary>A zone routine, too, runs until the tick after its length (#984, the maintainer's call).</summary>
+        [Fact]
+        public void ZoneScheduler_RunsUntilTheTickAfterItsLength()
+        {
+            // 2D sc00 ; 54 wait sc00 ; 48 print ; 00. The routine lasts 30 frames: two ticks of 15 after its start.
+            var code = ZoneOp(0x2D, "sc00").Concat(ZoneOp(0x54, "sc00")).Concat(Print(0)).Concat(new byte[] { 0x00 }).ToArray();
+            var host = new RecordingHost();
+            host.ZoneRoutineFrames["sc00"] = 30;
+            var vm = Make(code, host, new uint[] { 9 });
+
+            for (int i = 0; i < 3; i++) vm.Tick(QuarterSecond);
+            Assert.Empty(host.Printed);
+            vm.Tick(QuarterSecond);
+            Assert.Single(host.Printed);
         }
 
         [Fact]

@@ -153,6 +153,13 @@ namespace Gordian.Core.Resources.Models
         public float[]? SizeScales { get; set; }
 
         /// <summary>
+        /// A player character's mount size class (#768): its race DAT's <c>info</c> byte 13, 1 for the Elvaan and the Galka,
+        /// 0 for every other race and model. A mount is drawn at its own <c>info</c> size for this class
+        /// (<see cref="SizeScaleFor"/>, <c>MountModels.MountScale</c>).
+        /// </summary>
+        public byte MountSizeClass { get; set; }
+
+        /// <summary>
         /// The render scale for a size class (S2C 0x00E <c>GraphSize</c>: 0 small, 1 medium, 2 large, 3): <c>info</c> byte
         /// 10 + <paramref name="graphSize"/> over 100, else 1 (#82 round 5: Fenrir, file 1317, has 75 in all four, and retail
         /// draws the avatar at about 0.75-0.8 of the DAT size against an Elvaan, <c>Fenrir_AvatarSize_Retail_2026-11-19.png</c>).
