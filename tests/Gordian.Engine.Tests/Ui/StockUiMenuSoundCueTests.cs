@@ -135,7 +135,7 @@ namespace Gordian.Engine.Tests.Ui
         public void RefusalLines_AreTheClientsMessageTableRows()
         {
             string game = RetailData.SkipIfMissing();
-            var table = DMsgStringTable.Parse(System.IO.File.ReadAllBytes(System.IO.Path.Combine(game, "ROM", "165", "70.DAT")));
+            var table = DMsgStringTable.Parse(System.IO.File.ReadAllBytes(System.IO.Path.Combine(game, "ROM", "165", "70.DAT")))!;
             Assert.Equal(StockUiActionMenu.BattleOnlyMessage, table.Records[82].PrimaryText);
             Assert.Equal(StockUiActionMenu.SpellRecastMessage, table.Records[89].PrimaryText);
             Assert.Equal(StockUiActionMenu.AbilityRecastMessage, table.Records[92].PrimaryText);
