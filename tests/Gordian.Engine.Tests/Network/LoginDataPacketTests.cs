@@ -456,7 +456,8 @@ namespace Gordian.Engine.Tests.Network
 
         /// <summary>
         /// #1063: <c>/jobmasterdisp</c> sends C2S 0x11B and prints retail's own line for the new setting, white; with no
-        /// argument it toggles, from S2C 0x037's JobMasterFlag until it has sent a setting, then from the one it sent.
+        /// argument it toggles, from S2C 0x037's JobMasterFlag until it has sent a setting, then from the one it sent; asked for
+        /// the setting it already has, it sends and prints nothing.
         /// </summary>
         [Fact]
         public async Task Command_JobMasterDisplaySendsC2S0x11BAndPrintsRetailsLine()
@@ -496,13 +497,18 @@ namespace Gordian.Engine.Tests.Network
             Assert.Equal("Job mastery display (★) is enabled.", result.Message);
             Assert.Equal(1, sent[^1][4]);
 
+            Assert.Equal(2, sent.Count);
+
+            // Already on: retail sends and prints nothing.
             result = await service.ExecuteCommandAsync("/jobmasterdisp on");
-            Assert.Equal("Job mastery display (★) is enabled.", result.Message);
-            Assert.Equal(1, sent[^1][4]);
+            Assert.True(result.Success);
+            Assert.Equal(string.Empty, result.Message);
+            Assert.Equal(2, sent.Count);
 
             result = await service.ExecuteCommandAsync("/jobmasterdisp off");
             Assert.Equal("Job mastery display (★) is disabled.", result.Message);
             Assert.Equal(0, sent[^1][4]);
+            Assert.Equal(3, sent.Count);
         }
     }
 }

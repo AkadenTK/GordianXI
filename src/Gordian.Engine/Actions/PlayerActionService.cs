@@ -1330,7 +1330,7 @@ namespace Gordian.Engine.Actions
             var (resolvedId, resolvedIdx, resolvedName) = ResolveTarget(targetId, targetIndex, string.Empty);
             if (resolvedId == 0)
             {
-                return PlayerActionResult.Warn("Cannot assist: No target selected.", ChatCommandResultKind.CombatAssist);
+                return PlayerActionResult.Warn(string.Empty, ChatCommandResultKind.CombatAssist); // retail prints nothing (#1063)
             }
 
             try
@@ -2187,7 +2187,7 @@ namespace Gordian.Engine.Actions
             {
                 if (name.Length == 0)
                 {
-                    if (StockUiItems.EquippedItem(inventory, slot) == null) return PlayerActionResult.Info("Nothing is equipped there.", ChatCommandResultKind.Equip);
+                    if (StockUiItems.EquippedItem(inventory, slot) == null) return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.Equip); // retail prints nothing (#1063)
                     await module.EquipItemAsync(0, slot, ContainerId.Inventory).ConfigureAwait(false);
                     return PlayerActionResult.SystemLine(Menus.MenuText(EquipmentRemovedMessage, "Equipment removed."), ChatCommandResultKind.Equip);
                 }
@@ -2420,7 +2420,8 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// <c>/jobmasterdisp [on|off]</c> (C2S 0x11B): shows or hides the job mastery mark; with no argument it toggles, as
         /// retail's does (#1063). The current setting is the one last sent, else S2C 0x037's JobMasterFlag. LandSandBoat saves
-        /// it and, when it changed, sends S2C 0x037 and 0x067 back. Retail prints its own line for the new setting.
+        /// it and, when it changed, sends S2C 0x037 and 0x067 back. Retail prints its own line for the new setting, and asked
+        /// for the setting it already has it sends and prints nothing (retail on local LSB, 2026-12-11, packet log).
         /// </summary>
         public async Task<PlayerActionResult> JobMasterDisplayAsync(RestMode mode)
         {
@@ -2429,6 +2430,7 @@ namespace Gordian.Engine.Actions
             if (module == null) return PlayerActionResult.Fail("/jobmasterdisp is unavailable: no login data module.", Kind);
             bool shown = _jobMasterDisplay ?? (_localPlayer.NamePlate & NamePlateFlags.JobMaster) != 0;
             bool on = mode switch { RestMode.On => true, RestMode.Off => false, _ => !shown };
+            if (on == shown) return PlayerActionResult.Ok(string.Empty, Kind);
             try
             {
                 await module.SendMasteryDisplayAsync(on).ConfigureAwait(false);

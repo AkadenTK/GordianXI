@@ -139,6 +139,7 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal("Fired ranged attack at Forest_Hare.", (await _service.ShootAsync(HareId, HareIndex)).Message);
             Assert.Equal(string.Empty, (await _service.CheckAsync(HareId, HareIndex)).Message); // retail prints only the result (#1015)
             Assert.Equal(string.Empty, (await _service.AssistAsync(FriendId, FriendIndex)).Message); // retail prints nothing (#1063)
+            Assert.Equal(string.Empty, (await _service.AssistAsync()).Message); // nothing targeted: nothing either
             Assert.Equal((FriendId, FriendIndex), (LastAction().Target, LastAction().Index));
         }
 
