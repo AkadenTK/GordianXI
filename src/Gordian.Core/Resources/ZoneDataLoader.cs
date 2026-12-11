@@ -1256,8 +1256,8 @@ namespace Gordian.Core.Resources
 
             // Cloud shells: every camera-following generator declared directly in a weather directory that draws a
             // Section 0x2E cloud mesh becomes its own layer, so a mesh drawn by several generators (fine: cld1 + cld2
-            // over 'cld_') composites as authored. Rain, lightning and smoke generators live alongside them but draw
-            // non-sky meshes and are not cloud shells.
+            // over 'cld_') composites as authored. The finite-life rain, lightning and smoke emitters beside them are not
+            // shells.
             foreach (var (genId, genWeather, parentDir, gen) in generatorPlacements)
             {
                 if (string.IsNullOrEmpty(genWeather) || !string.Equals(parentDir, genWeather, StringComparison.OrdinalIgnoreCase)) continue;
@@ -1273,7 +1273,7 @@ namespace Gordian.Core.Resources
                 string cloudMeshName = cloudMeshes[0].Name;
                 // A never-expiring camera-following mesh is a cloud shell whatever its name, as the effect loader assumes
                 // when it skips them: Pashhow Marshlands' and the Selbina ship's rain clouds are `rain_a01` (#1025). A walk of zones
-                // 0-299 (2026-12-10) adds 97 shells in 31 zones: rain and squall `rain_a01` / `rain_a02` in 21 zones, and
+                // 0-299 (2026-12-10) finds 97 such shells beyond the sky-named ones, in 31 zones: rain and squall `rain_a01` / `rain_a02` in 21 zones, and
                 // cloud meshes named `kum*`, `c100`-`c700`, `w_cloud`, `clo2`, `kmo*`, `urk*`, `sek1` and `kat2`. Hot-spell `ka01` (`dryw00`,
                 // ten zones) is a heat-haze mesh (render state 0x0010), a refraction rather than a shell, and stays out.
                 bool persistentShell = setup.FollowCamera && setup.MaxLifeSpan == 0 && !setup.HazeEffect;

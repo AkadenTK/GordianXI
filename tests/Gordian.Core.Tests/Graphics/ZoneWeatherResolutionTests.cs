@@ -8,7 +8,7 @@ using Xunit;
 namespace Gordian.Core.Tests.Graphics
 {
     /// <summary>
-    /// #1024: a weather the zone authors nothing for shows the clear set, as retail does, instead of the overcast one.
+    /// #1024: a weather the zone authors no sky for shows the clear set, as retail does.
     /// #1025: a rain directory's own cloud mesh is a sky layer.
     /// </summary>
     public class ZoneWeatherResolutionTests

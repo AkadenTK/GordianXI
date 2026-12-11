@@ -98,6 +98,25 @@ namespace Gordian.Engine.Tests.Audio
         public void WetWeather_IsRainAndSquall(string? weather, bool wet) => Assert.Equal(wet, ZoneSoundTable.IsWetWeather(weather));
 
         /// <summary>
+        /// Beaucedine Glacier has no clear or sunshine ambience: a weather it has no loop for plays its clouds loop, the
+        /// set its sky falls back to (#1024).
+        /// </summary>
+        [Fact]
+        public void Retail_BeaucedineWithoutAClearLoop_FallsBackToClouds()
+        {
+            RetailData.SkipIfMissing();
+            var rm = new ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            byte[]? dat = rm.LoadDatBytesByFileId(ZoneDataLoader.GetZoneModelFileId(111));
+            Assert.NotNull(dat);
+            ZoneSoundTable table = ZoneSoundTable.Read(DatDirectoryTree.Build(dat!));
+            int clouds = table.AmbientSound("clod", 12 * 60);
+            Assert.NotEqual(0, clouds);
+            Assert.NotEqual(clouds, table.AmbientSound("bliz", 12 * 60));
+            Assert.Equal(clouds, table.AmbientSound("rain", 12 * 60));
+        }
+
+        /// <summary>
         /// South Gustaberg's dirt (#342): its floors are mostly Path and Stone, and a dry Path step plays the dry set's
         /// 100001 whether walking or running; the rain set's 100011 (wet) only in the rain. Before, running took fser and
         /// played the wet step on dry dirt.
