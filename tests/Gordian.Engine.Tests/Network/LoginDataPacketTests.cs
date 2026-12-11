@@ -510,5 +510,39 @@ namespace Gordian.Engine.Tests.Network
             Assert.Equal(0, sent[^1][4]);
             Assert.Equal(3, sent.Count);
         }
+
+        /// <summary>
+        /// #1063 review: 0x037's JobMasterFlag is clear for a job that is not mastered whatever the setting, so with the flag
+        /// clear and nothing sent yet the setting is unknown: <c>off</c> is still sent and printed, and the toggle turns it on.
+        /// </summary>
+        [Theory]
+        [InlineData("/jobmasterdisp off", 0, "Job mastery display (★) is disabled.")]
+        [InlineData("/jobmasterdisp on", 1, "Job mastery display (★) is enabled.")]
+        [InlineData("/jobmasterdisp", 1, "Job mastery display (★) is enabled.")]
+        public async Task Command_JobMasterDisplay_WithTheFlagClear_SendsAsAsked(string input, byte mode, string line)
+        {
+            var sent = new List<byte[]>();
+            Task Capture(ReadOnlyMemory<byte> mem, bool urgent)
+            {
+                sent.Add(mem.ToArray());
+                return Task.CompletedTask;
+            }
+
+            var profile = new SessionProfile();
+            var world = new WorldState();
+            var local = new LocalPlayerState();
+            var service = new PlayerActionService(
+                profile, world, local, new CombatPacketModule(new CombatState(), local, Capture),
+                new ChatPacketModule(Capture), new PartyPacketModule(new PartyState(), Capture),
+                new EntityPacketModule(world, local, Capture), new LifecyclePacketModule(profile, Capture), Capture)
+            {
+                LoginDataModule = new LoginDataPacketModule(new ProgressionState(), local, Capture)
+            };
+
+            var result = await service.ExecuteCommandAsync(input);
+
+            Assert.Equal(line, result.Message);
+            Assert.Equal(mode, Assert.Single(sent)[4]);
+        }
     }
 }

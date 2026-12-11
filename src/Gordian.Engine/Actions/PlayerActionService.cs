@@ -1327,7 +1327,7 @@ namespace Gordian.Engine.Actions
 
         public async Task<PlayerActionResult> AssistAsync(uint targetId = 0, ushort targetIndex = 0)
         {
-            var (resolvedId, resolvedIdx, resolvedName) = ResolveTarget(targetId, targetIndex, string.Empty);
+            var (resolvedId, resolvedIdx, _) = ResolveTarget(targetId, targetIndex, string.Empty);
             if (resolvedId == 0)
             {
                 return PlayerActionResult.Warn(string.Empty, ChatCommandResultKind.CombatAssist); // retail prints nothing (#1063)
@@ -2419,7 +2419,8 @@ namespace Gordian.Engine.Actions
 
         /// <summary>
         /// <c>/jobmasterdisp [on|off]</c> (C2S 0x11B): shows or hides the job mastery mark; with no argument it toggles, as
-        /// retail's does (#1063). The current setting is the one last sent, else S2C 0x037's JobMasterFlag. LandSandBoat saves
+        /// retail's does (#1063). The current setting is the one last sent, else on when S2C 0x037's JobMasterFlag is set (the
+        /// flag needs a mastered current job too, so clear it leaves the setting unknown and the toggle turns it on). LandSandBoat saves
         /// it and, when it changed, sends S2C 0x037 and 0x067 back. Retail prints its own line for the new setting, and asked
         /// for the setting it already has it sends and prints nothing (retail on local LSB, 2026-12-11, packet log).
         /// </summary>
@@ -2428,8 +2429,10 @@ namespace Gordian.Engine.Actions
             const ChatCommandResultKind Kind = ChatCommandResultKind.JobMasterDisplay;
             var module = LoginDataModule;
             if (module == null) return PlayerActionResult.Fail("/jobmasterdisp is unavailable: no login data module.", Kind);
-            bool shown = _jobMasterDisplay ?? (_localPlayer.NamePlate & NamePlateFlags.JobMaster) != 0;
-            bool on = mode switch { RestMode.On => true, RestMode.Off => false, _ => !shown };
+            // 0x037's JobMasterFlag is the setting and a mastered current job together, so it proves only that the display
+            // is on; clear, the setting is unknown and on or off is sent as asked.
+            bool? shown = _jobMasterDisplay ?? ((_localPlayer.NamePlate & NamePlateFlags.JobMaster) != 0 ? true : null);
+            bool on = mode switch { RestMode.On => true, RestMode.Off => false, _ => shown != true };
             if (on == shown) return PlayerActionResult.Ok(string.Empty, Kind);
             try
             {
