@@ -1928,8 +1928,8 @@ namespace Gordian.Engine.Tests.Input
             var menus = actionService.Menus;
             menus.Library = UiResourceLibrary.FromDefinitions(new[]
             {
-                Gordian.Engine.Tests.Ui.StockUiMapTests.List(Gordian.Engine.Ui.StockUiMenuEntries.MainMenu, 12),
-                Gordian.Engine.Tests.Ui.StockUiMapTests.List(Gordian.Engine.Ui.StockUiMap.MenuName, 1, 2, 3),
+                Ui.StockUiMapTests.List(Engine.Ui.StockUiMenuEntries.MainMenu, 12),
+                Ui.StockUiMapTests.List(Engine.Ui.StockUiMap.MenuName, 1, 2, 3),
             });
             menus.CurrentZone = () => 50; // Aht Urhgan Whitegate has maps
             controller.Update(TimeSpan.FromMilliseconds(16));

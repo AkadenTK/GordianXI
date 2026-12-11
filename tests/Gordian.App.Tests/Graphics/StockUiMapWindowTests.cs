@@ -246,5 +246,56 @@ namespace Gordian.App.Tests.Graphics
             long timestamp = (long)(seconds * Stopwatch.Frequency);
             Assert.InRange(StockUiMapWindow.PulseAlpha(timestamp), alpha - 2, alpha + 2);
         }
+
+        /// <summary>A Map window on West Ronfaure's map from a controller with two synthetic menus (no GPU or install needed).</summary>
+        private static StockUiOpenMenu OpenWestRonfaure()
+        {
+            static Gordian.Core.Resources.Ui.UiMenuButton Row(int id) => new()
+            {
+                ButtonId = (short)id, X = 16, Y = 6, Width = 88, Height = 16, NavUp = (sbyte)id, NavDown = (sbyte)id, NavLeft = (sbyte)id, NavRight = (sbyte)id,
+            };
+            static Gordian.Core.Resources.Ui.UiMenuDefinition Menu(string name, int id) => new()
+            {
+                Name = name,
+                Frame = new Gordian.Core.Resources.Ui.UiMenuFrame { X = 384, Y = 48, Width = 112, Height = 26, Anchor = Gordian.Core.Resources.Ui.UiAnchor.TopRight },
+                Buttons = new[] { Row(id) },
+            };
+            var menus = new StockUiMenuController
+            {
+                Library = Gordian.Core.Resources.Ui.UiResourceLibrary.FromDefinitions(new[] { Menu(StockUiMenuEntries.MainMenu, 12), Menu(StockUiMap.MenuName, 1) }),
+                CurrentZone = () => 100,
+            };
+            Assert.True(menus.OpenMainMenu());
+            menus.Activate(); // Map
+            return menus.MapWindow!;
+        }
+
+        /// <summary>#1030: Focus scrolls the map so a map point stands at retail's anchor, at the opening zoom.</summary>
+        [Fact]
+        public void Focus_PutsTheMapPointAtRetailsAnchor()
+        {
+            var map = OpenWestRonfaure();
+            uint width = 1920, height = 1080;
+            Assert.Equal(StockUiMap.OpeningZoom, map.MapZoom);
+            float cover = System.Math.Max(width / 512f, height / 512f) * map.MapZoom;
+            StockUiMapWindow.Focus(map, 281, 197, 512, 512, cover, width, height);
+            var (x, y, w, h) = StockUiMapWindow.Placement(map, 512, 512, width, height);
+            Assert.Equal(StockUiMap.AnchorX * width, x + 281 * w / 512, 1);
+            Assert.Equal(StockUiMap.AnchorY * height, y + 197 * h / 512, 1);
+        }
+
+        /// <summary>#1029: a marker being placed that nears the window's edge scrolls the map after it; one well inside leaves it.</summary>
+        [Fact]
+        public void KeepInView_ScrollsAfterAMarkerAtTheEdge_Only()
+        {
+            var map = OpenWestRonfaure();
+            uint width = 1920, height = 1080;
+            float cover = System.Math.Max(width / 512f, height / 512f) * map.MapZoom;
+            StockUiMapWindow.KeepInView(map, 256, 256, 512, 512, cover, width, height); // at the centre
+            Assert.Equal((0.5f, 0.5f), (map.MapCenterX, map.MapCenterY));
+            StockUiMapWindow.KeepInView(map, 400, 256, 512, 512, cover, width, height); // 1080 px right of the centre
+            var (x, _, w, _) = StockUiMapWindow.Placement(map, 512, 512, width, height);
+            Assert.Equal(width * 0.9f, x + 400 * w / 512, 1);
+        }
     }
 }

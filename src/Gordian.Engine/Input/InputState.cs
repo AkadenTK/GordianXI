@@ -53,6 +53,9 @@ namespace Gordian.Engine.Input
         /// </summary>
         public bool MapContext { get; set; }
 
+        /// <summary>The <see cref="MapContext"/> of the last <see cref="Update"/>.</summary>
+        private bool _mapContextBefore;
+
         /// <summary>
         /// The action a chord holds for this tick's contexts: the menu context's (<see cref="InputProfile.TryGetAction(InputChord, bool, out InputAction)"/>),
         /// but a movement binding while the <see cref="MapContext"/> holds.
@@ -343,6 +346,19 @@ namespace Gordian.Engine.Input
             lock (_lock)
             {
                 bool menuContext = MenuContext, mapContext = MapContext;
+                if (_mapContextBefore && !mapContext)
+                {
+                    // The map closed with a keypad key held as movement: it would turn into a fresh menu move on the main menu
+                    // under it, so it waits for its release (#1029).
+                    foreach (var key in _heldKeys)
+                    {
+                        if (profile.TryGetAction(new InputChord(key, _modifiers), false, out var held) && held is >= InputAction.MoveForward and <= InputAction.StrafeRight)
+                        {
+                            _layoutBlockedKeys.Add(key);
+                        }
+                    }
+                }
+                _mapContextBefore = mapContext;
                 _previousActions.Clear();
                 foreach (var a in _heldActions)
                 {

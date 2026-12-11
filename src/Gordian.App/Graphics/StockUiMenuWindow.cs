@@ -852,6 +852,28 @@ namespace Gordian.App.Graphics
         /// The list's first row as drawn: <see cref="StockUiOpenMenu.FirstRow"/>, eased from <see cref="StockUiOpenMenu.ScrollFrom"/>
         /// over <see cref="StockUiMenuController.ScrollDuration"/> while the list scrolls (one rule for every scrolling list, #418).
         /// </summary>
+        /// <summary>
+        /// A list's page arrows, the DAT's buttons <paramref name="previous"/> and <paramref name="next"/> outside its frame,
+        /// each its first kind-0 image: the generic drawing shows arrows only for the main menu's pages. The lists that call
+        /// this wrap their pages, so both arrows always show (the equipment sets, the map's Markers).
+        /// </summary>
+        internal static void DrawPageArrows(StockUiRenderer renderer, UiResourceLibrary library, UiMenuDefinition definition, StockUiPlacement placement,
+            int previous, int next)
+        {
+            DrawArrow(previous);
+            DrawArrow(next);
+            void DrawArrow(int id)
+            {
+                if (definition.FindButton(id) is not { } arrow) return;
+                foreach (var shape in arrow.Shapes)
+                {
+                    if (shape.Kind != 0 || !library.TryGetImage(shape, out var image)) continue;
+                    renderer.DrawImage(image, placement.X + arrow.X * placement.Scale, placement.Y + arrow.Y * placement.Scale, placement.Scale);
+                    return;
+                }
+            }
+        }
+
         internal static float ScrolledFirstRow(StockUiOpenMenu menu, long timestamp)
         {
             float first = menu.FirstRow;

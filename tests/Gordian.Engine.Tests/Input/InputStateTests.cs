@@ -166,5 +166,31 @@ namespace Gordian.Engine.Tests.Input
             Assert.False(state.WasActionTriggered(InputAction.MenuRight));
             Assert.True(state.WasActionTriggered(InputAction.MenuUp));
         }
+
+        /// <summary>
+        /// #1029: a keypad key still held as the map closes does not turn into a fresh menu move on the main menu under it; it
+        /// waits for its release.
+        /// </summary>
+        [Fact]
+        public void MapContext_Ending_BlocksTheKeysHeldAsMovement()
+        {
+            var profile = InputProfile.CreateFullNumpad();
+            var dt = TimeSpan.FromMilliseconds(16);
+            var state = new InputState { MenuContext = true, MapContext = true };
+            state.SetKeyDown(GordianKey.NumPad8);
+            state.Update(profile, dt);
+            Assert.True(state.IsActionHeldRaw(InputAction.MoveForward));
+
+            state.MapContext = false;
+            state.Update(profile, dt);
+            Assert.False(state.WasActionTriggered(InputAction.MenuUp));
+            Assert.False(state.IsActionHeldRaw(InputAction.MenuUp));
+
+            state.SetKeyUp(GordianKey.NumPad8);
+            state.Update(profile, dt);
+            state.SetKeyDown(GordianKey.NumPad8);
+            state.Update(profile, dt);
+            Assert.True(state.WasActionTriggered(InputAction.MenuUp));
+        }
     }
 }

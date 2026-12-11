@@ -225,5 +225,19 @@ namespace Gordian.Engine.Tests.Ui
             Assert.False(h.Menus.MacroField.IsOpen);
             Assert.Null(h.Menus.MarkerNameEdit);
         }
+
+        /// <summary>Check on a marker of another of the zone's maps shows that map first (Castle Zvahl Keep's floors 1-4).</summary>
+        [Fact]
+        public void Markers_CheckOnAnotherFloor_ShowsTheMarkersMap()
+        {
+            var h = new Harness { Zone = 162 };
+            h.Menus.MapMarkers.Set(162, 0, new StockUiMapMarker("Stairs", true, 4, 120, 340));
+            var list = h.OpenList();
+            var map = h.Menus.MapWindow!;
+            Assert.Equal(1, map.MapNumber);
+            h.Choose(h.Options(list, 1), StockUiMapMarkers.CheckButton);
+            Assert.Equal(4, map.MapNumber);
+            Assert.Equal((120f, 340f), map.MapFocus);
+        }
     }
 }

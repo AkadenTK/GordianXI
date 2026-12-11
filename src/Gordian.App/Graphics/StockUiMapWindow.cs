@@ -46,8 +46,6 @@ namespace Gordian.App.Graphics
     /// </summary>
     public static class StockUiMapWindow
     {
-        private static readonly UiColor Neutral = new(0x80, 0x80, 0x80, 0x80);
-
         /// <summary>The scene's brightness under the map: 0.056 of the screen's / (1 - <see cref="MapAlpha"/>) (#1030 fit).</summary>
         public const float SceneLevel = 0.106f;
 
@@ -178,16 +176,7 @@ namespace Gordian.App.Graphics
                 }
                 renderer.ClearClip();
             }
-            foreach (int id in PageArrows)
-            {
-                if (definition.FindButton(id) is not { } arrow) continue;
-                foreach (var shape in arrow.Shapes)
-                {
-                    if (shape.Kind != 0 || !library.TryGetImage(shape, out var image)) continue;
-                    renderer.DrawImage(image, placement.X + arrow.X * s, placement.Y + arrow.Y * s, s);
-                    break;
-                }
-            }
+            StockUiMenuWindow.DrawPageArrows(renderer, library, definition, placement, StockUiMapMarkers.PreviousPageButton, StockUiMapMarkers.NextPageButton);
         }
 
         private static string? _gridSquare, _gridText;
@@ -202,8 +191,6 @@ namespace Gordian.App.Graphics
             }
             return _gridText!;
         }
-
-        private static readonly int[] PageArrows = { StockUiMapMarkers.PreviousPageButton, StockUiMapMarkers.NextPageButton };
 
         /// <summary>The character marker's alpha byte at <paramref name="timestamp"/>: full, then out and back in a straight line (<see cref="PulseSeconds"/>).</summary>
         public static byte PulseAlpha(long timestamp)
@@ -244,14 +231,14 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>Scrolls the map so map point (<paramref name="u"/>, <paramref name="v"/>) stands at retail's opening anchor.</summary>
-        private static void Focus(StockUiOpenMenu map, float u, float v, int textureWidth, int textureHeight, float cover, uint width, uint height)
+        public static void Focus(StockUiOpenMenu map, float u, float v, int textureWidth, int textureHeight, float cover, uint width, uint height)
         {
             float w = textureWidth * cover, h = textureHeight * cover;
             map.SetMapCenter(u / textureWidth + (0.5f - StockUiMap.AnchorX) * width / w, v / textureHeight + (0.5f - StockUiMap.AnchorY) * height / h);
         }
 
         /// <summary>Scrolls the map after a marker being placed that nears the window's edge, so it stays in view.</summary>
-        private static void KeepInView(StockUiOpenMenu map, float u, float v, int textureWidth, int textureHeight, float cover, uint width, uint height)
+        public static void KeepInView(StockUiOpenMenu map, float u, float v, int textureWidth, int textureHeight, float cover, uint width, uint height)
         {
             float w = textureWidth * cover, h = textureHeight * cover;
             float sx = width * 0.5f + (u / textureWidth - map.MapCenterX) * w, sy = height * 0.5f + (v / textureHeight - map.MapCenterY) * h;
