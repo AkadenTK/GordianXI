@@ -270,6 +270,7 @@ namespace Gordian.App.Graphics
         private Gordian.Engine.Events.EventPresentation? _sceneEffectSource;
         private long _sceneEffectSequence;
         private Matrix4x4 _cameraToWorld = Matrix4x4.Identity;
+        private float _cameraNearClip = 0.1f;
         private readonly List<uint> _staleEffectActors = new();
 
         /// <summary>
@@ -3696,6 +3697,7 @@ namespace Gordian.App.Graphics
             // display-space positions (-x, -y, z), so the camera's basis (the billboard basis) at the eye takes them to the
             // world as they are: raw -Y rises on screen (the 70443 sparkles drift up, #192).
             _cameraToWorld = CreateBillboardBasis(camera.Right, camera.Up, camera.Forward) * Matrix4x4.CreateTranslation(camera.Position);
+            _cameraNearClip = camera.NearClip;
             var cameraFrame = new ZoneParticleFrame(Vector3.Zero, dayFraction, daylight, Vector3.UnitZ, dayOfWeek, moonPhase);
             _idleSceneEffects.Clear();
             foreach (var (key, slot) in _sceneEffects)
@@ -3778,6 +3780,7 @@ namespace Gordian.App.Graphics
                     if (emitter.Particles.Count == 0 || !byLayer.TryGetValue(layer, out var meshes)) continue;
                     Matrix4x4 frame;
                     float sortDistance = distance;
+                    float sizeScale = 1f;
                     // A child generator is placed by its parent's attachment and space, not its own header's (#593).
                     var placement = slot.Player.Instance.PlacementOf(emitter.Template);
                     if (SceneEffectPlayer.FollowsCameraPosition(placement))
@@ -3786,16 +3789,41 @@ namespace Gordian.App.Graphics
                     }
                     else if (SceneEffectPlayer.IsCameraSpace(placement))
                     {
-                        frame = _cameraToWorld;
+                        (frame, sizeScale) = CameraSpaceFrame(emitter.Template.Definition, _cameraToWorld, _cameraNearClip);
                         sortDistance = 0.0f;
                     }
                     else
                     {
                         frame = DisplayFlip * JointFrame(placement, anchor) * slot.ModelToWorld;
                     }
-                    foreach (var mesh in meshes) _effectDrawList.Add(new EffectDraw(mesh, sortDistance, emitter, frame));
+                    foreach (var mesh in meshes) _effectDrawList.Add(new EffectDraw(mesh, sortDistance, emitter, frame, SizeScale: sizeScale));
                 }
             }
+        }
+
+        /// <summary>
+        /// How far beyond the near plane a camera-space generator nearer than it is moved (<see cref="CameraSpaceFrame"/>).
+        /// </summary>
+        internal const float CameraSpaceNearMargin = 1.5f;
+
+        /// <summary>
+        /// The frame a camera-space generator (setup flag 0x04) is drawn in, and the size scale its particles take on top
+        /// of it: <paramref name="cameraToWorld"/>, scaled about the eye when the generator's base position lies nearer than
+        /// the near plane, so it lies <see cref="CameraSpaceNearMargin"/> times the near plane away instead. Particles that
+        /// face the camera in world space take only their position from the frame (<see cref="DrawEmitterParticles"/>), so
+        /// they get the same scale as their size; the others get it through the frame. A uniform scale about the eye leaves
+        /// the projected picture as it was and changes only the clipping. The rank-up banners of op 0x7D (file 5112 + n:
+        /// <c>g0r0</c> and the other letters) are authored 0.021 in front of the eye, under GordianXI's 0.1 near plane, so
+        /// they were clipped whole (#1032); the blink cards of Port Jeuno 324 (0.3) are drawn as before. *Inference:*
+        /// retail's near plane is not known, only that these generators draw there.
+        /// </summary>
+        internal static (Matrix4x4 Frame, float SizeScale) CameraSpaceFrame(ParticleGeneratorDefinition generator, Matrix4x4 cameraToWorld, float nearClip)
+        {
+            float depth = generator.Setup?.BasePosition.Z ?? 0f;
+            float wanted = nearClip * CameraSpaceNearMargin;
+            if (depth <= 0f || depth >= wanted) return (cameraToWorld, 1f);
+            float scale = wanted / depth;
+            return (Matrix4x4.CreateScale(scale) * cameraToWorld, FacesTheCameraInWorld(generator) ? scale : 1f);
         }
 
         /// <summary>

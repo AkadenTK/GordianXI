@@ -244,6 +244,36 @@ namespace Gordian.App.Tests.Graphics
             }
         }
 
+        /// <summary>
+        /// #1032: a camera-space generator nearer than the near plane (the rank-up banner's letters, 0.021 in front of the eye)
+        /// is drawn scaled about the eye to 1.5 times the near plane, its camera-facing particles' size with it, so it is not
+        /// clipped and still covers the same part of the screen; one already past it (Port Jeuno 324's blink cards, 0.3) is
+        /// drawn as before.
+        /// </summary>
+        [Theory]
+        [InlineData(0.021f, Gordian.Core.Resources.Graphics.ParticleBillBoardType.XYZ, 0.15f / 0.021f, 0.15f / 0.021f)]
+        [InlineData(0.021f, Gordian.Core.Resources.Graphics.ParticleBillBoardType.None, 0.15f / 0.021f, 1f)]
+        [InlineData(0.3f, Gordian.Core.Resources.Graphics.ParticleBillBoardType.XYZ, 1f, 1f)]
+        public void CameraSpaceFrame_MovesANearGeneratorPastTheNearPlane(float depth, Gordian.Core.Resources.Graphics.ParticleBillBoardType billboard,
+            float expectedFrameScale, float expectedSizeScale)
+        {
+            var generator = new Gordian.Core.Resources.Graphics.ParticleGeneratorDefinition
+            {
+                Setup = new Gordian.Core.Resources.Graphics.StandardParticleSetup { FollowCamera = true, BillBoardType = billboard, BasePosition = new Vector3(0.003f, -0.002f, depth) },
+            };
+            var eye = new Vector3(10f, 2f, -4f);
+            var cameraToWorld = Matrix4x4.CreateRotationY(0.7f) * Matrix4x4.CreateTranslation(eye);
+
+            var (frame, sizeScale) = ZoneTerrainRenderer.CameraSpaceFrame(generator, cameraToWorld, nearClip: 0.1f);
+
+            var point = new Vector3(0.003f, -0.002f, depth);
+            var drawn = Vector3.Transform(point, frame) - eye;
+            var authored = Vector3.Transform(point, cameraToWorld) - eye;
+            Assert.Equal(expectedFrameScale, drawn.Length() / authored.Length(), 3);
+            Assert.True(Vector3.Dot(Vector3.Normalize(drawn), Vector3.Normalize(authored)) > 0.99999f, "same direction from the eye");
+            Assert.Equal(expectedSizeScale, sizeScale, 3);
+        }
+
         [Theory]
         [InlineData(true, true, 1.0f)]   // the ignore flag wins
         [InlineData(false, true, 2.0f)]  // paletted: halve the decoder's doubled alpha
