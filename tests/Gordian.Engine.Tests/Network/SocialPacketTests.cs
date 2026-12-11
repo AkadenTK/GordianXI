@@ -272,6 +272,36 @@ namespace Gordian.Engine.Tests.Network
             Assert.True(list.IsComplete);
         }
 
+        /// <summary>
+        /// #1016: a shop sale (0x009 message 232) is retail's pale yellow line with the item's name in the item colour;
+        /// other system messages stay white.
+        /// </summary>
+        [Fact]
+        public void ShopSale_IsPaleYellow_OtherSystemMessagesWhite()
+        {
+            var parser = NewParser(out var dispatcher);
+            var actions = Gordian.Engine.Actions.PlayerActionService.ForParser(parser);
+            var chat = new Gordian.Engine.Ui.StockUiChat();
+            var lines = new List<Gordian.Engine.Ui.ChatLogLine>();
+            chat.Log.LineAdded += lines.Add;
+            chat.Attach(parser.ChatModule, parser.Party, parser.Combat, actions.Menus, _ => null);
+
+            byte[] Message(ushort id, string parameters)
+            {
+                var p = new byte[9 + parameters.Length + 1];
+                U16(p, 6, id);
+                Text(p, 9, parameters);
+                return p;
+            }
+
+            Receive(dispatcher, 0x009, Message(Gordian.Engine.Ui.StandardMessages.ShopSellMessage, "Para0 4112 Para1 2"));
+            Receive(dispatcher, 0x009, Message(117, string.Empty));
+
+            Assert.Equal(new[] { Gordian.Engine.Ui.ChatLogChannel.Echo, Gordian.Engine.Ui.ChatLogChannel.System }, lines.Select(l => l.Channel));
+            Assert.Equal(Gordian.Engine.Ui.ChatLogRunCategory.Item, Assert.Single(lines[0].Runs).Category);
+            Assert.Equal("Event skipped.", lines[1].Text);
+        }
+
         [Fact]
         public void BlacklistedPlayersMessagesAreDropped()
         {

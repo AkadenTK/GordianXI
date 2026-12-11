@@ -41,7 +41,10 @@ namespace Gordian.Engine.Ui
         /// <summary>Zone messages about the player (0x036 / 0x02A with the no-name flag: "Home point set!", "Obtained: ...").</summary>
         Message,
 
-        /// <summary><c>/echo</c> and <c>/recast</c> replies: pale yellow, as the timestamps (maintainer retail capture 2026-10-13, #362).</summary>
+        /// <summary>
+        /// Retail's pale yellow client lines, the timestamps' colour: <c>/echo</c> and <c>/recast</c> replies (maintainer
+        /// retail capture 2026-10-13, #362), and NPC shop and guild purchases and sales (#1016).
+        /// </summary>
         Echo,
     }
 

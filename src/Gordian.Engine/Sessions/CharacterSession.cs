@@ -440,7 +440,7 @@ namespace Gordian.Engine.Sessions
             Chat.ExpandTokens = ActionService.ExpandChatTokens;
             Chat.Macros = () => Macros.Library;
             Events.Attach(NetworkManager.Progression, ProgressionModule, World, LocalPlayer, Chat, ActionService.Menus, () => CharacterName,
-                Party, index => _ = EntityModule.RequestEntityInfoAsync(index));
+                Party, index => _ = EntityModule.RequestEntityInfoAsync(index, sendNow: false));
             Locomotion.Events = Events;
             // Event opcodes 0xA6 / 0x75 send the sub-map packets (C2S 0x0EB / 0x0F2) through the zone module.
             Events.Lifecycle = NetworkManager.Parser.LifecycleModule;
@@ -449,6 +449,7 @@ namespace Gordian.Engine.Sessions
             // System messages (S2C 0x053) and everyone's emotes (S2C 0x05A, ours included): text from the client's own
             // message tables, the emote motion on the caster.
             Messages.Attach(Commands, World, LocalPlayer, Chat, () => CharacterName);
+            Messages.ItemLookup = id => ActionService.Menus.ItemLookup?.Invoke(id);
             // The NPC shop (Tier 2 chunk 6c): S2C 0x03E / 0x03C / 0x03D drive the shop windows through the inventory
             // state; the windows send 0x083 (buy) and 0x084 + 0x085 (appraise, sell). A zone change ends the shop.
             // The gamepad key-assignment list edits the user's shared profile, so every character gets the change (#21, #314).
@@ -468,12 +469,12 @@ namespace Gordian.Engine.Sessions
             ActionService.LocalPlayerMoved += (position, _) => ActionService.Menus.CheckShopDistance(position);
             Inventory.ShopPurchased += (index, count) =>
             {
-                // Retail prints the purchase itself on 0x03F ("You buy 12 Ronfaure chestnuts from the shop.").
+                // Retail prints the purchase itself on 0x03F ("You buy 12 Ronfaure chestnuts from the shop."), pale yellow (#1016).
                 foreach (var item in Inventory.SnapshotShopItems())
                 {
                     if (item.ShopIndex != index) continue;
-                    Chat.Log.Add(new Ui.ChatLogLine(Ui.ChatLogChannel.System,
-                        Ui.ChatLogItemText.Describe("You buy ", Ui.StockUiShop.Lookup(ActionService.Menus.ItemLookup, item.ItemId), count, " from the shop."), DateTime.Now));
+                    Chat.Log.Add(new Ui.ChatLogLine(Ui.ChatLogChannel.Echo,
+                        Ui.StockUiShop.BuyLine(Ui.StockUiShop.Lookup(ActionService.Menus.ItemLookup, item.ItemId), count), DateTime.Now));
                     return;
                 }
             };
@@ -582,7 +583,7 @@ namespace Gordian.Engine.Sessions
             };
             Inventory.GuildTransactionReceived += t =>
             {
-                foreach (var line in Ui.GuildShopLog.FormatTransactionRich(t, id => ActionService.Menus.ItemLookup?.Invoke(id), Messages)) Chat.Log.Add(new Ui.ChatLogLine(Ui.ChatLogChannel.System, line, DateTime.Now));
+                foreach (var line in Ui.GuildShopLog.TransactionLines(t, id => ActionService.Menus.ItemLookup?.Invoke(id), Messages, DateTime.Now)) Chat.Log.Add(line);
             };
             Inventory.GuildListCompleted += (sells, items) =>
             {

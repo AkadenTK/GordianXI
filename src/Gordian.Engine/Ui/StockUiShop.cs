@@ -153,10 +153,11 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// Retail's line after a purchase, printed by the client on 0x03F ("You buy 12 Ronfaure chestnuts from the
         /// shop."; the server sends no message for it), and after a sale (0x009 message 232, "You sell a Ronfaure
-        /// chestnut to the shop."). From the maintainer's capture, 2026-09-28.
+        /// chestnut to the shop."). From the maintainer's capture, 2026-09-28. The item's name is an item run, green as
+        /// retail draws it (#1016).
         /// </summary>
-        public static string BuyMessage(ItemRecord record, uint count) => $"You buy {DescribeCount(record, count)} from the shop.";
-        public static string SellMessage(ItemRecord record, uint count) => $"You sell {DescribeCount(record, count)} to the shop.";
+        public static ChatLogText BuyLine(ItemRecord record, uint count) => ChatLogItemText.Describe("You buy ", record, count, " from the shop.");
+        public static ChatLogText SellLine(ItemRecord record, uint count) => ChatLogItemText.Describe("You sell ", record, count, " to the shop.");
 
         /// <summary>The character's gil: the count of inventory slot 0 when it holds item 65535, else 0.</summary>
         public static uint Gil(InventoryState? inventory) => inventory?.Gil ?? 0;

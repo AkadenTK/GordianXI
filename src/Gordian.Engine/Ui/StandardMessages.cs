@@ -96,16 +96,24 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
+        /// The line of a vendor sale: LandSandBoat sends 232 with "Para0 &lt;id&gt; Para1 &lt;count&gt;" after a completed
+        /// sale (0x085), and the retail client prints it as "You sell 12 Ronfaure chestnuts to the shop." (capture,
+        /// 2026-09-28) with the item's name in the item colour (#1016). False for any other message.
+        /// </summary>
+        public static bool TryFormatShopSale(SystemMessage msg, out ChatLogText line)
+        {
+            line = ChatLogText.Plain(string.Empty);
+            if (msg.MessageId is not (ShopSellMessage or ShopSellToShopMessage) || !TryGetNumbers(msg.Parameters, out uint itemId, out uint count)) return false;
+            line = StockUiShop.SellLine(StockUiShop.Lookup(ItemLookup, (ushort)itemId), count);
+            return true;
+        }
+
+        /// <summary>
         /// Formats a SystemMessage into a user-friendly display string.
         /// </summary>
         public static string FormatMessage(SystemMessage msg)
         {
-            if (msg.MessageId is ShopSellMessage or ShopSellToShopMessage && TryGetNumbers(msg.Parameters, out uint itemId, out uint count))
-            {
-                // LandSandBoat sends 232 with "Para0 <id> Para1 <count>" after a completed vendor sale (0x085); the
-                // retail client prints it as "You sell 12 Ronfaure chestnuts to the shop." (capture, 2026-09-28).
-                return Gordian.Engine.Ui.StockUiShop.SellMessage(Gordian.Engine.Ui.StockUiShop.Lookup(ItemLookup, (ushort)itemId), count);
-            }
+            if (TryFormatShopSale(msg, out var sale)) return sale.Text;
             if (msg.MessageId == DiceRollMessage && Gordian.Engine.Ui.StockUiPlayerCommands.FormatDiceRoll(msg.Parameters) is { } roll)
             {
                 return roll;

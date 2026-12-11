@@ -1020,6 +1020,29 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
+        public void Gil_TheArrowKeysStepTheAmount_CappedAtTheGilHeld()
+        {
+            // The trade's gil prompt is Price Set (#944): Left x3, Up gives 1,000; Up past the 5,000 gil held stops there.
+            var h = new Harness();
+            var keys = new MenuKeyboard(h.Menus);
+            var window = h.Open();
+            window.SelectedButtonId = StockUiTrade.GilButton;
+            h.Menus.Activate();
+            var price = h.Menus.Top!;
+            Assert.Equal(StockUiAuctionPriceFor.TradeGil, price.PriceFor);
+            Assert.True(h.Menus.MacroField.PassesGameKeys);
+
+            keys.Press(GordianKey.Left, GordianKey.Left, GordianKey.Left, GordianKey.Up);
+            Assert.Equal(1000u, StockUiAuction.ParsePrice(h.Menus.MacroField.Text));
+            Assert.Equal(3, price.AuctionPriceDigit);
+            keys.Press(GordianKey.Up, GordianKey.Up, GordianKey.Up, GordianKey.Up, GordianKey.Up);
+            Assert.Equal(5000u, StockUiAuction.ParsePrice(h.Menus.MacroField.Text));
+            Assert.True(h.Menus.MacroField.PassesGameKeys);
+            keys.Press(GordianKey.Enter);
+            Assert.Equal(new[] { "0x034 5000 65535 0 0" }, h.Sent);
+        }
+
+        [Fact]
         public void NpcTrade_OpensTheHandOverWindow_AndOkSendsItemTransferWithTheGilFirst()
         {
             var h = new Harness();

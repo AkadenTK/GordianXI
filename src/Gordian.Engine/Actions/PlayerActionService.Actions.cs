@@ -10,6 +10,7 @@ using Gordian.Core.Diagnostics;
 using Gordian.Engine.Input;
 using Gordian.Core.Network;
 using Gordian.Core.Network.Packets;
+using Gordian.Core.Resources.Tables;
 using Gordian.Engine.Ui;
 using Gordian.Core.World;
 
@@ -173,6 +174,11 @@ namespace Gordian.Engine.Actions
                     : PlayerActionResult.Warn($"Unknown {Describe(kind)}: \"{name}\".", resultKind);
             }
             ushort actionId = (ushort)id.Value;
+            if (catalog != null && !CanUse(catalog, kind, actionId))
+            {
+                GordianLog.Info(LogCategories.Action, $"Not sending {Describe(kind)} {catalog.Name(kind, actionId) ?? $"#{actionId}"}: the character cannot use it on its jobs (retail's command error).");
+                return PlayerActionResult.CommandError(resultKind);
+            }
             string label = catalog?.Name(kind, actionId) ?? $"{Describe(kind)} #{actionId}";
             var flags = WithPianissimo(kind, actionId, TargetFlagsOf(catalog, kind, actionId));
 
@@ -210,6 +216,36 @@ namespace Gordian.Engine.Actions
             if (catalog == null) return await LegacyNoTargetAsync(kind, actionId).ConfigureAwait(false);
             return await UseActionWithoutTargetAsync(kind, actionId, label, flags).ConfigureAwait(false);
         }
+
+        /// <summary>
+        /// Whether the character can use a typed action at all: a spell it has learned that its main or support job casts at
+        /// its level, a job ability or pet command S2C 0x0AC lists for it. Retail refuses the others itself with its command
+        /// error and sends nothing (on local LSB, #627: <c>/ma "Holy"</c> and <c>/ja "Provoke"</c> on a BLM/RDM; #1015:
+        /// <c>/ma "Meteor"</c>). Weapon skills are left to the server, and so is a job point gift: the spell table gives
+        /// those a level above 99 (the job points to spend: 100, 550, 1200; Fire V is RDM 100), which the client does not
+        /// track, so a main job at 99 sends them.
+        /// </summary>
+        private bool CanUse(ActionCatalog catalog, ActionKind kind, ushort id)
+        {
+            switch (kind)
+            {
+                case ActionKind.Spell:
+                    var spells = catalog.Tables.Spells;
+                    if (id >= spells.Count || spells[id] is not { } spell || !_localPlayer.HasSpell(id)) return false;
+                    var main = _localPlayer.MainJob;
+                    return StockUiActionMenu.IsCastable(spell, (int)main, _localPlayer.MainJobLevel, (int)_localPlayer.SubJob, _localPlayer.SubJobLevel)
+                        || (spell.LevelFor((int)main) > MaxJobLevel && _localPlayer.MainJobLevel >= MaxJobLevel);
+                case ActionKind.JobAbility:
+                    // Pet abilities (Blood Pacts, Ready moves) are job abilities 512 + their bit in 0x0AC's pet list.
+                    const int petAbilityBase = StockUiActionMenu.PetCommandBase - CommandRecord.JobAbilityBase;
+                    return id < petAbilityBase ? _localPlayer.HasJobAbility(id) : _localPlayer.HasPetAbility((ushort)(id - petAbilityBase));
+                default:
+                    return true;
+            }
+        }
+
+        /// <summary>The highest job level; a spell table level above it is a job point gift (<see cref="CanUse"/>).</summary>
+        private const int MaxJobLevel = 99;
 
         /// <summary>No target given: yourself when only you may be the target, else the sub-target cursor.</summary>
         private async Task<PlayerActionResult> UseActionWithoutTargetAsync(ActionKind kind, ushort id, string name, ActionTargetFlags flags)

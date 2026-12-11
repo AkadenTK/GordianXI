@@ -281,10 +281,17 @@ namespace Gordian.Engine.Tests.Ui
         [InlineData(ChatMessageType.Linkshell, "<Cybin> hello")]
         [InlineData(ChatMessageType.Linkshell2, "[2]<Cybin> hello")]
         [InlineData(ChatMessageType.Unity, "{Cybin} hello")]
-        [InlineData(ChatMessageType.Emotion, "hello")]
+        [InlineData(ChatMessageType.Emotion, "Cybin hello")]
         public void FormatsIncomingLinesLikeRetail(ChatMessageType type, string expected)
         {
             Assert.Equal(expected, StockUiChat.FormatIncoming(type, "Cybin", "hello"));
+        }
+
+        /// <summary>Your own <c>/em</c> line names you, as retail prints it ("Metronome looks around", 2026-12-10, #1019).</summary>
+        [Fact]
+        public void FormatsOwnEmoteLineWithTheName()
+        {
+            Assert.Equal("Cybin looks around", StockUiChat.FormatOutgoing(ChatSendKind.Emote, "Cybin", "looks around"));
         }
 
         private static ChatMessage Incoming(ChatMessageType type, string sender, string text, byte attr = 0,
@@ -409,6 +416,28 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(ChatLogChannel.Party, lines[0].Channel);
             Assert.Equal(ChatLogChannel.Notice, lines[3].Channel);
             Assert.Equal(ChatLogChannel.Error, lines[4].Channel);
+        }
+
+        /// <summary>
+        /// #1015: a command the client refuses itself echoes the line as typed, then retail's "...A command error occurred.",
+        /// both in white system text; a command that prints nothing adds no line.
+        /// </summary>
+        [Fact]
+        public async Task Chat_CommandError_EchoesTheLineAndTheError()
+        {
+            var chat = new StockUiChat
+            {
+                Execute = (line, _) => Task.FromResult(line.StartsWith("/check")
+                    ? PlayerActionResult.CommandError(ChatCommandResultKind.Check)
+                    : PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.ToggleLockOn)),
+            };
+
+            await chat.SubmitAsync("/lockon", ChatInputMode.Say);
+            await chat.SubmitAsync("/check", ChatInputMode.Say);
+
+            var lines = GetLines(chat.Log);
+            Assert.Equal(new[] { ">> /check", "...A command error occurred." }, lines.Select(l => l.Text));
+            Assert.All(lines, l => Assert.Equal(ChatLogChannel.System, l.Channel));
         }
 
         [Fact]
