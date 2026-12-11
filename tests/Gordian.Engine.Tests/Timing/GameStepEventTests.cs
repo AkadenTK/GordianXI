@@ -54,8 +54,8 @@ namespace Gordian.Engine.Tests.Timing
         }
 
         [Theory]
-        // The event begins on the first step and its script runs from the second, whose wait counts no time (#989); 2 + 2
-        // frames run a 4-frame wait out on the fourth step, and 0x21 ends the event on the fifth.
+        // The event begins on the first step and the script starts the wait on the second, counting no time (#989); then
+        // 2 + 2 frames run out a 4-frame wait on the fourth step and the end runs on the fifth.
         [InlineData(4u, 5)]
         [InlineData(5u, 6)] // an odd wait runs out on the step after: retail's steps are whole pairs of frames
         [InlineData(6u, 6)]
@@ -95,8 +95,8 @@ namespace Gordian.Engine.Tests.Timing
                 events.Tick(GameFrameClock.StepTime(frames));
                 steps.Add(frames);
             }
-            // The event begins on the first update and the script's first tick (the second) counts no time (#989); then
-            // 2 + 2 (4), then the hitch's 4s: 8, 12 -> runs out, and 0x21 ends the event on the next step.
+            // The event begins on the first update and the script starts the wait on the second, counting no time (#989);
+            // then 2 + 2 (4), then the hitch's 4s: 8, 12 -> runs out, and the end runs on the next step.
             Assert.Equal(new[] { 2, 2, 2, 2, 4, 4, 4 }, steps.ToArray());
             Assert.False(events.IsActive);
         }

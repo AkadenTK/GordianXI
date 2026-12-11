@@ -603,7 +603,7 @@ namespace Gordian.Engine.Tests.Events
         /// Markets intro's event 7 asked for its four NPCs one after another). Synthetic script, no game data needed.
         /// </summary>
         [Fact]
-        public void MissingNpcs_AreRequestedOneAtATimeInBlockOrder_ThenTheRestTogetherAtTheTimeout()
+        public void MissingNpcs_AreRequestedOneAtATimeInBlockOrder_AgainUntilTheyCome_ThenTheRestTogetherAtTheTimeout()
         {
             // Blocks carrying event 155 in this order: the talker (in the zone, waits 30 frames), then 0x...04, 0x...02,
             // 0x...03, none in the zone.
@@ -626,27 +626,27 @@ namespace Gordian.Engine.Tests.Events
             Assert.False(controller.IsActive);
             Assert.Equal(new ushort[] { 4 }, requested); // the first missing in block order, not the lowest index
 
-            // Not asked again while it is still the first missing.
-            for (int i = 0; i < 30; i++) controller.Tick(Frame);
+            // Asked again, and only it, while it is still the first missing: once per EntityRequestRepeatSeconds.
+            int repeatFrames = (int)Math.Round(60 * EventDialogController.EntityRequestRepeatSeconds);
+            for (int i = 0; i < repeatFrames - 2; i++) controller.Tick(Frame);
             Assert.Equal(new ushort[] { 4 }, requested);
+            for (int i = 0; i < 4; i++) controller.Tick(Frame);
+            Assert.Equal(new ushort[] { 4, 4 }, requested);
 
-            // It arrives: the next one missing is asked for on the next frame, once.
+            // It arrives: the next one missing is asked for on the next frame.
             Arrive(Fourth);
             controller.Tick(Frame);
-            Assert.Equal(new ushort[] { 4, 2 }, requested);
-            for (int i = 0; i < 30; i++) controller.Tick(Frame);
-            Assert.Equal(new ushort[] { 4, 2 }, requested);
+            Assert.Equal(new ushort[] { 4, 4, 2 }, requested);
 
-            // Nothing else comes: at the timeout the two still missing are asked for together as the event starts.
+            // Nothing else comes: 2 is asked for again until the timeout, then the two still missing together as the
+            // event starts.
             int waited = 0;
-            while (!controller.IsActive && waited++ < 600)
-            {
-                Assert.Equal(2, requested.Count);
-                controller.Tick(Frame);
-            }
+            while (!controller.IsActive && waited++ < 600) controller.Tick(Frame);
             Assert.True(controller.IsActive);
-            Assert.InRange(waited, 60 * EventDialogController.EntityWaitSeconds - 31 - 2, 60 * EventDialogController.EntityWaitSeconds - 31 + 2);
-            Assert.Equal(new ushort[] { 4, 2, 2, 3 }, requested);
+            Assert.InRange(waited, 60 * EventDialogController.EntityWaitSeconds - 2, 60 * EventDialogController.EntityWaitSeconds + 2);
+            Assert.Equal(new ushort[] { 2, 3 }, requested.Skip(requested.Count - 2));
+            Assert.All(requested.Skip(2).SkipLast(1), index => Assert.Equal(2, index));
+            Assert.InRange(requested.Count(i => i == 2), 3, 5); // the first ask, about two repeats in 1.5 s, the timeout's
         }
 
         /// <summary>
