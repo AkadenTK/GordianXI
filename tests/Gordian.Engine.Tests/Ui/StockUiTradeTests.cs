@@ -965,6 +965,22 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Empty(h.Errors);
         }
 
+        [Fact]
+        public void TradeLines_TakeTheColourOfTheirTableCode_ElseTheFallbacks()
+        {
+            // With the table loaded the code its row opens with decides the colour (#1001); a row with none keeps the fallback's.
+            var h = new Harness();
+            h.Menus.SystemMessageColourCode = id => id == StockUiTrade.OutOfRange ? StandardMessages.ErrorPinkCode : null;
+            h.Menus.TradeDistanceTo = id => id == NpcId ? 8f : null;
+            h.MainMenuTrade(h.Known[NpcId]);
+            Assert.Equal(new[] { "Target out of range." }, h.Errors);
+            Assert.Empty(h.Echoes);
+
+            h.Menus.SystemMessageColourCode = _ => null;
+            h.MainMenuTrade(h.Known[NpcId]);
+            Assert.Equal(new[] { "Target out of range." }, h.Echoes);
+        }
+
         [Theory]
         [InlineData(5.9f, true)]
         [InlineData(6.0f, false)]
@@ -1147,6 +1163,9 @@ namespace Gordian.Engine.Tests.Ui
                 var lines = messages.FormatTableMessage(id, Array.Empty<int>(), new[] { "Cybin" });
                 Assert.NotNull(lines);
                 Assert.Equal(StockUiTrade.FallbackText(id, "Cybin"), string.Join(" ", lines!).Trim());
+                // The colour with no table matches the code the row opens with (#1001); 138 is not measured, so a notice.
+                var fromCode = StandardMessages.ChannelFor(messages.TableColourCode(id));
+                Assert.Equal(fromCode == ChatLogChannel.System ? ChatLogChannel.Notice : fromCode, StockUiTrade.ChannelOf(id));
             }
         }
 

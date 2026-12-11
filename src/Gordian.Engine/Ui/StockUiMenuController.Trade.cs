@@ -105,6 +105,9 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public Func<int, string, string?>? SystemMessageText { get; set; }
 
+        /// <summary>The colour code a system message of that table opens with, which sets its line's colour; null when not loaded.</summary>
+        public Func<int, byte?>? SystemMessageColourCode { get; set; }
+
         /// <summary>Whether an entity (server id) is in the world around us; null when not wired (then it is taken as present).</summary>
         public Func<uint, bool>? TradeEntityPresent { get; set; }
 
@@ -134,13 +137,16 @@ namespace Gordian.Engine.Ui
         private string TradeText(int message, string name = "") => SystemMessageText?.Invoke(message, name) ?? StockUiTrade.FallbackText(message, name);
 
         /// <summary>
-        /// Posts a trade system message in its colour (<see cref="StockUiTrade.ChannelOf"/>): "Target out of range." pale
-        /// yellow as retail draws it (#1001), the refusals pink, the request and "Trade complete." as notices.
+        /// Posts a trade system message in the colour of the code its table row opens with
+        /// (<see cref="StandardMessages.ChannelFor"/>), or <see cref="StockUiTrade.ChannelOf"/> with no table: "Target out of
+        /// range." pale yellow as retail draws it (#1001), the refusals pink, the others (the request, "Trade complete.") as
+        /// notices.
         /// </summary>
         private void PostTradeLine(int message, string name = "")
         {
             string text = TradeText(message, name);
-            switch (StockUiTrade.ChannelOf(message))
+            var channel = SystemMessageColourCode?.Invoke(message) is { } code ? StandardMessages.ChannelFor(code) : StockUiTrade.ChannelOf(message);
+            switch (channel)
             {
                 case ChatLogChannel.Echo: EchoPosted?.Invoke(text); break;
                 case ChatLogChannel.Error: ErrorPosted?.Invoke(text); break;

@@ -83,12 +83,15 @@ namespace Gordian.Engine.Ui
         /// the shop." #1016, "Dice roll! ..."), 123 the error pink ("Your tell was not received. ..." #FF86B6, #1065),
         /// 208 lavender ("Bevel examines you." #F3DAFF, #1070), every other code white until retail shows its colour.
         /// </summary>
-        public static ChatLogLine TableLine(byte? colourCode, ChatLogText text, System.DateTime timestamp) => colourCode switch
+        public static ChatLogLine TableLine(byte? colourCode, ChatLogText text, System.DateTime timestamp) =>
+            new(ChannelFor(colourCode), text, timestamp) { Tint = colourCode == LavenderCode ? Lavender : null };
+
+        /// <summary>The log channel of a system table line opening with <paramref name="colourCode"/> (see <see cref="TableLine"/>).</summary>
+        public static ChatLogChannel ChannelFor(byte? colourCode) => colourCode switch
         {
-            PaleYellowCode => new ChatLogLine(ChatLogChannel.Echo, text, timestamp),
-            ErrorPinkCode => new ChatLogLine(ChatLogChannel.Error, text, timestamp),
-            LavenderCode => new ChatLogLine(ChatLogChannel.System, text, timestamp) { Tint = Lavender },
-            _ => new ChatLogLine(ChatLogChannel.System, text, timestamp),
+            PaleYellowCode => ChatLogChannel.Echo,
+            ErrorPinkCode => ChatLogChannel.Error,
+            _ => ChatLogChannel.System,
         };
 
         /// <summary>The system table's opening colour codes whose retail colour is known (see <see cref="TableLine"/>).</summary>

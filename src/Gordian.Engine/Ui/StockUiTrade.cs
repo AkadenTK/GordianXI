@@ -116,8 +116,8 @@ namespace Gordian.Engine.Ui
             CannotTradeTarget = 28, SelectTarget = 29, TradeComplete = 30, AlreadyInWindow = 104, OutOfRange = 9;
 
         /// <summary>
-        /// The log channel of a trade system message, after the colour code its table row opens with
-        /// (<see cref="StandardMessages.TableLine"/>): "Target out of range." (9) and "Select a target to trade with." (29)
+        /// The log channel of a trade system message with no table loaded (tests), after the colour code its table row
+        /// opens with (<see cref="StandardMessages.ChannelFor"/>): "Target out of range." (9) and "Select a target to trade with." (29)
         /// open with 121, retail's pale yellow client lines (#FFFFF4 for the out-of-range line beside an NPC 6.6 yalms off,
         /// local LSB 2026-12-11, #1001); the refusals (25-28, 104) with 123, the error pink. The request and "Trade complete."
         /// (24, 30) open with 138, whose retail colour is not measured, so they stay notices.

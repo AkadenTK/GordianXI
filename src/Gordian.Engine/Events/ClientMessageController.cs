@@ -132,7 +132,13 @@ namespace Gordian.Engine.Events
             return lines == null ? null : new StandardMessages.TableMessage(lines, OpeningColourCode(decoded));
         }
 
-        /// <summary>The colour code (<c>1F c</c>) a message opens with, before any text; null when it has none.</summary>
+        /// <summary>
+        /// The colour code (<c>1F c</c>) system message <paramref name="messageId"/> opens with, which sets its line's colour
+        /// (<see cref="StandardMessages.TableLine"/>); null when the table, the message or the code is not there.
+        /// </summary>
+        public byte? TableColourCode(int messageId) =>
+            _tables.SystemMessages?.GetMessage(messageId) is { } decoded ? OpeningColourCode(decoded) : null;
+
         private static byte? OpeningColourCode(EventMessage message)
         {
             foreach (var segment in message.Segments)
