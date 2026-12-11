@@ -147,7 +147,7 @@ GordianXI type: `PartyKind` (`Network/Packets/PartyPackets.cs`), from LandSandBo
 
 ## Weather
 
-Server weather numbers (S2C 0x00A login, S2C 0x057, event opcode 0x77) are held as `WorldState.WeatherId` and turned into the zone's weather directory by `VanaTime.GetWeatherId` / `VanaTime.WeatherNames`; `VanaTime.GetCanonicalWeatherCategory` folds a directory that a zone does not author into one of the four sky categories ([rendering/sky-and-weather.md](../rendering/sky-and-weather.md)). Names from LandSandBoat `data/enums/weather.yaml`.
+Server weather numbers (S2C 0x00A login, S2C 0x057, event opcode 0x77) are held as `WorldState.WeatherId` and turned into the zone's weather directory by `VanaTime.GetWeatherId` / `VanaTime.WeatherNames`; a weather the zone authors no directory for shows the clear set `fine` (`ZoneEnvironmentData.ResolveWeather`, #1024; [rendering/sky-and-weather.md](../rendering/sky-and-weather.md)). Names from LandSandBoat `data/enums/weather.yaml`.
 
 | Id | LandSandBoat name | DAT directory | Sky fallback |
 |---|---|---|---|
