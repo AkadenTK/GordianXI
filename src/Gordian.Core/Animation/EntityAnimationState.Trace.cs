@@ -247,22 +247,35 @@ namespace Gordian.Core.Animation
 
         /// <summary>
         /// The routine left the body for <paramref name="why"/> (<c>EndAction</c>, or a work schedule starting over). With
-        /// <paramref name="keepPose"/> the body stays on the routine's clip (the next gesture blends in from it, or a state
-        /// routine rests on its last pose): that clip carries on as it is, no stance starts.
+        /// <paramref name="keepPose"/> the body stays on the routine's clip (the next gesture blends in from it, a state
+        /// routine rests on its last pose, or a stopped turn routine's idle step carries on as the stance): that clip carries
+        /// on as it is, no stance starts, and a stop does not end it.
         /// </summary>
-        private void TraceActionEnded(MotionEndReason why, bool keepPose = false)
+        /// <param name="cutShort">
+        /// A turn routine cut by TurnCancel: reported as finished on this tick, as retail does (Gondebaud's @tl0, event 3504,
+        /// #969), not a frame later like a gesture that played to its end.
+        /// </param>
+        private void TraceActionEnded(MotionEndReason why, bool keepPose = false, bool cutShort = false)
         {
             if (Trace is not { } sink) return;
             // The routine's clip goes with it: finished when its step's duration was reached on this same advance, else the
             // next routine's clip or the stance replaces it, or the stop ends it.
             FinishStepIfReached(sink);
-            if (_traceClipParent != null && why == MotionEndReason.Stopped) EndClip(MotionEndReason.Stopped);
+            if (_traceClipParent != null && why == MotionEndReason.Stopped && !keepPose) EndClip(MotionEndReason.Stopped);
             if (keepPose) _traceClipParent = null;
+            if (cutShort)
+            {
+                // The turn routine's idle step carries on as a looping idle: traced as looping from here, its loops reported.
+                _traceClipLoops = true;
+                _traceStepRoutine = null;
+                _traceClipLength = null;
+            }
             // The stance this end brings back blends in over the routine's last step's blend-out.
-            else if (ActiveRoutine is { Segments.Count: > 0 } ending) _pendingStanceBlend = ending.Segments[^1].BlendOutTicks;
+            else if (!keepPose && ActiveRoutine is { Segments.Count: > 0 } ending) _pendingStanceBlend = ending.Segments[^1].BlendOutTicks;
             if (_traceRoutine is not { } routine) return;
             _traceRoutine = null;
-            ReportRoutineEnded(sink, routine, why);
+            if (cutShort) sink(RoutineRecord(MotionTraceKind.Ended, routine) with { Why = MotionEndReason.Finished });
+            else ReportRoutineEnded(sink, routine, why);
         }
 
         /// <summary>

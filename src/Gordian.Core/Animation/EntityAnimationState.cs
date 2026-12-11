@@ -92,7 +92,30 @@ namespace Gordian.Core.Animation
         public float ElapsedSeconds { get; private set; }
         public AnimationClip? CurrentClip { get; private set; }
 
-        public AnimationClip? PreviousClip { get; private set; }
+        public AnimationClip? PreviousClip
+        {
+            get => _previousClip;
+            private set
+            {
+                _previousClip = value;
+                if (value == null) _underPrevious = null;
+            }
+        }
+
+        private AnimationClip? _previousClip;
+
+        /// <summary>
+        /// The clip <see cref="PreviousClip"/> was still blending in from when the current clip started, with its time and how
+        /// far that blend had come (frozen there): the pose blended out of is the one on screen then, not
+        /// <see cref="PreviousClip"/> at full weight (#969: the turn routine's 15-tick walk step, blended in over 30 ticks,
+        /// hands over to its idle step half blended in). Null when the blend out started from a settled clip; it chains when a
+        /// change comes inside a blend that already had one.
+        /// </summary>
+        private SkeletonPoseEvaluator.UnderClip? _underPrevious;
+
+        /// <summary>How many blends deep the faded-out pose is kept; a deeper one's last share is dropped.</summary>
+        private const int MaxUnderDepth = 4;
+
         public float PreviousElapsedSeconds { get; private set; }
         public float BlendWeight { get; private set; } = 1.0f;
 
@@ -200,6 +223,12 @@ namespace Gordian.Core.Animation
         /// </summary>
         private AnimationClip? _keptClip;
         private bool _keptClipLoops;
+
+        /// <summary>
+        /// The idle step a turn routine left playing when 0x70 cancelled it (#969): an unnamed event-motion stop (the event's
+        /// end, 0x5E / 0x6B) returns it to the stance, as it would the routine. Cleared when another clip takes over.
+        /// </summary>
+        private AnimationClip? _carriedTurnIdle;
 
         /// <summary>
         /// Weapon placement the current action asks for: true in the hands, false where the clip puts it, null to follow
@@ -914,9 +943,18 @@ namespace Gordian.Core.Animation
                 {
                     // An empty name stops any event gesture (0x5E / 0x6B, the return to idle).
                     bool any = request.Routine.Length == 0;
+                    if (any && ActiveRoutine == null && _carriedTurnIdle != null && ReferenceEquals(_carriedTurnIdle, CurrentClip)
+                        && _lastModel != null)
+                    {
+                        // The idle a turn routine left playing (TurnCancel) goes back to the stance too: the event's end, 0x5E.
+                        SwitchToClip(NpcStanceResolver.ResolveTargetClip(_lastModel, Current, CurrentStance), BlendDuration,
+                            previousLoops: true, restart: true);
+                    }
                     if (_lastModel != null && (any ? _actionRequest?.Motion == ActionMotion.EventMotion : ActiveRoutine?.Name == request.Routine))
                     {
-                        EndAction(_lastModel, blend: true, keepPose: false, MotionEndReason.Stopped);
+                        // A named stop of an event turn routine is 0x70's TurnCancel (#969): its idle step carries on.
+                        EndAction(_lastModel, blend: true, keepPose: false, MotionEndReason.Stopped,
+                            turnCancel: !any && request.Routine is "@tl0" or "@tr0");
                     }
                     RemoveQueuedEventMotions(any ? null : request.Routine);
                     continue;
@@ -1310,7 +1348,8 @@ namespace Gordian.Core.Animation
             var layers = OverlayLayers;
             var pose = IsBlending && PreviousClip != null
                 ? SkeletonPoseEvaluator.EvaluateBlendedPose(skeleton, PreviousClip, PreviousElapsedSeconds, PreviousClipLoops,
-                    CurrentClip, ElapsedSeconds, LoopsCurrentClip, BlendWeight, parentOverrides, layers: layers, into: buffers?.Main)
+                    CurrentClip, ElapsedSeconds, LoopsCurrentClip, BlendWeight, parentOverrides, layers: layers, into: buffers?.Main,
+                    underA: _underPrevious)
                 : SkeletonPoseEvaluator.EvaluatePose(skeleton, CurrentClip, ElapsedSeconds, LoopsCurrentClip, parentOverrides, layers: layers,
                     into: buffers?.Main);
             if (LowerBodyClip is { } lowerBody)
@@ -1442,9 +1481,17 @@ namespace Gordian.Core.Animation
         /// Ends the playing action. With <paramref name="keepPose"/> the body stays on the action's clip where it is, for the
         /// next action to blend in from (an event gesture replacing another, #614), instead of returning to the stance.
         /// </summary>
-        private void EndAction(EntityModel model, bool blend, bool keepPose, MotionEndReason why = MotionEndReason.Replaced)
+        /// <param name="turnCancel">
+        /// The stop is 0x70's TurnCancel of an event turn routine: on its idle step, that clip keeps playing, looping, until
+        /// something replaces it, with no return to the stance (#969: retail carries Gondebaud's idl0 on from @tl0's end to his
+        /// tlk0 with no restart, though his stance is another idle). Any other stop, and a turn routine that played its idle
+        /// step to the end (retail restarts the idle after the player's @tr0), returns to the stance.
+        /// </param>
+        private void EndAction(EntityModel model, bool blend, bool keepPose, MotionEndReason why = MotionEndReason.Replaced,
+            bool turnCancel = false)
         {
-            TraceActionEnded(why, keepPose);
+            bool carryOn = turnCancel && !keepPose && _segmentIndex > 0 && CurrentClip != null;
+            TraceActionEnded(why, keepPose || carryOn, cutShort: carryOn);
             var routine = ActiveRoutine;
             var request = _actionRequest;
             bool actionClipLoops = LoopsCurrentClip;
@@ -1481,6 +1528,13 @@ namespace Gordian.Core.Animation
             {
                 _keptClip = CurrentClip;
                 _keptClipLoops = actionClipLoops;
+                return;
+            }
+            if (carryOn)
+            {
+                _keptClip = CurrentClip;
+                _keptClipLoops = true;
+                _carriedTurnIdle = CurrentClip;
                 return;
             }
             AnimationClip? stanceClip = NpcStanceResolver.ResolveTargetClip(model, Current, CurrentStance);
@@ -2105,10 +2159,7 @@ namespace Gordian.Core.Animation
             // Initiate smooth blend into transition clip from whatever clip was previously playing
             if (CurrentClip != null && CurrentClip != transClip)
             {
-                PreviousClipLoops = true;
-                PreviousClip = CurrentClip;
-                PreviousElapsedSeconds = ElapsedSeconds;
-                BlendWeight = 0f;
+                BeginBlendOut(previousLoops: true);
             }
             else
             {
@@ -2125,13 +2176,11 @@ namespace Gordian.Core.Animation
             if (targetClip == null) return;
             if (_statePhase == StateRoutinePhase.Resting) _statePhase = StateRoutinePhase.None;
             _keptClip = null;
+            _carriedTurnIdle = null;
 
             if (CurrentClip != null && (CurrentClip != targetClip || restart) && blendSeconds > 0.001f)
             {
-                PreviousClipLoops = previousLoops;
-                PreviousClip = CurrentClip;
-                PreviousElapsedSeconds = ElapsedSeconds;
-                BlendWeight = 0f;
+                BeginBlendOut(previousLoops);
                 _activeBlendDuration = blendSeconds;
             }
             else if (blendSeconds <= 0.001f)
@@ -2144,10 +2193,36 @@ namespace Gordian.Core.Animation
             ElapsedSeconds = 0f;
         }
 
+        /// <summary>
+        /// The current clip starts fading out (a new one takes over). If it was itself still blending in, the blend so far is
+        /// kept as what fades out (<see cref="_underPrevious"/>, a chain up to <see cref="MaxUnderDepth"/> blends deep), so the
+        /// body does not jump to the current clip at full weight.
+        /// </summary>
+        private void BeginBlendOut(bool previousLoops)
+        {
+            SkeletonPoseEvaluator.UnderClip? under = null;
+            if (IsBlending && PreviousClip is { } still && BlendWeight > 0f)
+            {
+                under = new SkeletonPoseEvaluator.UnderClip(still, PreviousElapsedSeconds, PreviousClipLoops, BlendWeight, _underPrevious);
+                if (under.Depth > MaxUnderDepth)
+                {
+                    var last = under;
+                    while (last.Under?.Under != null) last = last.Under;
+                    last.Under = null;
+                }
+            }
+            PreviousClipLoops = previousLoops;
+            PreviousClip = CurrentClip;
+            _underPrevious = under;
+            PreviousElapsedSeconds = ElapsedSeconds;
+            BlendWeight = 0f;
+        }
+
         private void AdvanceBlend(float dt)
         {
             if (!IsBlending) return;
             PreviousElapsedSeconds += dt;
+            for (var under = _underPrevious; under != null; under = under.Under) under.Time += dt;
             float duration = _activeBlendDuration > 0.001f ? _activeBlendDuration : DefaultBlendDuration;
             BlendWeight = Math.Clamp(BlendWeight + (dt / duration), 0f, 1f);
             if (BlendWeight >= 1.0f)

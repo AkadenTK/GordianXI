@@ -2197,6 +2197,9 @@ namespace Gordian.Engine.Events
         {
             if (serverId == 0) serverId = _player?.ServerId ?? 0;
             if (_world == null || !_world.TryGetByServerId(serverId, out var entity)) return 0;
+            // A turn routine only where the model has one (the race bases; not a monster's or fixed NPC's model): a request
+            // it can't resolve would still end the action playing and wait in the queue (#969).
+            if (source == EventMotionSource.Turn && entity.Animation.GetRoutineFrames(routine) <= 0) return 0;
             LoadEntityMotion(entity, source, resource);
             // A name of no letters (0xFEFEFE00 in Jade Sepulcher's event 4) only loads the bank onto the actor: it starts no
             // gesture, so it neither stops the one playing nor drops one still waiting for this bank (#459 round 3, the Wivre's
