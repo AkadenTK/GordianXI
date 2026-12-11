@@ -39,7 +39,11 @@ namespace Gordian.Engine.Audio
         {
             string[] parts = directory.Split('/');
             int i = Array.FindIndex(parts, p => string.Equals(p, "weat", StringComparison.OrdinalIgnoreCase));
-            return i >= 0 && i + 1 < parts.Length ? parts[i + 1] : null;
+            if (i < 0 || i + 1 >= parts.Length) return null;
+            // Only a server weather's directory gates: zones 72-77 also keep sets named sun1, clo1, rai1... that no weather
+            // selects, whose generators (2309) play as before, ungated (not checked against retail).
+            string weather = parts[i + 1];
+            return Array.Exists(Gordian.Core.World.VanaTime.WeatherNames, w => string.Equals(w, weather, StringComparison.OrdinalIgnoreCase)) ? weather : null;
         }
 
         /// <summary>

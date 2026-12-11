@@ -46,6 +46,9 @@ namespace Gordian.Engine.Audio
     {
         private readonly Dictionary<string, List<AmbientLoopEntry>> _ambient = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, List<AmbientLoopEntry>> _indoorAmbient = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Every <c>weat/&lt;weather&gt;</c> directory holding a sound pointer, its generators' included (zone 75's <c>wind</c> has only one).</summary>
+        private readonly HashSet<string> _weatherDirectories = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, int> _drySteps = new(StringComparer.Ordinal);
         private readonly Dictionary<string, int> _wetSteps = new(StringComparer.Ordinal);
         private readonly Dictionary<string, int[]> _doors = new(StringComparer.OrdinalIgnoreCase);
@@ -127,6 +130,7 @@ namespace Gordian.Engine.Audio
                 string? parentName = dir.Parent?.DatId;
                 if (string.Equals(parentName, "weat", StringComparison.OrdinalIgnoreCase))
                 {
+                    table._weatherDirectories.Add(dirName);
                     if (!generatorSounds.Contains(entry)) Add(table._ambient, dirName, entry.DatId, soundId);
                 }
                 else if (string.Equals(dirName, "indo", StringComparison.OrdinalIgnoreCase)
@@ -192,7 +196,7 @@ namespace Gordian.Engine.Audio
         /// </summary>
         public int AmbientSound(string? weather, int minuteOfDay, bool indoor = false)
         {
-            string? outdoorWeather = GeneratorWeather(weather);
+            string? outdoorWeather = Resolve(_ambient.ContainsKey, weather);
             if (outdoorWeather is null)
             {
                 foreach (string any in _ambient.Keys)
@@ -231,12 +235,15 @@ namespace Gordian.Engine.Audio
         /// of them (#1026). Unlike the loops (<see cref="AmbientSound"/>) it never falls back to any weather, which would
         /// run a lone weather's generators (Eastern Altepa's sandstorm tornadoes) in every weather.
         /// </summary>
-        public string? GeneratorWeather(string? weather)
+        public string? GeneratorWeather(string? weather) => Resolve(_weatherDirectories.Contains, weather);
+
+        /// <summary>The weather itself when <paramref name="authored"/>, else the first authored of <see cref="FallbackWeathers"/>, else null.</summary>
+        private static string? Resolve(Func<string, bool> authored, string? weather)
         {
-            if (weather is not null && _ambient.ContainsKey(weather)) return weather;
+            if (weather is not null && authored(weather)) return weather;
             foreach (string fallback in FallbackWeathers)
             {
-                if (_ambient.ContainsKey(fallback)) return fallback;
+                if (authored(fallback)) return fallback;
             }
 
             return null;

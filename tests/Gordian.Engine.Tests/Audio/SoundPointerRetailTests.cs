@@ -186,6 +186,13 @@ namespace Gordian.Engine.Tests.Audio
             Assert.Equal(batallia.AmbientSound("dust", 12 * 60), batallia.AmbientSound("dust", 12 * 60, indoor: true));
             Assert.Equal(1064, batallia.AmbientSound("suny", 12 * 60, indoor: true));
 
+            // Zone 75's wind holds only its generator's pointer (2027): wind still runs that generator, and no loop.
+            DatDirectoryNode zone75 = Zone(75);
+            Assert.Equal("wind", ZoneSoundTable.Read(zone75).GeneratorWeather("wind"));
+            Assert.Contains(ZoneSoundEmitterDecoder.Read(zone75), e => e.SoundId == 2027 && e.Weather == "wind");
+            // Its sun1 / clo1... sets are no server weather: their generators (2309) stay ungated.
+            Assert.Contains(ZoneSoundEmitterDecoder.Read(zone75), e => e.SoundId == 2309 && e.Weather is null);
+
             // Zone 70's rain generators link "1042": it is not a 10:42 time key, so the rain loop stays 1043 all day.
             Assert.Equal(1043, ZoneSoundTable.Read(Zone(70)).AmbientSound("rain", 11 * 60));
         }
