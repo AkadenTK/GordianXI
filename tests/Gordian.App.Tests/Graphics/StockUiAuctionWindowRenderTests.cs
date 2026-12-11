@@ -105,7 +105,8 @@ namespace Gordian.App.Tests.Graphics
             Assert.All(menus.OpenMenus.SkipWhile(m => !ReferenceEquals(m, list)).Skip(1), later => Assert.False(later.OverlapsAuthored(list)));
             byte[] confirmPixels = screen.Render(r => StockUiMenuWindow.Draw(r, screen.Library, screen.Font, list, placement, 0, logFont: screen.LogFont,
                 screen: new StockUiScreen(screen.Width, screen.Height, null)), "gpu_auction_bid_confirm.png");
-            Assert.True(screen.HasLightPixel(confirmPixels, lx + 48, lx + 200, ly - 6 + 10), "no item info at the list's top");
+            // The name is yellow (255, 255, 170) on the bid question: its blue sits below the default 180.
+            Assert.True(screen.HasLightPixel(confirmPixels, lx + 48, lx + 200, ly - 6 + 10, 150), "no item info at the list's top");
             Assert.False(screen.HasLightPixel(confirmPixels, lx + 24, lx + 200, ly + 120), "the list is still drawn");
             Assert.True(screen.HasLightPixel(confirmPixels, lx + 4, lx + 90, ly + 192 + 12), "no Current Gil");
             menus.CloseTop();

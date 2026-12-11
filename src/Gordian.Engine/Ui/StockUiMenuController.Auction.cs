@@ -222,24 +222,21 @@ namespace Gordian.Engine.Ui
         public void OnAuctionResponse(AuctionResponse response)
         {
             bool bidAnswer = response.Command == AuctionCommand.Bid && response.ResultCode != AuctionResultCode.Interim;
-            PendingBid? answered = null;
+            PendingBid? taken = null, answered = null;
             if (bidAnswer)
             {
-                // Another list's bid may be the one pending: an answer for another item leaves it waiting and prints from the answer.
+                // Any final answer ends the pending bid, so no list stays on "Placing bid . . ." (#1002 review). The line is the
+                // pending bid's when the answer is for its item; an answer for another item (another list's earlier bid) prints
+                // from its own item, price and ParamStacks, which carry the whole line.
                 lock (_sync)
                 {
-                    if (_pendingBid is { } pending)
-                    {
-                        if (response.ItemId == 0 || pending.Item.ItemId == response.ItemId)
-                        {
-                            answered = pending;
-                            _pendingBid = null;
-                        }
-                        else
-                        {
-                            GordianLog.Info(LogCategories.Auction, $"Bid answer for item {response.ItemId} while item {pending.Item.ItemId} is pending; left waiting.");
-                        }
-                    }
+                    taken = _pendingBid;
+                    _pendingBid = null;
+                }
+                if (taken is { } pending)
+                {
+                    if (response.ItemId == 0 || pending.Item.ItemId == response.ItemId) answered = pending;
+                    else GordianLog.Info(LogCategories.Auction, $"Bid answer for item {response.ItemId} while item {pending.Item.ItemId} was pending; printed from the answer.");
                 }
             }
             string? message = bidAnswer && BidAnswerLine(response, answered) is { } bidLine ? bidLine : StockUiAuction.ResultMessage(response, MenuMessageText);
@@ -247,7 +244,7 @@ namespace Gordian.Engine.Ui
             {
                 foreach (string line in message.Split('\n')) NoticePosted?.Invoke(line);
             }
-            if (answered is { } bid)
+            if (taken is { } bid)
             {
                 if (bid.List != null) bid.List.AuctionBidPending = false;
                 Changed?.Invoke();
@@ -631,6 +628,9 @@ namespace Gordian.Engine.Ui
         /// </summary>
         private void PickAuctionSale(StockUiOpenMenu list, StockUiItemRow row)
         {
+            // One sale at a time: while a fee is asked for, Confirm on another row would open a Price Set the fee's answer then
+            // closes (#1002 review).
+            if (_pendingSale != null) return;
             if (row.Greyed)
             {
                 NoticePosted?.Invoke(row.GreyedReason ?? $"{row.Name} cannot be placed on auction.");

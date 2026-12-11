@@ -319,7 +319,8 @@ namespace Gordian.Engine.Tests.Ui
         public void BidAnswers_FromTwoLists_EachPrintTheirOwnItem()
         {
             // A bid on the daggers, Escape to the categories, a bid on the crystals before the first answer: each answer
-            // prints its own item, the second from the bid we sent (the answer carries no stack size).
+            // prints its own item from the answer (LSB's Bid answer carries the stack size in ParamStacks), and the first
+            // answer ends the pending bid, so no list stays on "Placing bid . . ." (#1002 review).
             var h = new Harness();
             h.Open();
             h.Choose(StockUiAuction.BidButton);
@@ -348,10 +349,30 @@ namespace Gordian.Engine.Tests.Ui
 
             h.Server(AuctionCommand.Bid, 0, 1, BronzeDagger, 150, paramStacks: 1);
             Assert.Equal("You buy the bronze dagger for 150 gil.", h.Notices[^1]);
-            Assert.True(crystals.AuctionBidPending);
-            h.Server(AuctionCommand.Bid, 0, 1, FireCrystal, 1080);
+            Assert.False(crystals.AuctionBidPending);
+            h.Server(AuctionCommand.Bid, 0, 1, FireCrystal, 1080, paramStacks: 12);
             Assert.Equal("You buy the 12 fire crystals for 1,080 gil.", h.Notices[^1]);
             Assert.False(crystals.AuctionBidPending);
+        }
+
+        [Fact]
+        public void Sell_WhileTheFeeIsAsked_ConfirmOnAnotherRowDoesNothing()
+        {
+            // #1002 review: after Sell, Confirm on another row before the fee comes opened a Price Set the fee's answer closed.
+            var h = new Harness();
+            h.Open();
+            h.Choose(StockUiAuction.SellButton);
+            var list = h.Menus.Top!;
+            list.SelectedButtonId = list.ItemRows.ToList().FindIndex(r => r.ItemId == FireCrystal) + 1;
+            h.Menus.Activate();
+            h.TypePrice("2000");
+            h.Choose(StockUiAuction.SellConfirmSellButton);
+            SpinUntil(() => h.HasSent($"askcommit 1 {FireCrystal} 2000 stack"));
+            Assert.Same(list, h.Menus.Top);
+
+            list.SelectedButtonId = list.ItemRows.ToList().FindIndex(r => r.ItemId == BronzeDagger) + 1;
+            h.Menus.Activate();
+            Assert.Same(list, h.Menus.Top);
         }
 
         [Fact]
