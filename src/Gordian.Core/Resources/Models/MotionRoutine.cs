@@ -299,9 +299,11 @@ namespace Gordian.Core.Resources.Models
     /// <see cref="TargetSide"/>: a sound generator that rides the action's target (attach types 2, 4 and 6, as its effects
     /// are drawn there); with the target sound commands (<see cref="AtTarget"/>) it plays where that pass's target stands
     /// (#875: retail plays Fire IV's <c>gs00</c> sound 3035 at its target, the chant and release at the caster).
+    /// <see cref="FadeTicks"/>: for a sound generator's spawn or kill, the generator's particle life in frames, over which
+    /// its sound dies away once killed (#876), else 0.
     /// </summary>
     public sealed record RoutineSoundCue(int Tick, IReadOnlyList<int> Choices, byte Op, string TargetRoutine = "", bool Held = false,
-        string Generator = "", string SharedPointer = "", int TargetStepTicks = 0, bool TargetSide = false, int Pass = 0)
+        string Generator = "", string SharedPointer = "", int TargetStepTicks = 0, bool TargetSide = false, int Pass = 0, int FadeTicks = 0)
     {
         /// <summary>
         /// Whether the sound plays at the action's target: a target-side sound generator, or sound command 0x0B (at the
