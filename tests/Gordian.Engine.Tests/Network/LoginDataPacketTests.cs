@@ -445,17 +445,21 @@ namespace Gordian.Engine.Tests.Network
         [Theory]
         [InlineData("/jobmasterdisp on", ChatCommandResultKind.JobMasterDisplay, RestMode.On)]
         [InlineData("/jobmasterdisp off", ChatCommandResultKind.JobMasterDisplay, RestMode.Off)]
-        [InlineData("/jobmasterdisp", ChatCommandResultKind.LocalNotice, RestMode.Toggle)]
+        [InlineData("/jobmasterdisp", ChatCommandResultKind.JobMasterDisplay, RestMode.Toggle)]
         [InlineData("/jobmasterdisp maybe", ChatCommandResultKind.LocalNotice, RestMode.Toggle)]
-        public void Router_JobMasterDisplayNeedsOnOrOff(string input, ChatCommandResultKind kind, RestMode mode)
+        public void Router_JobMasterDisplayTakesOnOffOrNothing(string input, ChatCommandResultKind kind, RestMode mode)
         {
             var result = ChatCommandRouter.Parse(input);
             Assert.Equal(kind, result.Kind);
             Assert.Equal(mode, result.Rest);
         }
 
+        /// <summary>
+        /// #1063: <c>/jobmasterdisp</c> sends C2S 0x11B and prints retail's own line for the new setting, white; with no
+        /// argument it toggles, from S2C 0x037's JobMasterFlag until it has sent a setting, then from the one it sent.
+        /// </summary>
         [Fact]
-        public async Task Command_JobMasterDisplaySendsC2S0x11B()
+        public async Task Command_JobMasterDisplaySendsC2S0x11BAndPrintsRetailsLine()
         {
             var sent = new List<byte[]>();
             Task Capture(ReadOnlyMemory<byte> mem, bool urgent)
@@ -467,6 +471,9 @@ namespace Gordian.Engine.Tests.Network
             var profile = new SessionProfile();
             var world = new WorldState();
             var local = new LocalPlayerState();
+            var status = new byte[0x60];
+            status[0x54] = 0x80; // Flags4 bit 7, JobMasterFlag: the mark is shown
+            local.UpdateFromCharStatus(new S2C_0x037_CharStatus(status));
             var service = new PlayerActionService(
                 profile, world, local, new CombatPacketModule(new CombatState(), local, Capture),
                 new ChatPacketModule(Capture), new PartyPacketModule(new PartyState(), Capture),
@@ -475,12 +482,27 @@ namespace Gordian.Engine.Tests.Network
                 LoginDataModule = new LoginDataPacketModule(new ProgressionState(), local, Capture)
             };
 
-            var result = await service.ExecuteCommandAsync("/jobmasterdisp off");
-
+            // Shown (0x037): the toggle hides it.
+            var result = await service.ExecuteCommandAsync("/jobmasterdisp");
             Assert.True(result.Success);
+            Assert.Equal(PlayerActionResultKind.System, result.Kind);
+            Assert.Equal("Job mastery display (★) is disabled.", result.Message);
             byte[] packet = Assert.Single(sent);
             AssertHeader(packet, 0x11B, 8, 1);
             Assert.Equal(0, packet[4]);
+
+            // The server's copy has not come back yet: the next toggle goes from the setting just sent.
+            result = await service.ExecuteCommandAsync("/jobmasterdisp");
+            Assert.Equal("Job mastery display (★) is enabled.", result.Message);
+            Assert.Equal(1, sent[^1][4]);
+
+            result = await service.ExecuteCommandAsync("/jobmasterdisp on");
+            Assert.Equal("Job mastery display (★) is enabled.", result.Message);
+            Assert.Equal(1, sent[^1][4]);
+
+            result = await service.ExecuteCommandAsync("/jobmasterdisp off");
+            Assert.Equal("Job mastery display (★) is disabled.", result.Message);
+            Assert.Equal(0, sent[^1][4]);
         }
     }
 }

@@ -32,7 +32,13 @@ namespace Gordian.Engine.Actions
         /// A command the retail client refuses itself (#1015): the log echoes the typed line as "&gt;&gt; /check" and then
         /// prints <see cref="PlayerActionResult.CommandErrorText"/>, both white, and nothing is sent.
         /// </summary>
-        CommandError
+        CommandError,
+
+        /// <summary>
+        /// A line the retail client prints itself for a command it carried out, white as the server's system lines:
+        /// "Equipment removed." after <c>/equip &lt;slot&gt;</c>, "Job mastery display (★) is enabled." (#1063).
+        /// </summary>
+        System
     }
 
     /// <summary>
@@ -56,6 +62,10 @@ namespace Gordian.Engine.Actions
 
         public static PlayerActionResult Info(string message, ChatCommandResultKind cmdKind = ChatCommandResultKind.LocalNotice)
             => new PlayerActionResult { Success = true, Kind = PlayerActionResultKind.Notice, Message = message, CommandKind = cmdKind };
+
+        /// <summary>A line retail's client prints itself after a command (<see cref="PlayerActionResultKind.System"/>).</summary>
+        public static PlayerActionResult SystemLine(string message, ChatCommandResultKind cmdKind)
+            => new PlayerActionResult { Success = true, Kind = PlayerActionResultKind.System, Message = message, CommandKind = cmdKind };
 
         /// <summary>
         /// Retail's line for a command it refuses itself: <c>/check</c> with nothing targeted, a spell neither job can cast,
@@ -1152,7 +1162,7 @@ namespace Gordian.Engine.Actions
                     return help;
                 case StockUiMenuCommand.Invite:
                     await _partyModule.SendInviteAsync(entity.ServerId, entity.TargetIndex).ConfigureAwait(false);
-                    return PlayerActionResult.Ok($"Invited {entity.Name} to party.", ChatCommandResultKind.PartyInvite);
+                    return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.PartyInvite);
                 case StockUiMenuCommand.Check:
                     var check = await CheckAsync(entity.ServerId, entity.TargetIndex).ConfigureAwait(false);
                     // A monster's check leaves the menu open (#580), so this only re-opens the engaged list after a
@@ -1327,7 +1337,7 @@ namespace Gordian.Engine.Actions
             {
                 _assistRequestedAt = System.Diagnostics.Stopwatch.GetTimestamp();
                 await _combatModule.RequestAssistAsync(resolvedId, resolvedIdx).ConfigureAwait(false);
-                return PlayerActionResult.Ok($"Assisting {resolvedName}.", ChatCommandResultKind.CombatAssist);
+                return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.CombatAssist);
             }
             catch (Exception ex)
             {
@@ -1975,7 +1985,7 @@ namespace Gordian.Engine.Actions
                     case "mentor":
                         return "Usage: /mentor [on|off] - Turn the mentor icon by your name on or off (registered mentors only); no option toggles it.";
                     case "jobmasterdisp":
-                        return "Usage: /jobmasterdisp on|off - Show or hide the job mastery mark next to your name.";
+                        return "Usage: /jobmasterdisp [on|off] - Show or hide the job mastery mark next to your name; without an argument, toggle it.";
                     case "lockstyle":
                         return LockstyleUsage;
                     case "lockstyleset":
@@ -2057,7 +2067,7 @@ namespace Gordian.Engine.Actions
             sb.AppendLine("  /nominate [scope] \"question\" \"option\" ... - Start a vote (/propose); /vote <n> [proposer] to answer");
             sb.AppendLine("  /widescan, /track [target|off] - Wide Scan (Ranger, Beastmaster) and tracking");
             sb.AppendLine("  /conquest                 - Conquest points and Imperial Standing (/cq)");
-            sb.AppendLine("  /jobmasterdisp on|off     - Show or hide the job mastery mark");
+            sb.AppendLine("  /jobmasterdisp [on|off]   - Show or hide the job mastery mark");
             sb.AppendLine("  /anon [on|off]            - Hide from all searches except name searches (blue name)");
             sb.AppendLine("  /mentor [on|off]          - Show or hide the mentor icon by your name (registered mentors)");
             sb.AppendLine("  /logout [on|off]          - Log out to the character select screen (30 seconds)");
@@ -2115,12 +2125,7 @@ namespace Gordian.Engine.Actions
 
             await module.SetLockstyleAsync(mode.Value).ConfigureAwait(false);
             NoteStyleLockSent(mode.Value);
-            return PlayerActionResult.Ok(mode switch
-            {
-                LockstyleMode.Enable => "Style lock on requested.",
-                LockstyleMode.Disable => "Style lock off requested.",
-                _ => "Style lock status requested.",
-            }, ChatCommandResultKind.Lockstyle);
+            return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.Lockstyle); // the server's line answers it (#1063)
         }
 
         #region Items and equipment (/item, /equip, the Items window's targets; #351, #352)
@@ -2159,6 +2164,12 @@ namespace Gordian.Engine.Actions
         }
 
         /// <summary>
+        /// Retail's line after <c>/equip &lt;slot&gt;</c> takes a piece off, "Equipment removed." (#1063; retail on local LSB,
+        /// 2026-12-11): row 68 of the menu message table (ROM/165/72).
+        /// </summary>
+        private const int EquipmentRemovedMessage = 68;
+
+        /// <summary>
         /// <c>/equip &lt;slot&gt; ["&lt;name&gt;"]</c>: equips the first item of that name that fits the slot and is not worn in
         /// another slot (inventory, then the wardrobes), or without a name removes the slot's item (C2S 0x050, index 0).
         /// </summary>
@@ -2178,7 +2189,7 @@ namespace Gordian.Engine.Actions
                 {
                     if (StockUiItems.EquippedItem(inventory, slot) == null) return PlayerActionResult.Info("Nothing is equipped there.", ChatCommandResultKind.Equip);
                     await module.EquipItemAsync(0, slot, ContainerId.Inventory).ConfigureAwait(false);
-                    return PlayerActionResult.Ok($"Removing the {slot} slot's item.", ChatCommandResultKind.Equip);
+                    return PlayerActionResult.SystemLine(Menus.MenuText(EquipmentRemovedMessage, "Equipment removed."), ChatCommandResultKind.Equip);
                 }
                 var worn = StockUiItems.EquippedSlots(inventory);
                 var wornHere = StockUiItems.EquippedItem(inventory, slot);
@@ -2302,7 +2313,7 @@ namespace Gordian.Engine.Actions
         /// the Healing status effect) and refuses while engaged, dead, crafting or in an event.
         /// </summary>
         public Task<PlayerActionResult> HealAsync(RestMode mode = RestMode.Toggle)
-            => SendCommandAsync(ChatCommandResultKind.Heal, "heal", "Heal requested.", m => m.SendHealAsync(mode));
+            => SendCommandAsync(ChatCommandResultKind.Heal, "heal", string.Empty, m => m.SendHealAsync(mode));
 
         /// <summary>
         /// <c>/logout</c> and <c>/shutdown</c> (C2S 0x0E7): no argument toggles the request, <c>on</c> starts it, <c>off</c>
@@ -2324,7 +2335,7 @@ namespace Gordian.Engine.Actions
             try
             {
                 await _lifecycleModule.RequestLogoutAsync(reqMode, kind).ConfigureAwait(false);
-                return PlayerActionResult.Ok(shutdown ? "Shutdown requested." : "Logout requested.", kindResult);
+                return PlayerActionResult.Ok(string.Empty, kindResult); // only the server's countdown prints (#1063)
             }
             catch (Exception ex)
             {
@@ -2335,7 +2346,7 @@ namespace Gordian.Engine.Actions
 
         /// <summary><c>/sit</c> (C2S 0x0EA): sits down or stands up; it also stops resting.</summary>
         public Task<PlayerActionResult> SitAsync(RestMode mode = RestMode.Toggle)
-            => SendCommandAsync(ChatCommandResultKind.Sit, "sit", "Sit requested.", m => m.SendSitAsync(mode));
+            => SendCommandAsync(ChatCommandResultKind.Sit, "sit", string.Empty, m => m.SendSitAsync(mode));
 
         /// <summary><c>/sitchair [n]</c> (C2S 0x113): sits in chair <paramref name="chairId"/> (0 is the plain chair).</summary>
         public Task<PlayerActionResult> SitChairAsync(uint chairId, RestMode mode = RestMode.Toggle)
@@ -2345,7 +2356,7 @@ namespace Gordian.Engine.Actions
         public Task<PlayerActionResult> RandomAsync(string args = "")
         {
             uint.TryParse(args.Trim(), out uint typed);
-            return SendCommandAsync(ChatCommandResultKind.Random, "random", "Dice rolled.", m => m.SendRandomAsync(typed));
+            return SendCommandAsync(ChatCommandResultKind.Random, "random", string.Empty, m => m.SendRandomAsync(typed));
         }
 
         /// <summary><c>/nominate</c> (C2S 0x0A0): proposes <paramref name="text"/> (a question and its options); empty text cancels your live proposal.</summary>
@@ -2398,18 +2409,33 @@ namespace Gordian.Engine.Actions
         }
 
         /// <summary>
-        /// <c>/jobmasterdisp on|off</c> (C2S 0x11B): shows or hides the job mastery mark. LandSandBoat saves it and, when it
-        /// changed, sends S2C 0x037 and 0x067 back.
+        /// Retail's lines after <c>/jobmasterdisp</c>, "Job mastery display (★) is enabled." / "... is disabled." (#1063; retail
+        /// on local LSB, 2026-12-11): rows 323 and 324 of the menu message table (ROM/165/72).
         /// </summary>
-        public async Task<PlayerActionResult> JobMasterDisplayAsync(bool on)
+        private const int JobMasterDisplayOnMessage = 323, JobMasterDisplayOffMessage = 324;
+
+        /// <summary>The job mastery display as last sent this session; null until <c>/jobmasterdisp</c> sends it.</summary>
+        private bool? _jobMasterDisplay;
+
+        /// <summary>
+        /// <c>/jobmasterdisp [on|off]</c> (C2S 0x11B): shows or hides the job mastery mark; with no argument it toggles, as
+        /// retail's does (#1063). The current setting is the one last sent, else S2C 0x037's JobMasterFlag. LandSandBoat saves
+        /// it and, when it changed, sends S2C 0x037 and 0x067 back. Retail prints its own line for the new setting.
+        /// </summary>
+        public async Task<PlayerActionResult> JobMasterDisplayAsync(RestMode mode)
         {
             const ChatCommandResultKind Kind = ChatCommandResultKind.JobMasterDisplay;
             var module = LoginDataModule;
             if (module == null) return PlayerActionResult.Fail("/jobmasterdisp is unavailable: no login data module.", Kind);
+            bool shown = _jobMasterDisplay ?? (_localPlayer.NamePlate & NamePlateFlags.JobMaster) != 0;
+            bool on = mode switch { RestMode.On => true, RestMode.Off => false, _ => !shown };
             try
             {
                 await module.SendMasteryDisplayAsync(on).ConfigureAwait(false);
-                return PlayerActionResult.Ok($"Job mastery display {(on ? "on" : "off")} requested.", Kind);
+                _jobMasterDisplay = on;
+                return on
+                    ? PlayerActionResult.SystemLine(Menus.MenuText(JobMasterDisplayOnMessage, "Job mastery display (★) is enabled."), Kind)
+                    : PlayerActionResult.SystemLine(Menus.MenuText(JobMasterDisplayOffMessage, "Job mastery display (★) is disabled."), Kind);
             }
             catch (Exception ex)
             {
@@ -2421,13 +2447,13 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// <c>/mentor [on|off]</c> (#557): sets the mentor flag with C2S 0x0DC. LandSandBoat changes it only for a character with
         /// mentor status unlocked (0x0B4 <c>MentorUnlocked</c>), then answers with S2C 0x0B4, 0x037 (the player's own plate) and a
-        /// General entity update (everyone else's), so the "M" follows the server. Without the unlock nothing is sent.
+        /// General entity update (everyone else's), so the "M" follows the server. Without the unlock nothing is sent or printed, as on retail (#1063).
         /// </summary>
         public Task<PlayerActionResult> MentorAsync(RestMode mode)
         {
             const ChatCommandResultKind Kind = ChatCommandResultKind.Mentor;
             var state = _configModule?.State;
-            if (state is { Received: true } && !state.IsSet(PlayerConfigFlags.MentorUnlocked)) return Task.FromResult(PlayerActionResult.Fail("You are not a registered mentor.", Kind));
+            if (state is { Received: true } && !state.IsSet(PlayerConfigFlags.MentorUnlocked)) return Task.FromResult(PlayerActionResult.Fail(string.Empty, Kind)); // retail prints nothing (#1063)
             return SetConfigFlagCommandAsync("/mentor", Kind, PlayerConfigFlags.Mentor, mode, on => $"Mentor icon {(on ? "on" : "off")} requested.");
         }
 
@@ -3679,7 +3705,7 @@ namespace Gordian.Engine.Actions
                     return await BlacklistAsync(cmd.Message ?? string.Empty).ConfigureAwait(false);
 
                 case ChatCommandResultKind.JobMasterDisplay:
-                    return await JobMasterDisplayAsync(cmd.Rest == RestMode.On).ConfigureAwait(false);
+                    return await JobMasterDisplayAsync(cmd.Rest).ConfigureAwait(false);
 
                 case ChatCommandResultKind.Mentor:
                     return await MentorAsync(cmd.Rest).ConfigureAwait(false);
@@ -3813,28 +3839,28 @@ namespace Gordian.Engine.Actions
                 // Party Management
                 case ChatCommandResultKind.PartyAccept:
                     await _partyModule.AcceptInviteAsync().ConfigureAwait(false);
-                    return PlayerActionResult.Ok("Accepted party invite.", cmd.Kind);
+                    return PlayerActionResult.Ok(string.Empty, cmd.Kind);
 
                 case ChatCommandResultKind.PartyDecline:
                     await _partyModule.DeclineInviteAsync().ConfigureAwait(false);
-                    return PlayerActionResult.Ok("Declined party invite.", cmd.Kind);
+                    return PlayerActionResult.Ok(string.Empty, cmd.Kind);
 
                 case ChatCommandResultKind.PartyInvite:
                     if (cmd.TargetServerId != 0)
                     {
                         await _partyModule.SendInviteAsync(cmd.TargetServerId, cmd.TargetIndex).ConfigureAwait(false);
-                        return PlayerActionResult.Ok($"Invited {cmd.TargetName} to party.", cmd.Kind);
+                        return PlayerActionResult.Ok(string.Empty, cmd.Kind);
                     }
                     // Not in this zone: invited by character id, found through the search server (#362 round 2).
                     return await InviteOutOfZoneAsync(cmd.TargetName, PartyKind.Party, cmd.Kind).ConfigureAwait(false);
 
                 case ChatCommandResultKind.PartyLeave:
                     await _partyModule.LeavePartyAsync().ConfigureAwait(false);
-                    return PlayerActionResult.Ok("Left the party.", cmd.Kind);
+                    return PlayerActionResult.Ok(string.Empty, cmd.Kind);
 
                 case ChatCommandResultKind.PartyDisband:
                     await _partyModule.DisbandPartyAsync().ConfigureAwait(false);
-                    return PlayerActionResult.Ok("Disbanded the party.", cmd.Kind);
+                    return PlayerActionResult.Ok(string.Empty, cmd.Kind);
 
                 case ChatCommandResultKind.PartyKick:
                     if (cmd.TargetServerId != 0)

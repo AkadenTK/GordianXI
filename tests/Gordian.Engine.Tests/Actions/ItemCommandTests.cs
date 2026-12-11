@@ -129,6 +129,9 @@ namespace Gordian.Engine.Tests.Actions
             _inventory.SetEquip(EquipSlotId.Head, ContainerId.Wardrobe, 7);
             var result = await _actions.ExecuteCommandAsync("/equip head");
             Assert.True(result.Success, result.Message);
+            // Retail's own line, white (#1063); the table is not loaded here, so it is the typed fallback.
+            Assert.Equal("Equipment removed.", result.Message);
+            Assert.Equal(PlayerActionResultKind.System, result.Kind);
             byte[] p = SentPacket(0x050);
             Assert.Equal((0, (byte)EquipSlotId.Head, (byte)ContainerId.Inventory), (p[4], p[5], p[6]));
         }
