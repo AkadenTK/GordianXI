@@ -562,6 +562,7 @@ namespace Gordian.Engine.Tests.Events
             var code = new byte[] { 0x1C, 0x00, 0x80, 0x48, 0x01, 0x80, 0x00 };
             var host = new RecordingHost();
             var vm = Make(code, host, references: new uint[] { 30, 5 });
+            vm.Tick(Frame); // the script's first tick counts no time (#989): 30 left
             vm.Tick(TimeSpan.FromSeconds(0.25));
             Assert.Empty(host.Printed);
             vm.Tick(TimeSpan.FromSeconds(0.3)); // the wait runs out and yields (as retail's 0x1C does)
@@ -706,10 +707,11 @@ namespace Gordian.Engine.Tests.Events
         [Fact]
         public void FrameDelay_Opcode57_AddsTheTicksFrames()
         {
-            // 57 local0 += frame delay ; 03 zone[1] = local0 ; 00
-            var code = new byte[] { 0x57, 0x00, 0x00, 0x03, 0x01, 0x10, 0x00, 0x00, 0x00 };
+            // 58 (yields a frame: the script's first tick counts no time, #989) ; 57 local0 += frame delay ; 03 zone[1] = local0 ; 00
+            var code = new byte[] { 0x58, 0x57, 0x00, 0x00, 0x03, 0x01, 0x10, 0x00, 0x00, 0x00 };
             var zone = new EventWorkZone();
             var vm = Make(code, new RecordingHost(), zone);
+            vm.Tick(TimeSpan.FromSeconds(2.0 / 60));
             vm.Tick(TimeSpan.FromSeconds(2.0 / 60));
             Assert.Equal(2, zone.EndParameter);
         }
@@ -717,11 +719,12 @@ namespace Gordian.Engine.Tests.Events
         [Fact]
         public void Sleep_Opcode6F_CountsTheTicksFramesEvenAfterOtherOpcodes()
         {
-            // 03 local0 = ref0 ; 6F (16-frame sleep) ; 48 ref1 ; 00
-            var code = new byte[] { 0x03, 0x00, 0x00, 0x00, 0x80, 0x6F, 0x48, 0x01, 0x80, 0x00 };
+            // 58 (yields a frame: the script's first tick counts no time, #989) ; 03 local0 = ref0 ; 6F (16-frame sleep) ; 48 ref1 ; 00
+            var code = new byte[] { 0x58, 0x03, 0x00, 0x00, 0x00, 0x80, 0x6F, 0x48, 0x01, 0x80, 0x00 };
             var host = new RecordingHost();
             var vm = Make(code, host, references: new uint[] { 1, 2 });
             var tenFrames = TimeSpan.FromSeconds(10.0 / 60);
+            vm.Tick(Frame);
             vm.Tick(tenFrames); // sets the value, then the sleep takes this tick's 10 frames: 6 left
             Assert.Empty(host.Printed);
             vm.Tick(tenFrames); // runs out and yields

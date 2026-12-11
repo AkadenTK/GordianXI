@@ -598,6 +598,8 @@ namespace Gordian.Engine.Input
             bool menuOpen = (menus?.IsOpen ?? false) || subTargeting || (menus?.MogHouseLayout.Active ?? false);
             // A selected log window takes the menu navigation keys (Up/Down scroll it) as an open menu does.
             _inputState.MenuContext = menuOpen || (chat?.IsSelecting ?? false);
+            // The Map window's map takes the movement keys, the keypad included, rather than its list (#1029, #1030).
+            _inputState.MapContext = menus?.MapWindow is { } shownMap && ReferenceEquals(menus.PannedMap, shownMap);
             // The gamepad key-assignment list is waiting for a button: the pad drives nothing until it is let go (#21).
             _inputState.SuppressGamepadActions = menus?.IsCapturingGamepad ?? false;
             // A keyboard key-assignment window is waiting for a key: the keyboard drives nothing until it is let go (#337).
@@ -2235,7 +2237,7 @@ namespace Gordian.Engine.Input
                 else if (_actionService.CanTalkToTarget)
                 {
                     _actionService.Menus.RaiseSoundCue(Ui.StockUiSoundCue.TargetSelect);
-                    _ = _actionService.TalkToTargetAsync();
+                    _ = _actionService.TalkToTargetAsync(_camera);
                 }
                 else if (_actionService.OpenTargetCommandMenu()) _actionService.Menus.RaiseSoundCue(Ui.StockUiSoundCue.TargetMenuOpen);
             }

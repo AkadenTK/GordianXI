@@ -123,18 +123,19 @@ namespace Gordian.Core.Resources.Models
         public override string ToString() => $"MotionRoutine [{Name}] {Segments.Count} clip(s), {TotalTicks} ticks";
 
         /// <summary>
-        /// A copy whose result ticks (<see cref="HitTicks"/>, <see cref="HitTargetStepTicks"/>) go through
-        /// <paramref name="map"/>, everything else as it is: an action on several targets shows its results on a faster clock
-        /// while its clips keep their ticks (<see cref="Animation.TargetPasses.SeveralTargetsTimeScale"/>, #773).
+        /// A copy on another clock: its result ticks (<see cref="HitTicks"/>, <see cref="HitTargetStepTicks"/>) go through
+        /// <paramref name="map"/>, and its clip steps through <paramref name="segments"/> when given, everything else as it
+        /// is: an action on several targets shows its results, and plays the presentation's own clips, on a faster clock
+        /// (<see cref="Animation.TargetPasses.SeveralTargetsTimeScale"/>, #773, #888).
         /// </summary>
-        public MotionRoutine WithResultTicks(Func<int, int> map)
+        public MotionRoutine Retimed(Func<int, int> map, Func<MotionSegment, MotionSegment>? segments = null)
         {
             ArgumentNullException.ThrowIfNull(map);
             return new MotionRoutine
             {
                 Name = Name,
                 TotalTicks = TotalTicks,
-                Segments = Segments,
+                Segments = segments == null ? Segments : Segments.Select(segments).ToArray(),
                 HitTicks = HitTicks.Select(map).ToArray(),
                 HitTargetStepTicks = map(HitTargetStepTicks),
                 FlinchTicks = FlinchTicks,

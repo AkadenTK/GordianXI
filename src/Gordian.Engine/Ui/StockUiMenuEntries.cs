@@ -41,6 +41,9 @@ namespace Gordian.Engine.Ui
         /// <summary>The Map window's Change Map: the zone's next map.</summary>
         MapChange,
 
+        /// <summary>The Map window's Markers: the zone's 20 markers (<see cref="StockUiMapMarkers"/>, #1029).</summary>
+        MapMarkers,
+
         /// <summary>Main menu View House: the storage list (<see cref="StockUiViewHouse"/>).</summary>
         ViewHouse,
 
@@ -349,7 +352,7 @@ namespace Gordian.Engine.Ui
             [(StockUiMogHouse.LayoutMannequinMenu, 5)] = StockUiMogHouse.Entry("Remove All", StockUiMogHouseAction.ClearAll),
 
             // Map (#23).
-            [(StockUiMap.MenuName, StockUiMap.MarkersButton)] = new("Markers", Command: StockUiMenuCommand.NotAvailable),
+            [(StockUiMap.MenuName, StockUiMap.MarkersButton)] = new("Markers", Command: StockUiMenuCommand.MapMarkers),
             [(StockUiMap.MenuName, StockUiMap.WideScanButton)] = new("Wide Scan", Command: StockUiMenuCommand.MapWideScan),
             [(StockUiMap.MenuName, StockUiMap.ChangeMapButton)] = new("Change Map", Command: StockUiMenuCommand.MapChange),
 

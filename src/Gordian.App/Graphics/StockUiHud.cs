@@ -221,6 +221,11 @@ namespace Gordian.App.Graphics
                 session.ActionService.MountName = i => mountStrings.TryGetString(DMsgCategory.MountNames, i, out var name) ? name : null;
                 session.ActionService.MountHelp = i => mountStrings.TryGetString(DMsgCategory.MountHelp, i, out var help) ? help : null;
             }
+            if (menus.PlayerMapPoint == null)
+            {
+                // Where a map marker being placed starts (#1029): the character's map point on the map shown.
+                menus.PlayerMapPoint = (zone, map) => PlayerMapPoint(session, zone, map);
+            }
             if (session.ActionService.MapSquare == null)
             {
                 // The <pos> placeholder (#387): the character's map grid square, as the compass shows it.
@@ -315,6 +320,7 @@ namespace Gordian.App.Graphics
                 StockUiTargetWindow.DrawCursor(renderer, library, tip, Layout.EffectiveScale, now, SubTargetTint(session.ActionService.SubTargetBand));
             }
             // The Map window's map goes under the party, log and target windows (retail round 1 image-4: the chat over the map).
+            _mapDrawn = false;
             if (!zoning && !cutscene && (_hiddenElements & StockUiElement.Menus) == 0) DrawMap(renderer, library, session, width, height);
             // The event map (#168) likewise goes over the scene and under the HUD, in a cutscene too (the intro's map tutorial).
             if (!zoning) DrawEventMap(renderer, library, session, width, height);
@@ -353,6 +359,7 @@ namespace Gordian.App.Graphics
                 }
                 DrawMogHouseLayout(renderer, library, menus, width, height);
                 DrawMenus(renderer, library, session, menus, width, height);
+                if ((_hiddenElements & StockUiElement.Menus) == 0) DrawEventWindows(renderer, library, session, menus, width, height);
                 if (!cutscene && (_hiddenElements & StockUiElement.Menus) == 0) DrawActionHelpBar(renderer, library, session, width, height);
                 if (!cutscene) DrawMacros(renderer, library, session, width, height);
                 if (!cutscene && (_hiddenElements & StockUiElement.Menus) == 0)
@@ -368,7 +375,8 @@ namespace Gordian.App.Graphics
                 }
                 if (!cutscene && Drag.Unlocked) DrawResizePlaceholders(renderer, library, session, width, height);
                 // The server's FreezeFlag (S2C 0x037) removes the compass while it holds the player (XiPackets, #511).
-                if (!cutscene && (_hiddenElements & StockUiElement.Compass) == 0 && !session.LocalPlayer.IsServerFrozen)
+                // Nor is it drawn over the Map window's map (#1030: retail).
+                if (!cutscene && (_hiddenElements & StockUiElement.Compass) == 0 && !session.LocalPlayer.IsServerFrozen && !_mapDrawn)
                 {
                     DrawCompass(renderer, library, session, coverFrom, width, height);
                 }
@@ -547,11 +555,15 @@ namespace Gordian.App.Graphics
                 return;
             }
             if (menus.MapWindow is not { } map) return;
+            _mapDrawn = true;
             var loaded = LoadZoneMap(map.MapZone, map.MapNumber);
             string zoneName = _resources != null && _resources.TryGetString(DMsgCategory.ZoneNames, map.MapZone, out var name) ? name : string.Empty;
             StockUiMapWindow.Draw(renderer, library, font, _logFont, map, loaded?.Texture, zoneName, Layout.EffectiveScale, width, height, loaded?.Origin,
-                PlayerOnMap(session, map.MapZone, map.MapNumber));
+                PlayerOnMap(session, map.MapZone, map.MapNumber), CharacterGrid(session), menus.MarkerList);
         }
+
+        /// <summary>Whether the Map window's map was drawn this frame: the compass is not drawn over it (#1030).</summary>
+        private bool _mapDrawn;
 
         /// <summary>The zone maps the Map window and the event map have loaded, with where each one's image sits.</summary>
         private readonly Dictionary<(int Zone, int Map), (Gordian.Core.Resources.Graphics.DecodedTexture Texture, Gordian.Core.Resources.Tables.ZoneMapOrigin? Origin)?> _zoneMaps = new();
@@ -650,13 +662,23 @@ namespace Gordian.App.Graphics
         private string? CharacterGrid(CharacterSession session) =>
             session.World.TryGetByServerId(session.LocalPlayer.ServerId, out var me) && me != null ? CompassGrid(session.World, me.Position) : null;
 
-        /// <summary>The character's world x / z when it stands in <paramref name="zone"/> on map <paramref name="mapNumber"/> (#481), else null.</summary>
-        private static (float X, float Z)? PlayerOnMap(CharacterSession session, int zone, int mapNumber)
+        /// <summary>
+        /// The character's world x / z and heading (wire radians, as drawn) when it stands in <paramref name="zone"/> on map
+        /// <paramref name="mapNumber"/> (#481), else null.
+        /// </summary>
+        private static (float X, float Z, float Heading)? PlayerOnMap(CharacterSession session, int zone, int mapNumber)
         {
             var world = session.World;
             if (world.CurrentZoneId != zone || !world.TryGetByServerId(session.LocalPlayer.ServerId, out var me) || me == null) return null;
-            return StockUiMap.FloorOf(world, me.Position) == mapNumber ? (me.Position.X, me.Position.Z) : null;
+            return StockUiMap.FloorOf(world, me.Position) == mapNumber ? (me.Position.X, me.Position.Z, me.RenderHeadingRadians) : null;
         }
+
+        /// <summary>The character's map point (map pixels) on map <paramref name="mapNumber"/> of <paramref name="zone"/>, when it stands there and the map has a known scale.</summary>
+        private (float U, float V)? PlayerMapPoint(CharacterSession session, int zone, int mapNumber) =>
+            PlayerOnMap(session, zone, mapNumber) is { } at && Gordian.Core.Resources.Tables.ZoneMapProjection.ScaleOf(zone, mapNumber) is float scale
+                && ZoneMapOrigin(zone, mapNumber) is { } origin
+                ? Gordian.Core.Resources.Tables.ZoneMapProjection.ToMap(origin, scale, at.X, at.Z)
+                : null;
 
         /// <summary>
         /// Where each zone map's image sits, read from its DAT without decoding the image (the compass's map square). Read from
@@ -689,7 +711,7 @@ namespace Gordian.App.Graphics
             if (_font is not { } font || menus.Suspended || !menus.IsAuctionOpen || menus.OpenMenus.LastOrDefault() is not { } top) return;
             if (menus.OpenMenus.Any(m => m.ItemListKind == StockUiItemListKind.AuctionSell)) return;
             var prompt = top.IsPrompt && menus.OpenMenus.Count > 1 ? top : null;
-            if (StockUiAuctionWindow.HelpBar(prompt != null && !prompt.IsAuctionWindow ? menus.OpenMenus[^2] : top, menus.MenuHelpText) is not { } bar) return;
+            if (StockUiAuctionWindow.HelpBar(prompt != null && !prompt.IsAuctionWindow ? menus.OpenMenus[^2] : top, menus.MenuHelpText, menus.MenuTitleText) is not { } bar) return;
             StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, bar.Title, bar.Help, Layout.EffectiveScale, width, height);
         }
 
@@ -1104,6 +1126,35 @@ namespace Gordian.App.Graphics
                     session.LocalPlayer.CurrentTp, petNow != null ? (petNow.Name, petNow.Hpp) : null);
             }
             menus.SetScreenPlacements(_menuPlacements);
+        }
+
+        /// <summary>
+        /// The windows an event shows beside its dialog: the item window, describing the open query's option under the cursor
+        /// when it names an item, else the item the script opened (opcode 0x93), above the query or else on Window 1's top edge
+        /// at its left (#1033; retail has the one item window: the Sparks exchange's list, and its "Are you sure" line 2 px above
+        /// the log), and the event timer (opcode 0xB4, #1035).
+        /// </summary>
+        private void DrawEventWindows(StockUiRenderer renderer, UiResourceLibrary library, CharacterSession session, StockUiMenuController menus,
+            uint width, uint height)
+        {
+            if (_font is not { } font) return;
+            var query = _menuPlacements.LastOrDefault(p => p.Menu is { IsQuery: true });
+            var described = query.Menu is { ShownDescriptionPage: not null } ? query.Menu : menus.EventItemWindow;
+            if (described?.ShownDescriptionPage is { } page)
+            {
+                float s = query.Menu != null ? query.Scale : Layout.EffectiveScale;
+                float h = StockUiItemInfoWindow.HeightOf(library, page, StockUiItemInfoWindow.ScaleOf(renderer, s));
+                float x = query.Menu != null ? query.X : _window1Left.X;
+                float bottom = query.Menu != null ? query.Y : StockUiWindowPlacement.BottomOf(new StockUiScreen(width, height, _window1Top), s);
+                var at = new StockUiPlacement(x, Math.Max(0, bottom - StockUiMenuWindow.QueryItemInfoGap * s - h), s, false);
+                StockUiItemInfoWindow.Draw(renderer, library, font, _logFont, described, at, fixedCorner: UiAnchor.BottomLeft);
+            }
+            if (session.Events.EventTimerFrames is int frames && library.TryGetMenu(StockUiEventTimer.MenuName, out var timer))
+            {
+                var f = timer.Frame;
+                var at = StockUiWindowPlacement.BelowHelpBar(renderer, f, StockUiLayout.Place(f.Anchor, f.X, StockUiEventTimerWindow.Top, f.Width, f.Height, Layout.EffectiveScale, width, height), height);
+                StockUiEventTimerWindow.Draw(renderer, font, timer, at, frames);
+            }
         }
 
         /// <summary>The target window's (or, with no target, the party window's) left and top edge: the action info window sits on it.</summary>

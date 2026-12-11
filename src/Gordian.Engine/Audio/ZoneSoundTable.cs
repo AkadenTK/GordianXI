@@ -180,16 +180,28 @@ namespace Gordian.Engine.Audio
             return table;
         }
 
+        /// <summary>The weathers a weather the zone has no ambience for falls back to, in order (#1024).</summary>
+        private static readonly string[] FallbackWeathers = { "fine", "suny", "clod", "mist" };
+
         /// <summary>
         /// The ambient loop for a weather at a Vana'diel minute of the day, or 0 when the zone has none. A weather the
-        /// zone does not author falls back to its canonical sky category (<paramref name="fallbackWeathers"/>), then to
-        /// <c>fine</c>, then to any authored weather. <paramref name="indoor"/> (the listener
-        /// on a floor linked to a sub-environment, #1026) takes the weather's own <c>indo</c> set, else that of the directory
-        /// the outdoor loop comes from; a weather with neither keeps the outdoor loop.
+        /// zone does not author falls back to the first of <c>fine</c>, <c>suny</c>, <c>clod</c> and <c>mist</c> it has, the
+        /// order the sky falls back in (#1024), then to any authored weather. <paramref name="indoor"/> (the listener on a
+        /// floor linked to a sub-environment, #1026) takes the weather's own <c>indo</c> set, else that of the directory the
+        /// outdoor loop comes from; a weather with neither keeps the outdoor loop.
         /// </summary>
-        public int AmbientSound(string? weather, int minuteOfDay, bool indoor = false, params string[] fallbackWeathers)
+        public int AmbientSound(string? weather, int minuteOfDay, bool indoor = false)
         {
-            string? outdoorWeather = AmbientWeather(weather, fallbackWeathers);
+            string? outdoorWeather = GeneratorWeather(weather);
+            if (outdoorWeather is null)
+            {
+                foreach (string any in _ambient.Keys)
+                {
+                    outdoorWeather = any;
+                    break;
+                }
+            }
+
             List<AmbientLoopEntry>? list = indoor ? IndoorSet(weather) ?? IndoorSet(outdoorWeather) : null;
             list ??= outdoorWeather is null ? null : _ambient[outdoorWeather];
 
@@ -215,33 +227,19 @@ namespace Gordian.Engine.Audio
 
         /// <summary>
         /// The <c>weat</c> directory whose sound generators run in a weather: the weather itself when the zone authors it,
-        /// else its canonical sky <paramref name="category"/> when the zone authors that, else none (#1026). This is the
-        /// renderer's rule for the weather's particle layers (<c>ZoneTerrainRenderer.ResolveLayerWeather</c>), without the
-        /// loops' fall back to <c>fine</c> or any weather, which would run a lone weather's generators in every weather.
+        /// else the first of <see cref="FallbackWeathers"/> it authors, the sky's order (#1024); null when it authors none
+        /// of them (#1026). Unlike the loops (<see cref="AmbientSound"/>) it never falls back to any weather, which would
+        /// run a lone weather's generators (Eastern Altepa's sandstorm tornadoes) in every weather.
         /// </summary>
-        public string? GeneratorWeather(string? weather, string? category)
+        public string? GeneratorWeather(string? weather)
         {
             if (weather is not null && _ambient.ContainsKey(weather)) return weather;
-            return category is not null && _ambient.ContainsKey(category) ? category : null;
-        }
-
-        /// <summary>The <c>weat</c> directory whose loops a weather plays: as <see cref="AmbientSound"/> resolves it.</summary>
-        private string? AmbientWeather(string? weather, string[] fallbackWeathers)
-        {
-            if (Resolve(_ambient, weather, fallbackWeathers) is { } found) return found;
-            foreach (string any in _ambient.Keys) return any;
-            return null;
-        }
-
-        private static string? Resolve(Dictionary<string, List<AmbientLoopEntry>> source, string? weather, string[] fallbackWeathers)
-        {
-            if (weather is not null && source.ContainsKey(weather)) return weather;
-            foreach (string fallback in fallbackWeathers)
+            foreach (string fallback in FallbackWeathers)
             {
-                if (source.ContainsKey(fallback)) return fallback;
+                if (_ambient.ContainsKey(fallback)) return fallback;
             }
 
-            return source.ContainsKey("fine") ? "fine" : null;
+            return null;
         }
 
         /// <summary>

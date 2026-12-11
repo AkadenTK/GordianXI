@@ -1282,6 +1282,13 @@ namespace Gordian.Core.World
         public bool IsDeadBattleEntity => AnimationState == StatusDead && Type is EntityType.Monster or EntityType.Pet or EntityType.Trust;
 
         /// <summary>
+        /// A player who is KO'd: a death status (S2C 0x00D, or 0x037 for the player's own character: 3, or 2 on retail for a
+        /// death out of battle, <see cref="LocalPlayerState.IsDeathStatus"/>) with no HP. A living character is sent status 3
+        /// while it leaves the zone, so the HP is checked too. Retail greys such a player's name (#1022).
+        /// </summary>
+        public bool IsKnockedOutPlayer => Type == EntityType.Player && LocalPlayerState.IsDeathStatus(AnimationState) && Hpp == 0;
+
+        /// <summary>
         /// Whether the server's state lets the entity be targeted: not hidden, invisible, asleep (SleepFlag), TargetOff,
         /// auto-target only, or a dead monster. Targeting also needs a spawned entity that is not a transport
         /// (<c>TargetCycling</c>); a name is not needed (#747).

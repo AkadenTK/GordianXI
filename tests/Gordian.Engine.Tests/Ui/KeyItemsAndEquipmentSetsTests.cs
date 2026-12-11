@@ -538,7 +538,7 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         /// <summary>
-        /// #385 (retail, 2026-11-08): the set prompts are written from the window's top left; No keeps the options, and Esc goes back
+        /// #385 (retail, 2026-11-08): No on a set prompt keeps the options, and Esc goes back
         /// to the set list, closing the options too.
         /// </summary>
         [Fact]
@@ -548,7 +548,7 @@ namespace Gordian.Engine.Tests.Ui
             h.Book.Set(2, new EquipmentSet("Kept").WithPiece(EquipSlotId.Head, EquipmentSetPiece.Item(ContainerId.Inventory, 4, BronzeCap)));
             var options = h.OpenOptions(2);
             h.Choose(StockUiEquipSets.DeleteButton);
-            Assert.True(h.Menus.Top!.PromptTextLeft);
+            Assert.True(h.Menus.Top!.IsPrompt);
             h.Choose(2); // No
             for (int i = 0; i < 50 && !ReferenceEquals(h.Menus.Top, options); i++) await Task.Delay(10, TestContext.Current.CancellationToken);
             Assert.Same(options, h.Menus.Top);

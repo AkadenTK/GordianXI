@@ -138,13 +138,19 @@ namespace Gordian.App.Graphics
         public ZoneTerrainRenderer? TerrainRenderer => _renderer;
 
         /// <summary>
-        /// Whether the camera stands on a floor linked to a sub-environment, for the ambient loop (#1026); null until the
-        /// renderer shows the session's zone, so a zone-in does not start the outdoor loop first.
+        /// Whether the camera stands on a floor linked to a sub-environment, for the ambient loop (#1026). While an event
+        /// shows another zone (0x34 / 0x35) the camera is in that zone, so the session's outdoor loop plays on (false);
+        /// otherwise null until the renderer shows the session's zone, so a zone-in does not start the outdoor loop first.
         /// </summary>
-        private bool? ListenerIndoors(CharacterSession? session) =>
-            _renderer?.LoadedZone is { } zone && session is not null && zone.ZoneId == session.World.MapZoneId
+        private bool? ListenerIndoors(CharacterSession? session)
+        {
+            if (session is null) return null;
+            WorldState world = session.World;
+            if (world.EventZoneId != 0 && world.EventZoneId != world.MapZoneId) return false;
+            return _renderer?.LoadedZone is { } zone && zone.ZoneId == world.MapZoneId
                 ? _renderer.IsViewerInSubEnvironment(Camera.Position)
                 : null;
+        }
 
 
         // The session drawn, and the one the window asked for: a switch to a character in a zone that is not on the GPU
@@ -2293,13 +2299,11 @@ namespace Gordian.App.Graphics
             _namePlateAnchors.Clear();
             if (_renderer?.EntityRenderer is { } entities)
             {
-                // Projection M22 = 1 / tan(fovY / 2): a yalm at view depth w spans M22 * (height / 2) / w pixels.
-                float focalPixels = Camera.ProjectionMatrix.M22 * height * 0.5f;
                 foreach (var overhead in entities.OverheadAnchors)
                 {
                     if (ProjectToScreen(overhead.Point, viewProjection, width, height, gd.IsClipSpaceYInverted, out float depth) is { } screen)
                     {
-                        _namePlateAnchors.Add(new NamePlateAnchor(overhead.ServerId, screen, depth, focalPixels / depth,
+                        _namePlateAnchors.Add(new NamePlateAnchor(overhead.ServerId, screen, depth,
                             NamePlateClipDepth(overhead.Point, viewProjection)));
                     }
                 }

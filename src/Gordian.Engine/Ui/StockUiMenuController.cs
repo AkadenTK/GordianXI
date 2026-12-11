@@ -54,8 +54,11 @@ namespace Gordian.Engine.Ui
     /// <summary>
     /// One option of an event query: its number in the message's choice list (1-based, hidden ones counted) and its text.
     /// A greyed option is drawn in grey and Confirm on it does nothing (the Mog House exit menu's "Change floors.", #354).
+    /// <paramref name="Runs"/> colour parts of the text (an item's name green, #1033); <paramref name="ItemId"/> is the item
+    /// the option names (its first item tag), which the item info window describes while the cursor is on it (#1033).
     /// </summary>
-    public readonly record struct StockUiQueryOption(int Number, string Text, bool Greyed = false);
+    public readonly record struct StockUiQueryOption(int Number, string Text, bool Greyed = false, IReadOnlyList<ChatLogRun>? Runs = null,
+        ushort ItemId = 0);
 
     /// <summary>Client text drawn beside a button's label, starting at layout <paramref name="X"/> from the frame's left edge.</summary>
     public readonly record struct StockUiSideText(string Text, float X, float Y = 0);
@@ -268,6 +271,12 @@ namespace Gordian.Engine.Ui
 
         public bool IsQuery => QueryCompleted != null;
 
+        /// <summary>
+        /// The item an event's item window shows (<see cref="StockUiMenuController.EventItemWindow"/>, opcode 0x93, #1033); 0 on
+        /// every other window.
+        /// </summary>
+        public ushort EventItem { get; init; }
+
         /// <summary>The number of the option a row button shows, or 0 past the end.</summary>
         public int QueryOptionNumber(int buttonId)
         {
@@ -290,7 +299,26 @@ namespace Gordian.Engine.Ui
         public StockUiShopSide? ShopSide { get; init; }
 
         /// <summary>Whether this is a shop item list (the "shop" frame with client-drawn rows).</summary>
-        public bool IsShopList => ShopSide != null && !IsQuantity;
+        public bool IsShopList => ShopSide != null && !IsQuantity && !IsShopConfirm;
+
+        /// <summary>
+        /// Whether this is a purchase's or a sale's last step, Buy / Cancel or Sell / Cancel (<see cref="StockUiShop.ConfirmBuyMenu"/>,
+        /// #1011): it carries the row (<see cref="QuantityRow"/>), the count (<see cref="Quantity"/>) and the unit price.
+        /// </summary>
+        public bool IsShopConfirm { get; init; }
+
+        /// <summary>
+        /// Whether a Buy / Cancel or Sell / Cancel window is open over this shop list: the list keeps its row in orange and
+        /// hides the "Current Gil" window (retail, local LSB 2026-12-10, #1011).
+        /// </summary>
+        public bool ShowsShopConfirm { get; internal set; }
+
+        /// <summary>
+        /// Whether this shop list's selected row is being bought or sold (a count or a Buy / Cancel window open over it): the
+        /// list then has no cursor, and a row being sold (or bought from a guild) has an orange name (retail, local LSB 2026-12-10,
+        /// #1010).
+        /// </summary>
+        public bool IsInTransaction => ShowsQuantity || ShowsShopConfirm;
 
         /// <summary>A shop list's rows (icon, name, price or count), parallel to <see cref="Rows"/>.</summary>
         public IReadOnlyList<StockUiShopRow> ShopRows { get; internal set; } = Array.Empty<StockUiShopRow>();
@@ -377,8 +405,12 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public bool OverlapsAuthored(StockUiOpenMenu other)
         {
-            // An Auction House list under a bid's Yes / No keeps its item info and "Current Gil" drawn (image-27).
-            if (other.AuctionBidConfirm) return false;
+            // An Auction House list under a bid's Yes / No keeps its item info and "Current Gil" drawn (image-27), and the sell list
+            // stays drawn with the item under it while a sale's fee or "Place ... ?" question is up (retail on local LSB,
+            // 2026-12-10, #948).
+            if (other.AuctionBidConfirm || other.AuctionSaleConfirm) return false;
+            // A shop list stays drawn under its Buy / Cancel window, which stands where the Buy / Sell window was (#1011).
+            if (IsShopConfirm && other.IsShopList) return false;
             // A set's options lie 17 px over the Equipment Sets list's frame, and the list stays drawn beside them (#385, retail
             // capture 2026-11-08; round 1 of 2026-11-12: the list went away while the options were open).
             if (IsEquipSetOptions && other.IsEquipSetList) return false;
@@ -490,6 +522,9 @@ namespace Gordian.Engine.Ui
 
         /// <summary>Posts a client message to the log in the error colour (the attack key's "Cannot attack target.", #739).</summary>
         public void PostError(string message) => ErrorPosted?.Invoke(message);
+
+        /// <summary>Posts a client message to the log in the echo colour (talking to an NPC out of range, "Target out of range.", #955).</summary>
+        public void PostEcho(string message) => EchoPosted?.Invoke(message);
 
         /// <summary>Posts a notice drawn in its own colour.</summary>
         public void PostTinted(string message, UiColor tint) => TintedNoticePosted?.Invoke(message, tint);
@@ -735,8 +770,12 @@ namespace Gordian.Engine.Ui
             closed.QueryCompleted?.Invoke(255);
             if (IsFontColorEditor(closed)) _fontColorEditing = null;
             if (closed.IsQuantity && closed.Parent is { } list) list.ShowsQuantity = false;
+            if (closed.IsShopConfirm && closed.Parent is { } shopList) shopList.ShowsShopConfirm = false;
             if (closed.BlueMagicView == StockUiBlueMagicView.Learned && closed.Parent is { } slots) slots.BlueLearnedOpen = false;
             if (closed.IsShopList) lock (_sync) _confirmPending = null;
+            // Cancel on Price History / Bid / Sort scrolls the chosen row to the list's top (#946).
+            if (closed.Name.Equals(StockUiAuction.ItemMenu, StringComparison.OrdinalIgnoreCase) && closed.Parent is { IsAuctionList: true } auctionList
+                && ReferenceEquals(Top, auctionList)) lock (_sync) ScrollChosenRowToTop(auctionList);
             if (closed.IsShopMenu) EndShopSession();
             Changed?.Invoke();
         }
@@ -789,14 +828,21 @@ namespace Gordian.Engine.Ui
         /// <paramref name="answered"/>: true on Yes, false on No, null when the prompt was cancelled or closed without
         /// an answer. Returns the open prompt (for <see cref="CloseMenu"/>), or null when the UI is not loaded.
         /// </summary>
-        public StockUiOpenMenu? OpenYesNo(string message, bool defaultYes, Action<bool?> answered)
+        public StockUiOpenMenu? OpenYesNo(string message, bool defaultYes, Action<bool?> answered) =>
+            OpenYesNoWindow(StockUiMenuEntries.MessageYesNoMenu, message, defaultYes, answered);
+
+        /// <summary>
+        /// As <see cref="OpenYesNo"/>, in a DAT window of its own whose frame carries the question and whose buttons 1 and 2
+        /// are Yes and No (the Raise window, <c>resynus</c>, #1023); <paramref name="message"/> is null for such a window.
+        /// </summary>
+        public StockUiOpenMenu? OpenYesNoWindow(string menuName, string? message, bool defaultYes, Action<bool?> answered)
         {
             ArgumentNullException.ThrowIfNull(answered);
             var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             StockUiOpenMenu? prompt;
             lock (_sync)
             {
-                prompt = Push(StockUiMenuEntries.MessageYesNoMenu, Top, Array.Empty<string>(), message, tcs);
+                prompt = Push(menuName, Top, Array.Empty<string>(), message, tcs);
                 if (prompt != null) prompt.SelectedButtonId = defaultYes ? 1 : 2;
             }
             if (prompt == null) return null;
@@ -936,7 +982,7 @@ namespace Gordian.Engine.Ui
             var rows = new List<StockUiListRow>(options.Count);
             foreach (var option in options) rows.Add(new StockUiListRow(rows.Count + 1, option.Text, false));
 
-            var menu = new StockUiOpenMenu(definition, Top, Array.Empty<string>(), null, visible) { QueryCompleted = completed };
+            var menu = new StockUiOpenMenu(definition, Top, Array.Empty<string>(), null, visible) { QueryCompleted = completed, ItemLookup = ItemLookup };
             menu.Comments = comments;
             menu.QueryOptions = options;
             menu.Rows = rows;
@@ -955,22 +1001,68 @@ namespace Gordian.Engine.Ui
             return menu;
         }
 
+        /// <summary>
+        /// Answers an open event query with the option under its cursor, as Confirm would, without the menu having the cursor
+        /// or playing a sound (opcode 0xB4 sub 6: a timed question running out, #1035). False when <paramref name="query"/> is
+        /// not open or its cursor is on no option or a greyed one.
+        /// </summary>
+        public bool PressQuery(StockUiOpenMenu query)
+        {
+            int number;
+            lock (_sync)
+            {
+                if (!query.IsQuery || Array.IndexOf(_open, query) < 0) return false;
+                // As Confirm: no answer on a greyed option (XiEvents: the press acts as Enter).
+                number = query.QueryOptionNumber(query.SelectedButtonId);
+                if (number == 0 || query.IsQueryOptionGreyed(query.SelectedButtonId)) return false;
+                RemoveOpen(query);
+            }
+            query.QueryCompleted!.Invoke(number);
+            Changed?.Invoke();
+            return true;
+        }
+
+        /// <summary>Takes <paramref name="menu"/> out of the open stack (under <see cref="_sync"/>); false when it is not open.</summary>
+        private bool RemoveOpen(StockUiOpenMenu menu)
+        {
+            int index = Array.IndexOf(_open, menu);
+            if (index < 0) return false;
+            var open = new StockUiOpenMenu[_open.Length - 1];
+            Array.Copy(_open, 0, open, 0, index);
+            Array.Copy(_open, index + 1, open, index, _open.Length - index - 1);
+            _open = open;
+            return true;
+        }
+
+        /// <summary>
+        /// The item window an event opened (opcode 0x93, #1033): the <c>iteminfo</c> window describing
+        /// <see cref="StockUiOpenMenu.EventItem"/>, drawn beside the menus but never taking the cursor; null when none is open.
+        /// </summary>
+        public StockUiOpenMenu? EventItemWindow => _eventItemWindow;
+
+        private volatile StockUiOpenMenu? _eventItemWindow;
+
+        /// <summary>Opens the event's item window on <paramref name="itemId"/>, or closes it for 0 (opcode 0x93, #1033).</summary>
+        public void ShowEventItem(ushort itemId)
+        {
+            var library = _library;
+            var shown = _eventItemWindow;
+            if (itemId == 0 || library == null || !library.TryGetMenu(StockUiShop.InfoMenu, out var info))
+            {
+                _eventItemWindow = null;
+            }
+            else if (shown?.EventItem != itemId)
+            {
+                _eventItemWindow = new StockUiOpenMenu(info, null, Array.Empty<string>(), null) { EventItem = itemId, ItemLookup = ItemLookup };
+            }
+            if (!ReferenceEquals(shown, _eventItemWindow)) Changed?.Invoke();
+        }
+
         /// <summary>Closes an event query the script no longer waits on (the event ended); it answers nothing.</summary>
         public void CloseQuery(StockUiOpenMenu query)
         {
-            bool removed = false;
-            lock (_sync)
-            {
-                int index = Array.IndexOf(_open, query);
-                if (index >= 0)
-                {
-                    var open = new StockUiOpenMenu[_open.Length - 1];
-                    Array.Copy(_open, 0, open, 0, index);
-                    Array.Copy(_open, index + 1, open, index, _open.Length - index - 1);
-                    _open = open;
-                    removed = true;
-                }
-            }
+            bool removed;
+            lock (_sync) removed = RemoveOpen(query);
             if (removed) Changed?.Invoke();
         }
 
@@ -1270,6 +1362,7 @@ namespace Gordian.Engine.Ui
             if (ProcessAuctionPrice(input)) return true; // the Auction House's Price Set (#90)
             if (ProcessMacroField(input)) return true; // a macro title or line being typed (#339)
             if (ProcessMogHouseLayout(input, elapsed)) return true; // the Mog House layout grid (#93)
+            if (ProcessMarkerPlacing(input)) return true; // a map marker being placed (#1029)
             bool wasOpen = IsOpen;
             if (input.WasActionTriggered(InputAction.OpenMenu))
             {
@@ -1318,7 +1411,8 @@ namespace Gordian.Engine.Ui
             }
             if (input.WasActionTriggered(InputAction.Confirm))
             {
-                SoundCue?.Invoke(StockUiSoundCue.Select);
+                // A shop row you cannot take only buzzes (retail se4, #1012).
+                SoundCue?.Invoke(RefusesConfirm() ? StockUiSoundCue.Unavailable : StockUiSoundCue.Select);
                 Activate();
                 return true;
             }
@@ -1377,6 +1471,10 @@ namespace Gordian.Engine.Ui
                 if (TryMoveMacro(top, direction, ref changed))
                 {
                     // The macro windows' own moves (#339): the book list's pages, the palette editor's sets.
+                }
+                else if (horizontal && top.IsMarkerList)
+                {
+                    changed = TurnMarkerPage(top, direction == InputAction.MenuRight); // the Markers list's two pages (#1029)
                 }
                 else if (top.IsQuantity)
                 {
@@ -1460,8 +1558,10 @@ namespace Gordian.Engine.Ui
                     {
                         // The spell and ability lists' end rows link to themselves, as the shop list's do: up and down
                         // past them scroll (wrapping), left and right page.
+                        // The Auction House lists stop at their ends (retail on local LSB, 2026-12-08, #946).
                         changed = horizontal && top.IsEquipSetList ? TurnEquipSetPage(top, direction == InputAction.MenuRight)
-                            : horizontal ? PageList(top, direction == InputAction.MenuRight) : ScrollList(top, direction == InputAction.MenuDown);
+                            : horizontal ? PageList(top, direction == InputAction.MenuRight)
+                            : ScrollList(top, direction == InputAction.MenuDown, wrap: !top.IsAuctionList);
                     }
                     else if (horizontal && (top.IsShopList || top.IsItemList))
                     {
@@ -1472,9 +1572,10 @@ namespace Gordian.Engine.Ui
                     {
                         // A link past the visible rows (the DAT links the last row down to 26 and the first up to
                         // 16 on the 14-row filter list) or to a row with no entry scrolls the list by one entry
-                        // (forward from the bottom, back from the top), wrapping at the ends.
+                        // (forward from the bottom, back from the top), wrapping at the ends; an event query's cursor
+                        // stops there instead (retail, #956).
                         bool forward = direction is InputAction.MenuDown or InputAction.MenuRight;
-                        changed = ScrollList(top, forward);
+                        changed = ScrollList(top, forward, wrap: !top.IsQuery);
                     }
                 }
             }
@@ -1599,9 +1700,9 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Scrolls a list by one entry with the cursor staying on the edge row (the rows slide, as retail's do),
-        /// or wraps to the other end when there is nothing further.
+        /// or wraps to the other end when there is nothing further (unless <paramref name="wrap"/> is off: then nothing moves).
         /// </summary>
-        private static bool ScrollList(StockUiOpenMenu top, bool forward)
+        private static bool ScrollList(StockUiOpenMenu top, bool forward, bool wrap = true)
         {
             int total = top.Rows.Count, visible = top.VisibleRows;
             if (visible <= 0 || total == 0) return false;
@@ -1610,11 +1711,13 @@ namespace Gordian.Engine.Ui
             if (forward)
             {
                 if (top.FirstRow < maxFirst) { BeginScroll(top, top.FirstRow + 1); top.SelectedButtonId = lastRow; }
+                else if (!wrap) return false;
                 else { BeginScroll(top, 0); top.SelectedButtonId = 1; }
             }
             else
             {
                 if (top.FirstRow > 0) { BeginScroll(top, top.FirstRow - 1); top.SelectedButtonId = 1; }
+                else if (!wrap) return false;
                 else { BeginScroll(top, maxFirst); top.SelectedButtonId = lastRow; }
             }
             return true;
@@ -1708,6 +1811,12 @@ namespace Gordian.Engine.Ui
                 return;
             }
 
+            if (top.IsShopConfirm)
+            {
+                RunShopConfirm(top);
+                return;
+            }
+
             if (top.IsShopList)
             {
                 ActivateShopRow(top);
@@ -1751,6 +1860,7 @@ namespace Gordian.Engine.Ui
             }
 
             if (TryActivateKeyItems(top, button) || TryActivateEquipSets(top, button) || TryActivateMacroWindow(top, button)) return;
+            if (TryActivateMarkers(top, button)) return;
             if (TryActivateQuestLog(top, button)) return;
             if (TryActivateSynthesis(top, button) || TryActivateTrade(top, button) || TryActivateItemWindow(top, button) || TryActivateSocial(top, button)) return;
 
@@ -2053,6 +2163,10 @@ namespace Gordian.Engine.Ui
                     ChangeMap(from);
                     break;
 
+                case StockUiMenuCommand.MapMarkers:
+                    OpenMarkers(from);
+                    break;
+
                 case StockUiMenuCommand.MapWideScan:
                     if (WideScanRequested is { } wideScan) _ = wideScan();
                     else NoticePosted?.Invoke("Wide Scan is not available in this session.");
@@ -2336,7 +2450,7 @@ namespace Gordian.Engine.Ui
         private readonly Dictionary<ushort, uint> _sellPrices = new();
         private int _appraisalsSeen;
 
-        /// <summary>The Sell row confirmed and sent for appraisal: the prompt opens when 0x03D answers.</summary>
+        /// <summary>The Sell row confirmed and sent for appraisal, until 0x03D answers (a second Confirm meanwhile asks nothing more).</summary>
         private (ushort ItemId, StockUiOpenMenu List)? _confirmPending;
 
         /// <summary>Whether the shop windows are open (the server opened a shop and the Buy / Sell window is up).</summary>
@@ -2344,8 +2458,8 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The inventory's shop state changed (S2C 0x03E opened a shop, 0x03C listed items, 0x03D appraised, or the
-        /// shop closed): opens the Buy / Sell window, refreshes an open list, or opens the quantity prompt for a
-        /// pending appraisal. Called from the packet thread.
+        /// shop closed): opens the Buy / Sell window or refreshes an open list. An appraisal only prices the rows: retail
+        /// asks for a second Confirm to sell (#1011). Called from the packet thread.
         /// </summary>
         public void OnShopChanged()
         {
@@ -2387,14 +2501,7 @@ namespace Gordian.Engine.Ui
                 {
                     if (menu.IsShopList) { FillShopRows(menu); changed = true; }
                 }
-                if (_confirmPending is { } pending && _sellPrices.TryGetValue(pending.ItemId, out uint price))
-                {
-                    _confirmPending = null;
-                    if (ReferenceEquals(Top, pending.List) && pending.List.SelectedShopRow is { } row && row.ItemId == pending.ItemId)
-                    {
-                        changed |= OpenQuantity(pending.List, row, price, Math.Max(1, row.Count)) != null;
-                    }
-                }
+                if (_confirmPending is { } pending && _sellPrices.ContainsKey(pending.ItemId)) _confirmPending = null;
             }
             if (changed) Changed?.Invoke();
         }
@@ -2415,7 +2522,7 @@ namespace Gordian.Engine.Ui
             {
                 foreach (var menu in _open)
                 {
-                    if (menu.IsShopList) FillShopRows(menu);
+                    if (menu.IsShopList && !menu.IsGuild) FillShopRows(menu);
                     else if (menu.IsQuantity) menu.Gil = Gil;
                 }
             }
@@ -2437,6 +2544,7 @@ namespace Gordian.Engine.Ui
                 _open = Array.Empty<StockUiOpenMenu>();
                 root = Push(StockUiShop.MenuName, null, Array.Empty<string>(), null, null);
                 _shopOpen = root != null;
+                _shopAnchor = MerchantPosition?.Invoke();
                 ClearAppraisals();
                 _appraisalsSeen = Inventory?.AppraisalCount ?? 0;
             }
@@ -2454,6 +2562,7 @@ namespace Gordian.Engine.Ui
         private void EndShopSession()
         {
             _guildOpen = false; // the guild shop has no closing packet (#330)
+            _shopAnchor = null;
             if (!_shopOpen) return;
             _shopOpen = false;
             ClearAppraisals();
@@ -2489,7 +2598,7 @@ namespace Gordian.Engine.Ui
         {
             var inventory = Inventory;
             var shopRows = menu.ShopSide == StockUiShopSide.Buy
-                ? StockUiShop.BuyRows(inventory?.SnapshotShopItems() ?? Array.Empty<ShopItemEntry>(), ItemLookup)
+                ? StockUiShop.BuyRows(inventory?.SnapshotShopItems() ?? Array.Empty<ShopItemEntry>(), ItemLookup, Gil)
                 : StockUiShop.SellRows(inventory, ItemLookup);
             if (menu.ShopSide == StockUiShopSide.Sell)
             {
@@ -2514,8 +2623,10 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// Confirm on a shop row: buying opens the quantity prompt (the count capped by the stack size and the gil in
-        /// hand); selling asks the server for the appraisal (0x084 with count 1) and opens the prompt when 0x03D answers.
+        /// Confirm on a shop row (#1011, retail on local LSB 2026-12-10): buying opens the count, capped by the stack size and
+        /// the gil in hand; selling first asks the server for the price (0x084 with count 1) and only prints it on the rows, and
+        /// a second Confirm opens the count, or the Sell / Cancel window straight away for a single item. A row you cannot take
+        /// (greyed) does nothing; the Confirm only buzzes (<see cref="RefusesConfirm"/>, #1012).
         /// </summary>
         private void ActivateShopRow(StockUiOpenMenu list)
         {
@@ -2529,16 +2640,10 @@ namespace Gordian.Engine.Ui
             (uint Count, ushort ItemId, byte Slot)? appraise = null;
             lock (_sync)
             {
-                if (!ReferenceEquals(Top, list) || list.SelectedShopRow is not { } row) return;
+                if (!ReferenceEquals(Top, list) || list.SelectedShopRow is not { } row || IsRefused(list, row)) return;
                 if (list.ShopSide == StockUiShopSide.Buy)
                 {
-                    uint gil = Gil;
-                    if (gil < row.Price) notice = "You do not have enough gil.";
-                    else changed = OpenQuantity(list, row, row.Price, StockUiShop.MaxBuyCount(row, gil)) != null;
-                }
-                else if (row.Greyed)
-                {
-                    notice = $"{row.Name} cannot be sold.";
+                    changed = OpenQuantity(list, row, row.Price, StockUiShop.MaxBuyCount(row, Gil)) != null;
                 }
                 else if (ShopAppraise == null)
                 {
@@ -2546,11 +2651,10 @@ namespace Gordian.Engine.Ui
                 }
                 else if (_sellPrices.TryGetValue(row.ItemId, out uint price))
                 {
-                    changed = OpenQuantity(list, row, price, Math.Max(1, row.Count)) != null;
+                    changed = OpenSaleCount(list, row with { Price = price }, Math.Max(1, row.Count));
                 }
                 else if (_confirmPending is not { } pending || pending.ItemId != row.ItemId || !ReferenceEquals(pending.List, list))
                 {
-                    // Retail appraises the item on Confirm (0x084 with count 1); the prompt opens when 0x03D answers.
                     _confirmPending = (row.ItemId, list);
                     appraise = (1, row.ItemId, row.Slot);
                 }
@@ -2558,6 +2662,30 @@ namespace Gordian.Engine.Ui
             if (notice != null) NoticePosted?.Invoke(notice);
             if (appraise is { } a && ShopAppraise is { } send) _ = SendAsync(() => send(a.Count, a.ItemId, a.Slot), "Appraisal");
             if (changed) Changed?.Invoke();
+        }
+
+        /// <summary>
+        /// Whether Confirm on the menu taking input would be refused: a shop row you cannot take (greyed: too dear, out of the
+        /// guild's stock, or one the shop will not buy). Retail plays se4 for it and nothing else (#1012).
+        /// </summary>
+        private bool RefusesConfirm()
+        {
+            var top = Top;
+            return top is { IsShopList: true } && top.SelectedShopRow is { } row && IsRefused(top, row);
+        }
+
+        /// <summary>Whether a shop row can't be taken: greyed, or a Buy row dearer than the gil in hand.</summary>
+        private bool IsRefused(StockUiOpenMenu list, in StockUiShopRow row) =>
+            row.Greyed || (list.ShopSide == StockUiShopSide.Buy && Gil < row.Price);
+
+        /// <summary>
+        /// A priced row to sell (under the lock): the count up to <paramref name="max"/>, or, for a single item, the Sell / Cancel
+        /// window at once (retail skips the count for one item, #1011).
+        /// </summary>
+        private bool OpenSaleCount(StockUiOpenMenu list, in StockUiShopRow row, uint max)
+        {
+            if (row.Count <= 1) return OpenShopConfirm(list, row, 1, row.Price, StockUiShopSide.Sell) != null;
+            return (list.IsGuild ? OpenGuildQuantity(list, row, max, StockUiShopSide.Sell) : OpenQuantity(list, row, row.Price, max)) != null;
         }
 
         /// <summary>Opens the quantity prompt ("itemctrl") over a list (under the lock); null when the frame is missing.</summary>
@@ -2575,7 +2703,8 @@ namespace Gordian.Engine.Ui
                 ShopSide = list.ShopSide,
                 QuantityRow = row,
                 QuantityMax = Math.Max(1, max),
-                QuantityTotal = list.ShopSide == StockUiShopSide.Buy ? (uint)Math.Max(1, row.StackSize) : Math.Max(1, row.Count),
+                // "1 / 3": the most the gil buys (or the stack) when buying, the count held when selling (retail, #1010).
+                QuantityTotal = list.ShopSide == StockUiShopSide.Buy ? Math.Max(1, max) : Math.Max(1, row.Count),
                 UnitPrice = unitPrice,
                 ItemLookup = ItemLookup,
             };
@@ -2607,25 +2736,79 @@ namespace Gordian.Engine.Ui
             return true;
         }
 
-        /// <summary>Confirm on the quantity prompt: sends the purchase (0x083) or the sale (0x084 with the count, then 0x085).</summary>
+        /// <summary>Confirm on a shop's count prompt: the count goes to the Buy / Cancel or Sell / Cancel window (#1011).</summary>
         private void RunQuantity(StockUiOpenMenu prompt)
         {
-            if (prompt.IsGuild)
-            {
-                RunGuildQuantity(prompt);
-                return;
-            }
-            uint count = prompt.Quantity;
-            var row = prompt.QuantityRow;
             lock (_sync)
             {
-                if (ReferenceEquals(Top, prompt)) _open = _open[..^1];
-                if (prompt.Parent is { } list) list.ShowsQuantity = false;
+                if (!ReferenceEquals(Top, prompt) || prompt.Parent is not { } list || prompt.ShopSide is not { } side) return;
+                _open = _open[..^1];
+                list.ShowsQuantity = false;
+                OpenShopConfirm(list, prompt.QuantityRow, prompt.Quantity, prompt.UnitPrice, side);
             }
             Changed?.Invoke();
-            if (prompt.ShopSide == StockUiShopSide.Buy)
+        }
+
+        /// <summary>
+        /// Opens Buy / Cancel or Sell / Cancel over a shop list (under the lock), the cursor on Cancel (retail, #1011); null when
+        /// the frame is missing.
+        /// </summary>
+        private StockUiOpenMenu? OpenShopConfirm(StockUiOpenMenu list, in StockUiShopRow row, uint count, uint unitPrice, StockUiShopSide side)
+        {
+            var library = _library;
+            string name = side == StockUiShopSide.Buy ? StockUiShop.ConfirmBuyMenu : StockUiShop.ConfirmSellMenu;
+            if (library == null || !library.TryGetMenu(name, out var definition))
             {
-                uint total = count * prompt.UnitPrice;
+                GordianLog.Warn(LogCategories.Ui, $"Stock menu '{name}' is not available.");
+                return null;
+            }
+            var menu = new StockUiOpenMenu(definition, list, Array.Empty<string>(), null)
+            {
+                IsShopConfirm = true,
+                IsGuild = list.IsGuild,
+                ShopSide = side,
+                QuantityRow = row,
+                UnitPrice = unitPrice,
+                ItemLookup = ItemLookup,
+            };
+            menu.Quantity = Math.Max(1, count);
+            menu.Gil = Gil;
+            menu.SelectedButtonId = StockUiShop.ConfirmCancelButton;
+            list.ShowsShopConfirm = true;
+            PushOpen(menu);
+            return menu;
+        }
+
+        /// <summary>
+        /// Confirm on Buy / Cancel or Sell / Cancel: Cancel steps back to the list; Buy sends the purchase (0x083, or the guild's
+        /// 0x0AA), Sell the sale (0x084 with the count, then 0x085; or the guild's 0x0AC).
+        /// </summary>
+        private void RunShopConfirm(StockUiOpenMenu confirm)
+        {
+            if (confirm.SelectedButtonId != StockUiShop.ConfirmButton)
+            {
+                CloseTop();
+                return;
+            }
+            lock (_sync)
+            {
+                if (!ReferenceEquals(Top, confirm)) return;
+                _open = _open[..^1];
+                if (confirm.Parent is { } list) list.ShowsShopConfirm = false;
+            }
+            Changed?.Invoke();
+            if (confirm.IsGuild) SendGuildTransaction(confirm);
+            else SendShopTransaction(confirm);
+        }
+
+        /// <summary>Sends an NPC shop purchase (0x083) or sale (0x084 with the count, then 0x085) for a confirmed window.</summary>
+        private void SendShopTransaction(StockUiOpenMenu confirm)
+        {
+            uint count = confirm.Quantity;
+            var row = confirm.QuantityRow;
+            if (confirm.ShopSide == StockUiShopSide.Buy)
+            {
+                uint total = count * confirm.UnitPrice;
                 if (Gil < total)
                 {
                     NoticePosted?.Invoke("You do not have enough gil.");
@@ -2644,20 +2827,46 @@ namespace Gordian.Engine.Ui
             else
             {
                 var appraise = ShopAppraise;
-                var confirm = ShopSellConfirm;
-                if (appraise == null || confirm == null)
+                var sellConfirm = ShopSellConfirm;
+                if (appraise == null || sellConfirm == null)
                 {
                     NoticePosted?.Invoke("Selling is not available in this session.");
                     return;
                 }
-                GordianLog.Info(LogCategories.Shop, $"Selling {count} x {row.Name} (item {row.ItemId}, slot {row.Slot}) at {prompt.UnitPrice} gil each.");
+                GordianLog.Info(LogCategories.Shop, $"Selling {count} x {row.Name} (item {row.ItemId}, slot {row.Slot}) at {confirm.UnitPrice} gil each.");
                 _ = SendAsync(async () =>
                 {
                     await appraise(count, row.ItemId, row.Slot).ConfigureAwait(false);
-                    await confirm().ConfigureAwait(false);
+                    await sellConfirm().ConfigureAwait(false);
                 }, "Sale");
             }
         }
+
+        #region Walking away
+
+        /// <summary>Where the merchant stood when the shop (or the guild shop) opened; null when unknown.</summary>
+        private System.Numerics.Vector3? _shopAnchor;
+
+        /// <summary>The position of the NPC the character last talked to (the merchant), set by the session; null when unknown.</summary>
+        public Func<System.Numerics.Vector3?>? MerchantPosition { get; set; }
+
+        /// <summary>
+        /// The character moved: past <see cref="StockUiShop.ReachYalms"/> (on the ground) from the merchant the shop closes, the
+        /// NPC shop through <see cref="InventoryState.CloseShop"/> (no packet), the guild shop with its windows (#1011).
+        /// </summary>
+        public void CheckShopDistance(System.Numerics.Vector3 position)
+        {
+            if ((!_shopOpen && !_guildOpen) || _shopAnchor is not { } anchor) return;
+            float distance = GroundDistance(position, anchor);
+            if (distance <= StockUiShop.ReachYalms) return;
+            GordianLog.Info(LogCategories.Shop, $"Walked {distance:F1} yalms from the merchant at ({anchor.X:F1}, {anchor.Z:F1}); closing the shop.");
+            _shopAnchor = null;
+            if (_guildOpen) CloseGuildShop();
+            if (_shopOpen) Inventory?.CloseShop();
+            Changed?.Invoke();
+        }
+
+        #endregion
 
         private async Task SendAsync(Func<Task> send, string what)
         {

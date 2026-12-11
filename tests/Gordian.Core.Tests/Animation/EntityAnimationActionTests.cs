@@ -198,6 +198,34 @@ namespace Gordian.Core.Tests.Animation
         }
 
         /// <summary>
+        /// #888: on the several-target clock a presentation's own clips speed up with it (Healing Ruby II's leap, file
+        /// 49396: <c>wr10</c> from tick 68, <c>wr20</c> from 188); an actor's own clip between them starts on the faster
+        /// clock too, so the steps stay in order, but keeps its length.
+        /// </summary>
+        [Fact]
+        public void SeveralTargets_SpeedUpThePresentationsOwnClips()
+        {
+            var model = Model([("mw1", 1f)]);
+            var main = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(320,
+                MotionRoutineBuilder.PlayClip("wr00", 60, 68, 10, 0, 1),
+                MotionRoutineBuilder.PlayClip("mw1?", 8, 60, 10, 10, 1),
+                MotionRoutineBuilder.PlayClip("wr10", 120, 20, 0, 0, 6),
+                MotionRoutineBuilder.PlayClip("wr20", 0, 76, 0, 20, 1)), "main")!;
+            var own = new[] { "wr00", "wr10", "wr20" }.Select(n => new AnimationClip { Name = n, KeyFrameDuration = 1f, NumFrames = 11 }).ToArray();
+            var bank = new EventMotionBank(49396, own, [main]);
+
+            var one = bank.BuildOnModel(model, ActionAsset.MainRoutine)!.Segments;
+            var several = bank.BuildOnModel(model, ActionAsset.MainRoutine, severalTargets: true)!.Segments;
+            Assert.Equal(new[] { "wr00", "mw1", "wr10", "wr20" }, several.Select(x => x.ClipName).ToArray());
+            Assert.Equal((68, 20, 1f), (one[2].StartTick, one[2].DurationTicks, one[2].Speed));
+            Assert.Equal((49, 14, 0, 0, 6), (several[2].StartTick, several[2].DurationTicks, several[2].BlendInTicks, several[2].BlendOutTicks, several[2].Loops));
+            Assert.Equal(1f / TargetPasses.SeveralTargetsTimeScale, several[2].Speed, 4);
+            Assert.Equal((135, 55, 14), (several[3].StartTick, several[3].DurationTicks, several[3].BlendOutTicks));
+            // The actor's own clip (tick 60) starts on the faster clock, before the bank's wr10, and keeps its length and speed.
+            Assert.Equal(one[1] with { StartTick = 43 }, several[1]);
+        }
+
+        /// <summary>
         /// #772: the playing routine is matched by reference (the sound and effect trackers), so threads that build a bank's
         /// <c>main</c> on a model for the first time at once all get the one cached routine, for each view. Each builder has
         /// its own thread, so all of them reach the barrier (#831: a thread-pool loop could hand one worker two builders and

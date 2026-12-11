@@ -145,6 +145,7 @@ namespace Gordian.Engine.Events
             if (host.TryGetEntityPose(entityServerId, out var position, out float heading, out float speed))
             {
                 (_eventX, _eventY, _eventZ, _eventDir) = (position.X, position.Y, position.Z, heading);
+                _shownDir = heading;
                 _positionKnown = true;
                 if (speed > 0) _mainSpeed = speed;
             }
@@ -166,11 +167,57 @@ namespace Gordian.Engine.Events
         }
 
         /// <summary>
-        /// A turn rate model: the drawn heading eases toward the event heading (exponential, 8 per second: the viewport's
-        /// <c>EventPoseSmoother</c>), so a turn is over once the remaining angle is under <see cref="TurnDoneRadians"/>.
-        /// Retail's own turn speed is not measured.
+        /// Which opcode turns the entity: the turns differ by opcode in retail (#969).
         /// </summary>
-        private const float TurnEaseRate = 8f, TurnDoneRadians = 0.05f;
+        private enum TurnOpcode
+        {
+            /// <summary>0x39 / 0x4B set a heading: not measured, timed as before #969.</summary>
+            Heading,
+
+            /// <summary>0x1E: the entity turns to face an actor itself.</summary>
+            Face,
+
+            /// <summary>0x4A: another actor's script turns the entity toward an actor.</summary>
+            Toward,
+        }
+
+        /// <summary>
+        /// The event turn, from retail captures on LandSandBoat (2026-12-09, #969): Southern San d'Oria event 3504 (Gondebaud
+        /// turning to the player with 0x1E at nine angles, the player turned with 0x4A) and the Bastok Markets intro, event 7
+        /// (0x1E and 0x4A on six NPCs and the player). Measured cases only:
+        /// <list type="bullet">
+        /// <item>A 0x1E or 0x4A turn starts one 30 fps frame (<see cref="TurnStartTicks"/>) after the opcode (Gondebaud on the
+        /// script's first tick, the director, Gwill, the player in Bastok event 7), except the player's on the script's first
+        /// tick, which starts on that tick (its @tr0 at c2 in event 3504, the script running a frame after the event begins:
+        /// likely retail turning the player to the NPC talked to as the event begins). The drawn heading eases toward the new
+        /// one (exponential, <see cref="TurnEaseRate"/> per second: the viewport's <c>EventPoseSmoother</c>).</item>
+        /// <item>A 0x1E turn of more than <see cref="TurnRoutineRadians"/> plays the turner's turn routine, <c>@tl0</c> (heading
+        /// decreasing) or <c>@tr0</c>: 45.0 degrees played none, 47.5 played it. Not on an NPC playing a gesture (Gwill's
+        /// 149-degree 0x1E during <c>thk2</c>). A 0x4A turn plays it on the player only: Gwill, turned five times by 0x4A
+        /// (61 to 101 degrees), played none; the player, turned by 0x4A in both events, did.</item>
+        /// <item>The routine plays its length (the director's 138 ticks, Arawn's 258) unless 0x70 lets the script go
+        /// (TurnCancel: Gondebaud's ends then) or a walk or gesture replaces it (Emrys's, 30 ticks, by his walk).</item>
+        /// <item>After a 0x1E the entity is turning (Render.Flags3 bit 1, what 0x70 / 0x76 wait for) until the eased remaining
+        /// angle is under <see cref="TurnDoneRadians"/>, and at least <see cref="TurnMinTicks"/> after the start: fitted to
+        /// Gondebaud's nine turns, eight on the retail frame and the 47.5-degree one a frame late; the minimum rests on the
+        /// 7-degree turn alone.</item>
+        /// <item>Not measured, so timed as before #969: how long a 0x4A, 0x39 or 0x4B turn counts as turning
+        /// (<see cref="OldTurnDoneRadians"/>, from the opcode), and 0x39 / 0x4B, which start at once and play no routine.</item>
+        /// </list>
+        /// </summary>
+        private const float TurnEaseRate = 8f, TurnDoneRadians = 0.025f, TurnMinTicks = 16f;
+
+        /// <summary>The remaining angle a turn not measured on retail counts as done at (the rule before #969).</summary>
+        private const float OldTurnDoneRadians = 0.05f;
+
+        /// <summary>Ticks from a 0x1E / 0x4A to the turn's start: one 30 fps frame (the player's on the script's first tick: none).</summary>
+        private const float TurnStartTicks = 2f;
+
+        /// <summary>The ticks one drawn frame of the turn covers at 30 fps: the ease has moved once on the start frame.</summary>
+        private const float TurnFirstFrameTicks = 2f;
+
+        /// <summary>The smallest turn that plays the turn routine <c>@tl0</c> / <c>@tr0</c> (45 degrees).</summary>
+        private const float TurnRoutineRadians = MathF.PI / 4f;
 
         /// <summary>
         /// The body turn speed 0x59 sub 0 / 1 set for this entity (retail <c>TurnSpeed</c>), or 0 for the turn ease. Read as
@@ -179,24 +226,58 @@ namespace Gordian.Engine.Events
         /// </summary>
         private int _turnSpeed;
 
+        /// <summary>The heading last handed to the host (drawn until a pending turn starts).</summary>
+        private float _shownDir;
+
+        /// <summary>The heading of the turn asked for last (<see cref="SetEventHeading"/>).</summary>
+        private float _turnDir;
+
         /// <summary>
-        /// Turns the entity's event heading. An explicit turn (<paramref name="turn"/>, not a placement) keeps the entity
-        /// turning for the time the ease (or the turn speed 0x59 set) takes, which 0x76 / 0x70 wait for (retail's
-        /// <c>Render.Flags3</c> bit 1, TurnCancel).
+        /// Turns the entity's event heading. A turn (<paramref name="turn"/> set; a placement passes null) keeps the entity
+        /// turning for a while, which 0x76 / 0x70 wait for (retail's <c>Render.Flags3</c> bit 1); see
+        /// <see cref="TurnEaseRate"/> for how each opcode times it. A turn speed 0x59 set times it at that speed, as before.
         /// </summary>
-        private void SetEventHeading(float heading, bool turn = true)
+        private void SetEventHeading(float heading, TurnOpcode? turn)
         {
-            if (turn && _positionKnown)
+            if (turn is { } opcode && _positionKnown)
             {
-                float delta = MathF.Abs(MathF.IEEERemainder(heading - _eventDir, 2f * MathF.PI));
-                float frames = _turnSpeed > 0
-                    ? delta / (_turnSpeed * (2f * MathF.PI / 4096f))
-                    : (delta > TurnDoneRadians ? MathF.Log(delta / TurnDoneRadians) / TurnEaseRate : 0f) * 60f;
-                Scene.StartTurn(EntityServerId, frames);
+                float delta = MathF.IEEERemainder(heading - _eventDir, 2f * MathF.PI);
+                float size = MathF.Abs(delta);
+                uint id = EntityServerId;
+                bool player = id == 0 || id == Scene.PlayerServerId;
+                if (_turnSpeed > 0 || opcode == TurnOpcode.Heading)
+                {
+                    // Not measured on retail: at once, with no routine, as before #969.
+                    float old = _turnSpeed > 0
+                        ? size / (_turnSpeed * (2f * MathF.PI / 4096f))
+                        : size > OldTurnDoneRadians ? MathF.Log(size / OldTurnDoneRadians) / TurnEaseRate * 60f : 0f;
+                    Scene.StartTurn(id, 0f, old);
+                }
+                else
+                {
+                    float start = player && Scene.IsFirstTick ? 0f : TurnStartTicks;
+                    float ticks = opcode == TurnOpcode.Face
+                        ? size > TurnDoneRadians ? MathF.Max(TurnMinTicks, MathF.Log(size / TurnDoneRadians) / TurnEaseRate * 60f - TurnFirstFrameTicks) : 0f
+                        : size > OldTurnDoneRadians ? MathF.Max(0f, MathF.Log(size / OldTurnDoneRadians) / TurnEaseRate * 60f - start) : 0f;
+                    bool routine = ticks > 0 && size > TurnRoutineRadians && (opcode == TurnOpcode.Face || player);
+                    string name = delta < 0 ? "@tl0" : "@tr0";
+                    // An entity playing an event gesture keeps it: no turn routine (Gwill's 0x1E during thk2).
+                    // A turn of no angle is none; a delayed one too small to count as turning still waits for its start.
+                    if (size < 1e-4f) Scene.StartTurn(id, 0f, 0f);
+                    else Scene.StartTurn(id, start, MathF.Max(ticks, TurnTickFloor), !routine ? null : () =>
+                    {
+                        if (Scene.IsEntityActing(id)) return;
+                        if (_host.PlayEntityMotion(id, EventMotionSource.Turn, 0, name, 0) > 0) Scene.SetTurnRoutine(id, name);
+                    });
+                }
+                _turnDir = heading;
             }
             _eventDir = heading;
             _poseDirty = true;
         }
+
+        /// <summary>The least turning time of a delayed turn, so it lasts until its start and its heading is drawn then.</summary>
+        private const float TurnTickFloor = 0.01f;
 
         /// <summary>
         /// Radians per step of the angles 0x16 / 0x17 read: retail's 0.0015339355 is 6.283 / 4096 (the same rounded 2π as
@@ -435,7 +516,8 @@ namespace Gordian.Engine.Events
             float distance = freeFlight ? MathF.Sqrt(dx * dx + dy * dy + dz * dz) : MathF.Sqrt(dx * dx + dz * dz);
             float step = _mainSpeed * _frameDelay / 60f;
             if (dx * dx + dz * dz > 1e-8f) _eventDir = WorldEntity.HeadingOf(dx, dz);
-            if (step > 0f && distance > step)
+            // A tick that counts no time (the script's first, #989) walks no distance; only a speed of 0 or less arrives at once.
+            if (_mainSpeed > 0f && distance > step)
             {
                 // The height moves with the walk (a ground walk's goal height is often not the floor's: the Southern
                 // San d'Oria knights walk from height -2 to a goal at 0; taken at once it sank them into the floor).
@@ -462,10 +544,13 @@ namespace Gordian.Engine.Events
             float speed = _walkedThisRun ? _mainSpeed : 0f;
             _walkedThisRun = false;
             if (!_poseDirty && (!_posed || speed == _publishedSpeed)) return;
-            _poseDirty = false;
+            // A turn not started yet keeps the old heading drawn, and the pose is handed over again once it starts.
+            bool pending = _eventDir == _turnDir && Scene.IsTurnPending(EntityServerId);
+            _poseDirty = pending;
             _posed = true;
             _publishedSpeed = speed;
-            _host.SetEntityPose(EntityServerId, new Vector3(_eventX, _eventY, _eventZ), _eventDir, speed);
+            if (!pending) _shownDir = _eventDir;
+            _host.SetEntityPose(EntityServerId, new Vector3(_eventX, _eventY, _eventZ), _shownDir, speed);
         }
 
         /// <summary>The event this VM takes part in.</summary>
@@ -1161,7 +1246,7 @@ namespace Gordian.Engine.Events
                     return;
                 case 0x37:
                     SetEventPosition(GetWork(1) * 0.001f, GetWork(5) * 0.001f, GetWork(3) * 0.001f);
-                    SetEventHeading(ScriptHeading(GetWork(7)), turn: false);
+                    SetEventHeading(ScriptHeading(GetWork(7)), turn: null);
                     _pc += 9;
                     return;
                 case 0xBA:
@@ -1171,7 +1256,7 @@ namespace Gordian.Engine.Events
                     if (target != null)
                     {
                         target.SetEventPosition(GetWork(5) * 0.001f, GetWork(9) * 0.001f, GetWork(7) * 0.001f);
-                        target.SetEventHeading(ScriptHeading(GetWork(11)), turn: false);
+                        target.SetEventHeading(ScriptHeading(GetWork(11)), turn: null);
                     }
                     _pc += 13;
                     return;
@@ -1239,7 +1324,7 @@ namespace Gordian.Engine.Events
                     return;
                 }
                 case 0x39:
-                    SetEventHeading(ScriptHeading(GetWork(1)));
+                    SetEventHeading(ScriptHeading(GetWork(1)), TurnOpcode.Heading);
                     _pc += 3;
                     return;
                 case 0x1E:
@@ -1247,7 +1332,7 @@ namespace Gordian.Engine.Events
                     // Face the named actor and look at it (XiEvents OpCodes/0x001E: lookatone with speech frame 6).
                     if (TryGetActorPosition(Code32(1), out var at))
                     {
-                        SetEventHeading(WorldEntity.HeadingOf(at.X - _eventX, at.Z - _eventZ));
+                        SetEventHeading(WorldEntity.HeadingOf(at.X - _eventX, at.Z - _eventZ), TurnOpcode.Face);
                         LookAt(EntityServerId, TaskActor(Code32(1)), 6);
                     }
                     _pc += 5;
@@ -1260,7 +1345,7 @@ namespace Gordian.Engine.Events
                     if (turner != null && TryGetActorPosition(Code32(5), out var at))
                     {
                         var (from, _) = turner.EventPosition;
-                        turner.SetEventHeading(WorldEntity.HeadingOf(at.X - from.X, at.Z - from.Z));
+                        turner.SetEventHeading(WorldEntity.HeadingOf(at.X - from.X, at.Z - from.Z), TurnOpcode.Toward);
                         LookAt(TaskActor(Code32(1)), TaskActor(Code32(5)), 6);
                     }
                     _pc += 9;
@@ -1269,7 +1354,7 @@ namespace Gordian.Engine.Events
                 case 0x4B:
                 {
                     // An actor's heading (only actors in the event: retail turns others directly, not done here).
-                    RequestTarget(Code32(1))?.SetEventHeading(ScriptHeading(GetWork(5)));
+                    RequestTarget(Code32(1))?.SetEventHeading(ScriptHeading(GetWork(5)), TurnOpcode.Heading);
                     _pc += 7;
                     return;
                 }
@@ -1310,6 +1395,14 @@ namespace Gordian.Engine.Events
                     return;
                 case 0x71:
                     ExecInputWindow();
+                    return;
+                case 0xB4 when Code8(1) is 0x06 or 0x0A or 0x0B or 0x0C:
+                    ExecEventTimer();
+                    return;
+                case 0x93:
+                    // 0x93 (XiEvents OpCodes/0x0093, 93 item:work): opens the item window on the item, closes it for 0 (#1033).
+                    _host.ShowItemInfo(unchecked((ushort)GetWork(1)));
+                    _pc += 3;
                     return;
                 case 0x5C:
                 case 0x5D:
@@ -1559,6 +1652,8 @@ namespace Gordian.Engine.Events
                         _retFlag = true;
                         return;
                     }
+                    // TurnCancel (XiEvents OpCodes/0x0070): the turn routine ends here (Gondebaud's @tl0 in event 3504, #969).
+                    if (Scene.CancelTurnRoutine(EntityServerId) is { } turnRoutine) _host.StopEntityMotion(EntityServerId, turnRoutine);
                     _pc++;
                     return;
                 case 0x38:
@@ -1871,6 +1966,38 @@ namespace Gordian.Engine.Events
                 default:
                     _host.OnSkippedOpcode(0x71, _pc);
                     _pc += Math.Max(2, EventOpcodeTable.GetLength(_code, _pc));
+                    return;
+            }
+        }
+
+        /// <summary>
+        /// 0xB4's event timer and query subs (XiEvents OpCodes/0x00B4, #1035): sub 0x0A (<c>B4 0A count:work</c>) opens the event
+        /// timer window counting down from the count (frames, 60 a second) unless it is open; sub 0x0B (<c>B4 0B</c>) closes it;
+        /// sub 0x0C (<c>B4 0C dest:work</c>) stores the frames left (0 with no timer); sub 0x06 (<c>B4 06 flag</c>, an immediate
+        /// byte) with flag 0 answers the open query as if Confirm were pressed on its cursor's option, the way a timed question
+        /// ends (flags 1 and 2 set the query window's flag without answering). Every sub yields a frame (RetFlag). The cast bar,
+        /// text and chocobo race subs are stepped over.
+        /// </summary>
+        private void ExecEventTimer()
+        {
+            _retFlag = true;
+            switch (Code8(1))
+            {
+                case 0x06:
+                    if (Code8(2) == 0) _host.PressQuery();
+                    _pc += 3;
+                    return;
+                case 0x0A:
+                    _host.OpenEventTimer(GetWork(2));
+                    _pc += 4;
+                    return;
+                case 0x0B:
+                    _host.CloseEventTimer();
+                    _pc += 2;
+                    return;
+                default:
+                    SetWork(2, _host.EventTimerFrames);
+                    _pc += 4;
                     return;
             }
         }

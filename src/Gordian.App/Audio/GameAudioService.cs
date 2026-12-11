@@ -271,8 +271,7 @@ namespace Gordian.App.Audio
             }
 
             float hour = world.GetTimeOfDayHours(DateTime.UtcNow);
-            string weatherCategory = VanaTime.GetCanonicalWeatherCategory(world.WeatherId);
-            if (listenerIndoors is { } indoors) UpdateAmbient(world.WeatherId, weatherCategory, hour, indoors);
+            if (listenerIndoors is { } indoors) UpdateAmbient(world.WeatherId, hour, indoors);
             UpdateFootsteps(world, session.LocalPlayer.ServerId);
             UpdateActionSounds(world);
             PlaySceneSounds(session.Events.Presentation);
@@ -284,7 +283,7 @@ namespace Gordian.App.Audio
             PlayZoneRoutineSounds(world, zone);
             PlayDoorSounds(world);
 
-            _emitters.Update(_listenerPosition, hour / 24f, _zoneSounds.GeneratorWeather(world.WeatherId, weatherCategory));
+            _emitters.Update(_listenerPosition, hour / 24f, _zoneSounds.GeneratorWeather(world.WeatherId));
         }
 
         /// <summary>
@@ -1215,10 +1214,10 @@ namespace Gordian.App.Audio
             });
         }
 
-        private void UpdateAmbient(string weather, string weatherCategory, float hour, bool indoors)
+        private void UpdateAmbient(string weather, float hour, bool indoors)
         {
             int minute = (int)(hour * 60f) % 1440;
-            int wanted = _zoneSounds.AmbientSound(weather, minute, indoors, weatherCategory);
+            int wanted = _zoneSounds.AmbientSound(weather, minute, indoors);
             if (wanted == _ambientSound)
             {
                 return;
