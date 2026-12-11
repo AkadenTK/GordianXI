@@ -55,14 +55,26 @@ namespace Gordian.Engine.Tests.Events
         }
 
         [Fact]
+        public void FormatQueryOptions_ACountedItemTagNamesItsSecondValue()
+        {
+            // 01 09 29 (count parameter 0, item parameter 1): the item is the second value's (#1033).
+            var raw = Ascii("Take?").Concat(new byte[] { 0x07, 0x0B, 0x01, 0x09, (byte)')', 0x82, 0x80, 0x80, 0x80, 0x82, 0x81, 0x80, 0x80 })
+                .Concat(Ascii(".")).Concat(new byte[] { 0x07 }).Concat(Ascii("None.")).Concat(new byte[] { 0x7F, 0x31, 0x00 }).ToArray();
+            var context = new SimpleMessageContext(new[] { 3, 4096 }, "Player", "Npc", (kind, id) => id == 4096 ? "fire crystals" : null);
+            var (_, choices) = EventMessageFormatter.FormatQueryOptions(EventMessageDecoder.Decode(raw), context);
+            Assert.Equal((ushort)4096, choices[0].ItemId);
+            Assert.Equal((ushort)0, choices[1].ItemId);
+        }
+
+        [Fact]
         public void FormatQuery_SplitsCommentsFromChoices()
         {
             var raw = Ascii("What will you do?").Concat(new byte[] { 0x07, 0x0B }).Concat(Ascii("Travel.")).Concat(new byte[] { 0x07 })
                 .Concat(Ascii("Set.")).Concat(new byte[] { 0x07 }).Concat(Ascii("Never mind.")).Concat(new byte[] { 0x7F, 0x31, 0x00 }).ToArray();
             var message = EventMessageDecoder.Decode(raw);
-            var (comments, choices) = EventMessageFormatter.FormatQuery(message, new SimpleMessageContext());
-            Assert.Equal(new[] { "What will you do?" }, comments);
-            Assert.Equal(new[] { "Travel.", "Set.", "Never mind." }, choices);
+            var (comments, choices) = EventMessageFormatter.FormatQueryOptions(message, new SimpleMessageContext());
+            Assert.Equal(new[] { "What will you do?" }, comments.Select(c => c.Text));
+            Assert.Equal(new[] { "Travel.", "Set.", "Never mind." }, choices.Select(c => c.Text.Text));
         }
 
         [Fact]

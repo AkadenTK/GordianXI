@@ -1407,7 +1407,7 @@ namespace Gordian.Engine.Events
 
         void IEventVmHost.CloseEventTimer() => CloseEventTimer();
 
-        int IEventVmHost.EventTimerFrames => _timerOpen ? _timerFramesLeft : 0;
+        int IEventVmHost.EventTimerFrames => EventTimerFrames ?? 0;
 
         private void CloseEventTimer()
         {
@@ -1417,15 +1417,12 @@ namespace Gordian.Engine.Events
             GordianLog.Info(LogCategories.Dialog, "Event timer closed.");
         }
 
-        /// <summary>The event timer's frames a second: retail's 60 Hz event frames (XiEvents: the timer's <c>m_curtime</c>).</summary>
-        private const double TimerFramesPerSecond = 60;
-
         /// <summary>Counts the open event timer down by <paramref name="elapsed"/>, never below 0.</summary>
         private void TickEventTimer(TimeSpan elapsed)
         {
             if (!_timerOpen) return;
             _timerSeconds += elapsed.TotalSeconds;
-            _timerFramesLeft = Math.Max(0, _timerStartFrames - (int)Math.Floor(_timerSeconds * TimerFramesPerSecond));
+            _timerFramesLeft = Math.Max(0, _timerStartFrames - (int)Math.Floor(_timerSeconds * StockUiEventTimer.FramesPerSecond));
         }
 
         /// <summary>Closes the windows an event opened that outlive its queries: the item window (0x93) and the timer (0xB4).</summary>

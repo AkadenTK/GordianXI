@@ -13,13 +13,10 @@ namespace Gordian.App.Graphics
     /// </summary>
     public static class StockUiEventTimerWindow
     {
-        /// <summary>The window's name in the menu DAT.</summary>
-        public const string MenuName = StockUiEventTimer.MenuName;
-
         /// <summary>
-        /// The window's top (layout px from the screen's top): retail draws it at (16, 48) at UI 1:1, the main menu's top just
-        /// under the help bar's place (the Rune Fencer quiz, local LSB 2026-12-10, #1035: its top edge at y 47-48 of 1080), where
-        /// the DAT authors y 94.
+        /// The window's top (layout px from the screen's top): retail draws it at (16, 46) at UI 1:1, under the help bar's place
+        /// (the Rune Fencer quiz, local LSB 2026-12-10, #1035: its top edge's light line at y 47 of 1080), where the DAT authors
+        /// y 94.
         /// </summary>
         public const float Top = 46;
 

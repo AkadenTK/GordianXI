@@ -31,6 +31,35 @@ namespace Gordian.Engine.Tests.Events
             Assert.Equal(0, host.EventTimerFrames);
         }
 
+        [Fact]
+        public void EventWindows_CloseWhenTheEventIsDropped()
+        {
+            // A timer or item window the script left open (0xB4 sub 0x0A, 0x93) goes with the event: here a zone change drops it.
+            var parser = new Gordian.Core.Network.PacketParser(new Gordian.Core.Config.SessionProfile(), (_, _) => System.Threading.Tasks.Task.CompletedTask);
+            var info = new Gordian.Core.Resources.Ui.UiMenuDefinition
+            {
+                Name = StockUiShop.InfoMenu,
+                Frame = new Gordian.Core.Resources.Ui.UiMenuFrame { X = 16, Y = 240, Width = 366, Height = 56 },
+            };
+            var menus = new StockUiMenuController { Library = Gordian.Core.Resources.Ui.UiResourceLibrary.FromDefinitions(new[] { info }) };
+            var controller = new EventDialogController();
+            controller.Attach(parser.Progression, parser.ProgressionModule, parser.World, parser.LocalPlayer, new StockUiChat(), menus, () => "Ledger");
+            var host = (IEventVmHost)controller;
+            host.OpenEventTimer(600);
+            host.ShowItemInfo(4181);
+            Assert.Equal(4181, menus.EventItemWindow!.DescribedItem);
+
+            byte[] login = new byte[144];
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(login.AsSpan(0, 4), 0x0100_0001);
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(login.AsSpan(4, 2), 0x0400);
+            foreach (int at in new[] { 44, 60, 94 }) System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(login.AsSpan(at, 2), 230);
+            parser.Dispatcher.Dispatch(new Gordian.Core.Network.Packets.PacketHeader(0x00A, 1, (ushort)login.Length), login);
+            controller.Tick(TimeSpan.FromSeconds(1.0 / 60));
+
+            Assert.Null(controller.EventTimerFrames);
+            Assert.Null(menus.EventItemWindow);
+        }
+
         [Theory]
         [InlineData(600, "0:09")] // retail shows 0:09 as the window opens
         [InlineData(541, "0:09")]

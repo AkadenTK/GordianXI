@@ -205,6 +205,18 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
+        public void PressQuery_LeavesAGreyedOptionUnanswered_AsConfirmDoes()
+        {
+            var menus = Controller();
+            int answer = -1;
+            var options = new[] { new StockUiQueryOption(1, "Stay."), new StockUiQueryOption(2, "Change floors.", Greyed: true) };
+            var menu = menus.OpenQuery(Array.Empty<string>(), options, 1, n => answer = n)!;
+            Assert.False(menus.PressQuery(menu));
+            Assert.Equal(-1, answer);
+            Assert.True(menus.IsOpen);
+        }
+
+        [Fact]
         public void ItemOption_IsDescribedWhileTheCursorIsOnIt()
         {
             // The Sparks exchange (#1033): each row names an item, and the item info window shows the one under the cursor.

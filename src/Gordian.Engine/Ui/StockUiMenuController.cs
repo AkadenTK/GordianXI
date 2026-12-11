@@ -967,24 +967,33 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// Answers an open event query with the option under its cursor, as Confirm would, without the menu having the cursor
         /// or playing a sound (opcode 0xB4 sub 6: a timed question running out, #1035). False when <paramref name="query"/> is
-        /// not open or its cursor is on no option.
+        /// not open or its cursor is on no option or a greyed one.
         /// </summary>
         public bool PressQuery(StockUiOpenMenu query)
         {
             int number;
             lock (_sync)
             {
-                int index = Array.IndexOf(_open, query);
-                if (index < 0 || !query.IsQuery) return false;
+                if (!query.IsQuery || Array.IndexOf(_open, query) < 0) return false;
+                // As Confirm: no answer on a greyed option (XiEvents: the press acts as Enter).
                 number = query.QueryOptionNumber(query.SelectedButtonId);
-                if (number == 0) return false;
-                var open = new StockUiOpenMenu[_open.Length - 1];
-                Array.Copy(_open, 0, open, 0, index);
-                Array.Copy(_open, index + 1, open, index, _open.Length - index - 1);
-                _open = open;
+                if (number == 0 || query.IsQueryOptionGreyed(query.SelectedButtonId)) return false;
+                RemoveOpen(query);
             }
             query.QueryCompleted!.Invoke(number);
             Changed?.Invoke();
+            return true;
+        }
+
+        /// <summary>Takes <paramref name="menu"/> out of the open stack (under <see cref="_sync"/>); false when it is not open.</summary>
+        private bool RemoveOpen(StockUiOpenMenu menu)
+        {
+            int index = Array.IndexOf(_open, menu);
+            if (index < 0) return false;
+            var open = new StockUiOpenMenu[_open.Length - 1];
+            Array.Copy(_open, 0, open, 0, index);
+            Array.Copy(_open, index + 1, open, index, _open.Length - index - 1);
+            _open = open;
             return true;
         }
 
@@ -1015,19 +1024,8 @@ namespace Gordian.Engine.Ui
         /// <summary>Closes an event query the script no longer waits on (the event ended); it answers nothing.</summary>
         public void CloseQuery(StockUiOpenMenu query)
         {
-            bool removed = false;
-            lock (_sync)
-            {
-                int index = Array.IndexOf(_open, query);
-                if (index >= 0)
-                {
-                    var open = new StockUiOpenMenu[_open.Length - 1];
-                    Array.Copy(_open, 0, open, 0, index);
-                    Array.Copy(_open, index + 1, open, index, _open.Length - index - 1);
-                    _open = open;
-                    removed = true;
-                }
-            }
+            bool removed;
+            lock (_sync) removed = RemoveOpen(query);
             if (removed) Changed?.Invoke();
         }
 

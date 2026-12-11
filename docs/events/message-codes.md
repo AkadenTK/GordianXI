@@ -25,7 +25,7 @@ Code: `EventMessageDecoder` (Core `Resources/Tables`) turns a string into segmen
 | `08` | the player's name | 12,292 | `PlayerName` | handled | xi-tools |
 | `09` | the speaking NPC's name | 467 | `NpcName` | handled (the speaker of 0x1D / 0x2B, or the 0x036 / 0x02A entity) | xi-tools |
 | `0A n` | number parameter `n` | 2,276,195 | `Number` (code `0A`) | handled | xi-tools |
-| `0B` | the choice list of a query starts | 30,064 | `ChoicesStart` | handled (`FormatQuery` options) | xi-tools |
+| `0B` | the choice list of a query starts | 30,064 | `ChoicesStart` | handled (`FormatQueryOptions` options) | xi-tools |
 | `0C n [a/b/...]` | the alternative number parameter `n` picks, from the next list on the line ("in `0A 00` `0C 01` [days/hours/hour or less]") | 858,330 | `Selector` (code `0C`) | handled (index clamped); alternatives made of `EF` icons (the weather list) are decoded as text | xi-tools; corpus for the gap |
 | `0E n` | a sound effect ("`0E 00`eventSE: No.", xi-tools: EVENT_SOUND_EFFECT) | 37 | `Unknown`, 2 bytes | dropped (no sound) | corpus; xi-tools code table |
 | `11 n` | "You learned Trust: `11 01`!" (xi-tools: EVENT_SPELL_NAME, a spell name from parameter `n`) | 294 | `ActionName` (code `11`) | handled in zone lines (S2C 0x02A / 0x036 and event lines): the spell name table ROM/181/73, row = the spell id (`EventDialogController.DialogActionName`). **Confirmed against retail 2026-12-03** ([#757](https://github.com/GordianXI/GordianXI/issues/757)): LandSandBoat's Gondebaud sends YOU_LEARNED_TRUST (Southern San d'Oria 6502) with numbers 0, 910, and retail prints "You learned Trust: Valaineral!" | corpus; xi-tools code table; retail on local LSB |
@@ -121,7 +121,7 @@ Item names (`ItemRecord`): `Name` "Fire Crystal", log name "fire crystal" / "chu
 |---|---|---|---|
 | event line in the log (0x1D / 0x2B / 0x48 / 0x49 / 0xB0) | text, names, numbers, selectors, prompt / timer | `EventDialogController.PrintMessage` -> `PrintLines` (speaker prefixed) | [vm.md](vm.md) |
 | event line in event message mode (0x67 on) | as above plus `02` / `03` position | `EventScreenText`, `StockUiHud.DrawEventText` | [vm.md](vm.md#event-message-mode-and-late-arrivals) |
-| query (0x24 / 0xD4) | `0B` splits the question from the options | `FormatQuery`, `StockUiMenuController.OpenQuery` | [ui/stock-ui.md](../ui/stock-ui.md#dialog-text-chunk-6) |
+| query (0x24 / 0xD4) | `0B` splits the question from the options | `FormatQueryOptions`, `StockUiMenuController.OpenQuery` | [ui/stock-ui.md](../ui/stock-ui.md#dialog-text-chunk-6) |
 | zone message S2C 0x036 / 0x02A | text, names, numbers (packet `Num[0..3]`); bit 15 of the message id hides the name | `EventDialogController.OnDialogMessage` | xi-tools docs/events/chat-messages.md |
 | zone message S2C 0x027 / 0x043 / 0x03B | as 0x02A; 0x027's twelve numbers (`Num1`, `Num2`) and its strings as `1C 0` / `1C 1`, 0x043's name as `1C 0` | `EventDialogController.OnDialogMessage` ([#110](https://github.com/GordianXI/GordianXI/issues/110)) | xi-tools docs/events/chat-messages.md; XiPackets 0x0027 / 0x0043 / 0x003B |
 | system message S2C 0x053 | the system table's codes, `para` / `para2` as numbers 0 / 1 | `ClientMessageController.FormatSystemMessage` (`FormatSystemMessageRich` for the log's runs) | XiPackets 0x0053 |

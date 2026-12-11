@@ -1131,7 +1131,7 @@ namespace Gordian.App.Graphics
                     StockUiItemInfoWindow.Draw(renderer, library, font, _logFont, itemWindow, at, timestamp, fixedCorner: UiAnchor.BottomLeft);
                 }
             }
-            if (session.Events.EventTimerFrames is int frames && library.TryGetMenu(StockUiEventTimerWindow.MenuName, out var timer))
+            if (session.Events.EventTimerFrames is int frames && library.TryGetMenu(StockUiEventTimer.MenuName, out var timer))
             {
                 var f = timer.Frame;
                 var at = StockUiWindowPlacement.BelowHelpBar(renderer, f, StockUiLayout.Place(f.Anchor, f.X, StockUiEventTimerWindow.Top, f.Width, f.Height, Layout.EffectiveScale, width, height), height);
