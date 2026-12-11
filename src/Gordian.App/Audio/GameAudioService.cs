@@ -1199,7 +1199,7 @@ namespace Gordian.App.Audio
         {
             string weather = world.WeatherId;
             int minute = (int)(hour * 60f) % 1440;
-            int wanted = _zoneSounds.AmbientSound(weather, minute, false, VanaTime.GetCanonicalWeatherCategory(weather));
+            int wanted = _zoneSounds.AmbientSound(weather, minute);
             if (wanted == _ambientSound)
             {
                 return;

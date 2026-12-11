@@ -353,6 +353,7 @@ namespace Gordian.App.Graphics
                 }
                 DrawMogHouseLayout(renderer, library, menus, width, height);
                 DrawMenus(renderer, library, session, menus, width, height);
+                if ((_hiddenElements & StockUiElement.Menus) == 0) DrawEventWindows(renderer, library, session, menus, width, height);
                 if (!cutscene && (_hiddenElements & StockUiElement.Menus) == 0) DrawActionHelpBar(renderer, library, session, width, height);
                 if (!cutscene) DrawMacros(renderer, library, session, width, height);
                 if (!cutscene && (_hiddenElements & StockUiElement.Menus) == 0)
@@ -689,7 +690,7 @@ namespace Gordian.App.Graphics
             if (_font is not { } font || menus.Suspended || !menus.IsAuctionOpen || menus.OpenMenus.LastOrDefault() is not { } top) return;
             if (menus.OpenMenus.Any(m => m.ItemListKind == StockUiItemListKind.AuctionSell)) return;
             var prompt = top.IsPrompt && menus.OpenMenus.Count > 1 ? top : null;
-            if (StockUiAuctionWindow.HelpBar(prompt != null && !prompt.IsAuctionWindow ? menus.OpenMenus[^2] : top, menus.MenuHelpText) is not { } bar) return;
+            if (StockUiAuctionWindow.HelpBar(prompt != null && !prompt.IsAuctionWindow ? menus.OpenMenus[^2] : top, menus.MenuHelpText, menus.MenuTitleText) is not { } bar) return;
             StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, bar.Title, bar.Help, Layout.EffectiveScale, width, height);
         }
 
@@ -1104,6 +1105,35 @@ namespace Gordian.App.Graphics
                     session.LocalPlayer.CurrentTp, petNow != null ? (petNow.Name, petNow.Hpp) : null);
             }
             menus.SetScreenPlacements(_menuPlacements);
+        }
+
+        /// <summary>
+        /// The windows an event shows beside its dialog: the item window, describing the open query's option under the cursor
+        /// when it names an item, else the item the script opened (opcode 0x93), above the query or else on Window 1's top edge
+        /// at its left (#1033; retail has the one item window: the Sparks exchange's list, and its "Are you sure" line 2 px above
+        /// the log), and the event timer (opcode 0xB4, #1035).
+        /// </summary>
+        private void DrawEventWindows(StockUiRenderer renderer, UiResourceLibrary library, CharacterSession session, StockUiMenuController menus,
+            uint width, uint height)
+        {
+            if (_font is not { } font) return;
+            var query = _menuPlacements.LastOrDefault(p => p.Menu is { IsQuery: true });
+            var described = query.Menu is { ShownDescriptionPage: not null } ? query.Menu : menus.EventItemWindow;
+            if (described?.ShownDescriptionPage is { } page)
+            {
+                float s = query.Menu != null ? query.Scale : Layout.EffectiveScale;
+                float h = StockUiItemInfoWindow.HeightOf(library, page, StockUiItemInfoWindow.ScaleOf(renderer, s));
+                float x = query.Menu != null ? query.X : _window1Left.X;
+                float bottom = query.Menu != null ? query.Y : StockUiWindowPlacement.BottomOf(new StockUiScreen(width, height, _window1Top), s);
+                var at = new StockUiPlacement(x, Math.Max(0, bottom - StockUiMenuWindow.QueryItemInfoGap * s - h), s, false);
+                StockUiItemInfoWindow.Draw(renderer, library, font, _logFont, described, at, fixedCorner: UiAnchor.BottomLeft);
+            }
+            if (session.Events.EventTimerFrames is int frames && library.TryGetMenu(StockUiEventTimer.MenuName, out var timer))
+            {
+                var f = timer.Frame;
+                var at = StockUiWindowPlacement.BelowHelpBar(renderer, f, StockUiLayout.Place(f.Anchor, f.X, StockUiEventTimerWindow.Top, f.Width, f.Height, Layout.EffectiveScale, width, height), height);
+                StockUiEventTimerWindow.Draw(renderer, font, timer, at, frames);
+            }
         }
 
         /// <summary>The target window's (or, with no target, the party window's) left and top edge: the action info window sits on it.</summary>

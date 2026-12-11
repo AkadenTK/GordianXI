@@ -391,7 +391,10 @@ namespace Gordian.Engine.Ui
             Func<uint, string?> resolveEntityName, Func<uint, bool>? entityTakesArticle = null, Func<uint, bool?>? entityIsFemale = null)
         {
             chat.ChatMessageReceived += OnChatMessage;
-            chat.SystemMessageReceived += msg => Log.Add(ChatLogChannel.System, StandardMessages.FormatMessage(msg));
+            // A shop sale is retail's pale yellow, as the purchase (#1016); other system messages are white.
+            chat.SystemMessageReceived += msg => Log.Add(StandardMessages.TryFormatShopSale(msg, out var sale)
+                ? new ChatLogLine(ChatLogChannel.Echo, sale, DateTime.Now)
+                : new ChatLogLine(ChatLogChannel.System, StandardMessages.FormatMessage(msg), DateTime.Now));
             chat.LinkshellMessageReceived += msg =>
             {
                 if (string.IsNullOrEmpty(msg.Message)) return;
@@ -420,7 +423,7 @@ namespace Gordian.Engine.Ui
                 uint me = LocalPlayerId();
                 foreach (var line in CombatLogFormatter.FormatBattleMessageLines(record, resolveEntityName, entityTakesArticle: entityTakesArticle, entityIsFemale: entityIsFemale))
                 {
-                    if (line.Text.Length > 0) Log.Add(StockUiCombatLog.LineFor(line, record.MessageId, record.TargetId, me, DateTime.Now));
+                    if (line.Text.Length > 0) Log.Add(StockUiCombatLog.LineFor(line, record.MessageId, record.CasterId, record.TargetId, me, DateTime.Now));
                 }
             };
             menus.NoticePosted += message => Log.Add(ChatLogChannel.Notice, message);
@@ -569,6 +572,13 @@ namespace Gordian.Engine.Ui
                 return;
             }
 
+            if (result.Kind == PlayerActionResultKind.CommandError)
+            {
+                // Retail echoes the line it refused, then its error, both white (#1015).
+                Log.Add(ChatLogChannel.System, $">> {raw}");
+                Log.Add(ChatLogChannel.System, result.Message);
+                return;
+            }
             if (string.IsNullOrEmpty(result.Message)) return;
             // Search, item search and blacklist replies are server answers retail prints as plain system text (white,
             // Basic system messages); other client results keep GordianXI's notice colour.
@@ -811,7 +821,8 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// An incoming line in the retail log format: <c>Name : text</c> (say, shout, yell, assist),
         /// <c>Name&gt;&gt; text</c> (tell), <c>(Name) text</c> (party), <c>&lt;Name&gt; text</c> (linkshell;
-        /// <c>[2]&lt;Name&gt;</c> for the second), <c>{Name} text</c> (Unity); emotes and system text as sent,
+        /// <c>[2]&lt;Name&gt;</c> for the second), <c>{Name} text</c> (Unity), <c>Name text</c> (a free-text emote: retail
+        /// printed someone's <c>/em looks around</c> as "Metronome looks around", 2026-12-10, #1019); system text as sent,
         /// as are the speakerless variants.
         /// </summary>
         public static string FormatIncoming(ChatMessageType type, string sender, string message)
@@ -826,6 +837,7 @@ namespace Gordian.Engine.Ui
                 ChatMessageType.Unity => $"{{{sender}}} {message}",
                 ChatMessageType.Say or ChatMessageType.SayCopy24 or ChatMessageType.SayCopy25 or ChatMessageType.Shout
                     or ChatMessageType.Yell or ChatMessageType.JpAssist or ChatMessageType.NaAssist => $"{sender} : {message}",
+                ChatMessageType.Emotion => $"{sender} {message}",
                 _ => message,
             };
         }
@@ -857,7 +869,7 @@ namespace Gordian.Engine.Ui
             ChatSendKind.Linkshell1 or ChatSendKind.LinkshellPvp => $"<{name}> {message}",
             ChatSendKind.Linkshell2 => $"[2]<{name}> {message}",
             ChatSendKind.Unity => $"{{{name}}} {message}",
-            ChatSendKind.Emote => message,
+            ChatSendKind.Emote => $"{name} {message}",
             _ => $"{name} : {message}",
         };
 

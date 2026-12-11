@@ -124,7 +124,8 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// The item whose description the window shows in the item info window (#418: one source for every window that has
         /// one, <see cref="Described"/>): an item list's row under the cursor, the Equipment, Equipment Sets, mannequin, synthesis
-        /// or trade grid's slot, the check window's slot, the Treasure Pool's, shop's or Auction House's row; 0 for none.
+        /// or trade grid's slot, the check window's slot, the Treasure Pool's, shop's or Auction House's row, an event query's
+        /// option that names an item, or the item an event shows (<see cref="EventItem"/>); 0 for none.
         /// </summary>
         public ushort DescribedItem => Described().ItemId;
 
@@ -185,6 +186,13 @@ namespace Gordian.Engine.Ui
                     ? new(check.Info.ItemIn(checkedSlot), DescribedOrigin.Checked, Slot: (byte)checkedSlot)
                     : default;
             }
+            if (IsQuery)
+            {
+                // An event query's option that names an item (the Sparks exchange's rows, #1033); 0 for the others.
+                int index = EntryIndex(button);
+                return new(index >= 0 && index < QueryOptions.Count ? QueryOptions[index].ItemId : (ushort)0);
+            }
+            if (EventItem != 0) return new(EventItem);
             return new(IsTreasureList ? SelectedTreasureRow?.ItemId ?? 0
                 : IsShopList ? SelectedShopRow?.ItemId ?? 0
                 : IsAuctionList ? SelectedAuctionRow?.ItemId ?? 0
@@ -649,7 +657,6 @@ namespace Gordian.Engine.Ui
                 StockUiItemListKind.SynthesisMaterials when menu.Parent is { IsSynthesisGrid: true } grid =>
                     StockUiSynthesis.MaterialRows(OrderedRows(ContainerId.Inventory), grid.SynthesisCrystal, grid.SynthesisSlots),
                 StockUiItemListKind.SynthesisHistory => StockUiSynthesis.HistoryRows(HistoryEntries(), ItemLookup),
-                StockUiItemListKind.GuildSell => StockUiGuildShop.InventoryRows(Inventory?.SnapshotGuildSellList() ?? Array.Empty<GuildItemEntry>(), OrderedRows(ContainerId.Inventory)),
                 StockUiItemListKind.AuctionSell => AuctionSellRows(),
                 StockUiItemListKind.Picker when menu.Picker is { } picker => picker.Rows(OrderedRows(ContainerId.Inventory)),
                 StockUiItemListKind.Items when menu.ItemContainer == ContainerId.Inventory => WithTemporaryItems(OrderedRows(ContainerId.Inventory), usableOnly: false),
@@ -813,9 +820,13 @@ namespace Gordian.Engine.Ui
             }
             if (!ReferenceEquals(baseWindow, window) || open.Length == 0) return null;
             var top = open[^1];
+            // A sale's Sell / Cancel window leaves the title box empty, and its fee and "Place ... ?" questions the whole bar
+            // (retail on local LSB, 2026-12-10, #946).
+            if (window.AuctionSaleConfirm) return new StockUiItemHelpBar(string.Empty, null, null, -1);
             var trade = window.IsTradeWindow ? window : window.Picker != null && window.Parent is { IsTradeWindow: true } owner ? owner : null;
             string title = window.ItemListKind == StockUiItemListKind.AuctionSell
-                    ? top.AuctionView == StockUiAuctionView.Price ? StockUiAuction.PriceTitle : StockUiAuction.AuctionTitle
+                    ? top.AuctionView == StockUiAuctionView.Price ? StockUiAuction.PriceTitle
+                        : top.AuctionView == StockUiAuctionView.SellConfirm ? string.Empty : StockUiAuction.AuctionTitle
                 : trade != null ? StockUiTrade.HelpTitle(trade.IsNpcTrade)
                 : top.IsQuantity ? StockUiItems.TitleQuantity
                 : window.ItemListKind == StockUiItemListKind.RecycleBin ? StockUiItems.TitleRecycleBin
@@ -958,9 +969,6 @@ namespace Gordian.Engine.Ui
                     return;
                 case StockUiItemListKind.SynthesisHistory:
                     ChooseHistoryRecipe(list);
-                    return;
-                case StockUiItemListKind.GuildSell:
-                    PickGuildSale(list, row);
                     return;
                 case StockUiItemListKind.Storage:
                     MoveFromStorage(list, row);

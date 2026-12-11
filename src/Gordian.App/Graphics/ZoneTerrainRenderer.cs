@@ -61,6 +61,8 @@ namespace Gordian.App.Graphics
         /// which stays in the passengers' frame. Identity in every other zone.
         /// </summary>
         private Matrix4x4 _sceneryTransform = Matrix4x4.Identity;
+        /// <summary>The sky's turn this frame (<see cref="ZoneEnvironmentSettings.SkyTurn"/>, #936).</summary>
+        private Matrix4x4 _skyTurn = Matrix4x4.Identity;
         private readonly BoundingFrustum _sceneryFrustum = new();
         private BoundingFrustum? _cameraFrustum;
 
@@ -2019,6 +2021,18 @@ namespace Gordian.App.Graphics
             camera.AspectRatio = aspect;
             _cloudAccumulatedTime += deltaSeconds;
 
+            // A voyage zone moves its scenery past the vessel (#403); everything drawn with the scene uniform's World moves with it.
+            _sceneryTransform = LoadedZone?.Vessel is { IsVoyage: true } vesselZone && VoyagePositionOverride is { } pinned &&
+                                vesselZone.Routes.Find(r => r.Name == pinned.Route) is { } pinnedRoute
+                ? VoyageSchedule.SceneryTransform(new VoyagePosition(pinnedRoute, pinned.Progress, pinned.Reversed))
+                : LoadedZone?.Vessel is { IsVoyage: true }
+                ? VoyageSchedule.GetSceneryTransform(LoadedZone, VoyageClockOverride ?? World?.Clock.GetEarthSecondsSinceEpoch(DateTime.UtcNow) ?? VanaTime.GetEarthSecondsSinceEpoch(DateTime.UtcNow),
+                    VoyageClockOverride == null ? World?.ZoneLoginInfo?.ShipRun : null)
+                : Matrix4x4.Identity;
+            // The sky, its sun and the sunlight turn with the scenery (#936).
+            environment.SetSkyTurn(_sceneryTransform);
+            _skyTurn = environment.SkyTurn;
+
             float fogFar = (environment.FogEnabled && environment.FogEnd > environment.FogStart) ? environment.FogEnd : -1.0f;
             float fogRange = Math.Max(0.001f, fogFar - environment.FogStart);
             var sceneUniform = new ZoneSceneUniform
@@ -2038,14 +2052,6 @@ namespace Gordian.App.Graphics
                 TerrainTone = new Vector4(TerrainTone.X, TerrainTone.Y, ZoneWind.CyclePhase(_cloudAccumulatedTime), TerrainTone.W)
             };
 
-            // A voyage zone moves its scenery past the vessel (#403); everything drawn with the scene uniform's World moves with it.
-            _sceneryTransform = LoadedZone?.Vessel is { IsVoyage: true } vesselZone && VoyagePositionOverride is { } pinned &&
-                                vesselZone.Routes.Find(r => r.Name == pinned.Route) is { } pinnedRoute
-                ? VoyageSchedule.SceneryTransform(new VoyagePosition(pinnedRoute, pinned.Progress, pinned.Reversed))
-                : LoadedZone?.Vessel is { IsVoyage: true }
-                ? VoyageSchedule.GetSceneryTransform(LoadedZone, VoyageClockOverride ?? World?.Clock.GetEarthSecondsSinceEpoch(DateTime.UtcNow) ?? VanaTime.GetEarthSecondsSinceEpoch(DateTime.UtcNow),
-                    VoyageClockOverride == null ? World?.ZoneLoginInfo?.ShipRun : null)
-                : Matrix4x4.Identity;
             sceneUniform.World = _sceneryTransform;
             ResolveShownInteriors();
             // The lens the frame is drawn with: an event's or a /campose pose's own, not the orbit's (#766).
@@ -2155,14 +2161,14 @@ namespace Gordian.App.Graphics
                 int moonPhaseIndex = CurrentMoonPhaseIndex();
                 float dayFraction = environment.TimeOfDayHours / 24.0f;
 
-                // Sky layers come from the zone's directory for the active weather; zones that author no directory for an
-                // elemental weather (rain, snow, thdr, ...) fall back to its canonical category (clod, suny, fine, mist).
+                // Sky layers come from the zone's directory for the active weather; a weather the zone authors nothing for
+                // shows the clear set (#1024).
                 // Celestial bodies are weather-scoped too: e.g. only fine/suny author star and moon, so overcast skies have none.
-                string skyWeather = ResolveLayerWeather(_weatherSkySubmeshes, activeWeather);
+                string skyWeather = ResolveZoneWeather(activeWeather);
                 // During a weather change the outgoing weather's layers fade out as the incoming ones fade in; a layer both
                 // weathers author (e.g. fine and suny share the moon and stars) stays at full strength.
                 string? fadingSkyWeather = environment.PreviousWeatherId is { } previousWeather
-                    ? ResolveLayerWeather(_weatherSkySubmeshes, previousWeather)
+                    ? ResolveZoneWeather(previousWeather)
                     : null;
                 if (string.Equals(fadingSkyWeather, skyWeather, StringComparison.OrdinalIgnoreCase)) fadingSkyWeather = null;
                 float weatherBlend = Math.Clamp(environment.WeatherBlend, 0.0f, 1.0f);
@@ -2427,7 +2433,7 @@ namespace Gordian.App.Graphics
             if (EnableZoneEffects && (_effectSubmeshes.Count > 0 || _actorEffects.Count > 0 || WeaponEffectCount > 0 || IndiAuraCount > 0 || _sceneEffects.Count > 0 || ActionEffectCount > 0 ||
                                       FootEffectCount > 0 || HasInteriorEffects()))
             {
-                string effectWeather = ResolveLayerWeather(_effectSubmeshes, environment.WeatherId ?? "fine");
+                string effectWeather = ResolveZoneEffectWeather(environment.WeatherId ?? "fine");
                 Vector3 effectSunDir = Vector3.Normalize(environment.SunDirection);
                 int effectDayOfWeek = CurrentDayOfWeek();
                 int effectMoonPhase = CurrentMoonPhaseIndex();
@@ -3019,10 +3025,13 @@ namespace Gordian.App.Graphics
             // Sun and moon generators ride the celestial orbit 900 yalms out; the moon is opposite the sun.
             Vector3 lightDirection = skyMesh.AttachType == ParticleAttachType.Moon ? -sunDir : sunDir;
             bool attachedToLight = skyMesh.AttachType is ParticleAttachType.Sun or ParticleAttachType.Moon;
+            // On a voyage the camera-following sky turns with the scenery about the eye (#936): the sunset band, the pole
+            // star and the star fields keep the scenery's bearings. The sun and moon are turned already (SunDirection).
+            Matrix4x4 skyTurn = layer.IsWorldEffect || attachedToLight ? Matrix4x4.Identity : _skyTurn;
             Vector3 center = attachedToLight
                 ? camera.Position + lightDirection * 900.0f
-                : skyMesh.FollowCamera ? camera.Position + skyMesh.BasePosition : skyMesh.BasePosition;
-            center += ToDisplay(EvaluateClockVector(layer.ClockPositionCurves, dayFraction));
+                : skyMesh.FollowCamera ? camera.Position + Vector3.TransformNormal(skyMesh.BasePosition, skyTurn) : skyMesh.BasePosition;
+            center += Vector3.TransformNormal(ToDisplay(EvaluateClockVector(layer.ClockPositionCurves, dayFraction)), skyTurn);
             Vector3 scale = EvaluateClockScale(layer.ClockScaleCurves, skyMesh.Scale, dayFraction);
 
             if (layer.IsWorldEffect)
@@ -3066,7 +3075,14 @@ namespace Gordian.App.Graphics
             }
             else
             {
-                world = LayerWorld(scale, layer.Rotation + layer.RotationVelocity * frames, center);
+                // Generator rotation is authored in raw DAT axes; the (-x, -y, z) display flip negates X and Y rotations.
+                Vector3 rotation = layer.Rotation + layer.RotationVelocity * frames;
+                world = Matrix4x4.CreateScale(scale) *
+                        Matrix4x4.CreateRotationX(-rotation.X) *
+                        Matrix4x4.CreateRotationY(-rotation.Y) *
+                        Matrix4x4.CreateRotationZ(rotation.Z) *
+                        skyTurn *
+                        Matrix4x4.CreateTranslation(center);
                 // A voyage zone's scenery effects (its river) move with the scenery (#403).
                 if (layer.IsWorldEffect && !skyMesh.FollowCamera && !layer.OnVessel) world *= _sceneryTransform;
                 // An entrance overlay drawn from a single-sided zone mesh culls its back faces as the placement it copies
@@ -3810,7 +3826,7 @@ namespace Gordian.App.Graphics
         /// </summary>
         private void UpdateZoneEmitters(ViewportCamera camera, ZoneEnvironmentSettings environment, float deltaSeconds)
         {
-            _effectWeather = ResolveLayerWeather(_effectSubmeshes, environment.WeatherId ?? "fine");
+            _effectWeather = ResolveZoneEffectWeather(environment.WeatherId ?? "fine");
             // In a voyage zone the emitters are simulated in the scenery's frame, so they see the eye there (#403).
             Vector3 eye = camera.Position, forward = camera.Forward;
             if (!_sceneryTransform.IsIdentity && Matrix4x4.Invert(_sceneryTransform, out var toScenery))
@@ -3972,17 +3988,13 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// The weather directory whose generator layers draw for the active weather: the weather itself when the zone
-        /// authors layers for it, otherwise its canonical category (clod, suny, fine, mist).
+        /// The weather set whose sky layers draw for the server's weather: the weather itself when the zone authors a sky for
+        /// it, otherwise the clear set (<see cref="ZoneEnvironmentData.ResolveWeather"/>, #1024).
         /// </summary>
-        private static string ResolveLayerWeather(List<GpuWeatherSkySubmesh> layers, string activeWeather)
-        {
-            foreach (var candidate in layers)
-            {
-                if (candidate.Layer.WeatherIds.Contains(activeWeather)) return activeWeather;
-            }
-            return VanaTime.GetCanonicalWeatherCategory(activeWeather);
-        }
+        private string ResolveZoneWeather(string weather) => LoadedZone?.EnvironmentData?.ResolveWeather(weather) ?? weather;
+
+        /// <summary>The weather whose world effects run (<see cref="ZoneEnvironmentData.ResolveEffectWeather"/>).</summary>
+        private string ResolveZoneEffectWeather(string weather) => LoadedZone?.EnvironmentData?.ResolveEffectWeather(weather) ?? weather;
 
         private static Vector3 EvaluateClockScale(KeyFrameCurve?[]? curves, Vector3 scale, float dayFraction)
         {

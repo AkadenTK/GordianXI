@@ -26,7 +26,13 @@ namespace Gordian.Engine.Actions
         Success,
         Notice,
         Warning,
-        Error
+        Error,
+
+        /// <summary>
+        /// A command the retail client refuses itself (#1015): the log echoes the typed line as "&gt;&gt; /check" and then
+        /// prints <see cref="PlayerActionResult.CommandErrorText"/>, both white, and nothing is sent.
+        /// </summary>
+        CommandError
     }
 
     /// <summary>
@@ -50,6 +56,16 @@ namespace Gordian.Engine.Actions
 
         public static PlayerActionResult Info(string message, ChatCommandResultKind cmdKind = ChatCommandResultKind.LocalNotice)
             => new PlayerActionResult { Success = true, Kind = PlayerActionResultKind.Notice, Message = message, CommandKind = cmdKind };
+
+        /// <summary>
+        /// Retail's line for a command it refuses itself: <c>/check</c> with nothing targeted, a spell neither job can cast,
+        /// a job ability the character does not have (retail client on local LSB, 2026-12-10, #1015 and #627).
+        /// </summary>
+        public const string CommandErrorText = "...A command error occurred.";
+
+        /// <summary>A command refused by the client, as retail refuses it (<see cref="PlayerActionResultKind.CommandError"/>).</summary>
+        public static PlayerActionResult CommandError(ChatCommandResultKind cmdKind)
+            => new PlayerActionResult { Success = false, Kind = PlayerActionResultKind.CommandError, Message = CommandErrorText, CommandKind = cmdKind };
     }
 
     /// <summary>
@@ -870,10 +886,8 @@ namespace Gordian.Engine.Actions
                 return PlayerActionResult.Warn("You cannot attack while mounted.", ChatCommandResultKind.CombatAttack);
             }
             var (resolvedId, resolvedIdx, _) = ResolveTarget(targetId, targetIndex, string.Empty);
-            if (resolvedId == 0)
-            {
-                return PlayerActionResult.Warn("Cannot attack: No target selected.", ChatCommandResultKind.CombatAttack);
-            }
+            // Nothing targeted: retail prints nothing (#1015).
+            if (resolvedId == 0) return PlayerActionResult.Warn(string.Empty, ChatCommandResultKind.CombatAttack);
             if (!_world.TryGetByServerId(resolvedId, out var target) || target == null || !CanBeAttacked(target))
             {
                 string why = target == null ? "not in the world" : IsOwnPet(target) ? "your own pet" : target.Type.ToString();
@@ -1159,16 +1173,17 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// Examines a target (<c>/check</c>, the command menu's Check): sends 0x0DD, after which the server prints
         /// the check message (a monster's difficulty; a player's equipment is answered with 0x0C9, not shown yet).
-        /// With no target given, the current target.
+        /// With no target given, the current target. A send prints nothing of its own and nothing targeted is retail's
+        /// command error (#1015).
         /// </summary>
         public async Task<PlayerActionResult> CheckAsync(uint targetId = 0, ushort targetIndex = 0)
         {
-            var (resolvedId, resolvedIdx, resolvedName) = ResolveTarget(targetId, targetIndex, string.Empty);
-            if (resolvedId == 0) return PlayerActionResult.Warn("Nothing is targeted.", ChatCommandResultKind.Check);
+            var (resolvedId, resolvedIdx, _) = ResolveTarget(targetId, targetIndex, string.Empty);
+            if (resolvedId == 0) return PlayerActionResult.CommandError(ChatCommandResultKind.Check);
             try
             {
                 await _combatModule.RequestCheckAsync(resolvedId, resolvedIdx).ConfigureAwait(false);
-                return PlayerActionResult.Ok($"Checking {resolvedName}.", ChatCommandResultKind.Check);
+                return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.Check);
             }
             catch (Exception ex)
             {
@@ -1177,6 +1192,7 @@ namespace Gordian.Engine.Actions
             }
         }
 
+        /// <summary>Stops attacking (<c>/attackoff</c>, the command menu's Disengage); retail prints nothing for it (#1015).</summary>
         public async Task<PlayerActionResult> DisengageAsync()
         {
             uint tid = CurrentTarget?.ServerId ?? 0;
@@ -1186,7 +1202,7 @@ namespace Gordian.Engine.Actions
             {
                 await _combatModule.RequestAttackOffAsync(tid, tidx).ConfigureAwait(false);
                 SetLockOn(false);
-                return PlayerActionResult.Ok("Disengaged from combat.", ChatCommandResultKind.CombatAttackOff);
+                return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.CombatAttackOff);
             }
             catch (Exception ex)
             {
@@ -1614,12 +1630,12 @@ namespace Gordian.Engine.Actions
             }
         }
 
-        public async Task<PlayerActionResult> EmoteAsync(EmoteId emote, uint targetId = 0, ushort targetIndex = 0, ushort param = 0)
+        public async Task<PlayerActionResult> EmoteAsync(EmoteId emote, uint targetId = 0, ushort targetIndex = 0, ushort param = 0, EmoteMode mode = EmoteMode.All)
         {
             var (resolvedId, resolvedIdx, _) = ResolveTarget(targetId, targetIndex, string.Empty);
             try
             {
-                await _combatModule.RequestEmoteAsync(resolvedId, resolvedIdx, emote, param: param).ConfigureAwait(false);
+                await _combatModule.RequestEmoteAsync(resolvedId, resolvedIdx, emote, mode: (byte)mode, param: param).ConfigureAwait(false);
                 // No line of our own: the server's echo (S2C 0x05A) prints "X waves." and plays the motion, as in retail.
                 return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.Emote);
             }
@@ -2028,8 +2044,11 @@ namespace Gordian.Engine.Actions
             sb.AppendLine("  /homepoint                - While unconscious: return to your home point");
             sb.AppendLine("  /acceptraise [decline]    - While unconscious: answer a Raise (/accepttractor for a Tractor)");
             sb.AppendLine("[Emotes]");
-            sb.AppendLine("  /emote <name>             - Perform emote (/em)");
-            sb.AppendLine("  /cheer, /wave, /bow, ...  - Standard emote shortcuts");
+            sb.AppendLine("  /emote <text>             - Free-text emote: \"Name <text>\" (/em)");
+            sb.AppendLine("  /cheer, /wave, /bow, ...  - Emotes; [target] [motion|text|both]");
+            sb.AppendLine("  /dance1 ... /dance4       - Dances");
+            sb.AppendLine("  /jobemote <job>           - Job emote (e.g. /jobemote brd)");
+            sb.AppendLine("  /bell [note]              - Ring a bell: c3-b3, c4-c5 (default c4)");
             sb.AppendLine("  /heal [on|off]            - Rest to recover HP and MP; again to stand");
             sb.AppendLine("  /sit [on|off]             - Sit down or stand up");
             sb.AppendLine("  /sitchair [n] [on|off]    - Sit in a chair (0 plain, 1-11 unlocked chairs)");
@@ -2648,7 +2667,7 @@ namespace Gordian.Engine.Actions
                 string levelText = token.StartsWith("lv", StringComparison.Ordinal) ? token[2..] : token;
                 if (TryParseLevelRange(levelText, out var range)) { query.Level = range; continue; }
 
-                if (token.Length == 3 && SearchJobCodes.TryGetValue(token, out var job)) { query.Job = (byte)job; continue; }
+                if (JobCodes.TryParse(token, out var job)) { query.Job = (byte)job; continue; }
                 if (SearchRaces.TryGetValue(token, out byte race)) { query.Race = race; continue; }
                 if (SearchNation(token) is { } nation) { query.Nation = nation; continue; }
                 if (TryZone(token, out ushort oneWord)) { query.Areas.Add(oneWord); continue; }
@@ -2722,16 +2741,6 @@ namespace Gordian.Engine.Actions
             range = (min, max);
             return true;
         }
-
-        private static readonly Dictionary<string, JobId> SearchJobCodes = new()
-        {
-            ["war"] = JobId.Warrior, ["mnk"] = JobId.Monk, ["whm"] = JobId.WhiteMage, ["blm"] = JobId.BlackMage,
-            ["rdm"] = JobId.RedMage, ["thf"] = JobId.Thief, ["pld"] = JobId.Paladin, ["drk"] = JobId.DarkKnight,
-            ["bst"] = JobId.Beastmaster, ["brd"] = JobId.Bard, ["rng"] = JobId.Ranger, ["sam"] = JobId.Samurai,
-            ["nin"] = JobId.Ninja, ["drg"] = JobId.Dragoon, ["smn"] = JobId.Summoner, ["blu"] = JobId.BlueMage,
-            ["cor"] = JobId.Corsair, ["pup"] = JobId.Puppetmaster, ["dnc"] = JobId.Dancer, ["sch"] = JobId.Scholar,
-            ["geo"] = JobId.Geomancer, ["run"] = JobId.RuneFencer
-        };
 
         /// <summary>
         /// <c>/blacklist add|delete &lt;name&gt;</c> (C2S 0x03D) and <c>/blacklist [list]</c> (C2S 0x03C, then the S2C 0x041
@@ -3577,14 +3586,10 @@ namespace Gordian.Engine.Actions
                             return PlayerActionResult.Ok(on ? "Auto lock-on when engaging: on." : "Auto lock-on when engaging: off.", ChatCommandResultKind.ToggleLockOn);
                         }
                     }
-                    if (CurrentTarget == null)
-                    {
-                        return PlayerActionResult.Warn("Cannot lock on: No target selected.", ChatCommandResultKind.ToggleLockOn);
-                    }
+                    // Retail prints nothing for /lockon, on, off or with nothing targeted (#1015).
+                    if (CurrentTarget == null) return PlayerActionResult.Warn(string.Empty, ChatCommandResultKind.ToggleLockOn);
                     ToggleLockOn();
-                    // A nameless door can be targeted (#747): it is named by its index, as /track does.
-                    string lockedName = CurrentTarget.Name.Length > 0 ? CurrentTarget.Name : "#" + CurrentTarget.TargetIndex;
-                    return PlayerActionResult.Ok(IsLockedOn ? $"Locked on to {lockedName}." : "Lock-on released.", ChatCommandResultKind.ToggleLockOn);
+                    return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.ToggleLockOn);
 
                 case ChatCommandResultKind.CollisionToggle:
                     return ApplyCollisionCommand(cmd.Message ?? string.Empty);
@@ -3794,7 +3799,7 @@ namespace Gordian.Engine.Actions
                     return await ReleaseTrustAsync(cmd.Message ?? string.Empty).ConfigureAwait(false);
 
                 case ChatCommandResultKind.Emote:
-                    return await EmoteAsync(cmd.Emote, cmd.TargetServerId, cmd.TargetIndex, cmd.ActionParam).ConfigureAwait(false);
+                    return await EmoteAsync(cmd.Emote, cmd.TargetServerId, cmd.TargetIndex, cmd.ActionParam, cmd.Mode).ConfigureAwait(false);
 
                 // Chat & Communication
                 case ChatCommandResultKind.SendChat:

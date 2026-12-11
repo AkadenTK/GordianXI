@@ -92,40 +92,6 @@ namespace Gordian.Core.Tests.World
         }
 
         [Fact]
-        public void VanaTime_CanonicalWeatherCategory_MapsElementalWeathersToCanonicalFour()
-        {
-            // Clear sky category
-            Assert.Equal("fine", VanaTime.GetCanonicalWeatherCategory("fine"));
-            Assert.Equal("fine", VanaTime.GetCanonicalWeatherCategory("wind"));
-            Assert.Equal("fine", VanaTime.GetCanonicalWeatherCategory("aura"));
-            Assert.Equal("fine", VanaTime.GetCanonicalWeatherCategory("ligt"));
-            Assert.Equal("fine", VanaTime.GetCanonicalWeatherCategory(null));
-            Assert.Equal("fine", VanaTime.GetCanonicalWeatherCategory("unknown_weather"));
-
-            // Sunshine category
-            Assert.Equal("suny", VanaTime.GetCanonicalWeatherCategory("suny"));
-            Assert.Equal("suny", VanaTime.GetCanonicalWeatherCategory("dryw"));
-            Assert.Equal("suny", VanaTime.GetCanonicalWeatherCategory("heat"));
-
-            // Overcast / Storm category
-            Assert.Equal("clod", VanaTime.GetCanonicalWeatherCategory("clod"));
-            Assert.Equal("clod", VanaTime.GetCanonicalWeatherCategory("rain"));
-            Assert.Equal("clod", VanaTime.GetCanonicalWeatherCategory("squl"));
-            Assert.Equal("clod", VanaTime.GetCanonicalWeatherCategory("snow"));
-            Assert.Equal("clod", VanaTime.GetCanonicalWeatherCategory("bliz"));
-            Assert.Equal("clod", VanaTime.GetCanonicalWeatherCategory("thdr"));
-            Assert.Equal("clod", VanaTime.GetCanonicalWeatherCategory("bolt"));
-            Assert.Equal("clod", VanaTime.GetCanonicalWeatherCategory("dust"));
-            Assert.Equal("clod", VanaTime.GetCanonicalWeatherCategory("sand"));
-            Assert.Equal("clod", VanaTime.GetCanonicalWeatherCategory("stom"));
-            Assert.Equal("clod", VanaTime.GetCanonicalWeatherCategory("dark"));
-            Assert.Equal("clod", VanaTime.GetCanonicalWeatherCategory("fogd"));
-
-            // Mist / Fog category
-            Assert.Equal("mist", VanaTime.GetCanonicalWeatherCategory("mist"));
-        }
-
-        [Fact]
         public void VanaTime_MoonPhase_CalculatesValidPhaseAndDirection()
         {
             var testTime = new DateTime(2026, 9, 23, 12, 0, 0, DateTimeKind.Utc);

@@ -2284,13 +2284,11 @@ namespace Gordian.App.Graphics
             _namePlateAnchors.Clear();
             if (_renderer?.EntityRenderer is { } entities)
             {
-                // Projection M22 = 1 / tan(fovY / 2): a yalm at view depth w spans M22 * (height / 2) / w pixels.
-                float focalPixels = Camera.ProjectionMatrix.M22 * height * 0.5f;
                 foreach (var overhead in entities.OverheadAnchors)
                 {
                     if (ProjectToScreen(overhead.Point, viewProjection, width, height, gd.IsClipSpaceYInverted, out float depth) is { } screen)
                     {
-                        _namePlateAnchors.Add(new NamePlateAnchor(overhead.ServerId, screen, depth, focalPixels / depth,
+                        _namePlateAnchors.Add(new NamePlateAnchor(overhead.ServerId, screen, depth,
                             NamePlateClipDepth(overhead.Point, viewProjection)));
                     }
                 }

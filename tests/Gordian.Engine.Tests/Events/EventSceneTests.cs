@@ -409,11 +409,17 @@ namespace Gordian.Engine.Tests.Events
             AssertNear(new System.Numerics.Vector3(90, 0, 0), host.Poses[^1].Position);
         }
 
+        /// <summary>
+        /// 0x4A turns the first actor to face the second. #969: the turn starts one frame (2 ticks) after the opcode, so the
+        /// actor is drawn at its old heading until then, and an NPC turned by 0x4A plays no turn routine (Gwill, Bastok
+        /// Markets event 7).
+        /// </summary>
         [Fact]
-        public void Opcode4A_TurnsTheFirstActorToFaceTheSecond()
+        public void Opcode4A_TurnsTheFirstActorToFaceTheSecond_WithNoRoutineOnAnNpc()
         {
-            // The director turns the actor toward the player, who stands due North (+Z) of it.
-            var director = Block(Director, Array.Empty<uint>(), Code(0x4A, Id(Actor), Id(0x7FFFFFF0), 0x00));
+            // The director turns the actor toward the player, who stands due North (+Z) of it: a quarter turn.
+            // 4A actor player ; 76 actor (keeps the event running while the actor turns) ; 00
+            var director = Block(Director, Array.Empty<uint>(), Code(0x4A, Id(Actor), Id(0x7FFFFFF0), 0x76, Id(Actor), 0x00));
             var actor = Block(Actor, Array.Empty<uint>(), Code(0x00));
             var host = new RecordingHost();
             host.Entities[Actor] = (new System.Numerics.Vector3(5, 0, 5), 0f, 0f);
@@ -424,10 +430,189 @@ namespace Gordian.Engine.Tests.Events
             scene.Tick(Frame);
             var pose = Assert.Single(host.Poses);
             Assert.Equal(Actor, pose.Id);
-            Assert.Equal(3 * MathF.PI / 2, pose.Heading, 3); // North is wire 192 = 3π/2
+            Assert.Equal(0f, pose.Heading, 3);
             AssertNear(new System.Numerics.Vector3(5, 0, 5), pose.Position);
+            scene.Tick(Frame);
+            Assert.Equal(0f, host.Poses[^1].Heading, 3);
+            scene.Tick(Frame);
+            Assert.Equal(3 * MathF.PI / 2, host.Poses[^1].Heading, 3); // North is wire 192 = 3π/2
+            for (int i = 0; i < 60; i++) scene.Tick(Frame);
+            Assert.Empty(host.Motions);
         }
 
+        /// <summary>
+        /// #969: an NPC's 0x1E of more than 45 degrees starts a frame (2 ticks) after the opcode with its turn routine (a
+        /// quarter turn left, heading decreasing: @tl0, Gondebaud in event 3504). 0x70 waits until the eased angle is under
+        /// 0.025 rad, ln((π/2) / 0.025) / 8 s less one drawn frame after the start (29.1 ticks), then cancels the routine.
+        /// The script's first tick comes a frame after the event begins and counts no time (#990).
+        /// </summary>
+        [Fact]
+        public void Opcode1E_LargeTurn_PlaysTheTurnRoutineUntil0x70LetsGo()
+        {
+            // 1E actor (due North of the director: a quarter turn left) ; 70 ; 48 msg ; 00
+            var block = Block(Director, new uint[] { 900 }, Code(0x1E, Id(Actor), 0x70, 0x48, Ref(0), 0x00));
+            var host = new RecordingHost();
+            host.Entities[Director] = (System.Numerics.Vector3.Zero, 0f, 0f);
+            host.Entities[Actor] = (new System.Numerics.Vector3(0, 0, 5), 0f, 0f);
+            host.MotionFrames["@tl0"] = 255;
+            var scene = new EventScene(new EventWorkZone());
+            _ = new EventVm(block, EventId, scene, host, Director, 1);
+
+            for (int i = 0; i < 2; i++) scene.Tick(Frame); // the script's first tick, then one tick
+            Assert.Empty(host.Motions);
+            scene.Tick(Frame); // 2 ticks after the opcode
+            Assert.Equal((Director, EventMotionSource.Turn, 0, "@tl0"), Assert.Single(host.Motions));
+            int ticks = 2;
+            while (host.Printed.Count == 0 && ticks < 200) { scene.Tick(Frame); ticks++; }
+            Assert.Equal(2 + 30, ticks);
+            Assert.Equal((Director, "@tl0"), Assert.Single(host.StoppedMotions));
+        }
+
+        /// <summary>#969: a 0x1E later in the event starts one frame (2 ticks) after the opcode (the director in Bastok event 7).</summary>
+        [Fact]
+        public void Opcode1E_AfterTheFirstTick_StartsOneFrameLater()
+        {
+            // 6F (16 ticks) ; 1E actor (a quarter turn left) ; 6F ; 00
+            var block = Block(Director, Array.Empty<uint>(), Code(0x6F, 0x1E, Id(Actor), 0x6F, 0x00));
+            var host = new RecordingHost();
+            host.Entities[Director] = (System.Numerics.Vector3.Zero, 0f, 0f);
+            host.Entities[Actor] = (new System.Numerics.Vector3(0, 0, 5), 0f, 0f);
+            var scene = new EventScene(new EventWorkZone());
+            _ = new EventVm(block, EventId, scene, host, Director, 1);
+
+            int looked = -1, turned = -1;
+            for (int tick = 0; tick < 60 && turned < 0; tick++)
+            {
+                scene.Tick(Frame);
+                if (looked < 0 && host.Looks.Count > 0) looked = tick;
+                if (host.Motions.Count > 0) turned = tick;
+            }
+            Assert.True(looked > 0);
+            Assert.Equal(looked + 2, turned);
+        }
+
+        /// <summary>
+        /// #969: without a 0x70 the turn routine is not cancelled: it plays its length (the director's and Arawn's in Bastok
+        /// event 7).
+        /// </summary>
+        [Fact]
+        public void Opcode1E_WithoutA0x70_LeavesTheRoutineToPlayItsLength()
+        {
+            // 1E actor (a quarter turn left) ; 6F ; 6F ; 6F ; 00
+            var block = Block(Director, Array.Empty<uint>(), Code(0x1E, Id(Actor), 0x6F, 0x6F, 0x6F, 0x00));
+            var host = new RecordingHost();
+            host.Entities[Director] = (System.Numerics.Vector3.Zero, 0f, 0f);
+            host.Entities[Actor] = (new System.Numerics.Vector3(0, 0, 5), 0f, 0f);
+            var scene = new EventScene(new EventWorkZone());
+            _ = new EventVm(block, EventId, scene, host, Director, 1);
+
+            for (int i = 0; i < 60; i++) scene.Tick(Frame);
+            Assert.Single(host.Motions);
+            Assert.Empty(host.StoppedMotions);
+        }
+
+        /// <summary>#969: a turn of an NPC playing an event gesture keeps the gesture: no turn routine (Gwill during thk2).</summary>
+        [Fact]
+        public void Opcode1E_DuringAGesture_PlaysNoTurnRoutine()
+        {
+            // 1E actor (a quarter turn left) ; 70 ; 48 msg ; 00
+            var block = Block(Director, new uint[] { 900 }, Code(0x1E, Id(Actor), 0x70, 0x48, Ref(0), 0x00));
+            var host = new RecordingHost();
+            host.Entities[Director] = (System.Numerics.Vector3.Zero, 0f, 0f);
+            host.Entities[Actor] = (new System.Numerics.Vector3(0, 0, 5), 0f, 0f);
+            var scene = new EventScene(new EventWorkZone());
+            scene.SetEntityAction(Director, 0x30306B6C, 200);
+            _ = new EventVm(block, EventId, scene, host, Director, 1);
+
+            for (int i = 0; i < 40 && host.Printed.Count == 0; i++) scene.Tick(Frame);
+            Assert.Single(host.Printed);
+            Assert.Empty(host.Motions);
+            Assert.Empty(host.StoppedMotions);
+        }
+
+        /// <summary>#969: a small 0x1E turn plays no routine and holds 0x70 16 ticks from its start, 2 after the opcode (Gondebaud at 7 degrees).</summary>
+        [Fact]
+        public void Opcode1E_SmallTurn_PlaysNoRoutineAndLastsAtLeast16Ticks()
+        {
+            // 1E actor (about 7 degrees right) ; 70 ; 48 msg ; 00
+            var block = Block(Director, new uint[] { 900 }, Code(0x1E, Id(Actor), 0x70, 0x48, Ref(0), 0x00));
+            var host = new RecordingHost();
+            host.Entities[Director] = (System.Numerics.Vector3.Zero, 0f, 0f);
+            host.Entities[Actor] = (new System.Numerics.Vector3(10, 0, -1.2f), 0f, 0f);
+            var scene = new EventScene(new EventWorkZone());
+            _ = new EventVm(block, EventId, scene, host, Director, 1);
+
+            int ticks = 0;
+            scene.Tick(Frame);
+            while (host.Printed.Count == 0 && ticks < 200) { scene.Tick(Frame); ticks++; }
+            Assert.Equal(2 + 16, ticks);
+            Assert.Empty(host.Motions);
+        }
+
+        /// <summary>
+        /// #969: 0x4A turning the player plays its turn routine (event 3504 and Bastok event 7); on the script's first tick it
+        /// starts on that tick (event 3504), and with no 0x70 on the player the routine runs its own length.
+        /// </summary>
+        [Fact]
+        public void Opcode4A_OnThePlayer_PlaysTheTurnRoutine()
+        {
+            // The director turns the player toward the actor, who stands due South (-Z) of it: a quarter turn right.
+            // 4A player actor ; 6F (sleeps 16 ticks) ; 00
+            var director = Block(Director, Array.Empty<uint>(), Code(0x4A, Id(0x7FFFFFF0), Id(Actor), 0x6F, 0x00));
+            var player = Block(0x7FFFFFF0, Array.Empty<uint>(), Code(0x00));
+            var host = new RecordingHost();
+            host.Entities[Actor] = (new System.Numerics.Vector3(5, 0, 0), 0f, 0f);
+            host.Entities[0x00012345] = (new System.Numerics.Vector3(5, 0, 10), 0f, 0f);
+            var scene = new EventScene(new EventWorkZone()) { PlayerServerId = 0x00012345 };
+            _ = new EventVm(director, EventId, scene, host, Director, 1);
+            _ = new EventVm(player, EventId, scene, host, 0x00012345, 2);
+            scene.Tick(Frame); // the script's first tick: the 0x4A
+            Assert.Equal((0x00012345u, EventMotionSource.Turn, 0, "@tr0"), Assert.Single(host.Motions));
+            for (int i = 0; i < 60; i++) scene.Tick(Frame);
+            Assert.Empty(host.StoppedMotions);
+        }
+
+        /// <summary>#969: the player turned by 0x4A after the script's first tick starts a frame later, as NPCs do (Bastok event 7).</summary>
+        [Fact]
+        public void Opcode4A_OnThePlayerLaterInTheEvent_StartsAFrameLater()
+        {
+            // 6F (16 ticks) ; 4A player actor ; 6F ; 00
+            var director = Block(Director, Array.Empty<uint>(), Code(0x6F, 0x4A, Id(0x7FFFFFF0), Id(Actor), 0x6F, 0x00));
+            var player = Block(0x7FFFFFF0, Array.Empty<uint>(), Code(0x00));
+            var host = new RecordingHost();
+            host.Entities[Actor] = (new System.Numerics.Vector3(5, 0, 0), 0f, 0f);
+            host.Entities[0x00012345] = (new System.Numerics.Vector3(5, 0, 10), 0f, 0f);
+            var scene = new EventScene(new EventWorkZone()) { PlayerServerId = 0x00012345 };
+            _ = new EventVm(director, EventId, scene, host, Director, 1);
+            _ = new EventVm(player, EventId, scene, host, 0x00012345, 2);
+
+            int looked = -1, turned = -1;
+            for (int tick = 0; tick < 60 && turned < 0; tick++)
+            {
+                scene.Tick(Frame);
+                if (looked < 0 && host.Looks.Count > 0) looked = tick;
+                if (host.Motions.Count > 0) turned = tick;
+            }
+            Assert.True(looked > 0);
+            Assert.Equal(looked + 2, turned);
+        }
+
+        /// <summary>A turn replacing one not started yet: only the second one starts.</summary>
+        [Fact]
+        public void ReplacedTurn_BeforeItStarts_NeverStarts()
+        {
+            var scene = new EventScene(new EventWorkZone());
+            var played = new List<string>();
+            scene.StartTurn(Director, 4, 30, () => played.Add("first"));
+            scene.StartTurn(Director, 4, 30, () => played.Add("second"));
+            for (int i = 0; i < 6; i++) scene.Tick(Frame);
+            Assert.Equal(new[] { "second" }, played);
+        }
+
+        /// <summary>
+        /// 0x39 sets the heading (not measured on retail, timed as before #969): at once, no routine, and turning for
+        /// ln(π / 0.05) / 8 = 0.52 s for a half turn.
+        /// </summary>
         [Fact]
         public void Opcode76_WaitsWhileTheActorTurns()
         {
@@ -440,8 +625,9 @@ namespace Gordian.Engine.Tests.Events
 
             int frames = 0;
             while (host.Printed.Count == 0 && frames++ < 200) scene.Tick(Frame);
-            // ln(π / 0.05) / 8 = 0.52 s of turning.
             Assert.InRange(frames, 30, 34);
+            Assert.Empty(host.Motions);
+            Assert.Equal(MathF.PI, host.Poses[0].Heading, 3);
         }
 
         /// <summary>

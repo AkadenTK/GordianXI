@@ -68,7 +68,9 @@ namespace Gordian.Engine.Tests.Audio
                 Assert.Equal(1013, table.AmbientSound("suny", 7 * 60));
                 Assert.Equal(1015, table.AmbientSound("suny", 20 * 60));
                 Assert.Equal(1015, table.AmbientSound("suny", 3 * 60));
-                Assert.Equal(1013, table.AmbientSound("rain", 12 * 60, false, "clod"));
+                // Zone 4 authors no rain ambience: rain plays the clear set's, as the sky does (#1024).
+                Assert.NotEqual(0, table.AmbientSound("fine", 12 * 60));
+                Assert.Equal(table.AmbientSound("fine", 12 * 60), table.AmbientSound("rain", 12 * 60));
             }
             else
             {
@@ -94,6 +96,25 @@ namespace Gordian.Engine.Tests.Audio
         [InlineData("snow", false)]
         [InlineData(null, false)]
         public void WetWeather_IsRainAndSquall(string? weather, bool wet) => Assert.Equal(wet, ZoneSoundTable.IsWetWeather(weather));
+
+        /// <summary>
+        /// Beaucedine Glacier has no clear or sunshine ambience: a weather it has no loop for plays its clouds loop, the
+        /// set its sky falls back to (#1024).
+        /// </summary>
+        [Fact]
+        public void Retail_BeaucedineWithoutAClearLoop_FallsBackToClouds()
+        {
+            RetailData.SkipIfMissing();
+            var rm = new ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            byte[]? dat = rm.LoadDatBytesByFileId(ZoneDataLoader.GetZoneModelFileId(111));
+            Assert.NotNull(dat);
+            ZoneSoundTable table = ZoneSoundTable.Read(DatDirectoryTree.Build(dat!));
+            int clouds = table.AmbientSound("clod", 12 * 60);
+            Assert.NotEqual(0, clouds);
+            Assert.NotEqual(clouds, table.AmbientSound("bliz", 12 * 60));
+            Assert.Equal(clouds, table.AmbientSound("rain", 12 * 60));
+        }
 
         /// <summary>
         /// South Gustaberg's dirt (#342): its floors are mostly Path and Stone, and a dry Path step plays the dry set's

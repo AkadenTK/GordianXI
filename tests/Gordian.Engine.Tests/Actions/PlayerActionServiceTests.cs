@@ -529,13 +529,14 @@ namespace Gordian.Engine.Tests.Actions
         private static ushort ActionIdOf(byte[] packet) => System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(10, 2));
 
         [Fact]
-        public async Task ExecuteCommand_Attack_WithoutTarget_ReturnsWarning()
+        public async Task ExecuteCommand_Attack_WithoutTarget_SendsAndPrintsNothing()
         {
             _actionService.ClearTarget();
             var res = await _actionService.ExecuteCommandAsync("/attack");
 
+            // Retail prints nothing for /attack with nothing targeted (#1015).
             Assert.False(res.Success);
-            Assert.Contains("No target selected", res.Message);
+            Assert.Equal(string.Empty, res.Message);
             Assert.Empty(_sentChunks);
         }
 
@@ -545,6 +546,7 @@ namespace Gordian.Engine.Tests.Actions
             var res = await _actionService.ExecuteCommandAsync("/attackoff");
 
             Assert.True(res.Success);
+            Assert.Equal(string.Empty, res.Message); // retail prints nothing (#1015)
             Assert.NotEmpty(_sentChunks);
             Assert.Equal(28, _sentChunks[0].Length);
         }

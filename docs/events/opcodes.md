@@ -50,7 +50,7 @@ When a change makes an opcode run, update its row and detail section in the same
 | 0x1B | | 1 | runs | 4,980 | Returns from the last call; with nothing to return to it frees the running stack. |
 | 0x1C | | 3 | runs | 28,161 | Waits a number of 60 Hz frames, yielding each frame. |
 | 0x1D | | 3 | runs | 17,009 | Prints a dialog message with the event's own entity as the speaker. |
-| 0x1E | | 5 | runs | 16,101 | Turns the event's entity toward an actor and has it look at the actor ([#174](https://github.com/GordianXI/GordianXI/issues/174)). |
+| 0x1E | | 5 | runs | 16,101 | Turns the event's entity toward an actor and has it look at the actor ([#174](https://github.com/GordianXI/GordianXI/issues/174)). The turn starts a frame after the opcode (the player's on the script's first tick: on that tick); it plays `@tl0` / `@tr0` beyond 45 degrees unless the entity plays a gesture, and counts as turning until 0.025 rad remain, at least 16 ticks ([vm.md](vm.md), [#969](https://github.com/GordianXI/GordianXI/issues/969)). **Beyond XiEvents.** |
 | 0x1F | `CodeMOVE` | by sub | runs | 25,020 | Stores a walk goal (sub 0), then walks the entity there on the ground one frame at a time (sub 1). |
 | 0x20 | | 2 | runs | 15,139 | Locks or releases the player's control of the character. |
 | 0x21 | | 1 | runs | 31,959 | Ends the whole event on every entity. |
@@ -77,7 +77,7 @@ When a change makes an opcode run, update its row and detail section in the same
 | 0x36 | | 7 | runs | 883 | Places the event's entity at x, y, height. |
 | 0x37 | | 9 | runs | 12,635 | Places the event's entity and sets its heading. |
 | 0x38 | | 3 | partial | 5,425 | Sets the low word of the event mode mask (`CliEventModeLocal`); its NO_PCS / NO_NPCS bits hide the entities outside the event ([#704](https://github.com/GordianXI/GordianXI/issues/704)), the other bits are not read. |
-| 0x39 | | 3 | runs | 1,065 | Sets the event's entity heading (4096 steps per turn). |
+| 0x39 | | 3 | runs | 1,065 | Sets the event's entity heading (4096 steps per turn). Not measured on retail: a turn at once with no routine, as before #969. |
 | 0x3A | | 7 | runs | 588 | Reads an actor's heading into a work value. [#197](https://github.com/GordianXI/GordianXI/issues/197). |
 | 0x3B | | 11 | runs | 783 | Reads an actor's position into three work values. [#197](https://github.com/GordianXI/GordianXI/issues/197). |
 | 0x3C | | 7 | runs | 3,082 | Sets bit n of a run of work values, when n is inside the run. |
@@ -94,8 +94,8 @@ When a change makes an opcode run, update its row and detail section in the same
 | 0x47 | | by sub | runs | 1,931 | Sends a position update (C2S 0x05C) for the player or waits for the answer. |
 | 0x48 | | 3 | runs | 12,944 | Prints a dialog message with no speaker (narration). |
 | 0x49 | | 7 | runs | 52 | Prints a dialog message with no speaker prefix, an actor's name bound for the text. |
-| 0x4A | `CodeDTURA` | 9 | partial | 8,753 | Turns one actor toward another and has it look at it. |
-| 0x4B | | 7 | partial | 2,253 | Sets an actor's heading. |
+| 0x4A | `CodeDTURA` | 9 | partial | 8,753 | Turns one actor toward another and has it look at it. The turn starts a frame after the opcode (the player's on the script's first tick: on that tick); it plays `@tl0` / `@tr0` beyond 45 degrees on the player only, none on an NPC ([vm.md](vm.md), [#969](https://github.com/GordianXI/GordianXI/issues/969)). How long it counts as turning is not measured. **Beyond XiEvents.** |
+| 0x4B | | 7 | partial | 2,253 | Sets an actor's heading. Not measured on retail: a turn at once with no routine, as before #969. |
 | 0x4C | | 1 | runs | 884 | Opens the event's entity as a door (event status 8, `WorldEntity.EventStatus`, [#200](https://github.com/GordianXI/GordianXI/issues/200)); the door opens through `DoorAnimator` ([#15](https://github.com/GordianXI/GordianXI/issues/15)). |
 | 0x4D | | 1 | runs | 777 | Closes the event's entity as a door (event status 9, [#200](https://github.com/GordianXI/GordianXI/issues/200)). |
 | 0x4E | | 6 | runs | 4,334 | Sets or clears the event hide flag of a named actor. |
@@ -132,13 +132,13 @@ When a change makes an opcode run, update its row and detail section in the same
 | 0x6D |  | 7 | stepped | 2 | No-op in the current client. All three census hits are 0x9D table data, not code (see [0x9D](#0x9d)). |
 | 0x6E | `CodeEMOT` | 7 | runs | 5,216 | An actor plays an emote; it waits while that actor still plays an action. |
 | 0x6F |  | 1 | runs | 23,520 | Sleeps for 16 frames unless a wait is already running on the stack. |
-| 0x70 |  | 1 | runs | 8,350 | Waits while the event's own entity is still turning. |
+| 0x70 |  | 1 | runs | 8,350 | Waits while the event's own entity is still turning; when it lets go it cancels the turn (XiEvents' TurnCancel): the turn routine ends there ([vm.md](vm.md), [#969](https://github.com/GordianXI/GordianXI/issues/969)). |
 | 0x71 | `CodeOPENPASSWIN` | by sub | partial | 2,163 | Text and number input windows (passwords, counts), the linkshell concierge window and a few unknown menus. Number subs 0x10-0x13 run (#582). |
 | 0x72 | `CodeGETWEATER` | by sub | runs | 244 | Reads the weather forecast file and writes a zone's forecast for a day into zone work values 2-4 ([#125](https://github.com/GordianXI/GordianXI/issues/125)). |
 | 0x73 | `CodeMAGICSCHEDULOR` | 11 | stepped | 947 | Starts a spell-casting task (tag `main`) from one actor toward another. |
 | 0x74 |  | 2 | stepped | 12 | Sets or clears bit 31 of the event entity's `Render.Flags1`. |
 | 0x75 | `CodeLOADROOM` | by sub | runs | 951 | Opens an indoor room of the zone and reports the player's sub-region to the server (C2S 0x0F2, [#117](https://github.com/GordianXI/GordianXI/issues/117)). |
-| 0x76 |  | 5 | runs | 4,173 | Waits while the named actor is still turning. |
+| 0x76 |  | 5 | runs | 4,173 | Waits while the named actor is still turning. Its TurnCancel (XiEvents) is not done: no retail run measured it. |
 | 0x77 |  | 5 | runs | 1,181 | Stops the clock at an hour and / or sets the weather for the event; 255 leaves either alone. |
 | 0x78 |  | 1 | runs | 1,240 | Restarts the clock and gives the zone its own weather back. |
 | 0x79 |  | by sub | runs | 3,925 | One actor looks at another (subs 0 / 1), or holds its head on a fixed axis (sub 2, [#188](https://github.com/GordianXI/GordianXI/issues/188)). An unknown sub ends the request ([#201](https://github.com/GordianXI/GordianXI/issues/201)). |
@@ -167,7 +167,7 @@ When a change makes an opcode run, update its row and detail section in the same
 | 0x90 |  | 1 | runs | 23 | Sets render flags on the event entity (`Flags0` bit 17, `Flags1` bit 12): hides it, as 0x22 01 ([#198](https://github.com/GordianXI/GordianXI/issues/198)). |
 | 0x91 |  | 3 | stepped | 7 | Sets the event entity's base walk speed. |
 | 0x92 |  | 6 | runs | 8,349 | Sets or clears `Render.Flags3` bit 16 of an actor: no name plate for the event (#191; `WorldEntity.HidesEventName`). [#198](https://github.com/GordianXI/GordianXI/issues/198). |
-| 0x93 |  | 3 | stepped | 5,479 | Opens the item information window on an item id, or closes it for 0. |
+| 0x93 |  | 3 | runs | 5,479 | Opens the item information window on an item id, or closes it for 0 ([#1033](https://github.com/GordianXI/GordianXI/issues/1033)). |
 | 0x94 |  | 6 | runs | 3,902 | Sets or clears `Render.Flags3` bit 17 of an actor; kept on the entity, no visible effect in the Deraquien capture ([#198](https://github.com/GordianXI/GordianXI/issues/198)); [#217](https://github.com/GordianXI/GordianXI/issues/217). |
 | 0x95 |  | 3 | stepped | 378 | Marks the event entity as an event NPC and clears its attachments. |
 | 0x96 |  | 1 | stepped | 167 | Ends that event NPC state and clears the attachments again. |
@@ -200,7 +200,7 @@ When a change makes an opcode run, update its row and detail section in the same
 | 0xB1 |  | 4 | stepped | 28 | Stores bits of a client-wide flag value (always 128 in practice). |
 | 0xB2 |  | by sub | stepped | 1 | Delivery box: wait a number of frames, or ask to open it. The one census hit is table data. |
 | 0xB3 |  | by sub | stepped | 14 | Ranking boards (fishing and others): request a list, wait, read entries. |
-| 0xB4 |  | by sub | stepped | 1,575 | Strings and small windows: copy text into work strings, target window, cast bar and event timer windows, chocobo race windows, map window update. |
+| 0xB4 |  | by sub | partial | 1,575 | Strings and small windows: copy text into work strings, target window, cast bar and event timer windows, chocobo race windows, map window update. The event timer subs 0x0A-0x0C and the query press 0x06 run ([#1035](https://github.com/GordianXI/GordianXI/issues/1035)). |
 | 0xB5 |  | 4 | stepped | 1,339 | Renames the event entity from a work string. |
 | 0xB6 |  | by sub | partial | 8,292 | Changes the event entity's look: race, single gear slots, the full look, model size and some render flags. Subs 0x00-0x0B, 0x0D / 0x0E (a chocobo's look, [#716](https://github.com/GordianXI/GordianXI/issues/716)) and 0x0F run, for the event only ([#704](https://github.com/GordianXI/GordianXI/issues/704)). |
 | 0xB7 |  | by sub | stepped | 27 | Actor queries: write into another entity's VM, read an actor's name, server id or index. |
@@ -554,7 +554,7 @@ When a change makes an opcode run, update its row and detail section in the same
 ### 0x70, 0x76
 
 - Layout: `70`; `76 actor:u32`. Retail yields while `Render.Flags3` bit 1 (a turn in progress) is set; 0x70 checks the event's own entity, 0x76 a named actor whose model is ready, and both cancel the turn when it is over (XiEvents OpCodes/0x0070, 0x0076).
-- GordianXI: a turn (0x39 / 0x4B / 0x1E / 0x4A) marks the entity as turning for `ln(angle / 0.05) / 8` seconds, the viewport's ease time (`EventVm.SetEventHeading`, `EventScene.StartTurn`); 0x70 / 0x76 yield while `EventScene.IsTurning`. Retail's own turn rate is not measured ([events/vm.md](vm.md)).
+- GordianXI: the turn's timing differs by opcode ([events/vm.md](vm.md), [#969](https://github.com/GordianXI/GordianXI/issues/969)): 0x1E and 0x4A start a frame after the opcode (the player's on the script's first tick: at once) and 0x1E counts as turning until 0.025 rad remain (at least 16 ticks), both measured on retail; 0x4A's turning time and 0x39 / 0x4B are timed as before (`ln(angle / 0.05) / 8` s from the opcode). 0x70 / 0x76 yield while `EventScene.IsTurning`.
 
 ### 0x71 `CodeOPENPASSWIN`
 
@@ -693,6 +693,12 @@ When a change makes an opcode run, update its row and detail section in the same
 - GordianXI hides the entity (`IEventVmHost.SetEntityHidden`, `WorldEntity.IsEventHidden`) and does not keep bit 12: `EventDialogController` asks for missing participants itself ([#198](https://github.com/GordianXI/GordianXI/issues/198)).
 - **Beyond the census:** 17 of the 23 events are one shared script: event 65 of an actor block in zones 48, 50, 80, 87, 94 and 230-241 runs `20 90 4E` at offset 3212 (control lock, hide itself, then 0x4E on an actor). The other uses in zones 222 and 241 sit among `80` table bytes.
 
+### 0x93
+
+- Layout: `93 item:work` (XiEvents OpCodes/0x0093). A non-zero item opens the item information window on it; 0 closes the window and clears it. Does not yield.
+- GordianXI: `EventVm` calls `IEventVmHost.ShowItemInfo`, and `EventDialogController` opens `StockUiMenuController.EventItemWindow`, the `iteminfo` window describing the item, outside the menu stack (it never takes the cursor). The HUD draws it above the open query, else on Window 1's top edge at its left; the event's end closes it ([ui/stock-ui.md](../ui/stock-ui.md#dialog-text-chunk-6)).
+- **Checked against retail** (local LSB, 2026-12-10, Southern San d'Oria, Rolandienne's Sparks exchange, `!cs 995 0 100000 0 0 0 100000`): after a row is picked the script runs 0x93 on the item before "Are you sure you want to expend 10 sparks of eminence on this?", and retail shows the Scroll of Instant Warp's window over the log there; it runs 0x93 with 0 before "Make the exchange?", whose Yes / No has no window. The window over the list while a row is highlighted is not 0x93's: the menu describes its own item rows ([#1033](https://github.com/GordianXI/GordianXI/issues/1033)). **Beyond XiEvents:** that use (XiEvents guesses at crafting results).
+
 ### 0x94
 
 - Layout: `94 on actor:u32`. Sets `Render.Flags3` bit 17 of the actor from bit 0 of the byte at +1 (XiEvents OpCodes/0x0094).
@@ -788,7 +794,9 @@ When a change makes an opcode run, update its row and detail section in the same
 ### 0xB4
 
 - Layout: `B4 sub ...`, lengths per XiEvents OpCodes/0x00B4 (all in `EventOpcodeTable`). Every case yields once. Main subs by use: 0x00 (1,062 events) copies the 16-byte inline string at +4 into the work string at +2; 0x13 (237) does the same with `@` turned into spaces; 0x01 (106) copies one of four strings S2C 0x05D sent; 0x14 / 0x15 (87 / 83) update or test the map window; 0x04 (45) copies a work string into the event and world pass buffers; 0x06 (42) presses the open query's selection.
-- Stepped, so work strings stay empty and 0x9D string compares see nothing ([events/vm.md](vm.md), Not done).
+- The string subs are stepped, so work strings stay empty and 0x9D string compares see nothing ([events/vm.md](vm.md), Not done).
+- **The event timer and the query press run** ([#1035](https://github.com/GordianXI/GordianXI/issues/1035), `EventVm.ExecEventTimer`): sub 0x0A (`B4 0A count:work`) opens the event timer window (`eventtim`) counting down from the count unless it is open; sub 0x0B (`B4 0B`) closes it; sub 0x0C (`B4 0C dest:work`) stores the frames left, 0 with no window; sub 0x06 (`B4 06 flag`, an immediate byte) with flag 0 answers the open query with the option under its cursor, as Confirm would but with no sound; flags 1 and 2 only set the query window's flag (XiEvents), which GordianXI does not keep. Each yields a frame. `EventDialogController` counts the timer down at 60 frames a second; the HUD draws it ([ui/stock-ui.md](../ui/stock-ui.md#event-timer-window-1035)). The other subs (the cast bar 0x07-0x09 included) are still stepped.
+- **Checked against retail** (local LSB, 2026-12-10, Port Windurst, Ohruru's Rune Fencer quiz, `!cs 889`): the quiz runs the timer from a helper entity (0x010F00F8) that the main script starts beside each question: `B4 0A` with 600, then `B4 0C` into a work value every 5 frames while it is above 0, then `B4 0B`, a flag cleared and `B4 06 00`; answering in time starts the helper's other entry, which sets the flag and runs `B4 06 01`. The script reads the flag after its query wait and says "Time's up!" / "You snooze, you lose-lose-lose." when it was cleared. Retail closed the window and the query together 10 s after the window opened, and played no confirm sound (se2 not found, r 0.12); GordianXI now does the same (the timer closed 10.17 s after it opened, "Time's up!" followed). **Beyond XiEvents:** the count's unit (frames, 60 a second: 600 is the quiz's "full ten seconds") and what sub 0x06's flag 0 does to the query.
 
 ### 0xB6
 
@@ -862,5 +870,5 @@ When a change makes an opcode run, update its row and detail section in the same
 - 0xB0: whose mouth moves in retail, the speaker at +2 or the listener at +6.
 - 0x9D sub 0x00: does retail really apply a bound read at +8, or is that XiEvents copying 0x0A?
 - 0xB2 sub 0 reads its frame count at +1, its own sub byte, in XiEvents; probably +2.
-- 0x93 in 5,479 events as an item information window seems a lot; not checked in a recording.
+- 0x93 in 5,479 events as an item information window: confirmed for the Sparks exchange (#1033); the other uses are not checked.
 - The table-data share of 0x80 (about 8,300 of 37,175 uses) comes from a pattern heuristic (`NN 80 NN 80` around the position), not an exact count.

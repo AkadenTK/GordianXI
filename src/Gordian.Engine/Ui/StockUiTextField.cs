@@ -10,7 +10,9 @@ namespace Gordian.Engine.Ui
     /// an equipment set's Change Name, #400). While open it owns the keyboard as the chat input line does (the viewport
     /// feeds it keys and text): Enter keeps the text; Escape keeps it too for a macro line (retail keeps a line on Escape:
     /// maintainer's retail check 2026-10-13) but drops it for Change Name (<see cref="EscapeKeepsText"/>, in-game B33);
-    /// Up / Down keep the text and ask to move to the field above / below (<see cref="VerticalMoves"/>). Printable ASCII only, cut at
+    /// Up / Down keep the text and ask to move to the field above / below (<see cref="VerticalMoves"/>); a field that passes the
+    /// game's keys on (<see cref="PassesGameKeys"/>, the Auction House's Price Set) leaves the arrows to the game input and lets
+    /// "/" open the chat line. Printable ASCII only, cut at
     /// <see cref="MaxLength"/>. Accessed from the UI thread (keys, text) and the render thread (drawing), so state changes
     /// take a lock.
     /// </summary>
@@ -30,6 +32,25 @@ namespace Gordian.Engine.Ui
         /// <summary>Whether Up / Down keep the text and ask to move to the neighbouring field (the macro editor); off, they do nothing.</summary>
         public bool VerticalMoves { get; private set; } = true;
 
+        /// <summary>
+        /// Whether the game's keys are not the field's (Price Set, #944): <see cref="HandleKey"/> leaves the arrow keys (returns
+        /// false) so the viewport hands them to the game input, where the window under the field steps its price (retail's Left x3,
+        /// Up gives 1,000), and a typed "/" opens the chat line (<see cref="OpensChatWith"/>; retail opens it from Price Set, so
+        /// "/logout" works there). Digits are still typed into the field, by the maintainer's choice (2026-12-10): retail's Price
+        /// Set takes no typed digits.
+        /// </summary>
+        public bool PassesGameKeys { get; private set; }
+
+        /// <summary>Whether a key whose symbol is <paramref name="keySymbol"/> opens the chat line instead of typing into the field (<see cref="PassesGameKeys"/>).</summary>
+        public bool OpensChatWith(string? keySymbol) => IsOpen && PassesGameKeys && keySymbol == "/";
+
+        /// <summary>
+        /// Whether the open field takes the keyboard's keys and text: a field that passes the game's keys
+        /// (<see cref="PassesGameKeys"/>) gives way to a chat line opened over it (<paramref name="chatOpen"/>); any other field
+        /// keeps the keyboard.
+        /// </summary>
+        public bool OwnsKeyboard(bool chatOpen) => IsOpen && !(PassesGameKeys && chatOpen);
+
         /// <summary>Longest text the field takes.</summary>
         public int MaxLength { get; private set; }
 
@@ -48,15 +69,18 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Starts editing <paramref name="text"/> with the caret at its end. <paramref name="commit"/> gets the kept text and
-        /// a step: 0 for Enter, -1 / +1 for Up / Down.
+        /// a step: 0 for Enter, -1 / +1 for Up / Down. <paramref name="passGameKeys"/> leaves the arrow keys and "/" to the game
+        /// (<see cref="PassesGameKeys"/>).
         /// </summary>
-        public void Open(string text, int maxLength, Action<string, int> commit, bool escapeKeepsText = true, bool verticalMoves = true)
+        public void Open(string text, int maxLength, Action<string, int> commit, bool escapeKeepsText = true, bool verticalMoves = true,
+            bool passGameKeys = false)
         {
             ArgumentNullException.ThrowIfNull(commit);
             lock (_sync)
             {
                 EscapeKeepsText = escapeKeepsText;
                 VerticalMoves = verticalMoves;
+                PassesGameKeys = passGameKeys;
                 MaxLength = Math.Max(1, maxLength);
                 _text.Clear();
                 foreach (char c in text ?? string.Empty)
@@ -122,7 +146,10 @@ namespace Gordian.Engine.Ui
             }
         }
 
-        /// <summary>Handles an editing key while open; returns false when closed (the key goes elsewhere).</summary>
+        /// <summary>
+        /// Handles an editing key while open; returns false when closed, or for an arrow key of a field that passes the game's
+        /// keys on (<see cref="PassesGameKeys"/>): the key then goes elsewhere.
+        /// </summary>
         public bool HandleKey(GordianKey key, InputModifiers modifiers)
         {
             int commitStep = int.MinValue;
@@ -130,6 +157,7 @@ namespace Gordian.Engine.Ui
             lock (_sync)
             {
                 if (!IsOpen) return false;
+                if (PassesGameKeys && key is GordianKey.Up or GordianKey.Down or GordianKey.Left or GordianKey.Right) return false;
                 switch (key)
                 {
                     case GordianKey.Enter or GordianKey.NumPadEnter: commitStep = 0; break;

@@ -152,6 +152,9 @@ namespace Gordian.Engine.Events
         /// <summary>Whether the script has run its first tick.</summary>
         private bool _scriptStarted;
 
+        /// <summary>Whether the script's first tick is running (the event's actors run their first opcodes).</summary>
+        internal bool IsFirstTick { get; private set; }
+
         /// <summary>
         /// Reports the main scheduler's tasks as they start and end (0x45 / 0x52, zone schedulers, a task running out), for
         /// the cutscene capture's timeline; null when nobody listens.
@@ -183,6 +186,7 @@ namespace Gordian.Engine.Events
                 if (_messageOpenSeconds <= 0) _messageClosingFrames = TimedMessageCloseTicks;
             }
             ClockFrames += frameDelay;
+            IsFirstTick = !_scriptStarted;
             if (!_scriptStarted)
             {
                 _scriptStarted = true;
@@ -190,6 +194,7 @@ namespace Gordian.Engine.Events
             }
             AdvanceTasks(frameDelay);
             for (int i = 0; i < _actors.Count && !IsEnded; i++) _actors[i].Run(frameDelay);
+            IsFirstTick = false;
         }
 
         #region Scheduler tasks
@@ -227,7 +232,25 @@ namespace Gordian.Engine.Events
 
         private readonly List<SchedulerTask> _tasks = new();
         private readonly Dictionary<uint, EntityAction> _entityActions = new();
-        private readonly Dictionary<uint, float> _turns = new();
+        /// <summary>
+        /// An entity's event turn: it waits <see cref="StartTicks"/> before it starts (the drawn heading and the turn routine),
+        /// then is turning for <see cref="DoneTicks"/> more (what 0x70 / 0x76 wait for).
+        /// </summary>
+        private struct EventTurn
+        {
+            public float Elapsed;
+            public float StartTicks;
+            public float DoneTicks;
+            public bool Started;
+            public Action? OnStart;
+        }
+
+        private readonly Dictionary<uint, EventTurn> _turns = new();
+
+        /// <summary>The turn routine (<c>@tl0</c> / <c>@tr0</c>) a turn started on each entity, until 0x70 cancels it.</summary>
+        private readonly Dictionary<uint, string> _turnRoutines = new();
+
+        private const float TurnTickTolerance = 1e-3f;
         private int _nextTaskId;
 
         private void AdvanceTasks(float frames)
@@ -262,22 +285,48 @@ namespace Gordian.Engine.Events
             {
                 foreach (uint id in new List<uint>(_turns.Keys))
                 {
-                    float left = _turns[id] - frames;
-                    if (left <= 0) _turns.Remove(id);
-                    else _turns[id] = left;
+                    var turn = _turns[id];
+                    turn.Elapsed += frames;
+                    // The tolerance absorbs the rounding of the frame delay (1/60 s read back as 0.99999 of a frame).
+                    if (!turn.Started && turn.Elapsed >= turn.StartTicks - TurnTickTolerance)
+                    {
+                        turn.Started = true;
+                        turn.OnStart?.Invoke();
+                    }
+                    if (turn.Started && turn.Elapsed >= turn.StartTicks + turn.DoneTicks - TurnTickTolerance) _turns.Remove(id);
+                    else _turns[id] = turn;
                 }
             }
         }
 
-        /// <summary>An entity starts turning toward a new event heading; it arrives after <paramref name="frames"/> (60 Hz).</summary>
-        internal void StartTurn(uint serverId, float frames)
+        /// <summary>
+        /// An entity turns toward a new event heading: it starts <paramref name="startTicks"/> (60 Hz) later, running
+        /// <paramref name="onStart"/> then (at once for a start of 0), and is turning for <paramref name="doneTicks"/> after
+        /// that. It replaces a turn still running; <paramref name="doneTicks"/> of 0 or less only ends that one.
+        /// </summary>
+        internal void StartTurn(uint serverId, float startTicks, float doneTicks, Action? onStart = null)
         {
-            if (frames > 0) _turns[serverId] = frames;
-            else _turns.Remove(serverId);
+            _turns.Remove(serverId);
+            if (doneTicks <= 0) return;
+            bool now = startTicks <= 0;
+            _turns[serverId] = new EventTurn { StartTicks = startTicks, DoneTicks = doneTicks, OnStart = onStart, Started = now };
+            if (now) onStart?.Invoke();
         }
 
-        /// <summary>Whether an entity is still turning (0x76 / 0x70 wait on it).</summary>
+        /// <summary>Records the turn routine a turn started on an entity (<see cref="CancelTurnRoutine"/> ends it).</summary>
+        internal void SetTurnRoutine(uint serverId, string routine) => _turnRoutines[serverId] = routine;
+
+        /// <summary>
+        /// Retail's TurnCancel when 0x70 lets the script go: the turn routine the entity's last turn started, if any, to stop;
+        /// null when there is none. Without it the routine plays its length unless a walk or gesture replaces it.
+        /// </summary>
+        internal string? CancelTurnRoutine(uint serverId) => _turnRoutines.Remove(serverId, out var routine) ? routine : null;
+
+        /// <summary>Whether an entity is still turning (0x76 / 0x70 wait on it), its start delay included.</summary>
         internal bool IsTurning(uint serverId) => _turns.ContainsKey(serverId);
+
+        /// <summary>Whether an entity's turn has been asked for but not started yet: it is still drawn at its old heading.</summary>
+        internal bool IsTurnPending(uint serverId) => _turns.TryGetValue(serverId, out var turn) && !turn.Started;
 
         private int FindTask(int fileId, uint tag, uint caster, uint target) =>
             _tasks.FindIndex(t => t.FileId == fileId && t.Tag == tag && t.Caster == caster && t.Target == target);

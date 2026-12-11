@@ -254,7 +254,7 @@ namespace Gordian.Engine.Ui
             // closing the options too (#385, retail capture on local LSB 2026-11-08, 385-equipset-*-prompt.png).
             void Confirm(int textId, Action yes)
             {
-                var prompt = OpenYesNo(MenuText(textId, StockUiEquipSets.FallbackText(textId)), defaultYes: false, answer =>
+                OpenYesNo(MenuText(textId, StockUiEquipSets.FallbackText(textId)), defaultYes: false, answer =>
                 {
                     if (answer == null)
                     {
@@ -266,7 +266,6 @@ namespace Gordian.Engine.Ui
                     RefreshEquipSetOptions(options);
                     Changed?.Invoke();
                 });
-                if (prompt != null) prompt.PromptTextLeft = true;
             }
             switch (button.ButtonId)
             {
