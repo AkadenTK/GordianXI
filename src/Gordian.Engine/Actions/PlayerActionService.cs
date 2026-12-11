@@ -2610,7 +2610,7 @@ namespace Gordian.Engine.Actions
                 string levelText = token.StartsWith("lv", StringComparison.Ordinal) ? token[2..] : token;
                 if (TryParseLevelRange(levelText, out var range)) { query.Level = range; continue; }
 
-                if (token.Length == 3 && SearchJobCodes.TryGetValue(token, out var job)) { query.Job = (byte)job; continue; }
+                if (JobCodes.TryParse(token, out var job)) { query.Job = (byte)job; continue; }
                 if (SearchRaces.TryGetValue(token, out byte race)) { query.Race = race; continue; }
                 if (SearchNation(token) is { } nation) { query.Nation = nation; continue; }
                 if (TryZone(token, out ushort oneWord)) { query.Areas.Add(oneWord); continue; }
@@ -2684,16 +2684,6 @@ namespace Gordian.Engine.Actions
             range = (min, max);
             return true;
         }
-
-        private static readonly Dictionary<string, JobId> SearchJobCodes = new()
-        {
-            ["war"] = JobId.Warrior, ["mnk"] = JobId.Monk, ["whm"] = JobId.WhiteMage, ["blm"] = JobId.BlackMage,
-            ["rdm"] = JobId.RedMage, ["thf"] = JobId.Thief, ["pld"] = JobId.Paladin, ["drk"] = JobId.DarkKnight,
-            ["bst"] = JobId.Beastmaster, ["brd"] = JobId.Bard, ["rng"] = JobId.Ranger, ["sam"] = JobId.Samurai,
-            ["nin"] = JobId.Ninja, ["drg"] = JobId.Dragoon, ["smn"] = JobId.Summoner, ["blu"] = JobId.BlueMage,
-            ["cor"] = JobId.Corsair, ["pup"] = JobId.Puppetmaster, ["dnc"] = JobId.Dancer, ["sch"] = JobId.Scholar,
-            ["geo"] = JobId.Geomancer, ["run"] = JobId.RuneFencer
-        };
 
         /// <summary>
         /// <c>/blacklist add|delete &lt;name&gt;</c> (C2S 0x03D) and <c>/blacklist [list]</c> (C2S 0x03C, then the S2C 0x041

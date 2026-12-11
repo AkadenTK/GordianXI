@@ -302,7 +302,13 @@ namespace Gordian.Core.Animation
                         if (command.Op == 0x03 && !string.IsNullOrEmpty(command.Reference)) job ??= command.Reference;
                     }
                 }
-                if (job == null || DirectorySlice(bytes, job) is not { } slice) return null;
+                if (job == null || DatSectionWalker.DirectorySlice(bytes, job) is not { } slice)
+                {
+                    Gordian.Core.Diagnostics.GordianLog.Warn(Gordian.Core.Diagnostics.LogCategories.Anim, job == null
+                        ? $"Emote file {fileId} routine {routine} links no routine."
+                        : $"Emote file {fileId} routine {routine} links {job}, which has no directory.");
+                    return null;
+                }
                 var package = EntityModelLoader.ParseDatContainer(slice, $"Emote_{fileId}_{job}");
                 var effects = EventSceneResource.Parse(slice);
                 int ticks = 0;
@@ -339,30 +345,6 @@ namespace Gordian.Core.Animation
                 Gordian.Core.Diagnostics.GordianLog.Warn(Gordian.Core.Diagnostics.LogCategories.Anim, $"Emote file {fileId} routine {routine} could not be read: {ex.Message}");
                 return null;
             }
-        }
-
-        /// <summary>
-        /// The sections of directory <paramref name="name"/> of a DAT, its header to its own end section, as a DAT of their
-        /// own; null when the file has no such directory.
-        /// </summary>
-        public static byte[]? DirectorySlice(ReadOnlySpan<byte> dat, string name)
-        {
-            var headers = DatSectionWalker.ReadHeaders(dat);
-            for (int i = 0; i < headers.Count; i++)
-            {
-                if (headers[i].TypeCode != DatSectionType.Directory || headers[i].DatId != name) continue;
-                int depth = 0;
-                for (int j = i; j < headers.Count; j++)
-                {
-                    if (headers[j].TypeCode == DatSectionType.Directory) depth++;
-                    else if (headers[j].TypeCode == DatSectionType.End && --depth == 0)
-                    {
-                        return dat[headers[i].Offset..(headers[j].Offset + headers[j].SizeBytes)].ToArray();
-                    }
-                }
-                return null;
-            }
-            return null;
         }
 
         /// <summary>

@@ -51,6 +51,7 @@ namespace Gordian.Engine.Tests.Animation
 
         [Theory]
         [InlineData(1, 0, 0, 0, 0)]     // bow: the event slot
+        [InlineData(15, 0, 0, 2, 1)]    // smile: a slot whose routine plays nothing (FaceOnlyEmote_HasNoBank)
         [InlineData(2, 1, 0, 0, 3)]     // salute, Bastok
         [InlineData(37, 0, 0, 3, 0)]    // huh: amazed's shrug, slot 24
         [InlineData(34, 0, 0, 2, 3)]    // doubt: slot 19
@@ -70,14 +71,9 @@ namespace Gordian.Engine.Tests.Animation
         public void PlayerMotion_IsTheFileAndRoutineRetailPlays(int emote, int param, int skill, int file, int routine) =>
             Assert.Equal(new EmoteMotion.PlayerEmoteMotion(file, routine), EmoteMotion.PlayerMotion(emote, param, skill));
 
-        [Theory]
-        [InlineData(17)] // slap
-        [InlineData(15)] // smile's slot plays nothing, but it has a slot: see FaceOnlyEmote_HasNoBank
-        public void PlayerMotion_SlapHasNone(int emote)
-        {
-            if (emote == 17) Assert.Null(EmoteMotion.PlayerMotion(emote, 0));
-            else Assert.NotNull(EmoteMotion.PlayerMotion(emote, 0));
-        }
+        /// <summary>Retail plays no motion for <c>/slap</c>, only its line (LSB, 2026-12-10, #1017).</summary>
+        [Fact]
+        public void PlayerMotion_SlapHasNone() => Assert.Null(EmoteMotion.PlayerMotion(17, 0));
 
         [Fact]
         public void JobSlot_CoversEveryJobOnce()

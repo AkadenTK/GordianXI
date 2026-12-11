@@ -873,15 +873,6 @@ namespace Gordian.Core.Network
         }
 
         /// <summary>
-        /// Job abbreviations by job id (1 WAR ... 22 RUN), for <c>/jobemote</c>.
-        /// </summary>
-        private static readonly string[] JobEmoteNames =
-        {
-            "", "war", "mnk", "whm", "blm", "rdm", "thf", "pld", "drk", "bst", "brd", "rng",
-            "sam", "nin", "drg", "smn", "blu", "cor", "pup", "dnc", "sch", "geo", "run"
-        };
-
-        /// <summary>
         /// <c>/jobemote &lt;job&gt; [target] [mode]</c>: emote <see cref="EmoteId.Job"/> with <c>Param</c> the job id + 30
         /// (<c>brd</c> → 40). Param values referenced from XiPackets
         /// (https://github.com/atom0s/XiPackets/tree/main/world/client/0x005D).
@@ -890,9 +881,8 @@ namespace Gordian.Core.Network
         {
             string rest = TakeEmoteMode(args, out EmoteMode mode);
             string job = TakeFirstWord(rest, out string targetStr).ToLowerInvariant();
-            int jobId = job.Length == 0 ? -1 : Array.IndexOf(JobEmoteNames, job);
-            if (jobId <= 0) return CommandError();
-            return ParseEmoteTarget(EmoteId.Job, (ushort)(jobId + 30), targetStr, mode, world);
+            if (!JobCodes.TryParse(job, out JobId jobId)) return CommandError();
+            return ParseEmoteTarget(EmoteId.Job, (ushort)((int)jobId + 30), targetStr, mode, world);
         }
 
         /// <summary>

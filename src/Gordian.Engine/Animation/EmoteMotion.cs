@@ -63,23 +63,27 @@ namespace Gordian.Engine.Animation
             int slot = Slot(emote, variant);
             if (fileNumber == 0 || slot < 0) return null;
             int file = fileNumber + slot / 8;
-            var main = loadPath(CharacterEquipmentResolver.MotFileNoToPath(file));
-            if (main == null) return null;
+            if (loadPath(CharacterEquipmentResolver.MotFileNoToPath(file)) is not { } main) return null;
+            return Bank(file, main, loadPath(CharacterEquipmentResolver.MotFileNoToPath(file + 6)), slot % 8, RoutineName(emote));
+        }
+
+        /// <summary>
+        /// Routine <c>em0</c><paramref name="routine"/> of an emote file as a bank's one routine named <paramref name="name"/>,
+        /// with the file's clips and its waist part's (<paramref name="waist"/>); null when the routine plays nothing.
+        /// </summary>
+        private static EventMotionBank? Bank(int file, byte[] main, byte[]? waist, int routine, string name)
+        {
             var container = EntityModelLoader.ParseDatContainer(main, $"Emote_{file}");
-            string own = $"em{slot % 8:D2}";
-            RawMotionRoutine? routine = null;
+            string own = $"em{routine:D2}";
+            RawMotionRoutine? found = null;
             foreach (var r in container.Routines)
             {
-                if (r.Name == own) routine = r;
+                if (r.Name == own) found = r;
             }
-            if (routine == null || routine.Commands.Count == 0) return null;
+            if (found == null || found.Commands.Count == 0) return null;
             var clips = new List<AnimationClip>(container.Animations);
-            if (loadPath(CharacterEquipmentResolver.MotFileNoToPath(file + 6)) is { } waist)
-            {
-                clips.AddRange(EntityModelLoader.ParseDatContainer(waist, $"Emote_{file + 6}").Animations);
-            }
-            var renamed = routine with { Name = RoutineName(emote) };
-            return new EventMotionBank(file, clips, new[] { renamed });
+            if (waist != null) clips.AddRange(EntityModelLoader.ParseDatContainer(waist, $"Emote_{file}_waist").Animations);
+            return new EventMotionBank(file, clips, new[] { found with { Name = name } });
         }
 
         #region Player emotes (S2C 0x05A)
@@ -110,7 +114,7 @@ namespace Gordian.Engine.Animation
         /// <summary>The distance from a file of the emote block to its waist part (see <see cref="EmoteBlockFileId"/>).</summary>
         public const int WaistBlockOffset = 64;
 
-        /// <summary>The block index of the <c>/hurray</c> file, the dances, the bell and the first job emote file.</summary>
+        /// <summary>The block indices (<see cref="EmoteBlockFileId"/>) of <c>/hurray</c>, <c>/toss</c>, the dances, the bell and the job emote files.</summary>
         public const int HurrayFile = 9, TossFile = 11, DanceFile = 12, BellFile = 13, WarriorMonkFile = 17, JobPairFile = 18, GeomancerRuneFencerFile = 27;
 
         /// <summary>The first job emote id (<c>/jobemote war</c>); job <c>j</c> echoes as 73 + <c>j</c> (S2C 0x05A, XiPackets).</summary>
@@ -207,22 +211,8 @@ namespace Gordian.Engine.Animation
             int block = EmoteBlockFileId(race);
             if (block == 0) return null;
             int file = block + motion.FileIndex;
-            var main = loadFile(file);
-            if (main == null) return null;
-            var container = EntityModelLoader.ParseDatContainer(main, $"Emote_{file}");
-            string own = $"em{motion.Routine:D2}";
-            RawMotionRoutine? routine = null;
-            foreach (var r in container.Routines)
-            {
-                if (r.Name == own) routine = r;
-            }
-            if (routine == null || routine.Commands.Count == 0) return null;
-            var clips = new List<AnimationClip>(container.Animations);
-            if (loadFile(file + WaistBlockOffset) is { } waist)
-            {
-                clips.AddRange(EntityModelLoader.ParseDatContainer(waist, $"Emote_{file + WaistBlockOffset}").Animations);
-            }
-            return new EventMotionBank(file, clips, new[] { routine with { Name = PlayerRoutineName(motion) } });
+            if (loadFile(file) is not { } main) return null;
+            return Bank(file, main, loadFile(file + WaistBlockOffset), motion.Routine, PlayerRoutineName(motion));
         }
 
         #endregion

@@ -930,16 +930,20 @@ namespace Gordian.Core.Resources
             return _sceneEffectCache.GetOrAdd(fileId, id =>
             {
                 var bytes = LoadDatBytesByFileId(id);
-                if (bytes == null) return null;
-                // Scene DATs can draw Section 0x2E meshes, encrypted like a zone's (#459).
-                EnsureKeyTables();
-                return Gordian.Core.Resources.Graphics.ActorEffectLoader.Load(bytes, GetSharedEffects(), Graphics.DecodedTexture.FileLabel(id), cameraEffects: true,
-                    _keyTable1 ?? ReadOnlySpan<byte>.Empty, _keyTable2 ?? ReadOnlySpan<byte>.Empty);
+                return bytes == null ? null : LoadSceneEffects(bytes, id);
             });
         }
 
+        private Gordian.Core.Resources.Graphics.ActorEffectSet? LoadSceneEffects(byte[] bytes, int fileId)
+        {
+            // Scene DATs can draw Section 0x2E meshes, encrypted like a zone's (#459).
+            EnsureKeyTables();
+            return Gordian.Core.Resources.Graphics.ActorEffectLoader.Load(bytes, GetSharedEffects(), Graphics.DecodedTexture.FileLabel(fileId), cameraEffects: true,
+                _keyTable1 ?? ReadOnlySpan<byte>.Empty, _keyTable2 ?? ReadOnlySpan<byte>.Empty);
+        }
+
         /// <summary>
-        /// The particle effects of one directory of a DAT (<see cref="Animation.ActionMotionLibrary.DirectorySlice"/>), for a
+        /// The particle effects of one directory of a DAT (<see cref="Containers.DatSectionWalker.DirectorySlice"/>), for a
         /// file whose directories reuse generator names (the job emote files, #1018: WHM's and BLM's <c>8040</c> differ), or
         /// the whole file's (<see cref="GetSceneEffects(int)"/>) when <paramref name="directory"/> is null. Cached per file and directory.
         /// </summary>
@@ -951,10 +955,7 @@ namespace Gordian.Core.Resources
             return _directoryEffectCache.GetOrAdd((fileId, directory), key =>
             {
                 var bytes = LoadDatBytesByFileId(key.FileId);
-                if (bytes == null || Animation.ActionMotionLibrary.DirectorySlice(bytes, key.Directory) is not { } slice) return null;
-                EnsureKeyTables();
-                return Gordian.Core.Resources.Graphics.ActorEffectLoader.Load(slice, GetSharedEffects(), Graphics.DecodedTexture.FileLabel(key.FileId), cameraEffects: true,
-                    _keyTable1 ?? ReadOnlySpan<byte>.Empty, _keyTable2 ?? ReadOnlySpan<byte>.Empty);
+                return bytes == null || Containers.DatSectionWalker.DirectorySlice(bytes, key.Directory) is not { } slice ? null : LoadSceneEffects(slice, key.FileId);
             });
         }
 
