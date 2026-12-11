@@ -377,8 +377,10 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public bool OverlapsAuthored(StockUiOpenMenu other)
         {
-            // An Auction House list under a bid's Yes / No keeps its item info and "Current Gil" drawn (image-27).
-            if (other.AuctionBidConfirm) return false;
+            // An Auction House list under a bid's Yes / No keeps its item info and "Current Gil" drawn (image-27), and the sell list
+            // stays drawn with the item under it while a sale's fee or "Place ... ?" question is up (retail on local LSB,
+            // 2026-12-10, #948).
+            if (other.AuctionBidConfirm || other.AuctionSaleConfirm) return false;
             // A set's options lie 17 px over the Equipment Sets list's frame, and the list stays drawn beside them (#385, retail
             // capture 2026-11-08; round 1 of 2026-11-12: the list went away while the options were open).
             if (IsEquipSetOptions && other.IsEquipSetList) return false;
@@ -740,6 +742,9 @@ namespace Gordian.Engine.Ui
             if (closed.IsQuantity && closed.Parent is { } list) list.ShowsQuantity = false;
             if (closed.BlueMagicView == StockUiBlueMagicView.Learned && closed.Parent is { } slots) slots.BlueLearnedOpen = false;
             if (closed.IsShopList) lock (_sync) _confirmPending = null;
+            // Cancel on Price History / Bid / Sort scrolls the chosen row to the list's top (#946).
+            if (closed.Name.Equals(StockUiAuction.ItemMenu, StringComparison.OrdinalIgnoreCase) && closed.Parent is { IsAuctionList: true } auctionList
+                && ReferenceEquals(Top, auctionList)) lock (_sync) ScrollChosenRowToTop(auctionList);
             if (closed.IsShopMenu) EndShopSession();
             Changed?.Invoke();
         }
@@ -1463,8 +1468,10 @@ namespace Gordian.Engine.Ui
                     {
                         // The spell and ability lists' end rows link to themselves, as the shop list's do: up and down
                         // past them scroll (wrapping), left and right page.
+                        // The Auction House lists stop at their ends (retail on local LSB, 2026-12-08, #946).
                         changed = horizontal && top.IsEquipSetList ? TurnEquipSetPage(top, direction == InputAction.MenuRight)
-                            : horizontal ? PageList(top, direction == InputAction.MenuRight) : ScrollList(top, direction == InputAction.MenuDown);
+                            : horizontal ? PageList(top, direction == InputAction.MenuRight)
+                            : ScrollList(top, direction == InputAction.MenuDown, wrap: !top.IsAuctionList);
                     }
                     else if (horizontal && (top.IsShopList || top.IsItemList))
                     {
@@ -1602,9 +1609,9 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Scrolls a list by one entry with the cursor staying on the edge row (the rows slide, as retail's do),
-        /// or wraps to the other end when there is nothing further.
+        /// or wraps to the other end when there is nothing further (unless <paramref name="wrap"/> is off: then nothing moves).
         /// </summary>
-        private static bool ScrollList(StockUiOpenMenu top, bool forward)
+        private static bool ScrollList(StockUiOpenMenu top, bool forward, bool wrap = true)
         {
             int total = top.Rows.Count, visible = top.VisibleRows;
             if (visible <= 0 || total == 0) return false;
@@ -1613,11 +1620,13 @@ namespace Gordian.Engine.Ui
             if (forward)
             {
                 if (top.FirstRow < maxFirst) { BeginScroll(top, top.FirstRow + 1); top.SelectedButtonId = lastRow; }
+                else if (!wrap) return false;
                 else { BeginScroll(top, 0); top.SelectedButtonId = 1; }
             }
             else
             {
                 if (top.FirstRow > 0) { BeginScroll(top, top.FirstRow - 1); top.SelectedButtonId = 1; }
+                else if (!wrap) return false;
                 else { BeginScroll(top, maxFirst); top.SelectedButtonId = lastRow; }
             }
             return true;

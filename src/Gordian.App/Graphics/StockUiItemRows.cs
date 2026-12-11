@@ -39,13 +39,23 @@ namespace Gordian.App.Graphics
     public static class StockUiItemRows
     {
         /// <summary>
+        /// Where a name drawn in the log font has its cell's top, layout px below the row's: the Auction House's lists (#948),
+        /// whose "Fire Crystal" has its first ink at y 57 on the row at 53 (retail on local LSB, 1:1 capture of 2026-12-10,
+        /// Bastok Markets), the log font's capitals starting three pixels into the cell.
+        /// </summary>
+        public const float LogNameY = 1;
+
+        private static readonly UiColor White = new(0x80, 0x80, 0x80, 0x80);
+
+        /// <summary>
         /// Draws a row at (<paramref name="x"/>, <paramref name="y"/>) (screen px) <paramref name="rowHeight"/> layout px tall;
         /// <paramref name="count"/> is drawn over the icon when given, <paramref name="right"/> right-aligned before
-        /// <paramref name="rightEdge"/> (screen px) less the style's inset.
+        /// <paramref name="rightEdge"/> (screen px) less the style's inset. The name is in the menu font, or in
+        /// <paramref name="logFont"/> when given (the Auction House's lists, #948), its cell <see cref="LogNameY"/> below the row's top.
         /// </summary>
         public static void Draw(StockUiRenderer renderer, UiFont font, Func<ushort, ItemRecord?>? itemLookup, in StockUiItemRowStyle style,
             float x, float y, float rowHeight, float scale, ushort itemId, string name, UiColor? tint = null, int? count = null,
-            string? right = null, float rightEdge = 0, UiColor? iconTint = null)
+            string? right = null, float rightEdge = 0, UiColor? iconTint = null, StockUiLogFont? logFont = null)
         {
             float s = scale;
             float iconX = x + style.IconX * s;
@@ -57,7 +67,8 @@ namespace Gordian.App.Graphics
                 renderer.DrawText(font, text, iconX + style.CountRight * s - font.MeasureWidth(text) * ts, y + style.CountBottom * s - font.LineHeight * ts, ts);
             }
             float textY = TextY(font, y, rowHeight, s);
-            renderer.DrawText(font, name, x + style.NameX * s, textY, s, tint);
+            if (logFont != null) logFont.Draw(renderer, name, x + style.NameX * s, y + LogNameY * s, s, tint ?? White);
+            else renderer.DrawText(font, name, x + style.NameX * s, textY, s, tint);
             if (!string.IsNullOrEmpty(right))
             {
                 renderer.DrawText(font, right, rightEdge - style.RightInset * s - font.MeasureWidth(right) * s, textY, s, tint);

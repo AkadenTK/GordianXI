@@ -28,6 +28,8 @@ namespace Gordian.Engine.Sessions
             menus.AuctionCancelSale = slot => InventoryModule.CancelAuctionSaleAsync(slot);
             menus.AuctionListRequested = LoadAuctionListAsync;
             menus.AuctionHistoryRequested = LoadAuctionHistoryAsync;
+            // A bid's answer prints the system message table's line with the item, count and price (#947).
+            menus.SystemMessageNumbers = (id, numbers) => Messages.FormatTableLine(id, numbers);
             // The NPC talked to (the counter, or an auction NPC in Port Jeuno) anchors the window: walking off past
             // StockUiMenuController.AuctionReach closes it. Walking reports through the locomotion controller, /moveto
             // through LocalPlayerMoved.

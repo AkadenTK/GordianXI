@@ -94,6 +94,13 @@ namespace Gordian.App.Graphics
         internal static readonly UiColor FooterHighlightTint = new(0x58, 0x80, 0x80, 0x80);
 
         /// <summary>
+        /// The name line's yellow over the Auction House's bid question (#948): retail on local LSB (2026-12-08, Bastok Markets)
+        /// draws "Fire crystal" with cores of (235, 234, 160) where the white line under it reads (243, 242, 248), so
+        /// (255, 255, 170) at white's scale, the Auction House list's equippable yellow.
+        /// </summary>
+        internal static readonly UiColor NameHighlightTint = new(0x80, 0x80, 0x55, 0x80);
+
+        /// <summary>
         /// The use footer of enchanted equipment with no charge left (#892): retail's cores read (255, 172-174, 147-151), the
         /// Orc belt and Moogle suit at 0/1 (local LSB, 2026-12-07).
         /// </summary>
@@ -141,7 +148,7 @@ namespace Gordian.App.Graphics
         /// <paramref name="stackCount"/> over it when given) and the page's lines, footer and page arrow, or the empty window
         /// when <paramref name="page"/> is null. A linkshell item's icon takes its <paramref name="linkshellColor"/> (#490 round 6);
         /// <paramref name="marks"/> are drawn at the top right (#657). <paramref name="useFooter"/> is enchanted equipment's live
-        /// footer in place of the page's; <paramref name="worn"/> draws the name in the worn green (#892).
+        /// footer in place of the page's; <paramref name="worn"/> draws the name in the worn green (#892); <paramref name="nameTint"/>, when given and not worn, colours the name line (the bid question's yellow name, #948).
         /// <para>
         /// The window has a size of its own wherever it shows (#621 round 2, <see cref="StockUiWindowIds.ItemInfo"/>): drawn at
         /// <see cref="StockUiRenderer.ScaleOf"/> rather than <paramref name="at"/>'s scale, its <paramref name="fixedCorner"/>
@@ -152,7 +159,7 @@ namespace Gordian.App.Graphics
         public static void Draw(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont,
             Func<ushort, ItemRecord?>? itemLookup, ushort itemId, StockUiItemDescriptionPage? page, StockUiPlacement at,
             int? stackCount = null, ushort linkshellColor = 0, StockUiUseFooter? useFooter = null, StockUiItemMarks marks = StockUiItemMarks.None,
-            UiAnchor fixedCorner = UiAnchor.TopLeft, bool worn = false)
+            UiAnchor fixedCorner = UiAnchor.TopLeft, bool worn = false, UiColor? nameTint = null)
         {
             if (FrameOf(library, page) is not { } info) return;
             at = at with { Scale = ScaleOf(renderer, at.Scale) };
@@ -176,7 +183,7 @@ namespace Gordian.App.Graphics
             // (#800) draws its augment lines in the augment colour; the name is the worn green while we wear the item (#892).
             StockUiTextBoxes.DrawLines(renderer, font, logFont, page.Lines, at.X + TextX * s, at.Y + TextY * s,
                 info.Frame.Width - TextX, info.Frame.Height - TextY, s,
-                tinted: page.AugmentLines, tint: AugmentTint, firstLineColor: worn ? StockUiItemWindow.EquippedTint : null);
+                tinted: page.AugmentLines, tint: AugmentTint, firstLineColor: worn ? StockUiItemWindow.EquippedTint : nameTint);
             DrawMarks(renderer, library, marks, at);
             // Enchanted equipment's live footer (its countdown) in place of the page's (#624 round 3), but not on an augment page.
             var live = page.IsAugmentPage ? null : useFooter;
@@ -215,15 +222,16 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// Draws the description a window shows (<see cref="StockUiOpenMenu.DescribedItem"/> on its
         /// <see cref="StockUiOpenMenu.ShownDescriptionPage"/>) with its top left at <paramref name="at"/>; the empty window when
-        /// <paramref name="emptyWhenNone"/> and nothing is described, else nothing.
+        /// <paramref name="emptyWhenNone"/> and nothing is described, else nothing; <paramref name="nameTint"/> colours the name line.
         /// </summary>
         public static void Draw(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont,
-            StockUiOpenMenu menu, StockUiPlacement at, bool emptyWhenNone = false, UiAnchor fixedCorner = UiAnchor.TopLeft)
+            StockUiOpenMenu menu, StockUiPlacement at, bool emptyWhenNone = false, UiAnchor fixedCorner = UiAnchor.TopLeft,
+            UiColor? nameTint = null)
         {
             var page = menu.ShownDescriptionPage;
             if (page == null && !emptyWhenNone) return;
             Draw(renderer, library, font, logFont, menu.ItemLookup, menu.DescribedItem, page, at, menu.DescribedStackCount, menu.DescribedLinkshellColor,
-                menu.DescribedUseFooter(DateTime.UtcNow), page != null ? menu.DescribedItemMarks : StockUiItemMarks.None, fixedCorner, menu.DescribedItemWorn);
+                menu.DescribedUseFooter(DateTime.UtcNow), page != null ? menu.DescribedItemMarks : StockUiItemMarks.None, fixedCorner, menu.DescribedItemWorn, nameTint);
         }
 
         /// <summary>

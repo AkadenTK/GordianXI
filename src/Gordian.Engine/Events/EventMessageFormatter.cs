@@ -381,7 +381,9 @@ namespace Gordian.Engine.Events
         /// digits, 0x95 hexadecimal (upper case), 0x96 binary. The forms follow xi-tools' names for the codes
         /// (TWO_DIGIT_VALUE, FOUR_DIGIT_VALUE, HEX_VALUE, BINARY_VALUE) and the corpus lines that use them. The
         /// basic-message table (file 7027) adds 0x9B, the number in tenths ("skill rises {7F 9B 01} points", retail
-        /// "rises 0.1 points"), and 0xB4, an amount of gil ("obtains {7F B4 00}.", retail "obtains 300 gil.").
+        /// "rises 0.1 points"), and 0xB4, an amount of gil with thousands separators ("obtains {7F B4 00}.", retail "obtains
+        /// 300 gil."; the Auction House's bid line, system message 177 / 188, retail "You buy the 12 fire crystals for 1,080
+        /// gil.", local LSB 2026-12-08, #947).
         /// </summary>
         public static string FormatNumber(byte code, int value) => code switch
         {
@@ -391,7 +393,7 @@ namespace Gordian.Engine.Events
             0x96 => Convert.ToString(value, 2),
             0x9B => (value < 0 ? "-" : string.Empty) + (Math.Abs((long)value) / 10).ToString(CultureInfo.InvariantCulture) + "."
                     + (Math.Abs((long)value) % 10).ToString(CultureInfo.InvariantCulture),
-            0xB4 => value.ToString(CultureInfo.InvariantCulture) + " gil",
+            0xB4 => value.ToString("N0", CultureInfo.InvariantCulture) + " gil",
             _ => value.ToString(CultureInfo.InvariantCulture),
         };
 

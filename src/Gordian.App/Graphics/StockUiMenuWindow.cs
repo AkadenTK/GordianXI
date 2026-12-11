@@ -63,8 +63,10 @@ namespace Gordian.App.Graphics
             // into their frame: it is retail's marker for the lowest Maximum lines value, 4 of 20 (retail capture 2026-10-18,
             // image-2). It stays drawn, under the fill, as in retail.
             renderer.DrawMenu(definition, placement, includeButtons: false,
-                // A trade side without the cursor is see-through, as the unselected log (#913 follow-up).
-                opaqueBody: !menu.IsTradeWindow || menu.TradeActiveSide == StockUiTradeSide.Own, frameImage: menu.FrameImage,
+                // A trade side without the cursor is see-through, as the unselected log (#913 follow-up), and so is Sales Status
+                // while auc4 is open over a listing (#948).
+                opaqueBody: (!menu.IsTradeWindow || menu.TradeActiveSide == StockUiTradeSide.Own) && !menu.ShowsChosenRow,
+                frameImage: menu.FrameImage,
                 // A client-sized frame stretches its images from their authored height to its own: a Status page fitted
                 // to its rows, or an event query with more or fewer rows than the DAT's three, so the background meets
                 // the bottom border (round 2, O7).
@@ -85,7 +87,8 @@ namespace Gordian.App.Graphics
                 // the greyed look where the controller says so (Invite you cannot send, chat modes without a
                 // linkshell or Unity); elsewhere (Synthesis, Party, Gamepad) its meaning is still unknown, so it is not drawn.
                 // A trade window tints each side's last selection, the cursor's or not (#913 follow-up).
-                bool isSelected = button.ButtonId == (menu.IsTradeWindow ? menu.TradeOwnSelection : menu.SelectedButtonId);
+                // An Auction House list under auc3 / auc4 shows no highlight bar or cursor (retail on local LSB, 2026-12-10, #948).
+                bool isSelected = button.ButtonId == (menu.IsTradeWindow ? menu.TradeOwnSelection : menu.SelectedButtonId) && !menu.HidesAuctionCursor;
                 float bx = placement.X + button.X * s, by = placement.Y + button.Y * s;
                 // A label the controller swaps in (the Party lists' "Play Solo" while seeking, #489) stands for the button's own.
                 if ((menu.LabelImages.TryGetValue(button.ButtonId, out var swapped) && library.TryGetImage(swapped, out var label))
@@ -357,7 +360,8 @@ namespace Gordian.App.Graphics
 
             if (menu.Message is { Length: > 0 } leftMessage && menu.PromptTextLeft)
             {
-                // The Records of Eminence question: upright, from the window's top left (retail client, 2026-11-06).
+                // The Records of Eminence question: upright, from the window's top left (retail client, 2026-11-06); so are the
+                // Auction House's (#948).
                 StockUiTextBoxes.DrawWrapped(renderer, font!, logFont, leftMessage, placement.X + PromptTextLeftX * s, placement.Y + PromptTextLeftY * s,
                     frame.Width - 2 * PromptTextLeftX, frame.Height - 34, s, White);
             }
@@ -391,7 +395,7 @@ namespace Gordian.App.Graphics
                 ? DefaultCursorGroup : null;
             // A trade window's cursor only while it has the cursor: under the picker or a prompt, only the tint marks the
             // selection; the picker and its count prompt hide theirs under the prompt (#913 follow-up).
-            bool hidden = (menu.IsTradeWindow && menu.TradeActiveSide == StockUiTradeSide.None) || menu.HidesTradeCursor;
+            bool hidden = (menu.IsTradeWindow && menu.TradeActiveSide == StockUiTradeSide.None) || menu.HidesTradeCursor || menu.HidesAuctionCursor;
             if (selected != null && !hidden) DrawMenuCursor(renderer, library, frame, selected, placement, timestamp, cursorGroup);
         }
 
@@ -895,10 +899,15 @@ namespace Gordian.App.Graphics
             (112, 54, 51), (124, 66, 61), (116, 63, 61), (100, 51, 51), (99, 50, 52), (87, 53, 60), (77, 49, 59), (62, 33, 49),
         ];
 
-        /// <summary>Draws <see cref="MapRowBarShades"/> as horizontal strips filling the row from <paramref name="left"/> to <paramref name="right"/>.</summary>
-        /// <summary>Where a left-aligned prompt's text starts.</summary>
-        private const float PromptTextLeftX = 4, PromptTextLeftY = 6;
+        /// <summary>
+        /// Where a left-aligned prompt's text starts: the log font's cell, whose capitals' first ink is a pixel right of and
+        /// three below it. Retail's glyphs start at (5,7) in the window (the Equipment Sets prompts; the Auction House's bid
+        /// and fee questions on the 1:1 captures of 2026-12-08 and 2026-12-10, local LSB, Bastok Markets, #948: "M" and "T" at
+        /// 5 and 7 px in), the item info window's text at the same depth from its y 4.
+        /// </summary>
+        private const float PromptTextLeftX = 4, PromptTextLeftY = 4;
 
+        /// <summary>Draws <see cref="MapRowBarShades"/> as horizontal strips filling the row from <paramref name="left"/> to <paramref name="right"/>.</summary>
         internal static void DrawMapRowBar(StockUiRenderer renderer, float left, float top, float right, float height) =>
             DrawShades(renderer, MapRowBarShades, left, top, right, height);
 
