@@ -52,7 +52,8 @@ namespace Gordian.App.Graphics
                     if (attached == null)
                     {
                         var instance = new ActorEffectInstance(effects, unchecked((int)entity.ServerId + aura.Element));
-                        instance.PlayChain(GeomancyModels.BubbleRoutine);
+                        // Retail starts the bubble 0.8 s after the aura appears (#939).
+                        instance.PlayChain(GeomancyModels.BubbleRoutine, GeomancyModels.IndiAuraStartDelayFrames);
                         attached = _indiAuras.Attach(entity.ServerId, entity.ServerId, instance);
                         UploadActorEffectMeshes(effects);
                     }

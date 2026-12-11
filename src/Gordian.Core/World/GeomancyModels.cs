@@ -29,6 +29,18 @@ namespace Gordian.Core.World
         /// <summary>The effect routine a geomancy model's <c>init</c> links (op 0x57): its bubble.</summary>
         public const string BubbleRoutine = "star";
 
+        /// <summary>
+        /// How long after an Indi- aura appears retail starts its bubble (<see cref="BubbleRoutine"/>), in 60 Hz effect frames:
+        /// 48 (0.8 s). A Tarutaru geomancer casting Indi-Regen and Indi-Fury in turn, four times, in the retail client on
+        /// local LSB (Bibiki Bay, 2026-12-10): the aura flag (S2C 0x037) came with the 0x028 finish, and <c>star</c>'s sounds
+        /// played +1.97 s (7195, its frame 70) and +2.79 s (7198 / 7204, frame 120) after it every time, so <c>star</c>
+        /// began 0.80 s after the flag, the same on the repeat casts of a model already loaded. The burst's flare followed
+        /// at +2.67 to +2.70 s, where GordianXI's came about 0.3 to 0.8 s sooner when it started <c>star</c> on the flag
+        /// (#939). PROVISIONAL: why retail waits is not known (nothing in the model's routines or the server explains it),
+        /// and the sounds were timed on the caster's own client; a watcher's (S2C 0x00D) was timed by the flare alone.
+        /// </summary>
+        public const int IndiAuraStartDelayFrames = 48;
+
         /// <summary>Whether <paramref name="modelId"/> is one of the geomancy models, of either set.</summary>
         public static bool IsBubbleModel(uint modelId) =>
             modelId - FirstSetStart < SetSize || modelId - SecondSetStart < SetSize;

@@ -445,7 +445,8 @@ namespace Gordian.App.Graphics
             if (!_actorEffectMeshes.TryGetValue(player.Effects, out var byLayer)) return;
             foreach (var (layer, emitter) in player.Player.Instance.Emitters)
             {
-                if (emitter.Particles.Count == 0 || !byLayer.TryGetValue(layer, out var meshes)) continue;
+                // An emitter with nothing to draw yet still takes its size scale, which its children are laid out in (#941).
+                if ((emitter.Particles.Count == 0 && !ActorEffectScale.NamesAnActor(emitter.Template.Definition)) || !byLayer.TryGetValue(layer, out var meshes)) continue;
                 // A child generator rides its parent's attachment (the level up text's trail, #581 round 2).
                 var definition = player.Player.Instance.PlacementOf(emitter.Template);
                 Matrix4x4 frame;
@@ -481,6 +482,9 @@ namespace Gordian.App.Graphics
                     }
                     distance = Vector3.Distance(camera.Position, ParticleCentre(emitter, frame, spanLength));
                 }
+                // Its children are laid out in its particles' drawn size (#941).
+                emitter.SizeScale = sizeScale;
+                if (emitter.Particles.Count == 0) continue;
                 foreach (var mesh in meshes) _effectDrawList.Add(new EffectDraw(mesh, distance, emitter, frame, Action: true, SpanLength: spanLength, SizeScale: sizeScale));
             }
         }
