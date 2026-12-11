@@ -456,8 +456,8 @@ namespace Gordian.Engine.Tests.Network
 
         /// <summary>
         /// #1063: <c>/jobmasterdisp</c> sends C2S 0x11B and prints retail's own line for the new setting, white; with no
-        /// argument it toggles, from S2C 0x037's JobMasterFlag until it has sent a setting, then from the one it sent; asked for
-        /// the setting it already has, it sends and prints nothing.
+        /// argument it asks for the opposite of S2C 0x037's JobMasterFlag; asked for the setting it already has, it sends and
+        /// prints nothing.
         /// </summary>
         [Fact]
         public async Task Command_JobMasterDisplaySendsC2S0x11BAndPrintsRetailsLine()
@@ -492,11 +492,17 @@ namespace Gordian.Engine.Tests.Network
             AssertHeader(packet, 0x11B, 8, 1);
             Assert.Equal(0, packet[4]);
 
-            // The server's copy has not come back yet: the next toggle goes from the setting just sent.
+            // Before the server's 0x037 comes back the flag still says on, so the toggle asks for off again: nothing.
+            result = await service.ExecuteCommandAsync("/jobmasterdisp");
+            Assert.Equal(string.Empty, result.Message);
+            Assert.Single(sent);
+
+            // The server's 0x037 clears the flag: the toggle shows it again.
+            status[0x54] = 0;
+            local.UpdateFromCharStatus(new S2C_0x037_CharStatus(status));
             result = await service.ExecuteCommandAsync("/jobmasterdisp");
             Assert.Equal("Job mastery display (★) is enabled.", result.Message);
             Assert.Equal(1, sent[^1][4]);
-
             Assert.Equal(2, sent.Count);
 
             // Already on: retail sends and prints nothing.
@@ -512,8 +518,9 @@ namespace Gordian.Engine.Tests.Network
         }
 
         /// <summary>
-        /// #1063 review: 0x037's JobMasterFlag is clear for a job that is not mastered whatever the setting, so with the flag
-        /// clear and nothing sent yet the setting is unknown: <c>off</c> is still sent and printed, and the toggle turns it on.
+        /// #1063: 0x037's JobMasterFlag is clear for a job that is not mastered whatever the setting, so with the flag clear
+        /// and nothing sent yet the setting is unknown: <c>on</c> and <c>off</c> are sent as asked and the toggle asks for on.
+        /// Once on, the toggle does nothing, as on retail (WAR 75, local LSB, 2026-12-11).
         /// </summary>
         [Theory]
         [InlineData("/jobmasterdisp off", 0, "Job mastery display (★) is disabled.")]
@@ -543,6 +550,13 @@ namespace Gordian.Engine.Tests.Network
 
             Assert.Equal(line, result.Message);
             Assert.Equal(mode, Assert.Single(sent)[4]);
+
+            if (mode == 1)
+            {
+                result = await service.ExecuteCommandAsync("/jobmasterdisp");
+                Assert.Equal(string.Empty, result.Message);
+                Assert.Single(sent);
+            }
         }
     }
 }
