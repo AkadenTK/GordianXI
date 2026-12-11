@@ -176,9 +176,9 @@ namespace Gordian.Core.Animation
         /// Routine <paramref name="name"/> flattened for one actor: links reach the bank's routines first, then the actor's
         /// own (a spell's <c>main</c> runs the caster's release <c>shwh</c>, a monster move its <c>stnm</c>), and clip
         /// references resolve against the bank's clips, then the actor's (a job ability's <c>cm0?</c> is the actor's).
-        /// With <paramref name="severalTargets"/>, as an action on several targets plays it: its results and the bank's own
-        /// clips come on the faster clock (<see cref="TargetPasses.SeveralTargetsTimeScale"/>, #773, #888), while the actor's
-        /// own clips keep their ticks; with <paramref name="onItself"/>, as an action on its own actor plays it
+        /// With <paramref name="severalTargets"/>, as an action on several targets plays it: its results and every clip's
+        /// start come on the faster clock (<see cref="TargetPasses.SeveralTargetsTimeScale"/>, #773, #888), and the bank's own
+        /// clips play faster too, while the actor's own clips keep their length; with <paramref name="onItself"/>, as an action on its own actor plays it
         /// (<see cref="OnItself"/>). Null when it plays no clip, hit or reaction. Cached per model, for <see cref="ActionAsset.MainRoutine"/> only.
         /// </summary>
         public MotionRoutine? BuildOnModel(EntityModel model, string name, bool severalTargets = false, bool onItself = false)
@@ -195,9 +195,12 @@ namespace Gordian.Core.Animation
             int joints = model.Skeleton?.Joints.Count ?? int.MaxValue;
             var built = MotionRoutineDecoder.Build(lookup, name,
                 clip => _clips.TryGetValue(clip, out var own) ? FitsSkeleton(own, joints) : model.Animations.ContainsKey(clip), model.RangedType);
-            // On the several-target clock the presentation's own clips speed up with it; the actor's own (a linked release) do not.
+            // On the several-target clock every clip starts on it, and the presentation's own clips also play faster; the
+            // actor's own (a linked release) keep their length, so the steps stay in start order.
             return built != null && view.Scaled
-                ? built.Retimed(TargetPasses.ScaleTicks, s => _clips.ContainsKey(s.ClipName) ? TargetPasses.ScaleSegment(s) : s)
+                ? built.Retimed(TargetPasses.ScaleTicks, s => _clips.ContainsKey(s.ClipName)
+                    ? TargetPasses.ScaleSegment(s)
+                    : s with { StartTick = TargetPasses.ScaleTicks(s.StartTick) })
                 : built;
         }
 

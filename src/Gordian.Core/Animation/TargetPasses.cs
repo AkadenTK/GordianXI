@@ -46,7 +46,8 @@ namespace Gordian.Core.Animation
         /// II on two targets (Carbuncle's leap, file 49396: <c>wr00</c> from tick 0, six loops of <c>wr10</c> from 68,
         /// <c>wr20</c> from 188) was filmed on LandSandBoat against retail (West Sarutabaruta, 2026-12-11, the camera rig):
         /// retail's Carbuncle leaves the ground 0.25 s after the finish packet and lands at 2.65, GordianXI's on the authored
-        /// clock at 0.35 and 3.6; 0.72 of each is 0.25 and 2.6. The actor's own clips (a spell's release) keep their speed.
+        /// clock at 0.35 and 3.6; 0.72 of each is 0.25 and 2.6. The actor's own clips (a spell's release) start on the faster
+        /// clock but keep their length and speed.
         /// </summary>
         public static MotionSegment ScaleSegment(MotionSegment segment) => segment with
         {
