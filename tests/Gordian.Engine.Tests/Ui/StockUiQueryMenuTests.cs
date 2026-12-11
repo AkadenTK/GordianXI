@@ -169,6 +169,86 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(-1, answer);
         }
 
+        [Theory]
+        [InlineData(4)]
+        [InlineData(2)]
+        public void Cursor_StopsAtTheFirstAndLastOption(int count)
+        {
+            // Retail's cursor stays put at both ends of an event menu (#956): the Field Manual's "What will you do?" and the
+            // field support lists, the Sparks exchange's Yes / No (local LSB, 2026-12-08 and 2026-12-10).
+            var menus = Controller();
+            var menu = menus.OpenQuery(new[] { "What will you do?" }, Options(Enumerable.Range(1, count).Select(i => $"Option {i}.").ToArray()), 0, _ => { })!;
+            menus.Move(InputAction.MenuUp);
+            Assert.Equal(1, menu.QueryOptionNumber(menu.SelectedButtonId));
+            Assert.Equal(0, menu.FirstRow);
+            for (int i = 0; i < count + 2; i++) menus.Move(InputAction.MenuDown);
+            Assert.Equal(count, menu.QueryOptionNumber(menu.SelectedButtonId));
+            menus.Move(InputAction.MenuDown);
+            Assert.Equal(count, menu.QueryOptionNumber(menu.SelectedButtonId));
+        }
+
+        [Fact]
+        public void PressQuery_AnswersWithTheCursorsOption_WithoutASound()
+        {
+            // Opcode 0xB4 sub 6 (#1035): a timed question running out answers with the option under the cursor.
+            var menus = Controller();
+            var cues = new List<StockUiSoundCue>();
+            menus.SoundCue += cues.Add;
+            int answer = -1;
+            var menu = menus.OpenQuery(new[] { "Choose a rune!" }, Options("Ignis.", "Gelus.", "Flabra."), 0, n => answer = n)!;
+            menus.Move(InputAction.MenuDown);
+            Assert.True(menus.PressQuery(menu));
+            Assert.Equal(2, answer);
+            Assert.False(menus.IsOpen);
+            Assert.Empty(cues); // retail plays no se2 when the timer runs out (the recording, r 0.12)
+            Assert.False(menus.PressQuery(menu)); // no longer open
+        }
+
+        [Fact]
+        public void PressQuery_LeavesAGreyedOptionUnanswered_AsConfirmDoes()
+        {
+            var menus = Controller();
+            int answer = -1;
+            var options = new[] { new StockUiQueryOption(1, "Stay."), new StockUiQueryOption(2, "Change floors.", Greyed: true) };
+            var menu = menus.OpenQuery(Array.Empty<string>(), options, 1, n => answer = n)!;
+            Assert.False(menus.PressQuery(menu));
+            Assert.Equal(-1, answer);
+            Assert.True(menus.IsOpen);
+        }
+
+        [Fact]
+        public void ItemOption_IsDescribedWhileTheCursorIsOnIt()
+        {
+            // The Sparks exchange (#1033): each row names an item, and the item info window shows the one under the cursor.
+            var menus = Controller();
+            var options = new[]
+            {
+                new StockUiQueryOption(1, "Scroll of Instant Warp. (10)", ItemId: 4181),
+                new StockUiQueryOption(2, "Scroll of Instant Reraise. (10)", ItemId: 4182),
+                new StockUiQueryOption(3, "Previous page."),
+            };
+            var menu = menus.OpenQuery(new[] { "Exchange up to 100 Spa." }, options, 0, _ => { })!;
+            Assert.Equal(4181, menu.DescribedItem);
+            menus.Move(InputAction.MenuDown);
+            Assert.Equal(4182, menu.DescribedItem);
+            menus.Move(InputAction.MenuDown);
+            Assert.Equal(0, menu.DescribedItem);
+        }
+
+        [Fact]
+        public void EventItemWindow_DescribesTheItem_AndClosesForZero()
+        {
+            // Opcode 0x93 (#1033): the "Are you sure" line's item window, outside the menu stack.
+            var info = new UiMenuDefinition { Name = StockUiShop.InfoMenu, Frame = new UiMenuFrame { X = 16, Y = 240, Width = 366, Height = 56 } };
+            var menus = new StockUiMenuController { Library = UiResourceLibrary.FromDefinitions(new[] { QueryTemplate(), info }) };
+            Assert.Null(menus.EventItemWindow);
+            menus.ShowEventItem(4181);
+            Assert.Equal(4181, menus.EventItemWindow!.DescribedItem);
+            Assert.False(menus.IsOpen); // it never takes the cursor
+            menus.ShowEventItem(0);
+            Assert.Null(menus.EventItemWindow);
+        }
+
         [Fact]
         public void OpenQuery_WithoutTheLibrary_ReturnsNull()
         {

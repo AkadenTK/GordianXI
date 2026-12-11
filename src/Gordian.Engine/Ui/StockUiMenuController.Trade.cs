@@ -99,7 +99,10 @@ namespace Gordian.Engine.Ui
         /// <summary>The character's own name (shown on our side of the trade window).</summary>
         public Func<string>? TradeOwnName { get; set; }
 
-        /// <summary>A system message of the client's table (ROM/27/76) with a player's name as string 0; null when not loaded.</summary>
+        /// <summary>
+        /// A system message of the client's table (ROM/27/76) with a player's name as string 0; null when not loaded. The
+        /// trade window's lines and the talk refusals (<c>PlayerActionService.TalkToTargetAsync</c>) read it.
+        /// </summary>
         public Func<int, string, string?>? SystemMessageText { get; set; }
 
         /// <summary>Whether an entity (server id) is in the world around us; null when not wired (then it is taken as present).</summary>

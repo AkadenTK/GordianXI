@@ -54,12 +54,12 @@ The motion slot is where the race's emote motion DATs keep the emote (`EmoteMoti
 | 40-42 | Logging, Excavation, Harvesting | (42-44) | HELM motions; the server sends them, the client never requests them |
 | 43 | Hurray | (45) | sent with `Param` 1 |
 | 44 | Toss | (46) | |
-| 65-68 | Dance1-Dance4 | none | `Param` 2-5; not routed by `ChatCommandRouter` |
-| 73 | Bell | none | `Param` is the note; not routed |
-| 74 | Job | none | `/jobemote`, `Param` = job id + 30; not routed |
+| 65-68 | Dance1-Dance4 | none | `/dance1`-`/dance4`, `Param` 2-5 ([#1018](https://github.com/GordianXI/GordianXI/issues/1018)) |
+| 73 | Bell | none | `/bell [note]`, `Param` the note (c4-c5 = 6-13, c3-b3 = 19-25) |
+| 74 | Job | none | `/jobemote <job>`, `Param` = job id + 30; the echo is 73 + job |
 | 96 | Aim | none | `Param` 53; not routed |
 
-Slots in parentheses are what `EmoteMotion.Slot` computes (id + 2 for ids 3-45); the slot survey lists clips only up to slot 40, so these are not checked against the DATs. `/sit` is not an emote (C2S 0x0EA, [#111](https://github.com/GordianXI/GordianXI/issues/111)); the S2C 0x05A echo ([#110](https://github.com/GordianXI/GordianXI/issues/110)) plays the same slots on the caster and prints the emote table's line.
+Slots in parentheses are what `EmoteMotion.Slot` computes (id + 2 for ids 3-45); the slot survey lists clips only up to slot 40, so these are not checked against the DATs. `/sit` is not an emote (C2S 0x0EA, [#111](https://github.com/GordianXI/GordianXI/issues/111)); the S2C 0x05A echo ([#110](https://github.com/GordianXI/GordianXI/issues/110)) prints the emote table's line and plays `EmoteMotion.PlayerMotion` on the caster: mostly these slots, but `/huh`, `/doubt`, `/sulk` and `/slap` play other ones or none, and `/hurray`, `/toss`, the dances, the bell and the job emotes come from the race's emote block ([Player emotes](../events/schedulers-and-motions.md#player-emotes-s2c-0x05a), [#1017](https://github.com/GordianXI/GordianXI/issues/1017)).
 
 ## Action kinds (C2S 0x01A `ActionID`)
 

@@ -261,7 +261,7 @@ namespace Gordian.App.Graphics
 
         private void StartFileEffect(ActionAsset asset, ActionEffectEvent effect, ResourceManager resourceManager)
         {
-            var effects = resourceManager.GetSceneEffects(asset.FileId);
+            var effects = resourceManager.GetSceneEffects(asset.FileId, asset.EffectsDirectory);
             if (effects == null)
             {
                 GordianLog.Debug(LogCategories.Graphics, $"{asset} on {effect.ActorId:X8}: no generator this client draws.");

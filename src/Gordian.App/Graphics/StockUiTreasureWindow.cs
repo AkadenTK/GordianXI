@@ -29,7 +29,7 @@ namespace Gordian.App.Graphics
         };
 
         public static void Draw(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
-            StockUiPlacement placement, StockUiScreen screen = default, long timestamp = 0)
+            StockUiPlacement placement, StockUiScreen screen = default)
         {
             float s = placement.Scale;
             var definition = menu.Menu;
@@ -49,7 +49,7 @@ namespace Gordian.App.Graphics
                     row.ItemId, row.Name, RowTint(row.Entry), right: left, rightEdge: right);
             }
 
-            DrawDescription(renderer, library, font, logFont, menu, placement, screen, timestamp);
+            DrawDescription(renderer, library, font, logFont, menu, placement, screen);
         }
 
         /// <summary>
@@ -58,7 +58,7 @@ namespace Gordian.App.Graphics
         /// list's own bottom-left place, 152 px above the screen's bottom).
         /// </summary>
         private static void DrawDescription(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont,
-            StockUiOpenMenu menu, StockUiPlacement placement, StockUiScreen screen, long timestamp)
+            StockUiOpenMenu menu, StockUiPlacement placement, StockUiScreen screen)
         {
             var page = menu.ShownDescriptionPage;
             if (page == null) return;
@@ -67,7 +67,7 @@ namespace Gordian.App.Graphics
             var frame = menu.Menu.Frame;
             var at = StockUiWindowPlacement.Beside(placement, frame, StockUiItemInfoWindow.FrameOf(library, page)?.Frame.X ?? frame.X, StockUiItemInfoWindow.DefaultTop);
             float y = StockUiWindowPlacement.TopOnLog(screen, s, h, at.Y, screen.Height - h - HiddenLogBottom * s);
-            StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu, at with { Y = y }, timestamp, fixedCorner: UiAnchor.BottomLeft);
+            StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu, at with { Y = y }, fixedCorner: UiAnchor.BottomLeft);
         }
 
         /// <summary>The description's bottom above the screen's bottom while the log is hidden (layout 448 - 296).</summary>

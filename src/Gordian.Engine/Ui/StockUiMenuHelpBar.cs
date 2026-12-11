@@ -32,6 +32,11 @@ namespace Gordian.Engine.Ui
                 int buttonHelp = top.SelectedButton is { HelpTextId: >= 0 } b ? b.HelpTextId : -1;
                 return (set.Name, buttonHelp >= 0 ? helpText?.Invoke(buttonHelp) : null);
             }
+            // The shops' lists, counts and Buy / Cancel windows keep the shop's bar (#1010).
+            if (StockUiShop.HelpBarIds(top) is { } shop)
+            {
+                return (titleText?.Invoke(shop.Title), shop.Help >= 0 ? helpText?.Invoke(shop.Help) : null);
+            }
             string? title = null;
             // A yes / no prompt does not take the window under it's title: retail's bar is empty over "Accept Tractor?" and
             // "Return to Home Point?" on the dead window ("K.O.", #1023, retail on local LandSandBoat 2026-12-10).

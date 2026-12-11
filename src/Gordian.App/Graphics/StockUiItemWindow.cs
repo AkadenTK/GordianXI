@@ -45,7 +45,7 @@ namespace Gordian.App.Graphics
         private static readonly UiColor GreyTint = new(0x48, 0x48, 0x48, 0x80);
 
         /// <summary>Worn items' names (retail capture: peak (183, 255, 213), light green).</summary>
-        private static readonly UiColor EquippedTint = new(0x5C, 0x80, 0x6A, 0x80);
+        internal static readonly UiColor EquippedTint = new(0x5C, 0x80, 0x6A, 0x80);
 
         /// <summary>
         /// Temporary items' names (#596): pale peach, sampled peak (255, 231, 198) on the retail client on local LSB
@@ -102,13 +102,13 @@ namespace Gordian.App.Graphics
             float first = StockUiMenuWindow.ScrolledFirstRow(menu, timestamp);
             int picked = menu.ManualSortFrom ?? -1;
             int selected = menu.HidesTradeCursor ? -1 : menu.EntryIndex(menu.SelectedButtonId);
-            DrawRows(renderer, library, font, menu, definition, placement, menu.ItemRows, first, selected, picked);
+            DrawRows(renderer, library, font, logFont, menu, definition, placement, menu.ItemRows, first, selected, picked);
 
             if (menu.ItemListKind == StockUiItemListKind.RecycleBin && library.TryGetMenu(StockUiItems.ListMenu, out var inventor))
             {
                 // The inventory beside the bin (retail capture: the two lists side by side, the inventory not taking the cursor).
                 var at = StockUiWindowPlacement.Beside(placement, frame, StockUiItems.RecycleInventoryX, frame.Y);
-                DrawCompanion(renderer, library, font, menu, inventor, at, menu.CompanionRows);
+                DrawCompanion(renderer, library, font, logFont, menu, inventor, at, menu.CompanionRows);
             }
             else if (menu.ItemListKind == StockUiItemListKind.Storage && menu.StoragePartner != null && library.TryGetMenu(StockUiItems.ListMenu, out var other))
             {
@@ -116,32 +116,38 @@ namespace Gordian.App.Graphics
                 // drawn on its own side (the HUD moved it right for the inventory), the other one beside it.
                 float shift = (StockUiViewHouse.InventoryX - frame.X) * s;
                 var at = placement with { X = menu.StorageInventorySide ? placement.X - shift : placement.X + shift };
-                DrawCompanion(renderer, library, font, menu, other, at, menu.CompanionRows);
+                DrawCompanion(renderer, library, font, logFont, menu, other, at, menu.CompanionRows);
             }
 
             // The help bar and the description keep to the storage's place while the inventory beside it has the cursor (#23).
             if (menu.StorageInventorySide) placement = placement with { X = placement.X - (StockUiViewHouse.InventoryX - frame.X) * s };
             if (menu.ItemHelpBar is { } bar) DrawHelpBar(renderer, library, font, logFont, menu, bar, placement, screen);
-            if (menu.ItemListKind == StockUiItemListKind.Equipment) DrawDescription(renderer, library, font, logFont, menu, placement, timestamp,
+            // Retail draws no item info while the Auction House's Sell / Cancel is open over the sell list (2026-12-10, #948).
+            if (menu.ItemListKind == StockUiItemListKind.AuctionSell && menu.AuctionRowChosen && !menu.AuctionSaleConfirm) return;
+            if (menu.ItemListKind == StockUiItemListKind.Equipment) DrawDescription(renderer, library, font, logFont, menu, placement,
                 menu.EquipSetNumber > 0 ? EquipSetDescriptionX : StockUiItems.EquipDescriptionX, placement.Y + (DescriptionTop - frame.Y) * s);
-            else if (menu.ItemListKind == StockUiItemListKind.Picker && menu.Parent is { IsTradeWindow: true }) DrawDescription(renderer, library, font, logFont, menu, placement, timestamp,
+            else if (menu.ItemListKind == StockUiItemListKind.Picker && menu.Parent is { IsTradeWindow: true }) DrawDescription(renderer, library, font, logFont, menu, placement,
                 // The trade picker's: under the trade windows beside "Current Gil", with the count prompt open too (retail, 2026-12-07, #868).
                 StockUiTrade.DescriptionX, placement.Y + (DescriptionTop - frame.Y) * s);
-            else if (menu.ShowsQuantity) DrawDescription(renderer, library, font, logFont, menu, placement, timestamp,
+            else if (menu.ShowsQuantity) DrawDescription(renderer, library, font, logFont, menu, placement,
                 StockUiItems.EquipDescriptionX, null, screen);
             else if (menu.ItemListKind is StockUiItemListKind.SynthesisMaterials or StockUiItemListKind.SynthesisHistory)
             {
                 // Under the synthesis grid at (16, 240), as the video and the History capture show it.
-                DrawDescription(renderer, library, font, logFont, menu, placement, timestamp, StockUiSynthesis.DescriptionX,
+                DrawDescription(renderer, library, font, logFont, menu, placement, StockUiSynthesis.DescriptionX,
                     placement.Y + (DescriptionTop - frame.Y) * s);
             }
-            else if (menu.HasItemActionOver) DrawDescription(renderer, library, font, logFont, menu, placement, timestamp,
+            // The sell list under the Auction House's fee or "Place ... ?" question: the item under the list, at the list's bottom
+            // (retail on local LSB, 2026-12-10, #946, #948); browsing it, at the bottom left as the Items list's.
+            else if (menu.AuctionSaleConfirm) DrawDescription(renderer, library, font, logFont, menu, placement, frame.X,
+                placement.Y + (DescriptionTop - frame.Y) * s);
+            else if (menu.HasItemActionOver) DrawDescription(renderer, library, font, logFont, menu, placement,
                 frame.X, placement.Y + (frame.Height + 2) * s, screen, aboveLog: true);
-            else DrawDescription(renderer, library, font, logFont, menu, placement, timestamp, frame.X, null, screen);
+            else DrawDescription(renderer, library, font, logFont, menu, placement, frame.X, null, screen);
         }
 
         /// <summary>Draws item rows over a list frame's row buttons (clipped to the rows, sliding while the list scrolls).</summary>
-        private static void DrawRows(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiOpenMenu menu, UiMenuDefinition definition,
+        private static void DrawRows(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu, UiMenuDefinition definition,
             StockUiPlacement placement, IReadOnlyList<StockUiItemRow> rows, float first, int selected, int picked)
         {
             if (definition.FindButton(1) is not { } firstRow || rows.Count == 0) return;
@@ -183,7 +189,7 @@ namespace Gordian.App.Graphics
                     iconTint = StockUiNamePlates.PearlTint(r, g, b);
                 }
                 StockUiItemRows.Draw(renderer, font, menu.ItemLookup, StockUiItemRowStyle.ItemList, areaX, ry, firstRow.Height, s, row.ItemId, row.Name, tint,
-                    row.ShowsCount ? (int)row.Count : null, iconTint: iconTint);
+                    row.ShowsCount ? (int)row.Count : null, iconTint: iconTint, logFont: logFont);
             }
             renderer.ClearClip();
             if (rows.Count > visible) StockUiMenuWindow.DrawScrollbar(renderer, placement, frame, first, rows.Count, visible);
@@ -207,11 +213,11 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>A list drawn beside another window without the cursor: its frame, slot boxes and rows from the first.</summary>
-        internal static void DrawCompanion(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiOpenMenu menu, UiMenuDefinition inventor,
-            StockUiPlacement at, IReadOnlyList<StockUiItemRow> rows)
+        internal static void DrawCompanion(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
+            UiMenuDefinition inventor, StockUiPlacement at, IReadOnlyList<StockUiItemRow> rows)
         {
             renderer.DrawMenu(inventor, at, includeButtons: true, opaqueBody: true);
-            DrawRows(renderer, library, font, menu, inventor, at, rows, 0, -1, -1);
+            DrawRows(renderer, library, font, logFont, menu, inventor, at, rows, 0, -1, -1);
         }
 
         private static string SlotName(EquipSlotId slot) => slot switch
@@ -230,7 +236,7 @@ namespace Gordian.App.Graphics
         /// item description under the grid.
         /// </summary>
         public static void DrawEquipment(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
-            StockUiPlacement placement, long timestamp, StockUiScreen screen)
+            StockUiPlacement placement, StockUiScreen screen)
         {
             float s = placement.Scale;
             var definition = menu.Menu;
@@ -246,10 +252,10 @@ namespace Gordian.App.Graphics
             if (!menu.IsListOpen && library.TryGetMenu(StockUiItems.ListMenu, out var inventor))
             {
                 var at = StockUiWindowPlacement.Beside(placement, frame, StockUiItems.EquipListX, inventor.Frame.Y);
-                DrawCompanion(renderer, library, font, menu, inventor, at, menu.CompanionRows);
+                DrawCompanion(renderer, library, font, logFont, menu, inventor, at, menu.CompanionRows);
             }
             if (menu.ItemHelpBar is { } bar) DrawHelpBar(renderer, library, font, logFont, menu, bar, placement, screen);
-            if (!menu.IsListOpen) DrawDescription(renderer, library, font, logFont, menu, placement, timestamp, StockUiItems.EquipDescriptionX,
+            if (!menu.IsListOpen) DrawDescription(renderer, library, font, logFont, menu, placement, StockUiItems.EquipDescriptionX,
                 placement.Y + (DescriptionTop - frame.Y) * s);
         }
 
@@ -258,7 +264,7 @@ namespace Gordian.App.Graphics
         /// slot's list opens there, the help bar and, under both, the item window with the item under the cursor.
         /// </summary>
         public static void DrawMannequin(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
-            StockUiPlacement placement, long timestamp, StockUiScreen screen)
+            StockUiPlacement placement, StockUiScreen screen)
         {
             float s = placement.Scale;
             var frame = menu.Menu.Frame;
@@ -266,10 +272,10 @@ namespace Gordian.App.Graphics
             if (!menu.IsListOpen && library.TryGetMenu(StockUiItems.ListMenu, out var inventor))
             {
                 var at = StockUiWindowPlacement.Beside(placement, frame, StockUiMogHouse.MannequinListX, inventor.Frame.Y);
-                DrawCompanion(renderer, library, font, menu, inventor, at, menu.CompanionRows);
+                DrawCompanion(renderer, library, font, logFont, menu, inventor, at, menu.CompanionRows);
             }
             if (menu.ItemHelpBar is { } bar) DrawHelpBar(renderer, library, font, logFont, menu, bar, placement, screen);
-            if (!menu.IsListOpen) DrawDescription(renderer, library, font, logFont, menu, placement, timestamp, frame.X, placement.Y + (DescriptionTop - frame.Y) * s, emptyWhenNone: true);
+            if (!menu.IsListOpen) DrawDescription(renderer, library, font, logFont, menu, placement, frame.X, placement.Y + (DescriptionTop - frame.Y) * s, emptyWhenNone: true);
         }
 
         /// <summary>The stats side (<c>persona</c>, authored at 16,48 left of the grid), as the retail capture lays it out.</summary>
@@ -369,7 +375,7 @@ namespace Gordian.App.Graphics
         /// window placed by its top above the log. <paramref name="emptyWhenNone"/> draws the empty window off an item.
         /// </summary>
         internal static void DrawDescription(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
-            StockUiPlacement placement, long timestamp, float layoutX, float? top, StockUiScreen screen = default, bool aboveLog = false, bool emptyWhenNone = false)
+            StockUiPlacement placement, float layoutX, float? top, StockUiScreen screen = default, bool aboveLog = false, bool emptyWhenNone = false)
         {
             var page = menu.ShownDescriptionPage;
             if (page == null && !emptyWhenNone) return;
@@ -382,7 +388,7 @@ namespace Gordian.App.Graphics
             float y = top ?? (onLog ? StockUiWindowPlacement.TopOnLog(screen, s, h, at.Y) : at.Y);
             // Anything at the bottom left sits on Window 1 and rises with it (the maintainer's notes, 2026-10-12).
             if (aboveLog && screen.Window1Top is { } logTop) y = Math.Min(y, logTop - h);
-            StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu, at with { Y = Math.Max(0, y) }, timestamp, emptyWhenNone,
+            StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu, at with { Y = Math.Max(0, y) }, emptyWhenNone,
                 onLog ? UiAnchor.BottomLeft : UiAnchor.TopLeft);
         }
 

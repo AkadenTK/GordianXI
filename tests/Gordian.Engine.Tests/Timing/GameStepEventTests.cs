@@ -54,9 +54,11 @@ namespace Gordian.Engine.Tests.Timing
         }
 
         [Theory]
-        [InlineData(4u, 3)] // tick 0 starts the wait; 2 + 2 frames run it out on the third step
-        [InlineData(5u, 4)] // an odd wait runs out on the step after: retail's steps are whole pairs of frames
-        [InlineData(6u, 4)]
+        // The event begins on the first step and the script starts the wait on the second, counting no time (#989); then
+        // 2 + 2 frames run out a 4-frame wait on the fourth step and the end runs on the fifth.
+        [InlineData(4u, 5)]
+        [InlineData(5u, 6)] // an odd wait runs out on the step after: retail's steps are whole pairs of frames
+        [InlineData(6u, 6)]
         public void AWait_RunsOutOnAWholeStep(uint frames, int expectedSteps)
         {
             var (events, _) = Start(frames);
@@ -93,8 +95,9 @@ namespace Gordian.Engine.Tests.Timing
                 events.Tick(GameFrameClock.StepTime(frames));
                 steps.Add(frames);
             }
-            // Tick 0 on the first update; then 2 + 2 + 2 (6), then the hitch's 4s: 10, 14 -> runs out.
-            Assert.Equal(new[] { 2, 2, 2, 2, 4, 4 }, steps.ToArray());
+            // The event begins on the first update and the script starts the wait on the second, counting no time (#989);
+            // then 2 + 2 (4), then the hitch's 4s: 8, 12 -> runs out, and the end runs on the next step.
+            Assert.Equal(new[] { 2, 2, 2, 2, 4, 4, 4 }, steps.ToArray());
             Assert.False(events.IsActive);
         }
     }
