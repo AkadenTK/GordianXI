@@ -721,7 +721,7 @@ namespace Gordian.App.Graphics
                     bool cursor = i == cursorEntry;
                     UiColor? nameTint = i == selectedEntry ? ShopSellingNameTint
                         : row.Greyed ? (cursor ? ShopGreyedCursorNameTint : ShopGreyedNameTint) : null;
-                    UiColor? priceTint = cursor ? null : ShopPriceTint;
+                    UiColor priceTint = cursor ? White : ShopPriceTint;
                     // The price ("29 G"); a Sell row shows it once the server has appraised the row.
                     string? price = menu.ShopSide == StockUiShopSide.Buy || row.Price > 0 ? StockUiShop.FormatGil(row.Price) : null;
                     StockUiItemRows.Draw(renderer, font, menu.ItemLookup, StockUiItemRowStyle.ShopList, placement.X, ry, firstRow.Height, s,
