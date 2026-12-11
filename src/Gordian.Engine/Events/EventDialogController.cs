@@ -201,6 +201,18 @@ namespace Gordian.Engine.Events
         /// <summary>The target index of the NPC a waiting start asked for last (C2S 0x016); 0 before the first.</summary>
         private ushort _waitingRequested;
 
+        /// <summary>Seconds since <see cref="_waitingRequested"/> was asked for.</summary>
+        private double _waitingRequestSeconds;
+
+        /// <summary>
+        /// How long a waiting start waits for the NPC it asked for before asking again: two of GordianXI's 250 ms datagrams,
+        /// so an answer to the first request has come before a second goes. Retail asks again in each outgoing datagram
+        /// while the NPC is still missing, and does not move on to the next (#986: the Bastok Markets intro's zone-in asked
+        /// for 0x010EB001 in its datagrams at 15.60, 16.83 and 18.88 s after the zone change, while the zone loaded, and asked
+        /// for the next once it came at 19.73 s).
+        /// </summary>
+        public const double EntityRequestRepeatSeconds = 0.5;
+
         /// <summary>
         /// Poses and hide flags the running event gave entities that were not in the zone yet (game tick thread only);
         /// applied when they arrive.
@@ -526,6 +538,7 @@ namespace Gordian.Engine.Events
             {
                 _waitingSeconds += elapsed.TotalSeconds;
                 _waitingIdleSeconds += elapsed.TotalSeconds;
+                _waitingRequestSeconds += elapsed.TotalSeconds;
                 int missing = MissingEntities(_waitingStart);
                 if (missing < _waitingMissing)
                 {
@@ -636,9 +649,10 @@ namespace Gordian.Engine.Events
 
         /// <summary>
         /// Asks the server for missing NPCs of the event (C2S 0x016, by target index), in its block order. With
-        /// <paramref name="all"/> unset, only for the first one, and only once until another is first: retail's
-        /// InitEvent2 stops at the first entity that is not there and asks for it (XiEvents, Event VM Functions), and the
-        /// request goes in the client's next outgoing datagram, so the NPCs come one per datagram (#986: the Bastok
+        /// <paramref name="all"/> unset, only for the first one, again every <see cref="EntityRequestRepeatSeconds"/> until
+        /// it comes, and then for the next: retail's InitEvent2 stops at the first entity that is not there and asks for it
+        /// (XiEvents, Event VM Functions), and the request goes in the client's next outgoing datagram, so the NPCs come
+        /// one per datagram (#986: the Bastok
         /// Markets intro's event 7 asked for its four NPCs one after another, 0.41 s apart, and started on the frame the
         /// last arrived, 44-49 frames after its 0x032 at 30 fps; event 0's zone-in start asked for 14 the same way).
         /// </summary>
@@ -646,11 +660,12 @@ namespace Gordian.Engine.Events
         {
             foreach (ushort index in MissingEntityIndices(info))
             {
-                if (!all && index == _waitingRequested) return;
+                if (!all && index == _waitingRequested && _waitingRequestSeconds < EntityRequestRepeatSeconds) return;
                 _requestEntity?.Invoke(index);
                 if (!all)
                 {
                     _waitingRequested = index;
+                    _waitingRequestSeconds = 0;
                     return;
                 }
             }
