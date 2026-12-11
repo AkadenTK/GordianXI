@@ -47,7 +47,10 @@ namespace Gordian.Engine.Audio
         private readonly Dictionary<string, List<AmbientLoopEntry>> _ambient = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, List<AmbientLoopEntry>> _indoorAmbient = new(StringComparer.OrdinalIgnoreCase);
 
-        /// <summary>Every <c>weat/&lt;weather&gt;</c> directory holding a sound pointer, its generators' included (zone 75's <c>wind</c> has only one).</summary>
+        /// <summary>
+        /// Every <c>weat/&lt;weather&gt;</c> directory of the zone, whatever it holds (a sky, effects, a loop or only a
+        /// generator's pointer, as zone 75's <c>wind</c>), so the sound counts a weather as authored when the sky does.
+        /// </summary>
         private readonly HashSet<string> _weatherDirectories = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, int> _drySteps = new(StringComparer.Ordinal);
         private readonly Dictionary<string, int> _wetSteps = new(StringComparer.Ordinal);
@@ -130,7 +133,6 @@ namespace Gordian.Engine.Audio
                 string? parentName = dir.Parent?.DatId;
                 if (string.Equals(parentName, "weat", StringComparison.OrdinalIgnoreCase))
                 {
-                    table._weatherDirectories.Add(dirName);
                     if (!generatorSounds.Contains(entry)) Add(table._ambient, dirName, entry.DatId, soundId);
                 }
                 else if (string.Equals(dirName, "indo", StringComparison.OrdinalIgnoreCase)
@@ -171,6 +173,8 @@ namespace Gordian.Engine.Audio
                 table._doorSounds[door.DatId] = sounds;
             }
 
+            AddWeatherDirectories(root, table._weatherDirectories);
+
             foreach (List<AmbientLoopEntry> list in table._ambient.Values)
             {
                 list.Sort((a, b) => a.StartMinute.CompareTo(b.StartMinute));
@@ -182,6 +186,15 @@ namespace Gordian.Engine.Audio
             }
 
             return table;
+        }
+
+        private static void AddWeatherDirectories(DatDirectoryNode node, HashSet<string> into)
+        {
+            foreach (DatDirectoryNode child in node.SubDirectories)
+            {
+                if (string.Equals(node.DatId, "weat", StringComparison.OrdinalIgnoreCase)) into.Add(child.DatId);
+                AddWeatherDirectories(child, into);
+            }
         }
 
         /// <summary>The weathers a weather the zone has no ambience for falls back to, in order (#1024).</summary>
@@ -196,7 +209,7 @@ namespace Gordian.Engine.Audio
         /// </summary>
         public int AmbientSound(string? weather, int minuteOfDay, bool indoor = false)
         {
-            string? outdoorWeather = Resolve(_ambient.ContainsKey, weather);
+            string? outdoorWeather = Resolve(_ambient.Keys, weather);
             if (outdoorWeather is null)
             {
                 foreach (string any in _ambient.Keys)
@@ -235,15 +248,15 @@ namespace Gordian.Engine.Audio
         /// of them (#1026). Unlike the loops (<see cref="AmbientSound"/>) it never falls back to any weather, which would
         /// run a lone weather's generators (Eastern Altepa's sandstorm tornadoes) in every weather.
         /// </summary>
-        public string? GeneratorWeather(string? weather) => Resolve(_weatherDirectories.Contains, weather);
+        public string? GeneratorWeather(string? weather) => Resolve(_weatherDirectories, weather);
 
-        /// <summary>The weather itself when <paramref name="authored"/>, else the first authored of <see cref="FallbackWeathers"/>, else null.</summary>
-        private static string? Resolve(Func<string, bool> authored, string? weather)
+        /// <summary>The weather itself when <paramref name="authored"/> holds it, else the first of <see cref="FallbackWeathers"/> it holds, else null.</summary>
+        private static string? Resolve(ICollection<string> authored, string? weather)
         {
-            if (weather is not null && authored(weather)) return weather;
+            if (weather is not null && authored.Contains(weather)) return weather;
             foreach (string fallback in FallbackWeathers)
             {
-                if (authored(fallback)) return fallback;
+                if (authored.Contains(fallback)) return fallback;
             }
 
             return null;
