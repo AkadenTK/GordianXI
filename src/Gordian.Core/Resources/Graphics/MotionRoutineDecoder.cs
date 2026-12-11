@@ -155,6 +155,8 @@ namespace Gordian.Core.Resources.Graphics
             int totalTicks = BinaryPrimitives.ReadInt32LittleEndian(payload.Slice(0x1C));
             if (commandsOffset < 0 || commandsOffset >= payload.Length) return null;
             int[]? targetSteps = TargetSteps(payload, commandsOffset);
+            // A command in an if / else branch that does not run is left out, its delay with it (#888).
+            bool[]? skipped = RoutineConditions.Skipped(payload, commandsOffset);
             int index = 0;
 
             var commands = new List<MotionRoutineCommand>();
@@ -170,6 +172,12 @@ namespace Gordian.Core.Resources.Graphics
                 byte op = payload[p];
                 int sizeBytes = Math.Max(1, BinaryPrimitives.ReadUInt16LittleEndian(payload.Slice(p + 1)) & 0x1F) * 4;
                 if (op == OpEnd) break;
+                if (skipped != null && skipped[index])
+                {
+                    index++;
+                    p += sizeBytes;
+                    continue;
+                }
 
                 int start = clock;
                 int delay = BinaryPrimitives.ReadUInt16LittleEndian(payload.Slice(p + 4));

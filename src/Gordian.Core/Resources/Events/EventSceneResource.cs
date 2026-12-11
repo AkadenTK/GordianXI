@@ -418,13 +418,22 @@ namespace Gordian.Core.Resources.Events
 
             var commands = new List<SceneCommand>();
             int[]? targetSteps = Graphics.MotionRoutineDecoder.TargetSteps(payload, commandsOffset);
+            // A command in an if / else branch that does not run is left out, its delay with it (#888).
+            bool[]? skipped = Graphics.RoutineConditions.Skipped(payload, commandsOffset);
             int clock = 0;
             int p = commandsOffset;
+            int index = -1;
             while (p + 8 <= payload.Length)
             {
                 byte op = payload[p];
                 if (op == 0x00) break;
                 int size = Math.Max(1, BinaryPrimitives.ReadUInt16LittleEndian(payload.Slice(p + 1)) & 0x1F) * 4;
+                index++;
+                if (skipped != null && skipped[index])
+                {
+                    p += size;
+                    continue;
+                }
                 int start = clock;
                 clock += BinaryPrimitives.ReadUInt16LittleEndian(payload.Slice(p + 4));
                 int duration = BinaryPrimitives.ReadUInt16LittleEndian(payload.Slice(p + 6));
@@ -498,7 +507,7 @@ namespace Gordian.Core.Resources.Events
                     if (op == 0x3F && size >= 20 && p + 20 <= payload.Length) reference2 = ReadFourCc(payload.Slice(p + 16, 4));
                     if (reference.Length > 0) kind = effect;
                 }
-                commands.Add(new SceneCommand(op, kind, start, duration, reference, color, reference2, factor, number, targetSteps?[commands.Count] ?? 0));
+                commands.Add(new SceneCommand(op, kind, start, duration, reference, color, reference2, factor, number, targetSteps?[index] ?? 0));
                 p += size;
             }
             return new SceneRoutine { Name = name, TotalFrames = total > 0 ? total : clock, Commands = commands };

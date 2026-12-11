@@ -198,6 +198,30 @@ namespace Gordian.Core.Tests.Animation
         }
 
         /// <summary>
+        /// #888: on the several-target clock a presentation's own clips speed up with it (Healing Ruby II's leap, file
+        /// 49396: <c>wr10</c> from tick 68, <c>wr20</c> from 188), while the actor's own clip keeps its ticks.
+        /// </summary>
+        [Fact]
+        public void SeveralTargets_SpeedUpThePresentationsOwnClips()
+        {
+            var model = Model([("mw1", 1f)]);
+            var main = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(320,
+                MotionRoutineBuilder.PlayClip("mw1?", 68, 60, 10, 10, 1),
+                MotionRoutineBuilder.PlayClip("wr10", 120, 20, 0, 0, 6),
+                MotionRoutineBuilder.PlayClip("wr20", 0, 76, 0, 20, 1)), "main")!;
+            var own = new[] { new AnimationClip { Name = "wr10", KeyFrameDuration = 1f, NumFrames = 11 }, new AnimationClip { Name = "wr20", KeyFrameDuration = 1f, NumFrames = 39 } };
+            var bank = new EventMotionBank(49396, own, [main]);
+
+            var one = bank.BuildOnModel(model, ActionAsset.MainRoutine)!.Segments;
+            var several = bank.BuildOnModel(model, ActionAsset.MainRoutine, severalTargets: true)!.Segments;
+            Assert.Equal((68, 20, 1f), (one[1].StartTick, one[1].DurationTicks, one[1].Speed));
+            Assert.Equal((49, 14, 0, 0, 6), (several[1].StartTick, several[1].DurationTicks, several[1].BlendInTicks, several[1].BlendOutTicks, several[1].Loops));
+            Assert.Equal(1f / TargetPasses.SeveralTargetsTimeScale, several[1].Speed, 4);
+            Assert.Equal((135, 55, 14), (several[2].StartTick, several[2].DurationTicks, several[2].BlendOutTicks));
+            Assert.Equal(one[0], several[0]); // the actor's own clip
+        }
+
+        /// <summary>
         /// #772: the playing routine is matched by reference (the sound and effect trackers), so threads that build a bank's
         /// <c>main</c> on a model for the first time at once all get the one cached routine, for each view. Each builder has
         /// its own thread, so all of them reach the barrier (#831: a thread-pool loop could hand one worker two builders and
