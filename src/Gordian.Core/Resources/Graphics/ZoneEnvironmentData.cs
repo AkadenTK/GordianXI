@@ -2,7 +2,6 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
-using Gordian.Core.World;
 
 namespace Gordian.Core.Resources.Graphics
 {
@@ -137,7 +136,7 @@ namespace Gordian.Core.Resources.Graphics
             new(StringComparer.OrdinalIgnoreCase);
         private readonly List<WeatherSkyLayer> _weatherSkyLayers = new();
         private readonly HashSet<string> _effectWeathers = new(StringComparer.OrdinalIgnoreCase);
-        private HashSet<string>? _authoredWeathers;
+        private HashSet<string>? _skyWeathers;
 
         public IReadOnlyDictionary<string, List<EnvironmentKeyframe>> WeatherKeyframes => _weatherKeyframes;
         public IReadOnlyDictionary<string, KeyFrameCurve> KeyFrameCurves => _keyFrameCurves;
@@ -162,28 +161,25 @@ namespace Gordian.Core.Resources.Graphics
         public void AddKeyframe(string weather, EnvironmentKeyframe keyframe)
         {
             Add(_weatherKeyframes, weather, keyframe);
-            _authoredWeathers = null;
+            _skyWeathers = null;
         }
 
         /// <summary>Records that the zone's weather directory <paramref name="weather"/> holds world effects (rain, birds, sea glints).</summary>
         public void AddEffectWeather(string weather)
         {
-            if (string.IsNullOrEmpty(weather)) return;
-            _effectWeathers.Add(weather);
-            _authoredWeathers = null;
+            if (!string.IsNullOrEmpty(weather)) _effectWeathers.Add(weather);
         }
 
         /// <summary>
-        /// The weather directory the zone shows for the server's <paramref name="weather"/>: the weather itself when the zone
-        /// authors anything for it (0x2F keyframes, sky layers or world effects), otherwise the clear set <c>fine</c>, and for
-        /// a zone without one the first of <c>suny</c>, <c>clod</c> and <c>mist</c> it has (#1024). A rain day in West
+        /// The weather set whose sky and lighting the zone shows for the server's <paramref name="weather"/>: the weather
+        /// itself when the zone authors a sky for it (0x2F keyframes or sky layers), otherwise the clear set <c>fine</c>, and
+        /// for a zone without one the first of <c>suny</c>, <c>clod</c> and <c>mist</c> it has (#1024). A rain day in West
         /// Ronfaure, which has no <c>rain</c> directory, shows retail's blue sky (local LSB, 2026-12-10: <c>!setweather 6</c>,
-        /// 7 and 15 in West Ronfaure and Pashhow Marshlands beside the retail client, 30-90 s after each change). Until
-        /// #1024 a missing stormy weather fell back to the overcast <c>clod</c> set.
+        /// 7 and 15 in West Ronfaure and Pashhow Marshlands beside the retail client, 30-90 s after each change).
         /// </summary>
         public string ResolveWeather(string? weather)
         {
-            var authored = _authoredWeathers ??= CollectAuthoredWeathers();
+            var authored = _skyWeathers ??= CollectSkyWeathers();
             if (!string.IsNullOrEmpty(weather) && authored.Contains(weather)) return weather;
             foreach (var fallback in FairFallback)
             {
@@ -192,10 +188,16 @@ namespace Gordian.Core.Resources.Graphics
             return weather ?? "fine";
         }
 
-        private HashSet<string> CollectAuthoredWeathers()
+        /// <summary>
+        /// The weather whose world effects run: the weather itself when the zone has effects for it (Pashhow's wind gusts,
+        /// whose directory has no sky), otherwise the sky's set (<see cref="ResolveWeather"/>).
+        /// </summary>
+        public string ResolveEffectWeather(string? weather) =>
+            !string.IsNullOrEmpty(weather) && _effectWeathers.Contains(weather) ? weather : ResolveWeather(weather);
+
+        private HashSet<string> CollectSkyWeathers()
         {
             var authored = new HashSet<string>(_weatherKeyframes.Keys, StringComparer.OrdinalIgnoreCase);
-            authored.UnionWith(_effectWeathers);
             foreach (var layer in _weatherSkyLayers)
             {
                 authored.UnionWith(layer.WeatherIds);
@@ -262,7 +264,7 @@ namespace Gordian.Core.Resources.Graphics
             if (layer != null)
             {
                 _weatherSkyLayers.Add(layer);
-                _authoredWeathers = null;
+                _skyWeathers = null;
             }
         }
 

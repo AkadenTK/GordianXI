@@ -1272,8 +1272,7 @@ namespace Gordian.Core.Resources
                     !zoneMeshSections.TryGetValue(setup.LinkedDataId, out cloudMeshes)) continue;
                 string cloudMeshName = cloudMeshes[0].Name;
                 // A never-expiring camera-following mesh is a cloud shell whatever its name, as the effect loader assumes
-                // when it skips them: Pashhow Marshlands' and the Selbina ship's rain clouds are `rain_a01` (#1025). Until
-                // #1025 only sky-named meshes counted, so a rain sky drew the overcast `clod` clouds instead. A walk of zones
+                // when it skips them: Pashhow Marshlands' and the Selbina ship's rain clouds are `rain_a01` (#1025). A walk of zones
                 // 0-299 (2026-12-10) adds 97 shells in 31 zones: rain and squall `rain_a01` / `rain_a02` in 21 zones, and
                 // cloud meshes named `kum*`, `c100`-`c700`, `w_cloud`, `clo2`, `kmo*`, `urk*`, `sek1` and `kat2`. Hot-spell `ka01` (`dryw00`,
                 // ten zones) is a heat-haze mesh (render state 0x0010), a refraction rather than a shell, and stays out.

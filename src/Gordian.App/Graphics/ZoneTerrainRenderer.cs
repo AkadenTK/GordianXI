@@ -2361,7 +2361,7 @@ namespace Gordian.App.Graphics
             if (EnableZoneEffects && (_effectSubmeshes.Count > 0 || _actorEffects.Count > 0 || WeaponEffectCount > 0 || IndiAuraCount > 0 || _sceneEffects.Count > 0 || ActionEffectCount > 0 ||
                                       FootEffectCount > 0 || HasInteriorEffects()))
             {
-                string effectWeather = ResolveZoneWeather(environment.WeatherId ?? "fine");
+                string effectWeather = ResolveZoneEffectWeather(environment.WeatherId ?? "fine");
                 Vector3 effectSunDir = Vector3.Normalize(environment.SunDirection);
                 int effectDayOfWeek = CurrentDayOfWeek();
                 int effectMoonPhase = CurrentMoonPhaseIndex();
@@ -3736,7 +3736,7 @@ namespace Gordian.App.Graphics
         /// </summary>
         private void UpdateZoneEmitters(ViewportCamera camera, ZoneEnvironmentSettings environment, float deltaSeconds)
         {
-            _effectWeather = ResolveZoneWeather(environment.WeatherId ?? "fine");
+            _effectWeather = ResolveZoneEffectWeather(environment.WeatherId ?? "fine");
             // In a voyage zone the emitters are simulated in the scenery's frame, so they see the eye there (#403).
             Vector3 eye = camera.Position, forward = camera.Forward;
             if (!_sceneryTransform.IsIdentity && Matrix4x4.Invert(_sceneryTransform, out var toScenery))
@@ -3898,10 +3898,13 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// The weather directory whose sky layers and world effects draw for the server's weather: the weather itself when
-        /// the zone authors it, otherwise the clear set (<see cref="ZoneEnvironmentData.ResolveWeather"/>, #1024).
+        /// The weather set whose sky layers draw for the server's weather: the weather itself when the zone authors a sky for
+        /// it, otherwise the clear set (<see cref="ZoneEnvironmentData.ResolveWeather"/>, #1024).
         /// </summary>
         private string ResolveZoneWeather(string weather) => LoadedZone?.EnvironmentData?.ResolveWeather(weather) ?? weather;
+
+        /// <summary>The weather whose world effects run (<see cref="ZoneEnvironmentData.ResolveEffectWeather"/>).</summary>
+        private string ResolveZoneEffectWeather(string weather) => LoadedZone?.EnvironmentData?.ResolveEffectWeather(weather) ?? weather;
 
         private static Vector3 EvaluateClockScale(KeyFrameCurve?[]? curves, Vector3 scale, float dayFraction)
         {

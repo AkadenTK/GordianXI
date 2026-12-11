@@ -199,9 +199,9 @@ namespace Gordian.Engine.Graphics
         /// <summary>
         /// Turns the sky with a voyage zone's scenery (its rotation; any translation is dropped), so the sun, moon and their
         /// light stay where the scenery's own sky has them while the vessel's course swings (#936). The Selbina ship sails
-        /// west at mid-voyage (its Route `c000` turns the scenery about -88 degrees), so the dusk sun sets ahead of the bow;
-        /// GordianXI drew it off the port rail, where retail shows only cloud (2026-12-08, camera (0, -18, 0) looking at
-        /// (-100, -8, 0), 17:25). Until #936 the sky kept the vessel's frame, as if every ship sailed north.
+        /// west at mid-voyage (its Route `c000` turns the scenery about -88 degrees), so the dusk sun sets ahead of the bow,
+        /// where retail has it, and the port rail shows only cloud (local LSB, 2026-12-10, both clients posed at eye
+        /// (0, -18, 0), 17:18-17:44, fine weather).
         /// </summary>
         public void SetSkyTurn(Matrix4x4 sceneryTransform)
         {

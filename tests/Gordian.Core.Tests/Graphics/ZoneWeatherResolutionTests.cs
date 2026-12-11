@@ -53,7 +53,7 @@ namespace Gordian.Core.Tests.Graphics
         }
 
         [Fact]
-        public void AWeatherWithOnlySkyLayersOrEffects_IsTheZones()
+        public void SkyLayersMakeAWeatherTheZones_EffectsOnlyTheirOwn()
         {
             var data = FineAndCloudy();
             var layer = new WeatherSkyLayer();
@@ -62,9 +62,13 @@ namespace Gordian.Core.Tests.Graphics
             data.AddEffectWeather("wind");
 
             Assert.Equal("squl", data.ResolveWeather("squl"));
-            Assert.Equal("wind", data.ResolveWeather("wind"));
             // No keyframes of its own: the lighting is the clear set's.
             Assert.Equal(0.9f, data.Interpolate(12f, "squl")!.TerrainSunColor.X);
+            // Effects alone don't make a sky: wind keeps the clear sky and runs its own effects.
+            Assert.Equal("fine", data.ResolveWeather("wind"));
+            Assert.Equal("wind", data.ResolveEffectWeather("wind"));
+            Assert.Equal("fine", data.ResolveEffectWeather("rain"));
+            Assert.Equal("squl", data.ResolveEffectWeather("squl"));
         }
 
         [Fact]
@@ -99,8 +103,9 @@ namespace Gordian.Core.Tests.Graphics
             Assert.Equal("rain", data.ResolveWeather("rain"));
             Assert.Equal("thdr", data.ResolveWeather("thdr"));
             Assert.Equal("fine", data.ResolveWeather("squl"));
-            // Wind has world effects only (its gusts), and is still the zone's own.
-            Assert.Equal("wind", data.ResolveWeather("wind"));
+            // Wind has world effects only (its gusts): the clear sky, with the wind's own effects.
+            Assert.Equal("fine", data.ResolveWeather("wind"));
+            Assert.Equal("wind", data.ResolveEffectWeather("wind"));
 
             var rainClouds = pashhow.WeatherSkyLayers.Where(l => l.WeatherIds.Contains("rain") && !l.IsCelestial).ToList();
             Assert.Equal(new[] { "cld2", "~4cl" }, rainClouds.Select(l => l.GeneratorId).OrderBy(id => id, System.StringComparer.Ordinal));
