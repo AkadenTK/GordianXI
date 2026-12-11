@@ -108,9 +108,10 @@ namespace Gordian.App.Tests.Graphics
                     StockUiRendererTests.SavePng(Path.Combine(dump, "gpu_mounts_running.png"), Frame(entities), Width, Height);
                 }
 
-                // Body pixels and the topmost body row per fifth of the screen (one entity each).
+                // Body pixels and the topmost and lowest body rows per fifth of the screen (one entity each).
                 var pixels = new int[5];
                 var top = new int[] { Height, Height, Height, Height, Height };
+                var bottom = new int[5];
                 for (int y = 0; y < Height; y++)
                 {
                     for (int x = 0; x < Width; x++)
@@ -121,21 +122,22 @@ namespace Gordian.App.Tests.Graphics
                         int column = Math.Min(4, x * 5 / Width);
                         pixels[column]++;
                         top[column] = Math.Min(top[column], y);
+                        bottom[column] = Math.Max(bottom[column], y);
                     }
                 }
-                _out.WriteLine($"body pixels {string.Join(", ", pixels)}; top rows {string.Join(", ", top)}");
+                _out.WriteLine($"body pixels {string.Join(", ", pixels)}; top rows {string.Join(", ", top)}; bottom rows {string.Join(", ", bottom)}");
                 // The Hume riders and the Galka cover more than the standing Hume (#87).
                 foreach (int c in new[] { 1, 2, 4 })
                 {
                     Assert.True(pixels[c] > pixels[0], $"mounted column {c} should cover more than the standing rider ({pixels[c]} vs {pixels[0]})");
                 }
                 // Mounts take their info size for the rider's mount size class (#768, retail-checked on the chocobo): the raptor is
-                // 0.85 under a Hume or a Tarutaru and 1.00 under a Galka, within the rider's draw scale. So the Tarutaru's raptor is
-                // the Hume's at 0.87 (about 0.76 of its pixels) under a smaller rider, and the Galka's is 1.13 times the Hume's. With
-                // the old race factor (0.955) the Tarutaru's pair covered 1,226 pixels against the standing Hume's 1,566 on the
-                // maintainer's machine (2026-12-02).
-                Assert.True(pixels[3] > pixels[2] * 3 / 5 && pixels[3] < pixels[2] * 9 / 10, $"the Tarutaru on its raptor ({pixels[3]} vs the Hume's {pixels[2]})");
-                Assert.True(pixels[4] > pixels[2], $"the Galka on its raptor ({pixels[4]} vs the Hume's {pixels[2]})");
+                // 0.85 under a Hume or a Tarutaru and 1.00 under a Galka, within the rider's draw scale. So the Tarutaru's pair stands
+                // about 0.87 of the Hume's height (the maintainer measured about 0.85 on Windows, #768 review; by area it is 0.55,
+                // 1,476 against 2,664 pixels, as area goes with the square), and the Galka's is taller than the Hume's.
+                int Tall(int column) => bottom[column] - top[column];
+                Assert.True(Tall(3) > Tall(2) * 3 / 4 && Tall(3) < Tall(2) * 19 / 20, $"the Tarutaru on its raptor ({Tall(3)} rows vs the Hume's {Tall(2)})");
+                Assert.True(Tall(4) > Tall(2), $"the Galka on its raptor ({Tall(4)} rows vs the Hume's {Tall(2)})");
                 // The Hume rider sits higher on the chocobo and the raptor than the standing Hume's head.
                 Assert.True(top[1] < top[0] && top[2] < top[0], $"rider tops {top[1]}, {top[2]} vs standing {top[0]}");
                 renderer.Dispose();

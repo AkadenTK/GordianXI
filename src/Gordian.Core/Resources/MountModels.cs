@@ -290,7 +290,8 @@ namespace Gordian.Core.Resources
         /// The scale <paramref name="mount"/> is drawn at under <paramref name="character"/>, within the rider's own draw scale
         /// (#768): the mount's <c>info</c> size for the rider's mount size class (<see cref="EntityModel.MountSizeClass"/>,
         /// race DAT byte 13: 1 for the Elvaan and the Galka, else 0). The chocobo race carries 100 / 125, the raptor 85 / 100,
-        /// Fenrir 60 / 60, the Magic Pot 50 / 50, the Beetle 130 / 130. Class 0 without a character model.
+        /// the Magic Pot 50 / 50, the Beetle 130 / 130. Class 0 without a character model. Fenrir keeps one size instead
+        /// (<see cref="MountScale(in MountAppearance, EntityModel, EntityModel?, float)"/>).
         /// <para>Retail, on local LSB (Windurst Waters, 2026-12-02; chocobo crest-to-talon heights at one depth, against a
         /// medium Hume male's): Tarutaru 0.807 / 0.868 / 0.919 small / medium / large, its own sizes 0.82 / 0.87 / 0.92 times
         /// 0.98-1.00; Galka 1.151 / 1.203 / 1.242, its 0.92 / 0.96 / 1.00 times 1.24-1.25; medium Mithra 0.930, Hume female
@@ -303,6 +304,27 @@ namespace Gordian.Core.Resources
         /// </summary>
         public static float MountScale(EntityModel mount, EntityModel? character) =>
             mount.SizeScaleFor(character?.MountSizeClass ?? 0);
+
+        /// <summary>
+        /// Fenrir's client mount id (file 102714): the mount drawn at one size under every rider
+        /// (<see cref="MountScale(in MountAppearance, EntityModel, EntityModel?, float)"/>).
+        /// </summary>
+        public const byte FenrirMountId = 9;
+
+        /// <summary>
+        /// The scale <paramref name="mount"/> (worn as <paramref name="appearance"/>) is drawn at within a rider drawn at
+        /// <paramref name="riderDrawScale"/>: <see cref="MountScale(EntityModel, EntityModel?)"/>, except Fenrir, which keeps
+        /// its own <c>info</c> size (60) whatever the rider's race or build, so its scale here is that over the rider's draw
+        /// scale. The maintainer's retail check (#768 review, 2026-12-10): every race's Fenrir looks the same size, or very
+        /// close, while the raptor, Magic Pot and Beetle take the rider's draw scale. Fenrir's bytes 10-13 (60 / 60 / 60 /
+        /// 100) give no clue to it: the Magic Pot's and Beetle's are as flat. PROVISIONAL: a by-eye check; a Large Elvaan's
+        /// Fenrir looked about 1.13 times a Small one's in an older retail shot (#87 round 7), with the Large one nearer the
+        /// camera.
+        /// </summary>
+        public static float MountScale(in MountAppearance appearance, EntityModel mount, EntityModel? character, float riderDrawScale) =>
+            appearance.MountId == FenrirMountId && appearance.Kind == MountKind.Mount && riderDrawScale > 0f
+                ? mount.SizeScaleFor(0) / riderDrawScale
+                : MountScale(mount, character);
 
         /// <summary>The chocobo's body joint reference (r1), under the straddling rider's seat.</summary>
         public const int ChocoboSeatReference = 1;

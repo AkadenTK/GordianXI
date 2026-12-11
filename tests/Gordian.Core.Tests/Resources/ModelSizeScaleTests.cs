@@ -5,6 +5,7 @@ using System.IO;
 using Gordian.Core.Resources;
 using Gordian.Core.Resources.Models;
 using Gordian.Core.Resources.Tables;
+using Gordian.Core.World;
 using Xunit;
 
 namespace Gordian.Core.Tests.Resources
@@ -112,6 +113,23 @@ namespace Gordian.Core.Tests.Resources
             Assert.Equal(1f, MountModels.MountScale(chocobo, new EntityModel { IsCharacter = true }));
             // No model yet: class 0.
             Assert.Equal(0.85f, MountModels.MountScale(new EntityModel { SizeScales = new[] { 0.85f, 1f, 1.15f, 1.4f } }, null));
+        }
+
+        [Fact]
+        public void Fenrir_KeepsOneSizeUnderEveryRider()
+        {
+            // The maintainer's retail check (#768 review): every race's Fenrir looks the same size. Its scale within the rider's
+            // draw scale undoes that draw scale; the raptor keeps the rule above.
+            var fenrir = new EntityModel { SizeScales = new[] { 0.6f, 0.6f, 0.6f, 1f } };
+            var raptor = new EntityModel { SizeScales = new[] { 0.85f, 1f, 1.15f, 1.4f } };
+            var taru = new EntityModel { IsCharacter = true };
+            var galka = new EntityModel { IsCharacter = true, MountSizeClass = 1 };
+            var fenrirMount = new MountAppearance(MountKind.Mount, MountModels.FenrirMountId);
+            var raptorMount = new MountAppearance(MountKind.Mount, 1);
+            Assert.Equal(0.6f, 0.87f * MountModels.MountScale(fenrirMount, fenrir, taru, 0.87f), 5);
+            Assert.Equal(0.6f, 0.96f * MountModels.MountScale(fenrirMount, fenrir, galka, 0.96f), 5);
+            Assert.Equal(0.85f, MountModels.MountScale(raptorMount, raptor, taru, 0.87f));
+            Assert.Equal(1f, MountModels.MountScale(raptorMount, raptor, galka, 0.96f));
         }
 
         [Theory]

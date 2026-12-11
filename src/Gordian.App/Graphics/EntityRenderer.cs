@@ -902,7 +902,7 @@ namespace Gordian.App.Graphics
                 var ride = chairFrame.IsShown
                     ? PrepareChair(cl, entity, chairFrame, resourceManager, frameSeconds)
                     : mounted || _jointPaletteByEntity.ContainsKey(MountPaletteKey(entity.ServerId))
-                        ? PrepareMount(cl, entity, mountFrame, isFallback ? null : entityModel, resourceManager, engagedNow, isLocalEntity, frameSeconds)
+                        ? PrepareMount(cl, entity, mountFrame, isFallback ? null : entityModel, resourceManager, engagedNow, isLocalEntity, frameSeconds, drawScale)
                         : null;
                 var seatShift = ride is { } seated && !isFallback ? seated.RiderShift : Matrix4x4.Identity;
                 if (ride != null) _actorAnchors[entity.ServerId] = _actorAnchors[entity.ServerId] with { ModelToWorld = seatShift * EntityRotMatrix * sizeScale * headingRot * Matrix4x4.CreateTranslation(pos) };
