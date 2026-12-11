@@ -68,6 +68,15 @@ namespace Gordian.Engine.Tests.Animation
         public void MonsterSkillFileId_UsesTheTwoLocatedRanges(int animation, int fileId) =>
             Assert.Equal(fileId, ActionMotionLibrary.MonsterSkillFileId(animation));
 
+        [Theory]
+        [InlineData(0, 49391)]    // Healing Ruby (Carbuncle), ROM/118/21
+        [InlineData(86, 49477)]   // Predator Claws (Garuda), ROM/118/69 (#916)
+        [InlineData(185, 49576)]  // the last file of the run
+        [InlineData(186, -1)]
+        [InlineData(-1, -1)]
+        public void PetSkillFileId_IsTheirOwnRun(int animation, int fileId) =>
+            Assert.Equal(fileId, ActionMotionLibrary.PetSkillFileId(animation));
+
         [Fact]
         public void AbilityAndSpellFileIds_AreOffsetsOfTheAnimation()
         {
@@ -83,7 +92,7 @@ namespace Gordian.Engine.Tests.Animation
         [Theory]
         [InlineData(ActionCategory.SkillFinish, ActionAssetKind.WeaponSkill)]
         [InlineData(ActionCategory.MobSkillFinish, ActionAssetKind.MonsterSkill)]
-        [InlineData(ActionCategory.PetSkillFinish, ActionAssetKind.MonsterSkill)]
+        [InlineData(ActionCategory.PetSkillFinish, ActionAssetKind.PetSkill)]
         [InlineData(ActionCategory.AbilityFinish, ActionAssetKind.JobAbility)]
         [InlineData(ActionCategory.Dancer, ActionAssetKind.JobAbility)]
         [InlineData(ActionCategory.RuneFencer, ActionAssetKind.JobAbility)]

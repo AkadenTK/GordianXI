@@ -17,8 +17,14 @@ namespace Gordian.Core.Animation
         /// <summary>A weapon skill (<c>cmd_no</c> 3): a per-race body DAT with its clips and effects, plus a waist companion.</summary>
         WeaponSkill,
 
-        /// <summary>A monster TP move or pet skill (<c>cmd_no</c> 11 / 13): the clips are the actor's own or the DAT's.</summary>
+        /// <summary>A monster TP move (<c>cmd_no</c> 11): the clips are the actor's own or the DAT's.</summary>
         MonsterSkill,
+
+        /// <summary>
+        /// A player pet's move (<c>cmd_no</c> 13: blood pacts, wyvern breaths), from its own file run (#916): the clips are
+        /// the DAT's, keyed on the pet's skeleton.
+        /// </summary>
+        PetSkill,
 
         /// <summary>A job ability (<c>cmd_no</c> 6 / 14 / 15): its <c>main</c> plays clips of the actor's own pool (<c>cm0?</c>).</summary>
         JobAbility,
@@ -189,6 +195,18 @@ namespace Gordian.Core.Animation
 
         /// <summary>The highest monster animation whose file is known (1791, the end of the second range).</summary>
         public const int MaxMonsterSkillAnimation = 1791;
+
+        /// <summary>
+        /// Player pet move files (<c>cmd_no</c> 13): 49391 + animation, located in the retail file table (#916, 2026-12-11).
+        /// The run lines up with LandSandBoat's <c>pet_skills.pet_anim_id</c>: Carbuncle's moves at 0-8 (49391-49399,
+        /// clips on Carbuncle's 65-joint skeleton), Fenrir 16-27, Ifrit 32-42, Titan 48-58, Leviathan 64-74, Garuda 80-90
+        /// (Predator Claws 86 = 49477), Shiva 96-106, Ramuh 112-122, the wyvern's breaths 128-140, each avatar's block padded
+        /// to 16 with copies of Cure's file. The same moves used by a monster sit in the monster run (Garuda's 565-573).
+        /// </summary>
+        public const int PetSkillFileBase = 49391;
+
+        /// <summary>The highest pet move animation in the run (49391 + 185 = 49576, the last file with a <c>main</c>).</summary>
+        public const int MaxPetSkillAnimation = 185;
 
         /// <summary>Weapon skill body files per retail race index (Hume male ... Galka), animation 0-255 (xi-tools).</summary>
         private static readonly int[] PrimaryWeaponSkillBase = [33227, 33995, 34763, 35531, 36299, 36299, 37067, 37835];
@@ -474,6 +492,10 @@ namespace Gordian.Core.Animation
             _ => -1
         };
 
+        /// <summary>The presentation file of player pet move animation <paramref name="animation"/>, or -1 outside the run.</summary>
+        public static int PetSkillFileId(int animation) =>
+            animation is >= 0 and <= MaxPetSkillAnimation ? PetSkillFileBase + animation : -1;
+
         /// <summary>The presentation file of job ability animation <paramref name="animation"/>, or -1.</summary>
         public static int JobAbilityFileId(int animation) =>
             animation is >= 0 and <= MaxJobAbilityAnimation ? JobAbilityFileBase + animation : -1;
@@ -486,7 +508,8 @@ namespace Gordian.Core.Animation
         public static ActionAssetKind? KindOf(ActionCategory category) => category switch
         {
             ActionCategory.SkillFinish => ActionAssetKind.WeaponSkill,
-            ActionCategory.MobSkillFinish or ActionCategory.PetSkillFinish => ActionAssetKind.MonsterSkill,
+            ActionCategory.MobSkillFinish => ActionAssetKind.MonsterSkill,
+            ActionCategory.PetSkillFinish => ActionAssetKind.PetSkill,
             ActionCategory.AbilityFinish or ActionCategory.Dancer or ActionCategory.RuneFencer => ActionAssetKind.JobAbility,
             ActionCategory.MagicFinish => ActionAssetKind.Spell,
             _ => null
@@ -554,6 +577,7 @@ namespace Gordian.Core.Animation
             {
                 ActionAssetKind.WeaponSkill => WeaponSkillFileId(race, animation),
                 ActionAssetKind.MonsterSkill => MonsterSkillFileId(animation),
+                ActionAssetKind.PetSkill => PetSkillFileId(animation),
                 ActionAssetKind.JobAbility => JobAbilityFileId(animation),
                 _ => SpellFileId(animation)
             };
