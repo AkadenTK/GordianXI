@@ -31,14 +31,15 @@ namespace Gordian.Core.World
 
         /// <summary>
         /// How long after another player's Indi- aura appears (S2C 0x00D) retail starts its bubble
-        /// (<see cref="BubbleRoutine"/>), in 60 Hz effect frames: 27 (0.45 s). Two retail cameras watching a Tarutaru
-        /// geomancer cast Indi-Regen on local LSB (West Sarutabaruta, 2026-12-10, <c>ffxi rig</c>) got the aura flag with
-        /// the 0x028 finish and played <c>star</c>'s sound 7195 (its frame 70) +1.62 s after it, 7204 (frame 120) +2.46 s,
-        /// so <c>star</c> began 0.45 s after the flag; the flare peaked +2.77 / +2.81 s, where GordianXI's peaked about
-        /// 0.45 s sooner when it started <c>star</c> on the flag (#939). PROVISIONAL: why retail waits is not known (nothing
-        /// in the model's routines or the server explains it).
+        /// (<see cref="BubbleRoutine"/>), in 60 Hz effect frames: 20 (0.33 s), the mean of three takes. Two retail cameras
+        /// watching a Tarutaru geomancer on local LSB (West Sarutabaruta, 2026-12-10, <c>ffxi rig</c>) got the aura flag with
+        /// the 0x028 finish and played <c>star</c>'s sound 7195 (its frame 70) and 7198 / 7204 (frame 120) at times that put
+        /// <c>star</c>'s start 0.45 s (Indi-Regen), 0.46 s (Indi-Fury) and 0.09 s (Indi-Regen) after the flag, both cameras
+        /// within 0.01 s of each other each time. GordianXI started <c>star</c> on the flag, so its flare came 0.2 to 0.45 s
+        /// before retail's (#939). PROVISIONAL: why retail waits, and why the wait varies, is not known (nothing in the
+        /// model's routines or the server explains it).
         /// </summary>
-        public const int IndiAuraStartDelayFrames = 27;
+        public const int IndiAuraStartDelayFrames = 20;
 
         /// <summary>
         /// The same wait for the local player's own aura (S2C 0x037), longer than a watcher's: 48 frames (0.80 s). The
