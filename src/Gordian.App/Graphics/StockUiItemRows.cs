@@ -39,9 +39,11 @@ namespace Gordian.App.Graphics
 
     /// <summary>
     /// One item row of a list, the layout the Items, Equipment, synthesis, shop and Treasure Pool lists share (#418): the
-    /// item's icon, its name centred on the row's height in the menu font, the stack count over the icon in the small font,
-    /// and an optional right-aligned column (a price, the time left). The caller chooses the row's place, colours and
-    /// clipping, so a list (or later a <c>gordian.ui</c> addon) can draw rows from any frame.
+    /// item's icon, its name centred on the row's height, the stack count over the icon in the small font, and an optional
+    /// right-aligned column (a price, the time left). The name and the column are upright (the log font) when the caller
+    /// gives one, as retail draws the Items window, the storages, the shop and Auction House lists (#1003), else in the
+    /// menu font. The caller chooses the row's place, colours and clipping, so a list (or later a <c>gordian.ui</c> addon)
+    /// can draw rows from any frame.
     /// </summary>
     public static class StockUiItemRows
     {
@@ -59,7 +61,7 @@ namespace Gordian.App.Graphics
         /// <paramref name="count"/> is drawn over the icon when given, <paramref name="right"/> right-aligned before
         /// <paramref name="rightEdge"/> (screen px) less the style's inset, in <paramref name="rightTint"/> (else the name's),
         /// and followed by <paramref name="rightSuffix"/> in <paramref name="suffixTint"/> (the shop's " G", #1010). The name is in the
-        /// menu font, or in <paramref name="logFont"/> when given (the Auction House's lists, #948), its cell <see cref="LogNameY"/> below the row's top.
+        /// menu font, or in <paramref name="logFont"/> when given (the Auction House's lists, #948; the item lists and the shop, #1003), its cell <see cref="LogNameY"/> below the row's top.
         /// </summary>
         public static void Draw(StockUiRenderer renderer, UiFont font, Func<ushort, ItemRecord?>? itemLookup, in StockUiItemRowStyle style,
             float x, float y, float rowHeight, float scale, ushort itemId, string name, UiColor? tint = null, int? count = null,

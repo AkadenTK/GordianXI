@@ -215,7 +215,7 @@ namespace Gordian.App.Graphics
             if (library.TryGetMenu(StockUiItems.ListMenu, out var inventor))
             {
                 var at = StockUiWindowPlacement.Beside(placement, frame, StockUiEquipSets.SlotListX, inventor.Frame.Y);
-                StockUiItemWindow.DrawCompanion(renderer, library, font, menu, inventor, at, menu.CompanionRows);
+                StockUiItemWindow.DrawCompanion(renderer, library, font, logFont, menu, inventor, at, menu.CompanionRows);
             }
             // The slot's item under the grid at the info window's authored x; the empty window for an empty slot.
             if (StockUiItemInfoWindow.FrameOf(library, menu.ShownDescriptionPage) is { } info)

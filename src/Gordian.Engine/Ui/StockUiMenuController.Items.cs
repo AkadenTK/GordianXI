@@ -124,7 +124,8 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// The item whose description the window shows in the item info window (#418: one source for every window that has
         /// one, <see cref="Described"/>): an item list's row under the cursor, the Equipment, Equipment Sets, mannequin, synthesis
-        /// or trade grid's slot, the check window's slot, the Treasure Pool's, shop's or Auction House's row; 0 for none.
+        /// or trade grid's slot, the check window's slot, the Treasure Pool's, shop's or Auction House's row, an event query's
+        /// option that names an item, or the item an event shows (<see cref="EventItem"/>); 0 for none.
         /// </summary>
         public ushort DescribedItem => Described().ItemId;
 
@@ -185,6 +186,13 @@ namespace Gordian.Engine.Ui
                     ? new(check.Info.ItemIn(checkedSlot), DescribedOrigin.Checked, Slot: (byte)checkedSlot)
                     : default;
             }
+            if (IsQuery)
+            {
+                // An event query's option that names an item (the Sparks exchange's rows, #1033); 0 for the others.
+                int index = EntryIndex(button);
+                return new(index >= 0 && index < QueryOptions.Count ? QueryOptions[index].ItemId : (ushort)0);
+            }
+            if (EventItem != 0) return new(EventItem);
             return new(IsTreasureList ? SelectedTreasureRow?.ItemId ?? 0
                 : IsShopList ? SelectedShopRow?.ItemId ?? 0
                 : IsAuctionList ? SelectedAuctionRow?.ItemId ?? 0

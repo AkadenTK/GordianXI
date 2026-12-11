@@ -131,7 +131,7 @@ The target, menu-cancel and event page cues were matched to retail by recording 
 | Cue | Id | Raised by |
 |---|---|---|
 | Menu Movement | 1 | `StockUiMenuController.ProcessInput`: a direction that changed the selection, slider or count |
-| Menu Selection | 2 | Confirm in a menu, an event's query included (retail plays se2 when a choice is taken, #706) |
+| Menu Selection | 2 | Confirm in a menu, an event's query included (retail plays se2 when a choice is taken, #706). Not when the event answers its own query as a timed question runs out (opcode 0xB4 sub 6): retail plays nothing there (the Rune Fencer quiz on local LSB, 2026-12-10, se2 not found, r 0.12; #1035) |
 | Unavailable Action (`Unavailable`) | 4 | Confirm on a shop row you can't take: one you can't afford, a guild row out of stock or not held, an item the shop won't buy (`StockUiMenuController.RefusesConfirm`); it plays instead of se2 and nothing is printed (retail se4 at r 0.99 for Eye Drops with 100 G at Mjoll's Goods, music off, local LSB 2026-12-10, [#1012](https://github.com/GordianXI/GordianXI/issues/1012); the guild and NoSale rows follow it, not checked on retail). Also a Mog House Layout placement on a cell you can't use |
 | Menu cancel (`MenuCancel`) | 3 | Cancel closing a menu (retail se3, r 0.93-0.99, for the main menu and the command menu, #705), and Escape ending a key assignment or the Mog House layout |
 | Main Menu Page Switch | 13 | the menu key on an open paged menu |

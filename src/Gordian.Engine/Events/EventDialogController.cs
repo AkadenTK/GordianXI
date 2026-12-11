@@ -501,6 +501,8 @@ namespace Gordian.Engine.Events
         /// <summary>Advances the running event; starts a queued one.</summary>
         public void Tick(TimeSpan elapsed)
         {
+            // The event timer counts before the script reads it this frame (0xB4 sub 0x0C, #1035).
+            TickEventTimer(elapsed);
             // A line in the chat log, each time the cursor comes to it (round 2 of the 2026-11-03 test).
             if (_eventMap.CameToNoMap(SelectedQueryOption, ref _mapOptionShown)) _chat?.Log.Add(ChatLogChannel.Error, EventMapFocus.NoMapText);
             var running = _scene;
@@ -1062,6 +1064,7 @@ namespace Gordian.Engine.Events
             _scene = null;
             _info = null;
             CloseQueryMenu();
+            CloseEventWindows();
             _eventMap = EventMapState.Closed;
             ReleaseParticipants();
             KeepPlayerEventPlacement();
@@ -1119,6 +1122,7 @@ namespace Gordian.Engine.Events
             _scene = null;
             _info = null;
             CloseQueryMenu();
+            CloseEventWindows();
             _eventMap = EventMapState.Closed;
             ReleaseParticipants();
             ClearStaging();
@@ -1395,14 +1399,18 @@ namespace Gordian.Engine.Events
                 _queryResult = 255;
                 return;
             }
-            var (comments, choices) = EventMessageFormatter.FormatQuery(decoded, EventContext(string.Empty));
+            var (richComments, choices) = EventMessageFormatter.FormatQueryOptions(decoded, EventContext(string.Empty));
+            var comments = new List<string>(richComments.Count);
+            foreach (var comment in richComments) comments.Add(comment.Text);
             var options = new List<StockUiQueryOption>();
             int cursor = 0;
             for (int i = 0; i < choices.Count; i++)
             {
                 if (((hiddenMask >> i) & 1) != 0) continue;
                 if (i == defaultIndex) cursor = options.Count;
-                options.Add(new StockUiQueryOption(i + 1, choices[i]));
+                var (text, itemId) = choices[i];
+                // An item's name keeps its colour (green) and the option its item, for the item info window (#1033).
+                options.Add(new StockUiQueryOption(i + 1, text.Text, Runs: text.Runs, ItemId: itemId));
             }
             if (options.Count == 0)
             {
@@ -1416,6 +1424,76 @@ namespace Gordian.Engine.Events
         }
 
         int IEventVmHost.QueryResult => _queryResult;
+
+        void IEventVmHost.PressQuery()
+        {
+            if (_queryMenu is { } query && _menus?.PressQuery(query) == true)
+            {
+                GordianLog.Info(LogCategories.Dialog, $"Query {_dialogMessageId} answered by the event ({_queryResult}).");
+            }
+            else
+            {
+                // No open query, or its cursor on no option or a greyed one: the query stays open (as Confirm would leave it).
+                GordianLog.Debug(LogCategories.Dialog, $"Event's query press refused: query {_dialogMessageId}, open {_queryMenu != null}.");
+            }
+        }
+
+        void IEventVmHost.ShowItemInfo(ushort itemId) => _menus?.ShowEventItem(itemId);
+
+        /// <summary>Whether the event timer window is open (opcode 0xB4 sub 0x0A, #1035).</summary>
+        private volatile bool _timerOpen;
+
+        /// <summary>The frames the timer started from (event thread).</summary>
+        private int _timerStartFrames;
+
+        /// <summary>The seconds since the timer opened (event thread).</summary>
+        private double _timerSeconds;
+
+        /// <summary>The timer's frames left, published for the HUD.</summary>
+        private volatile int _timerFramesLeft;
+
+        /// <summary>
+        /// The event timer's frames left (60 a second) while its window is open, else null (#1035: the Rune Fencer quiz's ten
+        /// seconds). Read by the HUD each frame.
+        /// </summary>
+        public int? EventTimerFrames => _timerOpen ? _timerFramesLeft : null;
+
+        void IEventVmHost.OpenEventTimer(int frames)
+        {
+            if (_timerOpen) return;
+            _timerStartFrames = Math.Max(0, frames);
+            _timerSeconds = 0;
+            _timerFramesLeft = _timerStartFrames;
+            _timerOpen = true;
+            GordianLog.Info(LogCategories.Dialog, $"Event timer opened: {_timerStartFrames} frames.");
+        }
+
+        void IEventVmHost.CloseEventTimer() => CloseEventTimer();
+
+        int IEventVmHost.EventTimerFrames => EventTimerFrames ?? 0;
+
+        private void CloseEventTimer()
+        {
+            if (!_timerOpen) return;
+            _timerOpen = false;
+            _timerFramesLeft = 0;
+            GordianLog.Info(LogCategories.Dialog, "Event timer closed.");
+        }
+
+        /// <summary>Counts the open event timer down by <paramref name="elapsed"/>, never below 0.</summary>
+        private void TickEventTimer(TimeSpan elapsed)
+        {
+            if (!_timerOpen) return;
+            _timerSeconds += elapsed.TotalSeconds;
+            _timerFramesLeft = Math.Max(0, _timerStartFrames - (int)Math.Floor(_timerSeconds * StockUiEventTimer.FramesPerSecond));
+        }
+
+        /// <summary>Closes the windows an event opened that outlive its queries: the item window (0x93) and the timer (0xB4).</summary>
+        private void CloseEventWindows()
+        {
+            _menus?.ShowEventItem(0);
+            CloseEventTimer();
+        }
 
         void IEventVmHost.CloseQuery() => CloseQueryMenu();
 

@@ -214,6 +214,30 @@ namespace Gordian.Engine.Events
         int SubMapNumber => 0;
 
         /// <summary>
+        /// Opcode 0x93 (XiEvents OpCodes/0x0093): opens the item window on <paramref name="itemId"/>, or closes it for 0 (the
+        /// Sparks exchange's "Are you sure" line, #1033). Default: nothing.
+        /// </summary>
+        void ShowItemInfo(ushort itemId) { }
+
+        /// <summary>
+        /// Opcode 0xB4 sub 0x0A (XiEvents OpCodes/0x00B4): opens the event timer window counting down from
+        /// <paramref name="frames"/> (60 a second), unless it is already open (#1035). Default: nothing.
+        /// </summary>
+        void OpenEventTimer(int frames) { }
+
+        /// <summary>Opcode 0xB4 sub 0x0B: closes the event timer window. Default: nothing.</summary>
+        void CloseEventTimer() { }
+
+        /// <summary>Opcode 0xB4 sub 0x0C: the event timer's frames left, 0 when it is not open. Default: 0.</summary>
+        int EventTimerFrames => 0;
+
+        /// <summary>
+        /// Opcode 0xB4 sub 0x06 with flag 0: answers the open query with the option under its cursor, as Confirm would (a timed
+        /// question running out, #1035). Default: nothing.
+        /// </summary>
+        void PressQuery() { }
+
+        /// <summary>
         /// Opcode 0x71 subs 0x10 / 0x12 (XiEvents OpCodes/0x0071, <c>CodeOPENPASSWIN</c>): opens the number input window for
         /// a number of up to <paramref name="maxDigits"/> digits (a treasure casket's two-digit combination). Default: none,
         /// so the input reads as cancelled.
