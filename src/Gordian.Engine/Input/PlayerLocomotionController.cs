@@ -520,8 +520,9 @@ namespace Gordian.Engine.Input
 
         /// <summary>
         /// Strafing (stepping left or right round a locked-on target) goes at this speed in yalms per second whatever the
-        /// run speed or walk mode (#1084: retail on LSB, 2026-12-11, 3.7-3.75 yalms/s at <c>!speed</c> 30, 50, 80 and 120,
-        /// walking or running).
+        /// run speed or walk mode, twice that mounted (#1084: retail on LSB, 2026-12-11, 3.7-3.75 yalms/s at <c>!speed</c>
+        /// 30, 50, 80 and 120, walking or running; about 7.5 on a raptor, where the walk and the step back were a third of
+        /// the mounted 8.0).
         /// </summary>
         public const float StrafeSpeedYalms = 3.75f;
 
@@ -533,11 +534,12 @@ namespace Gordian.Engine.Input
 
         /// <summary>
         /// How fast the player moves, in yalms per second, the way it steps relative to its facing (#1084): a strafe at
-        /// <see cref="StrafeSpeedYalms"/>, a step back or a walk at <see cref="WalkFraction"/> of the run, else the run.
+        /// <see cref="StrafeSpeedYalms"/> (doubled mounted, as the run is: <see cref="MountAppearance.ServerSpeedFactor"/>), a
+        /// step back or a walk at <see cref="WalkFraction"/> of the run, else the run.
         /// </summary>
         private float MoveSpeedYalms(WorldEntity localEnt, LocomotionDirection direction, bool walking) => direction switch
         {
-            LocomotionDirection.Left or LocomotionDirection.Right => StrafeSpeedYalms,
+            LocomotionDirection.Left or LocomotionDirection.Right => StrafeSpeedYalms * (_localPlayer.IsMounted ? MountAppearance.ServerSpeedFactor : 1),
             LocomotionDirection.Backward => GetEffectiveWalkSpeedYalms(localEnt),
             _ => walking ? GetEffectiveWalkSpeedYalms(localEnt) : RunSpeedYalms(localEnt),
         };
