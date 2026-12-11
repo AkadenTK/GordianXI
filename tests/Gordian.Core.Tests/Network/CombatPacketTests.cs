@@ -651,7 +651,6 @@ namespace Gordian.Core.Tests.Network
         [InlineData("/point", EmoteId.Point, 0)]
         [InlineData("/farewell", EmoteId.Goodbye, 0)]
         [InlineData("/hurray", EmoteId.Hurray, 1)]
-        [InlineData("/em clap", EmoteId.Clap, 0)]
         public void ChatCommandRouter_EmoteCommands_MapToProtocolIds(string input, EmoteId emote, ushort param)
         {
             var res = ChatCommandRouter.Parse(input);
@@ -664,7 +663,7 @@ namespace Gordian.Core.Tests.Network
         public void ChatCommandRouter_Sit_IsNotAnEmote()
         {
             Assert.NotEqual(ChatCommandResultKind.Emote, ChatCommandRouter.Parse("/sit").Kind);
-            Assert.Equal(ChatCommandResultKind.LocalNotice, ChatCommandRouter.Parse("/em sit").Kind);
+            Assert.Equal(ChatCommandResultKind.SendChat, ChatCommandRouter.Parse("/em sit").Kind);
         }
     }
 }

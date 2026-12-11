@@ -269,5 +269,15 @@ namespace Gordian.Engine.Tests.Events
             var lines = EventMessageFormatter.FormatLines(EventMessageDecoder.Decode(raw), new SimpleMessageContext());
             Assert.Equal(new[] { "Home point set!" }, lines);
         }
+
+        /// <summary>
+        /// The gil code 0xB4: thousands separators and " gil" (retail's "You buy the 12 fire crystals for 1,080 gil.", local LSB
+        /// 2026-12-08, #947; "obtains 300 gil.").
+        /// </summary>
+        [Theory]
+        [InlineData(1080, "1,080 gil")]
+        [InlineData(300, "300 gil")]
+        public void FormatNumber_GilCode_SeparatesThousands(int value, string text) =>
+            Assert.Equal(text, EventMessageFormatter.FormatNumber(0xB4, value));
     }
 }
