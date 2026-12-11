@@ -19,7 +19,8 @@ namespace Gordian.App.Graphics
     public readonly record struct NamePlateAnchor(uint ServerId, Vector2 Screen, float Depth, float PixelsPerYalm, float? ClipDepth = null);
 
     /// <summary>
-    /// Where the target's name plate was drawn this frame, so the target cursor can sit above it.
+    /// Where the target's name plate was drawn this frame, so the target cursor can sit above it: the name's centre, the top of
+    /// the plate (the stars' when they show) and the glyph height.
     /// </summary>
     public readonly record struct NamePlateBounds(Vector2 Center, float Top, float GlyphHeight);
 
@@ -31,9 +32,9 @@ namespace Gordian.App.Graphics
     /// Size (#1021, both clients posed at the same eye in Bastok Mines on local LandSandBoat, 2026-12-10, 1920 x 1080): retail
     /// sizes a plate by its view depth alone, in screen pixels: neither the camera's field of view nor its aspect changes it
     /// (the same plate measured the same at 40, 57.5 and 80 degrees, and with the camera turned so the entity sat 37 degrees
-    /// off the axis it took the size of its depth, not of its distance). The glyphs are 13.3 / depth times their font size
-    /// in height, never more than 2.33 times (a plate nearer than about 5.7 yalms stops growing), with no lower limit (at 28
-    /// yalms they were 0.55 times, still drawn and not faded), and 1.69 times as wide as tall: the whole plate, icon and
+    /// off the axis it took the size of its depth, not of its distance). The glyphs are 12.44 / depth + 0.111 times their font
+    /// size in height, never more than 2.33 times (a plate nearer than about 5.6 yalms stops growing), with no lower limit (at
+    /// 28 yalms they were 0.55 times, still drawn and not faded), and 1.69 times as wide as tall: the whole plate, icon and
     /// stars included, is stretched sideways, which is why retail's pearl and seek orb look 1.7 : 1. Sizes scale with the
     /// screen height from 1080 (PROVISIONAL: only 1080 was measured), and players scale them with
     /// <c>/uilayout names &lt;n&gt;</c> (<see cref="StockUiLayout.NamePlateScale"/>).
@@ -47,16 +48,18 @@ namespace Gordian.App.Graphics
     public static class StockUiNamePlates
     {
         /// <summary>
-        /// The glyph scale (screen pixels per font pixel, on a 1080-line screen) times the plate's view depth in yalms: a 9 px
-        /// capital is 119-120 px x yalms tall in retail between 7 and 14 yalms (#1021).
+        /// A plate's glyph scale (screen pixels per font pixel, on a 1080-line screen) is <see cref="ScaleTimesDepth"/> / depth
+        /// + <see cref="ScaleOffset"/>, capped at <see cref="MaxScale"/>: the line that fits retail's 9 px capitals at 7, 10, 14,
+        /// 20 and 28 yalms (17, 12, 8-9, 6-7 and 5 px tall) and its names' widths, which shrink a little slower than 1 / depth
+        /// (#1021). Pure 1 / depth left the far names about 15% narrower than retail's.
         /// </summary>
-        public const float ScaleTimesDepth = 13.3f;
+        public const float ScaleTimesDepth = 12.44f, ScaleOffset = 0.111f;
 
         /// <summary>The screen height the size constants are measured at.</summary>
         public const float ReferenceScreenHeight = 1080f;
 
         /// <summary>
-        /// The largest glyph scale on a 1080-line screen: retail's capitals stay 21 px tall from about 5.7 yalms in (measured
+        /// The largest glyph scale on a 1080-line screen: retail's capitals stay 21 px tall from about 5.6 yalms in (measured
         /// at 3, 4 and 5 yalms, #1021).
         /// </summary>
         public const float MaxScale = 2.33f;
@@ -66,6 +69,13 @@ namespace Gordian.App.Graphics
         /// measured, 1.69 where the glyphs are largest). PROVISIONAL whether it follows the screen's aspect: only 16:9 was measured.
         /// </summary>
         public const float WidthStretch = 1.69f;
+
+        /// <summary>
+        /// How far below the overhead point retail centres the name, in font pixels (of the height scale): 15-16 px at the
+        /// 2.33 cap (2.5-5.5 yalms), 12 at 7 yalms, 6 at 14, the same share of the size at every depth, so it is placement,
+        /// not a lower point in the world (#1021).
+        /// </summary>
+        public const float NameDrop = 6.3f;
 
         /// <summary>Half a texel trimmed from each glyph and icon so bilinear scaling does not pick up neighbouring atlas cells.</summary>
         private const float GlyphTexelInset = 0.5f;
@@ -116,7 +126,7 @@ namespace Gordian.App.Graphics
         /// depth, capped, times the player's size setting.
         /// </summary>
         public static float ScaleFor(float depth, float screenHeight, float sizeMultiplier = 1.0f) =>
-            Math.Min(ScaleTimesDepth / Math.Max(depth, NearestDepth), MaxScale) * (screenHeight / ReferenceScreenHeight) * sizeMultiplier;
+            Math.Min(ScaleTimesDepth / Math.Max(depth, NearestDepth) + ScaleOffset, MaxScale) * (screenHeight / ReferenceScreenHeight) * sizeMultiplier;
 
         /// <summary>A name colour from the "ncol" group (the corner colour of its image), or the fallback table.</summary>
         public static UiColor ColorOf(UiResourceLibrary library, NamePlateColor color)
@@ -262,7 +272,7 @@ namespace Gordian.App.Graphics
             // entity, sit over the gap between the icon and the name).
             float groupLeft = anchor.Screen.X - (iconWidth + textWidth) * 0.5f;
             float left = groupLeft + iconWidth;
-            float top = anchor.Screen.Y - lineHeight * 0.5f;
+            float top = anchor.Screen.Y - lineHeight * 0.5f + NameDrop * s;
 
             float starHeight = jobMaster ? StarsHeight * s : 0;
             if (left + textWidth < 0 || groupLeft > width || top + lineHeight < 0 || top - starHeight > height) return null;
@@ -283,7 +293,7 @@ namespace Gordian.App.Graphics
             renderer.TexelInset = 0;
             renderer.Depth = null;
 
-            return new NamePlateBounds(new Vector2(anchor.Screen.X, anchor.Screen.Y), top - starHeight, lineHeight);
+            return new NamePlateBounds(new Vector2(anchor.Screen.X, top + lineHeight * 0.5f), top - starHeight, lineHeight);
         }
 
         /// <summary>

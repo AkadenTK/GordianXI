@@ -664,9 +664,11 @@ void main()
             {
                 // Background ("newtex") parts, then the client's border lines, then the rest (title and its band).
                 bool hasBackground = false;
+                float backgroundTop = 0;
                 foreach (var part in image.Parts)
                 {
                     if (!IsBackground(part)) continue;
+                    backgroundTop = Math.Min(backgroundTop, part.TopLeft.Y);
                     DrawPart(part, placement.X, placement.Y, placement.Scale, null, stretch);
                     // A window asked to be opaque (every stock window but an unselected log, the help bar and the engaged
                     // vitals block) is drawn again with full alpha and the authored colour gradient, from its top edge:
@@ -677,7 +679,10 @@ void main()
                     if (opaqueBody) DrawBodyPlate(part, placement.X, placement.Y, placement.Scale, stretch);
                     hasBackground = true;
                 }
-                if (hasBackground && border) DrawWindowBorder(placement.X, placement.Y, borderWidth, borderHeight, placement.Scale, topBorderGap);
+                // A background authored above the frame's top (the Raise window, resynus: its art starts 8 px up, the question
+                // written in it) takes the border with it, as retail draws it (#1023); the frame's height is the art's.
+                if (hasBackground && border)
+                    DrawWindowBorder(placement.X, placement.Y + backgroundTop * placement.Scale, borderWidth, borderHeight, placement.Scale, topBorderGap);
                 // A baked "+ : ..." hint's key glyph is left out and the key or button in use drawn in its place (#360).
                 StockUiHint? hint = HintFont != null && HintLabel?.Invoke() is { Text.Length: > 0 } label && StockUiButtonHints.HasHintGlyph(image) ? label : null;
                 foreach (var part in image.Parts)

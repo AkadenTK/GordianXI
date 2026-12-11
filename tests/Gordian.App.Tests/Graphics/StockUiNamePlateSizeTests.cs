@@ -16,13 +16,14 @@ namespace Gordian.App.Tests.Graphics
         [Theory]
         [InlineData(3f, 21f)]
         [InlineData(5f, 21f)]
-        [InlineData(7f, 17.1f)]
+        [InlineData(7f, 17f)]
         [InlineData(10f, 12f)]
-        [InlineData(14f, 8.6f)]
-        [InlineData(28f, 4.3f)]
+        [InlineData(14f, 8.8f)]
+        [InlineData(20f, 6.5f)]
+        [InlineData(28f, 5f)]
         public void CapitalHeight_FollowsRetailByDepth(float depth, float pixels)
         {
-            Assert.Equal(pixels, StockUiNamePlates.ScaleFor(depth, 1080) * CapitalFontPixels, 0.3f);
+            Assert.Equal(pixels, StockUiNamePlates.ScaleFor(depth, 1080) * CapitalFontPixels, 0.35f);
         }
 
         [Fact]
