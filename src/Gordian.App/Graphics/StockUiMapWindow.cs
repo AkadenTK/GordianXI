@@ -29,7 +29,7 @@ namespace Gordian.App.Graphics
     /// opens at <see cref="StockUiMap.OpeningZoom"/> with the character at <see cref="StockUiMap.AnchorX"/> /
     /// <see cref="StockUiMap.AnchorY"/>. The character's grid square is written under the help bar's title box ("(G-9)",
     /// <see cref="GridX"/>). The character is <c>keytops3</c> #159: the <c>marker</c> texture's red ball with a red
-    /// <c>btwait</c> arrow on its right, turned to the character's heading (retail's points east at heading 0), pulsing
+    /// <c>btwait</c> arrow on its right, turned to the character's heading (retail's points east at heading 0), blinking
     /// (<see cref="PulseSeconds"/>). The compass is not drawn while the window is open (retail).
     /// </para>
     /// <para>
@@ -61,21 +61,30 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// The grid square's left edge and its text's top below the help bar's bottom edge, layout px, and the text's scale:
-        /// retail's "(G-9)" runs from x 16, 5 px under the bar, its glyphs the compass line's size (2026-12-10).
+        /// retail's "(G-9)" runs from x 16, its glyphs (the compass line's size) from 5 px under the bar (2026-12-10; the
+        /// text's cell starts 2 px above its glyphs).
         /// </summary>
-        public const float GridX = 16, GridGap = 5;
+        public const float GridX = 16, GridGap = 3;
 
         /// <summary>The character's marker (<c>keytops3</c> #159: the red ball centred on its origin, the arrow pointing east).</summary>
         public const int PlayerImage = 159;
 
         /// <summary>
-        /// One pulse of the character's marker, seconds: it fades from full to <see cref="PulseLow"/> and back. PROVISIONAL:
-        /// retail's marker was seen at full and at about a quarter in stills (2026-12-10); its period was not timed.
+        /// The character's marker blinks (#1030; a 30 fps recording of retail's map, West Ronfaure, 2026-12-10, the marker's
+        /// red read every frame): every 23 frames (<see cref="PulseSeconds"/>) it stays full for 9 (<see cref="PulseHold"/>),
+        /// fades out to nothing over 7 and comes back over 7, straight lines both ways.
         /// </summary>
-        public const float PulseSeconds = 1f, PulseLow = 0.25f;
+        public const float PulseSeconds = 23f / 30f, PulseHold = 9f / 30f;
 
-        /// <summary>A marker's name: its left edge right of the point and its scale (retail "Camp": 9 px right of the ball's centre, 2026-12-10).</summary>
-        public const float MarkerNameX = 9, MarkerNameScale = 1f;
+        /// <summary>
+        /// A marker's name: its left edge right of the point and its scale. Retail's "Camp" (2026-12-10, measured against
+        /// GordianXI's at the same zoom): its glyphs from 11 px right of the ball's centre, 29 px wide where the menu font at
+        /// full size is 32, centred on the ball, in a lavender grey of about (169, 166, 182) (<see cref="MarkerNameColor"/>).
+        /// </summary>
+        public const float MarkerNameX = 9, MarkerNameScale = 0.9f;
+
+        /// <summary>The marker name's tint (#1029): retail's (169, 166, 182) over the white font, in vertex colour (0x80 = 1).</summary>
+        private static readonly UiColor MarkerNameColor = new(0x57, 0x55, 0x5E, 0x80);
 
         /// <summary>The ball images' centre in their cell (the <c>marker</c> cell drawn from 2,2 to 14,14).</summary>
         private const float BallCentre = 8;
@@ -187,12 +196,13 @@ namespace Gordian.App.Graphics
             }
         }
 
-        /// <summary>The character marker's alpha byte at <paramref name="timestamp"/>: a cosine from full to <see cref="PulseLow"/> and back.</summary>
+        /// <summary>The character marker's alpha byte at <paramref name="timestamp"/>: full, then out and back in a straight line (<see cref="PulseSeconds"/>).</summary>
         public static byte PulseAlpha(long timestamp)
         {
-            double phase = (double)timestamp / Stopwatch.Frequency / PulseSeconds;
-            float level = PulseLow + (1 - PulseLow) * 0.5f * (1 + MathF.Cos((float)(phase % 1.0) * MathF.Tau));
-            return (byte)Math.Round(0x80 * level);
+            float t = (float)((double)timestamp / Stopwatch.Frequency % PulseSeconds);
+            float fade = (PulseSeconds - PulseHold) * 0.5f;
+            float level = t < PulseHold ? 1 : t < PulseHold + fade ? 1 - (t - PulseHold) / fade : (t - PulseHold - fade) / fade;
+            return (byte)Math.Round(0x80 * Math.Clamp(level, 0, 1));
         }
 
         /// <summary>The page's placed markers on the map shown (and the one being placed): the slot's ball and its name.</summary>
@@ -210,7 +220,7 @@ namespace Gordian.App.Graphics
                 if (marker.Name.Length > 0)
                 {
                     float ns = scale * MarkerNameScale;
-                    renderer.DrawText(font, marker.Name, mx + MarkerNameX * scale, my - font.LineHeight * ns * 0.5f, ns);
+                    renderer.DrawText(font, marker.Name, mx + MarkerNameX * scale, my - font.LineHeight * ns * 0.5f, ns, MarkerNameColor);
                 }
             }
             if (map.MarkerPlacing is { } placing && placing.Map == map.MapNumber)

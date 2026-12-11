@@ -57,8 +57,16 @@ namespace Gordian.Engine.Ui
         /// <summary>Held zoom input multiplies the zoom by this much a second; a mouse wheel notch by <see cref="WheelZoomStep"/>.</summary>
         public const float ZoomPerSecond = 2.5f, WheelZoomStep = 1.25f;
 
-        /// <summary>Held pan input moves the view by this share of the map a second at the zoomed-out size (less when zoomed in).</summary>
-        public const float PanPerSecond = 0.5f;
+        /// <summary>
+        /// Held pan input moves the view by this share of the map a second at the zoomed-out size (less when zoomed in, so the
+        /// map moves as fast on the screen at any zoom). Retail's keypad pans its map 435-450 screen px a second at the opening
+        /// zoom at 1920 x 1080 (a second of keypad 6 and 0.6 s of keypad 2, West Ronfaure, 2026-12-10, #1030): 0.115 of the
+        /// 3840 px wide map a second, 0.23 at the covering size. It was 0.5 before, twice retail's.
+        /// </summary>
+        public const float PanPerSecond = 0.23f;
+
+        /// <summary>The Region Info maps' pan speed (#488), the Map window's old one; retail's was not measured.</summary>
+        public const float RegionPanPerSecond = 0.5f;
 
         public const string CurrentAreaLabel = "Current Area", CurrentAreaValue = "(Area)";
 
@@ -243,7 +251,7 @@ namespace Gordian.Engine.Ui
                 // A Region Info map keeps its zoom (round 1 of #488: retail pans it but cannot zoom).
                 float factor = MathF.Pow(StockUiMap.ZoomPerSecond, zoom) * MathF.Pow(StockUiMap.WheelZoomStep, wheel);
                 if (map.IsMapWindow) map.MapZoom = Math.Clamp(map.MapZoom * factor, 1f, StockUiMap.MaxZoom);
-                float speed = StockUiMap.PanPerSecond / map.MapZoom;
+                float speed = (map.IsMapWindow ? StockUiMap.PanPerSecond : StockUiMap.RegionPanPerSecond) / map.MapZoom;
                 map.PanMap(dx * speed, dy * speed);
             }
             Changed?.Invoke();

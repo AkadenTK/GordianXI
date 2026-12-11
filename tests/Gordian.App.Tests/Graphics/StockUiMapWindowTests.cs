@@ -228,7 +228,7 @@ namespace Gordian.App.Tests.Graphics
             Assert.True(ball.R > 180 && ball.B > 150, $"marker ball pixel {ball}"); // pale lilac
             // The name to its right.
             Assert.True(screen.HasLightPixel(shot, (int)(x + 256 * w / loaded.Texture.Width) + 10, (int)(x + 256 * w / loaded.Texture.Width) + 40,
-                (int)(y + 256 * h / loaded.Texture.Height), 170), "no marker name");
+                (int)(y + 256 * h / loaded.Texture.Height), 120), "no marker name");
         }
     }
 }
