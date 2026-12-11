@@ -38,7 +38,8 @@ namespace Gordian.Core.Resources.Graphics
     /// effect hits <c>hit3</c>... in the order of XiPackets' proc list, Enfire first), 0x33 <c>react_kind</c> (<c>dam0</c>:
     /// 1-10 → the spikes <c>sb00</c>-<c>sb09</c>, 63 → <c>cnt0</c>, LandSandBoat's counter). 0x38 is not a result field
     /// (<see cref="Register"/>): set when the attacker is a player character, it makes <c>crtl</c> start <c>hi14</c> instead of
-    /// <c>hi29</c>. Not known, read as 0: 0x3B (<c>damh</c> instead of <c>damg</c>), 0x3D (<c>nrm0</c>). <c>daml</c> tests
+    /// <c>hi29</c>. Not known, read as 0: 0x3B (<c>damh</c> instead of <c>damg</c>). 0x3D (<c>nrm0</c>, the monster ready effect) reads
+    /// 1 from retail's behaviour (<see cref="RoutineConditions.KnownRegisters"/>, #888). <c>daml</c> tests
     /// 0x28 too: 0 → <c>ldam</c>, 1 → <c>sway</c>, 2 → <c>gurd</c>, 3 → <c>pary</c> (read 2026-11-29, #699). Across every
     /// DAT of the install the routines test registers 0x28, 0x2B, 0x2D, 0x2F, 0x33, 0x38, 0x3A-0x3E and nothing else, and
     /// 0x38 only in <c>crtl</c> (scan of 2026-11-29).
@@ -130,7 +131,7 @@ namespace Gordian.Core.Resources.Graphics
             0x2F => result.HasProc ? (int)result.ProcKind : 0,
             0x33 => result.HasReaction ? (int)result.ReactionKind : 0,
             0x38 => attackerId is > 0 and < PartyMember.FirstNonPlayerId ? 1 : 0,
-            _ => 0,
+            _ => RoutineConditions.KnownRegisters.TryGetValue((uint)register, out int known) ? known : 0,
         };
 
         /// <summary>
@@ -342,14 +343,20 @@ namespace Gordian.Core.Resources.Graphics
             }
             if (stack.Count < 2) return;
             int right = stack.Pop(), left = stack.Pop();
-            stack.Push(c.Value switch
-            {
-                0x0C => left == right ? 1 : 0,
-                0x0F => left <= right ? 1 : 0,
-                0x11 => (left & right) != 0 ? 1 : 0,
-                _ => 0,
-            });
+            stack.Push(Apply(c.Value, left, right));
         }
+
+        /// <summary>
+        /// An op 0x6B operator on two values (see the class remarks): 0x0C equal, 0x0F less or equal, 0x11 bit test; any
+        /// other gives 0. <see cref="RoutineConditions"/> evaluates the same operators.
+        /// </summary>
+        internal static int Apply(uint op, int left, int right) => op switch
+        {
+            0x0C => left == right ? 1 : 0,
+            0x0F => left <= right ? 1 : 0,
+            0x11 => (left & right) != 0 ? 1 : 0,
+            _ => 0,
+        };
 
         private static Command[]? Decode(ReadOnlySpan<byte> payload)
         {
