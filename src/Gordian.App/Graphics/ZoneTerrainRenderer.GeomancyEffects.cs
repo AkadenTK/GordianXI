@@ -52,7 +52,7 @@ namespace Gordian.App.Graphics
                     if (attached == null)
                     {
                         var instance = new ActorEffectInstance(effects, unchecked((int)entity.ServerId + aura.Element));
-                        // Retail starts the bubble 0.45 s after another player's aura appears, 0.8 s after its own (#939).
+                        // Retail starts the bubble about 0.33 s (the watchers' mean) after another player's aura appears, 0.8 s after its own (#939).
                         bool own = entity.ServerId == _entityRenderer.LocalPlayerServerId;
                         instance.PlayChain(GeomancyModels.BubbleRoutine, own ? GeomancyModels.OwnIndiAuraStartDelayFrames : GeomancyModels.IndiAuraStartDelayFrames);
                         attached = _indiAuras.Attach(entity.ServerId, entity.ServerId, instance);
