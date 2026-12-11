@@ -176,7 +176,7 @@ namespace Gordian.Engine.Tests.World
             // LandSandBoat sends MOUNT_SPEED (80) halved while mounted; retail moves 8 yalms/s (Mounts.mp4).
             local.UpdateFromCharStatus(new S2C_0x037_CharStatus(CharStatus(5, 0, 1, 40)));
             Assert.Equal(80, controller.GetEffectiveRunSpeed(entity));
-            Assert.Equal(40, controller.GetEffectiveWalkSpeed(entity));
+            Assert.Equal(8f / 3f, controller.GetEffectiveWalkSpeedYalms(entity), 3);
         }
 
         [Fact]
