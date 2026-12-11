@@ -134,6 +134,21 @@ namespace Gordian.Engine.Ui
         private string TradeText(int message, string name = "") => SystemMessageText?.Invoke(message, name) ?? StockUiTrade.FallbackText(message, name);
 
         /// <summary>
+        /// Posts a trade system message in its colour (<see cref="StockUiTrade.ChannelOf"/>): "Target out of range." pale
+        /// yellow as retail draws it (#1001), the refusals pink, the request and "Trade complete." as notices.
+        /// </summary>
+        private void PostTradeLine(int message, string name = "")
+        {
+            string text = TradeText(message, name);
+            switch (StockUiTrade.ChannelOf(message))
+            {
+                case ChatLogChannel.Echo: EchoPosted?.Invoke(text); break;
+                case ChatLogChannel.Error: ErrorPosted?.Invoke(text); break;
+                default: NoticePosted?.Invoke(text); break;
+            }
+        }
+
+        /// <summary>
         /// The main menu's Trade ("Trade items or money with current target.") and the command menu's: a player is asked to
         /// trade (or, when they asked first, accepted), an NPC opens the hand-over window, a monster or pet is refused. With
         /// yourself or nothing as the target, the sub-target cursor picks whom to trade with (#756).
@@ -178,7 +193,7 @@ namespace Gordian.Engine.Ui
             GordianLog.Info(LogCategories.Trade, TradeSubTarget == null
                 ? "Trade has no target and no cursor in this session; posting \"Select a target to trade with.\"."
                 : "No player or NPC around for Trade's cursor; posting \"Select a target to trade with.\".");
-            NoticePosted?.Invoke(TradeText(StockUiTrade.SelectTarget));
+            PostTradeLine(StockUiTrade.SelectTarget);
         }
 
         /// <summary>
@@ -197,7 +212,7 @@ namespace Gordian.Engine.Ui
                     // hand-over at 5.9 yalms, "Target out of range." at 6.0 and 9.7), the player trade range.
                     if (TradeDistanceTo?.Invoke(target.ServerId) is { } distance && distance >= StockUiTrade.Range)
                     {
-                        ErrorPosted?.Invoke(TradeText(StockUiTrade.OutOfRange));
+                        PostTradeLine(StockUiTrade.OutOfRange);
                         return;
                     }
                     // Over the menu Trade came from: it covers the command menu, which comes back when the window is
@@ -208,7 +223,7 @@ namespace Gordian.Engine.Ui
                     _ = RequestTradeAsync(target);
                     return;
                 default:
-                    ErrorPosted?.Invoke(TradeText(StockUiTrade.CannotTradeTarget));
+                    PostTradeLine(StockUiTrade.CannotTradeTarget);
                     return;
             }
         }
@@ -230,7 +245,7 @@ namespace Gordian.Engine.Ui
             {
                 GordianLog.Info(LogCategories.Trade, $"The trade request of {requester} is from someone no longer here; forgetting it.");
                 inventory.ClearTradeRequest();
-                ErrorPosted?.Invoke(TradeText(StockUiTrade.OutOfRange));
+                PostTradeLine(StockUiTrade.OutOfRange);
                 return true;
             }
             string asker = TradeTargetOf?.Invoke(requester)?.Name ?? string.Empty;
@@ -274,7 +289,7 @@ namespace Gordian.Engine.Ui
         public void OnTradeRequested(uint serverId, ushort index)
         {
             string name = TradeTargetOf?.Invoke(serverId)?.Name ?? string.Empty;
-            NoticePosted?.Invoke(TradeText(StockUiTrade.WishesToTrade, name));
+            PostTradeLine(StockUiTrade.WishesToTrade, name);
         }
 
         /// <summary>
@@ -311,8 +326,7 @@ namespace Gordian.Engine.Ui
                 if (window == null) return; // ours already cancelled for it and printed the line
                 message = StockUiTrade.OutOfRange;
             }
-            if (kind == TradeResultKind.End) NoticePosted?.Invoke(TradeText(message, name));
-            else if (message >= 0) ErrorPosted?.Invoke(TradeText(message, name));
+            if (message >= 0) PostTradeLine(message, name);
         }
 
         /// <summary>The offers changed (S2C 0x023 / 0x025 / 0x022): the open player trade window takes them.</summary>
@@ -336,7 +350,7 @@ namespace Gordian.Engine.Ui
             if (System.Threading.Interlocked.Exchange(ref _rangeCancelled, window) == window) return;
             CloseTradeWindow(window);
             GordianLog.Info(LogCategories.Trade, $"{window.TradePartner.Name} is out of range; cancelling the trade (C2S 0x033 Cancel).");
-            ErrorPosted?.Invoke(TradeText(StockUiTrade.OutOfRange));
+            PostTradeLine(StockUiTrade.OutOfRange);
             _ = SendTradeAsync(() => TradeRespond?.Invoke(TradeClientKind.Cancel, 0));
         }
 

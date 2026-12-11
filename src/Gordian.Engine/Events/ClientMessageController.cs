@@ -117,6 +117,32 @@ namespace Gordian.Engine.Events
             return EventMessageFormatter.FormatRichLines(decoded, context);
         }
 
+        /// <summary>
+        /// An S2C 0x009 message from the system message table: its parameters' numbers (<c>Para0</c>-<c>Para3</c>) and
+        /// names (<c>string2</c> and <c>string3</c> as string parameters 2 and 3, the table's <c>1C 02</c> / <c>1C 03</c>:
+        /// "{string2} examines you.", "Dice roll! {string2} rolls {string3}!"), and the colour code the message opens with.
+        /// Null when the table or the message is not available.
+        /// </summary>
+        public StandardMessages.TableMessage? FormatSystemTableMessage(int messageId, SystemMessageParameters parameters)
+        {
+            var decoded = _tables.SystemMessages?.GetMessage(messageId);
+            if (decoded == null) return null;
+            var lines = FormatTableMessageRich(messageId, new[] { parameters.Para0, parameters.Para1, parameters.Para2, parameters.Para3 },
+                new[] { string.Empty, string.Empty, parameters.String2, parameters.String3 });
+            return lines == null ? null : new StandardMessages.TableMessage(lines, OpeningColourCode(decoded));
+        }
+
+        /// <summary>The colour code (<c>1F c</c>) a message opens with, before any text; null when it has none.</summary>
+        private static byte? OpeningColourCode(EventMessage message)
+        {
+            foreach (var segment in message.Segments)
+            {
+                if (segment.Kind == EventMessageSegmentKind.Colour) return segment.Argument is > 0 and < 0x100 ? (byte)segment.Argument : null;
+                if (segment.Kind == EventMessageSegmentKind.Text && segment.Text.Length > 0) return null;
+            }
+            return null;
+        }
+
         private void OnSystemMessage(SystemMessageInfo message)
         {
             var chat = _chat;

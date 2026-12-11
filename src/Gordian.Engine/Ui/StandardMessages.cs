@@ -32,7 +32,7 @@ namespace Gordian.Engine.Ui
             [109] = "You have been kicked out of the linkshell group.",
             [110] = "That linkshell group no longer exists.",
             [117] = "Event skipped.",
-            [125] = "Your tell was not received. The recipient is offline or unavailable.",
+            [125] = "Your tell was not received. The recipient is either offline or changing areas.",
             [142] = "You cannot use that command at the moment. Please try again later.",
             [181] = "Your tell was not received. The recipient is currently away.",
             [182] = "That person is already in an alliance.",
@@ -64,11 +64,38 @@ namespace Gordian.Engine.Ui
         public static System.Func<ushort, Gordian.Core.Resources.Models.ItemRecord?>? ItemLookup { get; set; }
 
         /// <summary>
-        /// The text of a message id the dictionary above does not know, from the client's system message table (ROM/27/76,
-        /// file id 7031, whose ids are LandSandBoat's <c>MsgStd</c>), with the message's parameter string; set by the session.
-        /// The style lock messages 267-270 ("Style lock mode enabled." ...) print through it (#92).
+        /// A message of the client's system message table (ROM/27/76, file id 7031, whose ids are LandSandBoat's
+        /// <c>MsgStd</c>) with the message's parameters: its log lines and the colour code it opens with (<c>1F c</c>).
         /// </summary>
-        public static System.Func<ushort, string, string?>? TableText { get; set; }
+        public readonly record struct TableMessage(IReadOnlyList<ChatLogText> Lines, byte? ColourCode);
+
+        /// <summary>
+        /// The client's own line for a system message, from its system message table with the message's parameters, or
+        /// null when the table or the message is not available; set by the session. Every S2C 0x009 message prints
+        /// through it first, so its text is retail's (the style lock's "Style lock mode enabled." #92, "Bevel examines you."
+        /// #1070, "Dice roll! Gauge rolls 347!" #1065); the dictionary above is the fallback with no DAT.
+        /// </summary>
+        public static System.Func<ushort, SystemMessageParameters, TableMessage?>? Table { get; set; }
+
+        /// <summary>
+        /// A system table line in the colour its message opens with (<c>1F c</c>), as retail draws them (local LSB,
+        /// 2026-12-11, glyph cores): 121 retail's pale yellow client lines ("Target out of range." #1001, "You sell ... to
+        /// the shop." #1016, "Dice roll! ..."), 123 the error pink ("Your tell was not received. ..." #FF86B6, #1065),
+        /// 208 lavender ("Bevel examines you." #F3DAFF, #1070), every other code white until retail shows its colour.
+        /// </summary>
+        public static ChatLogLine TableLine(byte? colourCode, ChatLogText text, System.DateTime timestamp) => colourCode switch
+        {
+            PaleYellowCode => new ChatLogLine(ChatLogChannel.Echo, text, timestamp),
+            ErrorPinkCode => new ChatLogLine(ChatLogChannel.Error, text, timestamp),
+            LavenderCode => new ChatLogLine(ChatLogChannel.System, text, timestamp) { Tint = Lavender },
+            _ => new ChatLogLine(ChatLogChannel.System, text, timestamp),
+        };
+
+        /// <summary>The system table's opening colour codes whose retail colour is known (see <see cref="TableLine"/>).</summary>
+        public const byte PaleYellowCode = 121, ErrorPinkCode = 123, LavenderCode = 208;
+
+        /// <summary>Code 208's lavender, half scale: retail's "Bevel examines you." glyph cores, (243, 218, 255).</summary>
+        public static readonly Gordian.Core.Resources.Ui.UiColor Lavender = new(0x79, 0x6D, 0x7F, 0x7F);
 
         /// <summary>Reads the first two numbers of a "Para0 n Para1 m" parameter string.</summary>
         public static bool TryGetNumbers(string parameters, out uint first, out uint second)
@@ -109,28 +136,40 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// Formats a SystemMessage into a user-friendly display string.
+        /// The log lines of an S2C 0x009 message: a shop sale's line, else the client's system message table
+        /// (<see cref="Table"/>) in the colour its code gives (<see cref="TableLine"/>), else the dictionary's text (or "Msg#id") in white.
         /// </summary>
+        public static IReadOnlyList<ChatLogLine> FormatLines(SystemMessage msg, System.DateTime timestamp)
+        {
+            if (TryFormatShopSale(msg, out var sale)) return new[] { new ChatLogLine(ChatLogChannel.Echo, sale, timestamp) };
+            if (Table?.Invoke(msg.MessageId, msg.ParsedParameters) is { } table)
+            {
+                var lines = new List<ChatLogLine>(table.Lines.Count);
+                foreach (var line in table.Lines)
+                {
+                    if (line.Text.Length > 0) lines.Add(TableLine(table.ColourCode, line, timestamp));
+                }
+                if (lines.Count > 0) return lines;
+            }
+            return new[] { new ChatLogLine(ChatLogChannel.System, FallbackText(msg), timestamp) };
+        }
+
+        /// <summary>The text of an S2C 0x009 message (<see cref="FormatLines"/>, its lines joined with a space).</summary>
         public static string FormatMessage(SystemMessage msg)
         {
-            if (TryFormatShopSale(msg, out var sale)) return sale.Text;
-            if (msg.MessageId == DiceRollMessage && Gordian.Engine.Ui.StockUiPlayerCommands.FormatDiceRoll(msg.Parameters) is { } roll)
-            {
-                return roll;
-            }
+            var lines = FormatLines(msg, System.DateTime.MinValue);
+            return lines.Count == 1 ? lines[0].Text : string.Join(" ", System.Linq.Enumerable.Select(lines, l => l.Text));
+        }
+
+        /// <summary>The text with no system message table (tests, a broken install).</summary>
+        private static string FallbackText(SystemMessage msg)
+        {
+            if (msg.MessageId == DiceRollMessage && StockUiPlayerCommands.FormatDiceRoll(msg.Parameters) is { } roll) return roll;
             if (TryGetMessage(msg.MessageId, out string knownText))
             {
                 return !string.IsNullOrEmpty(msg.Parameters) ? $"{knownText} ({msg.Parameters})" : knownText;
             }
-
-            if (TableText?.Invoke(msg.MessageId, msg.Parameters) is { Length: > 0 } fromTable)
-            {
-                return fromTable;
-            }
-
-            return !string.IsNullOrEmpty(msg.Parameters)
-                ? $"Msg#{msg.MessageId}: {msg.Parameters}"
-                : $"Msg#{msg.MessageId}";
+            return !string.IsNullOrEmpty(msg.Parameters) ? $"Msg#{msg.MessageId}: {msg.Parameters}" : $"Msg#{msg.MessageId}";
         }
     }
 }
