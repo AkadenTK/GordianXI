@@ -11,7 +11,7 @@ GordianXI type: `EmoteId` (`Network/Packets/CombatPackets.cs`), written by `Comb
 The motion slot is where the race's emote motion DATs keep the emote (`EmoteMotion.Slot`; file n / 8, routine `em0(n % 8)`), read from the Hume male DATs on 2026-10-01 ([world/entities-and-animation.md](../world/entities-and-animation.md)). **Beyond XiPackets / LandSandBoat:** neither gives the id-to-slot mapping; it is slot = id + 2 from Kneel on, with Point and Bow swapped and Salute taking one of three slots.
 
 | Id | Name | Motion slot | Notes |
-|---|---|---|
+|---|---|---|---|
 | 0 | Point | 1 | |
 | 1 | Bow | 0 | |
 | 2 | Salute | 2-4 | the variant (high byte of 0x6E's value, or `Param`) is presumed to pick the nation's salute; not verified |
@@ -98,7 +98,7 @@ GordianXI types in `CombatPackets.cs`, values from LandSandBoat `src/map/enums/a
 `ActionCategory` (`cmd_no`):
 
 | Value | Name | Value | Name |
-|---|---|---|
+|---|---|---|---|
 | 0 | None | 8 | MagicStart |
 | 1 | BasicAttack | 9 | ItemStart |
 | 2 | RangedFinish | 10 | AbilityStart |
@@ -230,7 +230,7 @@ Values not listed (the fishing family 38-62, numbered unknowns) are not read.
 `EntitySubKind` (0x00E payload 0x2C bits 0-2, LandSandBoat `entity_update.h` look sizes, XiPackets 0x000E `SubKind`) and the `EntityType` GordianXI derives from it in `EntityPacketModule`:
 
 | SubKind | Name | `EntityType` | Notes |
-|---|---|---|
+|---|---|---|---|
 | 0 | Standard | Npc below index 1024, Monster at 1024 and up; MonsterFlag makes an index below 1024 a Monster, TrustFlag makes one at 1024 and up a Trust | model id at payload 0x2E (`GetModelId`) |
 | 1 | Equipped | as 0 | 20-byte look (race, face, eight gear slots), read only with the Model send flag (#532) |
 | 2 | Door | Door | no model, not drawn |
@@ -303,7 +303,7 @@ DAT item types (the item record's type field, read from the English item DATs 20
 `ActionTargetFlags` (`Actions/ActionCatalog.cs`), the target word of the client's spell (`mgc_` +0x06) and command (`comm` +0x0A) records ([dat-files.md](../world/dat-files.md#spell-and-command-tables)): what the Magic and Abilities menus' sub-target cursor offers. Read in retail on local LandSandBoat, WHM 99 and DRG 99 / WHM 49 casters, 2026-12-06 and -07 ([#811](https://github.com/GordianXI/GordianXI/issues/811)); which actions carry which bits read from the retail table the same day.
 
 | Bit | GordianXI name | Offers | Carried by |
-|---|---|---|
+|---|---|---|---|
 | 0x01 | `Self` | yourself | every self-target action; Escape, Trusts 0x01 |
 | 0x02 | `Pet` | your own pet (PROVISIONAL: read from the table only; your pet is also offered by 0x10) | Cure, Full Cure, Curing Waltz (0x3F); every pet command and Ready move (0x03) |
 | 0x04 | `Party` | your party's players and your own trusts, not their pets | Curaga, Regen (0x05); Martyr, Devotion (0x04) |
@@ -327,7 +327,7 @@ The shape byte of the client's spell (`mgc_` +0x47) and command (`comm` +0x12, x
 The terrain of a collision triangle, from bit 3 of each of its four index words' top nibbles (xi-tools `docs/sounds/footsteps.md` §1, after xim `TerrainType`). It names the footstep pointer `0<terrain><move><shake+1>` and the foot effect `0<terrain hex>00` (#40, #342); the sound ids and the census of foot effects per terrain are in [audio.md](../design/audio.md#footsteps-40).
 
 | Index | xim name | Footprint (`ROM/0/0` `fmrk`) | GordianXI |
-|---|---|---|
+|---|---|---|---|
 | 0 | Object | no | silent: no zone has an `00xx` pointer |
 | 1 | Path | no | dirt steps; dust (`fefs`) in 70 zones, a ripple in the rain (outdoors only) |
 | 2 | Grass | no | |
@@ -345,7 +345,7 @@ The terrain of a collision triangle, from bit 3 of each of its four index words'
 `ParticleAttachType` (`WeatherSkyDefinition.cs`); names from xi-tools `docs/fx/effect_system.md` and xi-model-viewer `ui/js/particle/types.js`. How GordianXI places each in a zone DAT (#232 / #121, 2026-10-18) and on an actor (model, scene and action DATs):
 
 | value | name | in a zone DAT | on an actor |
-|---|---|---|
+|---|---|---|---|
 | 0x0 | None | placed in the zone | the actor's origin |
 | 0x1 | SourceActor | rides the routine's caster (else target) | source joint reference (bits 4-9) |
 | 0x2 | TargetActor | rides the target (else caster) | target joint reference (bits 10-15, or bits 4-9 when those are 0 and the routine plays toward a target: #750, #825, PROVISIONAL, [particles](../rendering/particles.md)); the action's or the model routine's target |
@@ -372,7 +372,7 @@ The terrain of a collision triangle, from bit 3 of each of its four index words'
 `GeoIndiAura.Element` (#813): LandSandBoat sends the `COLURE_ACTIVE` effect's power (`char_update.cpp`, `char_status.cpp`), numbered by its `geomancer.lua` `indiVisualEffect`. Each value draws the bubble of model 1916 + value (`GeomancyModels.IndiAuraModelId`, [particles](../rendering/particles.md#geomancy-bubbles-813)).
 
 | value | element | for | e.g. |
-|---|---|---|
+|---|---|---|---|
 | 0-7 | fire, ice, wind, earth, thunder, water, light, dark | allies | Indi-Fury 0, Indi-Regen 6 |
 | 8-15 | fire, ice, wind, earth, thunder, water, light, dark | enemies | Indi-Poison 13 |
 
