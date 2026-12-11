@@ -474,11 +474,14 @@ namespace Gordian.App.Graphics
             if (menu.CanScroll) DrawScrollbar(renderer, placement, definition.Frame, first, menu.Rows.Count, menu.VisibleRows);
         }
 
+        /// <summary>The pieces of the row <see cref="DrawRunText"/> draws (the render thread's own list).</summary>
+        [ThreadStatic] private static List<StockUiChatLog.Piece>? _runPieces;
+
         /// <summary>
         /// Draws <paramref name="text"/> in the log font from (<paramref name="x"/>, <paramref name="y"/>): each of
         /// <paramref name="runs"/> in its colour (a run without one in <paramref name="color"/>), the rest in <paramref name="color"/>.
         /// </summary>
-        internal static void DrawRunText(StockUiRenderer renderer, StockUiLogFont logFont, string text, IReadOnlyList<ChatLogRun>? runs,
+        private static void DrawRunText(StockUiRenderer renderer, StockUiLogFont logFont, string text, IReadOnlyList<ChatLogRun>? runs,
             float x, float y, float s, UiColor color)
         {
             if (runs is not { Count: > 0 })
@@ -486,15 +489,9 @@ namespace Gordian.App.Graphics
                 logFont.Draw(renderer, text, x, y, s, color);
                 return;
             }
-            int at = 0;
-            foreach (var run in runs)
-            {
-                int start = Math.Clamp(run.Start, at, text.Length), end = Math.Clamp(run.End, start, text.Length);
-                if (start > at) x = logFont.Draw(renderer, text.AsSpan(at, start - at), x, y, s, color);
-                if (end > start) x = logFont.Draw(renderer, text.AsSpan(start, end - start), x, y, s, run.Color ?? color);
-                at = end;
-            }
-            if (at < text.Length) logFont.Draw(renderer, text.AsSpan(at), x, y, s, color);
+            var pieces = _runPieces ??= new List<StockUiChatLog.Piece>();
+            StockUiChatLog.Pieces(runs, 0, text.Length, 0, pieces);
+            foreach (var piece in pieces) x = logFont.Draw(renderer, text.AsSpan(piece.Start, piece.Length), x, y, s, piece.Run?.Color ?? color);
         }
 
 

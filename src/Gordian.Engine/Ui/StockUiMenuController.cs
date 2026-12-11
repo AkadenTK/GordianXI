@@ -1527,9 +1527,9 @@ namespace Gordian.Engine.Ui
                     {
                         // A link past the visible rows (the DAT links the last row down to 26 and the first up to
                         // 16 on the 14-row filter list) or to a row with no entry scrolls the list by one entry
-                        // (forward from the bottom, back from the top), wrapping at the ends.
+                        // (forward from the bottom, back from the top), wrapping at the ends; an event query's cursor
+                        // stops there instead (retail, #956).
                         bool forward = direction is InputAction.MenuDown or InputAction.MenuRight;
-                        // An event query's cursor stops at its first and last option (retail, #956).
                         changed = ScrollList(top, forward, wrap: !top.IsQuery);
                     }
                 }

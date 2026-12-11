@@ -1125,7 +1125,7 @@ namespace Gordian.App.Graphics
                 float s = query.Menu != null ? query.Scale : Layout.EffectiveScale;
                 float h = StockUiItemInfoWindow.HeightOf(library, page, StockUiItemInfoWindow.ScaleOf(renderer, s));
                 float x = query.Menu != null ? query.X : _window1Left.X;
-                float bottom = query.Menu != null ? query.Y : _window1Top ?? StockUiWindowPlacement.BottomOf(new StockUiScreen(width, height, null), s);
+                float bottom = query.Menu != null ? query.Y : StockUiWindowPlacement.BottomOf(new StockUiScreen(width, height, _window1Top), s);
                 var at = new StockUiPlacement(x, Math.Max(0, bottom - StockUiMenuWindow.QueryItemInfoGap * s - h), s, false);
                 StockUiItemInfoWindow.Draw(renderer, library, font, _logFont, described, at, timestamp, fixedCorner: UiAnchor.BottomLeft);
             }
