@@ -125,7 +125,10 @@ void main()
         public float TexelInset { get; set; }
 
         /// <summary>
-        /// Multiplies the width of every sprite and every text advance drawn while set, 1 = none; the height is unchanged.
+        /// Multiplies the width of every image part (<see cref="DrawImage(UiImage, float, float, float, UiColor?, UiStretch, UiBlendMode?)"/>,
+        /// <see cref="DrawPart(UiSpritePart, float, float, float, UiColor?, UiStretch, UiBlendMode?)"/>) and every text advance
+        /// drawn while set, 1 = none; the height is unchanged. <see cref="DrawTextureRect(string, float, float, float, float, float, float, float, float, UiColor)"/>
+        /// takes its width as given and is not affected.
         /// Retail draws the in-world name plates about 1.69 times as wide as tall (#1021); reset to 1 by <see cref="Begin"/>.
         /// </summary>
         public float WidthScale { get; set; } = 1f;

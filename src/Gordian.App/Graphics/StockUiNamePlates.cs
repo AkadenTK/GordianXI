@@ -316,8 +316,9 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// Job mastery: a large star centred over the entity between two small ones (a retail capture of Cybin; the sizes and
-        /// places measured in #1021). Drawn with the renderer's <see cref="StockUiRenderer.WidthScale"/> set to
-        /// <see cref="WidthStretch"/>.
+        /// places measured in #1021). The large star is an image, stretched by the renderer's <see cref="StockUiRenderer.WidthScale"/>
+        /// (set to <see cref="WidthStretch"/>); the small stars are texture rectangles, which it does not reach, so their width
+        /// is stretched here.
         /// </summary>
         private static void DrawStars(StockUiRenderer renderer, UiFont font, float centerX, float nameTop, float s)
         {
