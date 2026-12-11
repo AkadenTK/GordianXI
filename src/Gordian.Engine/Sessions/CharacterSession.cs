@@ -440,7 +440,7 @@ namespace Gordian.Engine.Sessions
             Chat.ExpandTokens = ActionService.ExpandChatTokens;
             Chat.Macros = () => Macros.Library;
             Events.Attach(NetworkManager.Progression, ProgressionModule, World, LocalPlayer, Chat, ActionService.Menus, () => CharacterName,
-                Party, index => _ = EntityModule.RequestEntityInfoAsync(index));
+                Party, index => _ = EntityModule.RequestEntityInfoAsync(index, sendNow: false));
             Locomotion.Events = Events;
             // Event opcodes 0xA6 / 0x75 send the sub-map packets (C2S 0x0EB / 0x0F2) through the zone module.
             Events.Lifecycle = NetworkManager.Parser.LifecycleModule;

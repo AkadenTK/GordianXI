@@ -61,7 +61,7 @@ Present times stay real: `present_us` is the time `Present` returned, relative t
 |---|---|
 | `zone` | `WorldState.CurrentZoneId` |
 | `event` | The running `EventScene`: id is the start packet's `EventPara`, `actor` its `UniqueNo`, `clock` is `EventScene.ClockFrames` rounded |
-| `event_begin` | `EventDialogController.EventBegan`, raised when the script's first tick runs (tick 0) |
+| `event_begin` | `EventDialogController.EventBegan`, raised on the frame the event begins (tick 0); the script runs its first tick on the next frame ([#989](https://github.com/GordianXI/GordianXI/issues/989), [vm.md](vm.md)) |
 | `event_end` | `EventEnded`: `finished` when the script ends, `player` when the player cancelled (query or line), `server` when the server cancelled or a zone change or new event dropped it |
 | `packets` | `PacketInspected` on the session: 0x032-0x034 in, 0x05B / 0x05C out. A packet that arrives between frames goes in the next frame's row. An outbound sub-packet is logged by its module and again with each datagram that carries it until acknowledged, so a copy of one of the last eight, with the same payload, is dropped. |
 | `starts`, `ends` (kind `routine`), `starts`, `ends`, `loops` (kind `clip`) | The motion trace on each event actor's `EntityAnimationState`, reported from the render pass. Each entry has `entity`, `entity_name`, `kind` and `name`; a clip names the `routine` that plays it, if any, and says whether it `loops` |
@@ -74,7 +74,7 @@ Present times stay real: `present_us` is the time `Present` returned, relative t
 | `gate`, `press`, `pause` | The gate (below) |
 | `stamp` | The stamp text drawn on the frame |
 
-The event clock is what the script's timing counted. Tick 0 reads 0, and each later tick adds that tick's frame delay, the value its waits subtract. At 30 fps it moves 2 a frame, and a late frame shows as a bigger step.
+The event clock is what the script's timing counted. Tick 0, the frame the event begins, reads 0, and each later tick adds that tick's frame delay, the value its waits subtract (the script's first tick, on the frame after, subtracts nothing). At 30 fps it moves 2 a frame, and a late frame shows as a bigger step.
 
 Event actors are the entities taking part in the event (`WorldEntity.IsInEvent`: every entity with a block in the event) plus the player.
 

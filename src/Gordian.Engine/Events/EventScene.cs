@@ -143,14 +143,14 @@ namespace Gordian.Engine.Events
         }
 
         /// <summary>
-        /// The event clock (cutscene capture, <c>docs/events/capture-mode.md</c>): the 60 Hz frames the script's timing has
-        /// counted since the event's first tick, which reads 0. Each later tick adds its frame delay, the value its waits
-        /// subtract, so the clock is what the waits counted, not a number derived from frames presented.
+        /// The event clock (cutscene capture, <c>docs/events/capture-mode.md</c>): the 60 Hz frames since the event began,
+        /// which reads 0 until the first <see cref="Tick"/> (the event begins on the frame before it, tick 0). Each tick
+        /// adds its frame delay, so the clock is what the script's waits count, not a number derived from frames presented.
         /// </summary>
         public double ClockFrames { get; private set; }
 
-        /// <summary>Whether the first tick (tick 0) has run.</summary>
-        public bool HasTicked { get; private set; }
+        /// <summary>Whether the script has run its first tick.</summary>
+        private bool _scriptStarted;
 
         /// <summary>
         /// Reports the main scheduler's tasks as they start and end (0x45 / 0x52, zone schedulers, a task running out), for
@@ -158,7 +158,19 @@ namespace Gordian.Engine.Events
         /// </summary>
         internal Action<SceneTaskTrace>? TaskTrace { get; set; }
 
-        /// <summary>Runs one frame: each entity's most urgent request, in start order, until the event ends.</summary>
+        /// <summary>
+        /// Runs one frame: each entity's most urgent request, in start order, until the event ends. The event begins on the
+        /// frame before the first tick, which runs nothing (<c>EventDialogController</c> ticks the scene from the next frame
+        /// on), and the script counts no time on its first tick.
+        /// </summary>
+        /// <remarks>
+        /// Measured for #989 on the Bastok Markets intro (zone 235, events 0 and 7) against retail at 30 fps (2026-12-09,
+        /// three retail recordings): what the script starts on its first tick (<c>s000</c>, <c>fdi2</c>, <c>fdo2</c>) shows
+        /// 2 ticks after the event begins, gestures behind the 6-tick motion read at 8, and line 7416, behind a 0x1C 10 on
+        /// that first tick and a 0x1C 120, at 134 (GordianXI: 0, 6 and 130 before this). XiEvents (Event VM Functions,
+        /// EventStartWait) sets an event up over several frames before XiEvent::EventIdle first runs it. **Beyond
+        /// XiEvents:** the frame and the zero delay are measured, not read from the client.
+        /// </remarks>
         public void Tick(TimeSpan elapsed)
         {
             // Retail's frame delay: the 60 Hz frames since the last tick, the same for every opcode of the tick.
@@ -170,8 +182,12 @@ namespace Gordian.Engine.Events
                 // Only a message that closes by itself runs out; a prompt stays open until confirmed.
                 if (_messageOpenSeconds <= 0) _messageClosingFrames = TimedMessageCloseTicks;
             }
-            if (HasTicked) ClockFrames += frameDelay;
-            HasTicked = true;
+            ClockFrames += frameDelay;
+            if (!_scriptStarted)
+            {
+                _scriptStarted = true;
+                frameDelay = 0;
+            }
             AdvanceTasks(frameDelay);
             for (int i = 0; i < _actors.Count && !IsEnded; i++) _actors[i].Run(frameDelay);
         }
