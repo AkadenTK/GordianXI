@@ -1375,6 +1375,11 @@ namespace Gordian.Engine.Events
             {
                 GordianLog.Info(LogCategories.Dialog, $"Query {_dialogMessageId} answered by the event ({_queryResult}).");
             }
+            else
+            {
+                // No open query, or its cursor on no option or a greyed one: the query stays open (as Confirm would leave it).
+                GordianLog.Debug(LogCategories.Dialog, $"Event's query press refused: query {_dialogMessageId}, open {_queryMenu != null}.");
+            }
         }
 
         void IEventVmHost.ShowItemInfo(ushort itemId) => _menus?.ShowEventItem(itemId);

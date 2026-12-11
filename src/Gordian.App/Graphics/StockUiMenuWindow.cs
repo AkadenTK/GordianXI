@@ -194,7 +194,7 @@ namespace Gordian.App.Graphics
             }
             else if (font != null && menu.IsQuery && definition.FindButton(1) is { } firstQueryRow)
             {
-                DrawQuery(renderer, library, font, logFont, menu, placement, firstQueryRow, timestamp);
+                DrawQuery(renderer, font, logFont, menu, placement, firstQueryRow, timestamp);
             }
             else if (font != null && menu.IsActionList && definition.FindButton(1) is { } firstActionRow)
             {
@@ -431,10 +431,9 @@ namespace Gordian.App.Graphics
         /// buttons (the "query" DAT window authors three 20 px rows; the controller sizes the window to the rows shown); long
         /// lists scroll three at a time as the Chat Filters list does, with the same scrollbar (a retail recording,
         /// 2026-09-28). The text is upright (the log font) and white, the cursor row too, only the arrow marking it; an item's
-        /// name keeps its green (#1013, #1033). An option that names an item puts the item info window above the query while the
-        /// cursor is on it (#1033).
+        /// name keeps its green (#1013, #1033). The item info window above it is the HUD's (<c>StockUiHud.DrawEventWindows</c>).
         /// </summary>
-        private static void DrawQuery(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
+        private static void DrawQuery(StockUiRenderer renderer, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
             StockUiPlacement placement, UiMenuButton firstRow, long timestamp)
         {
             float s = placement.Scale;
@@ -473,12 +472,6 @@ namespace Gordian.App.Graphics
             }
             renderer.ClearClip();
             if (menu.CanScroll) DrawScrollbar(renderer, placement, definition.Frame, first, menu.Rows.Count, menu.VisibleRows);
-            if (menu.ShownDescriptionPage is { } page)
-            {
-                float h = StockUiItemInfoWindow.HeightOf(library, page, StockUiItemInfoWindow.ScaleOf(renderer, s));
-                StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu,
-                    placement with { Y = placement.Y - QueryItemInfoGap * s - h }, timestamp, fixedCorner: UiAnchor.BottomLeft);
-            }
         }
 
         /// <summary>

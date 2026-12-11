@@ -379,12 +379,15 @@ namespace Gordian.Engine.Events
             return (comments, choices);
         }
 
-        /// <summary>The item an item tag names: its first value's number, or the second's for the counted kinds 0x29 / 0x2A.</summary>
+        /// <summary>The value of a 0x01 tag that holds the id it names: the second for the counted kinds 0x29 / 0x2A (count, item), else the first.</summary>
+        private static int IdValueIndex(in EventMessageSegment segment) => segment.Code is 0x29 or 0x2A && segment.Values is { Count: >= 2 } ? 1 : 0;
+
+        /// <summary>The item an item tag names (<see cref="IdValueIndex"/>), 0 for none.</summary>
         private static ushort ItemIdOf(in EventMessageSegment segment, IEventMessageContext context)
         {
             var values = segment.Values;
             if (values is not { Count: > 0 }) return 0;
-            int id = segment.Code is 0x29 or 0x2A && values.Count >= 2 ? context.GetNumber(values[1]) : context.GetNumber(values[0]);
+            int id = context.GetNumber(values[IdValueIndex(segment)]);
             return id is > 0 and <= ushort.MaxValue ? (ushort)id : (ushort)0;
         }
 
@@ -477,7 +480,7 @@ namespace Gordian.Engine.Events
                 return context.GetMessageEntity(kind - MessageEntityKind)?.Name ?? string.Empty;
             }
             int first = values is { Count: > 0 } ? context.GetNumber(values[0]) : 0;
-            int id = first;
+            int id = values is { Count: > 0 } ? context.GetNumber(values[IdValueIndex(segment)]) : 0;
             byte resolveAs = kind;
             switch (kind)
             {
@@ -493,7 +496,6 @@ namespace Gordian.Engine.Events
                 case 0x2A:
                     if (values is { Count: >= 2 })
                     {
-                        id = context.GetNumber(values[1]);
                         resolveAs = first == 1 ? ItemLogNameKind : ItemPluralKind;
                     }
                     else

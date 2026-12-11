@@ -52,6 +52,8 @@ namespace Gordian.Engine.Tests.Events
             Assert.Equal("Spend?", Assert.Single(comments).Text);
             Assert.Equal(new[] { "Scroll of Instant Warp. (10)", "Scroll of Instant Reraise. (7500)", "None." }, choices.Select(c => c.Text.Text));
             Assert.Equal(new ushort[] { 4181, 4182, 0 }, choices.Select(c => c.ItemId));
+            var run = Assert.Single(choices[0].Text.Runs, r => r.Category == Gordian.Engine.Ui.ChatLogRunCategory.Item);
+            Assert.Equal("Scroll of Instant Warp", choices[0].Text.Text.Substring(run.Start, run.Length));
         }
 
         [Fact]
