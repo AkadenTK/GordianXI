@@ -1977,7 +1977,7 @@ namespace Gordian.Engine.Input
         private void TurnViewBehind(WorldEntity localEnt, string why)
         {
             CameraYaw = LocalHeadingDegrees(localEnt);
-            Gordian.Core.Diagnostics.GordianLog.Info(Gordian.Core.Diagnostics.LogCategories.Locomotion,
+            Gordian.Core.Diagnostics.GordianLog.Info(Gordian.Core.Diagnostics.LogCategories.Lifecycle,
                 $"Camera behind the player ({why}): heading {localEnt.Direction} (wire; {CameraYaw:F0} deg), {_camera.Mode}.");
         }
 
