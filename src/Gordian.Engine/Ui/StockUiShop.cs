@@ -65,16 +65,10 @@ namespace Gordian.Engine.Ui
         public const int ConfirmButton = 1, ConfirmCancelButton = 2;
 
         /// <summary>
-        /// The help lines of the confirm windows (ROM/165/75): 464 "Purchase this merchandise?", 465 "Cancel purchase.", 466
-        /// "Sell this merchandise?", 467 "Cancel sale.". The DAT gives both Cancel buttons 421 ("Cancel search."), the
-        /// search window's; the shop's own lines replace it.
-        /// </summary>
-        public const int HelpConfirmBuy = 464, HelpCancelBuy = 465, HelpConfirmSell = 466, HelpCancelSell = 467;
-
-        /// <summary>
         /// The help bar over the shop's lists (#1010; ROM/165/76 and ROM/165/75): title 12 "Shop", and help 47 "Purchase
         /// merchandise." over the Buy list, 48 "Sell merchandise." over the Sell list. The count prompt keeps them (retail,
-        /// local LSB 2026-12-10); its frame's own "No. of Items" / "Set the number of items." never shows in a shop.
+        /// local LSB 2026-12-10), and so does Buy / Cancel (its buttons' own help, 464 "Purchase this merchandise?" and the
+        /// search window's 421, never shows); the count's own "No. of Items" / "Set the number of items." never shows in a shop.
         /// </summary>
         public const int TitleShop = 12, HelpBuyList = 47, HelpSellList = 48;
 
@@ -114,22 +108,15 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// The help bar's title and help ids (ROM/165/76, ROM/165/75; -1 for none) over a shop window, or null when
         /// <paramref name="top"/> is not one of the shops' lists, counts or confirm windows (#1010). Over a list: "Shop" with
-        /// "Purchase merchandise." or "Sell merchandise.", or "Guild Shop" with an empty help line; the count keeps them, the
-        /// guild's count with the NPC shop's lines (retail, local LSB 2026-12-10). Over Buy / Cancel and Sell / Cancel: the shop's
-        /// title and the button's own line (<see cref="HelpConfirmBuy"/>).
+        /// "Purchase merchandise." or "Sell merchandise.", or "Guild Shop" with an empty help line. The count and Buy / Cancel
+        /// keep the shop's title with the list's line, the guild's with the NPC shop's lines (retail, local LSB 2026-12-10).
         /// </summary>
         public static (int Title, int Help)? HelpBarIds(StockUiOpenMenu top)
         {
             if (top.ShopSide is not { } side) return null;
             int title = top.IsGuild ? StockUiGuildShop.TitleGuildShop : TitleShop;
             int listHelp = side == StockUiShopSide.Buy ? HelpBuyList : HelpSellList;
-            if (top.IsShopConfirm)
-            {
-                bool confirm = top.SelectedButtonId == ConfirmButton;
-                int help = side == StockUiShopSide.Buy ? (confirm ? HelpConfirmBuy : HelpCancelBuy) : (confirm ? HelpConfirmSell : HelpCancelSell);
-                return (title, help);
-            }
-            if (top.IsQuantity) return (title, listHelp);
+            if (top.IsQuantity || top.IsShopConfirm) return (title, listHelp);
             return (title, top.IsGuild ? -1 : listHelp);
         }
 

@@ -689,8 +689,6 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal("Expend crystals and synthesize items.", help.Records[819].PrimaryText);
             Assert.Equal("Purchase merchandise.", help.Records[StockUiShop.HelpBuyList].PrimaryText);
             Assert.Equal("Sell merchandise.", help.Records[StockUiShop.HelpSellList].PrimaryText);
-            Assert.Equal("Purchase this merchandise?", help.Records[StockUiShop.HelpConfirmBuy].PrimaryText);
-            Assert.Equal("Cancel sale.", help.Records[StockUiShop.HelpCancelSell].PrimaryText);
             var titles = Gordian.Core.Resources.Tables.DMsgStringTable.Parse(File.ReadAllBytes(Path.Combine(GameDirectory, "ROM", "165", "76.DAT")))!;
             Assert.Equal("Shop", titles.Records[StockUiShop.TitleShop].PrimaryText);
             Assert.Equal("Guild Shop", titles.Records[StockUiGuildShop.TitleGuildShop].PrimaryText);

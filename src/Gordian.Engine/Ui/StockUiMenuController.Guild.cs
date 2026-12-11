@@ -322,7 +322,7 @@ namespace Gordian.Engine.Ui
                 ShopSide = side ?? list.ShopSide,
                 QuantityRow = row,
                 QuantityMax = Math.Max(1, max),
-                QuantityTotal = (side ?? list.ShopSide) == StockUiShopSide.Buy ? (uint)Math.Max(1, row.StackSize) : Math.Max(1, row.Count),
+                QuantityTotal = (side ?? list.ShopSide) == StockUiShopSide.Buy ? Math.Max(1, max) : Math.Max(1, row.Count),
                 UnitPrice = row.Price,
                 ItemLookup = ItemLookup,
             };

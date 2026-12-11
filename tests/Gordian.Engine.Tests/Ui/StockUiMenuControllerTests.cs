@@ -1558,7 +1558,7 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public void Shop_BuyPromptShowsTheStackSizeAsTheTotal()
+        public void Shop_BuyPromptShowsWhatTheGilBuysAsTheTotal()
         {
             var h = new ShopHarness(gil: 300);
             h.OpenCapturedShop();
@@ -1567,7 +1567,7 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.Move(InputAction.MenuDown);
             h.Menus.Activate();
             Assert.Equal(2u, h.Menus.Top!.QuantityMax); // what 300 gil buys
-            Assert.Equal(12u, h.Menus.Top.QuantityTotal); // "1 /12": the stack
+            Assert.Equal(2u, h.Menus.Top.QuantityTotal); // "1 / 2": what the gil buys, not the stack (retail, #1010)
             Assert.Empty(h.Appraisals); // Buy rows are never appraised
         }
 
@@ -1663,12 +1663,12 @@ namespace Gordian.Engine.Tests.Ui
         [Fact]
         public void Shop_HelpBarNamesTheShop_AndTheCountAndBuyCancelKeepIt()
         {
-            // #1010 (retail, local LSB 2026-12-10): "Shop" with the list's line, kept under the count; Buy / Cancel names its button.
+            // #1010 (retail, local LSB 2026-12-10): "Shop" with the list's line, kept under the count and Buy / Cancel.
             string? Title(int id) => id switch { StockUiShop.TitleShop => "Shop", 62 => "No. of Items", _ => null };
             string? Help(int id) => id switch
             {
                 StockUiShop.HelpBuyList => "Purchase merchandise.", StockUiShop.HelpSellList => "Sell merchandise.",
-                StockUiShop.HelpConfirmBuy => "Purchase this merchandise?", StockUiShop.HelpCancelBuy => "Cancel purchase.",
+                464 => "Purchase this merchandise?", 421 => "Cancel search.",
                 268 => "Set the number of items.", _ => null,
             };
             var h = new ShopHarness();
@@ -1679,9 +1679,10 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(h.Menus.Top!.IsQuantity);
             Assert.Equal(("Shop", "Purchase merchandise."), StockUiMenuHelpBar.Of(h.Menus.Top!, Title, Help));
             h.Menus.Activate();
-            Assert.Equal(("Shop", "Cancel purchase."), StockUiMenuHelpBar.Of(h.Menus.Top!, Title, Help));
+            Assert.True(h.Menus.Top!.IsShopConfirm);
+            Assert.Equal(("Shop", "Purchase merchandise."), StockUiMenuHelpBar.Of(h.Menus.Top!, Title, Help));
             h.Menus.Move(InputAction.MenuUp);
-            Assert.Equal(("Shop", "Purchase this merchandise?"), StockUiMenuHelpBar.Of(h.Menus.Top!, Title, Help));
+            Assert.Equal(("Shop", "Purchase merchandise."), StockUiMenuHelpBar.Of(h.Menus.Top!, Title, Help));
             h.Menus.CloseTop();
             h.Menus.CloseTop(); // the list
             h.Menus.Move(InputAction.MenuDown);
@@ -1789,8 +1790,6 @@ namespace Gordian.Engine.Tests.Ui
                 Assert.NotNull(confirm.FindButton(StockUiShop.ConfirmButton));
                 Assert.NotNull(confirm.FindButton(StockUiShop.ConfirmCancelButton));
             }
-            Assert.Equal(StockUiShop.HelpConfirmBuy, library.Menus[StockUiShop.ConfirmBuyMenu].FindButton(StockUiShop.ConfirmButton)!.HelpTextId);
-            Assert.Equal(StockUiShop.HelpConfirmSell, library.Menus[StockUiShop.ConfirmSellMenu].FindButton(StockUiShop.ConfirmButton)!.HelpTextId);
 
             // The quantity control: the number field and its four arrows; the gil and item info windows.
             Assert.True(library.TryGetMenu(StockUiShop.QuantityMenu, out var quantity));

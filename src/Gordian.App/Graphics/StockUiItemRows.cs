@@ -28,6 +28,13 @@ namespace Gordian.App.Graphics
         /// the Treasure Pool's retail screenshots 2026-10-07).
         /// </summary>
         public static readonly StockUiItemRowStyle FramedList = new(3, 16, 22, 15, 17, 8);
+
+        /// <summary>
+        /// The shop's lists (<c>shop</c>, drawn 274 px wide): as <see cref="FramedList"/>, the price's last pixel 15 px in from the
+        /// frame's right edge (retail at UI 1:1, Mjoll's Goods, local LSB 2026-12-10, #1010: "2,698 G" ends at x 274 of a frame
+        /// ending at 290).
+        /// </summary>
+        public static readonly StockUiItemRowStyle ShopList = FramedList with { RightInset = 14 };
     }
 
     /// <summary>

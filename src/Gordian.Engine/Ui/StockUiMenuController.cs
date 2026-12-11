@@ -305,8 +305,9 @@ namespace Gordian.Engine.Ui
         public bool ShowsShopConfirm { get; internal set; }
 
         /// <summary>
-        /// Whether this shop list's selected row is being bought or sold (a count or a Buy / Cancel window open over it): that
-        /// row is drawn orange; otherwise the cursor row stays white (retail, #1010).
+        /// Whether this shop list's selected row is being bought or sold (a count or a Buy / Cancel window open over it): the
+        /// list then has no cursor, and a row being sold (or bought from a guild) has an orange name (retail, local LSB 2026-12-10,
+        /// #1010).
         /// </summary>
         public bool IsInTransaction => ShowsQuantity || ShowsShopConfirm;
 
@@ -2617,7 +2618,8 @@ namespace Gordian.Engine.Ui
                 ShopSide = list.ShopSide,
                 QuantityRow = row,
                 QuantityMax = Math.Max(1, max),
-                QuantityTotal = list.ShopSide == StockUiShopSide.Buy ? (uint)Math.Max(1, row.StackSize) : Math.Max(1, row.Count),
+                // "1 / 3": the most the gil buys (or the stack) when buying, the count held when selling (retail, #1010).
+                QuantityTotal = list.ShopSide == StockUiShopSide.Buy ? Math.Max(1, max) : Math.Max(1, row.Count),
                 UnitPrice = unitPrice,
                 ItemLookup = ItemLookup,
             };
@@ -2772,7 +2774,7 @@ namespace Gordian.Engine.Ui
             if ((!_shopOpen && !_guildOpen) || _shopAnchor is not { } anchor) return;
             float dx = position.X - anchor.X, dz = position.Z - anchor.Z;
             if (dx * dx + dz * dz <= StockUiShop.ReachYalms * StockUiShop.ReachYalms) return;
-            GordianLog.Info(LogCategories.Shop, "Walked away from the merchant; closing the shop.");
+            GordianLog.Info(LogCategories.Shop, $"Walked {MathF.Sqrt(dx * dx + dz * dz):F1} yalms from the merchant at ({anchor.X:F1}, {anchor.Z:F1}); closing the shop.");
             _shopAnchor = null;
             if (_guildOpen) CloseGuildShop();
             if (_shopOpen) Inventory?.CloseShop();
