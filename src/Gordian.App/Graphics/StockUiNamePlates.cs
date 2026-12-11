@@ -262,19 +262,9 @@ namespace Gordian.App.Graphics
         public static NamePlateBounds? DrawPlate(StockUiRenderer renderer, UiFont font, string name, NamePlateAnchor anchor,
             UiColor color, NamePlateIcon icon, UiColor? iconTint, bool jobMaster, uint width, uint height, float sizeMultiplier = 1.0f)
         {
-            float s = ScaleFor(anchor.Depth, height, sizeMultiplier);
-            float sx = s * WidthStretch;
-            float textWidth = font.MeasureWidth(name) * sx;
-            float lineHeight = font.LineHeight * s;
-            float iconWidth = icon != NamePlateIcon.None ? (16 + IconGap) * sx : 0;
-            // Retail centres the icon and the name together, not the name alone (#1021: the "?" plates' stars, centred on the
-            // entity, sit over the gap between the icon and the name).
-            float groupLeft = anchor.Screen.X - (iconWidth + textWidth) * 0.5f;
-            float left = groupLeft + iconWidth;
-            float top = anchor.Screen.Y - lineHeight * 0.5f + NameDrop * s;
-
-            float starHeight = jobMaster ? StarsHeight * s : 0;
-            if (left + textWidth < 0 || groupLeft > width || top + lineHeight < 0 || top - starHeight > height) return null;
+            var at = Layout(anchor, font.MeasureWidth(name), font.LineHeight, icon != NamePlateIcon.None, jobMaster, height, sizeMultiplier);
+            float s = at.Scale, top = at.NameTop, left = at.NameLeft, groupLeft = at.GroupLeft;
+            if (left + at.NameWidth < 0 || groupLeft > width || top + at.LineHeight < 0 || at.Bounds.Top > height) return null;
 
             renderer.TexelInset = GlyphTexelInset;
             renderer.Depth = anchor.ClipDepth;
@@ -292,7 +282,36 @@ namespace Gordian.App.Graphics
             renderer.TexelInset = 0;
             renderer.Depth = null;
 
-            return new NamePlateBounds(new Vector2(anchor.Screen.X, top + lineHeight * 0.5f), top - starHeight, lineHeight);
+            return at.Bounds;
+        }
+
+        /// <summary>
+        /// Where a plate's parts go, in screen pixels: <paramref name="Scale"/> (the height scale), the icon's left edge
+        /// (<paramref name="GroupLeft"/>; the name's when there is no icon), the name's left edge, top and width, the line
+        /// height, and the bounds the target cursor reads.
+        /// </summary>
+        public readonly record struct PlateLayout(float Scale, float GroupLeft, float NameLeft, float NameTop, float NameWidth, float LineHeight, NamePlateBounds Bounds);
+
+        /// <summary>
+        /// Lays out a plate whose name is <paramref name="nameFontWidth"/> font pixels wide: retail's size for the anchor's
+        /// depth, stretched sideways by <see cref="WidthStretch"/>, the icon and the name centred together on the anchor and
+        /// the name's centre <see cref="NameDrop"/> below it (#1021).
+        /// </summary>
+        public static PlateLayout Layout(NamePlateAnchor anchor, float nameFontWidth, float lineFontHeight, bool hasIcon, bool jobMaster,
+            float screenHeight, float sizeMultiplier = 1.0f)
+        {
+            float s = ScaleFor(anchor.Depth, screenHeight, sizeMultiplier);
+            float sx = s * WidthStretch;
+            float textWidth = nameFontWidth * sx;
+            float lineHeight = lineFontHeight * s;
+            float iconWidth = hasIcon ? (16 + IconGap) * sx : 0;
+            // Retail centres the icon and the name together, not the name alone (#1021: the "?" plates' stars, centred on the
+            // entity, sit over the gap between the icon and the name).
+            float groupLeft = anchor.Screen.X - (iconWidth + textWidth) * 0.5f;
+            float top = anchor.Screen.Y - lineHeight * 0.5f + NameDrop * s;
+            float starHeight = jobMaster ? StarsHeight * s : 0;
+            var bounds = new NamePlateBounds(new Vector2(anchor.Screen.X, top + lineHeight * 0.5f), top - starHeight, lineHeight);
+            return new PlateLayout(s, groupLeft, groupLeft + iconWidth, top, textWidth, lineHeight, bounds);
         }
 
         /// <summary>

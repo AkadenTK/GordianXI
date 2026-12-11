@@ -382,7 +382,6 @@ namespace Gordian.App.Graphics
         /// <summary>Top of the title line's text (the "Time Left:" glyphs of the dead window start at y 5).</summary>
         private const float TitleSuffixY = 5;
 
-
         private const float QueryCommentX = 14, QueryCommentY = 8, QueryCommentPitch = 16, QueryOptionTextInset = 9;
 
         /// <summary>
@@ -869,10 +868,10 @@ namespace Gordian.App.Graphics
             (112, 54, 51), (124, 66, 61), (116, 63, 61), (100, 51, 51), (99, 50, 52), (87, 53, 60), (77, 49, 59), (62, 33, 49),
         ];
 
-        /// <summary>Draws <see cref="MapRowBarShades"/> as horizontal strips filling the row from <paramref name="left"/> to <paramref name="right"/>.</summary>
-        /// <summary>Where a left-aligned prompt's text starts.</summary>
+        /// <summary>Where a prompt's text starts.</summary>
         private const float PromptTextLeftX = 4, PromptTextLeftY = 6;
 
+        /// <summary>Draws <see cref="MapRowBarShades"/> as horizontal strips filling the row from <paramref name="left"/> to <paramref name="right"/>.</summary>
         internal static void DrawMapRowBar(StockUiRenderer renderer, float left, float top, float right, float height) =>
             DrawShades(renderer, MapRowBarShades, left, top, right, height);
 

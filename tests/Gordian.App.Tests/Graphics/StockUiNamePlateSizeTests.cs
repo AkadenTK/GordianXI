@@ -1,4 +1,5 @@
 // tests/Gordian.App.Tests/Graphics/StockUiNamePlateSizeTests.cs
+using System.Numerics;
 using Gordian.App.Graphics;
 using Xunit;
 
@@ -42,6 +43,32 @@ namespace Gordian.App.Tests.Graphics
             Assert.Equal(at1080 * 1.5f, StockUiNamePlates.ScaleFor(10, 1080, 1.5f), 0.001f);
             // The cap applies before the size setting, so a magnified plate (the sub-target's, #356) still doubles up close.
             Assert.Equal(StockUiNamePlates.MaxScale * 2, StockUiNamePlates.ScaleFor(2, 1080, 2f), 0.001f);
+        }
+
+        /// <summary>
+        /// #1021: the icon and the name are centred together on the anchor, stretched sideways by 1.69, the name's centre
+        /// 6.3 font pixels below the anchor (the bounds the target cursor reads), the stars 19 font pixels over the name.
+        /// </summary>
+        [Fact]
+        public void Layout_CentresIconAndNameTogether_StretchedAndDropped()
+        {
+            var anchor = new NamePlateAnchor(1, new Vector2(500, 300), 10);
+            float s = StockUiNamePlates.ScaleFor(10, 1080);
+            var at = StockUiNamePlates.Layout(anchor, nameFontWidth: 40, lineFontHeight: 12, hasIcon: true, jobMaster: true, screenHeight: 1080);
+
+            float iconWidth = (16 + StockUiNamePlates.IconGap) * s * StockUiNamePlates.WidthStretch;
+            Assert.Equal(s, at.Scale, 0.001f);
+            Assert.Equal(40 * s * StockUiNamePlates.WidthStretch, at.NameWidth, 0.01f);
+            Assert.Equal(at.GroupLeft + iconWidth, at.NameLeft, 0.01f);
+            Assert.Equal(500f, (at.GroupLeft + at.NameLeft + at.NameWidth) * 0.5f, 0.01f); // the group's middle on the anchor
+            Assert.Equal(300 + StockUiNamePlates.NameDrop * s, at.Bounds.Center.Y, 0.01f);
+            Assert.Equal(500f, at.Bounds.Center.X, 0.01f);
+            Assert.Equal(at.NameTop - 19 * s, at.Bounds.Top, 0.01f);
+            Assert.Equal(12 * s, at.Bounds.GlyphHeight, 0.01f);
+
+            var plain = StockUiNamePlates.Layout(anchor, 40, 12, hasIcon: false, jobMaster: false, screenHeight: 1080);
+            Assert.Equal(500f, plain.NameLeft + plain.NameWidth * 0.5f, 0.01f);
+            Assert.Equal(plain.NameTop, plain.Bounds.Top, 0.01f);
         }
     }
 }
