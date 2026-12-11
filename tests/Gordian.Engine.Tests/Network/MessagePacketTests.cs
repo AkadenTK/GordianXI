@@ -13,6 +13,7 @@ using Gordian.Engine.Events;
 using Gordian.Core.Network;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources;
+using Gordian.Core.Resources.Models;
 using Gordian.Core.Resources.Tables;
 using Gordian.Engine.Ui;
 using Gordian.Core.World;
@@ -786,7 +787,7 @@ namespace Gordian.Engine.Tests.Network
             var parser = NewParser(out var dispatcher);
             var chat = new StockUiChat();
             var lines = Lines(chat);
-            var controller = new ClientMessageController(new ClientMessageTables(rm.LoadDatBytesByFileId), rm.LoadDatBytes);
+            var controller = new ClientMessageController(new ClientMessageTables(rm.LoadDatBytesByFileId), rm.LoadDatBytesByFileId, new ActionMotionLibrary(rm.LoadDatBytesByFileId));
             controller.Attach(parser.Commands, parser.World, parser.LocalPlayer, chat, () => "Cybin");
             parser.World.UpsertEntity(Player(LocalId, LocalIndex, "Cybin", 7));
             parser.World.UpsertEntity(new WorldEntity(0x01001234, 0x234, EntityType.Monster) { Name = "Goblin Thug" });
@@ -816,19 +817,81 @@ namespace Gordian.Engine.Tests.Network
             if (rm == null) return;
             var world = new WorldState();
             var commands = new PlayerCommandState();
-            var controller = new ClientMessageController(new ClientMessageTables(rm.LoadDatBytesByFileId), rm.LoadDatBytes);
+            var controller = new ClientMessageController(new ClientMessageTables(rm.LoadDatBytesByFileId), rm.LoadDatBytesByFileId, new ActionMotionLibrary(rm.LoadDatBytesByFileId));
             controller.Attach(commands, world, new LocalPlayerState { ServerId = LocalId }, new StockUiChat(), () => "Cybin");
             var hume = Player(LocalId, LocalIndex, "Cybin", 1);
             world.UpsertEntity(hume);
 
             Assert.True(controller.PlayEmoteMotion(new EmoteEcho(LocalId, LocalIndex, 0, 0, (ushort)EmoteId.Wave, 0, EmoteMode.All)));
-            Assert.Contains(hume.Animation.EventMotionBanks, b => b.Routines.ContainsKey(EmoteMotion.RoutineName((int)EmoteId.Wave)));
+            Assert.Contains(hume.Animation.EventMotionBanks, b => b.Routines.ContainsKey(EmoteMotion.PlayerRoutineName(EmoteMotion.PlayerMotion((int)EmoteId.Wave, 0)!.Value)));
             // A face-only emote and a fixed model play nothing.
             Assert.False(controller.PlayEmoteMotion(new EmoteEcho(LocalId, LocalIndex, 0, 0, (ushort)EmoteId.Smile, 0, EmoteMode.All)));
             var npc = new WorldEntity(0x010E6001, 1, EntityType.Npc);
             npc.Appearance.ModelId = 51;
             world.UpsertEntity(npc);
             Assert.False(controller.PlayEmoteMotion(new EmoteEcho(0x010E6001, 1, 0, 0, (ushort)EmoteId.Wave, 0, EmoteMode.All)));
+        }
+
+        /// <summary>
+        /// The commands whose motion retail plays from somewhere else than the event slot, and the second emote set, the
+        /// dances and the bell (#1017, #1018): the clip each one's routine plays on an Elvaan female.
+        /// </summary>
+        [Theory]
+        [InlineData((ushort)EmoteId.Huh, 0, 0, "why")]
+        [InlineData((ushort)EmoteId.Doubt, 0, 0, "pok")]
+        [InlineData((ushort)EmoteId.Sulk, 0, 0, "sig")]
+        [InlineData((ushort)EmoteId.Toss, 0, 0, "tos")]
+        [InlineData((ushort)EmoteId.Dance1, 0, 0, "dc0")]
+        [InlineData((ushort)EmoteId.Dance4, 0, 0, "dc3")]
+        [InlineData((ushort)EmoteId.Bell, 3, 0, "bel")]
+        [InlineData((ushort)EmoteId.Hurray, 0, 0, "ye6")]       // unarmed
+        [InlineData((ushort)EmoteId.Hurray, 16583, 4, "ye4")]   // Claymore: great sword
+        [InlineData((ushort)EmoteId.Hurray, 16535, 3, "ye0")]   // Bronze Sword
+        public void RetailEmote_PlaysTheRetailMotion(ushort emote, ushort param, byte skill, string clip)
+        {
+            var rm = OpenGame();
+            if (rm == null) return;
+            var world = new WorldState();
+            var controller = new ClientMessageController(new ClientMessageTables(rm.LoadDatBytesByFileId), rm.LoadDatBytesByFileId, new ActionMotionLibrary(rm.LoadDatBytesByFileId))
+            {
+                ItemLookup = id => new ItemRecord { ItemId = id, Skill = skill },
+            };
+            controller.Attach(new PlayerCommandState(), world, new LocalPlayerState { ServerId = LocalId }, new StockUiChat(), () => "Metronome");
+            var elvaan = Player(LocalId, LocalIndex, "Metronome", 4);
+            world.UpsertEntity(elvaan);
+
+            Assert.True(controller.PlayEmoteMotion(new EmoteEcho(LocalId, LocalIndex, 0, 0, emote, param, EmoteMode.All)));
+            string routine = EmoteMotion.PlayerRoutineName(EmoteMotion.PlayerMotion(emote, param, skill)!.Value);
+            var bank = Assert.Single(elvaan.Animation.EventMotionBanks, b => b.Routines.ContainsKey(routine));
+            Assert.Contains(bank.Routines[routine].Segments, s => s.ClipName == clip);
+        }
+
+        /// <summary>
+        /// <c>/jobemote brd</c> echoes as emote 83 (74 + 9, LSB 2026-12-10): the bard's package from the race's BST / BRD file,
+        /// queued as a presentation toward the target, its particles and sounds with it (#1018).
+        /// </summary>
+        [Fact]
+        public void RetailJobEmote_PlaysThePackageWithItsEffects()
+        {
+            var rm = OpenGame();
+            if (rm == null) return;
+            var world = new WorldState();
+            var controller = new ClientMessageController(new ClientMessageTables(rm.LoadDatBytesByFileId), rm.LoadDatBytesByFileId, new ActionMotionLibrary(rm.LoadDatBytesByFileId));
+            controller.Attach(new PlayerCommandState(), world, new LocalPlayerState { ServerId = LocalId }, new StockUiChat(), () => "Metronome");
+            var metronome = Player(LocalId, LocalIndex, "Metronome", 4);
+            world.UpsertEntity(metronome);
+            var bevel = Player(0x00054321, 0x401, "Bevel", 2);
+            world.UpsertEntity(bevel);
+
+            Assert.True(controller.PlayEmoteMotion(new EmoteEcho(LocalId, LocalIndex, bevel.ServerId, bevel.TargetIndex, 83, 9, EmoteMode.All)));
+            var request = metronome.Animation.PeekQueuedRequest();
+            Assert.NotNull(request);
+            Assert.Equal(bevel.ServerId, request!.TargetId);
+            Assert.Equal(ActionAssetKind.Emote, request.Asset!.Kind);
+            Assert.Equal("brd0", request.Asset.EffectsDirectory);
+            Assert.True(request.Asset.Effects!.TryGetRoutine("brd0", out _));
+            // Its sounds come with it: the bard's audio generator 4015 (retail plays sound 4015 1.6 s in, LSB 2026-12-10).
+            Assert.Contains(request.Asset.GeneratorSounds, c => c.Choices.Contains(4015));
         }
     }
 }
