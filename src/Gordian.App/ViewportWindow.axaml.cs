@@ -799,7 +799,7 @@ namespace Gordian.App
             // below), and "/" opens the chat line, which then owns the keyboard (Escape closes the line first, then Price Set). Only
             // such a field gives way to an open chat line; any other field keeps the keyboard.
             var macroField = session.ActionService.Menus.MacroField;
-            if (macroField.IsOpen && !(macroField.PassesGameKeys && chat.Input.IsOpen))
+            if (macroField.OwnsKeyboard(chat.Input.IsOpen))
             {
                 if (typed)
                 {
@@ -911,7 +911,7 @@ namespace Gordian.App
             }
             var textSession = _viewModel?.ActiveTab?.Session;
             // A chat line opened over a field that passes the game's keys (Price Set, #944) takes the text before that field.
-            if (textSession?.ActionService.Menus.MacroField is { IsOpen: true } field && !(field.PassesGameKeys && textSession.Chat.Input.IsOpen))
+            if (textSession?.ActionService.Menus.MacroField is { } field && field.OwnsKeyboard(textSession.Chat.Input.IsOpen))
             {
                 if (!string.IsNullOrEmpty(e.Text)) field.InsertText(e.Text);
                 e.Handled = true;

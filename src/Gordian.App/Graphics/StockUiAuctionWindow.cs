@@ -118,7 +118,7 @@ namespace Gordian.App.Graphics
                 renderer.SetClip(placement.X, areaY, frame.Width * s, menu.VisibleRows * pitch * s);
                 int from = Math.Max(0, (int)Math.Floor(first) - 1), to = Math.Min(menu.AuctionRows.Count - 1, (int)Math.Ceiling(first) + menu.VisibleRows);
                 float rightEdge = placement.X + frame.Width * s;
-                int chosen = ShowsChosenRow(menu) ? menu.EntryIndex(menu.SelectedButtonId) : -1;
+                int chosen = menu.ShowsChosenRow ? menu.EntryIndex(menu.SelectedButtonId) : -1;
                 for (int i = from; i <= to; i++)
                 {
                     var row = menu.AuctionRows[i];
@@ -164,12 +164,6 @@ namespace Gordian.App.Graphics
                 StockUiMenuWindow.DrawGilWindow(renderer, font, gil, StockUiWindowPlacement.Beside(placement, menu.Menu.Frame, gil.Frame), StockUiShop.Gil(menu.Inventory));
             }
         }
-
-        /// <summary>
-        /// Whether a Sales Status list has a listing chosen for <c>auc4</c> (<see cref="StockUiOpenMenu.AuctionRowChosen"/>): retail
-        /// draws the list see-through then, the chosen name green (2026-12-10, #948).
-        /// </summary>
-        public static bool ShowsChosenRow(StockUiOpenMenu menu) => menu.AuctionView == StockUiAuctionView.Sales && menu.AuctionRowChosen;
 
         /// <summary>A list row's name colour by its tone (null: the font's white).</summary>
         private static UiColor? RowTint(StockUiAuctionTone tone) => tone switch

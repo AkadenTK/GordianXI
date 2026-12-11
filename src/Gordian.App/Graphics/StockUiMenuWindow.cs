@@ -29,12 +29,6 @@ namespace Gordian.App.Graphics
         private const float SocialFieldInset = 10, CommentDotSize = 8;
 
         /// <summary>
-        /// Whether an Auction House category or Sales Status list has <c>auc3</c> / <c>auc4</c> open over its chosen row: retail
-        /// then draws neither its highlight bar nor its cursor (local LSB, 2026-12-10, #948).
-        /// </summary>
-        private static bool HidesAuctionCursor(StockUiOpenMenu menu) => menu.IsAuctionList && menu.AuctionRowChosen;
-
-        /// <summary>
         /// Draws one open menu: the frame, its buttons' label sprites (the page arrows only on a paged menu; the
         /// selected entry tinted orange, glyphs and capsule, as retail does), the red bar under the
         /// option in effect, a prompt's message, and the animated DAT cursor (the frame's kind-6 reference, "anc_s" on
@@ -71,7 +65,7 @@ namespace Gordian.App.Graphics
             renderer.DrawMenu(definition, placement, includeButtons: false,
                 // A trade side without the cursor is see-through, as the unselected log (#913 follow-up), and so is Sales Status
                 // while auc4 is open over a listing (#948).
-                opaqueBody: (!menu.IsTradeWindow || menu.TradeActiveSide == StockUiTradeSide.Own) && !StockUiAuctionWindow.ShowsChosenRow(menu),
+                opaqueBody: (!menu.IsTradeWindow || menu.TradeActiveSide == StockUiTradeSide.Own) && !menu.ShowsChosenRow,
                 frameImage: menu.FrameImage,
                 // A client-sized frame stretches its images from their authored height to its own: a Status page fitted
                 // to its rows, or an event query with more or fewer rows than the DAT's three, so the background meets
@@ -94,7 +88,7 @@ namespace Gordian.App.Graphics
                 // linkshell or Unity); elsewhere (Synthesis, Party, Gamepad) its meaning is still unknown, so it is not drawn.
                 // A trade window tints each side's last selection, the cursor's or not (#913 follow-up).
                 // An Auction House list under auc3 / auc4 shows no highlight bar or cursor (retail on local LSB, 2026-12-10, #948).
-                bool isSelected = button.ButtonId == (menu.IsTradeWindow ? menu.TradeOwnSelection : menu.SelectedButtonId) && !HidesAuctionCursor(menu);
+                bool isSelected = button.ButtonId == (menu.IsTradeWindow ? menu.TradeOwnSelection : menu.SelectedButtonId) && !menu.HidesAuctionCursor;
                 float bx = placement.X + button.X * s, by = placement.Y + button.Y * s;
                 // A label the controller swaps in (the Party lists' "Play Solo" while seeking, #489) stands for the button's own.
                 if ((menu.LabelImages.TryGetValue(button.ButtonId, out var swapped) && library.TryGetImage(swapped, out var label))
@@ -401,7 +395,7 @@ namespace Gordian.App.Graphics
                 ? DefaultCursorGroup : null;
             // A trade window's cursor only while it has the cursor: under the picker or a prompt, only the tint marks the
             // selection; the picker and its count prompt hide theirs under the prompt (#913 follow-up).
-            bool hidden = (menu.IsTradeWindow && menu.TradeActiveSide == StockUiTradeSide.None) || menu.HidesTradeCursor || HidesAuctionCursor(menu);
+            bool hidden = (menu.IsTradeWindow && menu.TradeActiveSide == StockUiTradeSide.None) || menu.HidesTradeCursor || menu.HidesAuctionCursor;
             if (selected != null && !hidden) DrawMenuCursor(renderer, library, frame, selected, placement, timestamp, cursorGroup);
         }
 

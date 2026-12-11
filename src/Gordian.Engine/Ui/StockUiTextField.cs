@@ -44,6 +44,13 @@ namespace Gordian.Engine.Ui
         /// <summary>Whether a key whose symbol is <paramref name="keySymbol"/> opens the chat line instead of typing into the field (<see cref="PassesGameKeys"/>).</summary>
         public bool OpensChatWith(string? keySymbol) => IsOpen && PassesGameKeys && keySymbol == "/";
 
+        /// <summary>
+        /// Whether the open field takes the keyboard's keys and text: a field that passes the game's keys
+        /// (<see cref="PassesGameKeys"/>) gives way to a chat line opened over it (<paramref name="chatOpen"/>); any other field
+        /// keeps the keyboard.
+        /// </summary>
+        public bool OwnsKeyboard(bool chatOpen) => IsOpen && !(PassesGameKeys && chatOpen);
+
         /// <summary>Longest text the field takes.</summary>
         public int MaxLength { get; private set; }
 

@@ -75,6 +75,18 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public bool AuctionRowChosen => AuctionChoiceMenu is { Cancelled: false };
 
+        /// <summary>
+        /// Whether a category or Sales Status list has <c>auc3</c> / <c>auc4</c> open over its chosen row: retail then draws
+        /// neither its highlight bar nor its cursor (local LSB, 2026-12-10, #948).
+        /// </summary>
+        public bool HidesAuctionCursor => IsAuctionList && AuctionRowChosen;
+
+        /// <summary>
+        /// Whether a Sales Status list has a listing chosen for <c>auc4</c>: retail draws the list see-through then, the chosen
+        /// name green (2026-12-10, #948).
+        /// </summary>
+        public bool ShowsChosenRow => AuctionView == StockUiAuctionView.Sales && AuctionRowChosen;
+
         /// <summary>A category list or the Sales Status list.</summary>
         public bool IsAuctionList => AuctionView is StockUiAuctionView.List or StockUiAuctionView.Sales;
 
@@ -260,6 +272,10 @@ namespace Gordian.Engine.Ui
                     break;
                 case AuctionCommand.LotIn when response.ResultCode == AuctionResultCode.Success:
                     CloseSellFlow();
+                    break;
+                case AuctionCommand.LotIn when response.ResultCode != AuctionResultCode.Interim:
+                    // The listing failed: the sell list stays and takes picks again.
+                    _pendingSale = null;
                     break;
             }
         }
@@ -496,7 +512,12 @@ namespace Gordian.Engine.Ui
         /// </summary>
         private void ActivateAuctionRow(StockUiOpenMenu list)
         {
-            if (list.AuctionBidPending || list.SelectedAuctionRow is not { } row) return;
+            if (list.AuctionBidPending)
+            {
+                GordianLog.Debug(LogCategories.Auction, "Confirm on the list refused: its bid is waiting for the server's answer.");
+                return;
+            }
+            if (list.SelectedAuctionRow is not { } row) return;
             var library = _library;
             string name = list.AuctionView == StockUiAuctionView.Sales ? StockUiAuction.SaleMenu : StockUiAuction.ItemMenu;
             if (library == null || !library.TryGetMenu(name, out var definition)) return;
@@ -628,9 +649,13 @@ namespace Gordian.Engine.Ui
         /// </summary>
         private void PickAuctionSale(StockUiOpenMenu list, StockUiItemRow row)
         {
-            // One sale at a time: while a fee is asked for, Confirm on another row would open a Price Set the fee's answer then
-            // closes (#1002 review).
-            if (_pendingSale != null) return;
+            // One sale at a time: from the fee's question until the LotIn answer, Confirm on another row would open a Price Set
+            // the sale's end then closes (#1002 review).
+            if (_pendingSale is { } pending)
+            {
+                GordianLog.Debug(LogCategories.Auction, $"Sell pick of {row.Name} refused: the sale of {pending.Item.Name} is pending.");
+                return;
+            }
             if (row.Greyed)
             {
                 NoticePosted?.Invoke(row.GreyedReason ?? $"{row.Name} cannot be placed on auction.");
@@ -856,13 +881,27 @@ namespace Gordian.Engine.Ui
             }
             _pendingSale = (item, price, item.Stack);
             GordianLog.Info(LogCategories.Auction, $"Asking the fee of selling {(item.Stack ? "a stack of " : string.Empty)}{item.Name} (slot {item.InventorySlot}) for {price} gil.");
-            _ = SendAsync(() => ask(item.InventorySlot, item.ItemId, price, item.Stack), "Auction fee");
+            _ = SendAsync(async () =>
+            {
+                try
+                {
+                    await ask(item.InventorySlot, item.ItemId, price, item.Stack).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // No answer will come: the sell list must take picks again.
+                    _pendingSale = null;
+                    throw;
+                }
+            }, "Auction fee");
         }
 
         /// <summary>
         /// The fee came (AskCommit): the log shows it (ROM/165/73 #28 / #29) and a Yes / No asks it with the cursor on No (retail
         /// on local LSB, 2026-12-10, #946); Yes asks "Place fire crystals / up on auction for 2,000 gil?" (#31), cursor on No, and
         /// only that Yes sends LotIn. While the two questions are up the sell list is <see cref="StockUiOpenMenu.AuctionSaleConfirm"/>.
+        /// The sale stays pending until it ends (No or a refusal on either question, a failed answer, or the LotIn answer), so one
+        /// sale goes through at a time.
         /// </summary>
         private void OnFeeQuoted(AuctionResponse response)
         {
@@ -881,14 +920,18 @@ namespace Gordian.Engine.Ui
                 if (sellList != null) sellList.AuctionSaleConfirm = up;
                 Changed?.Invoke();
             }
+            void Ended()
+            {
+                _pendingSale = null;
+                Asking(false);
+            }
             Asking(true);
             var feeQuestion = OpenYesNo(fee, defaultYes: false, answer =>
             {
-                _pendingSale = null;
                 if (_priceMenu is { } menu) ClosePriceSet(menu);
                 if (answer != true)
                 {
-                    Asking(false);
+                    Ended();
                     return;
                 }
                 sbyte slot = AuctionHouse?.Invoke()?.NextFreeSlot ?? 0;
@@ -897,7 +940,7 @@ namespace Gordian.Engine.Ui
                     : null;
                 if (refused != null)
                 {
-                    Asking(false);
+                    Ended();
                     NoticePosted?.Invoke(refused);
                     return;
                 }
@@ -906,24 +949,41 @@ namespace Gordian.Engine.Ui
                     : record != null ? StockUiShop.DescribeCount(record, 1) : sale.Item.Name;
                 var placeQuestion = OpenYesNo(StockUiAuction.PlacePrompt(sale.Price, name, MenuNoticeText), defaultYes: false, place =>
                 {
+                    if (place != true || AuctionListForSale is not { } list)
+                    {
+                        Ended();
+                        return;
+                    }
                     Asking(false);
-                    if (place != true || AuctionListForSale is not { } list) return;
                     GordianLog.Info(LogCategories.Auction, $"Placing {sale.Item.Name} (slot {sale.Item.InventorySlot}) on auction in sale slot {slot} for {sale.Price} gil.");
-                    _ = SendAsync(() => list(slot, sale.Item.InventorySlot, sale.Price, sale.Stack), "Auction listing");
+                    _ = SendAsync(async () =>
+                    {
+                        try
+                        {
+                            await list(slot, sale.Item.InventorySlot, sale.Price, sale.Stack).ConfigureAwait(false);
+                        }
+                        catch
+                        {
+                            // No answer will come: the sell list must take picks again.
+                            _pendingSale = null;
+                            throw;
+                        }
+                    }, "Auction listing");
                 });
                 if (placeQuestion != null) placeQuestion.PromptTextLeft = true;
-                else Asking(false);
+                else Ended();
             });
             if (feeQuestion != null) feeQuestion.PromptTextLeft = true;
-            else Asking(false);
+            else Ended();
         }
 
         /// <summary>
-        /// A sale was placed (LotIn): the sell list and every window over it close, back to the Auction menu with its cursor on
+        /// A sale was placed (LotIn): the sale ends, and the sell list and every window over it close, back to the Auction menu with its cursor on
         /// Sell (retail on local LSB, 2026-12-08 and 2026-12-10, #946).
         /// </summary>
         private void CloseSellFlow()
         {
+            _pendingSale = null;
             if (_priceMenu is { } price) ClosePriceSet(price);
             if (FindSellList() is { } sellList) CloseMenu(sellList);
         }

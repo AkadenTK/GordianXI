@@ -376,6 +376,44 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
+        public void Sell_WhileTheListingIsSent_ConfirmOnAnotherRowDoesNothing()
+        {
+            // #1002 review: after Place's Yes, Confirm on another row before the LotIn answer opened a Price Set the answer closed.
+            var h = new Harness();
+            var list = QuoteFee(h, 15);
+            h.Choose(1); // the fee: Yes
+            SpinUntil(() => h.Menus.Top?.Message?.StartsWith("Place", StringComparison.Ordinal) == true);
+            h.Choose(1); // Place: Yes
+            SpinUntil(() => h.HasSent("lotin 0 1 2000 stack"));
+            SpinUntil(() => ReferenceEquals(list, h.Menus.Top));
+
+            list.SelectedButtonId = list.ItemRows.ToList().FindIndex(r => r.ItemId == BronzeDagger) + 1;
+            h.Menus.Activate();
+            Assert.Same(list, h.Menus.Top);
+
+            h.Server(AuctionCommand.LotIn, -1, 1);
+            Assert.Equal((StockUiAuction.MainMenu, StockUiAuction.SellButton), (h.Menus.Top!.Name, h.Menus.Top!.SelectedButtonId));
+            Assert.Single(h.Menus.OpenMenus);
+        }
+
+        [Fact]
+        public void Sell_AfterAFailedListing_TakesAnotherPick()
+        {
+            var h = new Harness();
+            var list = QuoteFee(h, 15);
+            h.Choose(1); // the fee: Yes
+            SpinUntil(() => h.Menus.Top?.Message?.StartsWith("Place", StringComparison.Ordinal) == true);
+            h.Choose(1); // Place: Yes
+            SpinUntil(() => h.HasSentAny("lotin"));
+            SpinUntil(() => ReferenceEquals(list, h.Menus.Top));
+            h.Server(AuctionCommand.LotIn, -1, 0);
+
+            list.SelectedButtonId = list.ItemRows.ToList().FindIndex(r => r.ItemId == BronzeDagger) + 1;
+            h.Menus.Activate();
+            Assert.Equal(StockUiAuctionView.Price, h.Menus.Top!.AuctionView);
+        }
+
+        [Fact]
         public void Bid_WhenTheSendFails_StopsPlacingTheBid()
         {
             var h = new Harness();
@@ -412,16 +450,14 @@ namespace Gordian.Engine.Tests.Ui
                 _ => "bronze dagger",
             };
             var messages = new Gordian.Engine.Events.ClientMessageController(new Gordian.Core.Resources.Tables.ClientMessageTables(rm.LoadDatBytesByFileId), _ => null) { NameResolver = Name };
-            string? Line(int id, IReadOnlyList<int> numbers) => messages.FormatTableMessage(id, numbers) is { } lines ? string.Join(" ", lines).Trim() : null;
-
             // The numbers are {item, count, price} (ROM/27/76 177 / 178 / 188 / 189); the gil takes separators.
-            Assert.Equal("You buy the 12 fire crystals for 1,080 gil.", Line(StockUiAuction.BidBoughtStackMessage, new[] { (int)FireCrystal, 12, 1080 }));
-            Assert.Equal("You were unable to buy the 12 fire crystals for 1 gil.", Line(StockUiAuction.BidFailedStackMessage, new[] { (int)FireCrystal, 12, 1 }));
-            Assert.Equal("You buy the bronze dagger for 150 gil.", Line(StockUiAuction.BidBoughtMessage, new[] { (int)BronzeDagger, 1, 150 }));
-            Assert.Equal("You were unable to buy the bronze dagger for 150 gil.", Line(StockUiAuction.BidFailedMessage, new[] { (int)BronzeDagger, 1, 150 }));
+            Assert.Equal("You buy the 12 fire crystals for 1,080 gil.", messages.FormatTableLine(StockUiAuction.BidBoughtStackMessage, new[] { (int)FireCrystal, 12, 1080 }));
+            Assert.Equal("You were unable to buy the 12 fire crystals for 1 gil.", messages.FormatTableLine(StockUiAuction.BidFailedStackMessage, new[] { (int)FireCrystal, 12, 1 }));
+            Assert.Equal("You buy the bronze dagger for 150 gil.", messages.FormatTableLine(StockUiAuction.BidBoughtMessage, new[] { (int)BronzeDagger, 1, 150 }));
+            Assert.Equal("You were unable to buy the bronze dagger for 150 gil.", messages.FormatTableLine(StockUiAuction.BidFailedMessage, new[] { (int)BronzeDagger, 1, 150 }));
 
             var h = new Harness();
-            h.Menus.SystemMessageNumbers = Line;
+            h.Menus.SystemMessageNumbers = (id, numbers) => messages.FormatTableLine(id, numbers);
             h.Open();
             h.Choose(StockUiAuction.BidButton);
             h.Choose(8);
@@ -471,9 +507,11 @@ namespace Gordian.Engine.Tests.Ui
         public void TextField_KeepsTheArrowsAndSlash_UnlessItPassesTheGamesKeys()
         {
             var field = new StockUiTextField();
+            Assert.False(field.OwnsKeyboard(chatOpen: false)); // closed
             field.Open("1", 9, (_, _) => { }, verticalMoves: false);
             Assert.True(field.HandleKey(GordianKey.Left, InputModifiers.None)); // Change Name, macro lines: the caret moves
             Assert.False(field.OpensChatWith("/"));
+            Assert.True(field.OwnsKeyboard(chatOpen: true)); // keeps the keyboard under an open chat line
             field.Open("1", 9, (_, _) => { }, verticalMoves: false, passGameKeys: true);
             foreach (var arrow in new[] { GordianKey.Up, GordianKey.Down, GordianKey.Left, GordianKey.Right })
             {
@@ -482,6 +520,8 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(field.HandleKey(GordianKey.Backspace, InputModifiers.None));
             Assert.True(field.OpensChatWith("/"));
             Assert.False(field.OpensChatWith("5"));
+            Assert.True(field.OwnsKeyboard(chatOpen: false));
+            Assert.False(field.OwnsKeyboard(chatOpen: true)); // the chat line opened over Price Set takes the keys
         }
 
         [Fact]
@@ -580,10 +620,13 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(StockUiAuction.HelpSelectItem, StockUiAuction.SaleHelp(list.SelectedAuctionRow!.Value.Stat)); // on auction: "Select an item." (#948)
             Assert.Equal(62, StockUiAuction.SaleHelp(AuctionParcelStat.SoldOut));
             Assert.False(list.AuctionRowChosen);
+            Assert.False(list.ShowsChosenRow || list.HidesAuctionCursor);
             keys.Press(GordianKey.Enter);
             Assert.True(list.AuctionRowChosen); // the list dims, the listing's name green (#946)
+            Assert.True(list.ShowsChosenRow && list.HidesAuctionCursor); // see-through, no cursor or bar (#948)
             keys.Press(GordianKey.Down, GordianKey.Escape);
             Assert.False(list.AuctionRowChosen);
+            Assert.False(list.ShowsChosenRow || list.HidesAuctionCursor);
             keys.Press(GordianKey.Enter);
             Assert.Equal(StockUiAuction.SaleCancelButton, h.Menus.Top!.SelectedButtonId); // auc4 remembers too
         }
@@ -745,6 +788,8 @@ namespace Gordian.Engine.Tests.Ui
 
             list.SelectedButtonId = Row(BronzeDagger);
             h.Menus.Activate();
+            Assert.True(list.HidesAuctionCursor); // under auc3: no cursor or bar (#948)
+            Assert.False(list.ShowsChosenRow); // a category list keeps its look
             h.Choose(StockUiAuction.ItemBidButton); // auc3 remembers Bid
             h.Menus.CloseTop(); // Price Set
             Assert.Same(list, h.Menus.Top);
