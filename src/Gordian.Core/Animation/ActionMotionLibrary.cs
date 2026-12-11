@@ -4,6 +4,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources;
+using Gordian.Core.Resources.Containers;
 using Gordian.Core.Resources.Events;
 using Gordian.Core.Resources.Models;
 using Gordian.Core.Resources.Tables;
@@ -29,7 +30,13 @@ namespace Gordian.Core.Animation
         Synthesis,
 
         /// <summary>A fixed effect file the client plays for a message, not an action (the level up and level down, #581).</summary>
-        Effect
+        Effect,
+
+        /// <summary>
+        /// A player's job emote (S2C 0x05A, #1018): one directory of the race's job emote file, its <c>main</c> built from
+        /// the emote routine's link.
+        /// </summary>
+        Emote
     }
 
     /// <summary>
@@ -70,6 +77,12 @@ namespace Gordian.Core.Animation
 
         /// <summary>The DAT's routines read as effect timelines (generator starts, routine starts), or null.</summary>
         public EventSceneResource? Effects { get; }
+
+        /// <summary>
+        /// The directory of the DAT the generators of <see cref="Effects"/> come from (a job emote's, #1018), or null for the
+        /// whole file's.
+        /// </summary>
+        public string? EffectsDirectory { get; init; }
 
         public override string ToString() => $"{Kind} {Animation} (file {FileId})";
 
@@ -204,7 +217,7 @@ namespace Gordian.Core.Animation
         /// Called with a presentation's file id after it is first read (on the reading thread), so the app can decode its
         /// particle generators ahead of the renderer; null to skip.
         /// </summary>
-        public static Action<int>? EffectsPreloader { get; set; }
+        public static Action<int, string?>? EffectsPreloader { get; set; }
 
         /// <summary>Drops the cache (a VFS reload).</summary>
         public void Clear()
@@ -212,6 +225,7 @@ namespace Gordian.Core.Animation
             _cache.Clear();
             _synthesisCache.Clear();
             _effectCache.Clear();
+            _emoteCache.Clear();
         }
 
         private readonly ConcurrentDictionary<int, ActionAsset?> _effectCache = new();
@@ -248,6 +262,107 @@ namespace Gordian.Core.Animation
                 Gordian.Core.Diagnostics.GordianLog.Warn(Gordian.Core.Diagnostics.LogCategories.Anim, $"Effect file {fileId} could not be read: {ex.Message}");
                 return null;
             }
+        }
+
+        private readonly ConcurrentDictionary<(int File, string Routine), ActionAsset?> _emoteCache = new();
+
+        /// <summary>
+        /// A job emote's presentation (#1018): routine <paramref name="routine"/> (<c>em00</c> / <c>em01</c>) of a race's job
+        /// emote file only links the job's routine (<c>em01</c> -> <c>brd0</c>), and each job's routines, particle generators
+        /// and sounds sit in a directory of that name (ROM/259/114: <c>hm_e</c> with the eight <c>em0?</c>, <c>hm_m</c> with the
+        /// clips, then <c>brd0</c> and <c>bst0</c>, each with its own <c>cst0</c> and <c>kila</c>). So the asset is that
+        /// directory's routines with a <c>main</c> linking the job's routine, on the body and as effect timelines, and the
+        /// file's clips with the waist part's (<paramref name="waistFileId"/>). Read from the retail DATs, 2026-12-10.
+        /// Null when the routine links no directory or the file cannot be read.
+        /// </summary>
+        public ActionAsset? ResolveEmotePackage(int fileId, string routine, int waistFileId)
+        {
+            if (fileId <= 0 || string.IsNullOrEmpty(routine)) return null;
+            var loader = Loader;
+            if (loader == null) return null;
+            if (_emoteCache.TryGetValue((fileId, routine), out var cached)) return cached;
+            var asset = _emoteCache.GetOrAdd((fileId, routine), key => LoadEmotePackage(key.File, key.Routine, waistFileId, loader));
+            if (asset?.Effects != null && _loader == null && EffectsPreloader is { } preload) Preload(preload, asset.FileId, asset.ToString(), asset.EffectsDirectory);
+            return asset;
+        }
+
+        private static ActionAsset? LoadEmotePackage(int fileId, string routine, int waistFileId, Func<int, byte[]?> loader)
+        {
+            try
+            {
+                var bytes = loader(fileId);
+                if (bytes == null || bytes.Length == 0) return null;
+                var whole = EntityModelLoader.ParseDatContainer(bytes, $"Emote_{fileId}");
+                string? job = null;
+                foreach (var raw in whole.Routines)
+                {
+                    if (raw.Name != routine) continue;
+                    foreach (var command in raw.Commands)
+                    {
+                        if (command.Op == 0x03 && !string.IsNullOrEmpty(command.Reference)) job ??= command.Reference;
+                    }
+                }
+                if (job == null || DirectorySlice(bytes, job) is not { } slice) return null;
+                var package = EntityModelLoader.ParseDatContainer(slice, $"Emote_{fileId}_{job}");
+                var effects = EventSceneResource.Parse(slice);
+                int ticks = 0;
+                foreach (var raw in package.Routines)
+                {
+                    if (raw.Name == job) ticks = raw.TotalTicks;
+                }
+                int frames = effects.TryGetRoutine(job, out var jobEffects) ? jobEffects.TotalFrames : ticks;
+                var routines = new List<RawMotionRoutine>(package.Routines);
+                routines.RemoveAll(r => r.Name == ActionAsset.MainRoutine);
+                routines.Add(new RawMotionRoutine
+                {
+                    Name = ActionAsset.MainRoutine,
+                    TotalTicks = ticks,
+                    Commands = new[] { new MotionRoutineCommand(0x03, 0, 0, job, 0, 0, 0, 1f, 0, 0) },
+                    SoundCommands = new[] { new RoutineSoundCommand(0x03, 0, job, 0, -1) },
+                });
+                effects.AddRoutine(new SceneRoutine
+                {
+                    Name = ActionAsset.MainRoutine,
+                    TotalFrames = frames,
+                    Commands = new[] { new SceneCommand(0x03, SceneCommandKind.StartRoutine, 0, 0, job, 0) },
+                });
+                var clips = new List<AnimationClip>(whole.Animations);
+                if (waistFileId > 0 && loader(waistFileId) is { Length: > 0 } waist)
+                {
+                    clips.AddRange(EntityModelLoader.ParseDatContainer(waist, $"Emote_{waistFileId}").Animations);
+                }
+                var motion = new EventMotionBank(fileId, clips, routines);
+                return new ActionAsset(ActionAssetKind.Emote, 0, fileId, motion, effects) { EffectsDirectory = job };
+            }
+            catch (Exception ex)
+            {
+                Gordian.Core.Diagnostics.GordianLog.Warn(Gordian.Core.Diagnostics.LogCategories.Anim, $"Emote file {fileId} routine {routine} could not be read: {ex.Message}");
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// The sections of directory <paramref name="name"/> of a DAT, its header to its own end section, as a DAT of their
+        /// own; null when the file has no such directory.
+        /// </summary>
+        public static byte[]? DirectorySlice(ReadOnlySpan<byte> dat, string name)
+        {
+            var headers = DatSectionWalker.ReadHeaders(dat);
+            for (int i = 0; i < headers.Count; i++)
+            {
+                if (headers[i].TypeCode != DatSectionType.Directory || headers[i].DatId != name) continue;
+                int depth = 0;
+                for (int j = i; j < headers.Count; j++)
+                {
+                    if (headers[j].TypeCode == DatSectionType.Directory) depth++;
+                    else if (headers[j].TypeCode == DatSectionType.End && --depth == 0)
+                    {
+                        return dat[headers[i].Offset..(headers[j].Offset + headers[j].SizeBytes)].ToArray();
+                    }
+                }
+                return null;
+            }
+            return null;
         }
 
         /// <summary>
@@ -419,12 +534,12 @@ namespace Gordian.Core.Animation
         /// Decodes a presentation's particle effects on the thread pool, so neither the network thread (which would hold
         /// every packet behind it) nor the renderer waits for it.
         /// </summary>
-        private static void Preload(Action<int> preload, int fileId, string label) =>
+        private static void Preload(Action<int, string?> preload, int fileId, string label, string? directory = null) =>
             System.Threading.ThreadPool.QueueUserWorkItem(_ =>
             {
                 try
                 {
-                    preload(fileId);
+                    preload(fileId, directory);
                 }
                 catch (Exception ex)
                 {

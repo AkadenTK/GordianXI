@@ -811,7 +811,8 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// An incoming line in the retail log format: <c>Name : text</c> (say, shout, yell, assist),
         /// <c>Name&gt;&gt; text</c> (tell), <c>(Name) text</c> (party), <c>&lt;Name&gt; text</c> (linkshell;
-        /// <c>[2]&lt;Name&gt;</c> for the second), <c>{Name} text</c> (Unity); emotes and system text as sent,
+        /// <c>[2]&lt;Name&gt;</c> for the second), <c>{Name} text</c> (Unity), <c>Name text</c> (a free-text emote: retail
+        /// printed someone's <c>/em looks around</c> as "Metronome looks around", 2026-12-10, #1019); system text as sent,
         /// as are the speakerless variants.
         /// </summary>
         public static string FormatIncoming(ChatMessageType type, string sender, string message)
@@ -826,6 +827,7 @@ namespace Gordian.Engine.Ui
                 ChatMessageType.Unity => $"{{{sender}}} {message}",
                 ChatMessageType.Say or ChatMessageType.SayCopy24 or ChatMessageType.SayCopy25 or ChatMessageType.Shout
                     or ChatMessageType.Yell or ChatMessageType.JpAssist or ChatMessageType.NaAssist => $"{sender} : {message}",
+                ChatMessageType.Emotion => $"{sender} {message}",
                 _ => message,
             };
         }
@@ -857,7 +859,7 @@ namespace Gordian.Engine.Ui
             ChatSendKind.Linkshell1 or ChatSendKind.LinkshellPvp => $"<{name}> {message}",
             ChatSendKind.Linkshell2 => $"[2]<{name}> {message}",
             ChatSendKind.Unity => $"{{{name}}} {message}",
-            ChatSendKind.Emote => message,
+            ChatSendKind.Emote => $"{name} {message}",
             _ => $"{name} : {message}",
         };
 

@@ -1573,12 +1573,12 @@ namespace Gordian.Engine.Actions
             }
         }
 
-        public async Task<PlayerActionResult> EmoteAsync(EmoteId emote, uint targetId = 0, ushort targetIndex = 0, ushort param = 0)
+        public async Task<PlayerActionResult> EmoteAsync(EmoteId emote, uint targetId = 0, ushort targetIndex = 0, ushort param = 0, EmoteMode mode = EmoteMode.All)
         {
             var (resolvedId, resolvedIdx, _) = ResolveTarget(targetId, targetIndex, string.Empty);
             try
             {
-                await _combatModule.RequestEmoteAsync(resolvedId, resolvedIdx, emote, param: param).ConfigureAwait(false);
+                await _combatModule.RequestEmoteAsync(resolvedId, resolvedIdx, emote, mode: (byte)mode, param: param).ConfigureAwait(false);
                 // No line of our own: the server's echo (S2C 0x05A) prints "X waves." and plays the motion, as in retail.
                 return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.Emote);
             }
@@ -1987,8 +1987,11 @@ namespace Gordian.Engine.Actions
             sb.AppendLine("  /homepoint                - While unconscious: return to your home point");
             sb.AppendLine("  /acceptraise [decline]    - While unconscious: answer a Raise (/accepttractor for a Tractor)");
             sb.AppendLine("[Emotes]");
-            sb.AppendLine("  /emote <name>             - Perform emote (/em)");
-            sb.AppendLine("  /cheer, /wave, /bow, ...  - Standard emote shortcuts");
+            sb.AppendLine("  /emote <text>             - Free-text emote: \"Name <text>\" (/em)");
+            sb.AppendLine("  /cheer, /wave, /bow, ...  - Emotes; [target] [motion|text|both]");
+            sb.AppendLine("  /dance1 ... /dance4       - Dances");
+            sb.AppendLine("  /jobemote <job>           - Job emote (e.g. /jobemote brd)");
+            sb.AppendLine("  /bell [note]              - Ring a bell: c3-b3, c4-c5 (default c4)");
             sb.AppendLine("  /heal [on|off]            - Rest to recover HP and MP; again to stand");
             sb.AppendLine("  /sit [on|off]             - Sit down or stand up");
             sb.AppendLine("  /sitchair [n] [on|off]    - Sit in a chair (0 plain, 1-11 unlocked chairs)");
@@ -3753,7 +3756,7 @@ namespace Gordian.Engine.Actions
                     return await ReleaseTrustAsync(cmd.Message ?? string.Empty).ConfigureAwait(false);
 
                 case ChatCommandResultKind.Emote:
-                    return await EmoteAsync(cmd.Emote, cmd.TargetServerId, cmd.TargetIndex, cmd.ActionParam).ConfigureAwait(false);
+                    return await EmoteAsync(cmd.Emote, cmd.TargetServerId, cmd.TargetIndex, cmd.ActionParam, cmd.Mode).ConfigureAwait(false);
 
                 // Chat & Communication
                 case ChatCommandResultKind.SendChat:

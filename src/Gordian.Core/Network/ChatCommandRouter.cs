@@ -191,6 +191,8 @@ namespace Gordian.Core.Network
         /// <summary>The mode of <c>/heal</c>, <c>/sit</c> and <c>/sitchair</c>: toggle, on or off.</summary>
         public RestMode Rest { get; init; }
         public EmoteId Emote { get; init; }
+        /// <summary>How an emote command plays: its trailing <c>motion</c>, <c>text</c> or <c>both</c> word (default both).</summary>
+        public EmoteMode Mode { get; init; }
         public float MoveX { get; init; }
         public float MoveY { get; init; }
         public float MoveZ { get; init; }
@@ -287,10 +289,12 @@ namespace Gordian.Core.Network
                     "acceptraise" => ParseReviveAnswer(ChatCommandResultKind.RaiseAnswer, "acceptraise", args),
                     "accepttractor" => ParseReviveAnswer(ChatCommandResultKind.TractorAnswer, "accepttractor", args),
                     "refa" or "returnfaith" or "retr" or "returntrust" => new ChatCommandResult { Kind = ChatCommandResultKind.ReleaseTrust, Message = args },
-                    "emote" or "em" => ParseEmote(args, world),
+                    "emote" or "em" => ParseEmote(args),
+                    "jobemote" => ParseJobEmote(args, world),
+                    "bell" => ParseBell(args, world),
 
                     // Standard Emotes
-                    _ when TryGetEmote(verb, out _, out _) => ParseEmoteDirect(verb, args, world),
+                    _ when TryGetEmote(verb, out EmoteId emote, out ushort emoteParam) => ParseEmoteDirect(emote, emoteParam, args, world),
 
                     // Inspection & Telemetry
                     "pos" or "where" or "loc" => new ChatCommandResult { Kind = ChatCommandResultKind.InspectPos },
@@ -810,35 +814,129 @@ namespace Gordian.Core.Network
             };
         }
 
-        private static ChatCommandResult ParseEmote(string args, WorldState? world)
+        /// <summary>
+        /// <c>/em &lt;text&gt;</c> and <c>/emote &lt;text&gt;</c>: a free-text emote, C2S 0x0B5 kind <see cref="ChatSendKind.Emote"/>.
+        /// The text is sent as typed even when it names an emote: retail's <c>/emote wave</c> printed "Metronome wave"
+        /// (retail packet log, 2026-12-10, #1018).
+        /// </summary>
+        private static ChatCommandResult ParseEmote(string args)
         {
             if (string.IsNullOrWhiteSpace(args))
             {
                 return new ChatCommandResult
                 {
                     Kind = ChatCommandResultKind.LocalNotice,
-                    Message = "Usage: /emote <motion> [target]"
+                    Message = "Usage: /em <text>"
                 };
             }
 
-            int spaceIdx = args.IndexOf(' ');
-            string emoteName = (spaceIdx >= 0 ? args.Substring(0, spaceIdx) : args).ToLowerInvariant();
-            string targetStr = spaceIdx >= 0 ? args.Substring(spaceIdx + 1).Trim() : string.Empty;
-
-            return ParseEmoteDirect(emoteName, targetStr, world);
+            return new ChatCommandResult { Kind = ChatCommandResultKind.SendChat, SpeechKind = ChatSendKind.Emote, Message = args };
         }
 
-        private static ChatCommandResult ParseEmoteDirect(string emoteName, string targetStr, WorldState? world)
-        {
-            if (!TryGetEmote(emoteName, out EmoteId emote, out ushort emoteParam))
-            {
-                return new ChatCommandResult
-                {
-                    Kind = ChatCommandResultKind.LocalNotice,
-                    Message = $"Unknown emote '{emoteName}'."
-                };
-            }
+        /// <summary>
+        /// The line retail prints for a <c>/jobemote</c> or <c>/bell</c> it cannot send.
+        /// **Beyond XiPackets:** retail printed "...A command error occurred." for <c>/jobemote</c> with no or an unknown job
+        /// and for <c>/bell</c> with an unknown note (retail packet log, 2026-12-10).
+        /// </summary>
+        private static ChatCommandResult CommandError() =>
+            new ChatCommandResult { Kind = ChatCommandResultKind.LocalNotice, Message = "A command error occurred." };
 
+        /// <summary>
+        /// Takes an emote command's trailing mode word (<c>motion</c>, <c>text</c> or <c>both</c>, any case) off its
+        /// arguments; what is left is the note or job and the target. Retail sent <c>/wave motion</c> as emote 8 with mode
+        /// byte 2 (retail packet log, 2026-12-10, #1018).
+        /// </summary>
+        private static string TakeEmoteMode(string args, out EmoteMode mode)
+        {
+            mode = EmoteMode.All;
+            string trimmed = args.Trim();
+            int lastSpace = trimmed.LastIndexOf(' ');
+            string last = lastSpace >= 0 ? trimmed.Substring(lastSpace + 1) : trimmed;
+            EmoteMode? found = last.ToLowerInvariant() switch
+            {
+                "motion" => EmoteMode.Motion,
+                "text" => EmoteMode.Text,
+                "both" => EmoteMode.All,
+                _ => null
+            };
+            if (found == null) return trimmed;
+            mode = found.Value;
+            return lastSpace >= 0 ? trimmed.Substring(0, lastSpace).TrimEnd() : string.Empty;
+        }
+
+        /// <summary>Splits the first word (a note or a job) off an emote command's arguments.</summary>
+        private static string TakeFirstWord(string args, out string rest)
+        {
+            int space = args.IndexOf(' ');
+            rest = space >= 0 ? args.Substring(space + 1).Trim() : string.Empty;
+            return space >= 0 ? args.Substring(0, space) : args;
+        }
+
+        /// <summary>
+        /// Job abbreviations by job id (1 WAR ... 22 RUN), for <c>/jobemote</c>.
+        /// </summary>
+        private static readonly string[] JobEmoteNames =
+        {
+            "", "war", "mnk", "whm", "blm", "rdm", "thf", "pld", "drk", "bst", "brd", "rng",
+            "sam", "nin", "drg", "smn", "blu", "cor", "pup", "dnc", "sch", "geo", "run"
+        };
+
+        /// <summary>
+        /// <c>/jobemote &lt;job&gt; [target] [mode]</c>: emote <see cref="EmoteId.Job"/> with <c>Param</c> the job id + 30
+        /// (<c>brd</c> → 40). Param values referenced from XiPackets
+        /// (https://github.com/atom0s/XiPackets/tree/main/world/client/0x005D).
+        /// </summary>
+        private static ChatCommandResult ParseJobEmote(string args, WorldState? world)
+        {
+            string rest = TakeEmoteMode(args, out EmoteMode mode);
+            string job = TakeFirstWord(rest, out string targetStr).ToLowerInvariant();
+            int jobId = job.Length == 0 ? -1 : Array.IndexOf(JobEmoteNames, job);
+            if (jobId <= 0) return CommandError();
+            return ParseEmoteTarget(EmoteId.Job, (ushort)(jobId + 30), targetStr, mode, world);
+        }
+
+        /// <summary>
+        /// <c>/bell [note] [target] [mode]</c>: emote <see cref="EmoteId.Bell"/> with <c>Param</c> the note, c4 (6) when none
+        /// is given. Referenced from XiPackets (https://github.com/atom0s/XiPackets/tree/main/world/client/0x005D), which
+        /// gives c4 = 6. **Beyond XiPackets:** the rest of the table, c4-c5 = 6-13 and c3-b3 = 19-25, and that sharps and
+        /// other octaves are a command error (retail packet log, 2026-12-10).
+        /// </summary>
+        private static ChatCommandResult ParseBell(string args, WorldState? world)
+        {
+            string rest = TakeEmoteMode(args, out EmoteMode mode);
+            string note = TakeFirstWord(rest, out string targetStr).ToLowerInvariant();
+            ushort? param = note switch
+            {
+                "" or "c4" => 6,
+                "d4" => 7,
+                "e4" => 8,
+                "f4" => 9,
+                "g4" => 10,
+                "a4" => 11,
+                "b4" => 12,
+                "c5" => 13,
+                "c3" => 19,
+                "d3" => 20,
+                "e3" => 21,
+                "f3" => 22,
+                "g3" => 23,
+                "a3" => 24,
+                "b3" => 25,
+                _ => null
+            };
+            if (param == null) return CommandError();
+            return ParseEmoteTarget(EmoteId.Bell, param.Value, targetStr, mode, world);
+        }
+
+        /// <summary>A standard emote command (<c>/wave [target] [mode]</c>).</summary>
+        private static ChatCommandResult ParseEmoteDirect(EmoteId emote, ushort emoteParam, string args, WorldState? world)
+        {
+            string targetStr = TakeEmoteMode(args, out EmoteMode mode);
+            return ParseEmoteTarget(emote, emoteParam, targetStr, mode, world);
+        }
+
+        private static ChatCommandResult ParseEmoteTarget(EmoteId emote, ushort emoteParam, string targetStr, EmoteMode mode, WorldState? world)
+        {
             uint targetId = 0;
             ushort targetIndex = 0;
             string targetName = targetStr;
@@ -863,6 +961,7 @@ namespace Gordian.Core.Network
                 Kind = ChatCommandResultKind.Emote,
                 Emote = emote,
                 ActionParam = emoteParam,
+                Mode = mode,
                 TargetServerId = targetId,
                 TargetIndex = targetIndex,
                 TargetName = targetName
@@ -871,9 +970,9 @@ namespace Gordian.Core.Network
 
         /// <summary>
         /// The emote a command name plays (<c>/clap</c> → <see cref="EmoteId.Clap"/>) and the C2S 0x05D <c>Param</c> it is
-        /// sent with. Only the emotes every character has; the ones that need an unlock or a note (dances, bell, job emote,
-        /// aim) are not routed yet. Param values referenced from XiPackets
-        /// (https://github.com/atom0s/XiPackets/tree/main/world/client/0x005D).
+        /// sent with: the emotes every character has and <c>/dance1</c>-<c>/dance4</c> (Param 2-5). <c>/bell</c> and
+        /// <c>/jobemote</c> take a note or job and are parsed on their own; <c>/aim</c> is not routed yet. Param values
+        /// referenced from XiPackets (https://github.com/atom0s/XiPackets/tree/main/world/client/0x005D).
         /// </summary>
         private static bool TryGetEmote(string name, out EmoteId emote, out ushort param)
         {
@@ -921,10 +1020,15 @@ namespace Gordian.Core.Network
                 "shocked" => EmoteId.Shocked,
                 "hurray" => EmoteId.Hurray,
                 "toss" => EmoteId.Toss,
+                "dance1" => EmoteId.Dance1,
+                "dance2" => EmoteId.Dance2,
+                "dance3" => EmoteId.Dance3,
+                "dance4" => EmoteId.Dance4,
                 _ => null
             };
             emote = found.GetValueOrDefault();
             if (emote == EmoteId.Hurray) param = 1;
+            else if (emote is >= EmoteId.Dance1 and <= EmoteId.Dance4) param = (ushort)(emote - EmoteId.Dance1 + 2);
             return found.HasValue;
         }
 

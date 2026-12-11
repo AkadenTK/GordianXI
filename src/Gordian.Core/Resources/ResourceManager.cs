@@ -43,6 +43,7 @@ namespace Gordian.Core.Resources
         private readonly ConcurrentDictionary<string, CachedEntityModel> _entityModelCache = new(StringComparer.OrdinalIgnoreCase);
         private readonly ConcurrentDictionary<uint, Gordian.Core.Resources.Graphics.ActorEffectSet?> _actorEffectCache = new();
         private readonly ConcurrentDictionary<int, Gordian.Core.Resources.Graphics.ActorEffectSet?> _sceneEffectCache = new();
+        private readonly ConcurrentDictionary<(int FileId, string Directory), Gordian.Core.Resources.Graphics.ActorEffectSet?> _directoryEffectCache = new();
         private readonly ConcurrentDictionary<int, Gordian.Core.Resources.Graphics.ActorEffectSet?> _gearEffectCache = new();
         private byte[]? _keyTable1;
         private byte[]? _keyTable2;
@@ -937,6 +938,26 @@ namespace Gordian.Core.Resources
             });
         }
 
+        /// <summary>
+        /// The particle effects of one directory of a DAT (<see cref="Animation.ActionMotionLibrary.DirectorySlice"/>), for a
+        /// file whose directories reuse generator names (the job emote files, #1018: WHM's and BLM's <c>8040</c> differ), or
+        /// the whole file's (<see cref="GetSceneEffects(int)"/>) when <paramref name="directory"/> is null. Cached per file and directory.
+        /// </summary>
+        public Gordian.Core.Resources.Graphics.ActorEffectSet? GetSceneEffects(int fileId, string? directory)
+        {
+            if (directory == null) return GetSceneEffects(fileId);
+            if (fileId <= 0) return null;
+            if (_directoryEffectCache.TryGetValue((fileId, directory), out var cached)) return cached;
+            return _directoryEffectCache.GetOrAdd((fileId, directory), key =>
+            {
+                var bytes = LoadDatBytesByFileId(key.FileId);
+                if (bytes == null || Animation.ActionMotionLibrary.DirectorySlice(bytes, key.Directory) is not { } slice) return null;
+                EnsureKeyTables();
+                return Gordian.Core.Resources.Graphics.ActorEffectLoader.Load(slice, GetSharedEffects(), Graphics.DecodedTexture.FileLabel(key.FileId), cameraEffects: true,
+                    _keyTable1 ?? ReadOnlySpan<byte>.Empty, _keyTable2 ?? ReadOnlySpan<byte>.Empty);
+            });
+        }
+
         private SharedHitRoutines? _sharedHitRoutines;
         private int _sharedHitRoutinesState; // 0 not started, 1 loading, 2 done
 
@@ -1068,6 +1089,7 @@ namespace Gordian.Core.Resources
             ClearMountCaches();
             _actorEffectCache.Clear();
             _sceneEffectCache.Clear();
+            _directoryEffectCache.Clear();
             _gearEffectCache.Clear();
             lock (_lock)
             {

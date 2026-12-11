@@ -449,6 +449,7 @@ namespace Gordian.Engine.Sessions
             // System messages (S2C 0x053) and everyone's emotes (S2C 0x05A, ours included): text from the client's own
             // message tables, the emote motion on the caster.
             Messages.Attach(Commands, World, LocalPlayer, Chat, () => CharacterName);
+            Messages.ItemLookup = id => ActionService.Menus.ItemLookup?.Invoke(id);
             // The NPC shop (Tier 2 chunk 6c): S2C 0x03E / 0x03C / 0x03D drive the shop windows through the inventory
             // state; the windows send 0x083 (buy) and 0x084 + 0x085 (appraise, sell). A zone change ends the shop.
             // The gamepad key-assignment list edits the user's shared profile, so every character gets the change (#21, #314).

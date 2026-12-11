@@ -281,10 +281,17 @@ namespace Gordian.Engine.Tests.Ui
         [InlineData(ChatMessageType.Linkshell, "<Cybin> hello")]
         [InlineData(ChatMessageType.Linkshell2, "[2]<Cybin> hello")]
         [InlineData(ChatMessageType.Unity, "{Cybin} hello")]
-        [InlineData(ChatMessageType.Emotion, "hello")]
+        [InlineData(ChatMessageType.Emotion, "Cybin hello")]
         public void FormatsIncomingLinesLikeRetail(ChatMessageType type, string expected)
         {
             Assert.Equal(expected, StockUiChat.FormatIncoming(type, "Cybin", "hello"));
+        }
+
+        /// <summary>Your own <c>/em</c> line names you, as retail prints it ("Metronome looks around", 2026-12-10, #1019).</summary>
+        [Fact]
+        public void FormatsOwnEmoteLineWithTheName()
+        {
+            Assert.Equal("Cybin looks around", StockUiChat.FormatOutgoing(ChatSendKind.Emote, "Cybin", "looks around"));
         }
 
         private static ChatMessage Incoming(ChatMessageType type, string sender, string text, byte attr = 0,
