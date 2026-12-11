@@ -345,7 +345,8 @@ namespace Gordian.Engine.Tests.Ui
             // A defeat is about who defeats (#1016): yours the standard battle yellow, a party member's a For Others row.
             const uint friend = 0x1002;
             Assert.Equal(StockUiFontColorId.StandardBattle, StockUiCombatLog.LineFor("Me defeats the Rabbit.", 6, me, mob, me, DateTime.Now).FontColor);
-            Assert.Equal(StockUiFontColorId.OthersNoEffect, StockUiCombatLog.LineFor("Friend defeats the Rabbit.", 6, friend, mob, me, DateTime.Now).FontColor);
+            var others = StockUiCombatLog.LineFor("Friend defeats the Rabbit.", 6, friend, mob, me, DateTime.Now);
+            Assert.Equal((StockUiFontColorId.OthersNoEffect, ChatLogType.OthersResist), (others.FontColor, others.Type));
             var help = StockUiCombatLog.LineFor("Me calls for help!", 19, me, 0, me, DateTime.Now);
             Assert.Equal(StockUiFontColorId.CallForHelp, help.FontColor);
             Assert.Equal(ChatLogType.CallsForHelp, help.Type);

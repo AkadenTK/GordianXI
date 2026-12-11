@@ -23,7 +23,10 @@ namespace Gordian.Engine.Ui
         Experience,
         /// <summary>A monster check's result (<c>/check</c>): white in retail's log (local LSB, 2026-12-10, #1016).</summary>
         Check,
-        /// <summary>"X defeats Y.": the standard battle yellow when you defeat it, a For Others row when someone else does (#1016).</summary>
+        /// <summary>
+        /// "X defeats Y.": the standard battle yellow when you defeat it, a For Others row when someone else does (#1016).
+        /// PROVISIONAL for a monster's kill: only your own and a party member's were compared with retail.
+        /// </summary>
         Defeat,
     }
 
@@ -130,6 +133,9 @@ namespace Gordian.Engine.Ui
             CombatLogEffect.Evade => self ? ChatLogType.SelfEvade : ChatLogType.OthersEvade,
             CombatLogEffect.CallForHelp => ChatLogType.CallsForHelp,
             CombatLogEffect.SkillUp or CombatLogEffect.Experience => ChatLogType.BasicSystem,
+            // The Log page type follows the colour's row, as the config pages pair them (PROVISIONAL: retail's routing of
+            // another's kill is not checked).
+            CombatLogEffect.Defeat => self ? ChatLogType.StandardBattle : ChatLogType.OthersResist,
             _ => ChatLogType.StandardBattle,
         };
 

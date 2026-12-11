@@ -79,11 +79,12 @@ namespace Gordian.Engine.Tests.Actions
             _localPlayer.UpdateFromMagicData(new S2C_0x0AA_MagicData(magic));
         }
 
-        private void LearnCommands(ushort[] weaponSkills, ushort[] abilities)
+        private void LearnCommands(ushort[] weaponSkills, ushort[] abilities, ushort[]? petAbilityBits = null)
         {
             var data = new byte[224];
             foreach (ushort id in weaponSkills) data[id >> 3] |= (byte)(1 << (id & 7));
             foreach (ushort id in abilities) data[64 + (id >> 3)] |= (byte)(1 << (id & 7));
+            foreach (ushort bit in petAbilityBits ?? Array.Empty<ushort>()) data[128 + (bit >> 3)] |= (byte)(1 << (bit & 7));
             _localPlayer.UpdateFromCommandData(new S2C_0x0AC_CommandData(data));
         }
 
@@ -199,11 +200,12 @@ namespace Gordian.Engine.Tests.Actions
         {
             TestCatalog.TeachEverything(_localPlayer, JobId.WhiteMage, JobId.Bard); // Fire is BLM 13 / RDM 19
             Learn(TestCatalog.Cure, TestCatalog.Fire);
-            LearnCommands(new[] { TestCatalog.FastBlade }, new[] { TestCatalog.Berserk });
+            // Pet abilities are job abilities 512 + their bit in 0x0AC's pet list: Healing Ruby (bit 0) is known, Poison Nails (bit 1) not.
+            LearnCommands(new[] { TestCatalog.FastBlade }, new[] { TestCatalog.Berserk }, new ushort[] { 0 });
             _service.SetTargetByName("Forest_Hare");
             int before = SentCount;
 
-            foreach (string line in new[] { "/ma Fire <t>", "/ma Shantotto <me>", "/ja Provoke <t>" })
+            foreach (string line in new[] { "/ma Fire <t>", "/ma Shantotto <me>", "/ja Provoke <t>", "/pet \"Poison Nails\" <t>" })
             {
                 var refused = await _service.ExecuteCommandAsync(line);
                 Assert.Equal((PlayerActionResultKind.CommandError, PlayerActionResult.CommandErrorText), (refused.Kind, refused.Message));
@@ -212,7 +214,8 @@ namespace Gordian.Engine.Tests.Actions
 
             Assert.True((await _service.ExecuteCommandAsync("/ma Cure <me>")).Success);
             Assert.True((await _service.ExecuteCommandAsync("/ja Berserk")).Success);
-            Assert.Equal(before + 2, SentCount);
+            Assert.True((await _service.ExecuteCommandAsync("/pet \"Healing Ruby\" <me>")).Success);
+            Assert.Equal(before + 3, SentCount);
         }
 
         /// <summary>#1015: /check with nothing targeted is retail's command error and sends nothing.</summary>
