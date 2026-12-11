@@ -19,8 +19,8 @@ namespace Gordian.App.Graphics
     /// <item>the help bar at the top of the screen (<c>titlewin</c> "Items" with the fraction "29/30" after it, <c>helpwind</c>
     /// the help of the window taking input), as the check window's;</item>
     /// <item>the description window: at the bottom left (on Window 1's top edge, or the screen's bottom while the log is
-    /// hidden) while the list takes input, right under the list while Use / Drop is open, beside the count box at the
-    /// bottom while a count is chosen; under the grid at x 130 in the Equipment window;</item>
+    /// hidden) while the list or Use / Drop takes input (retail, #1090), beside the count box at the bottom while a count
+    /// is chosen; under the grid at x 130 in the Equipment window;</item>
     /// <item>the Equipment grid: the worn items' icons over the slots (the slot labels stay under them: weapon icons are
     /// transparent and show "Main" through them), the stats side (<c>persona</c>), the "Current Gil" window under it, the
     /// Attack / Defense values and the eight element marks drawn bright with their values, and the storage's equipment in

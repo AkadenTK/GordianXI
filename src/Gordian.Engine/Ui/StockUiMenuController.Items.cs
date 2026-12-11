@@ -473,10 +473,10 @@ namespace Gordian.Engine.Ui
         private readonly Dictionary<ContainerId, List<byte>> _itemOrder = new();
 
         /// <summary>
-        /// The main menu Items list's last options window: the next one opens where its cursor was, after closing the Items
-        /// window too (retail on local LSB, 2026-12-11, #1090); null before the first.
+        /// Where the main menu Items list's options last had the cursor: they open there again, after closing the Items window
+        /// too (retail on local LSB, 2026-12-11, #1090).
         /// </summary>
-        private StockUiOpenMenu? _lastItemOptions;
+        private int _lastItemOptionsButton = StockUiItems.AutoSortButton;
 
         /// <summary>The Equipment grid's last slot and the Items list's last place, remembered as retail keeps the cursor.</summary>
         private int _lastEquipButton = 1;
@@ -783,11 +783,12 @@ namespace Gordian.Engine.Ui
             else if (changed) Changed?.Invoke();
         }
 
-        /// <summary>Remembers where an item window's cursor was (the Items list's place, the Equipment grid's slot).</summary>
+        /// <summary>Remembers where an item window's cursor was (the Items list's place, its options' choice, the Equipment grid's slot).</summary>
         private void RememberItemWindow(StockUiOpenMenu menu)
         {
             if (menu.IsEquipment) _lastEquipButton = menu.SelectedButtonId;
             else if (menu.ItemListKind == StockUiItemListKind.Items) _lastItemsPlace = (menu.FirstRow, menu.SelectedButtonId);
+            else if (menu.IsItemOptions && menu.Parent is { ItemListKind: StockUiItemListKind.Items }) _lastItemOptionsButton = menu.SelectedButtonId;
         }
 
         /// <summary>Cancel in Manual sort leaves the mode (the list stays open); true when it did.</summary>
@@ -805,7 +806,6 @@ namespace Gordian.Engine.Ui
             {
                 var options = new StockUiOpenMenu(definition, top, Array.Empty<string>(), null) { IsItemOptions = !top.IsActionList, IsActionOptions = top.IsActionList, ItemOwner = this };
                 options.SelectedButtonId = StockUiItems.ManualSortButton;
-                if (options.IsItemOptions && top.ItemListKind == StockUiItemListKind.Items) _lastItemOptions = options;
                 PushOpen(options);
             }
             return true;
@@ -971,13 +971,8 @@ namespace Gordian.Engine.Ui
             if (top is not { ItemListKind: StockUiItemListKind.Items or StockUiItemListKind.Storage, IsManualSort: false } || library == null
                 || !library.TryGetMenu(OptionsMenuOf(top), out var definition)) return false;
             var options = new StockUiOpenMenu(definition, top, Array.Empty<string>(), null) { IsItemOptions = true, ItemOwner = this };
-            options.SelectedButtonId = StockUiItems.AutoSortButton;
-            if (top.ItemListKind == StockUiItemListKind.Items)
-            {
-                // The cursor where it last was (retail, #1090).
-                if (_lastItemOptions is { } last) options.SelectedButtonId = last.SelectedButtonId;
-                _lastItemOptions = options;
-            }
+            // The Items options open where their cursor last was (retail, #1090).
+            options.SelectedButtonId = top.ItemListKind == StockUiItemListKind.Items ? _lastItemOptionsButton : StockUiItems.AutoSortButton;
             lock (_sync) PushOpen(options);
             Changed?.Invoke();
             return true;
