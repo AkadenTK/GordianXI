@@ -993,7 +993,13 @@ namespace Gordian.App.Graphics
                         float lowest = Math.Max(0, height - frame.Height * root.Scale);
                         y = Math.Min(lowest, shopWindow || underHelp ? y + push : Math.Max(y, authored.Y + push));
                     }
-                    if (menu.ItemDropRow != null && menu.PickerRow == null)
+                    if (menu.IsShopConfirm)
+                    {
+                        // Buy / Cancel and Sell / Cancel stand where the shop's Buy / Sell window does, on Window 1 (retail, #1011).
+                        x = root.X;
+                        y = root.Y;
+                    }
+                    else if (menu.ItemDropRow != null && menu.PickerRow == null)
                     {
                         // A Drop / Recycling Bin count box sits at the bottom left, its description beside it (retail capture 2026-10-11).
                         // A picker's count box keeps its authored place under the trade windows, in Current Gil's (retail 2026-12-07, #868).

@@ -31,7 +31,7 @@ namespace Gordian.Engine.Sessions
             // The NPC talked to (the counter, or an auction NPC in Port Jeuno) anchors the window: walking off past
             // StockUiMenuController.AuctionReach closes it. Walking reports through the locomotion controller, /moveto
             // through LocalPlayerMoved.
-            auction.Opened += () => menus.SetAuctionAnchor(AuctionAnchor());
+            auction.Opened += () => menus.SetAuctionAnchor(TalkedToAnchor());
             auction.Opened += menus.OnAuctionOpened;
             auction.SalesChanged += menus.OnAuctionSalesChanged;
             auction.ResponseReceived += menus.OnAuctionResponse;
@@ -41,10 +41,10 @@ namespace Gordian.Engine.Sessions
         }
 
         /// <summary>
-        /// Where the Auction House opened from: the NPC last talked to, else the targeted NPC, else the character's place;
-        /// null when none is known.
+        /// Where the Auction House or a shop opened from: the NPC last talked to, else the targeted NPC, else the character's
+        /// place; null when none is known.
         /// </summary>
-        private System.Numerics.Vector3? AuctionAnchor()
+        private System.Numerics.Vector3? TalkedToAnchor()
         {
             if (ActionService.LastTalkedToId != 0 && World.TryGetByServerId(ActionService.LastTalkedToId, out var talked)) return talked.Position;
             if (ActionService.CurrentTarget is { Type: Core.World.EntityType.Npc } counter) return counter.Position;

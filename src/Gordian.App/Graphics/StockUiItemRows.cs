@@ -41,11 +41,13 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// Draws a row at (<paramref name="x"/>, <paramref name="y"/>) (screen px) <paramref name="rowHeight"/> layout px tall;
         /// <paramref name="count"/> is drawn over the icon when given, <paramref name="right"/> right-aligned before
-        /// <paramref name="rightEdge"/> (screen px) less the style's inset.
+        /// <paramref name="rightEdge"/> (screen px) less the style's inset, in <paramref name="rightTint"/> (else the name's),
+        /// and followed by <paramref name="rightSuffix"/> in <paramref name="suffixTint"/> (the shop's " G", #1010).
         /// </summary>
         public static void Draw(StockUiRenderer renderer, UiFont font, Func<ushort, ItemRecord?>? itemLookup, in StockUiItemRowStyle style,
             float x, float y, float rowHeight, float scale, ushort itemId, string name, UiColor? tint = null, int? count = null,
-            string? right = null, float rightEdge = 0, UiColor? iconTint = null)
+            string? right = null, float rightEdge = 0, UiColor? iconTint = null, UiColor? rightTint = null, string? rightSuffix = null,
+            UiColor? suffixTint = null)
         {
             float s = scale;
             float iconX = x + style.IconX * s;
@@ -60,7 +62,13 @@ namespace Gordian.App.Graphics
             renderer.DrawText(font, name, x + style.NameX * s, textY, s, tint);
             if (!string.IsNullOrEmpty(right))
             {
-                renderer.DrawText(font, right, rightEdge - style.RightInset * s - font.MeasureWidth(right) * s, textY, s, tint);
+                float end = rightEdge - style.RightInset * s;
+                if (!string.IsNullOrEmpty(rightSuffix))
+                {
+                    end -= font.MeasureWidth(rightSuffix) * s;
+                    renderer.DrawText(font, rightSuffix, end, textY, s, suffixTint ?? rightTint ?? tint);
+                }
+                renderer.DrawText(font, right, end - font.MeasureWidth(right) * s, textY, s, rightTint ?? tint);
             }
         }
 
