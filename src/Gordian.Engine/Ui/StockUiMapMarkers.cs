@@ -16,7 +16,7 @@ namespace Gordian.Engine.Ui
 
     /// <summary>
     /// The Map window's Markers (#1029). Retail on local LSB, 2026-12-10, Southern San d'Oria and West Ronfaure, 1920 x 1080
-    /// at UI 1:1 (issue #1029's captures and this PR's): Map > Markers swaps the Map list for <c>mapv3</c> ("Markers", 10
+    /// at UI 1:1 (issue #1029's captures and the 2026-12-10 checks): Map > Markers swaps the Map list for <c>mapv3</c> ("Markers", 10
     /// slots of 88 x 16 at 16,6 down, 16 px apart, with page arrows 11 and 12 outside the frame); Left / Right turn between two
     /// pages of 10 and wrap, so 20 markers. Each slot starts with a ball, <c>keytops3</c> #151 (dark purple) on page 1 and
     /// #153 (green) on page 2 while empty, #150 (pale lilac) and #152 (pale green) once placed, then the slot's name in the

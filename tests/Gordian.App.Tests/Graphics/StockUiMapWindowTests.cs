@@ -92,16 +92,19 @@ namespace Gordian.App.Tests.Graphics
         {
             using var screen = StockUiOffscreen.TryCreate();
             if (screen == null) return;
-            var menus = new StockUiMenuController { Library = screen.Library, CurrentZone = () => 231, CurrentMapFloor = () => 0 };
+            var loaded = ZoneMapFiles.LoadWithOrigin(screen.Resources, 231, 0)!.Value;
+            (float X, float Z, float Heading) player = (-150, 150, 0);
+            var menus = new StockUiMenuController
+            {
+                Library = screen.Library, CurrentZone = () => 231, CurrentMapFloor = () => 0,
+                PlayerMapPoint = (zone, map) => ZoneMapProjection.ToMap(loaded.Origin!.Value, ZoneMapProjection.TownScale, player.X, player.Z),
+            };
             Assert.True(menus.OpenMainMenu());
             menus.Top!.SelectedButtonId = 12; // Map
             menus.Activate();
             var map = menus.MapWindow!;
-            var loaded = ZoneMapFiles.LoadWithOrigin(screen.Resources, map.MapZone, map.MapNumber)!.Value;
-            (float X, float Z, float Heading) player = (-150, 150, 0);
             var shot = screen.Render(r => StockUiMapWindow.Draw(r, screen.Library, screen.Font, screen.LogFont, map, loaded.Texture, "Northern San d'Oria", 1,
                 screen.Width, screen.Height, loaded.Origin, player, timestamp: 0), "gpu_map_character.png");
-            Assert.False(map.MapCentreOnPlayer);
             Assert.Null(map.MapFocus);
             var (u, v) = ZoneMapProjection.ToMap(loaded.Origin!.Value, ZoneMapProjection.TownScale, player.X, player.Z);
             var (x, y, w, h) = StockUiMapWindow.Placement(map, loaded.Texture.Width, loaded.Texture.Height, screen.Width, screen.Height,
@@ -208,7 +211,6 @@ namespace Gordian.App.Tests.Graphics
             menus.Top!.SelectedButtonId = 12; // Map
             menus.Activate();
             var map = menus.MapWindow!;
-            map.MapCentreOnPlayer = false;
             menus.MapMarkers.Set(231, 0, new StockUiMapMarker("Camp", true, map.MapNumber, 256, 256));
             menus.Top!.SelectedButtonId = StockUiMap.MarkersButton;
             menus.Activate();
@@ -229,6 +231,20 @@ namespace Gordian.App.Tests.Graphics
             // The name to its right.
             Assert.True(screen.HasLightPixel(shot, (int)(x + 256 * w / loaded.Texture.Width) + 10, (int)(x + 256 * w / loaded.Texture.Width) + 40,
                 (int)(y + 256 * h / loaded.Texture.Height), 120), "no marker name");
+        }
+
+        /// <summary>#1030: the character marker blinks as retail's: full for 9/30 s, out to nothing over 7/30 s and back over 7/30 s.</summary>
+        [Theory]
+        [InlineData(0.0, 0x80)]
+        [InlineData(8.5 / 30, 0x80)]
+        [InlineData(12.5 / 30, 0x40)]
+        [InlineData(16.0 / 30, 0x00)]
+        [InlineData(19.5 / 30, 0x40)]
+        [InlineData(23.0 / 30 + 1.0 / 60, 0x80)]
+        public void PlayerMarker_BlinksAsRetails(double seconds, int alpha)
+        {
+            long timestamp = (long)(seconds * Stopwatch.Frequency);
+            Assert.InRange(StockUiMapWindow.PulseAlpha(timestamp), alpha - 2, alpha + 2);
         }
     }
 }

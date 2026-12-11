@@ -320,6 +320,7 @@ namespace Gordian.App.Graphics
                 StockUiTargetWindow.DrawCursor(renderer, library, tip, Layout.EffectiveScale, now, SubTargetTint(session.ActionService.SubTargetBand));
             }
             // The Map window's map goes under the party, log and target windows (retail round 1 image-4: the chat over the map).
+            _mapDrawn = false;
             if (!zoning && !cutscene && (_hiddenElements & StockUiElement.Menus) == 0) DrawMap(renderer, library, session, width, height);
             // The event map (#168) likewise goes over the scene and under the HUD, in a cutscene too (the intro's map tutorial).
             if (!zoning) DrawEventMap(renderer, library, session, width, height);
@@ -374,7 +375,7 @@ namespace Gordian.App.Graphics
                 if (!cutscene && Drag.Unlocked) DrawResizePlaceholders(renderer, library, session, width, height);
                 // The server's FreezeFlag (S2C 0x037) removes the compass while it holds the player (XiPackets, #511).
                 // Nor is it drawn over the Map window's map (#1030: retail).
-                if (!cutscene && (_hiddenElements & StockUiElement.Compass) == 0 && !session.LocalPlayer.IsServerFrozen && menus.MapWindow == null)
+                if (!cutscene && (_hiddenElements & StockUiElement.Compass) == 0 && !session.LocalPlayer.IsServerFrozen && !_mapDrawn)
                 {
                     DrawCompass(renderer, library, session, coverFrom, width, height);
                 }
@@ -553,11 +554,15 @@ namespace Gordian.App.Graphics
                 return;
             }
             if (menus.MapWindow is not { } map) return;
+            _mapDrawn = true;
             var loaded = LoadZoneMap(map.MapZone, map.MapNumber);
             string zoneName = _resources != null && _resources.TryGetString(DMsgCategory.ZoneNames, map.MapZone, out var name) ? name : string.Empty;
             StockUiMapWindow.Draw(renderer, library, font, _logFont, map, loaded?.Texture, zoneName, Layout.EffectiveScale, width, height, loaded?.Origin,
                 PlayerOnMap(session, map.MapZone, map.MapNumber), CharacterGrid(session), menus.MarkerList);
         }
+
+        /// <summary>Whether the Map window's map was drawn this frame: the compass is not drawn over it (#1030).</summary>
+        private bool _mapDrawn;
 
         /// <summary>The zone maps the Map window and the event map have loaded, with where each one's image sits.</summary>
         private readonly Dictionary<(int Zone, int Map), (Gordian.Core.Resources.Graphics.DecodedTexture Texture, Gordian.Core.Resources.Tables.ZoneMapOrigin? Origin)?> _zoneMaps = new();

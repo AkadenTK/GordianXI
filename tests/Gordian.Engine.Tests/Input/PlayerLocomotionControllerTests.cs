@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Gordian.Engine.Actions;
 using Gordian.Core.Config;
 using Gordian.Engine.Graphics;
+using Gordian.Core.Resources.Ui;
 using Gordian.Engine.Input;
 using Gordian.Core.Network;
 using Gordian.Core.Network.Packets;
@@ -1913,6 +1914,38 @@ namespace Gordian.Engine.Tests.Input
             Assert.Equal(controller.CameraYaw, last.CameraYaw);
             Assert.Equal(controller.CameraPitch, last.CameraPitch);
             Assert.Equal(controller.EffectiveCameraDistance, last.CameraDistance);
+        }
+
+        /// <summary>
+        /// #1029, #1030: with the Map window open the keypad's turn key pans the map (retail) and leaves the Map list's cursor
+        /// where it is; the character stays put.
+        /// </summary>
+        [Fact]
+        public void MapWindow_TakesTheKeypadsMovementKeys_ToPan()
+        {
+            var (controller, input, _, _, _, actionService) = CreateTestHarnessWithActionService();
+            controller.Profile.Bind(InputAction.TurnRight, new InputChord(GordianKey.NumPad6));
+            var menus = actionService.Menus;
+            menus.Library = UiResourceLibrary.FromDefinitions(new[]
+            {
+                Gordian.Engine.Tests.Ui.StockUiMapTests.List(Gordian.Engine.Ui.StockUiMenuEntries.MainMenu, 12),
+                Gordian.Engine.Tests.Ui.StockUiMapTests.List(Gordian.Engine.Ui.StockUiMap.MenuName, 1, 2, 3),
+            });
+            menus.CurrentZone = () => 50; // Aht Urhgan Whitegate has maps
+            controller.Update(TimeSpan.FromMilliseconds(16));
+            Assert.True(menus.OpenMainMenu());
+            menus.Top!.SelectedButtonId = 12;
+            menus.Activate();
+            var map = menus.MapWindow!;
+            int selected = map.SelectedButtonId;
+            float x = map.MapCenterX;
+
+            input.SetKeyDown(GordianKey.NumPad6);
+            controller.Update(TimeSpan.FromMilliseconds(100));
+            controller.Update(TimeSpan.FromMilliseconds(100));
+
+            Assert.True(map.MapCenterX > x, $"map centre {map.MapCenterX} from {x}");
+            Assert.Equal(selected, map.SelectedButtonId);
         }
     }
 }

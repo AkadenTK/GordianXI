@@ -204,5 +204,26 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Same(list, h.Menus.Top);
             Assert.False(h.Menus.MacroField.IsOpen);
         }
+
+        [Fact]
+        public void Markers_MenusClosingWhilePlacingOrNaming_DropTheMarkerAndTheField()
+        {
+            var h = new Harness();
+            var list = h.OpenList();
+            h.Choose(h.Options(list, 1), StockUiMapMarkers.PlaceButton);
+            Assert.NotNull(h.Menus.MapWindow!.MarkerPlacing);
+            h.Menus.CloseAll();
+            h.Press(GordianKey.Enter);
+            Assert.False(h.Menus.MapMarkers.Get(230, 0).Placed);
+
+            // A name being typed goes with its list, so the keyboard is not left with a field nobody sees.
+            list = h.OpenList();
+            h.Choose(h.Options(list, 2), StockUiMapMarkers.ChangeNameButton);
+            Assert.True(h.Menus.MacroField.IsOpen);
+            h.Menus.CloseAll();
+            h.Press(GordianKey.A);
+            Assert.False(h.Menus.MacroField.IsOpen);
+            Assert.Null(h.Menus.MarkerNameEdit);
+        }
     }
 }

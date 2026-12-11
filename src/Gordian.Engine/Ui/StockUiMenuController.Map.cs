@@ -61,11 +61,11 @@ namespace Gordian.Engine.Ui
         /// Held pan input moves the view by this share of the map a second at the zoomed-out size (less when zoomed in, so the
         /// map moves as fast on the screen at any zoom). Retail's keypad pans its map 435-450 screen px a second at the opening
         /// zoom at 1920 x 1080 (a second of keypad 6 and 0.6 s of keypad 2, West Ronfaure, 2026-12-10, #1030): 0.115 of the
-        /// 3840 px wide map a second, 0.23 at the covering size. It was 0.5 before, twice retail's.
+        /// 3840 px wide map a second, 0.23 at the covering size.
         /// </summary>
         public const float PanPerSecond = 0.23f;
 
-        /// <summary>The Region Info maps' pan speed (#488), the Map window's old one; retail's was not measured.</summary>
+        /// <summary>The Region Info maps' pan speed (#488); guessed, retail's not measured.</summary>
         public const float RegionPanPerSecond = 0.5f;
 
         public const string CurrentAreaLabel = "Current Area", CurrentAreaValue = "(Area)";
@@ -128,12 +128,6 @@ namespace Gordian.Engine.Ui
         /// <summary>What each Change Map list row opens.</summary>
         public IReadOnlyList<StockUiMapListEntry> MapEntries { get; internal set; } = Array.Empty<StockUiMapListEntry>();
 
-        /// <summary>
-        /// Whether the drawer should centre the map on the character the next time it knows the character's map point (set
-        /// when the window opens on the character's floor, #481; cleared once done or when another map is chosen).
-        /// </summary>
-        public bool MapCentreOnPlayer { get; set; }
-
         internal void PanMap(float dx, float dy)
         {
             MapCenterX += dx;
@@ -148,7 +142,6 @@ namespace Gordian.Engine.Ui
 
         internal void ResetMapView()
         {
-            MapCentreOnPlayer = false;
             MapFocus = null;
             MarkerPlacing = null;
             MapZoom = 1f;
@@ -202,13 +195,13 @@ namespace Gordian.Engine.Ui
                 return null;
             }
             var menu = new StockUiOpenMenu(definition, from, Array.Empty<string>(), null) { MapZone = zone, MapNumbers = maps };
-            // The floor the character stands on (#481), centred on the character once the drawer knows where that is.
+            // The floor the character stands on (#481), with the character at retail's anchor (#1030) when it is on that map.
             int floor = CurrentMapFloor?.Invoke() ?? -1;
             for (int i = 0; i < maps.Count; i++)
             {
                 if (maps[i] == floor) menu.MapIndex = i;
             }
-            menu.MapCentreOnPlayer = true;
+            menu.MapFocus = PlayerMapPoint?.Invoke(zone, menu.MapNumber);
             menu.MapZoom = StockUiMap.OpeningZoom;
             menu.SelectedButtonId = FirstSelectable(definition);
             PushOpen(menu);

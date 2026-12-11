@@ -104,12 +104,6 @@ namespace Gordian.App.Graphics
                 float? mapScale = origin != null ? ZoneMapProjection.ScaleOf(map.MapZone, map.MapNumber) : null;
                 float margin = Margin(library, scale, width, height);
                 float cover = Math.Max(width / (float)texture.Width, height / (float)texture.Height) * map.MapZoom;
-                if (map.MapCentreOnPlayer)
-                {
-                    // The window opens with the character at retail's anchor (#1030); once, so panning stays free.
-                    map.MapCentreOnPlayer = false;
-                    if (mapScale is float cs && origin is { } co && player is { } at) map.MapFocus = ZoneMapProjection.ToMap(co, cs, at.X, at.Z);
-                }
                 if (map.MapFocus is { } focus)
                 {
                     map.MapFocus = null;
@@ -137,7 +131,7 @@ namespace Gordian.App.Graphics
             StockUiHelpBar.DrawOnScreen(renderer, library, font, logFont, title, zoneName, scale, width, height);
             if (grid != null && StockUiHelpBar.OnScreenBottom(library, renderer.ScaleOf(StockUiWindowIds.HelpBar, scale), width, height) is float bar)
             {
-                renderer.DrawText(font, "(" + grid + ")", GridX * scale, bar + GridGap * scale, scale * StockUiCompass.TextScale);
+                renderer.DrawText(font, GridText(grid), GridX * scale, bar + GridGap * scale, scale * StockUiCompass.TextScale);
             }
         }
 
@@ -184,7 +178,7 @@ namespace Gordian.App.Graphics
                 }
                 renderer.ClearClip();
             }
-            foreach (int id in new[] { StockUiMapMarkers.PreviousPageButton, StockUiMapMarkers.NextPageButton })
+            foreach (int id in PageArrows)
             {
                 if (definition.FindButton(id) is not { } arrow) continue;
                 foreach (var shape in arrow.Shapes)
@@ -195,6 +189,21 @@ namespace Gordian.App.Graphics
                 }
             }
         }
+
+        private static string? _gridSquare, _gridText;
+
+        /// <summary>"(G-9)" for a grid square, built once per square rather than every frame (draw thread only).</summary>
+        private static string GridText(string grid)
+        {
+            if (!ReferenceEquals(grid, _gridSquare) && grid != _gridSquare)
+            {
+                _gridSquare = grid;
+                _gridText = "(" + grid + ")";
+            }
+            return _gridText!;
+        }
+
+        private static readonly int[] PageArrows = { StockUiMapMarkers.PreviousPageButton, StockUiMapMarkers.NextPageButton };
 
         /// <summary>The character marker's alpha byte at <paramref name="timestamp"/>: full, then out and back in a straight line (<see cref="PulseSeconds"/>).</summary>
         public static byte PulseAlpha(long timestamp)

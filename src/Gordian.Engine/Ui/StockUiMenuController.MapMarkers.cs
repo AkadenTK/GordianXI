@@ -206,7 +206,6 @@ namespace Gordian.Engine.Ui
                 if (MapWindow is not { } map) return;
                 int index = IndexOfMap(map, marker.Map);
                 if (index >= 0 && index != map.MapIndex) map.MapIndex = index;
-                map.MapCentreOnPlayer = false;
                 map.MapFocus = (marker.U, marker.V);
             }
         }
@@ -278,23 +277,11 @@ namespace Gordian.Engine.Ui
         /// </summary>
         private void BeginMarkerName(int zone, int slot)
         {
-            if (MacroField.IsOpen) MacroField.Commit();
+            if (MacroField.IsOpen) MacroField.Commit(); // before the new edit: the old field's close handler runs now
             _markerNameEdit = new StockUiMarkerNameEdit(zone, slot, MacroField);
-            _naming = true;
-            MacroField.Open(MapMarkers.Get(zone, slot).Name, StockUiMapMarkers.MaxNameLength, (typed, _) =>
-            {
-                MapMarkers.Set(zone, slot, MapMarkers.Get(zone, slot) with { Name = typed.Trim() });
-            }, escapeKeepsText: false, verticalMoves: false);
-            MacroField.OpenChanged += ClearOnClose;
-            void ClearOnClose(bool open)
-            {
-                if (open) return;
-                MacroField.OpenChanged -= ClearOnClose;
-                _markerNameEdit = null;
-                _naming = false;
-                Changed?.Invoke();
-            }
-            Changed?.Invoke();
+            OpenNameField(MapMarkers.Get(zone, slot).Name, StockUiMapMarkers.MaxNameLength,
+                typed => MapMarkers.Set(zone, slot, MapMarkers.Get(zone, slot) with { Name = typed }),
+                () => _markerNameEdit = null);
         }
     }
 }
