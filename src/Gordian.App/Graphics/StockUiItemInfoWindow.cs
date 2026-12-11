@@ -57,6 +57,17 @@ namespace Gordian.App.Graphics
         /// </summary>
         private const float PageArrowX = 21, PageArrowGap = 5;
 
+        /// <summary>
+        /// The footer line in a window <paramref name="width"/> layout px wide: where the footer's pen ends and, with
+        /// <paramref name="hasMore"/>, where the page arrow's pen starts (layout px from the window's left).
+        /// </summary>
+        internal static (float FooterRight, float? ArrowX) FooterLine(float width, bool hasMore)
+        {
+            if (!hasMore) return (width - FooterRightInset, null);
+            float arrowX = width - PageArrowX;
+            return (arrowX - PageArrowGap, arrowX);
+        }
+
         /// <summary>The page arrow's glyph (CP932 0x81A5, the log font's cell 196).</summary>
         private const string PageArrow = "▼";
 
@@ -171,7 +182,7 @@ namespace Gordian.App.Graphics
             var live = page.IsAugmentPage ? null : useFooter;
             string footer = live?.Text ?? page.Footer;
             var footerTint = FooterTint(live?.Tone ?? page.FooterTone);
-            float right = at.X + (info.Frame.Width - FooterRightInset) * s;
+            float right = at.X + FooterLine(info.Frame.Width, hasMore: false).FooterRight * s;
             float footerY = at.Y + (TextY + page.Lines.Count * StockUiLogFont.CellHeight) * s;
             // The augments' footer (#800): on a line of its own above the item's own footer, else in the footer's place.
             if (page.AugmentFooter.Length > 0)
@@ -192,9 +203,9 @@ namespace Gordian.App.Graphics
             if (page.HasMore)
             {
                 // The page arrow at the line's right end, the footer moved left of it.
-                float arrowX = at.X + (info.Frame.Width - PageArrowX) * s;
-                StockUiTextBoxes.DrawLine(renderer, font, logFont, PageArrow, arrowX, footerY, s);
-                right = arrowX - PageArrowGap * s;
+                var (footerRight, arrowX) = FooterLine(info.Frame.Width, hasMore: true);
+                StockUiTextBoxes.DrawLine(renderer, font, logFont, PageArrow, at.X + arrowX!.Value * s, footerY, s);
+                right = at.X + footerRight * s;
             }
             // Right-aligned, but never left of the text box (a footer wider than the box ran off the window's left, #621 round 2).
             float footerX = Math.Max(at.X + TextX * s, right - StockUiTextBoxes.MeasureLine(font, logFont, footer) * s);

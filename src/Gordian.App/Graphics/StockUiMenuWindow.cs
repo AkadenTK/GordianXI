@@ -41,7 +41,7 @@ namespace Gordian.App.Graphics
             if (font != null && menu.AuctionBidConfirm)
             {
                 // An Auction House list under a bid's Yes / No shows only the item's info and "Current Gil" (image-27).
-                StockUiAuctionWindow.DrawBidConfirm(renderer, library, font, logFont, menu, placement, timestamp);
+                StockUiAuctionWindow.DrawBidConfirm(renderer, library, font, logFont, menu, placement);
                 return;
             }
             if (font != null && menu.QuestLogView == StockUiQuestLogView.Conquest)
@@ -162,7 +162,7 @@ namespace Gordian.App.Graphics
             }
             else if (font != null && menu.IsTreasureList)
             {
-                StockUiTreasureWindow.Draw(renderer, library, font, logFont, menu, placement, screen ?? default, timestamp);
+                StockUiTreasureWindow.Draw(renderer, library, font, logFont, menu, placement, screen ?? default);
             }
             else if (font != null && menu.Check is { } check)
             {
@@ -182,11 +182,11 @@ namespace Gordian.App.Graphics
             }
             else if (font != null && menu.IsEquipment)
             {
-                StockUiItemWindow.DrawEquipment(renderer, library, font, logFont, menu, placement, timestamp, screen ?? default);
+                StockUiItemWindow.DrawEquipment(renderer, library, font, logFont, menu, placement, screen ?? default);
             }
             else if (font != null && menu.IsMannequinWindow)
             {
-                StockUiItemWindow.DrawMannequin(renderer, library, font, logFont, menu, placement, timestamp, screen ?? default);
+                StockUiItemWindow.DrawMannequin(renderer, library, font, logFont, menu, placement, screen ?? default);
             }
             else if (font != null && menu.IsMacroWindow)
             {

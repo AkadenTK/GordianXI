@@ -131,7 +131,7 @@ namespace Gordian.App.Graphics
         /// top and "Current Gil" (<c>money</c>, 16,240) at its own place.
         /// </summary>
         public static void DrawBidConfirm(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
-            StockUiPlacement placement, long timestamp)
+            StockUiPlacement placement)
         {
             float s = placement.Scale;
             StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu, placement with { Y = placement.Y + BidInfoOffsetY * s }, emptyWhenNone: true);

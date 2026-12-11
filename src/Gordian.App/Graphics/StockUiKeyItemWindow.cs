@@ -55,7 +55,7 @@ namespace Gordian.App.Graphics
             if (menu.IsKeyItemWindow) DrawKeyItems(renderer, library, font, logFont, menu, placement, timestamp, screen);
             else if (menu.IsEquipSetList) DrawSetList(renderer, library, font, logFont, menu, placement);
             // The set's grid shows only once Edit is chosen (round 2: not beside the options).
-            else if (menu.IsEquipSetGrid) DrawEditedGrid(renderer, library, font, logFont, menu, placement, timestamp, screen);
+            else if (menu.IsEquipSetGrid) DrawEditedGrid(renderer, library, font, logFont, menu, placement, screen);
         }
 
         private static void Text(StockUiRenderer renderer, UiFont font, StockUiLogFont? logFont, string text, float x, float y, float s, UiColor color) =>
@@ -201,7 +201,7 @@ namespace Gordian.App.Graphics
         /// under it (16,240; the empty info window for an empty slot).
         /// </summary>
         private static void DrawEditedGrid(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
-            StockUiPlacement placement, long timestamp, StockUiScreen screen)
+            StockUiPlacement placement, StockUiScreen screen)
         {
             float s = placement.Scale;
             var frame = menu.Menu.Frame;

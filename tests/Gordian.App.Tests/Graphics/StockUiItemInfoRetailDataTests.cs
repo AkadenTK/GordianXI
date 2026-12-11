@@ -50,6 +50,24 @@ namespace Gordian.App.Tests.Graphics
             Assert.Equal(advance, Load().Font.GetAdvance(c));
         }
 
+        /// <summary>
+        /// The footer's line against retail's 366-px window (#823): with no next page the footer's ink ends on column 358 (the
+        /// Blind ring's footer); with one, the ▼'s ink runs 346-358 and the footer's ink ends on 338 (the Nyame helm's).
+        /// </summary>
+        [Fact]
+        public void ItemInfo_FooterAndPageArrow_EndWhereRetailsDo()
+        {
+            var font = Load().Font;
+            const float Width = 366;
+            // A glyph's ink ends InkGap (2) before its advance; '>' is not one of the retail exceptions.
+            Assert.Equal(358, StockUiItemInfoWindow.FooterLine(Width, hasMore: false).FooterRight - 2);
+            var (footerRight, arrowX) = StockUiItemInfoWindow.FooterLine(Width, hasMore: true);
+            Assert.Equal(338, footerRight - 2);
+            // The ▼ (cell 196) has its ink from one past its pen to three before its advance.
+            Assert.Equal(346, arrowX!.Value + 1);
+            Assert.Equal(358, arrowX.Value + font.GetAdvance('▼') - 3);
+        }
+
         /// <summary>Lines retail keeps whole in the item info window, and lines it breaks (#823, #800).</summary>
         [Theory]
         [InlineData("Lv.1 WAR/THF/PLD/DRK/BRD/RNG/SAM/", true)]           // Bronze knife

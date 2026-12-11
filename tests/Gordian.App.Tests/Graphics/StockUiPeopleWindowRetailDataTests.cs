@@ -55,11 +55,8 @@ namespace Gordian.App.Tests.Graphics
                 Assert.Equal(a[full.IndexOf(']')], b[row.IndexOf(']')]);
             }
             Assert.Equal(a[full.Length], CellStarts(font, noSub)[noSub.Length]); // the race too
-            // 14 cells and the two brackets end before the emblem (retail: 16 characters over 106 px, image-54): the closing
-            // bracket's ink, which stops the ink gap (2 px at the column's scale) before its advance. Its advance is retail's 8
-            // since #823, a pixel more than its ink gave.
-            const float InkGap = 2;
-            Assert.InRange(a[full.Length] - InkGap * StockUiPeopleWindow.JobsScale, 100, StockUiPeopleWindow.RankBoxX - StockUiPeopleWindow.JobsX - 2);
+            // 14 cells and the two brackets end before the emblem (retail: 16 characters over 106 px, image-54).
+            Assert.InRange(a[full.Length], 100, StockUiPeopleWindow.RankBoxX - StockUiPeopleWindow.JobsX - 2);
         }
 
         [Fact]

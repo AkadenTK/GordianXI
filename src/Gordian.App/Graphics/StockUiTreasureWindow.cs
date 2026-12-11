@@ -29,7 +29,7 @@ namespace Gordian.App.Graphics
         };
 
         public static void Draw(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
-            StockUiPlacement placement, StockUiScreen screen = default, long timestamp = 0)
+            StockUiPlacement placement, StockUiScreen screen = default)
         {
             float s = placement.Scale;
             var definition = menu.Menu;
@@ -49,7 +49,7 @@ namespace Gordian.App.Graphics
                     row.ItemId, row.Name, RowTint(row.Entry), right: left, rightEdge: right);
             }
 
-            DrawDescription(renderer, library, font, logFont, menu, placement, screen, timestamp);
+            DrawDescription(renderer, library, font, logFont, menu, placement, screen);
         }
 
         /// <summary>
@@ -58,7 +58,7 @@ namespace Gordian.App.Graphics
         /// list's own bottom-left place, 152 px above the screen's bottom).
         /// </summary>
         private static void DrawDescription(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont,
-            StockUiOpenMenu menu, StockUiPlacement placement, StockUiScreen screen, long timestamp)
+            StockUiOpenMenu menu, StockUiPlacement placement, StockUiScreen screen)
         {
             var page = menu.ShownDescriptionPage;
             if (page == null) return;
