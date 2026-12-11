@@ -197,7 +197,7 @@ namespace Gordian.Core.Animation
                 clip => _clips.TryGetValue(clip, out var own) ? FitsSkeleton(own, joints) : model.Animations.ContainsKey(clip), model.RangedType);
             // On the several-target clock the presentation's own clips speed up with it; the actor's own (a linked release) do not.
             return built != null && view.Scaled
-                ? built.WithResultTicks(TargetPasses.ScaleTicks, s => _clips.ContainsKey(s.ClipName) ? TargetPasses.ScaleSegment(s) : s)
+                ? built.Retimed(TargetPasses.ScaleTicks, s => _clips.ContainsKey(s.ClipName) ? TargetPasses.ScaleSegment(s) : s)
                 : built;
         }
 
