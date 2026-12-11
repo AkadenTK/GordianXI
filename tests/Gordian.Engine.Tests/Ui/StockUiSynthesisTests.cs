@@ -588,6 +588,10 @@ namespace Gordian.Engine.Tests.Ui
                 inventory.ShopRows.Select(r => r.ItemId));
             Assert.Equal(new[] { true, true, true, true, false, true, false }, inventory.ShopRows.Select(r => r.Greyed));
             Assert.Equal((12u, 0u), (inventory.ShopRows[4].Price, inventory.ShopRows[0].Price)); // the guild's price, none on the rest
+
+            // A worn stack the guild buys is greyed: it can't be sold.
+            Assert.True(StockUiGuildShop.InventorySellRows(new[] { new GuildItemEntry(BronzeCap, 0, 40, 50) }, h.Inventory, null)
+                .Single(r => r.ItemId == BronzeCap).Greyed);
             inventory.SelectedButtonId = 7; // the stack of two in slot 7
             h.Menus.Activate();
             var prompt = h.Menus.Top!;

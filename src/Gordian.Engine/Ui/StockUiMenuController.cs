@@ -2772,9 +2772,9 @@ namespace Gordian.Engine.Ui
         public void CheckShopDistance(System.Numerics.Vector3 position)
         {
             if ((!_shopOpen && !_guildOpen) || _shopAnchor is not { } anchor) return;
-            float dx = position.X - anchor.X, dz = position.Z - anchor.Z;
-            if (dx * dx + dz * dz <= StockUiShop.ReachYalms * StockUiShop.ReachYalms) return;
-            GordianLog.Info(LogCategories.Shop, $"Walked {MathF.Sqrt(dx * dx + dz * dz):F1} yalms from the merchant at ({anchor.X:F1}, {anchor.Z:F1}); closing the shop.");
+            float distance = GroundDistance(position, anchor);
+            if (distance <= StockUiShop.ReachYalms) return;
+            GordianLog.Info(LogCategories.Shop, $"Walked {distance:F1} yalms from the merchant at ({anchor.X:F1}, {anchor.Z:F1}); closing the shop.");
             _shopAnchor = null;
             if (_guildOpen) CloseGuildShop();
             if (_shopOpen) Inventory?.CloseShop();

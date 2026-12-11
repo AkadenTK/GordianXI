@@ -88,7 +88,8 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// "Select from your inventory." (retail, #1011): every stack in the inventory in slot order (gil left out), priced at
-        /// the guild's price when the guild buys the item and its stock is not full, else greyed without a price.
+        /// the guild's price when the guild buys the item and its stock is not full, else greyed without a price. A worn stack is
+        /// greyed too: the guild can't take it.
         /// </summary>
         public static List<StockUiShopRow> InventorySellRows(IReadOnlyList<GuildItemEntry> items, InventoryState? inventory, Func<ushort, ItemRecord?>? lookup)
         {
@@ -96,12 +97,13 @@ namespace Gordian.Engine.Ui
             if (inventory == null) return rows;
             var held = inventory.SnapshotItems(ContainerId.Inventory);
             Array.Sort(held, (a, b) => a.Slot.CompareTo(b.Slot));
+            var worn = StockUiItems.EquippedSlots(inventory);
             foreach (var item in held)
             {
                 if (item.Slot == 0 || item.ItemId == StockUiShop.GilItemId || item.ItemId == 0 || item.Count == 0) continue;
                 GuildItemEntry? accepted = null;
                 foreach (var entry in items) if (entry.ItemId == item.ItemId) accepted = entry;
-                bool takes = accepted is { } a && !IsFull(a);
+                bool takes = accepted is { } a && !IsFull(a) && !worn.Contains((ContainerId.Inventory, item.Slot));
                 uint price = takes && accepted is { } b ? (uint)Math.Max(0, b.Price) : 0;
                 var record = StockUiShop.Lookup(lookup, item.ItemId);
                 rows.Add(new StockUiShopRow(item.ItemId, record.Name, price, item.Count, 0, item.Slot,

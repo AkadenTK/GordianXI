@@ -120,12 +120,17 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public void SetAuctionAnchor(System.Numerics.Vector3? anchor) => _auctionAnchor = anchor;
 
+        /// <summary>How far apart two places are on the ground (yalms; height left out), for the walk-away checks.</summary>
+        private static float GroundDistance(System.Numerics.Vector3 a, System.Numerics.Vector3 b)
+        {
+            float dx = a.X - b.X, dz = a.Z - b.Z;
+            return MathF.Sqrt(dx * dx + dz * dz);
+        }
+
         /// <summary>The character moved: past <see cref="AuctionReach"/> from the anchor the Auction House closes.</summary>
         public void CheckAuctionDistance(System.Numerics.Vector3 position)
         {
-            if (!_auctionOpen || _auctionAnchor is not { } anchor) return;
-            float dx = position.X - anchor.X, dz = position.Z - anchor.Z;
-            if (dx * dx + dz * dz <= AuctionReach * AuctionReach) return;
+            if (!_auctionOpen || _auctionAnchor is not { } anchor || GroundDistance(position, anchor) <= AuctionReach) return;
             GordianLog.Info(LogCategories.Auction, "Moved away from the Auction Counter; closing the Auction House.");
             CloseAuctionHouse();
             Changed?.Invoke();
