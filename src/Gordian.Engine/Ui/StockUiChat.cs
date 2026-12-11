@@ -391,7 +391,10 @@ namespace Gordian.Engine.Ui
             Func<uint, string?> resolveEntityName, Func<uint, bool>? entityTakesArticle = null, Func<uint, bool?>? entityIsFemale = null)
         {
             chat.ChatMessageReceived += OnChatMessage;
-            chat.SystemMessageReceived += msg => Log.Add(ChatLogChannel.System, StandardMessages.FormatMessage(msg));
+            // A shop sale is retail's pale yellow, as the purchase (#1016); other system messages are white.
+            chat.SystemMessageReceived += msg => Log.Add(StandardMessages.TryFormatShopSale(msg, out var sale)
+                ? new ChatLogLine(ChatLogChannel.Echo, sale, DateTime.Now)
+                : new ChatLogLine(ChatLogChannel.System, StandardMessages.FormatMessage(msg), DateTime.Now));
             chat.LinkshellMessageReceived += msg =>
             {
                 if (string.IsNullOrEmpty(msg.Message)) return;
@@ -420,7 +423,7 @@ namespace Gordian.Engine.Ui
                 uint me = LocalPlayerId();
                 foreach (var line in CombatLogFormatter.FormatBattleMessageLines(record, resolveEntityName, entityTakesArticle: entityTakesArticle, entityIsFemale: entityIsFemale))
                 {
-                    if (line.Text.Length > 0) Log.Add(StockUiCombatLog.LineFor(line, record.MessageId, record.TargetId, me, DateTime.Now));
+                    if (line.Text.Length > 0) Log.Add(StockUiCombatLog.LineFor(line, record.MessageId, record.CasterId, record.TargetId, me, DateTime.Now));
                 }
             };
             menus.NoticePosted += message => Log.Add(ChatLogChannel.Notice, message);
@@ -569,6 +572,13 @@ namespace Gordian.Engine.Ui
                 return;
             }
 
+            if (result.Kind == PlayerActionResultKind.CommandError)
+            {
+                // Retail echoes the line it refused, then its error, both white (#1015).
+                Log.Add(ChatLogChannel.System, $">> {raw}");
+                Log.Add(ChatLogChannel.System, result.Message);
+                return;
+            }
             if (string.IsNullOrEmpty(result.Message)) return;
             // Search, item search and blacklist replies are server answers retail prints as plain system text (white,
             // Basic system messages); other client results keep GordianXI's notice colour.

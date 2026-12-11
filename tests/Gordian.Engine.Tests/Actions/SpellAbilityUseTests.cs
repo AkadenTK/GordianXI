@@ -49,6 +49,7 @@ namespace Gordian.Engine.Tests.Actions
                 Catalog = TestCatalog.Build(),
             };
             _service.Menus.NoticePosted += n => { lock (_notices) _notices.Add(n); };
+            TestCatalog.TeachEverything(_localPlayer, JobId.RedMage, JobId.Bard);
             _world.UpsertEntity(new WorldEntity(SelfId, SelfIndex, EntityType.Player) { Name = "Gemini", Position = new Vector3(10, 5, 20) });
             _world.UpsertEntity(new WorldEntity(HareId, HareIndex, EntityType.Monster) { Name = "Forest_Hare", Position = new Vector3(15, 5, 22), Hpp = 100 });
             _world.UpsertEntity(new WorldEntity(FriendId, FriendIndex, EntityType.Player) { Name = "Tarudrake", Position = new Vector3(12, 5, 20) });
@@ -78,11 +79,12 @@ namespace Gordian.Engine.Tests.Actions
             _localPlayer.UpdateFromMagicData(new S2C_0x0AA_MagicData(magic));
         }
 
-        private void LearnCommands(ushort[] weaponSkills, ushort[] abilities)
+        private void LearnCommands(ushort[] weaponSkills, ushort[] abilities, ushort[]? petAbilityBits = null)
         {
             var data = new byte[224];
             foreach (ushort id in weaponSkills) data[id >> 3] |= (byte)(1 << (id & 7));
             foreach (ushort id in abilities) data[64 + (id >> 3)] |= (byte)(1 << (id & 7));
+            foreach (ushort bit in petAbilityBits ?? Array.Empty<ushort>()) data[128 + (bit >> 3)] |= (byte)(1 << (bit & 7));
             _localPlayer.UpdateFromCommandData(new S2C_0x0AC_CommandData(data));
         }
 
@@ -135,7 +137,7 @@ namespace Gordian.Engine.Tests.Actions
         public async Task ActionsGivenAnIdAndIndex_NameTheTarget()
         {
             Assert.Equal("Fired ranged attack at Forest_Hare.", (await _service.ShootAsync(HareId, HareIndex)).Message);
-            Assert.Equal("Checking Forest_Hare.", (await _service.CheckAsync(HareId, HareIndex)).Message);
+            Assert.Equal(string.Empty, (await _service.CheckAsync(HareId, HareIndex)).Message); // retail prints only the result (#1015)
             Assert.Equal("Assisting Tarudrake.", (await _service.AssistAsync(FriendId, FriendIndex)).Message);
             Assert.Equal((FriendId, FriendIndex), (LastAction().Target, LastAction().Index));
         }
@@ -186,6 +188,64 @@ namespace Gordian.Engine.Tests.Actions
 
             var notHere = await _service.ExecuteCommandAsync("/ma \"Cure\" Nobody");
             Assert.False(notHere.Success);
+            Assert.Equal(before, SentCount);
+        }
+
+        /// <summary>
+        /// #1015, #627: retail refuses a spell neither job casts at its level, a spell not learned and a job ability the
+        /// character does not have with its command error, and sends nothing.
+        /// </summary>
+        [Fact]
+        public async Task ActionsTheCharacterCannotUse_AreTheCommandError_AndSendNothing()
+        {
+            TestCatalog.TeachEverything(_localPlayer, JobId.WhiteMage, JobId.Bard); // Fire is BLM 13 / RDM 19
+            Learn(TestCatalog.Cure, TestCatalog.Fire);
+            // Pet abilities are job abilities 512 + their bit in 0x0AC's pet list: Healing Ruby (bit 0) is known, Poison Nails (bit 1) not.
+            LearnCommands(new[] { TestCatalog.FastBlade }, new[] { TestCatalog.Berserk }, new ushort[] { 0 });
+            _service.SetTargetByName("Forest_Hare");
+            int before = SentCount;
+
+            foreach (string line in new[] { "/ma Fire <t>", "/ma Shantotto <me>", "/ja Provoke <t>", "/pet \"Poison Nails\" <t>" })
+            {
+                var refused = await _service.ExecuteCommandAsync(line);
+                Assert.Equal((PlayerActionResultKind.CommandError, PlayerActionResult.CommandErrorText), (refused.Kind, refused.Message));
+            }
+            Assert.Equal(before, SentCount);
+
+            Assert.True((await _service.ExecuteCommandAsync("/ma Cure <me>")).Success);
+            Assert.True((await _service.ExecuteCommandAsync("/ja Berserk")).Success);
+            Assert.True((await _service.ExecuteCommandAsync("/pet \"Healing Ruby\" <me>")).Success);
+            Assert.Equal(before + 3, SentCount);
+        }
+
+        /// <summary>
+        /// A job point gift (the spell table's level above 99: Fire V is RDM 100) is left to the server from a main job at
+        /// 99, since the client does not track job points; below 99 it is the command error.
+        /// </summary>
+        [Fact]
+        public async Task JobPointGiftSpells_GoToTheServer_FromAMainJobAt99()
+        {
+            TestCatalog.TeachEverything(_localPlayer, JobId.RedMage, JobId.WhiteMage);
+            _service.SetTargetByName("Forest_Hare");
+            int before = SentCount;
+            Assert.True((await _service.ExecuteCommandAsync("/ma \"Fire V\" <t>")).Success);
+            Assert.Equal(before + 1, SentCount);
+
+            var job = new byte[92];
+            job[4] = (byte)JobId.RedMage;
+            job[68 + (int)JobId.RedMage] = 75;
+            _localPlayer.UpdateFromJobInfo(new S2C_0x01B_JobInfo(job));
+            Assert.Equal(PlayerActionResultKind.CommandError, (await _service.ExecuteCommandAsync("/ma \"Fire V\" <t>")).Kind);
+            Assert.Equal(before + 1, SentCount);
+        }
+
+        /// <summary>#1015: /check with nothing targeted is retail's command error and sends nothing.</summary>
+        [Fact]
+        public async Task Check_WithNothingTargeted_IsTheCommandError()
+        {
+            int before = SentCount;
+            var check = await _service.ExecuteCommandAsync("/check");
+            Assert.Equal((PlayerActionResultKind.CommandError, PlayerActionResult.CommandErrorText), (check.Kind, check.Message));
             Assert.Equal(before, SentCount);
         }
 

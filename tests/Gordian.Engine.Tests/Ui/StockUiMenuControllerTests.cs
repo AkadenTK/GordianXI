@@ -1599,12 +1599,16 @@ namespace Gordian.Engine.Tests.Ui
         public void Shop_MessagesUseTheLogNames()
         {
             var chestnut = new ItemRecord { ItemId = 639, Name = "Chestnut", LogName = "Ronfaure chestnut", LogPlural = "Ronfaure chestnuts" };
-            Assert.Equal("You buy 12 Ronfaure chestnuts from the shop.", StockUiShop.BuyMessage(chestnut, 12));
-            Assert.Equal("You buy a Ronfaure chestnut from the shop.", StockUiShop.BuyMessage(chestnut, 1));
-            Assert.Equal("You sell a Ronfaure chestnut to the shop.", StockUiShop.SellMessage(chestnut, 1));
+            Assert.Equal("You buy 12 Ronfaure chestnuts from the shop.", StockUiShop.BuyLine(chestnut, 12).Text);
+            Assert.Equal("You buy a Ronfaure chestnut from the shop.", StockUiShop.BuyLine(chestnut, 1).Text);
+            var sale = StockUiShop.SellLine(chestnut, 1);
+            Assert.Equal("You sell a Ronfaure chestnut to the shop.", sale.Text);
+            // The item's name is an item run, green as retail draws it (#1016).
+            var run = Assert.Single(sale.Runs);
+            Assert.Equal(("Ronfaure chestnut", ChatLogRunCategory.Item), (sale.Text.Substring(run.Start, run.Length), run.Category));
             var log = new ItemRecord { ItemId = 688, Name = "Elm Log", LogName = "elm log", LogPlural = "elm logs" };
-            Assert.Equal("You sell an elm log to the shop.", StockUiShop.SellMessage(log, 1));
-            Assert.Equal("You sell 1,000 elm logs to the shop.", StockUiShop.SellMessage(log, 1000));
+            Assert.Equal("You sell an elm log to the shop.", StockUiShop.SellLine(log, 1).Text);
+            Assert.Equal("You sell 1,000 elm logs to the shop.", StockUiShop.SellLine(log, 1000).Text);
         }
 
         [Fact]
