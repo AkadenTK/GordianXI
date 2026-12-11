@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Text.Json;
 using Gordian.Core.Animation;
 using Gordian.Engine.Events;
+using Gordian.Engine.Timing;
 
 namespace Gordian.Engine.Capture
 {

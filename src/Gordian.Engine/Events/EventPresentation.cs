@@ -134,8 +134,8 @@ namespace Gordian.Engine.Events
         private volatile bool _cameraHeld;
 
         /// <summary>
-        /// The time in seconds commands are scheduled and sampled against: the scene clock (the cutscene capture's stepped game
-        /// clock while capture mode runs, else the wall clock); replaceable for tests.
+        /// The time in seconds commands are scheduled and sampled against: the scene clock (the game clock, #964: carried on
+        /// between steps in normal play, stepped once per frame in capture mode); replaceable for tests.
         /// </summary>
         public Func<double> Clock { get; set; } = () => Gordian.Core.World.SceneClock.Seconds;
 

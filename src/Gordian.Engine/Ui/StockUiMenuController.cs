@@ -1836,8 +1836,11 @@ namespace Gordian.Engine.Ui
             if (!TryGetEntry(top, button.ButtonId, out var entry)) return;
             if (top.IsGreyed(button.ButtonId))
             {
-                // Lower at 0 upgrades: the retail client does nothing and says nothing.
-                if (!top.Name.Equals(StockUiProgression.MeritEditMenu, StringComparison.OrdinalIgnoreCase)) NoticePosted?.Invoke(DescribeGreyed(top, button.ButtonId, entry));
+                // Lower at 0 upgrades and the Mog House's greyed rows: the retail client does nothing and says nothing.
+                if (!top.Name.Equals(StockUiProgression.MeritEditMenu, StringComparison.OrdinalIgnoreCase) && !IsSilentMogHouseRow(top, button.ButtonId))
+                {
+                    NoticePosted?.Invoke(DescribeGreyed(top, button.ButtonId, entry));
+                }
                 return;
             }
             // An entry with both a window and a command (the command menu's Magic: Confirm lists all castable magic,

@@ -311,6 +311,20 @@ namespace Gordian.Core.Animation
         private int _roundHits;
         private float _swingBudgetSeconds;
         private int _segmentIndex = -1;
+
+        /// <summary>
+        /// The routine tick the playing step's clip clock counts from (#983). For a script's event gesture, a step that starts
+        /// after tick 0 counts from the retail frame before the one that reaches its start: retail runs the routine on 2-tick frames
+        /// from its start frame (tick 0 there, #966), and the frame that reaches a step's start plays wholly on the new clip,
+        /// which so starts up to 2 ticks before the step's start (event 3504: <c>or10</c>, step start 72, completes its
+        /// 112-tick loops at <c>oro0</c> ticks 182 and 294, not 184 and 296; Valdemar's <c>ta20</c>, step start 53, 253.3
+        /// ticks, at step start + 252). Measured on event gestures only, so other routines count from the step's start.
+        /// </summary>
+        private float _segmentClipOrigin;
+
+        /// <summary>One frame of the retail client's game clock (30 updates a second), in 60 Hz ticks.</summary>
+        private const float RetailFrameTicks = 2f;
+
         private bool _actionAllowsLocomotion;
         private int _actionHitTick = -1;
         private WeaponMotion _weaponMotion;
@@ -583,28 +597,29 @@ namespace Gordian.Core.Animation
         public const float MaxFrameClaimSeconds = 0.25f;
 
         /// <summary>
-        /// The wall time this entity has not been advanced by yet (#307, round 2 test D11): every viewport that draws the
-        /// entity advances it, so two viewports on one world (the main window and a pop-out viewport) played every motion
-        /// twice as fast. It returns the wall time since the last claim, so the second viewport drawing the same frame gets
-        /// about 0, at most <paramref name="dt"/> or <see cref="MaxFrameClaimSeconds"/>, whichever is longer. A claim capped
-        /// at <paramref name="dt"/>, taken at another point of the frame, loses the excess of every long frame, and the
-        /// routine clock falls behind the effects, which advance on the frame's own delta (#885, #786). On the capture's game
-        /// clock (<see cref="Gordian.Core.World.SceneClock"/>) it returns the whole game time since the last claim instead,
-        /// whatever <paramref name="dt"/> the viewport drew with (<c>docs/events/capture-mode.md</c>). Renderers call it
-        /// before <see cref="Advance(float, AnimationCategory, byte, EntityModel?)"/>; tests drive <c>Advance</c> directly.
+        /// The scene time this entity has not been advanced by yet (#307, round 2 test D11; the game clock since #964,
+        /// <see cref="Gordian.Core.World.SceneClock"/>): every viewport that draws the entity advances it, so two viewports on
+        /// one world (the main window and a pop-out viewport) played every motion twice as fast. It returns the scene time
+        /// since the last claim, so the second viewport drawing the same frame gets about 0, at most <paramref name="dt"/> or
+        /// <see cref="MaxFrameClaimSeconds"/>, whichever is longer. A claim capped at <paramref name="dt"/>, taken at another
+        /// point of the frame, loses the excess of every long frame, and the routine clock falls behind the effects, which
+        /// advance on the frame's own delta (#885, #786). While the clock steps once per presented frame (capture mode,
+        /// <see cref="Gordian.Core.World.SceneClock.StepsPerFrame"/>) it returns the whole game time since the last claim
+        /// instead, whatever <paramref name="dt"/> the viewport drew with (<c>docs/events/capture-mode.md</c>). Renderers call
+        /// it before <see cref="Advance(float, AnimationCategory, byte, EntityModel?)"/>; tests drive <c>Advance</c> directly.
         /// </summary>
         public float ClaimFrameTime(float dt)
         {
-            // The scene clock, not Now: in capture mode it is the stepped game clock, so each frame gives every body exactly the
-            // game's step. Only the claim reads it; the stale-action and catch-up checks compare against wall-clock request times.
+            // The scene clock, not Now: the game clock (#964), so every body moves by the game's time, and in capture mode each
+            // frame gives it exactly the game's step. Only the claim reads it; the stale-action and catch-up checks compare
+            // against wall-clock request times.
             long now = Clock?.Invoke() ?? Gordian.Core.World.SceneClock.Timestamp;
             long last = Interlocked.Exchange(ref _lastFrameClaim, now);
             if (last == 0 || dt <= 0f) return Math.Max(dt, 0f);
             float since = Seconds(last, now);
             if (Math.Abs(since - dt) <= ClaimToleranceSeconds) return dt;
-            // On the game clock the claim is the whole unclaimed step, whichever viewport draws the body first: only the
-            // capturing viewport renders with the step, the others with their wall interval.
-            if (Clock == null && Gordian.Core.World.SceneClock.Override != null) return Math.Max(since, 0f);
+            // In capture mode the claim is the whole unclaimed step, whichever viewport draws the body first.
+            if (Clock == null && Gordian.Core.World.SceneClock.StepsPerFrame) return Math.Max(since, 0f);
             return Math.Clamp(since, 0f, Math.Max(dt, MaxFrameClaimSeconds));
         }
 
@@ -1280,6 +1295,9 @@ namespace Gordian.Core.Animation
         {
             _segmentIndex = index;
             var segment = ActiveRoutine!.Segments[index];
+            _segmentClipOrigin = segment.StartTick > 0 && _actionRequest is { IsScriptGesture: true }
+                ? MathF.Ceiling(segment.StartTick / RetailFrameTicks) * RetailFrameTicks - RetailFrameTicks
+                : segment.StartTick;
             AnimationClip? clip = null;
             if (_actionBank != null && _actionBank.Clips.TryGetValue(segment.ClipName, out var bankClip)) clip = bankClip;
             else if (!model.Animations.TryGetValue(segment.ClipName, out clip)) return;
@@ -1404,7 +1422,7 @@ namespace Gordian.Core.Animation
             }
 
             var segment = routine.Segments[Math.Max(0, _segmentIndex)];
-            float clipSeconds = (_actionTicks - segment.StartTick) / RoutineTicksPerSecond * segment.Speed;
+            float clipSeconds = (_actionTicks - _segmentClipOrigin) / RoutineTicksPerSecond * segment.Speed;
             if (segment.Loops == 1 && CurrentClip != null)
             {
                 clipSeconds = Math.Min(clipSeconds, CurrentClip.DurationSeconds); // play once, hold the last frame

@@ -4212,6 +4212,10 @@ namespace Gordian.App.Graphics
         private readonly Dictionary<FurnitureModel, ZoneModelCache.SharedModel> _furnitureMeshes = new(ReferenceEqualityComparer.Instance);
         private readonly Dictionary<ushort, System.Threading.Tasks.Task<FurnitureModel?>> _furnitureLoads = new();
 
+        // The furniture's light references in the room on screen (FurnitureLightSet); released with the furniture.
+        private DeviceBuffer? _furnitureLightRefs;
+        private ResourceSet? _furnitureLightSet;
+
         /// <summary>
         /// Draws the furniture as <see cref="DrawDoors"/> draws a leaf: a model's meshes are uploaded once per device, around
         /// their origin, and shared by every window (#585); each piece's place is a per-draw world transform in the scene
@@ -4221,6 +4225,7 @@ namespace Gordian.App.Graphics
         {
             var furniture = Furniture;
             if (furniture == null || furniture.Count == 0) return;
+            var lights = FurnitureLightSet();
             foreach (var piece in furniture)
             {
                 if (GetFurnitureModel(piece.Model, resourceManager) is not { } model) continue;
@@ -4238,7 +4243,7 @@ namespace Gordian.App.Graphics
                     SetPlacedPipeline(ForSubmesh(submesh.IsBlend ? _terrainBlendPipeline : submesh.IsFoliage ? _cutoutPipeline : _pipeline, submesh.NoCull));
                     _commandList.SetGraphicsResourceSet(0, _uploads.PushUniform(_sceneLayout, moved));
                     _commandList.SetGraphicsResourceSet(1, _textureCache.GetOrCreateResourceSet(submesh.TextureName, model.Textures));
-                    _commandList.SetGraphicsResourceSet(2, submesh.LightSet ?? _noLightSet);
+                    _commandList.SetGraphicsResourceSet(2, lights);
                     _commandList.SetVertexBuffer(0, submesh.VertexBuffer);
                     _commandList.SetIndexBuffer(submesh.IndexBuffer, IndexFormat.UInt16);
                     _commandList.DrawIndexed(submesh.IndexCount, 1, submesh.IndexStart, 0, 0);
@@ -4246,6 +4251,37 @@ namespace Gordian.App.Graphics
                     visible++;
                 }
             }
+        }
+
+        /// <summary>
+        /// The point lights furniture takes (#950): the lights the room's own placements reference, the most referenced first,
+        /// at most four. A furniture model carries no light references, and drawn without lights it stood dark grey beside the
+        /// lamp-lit walls (a Mog House room's environment has no sun and a low ambient: its lamp carries it, lighting.md).
+        /// Every room that shows furniture (0x121-0x123, the second floors 0x267-0x26A) has one light, <c>l_01</c> under the
+        /// ceiling, and every lit placement in it references that light, so each piece is lit as the floor and walls round
+        /// it are, as retail draws the Oak Bed. *Inference* from the data and the retail look: no reference says how the
+        /// retail client binds lights to furniture.
+        /// </summary>
+        internal static int[] FurnitureLightSlots(ZoneGeometry? room)
+        {
+            if (room == null) return Array.Empty<int>();
+            var counts = new Dictionary<int, int>();
+            foreach (var group in room.MeshGroups)
+            {
+                foreach (int slot in group.PointLightSlots) counts[slot] = counts.GetValueOrDefault(slot) + 1;
+            }
+            return counts.OrderByDescending(c => c.Value).ThenBy(c => c.Key).Take(4).Select(c => c.Key).ToArray();
+        }
+
+        /// <summary>This renderer's light set for the room's furniture (<see cref="FurnitureLightSlots"/>), made on first use in a room.</summary>
+        private ResourceSet FurnitureLightSet()
+        {
+            if (_furnitureLightSet != null) return _furnitureLightSet;
+            int[] slots = FurnitureLightSlots(LoadedZone);
+            if (slots.Length == 0) return _noLightSet;
+            _furnitureLightRefs = _shared.CreateLightRefsBuffer(slots);
+            _furnitureLightSet = _shared.Device.ResourceFactory.CreateResourceSet(new ResourceSetDescription(_shared.LightLayout, _shared.LightTableBuffer, _furnitureLightRefs));
+            return _furnitureLightSet;
         }
 
         /// <summary>A furnishing's shared GPU copy with this renderer's reference; null while it is being read again.</summary>
@@ -4273,12 +4309,16 @@ namespace Gordian.App.Graphics
             return model;
         }
 
-        /// <summary>Gives back this renderer's furniture references (the models stay on the GPU for other windows).</summary>
+        /// <summary>Gives back this renderer's furniture references (the models stay on the GPU for other windows) and frees its furniture light set.</summary>
         private void ReleaseFurniture()
         {
             foreach (var model in _furnitureMeshes.Values) _shared.ZoneModels.Release(model);
             _furnitureMeshes.Clear();
             _furnitureLoads.Clear();
+            _furnitureLightSet?.Dispose();
+            _furnitureLightRefs?.Dispose();
+            _furnitureLightSet = null;
+            _furnitureLightRefs = null;
         }
 
         /// <summary>The frame's scene uniform set for a zone submesh: its sub-environment's, else the zone's.</summary>
