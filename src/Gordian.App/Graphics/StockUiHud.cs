@@ -1198,12 +1198,7 @@ namespace Gordian.App.Graphics
             if (members.Count == 0) return new PartyGroups(false, Array.Empty<PartyMember>(), Array.Empty<IReadOnlyList<PartyMember>>());
 
             uint localId = session.LocalPlayer.ServerId;
-            byte ownParty = members.FirstOrDefault(m => m.ServerId == localId)?.PartyNumber ?? 0;
-            var byParty = members.GroupBy(m => m.PartyNumber)
-                .ToDictionary(g => g.Key, g => (IReadOnlyList<PartyMember>)g.OrderBy(m => m.MemberNumber).ToList());
-            var own = byParty.TryGetValue(ownParty, out var list) ? list : Array.Empty<PartyMember>();
-            var others = byParty.Where(kv => kv.Key != ownParty).OrderBy(kv => kv.Key).Select(kv => kv.Value).ToList();
-            return new PartyGroups(true, own, others);
+            return new PartyGroups(true, PartyWindowOrder.OwnParty(members, localId).ToList(), PartyWindowOrder.OtherParties(members, localId).ToList());
         }
 
         /// <summary>Your own party's server ids this frame (<see cref="Render"/>), for the name colours.</summary>
