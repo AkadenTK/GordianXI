@@ -3791,7 +3791,7 @@ namespace Gordian.App.Graphics
                     }
                     else if (SceneEffectPlayer.IsCameraSpace(placement))
                     {
-                        (frame, sizeScale) = CameraSpaceFrame(emitter.Template.Definition, _cameraToWorld, _cameraNearClip, _cameraFieldOfView);
+                        (frame, sizeScale) = CameraSpaceFrame(emitter.Template.Definition, placement, _cameraToWorld, _cameraNearClip, _cameraFieldOfView);
                         sortDistance = 0.0f;
                     }
                     else
@@ -3831,12 +3831,14 @@ namespace Gordian.App.Graphics
         /// </list>
         /// Particles that face the camera in world space take only their position from the frame
         /// (<see cref="DrawEmitterParticles"/>), so they get the scale across the view as their size; the others get it
-        /// through the frame.
+        /// through the frame. The depth is <paramref name="placement"/>'s, the generator that places
+        /// <paramref name="generator"/> (its parent, for a child-only generator, #593); the billboard is
+        /// <paramref name="generator"/>'s own.
         /// </summary>
-        internal static (Matrix4x4 Frame, float SizeScale) CameraSpaceFrame(ParticleGeneratorDefinition generator, Matrix4x4 cameraToWorld,
-            float nearClip, float fieldOfView)
+        internal static (Matrix4x4 Frame, float SizeScale) CameraSpaceFrame(ParticleGeneratorDefinition generator, ParticleGeneratorDefinition placement,
+            Matrix4x4 cameraToWorld, float nearClip, float fieldOfView)
         {
-            float depth = generator.Setup?.BasePosition.Z ?? 0f;
+            float depth = placement.Setup?.BasePosition.Z ?? 0f;
             float wanted = nearClip * CameraSpaceNearMargin;
             float near = depth > 0f && depth < wanted ? wanted / depth : 1f;
             float lens = MathF.Tan(fieldOfView * 0.5f) / MathF.Tan(CameraSpaceFieldOfViewDegrees * MathF.PI / 360f);

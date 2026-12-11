@@ -261,7 +261,7 @@ namespace Gordian.App.Tests.Graphics
             var eye = new Vector3(10f, 2f, -4f);
             var cameraToWorld = Matrix4x4.CreateRotationY(0.7f) * Matrix4x4.CreateTranslation(eye);
 
-            var (frame, sizeScale) = ZoneTerrainRenderer.CameraSpaceFrame(generator, cameraToWorld, nearClip: 0.1f, DefaultLens);
+            var (frame, sizeScale) = ZoneTerrainRenderer.CameraSpaceFrame(generator, generator, cameraToWorld, nearClip: 0.1f, DefaultLens);
 
             var point = new Vector3(0.003f, -0.002f, depth);
             var drawn = Vector3.Transform(point, frame) - eye;
@@ -285,7 +285,7 @@ namespace Gordian.App.Tests.Graphics
             float lens = lensDegrees * MathF.PI / 180f;
             var point = new Vector3(0.05f, -0.03f, 0.3f);
 
-            var (frame, sizeScale) = ZoneTerrainRenderer.CameraSpaceFrame(generator, Matrix4x4.Identity, nearClip: 0.1f, lens);
+            var (frame, sizeScale) = ZoneTerrainRenderer.CameraSpaceFrame(generator, generator, Matrix4x4.Identity, nearClip: 0.1f, lens);
 
             // Screen position in units of the half height: x / z over tan(lens / 2).
             var drawn = Vector3.Transform(point, frame);
@@ -293,6 +293,21 @@ namespace Gordian.App.Tests.Graphics
             float atDefault = point.X / point.Z / MathF.Tan(DefaultLens / 2f);
             Assert.Equal(atDefault, onScreen, 4);
             Assert.Equal(MathF.Tan(lens / 2f) / MathF.Tan(DefaultLens / 2f), sizeScale, 4);
+        }
+
+        /// <summary>
+        /// A child-only generator takes the depth of the generator that places it (#593): under a banner letter 0.021 in front
+        /// of the eye, a child with no base of its own is moved past the near plane with its parent.
+        /// </summary>
+        [Fact]
+        public void CameraSpaceFrame_TakesAChildsDepthFromItsPlacement()
+        {
+            var parent = CameraSpaceGenerator(0.021f, Gordian.Core.Resources.Graphics.ParticleBillBoardType.XYZ);
+            var child = CameraSpaceGenerator(0f, Gordian.Core.Resources.Graphics.ParticleBillBoardType.XYZ);
+
+            var (_, sizeScale) = ZoneTerrainRenderer.CameraSpaceFrame(child, parent, Matrix4x4.Identity, nearClip: 0.1f, DefaultLens);
+
+            Assert.Equal(0.15f / 0.021f, sizeScale, 3);
         }
 
         private static readonly float DefaultLens = Gordian.Engine.Graphics.ViewportCamera.DefaultFieldOfViewDegrees * MathF.PI / 180f;
