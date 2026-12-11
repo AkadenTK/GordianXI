@@ -35,8 +35,8 @@ namespace Gordian.Core.World
         /// watching a Tarutaru geomancer on local LSB (West Sarutabaruta, 2026-12-10, <c>ffxi rig</c>) got the aura flag with
         /// the 0x028 finish and played <c>star</c>'s sound 7195 (its frame 70) and 7198 / 7204 (frame 120) at times that put
         /// <c>star</c>'s start 0.45 s (Indi-Regen), 0.46 s (Indi-Fury) and 0.09 s (Indi-Regen) after the flag, both cameras
-        /// within 0.01 s of each other each time. GordianXI started <c>star</c> on the flag, so its flare came 0.2 to 0.45 s
-        /// before retail's (#939). PROVISIONAL: why retail waits, and why the wait varies, is not known (nothing in the
+        /// within 0.01 s of each other each time; a fourth take at night, timed by the flare alone, put it near 0.75 s.
+        /// GordianXI started <c>star</c> on the flag, so its flare came 0.2 to 0.45 s before retail's (#939). PROVISIONAL: why retail waits, and why the wait varies, is not known (nothing in the
         /// model's routines or the server explains it).
         /// </summary>
         public const int IndiAuraStartDelayFrames = 20;
