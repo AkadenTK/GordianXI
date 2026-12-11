@@ -285,8 +285,9 @@ namespace Gordian.App.Graphics
         /// (<see cref="ActionEffectPlayer.SpansToTheOtherActor"/>, #731).
         /// <paramref name="SizeScale"/> multiplies each particle's size before the anchor: what a generator that names an actor
         /// takes on top of its frame (<see cref="ActorScaledSize"/>, #813).
+        /// <paramref name="WithParticles"/> marks a surface that sorts with the particles (<see cref="SortsWithParticles"/>, #938).
         /// </summary>
-        internal readonly record struct EffectDraw(GpuWeatherSkySubmesh Mesh, float Distance, ZoneParticleEmitter? Emitter, Matrix4x4? Anchor, bool OnModel = false, bool Surface = false, bool Action = false, float SpanLength = 1f, float SizeScale = 1f);
+        internal readonly record struct EffectDraw(GpuWeatherSkySubmesh Mesh, float Distance, ZoneParticleEmitter? Emitter, Matrix4x4? Anchor, bool OnModel = false, bool Surface = false, bool Action = false, float SpanLength = 1f, float SizeScale = 1f, bool WithParticles = false);
 
         /// <summary>
         /// The largest negative generator z offset (op 0x30) drawn as a pull toward the eye, in yalms. The level up text
@@ -387,8 +388,8 @@ namespace Gordian.App.Graphics
         /// depth to stop it (#458). Drawing the surfaces first, like the blended water submeshes of Pass 3, keeps anything
         /// above the water in front of it (*inference*; how the client orders its effect lists is not known).
         /// <para>
-        /// A depth-writing surface with a small z offset (<see cref="SortsWithParticles"/>) is the exception: it sorts with
-        /// the particles by <see cref="SurfaceSortDistance"/> (#938).
+        /// A depth-writing surface with a small z offset seen from below (<see cref="SortsWithParticles"/>) is the exception:
+        /// it sorts with the particles by <see cref="SurfaceSortDistance"/> (#938).
         /// </para>
         /// </summary>
         internal static int EffectDrawOrder(EffectDraw a, EffectDraw b)
@@ -400,25 +401,27 @@ namespace Gordian.App.Graphics
 
         /// <summary>The group of <see cref="EffectDrawOrder"/>: 0 depth writers, 1 surfaces, 2 particles.</summary>
         private static int EffectDrawGroup(EffectDraw draw) =>
-            draw.Surface && SortsWithParticles(draw.Mesh.Layer) ? 2
+            draw.WithParticles ? 2
             : draw.Mesh.Layer.DepthWrite ? 0
             : draw.Surface ? 1
             : 2;
 
         /// <summary>
-        /// Whether a static zone surface sorts with the particles instead of drawing before them: one that writes depth and
-        /// carries a z offset (op 0x30) of at most <see cref="WeatherSkyLayer.MaxDepthOffsetDistance"/>, where larger ones are
-        /// painter weights that keep a sea behind everything (Bibiki Bay's <c>umi1</c> +20,001, Selbina's <c>sea1</c> /
-        /// <c>sea2</c> / <c>scol</c> +2,800 to +3,000). West Sarutabaruta's seas <c>umi1</c> / <c>umi4</c> carry +0.5 and lie
-        /// about 5 yalms above the plain west of the Tarutaru outpost, so a camera there looks up at their underside, and
-        /// retail draws no spell effect over it: a geomancer's burst stops in a straight line at the sea's edge and the sea's
-        /// luma does not move by one level while her aura lasts, whether the camera looks toward the sea's origin or away from
-        /// it (LSB, (-392, 30, -472), Indi-Regen and Indi-Fury, 2026-12-08 and 2026-12-10, #938, #942). From Bibiki Bay's
-        /// shallows, above its sea, retail draws the same burst over the water (2026-12-10). PROVISIONAL: the rule is fitted to
-        /// those seas; no depth-writing sea with a small offset has been seen from above in retail.
+        /// Whether a static zone surface sorts with the particles instead of drawing before them: one that writes depth,
+        /// carries a positive z offset (op 0x30) of at most <see cref="WeatherSkyLayer.MaxDepthOffsetDistance"/> (larger ones
+        /// are painter weights that keep a sea behind everything: Bibiki Bay's <c>umi1</c> +20,001, Selbina's <c>sea1</c> /
+        /// <c>sea2</c> / <c>scol</c> +2,800 to +3,000), and lies wholly above the camera. West Sarutabaruta's seas
+        /// <c>umi1</c> / <c>umi4</c> carry +0.5 and lie about 5 yalms above the plain west of the Tarutaru outpost, so a
+        /// camera there looks up at their underside, and retail draws no spell effect over it: a geomancer's burst stops in
+        /// a straight line at the sea's edge and the sea's luma does not move by one level while her aura lasts, whether the
+        /// camera looks toward the sea's base or away from it (LSB, (-392, 30, -472), Indi-Regen and Indi-Fury, 2026-12-08
+        /// and 2026-12-10, #938, #942). From above a sea retail draws the burst over the water (Bibiki Bay's shallows,
+        /// 2026-12-10), so a camera above the surface keeps the old order. PROVISIONAL: fitted to those seas.
         /// </summary>
-        internal static bool SortsWithParticles(WeatherSkyLayer layer) =>
-            layer.IsWorldEffect && layer.DepthWrite && !layer.FollowCamera && layer.DepthOffset <= WeatherSkyLayer.MaxDepthOffsetDistance;
+        internal static bool SortsWithParticles(WeatherSkyLayer layer, Vector3 camera, Vector3 boundsMin) =>
+            layer.IsWorldEffect && layer.DepthWrite && !layer.FollowCamera
+            && layer.DepthOffset > 0 && layer.DepthOffset <= WeatherSkyLayer.MaxDepthOffsetDistance
+            && camera.Y < boundsMin.Y;
 
         /// <summary>
         /// The painter's distance of a surface that sorts with the particles (<see cref="SortsWithParticles"/>): the camera's
@@ -2449,12 +2452,10 @@ namespace Gordian.App.Graphics
                         sortDistance = Vector3.Distance(camera.Position, Vector3.Transform(effectMesh.BasePosition, _sceneryTransform));
                     }
                     var effectEmitter = _emitters.GetValueOrDefault(effectMesh.Layer);
-                    // A depth-writing sea with a small offset sorts with the particles by its nearest point (#938).
-                    if (effectEmitter == null && sceneryAnchor == null && SortsWithParticles(effectMesh.Layer))
-                    {
-                        sortDistance = SurfaceSortDistance(camera.Position, effectMesh.WorldMin, effectMesh.WorldMax, effectMesh.Layer);
-                    }
-                    _effectDrawList.Add(new EffectDraw(effectMesh, sortDistance, effectEmitter, effectEmitter != null ? sceneryAnchor : null, Surface: effectEmitter == null));
+                    // A depth-writing sea with a small offset, seen from below, sorts with the particles by its nearest point (#938).
+                    bool withParticles = effectEmitter == null && sceneryAnchor == null && SortsWithParticles(effectMesh.Layer, camera.Position, effectMesh.WorldMin);
+                    if (withParticles) sortDistance = SurfaceSortDistance(camera.Position, effectMesh.WorldMin, effectMesh.WorldMax, effectMesh.Layer);
+                    _effectDrawList.Add(new EffectDraw(effectMesh, sortDistance, effectEmitter, effectEmitter != null ? sceneryAnchor : null, Surface: effectEmitter == null, WithParticles: withParticles));
                 }
                 AddActorEffectDraws(camera);
                 AddWeaponEffectDraws(camera);
@@ -2468,7 +2469,7 @@ namespace Gordian.App.Graphics
 
 
                 Pipeline? currentEffectPipeline = null;
-                foreach (var (effectMesh, _, emitter, anchor, onModel, _, action, spanLength, sizeScale) in _effectDrawList)
+                foreach (var (effectMesh, _, emitter, anchor, onModel, _, action, spanLength, sizeScale, _) in _effectDrawList)
                 {
                     var effectUniform = EffectSceneUniform(effectMesh.Layer, sceneUniform);
                     if (emitter != null)
