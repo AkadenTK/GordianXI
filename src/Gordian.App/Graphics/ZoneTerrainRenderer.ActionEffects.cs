@@ -453,6 +453,7 @@ namespace Gordian.App.Graphics
                 float distance;
                 float spanLength = 1f;
                 float sizeScale = 1f;
+                float childLayout = 1f;
                 if (SceneEffectPlayer.IsCameraSpace(emitter.Template))
                 {
                     frame = cameraToWorld;
@@ -479,11 +480,12 @@ namespace Gordian.App.Graphics
                             anchors.TryGetValue(player.TargetId, out var target) ? target : null, placement);
                         frame = ActorScaledFrame(joint, placement, position);
                         sizeScale = ActorScaledSize(own, size, position);
+                        childLayout = ChildLayoutScale(size, position);
                     }
                     distance = Vector3.Distance(camera.Position, ParticleCentre(emitter, frame, spanLength));
                 }
                 // Its children are laid out in its particles' drawn size (#941).
-                emitter.SizeScale = sizeScale;
+                emitter.SizeScale = childLayout;
                 if (emitter.Particles.Count == 0) continue;
                 foreach (var mesh in meshes) _effectDrawList.Add(new EffectDraw(mesh, distance, emitter, frame, Action: true, SpanLength: spanLength, SizeScale: sizeScale));
             }

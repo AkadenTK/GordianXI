@@ -133,6 +133,22 @@ namespace Gordian.App.Tests.Graphics
             Assert.False(ZoneTerrainRenderer.SnapsOpaque(copy, alpha, action));
         }
 
+        /// <summary>
+        /// #941: a parent's following children are laid out at its size over its position scale (the frame applies the
+        /// rest), the same whether the parent turns with the frame or faces the camera.
+        /// </summary>
+        [Fact]
+        public void ChildLayout_IsTheSizeBeyondTheFramesPositionScale_ForAnyBillboard()
+        {
+            var turning = new ParticleGeneratorDefinition { Setup = new StandardParticleSetup { BillBoardType = ParticleBillBoardType.None } };
+            var facing = new ParticleGeneratorDefinition { Setup = new StandardParticleSetup { BillBoardType = ParticleBillBoardType.XYZ } };
+            // A luopan-sized generator: size 3.53 by its actor, positions at the 0.75 draw scale.
+            Assert.Equal(3.53f / 0.75f, ZoneTerrainRenderer.ChildLayoutScale(3.53f, 0.75f), 4);
+            Assert.Equal(ZoneTerrainRenderer.ActorScaledSize(turning, 3.53f, 0.75f), ZoneTerrainRenderer.ChildLayoutScale(3.53f, 0.75f), 4);
+            Assert.NotEqual(ZoneTerrainRenderer.ActorScaledSize(facing, 3.53f, 0.75f), ZoneTerrainRenderer.ChildLayoutScale(3.53f, 0.75f), 4);
+            Assert.Equal(3.53f, ZoneTerrainRenderer.ChildLayoutScale(3.53f, 0f), 4);
+        }
+
         [Fact]
         public void ASpansParticles_StretchAlongItBeforeTheyArePlaced() =>
             Assert.Equal(-2.5f, ZoneTerrainRenderer.ParticleCentre(new Vector3(0.5f, 0f, 0f), Matrix4x4.Identity, 5f).X, 3);

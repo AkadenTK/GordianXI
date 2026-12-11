@@ -3545,6 +3545,7 @@ namespace Gordian.App.Graphics
                 }
                 Matrix4x4 frame = DisplayFlip * joint * anchor.ModelToWorld;
                 float sizeScale = 1f;
+                float childLayout = 1f;
                 var own = emitter.Template.Definition;
                 if (!onTarget && ActorEffectScale.NamesAnActor(own))
                 {
@@ -3556,9 +3557,10 @@ namespace Gordian.App.Graphics
                     float size = ActorEffectScale.Of(own.ScaleSizeActor, own.ScaleSizeAmount, drawn, skeleton);
                     frame = ActorScaledFrame(joint, anchor.ModelToWorld, position);
                     sizeScale = ActorScaledSize(own, size, position);
+                    childLayout = ChildLayoutScale(size, position);
                 }
                 // Its children are laid out in its particles' drawn size (#941).
-                emitter.SizeScale = sizeScale;
+                emitter.SizeScale = childLayout;
                 if (emitter.Particles.Count == 0) continue;
                 float distance = ModelEffectSortDistance(Vector3.Distance(camera.Position, anchor.ModelToWorld.Translation), own);
                 foreach (var mesh in meshes) _effectDrawList.Add(new EffectDraw(mesh, distance, emitter, frame, OnModel: true, SpanLength: spanLength, SizeScale: sizeScale));
@@ -3597,6 +3599,15 @@ namespace Gordian.App.Graphics
         /// </summary>
         internal static float ActorScaledSize(ParticleGeneratorDefinition definition, float sizeScale, float positionScale) =>
             FacesTheCameraInWorld(definition) || positionScale <= 1e-6f ? sizeScale : sizeScale / positionScale;
+
+        /// <summary>
+        /// The size a parent's particles are drawn at relative to the frame its following children are placed in
+        /// (<see cref="ZoneParticleEmitter.SizeScale"/>, #941): the actor's size scale over its position scale, which the
+        /// frame already applies to the children's offsets. Unlike <see cref="ActorScaledSize"/> it is the same for a
+        /// camera-facing parent, whose own drawn size leaves the frame out.
+        /// </summary>
+        internal static float ChildLayoutScale(float sizeScale, float positionScale) =>
+            positionScale <= 1e-6f ? sizeScale : sizeScale / positionScale;
 
         /// <summary>The uniform scale of a model-to-world transform (<c>EntityRenderer</c>'s size class scale): a basis row's length.</summary>
         internal static float AnchorScale(in Matrix4x4 modelToWorld) => new Vector3(modelToWorld.M11, modelToWorld.M12, modelToWorld.M13).Length();

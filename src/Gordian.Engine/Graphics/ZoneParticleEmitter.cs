@@ -295,7 +295,7 @@ namespace Gordian.Engine.Graphics
 
         /// <summary>
         /// The size the renderer draws this generator's particles at on top of their frame: an actor effect generator that
-        /// scales its size by an actor (<c>ZoneTerrainRenderer.ActorScaledSize</c>, #813), 1 otherwise. A transform-following
+        /// scales its size by an actor (<c>ZoneTerrainRenderer.ChildLayoutScale</c>, #813), 1 otherwise. A transform-following
         /// child's offset is laid out in its parent's drawn size, so the children of a parent drawn larger spread wider
         /// (<see cref="ParentOrientation"/>, #941).
         /// </summary>
