@@ -1426,6 +1426,28 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
+        public void Shop_ClickingACountStep_TicksOnlyWhenTheCountChanges()
+        {
+            // #1075: a click on + plays the cursor tick its key would, and nothing once the count is at its most.
+            var h = new ShopHarness(gil: 300);
+            h.OpenCapturedShop();
+            h.Menus.Activate();
+            h.Menus.Move(InputAction.MenuDown);
+            h.Menus.Move(InputAction.MenuDown);
+            h.Menus.Activate(); // 128 G a piece: two at most
+            var quantity = h.Menus.Top!;
+            Assert.True(quantity.IsQuantity);
+            h.Menus.SetScreenPlacements(new[] { new StockUiMenuPlacement(quantity, 0, 0, 1) });
+            var cues = new List<StockUiSoundCue>();
+            h.Menus.SoundCue += cues.Add;
+
+            h.Menus.OnMouseDown(MouseButton.Left, 46, 11); // + : 1 -> 2
+            h.Menus.OnMouseDown(MouseButton.Left, 46, 11); // + at the most
+            Assert.Equal(2u, quantity.Quantity);
+            Assert.Equal(new[] { StockUiSoundCue.CursorMove }, cues);
+        }
+
+        [Fact]
         public void Shop_BuyCapsTheCountByGil_AndRefusesWhatYouCannotAfford()
         {
             var h = new ShopHarness(gil: 300);

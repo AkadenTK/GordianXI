@@ -34,8 +34,8 @@ namespace Gordian.Engine.Tests.Ui
             {
                 var library = UiResourceLibrary.FromDefinitions(new[]
                 {
-                    StockUiMenuControllerTests.List(StockUiMenuEntries.MainMenu, 384, 48, UiAnchor.TopRight, 1, 2, 3),
-                    StockUiMenuControllerTests.List(StockUiMenuEntries.MainMenuPage2, 384, 48, UiAnchor.TopRight, 1, 2, 7, 12),
+                    WithPageArrow(StockUiMenuControllerTests.List(StockUiMenuEntries.MainMenu, 384, 48, UiAnchor.TopRight, 1, 2, 3)),
+                    WithPageArrow(StockUiMenuControllerTests.List(StockUiMenuEntries.MainMenuPage2, 384, 48, UiAnchor.TopRight, 1, 2, 7, 12)),
                     StockUiMenuControllerTests.List(StockUiActionMenu.AbilityListMenu, 16, 48, UiAnchor.TopLeft, 1, 2, 3, 4),
                     StockUiMenuControllerTests.List(StockUiActionMenu.SpellListMenu, 16, 48, UiAnchor.TopLeft, 1, 2, 3, 4),
                 });
@@ -60,6 +60,17 @@ namespace Gordian.Engine.Tests.Ui
                 Menus.ProcessInput(input, Tick);
             }
         }
+
+        /// <summary>A paged menu's left page arrow, drawn outside its frame as the DAT authors buttons 13 / 14.</summary>
+        private static UiMenuDefinition WithPageArrow(UiMenuDefinition menu) => new()
+        {
+            Name = menu.Name,
+            Frame = menu.Frame,
+            Buttons = new List<UiMenuButton>(menu.Buttons)
+            {
+                new() { ButtonId = 13, X = -12, Y = 6, Width = 10, Height = 16, NavUp = -1, NavDown = -1, NavLeft = -1, NavRight = -1 },
+            },
+        };
 
         private static long InOneMinute => Stopwatch.GetTimestamp() + Stopwatch.Frequency * 60;
 
@@ -153,6 +164,19 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(StockUiMenuEntries.MainMenu, h.Menus.Top!.Name);
 
             Assert.Equal(new[] { StockUiSoundCue.MainMenuOpen, StockUiSoundCue.CursorMove, StockUiSoundCue.MainMenuOpen, StockUiSoundCue.MainMenuOpen }, h.Cues);
+        }
+
+        [Fact]
+        public void Mouse_ClickOnThePageArrow_ChimesTheMenuOpenSound()
+        {
+            var h = new Harness();
+            Assert.True(h.Menus.OpenMainMenu());
+            h.Menus.SetScreenPlacements(new[] { new StockUiMenuPlacement(h.Menus.Top!, 100, 0, 1) });
+
+            Assert.True(h.Menus.OnMouseDown(MouseButton.Left, 92, 10));
+
+            Assert.Equal(StockUiMenuEntries.MainMenuPage2, h.Menus.Top!.Name);
+            Assert.Equal(StockUiSoundCue.MainMenuOpen, Assert.Single(h.Cues));
         }
 
         [Fact]
