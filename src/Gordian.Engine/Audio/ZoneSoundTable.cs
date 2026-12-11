@@ -121,7 +121,7 @@ namespace Gordian.Engine.Audio
                 }
 
                 // A weather's generators link pointers of their own beside its loops (Eastern Altepa's sandstorm tornado
-                // "torn", Konschtat's rain "1042"); those are not time keys (#1026).
+                // "torn", zone 70's rain "1042"); those are not time keys (#1026).
                 if (generatorSounds.Contains(entry))
                 {
                     continue;
@@ -189,20 +189,14 @@ namespace Gordian.Engine.Audio
         /// The ambient loop for a weather at a Vana'diel minute of the day, or 0 when the zone has none. A weather the
         /// zone does not author falls back to its canonical sky category (<paramref name="fallbackWeathers"/>), then to
         /// <c>fine</c>, then to any authored weather. <paramref name="indoor"/> (the listener
-        /// on a floor linked to a sub-environment, #1026) takes the weather's <c>indo</c> set, by the same fallbacks short of
-        /// "any"; a weather with no indoor loop keeps the outdoor one.
+        /// on a floor linked to a sub-environment, #1026) takes the weather's own <c>indo</c> set, else that of the directory
+        /// the outdoor loop comes from; a weather with neither keeps the outdoor loop.
         /// </summary>
         public int AmbientSound(string? weather, int minuteOfDay, bool indoor = false, params string[] fallbackWeathers)
         {
-            List<AmbientLoopEntry>? list = null;
-            if (indoor && Resolve(_indoorAmbient, weather, fallbackWeathers) is { } indoorWeather)
-            {
-                list = _indoorAmbient[indoorWeather];
-            }
-            else if (AmbientWeather(weather, fallbackWeathers) is { } outdoorWeather)
-            {
-                list = _ambient[outdoorWeather];
-            }
+            string? outdoorWeather = AmbientWeather(weather, fallbackWeathers);
+            List<AmbientLoopEntry>? list = indoor ? IndoorSet(weather) ?? IndoorSet(outdoorWeather) : null;
+            list ??= outdoorWeather is null ? null : _ambient[outdoorWeather];
 
             if (list is null || list.Count == 0)
             {
@@ -220,6 +214,8 @@ namespace Gordian.Engine.Audio
             }
 
             return chosen.SoundId;
+
+            List<AmbientLoopEntry>? IndoorSet(string? set) => set is not null && _indoorAmbient.TryGetValue(set, out var entries) ? entries : null;
         }
 
         /// <summary>

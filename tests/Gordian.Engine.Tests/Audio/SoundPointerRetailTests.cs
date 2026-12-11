@@ -159,6 +159,12 @@ namespace Gordian.Engine.Tests.Audio
             Assert.Equal(gusgen.AmbientSound("suny", 12 * 60), gusgen.AmbientSound("suny", 12 * 60, indoor: true));
             Assert.NotEqual(gusgen.AmbientSound("rain", 12 * 60), gusgen.AmbientSound("rain", 12 * 60, indoor: true));
 
+            // Indoors, a weather without its own indo set takes that of the directory its outdoor loop comes from, not fine's:
+            // Batallia Downs' dust (zone 105: indo has fine but no dust) keeps the dust loop.
+            ZoneSoundTable batallia = ZoneSoundTable.Read(Zone(105));
+            Assert.Equal(batallia.AmbientSound("dust", 12 * 60, false, "wind"), batallia.AmbientSound("dust", 12 * 60, indoor: true, "wind"));
+            Assert.Equal(1064, batallia.AmbientSound("suny", 12 * 60, indoor: true));
+
             // Zone 70's rain generators link "1042": it is not a 10:42 time key, so the rain loop stays 1043 all day.
             Assert.Equal(1043, ZoneSoundTable.Read(Zone(70)).AmbientSound("rain", 11 * 60));
         }
