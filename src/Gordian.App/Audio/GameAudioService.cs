@@ -284,7 +284,7 @@ namespace Gordian.App.Audio
             PlayZoneRoutineSounds(world, zone);
             PlayDoorSounds(world);
 
-            _emitters.Update(_listenerPosition, hour / 24f, _zoneSounds.AmbientWeather(world.WeatherId, weatherCategory));
+            _emitters.Update(_listenerPosition, hour / 24f, _zoneSounds.GeneratorWeather(world.WeatherId, weatherCategory));
         }
 
         /// <summary>

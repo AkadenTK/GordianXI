@@ -148,8 +148,9 @@ namespace Gordian.Engine.Tests.Audio
             Assert.Equal(1032, table.AmbientSound("sand", 3 * 60)); // the 18:00 loop, not the tornado's 2211 from midnight
             Assert.Equal(1061, table.AmbientSound("sand", 9 * 60, indoor: true));
             Assert.Equal(1061, table.AmbientSound("suny", 20 * 60, indoor: true));
-            Assert.Equal("sand", table.AmbientWeather("sand"));
-            Assert.Equal("suny", table.AmbientWeather("clod", "suny"));
+            Assert.Equal("sand", table.GeneratorWeather("sand", "dust"));
+            Assert.Equal("suny", table.GeneratorWeather("clod", "suny"));
+            Assert.Null(table.GeneratorWeather("rain", "rain")); // no fall back to fine or any weather: the tornadoes stay off
             var tornadoes = ZoneSoundEmitterDecoder.Read(altepa).Where(e => e.SoundId == 2211).ToList();
             Assert.Equal(9, tornadoes.Count);
             Assert.All(tornadoes, e => Assert.Equal("sand", e.Weather));

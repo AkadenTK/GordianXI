@@ -65,7 +65,7 @@ namespace Gordian.App.Audio
         /// <summary>Starts, moves, re-levels and stops sources for the listener and time of day.</summary>
         /// <param name="listener">The listener position (internal space).</param>
         /// <param name="dayFraction">Vana'diel time of day as a fraction (0 = midnight).</param>
-        /// <param name="weather">The <c>weat</c> directory the zone's weather plays from (<see cref="ZoneSoundTable.AmbientWeather"/>):
+        /// <param name="weather">The <c>weat</c> directory whose generators run in the zone's weather (<see cref="ZoneSoundTable.GeneratorWeather"/>):
         /// a source under another weather's directory stays silent (<see cref="ZoneSoundEmitter.Weather"/>).</param>
         public void Update(Vector3 listener, float dayFraction, string? weather = null)
         {

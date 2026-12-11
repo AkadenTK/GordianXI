@@ -185,7 +185,7 @@ namespace Gordian.Engine.Audio
         /// <summary>
         /// The ambient loop for a weather at a Vana'diel minute of the day, or 0 when the zone has none. A weather the
         /// zone does not author falls back to its canonical sky category (<paramref name="fallbackWeathers"/>), then to
-        /// <c>fine</c>, then to any authored weather (<see cref="AmbientWeather"/>). <paramref name="indoor"/> (the listener
+        /// <c>fine</c>, then to any authored weather. <paramref name="indoor"/> (the listener
         /// on a floor linked to a sub-environment, #1026) takes the weather's <c>indo</c> set, by the same fallbacks short of
         /// "any"; a weather with no indoor loop keeps the outdoor one.
         /// </summary>
@@ -220,11 +220,19 @@ namespace Gordian.Engine.Audio
         }
 
         /// <summary>
-        /// The <c>weat</c> directory a weather plays from: the weather itself when the zone authors it, else the first of
-        /// <paramref name="fallbackWeathers"/> it authors, else <c>fine</c>, else any; null when the zone has none. The
-        /// sound generators under <c>weat/&lt;weather&gt;</c> run only while it is this one (#1026).
+        /// The <c>weat</c> directory whose sound generators run in a weather: the weather itself when the zone authors it,
+        /// else its canonical sky <paramref name="category"/> when the zone authors that, else none (#1026). This is the
+        /// renderer's rule for the weather's particle layers (<c>ZoneTerrainRenderer.ResolveLayerWeather</c>), without the
+        /// loops' fall back to <c>fine</c> or any weather, which would run a lone weather's generators in every weather.
         /// </summary>
-        public string? AmbientWeather(string? weather, params string[] fallbackWeathers)
+        public string? GeneratorWeather(string? weather, string? category)
+        {
+            if (weather is not null && _ambient.ContainsKey(weather)) return weather;
+            return category is not null && _ambient.ContainsKey(category) ? category : null;
+        }
+
+        /// <summary>The <c>weat</c> directory whose loops a weather plays: as <see cref="AmbientSound"/> resolves it.</summary>
+        private string? AmbientWeather(string? weather, string[] fallbackWeathers)
         {
             if (Resolve(_ambient, weather, fallbackWeathers) is { } found) return found;
             foreach (string any in _ambient.Keys) return any;

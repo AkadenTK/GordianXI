@@ -161,6 +161,26 @@ namespace Gordian.App.Tests.Audio
             Assert.Equal(new[] { 101, 107 }, opened);
         }
 
+        /// <summary>
+        /// #1027: only engaging and disengaging take the battle timing; a KO while engaged keeps the ordinary 1.5 s fade (not
+        /// measured in retail), as an event override would.
+        /// </summary>
+        [Fact]
+        public void KnockedOutWhileEngaged_KeepsTheOrdinaryFade()
+        {
+            var (director, opened, _) = Make();
+            ZoneMusicState music = Zone(109, 109, 101, 103, 0);
+            director.Update(music, new MusicContext(1, false, 12f), 0.016);
+            director.Update(music, new MusicContext(1, false, 12f), MusicDirector.BattleStartDelaySeconds + 0.1);
+            Assert.Equal(new[] { 101 }, opened);
+
+            director.Update(music, new MusicContext(3, false, 12f), 0.016);
+            director.Update(music, new MusicContext(3, false, 12f), MusicDirector.TrackFadeSeconds - 0.1);
+            Assert.Equal(new[] { 101 }, opened);
+            director.Update(music, new MusicContext(3, false, 12f), 0.15);
+            Assert.Equal(new[] { 101, 111 }, opened);
+        }
+
         /// <summary>#1027: the 18:00 change keeps the 1.5 s fade before the night track, which matched retail.</summary>
         [Fact]
         public void Nightfall_FadesTheDayTrackOutBeforeTheNightTrack()

@@ -30,8 +30,8 @@ namespace Gordian.Engine.Audio
     {
         /// <summary>
         /// The weather whose <c>weat</c> directory holds this generator (Eastern Altepa's tornadoes in <c>weat/sand</c>), or
-        /// null for one outside <c>weat</c>. It runs only in that weather, as the weather's particle layers draw only in it
-        /// (#1026; *inference*: no reference names the rule).
+        /// null for one outside <c>weat</c>. It runs only in that weather (<see cref="ZoneSoundTable.GeneratorWeather"/>), as the
+        /// weather's particle layers draw only in it (#1026; *inference*: no reference names the rule).
         /// </summary>
         public string? Weather { get; } = WeatherOf(Directory);
 

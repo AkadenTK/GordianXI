@@ -68,7 +68,7 @@ namespace Gordian.App.Audio
         private readonly AudioMixer _mixer;
         private readonly MusicVoicePool _pool;
         private int _currentTrack;
-        private bool _currentIsBattle;
+        private bool? _currentIsBattle;
         private float _fadeOutSeconds = TrackFadeSeconds;
         private int _loggedTrack = -1;
         private int _pendingTrack;
@@ -221,8 +221,10 @@ namespace Gordian.App.Audio
                 _mixer.FadeCategory(AudioCategory.Music, ScriptMaster * music.Volume / ZoneMusicState.MaxVolume, music.VolumeFadeTime / 60f);
             }
 
+            // A battle slot (true) or the zone's day / night (false); null for the rest (dead, mount, fishing, Mog House, an
+            // event's override), whose changes keep the ordinary fade: only engaging and disengaging were measured (#1027).
             int wanted;
-            bool battle = false;
+            bool? battle = null;
             if (_overrideTrack >= 0)
             {
                 wanted = _overrideTrack;
@@ -231,7 +233,12 @@ namespace Gordian.App.Audio
             {
                 wanted = ChooseTrack(music, context, out MusicSlot slot);
                 CurrentSlot = slot;
-                battle = slot is MusicSlot.BattleSolo or MusicSlot.BattleParty;
+                battle = slot switch
+                {
+                    MusicSlot.BattleSolo or MusicSlot.BattleParty => true,
+                    MusicSlot.ZoneDay or MusicSlot.ZoneNight => false,
+                    _ => null,
+                };
             }
 
             Advance(music, wanted, battle, deltaSeconds);
@@ -245,7 +252,7 @@ namespace Gordian.App.Audio
             }
         }
 
-        private void Advance(ZoneMusicState music, int wanted, bool battle, double deltaSeconds)
+        private void Advance(ZoneMusicState music, int wanted, bool? battle, double deltaSeconds)
         {
             if (_pendingDelay > 0)
             {
@@ -260,7 +267,7 @@ namespace Gordian.App.Audio
                 return;
             }
 
-            bool battleChange = battle != _currentIsBattle;
+            bool battleChange = battle is { } now && _currentIsBattle is { } before && now != before;
             _currentIsBattle = battle;
             if (wanted == _currentTrack)
             {
