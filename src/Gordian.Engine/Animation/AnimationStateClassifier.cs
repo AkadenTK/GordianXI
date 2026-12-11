@@ -89,8 +89,8 @@ namespace Gordian.Engine.Animation
             if (isMoving)
             {
                 // Unified speed-based walk/run threshold for all entities (PCs, NPCs, Monsters): at or below half the
-                // base speed is a walk (the player's own walk is a third of the run, PlayerLocomotionController.WalkFraction),
-                // falling back to the typical retail base run value (50 => 5.0 yalms/sec) when SpeedBase is unset
+                // base speed is a walk (the player's own walk, a third of the run, PlayerLocomotionController.WalkFraction,
+                // is under it while the run stays below 1.5 times the base speed), falling back to the typical retail base run value (50 => 5.0 yalms/sec) when SpeedBase is unset
                 // (e.g. NPCs/monsters that don't transmit it).
                 int effectiveBase = entity.SpeedBase > 0 ? entity.SpeedBase : 50;
                 int walkThreshold = Math.Max(1, effectiveBase / 2);
