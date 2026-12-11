@@ -403,15 +403,16 @@ namespace Gordian.Engine.Tests.Actions
             camera.Update(player, 0f, 0f, 0.5f, camera.AspectRatio);
             var echoes = CaptureEchoes();
 
-            var behind = TargetNpcAt(0f);
-            behind.Position = Gordian.Engine.Tests.Input.TargetCyclingTests.InView(camera, player, -2f, 0f);
+            var npc = TargetNpcAt(0f);
+            // 4.5 yalms behind the eye: well past the 1-yalm margin, still inside the 6-yalm range.
+            npc.Position = Gordian.Engine.Tests.Input.TargetCyclingTests.InView(camera, player, -5f, 0f);
             var res = await _actionService.TalkToTargetAsync(camera);
 
             Assert.False(res.Success);
             Assert.Equal(new[] { "Target out of range." }, echoes);
             Assert.Empty(_sentChunks);
 
-            behind.Position = Gordian.Engine.Tests.Input.TargetCyclingTests.InView(camera, player, 2f, 0f);
+            npc.Position = Gordian.Engine.Tests.Input.TargetCyclingTests.InView(camera, player, 2f, 0f);
             Assert.True((await _actionService.TalkToTargetAsync(camera)).Success);
             Assert.Single(_sentChunks);
         }
