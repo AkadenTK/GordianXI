@@ -649,7 +649,6 @@ namespace Gordian.Engine.Ui
                 StockUiItemListKind.SynthesisMaterials when menu.Parent is { IsSynthesisGrid: true } grid =>
                     StockUiSynthesis.MaterialRows(OrderedRows(ContainerId.Inventory), grid.SynthesisCrystal, grid.SynthesisSlots),
                 StockUiItemListKind.SynthesisHistory => StockUiSynthesis.HistoryRows(HistoryEntries(), ItemLookup),
-                StockUiItemListKind.GuildSell => StockUiGuildShop.InventoryRows(Inventory?.SnapshotGuildSellList() ?? Array.Empty<GuildItemEntry>(), OrderedRows(ContainerId.Inventory)),
                 StockUiItemListKind.AuctionSell => AuctionSellRows(),
                 StockUiItemListKind.Picker when menu.Picker is { } picker => picker.Rows(OrderedRows(ContainerId.Inventory)),
                 StockUiItemListKind.Items when menu.ItemContainer == ContainerId.Inventory => WithTemporaryItems(OrderedRows(ContainerId.Inventory), usableOnly: false),
@@ -962,9 +961,6 @@ namespace Gordian.Engine.Ui
                     return;
                 case StockUiItemListKind.SynthesisHistory:
                     ChooseHistoryRecipe(list);
-                    return;
-                case StockUiItemListKind.GuildSell:
-                    PickGuildSale(list, row);
                     return;
                 case StockUiItemListKind.Storage:
                     MoveFromStorage(list, row);

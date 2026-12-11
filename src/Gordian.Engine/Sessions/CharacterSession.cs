@@ -463,6 +463,10 @@ namespace Gordian.Engine.Sessions
             ActionService.Menus.ShopAppraise = (count, itemId, slot) => InventoryModule.AppraiseShopItemAsync(count, itemId, slot);
             ActionService.Menus.ShopSellConfirm = () => InventoryModule.ConfirmShopSaleAsync();
             Inventory.ShopChanged += ActionService.Menus.OnShopChanged;
+            // Walking away from the merchant closes the shop and the guild shop (#1011), as the Auction House's distance check does.
+            ActionService.Menus.MerchantPosition = TalkedToAnchor;
+            Locomotion.LocomotionUpdated += (position, _, _) => ActionService.Menus.CheckShopDistance(position);
+            ActionService.LocalPlayerMoved += (position, _) => ActionService.Menus.CheckShopDistance(position);
             Inventory.ShopPurchased += (index, count) =>
             {
                 // Retail prints the purchase itself on 0x03F ("You buy 12 Ronfaure chestnuts from the shop."), pale yellow (#1016).

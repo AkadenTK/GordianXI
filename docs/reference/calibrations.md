@@ -342,10 +342,12 @@ Dates in the evidence column are the dates the docs give.
 | query window: question 14 px in at y 8, 16 px pitch, options 37 px in, three rows | `StockUiMenuWindow.QueryComment*`, `StockUiMenuController.QueryMaxRows` | measured | the maintainer's recording of the home point menu, 2026-09-28 | [ui](../ui/stock-ui.md#dialog-text-chunk-6) |
 | command menu lists for yourself, another player and a monster | `StockUiCommandMenu.Compose` | measured | the maintainer's in-game checks, 2026-09-28 | [ui](../ui/stock-ui.md#target-command-menu-chunk-6b) |
 | Disengage's place in the engaged self list; the engaged monster order; pet and trust lists | `StockUiCommandMenu.Compose` | guessed | "a guess" / "unverified" / "to be checked" | [ui](../ui/stock-ui.md#target-command-menu-chunk-6b) |
-| shop row insets (icon x 3, text 22, right 8) and the price format | `StockUiMenuWindow.ShopIconX`, `ShopRowTextX`, `ShopRowRightInset` | guessed | "not captured yet: retail's exact text insets" | [ui](../ui/stock-ui.md#shop-window-chunk-6c) |
+| shop list drawn 274 px wide (the DAT's `shop` is 256); price's last pixel 15 px in from the right edge; icon x 3, name 22 | `StockUiMenuWindow.ShopListFrameWidth`, `StockUiItemRowStyle.ShopList` | measured | side by side with retail at UI 1:1, Mjoll's Goods, local LSB 2026-12-10 (#1010): frames end at x 290, "2,698 G" at x 274 | [ui](../ui/stock-ui.md#shop-window-chunk-6c) |
+| shop row colours: greyed name (153, 152, 180), under the cursor (243, 195, 218); orange (255, 142, 88) while sold or bought from a guild; price grey (208, 206, 212), white on the cursor row; " G" (193, 193, 200) | `StockUiMenuWindow.Shop*Tint` | measured | peak glyph pixels of retail, Mjoll's Goods and the Goldsmiths' Guild, local LSB 2026-12-10 (#1010); GordianXI within 5 levels of each | [ui](../ui/stock-ui.md#shop-window-chunk-6c) |
 | item info window beside the gil window (x 130) | `StockUiMenuWindow.InfoOffsetX` | estimated | placement checked in game (2026-09-28); "still to be measured against a capture" | [ui](../ui/stock-ui.md#shop-window-chunk-6c) |
 | quantity field "1 /12" layout | `StockUiMenuWindow.QuantityCountRight`, `QuantityTotalX` | measured | the maintainer's in-game capture, 2026-09-28 | [ui](../ui/stock-ui.md#shop-window-chunk-6c) |
-| sell list frame reuses the buy frame | `StockUiShop` | guessed | "the sell frame is a guess" | [ui](../ui/stock-ui.md#shop-window-chunk-6c) |
+| shop and guild shop close 6 yalms (on the ground) from the merchant | `StockUiShop.ReachYalms` | estimated | retail walking away from Olwyn, Bastok Markets: open at 5.7, closed at 7.2 (local LSB 2026-12-10, #1011). Settle: walk away in finer steps | [ui](../ui/stock-ui.md#shop-window-chunk-6c) |
+| the sell lists use the `shop` frame | `StockUiShop` | measured | retail's NPC and guild Sell lists side by side, 2026-12-10 (#1010) | [ui](../ui/stock-ui.md#shop-window-chunk-6c) |
 
 ### Mog House Layout (#93)
 

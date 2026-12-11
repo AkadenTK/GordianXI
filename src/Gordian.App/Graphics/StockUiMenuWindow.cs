@@ -63,6 +63,8 @@ namespace Gordian.App.Graphics
             // into their frame: it is retail's marker for the lowest Maximum lines value, 4 of 20 (retail capture 2026-10-18,
             // image-2). It stays drawn, under the fill, as in retail.
             renderer.DrawMenu(definition, placement, includeButtons: false,
+                // The shop's lists are drawn wider than the DAT's 256 px frame, as retail's (#1010).
+                frameWidth: menu.IsShopList ? ShopListFrameWidth : null,
                 // A trade side without the cursor is see-through, as the unselected log (#913 follow-up), and so is Sales Status
                 // while auc4 is open over a listing (#948).
                 opaqueBody: (!menu.IsTradeWindow || menu.TradeActiveSide == StockUiTradeSide.Own) && !menu.ShowsChosenRow,
@@ -395,7 +397,9 @@ namespace Gordian.App.Graphics
                 ? DefaultCursorGroup : null;
             // A trade window's cursor only while it has the cursor: under the picker or a prompt, only the tint marks the
             // selection; the picker and its count prompt hide theirs under the prompt (#913 follow-up).
-            bool hidden = (menu.IsTradeWindow && menu.TradeActiveSide == StockUiTradeSide.None) || menu.HidesTradeCursor || menu.HidesAuctionCursor;
+            bool hidden = (menu.IsTradeWindow && menu.TradeActiveSide == StockUiTradeSide.None) || menu.HidesTradeCursor || menu.HidesAuctionCursor
+                // A shop list draws its cursor under its rows (DrawShopList); the shop's count shows none (retail, #1010).
+                || (font != null && menu.IsShopList) || (menu.IsQuantity && menu.ShopSide != null);
             if (selected != null && !hidden) DrawMenuCursor(renderer, library, frame, selected, placement, timestamp, cursorGroup);
         }
 
@@ -665,10 +669,32 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// A shop list (Buy or Sell): one item per row over the invisible row buttons, an icon in the slot, the name,
-        /// and the price or count at the right; long lists scroll like the other lists, with the scrollbar. The
-        /// "Current Gil" window is drawn under the list and the item info window beside it (their authored places
-        /// relative to the list's; where retail puts them is not captured yet).
+        /// The shop list's frame width (layout px): retail draws the list about 274 px wide at UI 1:1 where the DAT's <c>shop</c>
+        /// frame is 256 (Mjoll's Goods and the Goldsmiths' Guild, local LSB 2026-12-10, #1010: side by side, both frames end at
+        /// x 290). The prices and the scrollbar follow the wider right edge.
+        /// </summary>
+        internal const float ShopListFrameWidth = 274;
+
+        /// <summary>
+        /// Half-scale tints of the shop's rows (#1010; peak glyph pixels of retail at UI 1:1, local LSB 2026-12-10, Mjoll's Goods
+        /// and the Goldsmiths' Guild). Names: white, a row you cannot take lavender (153, 152, 180) or, under the cursor, a light
+        /// pink (243, 195, 218), and a row being sold, or bought from a guild, orange (255, 142, 88; a row being bought from an NPC
+        /// shop stays white: Olwyn and Visala side by side, the count and Buy / Cancel open). Prices: a light grey
+        /// (about 208, 206, 212) on every row, white on the cursor row; the " G" after them apart and greyer (about 193, 193, 200)
+        /// on every row.
+        /// </summary>
+        internal static readonly UiColor ShopGreyedNameTint = new(0x4C, 0x4C, 0x5A, 0x80);
+        internal static readonly UiColor ShopGreyedCursorNameTint = new(0x7A, 0x62, 0x6D, 0x80);
+        internal static readonly UiColor ShopSellingNameTint = new(0x80, 0x47, 0x2C, 0x80);
+        internal static readonly UiColor ShopPriceTint = new(0x68, 0x67, 0x6A, 0x80);
+        internal static readonly UiColor ShopGilMarkTint = new(0x60, 0x60, 0x64, 0x80);
+
+        /// <summary>
+        /// A shop list (Buy or Sell): one item per row over the invisible row buttons, an icon in the slot, the name, and the
+        /// price at the right; long lists scroll like the other lists, with the scrollbar. The cursor (arrow and highlight bar)
+        /// is drawn under the rows, so the cursor row's text keeps its colours, and not at all while a row is being bought or
+        /// sold (retail, #1010; colours at <see cref="ShopGreyedNameTint"/>). The "Current Gil" window is drawn under the list
+        /// and the item info window beside it; the count takes the gil window's place, and Buy / Cancel hides it (#1011).
         /// </summary>
         private static void DrawShopList(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
             StockUiPlacement placement, UiMenuButton firstRow, long timestamp, (float X, float Y) companionShift)
@@ -681,29 +707,38 @@ namespace Gordian.App.Graphics
             var frame = definition.Frame;
             float areaY = placement.Y + firstRow.Y * s;
             float areaH = menu.VisibleRows * pitch * s;
+            if (!menu.IsInTransaction && menu.SelectedButton is { } cursorRow)
+            {
+                DrawMenuCursor(renderer, library, frame, cursorRow, placement, timestamp);
+            }
             if (menu.ShopRows.Count > 0 && menu.VisibleRows > 0)
             {
-                renderer.SetClip(placement.X, areaY, frame.Width * s, areaH);
-                int selectedEntry = menu.EntryIndex(menu.SelectedButtonId);
+                renderer.SetClip(placement.X, areaY, ShopListFrameWidth * s, areaH);
+                int selectedEntry = menu.IsInTransaction && (menu.ShopSide == StockUiShopSide.Sell || menu.IsGuild) ? menu.EntryIndex(menu.SelectedButtonId) : -1;
+                int cursorEntry = menu.IsInTransaction ? -1 : menu.EntryIndex(menu.SelectedButtonId);
                 int from = Math.Max(0, (int)Math.Floor(first) - 1), to = Math.Min(menu.ShopRows.Count - 1, (int)Math.Ceiling(first) + menu.VisibleRows);
-                float rightEdge = placement.X + frame.Width * s;
+                float rightEdge = placement.X + ShopListFrameWidth * s;
                 for (int i = from; i <= to; i++)
                 {
                     var row = menu.ShopRows[i];
                     float ry = areaY + (i - first) * pitch * s;
-                    UiColor? tint = i == selectedEntry ? SelectedGlyphTint : row.Greyed ? GreyedTextTint : null;
+                    bool cursor = i == cursorEntry;
+                    UiColor? nameTint = i == selectedEntry ? ShopSellingNameTint
+                        : row.Greyed ? (cursor ? ShopGreyedCursorNameTint : ShopGreyedNameTint) : null;
+                    UiColor priceTint = cursor ? White : ShopPriceTint;
                     // The price ("29 G"); a Sell row shows it once the server has appraised the row.
-                    string? right = menu.ShopSide == StockUiShopSide.Buy || row.Price > 0 ? StockUiShop.FormatPrice(row.Price) : null;
-                    StockUiItemRows.Draw(renderer, font, menu.ItemLookup, StockUiItemRowStyle.FramedList, placement.X, ry, firstRow.Height, s,
-                        row.ItemId, row.Name, tint, right: right, rightEdge: rightEdge);
+                    string? price = menu.ShopSide == StockUiShopSide.Buy || row.Price > 0 ? StockUiShop.FormatGil(row.Price) : null;
+                    StockUiItemRows.Draw(renderer, font, menu.ItemLookup, StockUiItemRowStyle.ShopList, placement.X, ry, firstRow.Height, s,
+                        row.ItemId, row.Name, nameTint, right: price, rightEdge: rightEdge, rightTint: priceTint,
+                        rightSuffix: price != null ? StockUiShop.GilSuffix : null, suffixTint: ShopGilMarkTint);
                 }
                 renderer.ClearClip();
-                if (menu.CanScroll) DrawScrollbar(renderer, placement, frame, first, menu.ShopRows.Count, menu.VisibleRows);
+                if (menu.CanScroll) DrawScrollbar(renderer, placement, frame, first, menu.ShopRows.Count, menu.VisibleRows, ShopListFrameWidth);
             }
 
             // The gil window and the item info sit right under the list (companionShift is the HUD's displacement of
-            // the list, if any); an open quantity prompt stands in the gil window's place.
-            if (!menu.ShowsQuantity) DrawGilWindow(renderer, library, font, menu, placement, companionShift);
+            // the list, if any); an open quantity prompt stands in the gil window's place, and Buy / Cancel hides it.
+            if (!menu.IsInTransaction) DrawGilWindow(renderer, library, font, menu, placement, companionShift);
             if (menu.SelectedShopRow != null) DrawInfoWindow(renderer, library, font, logFont, menu, placement, timestamp, companionShift);
         }
 
@@ -863,10 +898,11 @@ namespace Gordian.App.Graphics
         internal static float RowPitch(UiMenuButton firstRow, UiMenuButton? secondRow) =>
             secondRow != null && secondRow.Y > firstRow.Y ? secondRow.Y - firstRow.Y : firstRow.Height;
 
-        internal static void DrawScrollbar(StockUiRenderer renderer, StockUiPlacement placement, UiMenuFrame frame, float first, int total, int visible)
+        internal static void DrawScrollbar(StockUiRenderer renderer, StockUiPlacement placement, UiMenuFrame frame, float first, int total, int visible,
+            float? frameWidth = null)
         {
             float s = placement.Scale;
-            float x = placement.X + (frame.Width - ScrollbarInset) * s;
+            float x = placement.X + ((frameWidth ?? frame.Width) - ScrollbarInset) * s;
             float y = placement.Y + StockUiRenderer.MenuBandHeight * s;
             float trackHeight = (frame.Height - StockUiRenderer.MenuBandHeight) * s;
             if (trackHeight <= 0 || total <= 0) return;
