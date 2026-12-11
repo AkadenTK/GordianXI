@@ -176,24 +176,15 @@ namespace Gordian.Engine.Audio
 
         /// <summary>
         /// The ambient loop for a weather at a Vana'diel minute of the day, or 0 when the zone has none. A weather the
-        /// zone does not author falls back to its canonical sky category (<paramref name="fallbackWeathers"/>), then to
-        /// <c>fine</c>, then to any authored weather.
+        /// zone does not author falls back to <c>fine</c>, as the sky does (#1024), then to any authored weather.
         /// </summary>
-        public int AmbientSound(string? weather, int minuteOfDay, bool indoor = false, params string[] fallbackWeathers)
+        public int AmbientSound(string? weather, int minuteOfDay, bool indoor = false)
         {
             Dictionary<string, List<AmbientLoopEntry>> source = indoor && _indoorAmbient.Count > 0 ? _indoorAmbient : _ambient;
             List<AmbientLoopEntry>? list = null;
             if (weather is not null)
             {
                 source.TryGetValue(weather, out list);
-            }
-
-            foreach (string fallback in fallbackWeathers)
-            {
-                if (list is null)
-                {
-                    source.TryGetValue(fallback, out list);
-                }
             }
 
             if (list is null)

@@ -1271,7 +1271,14 @@ namespace Gordian.Core.Resources
                 if (!zoneMeshSections.TryGetValue($"{genWeather}/{setup.LinkedDataId}", out var cloudMeshes) &&
                     !zoneMeshSections.TryGetValue(setup.LinkedDataId, out cloudMeshes)) continue;
                 string cloudMeshName = cloudMeshes[0].Name;
-                if (!ZoneDefDecoder.IsSkyMesh(cloudMeshName) || ZoneDefDecoder.IsCelestialMesh(cloudMeshName)) continue;
+                // A never-expiring camera-following mesh is a cloud shell whatever its name, as the effect loader assumes
+                // when it skips them: Pashhow Marshlands' and the Selbina ship's rain clouds are `rain_a01` (#1025). Until
+                // #1025 only sky-named meshes counted, so a rain sky drew the overcast `clod` clouds instead. A walk of zones
+                // 0-299 (2026-12-10) adds 97 shells in 31 zones: rain and squall `rain_a01` / `rain_a02` in 21 zones, and
+                // cloud meshes named `kum*`, `c100`-`c700`, `w_cloud`, `clo2`, `kmo*`, `urk*`, `sek1` and `kat2`. Hot-spell `ka01` (`dryw00`,
+                // ten zones) is a heat-haze mesh (render state 0x0010), a refraction rather than a shell, and stays out.
+                bool persistentShell = setup.FollowCamera && setup.MaxLifeSpan == 0 && !setup.HazeEffect;
+                if (!(ZoneDefDecoder.IsSkyMesh(cloudMeshName) || persistentShell) || ZoneDefDecoder.IsCelestialMesh(cloudMeshName)) continue;
 
                 Vector3 rawBase = setup.BasePosition;
                 var cloud = new WeatherSkyLayer
@@ -2040,6 +2047,12 @@ namespace Gordian.Core.Resources
             }
 
             BuildMipChains(containerTextures, raw0x2ESubmeshes, zone);
+
+            // A weather directory with only world effects (Pashhow's wind) is still the zone's own for that weather (#1024).
+            foreach (var effect in zone.EffectLayers)
+            {
+                foreach (var effectWeather in effect.WeatherIds) envData.AddEffectWeather(effectWeather);
+            }
 
             GordianLog.Debug(LogCategories.Res, $"ParseZoneContainer(zone={zoneId}): {headers.Count} sections, {texCount} textures, {meshSectionCount} ZoneMesh(0x2E) sections, {zone.Placements.Count} placements → {zone.MeshGroups.Count} submeshes (placed={placedCount}). keysProvided={!table1.IsEmpty && !table2.IsEmpty}");
 

@@ -68,7 +68,9 @@ namespace Gordian.Engine.Tests.Audio
                 Assert.Equal(1013, table.AmbientSound("suny", 7 * 60));
                 Assert.Equal(1015, table.AmbientSound("suny", 20 * 60));
                 Assert.Equal(1015, table.AmbientSound("suny", 3 * 60));
-                Assert.Equal(1013, table.AmbientSound("rain", 12 * 60, false, "clod"));
+                // Zone 4 authors no rain ambience: rain plays the clear set's, as the sky does (#1024).
+                Assert.NotEqual(0, table.AmbientSound("fine", 12 * 60));
+                Assert.Equal(table.AmbientSound("fine", 12 * 60), table.AmbientSound("rain", 12 * 60));
             }
             else
             {
