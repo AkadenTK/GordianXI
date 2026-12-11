@@ -645,7 +645,7 @@ namespace Gordian.Engine.Tests.Graphics
         }
 
         /// <summary>
-        /// #939: an Indi- aura's bubble starts 48 frames after the aura appears, as retail's does; the whole chain, burst and
+        /// #939: an Indi- aura's bubble starts some frames after the aura appears, as retail's does; the whole chain, burst and
         /// lasting part, waits that long.
         /// </summary>
         [Fact]

@@ -30,16 +30,23 @@ namespace Gordian.Core.World
         public const string BubbleRoutine = "star";
 
         /// <summary>
-        /// How long after an Indi- aura appears retail starts its bubble (<see cref="BubbleRoutine"/>), in 60 Hz effect frames:
-        /// 48 (0.8 s). A Tarutaru geomancer casting Indi-Regen and Indi-Fury in turn, four times, in the retail client on
-        /// local LSB (Bibiki Bay, 2026-12-10): the aura flag (S2C 0x037) came with the 0x028 finish, and <c>star</c>'s sounds
-        /// played +1.97 s (7195, its frame 70) and +2.79 s (7198 / 7204, frame 120) after it every time, so <c>star</c>
-        /// began 0.80 s after the flag, the same on the repeat casts of a model already loaded. The burst's flare followed
-        /// at +2.67 to +2.70 s, where GordianXI's came about 0.3 to 0.8 s sooner when it started <c>star</c> on the flag
-        /// (#939). PROVISIONAL: why retail waits is not known (nothing in the model's routines or the server explains it),
-        /// and the sounds were timed on the caster's own client; a watcher's (S2C 0x00D) was timed by the flare alone.
+        /// How long after another player's Indi- aura appears (S2C 0x00D) retail starts its bubble
+        /// (<see cref="BubbleRoutine"/>), in 60 Hz effect frames: 27 (0.45 s). Two retail cameras watching a Tarutaru
+        /// geomancer cast Indi-Regen on local LSB (West Sarutabaruta, 2026-12-10, <c>ffxi rig</c>) got the aura flag with
+        /// the 0x028 finish and played <c>star</c>'s sound 7195 (its frame 70) +1.62 s after it, 7204 (frame 120) +2.46 s,
+        /// so <c>star</c> began 0.45 s after the flag; the flare peaked +2.77 / +2.81 s, where GordianXI's peaked about
+        /// 0.45 s sooner when it started <c>star</c> on the flag (#939). PROVISIONAL: why retail waits is not known (nothing
+        /// in the model's routines or the server explains it).
         /// </summary>
-        public const int IndiAuraStartDelayFrames = 48;
+        public const int IndiAuraStartDelayFrames = 27;
+
+        /// <summary>
+        /// The same wait for the local player's own aura (S2C 0x037), longer than a watcher's: 48 frames (0.80 s). The
+        /// caster's own retail client, Indi-Regen and Indi-Fury in turn four times (Bibiki Bay, 2026-12-10), got the flag
+        /// with the 0x028 finish and played 7195 +1.97 s and 7198 / 7204 +2.79 s after it every time, a model already loaded
+        /// included (#939). PROVISIONAL, as <see cref="IndiAuraStartDelayFrames"/>.
+        /// </summary>
+        public const int OwnIndiAuraStartDelayFrames = 48;
 
         /// <summary>Whether <paramref name="modelId"/> is one of the geomancy models, of either set.</summary>
         public static bool IsBubbleModel(uint modelId) =>
