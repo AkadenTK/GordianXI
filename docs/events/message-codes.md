@@ -106,14 +106,14 @@ Item names (`ItemRecord`): `Name` "Fire Crystal", log name "fire crystal" / "chu
 | `37` `7` | zone name | 323 | handled as `38` | xi-tools |
 | `38` `8` | zone name | 8,155 | handled: d_msg zone names (ROM/165/84) | xi-tools |
 | `88` | a Trust's line by message id, from a number (basic message 711, LandSandBoat TRUST_PARTY_MESSAGE, S2C 0x02D: "(`01 01 10`) <`88` p0>") | not in the zone tables | handled: the Trust message table `ROM/311/74` (`DMsgCategory.TrustMessages`), row = id. **Checked against retail 2026-12-06** ([#815](https://github.com/GordianXI/GordianXI/issues/815)): casting Trust: Kupipi on local LandSandBoat, which sends 711 with Data 201, retail prints "(Kupipi) You can entrust e～verything to the meticulous Kupipi!". **Beyond xi-tools** | file 7027; retail on local LSB |
-| `84` | a chocobo's name in the chocobo raising lines ("Lately, <`84`> has been making an awful fuss at night.") | 4,107 | placeholder | corpus |
-| `85` | picks from the next "[male/female]" list by a parameter (the raised chocobo's sex: "your chocobo is...a <`85`>[male/female]!") | 37 | placeholder, the list shown raw | corpus |
+| `84` | a chocobo's name in the chocobo raising lines ("Lately, <`84`> has been making an awful fuss at night.", Bastok Mines 13187) | 4,107 | handled: the event string the value names (`EventMessageFormatter.ChocoboNameKind`, [#1009](https://github.com/GordianXI/GordianXI/issues/1009)). LandSandBoat sends the chocobo's full name as string 0 (S2C 0x05D, `updateEventString(fullName, firstName, lastName, ...)`; "Chocobo" while unnamed) and every Bastok Mines tag names value 0. **Checked against retail on local LSB (2026-12-10):** Zopago's "Let's see how JetIce is doing today..." and, unnamed, "...how Chocobo is doing today..." match on both clients | corpus; LandSandBoat `chocobo_raising/event_vm.lua`; retail on local LSB |
+| `85` | picks from the next "[male/female]" list (the raised chocobo's sex: "Your chocobo seems to be a <`85`>[male/female]!", Bastok Mines 13560) | 37 | placeholder, the list shown raw. Retail prints "a female!" for a hen (local LSB, 2026-12-10). The tag's value is 0, but message parameter 0 is 0 when the line prints: LandSandBoat sends the sex as bit 19 of event number 3 (655360 for a hen chick), and a headless run of Zopago's event 509 with the server's numbers shows the script leaves it there, so the tag reads something other than message parameter 0 | corpus; retail on local LSB |
 | `81`, `82`, `83`, `86`, `87` | not known (`81` / `83` 8 bytes long, `82` 9) | 97 / 23 / 725 / 360 / 21 | placeholder | corpus |
 | others (`02`, `10`, `13`-`16`, `60`, `B3`) | single uses | under 10 each | placeholder | corpus |
 
 **Differs from xi-tools:** `docs/events/weather.md` names weather id 0 "None"; the client's weather name table (`ROM/165/79`) has "fine patches" / "fine" in row 0 (LandSandBoat's `xi.weather` also calls 0 NONE). The forecast files never hold 0.
 
-**Beyond xi-tools:** `01 01 01` as the "a" / "an" of the next item tag; kind `35` as a key item's plural name; `84` as the chocobo name and `85` as a selector. From the corpus contexts, not checked against retail screens.
+**Beyond xi-tools:** `01 01 01` as the "a" / "an" of the next item tag; kind `35` as a key item's plural name; `84` as the chocobo name (an event string, checked against retail) and `85` as a selector (from the corpus contexts).
 
 ## Where the codes are acted on
 
@@ -178,7 +178,7 @@ Done on branch `ui/202-74-dialog-codes` (2026-10-03, awaiting the in-game test):
 | `7F AB` / `7F AC` | print nothing | the Earth / Vana'diel date formats (Ballista, Kokba Hostel lines) |
 | date fields | local time; `A0` year, `A1` month, `A2` day (confirmed on the Mog Garden lease line 280:7538) | the city lease line's year/month/day order is confirmed in retail (Port Jeuno, 2026-10-03); check whether the Assist Channel line, which says "(JST)", stays in JST in retail; `A4`-`A8` not checked |
 | `05 n`, `7F 81`, `7F B4`, `7F B5` | dropped | find their sources (`11 n`, the Trust name, is handled since [#757](https://github.com/GordianXI/GordianXI/issues/757)) |
-| 0x01 kinds `12`, `20`, `30`, `84` (chocobo name), `85` (selector), `81`-`87` | placeholders | find their tables |
+| 0x01 kinds `12`, `20`, `30`, `85` (selector), `81`-`83`, `86`, `87` | placeholders | find their tables (`85`: what it reads, see above) |
 | `1C n` in 0x02A / 0x027 lines | empty | which packet string `1C` reads |
 
 ## Chunk 6 summary
