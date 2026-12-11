@@ -608,6 +608,20 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
+        public void GuildShop_WalkingAwayFromTheMerchantClosesIt()
+        {
+            // #1011: the guild shop closes like the NPC shop, 6 yalms from the merchant.
+            var h = new Harness();
+            h.Menus.MerchantPosition = () => new System.Numerics.Vector3(-202f, -6.8f, -56.8f);
+            h.Menus.OnGuildStatus(ShopOpenStatus.Open);
+            h.Menus.CheckShopDistance(new System.Numerics.Vector3(-202f, -6.8f, -56.8f + 5.7f));
+            Assert.True(h.Menus.IsGuildShopOpen);
+            h.Menus.CheckShopDistance(new System.Numerics.Vector3(-202f + 7.2f, -6.8f, -56.8f));
+            Assert.False(h.Menus.IsGuildShopOpen);
+            Assert.False(h.Menus.IsOpen);
+        }
+
+        [Fact]
         public void GuildShop_CancelOnTheWindowEndsIt()
         {
             var h = new Harness();
