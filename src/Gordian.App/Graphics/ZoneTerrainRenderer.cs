@@ -287,8 +287,9 @@ namespace Gordian.App.Graphics
         /// (<see cref="ActionEffectPlayer.SpansToTheOtherActor"/>, #731).
         /// <paramref name="SizeScale"/> multiplies each particle's size before the anchor: what a generator that names an actor
         /// takes on top of its frame (<see cref="ActorScaledSize"/>, #813).
+        /// <paramref name="WithParticles"/> marks a surface that sorts with the particles (<see cref="SortsWithParticles"/>, #938).
         /// </summary>
-        internal readonly record struct EffectDraw(GpuWeatherSkySubmesh Mesh, float Distance, ZoneParticleEmitter? Emitter, Matrix4x4? Anchor, bool OnModel = false, bool Surface = false, bool Action = false, float SpanLength = 1f, float SizeScale = 1f);
+        internal readonly record struct EffectDraw(GpuWeatherSkySubmesh Mesh, float Distance, ZoneParticleEmitter? Emitter, Matrix4x4? Anchor, bool OnModel = false, bool Surface = false, bool Action = false, float SpanLength = 1f, float SizeScale = 1f, bool WithParticles = false);
 
         /// <summary>
         /// The largest negative generator z offset (op 0x30) drawn as a pull toward the eye, in yalms. The level up text
@@ -388,13 +389,65 @@ namespace Gordian.App.Graphics
         /// spirit hovering past the centre sorted before it and the river painted over it, the spirit's particles writing no
         /// depth to stop it (#458). Drawing the surfaces first, like the blended water submeshes of Pass 3, keeps anything
         /// above the water in front of it (*inference*; how the client orders its effect lists is not known).
+        /// <para>
+        /// A depth-writing surface with a small z offset seen from below (<see cref="SortsWithParticles"/>) is the exception:
+        /// it sorts with the particles by <see cref="SurfaceSortDistance"/> (#938).
+        /// </para>
         /// </summary>
         internal static int EffectDrawOrder(EffectDraw a, EffectDraw b)
         {
-            if (a.Mesh.Layer.DepthWrite != b.Mesh.Layer.DepthWrite) return a.Mesh.Layer.DepthWrite ? -1 : 1;
-            if (a.Surface != b.Surface) return a.Surface ? -1 : 1;
+            int groupA = EffectDrawGroup(a), groupB = EffectDrawGroup(b);
+            if (groupA != groupB) return groupA.CompareTo(groupB);
             return b.Distance.CompareTo(a.Distance);
         }
+
+        /// <summary>The group of <see cref="EffectDrawOrder"/>: 0 depth writers, 1 surfaces, 2 particles.</summary>
+        private static int EffectDrawGroup(EffectDraw draw) =>
+            draw.WithParticles ? 2
+            : draw.Mesh.Layer.DepthWrite ? 0
+            : draw.Surface ? 1
+            : 2;
+
+        /// <summary>
+        /// Whether a static zone surface sorts with the particles instead of drawing before them: one that writes depth,
+        /// carries a positive z offset (op 0x30) of at most <see cref="WeatherSkyLayer.MaxDepthOffsetDistance"/> (larger ones
+        /// are painter weights that keep a sea behind everything: Bibiki Bay's <c>umi1</c> +20,001, Selbina's <c>sea1</c> /
+        /// <c>sea2</c> / <c>scol</c> +2,800 to +3,000), and lies wholly above the camera. West Sarutabaruta's seas
+        /// <c>umi1</c> / <c>umi4</c> carry +0.5 and lie about 5 yalms above the plain west of the Tarutaru outpost, so a
+        /// camera there looks up at their underside, and retail draws no spell effect over it: a geomancer's burst stops in
+        /// a straight line at the sea's edge and the sea's luma does not move by one level while her aura lasts, whether the
+        /// camera looks toward the sea's base or away from it (LSB, (-392, 30, -472), Indi-Regen and Indi-Fury, 2026-12-08
+        /// and 2026-12-10, #938, #942). From above a sea retail draws the burst over the water (Bibiki Bay's shallows,
+        /// 2026-12-10), so a camera above the surface keeps the old order. PROVISIONAL: fitted to those seas.
+        /// </summary>
+        internal static bool SortsWithParticles(WeatherSkyLayer layer, Vector3 camera, Vector3 boundsMin) =>
+            layer.IsWorldEffect && layer.DepthWrite && !layer.FollowCamera
+            && layer.DepthOffset > 0 && layer.DepthOffset <= WeatherSkyLayer.MaxDepthOffsetDistance
+            && camera.Y < boundsMin.Y;
+
+        /// <summary>
+        /// The painter's distance of a surface that sorts with the particles (<see cref="SortsWithParticles"/>): the camera's
+        /// distance to the nearest point of the mesh's bounds, plus its z offset. A sea's base can lie hundreds of yalms off,
+        /// while the eye under it is a few yalms from its underside: under West Sarutabaruta's <c>umi4</c> the eye 1.6 yalms
+        /// up is 3.5 yalms below it, 4 with the offset, so the sea draws after a geomancer's bubble 6 yalms away and hides it,
+        /// as retail does (#938).
+        /// </summary>
+        internal static float SurfaceSortDistance(Vector3 camera, Vector3 boundsMin, Vector3 boundsMax, WeatherSkyLayer layer) =>
+            Vector3.Distance(camera, Vector3.Clamp(camera, boundsMin, boundsMax)) + layer.DepthOffset;
+
+        /// <summary>
+        /// A static generator layer's mesh-to-world transform. Generator rotation is authored in raw DAT axes; the (-x, -y, z)
+        /// display flip negates X and Y rotations.
+        /// </summary>
+        private static Matrix4x4 LayerWorld(Vector3 scale, Vector3 rotation, Vector3 center) =>
+            Matrix4x4.CreateScale(scale) *
+            Matrix4x4.CreateRotationX(-rotation.X) *
+            Matrix4x4.CreateRotationY(-rotation.Y) *
+            Matrix4x4.CreateRotationZ(rotation.Z) *
+            Matrix4x4.CreateTranslation(center);
+
+        /// <summary>A layer's transform at its authored place, scale and turn, before any animation.</summary>
+        private static Matrix4x4 LayerPlacement(WeatherSkyLayer layer) => LayerWorld(layer.Scale, layer.Rotation, layer.Position);
 
         private Dictionary<WeatherSkyLayer, ZoneParticleEmitter> _emitters = new(ReferenceEqualityComparer.Instance);
         private ScenePostProcess? _postProcess;
@@ -721,6 +774,15 @@ namespace Gordian.App.Graphics
             /// Largest vertex distance from the mesh origin, for culling scaled particle draws.
             /// </summary>
             public float BoundingRadius { get; init; }
+
+            /// <summary>
+            /// The mesh's bounds in the world at the layer's authored place, scale and turn (no animation), for a static world
+            /// surface's sort (<see cref="SurfaceSortDistance"/>).
+            /// </summary>
+            public Vector3 WorldMin { get; init; }
+
+            /// <inheritdoc cref="WorldMin"/>
+            public Vector3 WorldMax { get; init; }
 
             /// <summary>
             /// A weighted-mesh layer's morph targets: each particle's draw blends them into <see cref="VertexBuffer"/>
@@ -1889,7 +1951,15 @@ namespace Gordian.App.Graphics
                 var rSet = factory.CreateResourceSet(new ResourceSetDescription(shared.SceneLayout, ub));
 
                 float radiusSquared = 0.0f;
-                foreach (var vertex in group.Vertices) radiusSquared = MathF.Max(radiusSquared, vertex.Position.LengthSquared());
+                Matrix4x4 placed = LayerPlacement(layer);
+                Vector3 worldMin = new(float.MaxValue), worldMax = new(float.MinValue);
+                foreach (var vertex in group.Vertices)
+                {
+                    radiusSquared = MathF.Max(radiusSquared, vertex.Position.LengthSquared());
+                    Vector3 world = Vector3.Transform(vertex.Position, placed);
+                    worldMin = Vector3.Min(worldMin, world);
+                    worldMax = Vector3.Max(worldMax, world);
+                }
                 // Morph weights can reach past a target (51328's uw starts at 1.5 / -0.5): cull on twice the farthest one.
                 if (morph != null) radiusSquared = MathF.Pow(2.0f * morph.BoundingRadius(), 2.0f);
 
@@ -1910,6 +1980,8 @@ namespace Gordian.App.Graphics
                     NoCull = group.NoCull,
                     Textures = textures,
                     BoundingRadius = MathF.Sqrt(radiusSquared),
+                    WorldMin = worldMin,
+                    WorldMax = worldMax,
                     Morph = morph,
                     MorphVertices = morph != null ? new MeshVertex[group.Vertices.Length] : null,
                     VertexBuffer = vb,
@@ -2386,7 +2458,10 @@ namespace Gordian.App.Graphics
                         sortDistance = Vector3.Distance(camera.Position, Vector3.Transform(effectMesh.BasePosition, _sceneryTransform));
                     }
                     var effectEmitter = _emitters.GetValueOrDefault(effectMesh.Layer);
-                    _effectDrawList.Add(new EffectDraw(effectMesh, sortDistance, effectEmitter, effectEmitter != null ? sceneryAnchor : null, Surface: effectEmitter == null));
+                    // A depth-writing sea with a small offset, seen from below, sorts with the particles by its nearest point (#938).
+                    bool withParticles = effectEmitter == null && sceneryAnchor == null && SortsWithParticles(effectMesh.Layer, camera.Position, effectMesh.WorldMin);
+                    if (withParticles) sortDistance = SurfaceSortDistance(camera.Position, effectMesh.WorldMin, effectMesh.WorldMax, effectMesh.Layer);
+                    _effectDrawList.Add(new EffectDraw(effectMesh, sortDistance, effectEmitter, effectEmitter != null ? sceneryAnchor : null, Surface: effectEmitter == null, WithParticles: withParticles));
                 }
                 AddActorEffectDraws(camera);
                 AddWeaponEffectDraws(camera);
@@ -2400,7 +2475,7 @@ namespace Gordian.App.Graphics
 
 
                 Pipeline? currentEffectPipeline = null;
-                foreach (var (effectMesh, _, emitter, anchor, onModel, _, action, spanLength, sizeScale) in _effectDrawList)
+                foreach (var (effectMesh, _, emitter, anchor, onModel, _, action, spanLength, sizeScale, _) in _effectDrawList)
                 {
                     var effectUniform = EffectSceneUniform(effectMesh.Layer, sceneUniform);
                     if (emitter != null)
@@ -3460,7 +3535,8 @@ namespace Gordian.App.Graphics
             if (ownScale is { } scale) actor = actor with { ModelToWorld = RescaledAnchor(actor.Ground, scale) };
             foreach (var (layer, emitter) in instance.Emitters)
             {
-                if (emitter.Particles.Count == 0 || !byLayer.TryGetValue(layer, out var meshes)) continue;
+                // An emitter with nothing to draw yet still takes its size scale, which its children are laid out in (#941).
+                if ((emitter.Particles.Count == 0 && !ActorEffectScale.NamesAnActor(emitter.Template.Definition)) || !byLayer.TryGetValue(layer, out var meshes)) continue;
                 // A child generator rides its parent's attachment, not its own header's (#593).
                 var definition = instance.PlacementOf(emitter.Template);
                 uint targetId = instance.TargetOf(emitter.Template);
@@ -3485,6 +3561,7 @@ namespace Gordian.App.Graphics
                 }
                 Matrix4x4 frame = DisplayFlip * joint * anchor.ModelToWorld;
                 float sizeScale = 1f;
+                float childLayout = 1f;
                 var own = emitter.Template.Definition;
                 if (!onTarget && ActorEffectScale.NamesAnActor(own))
                 {
@@ -3496,7 +3573,11 @@ namespace Gordian.App.Graphics
                     float size = ActorEffectScale.Of(own.ScaleSizeActor, own.ScaleSizeAmount, drawn, skeleton);
                     frame = ActorScaledFrame(joint, anchor.ModelToWorld, position);
                     sizeScale = ActorScaledSize(own, size, position);
+                    childLayout = ChildLayoutScale(size, position);
                 }
+                // Its children are laid out in its particles' drawn size (#941).
+                emitter.SizeScale = childLayout;
+                if (emitter.Particles.Count == 0) continue;
                 float distance = ModelEffectSortDistance(Vector3.Distance(camera.Position, anchor.ModelToWorld.Translation), own);
                 foreach (var mesh in meshes) _effectDrawList.Add(new EffectDraw(mesh, distance, emitter, frame, OnModel: true, SpanLength: spanLength, SizeScale: sizeScale));
             }
@@ -3534,6 +3615,15 @@ namespace Gordian.App.Graphics
         /// </summary>
         internal static float ActorScaledSize(ParticleGeneratorDefinition definition, float sizeScale, float positionScale) =>
             FacesTheCameraInWorld(definition) || positionScale <= 1e-6f ? sizeScale : sizeScale / positionScale;
+
+        /// <summary>
+        /// The size a parent's particles are drawn at relative to the frame its following children are placed in
+        /// (<see cref="ZoneParticleEmitter.SizeScale"/>, #941): the actor's size scale over its position scale, which the
+        /// frame already applies to the children's offsets. Unlike <see cref="ActorScaledSize"/> it is the same for a
+        /// camera-facing parent, whose own drawn size leaves the frame out.
+        /// </summary>
+        internal static float ChildLayoutScale(float sizeScale, float positionScale) =>
+            positionScale <= 1e-6f ? sizeScale : sizeScale / positionScale;
 
         /// <summary>The uniform scale of a model-to-world transform (<c>EntityRenderer</c>'s size class scale): a basis row's length.</summary>
         internal static float AnchorScale(in Matrix4x4 modelToWorld) => new Vector3(modelToWorld.M11, modelToWorld.M12, modelToWorld.M13).Length();
