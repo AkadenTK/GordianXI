@@ -150,9 +150,12 @@ namespace Gordian.App.Tests.Graphics
                 // Every holder glows; the colour leans to its family: Relic white, Mythic blue, Empyrean red, Ergon green,
                 // Prime purple (red and blue over green).
                 for (int c = 0; c < columns; c++) Assert.True(changed[c] > 30, $"model {Afterglow[c]} should glow ({changed[c]} pixels)");
-                // The generators' z offset (+0.2, op 0x30) keeps the glow behind its wearer: drawn in front, as before #8 round
-                // 2, 32 % of the glow lay over the bodies (477 of 1,495 pixels); pushed back, 23 % (299 of 1,273), at the rim.
-                Assert.True(overBody < glowPixels * 0.28f, $"the wearers should cover their glow ({overBody} of {glowPixels} pixels on a body)");
+                // The generators' z offset (+0.2, op 0x30) keeps the glow behind its wearer, so only the rim the particles
+                // overhang lies over a body. Since #829 the glow generators (fr00 / gp00, scaled by the source at 0.6) take the
+                // holder's draw scale, 0.95 for these small-build Hume males: their halo is smaller and the share over the bodies
+                // larger (#855). Pushed back: 28-29 % on D3D11 (356 of 1,236), 27.5-28.5 % on Vulkan; drawn in front (no push):
+                // 33 % on Vulkan (428 of 1,299). Runs vary by about 1 %; the limit sits in the middle of the gap.
+                Assert.True(overBody < glowPixels * 0.305f, $"the wearers should cover their glow ({overBody} of {glowPixels} pixels on a body)");
                 Vector3 Mean(int c) => added[c] / changed[c];
                 Assert.True(Mean(1).Z > Mean(1).X, $"Mythic should be blue: {Mean(1)}");
                 Assert.True(Mean(2).X > Mean(2).Y * 1.3f && Mean(2).X > Mean(2).Z * 1.3f, $"Empyrean should be red: {Mean(2)}");

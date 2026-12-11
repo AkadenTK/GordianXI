@@ -210,6 +210,13 @@ namespace Gordian.Engine.Sessions
             Locomotion.Update(elapsed);
         }
 
+        /// <summary>
+        /// One game step (#964): the App's game loop runs it for every session 30 times a second with whole 60 Hz frames
+        /// (<see cref="Timing.GameFrameClock"/>), as retail updates its game; capture mode once per presented frame, before
+        /// that frame's <see cref="Update"/>. The event dialog and its VM advance here, not on the 16 ms input tick.
+        /// </summary>
+        public void StepGame(TimeSpan step) => Events.Tick(step);
+
         /// <summary>The character's macros, palettes and macro runner (#339), kept per character (<see cref="Gordian.Engine.Macros.MacroStore"/>).</summary>
         public Gordian.Engine.Macros.MacroController Macros { get; }
 

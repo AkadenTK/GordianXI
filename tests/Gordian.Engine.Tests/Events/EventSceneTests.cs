@@ -139,7 +139,7 @@ namespace Gordian.Engine.Tests.Events
         {
             // 1C wait(ref0 = 10) ; 1C wait(ref1 = 120) ; 1D msg ref2 ; 00
             var (scene, host) = Scene(Block(Director, new uint[] { 10, 120, 7416 }, Code(0x1C, Ref(0), 0x1C, Ref(1), 0x1D, Ref(2), 0x00)));
-            var step = Gordian.Engine.Capture.GameFrameClock.StepTime(2);
+            var step = Gordian.Engine.Timing.GameFrameClock.StepTime(2);
 
             int ticks = 0;
             while (host.Printed.Count == 0 && ticks++ < 200) scene.Tick(step);
