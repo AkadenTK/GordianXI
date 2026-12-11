@@ -131,12 +131,17 @@ namespace Gordian.App.Tests.Graphics
         {
             using var screen = StockUiOffscreen.TryCreate();
             if (screen == null) return;
-            var menus = new StockUiMenuController { Library = screen.Library, CurrentZone = () => 231 };
+            var loaded = ZoneMapFiles.LoadWithOrigin(screen.Resources, 231, 0)!.Value;
+            // The map opens zoomed in on the character (#1030), so stand on the home point to keep it on screen.
+            var menus = new StockUiMenuController
+            {
+                Library = screen.Library, CurrentZone = () => 231,
+                PlayerMapPoint = (zone, map) => ZoneMapProjection.ToMap(loaded.Origin!.Value, ZoneMapProjection.TownScale, -133, 195),
+            };
             Assert.True(menus.OpenMainMenu());
             menus.Top!.SelectedButtonId = 12; // Map
             menus.Activate();
             var map = menus.MapWindow!;
-            var loaded = ZoneMapFiles.LoadWithOrigin(screen.Resources, map.MapZone, map.MapNumber)!.Value;
             var shot = screen.Render(r => StockUiMapWindow.Draw(r, screen.Library, screen.Font, screen.LogFont, map, loaded.Texture, "Northern San d'Oria", 1,
                 screen.Width, screen.Height, loaded.Origin), "gpu_map_home_points.png");
             var (x, y, w, h) = StockUiMapWindow.Placement(map, loaded.Texture.Width, loaded.Texture.Height, screen.Width, screen.Height,
@@ -182,9 +187,11 @@ namespace Gordian.App.Tests.Graphics
                 {
                     int tu = (int)((sx + 0.5f - x) / w * loaded.Texture.Width), tv = (int)((sy + 0.5f - y) / h * loaded.Texture.Height);
                     if (tu < 1 || tv < 1 || tu >= loaded.Texture.Width - 1 || tv >= loaded.Texture.Height - 1) continue;
-                    // Only flat parts of the image, where the filtering cannot move the colour.
+                    // Only flat parts of the image (all four neighbours), where the filtering cannot move the colour.
                     int i = (tv * loaded.Texture.Width + tu) * 4;
-                    if (System.Math.Abs(rgba[i] - rgba[i + 4]) > 3 || System.Math.Abs(rgba[i] - rgba[i + loaded.Texture.Width * 4]) > 3) continue;
+                    int row = loaded.Texture.Width * 4;
+                    if (System.Math.Abs(rgba[i] - rgba[i + 4]) > 3 || System.Math.Abs(rgba[i] - rgba[i - 4]) > 3 ||
+                        System.Math.Abs(rgba[i] - rgba[i + row]) > 3 || System.Math.Abs(rgba[i] - rgba[i - row]) > 3) continue;
                     var p = screen.Pixel(shot, sx, sy);
                     float expected = 0.474f * rgba[i] + 0.056f * 41; // the clear colour's red
                     Assert.InRange(p.R, expected - 6, expected + 6);
