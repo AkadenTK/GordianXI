@@ -174,12 +174,15 @@ namespace Gordian.Engine.Audio
             return table;
         }
 
+        /// <summary>The weathers a weather the zone has no ambience for falls back to, in order (#1024).</summary>
+        private static readonly string[] FallbackWeathers = { "fine", "suny", "clod", "mist" };
+
         /// <summary>
         /// The ambient loop for a weather at a Vana'diel minute of the day, or 0 when the zone has none. A weather the
-        /// zone does not author falls back to its canonical sky category (<paramref name="fallbackWeathers"/>), then to
-        /// <c>fine</c>, then to any authored weather.
+        /// zone does not author falls back to the first of <c>fine</c>, <c>suny</c>, <c>clod</c> and <c>mist</c> it has, the
+        /// order the sky falls back in (#1024), then to any authored weather.
         /// </summary>
-        public int AmbientSound(string? weather, int minuteOfDay, bool indoor = false, params string[] fallbackWeathers)
+        public int AmbientSound(string? weather, int minuteOfDay, bool indoor = false)
         {
             Dictionary<string, List<AmbientLoopEntry>> source = indoor && _indoorAmbient.Count > 0 ? _indoorAmbient : _ambient;
             List<AmbientLoopEntry>? list = null;
@@ -188,17 +191,10 @@ namespace Gordian.Engine.Audio
                 source.TryGetValue(weather, out list);
             }
 
-            foreach (string fallback in fallbackWeathers)
+            foreach (string fallback in FallbackWeathers)
             {
-                if (list is null)
-                {
-                    source.TryGetValue(fallback, out list);
-                }
-            }
-
-            if (list is null)
-            {
-                source.TryGetValue("fine", out list);
+                if (list is not null) break;
+                source.TryGetValue(fallback, out list);
             }
 
             if (list is null)

@@ -147,32 +147,32 @@ GordianXI type: `PartyKind` (`Network/Packets/PartyPackets.cs`), from LandSandBo
 
 ## Weather
 
-Server weather numbers (S2C 0x00A login, S2C 0x057, event opcode 0x77) are held as `WorldState.WeatherId` and turned into the zone's weather directory by `VanaTime.GetWeatherId` / `VanaTime.WeatherNames`; `VanaTime.GetCanonicalWeatherCategory` folds a directory that a zone does not author into one of the four sky categories ([rendering/sky-and-weather.md](../rendering/sky-and-weather.md)). Names from LandSandBoat `data/enums/weather.yaml`.
+Server weather numbers (S2C 0x00A login, S2C 0x057, event opcode 0x77) are held as `WorldState.WeatherId` and turned into the zone's weather directory by `VanaTime.GetWeatherId` / `VanaTime.WeatherNames`; a weather the zone authors no directory for shows the clear set `fine` (`ZoneEnvironmentData.ResolveWeather`, #1024; [rendering/sky-and-weather.md](../rendering/sky-and-weather.md)). Names from LandSandBoat `data/enums/weather.yaml`.
 
-| Id | LandSandBoat name | DAT directory | Sky fallback |
-|---|---|---|---|
-| 0 | none | `fine` | fine |
-| 1 | sunshine | `suny` | suny |
-| 2 | clouds | `clod` | clod |
-| 3 | fog | `mist` | mist |
-| 4 | hot_spell | `dryw` | suny |
-| 5 | heat_wave | `heat` | suny |
-| 6 | rain | `rain` | clod |
-| 7 | squall | `squl` | clod |
-| 8 | dust_storm | `dust` | clod |
-| 9 | sand_storm | `sand` | clod |
-| 10 | wind | `wind` | fine |
-| 11 | gales | `stom` | clod |
-| 12 | snow | `snow` | clod |
-| 13 | blizzards | `bliz` | clod |
-| 14 | thunder | `thdr` | clod |
-| 15 | thunderstorms | `bolt` | clod |
-| 16 | auroras | `aura` | fine |
-| 17 | stellar_glare | `ligt` | fine |
-| 18 | gloom | `fogd` | clod |
-| 19 | darkness | `dark` | clod |
+| Id | LandSandBoat name | DAT directory |
+|---|---|---|
+| 0 | none | `fine` |
+| 1 | sunshine | `suny` |
+| 2 | clouds | `clod` |
+| 3 | fog | `mist` |
+| 4 | hot_spell | `dryw` |
+| 5 | heat_wave | `heat` |
+| 6 | rain | `rain` |
+| 7 | squall | `squl` |
+| 8 | dust_storm | `dust` |
+| 9 | sand_storm | `sand` |
+| 10 | wind | `wind` |
+| 11 | gales | `stom` |
+| 12 | snow | `snow` |
+| 13 | blizzards | `bliz` |
+| 14 | thunder | `thdr` |
+| 15 | thunderstorms | `bolt` |
+| 16 | auroras | `aura` |
+| 17 | stellar_glare | `ligt` |
+| 18 | gloom | `fogd` |
+| 19 | darkness | `dark` |
 
-Ids above 19 fall back to `fine`. The fallback is used only when a zone authors no directory for the exact weather.
+Ids above 19 read as `fine`. A zone that authors nothing for the weather shows `fine`, or for a zone without one the first of `suny`, `clod`, `mist` it has (#1024; until #1024 each weather had its own "sky fallback", most of them the overcast `clod`).
 
 Rain (6) and squall (7) wet the ground: the footstep sounds and foot effects use the zone's rain sets `fser` / `fser/fefr` (`ZoneSoundTable.IsWetWeather`, #342, [audio.md](../design/audio.md#footsteps-40)). Thunder (14) and thunderstorms (15) are read as dry (provisional).
 
