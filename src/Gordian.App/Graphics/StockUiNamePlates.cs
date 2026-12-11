@@ -12,11 +12,10 @@ namespace Gordian.App.Graphics
 {
     /// <summary>
     /// An entity's overhead point projected to the screen: <paramref name="Screen"/> in pixels, its
-    /// <paramref name="Depth"/> in front of the camera (yalms), <paramref name="PixelsPerYalm"/>, how many screen
-    /// pixels a yalm spans at that depth, and <paramref name="ClipDepth"/>, the depth-buffer value the plate is drawn
-    /// at (null = drawn over everything).
+    /// <paramref name="Depth"/> in front of the camera (yalms), which sizes the plate, and <paramref name="ClipDepth"/>, the
+    /// depth-buffer value the plate is drawn at (null = drawn over everything).
     /// </summary>
-    public readonly record struct NamePlateAnchor(uint ServerId, Vector2 Screen, float Depth, float PixelsPerYalm, float? ClipDepth = null);
+    public readonly record struct NamePlateAnchor(uint ServerId, Vector2 Screen, float Depth, float? ClipDepth = null);
 
     /// <summary>
     /// Where the target's name plate was drawn this frame, so the target cursor can sit above it: the name's centre, the top of
@@ -159,7 +158,7 @@ namespace Gordian.App.Graphics
 
         [ThreadStatic] private static List<NamePlateAnchor>? t_ordered;
         [ThreadStatic] private static List<uint>? t_claimGroup;
-        private static readonly Comparison<NamePlateAnchor> ByPixelsPerYalm = static (a, b) => a.PixelsPerYalm.CompareTo(b.PixelsPerYalm);
+        private static readonly Comparison<NamePlateAnchor> FarToNear = static (a, b) => b.Depth.CompareTo(a.Depth);
 
         /// <summary>
         /// Draws every plate far to near and returns where the target's went (null when it has none on screen).
@@ -179,7 +178,7 @@ namespace Gordian.App.Graphics
             var ordered = t_ordered ??= new List<NamePlateAnchor>();
             ordered.Clear();
             for (int i = 0; i < anchors.Count; i++) ordered.Add(anchors[i]);
-            ordered.Sort(ByPixelsPerYalm);
+            ordered.Sort(FarToNear);
 
             uint localId = session.LocalPlayer.ServerId;
             var claimGroup = ClaimGroup(session);
