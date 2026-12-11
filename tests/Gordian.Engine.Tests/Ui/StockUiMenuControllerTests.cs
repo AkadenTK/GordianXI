@@ -22,7 +22,7 @@ namespace Gordian.Engine.Tests.Ui
         private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         /// <summary>A vertical list menu whose buttons link up/down in a ring and left/right to themselves (as retail lists do).</summary>
-        private static UiMenuDefinition List(string name, short x, short y, UiAnchor anchor, params int[] buttonIds)
+        internal static UiMenuDefinition List(string name, short x, short y, UiAnchor anchor, params int[] buttonIds)
         {
             var buttons = new List<UiMenuButton>();
             for (int i = 0; i < buttonIds.Length; i++)
@@ -653,7 +653,8 @@ namespace Gordian.Engine.Tests.Ui
             Press(GordianKey.Down);     // cursor
             Press(GordianKey.OemMinus); // page
             Press(GordianKey.Escape);   // close
-            Assert.Equal(new[] { StockUiSoundCue.MainMenuOpen, StockUiSoundCue.CursorMove, StockUiSoundCue.PageSwitch, StockUiSoundCue.MenuCancel }, cues);
+            // Retail chimes se14 for the menu key turning the page, as for opening (#1074).
+            Assert.Equal(new[] { StockUiSoundCue.MainMenuOpen, StockUiSoundCue.CursorMove, StockUiSoundCue.MainMenuOpen, StockUiSoundCue.MenuCancel }, cues);
         }
 
         [Fact]

@@ -201,7 +201,7 @@ namespace Gordian.Engine.Actions
                             ? (flags == ActionTargetFlags.None ? narrowed : flags & (narrowed | ActionTargetFlags.NoTrust))
                             : (flags == ActionTargetFlags.None ? AnyKind : flags);
                         return StartSubTarget(label, bits, entity => UseActionAsync(kind, actionId, entity), null, SubTargetMenus.Close,
-                            kind, actionId, default, 0, picks: typed.Picks, placeholder: token);
+                            kind, actionId, default, 0, picks: typed.Picks, placeholder: token, typed: true);
                     }
                     var entity = ResolveTargetToken(token, out string? problem);
                     if (entity == null) return PlayerActionResult.Warn(problem ?? $"{targetArg}: no such target.", resultKind);
@@ -566,7 +566,7 @@ namespace Gordian.Engine.Actions
         /// <see cref="BeginSubTarget(string, ActionTargetFlags, Func{WorldEntity, Task{PlayerActionResult}}, WorldEntity?, SubTargetMenus, bool, string?, Func{WorldEntity, bool}?)"/>.
         /// </summary>
         public PlayerActionResult BeginSubTarget(ActionKind kind, ushort id, string name, ActionTargetFlags allowed) =>
-            StartSubTarget(name, allowed, entity => UseActionAsync(kind, id, entity), null, SubTargetMenus.Close, kind, id, default, 0);
+            StartSubTarget(name, allowed, entity => UseActionAsync(kind, id, entity), null, SubTargetMenus.Close, kind, id, default, 0, typed: true);
 
         /// <summary>
         /// Starts the sub-target cursor: the entry point for anything that needs a target picked on screen (spells,
@@ -594,7 +594,7 @@ namespace Gordian.Engine.Actions
         private PlayerActionResult StartSubTarget(string name, ActionTargetFlags allowed, Func<WorldEntity, Task<PlayerActionResult>> onConfirm,
             WorldEntity? preferred, SubTargetMenus menus, ActionKind kind, ushort id, ContainerId container, byte slot, Action? onFinished = null,
             bool startOnPreferred = false, string? help = null, Func<WorldEntity, bool>? filter = null,
-            Func<WorldEntity, bool>? picks = null, bool walksYou = false, string? placeholder = null)
+            Func<WorldEntity, bool>? picks = null, bool walksYou = false, string? placeholder = null, bool typed = false)
         {
             ArgumentNullException.ThrowIfNull(onConfirm);
             var self = LocalEntity();
@@ -643,6 +643,9 @@ namespace Gordian.Engine.Actions
             };
             GordianLog.Info(LogCategories.Action, $"Sub-target cursor for {name} (targets 0x{(int)allowed:X3}{(placeholder != null ? $", typed <{placeholder}>" : "")}) on {start.Name}.");
             SubTargetChanged?.Invoke();
+            // A typed command's cursor beeps as it opens (retail se10 for "/ma "Cure" <st>", #1073); one a menu Confirm opened
+            // already played that Confirm's se2, and retail adds nothing.
+            if (typed) Menus.RaiseSoundCue(StockUiSoundCue.TargetSwitch);
             return PlayerActionResult.Info($"{name}: select a target.");
         }
 
@@ -687,6 +690,8 @@ namespace Gordian.Engine.Actions
             if (!Takes(selection, entity) || entity.ServerId == selection.Current.ServerId) return false;
             selection.Current = entity;
             SubTargetChanged?.Invoke();
+            // Retail beeps se10 each time the cursor moves to another entity (#1073: Tab; the other keys follow it).
+            Menus.RaiseSoundCue(StockUiSoundCue.TargetSwitch);
             return true;
         }
 
@@ -718,6 +723,8 @@ namespace Gordian.Engine.Actions
             var selection = _subTarget;
             if (selection == null) return PlayerActionResult.Warn("No target is being selected.");
             _subTarget = null;
+            // Retail plays "Target Selection" (se9) as the cursor's Confirm takes the target (#1073); Escape plays nothing.
+            Menus.RaiseSoundCue(StockUiSoundCue.TargetSelect);
             EndSubTarget(selection);
             var target = selection.Current;
             LastSubTarget = target;

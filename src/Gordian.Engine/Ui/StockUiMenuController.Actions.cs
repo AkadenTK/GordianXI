@@ -215,8 +215,8 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// Confirm on an action list's row: a greyed one posts why, a trait does nothing, a running recast posts the time
-        /// left; otherwise the action service opens the sub-target cursor and the menus step aside until it ends.
+        /// Confirm on an action list's row: a refused one posts why (<see cref="ActionRefusal"/>), a trait does nothing;
+        /// otherwise the action service opens the sub-target cursor and the menus step aside until it ends.
         /// </summary>
         private void ActivateActionRow(StockUiOpenMenu list)
         {
@@ -232,18 +232,35 @@ namespace Gordian.Engine.Ui
                 OpenActionList(StockUiActionList.PetAbilities, row.OpensPetList, list);
                 return;
             }
-            if (row.GreyedReason is { } reason)
+            if (ActionRefusal(row, Stopwatch.GetTimestamp()) is { } refusal)
             {
-                NoticePosted?.Invoke(reason);
-                return;
-            }
-            var left = row.RecastLeft(Stopwatch.GetTimestamp());
-            if (left > TimeSpan.Zero)
-            {
-                NoticePosted?.Invoke($"{row.Name} can be used again in {StockUiActionMenu.FormatRecast(left)}.");
+                GordianLog.Info(LogCategories.Ui, $"{row.Name} refused in the list: {refusal.Message}");
+                (refusal.Channel switch
+                {
+                    ChatLogChannel.Error => ErrorPosted,
+                    ChatLogChannel.System => SystemPosted,
+                    _ => NoticePosted,
+                })?.Invoke(refusal.Message);
                 return;
             }
             _ = RequestActionAsync(new StockUiActionRequest(row.Type, row.Id, row.Name, row.TargetFlags, list.ActionTarget));
+        }
+
+        /// <summary>
+        /// Why the list refuses Confirm on an action row at <paramref name="now"/>, and the log channel its line goes to; null when
+        /// it goes ahead. A recast that greys the row prints retail's "You must wait longer to use that spell." / "...ability."
+        /// (#1068), a weapon skill out of combat retail's error line (#1072), any other greyed row its reason. Ready keeps going
+        /// while it has charges. Confirm on a refused row buzzes (<see cref="RefusesConfirm"/>).
+        /// </summary>
+        internal static (string Message, ChatLogChannel Channel)? ActionRefusal(in StockUiActionRow row, long now)
+        {
+            if (row.Type is StockUiActionType.Trait or StockUiActionType.PetList) return null;
+            if (row.GreyedReason is { } reason)
+            {
+                return (reason, reason == StockUiActionMenu.BattleOnlyMessage ? ChatLogChannel.Error : ChatLogChannel.Notice);
+            }
+            if (!row.GreyedInRecast || row.RecastLeft(now) <= TimeSpan.Zero) return null;
+            return (row.Type == StockUiActionType.Spell ? StockUiActionMenu.SpellRecastMessage : StockUiActionMenu.AbilityRecastMessage, ChatLogChannel.System);
         }
 
         /// <summary>Abilities' Ranged Atk.: a ranged attack, through the sub-target cursor on enemies.</summary>
