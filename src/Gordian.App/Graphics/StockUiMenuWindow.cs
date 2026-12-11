@@ -413,10 +413,12 @@ namespace Gordian.App.Graphics
         private const float QueryCommentX = 14, QueryCommentY = 8, QueryCommentPitch = 16, QueryOptionTextInset = 9;
 
         /// <summary>
-        /// The upright (log font) query's text places: the cell tops that put its glyphs where retail draws them (the Field
-        /// Manual's and the Sparks exchange's windows side by side with retail, local LSB 2026-12-10, #1013).
+        /// The upright (log font) query's text places, layout px: the question's cell from (4, 8) and each option's 2 px left of
+        /// its row button, the cell centred on the row. They put the glyphs where retail's are, measured on the Sparks
+        /// exchange's window at UI 1:1 side by side with retail (local LSB 2026-12-10, #1013): the question's ink 6 px in and 10 px
+        /// below the window's top edge, an option's 28 px in and 30 px down on the first row.
         /// </summary>
-        private const float QueryLogCommentY = 5, QueryLogOptionDrop = 0;
+        private const float QueryLogCommentX = 4, QueryLogCommentY = 8, QueryLogOptionTextInset = -2;
 
         /// <summary>
         /// The gap (layout px) between the item info window and the query under it (the Sparks exchange, retail on local LSB
@@ -436,10 +438,10 @@ namespace Gordian.App.Graphics
             StockUiPlacement placement, UiMenuButton firstRow, long timestamp)
         {
             float s = placement.Scale;
-            float commentTop = logFont != null ? QueryLogCommentY : QueryCommentY;
+            float commentX = logFont != null ? QueryLogCommentX : QueryCommentX, commentTop = logFont != null ? QueryLogCommentY : QueryCommentY;
             for (int i = 0; i < menu.Comments.Count; i++)
             {
-                StockUiTextBoxes.DrawLine(renderer, font, logFont, menu.Comments[i], placement.X + QueryCommentX * s,
+                StockUiTextBoxes.DrawLine(renderer, font, logFont, menu.Comments[i], placement.X + commentX * s,
                     placement.Y + (commentTop + i * QueryCommentPitch) * s, s);
             }
             if (menu.Rows.Count == 0 || menu.VisibleRows == 0) return;
@@ -459,15 +461,14 @@ namespace Gordian.App.Graphics
                 // A greyed option (the Mog House exit's "Change floors.", image-23 of round 1, 2026-10-24) in the action
                 // lists' lavender grey.
                 UiColor? tint = option.Greyed ? ActionGreyedTint : null;
-                float x = areaX + QueryOptionTextInset * s;
                 if (logFont != null)
                 {
-                    DrawRunText(renderer, logFont, menu.Rows[i].Text, option.Greyed ? null : option.Runs, x,
-                        ry + ((firstRow.Height - StockUiLogFont.CellHeight) * 0.5f + QueryLogOptionDrop) * s, s, tint ?? White);
+                    DrawRunText(renderer, logFont, menu.Rows[i].Text, option.Greyed ? null : option.Runs, areaX + QueryLogOptionTextInset * s,
+                        ry + (firstRow.Height - StockUiLogFont.CellHeight) * 0.5f * s, s, tint ?? White);
                 }
                 else
                 {
-                    renderer.DrawText(font, menu.Rows[i].Text, x, ry + (firstRow.Height * s - font.LineHeight * s) * 0.5f, s, tint);
+                    renderer.DrawText(font, menu.Rows[i].Text, areaX + QueryOptionTextInset * s, ry + (firstRow.Height * s - font.LineHeight * s) * 0.5f, s, tint);
                 }
             }
             renderer.ClearClip();

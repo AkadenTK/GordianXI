@@ -486,6 +486,8 @@ namespace Gordian.Engine.Events
         /// <summary>Advances the running event; starts a queued one.</summary>
         public void Tick(TimeSpan elapsed)
         {
+            // The event timer counts before the script reads it this frame (0xB4 sub 0x0C, #1035).
+            TickEventTimer(elapsed);
             // A line in the chat log, each time the cursor comes to it (round 2 of the 2026-11-03 test).
             if (_eventMap.CameToNoMap(SelectedQueryOption, ref _mapOptionShown)) _chat?.Log.Add(ChatLogChannel.Error, EventMapFocus.NoMapText);
             CutsceneEventInfo? start;
@@ -545,7 +547,6 @@ namespace Gordian.Engine.Events
             if (scene == null) return;
             SortArrivals(scene);
             bool wasWaiting = scene.IsWaitingForConfirm;
-            TickEventTimer(elapsed);
             if (!scene.IsFinished) scene.Tick(elapsed);
             ApplyEventMode(scene);
             StartDueSceneMotions(elapsed.TotalSeconds);

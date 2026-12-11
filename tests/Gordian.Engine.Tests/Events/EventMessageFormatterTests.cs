@@ -37,6 +37,24 @@ namespace Gordian.Engine.Tests.Events
         }
 
         [Fact]
+        public void FormatQueryOptions_GivesEachChoiceTheItemItNames()
+        {
+            // The Sparks exchange's rows (Southern San d'Oria 15548, #1033): "Spend?" 07 0B, then 7F 80 01 {01 05 23 p1} ". ("
+            // 0A 10 ")" per row, then "None.". 0x23 resolves through the context (the log name in game).
+            byte[] Row(byte item, byte cost) => new byte[] { 0x7F, 0x80, 0x01, 0x01, 0x05, (byte)'#', 0x82, (byte)(0x80 | item), 0x80, 0x80 }
+                .Concat(Ascii(". (")).Concat(new byte[] { 0x0A, cost }).Concat(Ascii(")")).Concat(new byte[] { 0x07 }).ToArray();
+            var raw = Ascii("Spend?").Concat(new byte[] { 0x07, 0x0B }).Concat(Row(1, 3)).Concat(Row(2, 4)).Concat(Ascii("None."))
+                .Concat(new byte[] { 0x7F, 0x31, 0x00, 0x07 }).ToArray();
+            var context = new SimpleMessageContext(new[] { 0, 4181, 4182, 10, 7500 }, "Player", "Npc",
+                (kind, id) => kind == EventMessageFormatter.ItemKind ? id switch { 4181 => "scroll of Instant Warp", 4182 => "scroll of Instant Reraise", _ => null } : null);
+
+            var (comments, choices) = EventMessageFormatter.FormatQueryOptions(EventMessageDecoder.Decode(raw), context);
+            Assert.Equal("Spend?", Assert.Single(comments).Text);
+            Assert.Equal(new[] { "Scroll of Instant Warp. (10)", "Scroll of Instant Reraise. (7500)", "None." }, choices.Select(c => c.Text.Text));
+            Assert.Equal(new ushort[] { 4181, 4182, 0 }, choices.Select(c => c.ItemId));
+        }
+
+        [Fact]
         public void FormatQuery_SplitsCommentsFromChoices()
         {
             var raw = Ascii("What will you do?").Concat(new byte[] { 0x07, 0x0B }).Concat(Ascii("Travel.")).Concat(new byte[] { 0x07 })

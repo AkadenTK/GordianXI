@@ -1134,7 +1134,7 @@ namespace Gordian.App.Graphics
             if (session.Events.EventTimerFrames is int frames && library.TryGetMenu(StockUiEventTimerWindow.MenuName, out var timer))
             {
                 var f = timer.Frame;
-                var at = StockUiWindowPlacement.BelowHelpBar(renderer, f, StockUiLayout.Place(f.Anchor, f.X, f.Y, f.Width, f.Height, Layout.EffectiveScale, width, height), height);
+                var at = StockUiWindowPlacement.BelowHelpBar(renderer, f, StockUiLayout.Place(f.Anchor, f.X, StockUiEventTimerWindow.Top, f.Width, f.Height, Layout.EffectiveScale, width, height), height);
                 StockUiEventTimerWindow.Draw(renderer, font, timer, at, frames);
             }
         }
