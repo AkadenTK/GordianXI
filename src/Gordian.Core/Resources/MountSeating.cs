@@ -9,12 +9,13 @@ namespace Gordian.Core.Resources
 {
     /// <summary>
     /// How big a mount is drawn under each race, how the rider sits on it and where (#87, round 5). All of it is in the
-    /// mount's own model DAT, read from every retail mount (2026-10-23). **Beyond xi-tools / xi-model-viewer / XiPackets**
-    /// except where noted.
+    /// mount's own model DAT, read from every retail mount (2026-10-23), except the rider's mount size class, which comes
+    /// from its race DAT. **Beyond xi-tools / xi-model-viewer / XiPackets** except where noted.
     /// <list type="bullet">
     /// <item><b>Size per race</b>: Info section (0x45 <c>info</c>) bytes 10-13, as for any model; the rider's mount size class
     /// (race DAT byte 13: 0 for the Hume, Tarutaru and Mithra, 1 for the Elvaan and Galka) picks byte 10 or 11, and the
-    /// rider's draw scale applies on top (#768, <see cref="MountModels.MountScale"/>). xi-model-viewer
+    /// rider's draw scale applies on top (#768, <see cref="MountModels.MountScale"/>); Fenrir keeps its 60 under every rider
+    /// (<see cref="MountModels.FenrirMountId"/>). xi-model-viewer
     /// (https://github.com/vekien/xi-model-viewer) <c>ui/js/dat/inspect.js</c> names byte 10 "Scale" (after xim). The raptor
     /// carries 85 / 100 / 115 / 140, Fenrir 60 / 60 / 60 / 100, the chocobo race 100 / 125 / 100 / 100.</item>
     /// <item><b>Pose per race</b>: the second Info section (<c>moun</c>) bytes 8-15, one per race in the retail race order
