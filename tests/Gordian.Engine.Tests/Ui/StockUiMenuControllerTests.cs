@@ -129,6 +129,25 @@ namespace Gordian.Engine.Tests.Ui
             Assert.False(menus.IsOpen);
         }
 
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void RightClick_CancelsAsTheKeyDoes_KeepingTheEngagedCommandMenu(bool engaged)
+        {
+            // #1075: a right click is the Cancel key, sound and all: the engaged command menu stays (#325) and plays nothing.
+            var menus = Controller();
+            menus.InCombat = () => engaged;
+            Assert.True(menus.OpenCommandMenu(Target(StockUiTargetKind.Monster, engaged: engaged, engagedWithTarget: engaged)));
+            menus.SetScreenPlacements(new[] { new StockUiMenuPlacement(menus.Top!, 0, 0, 1) });
+            var cues = new List<StockUiSoundCue>();
+            menus.SoundCue += cues.Add;
+
+            Assert.True(menus.OnMouseDown(MouseButton.Right, 30, 10));
+
+            Assert.Equal(engaged, menus.IsOpen);
+            Assert.Equal(engaged ? Array.Empty<StockUiSoundCue>() : new[] { StockUiSoundCue.MenuCancel }, cues);
+        }
+
         [Fact]
         public void Cancel_KeepsTheCommandMenuUpWhileEngaged_ButClosesItOutOfCombat()
         {

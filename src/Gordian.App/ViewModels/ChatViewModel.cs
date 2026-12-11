@@ -226,7 +226,8 @@ namespace Gordian.App.ViewModels
                 session.Combat.ActionExecuted += OnCombatActionExecuted;
                 session.Combat.BattleMessageReceived += OnBattleMessageReceived;
                 session.ActionService.Menus.NoticePosted += OnMenuNoticePosted;
-                // The menus' system and error lines too (an action list's recast and weapon skill refusals, #1068, #1072).
+                // The menus' system and error lines too, as the stock log shows them: an action list's refusals (#1068, #1072), and
+                // the trade, inventory, synthesis and auction errors, which this panel did not show before.
                 session.ActionService.Menus.SystemPosted += OnMenuNoticePosted;
                 session.ActionService.Menus.ErrorPosted += OnMenuNoticePosted;
                 _hookedSession = session;
