@@ -10,7 +10,8 @@ namespace Gordian.Core.Resources.Graphics
     /// 0x64 <c>IdleIf</c>, 0x67 <c>IdleElse</c>, 0x69 <c>IdleNestIn</c>, 0x6A <c>IdleNestOut</c>, 0x6B
     /// <c>IdleInstruction</c>; layout read from the retail files, 2026-10-18, #328, <b>Beyond xi-tools</b>): 0x6B of 16 bytes
     /// <c>u16 0x1C, u16 kind, u32 value</c> pushes a register (kind 3) or a constant (kind 1), of 12 bytes <c>u32 operator</c>
-    /// pops two and pushes the result (<see cref="Apply"/>); 0x64 pops a condition and runs the 0x69 ... 0x6A block after it,
+    /// pops two and pushes the result (<see cref="Apply"/>), and of 12 bytes starting <c>u16 0x1C</c> pushes a value it does
+    /// not carry (<see cref="Read"/>); 0x64 pops a condition and runs the 0x69 ... 0x6A block after it,
     /// else the block after a following 0x67. One walker (<see cref="Runs"/>) serves the shared hit routines
     /// (<see cref="SharedHitRoutines"/>, which know every register from the hit's result) and the effect and motion
     /// routine decoders (#888), which know only <see cref="KnownRegisters"/>: most registers are the S2C 0x028 result's
@@ -43,19 +44,34 @@ namespace Gordian.Core.Resources.Graphics
         /// </summary>
         internal static readonly IReadOnlyDictionary<uint, int> KnownRegisters = new Dictionary<uint, int> { [0x3D] = 1 };
 
-        /// <summary>One command as the walker reads it: its op, and for 0x6B its kind, value and size (16 push, 12 operator).</summary>
-        internal readonly record struct Step(byte Op, int Kind, uint Value, int Size);
+        /// <summary>
+        /// One command as the walker reads it: its op, and for 0x6B whether it pushes (<see cref="Push"/>, with its kind and
+        /// value) or applies the operator <see cref="Value"/>.
+        /// </summary>
+        internal readonly record struct Step(byte Op, bool Push, int Kind, uint Value);
 
-        /// <summary>Reads command <paramref name="command"/> (its bytes from the op on) for the walker.</summary>
+        /// <summary>The kind of a push whose value the walker can't read (a 12-byte push, below).</summary>
+        private const int UnreadablePush = -1;
+
+        /// <summary>
+        /// Reads command <paramref name="command"/> (its bytes from the op on) for the walker. A 12-byte 0x6B whose first u16
+        /// is 0x1C is a push with no value word (<c>1c000300</c>, <c>1c000100</c>, then the operator <c>0c000000</c>: the
+        /// <c>pip0</c> of <c>ROM/376/3</c>, <c>dae0</c> of <c>ROM9/0/39</c>, eleven routines in all, scan of 2026-12-11):
+        /// its value is not known.
+        /// </summary>
         internal static Step Read(ReadOnlySpan<byte> command)
         {
             byte op = command[0];
             if (op == OpInstruction && command.Length >= 16)
             {
-                return new Step(op, BinaryPrimitives.ReadUInt16LittleEndian(command.Slice(10)), BinaryPrimitives.ReadUInt32LittleEndian(command.Slice(12)), 16);
+                return new Step(op, true, BinaryPrimitives.ReadUInt16LittleEndian(command.Slice(10)), BinaryPrimitives.ReadUInt32LittleEndian(command.Slice(12)));
             }
-            if (op == OpInstruction && command.Length >= 12) return new Step(op, 0, BinaryPrimitives.ReadUInt32LittleEndian(command.Slice(8)), 12);
-            return new Step(op, 0, 0, command.Length);
+            if (op == OpInstruction && command.Length >= 12)
+            {
+                uint word = BinaryPrimitives.ReadUInt32LittleEndian(command.Slice(8));
+                return (word & 0xFFFF) == 0x1C ? new Step(op, true, UnreadablePush, 0) : new Step(op, false, 0, word);
+            }
+            return new Step(op, false, 0, 0);
         }
 
         /// <summary>
@@ -103,9 +119,14 @@ namespace Gordian.Core.Resources.Graphics
                         break;
 
                     case OpInstruction when execute:
-                        if (c.Size >= 16)
+                        if (c.Push)
                         {
-                            stack.Push(c.Kind == OperandRegister ? registers((int)c.Value) : (int)c.Value);
+                            stack.Push(c.Kind switch
+                            {
+                                UnreadablePush => null,
+                                OperandRegister => registers((int)c.Value),
+                                _ => (int)c.Value,
+                            });
                         }
                         else if (stack.Count >= 2)
                         {

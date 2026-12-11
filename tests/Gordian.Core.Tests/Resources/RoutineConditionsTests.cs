@@ -30,6 +30,15 @@ namespace Gordian.Core.Tests.Resources
             return command;
         }
 
+        /// <summary>A 12-byte push with no value word (<c>1c000300</c>), as <c>ROM/376/3</c>'s <c>pip0</c> has.</summary>
+        private static byte[] PushWithoutValue(ushort source)
+        {
+            var command = MotionRoutineBuilder.Command(0x6B, 3, 0, 0);
+            BinaryPrimitives.WriteUInt16LittleEndian(command.AsSpan(8), 0x1C);
+            BinaryPrimitives.WriteUInt16LittleEndian(command.AsSpan(10), source);
+            return command;
+        }
+
         private static byte[] Equal()
         {
             var command = MotionRoutineBuilder.Command(0x6B, 3, 0, 0);
@@ -71,6 +80,20 @@ namespace Gordian.Core.Tests.Resources
         public void UnknownVariable_KeepsEveryBranch()
         {
             Assert.Equal(new[] { "nm00", "nm10", "nm00" }, SceneStarts(ReadyRoutine(0x2B)));
+        }
+
+        /// <summary>A condition pushed in the 12-byte form carries no value, so both of its branches run.</summary>
+        [Fact]
+        public void PushWithoutValue_KeepsBothBranches()
+        {
+            var payload = MotionRoutineBuilder.Routine(5,
+                Open(),
+                PushWithoutValue(3), PushWithoutValue(1), Equal(), If(),
+                Open(), Start("tar0"), Close(),
+                Else(),
+                Open(), Start("tar1"), Close(),
+                Close());
+            Assert.Equal(new[] { "tar0", "tar1" }, SceneStarts(payload));
         }
 
         [Fact]
