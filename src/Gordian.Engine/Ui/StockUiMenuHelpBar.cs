@@ -38,7 +38,7 @@ namespace Gordian.Engine.Ui
                 return (titleText?.Invoke(shop.Title), shop.Help >= 0 ? helpText?.Invoke(shop.Help) : null);
             }
             string? title = null;
-            // A yes / no prompt does not take the window under it's title: retail's bar is empty over "Accept Tractor?" and
+            // A yes / no prompt does not take the title of the window under it: retail's bar is empty over "Accept Tractor?" and
             // "Return to Home Point?" on the dead window ("K.O.", #1023, retail on local LandSandBoat 2026-12-10).
             for (var menu = top; menu != null && title == null; menu = menu.IsPrompt ? null : menu.Parent)
             {
