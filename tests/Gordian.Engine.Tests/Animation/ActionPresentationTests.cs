@@ -797,7 +797,25 @@ namespace Gordian.Engine.Tests.Animation
             var yonin = library.Resolve(ActionCategory.AbilityFinish, 218, CharacterRace.HumeMale)!.GetSoundsOnModel(model);
             var tone = Assert.Single(yonin, c => c.Choices.Contains(42018));
             Assert.False(tone.AtTarget);
-            Assert.Contains(yonin, c => c.IsKill && c.Generator == tone.Generator && c.Tick == tone.Tick + 2);
+            Assert.Contains(yonin, c => c.IsKill && c.Generator == tone.Generator && c.Tick == tone.Tick + 2 && c.FadeTicks == 160);
+            Assert.Equal(160, tone.FadeTicks);
+        }
+
+        /// <summary>
+        /// #876 (retail data): the kills of the #876 survey carry the killed generator's life, over which retail's sound dies
+        /// away: Sudden Lunge's second and third tones (<c>2157</c> / <c>2139</c>, life 20), Magic Hammer's <c>3074</c> (10), Dread
+        /// Spikes' <c>se47</c> (20).
+        /// </summary>
+        [Theory]
+        [InlineData(840, "2157", 20)] // Sudden Lunge, file 3640
+        [InlineData(764, "3074", 10)] // Magic Hammer, file 3564
+        [InlineData(484, "se47", 20)] // Dread Spikes, file 3284
+        public void Retail_KilledSpellSounds_CarryTheGeneratorsLife(int animation, string generator, int life)
+        {
+            if (Retail() is not { } rm || HumeMale(rm) is not { } model) return;
+            var library = new ActionMotionLibrary(rm.LoadDatBytesByFileId);
+            var sounds = library.Resolve(ActionCategory.MagicFinish, animation, CharacterRace.HumeMale)!.GetSoundsOnModel(model);
+            Assert.Contains(sounds, c => c.IsKill && c.Generator == generator && c.FadeTicks == life);
         }
 
         private static ResourceManager? Retail()

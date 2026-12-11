@@ -137,6 +137,15 @@ namespace Gordian.App.Graphics
         public ZoneEnvironmentSettings Environment { get; set; } = ZoneEnvironmentSettings.CreateDay();
         public ZoneTerrainRenderer? TerrainRenderer => _renderer;
 
+        /// <summary>
+        /// Whether the camera stands on a floor linked to a sub-environment, for the ambient loop (#1026); null until the
+        /// renderer shows the session's zone, so a zone-in does not start the outdoor loop first.
+        /// </summary>
+        private bool? ListenerIndoors(CharacterSession? session) =>
+            _renderer?.LoadedZone is { } zone && session is not null && zone.ZoneId == session.World.MapZoneId
+                ? _renderer.IsViewerInSubEnvironment(Camera.Position)
+                : null;
+
 
         // The session drawn, and the one the window asked for: a switch to a character in a zone that is not on the GPU
         // waits (at most DeferredSwitchTimeout) while the zone uploads in the background, showing the old view (#322).
@@ -1222,7 +1231,7 @@ namespace Gordian.App.Graphics
                 {
                     try
                     {
-                        Audio.GameAudioService.Instance.Update(this, _activeSession, Camera, deltaSeconds);
+                        Audio.GameAudioService.Instance.Update(this, _activeSession, Camera, deltaSeconds, ListenerIndoors(_activeSession));
                     }
                     catch (Exception ex)
                     {
@@ -1993,7 +2002,7 @@ namespace Gordian.App.Graphics
             }
             try
             {
-                Audio.GameAudioService.Instance.Update(this, session, Camera, deltaSeconds);
+                Audio.GameAudioService.Instance.Update(this, session, Camera, deltaSeconds, ListenerIndoors(session));
             }
             catch (Exception ex)
             {

@@ -3863,8 +3863,9 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// True while the floor under the camera belongs to a placement linked to a sub-environment (a cave or interior).
         /// The client picks the viewer's environment from the floor under the camera; re-cast only when the eye moves.
+        /// The sound takes the zone's indoor ambient loop there too (#1026).
         /// </summary>
-        private bool IsViewerInSubEnvironment(Vector3 eye)
+        public bool IsViewerInSubEnvironment(Vector3 eye)
         {
             if (LoadedZone == null) return false;
             if (!(Vector3.DistanceSquared(eye, _viewerFloorProbe) < 0.25f))

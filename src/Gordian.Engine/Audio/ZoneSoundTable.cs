@@ -77,7 +77,6 @@ namespace Gordian.Engine.Audio
         /// <summary>Door sound ids by door directory name.</summary>
         public IReadOnlyDictionary<string, int[]> Doors => _doors;
 
-        /// <summary>Reads every sound pointer of a zone model DAT.</summary>
         /// <summary>The first sound command (op 0x0B) of a routine's timeline: its 0x3D section name and range.</summary>
         internal static bool TryReadRoutineSound(ReadOnlySpan<byte> payload, out string name, out float far, out float near)
         {
@@ -106,12 +105,21 @@ namespace Gordian.Engine.Audio
             return false;
         }
 
+        /// <summary>Reads every sound pointer of a zone model DAT but those its sound generators link to.</summary>
         public static ZoneSoundTable Read(DatDirectoryNode root)
         {
             var table = new ZoneSoundTable();
+            HashSet<DatResourceEntry> generatorSounds = ZoneSoundEmitterDecoder.LinkedSoundPointers(root);
             foreach (DatResourceEntry entry in root.CollectByTypeRecursive(DatSectionType.SoundEffectPointer))
             {
                 if (!SoundEffectPointer.TryDecode(entry.Payload.Span, out int soundId))
+                {
+                    continue;
+                }
+
+                // A weather's generators link pointers of their own beside its loops (Eastern Altepa's sandstorm tornado
+                // "torn", Konschtat's rain "1042"); those are not time keys (#1026).
+                if (generatorSounds.Contains(entry))
                 {
                     continue;
                 }
@@ -177,37 +185,20 @@ namespace Gordian.Engine.Audio
         /// <summary>
         /// The ambient loop for a weather at a Vana'diel minute of the day, or 0 when the zone has none. A weather the
         /// zone does not author falls back to its canonical sky category (<paramref name="fallbackWeathers"/>), then to
-        /// <c>fine</c>, then to any authored weather.
+        /// <c>fine</c>, then to any authored weather (<see cref="AmbientWeather"/>). <paramref name="indoor"/> (the listener
+        /// on a floor linked to a sub-environment, #1026) takes the weather's <c>indo</c> set, by the same fallbacks short of
+        /// "any"; a weather with no indoor loop keeps the outdoor one.
         /// </summary>
         public int AmbientSound(string? weather, int minuteOfDay, bool indoor = false, params string[] fallbackWeathers)
         {
-            Dictionary<string, List<AmbientLoopEntry>> source = indoor && _indoorAmbient.Count > 0 ? _indoorAmbient : _ambient;
             List<AmbientLoopEntry>? list = null;
-            if (weather is not null)
+            if (indoor && Resolve(_indoorAmbient, weather, fallbackWeathers) is { } indoorWeather)
             {
-                source.TryGetValue(weather, out list);
+                list = _indoorAmbient[indoorWeather];
             }
-
-            foreach (string fallback in fallbackWeathers)
+            else if (AmbientWeather(weather, fallbackWeathers) is { } outdoorWeather)
             {
-                if (list is null)
-                {
-                    source.TryGetValue(fallback, out list);
-                }
-            }
-
-            if (list is null)
-            {
-                source.TryGetValue("fine", out list);
-            }
-
-            if (list is null)
-            {
-                foreach (List<AmbientLoopEntry> any in source.Values)
-                {
-                    list = any;
-                    break;
-                }
+                list = _ambient[outdoorWeather];
             }
 
             if (list is null || list.Count == 0)
@@ -226,6 +217,29 @@ namespace Gordian.Engine.Audio
             }
 
             return chosen.SoundId;
+        }
+
+        /// <summary>
+        /// The <c>weat</c> directory a weather plays from: the weather itself when the zone authors it, else the first of
+        /// <paramref name="fallbackWeathers"/> it authors, else <c>fine</c>, else any; null when the zone has none. The
+        /// sound generators under <c>weat/&lt;weather&gt;</c> run only while it is this one (#1026).
+        /// </summary>
+        public string? AmbientWeather(string? weather, params string[] fallbackWeathers)
+        {
+            if (Resolve(_ambient, weather, fallbackWeathers) is { } found) return found;
+            foreach (string any in _ambient.Keys) return any;
+            return null;
+        }
+
+        private static string? Resolve(Dictionary<string, List<AmbientLoopEntry>> source, string? weather, string[] fallbackWeathers)
+        {
+            if (weather is not null && source.ContainsKey(weather)) return weather;
+            foreach (string fallback in fallbackWeathers)
+            {
+                if (source.ContainsKey(fallback)) return fallback;
+            }
+
+            return source.ContainsKey("fine") ? "fine" : null;
         }
 
         /// <summary>
