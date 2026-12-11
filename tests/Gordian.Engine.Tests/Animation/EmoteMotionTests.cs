@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Gordian.Core.Animation;
+using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources;
 using Gordian.Core.Resources.Tables;
 using Gordian.Engine.Animation;
@@ -125,7 +126,7 @@ namespace Gordian.Engine.Tests.Animation
                 var directories = new HashSet<string>();
                 for (int job = 1; job <= 22; job++)
                 {
-                    var motion = EmoteMotion.PlayerMotion(EmoteMotion.FirstJobEmote + job - 1, job - 1)!.Value;
+                    var motion = EmoteMotion.PlayerMotion((int)EmoteId.Job + job - 1, job - 1)!.Value;
                     Assert.True(motion.IsPackage);
                     int file = EmoteMotion.EmoteBlockFileId(race) + motion.FileIndex;
                     var asset = library.ResolveEmotePackage(file, $"em{motion.Routine:D2}", file + EmoteMotion.WaistBlockOffset);

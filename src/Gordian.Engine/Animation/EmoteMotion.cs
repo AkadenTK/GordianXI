@@ -117,8 +117,8 @@ namespace Gordian.Engine.Animation
         /// <summary>The block indices (<see cref="EmoteBlockFileId"/>) of <c>/hurray</c>, <c>/toss</c>, the dances, the bell and the job emote files.</summary>
         public const int HurrayFile = 9, TossFile = 11, DanceFile = 12, BellFile = 13, WarriorMonkFile = 17, JobPairFile = 18, GeomancerRuneFencerFile = 27;
 
-        /// <summary>The first job emote id (<c>/jobemote war</c>); job <c>j</c> echoes as 73 + <c>j</c> (S2C 0x05A, XiPackets).</summary>
-        public const int FirstJobEmote = 74, LastJobEmote = 95;
+        /// <summary>The last job emote id: job <c>j</c> echoes as <see cref="EmoteId.Job"/> + <c>j</c> - 1 (RUN, 22: 95).</summary>
+        public const int LastJobEmote = (int)EmoteId.Job + 21;
 
         /// <summary>
         /// Where a player emote (S2C 0x05A's <c>MesNum</c>) plays from: file <paramref name="FileIndex"/> of the race's emote
@@ -154,7 +154,7 @@ namespace Gordian.Engine.Animation
                 (int)EmoteId.Toss => TossFile * 8,
                 >= (int)EmoteId.Dance1 and <= (int)EmoteId.Dance4 => DanceFile * 8 + emote - (int)EmoteId.Dance1,
                 (int)EmoteId.Bell => BellFile * 8 + (param is >= 0 and < 8 ? param : 0),
-                >= FirstJobEmote and <= LastJobEmote => JobSlot(emote - FirstJobEmote + 1),
+                >= (int)EmoteId.Job and <= LastJobEmote => JobSlot(emote - (int)EmoteId.Job + 1),
                 _ => Slot(emote, param),
             };
             return slot < 0 ? null : new PlayerEmoteMotion(slot / 8, slot % 8);

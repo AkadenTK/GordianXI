@@ -239,7 +239,7 @@ A player's emote (S2C 0x05A `MesNum`, everyone's in range, ours included) plays 
 | 17 | WAR / MNK job emotes | ROM/259/82 (+3 a race) | 74, 75 | played with their particles | same |
 | 18-26 | job pairs WHM / BLM, RDM / THF, PLD / DRK, BST / BRD, RNG / SAM, NIN / DRG, SMN / BLU, COR / PUP, DNC / SCH | ROM/259/111-119 | 76-93 | same | same |
 | 27 | GEO / RUN | ROM/338/97 | 94, 95 | same | same |
-| 28, 29 | ROM/317/24; the chair set (`ce0`-`ce6`) | | - | not played | same |
+| 28, 29 | 28 not read; 29 the chair set (`ce0`-`ce6`) | ROM/317/24 (28), ROM/335/36 (29) | - | not played | same |
 
 **Commands that play another slot.** Retail plays these commands from another routine than their event slot (side-by-side recordings, frame sheets in the research folder): `/huh` (37) plays `/amazed`'s shrug, slot 24 (`why`, 152 ticks; retail 2.40-2.56 s on four races); `/doubt` (34) slot 19 (`pok`, 110 ticks, the hand to the face; retail 1.7-1.9 s); `/sulk` (35) `/sigh`'s turn, slot 21; `/slap` (17) nothing (only the log line). Slot 39, the event slot of id 37, is a crouch events use. **Beyond XiPackets / LandSandBoat**, which name the commands only.
 
