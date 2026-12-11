@@ -62,7 +62,7 @@ namespace Gordian.App.Graphics
             if (!listOpen && library.TryGetMenu(StockUiItems.ListMenu, out var list))
             {
                 var at = StockUiWindowPlacement.Beside(placement, frame, StockUiTrade.ListX, list.Frame.Y);
-                StockUiItemWindow.DrawCompanion(renderer, library, font, menu, list, at, menu.CompanionRows);
+                StockUiItemWindow.DrawCompanion(renderer, library, font, logFont, menu, list, at, menu.CompanionRows);
             }
             if (menu.ItemHelpBar is { } bar) StockUiItemWindow.DrawHelpBar(renderer, library, font, logFont, menu, bar, placement, screen);
             // "Current Gil" (the gil held, not less the offer) and the description beside it stay under the windows while the

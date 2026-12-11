@@ -32,20 +32,22 @@ namespace Gordian.App.Graphics
 
     /// <summary>
     /// One item row of a list, the layout the Items, Equipment, synthesis, shop and Treasure Pool lists share (#418): the
-    /// item's icon, its name centred on the row's height in the menu font, the stack count over the icon in the small font,
-    /// and an optional right-aligned column (a price, the time left). The caller chooses the row's place, colours and
-    /// clipping, so a list (or later a <c>gordian.ui</c> addon) can draw rows from any frame.
+    /// item's icon, its name centred on the row's height, the stack count over the icon in the small font, and an optional
+    /// right-aligned column (a price, the time left). The name and the column are upright (the log font) when the caller
+    /// gives one, as retail draws the Items window, the storages, the shop and Auction House lists (#1003), else in the
+    /// menu font. The caller chooses the row's place, colours and clipping, so a list (or later a <c>gordian.ui</c> addon)
+    /// can draw rows from any frame.
     /// </summary>
     public static class StockUiItemRows
     {
         /// <summary>
         /// Draws a row at (<paramref name="x"/>, <paramref name="y"/>) (screen px) <paramref name="rowHeight"/> layout px tall;
         /// <paramref name="count"/> is drawn over the icon when given, <paramref name="right"/> right-aligned before
-        /// <paramref name="rightEdge"/> (screen px) less the style's inset.
+        /// <paramref name="rightEdge"/> (screen px) less the style's inset; both in <paramref name="nameFont"/> when given.
         /// </summary>
         public static void Draw(StockUiRenderer renderer, UiFont font, Func<ushort, ItemRecord?>? itemLookup, in StockUiItemRowStyle style,
             float x, float y, float rowHeight, float scale, ushort itemId, string name, UiColor? tint = null, int? count = null,
-            string? right = null, float rightEdge = 0, UiColor? iconTint = null)
+            string? right = null, float rightEdge = 0, UiColor? iconTint = null, StockUiLogFont? nameFont = null)
         {
             float s = scale;
             float iconX = x + style.IconX * s;
@@ -55,6 +57,14 @@ namespace Gordian.App.Graphics
                 float ts = s * StockUiPartyWindow.TextScale;
                 string text = n.ToString(CultureInfo.InvariantCulture);
                 renderer.DrawText(font, text, iconX + style.CountRight * s - font.MeasureWidth(text) * ts, y + style.CountBottom * s - font.LineHeight * ts, ts);
+            }
+            if (nameFont != null)
+            {
+                float cellY = y + (rowHeight - StockUiLogFont.CellHeight) * 0.5f * s;
+                var color = tint ?? StockUiMenuWindow.White;
+                nameFont.Draw(renderer, name, x + style.NameX * s, cellY, s, color);
+                if (!string.IsNullOrEmpty(right)) nameFont.Draw(renderer, right, rightEdge - style.RightInset * s - nameFont.MeasureWidth(right) * s, cellY, s, color);
+                return;
             }
             float textY = TextY(font, y, rowHeight, s);
             renderer.DrawText(font, name, x + style.NameX * s, textY, s, tint);

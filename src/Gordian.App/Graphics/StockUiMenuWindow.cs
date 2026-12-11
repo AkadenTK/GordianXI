@@ -194,7 +194,7 @@ namespace Gordian.App.Graphics
             }
             else if (font != null && menu.IsQuery && definition.FindButton(1) is { } firstQueryRow)
             {
-                DrawQuery(renderer, font, menu, placement, firstQueryRow, timestamp);
+                DrawQuery(renderer, library, font, logFont, menu, placement, firstQueryRow, timestamp);
             }
             else if (font != null && menu.IsActionList && definition.FindButton(1) is { } firstActionRow)
             {
@@ -413,18 +413,34 @@ namespace Gordian.App.Graphics
         private const float QueryCommentX = 14, QueryCommentY = 8, QueryCommentPitch = 16, QueryOptionTextInset = 9;
 
         /// <summary>
-        /// An event query (Tier 2 chunk 6): the question's lines at the top, then one option per row over the
-        /// invisible row buttons (the "query" DAT window authors three 20 px rows; the controller sizes the window to
-        /// the rows shown). The selected option is tinted like any selected label; long lists scroll three at a time as
-        /// the Chat Filters list does, with the same scrollbar (a retail recording, 2026-09-28).
+        /// The upright (log font) query's text places: the cell tops that put its glyphs where retail draws them (the Field
+        /// Manual's and the Sparks exchange's windows side by side with retail, local LSB 2026-12-10, #1013).
         /// </summary>
-        private static void DrawQuery(StockUiRenderer renderer, UiFont font, StockUiOpenMenu menu, StockUiPlacement placement,
-            UiMenuButton firstRow, long timestamp)
+        private const float QueryLogCommentY = 5, QueryLogOptionDrop = 0;
+
+        /// <summary>
+        /// The gap (layout px) between the item info window and the query under it (the Sparks exchange, retail on local LSB
+        /// 2026-12-10, #1033: the window's bottom edge 2 px above the query's top, their left edges level).
+        /// </summary>
+        internal const float QueryItemInfoGap = 2;
+
+        /// <summary>
+        /// An event query (Tier 2 chunk 6): the question's lines at the top, then one option per row over the invisible row
+        /// buttons (the "query" DAT window authors three 20 px rows; the controller sizes the window to the rows shown); long
+        /// lists scroll three at a time as the Chat Filters list does, with the same scrollbar (a retail recording,
+        /// 2026-09-28). The text is upright (the log font) and white, the cursor row too, only the arrow marking it; an item's
+        /// name keeps its green (#1013, #1033). An option that names an item puts the item info window above the query while the
+        /// cursor is on it (#1033).
+        /// </summary>
+        private static void DrawQuery(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
+            StockUiPlacement placement, UiMenuButton firstRow, long timestamp)
         {
             float s = placement.Scale;
+            float commentTop = logFont != null ? QueryLogCommentY : QueryCommentY;
             for (int i = 0; i < menu.Comments.Count; i++)
             {
-                renderer.DrawText(font, menu.Comments[i], placement.X + QueryCommentX * s, placement.Y + (QueryCommentY + i * QueryCommentPitch) * s, s);
+                StockUiTextBoxes.DrawLine(renderer, font, logFont, menu.Comments[i], placement.X + QueryCommentX * s,
+                    placement.Y + (commentTop + i * QueryCommentPitch) * s, s);
             }
             if (menu.Rows.Count == 0 || menu.VisibleRows == 0) return;
 
@@ -435,19 +451,56 @@ namespace Gordian.App.Graphics
             float areaX = placement.X + firstRow.X * s, areaY = placement.Y + firstRow.Y * s;
             float areaH = menu.VisibleRows * pitch * s;
             renderer.SetClip(placement.X, areaY, definition.Frame.Width * s, areaH);
-            int selectedEntry = menu.EntryIndex(menu.SelectedButtonId);
             int from = Math.Max(0, (int)Math.Floor(first) - 1), to = Math.Min(menu.Rows.Count - 1, (int)Math.Ceiling(first) + menu.VisibleRows);
             for (int i = from; i <= to; i++)
             {
                 float ry = areaY + (i - first) * pitch * s;
+                var option = i < menu.QueryOptions.Count ? menu.QueryOptions[i] : default;
                 // A greyed option (the Mog House exit's "Change floors.", image-23 of round 1, 2026-10-24) in the action
                 // lists' lavender grey.
-                bool greyed = i < menu.QueryOptions.Count && menu.QueryOptions[i].Greyed;
-                renderer.DrawText(font, menu.Rows[i].Text, areaX + QueryOptionTextInset * s, ry + (firstRow.Height * s - font.LineHeight * s) * 0.5f, s,
-                    i == selectedEntry ? SelectedGlyphTint : greyed ? ActionGreyedTint : null);
+                UiColor? tint = option.Greyed ? ActionGreyedTint : null;
+                float x = areaX + QueryOptionTextInset * s;
+                if (logFont != null)
+                {
+                    DrawRunText(renderer, logFont, menu.Rows[i].Text, option.Greyed ? null : option.Runs, x,
+                        ry + ((firstRow.Height - StockUiLogFont.CellHeight) * 0.5f + QueryLogOptionDrop) * s, s, tint ?? White);
+                }
+                else
+                {
+                    renderer.DrawText(font, menu.Rows[i].Text, x, ry + (firstRow.Height * s - font.LineHeight * s) * 0.5f, s, tint);
+                }
             }
             renderer.ClearClip();
             if (menu.CanScroll) DrawScrollbar(renderer, placement, definition.Frame, first, menu.Rows.Count, menu.VisibleRows);
+            if (menu.ShownDescriptionPage is { } page)
+            {
+                float h = StockUiItemInfoWindow.HeightOf(library, page, StockUiItemInfoWindow.ScaleOf(renderer, s));
+                StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu,
+                    placement with { Y = placement.Y - QueryItemInfoGap * s - h }, timestamp, fixedCorner: UiAnchor.BottomLeft);
+            }
+        }
+
+        /// <summary>
+        /// Draws <paramref name="text"/> in the log font from (<paramref name="x"/>, <paramref name="y"/>): each of
+        /// <paramref name="runs"/> in its colour (a run without one in <paramref name="color"/>), the rest in <paramref name="color"/>.
+        /// </summary>
+        internal static void DrawRunText(StockUiRenderer renderer, StockUiLogFont logFont, string text, IReadOnlyList<ChatLogRun>? runs,
+            float x, float y, float s, UiColor color)
+        {
+            if (runs is not { Count: > 0 })
+            {
+                logFont.Draw(renderer, text, x, y, s, color);
+                return;
+            }
+            int at = 0;
+            foreach (var run in runs)
+            {
+                int start = Math.Clamp(run.Start, at, text.Length), end = Math.Clamp(run.End, start, text.Length);
+                if (start > at) x = logFont.Draw(renderer, text.AsSpan(at, start - at), x, y, s, color);
+                if (end > start) x = logFont.Draw(renderer, text.AsSpan(start, end - start), x, y, s, run.Color ?? color);
+                at = end;
+            }
+            if (at < text.Length) logFont.Draw(renderer, text.AsSpan(at), x, y, s, color);
         }
 
 
@@ -691,7 +744,7 @@ namespace Gordian.App.Graphics
                     // The price ("29 G"); a Sell row shows it once the server has appraised the row.
                     string? right = menu.ShopSide == StockUiShopSide.Buy || row.Price > 0 ? StockUiShop.FormatPrice(row.Price) : null;
                     StockUiItemRows.Draw(renderer, font, menu.ItemLookup, StockUiItemRowStyle.FramedList, placement.X, ry, firstRow.Height, s,
-                        row.ItemId, row.Name, tint, right: right, rightEdge: rightEdge);
+                        row.ItemId, row.Name, tint, right: right, rightEdge: rightEdge, nameFont: logFont);
                 }
                 renderer.ClearClip();
                 if (menu.CanScroll) DrawScrollbar(renderer, placement, frame, first, menu.ShopRows.Count, menu.VisibleRows);

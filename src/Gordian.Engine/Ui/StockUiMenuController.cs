@@ -54,8 +54,11 @@ namespace Gordian.Engine.Ui
     /// <summary>
     /// One option of an event query: its number in the message's choice list (1-based, hidden ones counted) and its text.
     /// A greyed option is drawn in grey and Confirm on it does nothing (the Mog House exit menu's "Change floors.", #354).
+    /// <paramref name="Runs"/> colour parts of the text (an item's name green, #1033); <paramref name="ItemId"/> is the item
+    /// the option names (its first item tag), which the item info window describes while the cursor is on it (#1033).
     /// </summary>
-    public readonly record struct StockUiQueryOption(int Number, string Text, bool Greyed = false);
+    public readonly record struct StockUiQueryOption(int Number, string Text, bool Greyed = false, IReadOnlyList<ChatLogRun>? Runs = null,
+        ushort ItemId = 0);
 
     /// <summary>Client text drawn beside a button's label, starting at layout <paramref name="X"/> from the frame's left edge.</summary>
     public readonly record struct StockUiSideText(string Text, float X, float Y = 0);
@@ -267,6 +270,12 @@ namespace Gordian.Engine.Ui
         internal Action<int>? QueryCompleted { get; init; }
 
         public bool IsQuery => QueryCompleted != null;
+
+        /// <summary>
+        /// The item an event's item window shows (<see cref="StockUiMenuController.EventItemWindow"/>, opcode 0x93, #1033); 0 on
+        /// every other window.
+        /// </summary>
+        public ushort EventItem { get; init; }
 
         /// <summary>The number of the option a row button shows, or 0 past the end.</summary>
         public int QueryOptionNumber(int buttonId)
@@ -936,7 +945,7 @@ namespace Gordian.Engine.Ui
             var rows = new List<StockUiListRow>(options.Count);
             foreach (var option in options) rows.Add(new StockUiListRow(rows.Count + 1, option.Text, false));
 
-            var menu = new StockUiOpenMenu(definition, Top, Array.Empty<string>(), null, visible) { QueryCompleted = completed };
+            var menu = new StockUiOpenMenu(definition, Top, Array.Empty<string>(), null, visible) { QueryCompleted = completed, ItemLookup = ItemLookup };
             menu.Comments = comments;
             menu.QueryOptions = options;
             menu.Rows = rows;
@@ -953,6 +962,54 @@ namespace Gordian.Engine.Ui
             }
             Changed?.Invoke();
             return menu;
+        }
+
+        /// <summary>
+        /// Answers an open event query with the option under its cursor, as Confirm would, without the menu having the cursor
+        /// or playing a sound (opcode 0xB4 sub 6: a timed question running out, #1035). False when <paramref name="query"/> is
+        /// not open or its cursor is on no option.
+        /// </summary>
+        public bool PressQuery(StockUiOpenMenu query)
+        {
+            int number;
+            lock (_sync)
+            {
+                int index = Array.IndexOf(_open, query);
+                if (index < 0 || !query.IsQuery) return false;
+                number = query.QueryOptionNumber(query.SelectedButtonId);
+                if (number == 0) return false;
+                var open = new StockUiOpenMenu[_open.Length - 1];
+                Array.Copy(_open, 0, open, 0, index);
+                Array.Copy(_open, index + 1, open, index, _open.Length - index - 1);
+                _open = open;
+            }
+            query.QueryCompleted!.Invoke(number);
+            Changed?.Invoke();
+            return true;
+        }
+
+        /// <summary>
+        /// The item window an event opened (opcode 0x93, #1033): the <c>iteminfo</c> window describing
+        /// <see cref="StockUiOpenMenu.EventItem"/>, drawn beside the menus but never taking the cursor; null when none is open.
+        /// </summary>
+        public StockUiOpenMenu? EventItemWindow => _eventItemWindow;
+
+        private volatile StockUiOpenMenu? _eventItemWindow;
+
+        /// <summary>Opens the event's item window on <paramref name="itemId"/>, or closes it for 0 (opcode 0x93, #1033).</summary>
+        public void ShowEventItem(ushort itemId)
+        {
+            var library = _library;
+            var shown = _eventItemWindow;
+            if (itemId == 0 || library == null || !library.TryGetMenu(StockUiShop.InfoMenu, out var info))
+            {
+                _eventItemWindow = null;
+            }
+            else if (shown?.EventItem != itemId)
+            {
+                _eventItemWindow = new StockUiOpenMenu(info, null, Array.Empty<string>(), null) { EventItem = itemId, ItemLookup = ItemLookup };
+            }
+            if (!ReferenceEquals(shown, _eventItemWindow)) Changed?.Invoke();
         }
 
         /// <summary>Closes an event query the script no longer waits on (the event ended); it answers nothing.</summary>
@@ -1474,7 +1531,8 @@ namespace Gordian.Engine.Ui
                         // 16 on the 14-row filter list) or to a row with no entry scrolls the list by one entry
                         // (forward from the bottom, back from the top), wrapping at the ends.
                         bool forward = direction is InputAction.MenuDown or InputAction.MenuRight;
-                        changed = ScrollList(top, forward);
+                        // An event query's cursor stops at its first and last option (retail, #956).
+                        changed = ScrollList(top, forward, wrap: !top.IsQuery);
                     }
                 }
             }
@@ -1599,9 +1657,9 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Scrolls a list by one entry with the cursor staying on the edge row (the rows slide, as retail's do),
-        /// or wraps to the other end when there is nothing further.
+        /// or, with nothing further, wraps to the other end; without <paramref name="wrap"/> it stays put and returns false.
         /// </summary>
-        private static bool ScrollList(StockUiOpenMenu top, bool forward)
+        private static bool ScrollList(StockUiOpenMenu top, bool forward, bool wrap = true)
         {
             int total = top.Rows.Count, visible = top.VisibleRows;
             if (visible <= 0 || total == 0) return false;
@@ -1610,11 +1668,13 @@ namespace Gordian.Engine.Ui
             if (forward)
             {
                 if (top.FirstRow < maxFirst) { BeginScroll(top, top.FirstRow + 1); top.SelectedButtonId = lastRow; }
+                else if (!wrap) return false;
                 else { BeginScroll(top, 0); top.SelectedButtonId = 1; }
             }
             else
             {
                 if (top.FirstRow > 0) { BeginScroll(top, top.FirstRow - 1); top.SelectedButtonId = 1; }
+                else if (!wrap) return false;
                 else { BeginScroll(top, maxFirst); top.SelectedButtonId = lastRow; }
             }
             return true;

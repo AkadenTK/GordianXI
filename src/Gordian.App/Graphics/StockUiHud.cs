@@ -353,6 +353,7 @@ namespace Gordian.App.Graphics
                 }
                 DrawMogHouseLayout(renderer, library, menus, width, height);
                 DrawMenus(renderer, library, session, menus, width, height);
+                if ((_hiddenElements & StockUiElement.Menus) == 0) DrawEventWindows(renderer, library, session, menus, width, height);
                 if (!cutscene && (_hiddenElements & StockUiElement.Menus) == 0) DrawActionHelpBar(renderer, library, session, width, height);
                 if (!cutscene) DrawMacros(renderer, library, session, width, height);
                 if (!cutscene && (_hiddenElements & StockUiElement.Menus) == 0)
@@ -1104,6 +1105,38 @@ namespace Gordian.App.Graphics
                     session.LocalPlayer.CurrentTp, petNow != null ? (petNow.Name, petNow.Hpp) : null);
             }
             menus.SetScreenPlacements(_menuPlacements);
+        }
+
+        /// <summary>
+        /// The windows an event opens beside its dialog: the item window (opcode 0x93, #1033), above the open query or else on
+        /// Window 1's top edge at its left (retail, the Sparks exchange's "Are you sure" line: 2 px above the log), and the event
+        /// timer (opcode 0xB4, #1035).
+        /// </summary>
+        private void DrawEventWindows(StockUiRenderer renderer, UiResourceLibrary library, CharacterSession session, StockUiMenuController menus,
+            uint width, uint height)
+        {
+            if (_font is not { } font) return;
+            long timestamp = Stopwatch.GetTimestamp();
+            if (menus.EventItemWindow is { ShownDescriptionPage: { } page } itemWindow)
+            {
+                var query = _menuPlacements.LastOrDefault(p => p.Menu is { IsQuery: true });
+                // A query whose own option names an item shows that one instead (retail has the one item window).
+                if (query.Menu?.DescribedItem is null or 0)
+                {
+                    float s = query.Menu != null ? query.Scale : Layout.EffectiveScale;
+                    float h = StockUiItemInfoWindow.HeightOf(library, page, StockUiItemInfoWindow.ScaleOf(renderer, s));
+                    float x = query.Menu != null ? query.X : _window1Left.X;
+                    float bottom = query.Menu != null ? query.Y : _window1Top ?? StockUiWindowPlacement.BottomOf(new StockUiScreen(width, height, null), s);
+                    var at = new StockUiPlacement(x, Math.Max(0, bottom - StockUiMenuWindow.QueryItemInfoGap * s - h), s, false);
+                    StockUiItemInfoWindow.Draw(renderer, library, font, _logFont, itemWindow, at, timestamp, fixedCorner: UiAnchor.BottomLeft);
+                }
+            }
+            if (session.Events.EventTimerFrames is int frames && library.TryGetMenu(StockUiEventTimerWindow.MenuName, out var timer))
+            {
+                var f = timer.Frame;
+                var at = StockUiWindowPlacement.BelowHelpBar(renderer, f, StockUiLayout.Place(f.Anchor, f.X, f.Y, f.Width, f.Height, Layout.EffectiveScale, width, height), height);
+                StockUiEventTimerWindow.Draw(renderer, font, timer, at, frames);
+            }
         }
 
         /// <summary>The target window's (or, with no target, the party window's) left and top edge: the action info window sits on it.</summary>

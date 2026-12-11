@@ -102,7 +102,7 @@ namespace Gordian.App.Graphics
                     };
                     string? right = menu.AuctionView == StockUiAuctionView.Sales ? StockUiShop.FormatPrice(row.Price) : null;
                     StockUiItemRows.Draw(renderer, font, menu.ItemLookup, StockUiItemRowStyle.FramedList, placement.X, ry, firstRow.Height, s,
-                        row.ItemId, row.Name, tint, count: row.Stack ? row.StackSize : null, right: right, rightEdge: rightEdge);
+                        row.ItemId, row.Name, tint, count: row.Stack ? row.StackSize : null, right: right, rightEdge: rightEdge, nameFont: logFont);
                     if (menu.AuctionView == StockUiAuctionView.List && StockUiAuction.ListingsText(row.Listings) is { Length: > 0 } listings)
                     {
                         // "[7]" in the small text at the row's right (image-15); nothing when none are listed.

@@ -1311,6 +1311,14 @@ namespace Gordian.Engine.Events
                 case 0x71:
                     ExecInputWindow();
                     return;
+                case 0xB4 when Code8(1) is 0x06 or 0x0A or 0x0B or 0x0C:
+                    ExecEventTimer();
+                    return;
+                case 0x93:
+                    // 0x93 (XiEvents OpCodes/0x0093, 93 item:work): opens the item window on the item, closes it for 0 (#1033).
+                    _host.ShowItemInfo(unchecked((ushort)GetWork(1)));
+                    _pc += 3;
+                    return;
                 case 0x5C:
                 case 0x5D:
                 case 0x69:
@@ -1871,6 +1879,38 @@ namespace Gordian.Engine.Events
                 default:
                     _host.OnSkippedOpcode(0x71, _pc);
                     _pc += Math.Max(2, EventOpcodeTable.GetLength(_code, _pc));
+                    return;
+            }
+        }
+
+        /// <summary>
+        /// 0xB4's event timer and query subs (XiEvents OpCodes/0x00B4, #1035): sub 0x0A (<c>B4 0A count:work</c>) opens the event
+        /// timer window counting down from the count (frames, 60 a second) unless it is open; sub 0x0B (<c>B4 0B</c>) closes it;
+        /// sub 0x0C (<c>B4 0C dest:work</c>) stores the frames left (0 with no timer); sub 0x06 (<c>B4 06 flag</c>, an immediate
+        /// byte) with flag 0 answers the open query as if Confirm were pressed on its cursor's option, the way a timed question
+        /// ends (flags 1 and 2 set the query window's flag without answering). Every sub yields a frame (RetFlag). The cast bar,
+        /// text and chocobo race subs are stepped over.
+        /// </summary>
+        private void ExecEventTimer()
+        {
+            _retFlag = true;
+            switch (Code8(1))
+            {
+                case 0x06:
+                    if (Code8(2) == 0) _host.PressQuery();
+                    _pc += 3;
+                    return;
+                case 0x0A:
+                    _host.OpenEventTimer(GetWork(2));
+                    _pc += 4;
+                    return;
+                case 0x0B:
+                    _host.CloseEventTimer();
+                    _pc += 2;
+                    return;
+                default:
+                    SetWork(2, _host.EventTimerFrames);
+                    _pc += 4;
                     return;
             }
         }
