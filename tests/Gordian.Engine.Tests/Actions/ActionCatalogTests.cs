@@ -16,14 +16,14 @@ namespace Gordian.Engine.Tests.Actions
     /// <summary>A small spell and command table with names, scrambled as the retail file is (#240, #353).</summary>
     internal static class TestCatalog
     {
-        public const ushort Cure = 1, Fire = 144, Shantotto = 896, ValorMinuet = 394;
+        public const ushort Cure = 1, Fire = 144, FireV = 148, Shantotto = 896, ValorMinuet = 394;
         public const ushort Berserk = 31, Provoke = 35, CuringWaltz = 190;
         public const ushort FastBlade = 32;
         public const ushort Fight = 69, MagicDefBonus = 6;
 
         public static readonly Dictionary<int, string> SpellNames = new()
         {
-            [Cure] = "Cure", [Fire] = "Fire", [Shantotto] = "Shantotto", [ValorMinuet] = "Valor Minuet",
+            [Cure] = "Cure", [Fire] = "Fire", [FireV] = "Fire V", [Shantotto] = "Shantotto", [ValorMinuet] = "Valor Minuet",
         };
 
         public static readonly Dictionary<int, string> CommandNames = new()
@@ -41,6 +41,8 @@ namespace Gordian.Engine.Tests.Actions
             SetSpellIcon(spells, Cure, 6);
             SetSpellRange(spells, Cure, 12); // 20 yalms
             Spell(spells, Fire, kind: 2, flags: 0x20, mp: 7, menu: 197, (4, 13), (5, 19));
+            // Fire V as the retail table has it for a Red Mage: a job point gift, level 100 (BLM 86).
+            Spell(spells, FireV, kind: 2, flags: 0x20, mp: 0, menu: 201, (4, 86), (5, 100));
             // Valor Minuet as the retail table has it: a party song (singing, self only, an area around the target, 20 yalms).
             Spell(spells, ValorMinuet, kind: 4, flags: 0x01, mp: 0, menu: 300, (10, 3));
             SetSpellArea(spells, ValorMinuet, skill: Pianissimo.SingingSkill, range: 12, radius: 8, AreaOfEffectShape.AroundTarget);

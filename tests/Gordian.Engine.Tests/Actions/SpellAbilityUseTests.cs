@@ -218,6 +218,27 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal(before + 3, SentCount);
         }
 
+        /// <summary>
+        /// A job point gift (the spell table's level above 99: Fire V is RDM 100) is left to the server from a main job at
+        /// 99, since the client does not track job points; below 99 it is the command error.
+        /// </summary>
+        [Fact]
+        public async Task JobPointGiftSpells_GoToTheServer_FromAMainJobAt99()
+        {
+            TestCatalog.TeachEverything(_localPlayer, JobId.RedMage, JobId.WhiteMage);
+            _service.SetTargetByName("Forest_Hare");
+            int before = SentCount;
+            Assert.True((await _service.ExecuteCommandAsync("/ma \"Fire V\" <t>")).Success);
+            Assert.Equal(before + 1, SentCount);
+
+            var job = new byte[92];
+            job[4] = (byte)JobId.RedMage;
+            job[68 + (int)JobId.RedMage] = 75;
+            _localPlayer.UpdateFromJobInfo(new S2C_0x01B_JobInfo(job));
+            Assert.Equal(PlayerActionResultKind.CommandError, (await _service.ExecuteCommandAsync("/ma \"Fire V\" <t>")).Kind);
+            Assert.Equal(before + 1, SentCount);
+        }
+
         /// <summary>#1015: /check with nothing targeted is retail's command error and sends nothing.</summary>
         [Fact]
         public async Task Check_WithNothingTargeted_IsTheCommandError()
