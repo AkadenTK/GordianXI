@@ -105,7 +105,7 @@ namespace Gordian.Engine.Audio
             return false;
         }
 
-        /// <summary>Reads every sound pointer of a zone model DAT but those its sound generators link to.</summary>
+        /// <summary>Reads every sound pointer of a zone model DAT; a <c>weat</c> one its sound generators link to is not a loop.</summary>
         /// <param name="root">The zone model DAT's tree.</param>
         /// <param name="generatorSounds">Those pointers, when the caller has already read the generators
         /// (<see cref="ZoneSoundEmitterDecoder.Read"/>); found here otherwise.</param>
@@ -122,22 +122,17 @@ namespace Gordian.Engine.Audio
 
                 // A weather's generators link pointers of their own beside its loops (Eastern Altepa's sandstorm tornado
                 // "torn", zone 70's rain "1042"); those are not time keys (#1026).
-                if (generatorSounds.Contains(entry))
-                {
-                    continue;
-                }
-
                 DatDirectoryNode dir = entry.Parent;
                 string dirName = dir.DatId;
                 string? parentName = dir.Parent?.DatId;
                 if (string.Equals(parentName, "weat", StringComparison.OrdinalIgnoreCase))
                 {
-                    Add(table._ambient, dirName, entry.DatId, soundId);
+                    if (!generatorSounds.Contains(entry)) Add(table._ambient, dirName, entry.DatId, soundId);
                 }
                 else if (string.Equals(dirName, "indo", StringComparison.OrdinalIgnoreCase)
                     && string.Equals(dir.Parent?.Parent?.DatId, "weat", StringComparison.OrdinalIgnoreCase))
                 {
-                    Add(table._indoorAmbient, parentName!, entry.DatId, soundId);
+                    if (!generatorSounds.Contains(entry)) Add(table._indoorAmbient, parentName!, entry.DatId, soundId);
                 }
                 else if (dirName == "fses")
                 {
