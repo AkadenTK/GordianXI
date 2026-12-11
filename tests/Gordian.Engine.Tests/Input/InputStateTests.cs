@@ -192,5 +192,20 @@ namespace Gordian.Engine.Tests.Input
             state.Update(profile, dt);
             Assert.True(state.WasActionTriggered(InputAction.MenuUp));
         }
+
+        /// <summary>#1029: a key that is movement in the menu context too (W in the compact layout) keeps walking after the map closes.</summary>
+        [Fact]
+        public void MapContext_Ending_LeavesKeysThatStayMovement()
+        {
+            var profile = InputProfile.CreateCompact();
+            var dt = TimeSpan.FromMilliseconds(16);
+            var state = new InputState { MenuContext = true, MapContext = true };
+            state.SetKeyDown(GordianKey.W);
+            state.Update(profile, dt);
+            state.MapContext = false;
+            state.Update(profile, dt);
+            Assert.True(state.IsActionHeldRaw(InputAction.MoveForward));
+            Assert.False(state.IsKeyBlockedUntilRelease(GordianKey.W));
+        }
     }
 }

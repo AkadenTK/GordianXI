@@ -119,8 +119,7 @@ namespace Gordian.App.Graphics
                     if (player is { } me && library.TryGetGroup(StockUiMapMarkers.LabelGroup, out var keytops) && keytops.Images.Count > PlayerImage)
                     {
                         var (u, v) = ZoneMapProjection.ToMap(o, s, me.X, me.Z);
-                        var transform = Matrix3x2.CreateScale(scale) * Matrix3x2.CreateRotation(me.Heading) * Matrix3x2.CreateTranslation(x + u * px, y + v * py);
-                        renderer.DrawImage(keytops.Images[PlayerImage], transform, new UiColor(0x80, 0x80, 0x80, PulseAlpha(timestamp ?? Stopwatch.GetTimestamp())));
+                        renderer.DrawImage(keytops.Images[PlayerImage], PlayerTransform(x + u * px, y + v * py, me.Heading, scale), new UiColor(0x80, 0x80, 0x80, PulseAlpha(timestamp ?? Stopwatch.GetTimestamp())));
                     }
                 }
                 if (markerList != null) DrawMarkers(renderer, library, font, map, markerList, x, y, px, py, scale);
@@ -187,10 +186,26 @@ namespace Gordian.App.Graphics
             if (!ReferenceEquals(grid, _gridSquare) && grid != _gridSquare)
             {
                 _gridSquare = grid;
-                _gridText = "(" + grid + ")";
+                _gridText = Gordian.Engine.Macros.ChatTextTokens.MapPosition(grid);
             }
             return _gridText!;
         }
+
+        /// <summary>
+        /// Where the character's marker image goes: scaled to the UI, turned by the heading (wire radians: 0 east, clockwise on a
+        /// north-up map, which is clockwise on the screen too, so the image's eastward arrow points the way the character
+        /// faces) and moved to its point on the map.
+        /// </summary>
+        public static Matrix3x2 PlayerTransform(float x, float y, float heading, float scale) =>
+            Matrix3x2.CreateScale(scale) * Matrix3x2.CreateRotation(heading) * Matrix3x2.CreateTranslation(x, y);
+
+        /// <summary>
+        /// Whether the open Markers <paramref name="list"/> draws slot <paramref name="slot"/>'s <paramref name="marker"/> on
+        /// <paramref name="map"/>: a placed marker of the page shown, on the map shown, and not the one being placed (that one
+        /// is drawn where it is now).
+        /// </summary>
+        public static bool ShowsMarker(StockUiOpenMenu map, StockUiOpenMenu list, int slot, StockUiMapMarker marker) =>
+            marker.Placed && marker.Map == map.MapNumber && slot / StockUiMapMarkers.SlotsPerPage == list.MarkerPage && map.MarkerPlacing?.Slot != slot;
 
         /// <summary>The character marker's alpha byte at <paramref name="timestamp"/>: full, then out and back in a straight line (<see cref="PulseSeconds"/>).</summary>
         public static byte PulseAlpha(long timestamp)
@@ -210,7 +225,7 @@ namespace Gordian.App.Graphics
             for (int slot = first; slot < first + StockUiMapMarkers.SlotsPerPage; slot++)
             {
                 var marker = list.MarkerAt(slot);
-                if (!marker.Placed || marker.Map != map.MapNumber || map.MarkerPlacing?.Slot == slot) continue;
+                if (!ShowsMarker(map, list, slot, marker)) continue;
                 float mx = x + marker.U * px, my = y + marker.V * py;
                 DrawBall(renderer, keytops, StockUiMapMarkers.BallImage(slot, placed: true), mx, my, scale);
                 if (marker.Name.Length > 0)

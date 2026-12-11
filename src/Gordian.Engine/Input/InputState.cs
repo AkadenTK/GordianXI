@@ -62,7 +62,7 @@ namespace Gordian.Engine.Input
         /// </summary>
         private bool TryResolve(InputProfile profile, InputChord chord, bool menuContext, bool mapContext, out InputAction action)
         {
-            if (mapContext && menuContext && profile.TryGetAction(chord, false, out action) && action is >= InputAction.MoveForward and <= InputAction.StrafeRight)
+            if (mapContext && menuContext && profile.TryGetAction(chord, false, out action) && IsMovement(action))
             {
                 return true;
             }
@@ -124,7 +124,10 @@ namespace Gordian.Engine.Input
 
         /// <summary>The actions <see cref="MovementCaptured"/> takes: moving, turning, strafing and the camera's pitch, yaw and zoom.</summary>
         private static bool IsCapturedAction(InputAction action) =>
-            action is >= InputAction.MoveForward and <= InputAction.StrafeRight or >= InputAction.CameraPitchUp and <= InputAction.CameraZoomOut;
+            IsMovement(action) || action is >= InputAction.CameraPitchUp and <= InputAction.CameraZoomOut;
+
+        /// <summary>Moving, turning and strafing: the actions the Map window keeps for the keypad (<see cref="MapContext"/>).</summary>
+        private static bool IsMovement(InputAction action) => action is >= InputAction.MoveForward and <= InputAction.StrafeRight;
 
         private GamepadButton _padIgnored;
 
@@ -348,11 +351,14 @@ namespace Gordian.Engine.Input
                 bool menuContext = MenuContext, mapContext = MapContext;
                 if (_mapContextBefore && !mapContext)
                 {
-                    // The map closed with a keypad key held as movement: it would turn into a fresh menu move on the main menu
-                    // under it, so it waits for its release (#1029).
+                    // The map closed with a keypad key held as movement that is a menu move in the menu context: it would turn
+                    // into a fresh move on the main menu under it, so it waits for its release (#1029). Keys that stay movement
+                    // (W, A, S, D) keep going.
                     foreach (var key in _heldKeys)
                     {
-                        if (profile.TryGetAction(new InputChord(key, _modifiers), false, out var held) && held is >= InputAction.MoveForward and <= InputAction.StrafeRight)
+                        var chord = new InputChord(key, _modifiers);
+                        if (profile.TryGetAction(chord, false, out var held) && IsMovement(held)
+                            && menuContext && profile.TryGetAction(chord, true, out var asMenu) && asMenu != held)
                         {
                             _layoutBlockedKeys.Add(key);
                         }

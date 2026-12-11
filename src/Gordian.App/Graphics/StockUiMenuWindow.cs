@@ -849,10 +849,6 @@ namespace Gordian.App.Graphics
         private static readonly UiColor ScrollThumbTint = new(0x93, 0x6E, 0x73, 0x80);
 
         /// <summary>
-        /// The list's first row as drawn: <see cref="StockUiOpenMenu.FirstRow"/>, eased from <see cref="StockUiOpenMenu.ScrollFrom"/>
-        /// over <see cref="StockUiMenuController.ScrollDuration"/> while the list scrolls (one rule for every scrolling list, #418).
-        /// </summary>
-        /// <summary>
         /// A list's page arrows, the DAT's buttons <paramref name="previous"/> and <paramref name="next"/> outside its frame,
         /// each its first kind-0 image: the generic drawing shows arrows only for the main menu's pages. The lists that call
         /// this wrap their pages, so both arrows always show (the equipment sets, the map's Markers).
@@ -874,6 +870,10 @@ namespace Gordian.App.Graphics
             }
         }
 
+        /// <summary>
+        /// The list's first row as drawn: <see cref="StockUiOpenMenu.FirstRow"/>, eased from <see cref="StockUiOpenMenu.ScrollFrom"/>
+        /// over <see cref="StockUiMenuController.ScrollDuration"/> while the list scrolls (one rule for every scrolling list, #418).
+        /// </summary>
         internal static float ScrolledFirstRow(StockUiOpenMenu menu, long timestamp)
         {
             float first = menu.FirstRow;

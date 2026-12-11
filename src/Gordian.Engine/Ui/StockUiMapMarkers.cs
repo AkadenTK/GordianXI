@@ -21,7 +21,7 @@ namespace Gordian.Engine.Ui
     /// pages of 10 and wrap, so 20 markers. Each slot starts with a ball, <c>keytops3</c> #151 (dark purple) on page 1 and
     /// #153 (green) on page 2 while empty, #150 (pale lilac) and #152 (pale green) once placed, then the slot's name in the
     /// italic menu font. Confirm opens <c>mapv2</c> left of the list: an empty slot reads Mark (greyed, its kind-4 image
-    /// #332), Markers, Change Name; a placed one Check (#5), Delete (#35), Change Name. Markers puts a pink ball on the
+    /// #332), Markers, Change Name; a placed one Check (#5), Delete (#35), Change Name. Markers puts the slot's ball on the
     /// character and the movement input moves it (about one grid square, 32 map px, a second at the opening zoom); Confirm
     /// places it and the slot's name is typed at once. Check scrolls the map so the marker stands where the character does when
     /// the map opens (<see cref="StockUiMap.AnchorX"/>). Delete takes the marker off the map and keeps its name, the ball dark
@@ -57,7 +57,7 @@ namespace Gordian.Engine.Ui
         /// The longest name a slot takes. PROVISIONAL: retail's limit was not reached in the 2026-12-10 check; 15 is what the
         /// equipment sets' names take and fits the 88 px slot.
         /// </summary>
-        public const int MaxNameLength = 15;
+        public const int MaxNameLength = Gordian.Core.World.EquipmentSet.MaxNameLength;
 
         /// <summary>How far a held movement input moves the marker being placed, in map pixels a second (retail: about one 32 px grid square a second).</summary>
         public const float PlaceSpeed = 32f;

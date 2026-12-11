@@ -248,7 +248,7 @@ namespace Gordian.App.Tests.Graphics
         }
 
         /// <summary>A Map window on West Ronfaure's map from a controller with two synthetic menus (no GPU or install needed).</summary>
-        private static StockUiOpenMenu OpenWestRonfaure()
+        private static (StockUiMenuController Menus, StockUiOpenMenu Map) OpenWestRonfaure()
         {
             static Gordian.Core.Resources.Ui.UiMenuButton Row(int id) => new()
             {
@@ -262,19 +262,22 @@ namespace Gordian.App.Tests.Graphics
             };
             var menus = new StockUiMenuController
             {
-                Library = Gordian.Core.Resources.Ui.UiResourceLibrary.FromDefinitions(new[] { Menu(StockUiMenuEntries.MainMenu, 12), Menu(StockUiMap.MenuName, 1) }),
+                Library = Gordian.Core.Resources.Ui.UiResourceLibrary.FromDefinitions(new[]
+                {
+                    Menu(StockUiMenuEntries.MainMenu, 12), Menu(StockUiMap.MenuName, 1), Menu(StockUiMapMarkers.ListMenu, 1),
+                }),
                 CurrentZone = () => 100,
             };
             Assert.True(menus.OpenMainMenu());
             menus.Activate(); // Map
-            return menus.MapWindow!;
+            return (menus, menus.MapWindow!);
         }
 
         /// <summary>#1030: Focus scrolls the map so a map point stands at retail's anchor, at the opening zoom.</summary>
         [Fact]
         public void Focus_PutsTheMapPointAtRetailsAnchor()
         {
-            var map = OpenWestRonfaure();
+            var (_, map) = OpenWestRonfaure();
             uint width = 1920, height = 1080;
             Assert.Equal(StockUiMap.OpeningZoom, map.MapZoom);
             float cover = System.Math.Max(width / 512f, height / 512f) * map.MapZoom;
@@ -288,7 +291,7 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void KeepInView_ScrollsAfterAMarkerAtTheEdge_Only()
         {
-            var map = OpenWestRonfaure();
+            var (_, map) = OpenWestRonfaure();
             uint width = 1920, height = 1080;
             float cover = System.Math.Max(width / 512f, height / 512f) * map.MapZoom;
             StockUiMapWindow.KeepInView(map, 256, 256, 512, 512, cover, width, height); // at the centre
@@ -296,6 +299,36 @@ namespace Gordian.App.Tests.Graphics
             StockUiMapWindow.KeepInView(map, 400, 256, 512, 512, cover, width, height); // 1080 px right of the centre
             var (x, _, w, _) = StockUiMapWindow.Placement(map, 512, 512, width, height);
             Assert.Equal(width * 0.9f, x + 400 * w / 512, 1);
+        }
+
+        /// <summary>#1030: the character's marker turns with the heading: its eastward arrow points south at heading 64 (a quarter turn).</summary>
+        [Fact]
+        public void PlayerMarker_TurnsToTheHeading()
+        {
+            var tip = System.Numerics.Vector2.Transform(new System.Numerics.Vector2(16, 0), StockUiMapWindow.PlayerTransform(100, 200, 0, 1));
+            Assert.Equal(116, tip.X, 3);
+            Assert.Equal(200, tip.Y, 3);
+            tip = System.Numerics.Vector2.Transform(new System.Numerics.Vector2(16, 0), StockUiMapWindow.PlayerTransform(100, 200, System.MathF.PI / 2, 2));
+            Assert.Equal(100, tip.X, 3);
+            Assert.Equal(232, tip.Y, 3); // south is down the map
+        }
+
+        /// <summary>#1029: the Markers list draws only its page's placed markers on the map shown, and not the one being placed.</summary>
+        [Fact]
+        public void Markers_ShowOnlyThePagesPlacedMarkersOnTheMapShown()
+        {
+            var (menus, map) = OpenWestRonfaure();
+            menus.Top!.SelectedButtonId = StockUiMap.MarkersButton;
+            menus.Activate();
+            var list = menus.MarkerList!;
+            var onPage = new StockUiMapMarker("Camp", true, map.MapNumber, 10, 10);
+            Assert.True(StockUiMapWindow.ShowsMarker(map, list, 0, onPage));
+            Assert.False(StockUiMapWindow.ShowsMarker(map, list, 0, onPage with { Placed = false }));
+            Assert.False(StockUiMapWindow.ShowsMarker(map, list, 0, onPage with { Map = map.MapNumber + 1 }));
+            Assert.False(StockUiMapWindow.ShowsMarker(map, list, 10, onPage)); // page 2
+            menus.Move(Gordian.Engine.Input.InputAction.MenuRight);
+            Assert.True(StockUiMapWindow.ShowsMarker(map, list, 10, onPage));
+            Assert.False(StockUiMapWindow.ShowsMarker(map, list, 0, onPage));
         }
     }
 }
