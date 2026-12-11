@@ -1270,6 +1270,7 @@ namespace Gordian.Engine.Ui
             if (ProcessAuctionPrice(input)) return true; // the Auction House's Price Set (#90)
             if (ProcessMacroField(input)) return true; // a macro title or line being typed (#339)
             if (ProcessMogHouseLayout(input, elapsed)) return true; // the Mog House layout grid (#93)
+            if (ProcessMarkerPlacing(input)) return true; // a map marker being placed (#1029)
             bool wasOpen = IsOpen;
             if (input.WasActionTriggered(InputAction.OpenMenu))
             {
@@ -1377,6 +1378,10 @@ namespace Gordian.Engine.Ui
                 if (TryMoveMacro(top, direction, ref changed))
                 {
                     // The macro windows' own moves (#339): the book list's pages, the palette editor's sets.
+                }
+                else if (horizontal && top.IsMarkerList)
+                {
+                    changed = TurnMarkerPage(top, direction == InputAction.MenuRight); // the Markers list's two pages (#1029)
                 }
                 else if (top.IsQuantity)
                 {
@@ -1751,6 +1756,7 @@ namespace Gordian.Engine.Ui
             }
 
             if (TryActivateKeyItems(top, button) || TryActivateEquipSets(top, button) || TryActivateMacroWindow(top, button)) return;
+            if (TryActivateMarkers(top, button)) return;
             if (TryActivateQuestLog(top, button)) return;
             if (TryActivateSynthesis(top, button) || TryActivateTrade(top, button) || TryActivateItemWindow(top, button) || TryActivateSocial(top, button)) return;
 
@@ -2051,6 +2057,10 @@ namespace Gordian.Engine.Ui
 
                 case StockUiMenuCommand.MapChange:
                     ChangeMap(from);
+                    break;
+
+                case StockUiMenuCommand.MapMarkers:
+                    OpenMarkers(from);
                     break;
 
                 case StockUiMenuCommand.MapWideScan:

@@ -303,7 +303,7 @@ namespace Gordian.Engine.Ui
         private bool ProcessMacroField(InputState input)
         {
             if (!MacroField.IsOpen) return false;
-            if (!HasMacroWindow && !_namingSet)
+            if (!HasMacroWindow && !_naming)
             {
                 MacroField.Cancel();
                 return false;

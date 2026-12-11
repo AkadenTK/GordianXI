@@ -208,6 +208,10 @@ namespace Gordian.App.Graphics
             {
                 StockUiKeyItemWindow.Draw(renderer, library, font, logFont, menu, placement, timestamp, screen ?? default);
             }
+            else if (font != null && menu.IsMarkerList)
+            {
+                StockUiMapWindow.DrawMarkerList(renderer, library, font, logFont, menu, placement, timestamp);
+            }
             else if (font != null && menu.IsQuestLogWindow)
             {
                 StockUiQuestLogWindow.Draw(renderer, library, font, logFont, menu, placement, timestamp, screen ?? default);

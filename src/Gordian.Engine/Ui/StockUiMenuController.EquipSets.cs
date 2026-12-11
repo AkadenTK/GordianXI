@@ -304,7 +304,8 @@ namespace Gordian.Engine.Ui
         }
 
         private volatile StockUiNameEdit? _nameEdit;
-        private volatile bool _namingSet;
+        /// <summary>Whether a Change Name field (an equipment set's or a map marker's, #1029) is open, so the macro field's input stays on.</summary>
+        private volatile bool _naming;
 
         /// <summary>The set name being typed (Change Name), or null.</summary>
         public StockUiNameEdit? NameEdit => _nameEdit;
@@ -324,7 +325,7 @@ namespace Gordian.Engine.Ui
             CloseMenu(options);
             if (MacroField.IsOpen) MacroField.Commit();
             _nameEdit = new StockUiNameEdit(number, MacroField);
-            _namingSet = true;
+            _naming = true;
             MacroField.Open(set.Name, EquipmentSet.MaxNameLength, (typed, _) =>
             {
                 if (EquipSets?.Invoke() is { } book && EquipmentSetBook.IsValidNumber(number))
@@ -339,7 +340,7 @@ namespace Gordian.Engine.Ui
                 if (open) return;
                 MacroField.OpenChanged -= ClearOnClose;
                 _nameEdit = null;
-                _namingSet = false;
+                _naming = false;
                 Changed?.Invoke();
             }
             Changed?.Invoke();

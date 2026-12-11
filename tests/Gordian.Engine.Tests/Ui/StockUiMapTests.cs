@@ -122,7 +122,7 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Empty(notices);
         }
 
-        /// <summary>The movement input pans the map and the camera input zooms it, between covering the window and 4 times that (round 1).</summary>
+        /// <summary>The movement input pans the map and the camera input zooms it, between covering the window and 4 times that (round 1); it opens at twice the first (#1030).</summary>
         [Fact]
         public void MapView_PansAndZooms_WithinItsLimits()
         {
@@ -130,7 +130,7 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(menus.OpenMainMenu());
             menus.Activate();
             var map = menus.MapWindow!;
-            Assert.Equal(1f, map.MapZoom);
+            Assert.Equal(StockUiMap.OpeningZoom, map.MapZoom); // retail opens zoomed in (#1030)
 
             menus.MoveMapView(0, 0, 10, 0);
             Assert.Equal(StockUiMap.MaxZoom, map.MapZoom);

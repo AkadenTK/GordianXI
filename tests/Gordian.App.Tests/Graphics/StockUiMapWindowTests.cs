@@ -84,8 +84,8 @@ namespace Gordian.App.Tests.Graphics
         }
 
         /// <summary>
-        /// #481: the Map window opens centred on the character with the compass's red dot on it, here in Northern San d'Oria
-        /// near the survival guide; another floor's character is not drawn.
+        /// #481, #1030: the Map window opens on the character, at retail's anchor left of the centre, with its red marker on it,
+        /// here in Northern San d'Oria near the survival guide.
         /// </summary>
         [Fact]
         public void OpensOnTheCharacter_WithItsRedDot()
@@ -98,14 +98,18 @@ namespace Gordian.App.Tests.Graphics
             menus.Activate();
             var map = menus.MapWindow!;
             var loaded = ZoneMapFiles.LoadWithOrigin(screen.Resources, map.MapZone, map.MapNumber)!.Value;
-            (float X, float Z) player = (-150, 150);
+            (float X, float Z, float Heading) player = (-150, 150, 0);
             var shot = screen.Render(r => StockUiMapWindow.Draw(r, screen.Library, screen.Font, screen.LogFont, map, loaded.Texture, "Northern San d'Oria", 1,
-                screen.Width, screen.Height, loaded.Origin, player), "gpu_map_character.png");
+                screen.Width, screen.Height, loaded.Origin, player, timestamp: 0), "gpu_map_character.png");
             Assert.False(map.MapCentreOnPlayer);
+            Assert.Null(map.MapFocus);
             var (u, v) = ZoneMapProjection.ToMap(loaded.Origin!.Value, ZoneMapProjection.TownScale, player.X, player.Z);
             var (x, y, w, h) = StockUiMapWindow.Placement(map, loaded.Texture.Width, loaded.Texture.Height, screen.Width, screen.Height,
                 StockUiMapWindow.Margin(screen.Library, 1, screen.Width, screen.Height));
             int px = (int)(x + u * w / loaded.Texture.Width), py = (int)(y + v * h / loaded.Texture.Height);
+            // Retail's anchor (#1030): the character at 0.393 / 0.503 of the window, not its centre.
+            Assert.InRange(px, StockUiMap.AnchorX * screen.Width - 2, StockUiMap.AnchorX * screen.Width + 2);
+            Assert.InRange(py, StockUiMap.AnchorY * screen.Height - 2, StockUiMap.AnchorY * screen.Height + 2);
             bool red = false;
             for (int dy = -4; dy <= 4 && !red; dy++)
             {
@@ -146,6 +150,85 @@ namespace Gordian.App.Tests.Graphics
                 }
             }
             Assert.True(blue, $"no crystal near ({px}, {py})");
+        }
+
+        /// <summary>
+        /// #1030: the scene shows through the map as retail's does: the screen is 0.474 x the map image + 0.056 x what was
+        /// behind it (here the offscreen clear colour), and the character's grid square is written under the help bar.
+        /// </summary>
+        [Fact]
+        public void DrawsTheMapOverTheScene_AtRetailsStrength_WithTheGridSquare()
+        {
+            using var screen = StockUiOffscreen.TryCreate();
+            if (screen == null) return;
+            var menus = new StockUiMenuController { Library = screen.Library, CurrentZone = () => 231 };
+            Assert.True(menus.OpenMainMenu());
+            menus.Top!.SelectedButtonId = 12; // Map
+            menus.Activate();
+            var map = menus.MapWindow!;
+            var loaded = ZoneMapFiles.LoadWithOrigin(screen.Resources, map.MapZone, map.MapNumber)!.Value;
+            var shot = screen.Render(r => StockUiMapWindow.Draw(r, screen.Library, screen.Font, screen.LogFont, map, loaded.Texture, "Northern San d'Oria", 1,
+                screen.Width, screen.Height, loaded.Origin, grid: "F-4"), "gpu_map_strength.png");
+            var (x, y, w, h) = StockUiMapWindow.Placement(map, loaded.Texture.Width, loaded.Texture.Height, screen.Width, screen.Height,
+                StockUiMapWindow.Margin(screen.Library, 1, screen.Width, screen.Height));
+            var rgba = loaded.Texture.RgbaPixels;
+            int checkedPixels = 0;
+            for (int sy = (int)screen.Height / 3; sy < screen.Height * 2 / 3; sy += 17)
+            {
+                for (int sx = (int)screen.Width / 4; sx < screen.Width * 3 / 4; sx += 23)
+                {
+                    int tu = (int)((sx + 0.5f - x) / w * loaded.Texture.Width), tv = (int)((sy + 0.5f - y) / h * loaded.Texture.Height);
+                    if (tu < 1 || tv < 1 || tu >= loaded.Texture.Width - 1 || tv >= loaded.Texture.Height - 1) continue;
+                    // Only flat parts of the image, where the filtering cannot move the colour.
+                    int i = (tv * loaded.Texture.Width + tu) * 4;
+                    if (System.Math.Abs(rgba[i] - rgba[i + 4]) > 3 || System.Math.Abs(rgba[i] - rgba[i + loaded.Texture.Width * 4]) > 3) continue;
+                    var p = screen.Pixel(shot, sx, sy);
+                    float expected = 0.474f * rgba[i] + 0.056f * 41; // the clear colour's red
+                    Assert.InRange(p.R, expected - 6, expected + 6);
+                    checkedPixels++;
+                }
+            }
+            Assert.True(checkedPixels > 10, $"only {checkedPixels} flat pixels");
+            // "(F-4)" under the help bar's title box, from x 16.
+            float bar = StockUiHelpBar.OnScreenBottom(screen.Library, 1, screen.Width, screen.Height)!.Value;
+            Assert.True(screen.HasLightPixel(shot, 16, 60, (int)(bar + StockUiMapWindow.GridGap + 5), 150), "no grid square under the help bar");
+        }
+
+        /// <summary>
+        /// #1029: while the Markers list is open, its page's placed markers show on the map as their slot's pale ball; the list's
+        /// slots show their balls and names.
+        /// </summary>
+        [Fact]
+        public void DrawsThePagesMarkers_WhileTheListIsOpen()
+        {
+            using var screen = StockUiOffscreen.TryCreate();
+            if (screen == null) return;
+            var menus = new StockUiMenuController { Library = screen.Library, CurrentZone = () => 231 };
+            Assert.True(menus.OpenMainMenu());
+            menus.Top!.SelectedButtonId = 12; // Map
+            menus.Activate();
+            var map = menus.MapWindow!;
+            map.MapCentreOnPlayer = false;
+            menus.MapMarkers.Set(231, 0, new StockUiMapMarker("Camp", true, map.MapNumber, 256, 256));
+            menus.Top!.SelectedButtonId = StockUiMap.MarkersButton;
+            menus.Activate();
+            var list = menus.MarkerList!;
+            var loaded = ZoneMapFiles.LoadWithOrigin(screen.Resources, map.MapZone, map.MapNumber)!.Value;
+            var shot = screen.Render(r =>
+            {
+                StockUiMapWindow.Draw(r, screen.Library, screen.Font, screen.LogFont, map, loaded.Texture, "Northern San d'Oria", 1,
+                    screen.Width, screen.Height, loaded.Origin, markerList: list);
+                var frame = list.Menu.Frame;
+                var at = StockUiLayout.Place(frame.Anchor, frame.X, frame.Y, frame.Width, frame.Height, 1, screen.Width, screen.Height);
+                StockUiMenuWindow.Draw(r, screen.Library, screen.Font, list, at, Stopwatch.GetTimestamp(), logFont: screen.LogFont);
+            }, "gpu_map_markers.png");
+            var (x, y, w, h) = StockUiMapWindow.Placement(map, loaded.Texture.Width, loaded.Texture.Height, screen.Width, screen.Height,
+                StockUiMapWindow.Margin(screen.Library, 1, screen.Width, screen.Height));
+            var ball = screen.Pixel(shot, (int)(x + 256 * w / loaded.Texture.Width), (int)(y + 256 * h / loaded.Texture.Height));
+            Assert.True(ball.R > 180 && ball.B > 150, $"marker ball pixel {ball}"); // pale lilac
+            // The name to its right.
+            Assert.True(screen.HasLightPixel(shot, (int)(x + 256 * w / loaded.Texture.Width) + 10, (int)(x + 256 * w / loaded.Texture.Width) + 40,
+                (int)(y + 256 * h / loaded.Texture.Height), 170), "no marker name");
         }
     }
 }
