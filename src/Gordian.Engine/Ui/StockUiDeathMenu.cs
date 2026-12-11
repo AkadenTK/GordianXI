@@ -43,6 +43,9 @@ namespace Gordian.Engine.Ui
         public const string HomePointQuestion = "Return to Home Point?";
         public const string TractorQuestion = "Accept Tractor?";
 
+        /// <summary>The question in the stock prompt when the DAT has no <see cref="RaiseMenu"/> (GordianXI wording).</summary>
+        public const string RaiseFallbackQuestion = "Allow yourself to be revived?";
+
         /// <summary>
         /// The Raise window: the English menu DAT's <c>resynus</c> (16,240 bottom left, 112 x 64; its frame art reads "Allow
         /// yourself to be revived?" over two lines, Yes and No stacked; title 101 "Revival", help 407 / 408), the window retail
@@ -179,7 +182,9 @@ namespace Gordian.Engine.Ui
             StockUiOpenMenu? prompt = null;
             prompt = type == DeathMenuType.Tractor
                 ? _menus.OpenYesNo(TractorQuestion, defaultYes: false, answer => OnOfferAnswered(type, prompt, answer))
-                : _menus.OpenYesNoWindow(RaiseMenu, null, defaultYes: true, answer => OnOfferAnswered(type, prompt, answer));
+                : _menus.OpenYesNoWindow(RaiseMenu, null, defaultYes: true, answer => OnOfferAnswered(type, prompt, answer))
+                    // A DAT without the Raise window still gets a question.
+                    ?? _menus.OpenYesNo(RaiseFallbackQuestion, defaultYes: true, answer => OnOfferAnswered(type, prompt, answer));
             lock (_sync) _offerPrompt = prompt;
         }
 

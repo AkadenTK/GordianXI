@@ -33,7 +33,8 @@ namespace Gordian.App.Graphics
     /// (the same plate measured the same at 40, 57.5 and 80 degrees, and with the camera turned so the entity sat 37 degrees
     /// off the axis it took the size of its depth, not of its distance). The glyphs are 12.44 / depth + 0.111 times their font
     /// size in height, never more than 2.33 times (a plate nearer than about 5.6 yalms stops growing), with no lower limit (at
-    /// 28 yalms they were 0.55 times, still drawn and not faded), and 1.69 times as wide as tall: the whole plate, icon and
+    /// 28 yalms they were 0.55 times, still drawn and not faded; GordianXI shrinks them more slowly past 19.5 yalms,
+    /// <see cref="SoftFloorScale"/>), and 1.69 times as wide as tall: the whole plate, icon and
     /// stars included, is stretched sideways, which is why retail's pearl and seek orb look 1.7 : 1. Sizes scale with the
     /// screen height from 1080 (PROVISIONAL: only 1080 was measured), and players scale them with
     /// <c>/uilayout names &lt;n&gt;</c> (<see cref="StockUiLayout.NamePlateScale"/>).
@@ -120,12 +121,27 @@ namespace Gordian.App.Graphics
         };
 
         /// <summary>
+        /// Below this height scale a plate shrinks more slowly than retail's (<see cref="ScaleFor"/>): from about 19.5 yalms
+        /// on 1080 lines. **Differs from retail:** the fontshp bitmap glyphs shrunk under about 0.75 shimmer badly on the
+        /// stock UI's bilinear, unmipped sampler as the camera or the entity moves, since the scale changes a little each
+        /// frame (the maintainer's Windows test of #1021, 2026-12-11). A hard floor read as plates growing with distance; a
+        /// soft floor was the best of the fixes tried.
+        /// </summary>
+        public const float SoftFloorScale = 0.75f;
+
+        /// <summary>
         /// Glyph scale (screen pixels per font pixel, the height; the width is <see cref="WidthStretch"/> times it) of a plate
         /// at <paramref name="depth"/> yalms on a screen <paramref name="screenHeight"/> pixels tall: retail's size for that
-        /// depth, capped, times the player's size setting.
+        /// depth, capped, down to <see cref="SoftFloorScale"/>; below it the square root of the share of the floor, so far
+        /// plates keep shrinking, more slowly than retail's (28 yalms: 0.65 against retail's 0.56; 50: 0.52 against 0.36).
+        /// Then times the player's size setting.
         /// </summary>
-        public static float ScaleFor(float depth, float screenHeight, float sizeMultiplier = 1.0f) =>
-            Math.Min(ScaleTimesDepth / Math.Max(depth, NearestDepth) + ScaleOffset, MaxScale) * (screenHeight / ReferenceScreenHeight) * sizeMultiplier;
+        public static float ScaleFor(float depth, float screenHeight, float sizeMultiplier = 1.0f)
+        {
+            float retail = Math.Min(ScaleTimesDepth / Math.Max(depth, NearestDepth) + ScaleOffset, MaxScale);
+            float s = retail >= SoftFloorScale ? retail : SoftFloorScale * MathF.Sqrt(retail / SoftFloorScale);
+            return s * (screenHeight / ReferenceScreenHeight) * sizeMultiplier;
+        }
 
         /// <summary>A name colour from the "ncol" group (the corner colour of its image), or the fallback table.</summary>
         public static UiColor ColorOf(UiResourceLibrary library, NamePlateColor color)

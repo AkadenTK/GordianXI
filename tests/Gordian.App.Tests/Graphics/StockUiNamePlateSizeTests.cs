@@ -8,7 +8,7 @@ namespace Gordian.App.Tests.Graphics
     /// <summary>
     /// A name plate's size by view depth, as retail sizes it (#1021: both clients posed at the same eye in Bastok Mines,
     /// 2026-12-10, 1920 x 1080). Retail's capitals were 21 px tall at 3-5 yalms, 17 at 7, 12 at 10, 8-9 at 14, 6-7 at 20
-    /// and 5 at 28; the fontshp capital is 9 font pixels tall.
+    /// and 5 at 28; the fontshp capital is 9 font pixels tall. GordianXI follows it to about 19.5 yalms.
     /// </summary>
     public class StockUiNamePlateSizeTests
     {
@@ -20,19 +20,34 @@ namespace Gordian.App.Tests.Graphics
         [InlineData(7f, 17f)]
         [InlineData(10f, 12f)]
         [InlineData(14f, 8.8f)]
-        [InlineData(20f, 6.5f)]
-        [InlineData(28f, 5f)]
+        [InlineData(19f, 6.9f)]
         public void CapitalHeight_FollowsRetailByDepth(float depth, float pixels)
         {
             Assert.Equal(pixels, StockUiNamePlates.ScaleFor(depth, 1080) * CapitalFontPixels, 0.35f);
         }
 
-        [Fact]
-        public void FarPlates_KeepShrinking()
+        /// <summary>
+        /// Past about 19.5 yalms the plates shrink more slowly than retail's, so the bitmap glyphs don't go far below 0.75 and
+        /// shimmer (the maintainer's Windows test, #1021): still smaller with every yalm, never a fixed size.
+        /// </summary>
+        [Theory]
+        [InlineData(22f, 0.71f)]
+        [InlineData(28f, 0.65f)]
+        [InlineData(50f, 0.52f)]
+        public void FarPlates_ShrinkMoreSlowlyThanRetail(float depth, float scale)
         {
-            // No lower limit: retail's plates still shrink past 25 yalms, where the old 1-pixel floor kept GordianXI's large.
-            Assert.True(StockUiNamePlates.ScaleFor(40, 1080) < StockUiNamePlates.ScaleFor(28, 1080));
-            Assert.True(StockUiNamePlates.ScaleFor(28, 1080) < 1f);
+            Assert.Equal(scale, StockUiNamePlates.ScaleFor(depth, 1080), 0.01f);
+            float retail = StockUiNamePlates.ScaleTimesDepth / depth + StockUiNamePlates.ScaleOffset;
+            Assert.True(StockUiNamePlates.ScaleFor(depth, 1080) > retail);
+            Assert.True(StockUiNamePlates.ScaleFor(depth + 1, 1080) < StockUiNamePlates.ScaleFor(depth, 1080));
+        }
+
+        [Fact]
+        public void SoftFloor_JoinsRetailsCurveWithoutAJump()
+        {
+            // 12.44 / d + 0.111 = 0.75 at d = 19.47.
+            const float joint = 12.44f / (0.75f - 0.111f);
+            Assert.Equal(StockUiNamePlates.ScaleFor(joint - 0.01f, 1080), StockUiNamePlates.ScaleFor(joint + 0.01f, 1080), 0.002f);
         }
 
         [Fact]

@@ -235,13 +235,13 @@ namespace Gordian.Engine.Tests.Network
         }
 
         /// <summary>The DAT windows the flow uses, as the retail DAT authors them: "dead" (one button), "comyn", the Raise window and the main menu.</summary>
-        private static UiResourceLibrary Library()
+        private static UiResourceLibrary Library(bool raiseWindow = true)
         {
             static UiMenuButton Button(short id, short x, short y, sbyte left, sbyte right) => new()
             {
                 ButtonId = id, X = x, Y = y, Width = 88, Height = 16, NavUp = (sbyte)id, NavDown = (sbyte)id, NavLeft = left, NavRight = right,
             };
-            return UiResourceLibrary.FromDefinitions(new[]
+            var menus = new List<UiMenuDefinition>
             {
                 new UiMenuDefinition
                 {
@@ -271,7 +271,9 @@ namespace Gordian.Engine.Tests.Network
                     Frame = new UiMenuFrame { X = 384, Y = 48, Width = 112, Height = 60, Anchor = UiAnchor.TopRight },
                     Buttons = new List<UiMenuButton> { Button(1, 16, 6, 1, 1) },
                 },
-            });
+            };
+            if (!raiseWindow) menus.RemoveAll(m => m.Name == StockUiDeathMenu.RaiseMenu);
+            return UiResourceLibrary.FromDefinitions(menus);
         }
 
         private static async Task<byte[][]> WaitForSentAsync(Harness h, int count)
@@ -565,6 +567,20 @@ namespace Gordian.Engine.Tests.Network
             AssertAction(Assert.Single(sent), 1, CliActionId.RaiseMenu, 0);
             await WaitUntilAsync(() => h.Player.DeathMenu == DeathMenuType.HomePoint);
             Assert.Equal(StockUiDeathMenu.MenuName, Assert.Single(menus.OpenMenus).Name);
+        }
+
+        [Fact]
+        public void RaiseOffer_WithoutTheRaiseWindow_AsksInTheStockPrompt()
+        {
+            var h = new Harness(withUi: false);
+            var menus = h.Actions.Menus;
+            menus.Library = Library(raiseWindow: false);
+            SendStatus(h.Player, LocalPlayerState.StatusDead);
+
+            h.Player.ApplyDeathMenu(DeathMenuType.Raise);
+            Assert.Equal(StockUiMenuEntries.MessageYesNoMenu, menus.Top!.Name);
+            Assert.Equal(StockUiDeathMenu.RaiseFallbackQuestion, menus.Top!.Message);
+            Assert.Equal(1, menus.Top!.SelectedButtonId);
         }
 
         [Fact]
