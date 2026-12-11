@@ -105,7 +105,7 @@ namespace Gordian.App.Graphics
             var frame = definition.Frame;
             float first = StockUiMenuWindow.ScrolledFirstRow(menu, timestamp);
             int picked = menu.ManualSortFrom ?? -1;
-            int selected = menu.HidesTradeCursor ? -1 : menu.EntryIndex(menu.SelectedButtonId);
+            int selected = menu.HidesTradeCursor || menu.HidesItemCursor ? -1 : menu.EntryIndex(menu.SelectedButtonId);
             DrawRows(renderer, library, font, logFont, menu, definition, placement, menu.ItemRows, first, selected, picked);
 
             if (menu.ItemListKind == StockUiItemListKind.RecycleBin && library.TryGetMenu(StockUiItems.ListMenu, out var inventor))

@@ -744,7 +744,7 @@ namespace Gordian.Engine.Tests.Actions
             // Retail on local LSB (2026-12-11, #1090): "Items" / "Select target to use item on.", not the item's name and
             // "Select target of item.".
             var row = new StockUiItemRow(4112, "Potion", 1, ContainerId.Inventory, 3);
-            Assert.True(_service.Menus.ItemSubTarget!(row, 0x01));
+            Assert.True(_service.Menus.ItemSubTarget!(row, 0x01, StockUiItems.SelectTargetToUseItem));
             var picking = _service.SubTargeting!;
             Assert.Equal((StockUiItems.TitleItems, StockUiItems.SelectTargetToUseItem), (picking.HelpTitle, picking.Help));
             _service.CancelSubTarget();

@@ -256,10 +256,10 @@ namespace Gordian.Engine.Ui
         public const string SortItemsPrompt = "Sort items?";
 
         /// <summary>
-        /// The help bar's title over the options (window titles ROM/165/76): 63 "Auto-sort" with the cursor on Auto (retail on
-        /// local LSB, 2026-12-11, #1090), 64 "Manual Sort" on Manual.
+        /// The help bar's title over the options (window titles ROM/165/76): 63 "Auto-sort" on Auto, 64 "Manual Sort" on
+        /// Manual and 197 "Recycling Bin" on Recycle Bin, scrolling as it does not fit (retail on local LSB, 2026-12-11, #1090).
         /// </summary>
-        public const int TitleAutoSortId = 63, TitleManualSortId = 64;
+        public const int TitleAutoSortId = 63, TitleManualSortId = 64, TitleRecycleBinId = 197;
 
         /// <summary>Those titles when the table is not loaded.</summary>
         public const string TitleAutoSort = "Auto-sort", TitleManualSort = "Manual Sort";
