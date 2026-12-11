@@ -165,13 +165,6 @@ namespace Gordian.App.Graphics
                 lock (_sessionGate)
                 {
                     if (ReferenceEquals(_requestedSession, value)) return;
-                    if (!IsThumbnail)
-                    {
-                        // Talking to an NPC the character's view does not show is refused (#955). The view is the
-                        // character's own camera, kept moving while a deferred switch still shows the old one.
-                        ReleaseViewShows(_requestedSession);
-                        if (value != null) value.ActionService.ViewShows = ViewFor(value).Shows;
-                    }
                     _requestedSession = value;
                     if (ShouldDeferSwitch(value))
                     {
@@ -1012,8 +1005,6 @@ namespace Gordian.App.Graphics
 
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
         {
-            // A closed window's camera stops moving: the talk check goes back to another window showing the character.
-            if (!IsThumbnail) ReleaseViewShows(_requestedSession);
             if (_scalingSource != null) _scalingSource.ScalingChanged -= OnTopLevelScalingChanged;
             _scalingSource = null;
             base.OnDetachedFromVisualTree(e);
@@ -1208,12 +1199,6 @@ namespace Gordian.App.Graphics
                     ? held
                     : UpdateSessionCamera(view, _activeSession, WorldState, snap ? 0.0f : deltaSeconds, aspect);
                 _heldCameraFrame = cameraFrame;
-                // The talk check (#955) of the character this window drives, when no window holds it: a pop-out window
-                // that showed the same character has closed (ReleaseViewShows).
-                if (!IsThumbnail && _requestedSession is { } driven && driven.ActionService.ViewShows == null)
-                {
-                    driven.ActionService.ViewShows = ViewFor(driven).Shows;
-                }
                 // /campose get (#766): the view this frame is drawn with, once asked for.
                 if (!IsThumbnail && _activeSession is { Locomotion: { } reportLocomotion } reportSession)
                 {
@@ -1478,12 +1463,7 @@ namespace Gordian.App.Graphics
         /// </summary>
         private sealed class SessionView
         {
-            public SessionView() => Shows = position => Camera.Shows(position);
-
             public ViewportCamera Camera { get; set; } = new();
-
-            /// <summary>Whether this view shows a position (server coordinates): the character's talk check (#955).</summary>
-            public Func<Vector3, bool> Shows { get; }
             public TickPositionSmoother PlayerSmoother { get; } = new();
             public TickPositionSmoother OrbitSmoother { get; } = new(snapDistance: 120.0f);
 
@@ -1541,18 +1521,6 @@ namespace Gordian.App.Graphics
 
         private SessionView ViewFor(CharacterSession? session) =>
             session == null ? _sessionlessView : _views.GetOrAdd(session, _ => new SessionView());
-
-        /// <summary>
-        /// Clears <paramref name="session"/>'s talk check (#955) if it is still this control's: another window may have
-        /// taken it since (a pop-out window showing the same character).
-        /// </summary>
-        private void ReleaseViewShows(CharacterSession? session)
-        {
-            if (session != null && _views.TryGetValue(session, out var view) && ReferenceEquals(session.ActionService.ViewShows, view.Shows))
-            {
-                session.ActionService.ViewShows = null;
-            }
-        }
 
         private long _lastHiddenCameraTick;
 

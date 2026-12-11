@@ -391,24 +391,28 @@ namespace Gordian.Engine.Tests.Actions
             Assert.NotEqual(npc.ServerId, _actionService.LastTalkedToId);
         }
 
-        /// <summary>An NPC off screen is refused as out of range, however near (#955); the check is given the NPC's position.</summary>
+        /// <summary>
+        /// An NPC out of the camera's view is refused as out of range, however near (#955); the view is the one the
+        /// targeting keys use (<see cref="TargetCycling.ViewBasis"/>).
+        /// </summary>
         [Fact]
-        public async Task TalkToTarget_OffScreen_PrintsOutOfRange()
+        public async Task TalkToTarget_OutOfView_PrintsOutOfRange()
         {
-            var npc = TargetNpcAt(2f);
+            var player = new Vector3(10.0f, 5.0f, 20.0f);
+            var camera = new Gordian.Engine.Graphics.ViewportCamera { AspectRatio = 16f / 9f };
+            camera.Update(player, 0f, 0f, 0.5f, camera.AspectRatio);
             var echoes = CaptureEchoes();
-            var asked = new List<Vector3>();
 
-            _actionService.ViewShows = position => { asked.Add(position); return false; };
-            var res = await _actionService.TalkToTargetAsync();
+            var behind = TargetNpcAt(0f);
+            behind.Position = Gordian.Engine.Tests.Input.TargetCyclingTests.InView(camera, player, -2f, 0f);
+            var res = await _actionService.TalkToTargetAsync(camera);
 
             Assert.False(res.Success);
             Assert.Equal(new[] { "Target out of range." }, echoes);
             Assert.Empty(_sentChunks);
-            Assert.Equal(new[] { npc.Position }, asked);
 
-            _actionService.ViewShows = _ => true;
-            Assert.True((await _actionService.TalkToTargetAsync()).Success);
+            behind.Position = Gordian.Engine.Tests.Input.TargetCyclingTests.InView(camera, player, 2f, 0f);
+            Assert.True((await _actionService.TalkToTargetAsync(camera)).Success);
             Assert.Single(_sentChunks);
         }
 
@@ -452,7 +456,6 @@ namespace Gordian.Engine.Tests.Actions
             SetPlayerInvisible(true);
             var echoes = CaptureEchoes();
 
-            _actionService.ViewShows = _ => false;
             await _actionService.TalkToTargetAsync();
 
             Assert.Equal(new[] { PlayerActionService.InvisibleRefusal }, echoes);

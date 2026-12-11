@@ -30,21 +30,6 @@ namespace Gordian.Engine.Graphics
         private Matrix4x4 _viewProjectionMatrix = Matrix4x4.Identity;
         private readonly BoundingFrustum _frustum = new();
 
-        /// <summary>
-        /// The view on the ground plane (display space x, z) as of the last update: the eye, the view direction flattened
-        /// (zero when the view looks straight up or down) and the half width of the view at depth 1. <see cref="Shows"/>
-        /// reads it.
-        /// </summary>
-        private readonly record struct GroundView(Vector2 Eye, Vector2 Forward, float HalfWidth);
-
-        private GroundView _groundView;
-
-        /// <summary>
-        /// Guards <see cref="_groundView"/> between the render thread, which writes it each frame, and <see cref="Shows"/>,
-        /// which the input loop on the UI thread calls (a talk's on-screen check, #955).
-        /// </summary>
-        private readonly object _groundViewGate = new();
-
         public CameraMode Mode
         {
             get => _mode;
@@ -468,7 +453,7 @@ namespace Gordian.Engine.Graphics
             _viewMatrix = Matrix4x4.CreateLookAt(_position, _target, upVec);
             _projectionMatrix = Matrix4x4.CreatePerspectiveFieldOfView(_fov, _aspectRatio, _nearClip, _farClip);
             _viewProjectionMatrix = Matrix4x4.Multiply(_viewMatrix, _projectionMatrix);
-            UpdateFrustum();
+            _frustum.Update(_viewProjectionMatrix);
             _viewUp = upVec;
             ViewRoll = RollOf(_target - _position, upVec);
             ViewFieldOfView = _fov;
@@ -496,7 +481,7 @@ namespace Gordian.Engine.Graphics
             _viewMatrix = Matrix4x4.CreateLookAt(_position, _target, up);
             _projectionMatrix = Matrix4x4.CreatePerspectiveFieldOfView(fov, _aspectRatio, _nearClip, _farClip);
             _viewProjectionMatrix = Matrix4x4.Multiply(_viewMatrix, _projectionMatrix);
-            UpdateFrustum();
+            _frustum.Update(_viewProjectionMatrix);
             _viewUp = up;
             ViewRoll = -roll;
             ViewFieldOfView = fov;
@@ -557,44 +542,6 @@ namespace Gordian.Engine.Graphics
         public static Vector3 ServerToDisplay(Vector3 server) => new(-server.X, -server.Y, server.Z);
 
         /// <summary>
-        /// How far past the left or right edge of the view a position still counts as shown (<see cref="Shows"/>), in yalms
-        /// measured square to the edge. Retail on local LSB (2026-12-10, #955, Southern San d'Oria's Endracion, the camera
-        /// posed level beside the character): talked with her 0.74 yalms past the edge at 3 yalms and 0.94 at 5.8, refused
-        /// at 1.47 and 1.09.
-        /// </summary>
-        public const float ShowsMarginYalms = 1.0f;
-
-        /// <summary>
-        /// Whether the view shows a position given in server coordinates, as retail decides whether an NPC can be talked
-        /// to (#955): within the view's horizontal field on the ground plane, up to <see cref="ShowsMarginYalms"/> past its
-        /// left or right edge. The pitch plays no part (retail talked with the NPC wholly above or below the picture,
-        /// 2026-12-10), so neither do the top and bottom edges. A position behind the eye is past both edges and is not
-        /// shown, except within the margin. Safe to call from another thread than the one updating the camera.
-        /// </summary>
-        public bool Shows(Vector3 serverPosition)
-        {
-            GroundView view;
-            lock (_groundViewGate) view = _groundView;
-            if (view.Forward == Vector2.Zero) return true;
-            var display = ServerToDisplay(serverPosition);
-            var offset = new Vector2(display.X, display.Z) - view.Eye;
-            float depth = Vector2.Dot(offset, view.Forward);
-            float lateral = (offset.X * view.Forward.Y) - (offset.Y * view.Forward.X);
-            float pastEdge = (MathF.Abs(lateral) - (depth * view.HalfWidth)) / MathF.Sqrt(1f + (view.HalfWidth * view.HalfWidth));
-            return pastEdge <= ShowsMarginYalms;
-        }
-
-        /// <summary>The frustum and the ground view (<see cref="Shows"/>) from the matrices just set.</summary>
-        private void UpdateFrustum()
-        {
-            _frustum.Update(_viewProjectionMatrix);
-            var flat = new Vector2(_target.X - _position.X, _target.Z - _position.Z);
-            var view = new GroundView(new Vector2(_position.X, _position.Z),
-                flat.LengthSquared() > 1e-8f ? Vector2.Normalize(flat) : Vector2.Zero, 1f / _projectionMatrix.M11);
-            lock (_groundViewGate) _groundView = view;
-        }
-
-        /// <summary>
         /// The up direction (display space) of an unrolled view along <paramref name="forward"/>: world up, or north (+Z)
         /// for a look straight up or down, which has no up of its own (#766: the top of the picture is north, as a pose
         /// nudged a hair north of vertical would show looking down).
@@ -642,7 +589,7 @@ namespace Gordian.Engine.Graphics
             _viewMatrix = Matrix4x4.CreateLookAt(_position, _target, Vector3.UnitY);
             _projectionMatrix = Matrix4x4.CreatePerspectiveFieldOfView(fov, _aspectRatio, _nearClip, _farClip);
             _viewProjectionMatrix = Matrix4x4.Multiply(_viewMatrix, _projectionMatrix);
-            UpdateFrustum();
+            _frustum.Update(_viewProjectionMatrix);
             _viewUp = Vector3.UnitY;
             ViewRoll = 0f;
             ViewFieldOfView = fov;
