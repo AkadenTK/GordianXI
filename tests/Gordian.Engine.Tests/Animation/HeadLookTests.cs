@@ -72,18 +72,24 @@ namespace Gordian.Engine.Tests.Animation
         }
 
         [Fact]
-        public void TargetYaw_BeyondFortyFiveDegrees_LooksAhead()
+        public void TargetYaw_HeldAtTheLimitWithinNinetyDegrees_AheadBeyond()
         {
-            // #402: a target past about 45 degrees of the body's heading is not followed, not clamped to the limit.
+            // #1020, retail: a target up to 90 degrees round holds the head at the 45 degree limit; past 90 the head looks ahead.
             Assert.Equal(MathF.PI / 4f, HeadLook.MaxYaw, 4);
-            Assert.Equal(40f * MathF.PI / 180f, HeadLook.MaxPitch, 4); // round 1: 45 degrees of tilt looked too high
+            Assert.Equal(MathF.PI / 2f, HeadLook.FollowRange, 4);
+            Assert.Equal(40f * MathF.PI / 180f, HeadLook.MaxPitch, 4); // #402 round 1: 45 degrees of tilt looked too high
             var from = Vector3.Zero;
             var east = new Vector3(5, 0, 0);
-            Assert.True(HeadLook.TryTargetYaw(0.7f, from, east, out float yaw)); // 40 degrees: followed
-            Assert.Equal(-0.7f, yaw, 4);
-            Assert.False(HeadLook.TryTargetYaw(0.9f, from, east, out yaw)); // 52 degrees: straight ahead
+            static float Deg(float d) => d * MathF.PI / 180f;
+            Assert.True(HeadLook.TryTargetYaw(Deg(40), from, east, out float yaw)); // inside the limit: the bearing itself
+            Assert.Equal(-Deg(40), yaw, 4);
+            Assert.True(HeadLook.TryTargetYaw(Deg(60), from, east, out yaw)); // past the limit: held at it
+            Assert.Equal(-HeadLook.MaxYaw, yaw, 4);
+            Assert.True(HeadLook.TryTargetYaw(-Deg(88), from, east, out yaw)); // the other side, retail's 88 degrees
+            Assert.Equal(HeadLook.MaxYaw, yaw, 4);
+            Assert.False(HeadLook.TryTargetYaw(Deg(92), from, east, out yaw)); // retail's 92 degrees: straight ahead
             Assert.Equal(0f, yaw);
-            Assert.False(HeadLook.TryTargetYaw(WorldEntity.HeadingOf(0, 1), from, east, out _)); // a quarter turn
+            Assert.False(HeadLook.TryTargetYaw(-Deg(92), from, east, out _));
             Assert.False(HeadLook.TryTargetYaw(MathF.PI, from, east, out _)); // behind
         }
 

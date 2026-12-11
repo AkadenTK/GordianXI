@@ -1206,7 +1206,8 @@ namespace Gordian.App.Graphics
                     float height = self ? point!.Value.Y : LookHeight(other, otherPosition, point?.Y);
                     var aim = point is { } p ? p with { Y = height } : new Vector3(-otherPosition.X, height, otherPosition.Z);
                     var ownHead = HeadPoint(entity.ServerId);
-                    // A target further round than the look limit is not followed (#402): the head eases back to straight ahead.
+                    // A target within 90 degrees of the body's heading holds the head at the turn limit; one further round is
+                    // not followed and the head eases back to straight ahead (#1020).
                     // Without its own drawn head yet, the entity turns from its root and does not tilt.
                     if (HeadLook.TryLookAngles(heading, ownHead ?? new Vector3(-position.X, -position.Y, position.Z), aim, out var angles))
                         target = ownHead != null ? angles : new Vector2(angles.X, 0f);
@@ -1221,8 +1222,9 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// The entity the server has this one's head turn toward (0x00D / 0x00E <c>facetarget</c>, XiPackets: "the client uses
         /// this value to turn the entity's head towards the target"), or null: none, itself, not in the zone, or not while the
-        /// entity takes part in a running event (the event's own look rules then) or is dead. The turn and tilt use the event
-        /// look's limits and ease (<see cref="HeadLook"/>; retail's are not measured).
+        /// entity takes part in a running event (the event's own look rules then) or is dead. The local player's is its own
+        /// main target (#1020: retail turns its own player's head too). The turn and tilt use the event look's limits and ease
+        /// (<see cref="HeadLook"/>).
         /// </summary>
         private WorldEntity? FaceTargetOf(WorldEntity entity)
         {

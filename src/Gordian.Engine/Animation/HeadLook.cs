@@ -16,8 +16,8 @@ namespace Gordian.Engine.Animation
     /// Galka 40), with reference 3 the neck below it. The head turns and tilts toward a point on the target's skeleton: the
     /// reference the look's speech frame names (<see cref="LookReference"/>, #555), by default the one in front of its face.
     /// The maintainer's retail recording of the Windurst Waters intro as a Galka shows Ajido-Marujido and Apururu looking up
-    /// at the player (2026-10-02). A target outside about 45 degrees of the body's heading is not followed (#402,
-    /// maintainer's estimate).
+    /// at the player (2026-10-02). A target within <see cref="FollowRange"/> (90 degrees) of the body's heading is followed,
+    /// the turn held at <see cref="MaxYaw"/>; one further round leaves the head straight ahead (#1020, retail on LandSandBoat).
     /// How fast retail turns and tilts the head is not measured. 0x79 sub 2 holds the head on a
     /// fixed axis instead (<see cref="AxisAngles"/>, #188).
     /// </summary>
@@ -27,10 +27,19 @@ namespace Gordian.Engine.Animation
         public const int HeadReference = 5;
 
         /// <summary>
-        /// The largest turn of the head from the body's heading: 45 degrees, the maintainer's estimate of retail (#402, not
-        /// measured). A target further round than this is not followed: the head looks straight ahead instead.
+        /// The largest turn of the head from the body's heading: 45 degrees (#402). A target further round, up to
+        /// <see cref="FollowRange"/>, holds the head at this turn (#1020).
         /// </summary>
         public const float MaxYaw = MathF.PI / 4f;
+
+        /// <summary>
+        /// How far round from the body's heading a target is still followed: 90 degrees. Past it the head looks straight ahead.
+        /// Retail client against LandSandBoat, West Sarutabaruta, 2026-12-11 (#1020): an Elvaan female player targeting a
+        /// player 3 yalms away, filmed face-on by a posed camera in another retail client and on her own, turns her head to
+        /// its limit with the target at 60, 85 and 88 degrees either side, and looks straight ahead at 92, 95, 100 to 180
+        /// degrees, whichever way the head was turned before.
+        /// </summary>
+        public const float FollowRange = MathF.PI / 2f;
 
         /// <summary>
         /// The largest tilt of the head up or down toward the point looked at (40 degrees; not measured). 45 degrees looked
@@ -83,9 +92,10 @@ namespace Gordian.Engine.Animation
         /// head stays ahead: aimed from the head joint, such a point sits almost straight above or in front of it, and the
         /// tilt would hold at <see cref="MaxPitch"/> for the whole look (#555 review). PROVISIONAL: the retail self-looks
         /// checked all name a hand (10); what retail's head does for one on the head is not seen. A self-look at a hand is
-        /// followed like any look, so a hand hanging at the side (about 90 degrees off the facing) is past
-        /// <see cref="MaxYaw"/> and the head stays ahead until the motion brings the hand forward (also provisional: retail's
-        /// camera does not show the player during Northern San d'Oria event 37's self-look).
+        /// followed like any look, so for a hand hanging at the side (about 90 degrees off the facing) the head turns to
+        /// <see cref="MaxYaw"/> while it is within <see cref="FollowRange"/> (also provisional: retail's camera does not show the
+        /// player during Northern San d'Oria event 37's self-look; event looks take the face target's rule, maintainer's
+        /// choice 2026-12-11, #1020).
         /// </summary>
         public static Vector3? LookPoint(Skeleton skeleton, in SkeletonPoseEvaluator.EvaluatedPose pose, int speechFrame, bool self = false)
         {
@@ -100,7 +110,7 @@ namespace Gordian.Engine.Animation
         /// The head's turn (x, radians in the heading convention of <see cref="Gordian.Core.World.WorldEntity.HeadingOf"/>) and
         /// tilt (y, positive = up) for a head at <paramref name="head"/> looking at <paramref name="point"/>, both in display
         /// space (Y up; display X is the server's -x, display Z its z), clamped as <see cref="TryTargetYaw"/> and
-        /// <see cref="TargetPitch"/> clamp them. False when the point is further round than <see cref="MaxYaw"/>.
+        /// <see cref="TargetPitch"/> clamp them. False when the point is further round than <see cref="FollowRange"/>.
         /// </summary>
         public static bool TryLookAngles(float heading, Vector3 head, Vector3 point, out Vector2 angles)
         {
@@ -113,10 +123,10 @@ namespace Gordian.Engine.Animation
 
         /// <summary>
         /// The head's turn (radians, in the heading convention of <see cref="Gordian.Core.World.WorldEntity.HeadingOf"/>) for an entity
-        /// at <paramref name="from"/> with body heading <paramref name="heading"/> looking at <paramref name="to"/>. False
-        /// when the target is more than <see cref="MaxYaw"/> round from the body's heading (#402): the head then looks
-        /// straight ahead, turning back at the usual ease rather than snapping. Positions use the internal axes (X, Y =
-        /// height, Z).
+        /// at <paramref name="from"/> with body heading <paramref name="heading"/> looking at <paramref name="to"/>, held at
+        /// <see cref="MaxYaw"/> either way. False when the target is more than <see cref="FollowRange"/> round from the body's
+        /// heading (#1020): the head then looks straight ahead, turning back at the usual ease rather than snapping.
+        /// Positions use the internal axes (X, Y = height, Z).
         /// </summary>
         public static bool TryTargetYaw(float heading, Vector3 from, Vector3 to, out float yaw)
         {
@@ -125,8 +135,8 @@ namespace Gordian.Engine.Animation
             if (dx * dx + dz * dz < 1e-6f) return true;
             float delta = WorldEntity.HeadingOf(dx, dz) - heading;
             delta -= MathF.Tau * MathF.Round(delta / MathF.Tau);
-            if (MathF.Abs(delta) > MaxYaw) return false;
-            yaw = delta;
+            if (MathF.Abs(delta) > FollowRange) return false;
+            yaw = Math.Clamp(delta, -MaxYaw, MaxYaw);
             return true;
         }
 
