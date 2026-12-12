@@ -619,6 +619,8 @@ namespace Gordian.Engine.Sessions
                 // pet again (S2C 0x068) when it comes along.
                 Pet.Clear();
                 Commands.OnZoneChanged();
+                // A macro still running (waiting out a /wait) stops at a zone change, as retail's does (#1111 review).
+                Macros.Runner.Stop();
             };
             // Every zone-in prints the zone's name, as retail does (#579); held until the app attaches the zone name table.
             ZoneArrival = new Ui.ZoneArrivalLog(line => Chat.Log.Add(Ui.ChatLogChannel.System, line));
@@ -834,6 +836,8 @@ namespace Gordian.Engine.Sessions
 
         public void Dispose()
         {
+            // A waiting macro must not send its later lines after a logout or a character switch.
+            Macros.Runner.Stop();
             _inputProfiles.Changed -= OnSharedInputProfileChanged;
             _chatLogFile.Dispose();
             NetworkManager.Dispose();

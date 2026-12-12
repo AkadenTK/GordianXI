@@ -383,7 +383,9 @@ namespace Gordian.App.Graphics
             // The Items list, its options and Use / Drop show none while a window over them takes input (#1090).
             bool hidden = (menu.IsTradeWindow && menu.TradeActiveSide == StockUiTradeSide.None) || menu.HidesTradeCursor || menu.HidesAuctionCursor || menu.HidesItemCursor
                 // A shop list draws its cursor under its rows (DrawShopList); the shop's count shows none (retail, #1010).
-                || (font != null && menu.IsShopList) || (menu.IsQuantity && menu.ShopSide != null);
+                || (font != null && menu.IsShopList) || (menu.IsQuantity && menu.ShopSide != null)
+                // The macro editor shows no cursor while a line or the title is typed in (retail on local LSB 2026-12-11, #1081).
+                || (menu.MacroView == StockUiMacroView.Editor && menu.MacroFieldButton != 0 && menu.MacroField is { IsOpen: true });
             if (selected != null && !hidden) DrawMenuCursor(renderer, library, frame, selected, placement, timestamp, cursorGroup);
         }
 
