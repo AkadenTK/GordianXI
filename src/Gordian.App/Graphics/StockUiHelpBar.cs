@@ -48,6 +48,17 @@ namespace Gordian.App.Graphics
         /// </summary>
         private const float HelpScrollSpeed = 30, HelpScrollPause = 1.5f;
 
+        /// <summary>
+        /// How long the bar stays up, empty, after the last help bar went away (#1127). Retail on local LSB (2026-12-12, Southern
+        /// San d'Oria, 1920 x 1080 at UI 1:1): Escape on the main menu left the title and help boxes empty for 3.16 s on both of
+        /// two recordings, from the menu starting to close to the bar's last frame, then took them down in one frame. With no
+        /// menu opened since login, and for the chat line or the target cursor, retail drew no bar.
+        /// </summary>
+        public const double LingerSeconds = 3.16;
+
+        /// <summary>Whether the bar still shows empty <paramref name="secondsSinceLastBar"/> after the last help bar (NaN: none yet).</summary>
+        internal static bool Lingers(double secondsSinceLastBar) => secondsSinceLastBar >= 0 && secondsSinceLastBar < LingerSeconds;
+
         /// <summary>The width (layout px) a title fits in without scrolling, in a title box <paramref name="boxWidth"/> wide.</summary>
         internal static float TitleRoom(float boxWidth) => boxWidth - 2 * TitleTextX;
 
