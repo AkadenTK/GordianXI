@@ -238,6 +238,36 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
+        public async Task MenuSearch_LogsTheCount_AndNobodyOpensTheEmptyWindow()
+        {
+            // #1147, retail on local LSB 2026-12-12: Port Bastok with nobody there opened "Search Results [0]" and printed
+            // "Search result: 0 people found in this area."; ours posted "No players found." and stayed on the zone list.
+            var social = new FakeSocial { SearchResult = new StockUiPeopleResult(Array.Empty<StockUiPerson>()) };
+            var notices = new List<string>();
+            var replies = new List<string>();
+            var menus = Controller(social, notices);
+            menus.ReplyPosted += replies.Add;
+            menus.Open(StockUiSearch.SearchMenu);
+            Choose(menus, 1);
+            menus.Activate(); // Current Area
+            await Until(() => menus.Top?.ListKind == StockUiListKind.People);
+            Assert.Equal("[0]", menus.Top!.Rows.Single().Value);
+            await Until(() => replies.Count > 0);
+            Assert.Equal("Search result: 0 people found in this area.", replies.Single());
+            Assert.Empty(notices);
+
+            menus.CloseAll();
+            social.SearchResult = OnePlayer;
+            menus.Open(StockUiSearch.SearchMenu);
+            Choose(menus, 1);
+            menus.Move(InputAction.MenuDown);
+            menus.Move(InputAction.MenuDown);
+            menus.Activate(); // All Areas
+            await Until(() => replies.Count > 1);
+            Assert.Equal("Search result: Only one person found in the entire world.", replies[1]);
+        }
+
+        [Fact]
         public async Task Results_HelpLineIsAddConditionToSearch()
         {
             var menus = Controller(new FakeSocial { SearchResult = OnePlayer });
@@ -265,15 +295,15 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public void SearchMenu_GreysFriendBallistaMonstrosity_AndTheLinkshellsNotWorn()
+        public void SearchMenu_GreysFriendBallista_AndTheLinkshellsNotWorn()
         {
             var social = new FakeSocial();
             var menus = Controller(social);
             menus.Open(StockUiSearch.SearchMenu);
-            int[] greyed = { StockUiSearch.FriendButton, StockUiSearch.LinkshellButton, StockUiSearch.Linkshell2Button, StockUiSearch.BallistaButton,
-                StockUiSearch.MonstrosityButton };
+            int[] greyed = { StockUiSearch.FriendButton, StockUiSearch.LinkshellButton, StockUiSearch.Linkshell2Button, StockUiSearch.BallistaButton };
             Assert.Equal(greyed, greyed.Where(menus.Top!.IsGreyed));
             Assert.False(menus.Top.IsGreyed(1));
+            Assert.False(menus.Top.IsGreyed(13)); // Monstrosity: lit on retail
 
             menus.CloseAll();
             social.Linkshells.Add(new StockUiLinkshellItem("Gemini", StockUiLinkshellKind.Linkpearl, 0, 3, 0x11, WornSlot: 1));

@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Gordian.Core.Diagnostics;
+using Gordian.Core.Network.Search;
 using Gordian.Core.Resources.Ui;
 
 namespace Gordian.Engine.Ui
@@ -46,9 +47,12 @@ namespace Gordian.Engine.Ui
 
     public sealed partial class StockUiMenuController
     {
-        /// <summary>Opens a people list once its players arrive (from the search server), or posts why there are none.</summary>
+        /// <summary>
+        /// Opens a people list once its players arrive (from the search server), or posts why there are none. A search of
+        /// <paramref name="query"/> opens even with nobody in it and logs its count line.
+        /// </summary>
         private async Task OpenPeopleAsync(StockUiPeoplePurpose purpose, Task<StockUiPeopleResult> fetch, StockUiOpenMenu? parent,
-            string menuName = StockUiPeople.ResultsMenu)
+            string menuName = StockUiPeople.ResultsMenu, SearchQuery? query = null)
         {
             StockUiPeopleResult result;
             try
@@ -70,8 +74,10 @@ namespace Gordian.Engine.Ui
             {
                 // The menus may have closed while the search server answered.
                 if (parent != null && Array.IndexOf(_open, parent) < 0) return;
-                OpenPeopleList(purpose, result.People, parent, menuName, total: result.Total);
+                OpenPeopleList(purpose, result.People, parent, menuName, opensEmpty: query != null, total: result.Total);
             }
+            if (query == null) return;
+            foreach (string line in StockUiPeople.SearchResultLines(query, result).Split('\n')) ReplyPosted?.Invoke(line);
         }
 
         /// <summary>

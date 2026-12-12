@@ -173,7 +173,7 @@ namespace Gordian.Engine.Ui
 
         public const int NameFieldButton = 1, NameBeginButton = 2, NameCancelButton = 3;
         public const int LevelMinButton = 1, LevelMaxButton = 2, LevelBeginButton = 3, LevelCancelButton = 4;
-        public const int FriendButton = 8, LinkshellButton = 9, BallistaButton = 10, MonstrosityButton = 13, Linkshell2Button = 15, UnequipButton = 2;
+        public const int FriendButton = 8, LinkshellButton = 9, BallistaButton = 10, Linkshell2Button = 15, UnequipButton = 2;
 
         /// <summary>"Unequip" (menu windowps #122), drawn over a worn item's equip entry (image-32; the DAT's own label is "Equip").</summary>
         public const int UnequipImage = 122;

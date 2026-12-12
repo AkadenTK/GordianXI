@@ -2537,7 +2537,7 @@ namespace Gordian.Engine.Actions
         /// <c>/sea</c>, not case-sensitive (the maintainer's grammar, #495 round 1): searches players on the search server in
         /// the current zone, a named zone, or every zone with <c>all</c>. Filters combine (<see cref="ParseSearchQuery"/>):
         /// <c>/sea all inv brd 24-35</c>. With the stock menus wired (<see cref="StockUiMenuController.Social"/>) the results
-        /// open in the Search menu's results window and the log gets <see cref="SearchResultLine"/> or an error; without them
+        /// open in the Search menu's results window and the log gets <see cref="StockUiPeople.SearchResultLines"/> or an error; without them
         /// the message lists the first names. The full result is in <c>SearchService.State.LastSearch</c>.
         /// </summary>
         public async Task<PlayerActionResult> PlayerSearchAsync(string arguments)
@@ -2556,8 +2556,7 @@ namespace Gordian.Engine.Actions
                     var people = nobody ? new StockUiPeopleResult(Array.Empty<StockUiPerson>()) : await social.SearchAsync(query).ConfigureAwait(false);
                     if (people.Error is { Length: > 0 } error) return PlayerActionResult.Warn(error, Kind);
                     Menus.OpenSearchResults(people);
-                    string line = SearchResultLine(query, people.Total);
-                    return PlayerActionResult.Info(people.IsTruncated ? line + "\n" + SearchTruncatedNote : line, Kind);
+                    return PlayerActionResult.Info(StockUiPeople.SearchResultLines(query, people), Kind);
                 }
                 catch (Exception ex)
                 {
@@ -2565,14 +2564,14 @@ namespace Gordian.Engine.Actions
                     return PlayerActionResult.Fail($"/sea failed: {ex.Message}", Kind);
                 }
             }
-            if (nobody) return PlayerActionResult.Info(SearchResultLine(query, 0), Kind);
+            if (nobody) return PlayerActionResult.Info(StockUiPeople.SearchResultLine(query, 0), Kind);
             try
             {
                 var result = await service.SearchAsync(query).ConfigureAwait(false);
                 if (result.Players.Count == 0)
                 {
                     return result.Complete
-                        ? PlayerActionResult.Info(SearchResultLine(query, 0), Kind)
+                        ? PlayerActionResult.Info(StockUiPeople.SearchResultLine(query, 0), Kind)
                         : PlayerActionResult.Warn("The search server did not answer.", Kind);
                 }
 
@@ -2588,21 +2587,6 @@ namespace Gordian.Engine.Actions
                 return PlayerActionResult.Fail($"/sea failed: {ex.Message}", Kind);
             }
         }
-
-        /// <summary>
-        /// The log line of a search, by the count and <c>all</c> (retail client on local LSB, 2026-11-06 and 2026-11-07,
-        /// Sea_Found_Lines.png): "Search result: 0 people found in this area." / "... in all known areas.", "Search result: Only
-        /// one person found in this area." / "... in the entire world." (<c>/sea all</c> finding one, name or not), "Search
-        /// result: 2 people found in this area." / "... in all known areas.". A search of another named zone says "this area" too.
-        /// The count is the server's total, which can be more than it listed (#643; retail, 2026-11-23: "785 people found" over
-        /// a shorter list).
-        /// </summary>
-        private static string SearchResultLine(SearchQuery query, int found) => found == 1
-            ? $"Search result: Only one person found in {(query.AllAreas ? "the entire world" : "this area")}."
-            : $"Search result: {found} people found in {(query.AllAreas ? "all known areas" : "this area")}.";
-
-        /// <summary>The line retail prints after <see cref="SearchResultLine"/> when the server listed fewer than it found (#643, 2026-11-23).</summary>
-        private const string SearchTruncatedNote = "(※ Note: The list of people found has been truncated.)";
 
         /// <summary>
         /// <c>/sea &lt;t&gt;</c> (#495 round 2): a placeholder is the player's name, as <c>/sea Cybin</c>. It leaves the arguments,

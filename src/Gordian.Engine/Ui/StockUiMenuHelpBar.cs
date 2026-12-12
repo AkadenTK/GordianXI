@@ -47,14 +47,21 @@ namespace Gordian.Engine.Ui
                 if (title == null && menu.Menu.Frame.TitleTextId >= 0) title = titleText?.Invoke(menu.Menu.Frame.TitleTextId);
                 if (title == null && menu.SelectedButton is { } button && menu.TitleTextIdOf(button) is >= 0 and var titleId) title = titleText?.Invoke(titleId);
             }
-            // A button's help can be replaced (the main menu's Mog House, Close Mog; StockUiOpenMenu.HelpOverrides, #509).
-            int helpId = top.SelectedButton is { } selected && top.HelpTextIdOf(selected) is >= 0 and var selectedHelp ? selectedHelp
-                : top.Menu.Frame.HelpTextId >= 0 ? top.Menu.Frame.HelpTextId : top.HelpLineId;
+            int helpId = HelpIdOf(top);
             string? help = helpId >= 0 ? helpText?.Invoke(helpId) : null;
             // The bar stays up, empty, over a prompt that names nothing (#1023).
             if (title == null && help == null && top.IsPrompt) title = string.Empty;
             return (title, help);
         }
+
+        /// <summary>
+        /// The help line's id over <paramref name="top"/> (ROM/165/75): the selected button's (which can be replaced: the main
+        /// menu's Mog House, Close Mog; <c>StockUiOpenMenu.HelpOverrides</c>, #509), else the frame's, else the window's own
+        /// (<c>StockUiOpenMenu.HelpLineId</c>); -1 for none.
+        /// </summary>
+        public static int HelpIdOf(StockUiOpenMenu top) =>
+            top.SelectedButton is { } selected && top.HelpTextIdOf(selected) is >= 0 and var selectedHelp ? selectedHelp
+                : top.Menu.Frame.HelpTextId >= 0 ? top.Menu.Frame.HelpTextId : top.HelpLineId;
 
         /// <summary>The help line over the Equipment Sets list for set <paramref name="number"/> (1-200).</summary>
         public static string EquipSetHelp(int number) => $"Equipment Set (#{number})";

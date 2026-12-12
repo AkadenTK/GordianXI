@@ -178,8 +178,8 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Search's entries greyed as retail greys them (#1147): Friend (GordianXI has no friend list, PlayOnline's), Linkshell and
-        /// Linkshell 2 with no linkshell item worn in that slot, Ballista (no Ballista area is tracked: retail greys it outside
-        /// one, round 1) and Monstrosity (its search is not done, and retail greys it for a character without Monstrosity).
+        /// Linkshell 2 with no linkshell item worn in that slot, and Ballista (no Ballista area is tracked: retail greys it
+        /// outside one, round 1). Retail leaves Monstrosity lit: its white text only reads pink on the red capsule.
         /// A worn item's equip entry labelled "Unequip"; Search by Level's range in its fields; the online status marked. Call
         /// under the lock.
         /// </summary>
@@ -188,7 +188,7 @@ namespace Gordian.Engine.Ui
             string name = menu.Name.ToLowerInvariant();
             if (name == StockUiSearch.SearchMenu)
             {
-                var greyed = new HashSet<int> { StockUiSearch.FriendButton, StockUiSearch.BallistaButton, StockUiSearch.MonstrosityButton };
+                var greyed = new HashSet<int> { StockUiSearch.FriendButton, StockUiSearch.BallistaButton };
                 var worn = Social?.LinkshellItems() ?? Array.Empty<StockUiLinkshellItem>();
                 if (!worn.Any(i => i.WornSlot == 1)) greyed.Add(StockUiSearch.LinkshellButton);
                 if (!worn.Any(i => i.WornSlot == 2)) greyed.Add(StockUiSearch.Linkshell2Button);
@@ -241,9 +241,14 @@ namespace Gordian.Engine.Ui
             lock (_sync) OpenPeopleList(StockUiPeoplePurpose.SearchResults, result.People, Top, opensEmpty: true, total: result.Total);
         }
 
+        /// <summary>
+        /// A Search menu search: the results open in <c>scresult</c>, the empty "[0]" one when nobody is found, and the log gets
+        /// <c>/sea</c>'s count line (#1147, retail on local LSB 2026-12-12: Port Bastok with nobody there opened "Search Results
+        /// [0]" and printed "Search result: 0 people found in this area.").
+        /// </summary>
         private void Search(StockUiOpenMenu from, SearchQuery query)
         {
-            if (Social is { } social) _ = OpenPeopleAsync(StockUiPeoplePurpose.SearchResults, social.SearchAsync(query), from);
+            if (Social is { } social) _ = OpenPeopleAsync(StockUiPeoplePurpose.SearchResults, social.SearchAsync(query), from, query: query);
         }
 
         /// <summary>
