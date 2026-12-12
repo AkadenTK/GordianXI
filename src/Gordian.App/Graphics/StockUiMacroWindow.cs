@@ -146,22 +146,24 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// The macro editor's field with the cursor (the title or a line, typed in or not) shows blue in its black box: retail
-        /// on local LSB (2026-12-11, #1081) measured the selected box at about (0, 14, 76) .. (0, 18, 104) against (0, 0, 10) ..
-        /// (0, 0, 38) unselected, the same box, so the blue is added over the field (<see cref="SelectedFieldGlow"/>). The fields
-        /// are the DAT's: the title's <c>frames</c> #63 at button 3 (0..120 x 0..24), each line's #62 centred on its button
-        /// (-168..168).
+        /// on local LSB (2026-12-11, #1081) measured the selected box at about (0, 14, 76) .. (0, 18, 105) against (0, 0, 10) ..
+        /// (0, 0, 39) unselected, the same box, so the blue is added over the field (<see cref="SelectedFieldGlow"/>). The fields
+        /// are the DAT's black <c>frames</c> #63 / #62, <see cref="FieldInset"/> inside the title and line boxes.
         /// </summary>
         private static void DrawSelectedField(StockUiRenderer renderer, int selected, StockUiPlacement placement)
         {
             float s = placement.Scale;
-            (float X, float Y, float W) box;
-            if (selected == StockUiMacroMenus.EditorTitle) box = (112, 32, 120);
+            (int X, int Y, int Width, int Height) box;
+            if (selected == StockUiMacroMenus.EditorTitle) box = StockUiMacroMenus.TitleBox;
             else if (selected is >= StockUiMacroMenus.EditorFirstLine and < StockUiMacroMenus.EditorFirstLine + MacroLibrary.LinesPerMacro)
-                box = (20, 68 + 30 * (selected - StockUiMacroMenus.EditorFirstLine), 336);
+                box = StockUiMacroMenus.LineBox(selected - StockUiMacroMenus.EditorFirstLine);
             else return;
-            renderer.DrawTextureRect("colorbal", 7, 23, 1, 1, placement.X + box.X * s, placement.Y + box.Y * s, box.W * s, 24 * s,
-                SelectedFieldGlow, SelectedFieldGlow, UiBlendMode.Add);
+            renderer.DrawTextureRect("colorbal", 7, 23, 1, 1, placement.X + (box.X + FieldInset) * s, placement.Y + (box.Y + FieldInset) * s,
+                (box.Width - 2 * FieldInset) * s, (box.Height - 2 * FieldInset) * s, SelectedFieldGlow, SelectedFieldGlow, UiBlendMode.Add);
         }
+
+        /// <summary>How far the black field (<c>frames</c> #63 / #62, 120 x 24 and 336 x 24) sits inside its box (124 x 28, 340 x 28).</summary>
+        private const int FieldInset = 2;
 
         /// <summary>
         /// Lightens the editor's key label box (the frame's <c>itemslot</c> at 18..94 x 30..58): retail's is brighter than the

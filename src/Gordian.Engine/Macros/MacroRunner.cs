@@ -26,8 +26,8 @@ namespace Gordian.Engine.Macros
         /// <summary>
         /// Longest pause a line can ask for. Retail has no cap we have seen: a <c>/wait 600</c> line waited the full 600 s
         /// (retail client on local LSB, 2026-12-11, chat log 20:15:04 to 20:25:04; #1082; an earlier <c>/wait 90</c> waited
-        /// 90 s). This bound only keeps the timer within what <see cref="Task.Delay(TimeSpan, CancellationToken)"/> takes
-        /// (about 24.8 days); a longer wait is that long.
+        /// 90 s). This bound only keeps the timer's milliseconds within an <c>int</c> (about 24.8 days), well inside what
+        /// <see cref="Task.Delay(TimeSpan, CancellationToken)"/> takes; a longer wait is that long.
         /// </summary>
         public const double MaxWaitSeconds = int.MaxValue / 1000.0 - 1;
 
