@@ -803,6 +803,7 @@ namespace Gordian.App.ViewModels
                 _hookedSession.ActionService.Menus.NoticePosted -= OnMenuNoticePosted;
                 _hookedSession.ActionService.Menus.SystemPosted -= OnMenuNoticePosted;
                 _hookedSession.ActionService.Menus.ErrorPosted -= OnMenuNoticePosted;
+                _hookedSession.ActionService.Menus.ReplyPosted -= OnMenuNoticePosted;
                 _hookedSession = null;
             }
         }

@@ -95,9 +95,6 @@ namespace Gordian.Engine.Ui
                     lock (_sync) OpenUnityList(from);
                     Changed?.Invoke();
                     break;
-                case StockUiSearchAction.Friends:
-                    _ = OpenPeopleAsync(StockUiPeoplePurpose.SearchResults, social.SearchAsync(new SearchQuery { AllAreas = true, FriendsOnly = true }), from);
-                    break;
                 case StockUiSearchAction.LinkshellMembers:
                     _ = OpenPeopleAsync(StockUiPeoplePurpose.SearchResults, social.LinkshellMembersAsync(value), from);
                     break;
@@ -189,9 +186,8 @@ namespace Gordian.Engine.Ui
             if (name == StockUiSearch.SearchMenu)
             {
                 var greyed = new HashSet<int> { StockUiSearch.FriendButton, StockUiSearch.BallistaButton };
-                var worn = Social?.LinkshellItems() ?? Array.Empty<StockUiLinkshellItem>();
-                if (!worn.Any(i => i.WornSlot == 1)) greyed.Add(StockUiSearch.LinkshellButton);
-                if (!worn.Any(i => i.WornSlot == 2)) greyed.Add(StockUiSearch.Linkshell2Button);
+                if (HasLinkshell?.Invoke(1) != true) greyed.Add(StockUiSearch.LinkshellButton);
+                if (HasLinkshell?.Invoke(2) != true) greyed.Add(StockUiSearch.Linkshell2Button);
                 menu.SetGreyed(greyed);
             }
             else if (name is StockUiSearch.LinkshellMenu or StockUiSearch.PearlsackMenu or StockUiSearch.LinkpearlMenu)

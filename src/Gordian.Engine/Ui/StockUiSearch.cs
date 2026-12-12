@@ -38,7 +38,7 @@ namespace Gordian.Engine.Ui
         /// <summary>Search by Unity: the Unity list over the chat.</summary>
         Unity,
 
-        /// <summary>The players on your friend list (every area).</summary>
+        /// <summary>Search's Friend: always greyed, as GordianXI has no friend list (PlayOnline's; #1147).</summary>
         Friends,
 
         /// <summary>The members of the linkshell worn in slot 1 or 2 (the value).</summary>

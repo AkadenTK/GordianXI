@@ -306,11 +306,10 @@ namespace Gordian.Engine.Tests.Ui
             Assert.False(menus.Top.IsGreyed(13)); // Monstrosity: lit on retail
 
             menus.CloseAll();
-            social.Linkshells.Add(new StockUiLinkshellItem("Gemini", StockUiLinkshellKind.Linkpearl, 0, 3, 0x11, WornSlot: 1));
-            social.Linkshells.Add(new StockUiLinkshellItem("Taurus", StockUiLinkshellKind.Linkpearl, 0, 4, 0x12, WornSlot: 0));
+            menus.HasLinkshell = slot => slot == 1;
             menus.Open(StockUiSearch.SearchMenu);
             Assert.False(menus.Top!.IsGreyed(StockUiSearch.LinkshellButton));
-            Assert.True(menus.Top.IsGreyed(StockUiSearch.Linkshell2Button)); // held, not worn
+            Assert.True(menus.Top.IsGreyed(StockUiSearch.Linkshell2Button));
         }
 
         [Fact]
@@ -339,8 +338,8 @@ namespace Gordian.Engine.Tests.Ui
         public async Task Linkshell2_SearchesTheShellWornInSlot2()
         {
             var social = new FakeSocial { SearchResult = OnePlayer };
-            social.Linkshells.Add(new StockUiLinkshellItem("Gemini", StockUiLinkshellKind.Linkpearl, 0, 3, 0x11, WornSlot: 2));
             var menus = Controller(social);
+            menus.HasLinkshell = slot => slot == 2;
             menus.Open(StockUiSearch.SearchMenu);
             Choose(menus, 15);
             await Until(() => menus.Top?.ListKind == StockUiListKind.People);
