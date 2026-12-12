@@ -325,6 +325,8 @@ namespace Gordian.Engine.Tests.Actions
         [InlineData(ActionCategory.AbilityFinish)]
         [InlineData(ActionCategory.MagicStart)]
         [InlineData(ActionCategory.ItemStart)]
+        [InlineData(ActionCategory.Dancer)]
+        [InlineData(ActionCategory.RuneFencer)]
         public void OwnAction_TakesItsTargetOnlyWithNoTargetHeld(ActionCategory category)
         {
             var cues = new List<StockUiSoundCue>();

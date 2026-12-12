@@ -718,8 +718,8 @@ namespace Gordian.Engine.Actions
         /// Confirm plays "Target Switch" (se10). Retail on local LSB, 2026-12-12 (#886): Drain through the cursor on a dummy
         /// with nothing targeted took the dummy as the target with se9 (r 0.48-0.51), also when the spell was still on recast
         /// and nothing was cast; with yourself targeted, two takes on the dummy kept your target and played se10 (r 0.26-0.44)
-        /// and no se9, and Souleater confirmed on yourself played se9 (r 0.69). Switch Target's Confirm plays nothing itself:
-        /// moving the engagement to another monster targets it, which plays se10 (<see cref="SetTarget(WorldEntity?)"/>).
+        /// and no se9, and Souleater confirmed on yourself played se9 (r 0.69). With a target held, Switch Target's Confirm plays
+        /// nothing itself: moving the engagement to another monster targets it, which plays se10 (<see cref="SetTarget(WorldEntity?)"/>).
         /// </summary>
         public async Task<PlayerActionResult> ConfirmSubTargetAsync()
         {
