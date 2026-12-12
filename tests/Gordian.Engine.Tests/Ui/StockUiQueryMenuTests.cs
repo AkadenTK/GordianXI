@@ -106,7 +106,7 @@ namespace Gordian.Engine.Tests.Ui
         [Theory]
         [InlineData(false, -1, StockUiSoundCue.Unavailable)]
         [InlineData(true, 255, StockUiSoundCue.MenuCancel)]
-        public void CancelByKey_BuzzesAndKeepsTheQuery_WhereTheEventRefusesCancel(bool cancellable, int expectedAnswer, StockUiSoundCue expectedCue)
+        public void CancelByKey_ClosesTheQuery_OrBuzzesWhereTheEventRefusesCancel(bool cancellable, int expectedAnswer, StockUiSoundCue expectedCue)
         {
             // Retail, Escape on Keturah's "Square your love?" (event 546, which runs 0x42): se4 and the question stays;
             // on Arva's "What would you like to know?" (event 3): se3 and it closes (#1076, 2026-12-11).
