@@ -148,6 +148,33 @@ namespace Gordian.Engine.Tests.Ui
             Assert.All(menus.Top.Rows, r => Assert.False(r.Marked));
         }
 
+        /// <summary>
+        /// A settings file from before #1146 that never saved the Log page keeps those builds' split (battle in Window 2, the
+        /// rest in Window 1) through later saves, so an existing character's windows don't swap; a new character's file
+        /// takes retail's.
+        /// </summary>
+        [Fact]
+        public void OlderSettingsFile_WithoutLogLists_KeepsTheOldSplitAcrossSaves()
+        {
+            string path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "gordian-log-" + Guid.NewGuid().ToString("N") + ".json");
+            try
+            {
+                uint battle = 0;
+                for (var type = ChatLogType.SelfRecover; type <= ChatLogType.CallsForHelp; type++) battle |= StockUiChatLog.Bit(type);
+                System.IO.File.WriteAllText(path, "{\"Values\": {\"LogMultiWindow\": 1}}");
+                var settings = StockUiSettings.LoadOrDefault(path);
+                Assert.Equal((int)battle, settings.GetValue(StockUiSettingKey.LogWindow2Types));
+                Assert.Equal((int)(StockUiChatLog.AllTypes & ~battle), settings.GetValue(StockUiSettingKey.LogWindow1Types));
+                settings.SetValue(StockUiSettingKey.LogMultiWindow, 2);
+                settings.SaveToFile(path);
+                Assert.Equal((int)battle, StockUiSettings.LoadOrDefault(path).GetValue(StockUiSettingKey.LogWindow2Types));
+
+                new StockUiSettings().SaveToFile(path);
+                Assert.Equal((int)StockUiChatLog.DefaultWindow2Types, StockUiSettings.LoadOrDefault(path).GetValue(StockUiSettingKey.LogWindow2Types));
+            }
+            finally { System.IO.File.Delete(path); }
+        }
+
         /// <summary>A settings file from before #1146 saved only Window 2's types; Window 1 gets the rest, the split those builds had.</summary>
         [Fact]
         public void OlderSettingsFile_GivesWindow1TheTypesWindow2DoesNotHave()

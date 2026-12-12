@@ -84,6 +84,13 @@ namespace Gordian.Engine.Tests.Input
                 Assert.Equal(default, CameraInversion.FromSettings(loaded));
                 foreach (var row in CameraInversion.Rows) Assert.False(loaded.HasValue(row));
 
+                // Saving it again (any setting change, the zoom at logout) keeps it an older file.
+                loaded.SetValue(StockUiSettingKey.KeyboardSize, 1);
+                loaded.SaveToFile(older);
+                var again = StockUiSettings.LoadOrDefault(older);
+                Assert.Equal(default, CameraInversion.FromSettings(again));
+                foreach (var row in CameraInversion.Rows) Assert.False(again.HasValue(row));
+
                 new StockUiSettings().SaveToFile(saved);
                 Assert.Equal(new CameraInversion(true, true, false, false), CameraInversion.FromSettings(StockUiSettings.LoadOrDefault(saved)));
             }

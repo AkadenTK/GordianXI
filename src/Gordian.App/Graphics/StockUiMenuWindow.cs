@@ -392,15 +392,12 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// Where a query's comment lines start (layout px from the window's top-left) and their pitch, and how far
-        /// into a row its text starts: a retail recording (2026-09-28, 1:1) has the question 14 px in at y 8 and the
-        /// options 37 px in (the cursor arrow sits in the 28 px before the row buttons).
-        /// </summary>
-        /// <summary>
         /// A title band the client draws over a frame whose band is empty (the Log page's lists, #1145): the band strip the
         /// Chat Filters frame bakes in (its <c>gauge</c> part, fading to red on the right), the title in the menu font
         /// after the left arrow, and the DAT's arrow buttons (<c>conf11s</c> 15 and 16) drawn as the red page arrows
         /// (<c>frames</c> #25 / #26, the Records of Eminence title's). Places from a retail capture at 1:1 (local LSB, 2026-12-12).
+        /// Not <c>StockUiQuestLogWindow.DrawRoeTitle</c>: that title is log-font text at the quest frame's own places with no
+        /// band, where this one is the menu font over the band with the arrows on the DAT's buttons.
         /// </summary>
         private static void DrawClientTitle(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, UiMenuDefinition definition, string title, StockUiPlacement at)
         {
@@ -434,6 +431,11 @@ namespace Gordian.App.Graphics
         /// <summary>Top of the title line's text (the "Time Left:" glyphs of the dead window start at y 5).</summary>
         private const float TitleSuffixY = 5;
 
+        /// <summary>
+        /// Where a query's comment lines start (layout px from the window's top-left) and their pitch, and how far
+        /// into a row its text starts: a retail recording (2026-09-28, 1:1) has the question 14 px in at y 8 and the
+        /// options 37 px in (the cursor arrow sits in the 28 px before the row buttons).
+        /// </summary>
         private const float QueryCommentX = 14, QueryCommentY = 8, QueryCommentPitch = 16, QueryOptionTextInset = 9;
 
         /// <summary>

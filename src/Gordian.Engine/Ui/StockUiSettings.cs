@@ -273,15 +273,23 @@ namespace Gordian.Engine.Ui
         public const int BackgroundAspectRatioDefault = 60;
 
         /// <summary>
-        /// The defaults a settings file saved before #1146 keeps for the rows it never set: the third-person camera axes
-        /// were Normal then, and an existing character's camera must not turn the other way after an update. The #672
-        /// seed still sees those rows as unchosen (<see cref="HasValue"/>).
+        /// The defaults a settings file saved before #1146 keeps for the rows it never set, so nothing an existing
+        /// character has turns the other way after an update: the third-person camera axes were Normal then, and the Log
+        /// page put the battle types (For Self, For Others, battle messages, calls for help) in Window 2 and the rest in
+        /// Window 1. The #672 seed still sees the camera rows as unchosen (<see cref="HasValue"/>). Such a file keeps no
+        /// <see cref="Document.DefaultsVersion"/> when saved again, so these stay its defaults.
         /// </summary>
         private static readonly Dictionary<StockUiSettingKey, int> OlderFileDefaults = new()
         {
             [StockUiSettingKey.ThirdPersonInvertY] = 0,
             [StockUiSettingKey.ThirdPersonInvertX] = 0,
+            [StockUiSettingKey.LogWindow2Types] = (int)OlderWindow2Types,
+            [StockUiSettingKey.LogWindow1Types] = (int)(StockUiChatLog.AllTypes & ~OlderWindow2Types),
         };
+
+        /// <summary>The Log page's Window 2 types before #1146: every For Self and For Others type, battle messages and calls for help.</summary>
+        private const uint OlderWindow2Types =
+            ((1u << ((int)ChatLogType.CallsForHelp + 1)) - 1) & ~((1u << (int)ChatLogType.SelfRecover) - 1);
 
         /// <summary>The defaults generation <see cref="SaveToFile"/> writes; files without one predate #1146.</summary>
         private const int CurrentDefaultsVersion = 2;
@@ -480,9 +488,11 @@ namespace Gordian.Engine.Ui
         {
             string? dir = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            var document = new Document { DefaultsVersion = CurrentDefaultsVersion };
+            var document = new Document();
             lock (_sync)
             {
+                // A file from before #1146 stays one, so its unset rows keep their older defaults (OlderFileDefaults).
+                if (_defaultOverrides == null) document.DefaultsVersion = CurrentDefaultsVersion;
                 foreach (var (key, value) in _values)
                 {
                     if (Definitions[key].Scope == StockUiSettingScope.Client) document.Values[key.ToString()] = value;
@@ -519,12 +529,15 @@ namespace Gordian.Engine.Ui
                             settings._values[key] = definition.Clamp(value);
                         }
                     }
-                    if (document.DefaultsVersion is null) settings._defaultOverrides = OlderFileDefaults;
-                    // Before #1146 each type went to exactly one window and only Window 2's were saved.
-                    if (settings._values.TryGetValue(StockUiSettingKey.LogWindow2Types, out int window2)
-                        && !settings._values.ContainsKey(StockUiSettingKey.LogWindow1Types))
+                    if (document.DefaultsVersion is null)
                     {
-                        settings._values[StockUiSettingKey.LogWindow1Types] = (int)(StockUiChatLog.AllTypes & ~(uint)window2);
+                        settings._defaultOverrides = OlderFileDefaults;
+                        // Before #1146 each type went to exactly one window and only Window 2's were saved.
+                        bool routed = settings._values.TryGetValue(StockUiSettingKey.LogWindow2Types, out int window2)
+                            && !settings._values.ContainsKey(StockUiSettingKey.LogWindow1Types);
+                        if (routed) settings._values[StockUiSettingKey.LogWindow1Types] = (int)(StockUiChatLog.AllTypes & ~(uint)window2);
+                        GordianLog.Info(LogCategories.Ui, $"UI settings '{path}' predate #1146: unset camera axes stay Normal and the Log page keeps "
+                            + (routed ? "its saved Window 2 types, Window 1 taking the rest." : "battle in Window 2, the rest in Window 1."));
                     }
                     if (document.CameraZoom is { } zoom && float.IsFinite(zoom.Distance)) settings._cameraZoom = zoom;
                     if (document.FontColors != null)
