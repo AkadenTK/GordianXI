@@ -48,6 +48,16 @@ namespace Gordian.App.Tests.Graphics
         }
 
         [Fact]
+        public void ChatModes_StandLevelWithTheCommandMenusBottom()
+        {
+            // #1066 (retail on local LSB, 2026-12-11): chatctrl (120 tall) beside a seven-row command menu (120 tall) at y 500,
+            // scale 2, its Say level with Chat; a three-row menu (56 tall) puts it higher, and it stays on screen.
+            Assert.Equal(500f, StockUiWindowPlacement.BottomLevelWith(500, 120, 120, 2, 1080));
+            Assert.Equal(372f, StockUiWindowPlacement.BottomLevelWith(500, 56, 120, 2, 1080));
+            Assert.Equal(0f, StockUiWindowPlacement.BottomLevelWith(10, 56, 120, 2, 1080));
+        }
+
+        [Fact]
         public void ConfirmWindow_StandsOnTheLogAtItsOffset_WhateverTheLogsLinesAndPlace()
         {
             // comyn: 130,208, 252 x 88, authored 114 px right of the log (logwindo, 16). Round 1 of the 2026-11-03 test.
