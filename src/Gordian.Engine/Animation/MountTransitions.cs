@@ -130,7 +130,7 @@ namespace Gordian.Engine.Animation
         internal static MountFrame Observe(WorldEntity entity, bool moving, long now, bool isLocalPlayer = false)
         {
             ArgumentNullException.ThrowIfNull(entity);
-            var current = entity.Mount;
+            var current = entity.DrawnMount;
             if (!States.TryGetValue(entity, out var state))
             {
                 States.AddOrUpdate(entity, new State { Last = current });
