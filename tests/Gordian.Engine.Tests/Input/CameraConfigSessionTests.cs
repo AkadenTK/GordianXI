@@ -267,6 +267,39 @@ public class CameraConfigSessionTests
         _ => StockUiSettingKey.ThirdPersonInvertY,
     };
 
+    /// <summary>
+    /// The camera keys (Right and Up held) follow the third-person rows, as retail's arrows do (#1146): from Normal / Normal,
+    /// an Inverted row reverses its own axis only, and the first-person turn ignores the third-person rows.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ThirdPersonCameraKeys_FollowTheRows(bool x)
+    {
+        string name = "CameraArrows_" + Guid.NewGuid().ToString("N");
+        string path = SettingsPath(name);
+        try
+        {
+            using var session = new CharacterSession(name, 1001, "fixture",
+                new SessionNetworkManager("127.0.0.1", 54230), new InputProfileHub(InputProfile.CreateCompact()));
+            session.World.UpsertEntity(new PlayerEntity(1001, 0) { IsSpawned = true });
+            session.LocalPlayer.ServerId = 1001;
+            var settings = session.ActionService.UiSettings;
+            foreach (var row in CameraInversion.Rows) settings.SetValue(row, 0);
+            var normal = Motion(session.Locomotion, session.InputState, first: false, "arrows");
+            var firstPerson = Motion(session.Locomotion, session.InputState, first: true, "arrows");
+            // Normal: Right turns the yaw down and Up raises the pitch (the retail client's Normal turn, 2026-12-12).
+            Assert.Equal(-1, Math.Sign(normal.X));
+            Assert.Equal(1, Math.Sign(normal.Y));
+            settings.SetValue(Key(false, x), 1);
+            var inverted = Motion(session.Locomotion, session.InputState, first: false, "arrows");
+            Assert.Equal(x ? -normal.X : normal.X, inverted.X, 4);
+            Assert.Equal(x ? normal.Y : -normal.Y, inverted.Y, 4);
+            Assert.Equal(firstPerson, Motion(session.Locomotion, session.InputState, first: true, "arrows"));
+        }
+        finally { DeleteSettings(path); }
+    }
+
     internal static Vector2 Motion(PlayerLocomotionController controller, InputState input, bool first, string device)
     {
         controller.CameraMode = first ? CameraMode.FirstPerson : CameraMode.ThirdPersonOrbital;
@@ -274,9 +307,11 @@ public class CameraConfigSessionTests
         controller.CameraPitch = 10f;
         if (device == "pad") input.SetGamepadState(new GamepadState(true, GamepadButton.None, Vector2.Zero, new Vector2(0.5f, 0.5f), 0, 0));
         else if (device == "mouse") input.AddMouseDelta(5f, 5f);
+        else if (device == "arrows") { input.SetKeyDown(GordianKey.Right); input.SetKeyDown(GordianKey.Up); } // the camera keys
         else input.SetKeyDown(GordianKey.E); // virtual right stick: compact keyboard pan
         controller.Update(TimeSpan.FromMilliseconds(16));
         if (device == "keys") input.SetKeyUp(GordianKey.E);
+        if (device == "arrows") { input.SetKeyUp(GordianKey.Right); input.SetKeyUp(GordianKey.Up); }
         return new Vector2(controller.CameraYaw - 180f, controller.CameraPitch - 10f);
     }
 }
