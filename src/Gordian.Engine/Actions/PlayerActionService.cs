@@ -2422,7 +2422,8 @@ namespace Gordian.Engine.Actions
         /// 2026-12-11, with a packet log: without an argument the command asks for the opposite of S2C 0x037's JobMasterFlag,
         /// and a setting the client already has is neither sent nor printed. The flag is the setting and a mastered current
         /// job together (LandSandBoat), so on a job that is not mastered the toggle keeps asking for "on" and, once on, does
-        /// nothing, as retail's does. The setting known here is the one last sent, else on when the flag is set; LandSandBoat
+        /// nothing, as retail's does. PROVISIONAL: that the toggle's direction comes from 0x037's flag is inferred from the
+        /// retail client on LSB; a retail packet capture is still to confirm it (#1063). The setting known here is the one last sent, else on when the flag is set; LandSandBoat
         /// saves it and, when it changed, sends S2C 0x037 and 0x067 back. Retail prints its own line for the new setting.
         /// </summary>
         public async Task<PlayerActionResult> JobMasterDisplayAsync(RestMode mode)
