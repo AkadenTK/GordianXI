@@ -645,10 +645,40 @@ namespace Gordian.App.Audio
         /// silence at 28.2 yalms (distance from the camera to the actor's feet). Fitted with <see cref="ActionSoundGain"/>
         /// to the retail client under Wine on local LSB (West Sarutabaruta, 2026-12-08: a caster straight ahead of a
         /// first-person listener at 1.5-25 yalms, chant 5032 and release 5017 matched per ear against their files): within
-        /// 0.6 dB from 2.5 to 25 yalms; nothing at 30. Before, full volume within 5 yalms and silent at 30. The routines'
-        /// own range fields read 0.
+        /// 0.6 dB from 2.5 to 25 yalms; nothing at 30. Before, full volume within 5 yalms and silent at 30. Those sounds'
+        /// generators carry no range (0); a sound command with a shorter one of its own falls off sooner
+        /// (<see cref="ActionSoundRangeFor"/>, #1160).
         /// </summary>
         public static readonly (float Near, float Far) ActionSoundRange = (0f, 28.2f);
+
+        /// <summary>
+        /// A sound command whose own range (<see cref="RoutineSoundCue.Range"/>) is under this many yalms falls off over that
+        /// range (<see cref="ActionSoundRangeFor"/>); a range of 0 or of this and more takes <see cref="ActionSoundRange"/>,
+        /// which is <see cref="ShortRangeFarFactor"/> of it.
+        /// </summary>
+        public const float ShortRangeLimit = 30f;
+
+        /// <summary>The share of a short range (<see cref="ShortRangeLimit"/>) a sound keeps its full level to (#1160).</summary>
+        public const float ShortRangeNearFactor = 0.22f;
+
+        /// <summary>The share of a short range (<see cref="ShortRangeLimit"/>) at which a sound is silent (#1160).</summary>
+        public const float ShortRangeFarFactor = 0.94f;
+
+        /// <summary>
+        /// The near / far range of an action sound with sound-command range <paramref name="range"/> (#1160): under
+        /// <see cref="ShortRangeLimit"/>, full level (<see cref="ActionSoundGain"/>) to 0.22 of it and silent at 0.94 of it;
+        /// otherwise <see cref="ActionSoundRange"/>. Measured on the synthesis effects' sound commands (range 10: Ice, file
+        /// 4933, sounds 11060-11062) on the retail client under Wine on local LSB (Bastok Markets, 2026-12-12): another
+        /// crafter straight ahead of a first-person listener at 2.6 / 4.6 / 6.6 / 8.5 yalms (eye to feet) played them at
+        /// -3.8 / -6.6 / -11.2 / -21.6 dB per ear against the file, silent from 11; the own crafter at 1.0 yalms -3.0; a
+        /// third-person camera posed at 2.0 / 6.0 yalms -3.2 / -9.8. The fit is a straight line in level, 0.897 of the file
+        /// at the listener to silence at 9.41, held at <see cref="ActionSoundGain"/> inside 2.2 (within 0.3 dB). A range of
+        /// 30 falls silent at 28.2 by the #875 fit, the same 0.94 of it; the near share is measured at 10 only (PROVISIONAL
+        /// for the 15 and 20 some files carry). On <see cref="ActionSoundRange"/> GordianXI played the synthesis 8-12 dB above
+        /// retail at a third-person camera's distance.
+        /// </summary>
+        public static (float Near, float Far) ActionSoundRangeFor(float range) =>
+            range is > 0f and < ShortRangeLimit ? (ShortRangeNearFactor * range, ShortRangeFarFactor * range) : ActionSoundRange;
 
         /// <summary>
         /// The volume of every combat and action sound (#875): 0.685 (-3.3 dB) of the file's own level straight ahead at
@@ -802,7 +832,8 @@ namespace Gordian.App.Audio
             foreach (ActionSoundEvent sound in _actionEvents)
             {
                 if (!sound.Stop) GordianLog.Debug(LogCategories.Audio, $"Action sound {sound.SoundId} plays (actor {sound.Actor:X8}, held by {sound.HeldBy:X8}).");
-                var emitter = new AudioEmitter(sound.Position, ActionSoundRange.Near, ActionSoundRange.Far);
+                var (near, far) = ActionSoundRangeFor(sound.Range);
+                var emitter = new AudioEmitter(sound.Position, near, far);
                 if (sound.Stop && sound.HeldBy != 0)
                 {
                     StopHeldSounds((sound.HeldBy, sound.Generator));

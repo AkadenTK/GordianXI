@@ -573,6 +573,8 @@ namespace Gordian.Engine.Sessions
             // The synthesis animation (S2C 0x030) plays on the crafters. The guild shop's purchases and sales print to the log;
             // its lists and the open status print only for /guild while the guild shop window (#330) is not up.
             SynthesisAnimation.Attach(Combat, Crafting, World, LocalPlayer);
+            // Retail tells the server when its own synthesis effect has ended (C2S 0x059, #1158).
+            SynthesisAnimation.EffectEnded = () => CommandModule.SendEffectEndAsync();
             // A level up or down (S2C 0x02D message 9 / 11) plays its effect file, with its sound, on the character (#581).
             LevelChangeEffects.Attach(Combat, World);
             // A chocobo dig (S2C 0x02F) plays the riding routine chor on the rider and the chocobo (#437).
