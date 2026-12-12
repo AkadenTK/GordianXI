@@ -360,6 +360,7 @@ namespace Gordian.App.Tests.ViewModels
         [Theory]
         [InlineData("/tell", new[] { ">> /tell", "...A command error occurred." })]
         [InlineData("/pcmd leader", new[] { "Spelling of name is incorrect.", ">> /pcmd leader", "...A command error occurred." })]
+        [InlineData("/t <tp>", new[] { ">> /t 0", "...A command error occurred." })] // the echo fills placeholders in
         [InlineData("/foo", new string[0])]
         public async Task SlashCommand_RetailCommandErrors(string line, string[] expected)
         {

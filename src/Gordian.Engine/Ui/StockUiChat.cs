@@ -574,11 +574,11 @@ namespace Gordian.Engine.Ui
 
             if (result.Kind == PlayerActionResultKind.CommandError)
             {
-                if (result.Preface.Length > 0) Log.Add(ChatLogChannel.System, result.Preface);
-                // Retail echoes the line it refused with its placeholders filled in ("/t <r>" as "/t Needle"), then its
-                // error, both white (#1015, #1064).
-                Log.Add(ChatLogChannel.System, $">> {(ExpandTokens is { } fill ? fill(raw) : raw)}");
-                Log.Add(ChatLogChannel.System, result.Message);
+                // Retail echoes the line it refused with its placeholders filled in ("/t <r>" as "/t Needle") (#1015, #1064).
+                foreach (string row in PlayerActionResult.CommandErrorLines(result.Preface, ExpandTokens is { } fill ? fill(raw) : raw))
+                {
+                    Log.Add(ChatLogChannel.System, row);
+                }
                 return;
             }
             if (string.IsNullOrEmpty(result.Message)) return;

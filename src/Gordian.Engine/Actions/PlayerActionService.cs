@@ -74,6 +74,17 @@ namespace Gordian.Engine.Actions
         public static PlayerActionResult CommandError(ChatCommandResultKind cmdKind = ChatCommandResultKind.CommandError, string preface = "")
             => new PlayerActionResult { Success = false, Kind = PlayerActionResultKind.CommandError, Message = CommandErrorText, CommandKind = cmdKind, Preface = preface };
 
+        /// <summary>
+        /// The log lines of a refused command, as retail prints them, all white: <paramref name="preface"/> when there is one,
+        /// the typed line with its placeholders filled in after "&gt;&gt; ", then <see cref="CommandErrorText"/> (#1015, #1064).
+        /// </summary>
+        public static IEnumerable<string> CommandErrorLines(string preface, string echoedLine)
+        {
+            if (preface.Length > 0) yield return preface;
+            yield return $">> {echoedLine}";
+            yield return CommandErrorText;
+        }
+
         /// <summary>Retail's line before the command error of <c>/pcmd leader</c> and <c>/acmd leader</c> with no name (<see cref="Preface"/>).</summary>
         public const string NameMisspeltText = ChatCommandRouter.NameMisspeltText;
     }
@@ -3518,7 +3529,8 @@ namespace Gordian.Engine.Actions
         /// and <c>/gmhelp</c>). Commands
         /// retail doesn't have stand in for its menus, which stay shut while KO'd, so the game actions among them are
         /// refused (<c>/lot</c>, <c>/pass</c>, <c>/widescan</c>, <c>/track</c>, <c>/conquest</c>, <c>/moveto</c>,
-        /// <c>/synth</c>, <c>/guild</c>). <c>/cancel</c>, <c>/screenshot</c> and
+        /// <c>/synth</c>, <c>/guild</c>). <c>/clock</c>, <c>/autotarget</c> and <c>/invite</c> (Seek Party) are refused with
+        /// the rest (PROVISIONAL for the first two: not tried KO'd on retail; #1062). <c>/cancel</c>, <c>/screenshot</c> and
         /// <c>/wait</c> stay usable, as do a malformed line's command error and a line retail does nothing with
         /// (PROVISIONAL: whether retail checks the arguments or the KO first is not known; #1064), GordianXI's own client commands, which send nothing (readouts, overlays,
         /// layout, camera, debug), and the death-menu commands <c>/homepoint</c>, <c>/acceptraise</c> and

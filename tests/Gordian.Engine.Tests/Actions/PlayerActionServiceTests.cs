@@ -88,6 +88,9 @@ namespace Gordian.Engine.Tests.Actions
         [InlineData("/kick")]
         [InlineData("/pcmd foo")]
         [InlineData("/track foo")]
+        [InlineData("/acmd")]
+        [InlineData("/acmd foo")]
+        [InlineData("/acmd add")]
         public async Task ExecuteCommand_RetailSilence_PrintsAndSendsNothing(string line)
         {
             var silent = await _actionService.ExecuteCommandAsync(line);

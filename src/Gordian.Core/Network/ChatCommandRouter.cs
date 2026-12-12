@@ -182,7 +182,10 @@ namespace Gordian.Core.Network
         /// <see cref="ChatCommandResult.Message"/>, when set, is a line retail prints before the echo.
         /// </summary>
         CommandError,
-        /// <summary>A line the retail client takes and does nothing with, printing nothing (#1064): <c>/kick</c> with no name, <c>/pcmd foo</c>.</summary>
+        /// <summary>
+        /// A line of a command the retail client knows that it takes and does nothing with, printing nothing (#1064): <c>/kick</c>
+        /// with no name, <c>/pcmd foo</c>. Handled as <see cref="Unrecognized"/> is; kept apart so a known verb is not reported unknown.
+        /// </summary>
         Ignored,
         /// <summary><c>/autotarget [on|off]</c>: the Config's "Auto-target during battle" (#1062); <see cref="ChatCommandResult.Rest"/> is the mode, <see cref="RestMode.Toggle"/> for none, which shows the setting.</summary>
         AutoTarget,
@@ -228,7 +231,7 @@ namespace Gordian.Core.Network
         /// </summary>
         /// <param name="input">The raw text entered by the user.</param>
         /// <param name="defaultSpeechKind">The default speech channel if no slash command is used.</param>
-        /// <param name="world">Active WorldState to look up entities for targeted commands (e.g. /invite).</param>
+        /// <param name="world">Active WorldState to look up entities for targeted commands (e.g. /pcmd add, /check).</param>
         public static ChatCommandResult Parse(string input, ChatSendKind defaultSpeechKind = ChatSendKind.Say, WorldState? world = null)
         {
             if (string.IsNullOrWhiteSpace(input))
@@ -659,8 +662,8 @@ namespace Gordian.Core.Network
         private static ChatCommandResult ParseCombatTargetCommand(ChatCommandResultKind kind, string args, WorldState? world)
         {
             string targetName = args.Trim();
-            bool placeholder = targetName.StartsWith('<');
-            if (targetName.StartsWith('<') && targetName.EndsWith('>'))
+            bool placeholder = targetName.StartsWith('<') && targetName.EndsWith('>');
+            if (placeholder)
             {
                 targetName = targetName.Substring(1, targetName.Length - 2).Trim();
             }

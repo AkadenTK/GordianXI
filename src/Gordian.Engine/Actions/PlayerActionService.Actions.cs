@@ -173,6 +173,7 @@ namespace Gordian.Engine.Actions
             bool noTarget = targetArg.Length == 0 && cmd.TargetServerId == 0;
             if (catalog != null && noTarget && kind == ActionKind.WeaponSkill && Combat?.IsEngaged != true)
             {
+                GordianLog.Info(LogCategories.Action, $"Not sending weapon skill \"{name}\": no target and not engaged (retail's battle-only line).");
                 return PlayerActionResult.Warn(OnlyDuringBattleText, resultKind);
             }
             if (id == null)

@@ -711,9 +711,10 @@ namespace Gordian.App.ViewModels
                         string echoed = SelectedSession.ActionService.ExpandChatTokens(rawText);
                         DispatchToUi(() =>
                         {
-                            if (cmd.Message.Length > 0) AddMessageItem(ChatItemViewModel.CreateLocalNotice(cmd.Message));
-                            AddMessageItem(ChatItemViewModel.CreateLocalNotice($">> {echoed}"));
-                            AddMessageItem(ChatItemViewModel.CreateLocalNotice(PlayerActionResult.CommandErrorText));
+                            foreach (string line in PlayerActionResult.CommandErrorLines(cmd.Message, echoed))
+                            {
+                                AddMessageItem(ChatItemViewModel.CreateLocalNotice(line));
+                            }
                             OutgoingMessage = string.Empty;
                             StatusText = PlayerActionResult.CommandErrorText;
                         });

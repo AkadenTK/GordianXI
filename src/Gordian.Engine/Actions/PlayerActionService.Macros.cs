@@ -82,11 +82,11 @@ namespace Gordian.Engine.Actions
             switch (parts[0].ToLowerInvariant())
             {
                 case "book":
-                    if (number is < 1 or > MacroLibrary.BookCount) return PlayerActionResult.Ok(string.Empty, kind);
+                    if (number is < 1 or > MacroLibrary.BookCount) return PlayerActionResult.Warn(string.Empty, kind);
                     library.SelectBook(number - 1);
                     return PlayerActionResult.Ok(string.Empty, kind);
                 case "set":
-                    if (number is < 1 or > MacroLibrary.SetsPerBook) return PlayerActionResult.Ok(string.Empty, kind);
+                    if (number is < 1 or > MacroLibrary.SetsPerBook) return PlayerActionResult.Warn(string.Empty, kind);
                     library.SelectSet(library.CurrentBook, number - 1);
                     return PlayerActionResult.Ok(string.Empty, kind);
                 default:
@@ -266,7 +266,7 @@ namespace Gordian.Engine.Actions
             const ChatCommandResultKind kind = ChatCommandResultKind.AllianceCommand;
             const byte AllianceKind = (byte)PartyKind.Alliance, SetAllianceLeader = 1;
             var parts = args.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            if (parts.Length == 0) return PlayerActionResult.Ok(string.Empty, kind);
+            if (parts.Length == 0) return PlayerActionResult.Warn(string.Empty, kind);
             string name = parts.Length > 1 ? parts[1].Trim('"') : string.Empty;
             WorldEntity? named = null;
             if (name.Length > 0 && ChatCommandRouter.IsTargetToken(name)) named = ResolveTargetToken(name[1..^1].ToLowerInvariant(), out _);
@@ -276,7 +276,7 @@ namespace Gordian.Engine.Actions
             switch (parts[0].ToLowerInvariant())
             {
                 case "add" or "invite":
-                    if (name.Length == 0) return PlayerActionResult.Ok(string.Empty, kind);
+                    if (name.Length == 0) return PlayerActionResult.Warn(string.Empty, kind);
                     if (named == null) return await InviteOutOfZoneAsync(name, PartyKind.Alliance, kind).ConfigureAwait(false);
                     await _partyModule.SendInviteAsync(named.ServerId, named.TargetIndex, PartyKind.Alliance).ConfigureAwait(false);
                     return PlayerActionResult.Ok($"Invited {name}'s party to the alliance.", kind);
@@ -287,7 +287,7 @@ namespace Gordian.Engine.Actions
                     await _partyModule.DisbandPartyAsync(PartyKind.Alliance).ConfigureAwait(false);
                     return PlayerActionResult.Ok("Disbanded the alliance.", kind);
                 case "kick":
-                    if (name.Length == 0) return PlayerActionResult.Ok(string.Empty, kind);
+                    if (name.Length == 0) return PlayerActionResult.Warn(string.Empty, kind);
                     await _partyModule.KickMemberAsync(named?.ServerId ?? 0, named?.TargetIndex ?? 0, name, AllianceKind).ConfigureAwait(false);
                     return PlayerActionResult.Ok($"Removed {name}'s party from the alliance.", kind);
                 case "leader":
@@ -295,7 +295,7 @@ namespace Gordian.Engine.Actions
                     await _partyModule.SendGroupChange2Async(name, AllianceKind, SetAllianceLeader).ConfigureAwait(false);
                     return PlayerActionResult.Ok($"Passed alliance leadership to {name}.", kind);
                 default:
-                    return PlayerActionResult.Ok(string.Empty, kind);
+                    return PlayerActionResult.Warn(string.Empty, kind);
             }
         }
 

@@ -16,10 +16,9 @@ namespace Gordian.Engine.Tests.Actions
         public void Text_MatchesRetailsThreeLines()
         {
             var earthLocal = new DateTime(2026, 12, 11, 21, 20, 49, DateTimeKind.Local);
-            long unixSeconds = 1797045649; // 2026-12-12 03:20:49 UTC, the capture's moment in CST
-            long vanaSeconds = (unixSeconds - VanaTime.VanadielEpochUnixSeconds) * VanaTime.TimeMultiplier;
+            var utcNow = DateTimeOffset.FromUnixTimeSeconds(1797045649).UtcDateTime; // 2026-12-12 03:20:49 UTC, the capture's moment in CST
 
-            string text = ClockCommand.Text(vanaSeconds, 60, 1, earthLocal);
+            string text = ClockCommand.Text(utcNow, new VanaClock(), earthLocal); // LSB's clock matched the local one
 
             Assert.Equal(new[]
             {
