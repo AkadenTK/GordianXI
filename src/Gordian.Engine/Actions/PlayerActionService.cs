@@ -75,7 +75,7 @@ namespace Gordian.Engine.Actions
             => new PlayerActionResult { Success = false, Kind = PlayerActionResultKind.CommandError, Message = CommandErrorText, CommandKind = cmdKind, Preface = preface };
 
         /// <summary>Retail's line before the command error of <c>/pcmd leader</c> and <c>/acmd leader</c> with no name (<see cref="Preface"/>).</summary>
-        public const string NameMisspeltText = "Spelling of name is incorrect.";
+        public const string NameMisspeltText = ChatCommandRouter.NameMisspeltText;
     }
 
     /// <summary>
@@ -1592,7 +1592,11 @@ namespace Gordian.Engine.Actions
         {
             const ChatCommandResultKind kind = ChatCommandResultKind.ReleaseTrust;
             var trusts = GetOwnTrusts();
-            if (trusts.Count == 0) return PlayerActionResult.Warn("You have no Trusts to release.", kind);
+            if (trusts.Count == 0)
+            {
+                // Retail: /refa foo with no Trust is its command error (local LSB, 2026-12-11, #1064).
+                return string.IsNullOrWhiteSpace(args) ? PlayerActionResult.Warn("You have no Trusts to release.", kind) : PlayerActionResult.CommandError(kind);
+            }
 
             string arg = (args ?? string.Empty).Trim();
             try
@@ -3515,7 +3519,8 @@ namespace Gordian.Engine.Actions
         /// retail doesn't have stand in for its menus, which stay shut while KO'd, so the game actions among them are
         /// refused (<c>/lot</c>, <c>/pass</c>, <c>/widescan</c>, <c>/track</c>, <c>/conquest</c>, <c>/moveto</c>,
         /// <c>/synth</c>, <c>/guild</c>). <c>/cancel</c>, <c>/screenshot</c> and
-        /// <c>/wait</c> stay usable, as do GordianXI's own client commands, which send nothing (readouts, overlays,
+        /// <c>/wait</c> stay usable, as do a malformed line's command error and a line retail does nothing with
+        /// (PROVISIONAL: whether retail checks the arguments or the KO first is not known; #1064), GordianXI's own client commands, which send nothing (readouts, overlays,
         /// layout, camera, debug), and the death-menu commands <c>/homepoint</c>, <c>/acceptraise</c> and
         /// <c>/accepttractor</c>.
         /// </summary>

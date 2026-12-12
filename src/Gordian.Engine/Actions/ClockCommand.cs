@@ -16,8 +16,6 @@ namespace Gordian.Engine.Actions
     /// </summary>
     public static class ClockCommand
     {
-        private static readonly string[] Weekdays = { "Firesday", "Earthsday", "Watersday", "Windsday", "Iceday", "Lightningday", "Lightsday", "Darksday" };
-
         /// <summary>PROVISIONAL: only "Dec." was seen on retail; the others follow it.</summary>
         private static readonly string[] Months = { "Jan.", "Feb.", "Mar.", "Apr.", "May", "Jun.", "Jul.", "Aug.", "Sep.", "Oct.", "Nov.", "Dec." };
 
@@ -27,21 +25,14 @@ namespace Gordian.Engine.Actions
         /// <summary>The three lines, joined by <c>\n</c>, for Vana'diel time <paramref name="utcNow"/> on <paramref name="clock"/> and Earth time <paramref name="earthLocal"/>.</summary>
         public static string Text(DateTime utcNow, VanaClock clock, DateTime earthLocal)
         {
-            ArgumentNullException.ThrowIfNull(clock);
-            long offset = clock.ServerClockOffsetSeconds;
-            return Text(clock.GetVanadielSeconds(utcNow), VanaTime.GetMoonPhase(utcNow, offset), VanaTime.GetMoonDirection(utcNow, offset), earthLocal);
+            return Text(clock.GetVanadielSeconds(utcNow), clock.GetMoonPhase(utcNow), clock.GetMoonDirection(utcNow), earthLocal);
         }
 
         /// <summary>The three lines for <paramref name="vanadielSeconds"/> since the epoch, a moon at <paramref name="moonPercent"/> going <paramref name="moonDirection"/> (<see cref="VanaTime.GetMoonDirection(DateTime)"/>).</summary>
         public static string Text(long vanadielSeconds, int moonPercent, int moonDirection, DateTime earthLocal)
         {
-            long day = vanadielSeconds / VanaTime.SecondsPerVanadielDay;
-            int hour = (int)(vanadielSeconds % VanaTime.SecondsPerVanadielDay / 3600);
-            int minute = (int)(vanadielSeconds % 3600 / 60);
-            long year = day / 360 + 886; // the Vana'diel epoch (2002-01-01 Earth) is C.E. 886
-            int month = (int)(day % 360 / 30) + 1;
-            int dayOfMonth = (int)(day % 30) + 1;
-            string vana = $"Vana'diel: {year}/{month}/{dayOfMonth}, {Weekdays[day % 8]}, {hour}:{minute:00}";
+            var (year, month, dayOfMonth, weekday, hour, minute) = VanaTime.GetDate(vanadielSeconds);
+            string vana = $"Vana'diel: {year}/{month}/{dayOfMonth}, {VanaTime.WeekdayNames[weekday]}, {hour}:{minute:00}";
             string moon = $"{new string(' ', MoonIndentSpaces)}{MoonPhaseName(moonPercent, moonDirection)} ({moonPercent}%)";
             string earth = $"Earth: {earthLocal.Year}, {Months[earthLocal.Month - 1]} {earthLocal.Day} {earthLocal.Hour}:{earthLocal.Minute:00}:{earthLocal.Second:00}";
             return $"{vana}\n{moon}\n{earth}";

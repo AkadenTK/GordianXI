@@ -493,15 +493,20 @@ namespace Gordian.Engine.Tests.Network
         [InlineData("/sit sideways", ChatCommandResultKind.Sit)]
         [InlineData("/sitchair 99", ChatCommandResultKind.SitChair)]
         [InlineData("/sitchair x", ChatCommandResultKind.SitChair)]
-        [InlineData("/vote", ChatCommandResultKind.CommandError)]
-        [InlineData("/vote 9", ChatCommandResultKind.CommandError)]
-        [InlineData("/vote x", ChatCommandResultKind.CommandError)]
-        public void Router_BadArguments_AsRetailTakesThem(string input, ChatCommandResultKind kind)
+        public void Router_IgnoresAWordItDoesNotTake_AndToggles(string input, ChatCommandResultKind kind)
         {
             var result = ChatCommandRouter.Parse(input);
-            Assert.Equal(kind, result.Kind);
-            if (kind is ChatCommandResultKind.Heal or ChatCommandResultKind.Sit or ChatCommandResultKind.SitChair) Assert.Equal(RestMode.Toggle, result.Rest);
-            if (kind == ChatCommandResultKind.SitChair) Assert.Equal(0, result.ActionParam);
+            Assert.Equal((kind, RestMode.Toggle, (ushort)0), (result.Kind, result.Rest, result.ActionParam));
+        }
+
+        [Theory]
+        [InlineData("/vote")]
+        [InlineData("/vote 9")]
+        [InlineData("/vote x")]
+        [InlineData("/logout foo")]
+        public void Router_BadVoteOrLogout_IsTheCommandError(string input)
+        {
+            Assert.Equal(ChatCommandResultKind.CommandError, ChatCommandRouter.Parse(input).Kind);
         }
 
         [Theory]

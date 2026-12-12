@@ -146,26 +146,36 @@ namespace Gordian.Engine.Tests.Actions
         /// #1064: retail refuses a typed action with no target with its command error, even one only you can take and with
         /// something targeted, and opens no cursor; a weapon skill out of battle gets its "only during battle" line instead.
         /// </summary>
-        [Fact]
-        public async Task ActionsWithoutTarget_AreTheCommandError()
+        [Theory]
+        [InlineData("/ma shantotto")]
+        [InlineData("/ja Berserk")]
+        [InlineData("/ma \"Cure\"")]
+        [InlineData("/ja provoke")]
+        [InlineData("/ma")]
+        [InlineData("/ja")]
+        [InlineData("/pet")]
+        public async Task ActionsWithoutTarget_AreTheCommandError(string line)
         {
             _service.SetTargetByName("Forest_Hare");
             int before = SentCount;
-            foreach (string line in new[] { "/ma shantotto", "/ja Berserk", "/ma \"Cure\"", "/ja provoke", "/ma", "/ja", "/pet" })
-            {
-                var refused = await _service.ExecuteCommandAsync(line);
-                Assert.Equal((PlayerActionResultKind.CommandError, PlayerActionResult.CommandErrorText), (refused.Kind, refused.Message));
-                Assert.Null(_service.SubTargeting);
-            }
+            var refused = await _service.ExecuteCommandAsync(line);
+            Assert.Equal((PlayerActionResultKind.CommandError, PlayerActionResult.CommandErrorText), (refused.Kind, refused.Message));
+            Assert.Null(_service.SubTargeting);
+            Assert.Equal(before, SentCount);
+        }
 
-            foreach (string line in new[] { "/ws \"Fast Blade\"", "/ws", "/ws Nothing" })
-            {
-                var outOfBattle = await _service.ExecuteCommandAsync(line);
-                Assert.Equal((PlayerActionResultKind.Warning, PlayerActionService.OnlyDuringBattleText), (outOfBattle.Kind, outOfBattle.Message));
-            }
+        /// <summary>#1064: a weapon skill with no target is "only during battle" out of battle, and the command error engaged.</summary>
+        [Theory]
+        [InlineData("/ws \"Fast Blade\"")]
+        [InlineData("/ws")]
+        [InlineData("/ws Nothing")]
+        public async Task WeaponSkillWithoutTarget_IsOnlyDuringBattle_ThenTheCommandError(string line)
+        {
+            int before = SentCount;
+            var outOfBattle = await _service.ExecuteCommandAsync(line);
+            Assert.Equal((PlayerActionResultKind.Warning, PlayerActionService.OnlyDuringBattleText), (outOfBattle.Kind, outOfBattle.Message));
             _combat.Engage(HareId, HareIndex);
-            Assert.Equal(PlayerActionResultKind.CommandError, (await _service.ExecuteCommandAsync("/ws \"Fast Blade\"")).Kind);
-            Assert.Equal(PlayerActionResultKind.CommandError, (await _service.ExecuteCommandAsync("/ws")).Kind);
+            Assert.Equal(PlayerActionResultKind.CommandError, (await _service.ExecuteCommandAsync(line)).Kind);
             Assert.Equal(before, SentCount);
         }
 

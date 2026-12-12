@@ -397,16 +397,40 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal("Auto-target: ON.", (await service.ExecuteCommandAsync("/autotarget on")).Message);
             Assert.Equal(1, service.UiSettings.GetValue(StockUiSettingKey.AutoTarget));
             Assert.Equal(PlayerActionResultKind.CommandError, (await service.ExecuteCommandAsync("/autotarget foo")).Kind);
+        }
 
-            // #1064: retail's /invite [on|off] is the Seek Party flag (0x0DC InviteFlg, bit 0), printing nothing.
-            sent.Clear();
-            var seek = await service.ExecuteCommandAsync("/invite on");
+        /// <summary>
+        /// #1064: retail's <c>/invite [on|off]</c> is the Seek Party flag (0x0DC InviteFlg, bit 0), toggled with no argument,
+        /// printing nothing. The flag starts on (the server's 0x0B4).
+        /// </summary>
+        [Theory]
+        [InlineData("/invite on", 1)]
+        [InlineData("/invite off", 2)]
+        [InlineData("/invite", 2)]
+        public async Task Invite_SetsTheSeekPartyFlag(string line, byte mode)
+        {
+            var profile = new SessionProfile();
+            var world = new WorldState();
+            var localPlayer = new LocalPlayerState { ServerId = 0x01020304 };
+            var sent = new List<byte[]>();
+            Task Send(ReadOnlyMemory<byte> chunk, bool urgent) { sent.Add(chunk.ToArray()); return Task.CompletedTask; }
+            var service = new PlayerActionService(profile, world, localPlayer,
+                new CombatPacketModule(new CombatState(), localPlayer, Send), new ChatPacketModule(Send),
+                new PartyPacketModule(new PartyState(), Send), new EntityPacketModule(world, localPlayer, Send),
+                new LifecyclePacketModule(profile, Send), Send);
+            var state = new PlayerConfigState();
+            service.ConfigModule = new ConfigPacketModule(state, Send);
+            var payload = new byte[20];
+            BitConverter.GetBytes((uint)PlayerConfigFlags.Invite).CopyTo(payload, 0);
+            state.Apply(new S2C_0x0B4_Config(payload));
+
+            var seek = await service.ExecuteCommandAsync(line);
+
             Assert.Equal(string.Empty, seek.Message);
-            await Task.Delay(10, TestContext.Current.CancellationToken);
-            var seekPacket = Assert.Single(sent);
-            Assert.Equal(0x0DC, BitConverter.ToUInt16(seekPacket, 0) & 0x1FF);
-            Assert.Equal((uint)PlayerConfigFlags.Invite, BitConverter.ToUInt32(seekPacket, 4));
-            Assert.Equal(1, seekPacket[16]); // on
+            var packet = Assert.Single(sent);
+            Assert.Equal(0x0DC, BitConverter.ToUInt16(packet, 0) & 0x1FF);
+            Assert.Equal((uint)PlayerConfigFlags.Invite, BitConverter.ToUInt32(packet, 4));
+            Assert.Equal(mode, packet[16]); // 1 on, 2 off
         }
 
         /// <summary>

@@ -707,11 +707,12 @@ namespace Gordian.App.ViewModels
 
                     case ChatCommandResultKind.CommandError:
                     {
-                        // Retail echoes the refused line, then its error (#1045, #1064).
+                        // Retail echoes the refused line with its placeholders filled in, then its error (#1045, #1064).
+                        string echoed = SelectedSession.ActionService.ExpandChatTokens(rawText);
                         DispatchToUi(() =>
                         {
                             if (cmd.Message.Length > 0) AddMessageItem(ChatItemViewModel.CreateLocalNotice(cmd.Message));
-                            AddMessageItem(ChatItemViewModel.CreateLocalNotice($">> {rawText}"));
+                            AddMessageItem(ChatItemViewModel.CreateLocalNotice($">> {echoed}"));
                             AddMessageItem(ChatItemViewModel.CreateLocalNotice(PlayerActionResult.CommandErrorText));
                             OutgoingMessage = string.Empty;
                             StatusText = PlayerActionResult.CommandErrorText;

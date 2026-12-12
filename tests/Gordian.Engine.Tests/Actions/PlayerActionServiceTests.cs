@@ -81,24 +81,49 @@ namespace Gordian.Engine.Tests.Actions
             });
         }
 
-        /// <summary>
-        /// #1064: retail prints nothing for a command it does not know or a target name nobody has, and refuses <c>/recast</c>,
-        /// <c>/mount</c> and <c>/item</c> without their argument with its command error; nothing is sent.
-        /// </summary>
-        [Fact]
-        public async Task ExecuteCommand_UnknownAndMalformed_AsRetail()
+        /// <summary>#1064: retail prints nothing for a command it does not know, a target name nobody has, or a word a command doesn't take; nothing is sent.</summary>
+        [Theory]
+        [InlineData("/foo")]
+        [InlineData("/target Nobodyxyz")]
+        [InlineData("/kick")]
+        [InlineData("/pcmd foo")]
+        [InlineData("/track foo")]
+        public async Task ExecuteCommand_RetailSilence_PrintsAndSendsNothing(string line)
         {
-            foreach (string line in new[] { "/foo", "/target Nobodyxyz", "/kick", "/pcmd foo" })
-            {
-                var silent = await _actionService.ExecuteCommandAsync(line);
-                Assert.Equal(string.Empty, silent.Message);
-            }
-            foreach (string line in new[] { "/recast", "/recast Fooability", "/mount", "/item", "/tell", "/equipset x" })
-            {
-                var refused = await _actionService.ExecuteCommandAsync(line);
-                Assert.Equal((PlayerActionResultKind.CommandError, PlayerActionResult.CommandErrorText), (refused.Kind, refused.Message));
-            }
+            var silent = await _actionService.ExecuteCommandAsync(line);
+            Assert.Equal(string.Empty, silent.Message);
             Assert.Empty(_sentChunks);
+        }
+
+        /// <summary>#1064: retail refuses these with its command error and sends nothing.</summary>
+        [Theory]
+        [InlineData("/recast")]
+        [InlineData("/recast Fooability")]
+        [InlineData("/mount")]
+        [InlineData("/item")]
+        [InlineData("/tell")]
+        [InlineData("/equipset x")]
+        [InlineData("/refa foo")]
+        [InlineData("/logout foo")]
+        public async Task ExecuteCommand_Malformed_IsTheCommandError(string line)
+        {
+            var refused = await _actionService.ExecuteCommandAsync(line);
+            Assert.Equal((PlayerActionResultKind.CommandError, PlayerActionResult.CommandErrorText), (refused.Kind, refused.Message));
+            Assert.Empty(_sentChunks);
+        }
+
+        /// <summary>#1062: <c>/clock</c> prints retail's three lines through the action service, as system text.</summary>
+        [Fact]
+        public async Task ExecuteCommand_Clock_PrintsThreeLines()
+        {
+            var clock = await _actionService.ExecuteCommandAsync("/clock 1");
+            Assert.Equal((PlayerActionResultKind.Notice, ChatCommandResultKind.Clock), (clock.Kind, clock.CommandKind));
+            string[] lines = clock.Message.Split('\n');
+            Assert.Equal(3, lines.Length);
+            Assert.StartsWith("Vana'diel: ", lines[0]);
+            Assert.EndsWith("%)", lines[1]);
+            Assert.StartsWith("Earth: ", lines[2]);
+            Assert.True(StockUiChat.IsSystemReply(clock.CommandKind));
         }
 
         /// <summary>#1064: <c>/help</c> calls for help, as retail's does, and prints nothing of its own (the server answers).</summary>

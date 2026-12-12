@@ -177,9 +177,9 @@ namespace Gordian.Engine.Actions
             }
             if (id == null)
             {
-                return catalog == null
-                    ? PlayerActionResult.Warn($"Cannot use \"{name}\" by name: the game's spell and ability tables are not loaded. Use its number.", resultKind)
-                    : PlayerActionResult.CommandError(resultKind);
+                if (catalog == null) return PlayerActionResult.Warn($"Cannot use \"{name}\" by name: the game's spell and ability tables are not loaded. Use its number.", resultKind);
+                GordianLog.Info(LogCategories.Action, $"Not sending {Describe(kind)} \"{name}\": no such name (retail's command error).");
+                return PlayerActionResult.CommandError(resultKind);
             }
             ushort actionId = (ushort)id.Value;
             if (catalog != null && !CanUse(catalog, kind, actionId))
@@ -219,9 +219,11 @@ namespace Gordian.Engine.Actions
                 {
                     return await UseActionAsync(kind, actionId, named).ConfigureAwait(false);
                 }
+                GordianLog.Info(LogCategories.Action, $"Not sending {Describe(kind)} {label}: no \"{targetArg}\" here (retail's command error).");
                 return PlayerActionResult.CommandError(resultKind);
             }
             if (catalog == null) return await LegacyNoTargetAsync(kind, actionId).ConfigureAwait(false);
+            GordianLog.Info(LogCategories.Action, $"Not sending {Describe(kind)} {label}: no target given (retail's command error).");
             return PlayerActionResult.CommandError(resultKind);
         }
 
@@ -564,10 +566,11 @@ namespace Gordian.Engine.Actions
         }
 
         /// <summary>
-        /// Starts the sub-target cursor for a typed action given no target: see
+        /// Starts the sub-target cursor for an action of a known kind and id, with the menus closed, as a typed placeholder
+        /// does but without its checks (the area guide tests); see
         /// <see cref="BeginSubTarget(string, ActionTargetFlags, Func{WorldEntity, Task{PlayerActionResult}}, WorldEntity?, SubTargetMenus, bool, string?, Func{WorldEntity, bool}?)"/>.
         /// </summary>
-        public PlayerActionResult BeginSubTarget(ActionKind kind, ushort id, string name, ActionTargetFlags allowed) =>
+        internal PlayerActionResult BeginSubTarget(ActionKind kind, ushort id, string name, ActionTargetFlags allowed) =>
             StartSubTarget(name, allowed, entity => UseActionAsync(kind, id, entity), null, SubTargetMenus.Close, kind, id, default, 0);
 
         /// <summary>

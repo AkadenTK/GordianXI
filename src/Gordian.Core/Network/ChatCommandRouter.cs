@@ -646,7 +646,7 @@ namespace Gordian.Core.Network
                 "kick" => ParseKick(subArgs, world),
                 "leader" => subArgs.Length == 0
                     // Retail: "Spelling of name is incorrect.", then the command error (local LSB, 2026-12-11, #1064).
-                    ? new ChatCommandResult { Kind = ChatCommandResultKind.CommandError, Message = "Spelling of name is incorrect." }
+                    ? new ChatCommandResult { Kind = ChatCommandResultKind.CommandError, Message = NameMisspeltText }
                     : new ChatCommandResult { Kind = ChatCommandResultKind.PartyLeader, TargetName = subArgs.Trim('"') },
                 _ => Ignored() // retail prints nothing for /pcmd foo (#1064)
             };
@@ -842,7 +842,10 @@ namespace Gordian.Core.Network
         /// **Beyond XiPackets:** retail printed "...A command error occurred." for <c>/jobemote</c> with no or an unknown job
         /// and for <c>/bell</c> with an unknown note (retail packet log, 2026-12-10).
         /// </summary>
-        public static ChatCommandResult CommandError() => new ChatCommandResult { Kind = ChatCommandResultKind.CommandError };
+        private static ChatCommandResult CommandError() => new ChatCommandResult { Kind = ChatCommandResultKind.CommandError };
+
+        /// <summary>Retail's line before the command error of <c>/pcmd leader</c> and <c>/acmd leader</c> with no name (retail on local LSB, 2026-12-11, #1064).</summary>
+        public const string NameMisspeltText = "Spelling of name is incorrect.";
 
         /// <summary>A line retail takes and does nothing with (<see cref="ChatCommandResultKind.Ignored"/>).</summary>
         private static ChatCommandResult Ignored() => new ChatCommandResult { Kind = ChatCommandResultKind.Ignored };
