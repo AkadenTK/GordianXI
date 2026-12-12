@@ -90,7 +90,8 @@ namespace Gordian.App.Graphics
                 // linkshell or Unity); elsewhere (Synthesis, Party, Gamepad) its meaning is still unknown, so it is not drawn.
                 // A trade window tints each side's last selection, the cursor's or not (#913 follow-up).
                 // An Auction House list under auc3 / auc4 shows no highlight bar or cursor (retail on local LSB, 2026-12-10, #948).
-                bool isSelected = button.ButtonId == (menu.IsTradeWindow ? menu.TradeOwnSelection : menu.SelectedButtonId) && !menu.HidesAuctionCursor;
+                // The Items options under Auto's question show no chosen option (#1090).
+                bool isSelected = button.ButtonId == (menu.IsTradeWindow ? menu.TradeOwnSelection : menu.SelectedButtonId) && !menu.HidesAuctionCursor && !menu.HidesItemSelection;
                 float bx = placement.X + button.X * s, by = placement.Y + button.Y * s;
                 // A label the controller swaps in (the Party lists' "Play Solo" while seeking, #489) stands for the button's own.
                 if ((menu.LabelImages.TryGetValue(button.ButtonId, out var swapped) && library.TryGetImage(swapped, out var label))
@@ -379,7 +380,8 @@ namespace Gordian.App.Graphics
                 ? DefaultCursorGroup : null;
             // A trade window's cursor only while it has the cursor: under the picker or a prompt, only the tint marks the
             // selection; the picker and its count prompt hide theirs under the prompt (#913 follow-up).
-            bool hidden = (menu.IsTradeWindow && menu.TradeActiveSide == StockUiTradeSide.None) || menu.HidesTradeCursor || menu.HidesAuctionCursor
+            // The Items list, its options and Use / Drop show none while a window over them takes input (#1090).
+            bool hidden = (menu.IsTradeWindow && menu.TradeActiveSide == StockUiTradeSide.None) || menu.HidesTradeCursor || menu.HidesAuctionCursor || menu.HidesItemCursor
                 // A shop list draws its cursor under its rows (DrawShopList); the shop's count shows none (retail, #1010).
                 || (font != null && menu.IsShopList) || (menu.IsQuantity && menu.ShopSide != null);
             if (selected != null && !hidden) DrawMenuCursor(renderer, library, frame, selected, placement, timestamp, cursorGroup);
@@ -1014,7 +1016,7 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// The box above a Font Colors list (<c>textcol2</c>, authored 58 px above <c>textcol1</c>): its frame, and the
-        /// selected row's sample in the row's colour.
+        /// selected row's sample in the row's colour, added to the box like the log's text (#849).
         /// </summary>
         private static void DrawFontColorBox(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont,
             StockUiOpenMenu list, StockUiPlacement placement)
@@ -1025,7 +1027,8 @@ namespace Gordian.App.Graphics
             var at = StockUiWindowPlacement.Beside(placement, listFrame, box.Frame);
             renderer.DrawMenu(box, at, includeButtons: false, opaqueBody: true);
             if (list.SelectedFontColorSample is not { } sample || sample.Text.Length == 0) return;
-            if (logFont != null) logFont.Draw(renderer, sample.Text, at.X + SampleTextX * s, at.Y + (box.Frame.Height - StockUiLogFont.CellHeight) * 0.5f * s, s, sample.Color);
+            if (logFont != null) logFont.Draw(renderer, sample.Text, at.X + SampleTextX * s, at.Y + (box.Frame.Height - StockUiLogFont.CellHeight) * 0.5f * s, s, sample.Color,
+                blend: UiBlendMode.Add);
             else renderer.DrawText(font, sample.Text, at.X + SampleTextX * s, at.Y + (box.Frame.Height * s - font.LineHeight * s) * 0.5f, s, sample.Color);
         }
         internal const float ListClipInset = 8;

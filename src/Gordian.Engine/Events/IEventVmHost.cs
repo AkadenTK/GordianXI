@@ -302,6 +302,15 @@ namespace Gordian.Engine.Events
         /// </summary>
         int StartSceneTask(int taskId, int fileId, string routine, uint casterServerId, uint targetServerId) => 0;
 
+        /// <summary>
+        /// Opcode 0x73: <paramref name="casterServerId"/> casts spell animation <paramref name="animation"/> (presentation
+        /// file 2800 + n) on <paramref name="targetServerId"/>, as an S2C 0x03A magic scheduler of type 0 plays it (server
+        /// ids; 0 = the local player). The event does not wait for it.
+        /// </summary>
+        void StartMagicTask(int animation, uint casterServerId, uint targetServerId)
+        {
+        }
+
         /// <summary>Opcode 0x52 (or the same task started again): stops the task's routine where it is.</summary>
         void StopSceneTask(int taskId)
         {

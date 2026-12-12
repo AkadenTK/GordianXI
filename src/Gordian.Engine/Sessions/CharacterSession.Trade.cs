@@ -55,6 +55,7 @@ namespace Gordian.Engine.Sessions
             menus.TradeOffer = (count, itemId, slot, tradeIndex) => InventoryModule.SetTradeItemAsync(count, itemId, slot, tradeIndex);
             menus.NpcTrade = (serverId, index, items) => InventoryModule.TransferNpcTradeAsync(serverId, index, items);
             menus.SystemMessageText = (id, name) => Messages.FormatTableLine(id, Array.Empty<int>(), new[] { name });
+            menus.SystemMessageColourCode = Messages.TableColourCode;
             Inventory.TradeRequested += menus.OnTradeRequested;
             Inventory.TradeResultReceived += menus.OnTradeResult;
             Inventory.TradeChanged += menus.OnTradeChanged;
