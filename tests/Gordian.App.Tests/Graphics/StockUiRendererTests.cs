@@ -691,7 +691,7 @@ namespace Gordian.App.Tests.Graphics
                     HasLinkshell = slot => slot == 1,
                 };
                 Assert.True(menus.OpenCommandMenu(new StockUiTargetContext(StockUiTargetKind.Self, 1, "Me")));
-                menus.Activate(); // Chat -> the chat-mode list
+                menus.Move(Gordian.Engine.Input.InputAction.MenuRight); // Chat ▶ -> the chat-mode list
                 Assert.Equal(2, menus.OpenMenus.Count);
                 menus.Move(Gordian.Engine.Input.InputAction.MenuDown); // Tell
 
@@ -726,13 +726,14 @@ namespace Gordian.App.Tests.Graphics
                 var below = Pixel(pixels, width, (int)placement.X + 4, (int)(placement.Y + command.Menu.Frame.Height) + 1);
                 Assert.True(below.G > below.B + 10, $"window plate extends past the composed frame: {below}");
 
-                // The tell partner's name is drawn after the red arrow (light glyph pixels right of x 81 on Tell's row).
+                // The tell partner's name is drawn after the red arrow (light glyph pixels right of x 81 on Tell's row), in pale
+                // gold (184, 183, 97) since #1066, so blue is not checked.
                 bool name = false;
                 int tellY = (int)modesPlacement.Y + 21 + 8;
                 for (int x = (int)modesPlacement.X + 101; x < (int)modesPlacement.X + 140 && !name; x++)
                 {
                     var p = Pixel(pixels, width, x, tellY);
-                    name = p.R > 180 && p.G > 180 && p.B > 180;
+                    name = p.R > 150 && p.G > 150;
                 }
                 Assert.True(name, "no tell partner name after the arrow");
 
