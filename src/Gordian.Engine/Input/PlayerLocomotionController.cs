@@ -122,9 +122,12 @@ namespace Gordian.Engine.Input
 
         /// <summary>
         /// Fraction per second of the remaining gap by which the orbital camera swings in behind a character running with
-        /// forward input. Because the input direction is camera-relative, this curves diagonal input (e.g. W+A) into an
-        /// arc that closes into a full circle when held, as in the legacy client. Calibrated against retail, where a held W+A
-        /// run completes a circle in about 11.75 seconds: W+A holds a 45-degree offset, so 45 * rate = 360 / 11.75 degrees/sec.
+        /// camera-relative input in any direction but straight back. Because the input direction is camera-relative, this
+        /// curves diagonal and sideways input into an arc that closes into a full circle when held, as in the legacy client.
+        /// Calibrated against retail, where a held W+A run completes a circle in about 11.75 seconds: W+A holds a 45-degree
+        /// offset, so 45 * rate = 360 / 11.75 degrees/sec. The same rate fits a held left (#1085: retail swung about 59
+        /// degrees in the first second against 90 * rate = 61, running a circle of about 4.8 yalms radius) and back-left
+        /// (about 75-95 degrees per second against 135 * rate = 92).
         /// </summary>
         private const float CameraFollowRate = 0.68f;
 
@@ -1474,7 +1477,10 @@ namespace Gordian.Engine.Input
                 float stickAngleDeg = MathF.Atan2(leftStick.X, leftStick.Y) * (180.0f / MathF.PI);
                 TurnTowards(localEnt, NormalizeDegrees(CameraYaw + stickAngleDeg), dt);
                 localEnt.LocomotionDirection = LocomotionDirection.Forward;
-                if (leftStick.Y > 0.1f) FollowHeadingWithCamera(localEnt, dt);
+                // The camera swings in behind the run for every direction but straight back (#1085: retail on LSB, held
+                // left runs a circle and back-left curves too; straight back runs toward a camera that stays put). Rooted by
+                // bind the player only turns, and a camera chasing it would spin the view on the spot.
+                if (!_inputRooted && (leftStick.Y > 0.1f || MathF.Abs(leftStick.X) > 0.1f)) FollowHeadingWithCamera(localEnt, dt);
 
                 bool walking = leftStick.Length() < padSettings.WalkTiltThreshold || _inputState.IsWalking;
                 float speedYalmsPerSec = MoveSpeedYalms(localEnt, LocomotionDirection.Forward, walking);
