@@ -173,7 +173,9 @@ namespace Gordian.App.Graphics
                 float ry = areaY + (i - first) * pitch * s;
                 if (row.IsStorageOptions)
                 {
-                    DrawStorageOptions(renderer, library, font, areaX, ry, firstRow.Height, s, StockUiItems.WardrobeNumber(row.Container));
+                    // The wardrobe's number box is checked on the Equipment window's lists only (#1091), not Equipment Sets'.
+                    int wardrobe = menu.EquipSetNumber == 0 ? StockUiItems.WardrobeNumber(row.Container) : 0;
+                    DrawStorageOptions(renderer, library, font, areaX, ry, firstRow.Height, s, wardrobe);
                     continue;
                 }
                 // A worn piece whose Use is not ready: grey in the command menu's list, the worn green in the main menu's;
