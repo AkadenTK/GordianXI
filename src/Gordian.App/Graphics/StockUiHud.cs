@@ -1078,7 +1078,7 @@ namespace Gordian.App.Graphics
                 int drawnBefore = renderer.DrawnWindows.Count;
                 StockUiMenuWindow.Draw(renderer, library, _font, menu, placement, timestamp, logFont: _logFont,
                     screen: new StockUiScreen(width, height, _window1Top),
-                    treasureActionOpen: menu.IsTreasureList && open.Any(m => m.TreasureActionSlot != null));
+                    treasureActionOpen: menu.IsTreasureList && HasTreasureAction(open));
                 // A confirm window beside the compass leaves it up (round 2 of the 2026-11-03 test: it only reaches the E's edge).
                 if (menu.IsPrompt && !StockUiWindowPlacement.KeepsOwnPlace(menu) && StockUiCompass.ClearsDial(placement.X, placement.Scale))
                     renderer.ForgetDrawnWindows(drawnBefore);
@@ -1694,14 +1694,6 @@ namespace Gordian.App.Graphics
             return Math.Max(Math.Min(128, fullWidth), fullWidth * percent / 100f);
         }
 
-        /// <summary>
-        /// The party window shows your own party: "ptw0" (titled Solo) outside a party and "ptw1".."ptw6" by member
-        /// count in one (or in an alliance).
-        /// </summary>
-        /// <summary>
-        /// The party window as drawn this frame: its placement, its frame, whether the player moved it, and the pet row to draw
-        /// beside it once the log is drawn (null with no pet).
-        /// </summary>
         /// <summary>A party or alliance window's Treasure Pool roll column, kept until the log is drawn.</summary>
         private readonly record struct RollColumn(UiMenuDefinition Window, StockUiPlacement Placement, List<string> Texts, bool Label);
 
@@ -1721,6 +1713,20 @@ namespace Gordian.App.Graphics
             }
         }
 
+        /// <summary>Whether a Cast Lot / Pass window is among the open menus (a loop: this runs every frame the list is open).</summary>
+        private static bool HasTreasureAction(IReadOnlyList<StockUiOpenMenu> open)
+        {
+            for (int i = 0; i < open.Count; i++)
+            {
+                if (open[i].TreasureActionSlot != null) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// The party window as drawn this frame: its placement, its frame, whether the player moved it, and the pet row to draw
+        /// beside it once the log is drawn (null with no pet).
+        /// </summary>
         private readonly record struct PartyWindow(StockUiPlacement Placement, UiMenuFrame Frame, bool Moved, PetRow? Pet = null);
 
         /// <summary>The pet row: the pet's name and HP, and its place beside the party window's bottom row (name's top-left, screen px).</summary>
@@ -1737,6 +1743,10 @@ namespace Gordian.App.Graphics
             StockUiPartyWindow.DrawPetRow(renderer, font, pet.Name, pet.Hpp, pet.X, y, pet.Scale);
         }
 
+        /// <summary>
+        /// The party window shows your own party: "ptw0" (titled Solo) outside a party and "ptw1".."ptw6" by member
+        /// count in one (or in an alliance).
+        /// </summary>
         private PartyWindow? DrawPartyWindow(StockUiRenderer renderer, UiResourceLibrary library, CharacterSession session,
             PartyGroups groups, uint width, uint height)
         {
