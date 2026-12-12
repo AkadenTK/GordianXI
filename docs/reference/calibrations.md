@@ -369,7 +369,9 @@ Dates in the evidence column are the dates the docs give.
 | Value | Where | Evidence |
 |---|---|---|
 | Grid cell 0.6 yalm, centred on the room | `MogHouseFurniture.CellSize` | San d'Oria room's rug against the retail video `20261104-0517-47` (confirmed by mesh sizes) |
-| Camera 9.16 yalms up, eye 0.53 north, pan box 4 x 2 yalms, ease 0.6 s | `MogHouseLayoutCamera` | fitted to that video, provisional |
+| Camera 9.16 yalms up, eye 0.53 north, ease in and out 0.6 s | `MogHouseLayoutCamera` | fitted to that video, provisional |
+| Camera on the piece in hand, else the piece under the cursor, else the room's middle; each step eased at 10.5 per second, no clamp at the walls | `MogHouseLayoutCamera.PanRate` | retail on local LSB, 2026-12-12, Bastok room (#1152): a cell's step (62 px at 1920 x 1080) left 0.705 of itself each 30 fps frame; the cursor's 1.8-yalm move from a vase to a table centred the table. Replaces the 4 x 2 yalm pan box fitted to the video |
+| A new piece's footprint middle on the room's middle (no floor piece under the cursor) or on the cursor piece's corner cell, rounded down | `MogHouseLayoutState.HoldNew` | same session, read back from LSB's stored placements: Oak Table (3 x 4) at (8, 10) in an empty room, Falsiam Vase (2 x 2) at (2, 10) with the cursor on a table at (3, 11) |
 | Walls at x +-6.5; wall pieces 2.5 up; slots at z +-4.8, 0 | `MogHouseFurniture` | video and XiPackets' slot diagram, provisional |
 | Mannequin spin 2.0 s per turn, clockwise from above | `MogHouseMannequins.SpinSecondsPerTurn` | retail capture `Mog_House_Mannequin_Spin.mp4`, 2026-11-06 |
 | Mannequin window view 2.8 yalms away | `MogHouseLayoutCamera.MannequinDistance` | same capture: body about 60% of the screen's height at the 60 degree field of view (57.5 since #746, so about 5% larger now; the Mog House camera's own retail lens is not measured); heights 1.3 / 1.1 provisional |
