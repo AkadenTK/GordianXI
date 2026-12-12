@@ -255,7 +255,7 @@ namespace Gordian.App.Graphics
                     {
                         // Font Colors rows: the message type in white in the log font, no state ball (retail
                         // screenshots, 2026-10-04: upright text like the log's).
-                        if (logFont != null) logFont.Draw(renderer, StockUiLogFont.ConfigListText(row.Text), areaX + FontColorRowTextInset * s, ry, s, White);
+                        if (logFont != null) logFont.Draw(renderer, row.Text, areaX + FontColorRowTextInset * s, ry, s, White);
                         else renderer.DrawText(font, row.Text, areaX + FontColorRowTextInset * s, textY, s, row.Color);
                         continue;
                     }
@@ -314,7 +314,7 @@ namespace Gordian.App.Graphics
                     if (states != null && stateImage < states.Images.Count) renderer.DrawImage(states.Images[stateImage], areaX, ry, s);
                     // Chat Filters, Effects and the Log page's rows: upright in the log font, white on every row, the
                     // cursor's too (retail client on local LSB, 2026-12-12, #1145).
-                    if (logFont != null) logFont.Draw(renderer, StockUiLogFont.ConfigListText(row.Text), areaX + ListRowTextInset * s, ry + (firstRow.Height - StockUiLogFont.CellHeight) * 0.5f * s, s, White);
+                    if (logFont != null) logFont.Draw(renderer, row.Text, areaX + ListRowTextInset * s, ry + (firstRow.Height - StockUiLogFont.CellHeight) * 0.5f * s, s, White);
                     else renderer.DrawText(font, row.Text, areaX + ListRowTextInset * s, textY, s);
                 }
                 renderer.ClearClip();
@@ -332,7 +332,7 @@ namespace Gordian.App.Graphics
                 string shown = sample;
                 while (shown.Length > 1 && measure(shown) > sampleWidth) shown = shown[..^1];
                 if (shown.Length < sample.Length) shown = shown.TrimEnd() + "..";
-                if (logFont != null) logFont.Draw(renderer, StockUiLogFont.ConfigListText(shown), placement.X + SampleTextX * s, placement.Y + (frame.Height - StockUiLogFont.CellHeight) * 0.5f * s, s, menu.SampleColor);
+                if (logFont != null) logFont.Draw(renderer, shown, placement.X + SampleTextX * s, placement.Y + (frame.Height - StockUiLogFont.CellHeight) * 0.5f * s, s, menu.SampleColor);
                 else renderer.DrawText(font, shown, placement.X + SampleTextX * s, sampleY, s, menu.SampleColor);
             }
 
@@ -1066,7 +1066,7 @@ namespace Gordian.App.Graphics
             var at = StockUiWindowPlacement.Beside(placement, listFrame, box.Frame);
             renderer.DrawMenu(box, at, includeButtons: false, opaqueBody: true);
             if (list.SelectedFontColorSample is not { } sample || sample.Text.Length == 0) return;
-            if (logFont != null) logFont.Draw(renderer, StockUiLogFont.ConfigListText(sample.Text), at.X + SampleTextX * s, at.Y + (box.Frame.Height - StockUiLogFont.CellHeight) * 0.5f * s, s, sample.Color);
+            if (logFont != null) logFont.Draw(renderer, sample.Text, at.X + SampleTextX * s, at.Y + (box.Frame.Height - StockUiLogFont.CellHeight) * 0.5f * s, s, sample.Color);
             else renderer.DrawText(font, sample.Text, at.X + SampleTextX * s, at.Y + (box.Frame.Height * s - font.LineHeight * s) * 0.5f, s, sample.Color);
         }
         internal const float ListClipInset = 8;

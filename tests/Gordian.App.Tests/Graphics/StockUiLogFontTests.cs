@@ -92,16 +92,6 @@ namespace Gordian.App.Tests.Graphics
             Assert.Equal(7.5f, font.GetAdvance(Glyph));       // rightmost ink 11 / 2 + 2
         }
 
-        /// <summary>The config lists draw the row table's ASCII quotes as the sheet's closing curly quote, which has a cell (#1145).</summary>
-        [Fact]
-        public void ConfigListText_DrawsQuotesAsTheClosingCurlyQuote()
-        {
-            Assert.Equal("Immediate vicinity (”Say”)", StockUiLogFont.ConfigListText("Immediate vicinity (\"Say\")"));
-            var font = StockUiLogFont.Build(Sheet(16, _ => { }), "quotes")!;
-            Assert.NotEqual((-1, -1), font.CellOrigin('”'));
-            Assert.NotEqual((-1, -1), font.CellOrigin('→'));
-        }
-
         [Fact]
         public void SheetOutsideTheLayout_BuildsNoFont()
         {
