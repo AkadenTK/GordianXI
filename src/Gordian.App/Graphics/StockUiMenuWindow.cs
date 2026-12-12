@@ -29,14 +29,24 @@ namespace Gordian.App.Graphics
         private const float SocialFieldInset = 10, CommentDotSize = 8;
 
         /// <summary>
+        /// Whether an open menu's background is drawn opaque (#454). A trade side without the cursor is see-through, as the
+        /// unselected log (#913 follow-up), and so is Sales Status while auc4 is open over a listing (#948); the Treasure Pool
+        /// list and its Cast Lot / Pass window are see-through in retail (local LSB, 2026-12-11, #1080).
+        /// </summary>
+        public static bool HasOpaqueBody(StockUiOpenMenu menu) =>
+            (!menu.IsTradeWindow || menu.TradeActiveSide == StockUiTradeSide.Own) && !menu.ShowsChosenRow
+            && !menu.IsTreasureList && menu.TreasureActionSlot == null;
+
+        /// <summary>
         /// Draws one open menu: the frame, its buttons' label sprites (the page arrows only on a paged menu; the
         /// selected entry tinted orange, glyphs and capsule, as retail does), the red bar under the
         /// option in effect, a prompt's message, and the animated DAT cursor (the frame's kind-6 reference, "anc_s" on
-        /// list menus) at the selected button's origin plus the cursor offsets.
+        /// list menus) at the selected button's origin plus the cursor offsets. <paramref name="treasureActionOpen"/> says a
+        /// Cast Lot / Pass window stands over the Treasure Pool list (<see cref="StockUiTreasureWindow.Draw"/>).
         /// </summary>
         public static void Draw(StockUiRenderer renderer, UiResourceLibrary library, UiFont? font, StockUiOpenMenu menu, StockUiPlacement placement,
             long timestamp, (float X, float Y) companionShift = default, StockUiLogFont? logFont = null, StockUiScreen? screen = null,
-            bool border = true)
+            bool border = true, bool treasureActionOpen = false)
         {
             if (font != null && menu.AuctionBidConfirm)
             {
@@ -65,9 +75,7 @@ namespace Gordian.App.Graphics
             renderer.DrawMenu(definition, placement, includeButtons: false,
                 // The shop's lists are drawn wider than the DAT's 256 px frame, as retail's (#1010).
                 frameWidth: menu.IsShopList ? ShopListFrameWidth : null,
-                // A trade side without the cursor is see-through, as the unselected log (#913 follow-up), and so is Sales Status
-                // while auc4 is open over a listing (#948).
-                opaqueBody: (!menu.IsTradeWindow || menu.TradeActiveSide == StockUiTradeSide.Own) && !menu.ShowsChosenRow,
+                opaqueBody: HasOpaqueBody(menu),
                 frameImage: menu.FrameImage,
                 // A client-sized frame stretches its images from their authored height to its own: a Status page fitted
                 // to its rows, or an event query with more or fewer rows than the DAT's three, so the background meets
@@ -129,7 +137,7 @@ namespace Gordian.App.Graphics
                 {
                     // Client text beside a label (the chat-mode list: the tell partner after Tell's red arrow, "No
                     // Linkshell" / "No Unity" beside greyed modes), centred on the row.
-                    renderer.DrawText(font, side.Text, placement.X + side.X * s, by + (button.Height * s - font.LineHeight * s) * 0.5f + side.Y * s, s);
+                    renderer.DrawText(font, side.Text, placement.X + side.X * s, by + (button.Height * s - font.LineHeight * s) * 0.5f + side.Y * s, s, side.Tint);
                 }
 
                 if (menu.SliderFractions.TryGetValue(button.ButtonId, out float fraction) && fraction > 0)
@@ -168,7 +176,7 @@ namespace Gordian.App.Graphics
             }
             else if (font != null && menu.IsTreasureList)
             {
-                StockUiTreasureWindow.Draw(renderer, library, font, logFont, menu, placement, screen ?? default);
+                StockUiTreasureWindow.Draw(renderer, library, font, logFont, menu, placement, screen ?? default, countdowns: !treasureActionOpen);
             }
             else if (font != null && menu.Check is { } check)
             {
@@ -383,7 +391,9 @@ namespace Gordian.App.Graphics
             // The Items list, its options and Use / Drop show none while a window over them takes input (#1090).
             bool hidden = (menu.IsTradeWindow && menu.TradeActiveSide == StockUiTradeSide.None) || menu.HidesTradeCursor || menu.HidesAuctionCursor || menu.HidesItemCursor
                 // A shop list draws its cursor under its rows (DrawShopList); the shop's count shows none (retail, #1010).
-                || (font != null && menu.IsShopList) || (menu.IsQuantity && menu.ShopSide != null);
+                || (font != null && menu.IsShopList) || (menu.IsQuantity && menu.ShopSide != null)
+                // The macro editor shows no cursor while a line or the title is typed in (retail on local LSB 2026-12-11, #1081).
+                || (menu.MacroView == StockUiMacroView.Editor && menu.MacroFieldButton != 0 && menu.MacroField is { IsOpen: true });
             if (selected != null && !hidden) DrawMenuCursor(renderer, library, frame, selected, placement, timestamp, cursorGroup);
         }
 
@@ -1050,6 +1060,18 @@ namespace Gordian.App.Graphics
             renderer.DrawTextureRegion(StockUiPointerArt.Arrow.Name, StockUiPointerArt.Arrow, 0, 0, size, size, ax, ay, size, size, PointerColor);
             float rx = MathF.Round(x + StockUiPointerArt.RingOffsetX - size / 2f), ry = MathF.Round(y + StockUiPointerArt.RingOffsetY - size / 2f);
             renderer.DrawTextureRegion(StockUiPointerArt.Ring.Name, StockUiPointerArt.Ring, 0, 0, size, size, rx, ry, size, size, PointerColor);
+        }
+
+        /// <summary>
+        /// The small bronze selection pointer (<see cref="StockUiPointerArt.Selection"/>) with its tip 1 px inside the corner at
+        /// (<paramref name="x"/>, <paramref name="y"/>), at the window's <paramref name="scale"/>: retail's on the selected log
+        /// sits at (17, 899) for a log whose top-left corner is (16, 898) at UI scale 1 (2026-12-11, #1083).
+        /// </summary>
+        public static void DrawSelectionPointer(StockUiRenderer renderer, float x, float y, float scale)
+        {
+            var art = StockUiPointerArt.Selection;
+            renderer.DrawTextureRegion(art.Name, art, 0, 0, art.Width, art.Height, MathF.Round(x + scale), MathF.Round(y + scale),
+                art.Width * scale, art.Height * scale, PointerColor);
         }
 
         /// <summary>Draws a label in the selected entry's orange tint (glyphs light, capsule deeper), as the menus do.</summary>
