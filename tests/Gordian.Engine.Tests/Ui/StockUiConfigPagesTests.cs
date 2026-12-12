@@ -397,6 +397,16 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal("Auto-target: ON.", (await service.ExecuteCommandAsync("/autotarget on")).Message);
             Assert.Equal(1, service.UiSettings.GetValue(StockUiSettingKey.AutoTarget));
             Assert.Equal(PlayerActionResultKind.CommandError, (await service.ExecuteCommandAsync("/autotarget foo")).Kind);
+
+            // #1064: retail's /invite [on|off] is the Seek Party flag (0x0DC InviteFlg, bit 0), printing nothing.
+            sent.Clear();
+            var seek = await service.ExecuteCommandAsync("/invite on");
+            Assert.Equal(string.Empty, seek.Message);
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+            var seekPacket = Assert.Single(sent);
+            Assert.Equal(0x0DC, BitConverter.ToUInt16(seekPacket, 0) & 0x1FF);
+            Assert.Equal((uint)PlayerConfigFlags.Invite, BitConverter.ToUInt32(seekPacket, 4));
+            Assert.Equal(1, seekPacket[16]); // on
         }
 
         /// <summary>

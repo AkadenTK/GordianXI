@@ -1937,7 +1937,7 @@ namespace Gordian.Engine.Actions
                     case "echo":
                         return "Usage: /echo <message> - Print local message to console.";
                     case "invite":
-                        return "Usage: /invite <player> - Invite player to party.";
+                        return "Usage: /invite [on|off] - Seek Party: show others you are looking for a party; without an argument, toggle it. /pcmd add <player> invites.";
                     case "join" or "accept":
                         return "Usage: /accept - Accept party invitation.";
                     case "decline" or "refuse":
@@ -2083,7 +2083,8 @@ namespace Gordian.Engine.Actions
             sb.AppendLine("  /linkshell <msg>          - Send chat to Linkshell (/l, /l1, /l2)");
             sb.AppendLine("  /echo <msg>               - Print local echo message");
             sb.AppendLine("[Party Management]");
-            sb.AppendLine("  /invite <player>          - Invite player to party");
+            sb.AppendLine("  /pcmd add <player>        - Invite player to party");
+            sb.AppendLine("  /invite [on|off]          - Seek Party (toggles without an argument)");
             sb.AppendLine("  /accept                   - Accept party invite (/join)");
             sb.AppendLine("  /decline                  - Decline party invite (/refuse)");
             sb.AppendLine("  /leave                    - Leave party (/break)");
@@ -2443,16 +2444,11 @@ namespace Gordian.Engine.Actions
         }
 
         /// <summary>
-        /// <c>/invite</c> with no name (#1064): invites the current target when it is another player. Retail printed nothing
-        /// with nothing or an NPC targeted (local LSB, 2026-12-11); the player case is PROVISIONAL.
+        /// <c>/invite [on|off]</c> (#1064): retail's Seek Party flag, the Party menu's Seek Party (C2S 0x0DC <c>InviteFlg</c>);
+        /// no mode toggles it. Retail prints nothing (local LSB with a packet log, 2026-12-11).
         /// </summary>
-        private async Task<PlayerActionResult> InviteCurrentTargetAsync()
-        {
-            const ChatCommandResultKind Kind = ChatCommandResultKind.PartyInvite;
-            if (CurrentTarget is not { Type: EntityType.Player } target || target.ServerId == _localPlayer.ServerId) return PlayerActionResult.Ok(string.Empty, Kind);
-            await _partyModule.SendInviteAsync(target.ServerId, target.TargetIndex).ConfigureAwait(false);
-            return PlayerActionResult.Ok($"Invited {target.Name} to party.", Kind);
-        }
+        public Task<PlayerActionResult> SeekPartyAsync(RestMode mode)
+            => SetConfigFlagCommandAsync("/invite", ChatCommandResultKind.SeekParty, PlayerConfigFlags.Invite, mode, _ => string.Empty);
 
         /// <summary>
         /// <c>/mentor [on|off]</c> (#557): sets the mentor flag with C2S 0x0DC. LandSandBoat changes it only for a character with
@@ -3857,7 +3853,6 @@ namespace Gordian.Engine.Actions
                     return PlayerActionResult.Ok("Declined party invite.", cmd.Kind);
 
                 case ChatCommandResultKind.PartyInvite:
-                    if (cmd.TargetName.Length == 0 && cmd.TargetServerId == 0) return await InviteCurrentTargetAsync().ConfigureAwait(false);
                     if (cmd.TargetServerId != 0)
                     {
                         await _partyModule.SendInviteAsync(cmd.TargetServerId, cmd.TargetIndex).ConfigureAwait(false);
@@ -3905,6 +3900,9 @@ namespace Gordian.Engine.Actions
 
                 case ChatCommandResultKind.CommandError:
                     return PlayerActionResult.CommandError(preface: cmd.Message);
+
+                case ChatCommandResultKind.SeekParty:
+                    return await SeekPartyAsync(cmd.Rest).ConfigureAwait(false);
 
                 case ChatCommandResultKind.AutoTarget:
                     return AutoTargetCommand(cmd.Rest);

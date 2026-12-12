@@ -186,6 +186,12 @@ namespace Gordian.Core.Network
         Ignored,
         /// <summary><c>/autotarget [on|off]</c>: the Config's "Auto-target during battle" (#1062); <see cref="ChatCommandResult.Rest"/> is the mode, <see cref="RestMode.Toggle"/> for none, which shows the setting.</summary>
         AutoTarget,
+        /// <summary>
+        /// <c>/invite [on|off]</c>: retail's Seek Party flag (C2S 0x0DC <c>InviteFlg</c>), no mode toggling it, and nothing printed;
+        /// any other word does nothing (retail on local LSB with a packet log, 2026-12-11, #1064). A party invite is
+        /// <c>/pcmd add &lt;name&gt;</c>. <see cref="ChatCommandResult.Rest"/> is the mode.
+        /// </summary>
+        SeekParty,
         /// <summary><c>/clock</c>: prints the Vana'diel and Earth date and time and the moon phase (#1062); any argument is ignored.</summary>
         Clock
     }
@@ -271,7 +277,9 @@ namespace Gordian.Core.Network
                     "decline" or "refuse" => new ChatCommandResult { Kind = ChatCommandResultKind.PartyDecline },
                     "leave" or "break" => new ChatCommandResult { Kind = ChatCommandResultKind.PartyLeave },
                     "disband" or "breakup" => new ChatCommandResult { Kind = ChatCommandResultKind.PartyDisband },
-                    "invite" => ParseInvite(args, world),
+                    "invite" => TryParseRestMode(args.Trim(), out var seekMode)
+                        ? new ChatCommandResult { Kind = ChatCommandResultKind.SeekParty, Rest = seekMode }
+                        : Ignored(), // retail's /invite Name sends nothing and prints nothing (#1064)
                     "kick" => ParseKick(args, world),
                     "pcmd" => ParsePartyCmd(args, world),
 
@@ -565,8 +573,7 @@ namespace Gordian.Core.Network
         {
             if (string.IsNullOrWhiteSpace(name))
             {
-                // No name: the current target, when it is a player (the action service decides; #1064).
-                return new ChatCommandResult { Kind = ChatCommandResultKind.PartyInvite };
+                return Ignored(); // PROVISIONAL: /pcmd add alone not tried on retail; nothing, as /kick alone (#1064)
             }
 
             string targetName = name.Trim();

@@ -56,7 +56,6 @@ namespace Gordian.Engine.Tests.Network
         [Theory]
         [InlineData("/pcmd add Tarudrake")]
         [InlineData("/pcmd invite Tarudrake")]
-        [InlineData("/invite Tarudrake")]
         public void Parse_InviteCommands_ResolvesTargetFromWorldState(string cmd)
         {
             var result = ChatCommandRouter.Parse(cmd, ChatSendKind.Say, _world);
@@ -176,7 +175,9 @@ namespace Gordian.Engine.Tests.Network
         [InlineData("/assist Nobodyxyz", ChatCommandResultKind.Ignored)]
         [InlineData("/attack <bt>", ChatCommandResultKind.CombatAttack)]
         [InlineData("/check Tarudrake", ChatCommandResultKind.Check)]
-        [InlineData("/invite", ChatCommandResultKind.PartyInvite)]
+        [InlineData("/invite Tarudrake", ChatCommandResultKind.Ignored)]
+        [InlineData("/invite foo", ChatCommandResultKind.Ignored)]
+        [InlineData("/pcmd add", ChatCommandResultKind.Ignored)]
         [InlineData("/ma", ChatCommandResultKind.CombatCast)]
         [InlineData("/ws", ChatCommandResultKind.CombatWeaponskill)]
         [InlineData("/help", ChatCommandResultKind.CallForHelp)]
@@ -188,6 +189,17 @@ namespace Gordian.Engine.Tests.Network
         public void Parse_MissingOrWrongArguments_AsRetailTakesThem(string line, ChatCommandResultKind kind)
         {
             Assert.Equal(kind, ChatCommandRouter.Parse(line, ChatSendKind.Say, _world).Kind);
+        }
+
+        /// <summary>#1064: retail's <c>/invite [on|off]</c> is the Seek Party flag, not a party invite.</summary>
+        [Theory]
+        [InlineData("/invite", RestMode.Toggle)]
+        [InlineData("/invite on", RestMode.On)]
+        [InlineData("/invite OFF", RestMode.Off)]
+        public void Parse_Invite_IsSeekParty(string line, RestMode mode)
+        {
+            var result = ChatCommandRouter.Parse(line, ChatSendKind.Say, _world);
+            Assert.Equal((ChatCommandResultKind.SeekParty, mode), (result.Kind, result.Rest));
         }
 
         [Theory]

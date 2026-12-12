@@ -101,27 +101,6 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Empty(_sentChunks);
         }
 
-        /// <summary>
-        /// #1064: <c>/invite</c> with no name invites the current target when it is another player; with a monster or nothing
-        /// targeted it does nothing and prints nothing, as retail's does.
-        /// </summary>
-        [Fact]
-        public async Task ExecuteCommand_InviteWithoutName_InvitesTheTargetedPlayer()
-        {
-            Assert.Equal(string.Empty, (await _actionService.ExecuteCommandAsync("/invite")).Message);
-            _actionService.SetTargetByName("Forest_Hare");
-            Assert.Equal(string.Empty, (await _actionService.ExecuteCommandAsync("/invite")).Message);
-            Assert.Empty(_sentChunks);
-
-            _world.UpsertEntity(new WorldEntity(0x03030303, 30, EntityType.Player) { Name = "Tarudrake", Position = new Vector3(12, 5, 20) });
-            _actionService.SetTargetByName("Tarudrake");
-            Assert.True((await _actionService.ExecuteCommandAsync("/invite")).Success);
-            byte[] packet = Assert.Single(_sentChunks);
-            Assert.True(PacketHeader.TryParse(packet, out var header));
-            Assert.Equal(0x06E, header.PacketId);
-            Assert.Equal(0x03030303u, BitConverter.ToUInt32(packet, 4));
-        }
-
         /// <summary>#1064: <c>/help</c> calls for help, as retail's does, and prints nothing of its own (the server answers).</summary>
         [Fact]
         public async Task ExecuteCommand_Help_CallsForHelp()
