@@ -269,7 +269,10 @@ namespace Gordian.Engine.Ui
             return d;
         }
 
-        /// <summary>Background Aspect Ratio's default: where retail's bar sits on a fresh character (about 61 %, #1146).</summary>
+        /// <summary>
+        /// Background Aspect Ratio's default: where retail's bar sits on a fresh character (about 61 %, #1146). PROVISIONAL:
+        /// retail's range is not known, so this is the nearest step of GordianXI's 0-100 bar to the fill.
+        /// </summary>
         public const int BackgroundAspectRatioDefault = 60;
 
         /// <summary>
@@ -292,7 +295,7 @@ namespace Gordian.Engine.Ui
             ((1u << ((int)ChatLogType.CallsForHelp + 1)) - 1) & ~((1u << (int)ChatLogType.SelfRecover) - 1);
 
         /// <summary>The defaults generation <see cref="SaveToFile"/> writes; files without one predate #1146.</summary>
-        private const int CurrentDefaultsVersion = 2;
+        private const int CurrentDefaultsVersion = 1;
 
         private IReadOnlyDictionary<StockUiSettingKey, int>? _defaultOverrides;
 
@@ -533,11 +536,15 @@ namespace Gordian.Engine.Ui
                     {
                         settings._defaultOverrides = OlderFileDefaults;
                         // Before #1146 each type went to exactly one window and only Window 2's were saved.
-                        bool routed = settings._values.TryGetValue(StockUiSettingKey.LogWindow2Types, out int window2)
-                            && !settings._values.ContainsKey(StockUiSettingKey.LogWindow1Types);
-                        if (routed) settings._values[StockUiSettingKey.LogWindow1Types] = (int)(StockUiChatLog.AllTypes & ~(uint)window2);
-                        GordianLog.Info(LogCategories.Ui, $"UI settings '{path}' predate #1146: unset camera axes stay Normal and the Log page keeps "
-                            + (routed ? "its saved Window 2 types, Window 1 taking the rest." : "battle in Window 2, the rest in Window 1."));
+                        bool window2Saved = settings._values.TryGetValue(StockUiSettingKey.LogWindow2Types, out int window2);
+                        bool window1Saved = settings._values.ContainsKey(StockUiSettingKey.LogWindow1Types);
+                        bool derived = window2Saved && !window1Saved;
+                        if (derived) settings._values[StockUiSettingKey.LogWindow1Types] = (int)(StockUiChatLog.AllTypes & ~(uint)window2);
+                        string log = derived ? "Window 1 takes the types its saved Window 2 lacks"
+                            : window2Saved && window1Saved ? "the Log page keeps its saved lists"
+                            : window1Saved ? "the Log page keeps its saved Window 1 and the old battle Window 2"
+                            : "the Log page keeps battle in Window 2, the rest in Window 1";
+                        GordianLog.Info(LogCategories.Ui, $"UI settings '{path}' predate #1146: unset camera axes stay Normal and {log}.");
                     }
                     if (document.CameraZoom is { } zoom && float.IsFinite(zoom.Distance)) settings._cameraZoom = zoom;
                     if (document.FontColors != null)

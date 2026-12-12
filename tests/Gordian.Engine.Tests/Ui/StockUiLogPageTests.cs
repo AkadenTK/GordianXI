@@ -91,26 +91,45 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(5, log.CopyTab(StockUiLogTab.Window1, 0, 10, lines));
         }
 
-        [Fact]
-        public void LogPage_EachWindowHasItsOwnList_LeftAndRightSwitchWindows_AndTheListStopsAtItsEnds()
+        /// <summary>Opens Window 1's Chat list on a fresh controller.</summary>
+        private static (StockUiMenuController Menus, StockUiOpenMenu List) OpenChatList()
         {
             var menus = Controller();
             Assert.True(menus.Open(StockUiConfigPages.LogWindowMenu));
-            Assert.Equal(1, menus.Top!.SelectedButtonId);
             menus.Activate();                                   // Window 1
             Assert.Equal(StockUiConfigPages.LogCategoryMenu, menus.Top!.Name);
             Assert.Equal(1, menus.Top.LogWindow);
             menus.Activate();                                   // Chat
-            var list = menus.Top!;
-            Assert.Equal(StockUiListKind.LogRouting, list.ListKind);
+            Assert.Equal(StockUiListKind.LogRouting, menus.Top!.ListKind);
+            return (menus, menus.Top);
+        }
+
+        [Fact]
+        public void LogPage_ChatList_HasRetailsRowsAndTitle_AndIsOffInWindow1()
+        {
+            var (_, list) = OpenChatList();
             Assert.Equal("Log Settings (Window 1)", list.ClientTitle);
             Assert.Equal(13, list.Rows.Count);
             Assert.Equal("Immediate vicinity (\"Say\")", list.Rows[0].Text);
             Assert.All(list.Rows, r => Assert.False(r.Marked)); // chat is in Window 2 only by default
+        }
 
-            // Up on the first row stays put.
+        [Fact]
+        public void LogPage_ListStopsAtItsEnds()
+        {
+            var (menus, list) = OpenChatList();
             menus.Move(InputAction.MenuUp);
             Assert.Equal(1, list.SelectedButtonId);
+            for (int i = 0; i < 12; i++) menus.Move(InputAction.MenuDown);
+            Assert.Equal(13, list.SelectedButtonId);
+            menus.Move(InputAction.MenuDown);                   // thirteen rows in fourteen: stays
+            Assert.Equal(13, list.SelectedButtonId);
+        }
+
+        [Fact]
+        public void LogPage_ARowSwitchesItsTypeInThatWindowOnly()
+        {
+            var (menus, list) = OpenChatList();
             menus.Move(InputAction.MenuDown);
             menus.Move(InputAction.MenuDown);                   // Party (retail order: Say, Tell, Party ...)
             Assert.Equal(ChatLogType.Party, list.LogRows[list.EntryIndex(list.SelectedButtonId)].Type);
@@ -119,26 +138,32 @@ namespace Gordian.Engine.Tests.Ui
             Assert.NotEqual(0, menus.Settings.GetValue(StockUiSettingKey.LogWindow1Types) & (int)StockUiChatLog.Bit(ChatLogType.Party));
             Assert.NotEqual(0, menus.Settings.GetValue(StockUiSettingKey.LogWindow2Types) & (int)StockUiChatLog.Bit(ChatLogType.Party));
 
-            // Right shows the same category for Window 2, where every chat row is ON.
+            menus.CloseTop();
+            menus.CloseTop();
+            menus.Move(InputAction.MenuDown);                   // Window 2
+            menus.Activate();
+            menus.Activate();                                   // Chat
+            var list2 = menus.Top!;
+            Assert.All(list2.Rows, r => Assert.True(r.Marked));
+            menus.Move(InputAction.MenuDown);
+            menus.Move(InputAction.MenuDown);
+            menus.Activate();                                   // Party OFF in Window 2 only
+            Assert.Equal(0, menus.Settings.GetValue(StockUiSettingKey.LogWindow2Types) & (int)StockUiChatLog.Bit(ChatLogType.Party));
+            Assert.NotEqual(0, menus.Settings.GetValue(StockUiSettingKey.LogWindow1Types) & (int)StockUiChatLog.Bit(ChatLogType.Party));
+        }
+
+        [Fact]
+        public void LogPage_LeftAndRightSwitchWindows_AndTheCategoryMenuFollows()
+        {
+            var (menus, list) = OpenChatList();
             menus.Move(InputAction.MenuRight);
             Assert.Equal(2, list.LogWindow);
             Assert.Equal("Log Settings (Window 2)", list.ClientTitle);
             Assert.All(list.Rows, r => Assert.True(r.Marked));
-            menus.Activate();                                   // Party OFF in Window 2 only
-            Assert.False(list.Rows[2].Marked);
-            Assert.Equal(0, menus.Settings.GetValue(StockUiSettingKey.LogWindow2Types) & (int)StockUiChatLog.Bit(ChatLogType.Party));
-            Assert.NotEqual(0, menus.Settings.GetValue(StockUiSettingKey.LogWindow1Types) & (int)StockUiChatLog.Bit(ChatLogType.Party));
             menus.Move(InputAction.MenuLeft);
             Assert.Equal(1, list.LogWindow);
-            Assert.True(list.Rows[2].Marked);
+            Assert.All(list.Rows, r => Assert.False(r.Marked));
 
-            // Down on the last row stays put (thirteen rows in fourteen).
-            for (int i = 0; i < 12; i++) menus.Move(InputAction.MenuDown);
-            Assert.Equal(13, list.SelectedButtonId);
-            menus.Move(InputAction.MenuDown);
-            Assert.Equal(13, list.SelectedButtonId);
-
-            // The category menu follows the window the list switched to.
             menus.Move(InputAction.MenuRight);
             menus.CloseTop();
             Assert.Equal(2, menus.Top!.LogWindow);

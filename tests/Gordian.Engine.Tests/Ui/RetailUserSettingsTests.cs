@@ -48,36 +48,35 @@ namespace Gordian.Engine.Tests.Ui
                 | StockUiChatLog.Bit(ChatLogType.BasicSystem), parsed.LogWindow1Types);
             Assert.Equal(battle, parsed.LogWindow2Types);
 
-            // One bit at a time, as the retail client wrote them (2026-12-12): Say 0, Party 2, Emotes 7, Shout 10, Yell 11 of
-            // the chat word; HP/MP you recover 1, Actions you evade 6, HP/MP others recover 7, calls for help 14, basic system 15.
-            uint Chat(int bit)
-            {
-                var one = FreshCnf();
-                BinaryPrimitives.WriteUInt32LittleEndian(one.AsSpan(0x290), 1u << bit);
-                BinaryPrimitives.WriteUInt32LittleEndian(one.AsSpan(0x294), 0);
-                return RetailCnf.Parse(one).LogWindow1Types!.Value;
-            }
-            uint Other(int bit)
-            {
-                var one = FreshCnf();
-                BinaryPrimitives.WriteUInt32LittleEndian(one.AsSpan(0x294), 1u << bit);
-                return RetailCnf.Parse(one).LogWindow1Types!.Value;
-            }
-            Assert.Equal(StockUiChatLog.Bit(ChatLogType.Say), Chat(0));
-            Assert.Equal(StockUiChatLog.Bit(ChatLogType.Party), Chat(2));
-            Assert.Equal(0u, Chat(5));
-            Assert.Equal(StockUiChatLog.Bit(ChatLogType.Emote), Chat(7));
-            Assert.Equal(StockUiChatLog.Bit(ChatLogType.Shout), Chat(10));
-            Assert.Equal(StockUiChatLog.Bit(ChatLogType.Yell), Chat(11));
-            Assert.Equal(0u, Other(0));
-            Assert.Equal(StockUiChatLog.Bit(ChatLogType.SelfRecover), Other(1));
-            Assert.Equal(StockUiChatLog.Bit(ChatLogType.SelfEvade), Other(6));
-            Assert.Equal(StockUiChatLog.Bit(ChatLogType.OthersRecover), Other(7));
-            Assert.Equal(StockUiChatLog.Bit(ChatLogType.CallsForHelp), Other(14));
-            Assert.Equal(StockUiChatLog.Bit(ChatLogType.BasicSystem), Other(15));
-
             Assert.Null(RetailCnf.Parse(cnf.AsSpan(0, 0x100)).LogWindow1Types);
             Assert.Null(RetailCnf.Parse(cnf.AsSpan(0, 0x100)).LogWindow2Types);
+        }
+
+        /// <summary>
+        /// One bit at a time, as the retail client wrote them (2026-12-12, #1146): in the chat word (0x290) Say 0, Party 2,
+        /// Emotes 7, Shout 10, Yell 11 and bit 5 on no row; in the other word (0x294) bit 0 on no row, HP/MP you recover 1,
+        /// Actions you evade 6, HP/MP others recover 7, calls for help 14, basic system 15.
+        /// </summary>
+        [Theory]
+        [InlineData(0x290, 0, ChatLogType.Say)]
+        [InlineData(0x290, 2, ChatLogType.Party)]
+        [InlineData(0x290, 5, null)]
+        [InlineData(0x290, 7, ChatLogType.Emote)]
+        [InlineData(0x290, 10, ChatLogType.Shout)]
+        [InlineData(0x290, 11, ChatLogType.Yell)]
+        [InlineData(0x294, 0, null)]
+        [InlineData(0x294, 1, ChatLogType.SelfRecover)]
+        [InlineData(0x294, 6, ChatLogType.SelfEvade)]
+        [InlineData(0x294, 7, ChatLogType.OthersRecover)]
+        [InlineData(0x294, 14, ChatLogType.CallsForHelp)]
+        [InlineData(0x294, 15, ChatLogType.BasicSystem)]
+        public void Window1Words_ReadOneBitAsItsRetailRow(int offset, int bit, ChatLogType? type)
+        {
+            var cnf = FreshCnf();
+            BinaryPrimitives.WriteUInt32LittleEndian(cnf.AsSpan(0x290), 0);
+            BinaryPrimitives.WriteUInt32LittleEndian(cnf.AsSpan(0x294), 0);
+            BinaryPrimitives.WriteUInt32LittleEndian(cnf.AsSpan(offset), 1u << bit);
+            Assert.Equal(type is { } t ? StockUiChatLog.Bit(t) : 0u, RetailCnf.Parse(cnf).LogWindow1Types);
         }
 
         [Fact]

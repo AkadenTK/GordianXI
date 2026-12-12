@@ -1569,9 +1569,9 @@ namespace Gordian.Engine.Ui
                         // scroll a longer list.
                         bool down = direction == InputAction.MenuDown;
                         int entry = top.EntryIndex(button.ButtonId);
-                        if (down ? entry >= top.Rows.Count - 1 : entry <= 0) { }
-                        else if (down ? top.SelectedButtonId >= top.VisibleRows : top.SelectedButtonId <= 1) changed = ScrollList(top, down, wrap: false);
-                        else
+                        bool atEnd = down ? entry >= top.Rows.Count - 1 : entry <= 0;
+                        if (!atEnd && (down ? top.SelectedButtonId >= top.VisibleRows : top.SelectedButtonId <= 1)) changed = ScrollList(top, down, wrap: false);
+                        else if (!atEnd)
                         {
                             top.SelectedButtonId += down ? 1 : -1;
                             changed = true;
@@ -1589,8 +1589,8 @@ namespace Gordian.Engine.Ui
                         && (direction == InputAction.MenuDown ? top.SelectedButtonId == top.VisibleRows : top.SelectedButtonId == 1))
                     {
                         // The Font Colors list's DAT rows wrap (11 down to 1), as do conf11s's (14 down to 1), which the
-                        // gamepad key-assignment list uses; with more rows than fit (the chat list's thirteen, the
-                        // gamepad list's twenty) the edge rows scroll it instead, as the other lists do. Without this the
+                        // gamepad key-assignment list uses; with more rows than fit (the gamepad list's twenty) the
+                        // edge rows scroll it instead, as the other lists do. Without this the
                         // gamepad list's last rows (Reset to Default) could never be reached (round 1, B5).
                         changed = ScrollList(top, direction == InputAction.MenuDown);
                     }
@@ -1651,10 +1651,9 @@ namespace Gordian.Engine.Ui
                     }
                     else if (link >= 0 && link != button.ButtonId && top.VisibleRows > 0)
                     {
-                        // A link past the visible rows (the DAT links the last row down to 26 and the first up to
-                        // 16 on the 14-row filter list) or to a row with no entry scrolls the list by one entry
+                        // A link past the visible rows or to a row with no entry scrolls the list by one entry
                         // (forward from the bottom, back from the top), wrapping at the ends; an event query's cursor
-                        // stops there instead (retail, #956).
+                        // stops there instead (retail, #956). The config lists that stop (StopsAtEnds) never get here.
                         bool forward = direction is InputAction.MenuDown or InputAction.MenuRight;
                         changed = ScrollList(top, forward, wrap: !top.IsQuery);
                     }
