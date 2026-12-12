@@ -1331,7 +1331,7 @@ namespace Gordian.Engine.Ui
                 menu.TellTargetPlaced = true;
                 menu.TellCandidates = candidates;
                 if (menu.TellIndex >= candidates.Count) menu.TellIndex = 0;
-                if (candidates.Count > 0) texts[StockUiMenuEntries.ChatModeTellButton] = new StockUiSideText(candidates[menu.TellIndex], nameX);
+                if (candidates.Count > 0) texts[StockUiMenuEntries.ChatModeTellButton] = new StockUiSideText(candidates[menu.TellIndex], nameX, Tint: TellNameTint);
                 if (HasLinkshell?.Invoke(1) != true) { greyed.Add(StockUiMenuEntries.ChatModeLinkshellButton); texts[StockUiMenuEntries.ChatModeLinkshellButton] = new StockUiSideText(NoLinkshellText, textX); }
                 if (HasLinkshell?.Invoke(2) != true) { greyed.Add(StockUiMenuEntries.ChatModeLinkshell2Button); texts[StockUiMenuEntries.ChatModeLinkshell2Button] = new StockUiSideText(NoLinkshellText, textX); }
                 if (HasUnity?.Invoke() != true) { greyed.Add(StockUiMenuEntries.ChatModeUnityButton); texts[StockUiMenuEntries.ChatModeUnityButton] = new StockUiSideText(NoUnityText, textX, Tint: NoUnityTint); }
@@ -1351,6 +1351,12 @@ namespace Gordian.Engine.Ui
 
         /// <summary>The chat-mode list's client text beside a greyed mode (retail wording per the issue's DAT notes).</summary>
         public const string NoLinkshellText = "No Linkshell", NoUnityText = "No Unity";
+
+        /// <summary>
+        /// The tell candidate after Tell's red arrow is pale gold, cursor on the row or not (retail on local LSB, 2026-12-11,
+        /// #1066: its cores average (184, 183, 97) beside "No Linkshell"'s (183, 182, 192)).
+        /// </summary>
+        public static readonly UiColor TellNameTint = new(0x80, 0x80, 0x40, 0x80);
 
         /// <summary>
         /// "No Unity" is red where "No Linkshell" is white (retail on local LSB, 2026-12-11, #1066: its cores read (209, 83, 118)
