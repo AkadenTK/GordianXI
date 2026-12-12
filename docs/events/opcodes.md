@@ -135,7 +135,7 @@ When a change makes an opcode run, update its row and detail section in the same
 | 0x70 |  | 1 | runs | 8,350 | Waits while the event's own entity is still turning; when it lets go it cancels the turn (XiEvents' TurnCancel): the turn routine ends there ([vm.md](vm.md), [#969](https://github.com/GordianXI/GordianXI/issues/969)). |
 | 0x71 | `CodeOPENPASSWIN` | by sub | partial | 2,163 | Text and number input windows (passwords, counts), the linkshell concierge window and a few unknown menus. Number subs 0x10-0x13 run (#582). |
 | 0x72 | `CodeGETWEATER` | by sub | runs | 244 | Reads the weather forecast file and writes a zone's forecast for a day into zone work values 2-4 ([#125](https://github.com/GordianXI/GordianXI/issues/125)). |
-| 0x73 | `CodeMAGICSCHEDULOR` | 11 | stepped | 947 | Starts a spell-casting task (tag `main`) from one actor toward another. |
+| 0x73 | `CodeMAGICSCHEDULOR` | 11 | runs | 947 | One actor casts a spell animation (file 2800 + n) on another: the field manuals' support spells ([#953](https://github.com/GordianXI/GordianXI/issues/953)). |
 | 0x74 |  | 2 | stepped | 12 | Sets or clears bit 31 of the event entity's `Render.Flags1`. |
 | 0x75 | `CodeLOADROOM` | by sub | runs | 951 | Opens an indoor room of the zone and reports the player's sub-region to the server (C2S 0x0F2, [#117](https://github.com/GordianXI/GordianXI/issues/117)). |
 | 0x76 |  | 5 | runs | 4,173 | Waits while the named actor is still turning. Its TurnCancel (XiEvents) is not done: no retail run measured it. |
@@ -145,7 +145,7 @@ When a change makes an opcode run, update its row and detail section in the same
 | 0x7A |  | by sub | stepped | 594 | Request-stack control on another entity: clear its whole VM or one slot, borrow or return its event data, copy or reset a request. |
 | 0x7B |  | 5 | runs | 3,113 | An actor stops looking and talking. |
 | 0x7C |  | 6 | ignored | 1,576 | Sets or clears `Render.Flags2` bit 17 of an actor; no visible effect beyond possibly the idle blink in the Cacaroon capture (2026-10-17, [#217](https://github.com/GordianXI/GordianXI/issues/217)). Not only a blink pair: Jade Sepulcher event 4 (the `Zone67_CS4.mp4` scene) clears and sets it on 0x010430EF without any 0x81, and on 0x010430EC beside 0x81 (traced 2026-11-18). |
-| 0x7D |  | 3 | stepped | 57 | Starts a scene task on the local player from file 5112 + n (rank-up scenes). |
+| 0x7D |  | 3 | runs | 57 | Starts scene task `main` on the local player from file 5112 + n: the rank-up banner ([#1032](https://github.com/GordianXI/GordianXI/issues/1032)). |
 | 0x7E | `CodeCHOCOBO` | by sub | stepped | 547 | Puts an actor on or off a chocobo or mount (event status, render flags, chocobo colours, mount id). |
 | 0x7F | `CodeQUERYWAIT2` | 1 | runs | 6 | Waits for the open query like 0x25, but a cancel stores 255 and does not end the event. Cancel is refused where the event forbids it, as for 0x25. |
 | 0x80 | `CodeLOADWAIT` | 5 | ignored | 7,553 | Waits until an actor's model and action resources have loaded. |
@@ -193,7 +193,7 @@ When a change makes an opcode run, update its row and detail section in the same
 | 0xAA |  | 17 | stepped | 190 | Splits a game time value into Vana'diel year, month, day, weekday, hour, minute and moon phase. |
 | 0xAB |  | by sub | partial | 2,130 | Sets or clears single render flags on the event entity (or an actor), and a few global flags. The entity flags are kept, the global ones stepped ([#198](https://github.com/GordianXI/GordianXI/issues/198)); [#217](https://github.com/GordianXI/GordianXI/issues/217). |
 | 0xAC |  | by sub | stepped | 687 | Sets the event entity's server or event status, or render flags 6 / 7 on an actor (asking for it with C2S 0x016 when absent). |
-| 0xAD |  | 12 | stepped | 420 | Scheduler actions (tag `main`) from one actor toward another; the kind is the low nibble of the sub byte. |
+| 0xAD |  | 12 | stepped | 420 | Scheduler actions (tag `main`) from one actor toward another; the kind is the low nibble of the sub byte. Kind 0 is an item use effect (food, Circumspection), waiting on [#1088](https://github.com/GordianXI/GordianXI/issues/1088). |
 | 0xAE |  | by sub | stepped | 115 | Assorted: a weather change, an actor's name colour, its mouth clip set, actor-to-actor links, its environment area. |
 | 0xAF |  | 8 | stepped | 0 | Stores the camera's eye (sub 0) or look-at point (sub 1). |
 | 0xB0 |  | 12 | runs | 42 | Prints a message with a speaker and a listener actor. |
@@ -597,7 +597,9 @@ When a change makes an opcode run, update its row and detail section in the same
 ### 0x73 `CodeMAGICSCHEDULOR`, 0xC4, 0xAD
 
 - Layout: 0x73 `73 resource:work actor:u32 target:u32` (11); 0xC4 and 0xAD `op sub resource:work actor:u32 target:u32` (12). All start a task with the routine tag `main` between two actors whose models are ready (XiEvents OpCodes/0x0073, 0x00C4, 0x00AD). 0xC4 subs 0 / 1 / 2 pick three more task kinds; 0xAD uses the sub's low nibble (0-9) and does nothing when the high nibble is set.
-- All three are stepped.
+- 0x73 runs ([#953](https://github.com/GordianXI/GordianXI/issues/953), 2026-12-11, `EventVm.ExecMagicTask`): the first actor casts spell animation `resource` on the second, played as an S2C 0x03A magic scheduler of type 0 (`IEventVmHost.StartMagicTask` -> `SchedulerPlayback.PlayMagic`: presentation file 2800 + n, its release motion on the caster and its effects on the target). An actor not in the zone skips it, as retail does. The event does not wait for it. Tests: `EventSchedulerTests.MagicScheduler_0x73_*`, `EventMagicTaskTests`.
+- **Beyond XiEvents:** XiEvents names the call only as a virtual of the actor (its helper's kind 1). The resource is the spell's animation number: the field manuals' and grounds tomes' event (West Ronfaure 61, from the book to the buyer) passes 137 (Reraise), 108 (Regen), 109 (Refresh), 43 (Protect), 48 (Shell) and 122 (Teleport-Holla's, Repatriation), the same numbers as LandSandBoat's `spell_list.animation`. None of them is an item's `item_usable.animation` (retail DATs and the LSB database, 2026-12-11).
+- 0xC4 and 0xAD are stepped. Census of their operands (every zone, linear walk, 2026-12-11): 0xAD sub 0 (918 of its uses with resource 25, then 76, 29, 27) and sub 2 (316, 91, 205...); 0xC4 sub 2 (2166, 48, 1504, 1808...), sub 1 (resource 0) and sub 0 (84). Subs with the high nibble set are table data. 0xAD sub 0's resources are item use animations (LandSandBoat `item_usable.animation`: 25 is the commonest food value, and West Ronfaure 61 uses `AD 00 25` for Dried Meat and Circumspection), so it waits on the item effect files ([#1088](https://github.com/GordianXI/GordianXI/issues/1088)). What 0xC4's kinds and 0xAD sub 2 play is not known.
 - **Differs from XiEvents:** XiEvents gives 0xC4 as 11 bytes, but its own pseudo code steps 12 (the 0x73 helper with one extra byte), and it reads 0xC4's first actor at +3, inside the resource operand. The corpus walk confirms 12 ([events/vm.md](vm.md), 2026-09-28), and xi-tools `docs/events/typed_opcodes.md` lays it out as sub, resource, actor, actor. GordianXI uses 12. xi-tools `docs/events/opcodes.md` still says 11.
 
 ### 0x75 `CodeLOADROOM`
@@ -763,7 +765,7 @@ When a change makes an opcode run, update its row and detail section in the same
 | 0xCD | 0xCE | 0xCF | 70435 | 1,039 |
 | 0xD0 | 0xD1 | 0xD2 | 70691 | 453 |
 | 0xD5 | 0xD6 | 0xD7 | 102449 | 73 |
-| 0x7D (player only, tag `main`) | | | 5112 | 57 |
+| 0x7D (player only, tag `main`; runs, [#1032](https://github.com/GordianXI/GordianXI/issues/1032)) | | | 5112 | 57 |
 
 - Every family runs (#192, [#199](https://github.com/GordianXI/GordianXI/issues/199)): `EventSceneResource.GetBandBase` gives the base per opcode. 0xA1 runs as 0x52 (below). 0x9F / 0xA2 / 0xA3 run as `EventScene` tasks on file `51183 + p` (`EventVm.ExecStartTask` / `ExecWaitTask` / `ExecEndTask` with `EventSceneResource.GetSecondFileId`, [#192](https://github.com/GordianXI/GordianXI/issues/192)): in Port Jeuno event 324 they carry the eyelid opening (51402) and the flash in the sky (51327). Their routines' effect commands are played as described in [vm.md](vm.md#cutscene-schedulers). In the same scene 0xCD starts `s002` of file 70443 (`p` 8) on the player at 15.6 s, the sparkles floating in front of the camera, and `kil2` ends them at 48.4 s.
 - 0xA1: XiEvents gives it the base 30704 (0x52's), and the 30704 check in the shared helper then applies the 300 / 600 remapping, so it is a copy of 0x52 although it sits in the 0x62 family's stop place (0xA0 uses 5012). GordianXI follows XiEvents. 0xA1 never occurs in the retail scripts, so the reading cannot be checked against a scene, and the 0x62 tasks have no stop opcode.

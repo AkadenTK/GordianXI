@@ -41,7 +41,7 @@ Notes:
 | Quantity | Unit | Where | Type |
 |---|---|---|---|
 | Distance | yalm (one world unit) | wire floats, DAT geometry, collision | everywhere |
-| Speed byte | tenths of a yalm per second (50 = 5.0 yalms/s, the base run) | 0x00D / 0x00E `Speed` (payload 24) and `SpeedBase` (25); 0x037 `Speed` is a 12-bit field and `SpeedBase` 8 bits (XiPackets world/server/0x0037) | `WorldEntity.MovementSpeedYalms` (`speed / 10`, fallback base speed then 50, at least 1.0); `InputProfile.RunSpeed = 50`, `WalkSpeed = 25` |
+| Speed byte | tenths of a yalm per second (50 = 5.0 yalms/s, the base run) | 0x00D / 0x00E `Speed` (payload 24) and `SpeedBase` (25); 0x037 `Speed` is a 12-bit field and `SpeedBase` 8 bits (XiPackets world/server/0x0037) | `WorldEntity.MovementSpeedYalms` (`speed / 10`, fallback base speed then 50, at least 1.0); `InputProfile.RunSpeed = 50`; the walk is a third of the run (`PlayerLocomotionController.WalkFraction`) |
 | Event walk speed | tenths of a yalm per second | operand of 0x32 | `EventVm` (`work · 0.1`); the default is the entity's base speed byte / 10 (`EventDialogController`, `IEventVmHost.TryGetEntityPose`), else `EventVm.DefaultWalkSpeed` 4.0 |
 | Event position | thousandths of a yalm | operands of 0x36 / 0x37 / 0xBA / 0x1F / 0x5A / 0x47, facts 0x7F00-0x7F02 | `EventVm` (`work · 0.001`), XiEvents OpCodes/0x0036 |
 | Knockback push | yalms per 60 Hz tick | the level is bits 2-4 of an S2C 0x028 result's `scale` (`ActionPlaybackQueue.KnockbackLevelOf`; bits 0-1 are the hit distortion) | `KnockbackSettings` (table from LandSandBoat `enums/action/knockback.h`) |

@@ -141,6 +141,27 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal(0x01A, header.PacketId);
         }
 
+        /// <summary>
+        /// #1077: inviting, joining, declining, leaving and disbanding send their packet and print nothing; retail's only
+        /// lines are the invitee's "X invites you to join a party." and the server's decline notice.
+        /// </summary>
+        [Theory]
+        [InlineData("/pcmd add Gauge")]
+        [InlineData("/join")]
+        [InlineData("/decline")]
+        [InlineData("/pcmd leave")]
+        [InlineData("/pcmd breakup")]
+        public async Task ExecuteCommand_PartyCommands_PrintNothing(string input)
+        {
+            _world.UpsertEntity(new WorldEntity(0x03030303, 30, EntityType.Player) { Name = "Gauge", Position = new Vector3(12, 5, 20) });
+
+            var result = await _actionService.ExecuteCommandAsync(input);
+
+            Assert.True(result.Success);
+            Assert.Equal(string.Empty, result.Message);
+            Assert.Single(_sentChunks);
+        }
+
         [Fact]
         public async Task ExecuteCommand_Pos_ReturnsFormattedCoordinates()
         {
@@ -877,6 +898,7 @@ namespace Gordian.Engine.Tests.Actions
             var result = await _actionService.ExecuteCommandAsync(input);
 
             Assert.True(result.Success);
+            Assert.Equal(string.Empty, result.Message); // only the server's line prints (#1063)
             byte[] packet = Assert.Single(_sentChunks);
             Assert.True(PacketHeader.TryParse(packet, out var header));
             Assert.Equal(0x053, header.PacketId);

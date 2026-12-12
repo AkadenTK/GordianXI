@@ -127,8 +127,26 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(!cancellable, menus.IsOpen);
             Assert.Equal(new[] { expectedCue }, cues);
 
-            menus.CloseTop(); // a right click: refused too, without a sound (mouse sounds are #1075; not checked on retail)
+            menus.CloseTop(); // closing it directly is refused too; only the event closes it
             Assert.Equal(!cancellable, menus.IsOpen);
+        }
+
+        [Fact]
+        public void RightClick_OnAQueryThatRefusesCancel_BuzzesAndKeepsIt()
+        {
+            // A right click is the Cancel key (#1075), so it is refused the same way (#1076; not checked on retail).
+            var menus = Controller();
+            int answer = -1;
+            menus.OpenQuery(new[] { "Square your love?" }, Options("Let's play.", "Not today."), 0, n => answer = n, refusesCancel: true);
+            menus.SetScreenPlacements(new[] { new StockUiMenuPlacement(menus.Top!, 0, 0, 1) });
+            var cues = new List<StockUiSoundCue>();
+            menus.SoundCue += cues.Add;
+
+            Assert.True(menus.OnMouseDown(MouseButton.Right, 30, 10));
+
+            Assert.True(menus.IsOpen);
+            Assert.Equal(-1, answer);
+            Assert.Equal(new[] { StockUiSoundCue.Unavailable }, cues);
         }
 
         [Fact]
