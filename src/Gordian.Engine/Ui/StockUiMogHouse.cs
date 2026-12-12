@@ -522,11 +522,11 @@ namespace Gordian.Engine.Ui
     /// The Layout's camera (#93): looks down on the room from above a focus point on the floor, north at the top. It eases in from
     /// the player's camera and back out, and keeps the piece in hand, else the piece under the cursor, else the room's middle in
     /// the middle of the screen: each move eases the view after it, so the piece stays put on screen and the room slides under
-    /// it, with no clamp at the walls (retail, local LSB, 2026-12-12, #1152: a cell's step, 62 px at 1920 x 1080, closed by 0.705
-    /// of what was left each 30 fps frame, 10.5 per second; the cursor moved from a vase to a table 1.8 yalms north and the
-    /// view centred on the table, where the 4 x 2 yalm box fitted before would not have moved). 85 px per yalm at 1600 x 900 is 9.2 yalms up at the client's 60 degree field of view; the
-    /// grid's lines lean 3.3 degrees, so the eye sits a little north of the point it looks at (both fitted to the video
-    /// <c>20261104-0517-47</c>, <b>provisional</b>). Positions are display space.
+    /// it, with no clamp at the walls (retail, local LSB, 2026-12-12, #1152: a cell's step, 62 px at 1920 x 1080, kept 0.705 of
+    /// what was left each 30 fps frame, 10.5 per second; the cursor moved from a vase to a table 1.8 yalms north and the view
+    /// centred on the table, where the 4 x 2 yalm box fitted before would not have moved). 85 px per yalm at 1600 x 900 is 9.2
+    /// yalms up at the client's 60 degree field of view; the grid's lines lean 3.3 degrees, so the eye sits a little north of
+    /// the point it looks at (both fitted to the video <c>20261104-0517-47</c>, <b>provisional</b>). Positions are display space.
     /// </summary>
     public sealed class MogHouseLayoutCamera
     {
