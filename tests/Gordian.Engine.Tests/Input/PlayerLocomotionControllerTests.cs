@@ -645,7 +645,7 @@ namespace Gordian.Engine.Tests.Input
             {
                 controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
                 if (frame % 60 == 0) distanceAt[frame / 60] = new Vector2(localEnt.Position.X, localEnt.Position.Z).Length();
-                if (frame == 4 * 60) Assert.InRange(controller.CameraYaw, 360f - 205f, 360f - 180f); // 49 degrees/s after the turn-in
+                if (frame == 4 * 60) Assert.InRange(controller.CameraYaw, 360f - 190f, 360f - 168f); // retail: 179 degrees by 4 s
             }
 
             Assert.InRange(distanceAt[2], 7.6f, 9.6f);
@@ -672,6 +672,28 @@ namespace Gordian.Engine.Tests.Input
             for (int frame = 0; frame < 60; frame++) controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
             float swung = 360f - controller.CameraYaw;
             Assert.InRange(swung, 30f, 120f);
+        }
+
+        /// <summary>
+        /// #1123 review: the swing eases in, so back-left held from a standing start swings the heading as retail's did
+        /// (retail on LSB, 2026-12-12: 25, 92 and 150 of 256 past the first back-left facing after 1, 2 and 3 s).
+        /// </summary>
+        [Theory]
+        [InlineData(1, 25)]
+        [InlineData(2, 92)]
+        [InlineData(3, 150)]
+        public void Update_WhenHoldingBackLeft_SwingEasesInLikeRetail(int seconds, int retailSwing)
+        {
+            var (controller, input, _, _, localEnt) = CreateTestHarness();
+            localEnt.Direction = 0;
+            controller.CameraYaw = 0.0f;
+
+            input.SetKeyDown(GordianKey.S);
+            input.SetKeyDown(GordianKey.A);
+            for (int frame = 0; frame < seconds * 60; frame++) controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+
+            int swing = ((160 - localEnt.Direction) % 256 + 256) % 256; // back-left first faces 160 of 256
+            Assert.InRange(swing, retailSwing - 12, retailSwing + 12);
         }
 
         [Fact]

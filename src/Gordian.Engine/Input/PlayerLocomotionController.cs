@@ -1243,6 +1243,7 @@ namespace Gordian.Engine.Input
 
             float dt = (float)elapsed.TotalSeconds;
             _tickSeconds = dt;
+            _locomotionTick++;
 
             // Server placements (warps, draw-ins, charm) win over local movement: apply them before moving.
             if (_localPlayer.TryTakePositionCorrection(out var correctedPosition, out byte correctedDirection))
@@ -2026,8 +2027,29 @@ namespace Gordian.Engine.Input
 
             float headingDeg = LocalHeadingDegrees(localEnt);
             float diff = WrapDegrees(headingDeg - CameraYaw);
-            CameraYaw = NormalizeDegrees(CameraYaw + (diff * MathF.Min(1.0f, dt * CameraFollowRate(diff))));
+
+            // The swing eases in: a follow that didn't run last tick starts from rest (#1123 review).
+            if (_cameraFollowTick != _locomotionTick - 1) _cameraFollowSpeed = 0f;
+            _cameraFollowTick = _locomotionTick;
+            float wanted = diff * CameraFollowRate(diff);
+            _cameraFollowSpeed += (wanted - _cameraFollowSpeed) * MathF.Min(1.0f, dt / CameraFollowEaseSeconds);
+
+            // Never past the heading, and never away from it.
+            float step = Math.Clamp(_cameraFollowSpeed * dt, MathF.Min(0f, diff), MathF.Max(0f, diff));
+            if (step == 0f) _cameraFollowSpeed = 0f;
+            CameraYaw = NormalizeDegrees(CameraYaw + step);
         }
+
+        /// <summary>
+        /// Time constant, in seconds, with which the camera's swing behind a run eases up to its <see cref="CameraFollowRates"/>
+        /// speed (#1123 review): retail on LSB, 2026-12-12, West Ronfaure (-120, -60, 225), back-left held 0.5, 1, 1.5, 2 and
+        /// 3 s from the same start swung the heading 7, 25, 65, 92 and 150 of 256, where an immediate swing gave 34, 65, 97,
+        /// 128 and 191; 0.4 fits those and held left (58, 127, 197 of 256 at 2, 4 and 6 s) within 6 of 256.
+        /// </summary>
+        private const float CameraFollowEaseSeconds = 0.4f;
+
+        private float _cameraFollowSpeed;
+        private long _cameraFollowTick = -2, _locomotionTick;
 
         private static float WrapDegrees(float deg)
         {
