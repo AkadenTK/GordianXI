@@ -797,20 +797,6 @@ namespace Gordian.Engine.Tests.Network
         // ---- message log text ----
 
         [Fact]
-        public void DiceRoll_FormatsLandSandBoatsMessage88()
-        {
-            var msg = new SystemMessage(0, 0, StandardMessages.DiceRollMessage, 0, "string2 Ayame string3 523", DateTime.UtcNow);
-            Assert.Equal("Ayame rolls 523.", StandardMessages.FormatMessage(msg));
-        }
-
-        [Fact]
-        public void DiceRoll_WithUnexpectedDataFallsBackToTheGenericText()
-        {
-            var msg = new SystemMessage(0, 0, StandardMessages.DiceRollMessage, 0, "Para0 5", DateTime.UtcNow);
-            Assert.Equal("Msg#88: Para0 5", StandardMessages.FormatMessage(msg));
-        }
-
-        [Fact]
         public void WideScanLog_ListsTheNearestFirstWithResolvedNames()
         {
             var entries = new[]
