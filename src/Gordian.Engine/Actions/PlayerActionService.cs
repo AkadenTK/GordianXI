@@ -446,12 +446,17 @@ namespace Gordian.Engine.Actions
         /// Sarutabaruta, sounds found by cross-correlation: with no target, a job ability finish, a spell's casting start and an
         /// item's use start on yourself each target you and play se9 0.042-0.046 s after the packet, zone-in or not; with a
         /// target held the target stays and nothing plays; an ability refused on recast (no 0x028) does neither. No S2C 0x058
-        /// came with them. Taking a target other than yourself this way is untested: an action on another entity is picked
-        /// with the sub-target cursor, whose Confirm already took it (<see cref="ConfirmSubTargetAsync"/>).
+        /// came with them. GordianXI plays it 0.091 s after the packet, its Souleater sound as much later than retail's (the
+        /// sound output's own delay). Only those kinds take the target, with the Dancer and Rune Fencer job ability finishes
+        /// (untested); melee rounds, weapon skills and the rest were not checked. Taking a target other than yourself this way
+        /// is untested: an action on another entity is picked with the sub-target cursor, whose Confirm already took it
+        /// (<see cref="ConfirmSubTargetAsync"/>).
         /// </summary>
         private void OnActionExecuted(CombatActionRecord record)
         {
             if (record.ActorId != _localPlayer.ServerId || CurrentTarget != null || record.Targets.Count == 0) return;
+            if (record.Category is not (ActionCategory.AbilityFinish or ActionCategory.Dancer or ActionCategory.RuneFencer
+                or ActionCategory.MagicStart or ActionCategory.ItemStart)) return;
             if (!_world.TryGetByServerId(record.Targets[0].TargetId, out var target) || target == null) return;
             GordianLog.Debug(LogCategories.Action, $"Own action {record.Category} takes its target 0x{target.ServerId:X8}.");
             SetTarget(target, StockUiSoundCue.TargetSelect);

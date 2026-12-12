@@ -285,8 +285,8 @@ namespace Gordian.Engine.Tests.Actions
         }
 
         /// <summary>
-        /// Confirm in the cursor with nothing targeted makes the pick your target, with se9; with a target held, your target
-        /// stays and Confirm plays se10 (#886, retail on local LSB 2026-12-12).
+        /// Confirm in the cursor with nothing targeted makes the pick your target, with se9; on the target you hold it plays se9;
+        /// on another entity your target stays and Confirm plays se10 (#886, retail on local LSB 2026-12-12).
         /// </summary>
         [Fact]
         public async Task SubTargetConfirm_TakesThePickOnlyWithNoTargetHeld()
@@ -307,33 +307,45 @@ namespace Gordian.Engine.Tests.Actions
             await _service.ConfirmSubTargetAsync();
             Assert.Equal(HareId, _service.CurrentTarget!.ServerId);
             Assert.Equal(new[] { StockUiSoundCue.TargetSwitch }, cues);
+
+            _service.SetTargetByName("Tarudrake");
+            await _service.ExecuteCommandAsync("/ma \"Cure\" <st>");
+            Assert.Equal(FriendId, _service.SubTargeting!.Current.ServerId);
+            cues.Clear();
+            await _service.ConfirmSubTargetAsync();
+            Assert.Equal(FriendId, _service.CurrentTarget!.ServerId);
+            Assert.Equal(new[] { StockUiSoundCue.TargetSelect }, cues);
         }
 
         /// <summary>
-        /// Your own action with nothing targeted makes its target yours, with se9 (#886); another's action, or yours with a
-        /// target held, changes nothing.
+        /// Your own job ability, spell start or item start with nothing targeted makes its target yours, with se9 (#886);
+        /// another's action, your other kinds (a melee round), or yours with a target held, change nothing.
         /// </summary>
-        [Fact]
-        public void OwnAction_TakesItsTargetOnlyWithNoTargetHeld()
+        [Theory]
+        [InlineData(ActionCategory.AbilityFinish)]
+        [InlineData(ActionCategory.MagicStart)]
+        [InlineData(ActionCategory.ItemStart)]
+        public void OwnAction_TakesItsTargetOnlyWithNoTargetHeld(ActionCategory category)
         {
             var cues = new List<StockUiSoundCue>();
             _service.Menus.SoundCue += cues.Add;
-            CombatActionRecord Action(uint actor, uint target) => new()
+            CombatActionRecord Action(uint actor, uint target, ActionCategory kind) => new()
             {
-                ActorId = actor, Category = ActionCategory.AbilityFinish, Targets = { new CombatActionTargetRecord { TargetId = target } },
+                ActorId = actor, Category = kind, Targets = { new CombatActionTargetRecord { TargetId = target } },
             };
 
-            _combat.RecordAction(Action(FriendId, FriendId));
+            _combat.RecordAction(Action(FriendId, FriendId, category));
+            _combat.RecordAction(Action(SelfId, HareId, ActionCategory.BasicAttack));
             Assert.Null(_service.CurrentTarget);
             Assert.Empty(cues);
 
-            _combat.RecordAction(Action(SelfId, SelfId));
+            _combat.RecordAction(Action(SelfId, SelfId, category));
             Assert.Equal(SelfId, _service.CurrentTarget!.ServerId);
             Assert.Equal(new[] { StockUiSoundCue.TargetSelect }, cues);
 
             _service.SetTargetByName("Forest_Hare");
             cues.Clear();
-            _combat.RecordAction(Action(SelfId, SelfId));
+            _combat.RecordAction(Action(SelfId, SelfId, category));
             Assert.Equal(HareId, _service.CurrentTarget!.ServerId);
             Assert.Empty(cues);
         }
@@ -1027,6 +1039,20 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal(HareId, _combat.TargetServerId);
             var menu = Assert.Single(_service.Menus.OpenMenus);
             Assert.Equal((true, RabbitId, 1), (menu.IsCommandMenu, menu.Target!.Value.TargetServerId, menu.SelectedButtonId));
+        }
+
+        /// <summary>#886: Confirm on another monster plays the new target's se10 once, not a second one of its own.</summary>
+        [Fact]
+        public async Task SwitchTarget_Confirm_PlaysOneTargetSwitch()
+        {
+            await OpenSwitchTargetAsync();
+            Assert.True(_service.MoveSubTarget(RabbitId));
+            var cues = new List<StockUiSoundCue>();
+            _service.Menus.SoundCue += cues.Add;
+
+            await _service.ConfirmSubTargetAsync();
+
+            Assert.Equal(new[] { StockUiSoundCue.TargetSwitch }, cues);
         }
 
         /// <summary>#770 (#739): the server's S2C 0x058 for the picked monster moves the engagement; the menu stays on it.</summary>
