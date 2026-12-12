@@ -492,14 +492,15 @@ namespace Gordian.App.Graphics
                 // A cursor over menus left on screen (Switch Target, #770) keeps the menu's own help bar (retail, 2026-12-03).
                 if (picking.Menus == Gordian.Engine.Actions.SubTargetMenus.Stay) return;
                 // All three lines confirmed as retail's (the maintainer's round 2 check, 2026-10-12); Trade brings its own
-                // "Select target to trade with." (retail on local LSB, 2026-12-03, #756).
+                // "Select target to trade with." (retail on local LSB, 2026-12-03, #756), and an item from the Items windows
+                // "Items" / "Select target to use item on." (#1090).
                 string line = picking.Help ?? picking.Kind switch
                 {
                     Gordian.Engine.Actions.ActionKind.Spell => "Select target of spell.",
                     Gordian.Engine.Actions.ActionKind.Item => "Select target of item.",
                     _ => "Select target of ability.",
                 };
-                StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, picking.Name, line, Layout.EffectiveScale, width, height);
+                StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, picking.HelpTitle ?? picking.Name, line, Layout.EffectiveScale, width, height);
                 return;
             }
             if (actions.Menus.Suspended || actions.Menus.OpenMenus.LastOrDefault(m => m.IsActionList) is not { } list) return;
@@ -1198,12 +1199,7 @@ namespace Gordian.App.Graphics
             if (members.Count == 0) return new PartyGroups(false, Array.Empty<PartyMember>(), Array.Empty<IReadOnlyList<PartyMember>>());
 
             uint localId = session.LocalPlayer.ServerId;
-            byte ownParty = members.FirstOrDefault(m => m.ServerId == localId)?.PartyNumber ?? 0;
-            var byParty = members.GroupBy(m => m.PartyNumber)
-                .ToDictionary(g => g.Key, g => (IReadOnlyList<PartyMember>)g.OrderBy(m => m.MemberNumber).ToList());
-            var own = byParty.TryGetValue(ownParty, out var list) ? list : Array.Empty<PartyMember>();
-            var others = byParty.Where(kv => kv.Key != ownParty).OrderBy(kv => kv.Key).Select(kv => kv.Value).ToList();
-            return new PartyGroups(true, own, others);
+            return new PartyGroups(true, PartyWindowOrder.OwnParty(members, localId).ToList(), PartyWindowOrder.OtherParties(members, localId).ToList());
         }
 
         /// <summary>Your own party's server ids this frame (<see cref="Render"/>), for the name colours.</summary>

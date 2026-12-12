@@ -391,10 +391,11 @@ namespace Gordian.Engine.Ui
             Func<uint, string?> resolveEntityName, Func<uint, bool>? entityTakesArticle = null, Func<uint, bool?>? entityIsFemale = null)
         {
             chat.ChatMessageReceived += OnChatMessage;
-            // A shop sale is retail's pale yellow, as the purchase (#1016); other system messages are white.
-            chat.SystemMessageReceived += msg => Log.Add(StandardMessages.TryFormatShopSale(msg, out var sale)
-                ? new ChatLogLine(ChatLogChannel.Echo, sale, DateTime.Now)
-                : new ChatLogLine(ChatLogChannel.System, StandardMessages.FormatMessage(msg), DateTime.Now));
+            // Each line in the colour retail gives it (StandardMessages.FormatLines).
+            chat.SystemMessageReceived += msg =>
+            {
+                foreach (var line in StandardMessages.FormatLines(msg, DateTime.Now)) Log.Add(line);
+            };
             chat.LinkshellMessageReceived += msg =>
             {
                 if (string.IsNullOrEmpty(msg.Message)) return;

@@ -19,10 +19,11 @@ namespace Gordian.App.Audio
     /// a bard's singing voice). <paramref name="Actor"/>: for a sound generator's sound the action kills later (#876), the
     /// actor whose action plays it, with its <paramref name="Generator"/>, so the kill can find it. <paramref name="Stop"/>:
     /// no sound, but the end of that held sound (<paramref name="HeldBy"/>) or the kill of that generator
-    /// (<paramref name="Actor"/>).
+    /// (<paramref name="Actor"/>). <paramref name="FadeTicks"/>: a generator's particle life in frames, over which its sound
+    /// dies away once killed (#876; 0 unknown).
     /// </summary>
     public readonly record struct ActionSoundEvent(int SoundId, Vector3 Position, uint HeldBy = 0, bool Stop = false, string Generator = "",
-        uint Actor = 0);
+        uint Actor = 0, int FadeTicks = 0);
 
     /// <summary>What <see cref="ActionSoundTracker"/> needs of an actor each frame.</summary>
     /// <param name="Id">Server id.</param>
@@ -630,7 +631,7 @@ namespace Gordian.App.Audio
                     if (!Release(actor.Id, actor.Position, cue.Generator, into, $"killed at tick {cue.Tick}")
                         && _killable.TryGetValue(actor.Id, out HashSet<string>? killable) && killable.Remove(cue.Generator))
                     {
-                        into.Add(new ActionSoundEvent(0, actor.Position, Stop: true, Generator: cue.Generator, Actor: actor.Id));
+                        into.Add(new ActionSoundEvent(0, actor.Position, Stop: true, Generator: cue.Generator, Actor: actor.Id, FadeTicks: cue.FadeTicks));
                         if (killable.Count == 0) _killable.Remove(actor.Id);
                     }
 
@@ -691,7 +692,7 @@ namespace Gordian.App.Audio
                 }
 
                 killable.Add(cue.Generator);
-                into.Add(new ActionSoundEvent(id, position, Generator: cue.Generator, Actor: actor.Id));
+                into.Add(new ActionSoundEvent(id, position, Generator: cue.Generator, Actor: actor.Id, FadeTicks: cue.FadeTicks));
             }
             else
             {
