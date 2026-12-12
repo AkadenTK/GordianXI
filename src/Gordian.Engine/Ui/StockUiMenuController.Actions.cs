@@ -405,7 +405,8 @@ namespace Gordian.Engine.Ui
                 return;
             }
             CloseMenu(options);
-            if (options.Parent is { } list)
+            // Auto is the spell lists' alone: the ability lists' window has only Manual (#1071).
+            if (options.Parent is { ActionList: StockUiActionList.Spells } list)
             {
                 // Auto in a type's list puts only that type back; in the list of all magic, every spell (#897).
                 OrderOf(StockUiActionList.Spells)!.ResetKind(list.ActionCategory);
