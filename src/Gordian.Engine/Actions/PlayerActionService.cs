@@ -45,6 +45,13 @@ namespace Gordian.Engine.Actions
         public string Message { get; init; } = string.Empty;
         public ChatCommandResultKind CommandKind { get; init; }
 
+        /// <summary>
+        /// A line retail prints before the echo of a command it refuses (<see cref="PlayerActionResultKind.CommandError"/>), white
+        /// as the echo: "Spelling of name is incorrect." for <c>/pcmd leader</c> and <c>/acmd leader</c> with no name (retail on
+        /// local LSB, 2026-12-11, #1064). Empty for none.
+        /// </summary>
+        public string Preface { get; init; } = string.Empty;
+
         public static PlayerActionResult Ok(string message, ChatCommandResultKind cmdKind = ChatCommandResultKind.LocalNotice)
             => new PlayerActionResult { Success = true, Kind = PlayerActionResultKind.Success, Message = message, CommandKind = cmdKind };
 
@@ -63,9 +70,12 @@ namespace Gordian.Engine.Actions
         /// </summary>
         public const string CommandErrorText = "...A command error occurred.";
 
-        /// <summary>A command refused by the client, as retail refuses it (<see cref="PlayerActionResultKind.CommandError"/>).</summary>
-        public static PlayerActionResult CommandError(ChatCommandResultKind cmdKind = ChatCommandResultKind.CommandError)
-            => new PlayerActionResult { Success = false, Kind = PlayerActionResultKind.CommandError, Message = CommandErrorText, CommandKind = cmdKind };
+        /// <summary>A command refused by the client, as retail refuses it (<see cref="PlayerActionResultKind.CommandError"/>), after <paramref name="preface"/> when retail prints one (<see cref="Preface"/>).</summary>
+        public static PlayerActionResult CommandError(ChatCommandResultKind cmdKind = ChatCommandResultKind.CommandError, string preface = "")
+            => new PlayerActionResult { Success = false, Kind = PlayerActionResultKind.CommandError, Message = CommandErrorText, CommandKind = cmdKind, Preface = preface };
+
+        /// <summary>Retail's line before the command error of <c>/pcmd leader</c> and <c>/acmd leader</c> with no name (<see cref="Preface"/>).</summary>
+        public const string NameMisspeltText = "Spelling of name is incorrect.";
     }
 
     /// <summary>
@@ -3894,7 +3904,7 @@ namespace Gordian.Engine.Actions
                     return PlayerActionResult.Info(cmd.Message, cmd.Kind);
 
                 case ChatCommandResultKind.CommandError:
-                    return PlayerActionResult.CommandError();
+                    return PlayerActionResult.CommandError(preface: cmd.Message);
 
                 case ChatCommandResultKind.AutoTarget:
                     return AutoTargetCommand(cmd.Rest);

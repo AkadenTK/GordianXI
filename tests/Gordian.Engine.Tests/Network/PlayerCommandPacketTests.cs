@@ -485,14 +485,14 @@ namespace Gordian.Engine.Tests.Network
         }
 
         /// <summary>
-        /// Retail on local LSB, 2026-12-11 (#1064): <c>/vote 9</c> is its command error, <c>/sitchair foo</c> does nothing, and
-        /// <c>/heal foo</c> and <c>/sit foo</c> ignore the word and toggle.
+        /// Retail on local LSB, 2026-12-11 (#1064): <c>/vote 9</c> is its command error, and <c>/heal foo</c>, <c>/sit foo</c> and
+        /// <c>/sitchair foo</c> ignore the word and toggle.
         /// </summary>
         [Theory]
         [InlineData("/heal maybe", ChatCommandResultKind.Heal)]
         [InlineData("/sit sideways", ChatCommandResultKind.Sit)]
-        [InlineData("/sitchair 99", ChatCommandResultKind.Ignored)]
-        [InlineData("/sitchair x", ChatCommandResultKind.Ignored)]
+        [InlineData("/sitchair 99", ChatCommandResultKind.SitChair)]
+        [InlineData("/sitchair x", ChatCommandResultKind.SitChair)]
         [InlineData("/vote", ChatCommandResultKind.CommandError)]
         [InlineData("/vote 9", ChatCommandResultKind.CommandError)]
         [InlineData("/vote x", ChatCommandResultKind.CommandError)]
@@ -500,7 +500,8 @@ namespace Gordian.Engine.Tests.Network
         {
             var result = ChatCommandRouter.Parse(input);
             Assert.Equal(kind, result.Kind);
-            if (kind is ChatCommandResultKind.Heal or ChatCommandResultKind.Sit) Assert.Equal(RestMode.Toggle, result.Rest);
+            if (kind is ChatCommandResultKind.Heal or ChatCommandResultKind.Sit or ChatCommandResultKind.SitChair) Assert.Equal(RestMode.Toggle, result.Rest);
+            if (kind == ChatCommandResultKind.SitChair) Assert.Equal(0, result.ActionParam);
         }
 
         [Theory]

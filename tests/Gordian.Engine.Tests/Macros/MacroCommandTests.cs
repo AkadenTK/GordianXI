@@ -87,7 +87,10 @@ namespace Gordian.Engine.Tests.Macros
             Assert.True(result.Success);
             var packet = _sent[^1];
             Assert.Equal(0x77, packet[0] | ((packet[1] & 0x01) << 8));
-            Assert.Equal(PlayerActionResultKind.CommandError, (await _service.ExecuteCommandAsync("/pcmd leader")).Kind);
+            // Retail: "Spelling of name is incorrect.", then the echo and its command error (#1064).
+            var noName = await _service.ExecuteCommandAsync("/pcmd leader");
+            Assert.Equal((PlayerActionResultKind.CommandError, PlayerActionResult.NameMisspeltText), (noName.Kind, noName.Preface));
+            Assert.Equal(PlayerActionResult.NameMisspeltText, (await _service.ExecuteCommandAsync("/acmd leader")).Preface);
         }
 
         [Fact]

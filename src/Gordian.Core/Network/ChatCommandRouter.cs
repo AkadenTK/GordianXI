@@ -179,6 +179,7 @@ namespace Gordian.Core.Network
         /// <summary>
         /// A line the retail client refuses itself (#1064, #1045): a missing or wrong argument. The log echoes the typed line as
         /// "&gt;&gt; /tell" and prints "...A command error occurred.", both white, and nothing is sent (<c>PlayerActionResult.CommandError</c>).
+        /// <see cref="ChatCommandResult.Message"/>, when set, is a line retail prints before the echo.
         /// </summary>
         CommandError,
         /// <summary>A line the retail client takes and does nothing with, printing nothing (#1064): <c>/kick</c> with no name, <c>/pcmd foo</c>.</summary>
@@ -476,7 +477,7 @@ namespace Gordian.Core.Network
             return new ChatCommandResult { Kind = ChatCommandResultKind.JobMasterDisplay, Rest = mode };
         }
 
-        /// <summary><c>/sitchair [n] [on|off]</c>: chair 0 (the default) is the plain chair, 1 to 11 the unlockable ones.</summary>
+        /// <summary><c>/sitchair [n] [on|off]</c>: chair 0 (the default) is the plain chair, 1 to 20 the unlockable ones.</summary>
         private static ChatCommandResult ParseSitChair(string args)
         {
             ushort chair = 0;
@@ -485,7 +486,7 @@ namespace Gordian.Core.Network
             {
                 if (ushort.TryParse(part, out ushort number) && number <= 20) chair = number;
                 else if (TryParseRestMode(part, out var parsed) && parsed != RestMode.Toggle) mode = parsed;
-                else return Ignored(); // retail prints nothing for /sitchair foo (#1064)
+                // Retail ignores any other word: /sitchair foo and /sitchair 99 sat in the plain chair, printing nothing (#1064).
             }
             return new ChatCommandResult { Kind = ChatCommandResultKind.SitChair, ActionParam = chair, Rest = mode };
         }
@@ -637,7 +638,8 @@ namespace Gordian.Core.Network
                 "breakup" or "disband" => new ChatCommandResult { Kind = ChatCommandResultKind.PartyDisband },
                 "kick" => ParseKick(subArgs, world),
                 "leader" => subArgs.Length == 0
-                    ? CommandError()
+                    // Retail: "Spelling of name is incorrect.", then the command error (local LSB, 2026-12-11, #1064).
+                    ? new ChatCommandResult { Kind = ChatCommandResultKind.CommandError, Message = "Spelling of name is incorrect." }
                     : new ChatCommandResult { Kind = ChatCommandResultKind.PartyLeader, TargetName = subArgs.Trim('"') },
                 _ => Ignored() // retail prints nothing for /pcmd foo (#1064)
             };

@@ -710,6 +710,7 @@ namespace Gordian.App.ViewModels
                         // Retail echoes the refused line, then its error (#1045, #1064).
                         DispatchToUi(() =>
                         {
+                            if (cmd.Message.Length > 0) AddMessageItem(ChatItemViewModel.CreateLocalNotice(cmd.Message));
                             AddMessageItem(ChatItemViewModel.CreateLocalNotice($">> {rawText}"));
                             AddMessageItem(ChatItemViewModel.CreateLocalNotice(PlayerActionResult.CommandErrorText));
                             OutgoingMessage = string.Empty;

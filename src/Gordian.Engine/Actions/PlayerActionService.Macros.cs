@@ -213,7 +213,7 @@ namespace Gordian.Engine.Actions
             const ChatCommandResultKind kind = ChatCommandResultKind.PartyLeader;
             if (ChatCommandRouter.IsTargetToken(name) && ResolveTargetToken(name[1..^1].ToLowerInvariant(), out _) is { } entity) name = entity.Name;
             else if (_world.TryGetByName(name, out var found) && found != null) name = found.Name;
-            if (name.Length == 0) return PlayerActionResult.CommandError(kind);
+            if (name.Length == 0) return PlayerActionResult.CommandError(kind, PlayerActionResult.NameMisspeltText);
             await _partyModule.SendGroupChange2Async(name, 0, 0).ConfigureAwait(false);
             return PlayerActionResult.Ok($"Passed party leadership to {name}.", kind);
         }
@@ -257,8 +257,9 @@ namespace Gordian.Engine.Actions
         /// <c>leave</c> (0x06F kind 5), <c>breakup</c> (0x070 kind 5), <c>kick name</c> (0x071 kind 5) and <c>leader name</c>
         /// (0x077 kind 5, change kind 1 SetAllianceLeader). Kinds from LandSandBoat <c>packets/c2s/0x071_group_strike.h</c> and
         /// <c>0x077_group_change2.h</c> (https://github.com/LandSandBoat/server). Retail prints nothing for <c>/acmd</c> alone or
-        /// <c>/acmd foo</c> (retail on local LSB, 2026-12-11, #1064); a missing name is nothing too, as for <c>/kick</c>, but the
-        /// command error for <c>leader</c>, as for <c>/pcmd leader</c> (PROVISIONAL: not tried with <c>/acmd</c>).
+        /// <c>/acmd foo</c>, and "Spelling of name is incorrect." and its command error for <c>/acmd leader</c> alone (retail on
+        /// local LSB, 2026-12-11, #1064); a missing name after <c>add</c> or <c>kick</c> is nothing, as <c>/kick</c> alone is
+        /// (PROVISIONAL: not tried with <c>/acmd</c>).
         /// </summary>
         public async Task<PlayerActionResult> AllianceCommandAsync(string args)
         {
@@ -290,7 +291,7 @@ namespace Gordian.Engine.Actions
                     await _partyModule.KickMemberAsync(named?.ServerId ?? 0, named?.TargetIndex ?? 0, name, AllianceKind).ConfigureAwait(false);
                     return PlayerActionResult.Ok($"Removed {name}'s party from the alliance.", kind);
                 case "leader":
-                    if (name.Length == 0) return PlayerActionResult.CommandError(kind);
+                    if (name.Length == 0) return PlayerActionResult.CommandError(kind, PlayerActionResult.NameMisspeltText);
                     await _partyModule.SendGroupChange2Async(name, AllianceKind, SetAllianceLeader).ConfigureAwait(false);
                     return PlayerActionResult.Ok($"Passed alliance leadership to {name}.", kind);
                 default:
