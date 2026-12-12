@@ -418,12 +418,9 @@ namespace Gordian.Engine.Actions
         /// </summary>
         private WorldEntity? AllianceSlotEntity(int party, int slot)
         {
-            var members = _partyModule.State.Members;
-            var me = members.FirstOrDefault(m => m.ServerId == _localPlayer.ServerId);
-            byte ownParty = me?.PartyNumber ?? 0;
-            var others = members.Where(m => m.PartyNumber != ownParty).GroupBy(m => m.PartyNumber).OrderBy(g => g.Key).ToList();
+            var others = PartyWindowOrder.OtherParties(_partyModule.State.Members, _localPlayer.ServerId).ToList();
             if (party < 1 || party > others.Count) return null;
-            var list = others[party - 1].OrderBy(m => m.MemberNumber).ToList();
+            var list = others[party - 1];
             if (slot < 0 || slot >= list.Count) return null;
             return _world.TryGetByServerId(list[slot].ServerId, out var entity) ? entity : null;
         }
@@ -431,10 +428,7 @@ namespace Gordian.Engine.Actions
         /// <summary>The member in a slot (1-5) of your own party, in party window order, if in the zone.</summary>
         private WorldEntity? PartySlotEntity(int slot)
         {
-            var members = _partyModule.State.Members;
-            var me = members.FirstOrDefault(m => m.ServerId == _localPlayer.ServerId);
-            byte ownParty = me?.PartyNumber ?? 0;
-            var others = members.Where(m => m.PartyNumber == ownParty && m.ServerId != _localPlayer.ServerId).OrderBy(m => m.MemberNumber).ToList();
+            var others = OwnPartyMembers().Where(m => m.ServerId != _localPlayer.ServerId).ToList();
             if (slot < 1 || slot > others.Count) return null;
             return _world.TryGetByServerId(others[slot - 1].ServerId, out var entity) ? entity : null;
         }
@@ -855,9 +849,7 @@ namespace Gordian.Engine.Actions
         /// <summary>Your party's members (not the alliance's other parties) in the party window's order.</summary>
         private IEnumerable<PartyMember> OwnPartyMembers()
         {
-            var members = _partyModule.State.Members;
-            int ownParty = members.FirstOrDefault(m => m.ServerId == _localPlayer.ServerId)?.PartyNumber ?? 0;
-            return members.Where(m => m.PartyNumber == ownParty).OrderBy(m => m.MemberNumber);
+            return PartyWindowOrder.OwnParty(_partyModule.State.Members, _localPlayer.ServerId);
         }
 
         /// <summary>A party member's entity, or one standing in for a member in another zone (name and ids only, not in the world).</summary>
