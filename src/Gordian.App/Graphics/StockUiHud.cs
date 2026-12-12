@@ -557,19 +557,32 @@ namespace Gordian.App.Graphics
         /// </summary>
         private void DrawLingeringHelpBar(StockUiRenderer renderer, UiResourceLibrary library, CharacterSession session, uint width, uint height)
         {
+            var menus = session.ActionService.Menus;
+            // Not while the menus are put away (the chat line over them): their own bar goes with them (DrawMenuHelpBar).
+            bool hidden = menus.Suspended || session.Chat.HidesMenus;
             double now = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+            if (!HelpBarLingers(session, renderer.HelpBarsDrawn, hidden, now) || _font is not { } font) return;
+            StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, string.Empty, null, Layout.EffectiveScale, width, height);
+        }
+
+        /// <summary>
+        /// Times the empty help bar for <paramref name="session"/> at <paramref name="now"/> (seconds) after a frame's other bars
+        /// (<paramref name="helpBarsDrawn"/>): any bar restarts the hold, another character on screen starts with none, and while
+        /// the menus are put away (<paramref name="menusHidden"/>) none lingers. Returns whether to draw it this frame.
+        /// </summary>
+        internal bool HelpBarLingers(CharacterSession session, int helpBarsDrawn, bool menusHidden, double now)
+        {
             if (!ReferenceEquals(session, _helpBarSession))
             {
                 _helpBarSession = session;
                 _helpBarLastDrawn = double.NaN;
             }
-            if (renderer.HelpBarsDrawn > 0)
+            if (helpBarsDrawn > 0)
             {
                 _helpBarLastDrawn = now;
-                return;
+                return false;
             }
-            if (_font is not { } font || !StockUiHelpBar.Lingers(now - _helpBarLastDrawn)) return;
-            StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, string.Empty, null, Layout.EffectiveScale, width, height);
+            return !menusHidden && StockUiHelpBar.Lingers(now - _helpBarLastDrawn);
         }
 
         /// <summary>The Map window's zone map and help bar under the open <c>map0</c> list (#23); maps decode once and stay cached.</summary>
@@ -1600,7 +1613,6 @@ namespace Gordian.App.Graphics
         /// Advances a log's reactive sizing (Window 2's only while the log is split); it shows the maximum while the player
         /// reads the window (selected, scrolled back, typing, or placing the UI), and Window 1's under an event question.
         /// </summary>
-
         private static void UpdateLogSizing(StockUiLogSizing[] sizing, StockUiChat chat, StockUiSettings settings, bool unlocked, bool question, int multi, double now, (int Window1, int Window2) dialogFloor,
             Func<int, int, int>? newestRows)
         {

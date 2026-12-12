@@ -26,9 +26,36 @@ namespace Gordian.App.Tests.Graphics
             Assert.Equal(lingers, StockUiHelpBar.Lingers(secondsSince));
 
         [Fact]
+        public void HelpBar_AnyBarRestartsTheHold_PerCharacter()
+        {
+            var hud = new StockUiHud();
+            var first = Session();
+            var second = Session();
+
+            Assert.False(hud.HelpBarLingers(first, 0, false, 10.0)); // none since login
+            Assert.False(hud.HelpBarLingers(first, 1, false, 10.0)); // a menu's bar: nothing extra
+            Assert.True(hud.HelpBarLingers(first, 0, false, 11.0));
+            // The empty bar's own draws do not hold it: it goes 3.16 s after the last real bar.
+            Assert.True(hud.HelpBarLingers(first, 0, false, 13.0));
+            Assert.False(hud.HelpBarLingers(first, 0, false, 10.0 + StockUiHelpBar.LingerSeconds));
+
+            // Another bar (the macro palette's) starts the hold again.
+            Assert.False(hud.HelpBarLingers(first, 1, false, 20.0));
+            Assert.True(hud.HelpBarLingers(first, 0, false, 21.0));
+            // Not while the menus are put away under the chat line.
+            Assert.False(hud.HelpBarLingers(first, 0, true, 21.5));
+
+            // Another character on screen never opened a menu: no bar.
+            Assert.False(hud.HelpBarLingers(second, 0, false, 22.0));
+        }
+
+        private static CharacterSession Session() =>
+            new($"Quiet{Guid.NewGuid():N}"[..15], 1, "acct", new SessionNetworkManager("127.0.0.1", 54231));
+
+        [Fact]
         public void EventQuestion_KeepsWindow1AtItsFullSize()
         {
-            var session = new CharacterSession($"Quiet{Guid.NewGuid():N}"[..15], 1, "acct", new SessionNetworkManager("127.0.0.1", 54231));
+            var session = Session();
             var hud = new StockUiHud();
             var menus = session.ActionService.Menus;
             menus.Library = UiResourceLibrary.FromDefinitions(new[]
