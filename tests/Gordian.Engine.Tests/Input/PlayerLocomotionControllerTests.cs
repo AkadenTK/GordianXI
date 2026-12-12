@@ -627,9 +627,9 @@ namespace Gordian.Engine.Tests.Input
         }
 
         /// <summary>
-        /// #1085: held left alone, the camera swings in behind the run as it does for W+A, so the character runs a circle
-        /// about 4.8 yalms in radius and is back near the start after about 6 seconds (retail on LSB, 2026-12-11: about
-        /// 59 degrees of swing in the first second, 10 yalms from the start at 3 seconds).
+        /// #1085: held left alone, the camera swings in behind the run as it does for W+A, at 49 degrees a second, so the
+        /// character runs a circle about 5.85 yalms in radius (retail on LSB, 2026-12-11: 8.8, 11.6 and 6.8 yalms from the
+        /// start after 2, 4 and 6 s).
         /// </summary>
         [Fact]
         public void Update_WhenHoldingLeftAlone_RunsATightCircle()
@@ -640,20 +640,17 @@ namespace Gordian.Engine.Tests.Input
             controller.CameraYaw = 0.0f;
 
             input.SetKeyDown(GordianKey.A);
-            float maxDistance = 0f;
-            float distanceAt3s = 0f;
-            for (int frame = 0; frame < 6 * 60; frame++)
+            var distanceAt = new float[7];
+            for (int frame = 1; frame <= 6 * 60; frame++)
             {
                 controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
-                float distance = new Vector2(localEnt.Position.X, localEnt.Position.Z).Length();
-                maxDistance = MathF.Max(maxDistance, distance);
-                if (frame == 3 * 60 - 1) distanceAt3s = distance;
-                if (frame == 60 - 1) Assert.InRange(controller.CameraYaw, 360f - 66f, 360f - 52f); // about 59 degrees left
+                if (frame % 60 == 0) distanceAt[frame / 60] = new Vector2(localEnt.Position.X, localEnt.Position.Z).Length();
+                if (frame == 4 * 60) Assert.InRange(controller.CameraYaw, 360f - 205f, 360f - 180f); // 49 degrees/s after the turn-in
             }
 
-            Assert.InRange(maxDistance, 8.5f, 10.5f);
-            Assert.InRange(distanceAt3s, 8.5f, 10.5f);
-            Assert.True(new Vector2(localEnt.Position.X, localEnt.Position.Z).Length() < 2.5f, "a held left runs back near its start");
+            Assert.InRange(distanceAt[2], 7.6f, 9.6f);
+            Assert.InRange(distanceAt[4], 10.6f, 12.4f);
+            Assert.InRange(distanceAt[6], 5.8f, 8.0f);
         }
 
         /// <summary>

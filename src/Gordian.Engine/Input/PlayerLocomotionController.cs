@@ -122,14 +122,36 @@ namespace Gordian.Engine.Input
 
         /// <summary>
         /// Fraction per second of the remaining gap by which the orbital camera swings in behind a character running with
-        /// camera-relative input in any direction but straight back. Because the input direction is camera-relative, this
-        /// curves diagonal and sideways input into an arc that closes into a full circle when held, as in the legacy client.
-        /// Calibrated against retail, where a held W+A run completes a circle in about 11.75 seconds: W+A holds a 45-degree
-        /// offset, so 45 * rate = 360 / 11.75 degrees/sec. The same rate fits a held left (#1085: retail swung about 59
-        /// degrees in the first second against 90 * rate = 61, running a circle of about 4.8 yalms radius) and back-left
-        /// (about 75-95 degrees per second against 135 * rate = 92).
+        /// camera-relative input in any direction but straight back, by the gap in degrees. Because the input direction is
+        /// camera-relative, the gap holds at the input's angle and the swing curves the run into a circle when held, as in
+        /// the legacy client. Measured in retail as the steady swing of a held run: forward plus left (gap 45) closes a circle
+        /// in about 11.75 s, 30.6 degrees/s; left alone (gap 90) swings 49 degrees/s; back-left (gap 135) 89.5 degrees/s
+        /// (#1085: retail on LSB, 2026-12-11, West Ronfaure, headings after 2, 4 and 6 s holds). Between them the rate is
+        /// interpolated; a smaller gap uses the 45-degree rate and a larger one the 135-degree rate.
         /// </summary>
-        private const float CameraFollowRate = 0.68f;
+        private static readonly (float GapDegrees, float Rate)[] CameraFollowRates =
+        {
+            (45f, 30.6f / 45f),
+            (90f, 49f / 90f),
+            (135f, 89.5f / 135f),
+        };
+
+        /// <summary>The <see cref="CameraFollowRates"/> rate for a gap of <paramref name="gapDegrees"/> (either side).</summary>
+        private static float CameraFollowRate(float gapDegrees)
+        {
+            float gap = MathF.Abs(gapDegrees);
+            var rates = CameraFollowRates;
+            if (gap <= rates[0].GapDegrees) return rates[0].Rate;
+            for (int i = 1; i < rates.Length; i++)
+            {
+                if (gap <= rates[i].GapDegrees)
+                {
+                    float t = (gap - rates[i - 1].GapDegrees) / (rates[i].GapDegrees - rates[i - 1].GapDegrees);
+                    return rates[i - 1].Rate + (t * (rates[i].Rate - rates[i - 1].Rate));
+                }
+            }
+            return rates[^1].Rate;
+        }
 
         private bool _cameraYawInputThisFrame;
 
@@ -1995,7 +2017,7 @@ namespace Gordian.Engine.Input
 
             float headingDeg = LocalHeadingDegrees(localEnt);
             float diff = WrapDegrees(headingDeg - CameraYaw);
-            CameraYaw = NormalizeDegrees(CameraYaw + (diff * MathF.Min(1.0f, dt * CameraFollowRate)));
+            CameraYaw = NormalizeDegrees(CameraYaw + (diff * MathF.Min(1.0f, dt * CameraFollowRate(diff))));
         }
 
         private static float WrapDegrees(float deg)

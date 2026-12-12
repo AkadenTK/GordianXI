@@ -222,14 +222,14 @@ remain. German AltGr bracket symbols apply only to bound display shortcuts after
 editor/chat routing, with physical release tracking. No global keyboard hooks.
 
 **The camera follows the run** ([#1085](https://github.com/GordianXI/GordianXI/issues/1085)): the movement keys
-and the stick are camera-relative, and while the character runs the third-person camera swings in behind it at
-0.68 of the gap per second (`CameraFollowRate`), for every direction but straight back. So forward plus left runs a
-wide circle (about 11.75 s), left alone a tight one (about 6 s, about 4.8 yalms in radius) and back-left curves
-round faster still; straight back turns the character to face the camera and runs at it, with the camera staying
-put. Rooted by bind the character only turns and the camera stays. Retail on LSB, 2026-12-11, West Ronfaure: held
-left swung the view about 59 degrees in the first second and came back near the start after 6 s; back-left swung
-75-95 degrees per second; straight back left the camera's yaw where it was. Values in
-[calibrations](../reference/calibrations.md).
+and the stick are camera-relative, and while the character runs the third-person camera swings in behind it for
+every direction but straight back (`CameraFollowRates`). The input's angle holds the gap, so a held run curves into a
+circle: forward plus left swings 30.6 degrees/s (a circle in about 11.75 s), left alone 49 degrees/s (about 7.3 s,
+about 5.85 yalms in radius) and back-left 89.5 degrees/s. Straight back turns the character to face the camera and
+runs at it, with the camera staying put. Rooted by bind the character only turns and the camera stays. Retail on
+LSB, 2026-12-11, West Ronfaure in the open field at (-120, -60, 225), headings after 2, 4 and 6 s holds from the same
+start: held left was 8.8, 11.6 and 6.8 yalms from the start; straight back left the camera's yaw where it was.
+Values in [calibrations](../reference/calibrations.md).
 Hide/show uses a separate transient stock-UI visibility owner and preserves other
 hide requests; screenshots use the existing handler. Actions use existing service
 and menu constructors. Attack/check remain available in the engaged command menu;
