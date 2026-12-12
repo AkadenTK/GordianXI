@@ -242,7 +242,7 @@ namespace Gordian.Engine.Actions
                     return PlayerActionResult.Warn(result.Complete ? $"{name} is not online." : "The search server did not answer.", kind);
                 }
                 await _partyModule.SendInviteAsync(match.CharacterId, 0, partyKind).ConfigureAwait(false);
-                return PlayerActionResult.Ok(partyKind == PartyKind.Alliance ? $"Invited {match.Name}'s party to the alliance." : $"Invited {match.Name} to party.", kind);
+                return PlayerActionResult.Ok(partyKind == PartyKind.Alliance ? $"Invited {match.Name}'s party to the alliance." : string.Empty, kind);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
