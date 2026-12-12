@@ -59,8 +59,8 @@ namespace Gordian.Engine.Ui
         public Func<ChatCommandResult, ChatText, Task<PlayerActionResult>>? ExecuteRich { get; set; }
 
         /// <summary>
-        /// The refusal for a line the character can't use now, or null (<see cref="PlayerActionService.RefuseWhileUnconscious"/>,
-        /// #843). A line with phrases is checked here, since it skips <see cref="Execute"/>, which checks its own.
+        /// The refusal for a line the character can't use now, or null (<see cref="PlayerActionService.Refuse"/>,
+        /// #843, #1043). A line with phrases is checked here, since it skips <see cref="Execute"/>, which checks its own.
         /// </summary>
         public Func<ChatCommandResult, PlayerActionResult?>? Refuse { get; set; }
 
@@ -220,7 +220,14 @@ namespace Gordian.Engine.Ui
         {
             Log.MultiWindow = multiWindow;
             if (SelectedLogWindow > 1) SelectedLogWindow = 1;
+            if (!HasFullLogTab(FullLogTab)) (FullLogTab, FullLogScroll) = (StockUiLogTab.Window1, 0);
         }
+
+        /// <summary>
+        /// Whether the full-screen log shows <paramref name="tab"/>: every tab but Window 2, which shows only while the log is
+        /// split (retail with Multi-window off, 2026-12-11, #1083).
+        /// </summary>
+        public bool HasFullLogTab(StockUiLogTab tab) => tab != StockUiLogTab.Window2 || Log.MultiWindow;
 
         /// <summary>
         /// 1 while the log is selected, 0 otherwise. Retail's selection cycle (keypad +, gamepad Y; the maintainer's
@@ -279,7 +286,7 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public bool FullLogOpen { get; private set; }
 
-        /// <summary>The full-screen log's tab (Window 1, Window 2, then the chat types in retail's order).</summary>
+        /// <summary>The full-screen log's tab (Window 1, Window 2 when split, then the chat types in retail's order).</summary>
         public StockUiLogTab FullLogTab { get; private set; }
 
         /// <summary>How many lines the full-screen log is scrolled back from the tab's newest.</summary>
@@ -290,14 +297,15 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The next step of the selection cycle: the log, the status icons when there are any, then none; with the
-        /// full-screen log open, its next tab (wrapping).
+        /// full-screen log open, its next tab (wrapping, and passing over Window 2 while the log is not split).
         /// </summary>
         public void CycleLogWindow()
         {
             if (FullLogOpen)
             {
                 int count = Enum.GetValues<StockUiLogTab>().Length;
-                FullLogTab = (StockUiLogTab)(((int)FullLogTab + 1) % count);
+                do FullLogTab = (StockUiLogTab)(((int)FullLogTab + 1) % count);
+                while (!HasFullLogTab(FullLogTab));
                 FullLogScroll = 0;
                 return;
             }
@@ -495,13 +503,14 @@ namespace Gordian.Engine.Ui
                 return; // an unreadable reference: retail prints no value list either
             }
 
+            var fontColor = FontColorOf(msg.Type);
             if (HasSystemBanner(msg.Type)) Log.Add(channel, SystemMessageBanner);
             if (lines == null)
             {
-                Log.Add(new ChatLogLine(channel, PhraseText(FormatIncoming(msg.Type, msg.Sender, msg.Message), msg.Message, msg.Phrases), DateTime.Now));
+                Log.Add(new ChatLogLine(channel, PhraseText(FormatIncoming(msg.Type, msg.Sender, msg.Message), msg.Message, msg.Phrases), DateTime.Now, fontColor));
                 return;
             }
-            foreach (string line in lines) Log.Add(channel, line);
+            foreach (string line in lines) Log.Add(new ChatLogLine(channel, line, DateTime.Now, fontColor));
         }
 
         /// <summary>
@@ -574,11 +583,20 @@ namespace Gordian.Engine.Ui
                 return;
             }
 
+            if (command && (result.Kind == PlayerActionResultKind.CommandError || (result.Kind == PlayerActionResultKind.Warning && string.IsNullOrEmpty(result.Message))))
+            {
+                // Retail prints nothing or only its command error for these (#1064); the log keeps why, with the verb only so a
+                // mistyped tell's text stays out of it.
+                int space = raw.IndexOf(' ');
+                GordianLog.Info(LogCategories.ChatUi, $"Typed command not run: {(space < 0 ? raw : raw[..space])} ({result.CommandKind}, {result.Kind}).");
+            }
             if (result.Kind == PlayerActionResultKind.CommandError)
             {
-                // Retail echoes the line it refused, then its error, both white (#1015).
-                Log.Add(ChatLogChannel.System, $">> {raw}");
-                Log.Add(ChatLogChannel.System, result.Message);
+                // Retail echoes the line it refused with its placeholders filled in ("/t <r>" as "/t Needle") (#1015, #1064).
+                foreach (string row in PlayerActionResult.CommandErrorLines(result.Preface, ExpandTokens is { } fill ? fill(raw) : raw))
+                {
+                    Log.Add(ChatLogChannel.System, row);
+                }
                 return;
             }
             if (string.IsNullOrEmpty(result.Message)) return;
@@ -594,6 +612,17 @@ namespace Gordian.Engine.Ui
                 string text = row.TrimEnd('\r');
                 if (text.Length > 0) Log.Add(channel, text);
             }
+        }
+
+        /// <summary>
+        /// Opens the input line with "/tell &lt;name&gt; " typed, the default chat mode unchanged: the command menu's Chat on
+        /// yourself or another player (retail on local LSB, 2026-12-11, #1066).
+        /// </summary>
+        public void OpenTell(string name)
+        {
+            if (Input.IsOpen) return;
+            Input.Open();
+            Input.InsertText($"/tell {name} ");
         }
 
         /// <summary>
@@ -778,9 +807,14 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public static string InviteLine(string inviterName) => $"{inviterName} invites you to join a party.";
 
-        /// <summary>The commands whose replies are the server's answers (<c>/sea</c>, <c>/itemsearch</c>, <c>/blacklist</c>), logged as system text.</summary>
+        /// <summary>
+        /// The commands whose replies are the server's answers (<c>/sea</c>, <c>/itemsearch</c>, <c>/blacklist</c>) or the
+        /// retail client's own lines (<c>/autotarget</c>, <c>/clock</c>), logged as system text.
+        /// </summary>
         public static bool IsSystemReply(ChatCommandResultKind kind) =>
-            kind is ChatCommandResultKind.PlayerSearch or ChatCommandResultKind.ItemSearch or ChatCommandResultKind.Blacklist;
+            kind is ChatCommandResultKind.PlayerSearch or ChatCommandResultKind.ItemSearch or ChatCommandResultKind.Blacklist
+                // The retail client's own lines for /autotarget and /clock, white as its system lines (#1062).
+                or ChatCommandResultKind.AutoTarget or ChatCommandResultKind.Clock;
 
         public static ChatSendKind SendKindOf(ChatInputMode mode) => mode switch
         {
@@ -793,6 +827,15 @@ namespace Gordian.Engine.Ui
             ChatInputMode.AssistE => ChatSendKind.AssistE,
             _ => ChatSendKind.Say,
         };
+
+        /// <summary>
+        /// The Font Colors row of a server text kind drawn otherwise than its channel: kind 29 (LSB's GM command replies such as
+        /// <c>!pos</c>) takes the Basic system messages row. Retail draws a <c>!pos</c> reply (255, 255, 214-243) over a log
+        /// backdrop of B 54-82, the row's (255, 255, 160) plus the backdrop (#849), while kind 6 (<c>!addkeyitem</c>'s "Key item
+        /// 3 was given to ...", its banner too) stays the server message violet (local LSB 2026-12-11, #1098, kinds from the packet log).
+        /// </summary>
+        public static StockUiFontColorId? FontColorOf(ChatMessageType type) =>
+            type == ChatMessageType.System3 ? StockUiFontColorId.BasicSystem : null;
 
         public static ChatLogChannel ChannelOf(ChatMessageType type) => type switch
         {
