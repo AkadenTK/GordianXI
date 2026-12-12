@@ -269,8 +269,8 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal(StockUiSoundCue.TargetSelect, cues[^1]);
 
             // Opened on the target you hold: no beep.
-            cues.Clear();
             _service.SetTargetByName("Tarudrake");
+            cues.Clear();
             await _service.ExecuteCommandAsync("/ma \"Cure\" <st>");
             Assert.Equal(FriendId, _service.SubTargeting!.Current.ServerId);
             Assert.Empty(cues);
@@ -282,6 +282,73 @@ namespace Gordian.Engine.Tests.Actions
             Assert.NotNull(_service.SubTargeting);
             Assert.Empty(cues);
             _service.CancelSubTarget();
+        }
+
+        /// <summary>
+        /// Confirm in the cursor with nothing targeted makes the pick your target, with se9; with a target held, your target
+        /// stays and Confirm plays se10 (#886, retail on local LSB 2026-12-12).
+        /// </summary>
+        [Fact]
+        public async Task SubTargetConfirm_TakesThePickOnlyWithNoTargetHeld()
+        {
+            var cues = new List<StockUiSoundCue>();
+            _service.Menus.SoundCue += cues.Add;
+            await _service.ExecuteCommandAsync("/ma \"Cure\" <st>");
+            Assert.True(_service.MoveSubTarget(FriendId));
+            cues.Clear();
+            await _service.ConfirmSubTargetAsync();
+            Assert.Equal(FriendId, _service.CurrentTarget!.ServerId);
+            Assert.Equal(new[] { StockUiSoundCue.TargetSelect }, cues);
+
+            _service.SetTargetByName("Forest_Hare");
+            await _service.ExecuteCommandAsync("/ma \"Cure\" <st>");
+            Assert.True(_service.MoveSubTarget(FriendId));
+            cues.Clear();
+            await _service.ConfirmSubTargetAsync();
+            Assert.Equal(HareId, _service.CurrentTarget!.ServerId);
+            Assert.Equal(new[] { StockUiSoundCue.TargetSwitch }, cues);
+        }
+
+        /// <summary>
+        /// Your own action with nothing targeted makes its target yours, with se9 (#886); another's action, or yours with a
+        /// target held, changes nothing.
+        /// </summary>
+        [Fact]
+        public void OwnAction_TakesItsTargetOnlyWithNoTargetHeld()
+        {
+            var cues = new List<StockUiSoundCue>();
+            _service.Menus.SoundCue += cues.Add;
+            CombatActionRecord Action(uint actor, uint target) => new()
+            {
+                ActorId = actor, Category = ActionCategory.AbilityFinish, Targets = { new CombatActionTargetRecord { TargetId = target } },
+            };
+
+            _combat.RecordAction(Action(FriendId, FriendId));
+            Assert.Null(_service.CurrentTarget);
+            Assert.Empty(cues);
+
+            _combat.RecordAction(Action(SelfId, SelfId));
+            Assert.Equal(SelfId, _service.CurrentTarget!.ServerId);
+            Assert.Equal(new[] { StockUiSoundCue.TargetSelect }, cues);
+
+            _service.SetTargetByName("Forest_Hare");
+            cues.Clear();
+            _combat.RecordAction(Action(SelfId, SelfId));
+            Assert.Equal(HareId, _service.CurrentTarget!.ServerId);
+            Assert.Empty(cues);
+        }
+
+        /// <summary>A new target plays se10, the first one too; clearing it or keeping the same one plays nothing (#705).</summary>
+        [Fact]
+        public void SetTarget_PlaysTargetSwitchForANewTargetOnly()
+        {
+            var cues = new List<StockUiSoundCue>();
+            _service.Menus.SoundCue += cues.Add;
+            _service.SetTargetByName("Forest_Hare");
+            _service.SetTargetByName("Forest_Hare");
+            _service.SetTargetByName("Tarudrake");
+            _service.ClearTarget();
+            Assert.Equal(new[] { StockUiSoundCue.TargetSwitch, StockUiSoundCue.TargetSwitch }, cues);
         }
 
         [Fact]
