@@ -372,7 +372,7 @@ namespace Gordian.App.Graphics
                     DrawVitals(renderer, library, session, width, height);
                     // Last: the help bar for an open menu whose window drew none of its own (#313).
                     DrawMenuHelpBar(renderer, library, session, width, height);
-                    DrawLingeringHelpBar(renderer, library, width, height);
+                    DrawLingeringHelpBar(renderer, library, session, width, height);
                 }
                 if (!cutscene && Drag.Unlocked) DrawResizePlaceholders(renderer, library, session, width, height);
                 // The server's FreezeFlag (S2C 0x037) removes the compass while it holds the player (XiPackets, #511).
@@ -548,13 +548,21 @@ namespace Gordian.App.Graphics
         /// <summary>When a help bar was last drawn (seconds, the <see cref="Stopwatch"/> clock), or NaN before any.</summary>
         private double _helpBarLastDrawn = double.NaN;
 
+        /// <summary>The character whose help bar <see cref="_helpBarLastDrawn"/> times: another one on screen starts with none.</summary>
+        private CharacterSession? _helpBarSession;
+
         /// <summary>
         /// The help bar drawn empty for <see cref="StockUiHelpBar.LingerSeconds"/> after the last one went away (#1127): retail
-        /// keeps the title and help boxes up, empty, after a menu closes, then takes them down at once.
+        /// keeps the title and help boxes up, empty, after a menu or the macro palette goes, then takes them down at once.
         /// </summary>
-        private void DrawLingeringHelpBar(StockUiRenderer renderer, UiResourceLibrary library, uint width, uint height)
+        private void DrawLingeringHelpBar(StockUiRenderer renderer, UiResourceLibrary library, CharacterSession session, uint width, uint height)
         {
             double now = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+            if (!ReferenceEquals(session, _helpBarSession))
+            {
+                _helpBarSession = session;
+                _helpBarLastDrawn = double.NaN;
+            }
             if (renderer.HelpBarsDrawn > 0)
             {
                 _helpBarLastDrawn = now;
@@ -1580,10 +1588,6 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// Advances a log's reactive sizing (Window 2's only while the log is split); it shows the maximum while the player
-        /// reads the window (selected, scrolled back, typing, or placing the UI).
-        /// </summary>
-        /// <summary>
         /// Whether an event question (the query window, opcode 0x24) is open: Window 1, which it stands on, stays at its full size
         /// meanwhile (#1125). Retail on local LSB (2026-12-12, Northern San d'Oria) kept the whole log up under the Seekers of
         /// Adoulin prompt for minutes on the black screen, so the prompt stood over the compass and hid it; GordianXI's reactive
@@ -1591,6 +1595,11 @@ namespace Gordian.App.Graphics
         /// question in play is assumed to keep the log up the same way (not seen in retail past the log's own idle time).
         /// </summary>
         private static bool QuestionOpen(CharacterSession session) => session.ActionService.Menus.OpenMenus.Any(m => m.IsQuery);
+
+        /// <summary>
+        /// Advances a log's reactive sizing (Window 2's only while the log is split); it shows the maximum while the player
+        /// reads the window (selected, scrolled back, typing, or placing the UI), and Window 1's under an event question.
+        /// </summary>
 
         private static void UpdateLogSizing(StockUiLogSizing[] sizing, StockUiChat chat, StockUiSettings settings, bool unlocked, bool question, int multi, double now, (int Window1, int Window2) dialogFloor,
             Func<int, int, int>? newestRows)
