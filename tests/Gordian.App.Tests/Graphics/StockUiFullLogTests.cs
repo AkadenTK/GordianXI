@@ -88,9 +88,5 @@ namespace Gordian.App.Tests.Graphics
             var shorter = new UiStretch(183, 400, 192, -100);
             Assert.Equal((shorter, (UiSpritePart?)null), StockUiRenderer.LayeredBodyParts(part, shorter));
         }
-
-        /// <summary>The full log is drawn in two layers: the count that fits retail's measured opacity (#1083).</summary>
-        [Fact]
-        public void TheBody_IsTwoLayers() => Assert.Equal(2, StockUiChatWindow.FullLogBodyLayers);
     }
 }

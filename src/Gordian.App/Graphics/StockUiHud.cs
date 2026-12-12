@@ -1428,7 +1428,10 @@ namespace Gordian.App.Graphics
                 DrawInputLine();
                 return;
             }
-            if (helpBars && chat.IsLogSelected)
+            // Only while the selection has the keys: a menu opened over the selected log shows its own bar (#1083 round 3).
+            bool selectionHasKeys = chat.IsLogSelected
+                && StockUiMenuController.LeaveSelectionTheKeys(session.ActionService.Menus, session.ActionService.SubTargeting != null);
+            if (helpBars && selectionHasKeys)
             {
                 var menus = session.ActionService.Menus;
                 StockUiHelpBar.DrawOnScreen(renderer, library, _font!, logFont, menus.MenuTitleText?.Invoke(StockUiChatWindow.LogHelpTitle),
@@ -1450,7 +1453,7 @@ namespace Gordian.App.Graphics
                     StockUiChatWindow.RowsThatFit(textBottom1, maxRows1), multi != 0 ? $"Window 1:{modeLabel}" : modeLabel,
                     chat.IsLogSelected, logFont, rise1);
                 // Selected, the log carries the pointer's arrow on its top-left corner (retail, 2026-12-11, #1083).
-                if (chat.IsLogSelected) StockUiMenuWindow.DrawArrowPointer(renderer, window1.X, window1.Y);
+                if (selectionHasKeys) StockUiMenuWindow.DrawArrowPointer(renderer, window1.X, window1.Y);
                 Drag.Register(StockUiWindowIds.Log, place1.Frame, placement, window1.X, window1.Y, width1 * s, height1 * s);
                 _logWindowRects.Add((window1.X, window1.Y, width1 * s, height1 * s));
             }

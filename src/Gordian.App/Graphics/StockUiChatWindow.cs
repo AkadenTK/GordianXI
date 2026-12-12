@@ -328,12 +328,8 @@ namespace Gordian.App.Graphics
             if (!library.TryGetMenu(FullLogMenu, out var menu)) return 0;
             var f = menu.Frame;
             float top = StockUiLayout.Place(f.Anchor, f.X, f.Y, f.Width, f.Height, scale, width, height).Y;
-            if (StockUiHelpBar.AuthoredEdges(library) is { } edges
-                && StockUiHelpBar.OnScreenBottom(library, helpBarScale, width, height) is { } helpBottom)
-            {
-                top = Math.Max(top, helpBottom + (f.Y - edges.Bottom) * scale);
-            }
-            return top;
+            if (StockUiHelpBar.AuthoredEdges(library) is not { } edges) return top;
+            return top + StockUiWindowPlacement.HelpBarPush(StockUiHelpBar.OnScreenBottom(library, helpBarScale, width, height), edges.Top, edges.Bottom, f, scale);
         }
 
         /// <summary>The <c>fep</c> images of each full-log tab: (grey, orange). Read from the group's sheet (10-32).</summary>
