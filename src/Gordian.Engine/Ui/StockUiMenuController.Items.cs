@@ -101,10 +101,12 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The main menu's Items list, its options and Use / Drop draw no cursor while a window over them takes input: no
-        /// pointer, and on the list no slot box or highlight bar either (retail on local LSB, 2026-12-11, #1090).
+        /// pointer, and on the list no slot box or highlight bar either (retail on local LSB, 2026-12-11, #1090). The
+        /// Equipment window's list under its storage choice shows none either (#1091, same day).
         /// </summary>
         public bool HidesItemCursor =>
-            (ItemListKind == StockUiItemListKind.Items || (IsItemOptions || ItemAction != null) && Parent is { ItemListKind: StockUiItemListKind.Items })
+            (ItemListKind == StockUiItemListKind.Items || (IsItemOptions || ItemAction != null) && Parent is { ItemListKind: StockUiItemListKind.Items }
+                || ItemListKind == StockUiItemListKind.Equipment && EquipSetNumber == 0)
             && ItemOwner is { } owner && !ReferenceEquals(owner.Top, this);
 
         /// <summary>

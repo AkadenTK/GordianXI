@@ -1052,12 +1052,14 @@ namespace Gordian.Engine.Tests.Ui
             var list = h.Menus.Top!;
             Assert.Equal(ContainerId.Inventory, list.ItemContainer);
             Assert.Single(list.ItemRows); // Storage Options only: no main weapon in the inventory
+            Assert.False(list.HidesItemCursor); // the list takes input
             list.SelectedButtonId = 1;
             h.Menus.Activate();
             var storage = h.Menus.Top!;
             Assert.True(storage.IsEquipStorageMenu);
             Assert.Equal(1, storage.SelectedButtonId);
             Assert.False(storage.OverlapsAuthored(list)); // the list and its item info window stay up beside the choice (#1091)
+            Assert.True(list.HidesItemCursor); // with no pointer or highlight on it (#1091)
             Assert.True(storage.IsGreyed(StockUiItems.EquipStorageButtonOf(ContainerId.Wardrobe2)));
             storage.SelectedButtonId = StockUiItems.EquipStorageButtonOf(ContainerId.Wardrobe2);
             h.Menus.Activate();
