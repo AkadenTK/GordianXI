@@ -78,12 +78,18 @@ namespace Gordian.App.Graphics
         private static readonly UiColor EmptyTint = new(0x80, 0x4B, 0x64, 0x80);
         private const float EmptyX = 35, EmptyY = 30;
 
-        /// <summary>The Linkshell window's columns (image-30, 1:1): icon at 5, kind at 24, name at 164; worn kinds green (about 70F070).</summary>
-        private const float ItemIconX = 5, ItemKindX = 24, ItemNameX = 164;
+        /// <summary>The Linkshell window's "No linkshell items in inventory." sits 3 px higher than the friend list's line (#1148, retail at UI 1:1).</summary>
+        private const float LinkshellEmptyY = 27;
+
+        /// <summary>
+        /// The Linkshell window's columns (image-30, 1:1): icon at 5, kind at 20, name at 163 in the log font (#1148: retail on
+        /// local LSB 2026-12-12, the glyphs' first lit columns at screen x 38 and 181 at UI 1:1); worn kinds green (about 70F070).
+        /// </summary>
+        private const float ItemIconX = 5, ItemKindX = 20, ItemNameX = 163;
         private static readonly UiColor WornTint = new(0x38, 0x78, 0x38, 0x80);
 
-        /// <summary><c>link6</c>'s large icon at (10, 12) and the name at x 66 (image-30).</summary>
-        private const float HeaderIconX = 10, HeaderIconY = 12, HeaderIconSize = 32, HeaderNameX = 66;
+        /// <summary><c>link6</c>'s large icon at (10, 12) and the name at x 64 in the log font (image-30; #1148, the name's first lit column at screen x 81).</summary>
+        private const float HeaderIconX = 10, HeaderIconY = 12, HeaderIconSize = 32, HeaderNameX = 64;
 
         /// <summary>The emotes' text in the log font 20 px into the row (image-42).</summary>
         private const float EmoteX = 20;
@@ -99,8 +105,9 @@ namespace Gordian.App.Graphics
             DrawLinkshellHeader(renderer, library, font, logFont, menu, placement);
             if (menu.EmptyText is { Length: > 0 } empty && menu.People.Count == 0)
             {
-                if (logFont != null) logFont.Draw(renderer, empty, placement.X + EmptyX * s, placement.Y + EmptyY * s, s, EmptyTint);
-                else renderer.DrawText(font, empty, placement.X + EmptyX * s, placement.Y + EmptyY * s, s, EmptyTint);
+                float emptyY = placement.Y + (menu.PeoplePurpose == StockUiPeoplePurpose.LinkshellItems ? LinkshellEmptyY : EmptyY) * s;
+                if (logFont != null) logFont.Draw(renderer, empty, placement.X + EmptyX * s, emptyY, s, EmptyTint);
+                else renderer.DrawText(font, empty, placement.X + EmptyX * s, emptyY, s, EmptyTint);
             }
             if (menu.PeoplePurpose == StockUiPeoplePurpose.Messages)
             {
@@ -143,7 +150,7 @@ namespace Gordian.App.Graphics
                 var person = menu.People[p];
                 if (menu.PeoplePurpose == StockUiPeoplePurpose.LinkshellItems && p < menu.LinkshellItems.Count)
                 {
-                    DrawLinkshellItem(renderer, font, menu, menu.LinkshellItems[p], areaX, ry, s, fontY, i == selected);
+                    DrawLinkshellItem(renderer, font, logFont, menu, menu.LinkshellItems[p], areaX, ry, s, fontY, logY);
                     continue;
                 }
                 if (menu.PeoplePurpose == StockUiPeoplePurpose.Emotes)
@@ -269,8 +276,13 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>A Linkshell window row: the item's icon in its colour with the worn slot's digit, its kind, the shell's name.</summary>
-        private static void DrawLinkshellItem(StockUiRenderer renderer, UiFont font, StockUiOpenMenu menu, StockUiLinkshellItem item, float areaX, float ry,
-            float s, float fontY, bool selected)
+        /// <summary>
+        /// A Linkshell window row: the icon with its worn slot's digit, then the kind and the shell's name in the log font, white
+        /// on the cursor's row too, the kind green while worn (#1148: retail on local LSB 2026-12-12 draws both upright and white,
+        /// "Linkshell  Gordiantest", and a pearl with no shell name shows only its kind).
+        /// </summary>
+        private static void DrawLinkshellItem(StockUiRenderer renderer, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu, StockUiLinkshellItem item,
+            float areaX, float ry, float s, float fontY, float logY)
         {
             var (r, g, b) = StockUiLinkshellColors.Rgb(item.Color);
             float iconX = areaX + ItemIconX * s;
@@ -282,9 +294,15 @@ namespace Gordian.App.Graphics
                 renderer.DrawText(font, digit, iconX + IconSize * s - font.MeasureWidth(digit) * ts, ry + IconSize * s - font.LineHeight * ts, ts);
             }
             string kind = item.Kind switch { StockUiLinkshellKind.Linkshell => "Linkshell", StockUiLinkshellKind.Pearlsack => "Pearlsack", _ => "Linkpearl" };
-            UiColor? kindTint = selected ? StockUiMenuWindow.SelectedGlyphTint : item.WornSlot != 0 ? WornTint : null;
-            renderer.DrawText(font, kind, areaX + ItemKindX * s, ry + fontY, s, kindTint);
-            renderer.DrawText(font, item.Name, areaX + ItemNameX * s, ry + fontY, s, selected ? StockUiMenuWindow.SelectedGlyphTint : null);
+            UiColor kindTint = item.WornSlot != 0 ? WornTint : StockUiMenuWindow.White;
+            Text(kind, ItemKindX, kindTint);
+            if (item.Name.Length > 0) Text(item.Name, ItemNameX, StockUiMenuWindow.White);
+
+            void Text(string text, float x, UiColor tint)
+            {
+                if (logFont != null) logFont.Draw(renderer, text, areaX + x * s, ry + logY, s, tint);
+                else renderer.DrawText(font, text, areaX + x * s, ry + fontY, s, tint);
+            }
         }
 
         /// <summary>
@@ -309,15 +327,17 @@ namespace Gordian.App.Graphics
             renderer.DrawMenu(header, at, includeButtons: false, opaqueBody: true);
             if (item is not { } shown)
             {
-                float x = at.X + HeaderNameX * s, y = at.Y + (header.Frame.Height * s - font.LineHeight * s) * 0.5f;
-                if (logFont != null) logFont.Draw(renderer, StockUiSearch.NoLinkshellEquippedText, x, y, s, EmptyTint);
-                else renderer.DrawText(font, StockUiSearch.NoLinkshellEquippedText, x, y, s, EmptyTint);
+                float x = at.X + HeaderNameX * s;
+                if (logFont != null) logFont.Draw(renderer, StockUiSearch.NoLinkshellEquippedText, x, at.Y + (header.Frame.Height - StockUiLogFont.CellHeight) * 0.5f * s, s, EmptyTint);
+                else renderer.DrawText(font, StockUiSearch.NoLinkshellEquippedText, x, at.Y + (header.Frame.Height * s - font.LineHeight * s) * 0.5f, s, EmptyTint);
                 return;
             }
             var (r, g, b) = StockUiLinkshellColors.Rgb(shown.Color);
             StockUiMenuWindow.DrawItemIcon(renderer, menu, (ushort)shown.Kind, at.X + HeaderIconX * s, at.Y + HeaderIconY * s, HeaderIconSize * s,
                 StockUiNamePlates.PearlTint(r, g, b));
-            renderer.DrawText(font, shown.Name, at.X + HeaderNameX * s, at.Y + (header.Frame.Height * s - font.LineHeight * s) * 0.5f, s);
+            float nameY = at.Y + (header.Frame.Height - StockUiLogFont.CellHeight) * 0.5f * s;
+            if (logFont != null) logFont.Draw(renderer, shown.Name, at.X + HeaderNameX * s, nameY, s, StockUiMenuWindow.White);
+            else renderer.DrawText(font, shown.Name, at.X + HeaderNameX * s, at.Y + (header.Frame.Height * s - font.LineHeight * s) * 0.5f, s);
         }
     }
 

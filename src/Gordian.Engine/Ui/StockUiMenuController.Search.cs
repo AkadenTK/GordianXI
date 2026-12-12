@@ -504,7 +504,9 @@ namespace Gordian.Engine.Ui
             foreach (var item in items) people.Add(new StockUiPerson(item.Name));
             if (OpenPeopleList(StockUiPeoplePurpose.LinkshellItems, people, from, StockUiSearch.LinkshellItemMenu, opensEmpty: true) is not { } list) return;
             list.LinkshellItems = items;
+            // With items retail's help line names them; with none it keeps the frame's "Select a linkshell item." (#1148).
             if (items.Count == 0) list.EmptyText = StockUiSearch.NoLinkshellItemsText;
+            else list.HelpLineId = StockUiSearch.LinkshellItemsHelp;
         }
 
         /// <summary>
@@ -563,7 +565,8 @@ namespace Gordian.Engine.Ui
         /// <summary>Drop on an unworn linkshell item: asks, then throws it away (C2S 0x028, as the Items window's Drop). <b>Provisional</b> wording.</summary>
         private async Task DropLinkshellItemAsync(StockUiLinkshellItem item)
         {
-            if (!await PromptYesNoAsync($"Drop {item.Name}?", defaultYes: false).ConfigureAwait(false)) return;
+            string what = item.Name.Length > 0 ? item.Name : item.Kind.ToString();
+            if (!await PromptYesNoAsync($"Drop {what}?", defaultYes: false).ConfigureAwait(false)) return;
             CloseAll();
             try
             {

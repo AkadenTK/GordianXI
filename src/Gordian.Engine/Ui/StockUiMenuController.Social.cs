@@ -29,10 +29,10 @@ namespace Gordian.Engine.Ui
         public string? HelpTitle { get; init; }
 
         /// <summary>
-        /// The help line's id (ROM/165/75) over this window when neither the selected button nor the DAT frame gives one (the
-        /// search results' "Add condition to search.", #1147); -1 for none.
+        /// The help line's id (ROM/165/75) over this window when the selected button gives none, ahead of the DAT frame's (the
+        /// search results' "Add condition to search.", #1147; the Linkshell window's with items, #1148); -1 for none.
         /// </summary>
-        public int HelpLineId { get; init; } = -1;
+        public int HelpLineId { get; internal set; } = -1;
 
         /// <summary>The person under the cursor of a people list; null elsewhere or past the end.</summary>
         public StockUiPerson? SelectedPerson

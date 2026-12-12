@@ -103,7 +103,7 @@ namespace Gordian.Engine.Ui
     }
 
     /// <summary>One linkshell item held: where it is, its linkshell and whether it is worn.</summary>
-    /// <param name="Name">The linkshell's name (the item's extra data), else the item's name.</param>
+    /// <param name="Name">The linkshell's name (the item's extra data); empty for a pearl of no linkshell (retail shows only its kind, #1148).</param>
     /// <param name="Kind">Linkshell, pearlsack or linkpearl.</param>
     /// <param name="Container">The container it is in.</param>
     /// <param name="Index">Its index there.</param>
@@ -198,6 +198,9 @@ namespace Gordian.Engine.Ui
         /// empty slot and <c>link5</c>'s, both in pink.
         /// </summary>
         public const string NoLinkshellEquippedText = "No linkshell items equipped.", NoLinkshellItemsText = "No linkshell items in inventory.";
+
+        /// <summary>The Linkshell window's help line while it lists items (ROM/165/75 #0 "Select a Linkshell, Pearlsack, or Linkpearl."; #1148).</summary>
+        public const int LinkshellItemsHelp = 0;
 
         /// <summary>What the friend list shows with nobody on it (image-39), and its help bar's title.</summary>
         public const string NoFriendsText = "No friends registered.";

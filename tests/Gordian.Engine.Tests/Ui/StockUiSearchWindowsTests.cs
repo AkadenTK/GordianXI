@@ -314,6 +314,28 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
+        public void SearchMenu_GreyedEntry_BuzzesAndSaysNothing()
+        {
+            // #1147, retail on local LSB 2026-12-12: Confirm on a greyed Friend plays se4 and prints nothing.
+            var notices = new List<string>();
+            var menus = Controller(new FakeSocial(), notices);
+            var cues = new List<StockUiSoundCue>();
+            menus.SoundCue += cues.Add;
+            menus.Open(StockUiSearch.SearchMenu);
+            for (int i = 0; i < 40 && menus.Top!.SelectedButtonId != StockUiSearch.FriendButton; i++) menus.Move(InputAction.MenuDown);
+            var search = menus.Top!;
+            var input = new InputState();
+            var dt = TimeSpan.FromMilliseconds(20);
+            input.SetKeyDown(GordianKey.Enter);
+            input.MenuContext = true;
+            input.Update(InputProfile.CreateCompact(), dt);
+            menus.ProcessInput(input, dt);
+            Assert.Equal(StockUiSoundCue.Unavailable, Assert.Single(cues));
+            Assert.Same(search, menus.Top);
+            Assert.Empty(notices);
+        }
+
+        [Fact]
         public async Task Linkshell2_SearchesTheShellWornInSlot2()
         {
             var social = new FakeSocial { SearchResult = OnePlayer };
@@ -502,6 +524,19 @@ namespace Gordian.Engine.Tests.Ui
             menus.Activate(); // nothing to pick
             Assert.Same(window, menus.Top);
             Assert.Empty(notices);
+            Assert.Equal(-1, StockUiMenuHelpBar.HelpIdOf(window)); // the frame's own (294 "Select a linkshell item." in the DAT)
+        }
+
+        [Fact]
+        public void Linkshell_WithItems_HelpLineNamesThem()
+        {
+            // #1148: retail's help line over a list with items is "Select a Linkshell, Pearlsack, or Linkpearl." (ROM/165/75 #0).
+            var social = new FakeSocial();
+            social.Linkshells.Add(new StockUiLinkshellItem(string.Empty, StockUiLinkshellKind.Linkpearl, 0, 1, 0, 0));
+            var menus = Controller(social);
+            menus.Open(StockUiMenuEntries.MainMenu);
+            Choose(menus, 9);
+            Assert.Equal(StockUiSearch.LinkshellItemsHelp, StockUiMenuHelpBar.HelpIdOf(menus.Top!));
         }
 
         [Fact]

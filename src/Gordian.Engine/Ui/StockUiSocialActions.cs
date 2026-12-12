@@ -213,7 +213,6 @@ namespace Gordian.Engine.Ui
                     byte[]? ext = item.ExtData;
                     uint groupId = ext is { Length: >= 4 } ? System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(ext) : 0;
                     string name = ext is { Length: >= 24 } ? LinkshellNameCodec.Decode(ext.AsSpan(9, 15)) : string.Empty;
-                    if (name.Length == 0) name = _actions.Menus.ItemLookup?.Invoke(item.ItemId)?.Name ?? kind.ToString();
                     int slot = 0;
                     for (int i = 0; i < worn.Length; i++)
                     {

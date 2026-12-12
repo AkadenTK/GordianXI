@@ -93,7 +93,7 @@ namespace Gordian.App.Tests.Graphics
                 return n;
             }
             Assert.True(Pink(at.X + 66, at.Y + 20, 150, 16) > 30, "no pink line beside link6's slot");
-            Assert.True(Pink(placement.X + 35, placement.Y + 28, 150, 16) > 30, "no pink line in link5");
+            Assert.True(Pink(placement.X + 35, placement.Y + 25, 150, 16) > 30, "no pink line in link5");
         }
 
         /// <summary>A session holding no linkshell items; the rest of the social calls are not used here.</summary>

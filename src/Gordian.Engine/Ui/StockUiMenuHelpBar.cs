@@ -13,8 +13,9 @@ namespace Gordian.Engine.Ui
     /// selected button's: the main menu (<c>menuwind</c>, no frame title) names the window the entry opens ("Config" on page
     /// 2's Config). A window with neither takes its parent's, the same way.</item>
     /// <item>The help line is the selected button's <c>HelpTextId</c> (ROM/165/75), else the frame's: every capture shows the
-    /// entry's help, and frame help ("Select an item.") only where the entries carry none. A window whose DAT carries neither
-    /// can name its own (<c>StockUiOpenMenu.HelpLineId</c>: the search results' "Add condition to search.", #1147).</item>
+    /// entry's help, and frame help ("Select an item.") only where the entries carry none. A window can name its own over the
+    /// frame's (<c>StockUiOpenMenu.HelpLineId</c>: the search results' "Add condition to search.", #1147; the Linkshell
+    /// window's "Select a Linkshell, Pearlsack, or Linkpearl." while it lists items, #1148).</item>
     /// <item>A yes / no prompt names only what its own window carries (the Raise window's "Revival"): the stock prompt
     /// shows an empty bar (#1023).</item>
     /// </list>
@@ -56,12 +57,12 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The help line's id over <paramref name="top"/> (ROM/165/75): the selected button's (which can be replaced: the main
-        /// menu's Mog House, Close Mog; <c>StockUiOpenMenu.HelpOverrides</c>, #509), else the frame's, else the window's own
-        /// (<c>StockUiOpenMenu.HelpLineId</c>); -1 for none.
+        /// menu's Mog House, Close Mog; <c>StockUiOpenMenu.HelpOverrides</c>, #509), else the window's own
+        /// (<c>StockUiOpenMenu.HelpLineId</c>), else the frame's; -1 for none.
         /// </summary>
         public static int HelpIdOf(StockUiOpenMenu top) =>
             top.SelectedButton is { } selected && top.HelpTextIdOf(selected) is >= 0 and var selectedHelp ? selectedHelp
-                : top.Menu.Frame.HelpTextId >= 0 ? top.Menu.Frame.HelpTextId : top.HelpLineId;
+                : top.HelpLineId >= 0 ? top.HelpLineId : top.Menu.Frame.HelpTextId;
 
         /// <summary>The help line over the Equipment Sets list for set <paramref name="number"/> (1-200).</summary>
         public static string EquipSetHelp(int number) => $"Equipment Set (#{number})";
