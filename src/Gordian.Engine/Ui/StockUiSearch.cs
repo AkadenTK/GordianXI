@@ -173,7 +173,7 @@ namespace Gordian.Engine.Ui
 
         public const int NameFieldButton = 1, NameBeginButton = 2, NameCancelButton = 3;
         public const int LevelMinButton = 1, LevelMaxButton = 2, LevelBeginButton = 3, LevelCancelButton = 4;
-        public const int BallistaButton = 10, UnequipButton = 2;
+        public const int FriendButton = 8, LinkshellButton = 9, BallistaButton = 10, MonstrosityButton = 13, Linkshell2Button = 15, UnequipButton = 2;
 
         /// <summary>"Unequip" (menu windowps #122), drawn over a worn item's equip entry (image-32; the DAT's own label is "Equip").</summary>
         public const int UnequipImage = 122;
@@ -184,8 +184,20 @@ namespace Gordian.Engine.Ui
         /// <summary>The longest search comment C2S 0x0E0 carries (128 bytes, the last a terminator).</summary>
         public const int MaxCommentLength = 123;
 
-        /// <summary>The help bar's titles over the lists Search opens over the chat.</summary>
-        public const string AreaTitle = "Search by Area", UnityTitle = "Unity";
+        /// <summary>
+        /// The help bar's titles over the lists Search opens over the chat: retail names the area list "Search", not its
+        /// frame's "Search by Area" (#1147, retail on local LSB 2026-12-12).
+        /// </summary>
+        public const string AreaTitle = "Search", UnityTitle = "Unity";
+
+        /// <summary>The results window's help line (ROM/165/75 #19 "Add condition to search."; #1147, retail on local LSB 2026-12-12).</summary>
+        public const int ResultsHelp = 19;
+
+        /// <summary>
+        /// The Linkshell window with no linkshell items (#1148, retail on local LSB 2026-12-12): <c>link6</c>'s line beside its
+        /// empty slot and <c>link5</c>'s, both in pink.
+        /// </summary>
+        public const string NoLinkshellEquippedText = "No linkshell items equipped.", NoLinkshellItemsText = "No linkshell items in inventory.";
 
         /// <summary>What the friend list shows with nobody on it (image-39), and its help bar's title.</summary>
         public const string NoFriendsText = "No friends registered.";

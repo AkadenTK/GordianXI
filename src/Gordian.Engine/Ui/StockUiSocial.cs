@@ -251,6 +251,9 @@ namespace Gordian.Engine.Ui
         /// <summary>The character's main job level (Search by Level starts there).</summary>
         byte MainLevel { get; }
 
+        /// <summary>Whether the character has been to <paramref name="zone"/> (S2C 0x008): Search by Area lists only those.</summary>
+        bool HasVisitedZone(int zone);
+
         /// <summary>The character's name (a linkshell member list's own row has only Tell).</summary>
         string CharacterName { get; }
 

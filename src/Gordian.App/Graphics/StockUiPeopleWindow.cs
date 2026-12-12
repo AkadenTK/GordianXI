@@ -17,7 +17,8 @@ namespace Gordian.App.Graphics
     /// names' colours over the red bar (image-28; round 2: the selection's orange was too close to the leader's yellow). A search's list starts with the "Search Results [3]  ▶more..." bar, its count the server's total (#643). A linkshell's members show their rank's
     /// item icon (shell, sack, pearl) tinted with the shell's colour at the row's left. The Linkshell window's items (image-30)
     /// show the item's icon with its worn slot's digit, its kind ("Linkshell") at x 24, green while worn, and the shell's name
-    /// at x 164, under <c>link6</c> with the item's large icon and name; the friend list shows "No friends registered." in pink
+    /// at x 164, under <c>link6</c> with the item's large icon and name (with no items, "No linkshell items in inventory." and
+    /// "No linkshell items equipped." in pink, #1148); the friend list shows "No friends registered." in pink
     /// while it is empty (image-39), the message list its "From To Type Date" bar (image-40), the Emote List the emotes in the
     /// log font (image-42).
     /// </summary>
@@ -95,7 +96,7 @@ namespace Gordian.App.Graphics
             float pitch = StockUiMenuWindow.RowPitch(firstRow, secondRow);
             float first = StockUiMenuWindow.ScrolledFirstRow(menu, timestamp);
             float areaX = placement.X + firstRow.X * s, areaY = placement.Y + firstRow.Y * s;
-            DrawLinkshellHeader(renderer, library, font, menu, placement);
+            DrawLinkshellHeader(renderer, library, font, logFont, menu, placement);
             if (menu.EmptyText is { Length: > 0 } empty && menu.People.Count == 0)
             {
                 if (logFont != null) logFont.Draw(renderer, empty, placement.X + EmptyX * s, placement.Y + EmptyY * s, s, EmptyTint);
@@ -288,20 +289,31 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// <c>link6</c> above the Linkshell window and a linkshell's member list (image-30, image-33): the item under the cursor
-        /// (or the list's item) as its large icon in the shell's colour and its name.
+        /// (or the list's item) as its large icon in the shell's colour and its name. A Linkshell window with no items shows
+        /// <c>link6</c> with its empty slot and "No linkshell items equipped." in pink where the name goes (#1148).
         /// </summary>
-        private static void DrawLinkshellHeader(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiOpenMenu menu, StockUiPlacement placement)
+        private static void DrawLinkshellHeader(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont,
+            StockUiOpenMenu menu, StockUiPlacement placement)
         {
             StockUiLinkshellItem? item = menu.LinkshellItem;
+            bool none = false;
             if (menu.PeoplePurpose == StockUiPeoplePurpose.LinkshellItems)
             {
                 int index = menu.EntryIndex(menu.SelectedButtonId);
                 if (index >= 0 && index < menu.LinkshellItems.Count) item = menu.LinkshellItems[index];
+                none = menu.LinkshellItems.Count == 0;
             }
-            if (item is not { } shown || !library.TryGetMenu(StockUiSearch.LinkshellHeader, out var header)) return;
+            if ((item == null && !none) || !library.TryGetMenu(StockUiSearch.LinkshellHeader, out var header)) return;
             var at = StockUiWindowPlacement.Beside(placement, menu.Menu.Frame, header.Frame);
             float s = at.Scale;
             renderer.DrawMenu(header, at, includeButtons: false, opaqueBody: true);
+            if (item is not { } shown)
+            {
+                float x = at.X + HeaderNameX * s, y = at.Y + (header.Frame.Height * s - font.LineHeight * s) * 0.5f;
+                if (logFont != null) logFont.Draw(renderer, StockUiSearch.NoLinkshellEquippedText, x, y, s, EmptyTint);
+                else renderer.DrawText(font, StockUiSearch.NoLinkshellEquippedText, x, y, s, EmptyTint);
+                return;
+            }
             var (r, g, b) = StockUiLinkshellColors.Rgb(shown.Color);
             StockUiMenuWindow.DrawItemIcon(renderer, menu, (ushort)shown.Kind, at.X + HeaderIconX * s, at.Y + HeaderIconY * s, HeaderIconSize * s,
                 StockUiNamePlates.PearlTint(r, g, b));

@@ -39,11 +39,13 @@ namespace Gordian.Engine.Ui
         private readonly Func<string> _selfName;
         private readonly Func<ushort> _zone;
         private readonly Func<byte> _mainLevel;
+        private readonly Func<int, bool> _visited;
 
         public StockUiSocialActions(PlayerActionService actions, PartyState party, PartyPacketModule partyModule, ChatPacketModule chatModule,
-            Func<uint> selfId, Func<string> selfName, Func<ushort> zone, Func<byte>? mainLevel = null)
+            Func<uint> selfId, Func<string> selfName, Func<ushort> zone, Func<byte>? mainLevel = null, Func<int, bool>? visited = null)
         {
             _mainLevel = mainLevel ?? (() => 0);
+            _visited = visited ?? (_ => true);
             _chatModule = chatModule ?? throw new ArgumentNullException(nameof(chatModule));
             _actions = actions ?? throw new ArgumentNullException(nameof(actions));
             _party = party ?? throw new ArgumentNullException(nameof(party));
@@ -66,6 +68,8 @@ namespace Gordian.Engine.Ui
         public ushort CurrentZone => _zone();
 
         public byte MainLevel => _mainLevel();
+
+        public bool HasVisitedZone(int zone) => _visited(zone);
 
         public string CharacterName => _selfName();
 

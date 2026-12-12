@@ -61,7 +61,7 @@ namespace Gordian.Engine.Ui
             switch (action)
             {
                 case StockUiSearchAction.Area:
-                    lock (_sync) OpenAreaList(from);
+                    lock (_sync) OpenAreaList(from, social);
                     Changed?.Invoke();
                     break;
                 case StockUiSearchAction.Job:
@@ -177,13 +177,23 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// Ballista greyed (no Ballista area is tracked: retail greys it outside one, round 1); a worn item's equip entry
-        /// labelled "Unequip"; Search by Level's range in its fields; the online status marked. Call under the lock.
+        /// Search's entries greyed as retail greys them (#1147): Friend (GordianXI has no friend list, PlayOnline's), Linkshell and
+        /// Linkshell 2 with no linkshell item worn in that slot, Ballista (no Ballista area is tracked: retail greys it outside
+        /// one, round 1) and Monstrosity (its search is not done, and retail greys it for a character without Monstrosity).
+        /// A worn item's equip entry labelled "Unequip"; Search by Level's range in its fields; the online status marked. Call
+        /// under the lock.
         /// </summary>
         private void RefreshSearchMenu(StockUiOpenMenu menu)
         {
             string name = menu.Name.ToLowerInvariant();
-            if (name == StockUiSearch.SearchMenu) menu.SetGreyed(new HashSet<int> { StockUiSearch.BallistaButton });
+            if (name == StockUiSearch.SearchMenu)
+            {
+                var greyed = new HashSet<int> { StockUiSearch.FriendButton, StockUiSearch.BallistaButton, StockUiSearch.MonstrosityButton };
+                var worn = Social?.LinkshellItems() ?? Array.Empty<StockUiLinkshellItem>();
+                if (!worn.Any(i => i.WornSlot == 1)) greyed.Add(StockUiSearch.LinkshellButton);
+                if (!worn.Any(i => i.WornSlot == 2)) greyed.Add(StockUiSearch.Linkshell2Button);
+                menu.SetGreyed(greyed);
+            }
             else if (name is StockUiSearch.LinkshellMenu or StockUiSearch.PearlsackMenu or StockUiSearch.LinkpearlMenu)
             {
                 menu.LabelImages = new Dictionary<int, UiShapeReference>
@@ -238,9 +248,10 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Search by Area (image-45): the list over the chat, "Current Area (Area)", "Current Region (Region)", "All Areas
-        /// (World)", then every region with its number of zones. Call under the lock.
+        /// (World)", then each region the character has been to with the number of its zones visited (#1147: retail with
+        /// Southern San d'Oria and Port Bastok visited lists "San d'Oria [1]", "Bastok [1]" and nothing more). Call under the lock.
         /// </summary>
-        private void OpenAreaList(StockUiOpenMenu from)
+        private void OpenAreaList(StockUiOpenMenu from, IStockUiSocial social)
         {
             var entries = new List<StockUiMapListEntry>
             {
@@ -253,7 +264,7 @@ namespace Gordian.Engine.Ui
             };
             foreach (int region in ZoneRegions.Regions)
             {
-                int zones = ZoneRegions.ZonesIn(region).Count;
+                int zones = ZoneRegions.ZonesIn(region).Count(social.HasVisitedZone);
                 if (zones == 0) continue;
                 entries.Add(new StockUiMapListEntry(StockUiMapListLevel.Area, region, 0, 0));
                 rows.Add(new StockUiListRow(rows.Count + 1, RegionName?.Invoke(region) ?? string.Empty, false, Value: "[" + zones.ToString(CultureInfo.InvariantCulture) + "]"));
@@ -296,7 +307,7 @@ namespace Gordian.Engine.Ui
             PushOpen(menu);
         }
 
-        /// <summary>Confirm on a search list: an area or zone is searched, a region lists its zones, a Unity is not searchable yet.</summary>
+        /// <summary>Confirm on a search list: an area or zone is searched, a region lists the zones visited in it, a Unity is not searchable yet.</summary>
         private void ActivateSearchList(StockUiOpenMenu list, int buttonId)
         {
             int index = list.EntryIndex(buttonId);
@@ -332,7 +343,7 @@ namespace Gordian.Engine.Ui
             {
                 var rows = new List<StockUiListRow>();
                 var entries = new List<StockUiMapListEntry>();
-                foreach (int zone in ZoneRegions.ZonesIn(entry.Region))
+                foreach (int zone in ZoneRegions.ZonesIn(entry.Region).Where(social.HasVisitedZone))
                 {
                     entries.Add(new StockUiMapListEntry(StockUiMapListLevel.Zone, entry.Region, zone, 0));
                     string? compact = ZoneCompactName?.Invoke(zone);
@@ -479,18 +490,16 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The Linkshell window (<c>link5</c>, image-30): one row per linkshell item, its kind and its linkshell's name, worn
-        /// ones first; the item under the cursor shows in <c>link6</c> above. Call under the lock.
+        /// ones first; the item under the cursor shows in <c>link6</c> above. With none it opens all the same, empty, with
+        /// retail's two lines and nothing in the log (#1148). Call under the lock.
         /// </summary>
         private void OpenLinkshellItems(IReadOnlyList<StockUiLinkshellItem> items, StockUiOpenMenu from)
         {
-            if (items.Count == 0)
-            {
-                NoticePosted?.Invoke("You do not have a linkshell.");
-                return;
-            }
             var people = new List<StockUiPerson>(items.Count);
             foreach (var item in items) people.Add(new StockUiPerson(item.Name));
-            if (OpenPeopleList(StockUiPeoplePurpose.LinkshellItems, people, from, StockUiSearch.LinkshellItemMenu) is { } list) list.LinkshellItems = items;
+            if (OpenPeopleList(StockUiPeoplePurpose.LinkshellItems, people, from, StockUiSearch.LinkshellItemMenu, opensEmpty: true) is not { } list) return;
+            list.LinkshellItems = items;
+            if (items.Count == 0) list.EmptyText = StockUiSearch.NoLinkshellItemsText;
         }
 
         /// <summary>

@@ -211,6 +211,45 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
+        public void Area_ListsOnlyTheRegionsAndZonesVisited()
+        {
+            // Retail with Southern San d'Oria (230) and Port Bastok (236) visited: "San d'Oria [1]", "Bastok [1]" (#1147).
+            var social = new FakeSocial { VisitedZones = new HashSet<int> { 230, 236 } };
+            var menus = Controller(social);
+            menus.RegionName = region => region == ZoneRegions.RegionOf(230) ? "San d'Oria" : region == ZoneRegions.RegionOf(236) ? "Bastok" : "?";
+            menus.Open(StockUiSearch.SearchMenu);
+            Choose(menus, 1);
+            var areas = menus.Top!;
+            Assert.Equal(new[] { "Current Area", "Current Region", "All Areas", "San d'Oria", "Bastok" }, areas.Rows.Select(r => r.Text));
+            Assert.Equal(new[] { "[1]", "[1]" }, areas.Rows.Skip(3).Select(r => r.Value));
+            Assert.Equal("Search", areas.HelpTitle);
+
+            for (int i = 0; i < 3; i++) menus.Move(InputAction.MenuDown);
+            menus.Activate(); // San d'Oria: only the zone visited
+            var zones = menus.Top!;
+            Assert.Equal(StockUiSearchList.Zones, zones.SearchList);
+            Assert.Equal(new[] { 230 }, zones.MapEntries.Select(e => e.Zone));
+
+            menus.CloseAll();
+            social.VisitedZones.Add(231); // Northern San d'Oria
+            menus.Open(StockUiSearch.SearchMenu);
+            Choose(menus, 1);
+            Assert.Equal("[2]", menus.Top!.Rows[3].Value);
+        }
+
+        [Fact]
+        public async Task Results_HelpLineIsAddConditionToSearch()
+        {
+            var menus = Controller(new FakeSocial { SearchResult = OnePlayer });
+            menus.Open(StockUiSearch.SearchMenu);
+            Choose(menus, 3);
+            menus.Activate(); // the first job
+            await Until(() => menus.Top?.ListKind == StockUiListKind.People);
+            var (title, help) = StockUiMenuHelpBar.Of(menus.Top!, _ => null, id => id == StockUiSearch.ResultsHelp ? "Add condition to search." : null);
+            Assert.Equal(("Search", "Add condition to search."), (title, help));
+        }
+
+        [Fact]
         public void Unity_ListsTheUnities_AndSaysTheSearchIsNotAvailable()
         {
             var notices = new List<string>();
@@ -226,25 +265,30 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public void Ballista_IsGreyed()
+        public void SearchMenu_GreysFriendBallistaMonstrosity_AndTheLinkshellsNotWorn()
         {
-            var menus = Controller(new FakeSocial());
+            var social = new FakeSocial();
+            var menus = Controller(social);
             menus.Open(StockUiSearch.SearchMenu);
-            Assert.True(menus.Top!.IsGreyed(StockUiSearch.BallistaButton));
+            int[] greyed = { StockUiSearch.FriendButton, StockUiSearch.LinkshellButton, StockUiSearch.Linkshell2Button, StockUiSearch.BallistaButton,
+                StockUiSearch.MonstrosityButton };
+            Assert.Equal(greyed, greyed.Where(menus.Top!.IsGreyed));
+            Assert.False(menus.Top.IsGreyed(1));
+
+            menus.CloseAll();
+            social.Linkshells.Add(new StockUiLinkshellItem("Gemini", StockUiLinkshellKind.Linkpearl, 0, 3, 0x11, WornSlot: 1));
+            social.Linkshells.Add(new StockUiLinkshellItem("Taurus", StockUiLinkshellKind.Linkpearl, 0, 4, 0x12, WornSlot: 0));
+            menus.Open(StockUiSearch.SearchMenu);
+            Assert.False(menus.Top!.IsGreyed(StockUiSearch.LinkshellButton));
+            Assert.True(menus.Top.IsGreyed(StockUiSearch.Linkshell2Button)); // held, not worn
         }
 
         [Fact]
-        public async Task Friend_And_Linkshell_SearchTheirLists()
+        public async Task Linkshell2_SearchesTheShellWornInSlot2()
         {
             var social = new FakeSocial { SearchResult = OnePlayer };
+            social.Linkshells.Add(new StockUiLinkshellItem("Gemini", StockUiLinkshellKind.Linkpearl, 0, 3, 0x11, WornSlot: 2));
             var menus = Controller(social);
-            menus.Open(StockUiSearch.SearchMenu);
-            Choose(menus, 8);
-            await Until(() => menus.Top?.ListKind == StockUiListKind.People);
-            Assert.True(social.LastQuery!.FriendsOnly);
-            Assert.True(social.LastQuery.AllAreas);
-
-            menus.CloseAll();
             menus.Open(StockUiSearch.SearchMenu);
             Choose(menus, 15);
             await Until(() => menus.Top?.ListKind == StockUiListKind.People);
@@ -413,14 +457,21 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public void Linkshell_NoneHeld_PostsANotice()
+        public void Linkshell_NoneHeld_OpensTheEmptyWindow_AndPrintsNothing()
         {
             var notices = new List<string>();
             var menus = Controller(new FakeSocial(), notices);
             menus.Open(StockUiMenuEntries.MainMenu);
             Choose(menus, 9);
-            Assert.Equal(StockUiMenuEntries.MainMenu, menus.Top!.Name);
-            Assert.Equal("You do not have a linkshell.", notices.Single());
+            var window = menus.Top!;
+            Assert.Equal((StockUiSearch.LinkshellItemMenu, StockUiPeoplePurpose.LinkshellItems), (window.Name, window.PeoplePurpose));
+            Assert.Empty(window.LinkshellItems);
+            Assert.Equal(StockUiSearch.NoLinkshellItemsText, window.EmptyText);
+            Assert.Empty(notices);
+
+            menus.Activate(); // nothing to pick
+            Assert.Same(window, menus.Top);
+            Assert.Empty(notices);
         }
 
         [Fact]
