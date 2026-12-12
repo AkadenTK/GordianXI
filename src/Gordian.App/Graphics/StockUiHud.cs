@@ -1021,11 +1021,12 @@ namespace Gordian.App.Graphics
                         // A picker's count box keeps its authored place under the trade windows, in Current Gil's (retail 2026-12-07, #868).
                         y = Math.Max(0, StockUiWindowPlacement.BottomOf(new StockUiScreen(width, height, _window1Top), root.Scale) - frame.Height * root.Scale);
                     }
-                    else if (open[0].IsCommandMenu && menu.Name.Equals(StockUiMenuEntries.ChatModeMenu, StringComparison.OrdinalIgnoreCase))
+                    else if (menu.Name.Equals(StockUiMenuEntries.ChatModeMenu, StringComparison.OrdinalIgnoreCase) && _window1Top is { } chatLogTop)
                     {
-                        // The chat modes stand on the log beside the command menu, their bottoms level (retail on local LSB,
-                        // 2026-12-11, #1066: Say level with Chat); the DAT authors them 16 px lower (bottom at 312, the menu's 296).
-                        y = StockUiWindowPlacement.BottomLevelWith(root.Y, rootFrame.Height, frame.Height, root.Scale, height);
+                        // The chat modes stand on Window 1's top edge at their DAT offset from its left edge, as the command menu
+                        // does: Say level with Chat on the seven-row list, and following the log when it shrinks (retail on local
+                        // LSB, 2026-12-11, #1066). The DAT authors them 16 px lower (bottom at 312, the command menu's 296).
+                        (x, y) = StockUiWindowPlacement.OnLog(frame, _window1Left.X, chatLogTop, root.Scale, width, height);
                     }
                     else if (menu.PageRing.Count > 0)
                     {

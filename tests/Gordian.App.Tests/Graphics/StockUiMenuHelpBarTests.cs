@@ -48,13 +48,12 @@ namespace Gordian.App.Tests.Graphics
         }
 
         [Fact]
-        public void ChatModes_StandLevelWithTheCommandMenusBottom()
+        public void ChatModes_StandOnTheLog_SayLevelWithChat()
         {
-            // #1066 (retail on local LSB, 2026-12-11): chatctrl (120 tall) beside a seven-row command menu (120 tall) at y 500,
-            // scale 2, its Say level with Chat; a three-row menu (56 tall) puts it higher, and it stays on screen.
-            Assert.Equal(500f, StockUiWindowPlacement.BottomLevelWith(500, 120, 120, 2, 1080));
-            Assert.Equal(372f, StockUiWindowPlacement.BottomLevelWith(500, 56, 120, 2, 1080));
-            Assert.Equal(0f, StockUiWindowPlacement.BottomLevelWith(10, 56, 120, 2, 1080));
+            // #1066 (retail on local LSB, 2026-12-11): chatctrl (130, 192, 252 x 120) on a log at x 16, its top at 296: the
+            // bottom on the log as the seven-row command menu's is, 114 px right of the log's left edge.
+            var chatctrl = new Gordian.Core.Resources.Ui.UiMenuFrame { X = 130, Y = 192, Width = 252, Height = 120 };
+            Assert.Equal((130f, 176f), StockUiWindowPlacement.OnLog(chatctrl, 16, 296, 1, 1280, 720));
         }
 
         [Fact]

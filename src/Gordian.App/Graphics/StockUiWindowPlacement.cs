@@ -55,16 +55,8 @@ namespace Gordian.App.Graphics
             || menu.MacroView is StockUiMacroView.PaletteEditor or StockUiMacroView.Editor or StockUiMacroView.LineOptions or StockUiMacroView.ButtonOptions;
 
         /// <summary>
-        /// The top of a window <paramref name="frameHeight"/> tall whose bottom is level with another's (at
-        /// <paramref name="otherY"/>, <paramref name="otherHeight"/> tall): the chat modes beside the command menu (#1066),
-        /// kept on screen.
-        /// </summary>
-        public static float BottomLevelWith(float otherY, float otherHeight, float frameHeight, float scale, float screenHeight) =>
-            Math.Clamp(otherY + (otherHeight - frameHeight) * scale, 0, Math.Max(0, screenHeight - frameHeight * scale));
-
-        /// <summary>
         /// Where a window goes with its bottom on Window 1 top edge and its authored offset from the log left edge (the confirm
-        /// windows): it moves with the log and follows its line count.
+        /// windows, the chat modes): it moves with the log and follows its line count.
         /// </summary>
         public static (float X, float Y) OnLog(UiMenuFrame frame, float logLeft, float logTop, float scale, float width, float height) =>
             (Math.Clamp(logLeft + (frame.X - LogAuthoredX) * scale, 0, Math.Max(0, width - frame.Width * scale)),
