@@ -5,14 +5,15 @@ using Gordian.Core.Resources.Graphics;
 namespace Gordian.App.Graphics
 {
     /// <summary>
-    /// The mouse pointer's art, drawn in code (GordianXI's own, MIT): a yellow arrow and the ring shown over a
-    /// clickable menu entry. Retail's arrow is a Windows cursor in the client's FFXiResource.dll and its hover ring is
-    /// not in any UI DAT found so far; neither is copied. These are look-alikes in the same spirit (a warm yellow
-    /// arrow with a dark outline; a grey ring), not traced from retail, so they differ in shape and shading.
+    /// The pointers' art, drawn in code (GordianXI's own, MIT): the mouse pointer's yellow arrow and the ring shown over a
+    /// clickable menu entry, and the small bronze pointer on a keyboard selection (<see cref="Selection"/>). Retail's arrow
+    /// is a Windows cursor in the client's FFXiResource.dll and its hover ring is not in any UI DAT found so far; neither
+    /// is copied. These are look-alikes in the same spirit (a warm yellow arrow with a dark outline; a grey ring), not
+    /// traced from retail, so they differ in shape and shading.
     /// </summary>
     public static class StockUiPointerArt
     {
-        /// <summary>Both images are this square size (RGBA, straight alpha).</summary>
+        /// <summary>The arrow and the ring are this square size (RGBA, straight alpha).</summary>
         public const int Size = 32;
 
         /// <summary>The arrow's tip, the pointer's hotspot, in image pixels.</summary>
@@ -28,6 +29,7 @@ namespace Gordian.App.Graphics
         private static readonly Lazy<DecodedTexture> RingTexture = new(() => new DecodedTexture("gordian:pointer-ring", Size, Size, BuildRing()));
 
         public static DecodedTexture Arrow => ArrowTexture.Value;
+        public static DecodedTexture Ring => RingTexture.Value;
 
         /// <summary>The selection pointer's image size (RGBA, straight alpha); its tip is the image's top-left pixel.</summary>
         public const int SelectionWidth = 9, SelectionHeight = 12;
@@ -45,7 +47,6 @@ namespace Gordian.App.Graphics
 
         // The selection pointer's outline, tip first (image pixels).
         private static readonly (float X, float Y)[] SelectionShape = { (0, 0), (7, 5), (4, 10) };
-        public static DecodedTexture Ring => RingTexture.Value;
 
         // The arrow outline, tip first (image pixels): a classic pointer with a short tail.
         private static readonly (float X, float Y)[] ArrowShape =
