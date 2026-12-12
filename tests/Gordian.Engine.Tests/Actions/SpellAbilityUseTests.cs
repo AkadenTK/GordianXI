@@ -115,8 +115,8 @@ namespace Gordian.Engine.Tests.Actions
             _service.SetTargetByName("Forest_Hare");
             foreach (string command in new[]
             {
-                "/ma \"Cure\" <me>", "/ma Cure Tarudrake", "/ma \"Cure\" <t>", "/ma shantotto",
-                "/ja Berserk", "/ja provoke <t>", "/ws \"Fast Blade\" <t>", "/ws Fast Blade Forest_Hare",
+                "/ma \"Cure\" <me>", "/ma Cure Tarudrake", "/ma \"Cure\" <t>", "/ma shantotto <me>",
+                "/ja Berserk <me>", "/ja provoke <t>", "/ws \"Fast Blade\" <t>", "/ws Fast Blade Forest_Hare",
             })
             {
                 int before = SentCount;
@@ -143,14 +143,41 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal((FriendId, FriendIndex), (LastAction().Target, LastAction().Index));
         }
 
-        [Fact]
-        public async Task SelfOnlyActionsWithoutTarget_GoOnYourself()
+        /// <summary>
+        /// #1064: retail refuses a typed action with no target with its command error, even one only you can take and with
+        /// something targeted, and opens no cursor; a weapon skill out of battle gets its "only during battle" line instead.
+        /// </summary>
+        [Theory]
+        [InlineData("/ma shantotto")]
+        [InlineData("/ja Berserk")]
+        [InlineData("/ma \"Cure\"")]
+        [InlineData("/ja provoke")]
+        [InlineData("/ma")]
+        [InlineData("/ja")]
+        [InlineData("/pet")]
+        public async Task ActionsWithoutTarget_AreTheCommandError(string line)
         {
-            Assert.True((await _service.ExecuteCommandAsync("/ma shantotto")).Success);
-            Assert.Equal((SelfId, SelfIndex, CliActionId.CastMagic, (uint)TestCatalog.Shantotto), LastAction());
+            _service.SetTargetByName("Forest_Hare");
+            int before = SentCount;
+            var refused = await _service.ExecuteCommandAsync(line);
+            Assert.Equal((PlayerActionResultKind.CommandError, PlayerActionResult.CommandErrorText), (refused.Kind, refused.Message));
+            Assert.Null(_service.SubTargeting);
+            Assert.Equal(before, SentCount);
+        }
 
-            Assert.True((await _service.ExecuteCommandAsync("/ja Berserk")).Success);
-            Assert.Equal((SelfId, SelfIndex, CliActionId.JobAbility, (uint)TestCatalog.Berserk), LastAction());
+        /// <summary>#1064: a weapon skill with no target is "only during battle" out of battle, and the command error engaged.</summary>
+        [Theory]
+        [InlineData("/ws \"Fast Blade\"")]
+        [InlineData("/ws")]
+        [InlineData("/ws Nothing")]
+        public async Task WeaponSkillWithoutTarget_IsOnlyDuringBattle_ThenTheCommandError(string line)
+        {
+            int before = SentCount;
+            var outOfBattle = await _service.ExecuteCommandAsync(line);
+            Assert.Equal((PlayerActionResultKind.Warning, PlayerActionService.OnlyDuringBattleText), (outOfBattle.Kind, outOfBattle.Message));
+            _combat.Engage(HareId, HareIndex);
+            Assert.Equal(PlayerActionResultKind.CommandError, (await _service.ExecuteCommandAsync(line)).Kind);
+            Assert.Equal(before, SentCount);
         }
 
         [Fact]
@@ -180,15 +207,14 @@ namespace Gordian.Engine.Tests.Actions
         {
             int before = SentCount;
             var unknown = await _service.ExecuteCommandAsync("/ma \"Cure XII\" <me>");
-            Assert.False(unknown.Success);
-            Assert.Contains("Unknown spell", unknown.Message);
+            Assert.Equal(PlayerActionResultKind.CommandError, unknown.Kind); // retail: /ma "Fooxyz" (#1064)
 
             var noTarget = await _service.ExecuteCommandAsync("/ws \"Fast Blade\" <t>");
             Assert.False(noTarget.Success);
             Assert.Equal("Nothing is targeted.", noTarget.Message);
 
             var notHere = await _service.ExecuteCommandAsync("/ma \"Cure\" Nobody");
-            Assert.False(notHere.Success);
+            Assert.Equal(PlayerActionResultKind.CommandError, notHere.Kind); // retail: /ma "Cure" Nobodyxyz (#1064)
             Assert.Equal(before, SentCount);
         }
 
@@ -214,14 +240,15 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal(before, SentCount);
 
             Assert.True((await _service.ExecuteCommandAsync("/ma Cure <me>")).Success);
-            Assert.True((await _service.ExecuteCommandAsync("/ja Berserk")).Success);
+            Assert.True((await _service.ExecuteCommandAsync("/ja Berserk <me>")).Success);
             Assert.True((await _service.ExecuteCommandAsync("/pet \"Healing Ruby\" <me>")).Success);
             Assert.Equal(before + 3, SentCount);
         }
 
         /// <summary>
         /// A job point gift (the spell table's level above 99: Fire V is RDM 100) is left to the server from a main job at
-        /// 99, since the client does not track job points; below 99 it is the command error.
+        /// 99, since the client does not track job points; below 99 it is the command error. The Magic list leaves it white
+        /// the same way (#1069), and a support job never reaches one.
         /// </summary>
         [Fact]
         public async Task JobPointGiftSpells_GoToTheServer_FromAMainJobAt99()
@@ -231,6 +258,10 @@ namespace Gordian.Engine.Tests.Actions
             int before = SentCount;
             Assert.True((await _service.ExecuteCommandAsync("/ma \"Fire V\" <t>")).Success);
             Assert.Equal(before + 1, SentCount);
+            var fireV = _service.Catalog!.Tables.Spells[TestCatalog.FireV]!;
+            Assert.True(StockUiActionMenu.IsCastable(fireV, (int)JobId.RedMage, 99, (int)JobId.WhiteMage, 49));
+            Assert.False(StockUiActionMenu.IsCastable(fireV, (int)JobId.WhiteMage, 99, (int)JobId.RedMage, 99));
+            Assert.False(StockUiActionMenu.IsCastable(fireV, (int)JobId.RedMage, 98, (int)JobId.WhiteMage, 49));
 
             var job = new byte[92];
             job[4] = (byte)JobId.RedMage;
@@ -304,7 +335,7 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal(FriendId, _service.LastSubTarget!.ServerId);
             Assert.True(SentCount > before);
 
-            // <lastst> reuses it; <stnpc> does not offer players; Fire (enemies only) without a target starts on the hare.
+            // <lastst> reuses it; <stnpc> does not offer players, and starts Fire on the hare.
             Assert.True((await _service.ExecuteCommandAsync("/ma Cure <lastst>")).Success);
             Assert.Equal(FriendId, LastAction().Target);
             await _service.ExecuteCommandAsync("/ma Cure <stnpc>");
@@ -312,7 +343,7 @@ namespace Gordian.Engine.Tests.Actions
             _service.CancelSubTarget();
             Assert.Null(_service.SubTargeting);
             _service.ClearTarget();
-            await _service.ExecuteCommandAsync("/ma Fire");
+            await _service.ExecuteCommandAsync("/ma Fire <stnpc>");
             Assert.Equal(HareId, _service.SubTargeting!.Current.ServerId);
             Assert.False(_service.MoveSubTarget(SelfId));
         }
@@ -353,9 +384,9 @@ namespace Gordian.Engine.Tests.Actions
             _party.UpsertMember(new PartyMember { ServerId = FriendId, TargetIndex = FriendIndex, Name = "Tarudrake", MemberNumber = 1 });
             _service.SetTargetByName("Tarudrake");
 
-            // Without Pianissimo a song lands only on yourself: no target given casts it at once, and <st> starts on you
-            // with the area guide drawn. The typed cursor still moves to anyone, as retail's does whatever the spell (#811).
-            Assert.True((await _service.ExecuteCommandAsync("/ma \"Valor Minuet\"")).Success);
+            // Without Pianissimo a song lands only on yourself, and <st> starts on you with the area guide drawn. The typed
+            // cursor still moves to anyone, as retail's does whatever the spell (#811).
+            Assert.True((await _service.ExecuteCommandAsync("/ma \"Valor Minuet\" <me>")).Success);
             Assert.Equal((SelfId, SelfIndex, CliActionId.CastMagic, (uint)TestCatalog.ValorMinuet), LastAction());
             await _service.ExecuteCommandAsync("/ma \"Valor Minuet\" <st>");
             Assert.Equal(SelfId, _service.SubTargeting!.Current.ServerId);
@@ -1186,8 +1217,11 @@ namespace Gordian.Engine.Tests.Actions
         [Fact]
         public void CommandMenu_TrustReleaseRow_CombatLock_AndTheMainMenuOverIt()
         {
-            var trust = StockUiCommandMenu.Compose(new StockUiTargetContext(StockUiTargetKind.Trust, 0x01FFFF01, "Shantotto"));
+            var trust = StockUiCommandMenu.Compose(new StockUiTargetContext(StockUiTargetKind.Trust, 0x01FFFF01, "Shantotto", OwnTrust: true));
             Assert.Equal(new[] { "Magic", "Abilities", "Trust", "Items", "Release" }, trust.Select(r => r.Label.Text)); // retail image-25
+            // Another player's Trust has no Release (#1067).
+            Assert.Equal(new[] { "Magic", "Abilities", "Trust", "Items" },
+                StockUiCommandMenu.Compose(new StockUiTargetContext(StockUiTargetKind.Trust, 0x01FFFF02, "Naji")).Select(r => r.Label.Text));
             Assert.Equal((668, StockUiMenuCommand.ReleaseTrust), (trust[^1].Label.Sprite, trust[^1].Entry.Command));
             Assert.Equal(ChatCommandResultKind.ReleaseTrust, ChatCommandRouter.Parse("/retr all").Kind);
 
@@ -1216,6 +1250,43 @@ namespace Gordian.Engine.Tests.Actions
             input.Update(cancel, TimeSpan.FromMilliseconds(16));
             menus.ProcessInput(input, TimeSpan.FromMilliseconds(16));
             Assert.False(menus.IsOpen);
+        }
+
+        /// <summary>
+        /// #1067 (retail on local LSB, 2026-12-11): the command menu offers Release on a Trust you summoned and not on another
+        /// player's, even one in your party; without a reported summoner, on a Trust in the party you lead.
+        /// </summary>
+        [Fact]
+        public void CommandMenu_ReleaseOnlyOnYourOwnTrust()
+        {
+            LoadMenus();
+            var menus = _service.Menus;
+            _world.UpsertEntity(new WorldEntity(0x01FFFF01, 0x700, EntityType.Trust) { Name = "Volker", Position = new Vector3(11, 5, 20), OwnerTargetIndex = SelfIndex });
+            _world.UpsertEntity(new WorldEntity(0x01FFFF02, 0x701, EntityType.Trust) { Name = "Naji", Position = new Vector3(11, 5, 21), OwnerTargetIndex = FriendIndex });
+            _party.UpsertMember(new PartyMember { ServerId = SelfId, TargetIndex = SelfIndex, Name = "Gemini", MemberNumber = 0 });
+            _party.UpsertMember(new PartyMember { ServerId = 0x01FFFF02, TargetIndex = 0x701, Name = "Naji", MemberNumber = 1 });
+
+            _service.SetTargetByName("Volker");
+            Assert.True(_service.OpenTargetCommandMenu());
+            Assert.Equal("Release", menus.Top!.CommandRows[^1].Label.Text);
+            menus.CloseAll();
+
+            _service.SetTargetByName("Naji");
+            Assert.True(_service.OpenTargetCommandMenu());
+            Assert.DoesNotContain(menus.Top!.CommandRows, r => r.Entry.Command == StockUiMenuCommand.ReleaseTrust);
+            menus.CloseAll();
+
+            // A Trust whose summoner was not reported (0x00E before 0x067) is yours when it is in your party and you lead it,
+            // as only the leader calls Trusts.
+            _world.UpsertEntity(new WorldEntity(0x01FFFF03, 0x702, EntityType.Trust) { Name = "Kupipi", Position = new Vector3(11, 5, 19) });
+            _party.UpsertMember(new PartyMember { ServerId = 0x01FFFF03, TargetIndex = 0x702, Name = "Kupipi", MemberNumber = 2 });
+            _service.SetTargetByName("Kupipi");
+            Assert.True(_service.OpenTargetCommandMenu());
+            Assert.DoesNotContain(menus.Top!.CommandRows, r => r.Entry.Command == StockUiMenuCommand.ReleaseTrust);
+            menus.CloseAll();
+            _party.UpsertMember(new PartyMember { ServerId = SelfId, TargetIndex = SelfIndex, Name = "Gemini", MemberNumber = 0, IsLeader = true });
+            Assert.True(_service.OpenTargetCommandMenu());
+            Assert.Equal(StockUiMenuCommand.ReleaseTrust, menus.Top!.CommandRows[^1].Entry.Command);
         }
 
         [Fact]
