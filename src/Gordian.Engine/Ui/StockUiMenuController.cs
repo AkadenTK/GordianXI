@@ -182,6 +182,9 @@ namespace Gordian.Engine.Ui
 
         /// <summary>The chat-mode list's tell candidates and which one the Tell row shows.</summary>
         public IReadOnlyList<string> TellCandidates { get; internal set; } = Array.Empty<string>();
+
+        /// <summary>Whether the Tell row has been put on the command menu's target (once, when the list opens; #1066).</summary>
+        internal bool TellTargetPlaced { get; set; }
         public int TellIndex { get; internal set; }
 
         /// <summary>ButtonId of the button under the cursor (0 when the menu has no selectable button).</summary>
@@ -610,6 +613,11 @@ namespace Gordian.Engine.Ui
 
         /// <summary>Makes a name the tell partner (Confirm on the Tell row).</summary>
         public Action<string>? TellTargetSelected { get; set; }
+
+        /// <summary>
+        /// Opens the input line with "/tell &lt;name&gt; " typed (the command menu's Chat on yourself or another player, #1066).
+        /// </summary>
+        public Action<string>? TellOpened { get; set; }
 
         /// <summary>Whether a linkshell (1 or 2) is equipped; without one its chat mode is greyed "No Linkshell".</summary>
         public Func<int, bool>? HasLinkshell { get; set; }
@@ -1309,6 +1317,15 @@ namespace Gordian.Engine.Ui
                 string tell = TellTarget?.Invoke() ?? string.Empty;
                 var candidates = TellCandidates?.Invoke() ?? Array.Empty<string>();
                 if (candidates.Count == 0 && tell.Length > 0) candidates = new[] { tell };
+                if (menu.Parent?.Target is { Kind: StockUiTargetKind.Self or StockUiTargetKind.Player, Mounted: false, TargetName.Length: > 0 } target)
+                {
+                    // Opened from the command menu on yourself or another player: the target is a candidate, and the Tell
+                    // row starts on it (retail on local LSB, 2026-12-11, #1066).
+                    int at = IndexOfName(candidates, target.TargetName);
+                    if (at < 0) candidates = [target.TargetName, .. candidates];
+                    if (!menu.TellTargetPlaced) menu.TellIndex = Math.Max(at, 0);
+                }
+                menu.TellTargetPlaced = true;
                 menu.TellCandidates = candidates;
                 if (menu.TellIndex >= candidates.Count) menu.TellIndex = 0;
                 if (candidates.Count > 0) texts[StockUiMenuEntries.ChatModeTellButton] = new StockUiSideText(candidates[menu.TellIndex], nameX);
@@ -1318,6 +1335,15 @@ namespace Gordian.Engine.Ui
                 menu.SetGreyed(greyed.Count > 0 ? greyed : null);
                 menu.SideTexts = texts;
             }
+        }
+
+        private static int IndexOfName(IReadOnlyList<string> names, string name)
+        {
+            for (int i = 0; i < names.Count; i++)
+            {
+                if (string.Equals(names[i], name, StringComparison.OrdinalIgnoreCase)) return i;
+            }
+            return -1;
         }
 
         /// <summary>The chat-mode list's client text beside a greyed mode (retail wording per the issue's DAT notes).</summary>
@@ -2207,6 +2233,13 @@ namespace Gordian.Engine.Ui
                     // The menus close first: the handler opens the input line, which takes the keyboard.
                     CloseAll();
                     ChatModeSelected?.Invoke(mode);
+                    break;
+
+                case StockUiMenuCommand.TellTarget:
+                    if (from.Target is not { TargetName.Length: > 0 } tellTarget) break;
+                    // The menus close first: the input line takes the keyboard.
+                    CloseAll();
+                    TellOpened?.Invoke(tellTarget.TargetName);
                     break;
 
                 case StockUiMenuCommand.FontColorList:
