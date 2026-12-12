@@ -178,6 +178,7 @@ namespace Gordian.Engine.Actions
             }
             if (id == null)
             {
+                if (name.Length == 0) return PlayerActionResult.CommandError(resultKind); // /ma alone (#1064)
                 if (catalog == null) return PlayerActionResult.Warn($"Cannot use \"{name}\" by name: the game's spell and ability tables are not loaded. Use its number.", resultKind);
                 GordianLog.Info(LogCategories.Action, $"Not sending {Describe(kind)} \"{name}\": no such name (retail's command error).");
                 return PlayerActionResult.CommandError(resultKind);

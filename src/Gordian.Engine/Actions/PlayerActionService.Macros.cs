@@ -219,7 +219,7 @@ namespace Gordian.Engine.Actions
         }
 
         /// <summary>
-        /// Invites a player who is not in this zone (<c>/pcmd add</c>, <c>/invite</c>, <c>/acmd add</c>). C2S 0x06E carries no
+        /// Invites a player who is not in this zone (<c>/pcmd add</c>, <c>/acmd add</c>). C2S 0x06E carries no
         /// name, only the invitee's character id (<c>UniqueNo</c>) and, in the same zone only, their target index; with the
         /// index 0 the server finds the character by id, in its own zone or through the message server on another map server
         /// (XiPackets <c>world/client/0x006E</c>: "ActIndex ... is only set if the target player is within the same zone";

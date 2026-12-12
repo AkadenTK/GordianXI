@@ -572,6 +572,13 @@ namespace Gordian.Engine.Ui
                 return;
             }
 
+            if (command && (result.Kind == PlayerActionResultKind.CommandError || (result.Kind == PlayerActionResultKind.Warning && string.IsNullOrEmpty(result.Message))))
+            {
+                // Retail prints nothing or only its command error for these (#1064); the log keeps why, with the verb only so a
+                // mistyped tell's text stays out of it.
+                int space = raw.IndexOf(' ');
+                GordianLog.Info(LogCategories.ChatUi, $"Typed command not run: {(space < 0 ? raw : raw[..space])} ({result.CommandKind}, {result.Kind}).");
+            }
             if (result.Kind == PlayerActionResultKind.CommandError)
             {
                 // Retail echoes the line it refused with its placeholders filled in ("/t <r>" as "/t Needle") (#1015, #1064).

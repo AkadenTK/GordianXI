@@ -565,7 +565,7 @@ namespace Gordian.Engine.Tests.Actions
 
             _sentChunks.Clear();
             res = await _actionService.ExecuteCommandAsync("/refa Prishe");
-            Assert.False(res.Success);
+            Assert.Equal(PlayerActionResultKind.CommandError, res.Kind); // retail: /refa foo (#1064)
             Assert.Empty(_sentChunks);
         }
 

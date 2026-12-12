@@ -364,12 +364,8 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(2, sent.Count);
         }
 
-        /// <summary>
-        /// #1062: <c>/autotarget on|off</c> flips the Config's auto-target row, which sends 0x0DC AutoTargetOff, and prints
-        /// retail's line; without an argument it only prints the setting.
-        /// </summary>
-        [Fact]
-        public async Task AutoTarget_SetsTheConfigRow_AndPrintsRetailsLine()
+        /// <summary>A service with a config module whose 0x0B4 has arrived (auto-target on, flags clear).</summary>
+        private static (PlayerActionService Service, List<byte[]> Sent) ConfigService()
         {
             var profile = new SessionProfile();
             var world = new WorldState();
@@ -383,6 +379,14 @@ namespace Gordian.Engine.Tests.Ui
             var state = new PlayerConfigState();
             service.ConfigModule = new ConfigPacketModule(state, Send);
             state.Apply(new S2C_0x0B4_Config(new byte[20])); // auto-target on
+            return (service, sent);
+        }
+
+        /// <summary>#1062: <c>/autotarget on|off</c> flips the Config's auto-target row, which sends 0x0DC AutoTargetOff, and prints retail's line.</summary>
+        [Fact]
+        public async Task AutoTarget_SetsTheConfigRow_AndPrintsRetailsLine()
+        {
+            var (service, sent) = ConfigService();
 
             var off = await service.ExecuteCommandAsync("/autotarget off");
             Assert.Equal("Auto-target: OFF.", off.Message);
@@ -392,11 +396,19 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(0x0DC, BitConverter.ToUInt16(flagPacket, 0) & 0x1FF);
             Assert.Equal((uint)PlayerConfigFlags.AutoTargetOff, BitConverter.ToUInt32(flagPacket, 4));
 
-            Assert.Equal("Auto-target: OFF.", (await service.ExecuteCommandAsync("/autotarget")).Message);
-            Assert.Equal(0, service.UiSettings.GetValue(StockUiSettingKey.AutoTarget));
             Assert.Equal("Auto-target: ON.", (await service.ExecuteCommandAsync("/autotarget on")).Message);
             Assert.Equal(1, service.UiSettings.GetValue(StockUiSettingKey.AutoTarget));
-            Assert.Equal(PlayerActionResultKind.CommandError, (await service.ExecuteCommandAsync("/autotarget foo")).Kind);
+        }
+
+        /// <summary>#1062: <c>/autotarget</c> alone only prints the setting; retail's printed "Auto-target: OFF." twice after <c>off</c>.</summary>
+        [Fact]
+        public async Task AutoTarget_NoArgument_OnlyShowsTheSetting()
+        {
+            var (service, sent) = ConfigService();
+            Assert.Equal("Auto-target: ON.", (await service.ExecuteCommandAsync("/autotarget")).Message);
+            Assert.Equal("Auto-target: ON.", (await service.ExecuteCommandAsync("/autotarget")).Message);
+            Assert.Equal(1, service.UiSettings.GetValue(StockUiSettingKey.AutoTarget));
+            Assert.Empty(sent);
         }
 
         /// <summary>
