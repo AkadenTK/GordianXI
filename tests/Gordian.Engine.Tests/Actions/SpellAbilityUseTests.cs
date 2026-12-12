@@ -1173,7 +1173,7 @@ namespace Gordian.Engine.Tests.Actions
 
         /// <summary>
         /// #1067 (retail on local LSB, 2026-12-11): the command menu offers Release on a Trust you summoned and not on another
-        /// player's, even one in your party.
+        /// player's, even one in your party; without a reported summoner, on a Trust in the party you lead.
         /// </summary>
         [Fact]
         public void CommandMenu_ReleaseOnlyOnYourOwnTrust()
@@ -1193,6 +1193,19 @@ namespace Gordian.Engine.Tests.Actions
             _service.SetTargetByName("Naji");
             Assert.True(_service.OpenTargetCommandMenu());
             Assert.DoesNotContain(menus.Top!.CommandRows, r => r.Entry.Command == StockUiMenuCommand.ReleaseTrust);
+            menus.CloseAll();
+
+            // A Trust whose summoner was not reported (0x00E before 0x067) is yours when it is in your party and you lead it,
+            // as only the leader calls Trusts.
+            _world.UpsertEntity(new WorldEntity(0x01FFFF03, 0x702, EntityType.Trust) { Name = "Kupipi", Position = new Vector3(11, 5, 19) });
+            _party.UpsertMember(new PartyMember { ServerId = 0x01FFFF03, TargetIndex = 0x702, Name = "Kupipi", MemberNumber = 2 });
+            _service.SetTargetByName("Kupipi");
+            Assert.True(_service.OpenTargetCommandMenu());
+            Assert.DoesNotContain(menus.Top!.CommandRows, r => r.Entry.Command == StockUiMenuCommand.ReleaseTrust);
+            menus.CloseAll();
+            _party.UpsertMember(new PartyMember { ServerId = SelfId, TargetIndex = SelfIndex, Name = "Gemini", MemberNumber = 0, IsLeader = true });
+            Assert.True(_service.OpenTargetCommandMenu());
+            Assert.Equal(StockUiMenuCommand.ReleaseTrust, menus.Top!.CommandRows[^1].Entry.Command);
         }
 
         [Fact]

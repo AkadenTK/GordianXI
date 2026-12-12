@@ -1558,14 +1558,15 @@ namespace Gordian.Engine.Actions
 
         /// <summary>
         /// Whether you summoned a Trust, so its command menu offers Release (#1067): its summoner (S2C 0x067's owner index)
-        /// is you, or, when no summoner was reported, it is in your party. Unlike the cursor's <c>IsOwnTrust</c>, a party
-        /// member's Trust is not yours to release (LandSandBoat releases only the sender's own).
+        /// is you, or, when no summoner was reported, it is in your party and you lead it (only the leader calls Trusts).
+        /// Unlike the cursor's <c>IsOwnTrust</c>, a party member's Trust is not yours to release (LandSandBoat releases only
+        /// the sender's own).
         /// </summary>
         private bool SummonedByYou(WorldEntity trust)
         {
             if (trust.OwnerTargetIndex != 0)
                 return LocalEntity() is { } self && trust.OwnerTargetIndex == self.TargetIndex;
-            return GetOwnTrusts().Exists(t => t.ServerId == trust.ServerId);
+            return _partyModule.State.IsLeaderOf(_localPlayer.ServerId) && GetOwnTrusts().Exists(t => t.ServerId == trust.ServerId);
         }
 
         /// <summary>The Trusts in the player's party that are spawned here, in party order.</summary>
