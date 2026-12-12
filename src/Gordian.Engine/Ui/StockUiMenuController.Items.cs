@@ -1422,7 +1422,7 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// Confirm on a grid slot: the list beside the grid shows that slot's items, from the storage the worn item is in (else
         /// the storage shown), the cursor on "Storage Options" with the item info window empty, and the grid's own list takes
-        /// that storage too (#1091, retail on local LSB 2026-12-11; the cursor used to start on the worn piece).
+        /// that storage too (#1091, retail on local LSB 2026-12-11).
         /// </summary>
         private void ActivateEquipmentSlot(StockUiOpenMenu grid, UiMenuButton button)
         {

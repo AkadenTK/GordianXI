@@ -347,6 +347,7 @@ namespace Gordian.App.Graphics
             }, x, y, s);
         }
 
+        /// <summary>The wardrobe's tab and number over a worn grid icon at screen (<paramref name="x"/>, <paramref name="y"/>) (#1091).</summary>
         private static void DrawWardrobeNumber(StockUiRenderer renderer, UiFont font, float x, float y, float s, int wardrobe)
         {
             DrawWardrobeTab(renderer, x, y, s, wardrobe);
