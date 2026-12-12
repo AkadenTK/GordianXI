@@ -152,6 +152,52 @@ namespace Gordian.Engine.Tests.Network
         {
             var result = ChatCommandRouter.Parse("/nonexistentcommand 123", ChatSendKind.Say, _world);
             Assert.Equal(ChatCommandResultKind.Unrecognized, result.Kind);
+            Assert.Equal(string.Empty, result.Message); // retail prints nothing (#1064)
+        }
+
+        /// <summary>
+        /// How retail takes a missing or wrong argument (retail on local LSB, 2026-12-11, #1064 and #1062): its command error,
+        /// nothing at all, or the command with the extra word ignored.
+        /// </summary>
+        [Theory]
+        [InlineData("/tell", ChatCommandResultKind.CommandError)]
+        [InlineData("/tell Nobodyxyz", ChatCommandResultKind.CommandError)]
+        [InlineData("/t <r>", ChatCommandResultKind.CommandError)]
+        [InlineData("/emote", ChatCommandResultKind.CommandError)]
+        [InlineData("/pcmd leader", ChatCommandResultKind.CommandError)]
+        [InlineData("/check Nobodyxyz", ChatCommandResultKind.CommandError)]
+        [InlineData("/autotarget foo", ChatCommandResultKind.CommandError)]
+        [InlineData("/kick", ChatCommandResultKind.Ignored)]
+        [InlineData("/pcmd", ChatCommandResultKind.Ignored)]
+        [InlineData("/pcmd foo", ChatCommandResultKind.Ignored)]
+        [InlineData("/cancel", ChatCommandResultKind.Ignored)]
+        [InlineData("/cancel foo", ChatCommandResultKind.Ignored)]
+        [InlineData("/attack Nobodyxyz", ChatCommandResultKind.Ignored)]
+        [InlineData("/assist Nobodyxyz", ChatCommandResultKind.Ignored)]
+        [InlineData("/attack <bt>", ChatCommandResultKind.CombatAttack)]
+        [InlineData("/check Tarudrake", ChatCommandResultKind.Check)]
+        [InlineData("/invite", ChatCommandResultKind.PartyInvite)]
+        [InlineData("/ma", ChatCommandResultKind.CombatCast)]
+        [InlineData("/ws", ChatCommandResultKind.CombatWeaponskill)]
+        [InlineData("/help", ChatCommandResultKind.CallForHelp)]
+        [InlineData("/help foo", ChatCommandResultKind.CallForHelp)]
+        [InlineData("/commands", ChatCommandResultKind.DiscoverCommands)]
+        [InlineData("/commands gm", ChatCommandResultKind.DiscoverGmCommands)]
+        [InlineData("/clock", ChatCommandResultKind.Clock)]
+        [InlineData("/clock 1", ChatCommandResultKind.Clock)]
+        public void Parse_MissingOrWrongArguments_AsRetailTakesThem(string line, ChatCommandResultKind kind)
+        {
+            Assert.Equal(kind, ChatCommandRouter.Parse(line, ChatSendKind.Say, _world).Kind);
+        }
+
+        [Theory]
+        [InlineData("/autotarget", RestMode.Toggle)]
+        [InlineData("/autotarget on", RestMode.On)]
+        [InlineData("/AUTOTARGET Off", RestMode.Off)]
+        public void Parse_AutoTarget_TakesItsMode(string line, RestMode mode)
+        {
+            var result = ChatCommandRouter.Parse(line);
+            Assert.Equal((ChatCommandResultKind.AutoTarget, mode), (result.Kind, result.Rest));
         }
 
         [Fact]

@@ -440,6 +440,27 @@ namespace Gordian.Engine.Tests.Ui
             Assert.All(lines, l => Assert.Equal(ChatLogChannel.System, l.Channel));
         }
 
+        /// <summary>
+        /// #1064: the echo carries the line's placeholders filled in, as retail's <c>&gt;&gt; /t Needle</c> for <c>/t &lt;r&gt;</c>,
+        /// and a line retail does nothing with (an unknown command) prints nothing.
+        /// </summary>
+        [Fact]
+        public async Task Chat_CommandError_EchoesTheLineWithItsPlaceholdersFilledIn()
+        {
+            var chat = new StockUiChat
+            {
+                ExpandTokens = line => line.Replace("<r>", "Needle", StringComparison.Ordinal),
+                Execute = (line, _) => Task.FromResult(line.StartsWith("/t ")
+                    ? PlayerActionResult.CommandError()
+                    : PlayerActionResult.Warn(string.Empty, ChatCommandResultKind.Unrecognized)),
+            };
+
+            await chat.SubmitAsync("/foo", ChatInputMode.Say);
+            await chat.SubmitAsync("/t <r>", ChatInputMode.Say);
+
+            Assert.Equal(new[] { ">> /t Needle", "...A command error occurred." }, GetLines(chat.Log).Select(l => l.Text));
+        }
+
         [Fact]
         public async Task Chat_TellModeNeedsARecipient()
         {

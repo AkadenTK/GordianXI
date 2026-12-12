@@ -165,7 +165,7 @@ namespace Gordian.App.Tests.ViewModels
             var session = new CharacterSession("Cybin", 0x01020304, "user1", netManager);
             _registry.RegisterSession(session);
 
-            await _vm.ExecuteSlashCommandAsync("/help");
+            await _vm.ExecuteSlashCommandAsync("/commands");
 
             var lastEntry = _vm.Entries[^1];
             Assert.Equal(ConsoleEntryKind.Info, lastEntry.Kind);

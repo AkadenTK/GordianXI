@@ -10,6 +10,7 @@ using Gordian.App.Common;
 using Gordian.Core.Diagnostics;
 using Gordian.Core.Network;
 using Gordian.Core.Network.Packets;
+using Gordian.Engine.Actions;
 using Gordian.Engine.Sessions;
 using Gordian.Engine.Ui;
 using Gordian.Core.World;
@@ -704,8 +705,26 @@ namespace Gordian.App.ViewModels
                         break;
                     }
 
-                    case ChatCommandResultKind.LocalNotice:
+                    case ChatCommandResultKind.CommandError:
+                    {
+                        // Retail echoes the refused line, then its error (#1045, #1064).
+                        DispatchToUi(() =>
+                        {
+                            AddMessageItem(ChatItemViewModel.CreateLocalNotice($">> {rawText}"));
+                            AddMessageItem(ChatItemViewModel.CreateLocalNotice(PlayerActionResult.CommandErrorText));
+                            OutgoingMessage = string.Empty;
+                            StatusText = PlayerActionResult.CommandErrorText;
+                        });
+                        break;
+                    }
+
                     case ChatCommandResultKind.Unrecognized:
+                    case ChatCommandResultKind.Ignored:
+                        // Retail prints nothing for a command it does not know or takes and does nothing with (#1064).
+                        DispatchToUi(() => OutgoingMessage = string.Empty);
+                        break;
+
+                    case ChatCommandResultKind.LocalNotice:
                     {
                         DispatchToUi(() =>
                         {

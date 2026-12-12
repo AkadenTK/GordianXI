@@ -144,9 +144,12 @@ namespace Gordian.Engine.Actions
         /// <c>/ma</c>, <c>/ja</c>, <c>/ws</c>: the action by name (quoted or not, any case) or id, then the target: a name, a
         /// placeholder (<c>&lt;t&gt;</c>, <c>&lt;me&gt;</c>, <c>&lt;bt&gt;</c>, <c>&lt;p0&gt;</c>-<c>&lt;p5&gt;</c>,
         /// <c>&lt;lastst&gt;</c>, or the sub-target cursor <c>&lt;st&gt;</c>, <c>&lt;stpc&gt;</c>, <c>&lt;stnpc&gt;</c>,
-        /// <c>&lt;stpt&gt;</c>, <c>&lt;stal&gt;</c>), or none, which uses yourself for an action only you can take and
-        /// otherwise opens the sub-target cursor (as retail does for a macro without a target; PROVISIONAL). Without the
-        /// game's tables, numeric ids only, and no target means the current target (else yourself).
+        /// <c>&lt;stpt&gt;</c>, <c>&lt;stal&gt;</c>). Retail refuses the rest with its command error and sends nothing: no
+        /// action, an unknown name, a name nobody here has, and no target at all, even for an action only you can take and
+        /// with something targeted (<c>/ma "Cure"</c>, <c>/ma "Stoneskin"</c>, <c>/ja "Divine Seal"</c>, <c>/ma "Dia"</c> on a
+        /// targeted monster); a weapon skill without a target out of battle gets "You can only use that command during
+        /// battle." instead (retail on local LSB, 2026-12-11, WHM/WAR, #1064). Without the game's tables, numeric ids only,
+        /// and no target means the current target (else yourself).
         /// </summary>
         private async Task<PlayerActionResult> RunTypedActionAsync(ActionKind kind, ChatCommandResult cmd)
         {
@@ -167,11 +170,16 @@ namespace Gordian.Engine.Actions
                     name = shorter;
                 }
             }
+            bool noTarget = targetArg.Length == 0 && cmd.TargetServerId == 0;
+            if (catalog != null && noTarget && kind == ActionKind.WeaponSkill && Combat?.IsEngaged != true)
+            {
+                return PlayerActionResult.Warn(OnlyDuringBattleText, resultKind);
+            }
             if (id == null)
             {
                 return catalog == null
                     ? PlayerActionResult.Warn($"Cannot use \"{name}\" by name: the game's spell and ability tables are not loaded. Use its number.", resultKind)
-                    : PlayerActionResult.Warn($"Unknown {Describe(kind)}: \"{name}\".", resultKind);
+                    : PlayerActionResult.CommandError(resultKind);
             }
             ushort actionId = (ushort)id.Value;
             if (catalog != null && !CanUse(catalog, kind, actionId))
@@ -211,11 +219,17 @@ namespace Gordian.Engine.Actions
                 {
                     return await UseActionAsync(kind, actionId, named).ConfigureAwait(false);
                 }
-                return PlayerActionResult.Warn($"{targetArg} is not here.", resultKind);
+                return PlayerActionResult.CommandError(resultKind);
             }
             if (catalog == null) return await LegacyNoTargetAsync(kind, actionId).ConfigureAwait(false);
-            return await UseActionWithoutTargetAsync(kind, actionId, label, flags).ConfigureAwait(false);
+            return PlayerActionResult.CommandError(resultKind);
         }
+
+        /// <summary>
+        /// Retail's line for a weapon skill typed without a target out of battle, in place of its command error (retail on
+        /// local LSB, 2026-12-11, #1064: <c>/ws</c> and <c>/ws "Hexa Strike"</c> unengaged).
+        /// </summary>
+        public const string OnlyDuringBattleText = "You can only use that command during battle.";
 
         /// <summary>
         /// Whether the character can use a typed action at all: a spell it has learned that its main or support job casts at
@@ -246,18 +260,6 @@ namespace Gordian.Engine.Actions
 
         /// <summary>The highest job level; a spell table level above it is a job point gift (<see cref="CanUse"/>).</summary>
         private const int MaxJobLevel = 99;
-
-        /// <summary>No target given: yourself when only you may be the target, else the sub-target cursor.</summary>
-        private async Task<PlayerActionResult> UseActionWithoutTargetAsync(ActionKind kind, ushort id, string name, ActionTargetFlags flags)
-        {
-            if (flags == ActionTargetFlags.Self || flags == ActionTargetFlags.None)
-            {
-                var self = LocalEntity();
-                if (self == null) return PlayerActionResult.Warn("Your character is not in the zone yet.", ResultKind(kind));
-                return await SendActionAsync(kind, id, self.ServerId, self.TargetIndex).ConfigureAwait(false);
-            }
-            return BeginSubTarget(kind, id, name, flags);
-        }
 
         /// <summary>The behaviour before name lookup (no tables): the current target, else yourself; a weapon skill needs a target.</summary>
         private Task<PlayerActionResult> LegacyNoTargetAsync(ActionKind kind, ushort id) => kind switch

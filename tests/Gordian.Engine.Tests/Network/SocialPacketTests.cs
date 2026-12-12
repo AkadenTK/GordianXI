@@ -589,8 +589,9 @@ namespace Gordian.Engine.Tests.Network
             var listed = await actions.BlacklistAsync("list");
             Assert.Contains("Ayame, Cybin", listed.Message);
 
-            var usage = await actions.BlacklistAsync("add");
-            Assert.Contains("Usage", usage.Message);
+            // Retail prints nothing for /blacklist foo (#1064).
+            Assert.Equal(string.Empty, (await actions.BlacklistAsync("add")).Message);
+            Assert.Equal(string.Empty, (await actions.BlacklistAsync("foo")).Message);
         }
     }
 }

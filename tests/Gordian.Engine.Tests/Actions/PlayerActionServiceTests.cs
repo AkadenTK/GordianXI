@@ -81,6 +81,59 @@ namespace Gordian.Engine.Tests.Actions
             });
         }
 
+        /// <summary>
+        /// #1064: retail prints nothing for a command it does not know or a target name nobody has, and refuses <c>/recast</c>,
+        /// <c>/mount</c> and <c>/item</c> without their argument with its command error; nothing is sent.
+        /// </summary>
+        [Fact]
+        public async Task ExecuteCommand_UnknownAndMalformed_AsRetail()
+        {
+            foreach (string line in new[] { "/foo", "/target Nobodyxyz", "/kick", "/pcmd foo" })
+            {
+                var silent = await _actionService.ExecuteCommandAsync(line);
+                Assert.Equal(string.Empty, silent.Message);
+            }
+            foreach (string line in new[] { "/recast", "/recast Fooability", "/mount", "/item", "/tell", "/equipset x" })
+            {
+                var refused = await _actionService.ExecuteCommandAsync(line);
+                Assert.Equal((PlayerActionResultKind.CommandError, PlayerActionResult.CommandErrorText), (refused.Kind, refused.Message));
+            }
+            Assert.Empty(_sentChunks);
+        }
+
+        /// <summary>
+        /// #1064: <c>/invite</c> with no name invites the current target when it is another player; with a monster or nothing
+        /// targeted it does nothing and prints nothing, as retail's does.
+        /// </summary>
+        [Fact]
+        public async Task ExecuteCommand_InviteWithoutName_InvitesTheTargetedPlayer()
+        {
+            Assert.Equal(string.Empty, (await _actionService.ExecuteCommandAsync("/invite")).Message);
+            _actionService.SetTargetByName("Forest_Hare");
+            Assert.Equal(string.Empty, (await _actionService.ExecuteCommandAsync("/invite")).Message);
+            Assert.Empty(_sentChunks);
+
+            _world.UpsertEntity(new WorldEntity(0x03030303, 30, EntityType.Player) { Name = "Tarudrake", Position = new Vector3(12, 5, 20) });
+            _actionService.SetTargetByName("Tarudrake");
+            Assert.True((await _actionService.ExecuteCommandAsync("/invite")).Success);
+            byte[] packet = Assert.Single(_sentChunks);
+            Assert.True(PacketHeader.TryParse(packet, out var header));
+            Assert.Equal(0x06E, header.PacketId);
+            Assert.Equal(0x03030303u, BitConverter.ToUInt32(packet, 4));
+        }
+
+        /// <summary>#1064: <c>/help</c> calls for help, as retail's does, and prints nothing of its own (the server answers).</summary>
+        [Fact]
+        public async Task ExecuteCommand_Help_CallsForHelp()
+        {
+            var help = await _actionService.ExecuteCommandAsync("/help");
+            Assert.True(help.Success);
+            Assert.Equal(string.Empty, help.Message);
+            byte[] packet = Assert.Single(_sentChunks);
+            Assert.True(PacketHeader.TryParse(packet, out var header));
+            Assert.Equal(0x01A, header.PacketId);
+        }
+
         [Fact]
         public async Task ExecuteCommand_Pos_ReturnsFormattedCoordinates()
         {
@@ -728,7 +781,7 @@ namespace Gordian.Engine.Tests.Actions
         [Fact]
         public async Task ExecuteCommand_Help_ListsCommands_FilteredByPolicy()
         {
-            var resAllow = await _actionService.ExecuteCommandAsync("/help");
+            var resAllow = await _actionService.ExecuteCommandAsync("/commands");
             Assert.True(resAllow.Success);
             Assert.Contains("[Restrictions: None]", resAllow.Message);
             Assert.Contains("/pos", resAllow.Message);
@@ -745,12 +798,12 @@ namespace Gordian.Engine.Tests.Actions
         [Fact]
         public async Task ExecuteCommand_Help_SpecificCommand_ReflectsPolicy()
         {
-            var resAllow = await _actionService.ExecuteCommandAsync("/help moveto");
+            var resAllow = await _actionService.ExecuteCommandAsync("/commands moveto");
             Assert.True(resAllow.Success);
             Assert.Contains("Usage: /moveto", resAllow.Message);
 
             _profile.Restrict(FeatureRestrictions.Movement);
-            var resVanilla = await _actionService.ExecuteCommandAsync("/help moveto");
+            var resVanilla = await _actionService.ExecuteCommandAsync("/commands moveto");
             Assert.True(resVanilla.Success);
             Assert.Contains("blocked by server feature restrictions (Movement)", resVanilla.Message);
         }
@@ -767,7 +820,7 @@ namespace Gordian.Engine.Tests.Actions
             var resCmds = await _actionService.ExecuteCommandAsync("/gmcommands");
             Assert.Equal("You are not a GM.", resCmds.Message);
 
-            var resHelpGm = await _actionService.ExecuteCommandAsync("/help gm");
+            var resHelpGm = await _actionService.ExecuteCommandAsync("/commands gm");
             Assert.Equal("You are not a GM.", resHelpGm.Message);
         }
 
@@ -804,6 +857,7 @@ namespace Gordian.Engine.Tests.Actions
         [InlineData("/lockstyle", LockstyleMode.Query)]
         [InlineData("/lockstyle on", LockstyleMode.Enable)]
         [InlineData("/lockstyle OFF", LockstyleMode.Disable)]
+        [InlineData("/lockstyle maybe", LockstyleMode.Query)] // retail takes any other word as none (#1064)
         [InlineData("/lockstyleset", LockstyleMode.Enable)]
         public async Task ExecuteCommand_Lockstyle_Sends0x053WithRetailMode(string input, LockstyleMode mode)
         {
@@ -868,8 +922,8 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Empty(_sentChunks);
         }
 
+        /// <summary><c>/lockstyleset 3</c> with no equipment sets loaded sends nothing.</summary>
         [Theory]
-        [InlineData("/lockstyle maybe")]
         [InlineData("/lockstyleset 3")]
         public async Task ExecuteCommand_Lockstyle_UnsupportedArgumentsSendNothing(string input)
         {

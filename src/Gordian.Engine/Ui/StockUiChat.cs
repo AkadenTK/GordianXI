@@ -574,8 +574,9 @@ namespace Gordian.Engine.Ui
 
             if (result.Kind == PlayerActionResultKind.CommandError)
             {
-                // Retail echoes the line it refused, then its error, both white (#1015).
-                Log.Add(ChatLogChannel.System, $">> {raw}");
+                // Retail echoes the line it refused with its placeholders filled in ("/t <r>" as "/t Needle"), then its
+                // error, both white (#1015, #1064).
+                Log.Add(ChatLogChannel.System, $">> {(ExpandTokens is { } fill ? fill(raw) : raw)}");
                 Log.Add(ChatLogChannel.System, result.Message);
                 return;
             }
@@ -770,9 +771,14 @@ namespace Gordian.Engine.Ui
             Log.Add(ChatLogChannel.Notice, $"Imported {imported.Macros} macros in {imported.Sets} sets and {imported.BookTitles} book titles from USER/{folder.Name}{dropped}.");
         }
 
-        /// <summary>The commands whose replies are the server's answers (<c>/sea</c>, <c>/itemsearch</c>, <c>/blacklist</c>), logged as system text.</summary>
+        /// <summary>
+        /// The commands whose replies are the server's answers (<c>/sea</c>, <c>/itemsearch</c>, <c>/blacklist</c>) or the
+        /// retail client's own lines (<c>/autotarget</c>, <c>/clock</c>), logged as system text.
+        /// </summary>
         public static bool IsSystemReply(ChatCommandResultKind kind) =>
-            kind is ChatCommandResultKind.PlayerSearch or ChatCommandResultKind.ItemSearch or ChatCommandResultKind.Blacklist;
+            kind is ChatCommandResultKind.PlayerSearch or ChatCommandResultKind.ItemSearch or ChatCommandResultKind.Blacklist
+                // The retail client's own lines for /autotarget and /clock, white as its system lines (#1062).
+                or ChatCommandResultKind.AutoTarget or ChatCommandResultKind.Clock;
 
         public static ChatSendKind SendKindOf(ChatInputMode mode) => mode switch
         {

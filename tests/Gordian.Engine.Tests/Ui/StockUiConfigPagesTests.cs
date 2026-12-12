@@ -365,6 +365,41 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         /// <summary>
+        /// #1062: <c>/autotarget on|off</c> flips the Config's auto-target row, which sends 0x0DC AutoTargetOff, and prints
+        /// retail's line; without an argument it only prints the setting.
+        /// </summary>
+        [Fact]
+        public async Task AutoTarget_SetsTheConfigRow_AndPrintsRetailsLine()
+        {
+            var profile = new SessionProfile();
+            var world = new WorldState();
+            var localPlayer = new LocalPlayerState { ServerId = 0x01020304 };
+            var sent = new List<byte[]>();
+            Task Send(ReadOnlyMemory<byte> chunk, bool urgent) { sent.Add(chunk.ToArray()); return Task.CompletedTask; }
+            var service = new PlayerActionService(profile, world, localPlayer,
+                new CombatPacketModule(new CombatState(), localPlayer, Send), new ChatPacketModule(Send),
+                new PartyPacketModule(new PartyState(), Send), new EntityPacketModule(world, localPlayer, Send),
+                new LifecyclePacketModule(profile, Send), Send);
+            var state = new PlayerConfigState();
+            service.ConfigModule = new ConfigPacketModule(state, Send);
+            state.Apply(new S2C_0x0B4_Config(new byte[20])); // auto-target on
+
+            var off = await service.ExecuteCommandAsync("/autotarget off");
+            Assert.Equal("Auto-target: OFF.", off.Message);
+            Assert.Equal(0, service.UiSettings.GetValue(StockUiSettingKey.AutoTarget));
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+            var flagPacket = Assert.Single(sent);
+            Assert.Equal(0x0DC, BitConverter.ToUInt16(flagPacket, 0) & 0x1FF);
+            Assert.Equal((uint)PlayerConfigFlags.AutoTargetOff, BitConverter.ToUInt32(flagPacket, 4));
+
+            Assert.Equal("Auto-target: OFF.", (await service.ExecuteCommandAsync("/autotarget")).Message);
+            Assert.Equal(0, service.UiSettings.GetValue(StockUiSettingKey.AutoTarget));
+            Assert.Equal("Auto-target: ON.", (await service.ExecuteCommandAsync("/autotarget on")).Message);
+            Assert.Equal(1, service.UiSettings.GetValue(StockUiSettingKey.AutoTarget));
+            Assert.Equal(PlayerActionResultKind.CommandError, (await service.ExecuteCommandAsync("/autotarget foo")).Kind);
+        }
+
+        /// <summary>
         /// #557: <c>/mentor [on|off]</c> sets 0x0DC MentorFlg (bit 25) for a registered mentor, toggling without a mode, and
         /// sends nothing for a character without mentor status unlocked.
         /// </summary>
@@ -385,7 +420,7 @@ namespace Gordian.Engine.Tests.Ui
 
             Assert.Equal(ChatCommandResultKind.Mentor, ChatCommandRouter.Parse("/mentor").Kind);
             Assert.Equal(RestMode.Off, ChatCommandRouter.Parse("/mentor off").Rest);
-            Assert.Equal(ChatCommandResultKind.LocalNotice, ChatCommandRouter.Parse("/mentor maybe").Kind);
+            Assert.Equal(ChatCommandResultKind.Ignored, ChatCommandRouter.Parse("/mentor maybe").Kind); // retail prints nothing (#1064)
 
             var payload = new byte[20];
             state.Apply(new S2C_0x0B4_Config(payload));
@@ -423,7 +458,7 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(ChatCommandResultKind.Anonymity, ChatCommandRouter.Parse("/anon").Kind);
             Assert.Equal(RestMode.On, ChatCommandRouter.Parse("/ANON On").Rest);
             Assert.Equal(RestMode.Off, ChatCommandRouter.Parse("/anon off").Rest);
-            Assert.Equal(ChatCommandResultKind.LocalNotice, ChatCommandRouter.Parse("/anon maybe").Kind);
+            Assert.Equal(ChatCommandResultKind.Ignored, ChatCommandRouter.Parse("/anon maybe").Kind); // retail prints nothing (#1064)
 
             Assert.False((await service.ExecuteCommandAsync("/anon")).Success);
             Assert.Empty(sent);
