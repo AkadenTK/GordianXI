@@ -295,7 +295,7 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal(FriendId, _service.LastSubTarget!.ServerId);
             Assert.True(SentCount > before);
 
-            // <lastst> reuses it; <stnpc> does not offer players, and Fire (enemies only) starts it on the hare.
+            // <lastst> reuses it; <stnpc> does not offer players, and starts Fire on the hare.
             Assert.True((await _service.ExecuteCommandAsync("/ma Cure <lastst>")).Success);
             Assert.Equal(FriendId, LastAction().Target);
             await _service.ExecuteCommandAsync("/ma Cure <stnpc>");

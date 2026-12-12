@@ -1181,7 +1181,13 @@ namespace Gordian.Engine.Actions
                     if (Combat is { IsEngaged: true }) OpenTargetCommandMenu();
                     return check;
                 case StockUiMenuCommand.ReleaseTrust:
-                    return await ReleaseTrustAsync(entity.Name).ConfigureAwait(false);
+                {
+                    // The command error is for a typed /refa; the menu names what it can't release (#1064).
+                    var release = await ReleaseTrustAsync(entity.Name).ConfigureAwait(false);
+                    return release.Kind == PlayerActionResultKind.CommandError
+                        ? PlayerActionResult.Warn($"No Trust named '{entity.Name}' in your party.", ChatCommandResultKind.ReleaseTrust)
+                        : release;
+                }
                 case StockUiMenuCommand.ChocoboDig:
                     return await ChocoboDigAsync().ConfigureAwait(false);
                 case StockUiMenuCommand.Dismount:
@@ -2487,7 +2493,7 @@ namespace Gordian.Engine.Actions
             SetConfigFlagCommandAsync("/anon", ChatCommandResultKind.Anonymity, PlayerConfigFlags.Anonymity, mode, _ => string.Empty);
 
         /// <summary>
-        /// The <c>on|off|&lt;none = toggle&gt;</c> commands that set one C2S 0x0DC flag (<c>/mentor</c>, <c>/anon</c>): refused until
+        /// The <c>on|off|&lt;none = toggle&gt;</c> commands that set one C2S 0x0DC flag (<c>/mentor</c>, <c>/anon</c>, <c>/invite</c>): refused until
         /// the server's 0x0B4 has arrived, since a toggle needs the flag's current value.
         /// </summary>
         private async Task<PlayerActionResult> SetConfigFlagCommandAsync(string command, ChatCommandResultKind kind, PlayerConfigFlags flag, RestMode mode, Func<bool, string> doneMessage)
@@ -3525,8 +3531,7 @@ namespace Gordian.Engine.Actions
         /// </list>
         /// GordianXI's other names for a retail command go with it (<c>/leave</c>, <c>/breakup</c> and <c>/kick</c> are
         /// <c>/pcmd</c>'s, <c>/aoff</c> is <c>/attackoff</c>, <c>/callforhelp</c> is retail's <c>/help</c>), and so do
-        /// the other spellings of a refused verb (the help listings <c>/commands</c>, <c>/cmds</c>, <c>/?</c>,
-        /// <c>/commands gm</c> and <c>/gmhelp</c>). Commands retail doesn't have stand in for its menus, which stay shut
+        /// the other spellings of a refused verb. Commands retail doesn't have stand in for its menus, which stay shut
         /// while KO'd, so the game actions among them are refused (<c>/lot</c>, <c>/pass</c>, <c>/widescan</c>,
         /// <c>/track</c>, <c>/conquest</c>, <c>/moveto</c>, <c>/synth</c>, <c>/guild</c>). <c>/clock</c>,
         /// <c>/autotarget</c> and <c>/invite</c> (Seek Party) are refused with the rest (PROVISIONAL for the first two: not
@@ -3550,6 +3555,8 @@ namespace Gordian.Engine.Actions
                 // GordianXI's client commands, and the router's own notices.
                 or ChatCommandResultKind.InspectPos or ChatCommandResultKind.InspectTargetInfo or ChatCommandResultKind.InspectNearby
                 or ChatCommandResultKind.InspectVitals
+                // GordianXI's command lists (#1064: no longer retail's /help).
+                or ChatCommandResultKind.DiscoverCommands or ChatCommandResultKind.DiscoverGmCommands
                 or ChatCommandResultKind.CollisionToggle or ChatCommandResultKind.AnchorToggle or ChatCommandResultKind.ActionFreezeToggle
                 or ChatCommandResultKind.UiLayout or ChatCommandResultKind.StockUiVisibility or ChatCommandResultKind.PerformanceOverlay
                 or ChatCommandResultKind.PositionOverlay or ChatCommandResultKind.CameraPose or ChatCommandResultKind.CaptureControl

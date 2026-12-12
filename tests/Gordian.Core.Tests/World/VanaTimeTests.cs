@@ -46,7 +46,7 @@ namespace Gordian.Core.Tests.World
         {
             Assert.Equal((year, month, day, weekday, hour, minute), VanaTime.GetDate(vanaSeconds));
             var utc = DateTimeOffset.FromUnixTimeSeconds(1009810800L + vanaSeconds / 25).UtcDateTime;
-            Assert.Equal(VanaTime.GetDayOfWeekIndex(utc), weekday);
+            Assert.Equal(weekday, VanaTime.GetDayOfWeekIndex(utc));
         }
 
         [Fact]
