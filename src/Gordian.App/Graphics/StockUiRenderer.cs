@@ -895,24 +895,35 @@ void main()
         /// </summary>
         private void DrawLayeredBody(UiSpritePart part, float x, float y, float scale, UiStretch stretch, int layers)
         {
-            var across = stretch.ExtraY > 0 ? stretch with { PivotY = float.MaxValue, ExtraY = 0 } : stretch;
+            var (across, below) = LayeredBodyParts(part, stretch);
             for (int i = 0; i < layers; i++) DrawPart(part, x, y, scale, null, across);
+            if (below != null) DrawBodyPlate(below, x, y, scale, across);
+        }
+
+        /// <summary>
+        /// <see cref="DrawLayeredBody"/>'s geometry: the stretch the layered part is drawn with (horizontal only when
+        /// <paramref name="stretch"/> makes it taller, so it keeps its authored height), and the part for the rows below it,
+        /// drawn opaque: from the part's bottom edge down by the extra height, in its bottom colours, its source rows running on
+        /// from the part's (the stripes continue). No part below for a frame no taller than authored.
+        /// </summary>
+        internal static (UiStretch Across, UiSpritePart? Below) LayeredBodyParts(UiSpritePart part, UiStretch stretch)
+        {
             float quadHeight = part.BottomLeft.Y - part.TopLeft.Y;
-            if (stretch.ExtraY <= 0 || quadHeight <= 0) return;
-            float rest = stretch.ExtraY;
-            float sourceRest = rest * part.SourceHeight / quadHeight;
+            if (stretch.ExtraY <= 0 || quadHeight <= 0) return (stretch, null);
+            var across = stretch with { PivotY = float.MaxValue, ExtraY = 0 };
+            float rest = MathF.Ceiling(stretch.ExtraY);
             var below = new UiSpritePart
             {
                 TopLeft = part.BottomLeft, TopRight = part.BottomRight,
-                BottomLeft = part.BottomLeft with { Y = (short)Math.Min(short.MaxValue, part.BottomLeft.Y + MathF.Ceiling(rest)) },
-                BottomRight = part.BottomRight with { Y = (short)Math.Min(short.MaxValue, part.BottomRight.Y + MathF.Ceiling(rest)) },
+                BottomLeft = part.BottomLeft with { Y = (short)Math.Min(short.MaxValue, part.BottomLeft.Y + rest) },
+                BottomRight = part.BottomRight with { Y = (short)Math.Min(short.MaxValue, part.BottomRight.Y + rest) },
                 SourceX = part.SourceX, SourceY = (ushort)(part.SourceY + part.SourceHeight), SourceWidth = part.SourceWidth,
-                SourceHeight = (ushort)Math.Min(ushort.MaxValue, MathF.Ceiling(sourceRest)),
+                SourceHeight = (ushort)Math.Min(ushort.MaxValue, MathF.Ceiling(rest * part.SourceHeight / quadHeight)),
                 Flags = part.Flags, TextureAttributes = part.TextureAttributes, TextureName = part.TextureName,
                 ColorTopLeft = part.ColorBottomLeft, ColorTopRight = part.ColorBottomRight,
                 ColorBottomLeft = part.ColorBottomLeft, ColorBottomRight = part.ColorBottomRight,
             };
-            DrawBodyPlate(below, x, y, scale, across);
+            return (across, below);
         }
 
         private static UiColor Opaque(UiColor c) => c with { A = 0x80 };

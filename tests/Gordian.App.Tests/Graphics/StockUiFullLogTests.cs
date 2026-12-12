@@ -57,5 +57,40 @@ namespace Gordian.App.Tests.Graphics
             Assert.True(StockUiChatWindow.ShowsFullLogScrollbar(total: 49, wholeLines: 48, scroll: 0)); // the oldest line cut
             Assert.True(StockUiChatWindow.ShowsFullLogScrollbar(total: 70, wholeLines: 50, scroll: 5));
         }
+
+        /// <summary>
+        /// The full log's body over a window taller than the <c>fulllog</c> frame (#1083): the layered background keeps its authored
+        /// 384 px (only stretched across), and the rows below are one part from its bottom edge to the window's, in its bottom
+        /// colours, its texture rows running on; a window no taller than authored has no part below and keeps its stretch.
+        /// </summary>
+        [Fact]
+        public void TheLayeredBody_KeepsTheGradientAtItsAuthoredHeight_AndFillsBelow()
+        {
+            var top = new UiColor(64, 64, 64, 64);
+            var bottom = new UiColor(127, 127, 127, 127);
+            var part = new UiSpritePart
+            {
+                TopLeft = new UiPoint(0, 0), TopRight = new UiPoint(366, 0), BottomLeft = new UiPoint(0, 384), BottomRight = new UiPoint(366, 384),
+                SourceX = 0, SourceY = 0, SourceWidth = 366, SourceHeight = 384, TextureName = "menu    newtex",
+                ColorTopLeft = top, ColorTopRight = top, ColorBottomLeft = bottom, ColorBottomRight = bottom,
+            };
+            var tall = new UiStretch(183, 400, 192, 600);
+            var (across, below) = StockUiRenderer.LayeredBodyParts(part, tall);
+            Assert.Equal(new UiStretch(183, 400, float.MaxValue, 0), across);
+            Assert.NotNull(below);
+            Assert.Equal(new UiPoint(0, 384), below!.TopLeft);
+            Assert.Equal(new UiPoint(366, 984), below.BottomRight);
+            Assert.Equal((384, 600), ((int)below.SourceY, (int)below.SourceHeight));
+            Assert.Equal(bottom, below.ColorTopLeft);
+            Assert.Equal(bottom, below.ColorBottomRight);
+            Assert.Equal(part.TextureName, below.TextureName);
+
+            var shorter = new UiStretch(183, 400, 192, -100);
+            Assert.Equal((shorter, (UiSpritePart?)null), StockUiRenderer.LayeredBodyParts(part, shorter));
+        }
+
+        /// <summary>The full log is drawn in two layers: the count that fits retail's measured opacity (#1083).</summary>
+        [Fact]
+        public void TheBody_IsTwoLayers() => Assert.Equal(2, StockUiChatWindow.FullLogBodyLayers);
     }
 }
