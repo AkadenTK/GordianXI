@@ -518,6 +518,27 @@ void main()
                 new UiVertex { Position = new Vector2(x + width, y + height), TexCoord = new Vector2(u1, v1), Color = c });
         }
 
+        /// <summary>
+        /// Draws a solid rectangle in <paramref name="color"/> (half scale, as every vertex colour here) with
+        /// <paramref name="blend"/>: the Treasure Pool's roll boxes, which retail adds onto the scene (#1080).
+        /// </summary>
+        public void FillRect(float x, float y, float width, float height, UiColor color, UiBlendMode blend = UiBlendMode.Alpha)
+        {
+            if (width <= 0 || height <= 0) return;
+            if (!_textures.TryGetValue(WhiteTexel.Name, out var entry))
+            {
+                entry = Upload(WhiteTexel);
+                _textures[WhiteTexel.Name] = entry;
+            }
+            if (entry is not { } e) return;
+            uint c = Pack(color, null);
+            AddQuad(e.Set, blend,
+                new UiVertex { Position = new Vector2(x, y), TexCoord = Vector2.Zero, Color = c },
+                new UiVertex { Position = new Vector2(x + width, y), TexCoord = Vector2.UnitX, Color = c },
+                new UiVertex { Position = new Vector2(x, y + height), TexCoord = Vector2.UnitY, Color = c },
+                new UiVertex { Position = new Vector2(x + width, y + height), TexCoord = Vector2.One, Color = c });
+        }
+
         /// <summary>Draws a solid line between two screen points (the Mog House layout's grid, #93).</summary>
         public void DrawLine(Vector2 from, Vector2 to, float thickness, UiColor color)
         {

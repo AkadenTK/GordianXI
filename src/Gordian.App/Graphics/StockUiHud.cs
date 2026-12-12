@@ -1074,7 +1074,8 @@ namespace Gordian.App.Graphics
                 if (menu.StorageInventorySide) placement = placement with { X = placement.X + (StockUiViewHouse.InventoryX - menu.Menu.Frame.X) * placement.Scale };
                 int drawnBefore = renderer.DrawnWindows.Count;
                 StockUiMenuWindow.Draw(renderer, library, _font, menu, placement, timestamp, logFont: _logFont,
-                    screen: new StockUiScreen(width, height, _window1Top));
+                    screen: new StockUiScreen(width, height, _window1Top),
+                    treasureActionOpen: menu.IsTreasureList && open.Any(m => m.TreasureActionSlot != null));
                 // A confirm window beside the compass leaves it up (round 2 of the 2026-11-03 test: it only reaches the E's edge).
                 if (menu.IsPrompt && !StockUiWindowPlacement.KeepsOwnPlace(menu) && StockUiCompass.ClearsDial(placement.X, placement.Scale))
                     renderer.ForgetDrawnWindows(drawnBefore);
@@ -1746,6 +1747,7 @@ namespace Gordian.App.Graphics
                 string petName = string.IsNullOrEmpty(pet.Name) && session.World.TryGetByServerId(pet.ServerId, out var petEntity) && petEntity != null ? petEntity.Name : pet.Name;
                 result = result with { Pet = new PetRow(petName, pet.Hpp, petPlace.X, petPlace.Y, placement.Scale) };
             }
+            if (session.Treasure.Count > 0) StockUiTreasureWindow.DrawChest(renderer, font, placement);
             if (RollTexts(session, groups.InGroup ? groups.Own.Take(count).Select(m => m.ServerId) : new[] { session.LocalPlayer.ServerId }) is { } rolls)
             {
                 StockUiTreasureWindow.DrawRollColumn(renderer, font, menu, placement, rolls, label: true);

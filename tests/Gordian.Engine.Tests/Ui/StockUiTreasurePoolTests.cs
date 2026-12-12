@@ -97,6 +97,21 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
+        public void Row_ShowsTheCountOnStackableItems()
+        {
+            // Retail (#1080): "1" over a chunk of copper ore, nothing over a sallet.
+            var ore = new StockUiTreasureRow(0, 640, "Copper Ore", 1, TreasureEntryKind.None, 0, string.Empty, 0, StackSize: 12);
+            Assert.True(ore.ShowsCount);
+            Assert.False((ore with { StackSize = 1 }).ShowsCount);
+            Assert.True((ore with { StackSize = 1, Count = 2 }).ShowsCount);
+
+            var (f, menus, _, _) = Setup();
+            f.Found(0, 4096, 497_000);
+            var list = menus.OpenTreasurePool(null)!;
+            Assert.Equal(1, list.TreasureRows[0].StackSize); // the lookup's record: StackSize defaults to 1
+        }
+
+        [Fact]
         public void MemberEntries_FollowTheLotsAndPassesForTheRollColumn()
         {
             var f = new Fixture();
@@ -521,12 +536,13 @@ namespace Gordian.Engine.Tests.Ui
             menus.Move(InputAction.MenuDown);
             Assert.Equal(2, list.SelectedButtonId);
 
-            // Confirm opens Cast Lot / Pass beside the row: right of the list, level with the row.
+            // Confirm opens Cast Lot / Pass over the list's right part, past the row's right edge and level with it (#1080:
+            // retail's left edge at x 150).
             menus.Activate();
             var action = menus.Top!;
             Assert.Equal((byte)7, action.TreasureActionSlot);
-            Assert.Equal((16 + 182 + StockUiTreasurePool.ActionWindowGap, 48 + 23 - 5), ((int)action.Menu.Frame.X, (int)action.Menu.Frame.Y));
-            Assert.False(action.OverlapsAuthored(list)); // the list stays drawn
+            Assert.Equal((150, 48 + 23), ((int)action.Menu.Frame.X, (int)action.Menu.Frame.Y));
+            Assert.False(action.OverlapsAuthored(list)); // the list stays drawn under it
             Assert.Equal(StockUiTreasurePool.LotButton, action.SelectedButtonId);
             menus.Activate();
             Assert.Equal(("lot", (byte)7), Assert.Single(sent));
