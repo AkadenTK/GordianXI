@@ -1054,6 +1054,18 @@ namespace Gordian.App.Graphics
             renderer.DrawTextureRegion(StockUiPointerArt.Ring.Name, StockUiPointerArt.Ring, 0, 0, size, size, rx, ry, size, size, PointerColor);
         }
 
+        /// <summary>
+        /// The small bronze selection pointer (<see cref="StockUiPointerArt.Selection"/>) with its tip 1 px inside the corner at
+        /// (<paramref name="x"/>, <paramref name="y"/>), at the window's <paramref name="scale"/>: retail's on the selected log
+        /// sits at (17, 899) for a log whose top-left corner is (16, 898) at UI scale 1 (2026-12-11, #1083).
+        /// </summary>
+        public static void DrawSelectionPointer(StockUiRenderer renderer, float x, float y, float scale)
+        {
+            var art = StockUiPointerArt.Selection;
+            renderer.DrawTextureRegion(art.Name, art, 0, 0, art.Width, art.Height, MathF.Round(x + scale), MathF.Round(y + scale),
+                art.Width * scale, art.Height * scale, PointerColor);
+        }
+
         /// <summary>Draws a label in the selected entry's orange tint (glyphs light, capsule deeper), as the menus do.</summary>
         internal static void DrawSelectedImage(StockUiRenderer renderer, UiImage label, float x, float y, float scale)
         {
