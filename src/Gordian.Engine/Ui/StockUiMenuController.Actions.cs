@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Gordian.Engine.Actions;
 using Gordian.Core.Diagnostics;
+using Gordian.Core.Resources.Ui;
 
 namespace Gordian.Engine.Ui
 {
@@ -39,14 +40,18 @@ namespace Gordian.Engine.Ui
         /// <summary>What an empty action list writes in its window ("No mounts available."); null when it has rows.</summary>
         public string? EmptyText { get; internal set; }
 
-        /// <summary>The spell lists' Options window (<see cref="StockUiActionMenu.OptionsMenu"/>) opened over a list with + / Y.</summary>
+        /// <summary>
+        /// An action list's Options window opened over it with + / Y: the spell lists' <see cref="StockUiActionMenu.OptionsMenu"/>,
+        /// Job Abil.'s, Weapon Skl.'s and Mount's <see cref="StockUiActionMenu.AbilityOptionsMenu"/>.
+        /// </summary>
         public bool IsActionOptions { get; init; }
 
         /// <summary>
-        /// Whether this spell list shows the Options window at the top right: every list, from the main menu or the command
-        /// menu. Retail's command menu magic lists have none (image-14); the maintainer wants them anyway (#476 round 2).
+        /// Whether this list shows its Options window at the top right: the spell lists, Job Abil., Weapon Skl. and Mount
+        /// (<see cref="StockUiActionMenu.HasOptions"/>, #1071), from the main menu or the command menu. Retail's command menu
+        /// magic lists have none (image-14); the maintainer wants them anyway (#476 round 2), and the ability lists follow.
         /// </summary>
-        public bool ShowsActionOptions => ActionList == StockUiActionList.Spells;
+        public bool ShowsActionOptions => StockUiActionMenu.HasOptions(ActionList);
     }
 
     public sealed partial class StockUiMenuController
@@ -311,8 +316,9 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// + on the keyboard or Y on the gamepad over a main-menu spell list: the cursor goes to the Options window at the
-        /// top right ("+ : Sort", Auto, Manual; retail capture 2026-10-11), and back again (or Cancel). Returns whether it applied.
+        /// + on the keyboard or Y on the gamepad over a list with an Options window: the cursor goes to it at the top right
+        /// ("+ : Sort", Auto, Manual; retail capture 2026-10-11; Manual alone for the ability lists, #1071), and back again (or
+        /// Cancel). Returns whether it applied.
         /// </summary>
         public bool ToggleActionOptions()
         {
@@ -324,10 +330,9 @@ namespace Gordian.Engine.Ui
                 return true;
             }
             if (top is not { ShowsActionOptions: true, IsManualSort: false } || library == null) return false;
-            string name = OptionsMenuFor(top.ActionCategory);
-            if (!library.TryGetMenu(name, out var definition)) return false;
-            var options = new StockUiOpenMenu(definition, top, Array.Empty<string>(), null) { IsActionOptions = true };
-            options.SelectedButtonId = StockUiActionMenu.OptionsAutoButton;
+            if (!library.TryGetMenu(OptionsMenuFor(top.ActionList, top.ActionCategory), out var definition)) return false;
+            var options = NewActionOptions(definition, top);
+            options.SelectedButtonId = options.Menu.Buttons.Count > 0 ? options.Menu.Buttons[0].ButtonId : 0;
             lock (_sync)
             {
                 var open = new StockUiOpenMenu[_open.Length + 1];
@@ -340,14 +345,29 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// The Options window of a spell list: Blue Magic's is <c>blusortw</c> with a working Set Spells when Blue Mage is a job of
-        /// yours (#363), else <c>mgcsortw</c>, whose Set Spells is baked in greyed (image-17); the other kinds' is <c>mgcsort</c>.
+        /// The Options window of an action list: Job Abil.'s, Weapon Skl.'s and Mount's is <c>abisortw</c> (#1071). A spell list's:
+        /// Blue Magic's is <c>blusortw</c> with a working Set Spells when Blue Mage is a job of yours (#363), else <c>mgcsortw</c>,
+        /// whose Set Spells is baked in greyed (image-17); the other kinds' is <c>mgcsort</c>.
         /// </summary>
-        public string OptionsMenuFor(int category) => category != StockUiActionMenu.BlueMagicKind ? StockUiActionMenu.OptionsMenu
+        public string OptionsMenuFor(StockUiActionList list, int category) => list != StockUiActionList.Spells ? StockUiActionMenu.AbilityOptionsMenu
+            : category != StockUiActionMenu.BlueMagicKind ? StockUiActionMenu.OptionsMenu
             : CanSetBlueSpells ? StockUiBlueMagic.OptionsMenu : StockUiActionMenu.BlueOptionsMenu;
 
+        /// <summary>A list's Options window: Mount's Manual reads "Rearrange your mounts." (help 997, retail 2026-12-12, #1071).</summary>
+        private static StockUiOpenMenu NewActionOptions(UiMenuDefinition definition, StockUiOpenMenu list) => new(definition, list, Array.Empty<string>(), null)
+        {
+            IsActionOptions = true,
+            HelpOverrides = list.ActionList == StockUiActionList.Mounts
+                ? new Dictionary<int, int> { [StockUiActionMenu.AbilityOptionsManualButton] = StockUiActionMenu.MountOptionsHelp }
+                : null,
+        };
+
+        /// <summary>The Manual button of an Options window: button 1 of <c>abisortw</c>, which has no Auto; button 2 of the spell lists'.</summary>
+        internal static int ManualButtonOf(StockUiOpenMenu options) =>
+            options.Name.Equals(StockUiActionMenu.AbilityOptionsMenu, StringComparison.OrdinalIgnoreCase) ? StockUiActionMenu.AbilityOptionsManualButton : StockUiActionMenu.OptionsManualButton;
+
         /// <summary>
-        /// The Options window: Auto puts the list's spells back in their Auto places (<see cref="StockUiSpellOrder"/>) and
+        /// The Options window: Auto puts the list's spells back in their Auto places (<see cref="StockUiActionOrder"/>) and
         /// returns to it; Manual returns to the list to move spells, as the item list's Manual (#476; the maintainer: every
         /// Manual sort works the same).
         /// </summary>
@@ -361,7 +381,7 @@ namespace Gordian.Engine.Ui
                 OpenSetSpells(spells);
                 return;
             }
-            if (buttonId == StockUiActionMenu.OptionsManualButton)
+            if (buttonId == ManualButtonOf(options))
             {
                 var sorted = options.Parent;
                 CloseMenu(options);
@@ -391,28 +411,62 @@ namespace Gordian.Engine.Ui
             RefreshActionLists();
         }
 
-        private volatile StockUiSpellOrder _spellOrder = new();
+        private volatile StockUiActionOrder _spellOrder = new(), _jobAbilityOrder = new(), _weaponSkillOrder = new(), _mountOrder = new();
 
         /// <summary>
         /// The character's one spell order (#897), which every spell list shows filtered to its magic type (the command menu's
         /// list of all magic unfiltered): set by the session from its per-character store; a fresh Auto order until then.
         /// </summary>
-        public StockUiSpellOrder SpellOrder
+        public StockUiActionOrder SpellOrder
         {
             get => _spellOrder;
             set => _spellOrder = value ?? throw new ArgumentNullException(nameof(value));
         }
 
-        /// <summary>A spell list's rows in the spell order; other lists keep the order they were composed in.</summary>
-        private IReadOnlyList<StockUiActionRow> OrderedActionRows(StockUiActionList list, int category, IReadOnlyList<StockUiActionRow> rows) =>
-            list != StockUiActionList.Spells ? rows : SpellOrder.Arrange(rows, r => SpellOrderEntry(r, category));
+        /// <summary>The character's Job Abil. order (#1071), set by the session as <see cref="SpellOrder"/> is.</summary>
+        public StockUiActionOrder JobAbilityOrder
+        {
+            get => _jobAbilityOrder;
+            set => _jobAbilityOrder = value ?? throw new ArgumentNullException(nameof(value));
+        }
 
-        /// <summary>A row's place key: its magic type, or the list's when the row does not carry one.</summary>
-        private static StockUiSpellOrderEntry SpellOrderEntry(StockUiActionRow row, int category) =>
-            new(row.Id, row.SpellKind != 0 ? row.SpellKind : category);
+        /// <summary>The character's Weapon Skl. order (#1071), set by the session as <see cref="SpellOrder"/> is.</summary>
+        public StockUiActionOrder WeaponSkillOrder
+        {
+            get => _weaponSkillOrder;
+            set => _weaponSkillOrder = value ?? throw new ArgumentNullException(nameof(value));
+        }
+
+        /// <summary>The character's Mount order (#1071), set by the session as <see cref="SpellOrder"/> is.</summary>
+        public StockUiActionOrder MountOrder
+        {
+            get => _mountOrder;
+            set => _mountOrder = value ?? throw new ArgumentNullException(nameof(value));
+        }
+
+        /// <summary>The order <paramref name="list"/> shows its rows in; null for a list without Manual sort (composed order).</summary>
+        private StockUiActionOrder? OrderOf(StockUiActionList list) => list switch
+        {
+            StockUiActionList.Spells => SpellOrder,
+            StockUiActionList.JobAbilities => JobAbilityOrder,
+            StockUiActionList.WeaponSkills => WeaponSkillOrder,
+            StockUiActionList.Mounts => MountOrder,
+            _ => null,
+        };
+
+        /// <summary>A list's rows in its order (<see cref="OrderOf"/>); other lists keep the order they were composed in.</summary>
+        private IReadOnlyList<StockUiActionRow> OrderedActionRows(StockUiActionList list, int category, IReadOnlyList<StockUiActionRow> rows) =>
+            OrderOf(list) is { } order ? order.Arrange(rows, r => OrderEntry(r, list, category)) : rows;
 
         /// <summary>
-        /// Manual sort: the first Confirm picks the spell, the second the place; the first takes the second's place and the
+        /// A row's place key: a spell's magic type, or the list's when the row does not carry one; one group for the other lists,
+        /// which the provider composes in id order (as Auto places them).
+        /// </summary>
+        private static StockUiActionOrderEntry OrderEntry(StockUiActionRow row, StockUiActionList list, int category) =>
+            list != StockUiActionList.Spells ? new(row.Id, StockUiActionOrder.SingleKind) : new(row.Id, row.SpellKind != 0 ? row.SpellKind : category);
+
+        /// <summary>
+        /// Manual sort: the first Confirm picks the action, the second the place; the first takes the second's place and the
         /// mode stays for the next pair until Cancel, as <see cref="ManualSortStep"/> for the item lists.
         /// </summary>
         private void ActionManualSortStep(StockUiOpenMenu list)
@@ -431,8 +485,8 @@ namespace Gordian.Engine.Ui
                     var moved = rows[from];
                     rows.RemoveAt(from);
                     rows.Insert(index, moved);
-                    // The list's spells take the places they held in the one order (#897).
-                    SpellOrder.Reorder(rows.ConvertAll(r => SpellOrderEntry(r, list.ActionCategory)));
+                    // The list's actions take the places they held in its order (#897, #1071).
+                    OrderOf(list.ActionList)?.Reorder(rows.ConvertAll(r => OrderEntry(r, list.ActionList, list.ActionCategory)));
                     list.ManualSortFrom = null;
                     SetActionRows(list, rows);
                 }
