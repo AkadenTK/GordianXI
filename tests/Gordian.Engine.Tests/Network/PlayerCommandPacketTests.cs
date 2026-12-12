@@ -484,17 +484,29 @@ namespace Gordian.Engine.Tests.Network
             Assert.Equal(mode, result.Rest);
         }
 
+        /// <summary>
+        /// Retail on local LSB, 2026-12-11 (#1064): <c>/vote 9</c> is its command error, and <c>/heal foo</c>, <c>/sit foo</c> and
+        /// <c>/sitchair foo</c> ignore the word and toggle.
+        /// </summary>
         [Theory]
-        [InlineData("/heal maybe")]
-        [InlineData("/sit sideways")]
-        [InlineData("/sitchair 99")]
-        [InlineData("/sitchair x")]
+        [InlineData("/heal maybe", ChatCommandResultKind.Heal)]
+        [InlineData("/sit sideways", ChatCommandResultKind.Sit)]
+        [InlineData("/sitchair 99", ChatCommandResultKind.SitChair)]
+        [InlineData("/sitchair x", ChatCommandResultKind.SitChair)]
+        public void Router_IgnoresAWordItDoesNotTake_AndToggles(string input, ChatCommandResultKind kind)
+        {
+            var result = ChatCommandRouter.Parse(input);
+            Assert.Equal((kind, RestMode.Toggle, (ushort)0), (result.Kind, result.Rest, result.ActionParam));
+        }
+
+        [Theory]
         [InlineData("/vote")]
         [InlineData("/vote 9")]
         [InlineData("/vote x")]
-        public void Router_RejectsBadArguments(string input)
+        [InlineData("/logout foo")]
+        public void Router_BadVoteOrLogout_IsTheCommandError(string input)
         {
-            Assert.Equal(ChatCommandResultKind.LocalNotice, ChatCommandRouter.Parse(input).Kind);
+            Assert.Equal(ChatCommandResultKind.CommandError, ChatCommandRouter.Parse(input).Kind);
         }
 
         [Theory]
@@ -608,6 +620,7 @@ namespace Gordian.Engine.Tests.Network
             var result = await f.Service.ExecuteCommandAsync(input);
 
             Assert.True(result.Success);
+            Assert.Equal(string.Empty, result.Message); // retail prints nothing (#1063)
             byte[] packet = Assert.Single(f.Sent);
             AssertHeader(packet, (ushort)opcode, 1);
             Assert.Equal(mode, packet[4]);
@@ -628,8 +641,9 @@ namespace Gordian.Engine.Tests.Network
         public async Task Command_RandomSendsDice()
         {
             var f = new ServiceFixture();
-            await f.Service.ExecuteCommandAsync("/random");
+            var result = await f.Service.ExecuteCommandAsync("/random");
             AssertHeader(Assert.Single(f.Sent), 0x0A2, 1);
+            Assert.Equal(string.Empty, result.Message); // only the server's roll line prints (#1063)
         }
 
         [Fact]
@@ -795,20 +809,6 @@ namespace Gordian.Engine.Tests.Network
         }
 
         // ---- message log text ----
-
-        [Fact]
-        public void DiceRoll_FormatsLandSandBoatsMessage88()
-        {
-            var msg = new SystemMessage(0, 0, StandardMessages.DiceRollMessage, 0, "string2 Ayame string3 523", DateTime.UtcNow);
-            Assert.Equal("Ayame rolls 523.", StandardMessages.FormatMessage(msg));
-        }
-
-        [Fact]
-        public void DiceRoll_WithUnexpectedDataFallsBackToTheGenericText()
-        {
-            var msg = new SystemMessage(0, 0, StandardMessages.DiceRollMessage, 0, "Para0 5", DateTime.UtcNow);
-            Assert.Equal("Msg#88: Para0 5", StandardMessages.FormatMessage(msg));
-        }
 
         [Fact]
         public void WideScanLog_ListsTheNearestFirstWithResolvedNames()

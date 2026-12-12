@@ -177,6 +177,49 @@ namespace Gordian.Engine.Tests.Events
         }
 
         [Fact]
+        public void RankUp_0x7D_StartsMainOfTheRankFileOnThePlayer()
+        {
+            // 7D p = ref0 ; print ref1 ; 00 (#1032: Southern San d'Oria 1044's "You are now rank 8!" then 7D 38, file 5150)
+            var code = new byte[] { 0x7D }.Concat(Ref(0)).Concat(Print(1)).Concat(new byte[] { 0x00 }).ToArray();
+            var host = new RecordingHost();
+            host.RoutineFrames["main"] = 240;
+            var vm = Make(code, host, new uint[] { 38, 9 });
+
+            TicksUntilPrinted(vm, host, 1);
+
+            var task = Assert.Single(host.SceneTasks);
+            Assert.Equal(5150, task.FileId);
+            Assert.Equal("main", task.Routine);
+            Assert.Equal(task.Caster, task.Target); // the local player on both sides
+            Assert.Equal(vm.Scene.PlayerServerId, task.Caster);
+            Assert.Empty(host.Skipped);
+        }
+
+        /// <summary>0x73 animation actor target (11 bytes).</summary>
+        private static IEnumerable<byte> Magic(int refIndex, uint actor, uint target) =>
+            new byte[] { 0x73 }.Concat(Ref(refIndex)).Concat(U32(actor)).Concat(U32(target));
+
+        [Fact]
+        public void MagicScheduler_0x73_CastsTheSpellAnimationFromTheEntityOnThePlayer_AndSkipsAMissingActor()
+        {
+            // 73 137 entity -> player (West Ronfaure 61's Reraise from the field manual, #953) ; 73 108 unknown -> player ;
+            // print ; 00
+            var code = Magic(0, 0x7FFFFFF8, 0x7FFFFFF0).Concat(Magic(1, 0x01999999, 0x7FFFFFF0)).Concat(Print(2))
+                .Concat(new byte[] { 0x00 }).ToArray();
+            var host = new RecordingHost();
+            var vm = Make(code, host, new uint[] { 137, 108, 9 });
+
+            TicksUntilPrinted(vm, host, 1);
+
+            var cast = Assert.Single(host.MagicTasks);
+            Assert.Equal(137, cast.Animation);
+            Assert.Equal(Npc, cast.Caster);
+            Assert.Equal(vm.Scene.PlayerServerId, cast.Target);
+            Assert.Empty(host.SceneTasks);
+            Assert.Empty(host.Skipped);
+        }
+
+        [Fact]
         public void A1_StopsAMainSceneTaskLike0x52_NotThe0x62BandsTask()
         {
             // 62 main on p = ref0 ; 45 main on p = ref0 ; A1 stop main ; 00

@@ -497,7 +497,7 @@ void main()
 
         /// <summary>
         /// Draws a rectangle (texture pixels) of a texture that does not come from the UI library (the log font's glyph
-        /// atlas), cached under <paramref name="cacheKey"/>.
+        /// atlas), cached under <paramref name="cacheKey"/>, alpha-blended unless <paramref name="blend"/> says otherwise.
         /// </summary>
         public void DrawTextureRegion(string cacheKey, DecodedTexture texture, float srcX, float srcY, float srcWidth, float srcHeight,
             float x, float y, float width, float height, UiColor color, UiBlendMode blend = UiBlendMode.Alpha)

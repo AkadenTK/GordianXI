@@ -170,6 +170,9 @@ namespace Gordian.Engine.Tests.Events
         }
 
         public void StopSceneTask(int taskId) => StoppedTasks.Add(taskId);
+
+        public List<(int Animation, uint Caster, uint Target)> MagicTasks { get; } = new();
+        public void StartMagicTask(int animation, uint casterServerId, uint targetServerId) => MagicTasks.Add((animation, casterServerId, targetServerId));
         public void SetEventCamera(bool held) => CameraHolds.Add(held);
 
         /// <summary>How many frames each zone routine (by name) runs for 0x2D; routines not listed are missing (0 frames).</summary>
@@ -575,12 +578,12 @@ namespace Gordian.Engine.Tests.Events
         [Fact]
         public void UnknownOpcodes_AreSteppedOverByLength_AndUnknownLengthsEndTheEvent()
         {
-            // 1E look-at (5 bytes, skipped) ; 20 01 lock ; 7D ... (3 bytes, skipped) ; 48 ref0 ; E7 (unknown length) ; 48 ref1
+            // 1E look-at (5 bytes, skipped) ; 20 01 lock ; 4F ... (3 bytes, skipped) ; 48 ref0 ; E7 (unknown length) ; 48 ref1
             var code = new byte[]
             {
                 0x1E, 0xF0, 0xFF, 0xFF, 0x7F,
                 0x20, 0x01,
-                0x7D, 0x01, 0x02,
+                0x4F, 0x01, 0x02,
                 0x48, 0x00, 0x80,
                 0xE7, 0x01, 0x11, 0x22,
                 0x48, 0x01, 0x80,
@@ -591,7 +594,7 @@ namespace Gordian.Engine.Tests.Events
             vm.Tick(Frame); // the print yields a frame (#984)
             Assert.Equal(new[] { true }, host.Locks);
             Assert.Equal(9, Assert.Single(host.Printed).Message);
-            Assert.Contains((byte)0x7D, host.Skipped);
+            Assert.Contains((byte)0x4F, host.Skipped);
             Assert.Contains((byte)0xE7, host.Skipped);
             Assert.True(vm.IsFinished);
         }

@@ -1486,6 +1486,15 @@ namespace Gordian.Engine.Events
                     // routines, such as Port Jeuno 324's flash and blink (0x9F) and its sparkles on the player (0xCD).
                     ExecStartTask(EventSceneResource.GetBandFileId(op, GetWork(1)));
                     return;
+                case 0x7D:
+                    // A scene task on the local player from the rank-up range (XiEvents OpCodes/0x007D: file 5112 + p, tag
+                    // main, the player as both actors): the "RANK 8" banner after a nation's rank-up line (#1032).
+                    StartTask(EventSceneResource.GetBandFileId(op, GetWork(1)), MainTag, Scene.PlayerServerId, Scene.PlayerServerId);
+                    _pc += 3;
+                    return;
+                case 0x73:
+                    ExecMagicTask();
+                    return;
                 case 0xA3 or 0xBD or 0xC7 or 0xCF or 0xD2 or 0xD7:
                     ExecEndTask(EventSceneResource.GetBandFileId(op, GetWork(1)));
                     return;
@@ -2201,15 +2210,36 @@ namespace Gordian.Engine.Events
         /// </summary>
         private void ExecStartTask(int fileId)
         {
-            if (TryTaskActors(Code32(3), Code32(7), out uint caster, out uint target))
-            {
-                uint tag = unchecked((uint)Code32(11));
-                int id = Scene.NewTaskId();
-                int frames = _host.StartSceneTask(id, fileId, FourCc(tag), caster, target);
-                int replaced = Scene.AddTask(id, fileId, tag, caster, target, frames);
-                if (replaced >= 0) _host.StopSceneTask(replaced);
-            }
+            if (TryTaskActors(Code32(3), Code32(7), out uint caster, out uint target)) StartTask(fileId, unchecked((uint)Code32(11)), caster, target);
             _pc += 17;
+        }
+
+        /// <summary>The routine tag 0x7D plays: <c>main</c> (0x6E69616D).</summary>
+        private const uint MainTag = 0x6E69616D;
+
+        /// <summary>Starts routine <paramref name="tag"/> of scene file <paramref name="fileId"/> as a task on the two actors, replacing the same task.</summary>
+        private void StartTask(int fileId, uint tag, uint caster, uint target)
+        {
+            int id = Scene.NewTaskId();
+            int frames = _host.StartSceneTask(id, fileId, FourCc(tag), caster, target);
+            int replaced = Scene.AddTask(id, fileId, tag, caster, target, frames);
+            if (replaced >= 0) _host.StopSceneTask(replaced);
+        }
+
+        /// <summary>
+        /// 0x73 (CodeMAGICSCHEDULOR): <c>73 animation:work actor:u32 target:u32</c> (11). The first actor casts spell
+        /// animation <c>animation</c> (the presentation file 2800 + n an S2C 0x028 spell finish plays) on the second, through
+        /// <see cref="IEventVmHost.StartMagicTask"/>; skipped when either actor is not in the zone (XiEvents OpCodes/0x0073,
+        /// kind 1 of its helper). The field manuals' and grounds tomes' event (West Ronfaure 61) casts Reraise (137),
+        /// Regen (108), Refresh (109), Protect (43), Shell (48) and Repatriation (Teleport-Holla's 122) from the book on the
+        /// buyer (#953); LandSandBoat's <c>spell_list.animation</c> gives the same numbers.
+        /// **Beyond XiEvents:** it names the call only as a virtual of the actor; the number being the spell animation is
+        /// read from those events against LandSandBoat.
+        /// </summary>
+        private void ExecMagicTask()
+        {
+            if (TryTaskActors(Code32(3), Code32(7), out uint caster, out uint target)) _host.StartMagicTask(GetWork(1), caster, target);
+            _pc += 11;
         }
 
         /// <summary>0x52 (CodeENDLOADSCHEDULER): the same operands without the value; stops that task.</summary>

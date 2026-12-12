@@ -190,6 +190,28 @@ namespace Gordian.Engine.Ui
         /// <summary>The TP a weapon skill takes.</summary>
         public const int WeaponSkillTp = 1000;
 
+        /// <summary>
+        /// Retail's line for Confirm on a spell still recasting (ROM/165/70 #89), in the Standard battle messages yellow (#1068: retail on
+        /// local LSB, 2026-12-11; glyph cores (255, 255, 92-99), which less retail's additive backdrop (37, 36, 62), #849, is that row's
+        /// (255, 255, 32), not the Basic system row's (255, 255, 160)).
+        /// </summary>
+        public const string SpellRecastMessage = "You must wait longer to use that spell.";
+
+        /// <summary>Retail's line for Confirm on a job ability or pet command still recasting (ROM/165/70 #92), as <see cref="SpellRecastMessage"/>.</summary>
+        public const string AbilityRecastMessage = "You must wait longer to use that ability.";
+
+        /// <summary>
+        /// Retail's line for Confirm on a mount while the mount recast (S2C 0x119) runs (ROM/165/70 #76), in the client error colour;
+        /// retail sends nothing (the maintainer's retail capture on local LSB, 2026-12-11).
+        /// </summary>
+        public const string MountRecastMessage = "You must wait a little while before calling forth your mount.";
+
+        /// <summary>
+        /// Retail's line for Confirm on a weapon skill while not engaged (ROM/165/70 #82), in the client error colour (#1072: retail on
+        /// local LSB, 2026-12-11, Fast Blade out of combat).
+        /// </summary>
+        public const string BattleOnlyMessage = "You can only use that command during battle.";
+
         /// <summary>Command table bases: pet commands (blood pacts, Ready) at 1024 + the S2C 0x0AC pet bit, job traits at 1536 + trait id.</summary>
         public const int PetCommandBase = 1024, TraitBase = 1536;
 
@@ -433,7 +455,7 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The weapon skills S2C 0x0AC lists, in id order, greyed while not engaged or under 1000 TP (the capture shows every
-        /// weapon skill greyed at 3000 TP out of combat).
+        /// weapon skill greyed at 3000 TP out of combat). Not engaged, Confirm prints retail's <see cref="BattleOnlyMessage"/>.
         /// </summary>
         public static List<StockUiActionRow> WeaponSkillRows(ActionCatalog catalog, StockUiActionState state, StockUiTargetContext? target)
         {
@@ -442,7 +464,7 @@ namespace Gordian.Engine.Ui
             {
                 if (!state.HasWeaponSkill((ushort)id) || catalog.GetWeaponSkill(id) is not { } record || catalog.WeaponSkillName(id) is not { } name) continue;
                 var flags = TableTargetFlags.From(record.TargetFlags);
-                string? reason = !state.Engaged ? $"You must be engaged to use {name}."
+                string? reason = !state.Engaged ? BattleOnlyMessage
                     : state.CurrentTp < WeaponSkillTp ? $"You do not have enough TP to use {name}." : null;
                 rows.Add(new StockUiActionRow(StockUiActionType.WeaponSkill, (ushort)id, name, flags, CommandIcon(record), -1, 0, reason,
                     SmallIcon: record.Icon, Help: catalog.CommandHelp(record.Id)));

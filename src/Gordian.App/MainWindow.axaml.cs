@@ -33,23 +33,22 @@ namespace Gordian.App
         {
             var logs = _viewModel.Logs;
             logs.OpenFolderRequested += path => _ = OpenLogsFolderAsync(path);
+            // Following scrolls the viewer's ScrollViewer to its end rather than calling ScrollIntoView on the last line:
+            // with tens of thousands of wrapped lines of varying height, ScrollIntoView realized and then recycled rows one
+            // by one for up to a minute on the UI thread, stalling the game loop with it (#1036).
+            ScrollViewer? LogScroll() => this.FindControl<ListBox>("LogLinesListBox")?.FindDescendantOfType<ScrollViewer>();
             logs.LinesAppended += () =>
             {
                 if (!logs.Follow) return;
-                Dispatcher.UIThread.Post(() =>
-                {
-                    var listBox = this.FindControl<ListBox>("LogLinesListBox");
-                    if (listBox != null && listBox.ItemCount > 0) listBox.ScrollIntoView(listBox.ItemCount - 1);
-                });
+                Dispatcher.UIThread.Post(() => LogScroll()?.ScrollToEnd());
             };
             logs.LinesReplaced += () => Dispatcher.UIThread.Post(() =>
             {
                 // Start every newly shown file or filter from the top, so a short file never keeps the long one's offset
                 // (and sits at the bottom); then follow to the newest line, which leaves a short file at the top.
-                var listBox = this.FindControl<ListBox>("LogLinesListBox");
-                if (listBox == null) return;
-                if (listBox.FindDescendantOfType<ScrollViewer>() is { } scroll) scroll.Offset = default;
-                if (logs.Follow && listBox.ItemCount > 0) listBox.ScrollIntoView(listBox.ItemCount - 1);
+                if (LogScroll() is not { } scroll) return;
+                scroll.Offset = default;
+                if (logs.Follow) scroll.ScrollToEnd();
             }, DispatcherPriority.Background);
             _viewModel.RecentStatusLines.CollectionChanged += (_, _) =>
                 Dispatcher.UIThread.Post(() => this.FindControl<ScrollViewer>("StatusHistoryScroll")?.ScrollToEnd());
@@ -85,7 +84,8 @@ namespace Gordian.App
             var listBox = this.FindControl<ListBox>("LogLinesListBox");
             var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
             if (listBox == null || clipboard == null) return;
-            var selected = listBox.SelectedItems?.OfType<LogLineItem>().ToList();
+            // A set: Ctrl+A on a large log selects tens of thousands of lines, and a list's Contains made Copy quadratic (#1036).
+            var selected = listBox.SelectedItems?.OfType<LogLineItem>().ToHashSet();
             var lines = selected is { Count: > 0 }
                 ? _viewModel.Logs.Lines.Where(selected.Contains)
                 : _viewModel.Logs.Lines;

@@ -134,7 +134,8 @@ namespace Gordian.Engine.Ui
         /// <summary>The menu message table (ROM/165/72) by id ("Remove piece.", "Examine %s?", ...); set by the HUD.</summary>
         public Func<int, string?>? MenuMessageText { get; set; }
 
-        private string MenuText(int id, string fallback) => MenuMessageText?.Invoke(id) is { Length: > 0 } text ? text : fallback;
+        /// <summary>Row <paramref name="id"/> of the menu message table, or <paramref name="fallback"/> (its text as typed) without it.</summary>
+        internal string MenuText(int id, string fallback) => MenuMessageText?.Invoke(id) is { Length: > 0 } text ? text : fallback;
 
         /// <summary>Confirm in an Equipment Sets window; false when the top menu is none of them.</summary>
         private bool TryActivateEquipSets(StockUiOpenMenu top, UiMenuButton button)
