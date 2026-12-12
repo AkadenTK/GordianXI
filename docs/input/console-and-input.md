@@ -220,7 +220,6 @@ eligibility is unverified. Plain F7–F12 are gameplay keys for layered profiles
 when unbound; modified diagnostic/emergency shortcuts and window fullscreen controls
 remain. German AltGr bracket symbols apply only to bound display shortcuts after
 editor/chat routing, with physical release tracking. No global keyboard hooks.
-
 Hide/show uses a separate transient stock-UI visibility owner and preserves other
 hide requests; screenshots use the existing handler. Actions use existing service
 and menu constructors. Attack/check remain available in the engaged command menu;
