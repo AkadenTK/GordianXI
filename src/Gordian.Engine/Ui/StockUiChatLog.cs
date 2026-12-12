@@ -68,9 +68,10 @@ namespace Gordian.Engine.Ui
     }
 
     /// <summary>
-    /// The message types of the config menu's Log page (retail routes each to Window 1 or Window 2 when the log is
+    /// The message types of the config menu's Log page (each window's list turns each on or off when the log is
     /// split), named after their rows in the config row table (ROM/165/74): the chat rows 36-47 and 196, For Self
-    /// 48-53, For Others 54-59 and System 60-62. Values are bit positions of <see cref="StockUiSettingKey.LogWindow2Types"/>.
+    /// 48-53, For Others 54-59 and System 60-62. Values are bit positions of <see cref="StockUiSettingKey.LogWindow1Types"/>
+    /// and <see cref="StockUiSettingKey.LogWindow2Types"/>.
     /// </summary>
     public enum ChatLogType : byte
     {
@@ -309,9 +310,10 @@ namespace Gordian.Engine.Ui
     /// windows, and each window's scroll position. Lines arrive from the network thread and are read by the
     /// render thread, so every access takes the log's lock.
     /// <para>
-    /// With the config menu's "Log Window Multi-window" OFF Window 1 shows everything; otherwise each line goes to
-    /// the window its <see cref="ChatLogLine.Type"/> is routed to by the Log page (<see cref="Window2Types"/>:
-    /// battle messages to Window 2 by default).
+    /// With the config menu's "Log Window Multi-window" OFF Window 1 shows everything; otherwise each window shows the
+    /// lines whose <see cref="ChatLogLine.Type"/> its Log page list has on (<see cref="Window1Types"/>,
+    /// <see cref="Window2Types"/>). The two lists are independent, as retail's are: a type can show in both windows or
+    /// in neither. A fresh character has chat in Window 2 and everything else in Window 1 (#1146).
     /// </para>
     /// </summary>
     public sealed class StockUiChatLog
@@ -319,25 +321,35 @@ namespace Gordian.Engine.Ui
         /// <summary>Lines kept per window.</summary>
         public const int Capacity = 1000;
 
-        /// <summary>
-        /// The types a fresh character's log shows in Window 2: every For Self and For Others type, standard battle
-        /// messages and calls for help (cnf.dat 0x298 = ffffffff, read as the battle word; provisional bit mapping).
-        /// </summary>
-        public const uint DefaultWindow2Types =
-            ((1u << ((int)ChatLogType.CallsForHelp + 1)) - 1) & ~((1u << (int)ChatLogType.SelfRecover) - 1);
+        /// <summary>Every Log page type's bit.</summary>
+        public const uint AllTypes = (1u << ((int)ChatLogType.BasicSystem + 1)) - 1;
 
-        /// <summary>The bit of a type in <see cref="Window2Types"/>.</summary>
+        /// <summary>
+        /// The types a fresh character's log shows in Window 2: the chat types only (retail client with no cnf.dat,
+        /// local LSB 2026-12-12, #1146; a fresh cnf.dat's Window 2 words are ffffffff / 00000000).
+        /// </summary>
+        public const uint DefaultWindow2Types = (1u << ((int)ChatLogType.NpcConversation + 1)) - 1;
+
+        /// <summary>The types a fresh character's log shows in Window 1: everything but chat, basic system messages included.</summary>
+        public const uint DefaultWindow1Types = AllTypes & ~DefaultWindow2Types;
+
+        /// <summary>The bit of a type in <see cref="Window1Types"/> and <see cref="Window2Types"/>.</summary>
         public static uint Bit(ChatLogType type) => 1u << (int)type;
 
         private readonly object _sync = new();
         private readonly List<ChatLogLine>[] _windows = { new(), new() };
+        private readonly List<ChatLogLine> _all = new();
         private readonly int[] _scroll = new int[2];
 
-        /// <summary>The Log page's routing: the types that go to Window 2 (the settings' <see cref="StockUiSettingKey.LogWindow2Types"/>).</summary>
+        /// <summary>The Log page's Window 1 list: the types Window 1 shows while split (<see cref="StockUiSettingKey.LogWindow1Types"/>).</summary>
+        public Func<uint> Window1Types { get; set; } = () => DefaultWindow1Types;
+
+        /// <summary>The Log page's Window 2 list: the types Window 2 shows while split (<see cref="StockUiSettingKey.LogWindow2Types"/>).</summary>
         public Func<uint> Window2Types { get; set; } = () => DefaultWindow2Types;
 
-        /// <summary>Whether a line goes to Window 2 while the log is split.</summary>
-        public bool IsWindow2(ChatLogLine line) => (Window2Types() & Bit(line.Type)) != 0;
+        /// <summary>Whether a window (1 or 2) shows a line while the log is split.</summary>
+        public bool Shows(int window, ChatLogLine line) =>
+            ((window == 2 ? Window2Types() : Window1Types()) & Bit(line.Type)) != 0;
 
         /// <summary>True when the log is split into two windows (config "Log Window Multi-window" not OFF).</summary>
         public bool MultiWindow { get; set; }
@@ -350,15 +362,18 @@ namespace Gordian.Engine.Ui
         public void Add(ChatLogLine line)
         {
             ArgumentNullException.ThrowIfNull(line);
-            int window = IsWindow2(line) ? 1 : 0;
+            bool inWindow1 = Shows(1, line), inWindow2 = Shows(2, line);
             lock (_sync)
             {
-                var lines = _windows[window];
-                lines.Add(line);
-                _added[window]++;
-                if (lines.Count > Capacity) lines.RemoveRange(0, lines.Count - Capacity);
+                Append(_all, line);
+                _addedAll++;
+                if (inWindow1) Append(_windows[0], line);
+                if (inWindow2) Append(_windows[1], line);
+                if (inWindow1) _added[0]++;
+                if (inWindow2) _added[1]++;
                 // A window scrolled back keeps showing the same lines while new ones arrive below.
-                if (_scroll[window] > 0) _scroll[window] = Math.Min(_scroll[window] + 1, lines.Count - 1);
+                if (_scroll[0] > 0 && (inWindow1 || !MultiWindow)) _scroll[0] = Math.Min(_scroll[0] + 1, TotalCount(0) - 1);
+                if (_scroll[1] > 0 && inWindow2) _scroll[1] = Math.Min(_scroll[1] + 1, _windows[1].Count - 1);
                 if (TabOf(line.Channel) is { } tab)
                 {
                     var history = _tabs[(int)tab];
@@ -369,10 +384,17 @@ namespace Gordian.Engine.Ui
             LineAdded?.Invoke(line);
         }
 
+        private static void Append(List<ChatLogLine> lines, ChatLogLine line)
+        {
+            lines.Add(line);
+            if (lines.Count > Capacity) lines.RemoveRange(0, lines.Count - Capacity);
+        }
+
         public void Clear()
         {
             lock (_sync)
             {
+                _all.Clear();
                 for (int i = 0; i < _windows.Length; i++)
                 {
                     _windows[i].Clear();
@@ -415,7 +437,7 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Copies a full-log tab's lines, oldest first: up to <paramref name="maxLines"/> ending
-        /// <paramref name="skip"/> lines before its newest. Window 1 without multi-window shows both windows' lines.
+        /// <paramref name="skip"/> lines before its newest. Window 1 without multi-window shows every line.
         /// Returns how many lines the tab holds.
         /// </summary>
         public int CopyTab(StockUiLogTab tab, int skip, int maxLines, List<ChatLogLine> destination)
@@ -424,13 +446,7 @@ namespace Gordian.Engine.Ui
             lock (_sync)
             {
                 List<ChatLogLine> source;
-                if (tab == StockUiLogTab.Window1 && !MultiWindow)
-                {
-                    source = new List<ChatLogLine>(_windows[0].Count + _windows[1].Count);
-                    source.AddRange(_windows[0]);
-                    source.AddRange(_windows[1]);
-                    source.Sort((a, b) => a.Timestamp.CompareTo(b.Timestamp));
-                }
+                if (tab == StockUiLogTab.Window1 && !MultiWindow) source = _all;
                 else if (tab == StockUiLogTab.Window1) source = _windows[0];
                 else if (tab == StockUiLogTab.Window2) source = MultiWindow ? _windows[1] : new List<ChatLogLine>();
                 else source = _tabs[(int)tab];
@@ -442,24 +458,25 @@ namespace Gordian.Engine.Ui
         }
 
         private readonly long[] _added = new long[2];
+        private long _addedAll;
 
         /// <summary>
         /// How many lines have arrived for a window (1 or 2) since the log was created, never decreasing (Window 1
-        /// counts both windows' lines without multi-window): the reactive sizing grows a window by the difference.
+        /// counts every line without multi-window): the reactive sizing grows a window by the difference.
         /// </summary>
         public long AddedCount(int window)
         {
             lock (_sync)
             {
                 int i = WindowIndex(window);
-                return !MultiWindow && i == 0 ? _added[0] + _added[1] : MultiWindow ? _added[i] : 0;
+                return !MultiWindow && i == 0 ? _addedAll : MultiWindow ? _added[i] : 0;
             }
         }
 
-        /// <summary>Lines stored for a window (1 or 2). Without multi-window, Window 1 shows both.</summary>
+        /// <summary>Lines a window (1 or 2) holds: without multi-window, Window 1 holds every line and Window 2 its own list.</summary>
         public int Count(int window)
         {
-            lock (_sync) return _windows[WindowIndex(window)].Count;
+            lock (_sync) return TotalCount(WindowIndex(window));
         }
 
         /// <summary>How many lines a window is scrolled back from the newest (0 = following new lines).</summary>
@@ -491,7 +508,7 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// Copies the lines a window shows, oldest first, into <paramref name="destination"/>: up to
         /// <paramref name="maxLines"/> lines ending <see cref="ScrollOffset"/> lines before the newest. Without
-        /// multi-window, Window 1 shows both windows' lines in arrival order.
+        /// multi-window, Window 1 shows every line.
         /// </summary>
         public void CopyVisible(int window, int maxLines, List<ChatLogLine> destination)
         {
@@ -501,38 +518,14 @@ namespace Gordian.Engine.Ui
             {
                 if (!MultiWindow && i == 1) return;
                 int skip = _scroll[i];
-                if (MultiWindow || _windows[1].Count == 0)
-                {
-                    var lines = _windows[i];
-                    int end = lines.Count - skip;
-                    int start = Math.Max(0, end - maxLines);
-                    for (int k = start; k < end; k++) destination.Add(lines[k]);
-                    return;
-                }
-
-                // Merged view: walk both windows back from the newest by timestamp, then restore order.
-                var a = _windows[0];
-                var b = _windows[1];
-                int ia = a.Count - 1, ib = b.Count - 1;
-                int skipped = 0;
-                while ((ia >= 0 || ib >= 0) && destination.Count < maxLines)
-                {
-                    ChatLogLine next;
-                    if (ib < 0 || (ia >= 0 && a[ia].Timestamp >= b[ib].Timestamp)) next = a[ia--];
-                    else next = b[ib--];
-                    if (skipped < skip)
-                    {
-                        skipped++;
-                        continue;
-                    }
-                    destination.Add(next);
-                }
-                destination.Reverse();
+                var lines = MultiWindow ? _windows[i] : _all;
+                int end = lines.Count - skip;
+                int start = Math.Max(0, end - maxLines);
+                for (int k = start; k < end; k++) destination.Add(lines[k]);
             }
         }
 
-        private int TotalCount(int index) =>
-            !MultiWindow && index == 0 ? _windows[0].Count + _windows[1].Count : _windows[index].Count;
+        private int TotalCount(int index) => !MultiWindow && index == 0 ? _all.Count : _windows[index].Count;
 
         private static int WindowIndex(int window) => window == 2 ? 1 : 0;
 

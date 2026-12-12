@@ -171,10 +171,10 @@ public class CameraConfigSessionTests
             var bindings = profile.GetChords(InputAction.CameraPanRight).ToArray();
             var beforeMouse = profile.MouseCamera(true);
             var beforePad = profile.GamepadSettings.Camera(true);
-            Assert.Equal(default, session.Locomotion.CameraInversion);
+            Assert.Equal(new CameraInversion(true, true, false, false), session.Locomotion.CameraInversion);
 
             session.ActionService.UiSettings.SetValue(StockUiSettingKey.FirstPersonInvertX, 1);
-            Assert.Equal(new CameraInversion(false, false, FirstPersonX: true, FirstPersonY: false), session.Locomotion.CameraInversion);
+            Assert.Equal(new CameraInversion(true, true, FirstPersonX: true, FirstPersonY: false), session.Locomotion.CameraInversion);
             Assert.Equal(separate, profile.SeparateFirstPersonMouse);
             Assert.Equal(separate, profile.GamepadSettings.SeparateFirstPersonCamera);
             Assert.Equal(beforeMouse, profile.MouseCamera(true));
@@ -212,6 +212,7 @@ public class CameraConfigSessionTests
         {
             using var session = Create(name);
             using var other = Create(otherName);
+            foreach (var row in CameraInversion.Rows) session.ActionService.UiSettings.SetValue(row, 0);
             var normal = Motion(session.Locomotion, session.InputState, first, "pad");
             Assert.Equal(first ? 1 : -1, Math.Sign(normal.X));
             Assert.Equal(1, Math.Sign(normal.Y));

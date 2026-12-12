@@ -67,7 +67,7 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public void Log_SplitsCombatIntoWindow2OnlyWithMultiWindow()
+        public void Log_SplitsChatIntoWindow2OnlyWithMultiWindow()
         {
             var log = new StockUiChatLog();
             log.Add(new ChatLogLine(ChatLogChannel.Say, "hello", new DateTime(2026, 9, 26, 12, 0, 0)));
@@ -78,9 +78,10 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(new[] { "hello", "hit", "party" }, Texts(log, 1));
             Assert.Empty(Texts(log, 2));
 
+            // Split: a fresh character's chat goes to Window 2, everything else to Window 1 (retail, #1146).
             log.MultiWindow = true;
-            Assert.Equal(new[] { "hello", "party" }, Texts(log, 1));
-            Assert.Equal(new[] { "hit" }, Texts(log, 2));
+            Assert.Equal(new[] { "hit" }, Texts(log, 1));
+            Assert.Equal(new[] { "hello", "party" }, Texts(log, 2));
         }
 
         [Fact]

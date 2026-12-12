@@ -361,6 +361,7 @@ namespace Gordian.Engine.Sessions
             Chat.CharacterId = () => CharacterId;
             Chat.Settings = () => ActionService.UiSettings;
             Chat.CancelStatus = id => _ = ActionService.CancelBuffAsync(id);
+            Chat.Log.Window1Types = () => (uint)ActionService.UiSettings.GetValue(Ui.StockUiSettingKey.LogWindow1Types);
             Chat.Log.Window2Types = () => (uint)ActionService.UiSettings.GetValue(Ui.StockUiSettingKey.LogWindow2Types);
             Chat.ClientChatFilters = () => (uint)ActionService.UiSettings.GetValue(Ui.StockUiSettingKey.ClientChatFilters);
             Chat.PageSize = window => ActionService.UiSettings.GetValue(

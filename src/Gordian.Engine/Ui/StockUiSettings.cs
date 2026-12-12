@@ -120,8 +120,8 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Log page (conf11m -> conf11l -> conf11s): the message types shown in Window 2 when the log is split, one
-        /// bit per <see cref="ChatLogType"/>; every other type goes to Window 1 (retail keeps each type in exactly one
-        /// window). Default: the battle types, as a fresh character's cnf.dat routes them.
+        /// bit per <see cref="ChatLogType"/>. Independent of <see cref="LogWindow1Types"/>, as retail's two lists are
+        /// (a type can show in both windows or neither). Default: the chat types (#1146).
         /// </summary>
         LogWindow2Types,
 
@@ -136,6 +136,13 @@ namespace Gordian.Engine.Ui
         /// of the seven sounds. Stored only: which sound effect each plays is not known yet.
         /// </summary>
         PartyInviteAlarm,
+
+        /// <summary>
+        /// Log page: the message types shown in Window 1 when the log is split, as <see cref="LogWindow2Types"/>.
+        /// Default: everything but chat (#1146). A settings file from before #1146 that saved only Window 2's types
+        /// gets the rest here, the one-window-per-type split those builds had.
+        /// </summary>
+        LogWindow1Types,
 
         // Font Colors (conftxtc -> textcol1 -> textcol3): the colour being edited, 0-255 per channel in the 0x80
         // half scale. Transient: OK copies them into the row's colour (StockUiSettings.SetFontColor).
@@ -219,7 +226,8 @@ namespace Gordian.Engine.Ui
             Toggle(StockUiSettingKey.FootstepEffects, true);
             Slider(StockUiSettingKey.AnimationFrameRate, 100);
             Add(StockUiSettingKey.KeyboardSize, 0, 0, 2);
-            Slider(StockUiSettingKey.BackgroundAspectRatio, 50);
+            // Retail's bar sits about 61 % full on a fresh character (2026-12-12, #1146); its range is not known.
+            Slider(StockUiSettingKey.BackgroundAspectRatio, BackgroundAspectRatioDefault);
             Add(StockUiSettingKey.KeyAssignment, 2, 0, 2);
             Add(StockUiSettingKey.MacroPaletteSize, 0, 0, 1);
             Add(StockUiSettingKey.MacroPalettePosition, 0, 0, 1);
@@ -228,27 +236,30 @@ namespace Gordian.Engine.Ui
             Add(StockUiSettingKey.StyleLock, 0, 0, 1);
             Toggle(StockUiSettingKey.AreaDisplay, true);
             Toggle(StockUiSettingKey.TargetExpressions, true);
-            Toggle(StockUiSettingKey.PartyIconDisplay, false, StockUiSettingScope.Layout);
+            Toggle(StockUiSettingKey.PartyIconDisplay, true, StockUiSettingScope.Layout);
             Toggle(StockUiSettingKey.TimerDisplay, true);
             Toggle(StockUiSettingKey.FurnitureCameraCollision, true);
 
             Add(StockUiSettingKey.SoftwareKeyboard, 0, 0, 2);
-            Add(StockUiSettingKey.TermFilter, 0, 0, 2);
+            Add(StockUiSettingKey.TermFilter, 2, 0, 2); // Off (#1146)
 
             Add(StockUiSettingKey.MouseControlType, 1, 1, 2);
-            Toggle(StockUiSettingKey.ScreenEdgePanning, true);
+            Toggle(StockUiSettingKey.ScreenEdgePanning, false);
             Add(StockUiSettingKey.CameraView, 0, 0, 1);
-            Toggle(StockUiSettingKey.ThirdPersonInvertY, false);
-            Toggle(StockUiSettingKey.ThirdPersonInvertX, false);
+            // A fresh retail character's third-person axes are Inverted (#1146); a settings file from before #1146 keeps
+            // Normal for the rows it never set (OlderFileDefaults).
+            Toggle(StockUiSettingKey.ThirdPersonInvertY, true);
+            Toggle(StockUiSettingKey.ThirdPersonInvertX, true);
             Toggle(StockUiSettingKey.FirstPersonInvertY, false);
             Toggle(StockUiSettingKey.FirstPersonInvertX, false);
 
-            Toggle(StockUiSettingKey.ChatLanguageFilter, false);
-            Add(StockUiSettingKey.AutoDisconnectMinutes, 0, 0, 60, StockUiSettingScope.Client, 10);
+            Toggle(StockUiSettingKey.ChatLanguageFilter, true);
+            Add(StockUiSettingKey.AutoDisconnectMinutes, 20, 0, 60, StockUiSettingScope.Client, 10);
             Add(StockUiSettingKey.ClientChatFilters, 0, 0, int.MaxValue);
             Add(StockUiSettingKey.SystemMessageFilterLevel, 0, 0, 3, StockUiSettingScope.Server);
             Toggle(StockUiSettingKey.AutoLockOnEngage, true);
             Add(StockUiSettingKey.LogWindow2Types, (int)StockUiChatLog.DefaultWindow2Types, 0, int.MaxValue);
+            Add(StockUiSettingKey.LogWindow1Types, (int)StockUiChatLog.DefaultWindow1Types, 0, int.MaxValue);
             Add(StockUiSettingKey.EffectFilters, 0, 0, int.MaxValue);
             Add(StockUiSettingKey.PartyInviteAlarm, 0, 0, StockUiParty.AlarmSounds);
             // Retail's step per key press is not captured; 4 reaches every default in the cnf.dat table but 0xFF / 0x3F / 0xAF.
@@ -257,6 +268,25 @@ namespace Gordian.Engine.Ui
             Add(StockUiSettingKey.FontColorEditBlue, 0x80, 0, 255, StockUiSettingScope.Transient, FontColorStep);
             return d;
         }
+
+        /// <summary>Background Aspect Ratio's default: where retail's bar sits on a fresh character (about 61 %, #1146).</summary>
+        public const int BackgroundAspectRatioDefault = 60;
+
+        /// <summary>
+        /// The defaults a settings file saved before #1146 keeps for the rows it never set: the third-person camera axes
+        /// were Normal then, and an existing character's camera must not turn the other way after an update. The #672
+        /// seed still sees those rows as unchosen (<see cref="HasValue"/>).
+        /// </summary>
+        private static readonly Dictionary<StockUiSettingKey, int> OlderFileDefaults = new()
+        {
+            [StockUiSettingKey.ThirdPersonInvertY] = 0,
+            [StockUiSettingKey.ThirdPersonInvertX] = 0,
+        };
+
+        /// <summary>The defaults generation <see cref="SaveToFile"/> writes; files without one predate #1146.</summary>
+        private const int CurrentDefaultsVersion = 2;
+
+        private IReadOnlyDictionary<StockUiSettingKey, int>? _defaultOverrides;
 
         /// <summary>The Font Colors sliders' step per key press (provisional).</summary>
         public const int FontColorStep = 4;
@@ -318,7 +348,13 @@ namespace Gordian.Engine.Ui
         /// <summary>The value in effect (the default until set).</summary>
         public int GetValue(StockUiSettingKey key)
         {
-            lock (_sync) return _values.TryGetValue(key, out int v) ? v : Definitions[key].Default;
+            lock (_sync) return _values.TryGetValue(key, out int v) ? v : DefaultOf(key);
+        }
+
+        /// <summary>The value a setting has until set: its definition's default, or the older one a pre-#1146 file keeps.</summary>
+        private int DefaultOf(StockUiSettingKey key)
+        {
+            return _defaultOverrides != null && _defaultOverrides.TryGetValue(key, out int older) ? older : Definitions[key].Default;
         }
 
         public bool IsOn(StockUiSettingKey key) => GetValue(key) != 0;
@@ -427,6 +463,9 @@ namespace Gordian.Engine.Ui
         {
             public Dictionary<string, int> Values { get; set; } = new();
 
+            /// <summary>The defaults generation the file was saved under; null in files saved before #1146.</summary>
+            public int? DefaultsVersion { get; set; }
+
             /// <summary>Font Colors rows set by the player, by row name, as "RRGGBB" in the 0x80 half scale.</summary>
             public Dictionary<string, string>? FontColors { get; set; }
 
@@ -441,7 +480,7 @@ namespace Gordian.Engine.Ui
         {
             string? dir = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            var document = new Document();
+            var document = new Document { DefaultsVersion = CurrentDefaultsVersion };
             lock (_sync)
             {
                 foreach (var (key, value) in _values)
@@ -479,6 +518,13 @@ namespace Gordian.Engine.Ui
                         {
                             settings._values[key] = definition.Clamp(value);
                         }
+                    }
+                    if (document.DefaultsVersion is null) settings._defaultOverrides = OlderFileDefaults;
+                    // Before #1146 each type went to exactly one window and only Window 2's were saved.
+                    if (settings._values.TryGetValue(StockUiSettingKey.LogWindow2Types, out int window2)
+                        && !settings._values.ContainsKey(StockUiSettingKey.LogWindow1Types))
+                    {
+                        settings._values[StockUiSettingKey.LogWindow1Types] = (int)(StockUiChatLog.AllTypes & ~(uint)window2);
                     }
                     if (document.CameraZoom is { } zoom && float.IsFinite(zoom.Distance)) settings._cameraZoom = zoom;
                     if (document.FontColors != null)

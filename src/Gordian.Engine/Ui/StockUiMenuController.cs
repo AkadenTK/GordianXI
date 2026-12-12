@@ -101,6 +101,15 @@ namespace Gordian.Engine.Ui
         /// <summary>The Log page's category a list shows.</summary>
         public StockUiFontColorCategory LogCategory { get; init; }
 
+        /// <summary>
+        /// Text the client draws in the window's title band, for a window whose DAT frame has an empty band (the Log
+        /// page's lists: "Log Settings (Window 1)", #1145).
+        /// </summary>
+        public string? ClientTitle { get; internal set; }
+
+        /// <summary>Whether Up on the first row and Down on the last stay put rather than wrap (Chat Filters, Effects, the Log page's lists; #1145).</summary>
+        public bool StopsAtEnds => ListKind is StockUiListKind.ChatFilters or StockUiListKind.Effects or StockUiListKind.LogRouting;
+
         /// <summary>The Log page list's rows, parallel to <see cref="Rows"/>.</summary>
         public IReadOnlyList<StockUiLogRow> LogRows { get; internal set; } = Array.Empty<StockUiLogRow>();
 
@@ -1224,6 +1233,9 @@ namespace Gordian.Engine.Ui
 
         private const float SliderValueRight = 181, SliderValueDigitWidth = 8.5f, SliderValueRise = -16;
 
+        /// <summary>A slider caption's start from the bar's left edge and its drop below the bar's row (layout px, #1146).</summary>
+        private const float SliderCaptionX = 173, SliderCaptionDrop = 18;
+
         /// <summary>Rebuilds a menu's markers, slider fills and list rows from the current settings.</summary>
         private void Refresh(StockUiOpenMenu menu)
         {
@@ -1231,6 +1243,7 @@ namespace Gordian.Engine.Ui
             if (menu.ConfigPage is { } page)
             {
                 var marked = new HashSet<int>();
+                HashSet<int>? greyed = null;
                 var sliders = new Dictionary<int, float>();
                 Dictionary<int, StockUiSideText>? values = null;
                 foreach (var row in page.Rows)
@@ -1241,6 +1254,7 @@ namespace Gordian.Engine.Ui
                         case StockUiOptionRow option:
                             int button = option.ButtonFor(value);
                             if (button != 0) marked.Add(button);
+                            foreach (var choice in option.Choices) if (choice.Greyed) (greyed ??= new()).Add(choice.ButtonId);
                             break;
                         case StockUiSliderRow slider:
                             sliders[slider.ButtonId] = slider.Fraction(value);
@@ -1251,10 +1265,16 @@ namespace Gordian.Engine.Ui
                                 string text = value.ToString(System.Globalization.CultureInfo.InvariantCulture);
                                 (values ??= new())[slider.ButtonId] = new StockUiSideText(text, bar.X + SliderValueRight - SliderValueDigitWidth * text.Length, SliderValueRise);
                             }
+                            else if (slider.Caption is { } caption && menu.Menu.FindButton(slider.ButtonId) is { } captioned)
+                            {
+                                // Under the bar, ending past its right knob (retail capture 1:1, 2026-12-12, #1146).
+                                (values ??= new())[slider.ButtonId] = new StockUiSideText(caption, captioned.X + SliderCaptionX, SliderCaptionDrop);
+                            }
                             break;
                     }
                 }
                 menu.SetMarks(marked);
+                menu.SetGreyed(greyed);
                 menu.SliderFractions = sliders;
                 if (values != null) menu.SideTexts = values;
                 if (page.Menu.Equals(StockUiConfigPages.FontColorEditPage, StringComparison.OrdinalIgnoreCase))
@@ -1267,15 +1287,15 @@ namespace Gordian.Engine.Ui
             }
             else if (menu.ListKind == StockUiListKind.LogRouting)
             {
-                // A row is ON when the list's window shows the type: Window 2 has its bit set, Window 1 has it clear.
-                uint window2 = (uint)_settings.GetValue(StockUiSettingKey.LogWindow2Types);
+                // A row is ON when the list's window shows the type; each window has its own list (retail, #1146).
+                uint shown = (uint)_settings.GetValue(LogWindowKey(menu.LogWindow));
                 var entries = StockUiConfigPages.LogRows(menu.LogCategory);
                 var rows = new List<StockUiListRow>(entries.Count);
                 foreach (var entry in entries)
                 {
-                    bool inWindow2 = (window2 & StockUiChatLog.Bit(entry.Type)) != 0;
-                    rows.Add(new StockUiListRow(rows.Count + 1, StockUiFontColors.Text(ConfigRowText, entry.TextIndex, entry.Label), inWindow2 == (menu.LogWindow == 2)));
+                    rows.Add(new StockUiListRow(rows.Count + 1, StockUiFontColors.Text(ConfigRowText, entry.TextIndex, entry.Label), (shown & StockUiChatLog.Bit(entry.Type)) != 0));
                 }
+                menu.ClientTitle = $"Log Settings (Window {menu.LogWindow})";
                 menu.LogRows = entries;
                 menu.Rows = rows;
             }
@@ -1294,8 +1314,8 @@ namespace Gordian.Engine.Ui
                 var rows = new List<StockUiListRow>(labels.Count);
                 for (int i = 0; i < labels.Count; i++)
                 {
-                    // ROM/165/74 153-170; its arrow (CP932 0x81A8) has no glyph in the menu font, so it is drawn "->".
-                    string label = StockUiFontColors.Text(ConfigRowText, StockUiConfigPages.EffectFiltersTextIndex + i, labels[i]).Replace("→", "->");
+                    // ROM/165/74 153-170, the arrow drawn with the log font's glyph (#1145).
+                    string label = StockUiFontColors.Text(ConfigRowText, StockUiConfigPages.EffectFiltersTextIndex + i, labels[i]);
                     rows.Add(new StockUiListRow(i + 1, label, (filtered & (1u << i)) != 0));
                 }
                 menu.Rows = rows;
@@ -1539,7 +1559,30 @@ namespace Gordian.Engine.Ui
                         _ => -1,
                     };
 
-                    if (!horizontal && top.ListKind is StockUiListKind.FontColors or StockUiListKind.GamepadAssign or StockUiListKind.KeyAssign or StockUiListKind.MapAreas or StockUiListKind.StatusValues or StockUiListKind.People && top.CanScroll
+                    if (!horizontal && top.StopsAtEnds)
+                    {
+                        // Chat Filters, Effects and the Log page's lists stop at their first and last rows (retail on
+                        // local LSB, 2026-12-12, #1145); short of an end the cursor moves one row, and the edge rows
+                        // scroll a longer list.
+                        bool down = direction == InputAction.MenuDown;
+                        int entry = top.EntryIndex(button.ButtonId);
+                        if (down ? entry >= top.Rows.Count - 1 : entry <= 0) { }
+                        else if (down ? top.SelectedButtonId >= top.VisibleRows : top.SelectedButtonId <= 1) changed = ScrollList(top, down, wrap: false);
+                        else
+                        {
+                            top.SelectedButtonId += down ? 1 : -1;
+                            changed = true;
+                        }
+                    }
+                    else if (horizontal && top.ListKind == StockUiListKind.LogRouting)
+                    {
+                        // Left and right show the same category for the other window, the title band's arrows (retail, 2026-12-12).
+                        top.LogWindow = top.LogWindow == 2 ? 1 : 2;
+                        if (top.Parent is { } category) category.LogWindow = top.LogWindow;
+                        Refresh(top);
+                        changed = true;
+                    }
+                    else if (!horizontal && top.ListKind is StockUiListKind.FontColors or StockUiListKind.GamepadAssign or StockUiListKind.KeyAssign or StockUiListKind.MapAreas or StockUiListKind.StatusValues or StockUiListKind.People && top.CanScroll
                         && (direction == InputAction.MenuDown ? top.SelectedButtonId == top.VisibleRows : top.SelectedButtonId == 1))
                     {
                         // The Font Colors list's DAT rows wrap (11 down to 1), as do conf11s's (14 down to 1), which the
@@ -1904,6 +1947,7 @@ namespace Gordian.Engine.Ui
             {
                 if (page.TryGetOption(button.ButtonId, out var row, out var choice))
                 {
+                    if (choice.Greyed) return;
                     SetSetting(row.Key, choice.Value);
                     lock (_sync) Refresh(top);
                     Changed?.Invoke();
@@ -1933,11 +1977,12 @@ namespace Gordian.Engine.Ui
 
             if (top.ListKind == StockUiListKind.LogRouting)
             {
-                // Each type sits in one window: switching a row ON or OFF in either window moves it to the other.
+                // A row switches the type ON or OFF in this window only: the other window's list is its own (retail, #1146).
                 int index = top.EntryIndex(button.ButtonId);
                 if (index < 0 || index >= top.LogRows.Count) return;
-                uint mask = (uint)_settings.GetValue(StockUiSettingKey.LogWindow2Types) ^ StockUiChatLog.Bit(top.LogRows[index].Type);
-                _settings.SetValue(StockUiSettingKey.LogWindow2Types, (int)mask);
+                var key = LogWindowKey(top.LogWindow);
+                uint mask = (uint)_settings.GetValue(key) ^ StockUiChatLog.Bit(top.LogRows[index].Type);
+                _settings.SetValue(key, (int)mask);
                 lock (_sync) Refresh(top);
                 Changed?.Invoke();
                 return;
@@ -2119,14 +2164,19 @@ namespace Gordian.Engine.Ui
             return menu;
         }
 
-        /// <summary>The Log page's Default: asks, then routes every type back to its default window.</summary>
+        /// <summary>The Log page's Default: asks, then returns both windows' lists to a fresh character's.</summary>
         private async Task ConfirmLogResetAsync()
         {
             bool yes = await PromptYesNoAsync(null, defaultYes: false).ConfigureAwait(false);
             if (!yes) return;
+            _settings.SetValue(StockUiSettingKey.LogWindow1Types, (int)StockUiChatLog.DefaultWindow1Types);
             _settings.SetValue(StockUiSettingKey.LogWindow2Types, (int)StockUiChatLog.DefaultWindow2Types);
             RefreshAll();
         }
+
+        /// <summary>The setting that holds a Log page window's list (1 or 2).</summary>
+        private static StockUiSettingKey LogWindowKey(int window) =>
+            window == 2 ? StockUiSettingKey.LogWindow2Types : StockUiSettingKey.LogWindow1Types;
 
         /// <summary>The Font Colors page's Default: asks (the bare yes/no window, No by default), then returns every row to its retail default.</summary>
         private async Task ConfirmFontColorResetAsync()

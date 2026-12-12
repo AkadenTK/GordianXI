@@ -75,13 +75,22 @@ namespace Gordian.App.Graphics
         /// shorthand (U+2642 ♂ CP932 0x8189, cell 168; U+2640 ♀ 0x818A, cell 169; "All ♂", "H♀", #893: checked on a dump of the
         /// English menu DAT's sheet, 2026-12-07), and the lenticular brackets of the auto-translate categories' titles (U+3010 【
         /// CP932 0x8179, cell 153; U+3011 】 0x817A, cell 154: the dictionary's "【Greetings】", which retail's auto-translate menu
-        /// draws with them; #845, checked on a dump of the sheet, 2026-12-08).
+        /// draws with them; #845, checked on a dump of the sheet, 2026-12-08), and the closing double quote (U+201D ”, CP932 0x8168,
+        /// cell 136) the config lists draw for the config row table's ASCII quotes (<see cref="ConfigListText"/>, #1145; checked on a
+        /// dump of the sheet, 2026-12-12).
         /// </summary>
         private static readonly (char Char, int Cell)[] Symbols =
         {
             ('→', 199), ('♪', 238), ('※', 197), ('☆', 184), ('★', 185), ('○', 186), ('●', 187), ('◎', 188), ('◇', 189), ('◆', 190),
-            ('□', 191), ('■', 192), ('△', 193), ('▲', 194), ('▽', 195), ('▼', 196), ('～', 128), ('♂', 168), ('♀', 169), ('【', 153), ('】', 154),
+            ('□', 191), ('■', 192), ('△', 193), ('▲', 194), ('▽', 195), ('▼', 196), ('～', 128), ('♂', 168), ('♀', 169), ('【', 153), ('】', 154), ('”', 136),
         };
+
+        /// <summary>
+        /// A config list's text as retail draws it in the log font (Chat Filters, Effects, Log, Font Colors; retail client on
+        /// local LSB, 2026-12-12, #1145): the config row table's ASCII quotes (<c>("Say")</c>) come out as the sheet's closing
+        /// curly quote on both sides, not its straight ASCII cell.
+        /// </summary>
+        public static string ConfigListText(string text) => text.Replace('"', '”');
 
         private readonly float[] _advances = new float[AsciiCount + Symbols.Length];
         private readonly int _columns;
