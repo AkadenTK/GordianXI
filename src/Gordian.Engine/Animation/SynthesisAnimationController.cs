@@ -1,6 +1,7 @@
 // src/Gordian.Engine/Animation/SynthesisAnimationController.cs
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading.Tasks;
 using Gordian.Core.Animation;
@@ -122,6 +123,9 @@ namespace Gordian.Engine.Animation
             _ = PlayAsync(entity, run, own, (int)info.Effect, info.Param);
         }
 
+        /// <summary>How many crafters have a synthesis playing (tests).</summary>
+        internal int RunningCount => _runs.Count;
+
         private bool IsCurrent(WorldEntity entity, int run) => _runs.TryGetValue(entity, out int current) && current == run;
 
         private async Task PlayAsync(WorldEntity entity, int run, bool own, int effectNum, int type)
@@ -170,6 +174,11 @@ namespace Gordian.Engine.Animation
             catch (Exception ex)
             {
                 GordianLog.Warn(LogCategories.Craft, $"Synthesis effect on {entity.ServerId:X8} failed: {ex.Message}");
+            }
+            finally
+            {
+                // The crafter's entry goes with its last synthesis (a despawned crafter is not kept until the zone changes).
+                _runs.TryRemove(KeyValuePair.Create(entity, run));
             }
         }
     }

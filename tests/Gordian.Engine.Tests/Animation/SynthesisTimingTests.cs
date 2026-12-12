@@ -132,6 +132,7 @@ namespace Gordian.Engine.Tests.Animation
             Assert.Equal(AnimationCategory.Idle, Pose(crafter));
             Assert.Equal(RestPosture.StatusSynthesis, crafter.AnimationState);
 
+            Assert.Equal(0, f.Controller.RunningCount);
             crafter.AnimationState = 0;
             Assert.False(crafter.StandsThroughSynthesis);
             crafter.AnimationState = RestPosture.StatusSynthesis;
@@ -153,6 +154,7 @@ namespace Gordian.Engine.Tests.Animation
             f.Clock.Release(3);
 
             f.Clock.Release(2);
+            Assert.Equal(1, f.Controller.RunningCount);
             Assert.False(f.Mine.StandsThroughSynthesis);
             Assert.Equal(0, f.Ended);
             Assert.Equal(AnimationCategory.Healing, Pose(f.Mine));
