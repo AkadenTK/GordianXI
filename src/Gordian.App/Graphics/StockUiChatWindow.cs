@@ -387,18 +387,16 @@ namespace Gordian.App.Graphics
                 }
             }
 
-            // The rows that fit, of which at most FullLogMaxRows are used, held against the bottom (retail leaves the top empty).
-            int fit = Math.Max(1, (int)Math.Floor((height - RowTop - bottomRoom) / RowPitch));
-            int rows = Math.Min(fit, FullLogMaxRows);
+            var (fit, rows) = FullLogPage(height, bottomRoom);
             float rowsTop = top + (RowTop + (fit - rows) * RowPitch) * s;
             float textWidth = width - TextLeft - TextRight - ScrollbarRoom;
             int total = chat.Log.CopyTab(chat.FullLogTab, chat.FullLogScroll, rows, FullLogLines);
             var visible = new List<(ChatLogRow Row, ChatLogLine Line)>(rows);
-            int linesShown = 0;
+            int wholeLines = 0;
             for (int i = FullLogLines.Count - 1; i >= 0 && visible.Count < rows; i--)
             {
                 var wrapped = StockUiChatLog.GetWrappedRows(FullLogLines[i], logFont.GetAdvance, textWidth, timestampMode);
-                linesShown++;
+                if (visible.Count + wrapped.Count <= rows) wholeLines++;
                 for (int r = wrapped.Count - 1; r >= 0 && visible.Count < rows; r--) visible.Add((wrapped[r], FullLogLines[i]));
             }
             for (int k = 0; k < visible.Count; k++)
@@ -409,7 +407,7 @@ namespace Gordian.App.Graphics
 
             // The scrollbar (retail: a pale pink thumb at the right edge): the track over the text area, the thumb as
             // long as the rows' share of the tab's lines, at the scroll position. None while every line is in view (#1083).
-            if (total > linesShown || chat.FullLogScroll > 0)
+            if (ShowsFullLogScrollbar(total, wholeLines, chat.FullLogScroll))
             {
                 float trackX = x + (width - ScrollbarInset) * s, trackY = top + RowTop * s, trackH = fit * RowPitch * s;
                 renderer.DrawTextureRect(CaretTexture, 30, 3, 1, 1, trackX, trackY, ScrollbarWidth * s, trackH, ScrollTrackTint);
@@ -422,6 +420,23 @@ namespace Gordian.App.Graphics
             }
             return rows;
         }
+
+        /// <summary>
+        /// The full-screen log's page in a window <paramref name="height"/> layout px tall: the rows that fit above
+        /// <paramref name="bottomRoom"/> (<c>Fit</c>), and the rows used (<c>Rows</c>, at most <see cref="FullLogMaxRows"/>), which
+        /// are held against the bottom, the top <c>Fit - Rows</c> left empty as retail leaves them.
+        /// </summary>
+        internal static (int Fit, int Rows) FullLogPage(float height, float bottomRoom)
+        {
+            int fit = Math.Max(1, (int)Math.Floor((height - RowTop - bottomRoom) / RowPitch));
+            return (fit, Math.Min(fit, FullLogMaxRows));
+        }
+
+        /// <summary>
+        /// Whether the full-screen log draws its scrollbar: while any of the tab's <paramref name="total"/> lines is not wholly on
+        /// the page (only <paramref name="wholeLines"/> are) or the page is scrolled back (#1083).
+        /// </summary>
+        internal static bool ShowsFullLogScrollbar(int total, int wholeLines, int scroll) => total > wholeLines || scroll > 0;
 
         private const float ScrollbarWidth = 6, ScrollbarInset = 4, ScrollbarRoom = 8;
         private static readonly UiColor ScrollTrackTint = new(0x80, 0x80, 0x80, 0x30);

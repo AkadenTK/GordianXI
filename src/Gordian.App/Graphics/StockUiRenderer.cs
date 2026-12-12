@@ -617,9 +617,9 @@ void main()
         /// unselected log, the help bar and the engaged vitals block, #454); without it the authored translucent gradient
         /// is kept (those three, #442). <paramref name="topBorderGap"/> breaks the
         /// top border line for a title. <paramref name="border"/> false leaves out the client's border lines (the lobby's
-        /// screens and prompts, whose frames carry their own edges). <paramref name="bodyLayers"/> above 0 draws a background
-        /// taller than authored as the full-screen log's: its authored gradient kept at the authored height from the top edge,
-        /// that many times over, and opaque below (<see cref="DrawLayeredBody"/>).
+        /// screens and prompts, whose frames carry their own edges). <paramref name="bodyLayers"/> above 0 draws the background
+        /// as the full-screen log's: that many times over, its authored gradient kept at the authored height from the top edge
+        /// and opaque below when the frame is taller (<see cref="DrawLayeredBody"/>).
         /// </summary>
         public void DrawMenu(UiMenuDefinition menu, StockUiPlacement placement, bool includeButtons = true, float? frameWidth = null,
             Predicate<UiSpritePart>? excludeFramePart = null, bool opaqueBody = false, float? frameHeight = null,
@@ -672,7 +672,7 @@ void main()
                 foreach (var part in image.Parts)
                 {
                     if (!IsBackground(part)) continue;
-                    if (bodyLayers > 0 && stretch.ExtraY > 0) DrawLayeredBody(part, placement.X, placement.Y, placement.Scale, stretch, bodyLayers);
+                    if (bodyLayers > 0) DrawLayeredBody(part, placement.X, placement.Y, placement.Scale, stretch, bodyLayers);
                     else DrawPart(part, placement.X, placement.Y, placement.Scale, null, stretch);
                     // A window asked to be opaque (every stock window but an unselected log, the help bar and the engaged
                     // vitals block) is drawn again with full alpha and the authored colour gradient, from its top edge:
@@ -886,18 +886,19 @@ void main()
         }
 
         /// <summary>
-        /// A background part stretched taller (<paramref name="stretch"/>.ExtraY above 0) drawn as retail draws the full-screen log
-        /// (2026-12-11, #1083): the part at its authored height <paramref name="layers"/> times, so its alpha gradient stays where
-        /// it is authored and compounds, then the rows below it opaque in its bottom colour, the texture running on. Retail's
-        /// full log at 1920 x 1080 read 0.77 opaque 12 px under its top, 0.86 at 132, 0.96 at 252 and 1.0 from about 330 on;
-        /// the 0x40 -> 0x7F gradient over 384 px drawn twice gives 0.77, 0.89, 0.97 and 1.0.
+        /// A background part drawn as retail draws the full-screen log (2026-12-11, #1083): <paramref name="layers"/> times, so its
+        /// alpha gradient compounds, at its authored height when <paramref name="stretch"/> makes it taller (the gradient stays
+        /// where it is authored), and the rows below that opaque in its bottom colour, the texture running on. A window no taller
+        /// than authored is the layered part squeezed to it. Retail's full log at 1920 x 1080 read 0.77 opaque 12 px under its
+        /// top, 0.86 at 132, 0.96 at 252 and 1.0 from about 330 on; the 0x40 -> 0x7F gradient over 384 px drawn twice gives 0.77,
+        /// 0.89, 0.97 and 1.0.
         /// </summary>
         private void DrawLayeredBody(UiSpritePart part, float x, float y, float scale, UiStretch stretch, int layers)
         {
-            var across = stretch with { PivotY = float.MaxValue, ExtraY = 0 };
+            var across = stretch.ExtraY > 0 ? stretch with { PivotY = float.MaxValue, ExtraY = 0 } : stretch;
             for (int i = 0; i < layers; i++) DrawPart(part, x, y, scale, null, across);
             float quadHeight = part.BottomLeft.Y - part.TopLeft.Y;
-            if (quadHeight <= 0) return;
+            if (stretch.ExtraY <= 0 || quadHeight <= 0) return;
             float rest = stretch.ExtraY;
             float sourceRest = rest * part.SourceHeight / quadHeight;
             var below = new UiSpritePart
