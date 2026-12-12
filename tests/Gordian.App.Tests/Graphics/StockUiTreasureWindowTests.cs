@@ -103,6 +103,9 @@ namespace Gordian.App.Tests.Graphics
             // Row names after the icon boxes; no countdowns while Cast Lot / Pass is open over the list (#1080).
             Assert.True(screen.HasLightPixel(shot, px + 22, px + 120, py + 5 + 8), "no name on the first row");
             Assert.False(screen.HasLightPixel(shot, px + 140, px + 176, py + 5 + 8), "a countdown under Cast Lot / Pass");
+            // With Cast Lot / Pass closed the countdowns show at the rows' right.
+            var listOnly = screen.Render(r => StockUiMenuWindow.Draw(r, screen.Library, screen.Font, list, at, 0, logFont: screen.LogFont, screen: layout));
+            Assert.True(screen.HasLightPixel(listOnly, px + 140, px + 176, py + 5 + 8), "no countdown on the first row");
             // The cloth was lotted: its name is orange-red, not white.
             bool lotted = false;
             for (int x = px + 22; x < px + 120 && !lotted; x++)

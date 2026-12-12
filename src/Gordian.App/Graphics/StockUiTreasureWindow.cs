@@ -83,9 +83,9 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// The "roll" column (retail screenshots, 2026-10-07, 1:1): while the Treasure Pool list is open, each member's entry
-        /// on the selected item stands in a reddish box 26 x 13 px just left of its party (or alliance) row, level with the
-        /// name (<see cref="StockUiTreasurePool.RollText"/>: the lot, "---" after a pass, "?" before either); the label
-        /// "roll" in gold sits above the column at the window's top edge.
+        /// on the selected item stands in a box 26 x 13 px added onto the scene (<see cref="RollBoxTint"/>) just left of its
+        /// party (or alliance) row, level with the name (<see cref="StockUiTreasurePool.RollText"/>: the lot, "---" after a
+        /// pass, "?" before either); the label "roll" in gold sits above the column at the window's top edge.
         /// </summary>
         public static void DrawRollColumn(StockUiRenderer renderer, UiFont font, UiMenuDefinition window, StockUiPlacement placement,
             IReadOnlyList<string> texts, bool label)
