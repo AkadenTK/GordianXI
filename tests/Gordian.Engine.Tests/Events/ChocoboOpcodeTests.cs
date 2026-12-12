@@ -125,6 +125,10 @@ namespace Gordian.Engine.Tests.Events
             Assert.False(controller.IsActive);
             Assert.Null(player.EventMount);
             Assert.False(player.DrawnMount.IsMounted);
+            // The end is no dismount: nothing leaves, and the rider plays no knocked-off routine.
+            Assert.Equal(MountFrame.None, MountTransitions.Observe(player, moving: false, isLocalPlayer: true));
+            Assert.NotEqual(MountTransitions.KnockedOffRoutine, player.Animation.PeekQueuedRoutine());
+            Assert.NotEqual(MountTransitions.KnockedOffRoutine, player.MountAnimation.PeekQueuedRoutine());
         }
     }
 }
