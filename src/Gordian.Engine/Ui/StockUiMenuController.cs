@@ -60,8 +60,11 @@ namespace Gordian.Engine.Ui
     public readonly record struct StockUiQueryOption(int Number, string Text, bool Greyed = false, IReadOnlyList<ChatLogRun>? Runs = null,
         ushort ItemId = 0);
 
-    /// <summary>Client text drawn beside a button's label, starting at layout <paramref name="X"/> from the frame's left edge.</summary>
-    public readonly record struct StockUiSideText(string Text, float X, float Y = 0);
+    /// <summary>
+    /// Client text drawn beside a button's label, starting at layout <paramref name="X"/> from the frame's left edge, in
+    /// <paramref name="Tint"/> (half-scale, 0x80 = the font's own colour) or the font's own colour when null.
+    /// </summary>
+    public readonly record struct StockUiSideText(string Text, float X, float Y = 0, UiColor? Tint = null);
 
     /// <summary>
     /// Where the HUD drew an open menu on the last frame (its frame's top-left in screen pixels and the UI scale),
@@ -1331,7 +1334,7 @@ namespace Gordian.Engine.Ui
                 if (candidates.Count > 0) texts[StockUiMenuEntries.ChatModeTellButton] = new StockUiSideText(candidates[menu.TellIndex], nameX);
                 if (HasLinkshell?.Invoke(1) != true) { greyed.Add(StockUiMenuEntries.ChatModeLinkshellButton); texts[StockUiMenuEntries.ChatModeLinkshellButton] = new StockUiSideText(NoLinkshellText, textX); }
                 if (HasLinkshell?.Invoke(2) != true) { greyed.Add(StockUiMenuEntries.ChatModeLinkshell2Button); texts[StockUiMenuEntries.ChatModeLinkshell2Button] = new StockUiSideText(NoLinkshellText, textX); }
-                if (HasUnity?.Invoke() != true) { greyed.Add(StockUiMenuEntries.ChatModeUnityButton); texts[StockUiMenuEntries.ChatModeUnityButton] = new StockUiSideText(NoUnityText, textX); }
+                if (HasUnity?.Invoke() != true) { greyed.Add(StockUiMenuEntries.ChatModeUnityButton); texts[StockUiMenuEntries.ChatModeUnityButton] = new StockUiSideText(NoUnityText, textX, Tint: NoUnityTint); }
                 menu.SetGreyed(greyed.Count > 0 ? greyed : null);
                 menu.SideTexts = texts;
             }
@@ -1348,6 +1351,12 @@ namespace Gordian.Engine.Ui
 
         /// <summary>The chat-mode list's client text beside a greyed mode (retail wording per the issue's DAT notes).</summary>
         public const string NoLinkshellText = "No Linkshell", NoUnityText = "No Unity";
+
+        /// <summary>
+        /// "No Unity" is red where "No Linkshell" is white (retail on local LSB, 2026-12-11, #1066: its cores read (209, 83, 118)
+        /// beside the white's (209, 208, 217), so (255, 102, 140) at white's scale).
+        /// </summary>
+        public static readonly UiColor NoUnityTint = new(0x80, 0x33, 0x46, 0x80);
 
         /// <summary>Where the chat-mode list's client text starts when the DAT lacks the arrow button: its authored x.</summary>
         private const float ChatModeSideTextX = 81;

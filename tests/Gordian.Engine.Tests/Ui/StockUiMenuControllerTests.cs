@@ -341,6 +341,8 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(StockUiMenuController.NoLinkshellText, modes.SideTexts[StockUiMenuEntries.ChatModeLinkshell2Button].Text);
             Assert.True(modes.IsGreyed(StockUiMenuEntries.ChatModeUnityButton));
             Assert.Equal(StockUiMenuController.NoUnityText, modes.SideTexts[StockUiMenuEntries.ChatModeUnityButton].Text);
+            Assert.Equal(StockUiMenuController.NoUnityTint, modes.SideTexts[StockUiMenuEntries.ChatModeUnityButton].Tint); // red (#1066)
+            Assert.Null(modes.SideTexts[StockUiMenuEntries.ChatModeLinkshell2Button].Tint); // white
 
             menus.Move(InputAction.MenuDown);
             menus.Move(InputAction.MenuDown); // Party
