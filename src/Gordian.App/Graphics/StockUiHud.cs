@@ -330,10 +330,12 @@ namespace Gordian.App.Graphics
             }
             else if (!cutscene)
             {
+                _rollColumns.Clear();
                 var party = DrawPartyWindow(renderer, library, session, groups, width, height);
                 _partyPlacement = party?.Placement;
                 DrawAllianceWindows(renderer, library, session, groups, width, height);
                 DrawLogWindows(renderer, library, session, party, width, height);
+                DrawRollColumns(renderer);
                 if (party?.Pet is { } petRow) DrawPetRow(renderer, session, petRow);
                 DrawTargetWindow(renderer, library, session, party?.Placement, ownParty, width, height);
                 DrawStatusIcons(renderer, library, session, width, height);
@@ -1081,7 +1083,8 @@ namespace Gordian.App.Graphics
                 if (menu.StorageInventorySide) placement = placement with { X = placement.X + (StockUiViewHouse.InventoryX - menu.Menu.Frame.X) * placement.Scale };
                 int drawnBefore = renderer.DrawnWindows.Count;
                 StockUiMenuWindow.Draw(renderer, library, _font, menu, placement, timestamp, logFont: _logFont,
-                    screen: new StockUiScreen(width, height, _window1Top));
+                    screen: new StockUiScreen(width, height, _window1Top),
+                    treasureActionOpen: menu.IsTreasureList && HasTreasureAction(open));
                 // A confirm window beside the compass leaves it up (round 2 of the 2026-11-03 test: it only reaches the E's edge).
                 if (menu.IsPrompt && !StockUiWindowPlacement.KeepsOwnPlace(menu) && StockUiCompass.ClearsDial(placement.X, placement.Scale))
                     renderer.ForgetDrawnWindows(drawnBefore);
@@ -1715,10 +1718,35 @@ namespace Gordian.App.Graphics
             return Math.Max(Math.Min(128, fullWidth), fullWidth * percent / 100f);
         }
 
+        /// <summary>A party or alliance window's Treasure Pool roll column, kept until the log is drawn.</summary>
+        private readonly record struct RollColumn(UiMenuDefinition Window, StockUiPlacement Placement, List<string> Texts, bool Label);
+
+        /// <summary>This frame's roll columns (<see cref="DrawRollColumns"/>).</summary>
+        private readonly List<RollColumn> _rollColumns = new();
+
         /// <summary>
-        /// The party window shows your own party: "ptw0" (titled Solo) outside a party and "ptw1".."ptw6" by member
-        /// count in one (or in an alliance).
+        /// The Treasure Pool's roll columns beside the party and alliance windows, drawn after the log windows: retail's
+        /// boxes stand over the log where it reaches them (local LSB, 2026-12-11, #1080).
         /// </summary>
+        private void DrawRollColumns(StockUiRenderer renderer)
+        {
+            if (_font is not { } font) return;
+            foreach (var column in _rollColumns)
+            {
+                StockUiTreasureWindow.DrawRollColumn(renderer, font, column.Window, column.Placement, column.Texts, column.Label);
+            }
+        }
+
+        /// <summary>Whether a Cast Lot / Pass window is among the open menus (a loop: this runs every frame the list is open).</summary>
+        private static bool HasTreasureAction(IReadOnlyList<StockUiOpenMenu> open)
+        {
+            for (int i = 0; i < open.Count; i++)
+            {
+                if (open[i].TreasureActionSlot != null) return true;
+            }
+            return false;
+        }
+
         /// <summary>
         /// The party window as drawn this frame: its placement, its frame, whether the player moved it, and the pet row to draw
         /// beside it once the log is drawn (null with no pet).
@@ -1739,6 +1767,10 @@ namespace Gordian.App.Graphics
             StockUiPartyWindow.DrawPetRow(renderer, font, pet.Name, pet.Hpp, pet.X, y, pet.Scale);
         }
 
+        /// <summary>
+        /// The party window shows your own party: "ptw0" (titled Solo) outside a party and "ptw1".."ptw6" by member
+        /// count in one (or in an alliance).
+        /// </summary>
         private PartyWindow? DrawPartyWindow(StockUiRenderer renderer, UiResourceLibrary library, CharacterSession session,
             PartyGroups groups, uint width, uint height)
         {
@@ -1766,9 +1798,10 @@ namespace Gordian.App.Graphics
                 string petName = string.IsNullOrEmpty(pet.Name) && session.World.TryGetByServerId(pet.ServerId, out var petEntity) && petEntity != null ? petEntity.Name : pet.Name;
                 result = result with { Pet = new PetRow(petName, pet.Hpp, petPlace.X, petPlace.Y, placement.Scale) };
             }
+            if (session.Treasure.Count > 0) StockUiTreasureWindow.DrawChest(renderer, font, placement);
             if (RollTexts(session, groups.InGroup ? groups.Own.Take(count).Select(m => m.ServerId) : new[] { session.LocalPlayer.ServerId }) is { } rolls)
             {
-                StockUiTreasureWindow.DrawRollColumn(renderer, font, menu, placement, rolls, label: true);
+                _rollColumns.Add(new RollColumn(menu, placement, rolls, Label: true));
             }
             if (Layout.ShowPartyStatusIcons && _statusIcons is { } icons)
             {
@@ -1806,7 +1839,7 @@ namespace Gordian.App.Graphics
                 DrawRowSelector(renderer, library, session, menu, placement, groups.Others[i].Take(6).Select(m => m.ServerId).ToList());
                 if (RollTexts(session, groups.Others[i].Take(6).Select(m => m.ServerId)) is { } rolls)
                 {
-                    StockUiTreasureWindow.DrawRollColumn(renderer, font, menu, placement, rolls, label: false);
+                    _rollColumns.Add(new RollColumn(menu, placement, rolls, Label: false));
                 }
             }
         }
