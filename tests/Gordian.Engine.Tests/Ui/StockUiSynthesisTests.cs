@@ -507,18 +507,34 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(3, grid.SelectedButtonId);
         }
 
-        /// <summary>#1156: the result's item info after an own success, the item made.</summary>
+        /// <summary>
+        /// #1156: an own synthesis's end goes into the History with the item 0x06F names (a break's Mangled Mess replacing the
+        /// earlier result), and only a success opens the result's item info, on the item made.
+        /// </summary>
         [Fact]
-        public void SynthesisResult_ShowsTheItemMade()
+        public void SynthesisCompleted_RecordsTheLatestResult_AndASuccessShowsItsItem()
         {
+            const ushort MangledMess = 29695;
             var h = new Harness();
             h.Menus.Library = UiResourceLibrary.FromDefinitions(new[] { List(StockUiShop.InfoMenu, 16, 240, UiAnchor.TopLeft, 1) });
-            Assert.Null(h.Menus.SynthesisResultWindow);
-            h.Menus.ShowSynthesisResult(0);
-            Assert.Null(h.Menus.SynthesisResultWindow);
-            h.Menus.ShowSynthesisResult(ZincOxide);
+            var request = new SynthesisRequest(FireCrystal, new[] { ZincOre, ZincOre, ZincOre });
+            SynthesisOutcome Outcome(SynthesisAnswer answer, ushort item) =>
+                new(answer, (byte)answer, 0, 1, item, FireCrystal, new ushort[8], new ushort[8], Array.Empty<SynthesisSkillUp>());
+
+            h.Menus.OnSynthesisCompleted(Outcome(SynthesisAnswer.Success, ZincOxide), request);
+            Assert.Equal(ZincOxide, h.History.Entries.Single().ResultItemId);
             Assert.Equal(ZincOxide, h.Menus.SynthesisResultWindow!.DescribedItem);
             Assert.False(h.Menus.IsOpen);
+
+            var breakOnly = new Harness();
+            breakOnly.Menus.Library = h.Menus.Library;
+            breakOnly.Menus.OnSynthesisCompleted(Outcome(SynthesisAnswer.Failed, MangledMess), request);
+            Assert.Null(breakOnly.Menus.SynthesisResultWindow);
+            h.Menus.OnSynthesisCompleted(Outcome(SynthesisAnswer.Failed, MangledMess), request);
+            Assert.Equal(MangledMess, h.History.Entries.Single().ResultItemId);
+
+            h.Menus.OnSynthesisCompleted(Outcome(SynthesisAnswer.Cancel, 0), request);
+            Assert.Equal(MangledMess, h.History.Entries.Single().ResultItemId);
         }
 
         [Fact]

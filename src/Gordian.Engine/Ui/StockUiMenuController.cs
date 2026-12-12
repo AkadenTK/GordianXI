@@ -778,7 +778,8 @@ namespace Gordian.Engine.Ui
         public void CloseTop()
         {
             // On a trade window or the synthesis grid the key only moves the cursor to Cancel (#756, #1156).
-            if (TryCancelTrade() || TryCancelSynthesisGrid()) return;
+            if (TryMoveToCancel(m => m.IsTradeWindow, StockUiTrade.CancelButton)
+                || TryMoveToCancel(m => m.IsSynthesisGrid, StockUiSynthesis.CancelButton)) return;
             StockUiOpenMenu? closed;
             lock (_sync)
             {
@@ -820,6 +821,20 @@ namespace Gordian.Engine.Ui
                 && ReferenceEquals(Top, auctionList)) lock (_sync) ScrollChosenRowToTop(auctionList);
             if (closed.IsShopMenu) EndShopSession();
             Changed?.Invoke();
+        }
+
+        /// <summary>
+        /// The cancel key on a window that keeps it open: the cursor moves to the window's Cancel button and a second press does
+        /// nothing; Confirm on the button cancels. The trade window (retail on local LSB, 2026-12-03, #756: a second Escape left
+        /// it open and sent nothing) and the synthesis grid (2026-12-12, #1156). False when the top window is not one.
+        /// </summary>
+        private bool TryMoveToCancel(Func<StockUiOpenMenu, bool> isWindow, int cancelButton)
+        {
+            if (Top is not { } top || !isWindow(top)) return false;
+            if (top.SelectedButtonId == cancelButton) return true;
+            lock (_sync) top.SelectedButtonId = cancelButton;
+            Changed?.Invoke();
+            return true;
         }
 
         /// <summary>Closes every menu (prompts close as "No") except a <see cref="StockUiOpenMenu.Pinned"/> root.</summary>

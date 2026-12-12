@@ -1,5 +1,4 @@
 // src/Gordian.Engine/Sessions/CharacterSession.Synthesis.cs
-using Gordian.Core.Network.Packets;
 using Gordian.Core.World;
 
 namespace Gordian.Engine.Sessions
@@ -20,17 +19,7 @@ namespace Gordian.Engine.Sessions
             menus.SynthesisHistory = () => history;
             menus.IsSynthesizing = () => Crafting.IsSynthesizing;
             menus.SynthesisRequested = (crystal, slot, ingredients) => CraftingModule.SynthesizeAsync(crystal, slot, ingredients);
-            Crafting.SynthesisCompleted += outcome =>
-            {
-                // Successes and breaks (crystal, or crystal and materials, lost) go into the History with the item 0x06F names, a
-                // break's Mangled Mess too: retail lists the recipe by its latest result (local LSB, 2026-12-12, #1156); cancels did
-                // not synthesize.
-                bool ran = outcome.IsSuccess || outcome.Result is SynthesisAnswer.Failed or SynthesisAnswer.Interrupted
-                    or SynthesisAnswer.InterruptedCritical;
-                if (ran && Crafting.LastRequest is { } request) history.Record(request, outcome.ItemId);
-                // Retail opens the result's item info on the character's own success, not on another's (#1156).
-                if (outcome.IsSuccess) menus.ShowSynthesisResult(outcome.ItemId);
-            };
+            Crafting.SynthesisCompleted += outcome => menus.OnSynthesisCompleted(outcome, Crafting.LastRequest);
 
             menus.GuildRequestBuyList = () => InventoryModule.RequestGuildBuyListAsync();
             menus.GuildRequestSellList = () => InventoryModule.RequestGuildSellListAsync();

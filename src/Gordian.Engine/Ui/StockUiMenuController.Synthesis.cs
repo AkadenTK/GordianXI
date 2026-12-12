@@ -66,6 +66,20 @@ namespace Gordian.Engine.Ui
         public StockUiOpenMenu? SynthesisResultWindow =>
             _synthesisResultWindow is { } window && Stopwatch.GetTimestamp() < Interlocked.Read(ref _synthesisResultUntil) ? window : null;
 
+        /// <summary>
+        /// The character's own synthesis ended (S2C 0x06F) for <paramref name="request"/>, the last C2S 0x096 sent. Successes and
+        /// breaks (the crystal, or the crystal and materials, lost) go into the History with the item 0x06F names, a break's
+        /// Mangled Mess too: retail lists the recipe by its latest result; a success opens the result's item info (retail on
+        /// local LSB, 2026-12-12, #1156). Cancels did not synthesize.
+        /// </summary>
+        public void OnSynthesisCompleted(SynthesisOutcome outcome, SynthesisRequest? request)
+        {
+            ArgumentNullException.ThrowIfNull(outcome);
+            bool ran = outcome.IsSuccess || outcome.Result is SynthesisAnswer.Failed or SynthesisAnswer.Interrupted or SynthesisAnswer.InterruptedCritical;
+            if (ran && request != null) SynthesisHistory?.Invoke()?.Record(request, outcome.ItemId);
+            if (outcome.IsSuccess) ShowSynthesisResult(outcome.ItemId);
+        }
+
         /// <summary>Opens the result's item info on <paramref name="itemId"/> for <see cref="StockUiSynthesis.ResultInfoDuration"/>.</summary>
         public void ShowSynthesisResult(ushort itemId)
         {
@@ -446,19 +460,6 @@ namespace Gordian.Engine.Ui
             var first = grid;
             while (first.Parent is { } parent && parent.PageRing.Count == 0 && !parent.IsCommandMenu && !parent.Pinned) first = parent;
             CloseMenu(first);
-        }
-
-        /// <summary>
-        /// The cancel key on the synthesis grid only moves the cursor to Cancel; a second press does nothing (retail on local
-        /// LSB, 2026-12-12, #1156). Returns whether the top window is the grid.
-        /// </summary>
-        private bool TryCancelSynthesisGrid()
-        {
-            if (Top is not { IsSynthesisGrid: true } grid) return false;
-            if (grid.SelectedButtonId == StockUiSynthesis.CancelButton) return true;
-            lock (_sync) grid.SelectedButtonId = StockUiSynthesis.CancelButton;
-            Changed?.Invoke();
-            return true;
         }
 
         /// <summary>

@@ -575,19 +575,6 @@ namespace Gordian.Engine.Ui
             await SendTradeAsync(() => TradeRespond?.Invoke(TradeClientKind.Cancel, 0)).ConfigureAwait(false);
         }
 
-        /// <summary>
-        /// The Cancel key on a trade window only moves the cursor to its Cancel button, and does nothing more once it is
-        /// there; Confirm on the button cancels (retail on local LSB, 2026-12-03, #756: a second Escape left the window open
-        /// and sent nothing). False when the top is not a trade window.
-        /// </summary>
-        private bool TryCancelTrade()
-        {
-            if (Top is not { IsTradeWindow: true } window) return false;
-            if (window.SelectedButtonId == StockUiTrade.CancelButton) return true;
-            lock (_sync) window.SelectedButtonId = StockUiTrade.CancelButton;
-            Changed?.Invoke();
-            return true;
-        }
 
         /// <summary>Sends a trade packet; false (with a notice posted) when the session has no sender or the send failed.</summary>
         private async Task<bool> SendTradeAsync(Func<Task?> send)
