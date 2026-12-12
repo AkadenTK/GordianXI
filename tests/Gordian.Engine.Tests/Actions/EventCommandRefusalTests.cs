@@ -8,6 +8,8 @@ using Gordian.Core.Network;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.World;
 using Gordian.Engine.Actions;
+using Gordian.Engine.Input;
+using Gordian.Engine.Ui;
 using Xunit;
 
 namespace Gordian.Engine.Tests.Actions
@@ -45,6 +47,7 @@ namespace Gordian.Engine.Tests.Actions
                     new LifecyclePacketModule(profile, Capture),
                     Capture);
                 Actions.ProgressionModule = new ProgressionPacketModule(Progression, Player, Capture);
+                Actions.CommandModule = new PlayerCommandPacketModule(new PlayerCommandState(), World, Capture);
                 World.UpsertEntity(new WorldEntity(PlayerId, 10, EntityType.Player) { Name = "Tester", Position = Vector3.Zero });
                 World.UpsertEntity(new WorldEntity(0x02020202, 25, EntityType.Monster) { Name = "Forest_Hare", Position = new Vector3(3, 0, 0), Hpp = 100 });
             }
@@ -132,6 +135,39 @@ namespace Gordian.Engine.Tests.Actions
             h.Progression.EndEvent();
 
             Assert.NotEqual(PlayerActionService.EventRefusal, (await h.Actions.ExecuteCommandAsync("/clock")).Message);
+        }
+
+        [Fact]
+        public async Task DuringAnEvent_TheHealAndLockOnKeysDoNothing()
+        {
+            // Retail with Keturah's question open (local LSB with a packet log, 2026-12-11): H, NumPad * and T printed and
+            // sent nothing.
+            var h = new Harness();
+            h.Actions.UiVisibility.Hide("test", StockUiElement.Menus);
+            var errors = new List<string>();
+            h.Actions.Menus.ErrorPosted += errors.Add;
+            var input = new InputState();
+            var controller = new PlayerLocomotionController(input, KeyboardLayout.Catalog(KeyboardMode.Full), h.World, h.Player, h.Actions);
+            void Press(params GordianKey[] keys)
+            {
+                foreach (var key in keys) input.SetKeyDown(key);
+                controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+                foreach (var key in keys) input.SetKeyUp(key);
+                controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+            }
+
+            h.StartEvent();
+            Press(GordianKey.LeftCtrl, GordianKey.H);
+            Press(GordianKey.NumPadMultiply);
+            await Task.Delay(100);
+            Assert.Equal(0, h.SentCount);
+            Assert.Empty(errors);
+            Assert.False(h.Actions.IsLockedOn);
+
+            h.Progression.EndEvent();
+            Press(GordianKey.LeftCtrl, GordianKey.H);
+            for (int i = 0; i < 100 && h.SentCount == 0; i++) await Task.Delay(10);
+            Assert.Equal(1, h.SentCount);
         }
 
         [Fact]

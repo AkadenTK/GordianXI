@@ -3488,6 +3488,9 @@ namespace Gordian.Engine.Actions
         /// <summary>The line retail prints, in the error colour, for a command it refuses while an event runs (#1043).</summary>
         public const string EventRefusal = "You cannot use that command at this time.";
 
+        /// <summary>Whether the server has an event running for the character (<see cref="ProgressionState.IsInEvent"/>, #1043).</summary>
+        public bool IsInEvent => ProgressionModule?.State.IsInEvent == true;
+
         /// <summary>
         /// The refusal for a parsed line the character can't use now, or null when it may run: while unconscious, the lines
         /// <see cref="UsableWhileUnconscious"/> refuses (#843); while an event runs, those <see cref="UsableDuringEvent"/>
@@ -3498,7 +3501,7 @@ namespace Gordian.Engine.Actions
         public PlayerActionResult? Refuse(ChatCommandResult cmd)
         {
             if (RefuseWhileUnconscious(cmd) is { } refused) return refused;
-            if (ProgressionModule?.State.IsInEvent != true || UsableDuringEvent(cmd)) return null;
+            if (!IsInEvent || UsableDuringEvent(cmd)) return null;
             GordianLog.Info(LogCategories.Action, $"Refused {cmd.Kind} during an event.");
             return PlayerActionResult.Fail(EventRefusal, cmd.Kind);
         }
