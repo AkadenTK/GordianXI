@@ -201,6 +201,12 @@ namespace Gordian.Engine.Ui
         public const string AbilityRecastMessage = "You must wait longer to use that ability.";
 
         /// <summary>
+        /// Retail's line for Confirm on a mount while the mount recast (S2C 0x119) runs (ROM/165/70 #76), in the client error colour;
+        /// retail sends nothing (the maintainer's retail capture on local LSB, 2026-12-11).
+        /// </summary>
+        public const string MountRecastMessage = "You must wait a little while before calling forth your mount.";
+
+        /// <summary>
         /// Retail's line for Confirm on a weapon skill while not engaged (ROM/165/70 #82), in the client error colour (#1072: retail on
         /// local LSB, 2026-12-11, Fast Blade out of combat).
         /// </summary>

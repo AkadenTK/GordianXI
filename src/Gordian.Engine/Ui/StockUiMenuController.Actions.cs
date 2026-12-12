@@ -249,7 +249,8 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// Why the list refuses Confirm on an action row at <paramref name="now"/>, and the log channel its line goes to; null when
         /// it goes ahead. A recast that greys the row prints retail's "You must wait longer to use that spell." / "...ability."
-        /// (#1068), a weapon skill out of combat retail's error line (#1072), any other greyed row its reason. Ready keeps going
+        /// (#1068), a mount still recasting retail's red "You must wait a little while before calling forth your mount.", a weapon
+        /// skill out of combat retail's error line (#1072), any other greyed row its reason. Ready keeps going
         /// while it has charges. Confirm on a refused row buzzes (<see cref="RefusesConfirm"/>).
         /// </summary>
         internal static (string Message, ChatLogChannel Channel)? ActionRefusal(in StockUiActionRow row, long now)
@@ -258,6 +259,12 @@ namespace Gordian.Engine.Ui
             if (row.GreyedReason is { } reason)
             {
                 return (reason, reason == StockUiActionMenu.BattleOnlyMessage ? ChatLogChannel.Error : ChatLogChannel.Notice);
+            }
+            // The mount list stays white through its recast, yet retail refuses a mount still recasting itself, with its own
+            // line in red and nothing sent (S2C 0x119's recast; the maintainer's retail capture, 2026-12-11, #1097 review).
+            if (row.Type == StockUiActionType.Mount)
+            {
+                return row.RecastLeft(now) > TimeSpan.Zero ? (StockUiActionMenu.MountRecastMessage, ChatLogChannel.Error) : null;
             }
             if (!row.GreyedInRecast || row.RecastLeft(now) <= TimeSpan.Zero) return null;
             return (row.Type == StockUiActionType.Spell ? StockUiActionMenu.SpellRecastMessage : StockUiActionMenu.AbilityRecastMessage, ChatLogChannel.System);

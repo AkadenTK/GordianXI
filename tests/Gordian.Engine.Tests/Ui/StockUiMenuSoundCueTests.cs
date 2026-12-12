@@ -38,6 +38,7 @@ namespace Gordian.Engine.Tests.Ui
                     WithPageArrow(StockUiMenuControllerTests.List(StockUiMenuEntries.MainMenuPage2, 384, 48, UiAnchor.TopRight, 1, 2, 7, 12)),
                     StockUiMenuControllerTests.List(StockUiActionMenu.AbilityListMenu, 16, 48, UiAnchor.TopLeft, 1, 2, 3, 4),
                     StockUiMenuControllerTests.List(StockUiActionMenu.SpellListMenu, 16, 48, UiAnchor.TopLeft, 1, 2, 3, 4),
+                    StockUiMenuControllerTests.List(StockUiActionMenu.MountListMenu, 16, 48, UiAnchor.TopLeft, 1, 2, 3, 4),
                 });
                 Menus = new StockUiMenuController { Library = library, ActionRowsProvider = (_, _, _) => rows ?? new List<StockUiActionRow>() };
                 Menus.SoundCue += Cues.Add;
@@ -116,6 +117,30 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Empty(h.Requests);
         }
 
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void Confirm_OnAMount_IsRefusedWhileTheMountRecastRuns(bool recasting)
+        {
+            // Retail on local LSB, 2026-12-11 (#1097 review): se4 and its own red line, and nothing goes to the server.
+            var mount = new StockUiActionRow(StockUiActionType.Mount, 0, "Chocobo", ActionTargetFlags.Self, 0, -1,
+                recasting ? InOneMinute : 0, null);
+            var h = new Harness(new() { mount });
+            h.Menus.OpenActionList(StockUiActionList.Mounts, 0, null);
+            h.Press(GordianKey.Enter);
+
+            Assert.Equal(recasting ? StockUiSoundCue.Unavailable : StockUiSoundCue.Select, Assert.Single(h.Cues));
+            if (recasting)
+            {
+                Assert.Equal(("error", "You must wait a little while before calling forth your mount."), Assert.Single(h.Lines));
+                Assert.Empty(h.Requests);
+            }
+            else
+            {
+                Assert.Equal("Chocobo", Assert.Single(h.Requests).Name);
+            }
+        }
+
         [Fact]
         public void Confirm_OnAUsableAbility_PlaysTheSelection_AndRequestsIt()
         {
@@ -141,7 +166,7 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Single(h.Requests);
         }
 
-        /// <summary>The refusal lines are the client's own (ROM/165/70 rows 82, 89 and 92), word for word.</summary>
+        /// <summary>The refusal lines are the client's own (ROM/165/70 rows 76, 82, 89 and 92), word for word.</summary>
         [Fact]
         public void RefusalLines_AreTheClientsMessageTableRows()
         {
@@ -150,6 +175,7 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(StockUiActionMenu.BattleOnlyMessage, table.Records[82].PrimaryText);
             Assert.Equal(StockUiActionMenu.SpellRecastMessage, table.Records[89].PrimaryText);
             Assert.Equal(StockUiActionMenu.AbilityRecastMessage, table.Records[92].PrimaryText);
+            Assert.Equal(StockUiActionMenu.MountRecastMessage, table.Records[76].PrimaryText);
         }
 
         [Fact]
