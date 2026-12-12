@@ -2073,6 +2073,9 @@ namespace Gordian.Engine.Input
             if (_inputState.WasActionTriggered(InputAction.Cancel))
             {
                 service.CancelSubTarget();
+                // Retail plays "Target Selection" (se9) as Cancel hands back the target you hold, and nothing with none (#1073,
+                // local LSB 2026-12-11: r 0.68-0.97 over four takes, typed and list cursors alike).
+                if (service.CurrentTarget != null) service.Menus.RaiseSoundCue(Ui.StockUiSoundCue.TargetSelect);
                 return;
             }
             if (_inputState.WasActionTriggered(InputAction.Confirm))

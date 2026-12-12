@@ -250,6 +250,40 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal(before, SentCount);
         }
 
+        /// <summary>
+        /// #1073 (retail on local LSB, 2026-12-11): a typed <c>&lt;st&gt;</c> cursor beeps se10 as it opens away from your
+        /// target (not on it) and on each move, se9 on Confirm; a cursor opened from a list adds nothing to the list's own se2.
+        /// </summary>
+        [Fact]
+        public async Task SubTargetCursor_PlaysRetailsSounds()
+        {
+            var cues = new List<StockUiSoundCue>();
+            _service.Menus.SoundCue += cues.Add;
+            await _service.ExecuteCommandAsync("/ma \"Cure\" <st>");
+            Assert.Equal(new[] { StockUiSoundCue.TargetSwitch }, cues);
+            Assert.True(_service.MoveSubTarget(FriendId));
+            Assert.False(_service.MoveSubTarget(FriendId)); // already there: no sound
+            Assert.True(_service.MoveSubTarget(SelfId));
+            Assert.Equal(new[] { StockUiSoundCue.TargetSwitch, StockUiSoundCue.TargetSwitch, StockUiSoundCue.TargetSwitch }, cues);
+            await _service.ConfirmSubTargetAsync();
+            Assert.Equal(StockUiSoundCue.TargetSelect, cues[^1]);
+
+            // Opened on the target you hold: no beep.
+            cues.Clear();
+            _service.SetTargetByName("Tarudrake");
+            await _service.ExecuteCommandAsync("/ma \"Cure\" <st>");
+            Assert.Equal(FriendId, _service.SubTargeting!.Current.ServerId);
+            Assert.Empty(cues);
+            _service.CancelSubTarget();
+            _service.ClearTarget();
+
+            var request = new StockUiActionRequest(StockUiActionType.Spell, TestCatalog.Cure, "Cure", ActionTargetFlags.Self | ActionTargetFlags.Party, null);
+            Assert.True((await _service.Menus.ActionRequested!(request)).Success);
+            Assert.NotNull(_service.SubTargeting);
+            Assert.Empty(cues);
+            _service.CancelSubTarget();
+        }
+
         [Fact]
         public async Task SubTargetCursor_StartsOnYourselfOverAMobMovesAndConfirms()
         {
@@ -464,7 +498,7 @@ namespace Gordian.Engine.Tests.Actions
 
             // Weapon skills are greyed out of combat even with TP (retail image-21), and under 1000 TP.
             var ws = StockUiActionMenu.WeaponSkillRows(catalog, state, null);
-            Assert.Contains("engaged", Assert.Single(ws).GreyedReason);
+            Assert.Equal(StockUiActionMenu.BattleOnlyMessage, Assert.Single(ws).GreyedReason);
             Assert.Null(StockUiActionMenu.WeaponSkillRows(catalog, new StockUiActionState { HasWeaponSkill = _ => true, CurrentTp = 1000, Engaged = true }, null)[0].GreyedReason);
             Assert.Contains("TP", StockUiActionMenu.WeaponSkillRows(catalog, new StockUiActionState { HasWeaponSkill = _ => true, CurrentTp = 999, Engaged = true }, null)[0].GreyedReason);
 
@@ -611,8 +645,10 @@ namespace Gordian.Engine.Tests.Actions
             menus.Activate();
             var list = menus.Top!;
             Assert.Equal(StockUiActionList.WeaponSkills, list.ActionList);
-            menus.Activate(); // not engaged: greyed
-            Assert.Contains(_notices, n => n.Contains("engaged"));
+            var errors = new List<string>();
+            menus.ErrorPosted += errors.Add;
+            menus.Activate(); // not engaged: greyed, retail's error line (#1072)
+            Assert.Equal(StockUiActionMenu.BattleOnlyMessage, Assert.Single(errors));
             Assert.True(menus.IsOpen);
 
             menus.CloseTop();
