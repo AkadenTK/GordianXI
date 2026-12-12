@@ -478,13 +478,13 @@ namespace Gordian.Core.Network
             return new ChatCommandResult { Kind = ChatCommandResultKind.Screenshot, ActionParam = (ushort)(hide ? 1 : 0), Message = name };
         }
 
-        /// <summary><c>/jobmasterdisp on|off</c>: the mode is required (the client does not know the current setting).</summary>
+        /// <summary>
+        /// <c>/jobmasterdisp [on|off]</c>: without a mode it toggles, as retail's does (#1063), and any other word is ignored:
+        /// retail's <c>/jobmasterdisp foo</c> toggled it (local LSB, 2026-12-11, #1064).
+        /// </summary>
         private static ChatCommandResult ParseJobMasterDisplay(string args)
         {
-            if (!TryParseRestMode(args.Trim(), out var mode) || mode == RestMode.Toggle)
-            {
-                return new ChatCommandResult { Kind = ChatCommandResultKind.LocalNotice, Message = "Usage: /jobmasterdisp on|off" };
-            }
+            TryParseRestMode(args.Trim(), out var mode);
             return new ChatCommandResult { Kind = ChatCommandResultKind.JobMasterDisplay, Rest = mode };
         }
 

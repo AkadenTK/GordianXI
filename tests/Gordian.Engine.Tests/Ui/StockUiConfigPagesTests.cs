@@ -447,7 +447,7 @@ namespace Gordian.Engine.Tests.Ui
 
         /// <summary>
         /// #557: <c>/mentor [on|off]</c> sets 0x0DC MentorFlg (bit 25) for a registered mentor, toggling without a mode, and
-        /// sends nothing for a character without mentor status unlocked.
+        /// sends and prints nothing for a character without mentor status unlocked.
         /// </summary>
         [Fact]
         public async Task Mentor_SetsTheMentorFlag_OnlyForARegisteredMentor()
@@ -470,7 +470,9 @@ namespace Gordian.Engine.Tests.Ui
 
             var payload = new byte[20];
             state.Apply(new S2C_0x0B4_Config(payload));
-            Assert.False((await service.ExecuteCommandAsync("/mentor on")).Success);
+            var refused = await service.ExecuteCommandAsync("/mentor on");
+            Assert.False(refused.Success);
+            Assert.Equal(string.Empty, refused.Message); // retail prints nothing (#1063)
             Assert.Empty(sent);
 
             BitConverter.GetBytes((uint)PlayerConfigFlags.MentorUnlocked).CopyTo(payload, 0);

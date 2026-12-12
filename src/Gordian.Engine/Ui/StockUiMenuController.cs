@@ -414,6 +414,9 @@ namespace Gordian.Engine.Ui
             // A set's options lie 17 px over the Equipment Sets list's frame, and the list stays drawn beside them (#385, retail
             // capture 2026-11-08; round 1 of 2026-11-12: the list went away while the options were open).
             if (IsEquipSetOptions && other.IsEquipSetList) return false;
+            // Auto's Yes / No touches the options' bottom edge, and the options stay drawn over it (retail on local LSB,
+            // 2026-12-11, #1090).
+            if (IsSortConfirm && other.IsItemOptions) return false;
             var a = AuthoredBounds;
             var b = other.Menu.Frame;
             return a.X < b.X + b.Width && b.X < a.Right && a.Y < b.Y + b.Height && b.Y < a.Bottom;
@@ -514,6 +517,12 @@ namespace Gordian.Engine.Ui
         /// <summary>A client message for the log window (entries without a window, the current time).</summary>
         public event Action<string>? NoticePosted;
 
+        /// <summary>
+        /// A client message for the log in the Standard battle messages colour, as retail prints an action list's "You must wait
+        /// longer to use that spell." (#1068).
+        /// </summary>
+        public event Action<string>? SystemPosted;
+
         /// <summary>A notice drawn in a colour of its own (a search comment in its type's colour, #490).</summary>
         public event Action<string, UiColor>? TintedNoticePosted;
 
@@ -541,11 +550,39 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public void RaiseSoundCue(StockUiSoundCue cue) => SoundCue?.Invoke(cue);
 
-        /// <summary>Moves the cursor and cues the cursor sound when the selection (or a slider / count) changed.</summary>
+        /// <summary>
+        /// Cancel (the key, or a right click over a menu): closes the top window with the cancel sound. A pinned window stays, and
+        /// so does the command menu while fighting (the maintainer's round 1 note, 2026-10-12).
+        /// </summary>
+        private void CancelWithCue()
+        {
+            if (Top is { Pinned: true }) return;
+            if (_open.Length == 1 && Top is { IsCommandMenu: true } && InCombat?.Invoke() == true) return;
+            CloseTop();
+            // Retail plays se3, not "Close Menu" (se15), when Cancel closes the main or the command menu (#705), and for a right
+            // click (#1075).
+            SoundCue?.Invoke(StockUiSoundCue.MenuCancel);
+        }
+
+        /// <summary>
+        /// Confirm (the key, or a left click on an entry): activates the selected entry with the selection sound, or only the
+        /// buzz when it is refused (retail se4: a shop row you cannot take, #1012; an action the list refuses, #1072).
+        /// </summary>
+        private void ConfirmWithCue()
+        {
+            SoundCue?.Invoke(RefusesConfirm() ? StockUiSoundCue.Unavailable : StockUiSoundCue.Select);
+            Activate();
+        }
+
+        /// <summary>
+        /// Moves the cursor and cues the cursor sound when the selection (or a slider / count) changed, or the menu-open sound
+        /// when it turned the main menu's page (retail, #1074).
+        /// </summary>
         private void MoveWithCue(InputAction direction)
         {
             bool moved = false;
             Action onChanged = () => moved = true;
+            var before = Top;
             Changed += onChanged;
             try
             {
@@ -555,8 +592,12 @@ namespace Gordian.Engine.Ui
             {
                 Changed -= onChanged;
             }
-            if (moved) SoundCue?.Invoke(StockUiSoundCue.CursorMove);
+            if (moved) SoundCue?.Invoke(TurnedPage(before, Top) ? StockUiSoundCue.MainMenuOpen : StockUiSoundCue.CursorMove);
         }
+
+        /// <summary>Whether <paramref name="after"/> is another page of <paramref name="before"/>'s ring (<see cref="FlipPage"/>).</summary>
+        private static bool TurnedPage(StockUiOpenMenu? before, StockUiOpenMenu? after) =>
+            before is { PageRing.Count: > 1 } && after != null && !ReferenceEquals(before, after) && ReferenceEquals(before.PageRing, after.PageRing);
 
         /// <summary>Whether the character is engaged: the target command menu cannot be cancelled then.</summary>
         public Func<bool>? InCombat { get; set; }
@@ -1375,8 +1416,9 @@ namespace Gordian.Engine.Ui
                 }
                 else if (Top is { PageRing.Count: > 1 })
                 {
+                    // Retail chimes the menu-open sound for every page turn of the main menu, never se13 (#1074).
                     Move(InputAction.MenuRight);
-                    SoundCue?.Invoke(StockUiSoundCue.PageSwitch);
+                    SoundCue?.Invoke(StockUiSoundCue.MainMenuOpen);
                 }
                 else if (NextItemPage())
                 {
@@ -1401,19 +1443,12 @@ namespace Gordian.Engine.Ui
             }
             if (input.WasActionTriggered(InputAction.Cancel))
             {
-                if (Top is { Pinned: true }) return true;
-                // The command menu stays up while fighting (the maintainer's round 1 note, 2026-10-12).
-                if (_open.Length == 1 && Top is { IsCommandMenu: true } && InCombat?.Invoke() == true) return true;
-                CloseTop();
-                // Retail plays se3, not "Close Menu" (se15), when Cancel closes the main or the command menu (#705).
-                SoundCue?.Invoke(StockUiSoundCue.MenuCancel);
+                CancelWithCue();
                 return true;
             }
             if (input.WasActionTriggered(InputAction.Confirm))
             {
-                // A shop row you cannot take only buzzes (retail se4, #1012).
-                SoundCue?.Invoke(RefusesConfirm() ? StockUiSoundCue.Unavailable : StockUiSoundCue.Select);
-                Activate();
+                ConfirmWithCue();
                 return true;
             }
 
@@ -2115,7 +2150,7 @@ namespace Gordian.Engine.Ui
                     break;
 
                 case StockUiMenuCommand.PartyDisband:
-                    _ = ConfirmPartyDisbandAsync(CurrentParty.IsLeader);
+                    _ = DisbandPartyAsync(CurrentParty.IsLeader);
                     break;
 
                 case StockUiMenuCommand.PartyAction:
@@ -2658,12 +2693,15 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Whether Confirm on the menu taking input would be refused: a shop row you cannot take (greyed: too dear, out of the
-        /// guild's stock, or one the shop will not buy). Retail plays se4 for it and nothing else (#1012).
+        /// guild's stock, or one the shop will not buy), for which retail plays se4 and nothing else (#1012); or an action list's
+        /// row the list refuses (<see cref="ActionRefusal"/>), for which retail plays se4 before its line (#1072).
         /// </summary>
         private bool RefusesConfirm()
         {
             var top = Top;
-            return top is { IsShopList: true } && top.SelectedShopRow is { } row && IsRefused(top, row);
+            if (top is { IsShopList: true }) return top.SelectedShopRow is { } row && IsRefused(top, row);
+            return top is { IsActionList: true, IsManualSort: false } && top.SelectedActionRow is { } action
+                && ActionRefusal(action, Stopwatch.GetTimestamp()) != null;
         }
 
         /// <summary>Whether a shop row can't be taken: greyed, or a Buy row dearer than the gil in hand.</summary>
@@ -2911,7 +2949,7 @@ namespace Gordian.Engine.Ui
             // Held menus still follow the pointer (retail on local LSB, 2026-12-03, #770); set-aside ones are not drawn.
             if (_suspended) return false;
             (StockUiSettingKey Key, int Value)? edit = null;
-            bool changed = false, over;
+            bool changed = false, hovered = false, over;
             lock (_sync)
             {
                 if (_sliderMenu != null && _sliderButton != null && ReferenceEquals(Top, _sliderMenu))
@@ -2923,11 +2961,13 @@ namespace Gordian.Engine.Ui
                     && !menu!.IsQuantity && menu.SelectedButtonId != button.ButtonId)
                 {
                     menu.SelectedButtonId = button.ButtonId;
-                    changed = true;
+                    changed = hovered = true;
                 }
             }
             if (edit is { } e) changed |= ApplyEdit(e.Key, e.Value);
             if (changed) Changed?.Invoke();
+            // The pointer onto another row ticks, as the keys' cursor does (retail se1, #1075).
+            if (hovered) SoundCue?.Invoke(StockUiSoundCue.CursorMove);
             return over;
         }
 
@@ -2936,7 +2976,7 @@ namespace Gordian.Engine.Ui
         /// open menu window), in which case it is not game input. Left on an entry selects and activates it (a
         /// parent menu still on screen first closes the windows opened from it; a slider takes the value under the
         /// pointer and follows it until release; a page arrow turns the page); right over a menu cancels, as the
-        /// Cancel key does.
+        /// Cancel key does. Each plays the sound its key would (retail, #1075).
         /// </summary>
         public bool OnMouseDown(MouseButton mouseButton, float x, float y)
         {
@@ -2944,6 +2984,7 @@ namespace Gordian.Engine.Ui
             StockUiOpenMenu[] closed = Array.Empty<StockUiOpenMenu>();
             (StockUiSettingKey Key, int Value)? edit = null;
             bool activate = false, changed = false;
+            StockUiSoundCue? cue = null;
             lock (_sync)
             {
                 if (!TryHit(x, y, out var menu, out var button, out var placement)) return false;
@@ -2964,18 +3005,28 @@ namespace Gordian.Engine.Ui
                         changed = true;
                     }
 
+                    // A click raises the sound its key would (#1075): a page turn the menu-open chime, a step the cursor tick.
                     if (IsPageArrow(menu, button))
                     {
-                        changed |= FlipPage(menu, button.X < 0 ? -1 : 1);
+                        if (FlipPage(menu, button.X < 0 ? -1 : 1))
+                        {
+                            changed = true;
+                            cue = StockUiSoundCue.MainMenuOpen;
+                        }
                     }
                     else if (IsQuestLogArrow(menu, button))
                     {
                         TurnQuestLogPage(menu, button.ButtonId == StockUiQuestLog.NextPageButton ? 1 : -1);
                         changed = true;
+                        cue = StockUiSoundCue.CursorMove;
                     }
                     else if (menu.IsQuantity && button.ButtonId != StockUiShop.QuantityField)
                     {
-                        changed |= AdjustQuantity(menu, button.ButtonId);
+                        if (AdjustQuantity(menu, button.ButtonId))
+                        {
+                            changed = true;
+                            cue = StockUiSoundCue.CursorMove;
+                        }
                     }
                     else
                     {
@@ -2998,7 +3049,7 @@ namespace Gordian.Engine.Ui
 
             if (mouseButton == MouseButton.Right)
             {
-                CloseTop();
+                CancelWithCue();
                 return true;
             }
             foreach (var m in closed)
@@ -3008,7 +3059,8 @@ namespace Gordian.Engine.Ui
             }
             if (edit is { } e) changed |= ApplyEdit(e.Key, e.Value);
             if (changed) Changed?.Invoke();
-            if (activate) Activate();
+            if (cue is { } c) SoundCue?.Invoke(c);
+            if (activate) ConfirmWithCue();
             return true;
         }
 

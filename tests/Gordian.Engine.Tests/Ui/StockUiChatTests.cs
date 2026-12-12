@@ -477,6 +477,30 @@ namespace Gordian.Engine.Tests.Ui
             Assert.All(lines, l => Assert.Equal(ChatLogChannel.System, l.Channel));
         }
 
+        /// <summary>
+        /// #1063: a line retail's client prints after a command (<c>PlayerActionResult.SystemLine</c>) is white system text,
+        /// not GordianXI's notice colour.
+        /// </summary>
+        [Fact]
+        public async Task Chat_RetailsOwnCommandLine_IsSystemText()
+        {
+            var chat = new StockUiChat
+            {
+                Execute = (_, _) => Task.FromResult(PlayerActionResult.SystemLine("Equipment removed.", ChatCommandResultKind.Equip)),
+            };
+
+            await chat.SubmitAsync("/equip head", ChatInputMode.Say);
+
+            var line = Assert.Single(GetLines(chat.Log));
+            Assert.Equal("Equipment removed.", line.Text);
+            Assert.Equal(ChatLogChannel.System, line.Channel);
+        }
+
+        /// <summary>#1077: the invitee's line is retail's, with no /join hint.</summary>
+        [Fact]
+        public void InviteLine_IsRetailsWithoutAHint()
+            => Assert.Equal("Gauge invites you to join a party.", StockUiChat.InviteLine("Gauge"));
+
         [Fact]
         public async Task Chat_TellModeNeedsARecipient()
         {

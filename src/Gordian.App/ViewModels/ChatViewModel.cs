@@ -207,6 +207,8 @@ namespace Gordian.App.ViewModels
                 _hookedSession.Combat.ActionExecuted -= OnCombatActionExecuted;
                 _hookedSession.Combat.BattleMessageReceived -= OnBattleMessageReceived;
                 _hookedSession.ActionService.Menus.NoticePosted -= OnMenuNoticePosted;
+                _hookedSession.ActionService.Menus.SystemPosted -= OnMenuNoticePosted;
+                _hookedSession.ActionService.Menus.ErrorPosted -= OnMenuNoticePosted;
                 _hookedSession = null;
             }
 
@@ -225,6 +227,10 @@ namespace Gordian.App.ViewModels
                 session.Combat.ActionExecuted += OnCombatActionExecuted;
                 session.Combat.BattleMessageReceived += OnBattleMessageReceived;
                 session.ActionService.Menus.NoticePosted += OnMenuNoticePosted;
+                // The menus' system and error lines too, as the stock log shows them: an action list's refusals (#1068, #1072), and
+                // the trade, inventory, synthesis and auction errors.
+                session.ActionService.Menus.SystemPosted += OnMenuNoticePosted;
+                session.ActionService.Menus.ErrorPosted += OnMenuNoticePosted;
                 _hookedSession = session;
                 StatusText = $"Connected to chat stream for {session.CharacterName}";
             }
@@ -238,9 +244,7 @@ namespace Gordian.App.ViewModels
         {
             DispatchToUi(() =>
             {
-                var item = ChatItemViewModel.CreatePartyNotification(
-                    $"{invite.InviterName} invited you to join a party. Type /join to accept or /decline to decline."
-                );
+                var item = ChatItemViewModel.CreatePartyNotification(StockUiChat.InviteLine(invite.InviterName));
                 AddMessageItem(item);
                 StatusText = $"Party invite received from {invite.InviterName}. Type /join to accept.";
             });
@@ -817,6 +821,8 @@ namespace Gordian.App.ViewModels
                 _hookedSession.Combat.ActionExecuted -= OnCombatActionExecuted;
                 _hookedSession.Combat.BattleMessageReceived -= OnBattleMessageReceived;
                 _hookedSession.ActionService.Menus.NoticePosted -= OnMenuNoticePosted;
+                _hookedSession.ActionService.Menus.SystemPosted -= OnMenuNoticePosted;
+                _hookedSession.ActionService.Menus.ErrorPosted -= OnMenuNoticePosted;
                 _hookedSession = null;
             }
         }

@@ -278,8 +278,7 @@ namespace Gordian.App.Tests.ViewModels
             Assert.Single(_vm.AllMessages);
             var item = _vm.AllMessages[0];
             Assert.Equal("[Party]", item.BadgeText);
-            Assert.Contains("Tarudrake invited you to join a party", item.Message);
-            Assert.Contains("/join", item.Message);
+            Assert.Equal("Tarudrake invites you to join a party.", item.Message); // retail's line, no hint (#1077)
         }
 
         [Fact]
