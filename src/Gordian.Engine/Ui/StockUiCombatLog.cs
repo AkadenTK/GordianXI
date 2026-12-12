@@ -174,9 +174,10 @@ namespace Gordian.Engine.Ui
         public const ushort TrustPartyMessageId = 711;
 
         /// <summary>
-        /// Basic messages 200 "Time left until next use: (0:03:25)" and 202 "Time left: (0:03:25)": the recast time after
-        /// "Unable to use job ability." or "Unable to cast spells at this time.". Retail draws "Time left" in the server text
-        /// violet, not a battle colour (local LSB, 2026-12-11, #1119), so it is a server message line here.
+        /// Basic messages 200 "Time left until next use: (0:03:25)" and 202 "Time left: (0:03:25)": a recast's time left.
+        /// Retail draws 202 after "Unable to use job ability." in the server text violet, not a battle colour (local LSB,
+        /// 2026-12-12, #1119), so both are server message lines here; a spell still recasting gets no time line in either
+        /// client. PROVISIONAL for 200 (an item's recast) and for the Log page type: neither is checked against retail.
         /// </summary>
         public static bool IsRecastTimeMessage(ushort messageId) => messageId is 200 or 202;
 
