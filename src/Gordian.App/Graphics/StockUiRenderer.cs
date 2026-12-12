@@ -895,10 +895,19 @@ void main()
         /// </summary>
         private void DrawLayeredBody(UiSpritePart part, float x, float y, float scale, UiStretch stretch, int layers)
         {
-            var (across, below) = LayeredBodyParts(part, stretch);
+            // The parts are built once per window part and height, not every frame the full log is open.
+            if (!ReferenceEquals(part, _layeredPart) || stretch != _layeredStretch)
+            {
+                (_layeredAcross, _layeredBelow) = LayeredBodyParts(part, stretch);
+                (_layeredPart, _layeredStretch) = (part, stretch);
+            }
+            var (across, below) = (_layeredAcross, _layeredBelow);
             for (int i = 0; i < layers; i++) DrawPart(part, x, y, scale, null, across);
             if (below != null) DrawBodyPlate(below, x, y, scale, across);
         }
+
+        private UiSpritePart? _layeredPart, _layeredBelow;
+        private UiStretch _layeredStretch, _layeredAcross;
 
         /// <summary>
         /// <see cref="DrawLayeredBody"/>'s geometry: the stretch the layered part is drawn with (horizontal only when

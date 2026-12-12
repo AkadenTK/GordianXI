@@ -1043,20 +1043,22 @@ namespace Gordian.App.Graphics
         public static void DrawHoverPointer(StockUiRenderer renderer, float x, float y)
         {
             const int size = StockUiPointerArt.Size;
-            DrawArrowPointer(renderer, x, y);
+            float ax = MathF.Round(x) - StockUiPointerArt.HotspotX, ay = MathF.Round(y) - StockUiPointerArt.HotspotY;
+            renderer.DrawTextureRegion(StockUiPointerArt.Arrow.Name, StockUiPointerArt.Arrow, 0, 0, size, size, ax, ay, size, size, PointerColor);
             float rx = MathF.Round(x + StockUiPointerArt.RingOffsetX - size / 2f), ry = MathF.Round(y + StockUiPointerArt.RingOffsetY - size / 2f);
             renderer.DrawTextureRegion(StockUiPointerArt.Ring.Name, StockUiPointerArt.Ring, 0, 0, size, size, rx, ry, size, size, PointerColor);
         }
 
         /// <summary>
-        /// The pointer's arrow alone with its tip at (<paramref name="x"/>, <paramref name="y"/>), screen px at 1:1: the mouse
-        /// pointer, and the pointer retail puts on the selected log's top-left corner (2026-12-11, #1083).
+        /// The small bronze selection pointer (<see cref="StockUiPointerArt.Selection"/>) with its tip 1 px inside the corner at
+        /// (<paramref name="x"/>, <paramref name="y"/>), at the window's <paramref name="scale"/>: retail's on the selected log
+        /// sits at (17, 899) for a log whose top-left corner is (16, 898) at UI scale 1 (2026-12-11, #1083).
         /// </summary>
-        public static void DrawArrowPointer(StockUiRenderer renderer, float x, float y)
+        public static void DrawSelectionPointer(StockUiRenderer renderer, float x, float y, float scale)
         {
-            const int size = StockUiPointerArt.Size;
-            float ax = MathF.Round(x) - StockUiPointerArt.HotspotX, ay = MathF.Round(y) - StockUiPointerArt.HotspotY;
-            renderer.DrawTextureRegion(StockUiPointerArt.Arrow.Name, StockUiPointerArt.Arrow, 0, 0, size, size, ax, ay, size, size, PointerColor);
+            var art = StockUiPointerArt.Selection;
+            renderer.DrawTextureRegion(art.Name, art, 0, 0, art.Width, art.Height, MathF.Round(x + scale), MathF.Round(y + scale),
+                art.Width * scale, art.Height * scale, PointerColor);
         }
 
         /// <summary>Draws a label in the selected entry's orange tint (glyphs light, capsule deeper), as the menus do.</summary>

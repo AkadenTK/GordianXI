@@ -28,6 +28,23 @@ namespace Gordian.App.Graphics
         private static readonly Lazy<DecodedTexture> RingTexture = new(() => new DecodedTexture("gordian:pointer-ring", Size, Size, BuildRing()));
 
         public static DecodedTexture Arrow => ArrowTexture.Value;
+
+        /// <summary>The selection pointer's image size (RGBA, straight alpha); its tip is the image's top-left pixel.</summary>
+        public const int SelectionWidth = 6, SelectionHeight = 11;
+
+        private static readonly Lazy<DecodedTexture> SelectionTexture = new(() =>
+            new DecodedTexture("gordian:selection-pointer", SelectionWidth, SelectionHeight, BuildSelection()));
+
+        /// <summary>
+        /// The small bronze pointer retail puts on a keyboard selection, here the selected log's top-left corner (#1083): a
+        /// slanted arrowhead about 4 x 9 px at UI scale 1, tip at the upper left, pale bronze (about 165, 148, 142) darkening
+        /// to about (90, 70, 60) at its tail, read off a 1:1 retail capture at 1920 x 1080 (local LSB, 2026-12-11). Not in any
+        /// UI DAT searched; drawn here as a look-alike, not traced.
+        /// </summary>
+        public static DecodedTexture Selection => SelectionTexture.Value;
+
+        // The selection pointer's outline, tip first (image pixels).
+        private static readonly (float X, float Y)[] SelectionShape = { (0, 0), (3.6f, 1.6f), (4, 9.2f), (2.8f, 9.2f), (1.2f, 3.2f) };
         public static DecodedTexture Ring => RingTexture.Value;
 
         // The arrow outline, tip first (image pixels): a classic pointer with a short tail.
@@ -82,6 +99,46 @@ namespace Gordian.App.Graphics
                     rgba[i] = (byte)Lerp(outR, r, w);
                     rgba[i + 1] = (byte)Lerp(outG, g, w);
                     rgba[i + 2] = (byte)Lerp(outB, b, w);
+                    rgba[i + 3] = (byte)(255 * a);
+                }
+            }
+            return rgba;
+        }
+
+        private static byte[] BuildSelection()
+        {
+            var rgba = new byte[SelectionWidth * SelectionHeight * 4];
+            var fill = new float[SelectionWidth * SelectionHeight];
+            for (int y = 0; y < SelectionHeight; y++)
+            {
+                for (int x = 0; x < SelectionWidth; x++)
+                {
+                    int inside = 0;
+                    for (int sy = 0; sy < 4; sy++)
+                        for (int sx = 0; sx < 4; sx++)
+                            if (Contains(SelectionShape, x + (sx + 0.5f) / 4, y + (sy + 0.5f) / 4)) inside++;
+                    fill[y * SelectionWidth + x] = inside / 16f;
+                }
+            }
+            for (int y = 0; y < SelectionHeight; y++)
+            {
+                for (int x = 0; x < SelectionWidth; x++)
+                {
+                    float f = fill[y * SelectionWidth + x], edge = 0;
+                    for (int dy = -1; dy <= 1; dy++)
+                        for (int dx = -1; dx <= 1; dx++)
+                        {
+                            int nx = x + dx, ny = y + dy;
+                            if (nx >= 0 && ny >= 0 && nx < SelectionWidth && ny < SelectionHeight) edge = Math.Max(edge, fill[ny * SelectionWidth + nx]);
+                        }
+                    // A faint dark edge (half opacity) around the bronze, lighter at the tip.
+                    float a = Math.Max(f, edge * 0.5f);
+                    if (a <= 0) continue;
+                    float t = Math.Clamp(y / 9f, 0, 1), w = f / a;
+                    int i = (y * SelectionWidth + x) * 4;
+                    rgba[i] = (byte)Lerp(40, Lerp(168, 88, t), w);
+                    rgba[i + 1] = (byte)Lerp(32, Lerp(150, 68, t), w);
+                    rgba[i + 2] = (byte)Lerp(40, Lerp(142, 58, t), w);
                     rgba[i + 3] = (byte)(255 * a);
                 }
             }

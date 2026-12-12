@@ -1454,7 +1454,7 @@ namespace Gordian.App.Graphics
                     StockUiChatWindow.RowsThatFit(textBottom1, maxRows1), multi != 0 ? $"Window 1:{modeLabel}" : modeLabel,
                     chat.IsLogSelected, logFont, rise1);
                 // Selected, the log carries the pointer's arrow on its top-left corner (retail, 2026-12-11, #1083).
-                if (selectionHasKeys) StockUiMenuWindow.DrawArrowPointer(renderer, window1.X, window1.Y);
+                if (selectionHasKeys) StockUiMenuWindow.DrawSelectionPointer(renderer, window1.X, window1.Y, s);
                 Drag.Register(StockUiWindowIds.Log, place1.Frame, placement, window1.X, window1.Y, width1 * s, height1 * s);
                 _logWindowRects.Add((window1.X, window1.Y, width1 * s, height1 * s));
             }

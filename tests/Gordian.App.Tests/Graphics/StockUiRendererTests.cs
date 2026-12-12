@@ -1275,8 +1275,9 @@ namespace Gordian.App.Tests.Graphics
                 renderer.End(framebuffer, width, height);
                 var opaque = ReadBack(gd, color, width, height);
                 static int FromScene((byte R, byte G, byte B) p) => Math.Abs(p.R - 51) + Math.Abs(p.G - 48) + Math.Abs(p.B - 46);
-                var seeThroughBody = Pixel(pixels, width, 500, 300);
-                var opaqueBody = Pixel(opaque, width, 500, 300);
+                // Sampled in the top third, the see-through part: lower down the body is opaque like retail's (#1083).
+                var seeThroughBody = Pixel(pixels, width, 500, 60);
+                var opaqueBody = Pixel(opaque, width, 500, 60);
                 Assert.True(FromScene(seeThroughBody) < FromScene(opaqueBody), $"see-through {seeThroughBody}, opaque {opaqueBody}");
                 framebuffer.Dispose(); color.Dispose(); cl.Dispose();
             }
