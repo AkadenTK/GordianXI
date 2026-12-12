@@ -137,6 +137,23 @@ namespace Gordian.App.Graphics
         public ZoneEnvironmentSettings Environment { get; set; } = ZoneEnvironmentSettings.CreateDay();
         public ZoneTerrainRenderer? TerrainRenderer => _renderer;
 
+        /// <summary>
+        /// Whether the camera stands on a floor linked to a sub-environment, for the ambient loop (#1026). While an event
+        /// shows another zone (0x34 / 0x35) the camera is in that zone, so the session's outdoor loop plays on (false);
+        /// otherwise null until the renderer shows the session's zone, so a zone-in does not start the outdoor loop first.
+        /// A <paramref name="paused"/> window draws no frame, so its floor test never comes: there the outdoor loop plays
+        /// (false), or the last frame's test while it shows this zone.
+        /// </summary>
+        private bool? ListenerIndoors(CharacterSession? session, bool paused = false)
+        {
+            if (session is null) return null;
+            WorldState world = session.World;
+            if (world.EventZoneId != 0 && world.EventZoneId != world.MapZoneId) return false;
+            // The renderer's own floor test from its last frame (taken under the render lock), once it shows this zone.
+            if (_renderer?.ViewerFloor is { } floor && floor.ZoneId == world.MapZoneId) return floor.InSubEnvironment;
+            return paused ? false : null;
+        }
+
 
         // The session drawn, and the one the window asked for: a switch to a character in a zone that is not on the GPU
         // waits (at most DeferredSwitchTimeout) while the zone uploads in the background, showing the old view (#322).
@@ -1222,7 +1239,7 @@ namespace Gordian.App.Graphics
                 {
                     try
                     {
-                        Audio.GameAudioService.Instance.Update(this, _activeSession, Camera, deltaSeconds);
+                        Audio.GameAudioService.Instance.Update(this, _activeSession, Camera, deltaSeconds, ListenerIndoors(_activeSession));
                     }
                     catch (Exception ex)
                     {
@@ -1993,7 +2010,7 @@ namespace Gordian.App.Graphics
             }
             try
             {
-                Audio.GameAudioService.Instance.Update(this, session, Camera, deltaSeconds);
+                Audio.GameAudioService.Instance.Update(this, session, Camera, deltaSeconds, ListenerIndoors(session, paused: true));
             }
             catch (Exception ex)
             {

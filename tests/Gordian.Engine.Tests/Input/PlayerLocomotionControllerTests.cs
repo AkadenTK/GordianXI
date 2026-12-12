@@ -967,6 +967,27 @@ namespace Gordian.Engine.Tests.Input
             Assert.Equal(new[] { Gordian.Engine.Ui.StockUiSoundCue.TargetMenuOpen }, cues);
         }
 
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void CancelInTheSubTargetCursor_PlaysTargetSelectionOnlyWithATargetHeld(bool targeted)
+        {
+            // Retail on local LSB, 2026-12-11 (#1073): Escape in the cursor plays se9 when it hands back a target, nothing without one.
+            var (controller, input, world, _, _, actionService) = CreateTestHarnessWithActionService();
+            controller.Update(TimeSpan.FromMilliseconds(16));
+            var (leftMob, _) = PlaceTwoMobs(controller, world);
+            if (targeted) actionService.SetTarget(leftMob);
+            Assert.True(actionService.BeginSubTarget("Dia", ActionTargetFlags.Enemy, _ => Task.FromResult(PlayerActionResult.Ok("", default))).Success);
+            var cues = new List<Gordian.Engine.Ui.StockUiSoundCue>();
+            actionService.Menus.SoundCue += cues.Add;
+
+            input.SetKeyDown(GordianKey.Escape);
+            controller.Update(TimeSpan.FromMilliseconds(16));
+
+            Assert.Null(actionService.SubTargeting);
+            Assert.Equal(targeted ? new[] { Gordian.Engine.Ui.StockUiSoundCue.TargetSelect } : Array.Empty<Gordian.Engine.Ui.StockUiSoundCue>(), cues);
+        }
+
         [Fact]
         public void CancelOnTheCommandMenu_PlaysMenuCancel()
         {

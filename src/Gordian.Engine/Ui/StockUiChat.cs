@@ -391,10 +391,11 @@ namespace Gordian.Engine.Ui
             Func<uint, string?> resolveEntityName, Func<uint, bool>? entityTakesArticle = null, Func<uint, bool?>? entityIsFemale = null)
         {
             chat.ChatMessageReceived += OnChatMessage;
-            // A shop sale is retail's pale yellow, as the purchase (#1016); other system messages are white.
-            chat.SystemMessageReceived += msg => Log.Add(StandardMessages.TryFormatShopSale(msg, out var sale)
-                ? new ChatLogLine(ChatLogChannel.Echo, sale, DateTime.Now)
-                : new ChatLogLine(ChatLogChannel.System, StandardMessages.FormatMessage(msg), DateTime.Now));
+            // Each line in the colour retail gives it (StandardMessages.FormatLines).
+            chat.SystemMessageReceived += msg =>
+            {
+                foreach (var line in StandardMessages.FormatLines(msg, DateTime.Now)) Log.Add(line);
+            };
             chat.LinkshellMessageReceived += msg =>
             {
                 if (string.IsNullOrEmpty(msg.Message)) return;
@@ -407,7 +408,7 @@ namespace Gordian.Engine.Ui
                 foreach (string line in SplitServerMessage(message)) Log.Add(ChatLogChannel.ServerMessage, line);
             };
             party.InviteReceived += invite =>
-                Log.Add(ChatLogChannel.System, $"{invite.InviterName} invites you to join a party. Type /join to accept or /decline to decline.");
+                Log.Add(ChatLogChannel.System, InviteLine(invite.InviterName));
             combat.ActionExecuted += record =>
             {
                 // Each line takes its Font Colors row and Log page type from what it reports and whom (StockUiCombatLog).
@@ -430,6 +431,7 @@ namespace Gordian.Engine.Ui
             menus.EchoPosted += message => Log.Add(ChatLogChannel.Echo, message);
             menus.TintedNoticePosted += (message, tint) => Log.Add(new ChatLogLine(ChatLogChannel.Notice, message, DateTime.Now) { Tint = tint });
             menus.ErrorPosted += message => Log.Add(ChatLogChannel.Error, message);
+            menus.SystemPosted += message => Log.Add(new ChatLogLine(ChatLogChannel.System, message, DateTime.Now, StockUiFontColorId.StandardBattle, ChatLogType.StandardBattle));
         }
 
         /// <summary>
@@ -584,7 +586,7 @@ namespace Gordian.Engine.Ui
             // Basic system messages); other client results keep GordianXI's notice colour.
             var channel = result.Kind is PlayerActionResultKind.Warning or PlayerActionResultKind.Error
                 ? ChatLogChannel.Error
-                : IsSystemReply(parsed.Kind) ? ChatLogChannel.System
+                : result.Kind == PlayerActionResultKind.System || IsSystemReply(parsed.Kind) ? ChatLogChannel.System
                 : parsed.Kind is ChatCommandResultKind.LocalEcho or ChatCommandResultKind.Recast ? ChatLogChannel.Echo
                 : ChatLogChannel.Notice;
             foreach (var row in result.Message.Split('\n'))
@@ -769,6 +771,12 @@ namespace Gordian.Engine.Ui
             string dropped = imported.DroppedPhrases > 0 ? $" ({imported.DroppedPhrases} auto-translate phrases left out)" : string.Empty;
             Log.Add(ChatLogChannel.Notice, $"Imported {imported.Macros} macros in {imported.Sets} sets and {imported.BookTitles} book titles from USER/{folder.Name}{dropped}.");
         }
+
+        /// <summary>
+        /// The invitee's line when a party invite arrives, retail's only line for it: "Gauge invites you to join a party."
+        /// with no hint (#1077; retail on local LSB, 2026-12-11). The client's notice table holds it as ROM/165/73 row 4.
+        /// </summary>
+        public static string InviteLine(string inviterName) => $"{inviterName} invites you to join a party.";
 
         /// <summary>The commands whose replies are the server's answers (<c>/sea</c>, <c>/itemsearch</c>, <c>/blacklist</c>), logged as system text.</summary>
         public static bool IsSystemReply(ChatCommandResultKind kind) =>

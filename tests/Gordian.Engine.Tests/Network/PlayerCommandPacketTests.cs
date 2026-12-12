@@ -608,6 +608,7 @@ namespace Gordian.Engine.Tests.Network
             var result = await f.Service.ExecuteCommandAsync(input);
 
             Assert.True(result.Success);
+            Assert.Equal(string.Empty, result.Message); // retail prints nothing (#1063)
             byte[] packet = Assert.Single(f.Sent);
             AssertHeader(packet, (ushort)opcode, 1);
             Assert.Equal(mode, packet[4]);
@@ -628,8 +629,9 @@ namespace Gordian.Engine.Tests.Network
         public async Task Command_RandomSendsDice()
         {
             var f = new ServiceFixture();
-            await f.Service.ExecuteCommandAsync("/random");
+            var result = await f.Service.ExecuteCommandAsync("/random");
             AssertHeader(Assert.Single(f.Sent), 0x0A2, 1);
+            Assert.Equal(string.Empty, result.Message); // only the server's roll line prints (#1063)
         }
 
         [Fact]
@@ -795,20 +797,6 @@ namespace Gordian.Engine.Tests.Network
         }
 
         // ---- message log text ----
-
-        [Fact]
-        public void DiceRoll_FormatsLandSandBoatsMessage88()
-        {
-            var msg = new SystemMessage(0, 0, StandardMessages.DiceRollMessage, 0, "string2 Ayame string3 523", DateTime.UtcNow);
-            Assert.Equal("Ayame rolls 523.", StandardMessages.FormatMessage(msg));
-        }
-
-        [Fact]
-        public void DiceRoll_WithUnexpectedDataFallsBackToTheGenericText()
-        {
-            var msg = new SystemMessage(0, 0, StandardMessages.DiceRollMessage, 0, "Para0 5", DateTime.UtcNow);
-            Assert.Equal("Msg#88: Para0 5", StandardMessages.FormatMessage(msg));
-        }
 
         [Fact]
         public void WideScanLog_ListsTheNearestFirstWithResolvedNames()

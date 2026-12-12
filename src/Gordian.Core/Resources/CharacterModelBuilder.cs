@@ -180,6 +180,7 @@ namespace Gordian.Core.Resources
                 SizeScales = raceBase.SizeScales,
                 MountSizeClass = raceBase.MountSizeClass,
                 IsCharacter = true,
+                Race = race,
             };
             if (!partRoutines)
             {

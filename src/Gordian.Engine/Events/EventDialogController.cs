@@ -1695,6 +1695,23 @@ namespace Gordian.Engine.Events
         /// </summary>
         public LifecyclePacketModule? Lifecycle { get; set; }
 
+        /// <summary>
+        /// Plays a magic scheduler on its actors (the session's <c>SchedulerPlayback.PlayMagic</c>, which plays the server's
+        /// S2C 0x03A), for event opcode 0x73; null in tests, where the opcode goes on without playing anything.
+        /// </summary>
+        public Action<MagicSchedulerRequest>? PlayMagic { get; set; }
+
+        void IEventVmHost.StartMagicTask(int animation, uint casterServerId, uint targetServerId)
+        {
+            uint player = _player?.ServerId ?? 0;
+            if (casterServerId == 0) casterServerId = player;
+            if (targetServerId == 0) targetServerId = player;
+            GordianLog.Debug(LogCategories.Event, $"Event casts spell animation {animation} from {casterServerId:X8} on {targetServerId:X8}.");
+            if (animation is <= 0 or > ushort.MaxValue) return;
+            PlayMagic?.Invoke(new MagicSchedulerRequest(_world?.CurrentZoneId ?? 0, (ushort)animation, (byte)MagicSchedulerType.CastSpell,
+                casterServerId, targetServerId, 0, 0));
+        }
+
         void IEventVmHost.OpenIndoorRoom(int room)
         {
             GordianLog.Info(LogCategories.Event, $"Event opens indoor room {room}.");

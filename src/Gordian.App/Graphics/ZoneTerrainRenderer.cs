@@ -270,6 +270,8 @@ namespace Gordian.App.Graphics
         private Gordian.Engine.Events.EventPresentation? _sceneEffectSource;
         private long _sceneEffectSequence;
         private Matrix4x4 _cameraToWorld = Matrix4x4.Identity;
+        private float _cameraNearClip = 0.1f;
+        private float _cameraFieldOfView = Gordian.Engine.Graphics.ViewportCamera.DefaultFieldOfViewDegrees * MathF.PI / 180f;
         private readonly List<uint> _staleEffectActors = new();
 
         /// <summary>
@@ -528,6 +530,19 @@ namespace Gordian.App.Graphics
         private readonly List<MapSchedulerRequest> _mapSchedulerRequests = new();
         private Vector3 _viewerFloorProbe = new(float.NaN);
         private bool _viewerInSubEnvironment;
+
+        /// <summary>
+        /// The frame's floor test published for other threads (<see cref="ViewerFloor"/>): zone id × 2 + 1 when the camera
+        /// stands on a sub-environment floor, × 2 when not, -1 before the shown zone's first frame.
+        /// </summary>
+        private int _publishedViewerFloor = -1;
+
+        /// <summary>
+        /// The zone shown and whether the camera stood on a floor linked to a sub-environment in its last frame (#1026: the
+        /// indoor ambient loop), or null before that zone's first frame. Read from any thread.
+        /// </summary>
+        public (int ZoneId, bool InSubEnvironment)? ViewerFloor =>
+            System.Threading.Volatile.Read(ref _publishedViewerFloor) is int v and >= 0 ? (v >> 1, (v & 1) != 0) : null;
         private const float EmitterWarmupFrames = 1200.0f;
         private readonly List<GpuSubmesh> _fallbackSubmeshes = new();
         private GpuSubmesh? _groundPlaneSubmesh;
@@ -1263,6 +1278,7 @@ namespace Gordian.App.Graphics
             _subEnvironmentActorLights.Clear();
             _effectEnvironments.Clear();
             _viewerFloorProbe = new Vector3(float.NaN);
+            System.Threading.Volatile.Write(ref _publishedViewerFloor, -1);
             ResetZoneVisibility();
             var envWaterUv = zone?.EnvironmentData?.WaterUVScroll;
             _waterScrollVelocity = (envWaterUv.HasValue && envWaterUv.Value != Vector2.Zero)
@@ -2113,6 +2129,11 @@ namespace Gordian.App.Graphics
             _platformHeights = World != null
                 ? MovingPlatforms.Evaluate(LoadedZone?.Collision, World, World.Clock.GetEarthSecondsSinceEpoch(DateTime.UtcNow))
                 : Array.Empty<PlatformHeight>();
+
+            if (LoadedZone is { } shown)
+            {
+                System.Threading.Volatile.Write(ref _publishedViewerFloor, shown.ZoneId * 2 + (IsViewerInSubEnvironment(camera.Position) ? 1 : 0));
+            }
 
             // Zone particle emitters (surf, weather, lamp lights) advance before the world draws, so this frame's point
             // lights shine on the terrain.
@@ -3696,6 +3717,8 @@ namespace Gordian.App.Graphics
             // display-space positions (-x, -y, z), so the camera's basis (the billboard basis) at the eye takes them to the
             // world as they are: raw -Y rises on screen (the 70443 sparkles drift up, #192).
             _cameraToWorld = CreateBillboardBasis(camera.Right, camera.Up, camera.Forward) * Matrix4x4.CreateTranslation(camera.Position);
+            _cameraNearClip = camera.NearClip;
+            _cameraFieldOfView = camera.ViewFieldOfView;
             var cameraFrame = new ZoneParticleFrame(Vector3.Zero, dayFraction, daylight, Vector3.UnitZ, dayOfWeek, moonPhase);
             _idleSceneEffects.Clear();
             foreach (var (key, slot) in _sceneEffects)
@@ -3778,6 +3801,7 @@ namespace Gordian.App.Graphics
                     if (emitter.Particles.Count == 0 || !byLayer.TryGetValue(layer, out var meshes)) continue;
                     Matrix4x4 frame;
                     float sortDistance = distance;
+                    float sizeScale = 1f;
                     // A child generator is placed by its parent's attachment and space, not its own header's (#593).
                     var placement = slot.Player.Instance.PlacementOf(emitter.Template);
                     if (SceneEffectPlayer.FollowsCameraPosition(placement))
@@ -3786,16 +3810,60 @@ namespace Gordian.App.Graphics
                     }
                     else if (SceneEffectPlayer.IsCameraSpace(placement))
                     {
-                        frame = _cameraToWorld;
+                        (frame, sizeScale) = CameraSpaceFrame(emitter.Template.Definition, placement, _cameraToWorld, _cameraNearClip, _cameraFieldOfView);
                         sortDistance = 0.0f;
                     }
                     else
                     {
                         frame = DisplayFlip * JointFrame(placement, anchor) * slot.ModelToWorld;
                     }
-                    foreach (var mesh in meshes) _effectDrawList.Add(new EffectDraw(mesh, sortDistance, emitter, frame));
+                    foreach (var mesh in meshes) _effectDrawList.Add(new EffectDraw(mesh, sortDistance, emitter, frame, SizeScale: sizeScale));
                 }
             }
+        }
+
+        /// <summary>
+        /// How far beyond the near plane a camera-space generator nearer than it is moved (<see cref="CameraSpaceFrame"/>).
+        /// </summary>
+        internal const float CameraSpaceNearMargin = 1.5f;
+
+        /// <summary>
+        /// The vertical lens camera-space generators are drawn with, whatever the camera's: retail draws the rank-up banner
+        /// the same size at 40 and 80 degrees (362 and 367 px wide at 1920 x 1080, its lens set with the retail camera
+        /// tool, local LSB, 2026-12-11, #1032), and that size is GordianXI's at the default 57.5 (368 px offscreen, 377 in
+        /// game with the camera posed at 57.5). *Measured* for the banner only.
+        /// </summary>
+        internal const float CameraSpaceFieldOfViewDegrees = Gordian.Engine.Graphics.ViewportCamera.DefaultFieldOfViewDegrees;
+
+        /// <summary>
+        /// The frame a camera-space generator (setup flag 0x04) is drawn in, and the size scale its particles take on top
+        /// of it: <paramref name="cameraToWorld"/>, scaled about the eye.
+        /// <list type="bullet">
+        /// <item>Across the view (x, y) by the camera's lens over <see cref="CameraSpaceFieldOfViewDegrees"/>, so the
+        /// generator covers the same part of the screen whatever the camera's lens (<paramref name="fieldOfView"/>, vertical,
+        /// radians), as retail draws it.</item>
+        /// <item>As a whole, when the generator's base lies nearer than the near plane, to put it
+        /// <see cref="CameraSpaceNearMargin"/> times the near plane away. A uniform scale about the eye leaves the picture
+        /// as it was and changes only the clipping. The rank-up banners of op 0x7D (file 5112 + n: <c>g0r0</c> and the other
+        /// letters) are authored 0.021 in front of the eye, under GordianXI's 0.1 near plane, so they were clipped whole
+        /// (#1032); the blink cards of Port Jeuno 324 (0.3) are not moved.</item>
+        /// </list>
+        /// Particles that face the camera in world space take only their position from the frame
+        /// (<see cref="DrawEmitterParticles"/>), so they get the scale across the view as their size; the others get it
+        /// through the frame. The depth is <paramref name="placement"/>'s, the generator that places
+        /// <paramref name="generator"/> (its parent, for a child-only generator, #593); the billboard is
+        /// <paramref name="generator"/>'s own.
+        /// </summary>
+        internal static (Matrix4x4 Frame, float SizeScale) CameraSpaceFrame(ParticleGeneratorDefinition generator, ParticleGeneratorDefinition placement,
+            Matrix4x4 cameraToWorld, float nearClip, float fieldOfView)
+        {
+            float depth = placement.Setup?.BasePosition.Z ?? 0f;
+            float wanted = nearClip * CameraSpaceNearMargin;
+            float near = depth > 0f && depth < wanted ? wanted / depth : 1f;
+            float lens = MathF.Tan(fieldOfView * 0.5f) / MathF.Tan(CameraSpaceFieldOfViewDegrees * MathF.PI / 360f);
+            float across = near * lens;
+            if (near == 1f && MathF.Abs(lens - 1f) < 1e-5f) return (cameraToWorld, 1f);
+            return (Matrix4x4.CreateScale(across, across, near) * cameraToWorld, FacesTheCameraInWorld(generator) ? across : 1f);
         }
 
         /// <summary>
@@ -3963,6 +4031,7 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// True while the floor under the camera belongs to a placement linked to a sub-environment (a cave or interior).
         /// The client picks the viewer's environment from the floor under the camera; re-cast only when the eye moves.
+        /// The sound takes the zone's indoor ambient loop there too (#1026, <see cref="ViewerFloor"/>).
         /// </summary>
         private bool IsViewerInSubEnvironment(Vector3 eye)
         {
