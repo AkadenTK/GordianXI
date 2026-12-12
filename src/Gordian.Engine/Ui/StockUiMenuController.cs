@@ -420,6 +420,8 @@ namespace Gordian.Engine.Ui
             // A set's options lie 17 px over the Equipment Sets list's frame, and the list stays drawn beside them (#385, retail
             // capture 2026-11-08; round 1 of 2026-11-12: the list went away while the options were open).
             if (IsEquipSetOptions && other.IsEquipSetList) return false;
+            // The Equipment list and its item info window stay drawn beside the storage choice (#1091, retail on local LSB 2026-12-11).
+            if (IsEquipStorageMenu && other.ItemListKind == StockUiItemListKind.Equipment) return false;
             // Auto's Yes / No touches the options' bottom edge, and the options stay drawn over it (retail on local LSB,
             // 2026-12-11, #1090).
             if (IsSortConfirm && other.IsItemOptions) return false;
@@ -2508,16 +2510,8 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public static string DescribeCurrentTime(DateTime utcNow, VanaClock? clock = null)
         {
-            long vanaSeconds = clock?.GetVanadielSeconds(utcNow) ?? VanaTime.GetVanadielSeconds(utcNow);
-            long day = vanaSeconds / VanaTime.SecondsPerVanadielDay;
-            int hour = (int)(vanaSeconds % VanaTime.SecondsPerVanadielDay / 3600);
-            int minute = (int)(vanaSeconds % 3600 / 60);
-            long year = day / 360 + 886; // the Vana'diel epoch (2002-01-01 Earth) is C.E. 886
-            int month = (int)(day % 360 / 30) + 1;
-            int dayOfMonth = (int)(day % 30) + 1;
-            string[] days = { "Firesday", "Earthsday", "Watersday", "Windsday", "Iceday", "Lightningday", "Lightsday", "Darksday" };
-            string weekday = days[day % 8];
-            return $"Vana'diel time: {weekday}, {year}/{month}/{dayOfMonth} {hour:00}:{minute:00}. Earth time: {utcNow.ToLocalTime():HH:mm:ss}.";
+            var (year, month, dayOfMonth, weekday, hour, minute) = VanaTime.GetDate(clock?.GetVanadielSeconds(utcNow) ?? VanaTime.GetVanadielSeconds(utcNow));
+            return $"Vana'diel time: {VanaTime.WeekdayNames[weekday]}, {year}/{month}/{dayOfMonth} {hour:00}:{minute:00}. Earth time: {utcNow.ToLocalTime():HH:mm:ss}.";
         }
 
         #endregion
