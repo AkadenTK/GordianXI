@@ -3485,13 +3485,25 @@ namespace Gordian.Engine.Actions
         /// <summary>The line retail prints, in the error colour, for a command it refuses while the character is unconscious (#843).</summary>
         public const string UnconsciousRefusal = "You cannot use that command while unconscious.";
 
+        /// <summary>The line retail prints, in the error colour, for a command it refuses while an event runs (#1043).</summary>
+        public const string EventRefusal = "You cannot use that command at this time.";
+
         /// <summary>
-        /// The refusal for a parsed line while the character is unconscious and the line is not one retail still
-        /// takes (<see cref="UsableWhileUnconscious"/>), or null when it may run (#843). Typed lines, macros and the
-        /// command console come here through <see cref="ExecuteCommandAsync"/>; lines with auto-translate phrases
-        /// through the chat's own check, and the desktop chat panel, which dispatches on its own, calls it directly.
+        /// The refusal for a parsed line the character can't use now, or null when it may run: while unconscious, the lines
+        /// <see cref="UsableWhileUnconscious"/> refuses (#843); while an event runs, those <see cref="UsableDuringEvent"/>
+        /// refuses (#1043). Typed lines, macros and the command console come here through <see cref="ExecuteCommandAsync"/>;
+        /// lines with auto-translate phrases through the chat's own check, and the desktop chat panel, which dispatches on
+        /// its own, calls it directly.
         /// </summary>
-        public PlayerActionResult? RefuseWhileUnconscious(ChatCommandResult cmd)
+        public PlayerActionResult? Refuse(ChatCommandResult cmd)
+        {
+            if (RefuseWhileUnconscious(cmd) is { } refused) return refused;
+            if (ProgressionModule?.State.IsInEvent != true || UsableDuringEvent(cmd)) return null;
+            GordianLog.Info(LogCategories.Action, $"Refused {cmd.Kind} during an event.");
+            return PlayerActionResult.Fail(EventRefusal, cmd.Kind);
+        }
+
+        private PlayerActionResult? RefuseWhileUnconscious(ChatCommandResult cmd)
         {
             if (!_localPlayer.IsDead || UsableWhileUnconscious(cmd)) return null;
             GordianLog.Info(LogCategories.Action, $"Refused {cmd.Kind} while unconscious.");
@@ -3535,11 +3547,8 @@ namespace Gordian.Engine.Actions
         /// while KO'd, so the game actions among them are refused (<c>/lot</c>, <c>/pass</c>, <c>/widescan</c>,
         /// <c>/track</c>, <c>/conquest</c>, <c>/moveto</c>, <c>/synth</c>, <c>/guild</c>). <c>/clock</c>,
         /// <c>/autotarget</c> and <c>/invite</c> (Seek Party) are refused with the rest (PROVISIONAL for the first two: not
-        /// tried KO'd on retail; #1062). <c>/cancel</c>, <c>/screenshot</c> and <c>/wait</c> stay usable, as do a malformed
-        /// line's command error and a line retail does nothing with (PROVISIONAL: whether retail checks the arguments or
-        /// the KO first is not known; #1064), GordianXI's own client commands, which send nothing (readouts, overlays,
-        /// layout, camera, debug), and the death-menu commands <c>/homepoint</c>, <c>/acceptraise</c> and
-        /// <c>/accepttractor</c>.
+        /// tried KO'd on retail; #1062). The death-menu commands <c>/homepoint</c>, <c>/acceptraise</c> and
+        /// <c>/accepttractor</c> stay usable, as do the lines <see cref="IsAlwaysUsable"/> takes.
         /// </summary>
         public static bool UsableWhileUnconscious(ChatCommandResult cmd) => cmd.Kind switch
         {
@@ -3548,23 +3557,53 @@ namespace Gordian.Engine.Actions
             ChatCommandResultKind.SendTell
                 or ChatCommandResultKind.Blockaid or ChatCommandResultKind.Lockstyle or ChatCommandResultKind.LockstyleSet
                 or ChatCommandResultKind.ItemSearch or ChatCommandResultKind.ServerMessage
-                // Not retail commands, and no game action a KO'd character can't take.
-                or ChatCommandResultKind.CombatBuffCancel or ChatCommandResultKind.Screenshot or ChatCommandResultKind.Wait
                 // The death menus' commands.
-                or ChatCommandResultKind.HomePoint or ChatCommandResultKind.RaiseAnswer or ChatCommandResultKind.TractorAnswer
-                // GordianXI's client commands, and the router's own notices.
-                or ChatCommandResultKind.InspectPos or ChatCommandResultKind.InspectTargetInfo or ChatCommandResultKind.InspectNearby
-                or ChatCommandResultKind.InspectVitals
-                // GordianXI's command lists (#1064: no longer retail's /help).
-                or ChatCommandResultKind.DiscoverCommands or ChatCommandResultKind.DiscoverGmCommands
-                or ChatCommandResultKind.CollisionToggle or ChatCommandResultKind.AnchorToggle or ChatCommandResultKind.ActionFreezeToggle
-                or ChatCommandResultKind.UiLayout or ChatCommandResultKind.StockUiVisibility or ChatCommandResultKind.PerformanceOverlay
-                or ChatCommandResultKind.PositionOverlay or ChatCommandResultKind.CameraPose or ChatCommandResultKind.CaptureControl
-                or ChatCommandResultKind.DebugPlaySound or ChatCommandResultKind.DebugPlayMusic or ChatCommandResultKind.DebugPlayRoutine
-                or ChatCommandResultKind.ReloadDats or ChatCommandResultKind.LocalNotice or ChatCommandResultKind.Unrecognized
-                or ChatCommandResultKind.CommandError or ChatCommandResultKind.Ignored => true,
-            _ => false
+                or ChatCommandResultKind.HomePoint or ChatCommandResultKind.RaiseAnswer or ChatCommandResultKind.TractorAnswer => true,
+            _ => IsAlwaysUsable(cmd.Kind)
         };
+
+        /// <summary>
+        /// Whether a line still works while an event runs (#1043). Retail refuses every command it knows but chat, a few
+        /// client commands and <c>/random</c>, with <see cref="EventRefusal"/> (retail client under Ashita on LandSandBoat,
+        /// 2026-12-11, with Keturah's question (Bastok Mines event 546) open and on a line of Leonie's talk):
+        /// <list type="bullet">
+        /// <item>Taken: a plain line, <c>/sh</c>, <c>/p</c>, <c>/l</c>, <c>/t</c>, GM <c>!</c> commands (sent as chat),
+        /// <c>/echo</c>, <c>/random</c> (C2S 0x0A2 went out), <c>/macro</c> (<c>/macro set 5</c> changed the palette) and
+        /// <c>/chatmode</c>.</item>
+        /// <item>Refused: emotes, <c>/check</c>, <c>/target</c>, <c>/lockon</c>, <c>/attack</c>, <c>/attackoff</c>,
+        /// <c>/ma</c>, <c>/ja</c>, <c>/item</c>, <c>/equip</c>, <c>/equipset</c>, <c>/lockstyle</c>, <c>/lockstyleset</c>,
+        /// <c>/heal</c>, <c>/sit</c>, <c>/recast</c>, <c>/sea</c>, <c>/itemsearch</c>, <c>/servmes</c>, <c>/blockaid</c>,
+        /// <c>/pcmd</c>, <c>/invite</c>, <c>/help</c>, <c>/clock</c>, <c>/autotarget</c> and <c>/ignorepet</c>.</item>
+        /// </list>
+        /// The other chat channels go with the ones tried (PROVISIONAL: <c>/yell</c>, <c>/unity</c>, <c>/l2</c>), and the
+        /// commands not tried with the refused ones, as while unconscious. GordianXI's own client commands stay usable
+        /// (<see cref="IsAlwaysUsable"/>).
+        /// </summary>
+        public static bool UsableDuringEvent(ChatCommandResult cmd) => cmd.Kind switch
+        {
+            ChatCommandResultKind.SendChat or ChatCommandResultKind.SendTell or ChatCommandResultKind.ServerCommand
+                or ChatCommandResultKind.LocalEcho or ChatCommandResultKind.Random or ChatCommandResultKind.Macro => true,
+            _ => IsAlwaysUsable(cmd.Kind)
+        };
+
+        /// <summary>
+        /// The lines neither unconsciousness nor an event refuses: GordianXI's client commands, which send nothing
+        /// (readouts, overlays, layout, camera, debug), <c>/cancel</c>, <c>/screenshot</c> and <c>/wait</c> (not retail
+        /// commands), a malformed line's command error and a line retail does nothing with (PROVISIONAL: whether retail
+        /// checks the arguments or the state first is not known; #1064).
+        /// </summary>
+        private static bool IsAlwaysUsable(ChatCommandResultKind kind) => kind
+            is ChatCommandResultKind.CombatBuffCancel or ChatCommandResultKind.Screenshot or ChatCommandResultKind.Wait
+            or ChatCommandResultKind.InspectPos or ChatCommandResultKind.InspectTargetInfo or ChatCommandResultKind.InspectNearby
+            or ChatCommandResultKind.InspectVitals
+            // GordianXI's command lists (#1064: no longer retail's /help).
+            or ChatCommandResultKind.DiscoverCommands or ChatCommandResultKind.DiscoverGmCommands
+            or ChatCommandResultKind.CollisionToggle or ChatCommandResultKind.AnchorToggle or ChatCommandResultKind.ActionFreezeToggle
+            or ChatCommandResultKind.UiLayout or ChatCommandResultKind.StockUiVisibility or ChatCommandResultKind.PerformanceOverlay
+            or ChatCommandResultKind.PositionOverlay or ChatCommandResultKind.CameraPose or ChatCommandResultKind.CaptureControl
+            or ChatCommandResultKind.DebugPlaySound or ChatCommandResultKind.DebugPlayMusic or ChatCommandResultKind.DebugPlayRoutine
+            or ChatCommandResultKind.ReloadDats or ChatCommandResultKind.LocalNotice or ChatCommandResultKind.Unrecognized
+            or ChatCommandResultKind.CommandError or ChatCommandResultKind.Ignored;
 
         /// <summary>
         /// Parses and executes a raw slash command, server !command, or speech line.
@@ -3577,7 +3616,7 @@ namespace Gordian.Engine.Actions
             }
 
             var cmd = ChatCommandRouter.Parse(rawInput, defaultSpeechKind, _world);
-            if (RefuseWhileUnconscious(cmd) is { } refused) return refused;
+            if (Refuse(cmd) is { } refused) return refused;
 
             switch (cmd.Kind)
             {

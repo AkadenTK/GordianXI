@@ -59,8 +59,8 @@ namespace Gordian.Engine.Ui
         public Func<ChatCommandResult, ChatText, Task<PlayerActionResult>>? ExecuteRich { get; set; }
 
         /// <summary>
-        /// The refusal for a line the character can't use now, or null (<see cref="PlayerActionService.RefuseWhileUnconscious"/>,
-        /// #843). A line with phrases is checked here, since it skips <see cref="Execute"/>, which checks its own.
+        /// The refusal for a line the character can't use now, or null (<see cref="PlayerActionService.Refuse"/>,
+        /// #843, #1043). A line with phrases is checked here, since it skips <see cref="Execute"/>, which checks its own.
         /// </summary>
         public Func<ChatCommandResult, PlayerActionResult?>? Refuse { get; set; }
 

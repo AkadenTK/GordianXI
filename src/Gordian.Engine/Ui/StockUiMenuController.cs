@@ -252,6 +252,12 @@ namespace Gordian.Engine.Ui
         public bool Pinned { get; init; }
 
         /// <summary>
+        /// An event query the event won't let the player back out of (opcode 0x42, #1076): Cancel only buzzes (se4) and
+        /// leaves it open, as retail does on Keturah's "Square your love?" (Bastok Mines event 546).
+        /// </summary>
+        public bool RefusesCancel { get; init; }
+
+        /// <summary>
         /// Client text drawn after the frame's title at <see cref="TitleSuffixX"/> (layout px from the frame's left), read
         /// every frame (the dead window's time left); null for other windows.
         /// </summary>
@@ -742,7 +748,7 @@ namespace Gordian.Engine.Ui
             {
                 if (_open.Length == 0) return;
                 closed = _open[^1];
-                if (closed.Pinned) return;
+                if (closed.Pinned || closed.RefusesCancel) return;
                 if (CancelItemMode(closed) || CancelSynthesisHistoryGrid(closed))
                 {
                     closed = null;
@@ -930,10 +936,12 @@ namespace Gordian.Engine.Ui
         /// Opens an event query (opcode 0x24): a window built from the "query" DAT frame with one row per shown
         /// option (up to <paramref name="maxRows"/>, by default <see cref="QueryMaxRows"/>, then scrolling) under the comment
         /// lines; with one comment and three rows it is the authored 366 x 88 window. Confirm answers with
-        /// the option's number, Cancel with 255, through <paramref name="completed"/>. Returns the open menu, or null
-        /// when the UI is not loaded (the caller then treats the query as cancelled).
+        /// the option's number, Cancel with 255, through <paramref name="completed"/>; with <paramref name="refusesCancel"/>
+        /// Cancel only buzzes (<see cref="StockUiOpenMenu.RefusesCancel"/>). Returns the open menu, or null when the UI is
+        /// not loaded (the caller then treats the query as cancelled).
         /// </summary>
-        public StockUiOpenMenu? OpenQuery(IReadOnlyList<string> comments, IReadOnlyList<StockUiQueryOption> options, int cursorIndex, Action<int> completed, int maxRows = QueryMaxRows)
+        public StockUiOpenMenu? OpenQuery(IReadOnlyList<string> comments, IReadOnlyList<StockUiQueryOption> options, int cursorIndex, Action<int> completed,
+            int maxRows = QueryMaxRows, bool refusesCancel = false)
         {
             var library = _library;
             if (library == null || options.Count == 0 || !library.TryGetMenu(QueryMenu, out var template)) return null;
@@ -982,7 +990,7 @@ namespace Gordian.Engine.Ui
             var rows = new List<StockUiListRow>(options.Count);
             foreach (var option in options) rows.Add(new StockUiListRow(rows.Count + 1, option.Text, false));
 
-            var menu = new StockUiOpenMenu(definition, Top, Array.Empty<string>(), null, visible) { QueryCompleted = completed, ItemLookup = ItemLookup };
+            var menu = new StockUiOpenMenu(definition, Top, Array.Empty<string>(), null, visible) { QueryCompleted = completed, ItemLookup = ItemLookup, RefusesCancel = refusesCancel };
             menu.Comments = comments;
             menu.QueryOptions = options;
             menu.Rows = rows;
@@ -1402,6 +1410,11 @@ namespace Gordian.Engine.Ui
             if (input.WasActionTriggered(InputAction.Cancel))
             {
                 if (Top is { Pinned: true }) return true;
+                if (Top is { RefusesCancel: true })
+                {
+                    SoundCue?.Invoke(StockUiSoundCue.Unavailable);
+                    return true;
+                }
                 // The command menu stays up while fighting (the maintainer's round 1 note, 2026-10-12).
                 if (_open.Length == 1 && Top is { IsCommandMenu: true } && InCombat?.Invoke() == true) return true;
                 CloseTop();

@@ -103,6 +103,34 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(new[] { StockUiSoundCue.Select }, cues);
         }
 
+        [Theory]
+        [InlineData(false, -1, StockUiSoundCue.Unavailable)]
+        [InlineData(true, 255, StockUiSoundCue.MenuCancel)]
+        public void CancelByKey_OnAQueryThatRefusesIt_BuzzesAndKeepsItOpen(bool cancellable, int expectedAnswer, StockUiSoundCue expectedCue)
+        {
+            // Retail, Escape on Keturah's "Square your love?" (event 546, which runs 0x42): se4 and the question stays;
+            // on Arva's "What would you like to know?" (event 3): se3 and it closes (#1076, 2026-12-11).
+            var menus = Controller();
+            var cues = new List<StockUiSoundCue>();
+            menus.SoundCue += cues.Add;
+            int answer = -1;
+            menus.OpenQuery(new[] { "Square your love?" }, Options("Let's play.", "Not today."), 0, n => answer = n, refusesCancel: !cancellable);
+            var profile = InputProfile.CreateCompact();
+            var input = new InputState();
+            var dt = TimeSpan.FromMilliseconds(16);
+            input.SetKeyDown(GordianKey.Escape);
+            input.MenuContext = menus.IsOpen;
+            input.Update(profile, dt);
+            menus.ProcessInput(input, dt);
+
+            Assert.Equal(expectedAnswer, answer);
+            Assert.Equal(!cancellable, menus.IsOpen);
+            Assert.Equal(new[] { expectedCue }, cues);
+
+            menus.CloseTop(); // a right click: the same refusal
+            Assert.Equal(!cancellable, menus.IsOpen);
+        }
+
         [Fact]
         public void MaxRows_ShowsMoreRowsAtOnce_AndAGreyedOptionIgnoresConfirm()
         {
