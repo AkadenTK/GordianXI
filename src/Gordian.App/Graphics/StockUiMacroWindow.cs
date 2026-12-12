@@ -13,8 +13,8 @@ namespace Gordian.App.Graphics
     /// field being typed in with its caret. Also the palette shown in play while Ctrl / Alt (LT / RT) is held.
     /// Key titles, the editor's key label and its lines are upright in the white log font, as retail draws them (#1081, retail
     /// on local LSB 2026-12-11, side by side): the titles at 7/8 (<see cref="KeyTitleScale"/>) and, with the key label, added
-    /// so the font's dark edge does not show. The lines sit 6 px into their boxes and the key label is centred in its box
-    /// (PROVISIONAL: retail's lines start about 2 px further right).
+    /// so the font's dark edge does not show. The title and lines sit <see cref="TitleTextX"/> / <see cref="LineTextX"/> into their
+    /// boxes (retail side by side) and the key label is centred in its box.
     /// </summary>
     public static class StockUiMacroWindow
     {
@@ -29,8 +29,12 @@ namespace Gordian.App.Graphics
         /// </summary>
         private const float KeyTitleScale = 0.875f;
 
-        /// <summary>Text inside the editor's boxes and the book rows.</summary>
-        private const float FieldTextX = 6, BookTextX = 10;
+        /// <summary>
+        /// Text inside the editor's title box, its line boxes and the book rows. In retail the title's first ink is 5 px into its
+        /// box and a line's ("/echo") 12 px into its box (local LSB 2026-12-11, #1081, side by side; a pen 6 px into each box
+        /// drew the lines 4 px left and the title 2 px right of that).
+        /// </summary>
+        private const float TitleTextX = 4, LineTextX = 10, BookTextX = 10;
 
         /// <summary>The caret blinks every half second, as the chat input line's.</summary>
         private const double CaretBlinkSeconds = 0.5;
@@ -128,17 +132,17 @@ namespace Gordian.App.Graphics
 
             var titleBox = StockUiMacroMenus.TitleBox;
             float titleY = placement.Y + (titleBox.Y + (titleBox.Height - StockUiLogFont.CellHeight) * 0.5f) * s;
-            float titleX = placement.X + (titleBox.X + FieldTextX) * s;
+            float titleX = placement.X + (titleBox.X + TitleTextX) * s;
             if (editing(StockUiMacroMenus.EditorTitle)) DrawField(renderer, font, logFont, field!, titleX, titleY, s, timestamp);
             else DrawLine(renderer, font, logFont, macro.Title, titleX, titleY, s);
 
             for (int line = 0; line < MacroLibrary.LinesPerMacro; line++)
             {
                 var box = StockUiMacroMenus.LineBox(line);
-                float x = placement.X + (box.X + FieldTextX) * s;
+                float x = placement.X + (box.X + LineTextX) * s;
                 float y = placement.Y + (box.Y + (box.Height - StockUiLogFont.CellHeight) * 0.5f) * s;
                 renderer.SetClip(placement.X + box.X * s, placement.Y + box.Y * s, box.Width * s, box.Height * s);
-                if (editing(StockUiMacroMenus.EditorFirstLine + line)) DrawField(renderer, font, logFont, field!, x, y, s, timestamp, box.Width - 2 * FieldTextX);
+                if (editing(StockUiMacroMenus.EditorFirstLine + line)) DrawField(renderer, font, logFont, field!, x, y, s, timestamp, box.Width - 2 * LineTextX);
                 else DrawLine(renderer, font, logFont, macro.Lines[line], x, y, s);
                 renderer.ClearClip();
             }
