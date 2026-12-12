@@ -404,9 +404,11 @@ namespace Gordian.App.Graphics
             float s = at.Scale;
             if (TitleBandPart(library) is { } band) renderer.DrawPart(band, at.X, at.Y, s);
             renderer.DrawText(font, title, at.X + ClientTitleX * s, at.Y + TitleSuffixY * s, s);
-            if (!library.TryGetGroup("frames", out var frames) || frames.Images.Count <= 26) return;
-            if (definition.FindButton(ClientTitleLeftArrowButton) is { } left) renderer.DrawImage(frames.Images[25], at.X + left.X * s, at.Y + left.Y * s, s);
-            if (definition.FindButton(ClientTitleRightArrowButton) is { } right) renderer.DrawImage(frames.Images[26], at.X + right.X * s, at.Y + right.Y * s, s);
+            if (!library.TryGetGroup("frames", out var frames) || frames.Images.Count <= StockUiStatusPagesWindow.RightArrowImage) return;
+            if (definition.FindButton(ClientTitleLeftArrowButton) is { } left)
+                renderer.DrawImage(frames.Images[StockUiStatusPagesWindow.LeftArrowImage], at.X + left.X * s, at.Y + left.Y * s, s);
+            if (definition.FindButton(ClientTitleRightArrowButton) is { } right)
+                renderer.DrawImage(frames.Images[StockUiStatusPagesWindow.RightArrowImage], at.X + right.X * s, at.Y + right.Y * s, s);
         }
 
         /// <summary>The client title's left edge (layout px): after the left arrow (retail capture, 2026-12-12).</summary>

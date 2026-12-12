@@ -1589,8 +1589,8 @@ namespace Gordian.Engine.Ui
                         && (direction == InputAction.MenuDown ? top.SelectedButtonId == top.VisibleRows : top.SelectedButtonId == 1))
                     {
                         // The Font Colors list's DAT rows wrap (11 down to 1), as do conf11s's (14 down to 1), which the
-                        // gamepad key-assignment list uses; with more rows than fit (the gamepad list's twenty) the
-                        // edge rows scroll it instead, as the other lists do. Without this the
+                        // gamepad key-assignment list uses; with more rows than fit (the Font Colors chat list's thirteen,
+                        // the gamepad list's twenty) the edge rows scroll it instead, as the other lists do. Without this the
                         // gamepad list's last rows (Reset to Default) could never be reached (round 1, B5).
                         changed = ScrollList(top, direction == InputAction.MenuDown);
                     }
@@ -2177,7 +2177,7 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>The Log rows window's title when the menu title table is not read (its text 175).</summary>
-        public const string LogListTitle = "Log Settings";
+        private const string LogListTitle = "Log Settings";
 
         /// <summary>The setting that holds a Log page window's list (1 or 2).</summary>
         private static StockUiSettingKey LogWindowKey(int window) =>

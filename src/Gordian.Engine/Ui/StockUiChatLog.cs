@@ -367,10 +367,16 @@ namespace Gordian.Engine.Ui
             {
                 Append(_all, line);
                 _addedAll++;
-                if (inWindow1) Append(_windows[0], line);
-                if (inWindow2) Append(_windows[1], line);
-                if (inWindow1) _added[0]++;
-                if (inWindow2) _added[1]++;
+                if (inWindow1)
+                {
+                    Append(_windows[0], line);
+                    _added[0]++;
+                }
+                if (inWindow2)
+                {
+                    Append(_windows[1], line);
+                    _added[1]++;
+                }
                 // A window scrolled back keeps showing the same lines while new ones arrive below.
                 if (_scroll[0] > 0 && (inWindow1 || !MultiWindow)) _scroll[0] = Math.Min(_scroll[0] + 1, TotalCount(0) - 1);
                 if (_scroll[1] > 0 && inWindow2) _scroll[1] = Math.Min(_scroll[1] + 1, _windows[1].Count - 1);
