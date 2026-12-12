@@ -27,6 +27,13 @@ namespace Gordian.Engine.Ui
         /// <summary>A monster check's result (<c>/check</c>): white in retail's log (local LSB, 2026-12-10, #1016).</summary>
         Check,
         /// <summary>
+        /// "X uses &lt;ability&gt;.": battle messages 100 (a player's job ability), 101 (a monster's, such as a two-hour) and 115
+        /// ("uses Berserk." with its effect line). White in retail's log for a player and a monster alike (local LSB,
+        /// 2026-12-11, #1041). Which white row and Log page type retail files them under is not checked, so they keep the
+        /// Standard battle messages type.
+        /// </summary>
+        Ability,
+        /// <summary>
         /// "X defeats Y.": the standard battle yellow when you defeat it, a For Others row when someone else does (#1016).
         /// PROVISIONAL for a monster's kill: only your own and a party member's were compared with retail.
         /// </summary>
@@ -66,10 +73,9 @@ namespace Gordian.Engine.Ui
             Add(CombatLogEffect.Recover, 7, 24, 25, 102, 103, 224, 263, 276, 318, 367);
             // "takes / hits for N points of damage", drains on the drained, spikes and counters.
             Add(CombatLogEffect.Lose, 1, 2, 33, 44, 67, 110, 157, 161, 162, 163, 185, 187, 227, 229, 252, 264, 317, 352, 353, 576, 577);
-            // "gains the effect of" / "receives the effect of"; "uses <ability>." (100 a player's job ability, 101 a monster's,
-            // such as a two-hour) and 115 ("uses Berserk." with its effect line): white in retail's log, a player's and a
-            // monster's alike (local LSB 2026-12-11, #1041). Which white row retail files them under is not checked.
-            Add(CombatLogEffect.Beneficial, 100, 101, 115, 186, 194, 230, 266, 319);
+            // "gains the effect of" / "receives the effect of".
+            Add(CombatLogEffect.Beneficial, 186, 194, 230, 266, 319);
+            Add(CombatLogEffect.Ability, 100, 101, 115);
             Add(CombatLogEffect.Detrimental, 236, 237, 242, 270, 277, 278, 279);
             // "resists the spell", "no effect", "fails to take effect".
             Add(CombatLogEffect.Resist, 75, 85, 114, 189, 284, 655, 656);
@@ -106,7 +112,7 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The Font Colors row for an effect on yourself or on someone else (for a defeat, whether you are the one who
-        /// defeats); null for check lines (white).
+        /// defeats); null for check and ability lines (white).
         /// </summary>
         public static StockUiFontColorId? FontColorOf(CombatLogEffect effect, bool self) => effect switch
         {
@@ -118,7 +124,7 @@ namespace Gordian.Engine.Ui
             CombatLogEffect.Evade => self ? StockUiFontColorId.SelfMiss : StockUiFontColorId.OthersMiss,
             CombatLogEffect.CallForHelp => StockUiFontColorId.CallForHelp,
             CombatLogEffect.SkillUp or CombatLogEffect.Experience => StockUiFontColorId.BasicSystem,
-            CombatLogEffect.Check => null,
+            CombatLogEffect.Check or CombatLogEffect.Ability => null,
             // Retail on local LSB (2026-12-10, #1016, default Font Colors, a party of two): your own kill is the standard
             // battle yellow, a party member's paler, (255, 255, 210) against (255, 255, 120) over the same log. With the
             // backdrop added (#849), that is the Effects others resist row's (255, 255, 128), not Basic system's 160.

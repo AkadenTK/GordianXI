@@ -244,8 +244,8 @@ namespace Gordian.Engine.Ui
         /// (the welcome message, kind 6 notices and their banner) is violet: (196-209, 98-111, 255) over (35-46, 33-42,
         /// 52-56), so (160, 65, 200+) of its own (local LSB 2026-12-11). Client errors are pink: retail's "There is no map for
         /// this area." was about (255, 134, 191) over a log backdrop of about (38, 36, 60) (capture of 2026-11-07, Selbina's
-        /// home point list on Pso'Xja #1; other client errors are taken to share it). Client notices are GordianXI's own lines,
-        /// kept the pale blue they drew before the backdrop was added. White otherwise.
+        /// home point list on Pso'Xja #1; other client errors are taken to share it). Client notices are GordianXI's own lines:
+        /// pale blue, about (208, 224, 255) over the log. White otherwise.
         /// </summary>
         public static UiColor FixedColor(ChatLogChannel channel) => channel switch
         {

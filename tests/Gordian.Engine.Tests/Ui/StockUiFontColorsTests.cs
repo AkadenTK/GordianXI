@@ -351,9 +351,10 @@ namespace Gordian.Engine.Tests.Ui
             // monster's two-hour (101), is white in retail (#1041).
             Assert.Equal(StockUiFontColorId.BasicSystem, StockUiCombatLog.LineFor("Me gains 160 experience points.", 8, me, me, me, DateTime.Now).FontColor);
             var twoHour = new CombatLogLine("The Fafnir uses Mighty Strikes.", mob, mob, 101, ActionCategory.MobSkillFinish, ActionResolution.Hit, CombatLogLinePart.Primary);
-            Assert.Equal(StockUiFontColorId.OthersBeneficial, StockUiCombatLog.LineFor(twoHour, me, DateTime.Now).FontColor);
-            Assert.Equal(StockUiFontColorId.SelfBeneficial, StockUiCombatLog.LineFor("Me uses Divine Seal.", 100, me, me, me, DateTime.Now).FontColor);
-            Assert.Equal(StockUiFontColorId.OthersBeneficial, StockUiCombatLog.LineFor("Friend uses Berserk.", 115, friend, friend, me, DateTime.Now).FontColor);
+            var twoHourLine = StockUiCombatLog.LineFor(twoHour, me, DateTime.Now);
+            Assert.Equal((null, ChatLogType.StandardBattle), (twoHourLine.FontColor, twoHourLine.Type));
+            Assert.Null(StockUiCombatLog.LineFor("Me uses Divine Seal.", 100, me, me, me, DateTime.Now).FontColor);
+            Assert.Null(StockUiCombatLog.LineFor("Friend uses Berserk.", 115, friend, friend, me, DateTime.Now).FontColor);
             var help = StockUiCombatLog.LineFor("Me calls for help!", 19, me, 0, me, DateTime.Now);
             Assert.Equal(StockUiFontColorId.CallForHelp, help.FontColor);
             Assert.Equal(ChatLogType.CallsForHelp, help.Type);
