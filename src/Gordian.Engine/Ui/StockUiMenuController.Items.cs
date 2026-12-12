@@ -942,9 +942,11 @@ namespace Gordian.Engine.Ui
                 else if (menu.ItemListKind == StockUiItemListKind.SynthesisHistory) help = StockUiSynthesis.HelpSynthesize;
                 else if (menu.IsManualSort) help = StockUiItems.HelpSelectItemToMove;
                 // View House (#23): "Move an item to your inventory." / "... to your Mog Wardrobe." where it can be, else the
-                // storage's own line ("View content of Mog Safe ...").
+                // storage's own line ("View content of Mog Safe ..."). With no item under the cursor (an empty Mog Safe or
+                // inventory) retail shows the title and count alone (local LSB, 2026-12-12, #1150).
                 else if (menu.ItemListKind == StockUiItemListKind.Storage)
                     help = !CanMoveFromStorage(menu.StorageContainer) ? menu.Parent?.SelectedButton?.HelpTextId ?? -1
+                        : menu.SelectedItemRow == null ? -1
                         : menu.StorageInventorySide ? StockUiViewHouse.HelpMoveTo(menu.StorageContainer) : StockUiViewHouse.HelpMoveToInventory;
                 else if (menu.SelectedButton is { HelpTextId: >= 0 } button) help = button.HelpTextId;
                 else if (menu.Menu.Frame.HelpTextId >= 0) help = menu.Menu.Frame.HelpTextId;
