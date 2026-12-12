@@ -20,14 +20,17 @@ namespace Gordian.Engine.Tests.Animation
     {
         private const uint Me = 0x0100, Other = 0x0200;
 
-        /// <summary>A clock the test advances: each wait the controller starts is held until the test releases it.</summary>
+        /// <summary>
+        /// A clock the test advances: each wait the controller starts is held until the test releases it. A release runs the
+        /// controller's continuation inline, so whatever follows that wait has happened when <see cref="Release"/> returns.
+        /// </summary>
         private sealed class Clock
         {
             private readonly List<(TimeSpan Wait, TaskCompletionSource Done)> _waits = new();
 
             public Task Delay(TimeSpan wait)
             {
-                var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var done = new TaskCompletionSource();
                 lock (_waits) _waits.Add((wait, done));
                 return done.Task;
             }
@@ -43,7 +46,9 @@ namespace Gordian.Engine.Tests.Animation
             public void Release(int index)
             {
                 Next(index);
-                lock (_waits) _waits[index].Done.SetResult();
+                TaskCompletionSource done;
+                lock (_waits) done = _waits[index].Done;
+                done.SetResult();
             }
         }
 
@@ -148,7 +153,6 @@ namespace Gordian.Engine.Tests.Animation
             f.Clock.Release(3);
 
             f.Clock.Release(2);
-            Thread.Sleep(50);
             Assert.False(f.Mine.StandsThroughSynthesis);
             Assert.Equal(0, f.Ended);
             Assert.Equal(AnimationCategory.Healing, Pose(f.Mine));

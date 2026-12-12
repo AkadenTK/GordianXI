@@ -873,7 +873,7 @@ namespace Gordian.App.Tests.Audio
             Assert.Equal(GameAudioService.ActionSoundRange, GameAudioService.ActionSoundRangeFor(0f));
             Assert.Equal(GameAudioService.ActionSoundRange, GameAudioService.ActionSoundRangeFor(30f));
             Assert.Equal(GameAudioService.ActionSoundRange, GameAudioService.ActionSoundRangeFor(60f));
-            Assert.Equal(GameAudioService.ActionSoundRange.Far, GameAudioService.ShortRangeFarFactor * GameAudioService.ShortRangeLimit, 0.001f);
+            Assert.Equal(GameAudioService.ShortRangeFarFactor * GameAudioService.ShortRangeLimit, GameAudioService.ActionSoundRange.Far, 0.001f);
         }
     }
 }
