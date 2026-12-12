@@ -2118,7 +2118,7 @@ namespace Gordian.Engine.Ui
                     break;
 
                 case StockUiMenuCommand.PartyDisband:
-                    _ = ConfirmPartyDisbandAsync(CurrentParty.IsLeader);
+                    _ = DisbandPartyAsync(CurrentParty.IsLeader);
                     break;
 
                 case StockUiMenuCommand.PartyAction:

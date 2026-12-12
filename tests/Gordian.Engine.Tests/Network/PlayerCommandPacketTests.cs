@@ -608,6 +608,7 @@ namespace Gordian.Engine.Tests.Network
             var result = await f.Service.ExecuteCommandAsync(input);
 
             Assert.True(result.Success);
+            Assert.Equal(string.Empty, result.Message); // retail prints nothing (#1063)
             byte[] packet = Assert.Single(f.Sent);
             AssertHeader(packet, (ushort)opcode, 1);
             Assert.Equal(mode, packet[4]);
@@ -628,8 +629,9 @@ namespace Gordian.Engine.Tests.Network
         public async Task Command_RandomSendsDice()
         {
             var f = new ServiceFixture();
-            await f.Service.ExecuteCommandAsync("/random");
+            var result = await f.Service.ExecuteCommandAsync("/random");
             AssertHeader(Assert.Single(f.Sent), 0x0A2, 1);
+            Assert.Equal(string.Empty, result.Message); // only the server's roll line prints (#1063)
         }
 
         [Fact]

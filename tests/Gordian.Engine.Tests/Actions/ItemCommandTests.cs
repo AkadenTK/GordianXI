@@ -129,8 +129,21 @@ namespace Gordian.Engine.Tests.Actions
             _inventory.SetEquip(EquipSlotId.Head, ContainerId.Wardrobe, 7);
             var result = await _actions.ExecuteCommandAsync("/equip head");
             Assert.True(result.Success, result.Message);
+            // Retail's own line, white (#1063); the table is not loaded here, so it is the typed fallback.
+            Assert.Equal("Equipment removed.", result.Message);
+            Assert.Equal(PlayerActionResultKind.System, result.Kind);
             byte[] p = SentPacket(0x050);
             Assert.Equal((0, (byte)EquipSlotId.Head, (byte)ContainerId.Inventory), (p[4], p[5], p[6]));
+        }
+
+        /// <summary>#1063: <c>/equip &lt;slot&gt;</c> on an empty slot sends and prints nothing, as retail's.</summary>
+        [Fact]
+        public async Task Equip_WithoutANameOnAnEmptySlot_PrintsNothing()
+        {
+            var result = await _actions.ExecuteCommandAsync("/equip body");
+            Assert.True(result.Success);
+            Assert.Equal(string.Empty, result.Message);
+            Assert.DoesNotContain(_sent, p => (BinaryPrimitives.ReadUInt16LittleEndian(p) & 0x1FF) == 0x050);
         }
 
         [Theory]
