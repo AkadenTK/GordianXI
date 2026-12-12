@@ -140,7 +140,7 @@ namespace Gordian.Engine.Tests.Ui
             To(menus, list, 0);
             To(menus, list, 3);
             Assert.Equal(new[] { "Dodge", "Focus", "Chakra", "Boost" }, Names(list));
-            Assert.True(menus.JobAbilityOrder.IsManual);
+            Assert.True(menus.OrderOf(StockUiActionList.JobAbilities)!.IsManual);
             Assert.Equal(new[] { "Dodge", "Focus", "Chakra", "Boost" }, Open(menus, StockUiActionList.JobAbilities));
         }
 
@@ -161,7 +161,7 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(new[] { "Focus", "Boost", "Dodge", "Chakra" }, Open(menus, StockUiActionList.JobAbilities));
             Assert.Equal(new[] { "Shoulder Tackle", "Combo", "One Inch Punch" }, Open(menus, StockUiActionList.WeaponSkills));
             Assert.Equal(new[] { "Tiger", "Chocobo", "Raptor" }, Open(menus, StockUiActionList.Mounts));
-            Assert.False(menus.SpellOrder.IsManual);
+            Assert.False(menus.OrderOf(StockUiActionList.Spells)!.IsManual);
         }
 
         [Fact]

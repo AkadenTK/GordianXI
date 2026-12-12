@@ -48,7 +48,7 @@ namespace Gordian.Engine.Tests.Ui
                 ActionRowsProvider = (_, category, _) => learned
                     .Where(r => (category == 0 || r.SpellKind == category) && (usable == null || usable.Contains(r.Id))).ToList(),
             };
-            if (order != null) menus.SpellOrder = order;
+            if (order != null) menus.SetOrder(StockUiActionList.Spells, order);
             return menus;
         }
 
@@ -158,7 +158,7 @@ namespace Gordian.Engine.Tests.Ui
             menus.CloseAll();
             menus.OpenActionList(StockUiActionList.Spells, 0, null);
             Options(menus, StockUiActionMenu.OptionsAutoButton);
-            Assert.False(menus.SpellOrder.IsManual);
+            Assert.False(menus.OrderOf(StockUiActionList.Spells)!.IsManual);
             Assert.Equal(new[] { "Fire", "Fire II" }, Open(menus, Black));
         }
 

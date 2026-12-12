@@ -38,8 +38,7 @@ namespace Gordian.Engine.Ui
     /// the last action of a lower type.</item>
     /// </list>
     /// Retail keeps its sort orders in the character's <c>USER</c> folder (likely <c>mix.dat</c>, not decoded: #24), so each
-    /// order is kept in GordianXI's own per-character file (<see cref="SpellsFile"/>, <see cref="JobAbilitiesFile"/>,
-    /// <see cref="WeaponSkillsFile"/>, <see cref="MountsFile"/>); nothing is sent to the server.
+    /// order is kept in GordianXI's own per-character file (<see cref="Files"/>); nothing is sent to the server.
     /// </summary>
     public sealed class StockUiActionOrder
     {
@@ -176,11 +175,17 @@ namespace Gordian.Engine.Ui
             public List<int[]>? Spells { get; set; }
         }
 
-        /// <summary>The orders' files in the character's <see cref="CharacterConfigStorage"/> folder (no older build kept one).</summary>
-        public static readonly CharacterConfigFile SpellsFile = new("spell_order.json", "spell_order"),
-            JobAbilitiesFile = new("job_ability_order.json", "job_ability_order"),
-            WeaponSkillsFile = new("weapon_skill_order.json", "weapon_skill_order"),
-            MountsFile = new("mount_order.json", "mount_order");
+        /// <summary>
+        /// The lists with a Manual order, each with its file in the character's <see cref="CharacterConfigStorage"/> folder (no
+        /// older build kept one): the lists whose Options window has Manual (<see cref="StockUiActionMenu.HasOptions"/>).
+        /// </summary>
+        public static readonly IReadOnlyDictionary<StockUiActionList, CharacterConfigFile> Files = new Dictionary<StockUiActionList, CharacterConfigFile>
+        {
+            [StockUiActionList.Spells] = new("spell_order.json", "spell_order"),
+            [StockUiActionList.JobAbilities] = new("job_ability_order.json", "job_ability_order"),
+            [StockUiActionList.WeaponSkills] = new("weapon_skill_order.json", "weapon_skill_order"),
+            [StockUiActionList.Mounts] = new("mount_order.json", "mount_order"),
+        };
 
         private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = false };
 
@@ -225,7 +230,7 @@ namespace Gordian.Engine.Ui
     {
         private static readonly ConcurrentDictionary<string, StockUiActionOrder> Orders = new(StringComparer.OrdinalIgnoreCase);
 
-        /// <summary>The order kept in <paramref name="file"/> (<see cref="StockUiActionOrder.SpellsFile"/> ...) of the character <paramref name="key"/> names.</summary>
+        /// <summary>The order kept in <paramref name="file"/> (one of <see cref="StockUiActionOrder.Files"/>) of the character <paramref name="key"/> names.</summary>
         public static StockUiActionOrder GetForCharacter(CharacterFolderKey key, CharacterConfigFile file)
         {
             return Orders.GetOrAdd(Path.Combine(CharacterConfigStorage.GetDirectory(key), file.FileName), _ =>

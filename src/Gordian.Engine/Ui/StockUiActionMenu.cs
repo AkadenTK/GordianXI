@@ -167,8 +167,7 @@ namespace Gordian.Engine.Ui
         };
 
         /// <summary>Whether <paramref name="list"/> has an Options window with Manual sort (Job Traits, Pet Command and the pet lists have none).</summary>
-        public static bool HasOptions(StockUiActionList list) =>
-            list is StockUiActionList.Spells or StockUiActionList.JobAbilities or StockUiActionList.WeaponSkills or StockUiActionList.Mounts;
+        public static bool HasOptions(StockUiActionList list) => StockUiActionOrder.Files.ContainsKey(list);
 
         /// <summary>The small window over the target window that shows the MP cost, the recast or your TP (112 x 42).</summary>
         public const string InfoMenu = "subwindo";

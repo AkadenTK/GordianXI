@@ -1,5 +1,6 @@
 // src/Gordian.Engine/Ui/StockUiMenuController.Actions.cs
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -339,7 +340,7 @@ namespace Gordian.Engine.Ui
             if (top is not { ShowsActionOptions: true, IsManualSort: false } || library == null) return false;
             if (!library.TryGetMenu(OptionsMenuFor(top.ActionList, top.ActionCategory), out var definition)) return false;
             var options = NewActionOptions(definition, top);
-            options.SelectedButtonId = options.Menu.Buttons.Count > 0 ? options.Menu.Buttons[0].ButtonId : 0;
+            options.SelectedButtonId = FirstSelectable(definition);
             lock (_sync)
             {
                 var open = new StockUiOpenMenu[_open.Length + 1];
@@ -407,7 +408,7 @@ namespace Gordian.Engine.Ui
             if (options.Parent is { } list)
             {
                 // Auto in a type's list puts only that type back; in the list of all magic, every spell (#897).
-                SpellOrder.ResetKind(list.ActionCategory);
+                OrderOf(StockUiActionList.Spells)!.ResetKind(list.ActionCategory);
                 lock (_sync)
                 {
                     list.FirstRow = 0;
@@ -418,48 +419,24 @@ namespace Gordian.Engine.Ui
             RefreshActionLists();
         }
 
-        private volatile StockUiActionOrder _spellOrder = new(), _jobAbilityOrder = new(), _weaponSkillOrder = new(), _mountOrder = new();
+        private readonly ConcurrentDictionary<StockUiActionList, StockUiActionOrder> _orders = new();
 
         /// <summary>
-        /// The character's one spell order (#897), which every spell list shows filtered to its magic type (the command menu's
-        /// list of all magic unfiltered): set by the session from its per-character store; a fresh Auto order until then.
+        /// The order <paramref name="list"/> shows its rows in (<see cref="StockUiActionOrder.Files"/>): the character's one spell
+        /// order (#897), which every spell list shows filtered to its magic type (the command menu's list of all magic
+        /// unfiltered), and one each for Job Abil., Weapon Skl. and Mount (#1071). The session sets them from its per-character
+        /// store (<see cref="SetOrder"/>); a fresh Auto order until then. Null for a list without Manual sort (composed order).
         /// </summary>
-        public StockUiActionOrder SpellOrder
-        {
-            get => _spellOrder;
-            set => _spellOrder = value ?? throw new ArgumentNullException(nameof(value));
-        }
+        public StockUiActionOrder? OrderOf(StockUiActionList list) =>
+            StockUiActionOrder.Files.ContainsKey(list) ? _orders.GetOrAdd(list, _ => new StockUiActionOrder()) : null;
 
-        /// <summary>The character's Job Abil. order (#1071), set by the session as <see cref="SpellOrder"/> is.</summary>
-        public StockUiActionOrder JobAbilityOrder
+        /// <summary>Sets the order <paramref name="list"/> shows (one of <see cref="StockUiActionOrder.Files"/>' lists).</summary>
+        public void SetOrder(StockUiActionList list, StockUiActionOrder order)
         {
-            get => _jobAbilityOrder;
-            set => _jobAbilityOrder = value ?? throw new ArgumentNullException(nameof(value));
+            ArgumentNullException.ThrowIfNull(order);
+            if (!StockUiActionOrder.Files.ContainsKey(list)) throw new ArgumentOutOfRangeException(nameof(list), list, "The list keeps no order.");
+            _orders[list] = order;
         }
-
-        /// <summary>The character's Weapon Skl. order (#1071), set by the session as <see cref="SpellOrder"/> is.</summary>
-        public StockUiActionOrder WeaponSkillOrder
-        {
-            get => _weaponSkillOrder;
-            set => _weaponSkillOrder = value ?? throw new ArgumentNullException(nameof(value));
-        }
-
-        /// <summary>The character's Mount order (#1071), set by the session as <see cref="SpellOrder"/> is.</summary>
-        public StockUiActionOrder MountOrder
-        {
-            get => _mountOrder;
-            set => _mountOrder = value ?? throw new ArgumentNullException(nameof(value));
-        }
-
-        /// <summary>The order <paramref name="list"/> shows its rows in; null for a list without Manual sort (composed order).</summary>
-        private StockUiActionOrder? OrderOf(StockUiActionList list) => list switch
-        {
-            StockUiActionList.Spells => SpellOrder,
-            StockUiActionList.JobAbilities => JobAbilityOrder,
-            StockUiActionList.WeaponSkills => WeaponSkillOrder,
-            StockUiActionList.Mounts => MountOrder,
-            _ => null,
-        };
 
         /// <summary>A list's rows in its order (<see cref="OrderOf"/>); other lists keep the order they were composed in.</summary>
         private IReadOnlyList<StockUiActionRow> OrderedActionRows(StockUiActionList list, int category, IReadOnlyList<StockUiActionRow> rows) =>
