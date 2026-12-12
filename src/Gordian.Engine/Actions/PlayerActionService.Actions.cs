@@ -418,12 +418,9 @@ namespace Gordian.Engine.Actions
         /// </summary>
         private WorldEntity? AllianceSlotEntity(int party, int slot)
         {
-            var members = _partyModule.State.Members;
-            var me = members.FirstOrDefault(m => m.ServerId == _localPlayer.ServerId);
-            byte ownParty = me?.PartyNumber ?? 0;
-            var others = members.Where(m => m.PartyNumber != ownParty).GroupBy(m => m.PartyNumber).OrderBy(g => g.Key).ToList();
+            var others = PartyWindowOrder.OtherParties(_partyModule.State.Members, _localPlayer.ServerId).ToList();
             if (party < 1 || party > others.Count) return null;
-            var list = others[party - 1].OrderBy(m => m.MemberNumber).ToList();
+            var list = others[party - 1];
             if (slot < 0 || slot >= list.Count) return null;
             return _world.TryGetByServerId(list[slot].ServerId, out var entity) ? entity : null;
         }
@@ -431,10 +428,7 @@ namespace Gordian.Engine.Actions
         /// <summary>The member in a slot (1-5) of your own party, in party window order, if in the zone.</summary>
         private WorldEntity? PartySlotEntity(int slot)
         {
-            var members = _partyModule.State.Members;
-            var me = members.FirstOrDefault(m => m.ServerId == _localPlayer.ServerId);
-            byte ownParty = me?.PartyNumber ?? 0;
-            var others = members.Where(m => m.PartyNumber == ownParty && m.ServerId != _localPlayer.ServerId).OrderBy(m => m.MemberNumber).ToList();
+            var others = OwnPartyMembers().Where(m => m.ServerId != _localPlayer.ServerId).ToList();
             if (slot < 1 || slot > others.Count) return null;
             return _world.TryGetByServerId(others[slot - 1].ServerId, out var entity) ? entity : null;
         }
@@ -594,7 +588,8 @@ namespace Gordian.Engine.Actions
         private PlayerActionResult StartSubTarget(string name, ActionTargetFlags allowed, Func<WorldEntity, Task<PlayerActionResult>> onConfirm,
             WorldEntity? preferred, SubTargetMenus menus, ActionKind kind, ushort id, ContainerId container, byte slot, Action? onFinished = null,
             bool startOnPreferred = false, string? help = null, Func<WorldEntity, bool>? filter = null,
-            Func<WorldEntity, bool>? picks = null, bool walksYou = false, string? placeholder = null, bool typed = false)
+            Func<WorldEntity, bool>? picks = null, bool walksYou = false, string? placeholder = null, string? helpTitle = null,
+            bool typed = false)
         {
             ArgumentNullException.ThrowIfNull(onConfirm);
             var self = LocalEntity();
@@ -637,6 +632,7 @@ namespace Gordian.Engine.Actions
                 Kind = kind,
                 Id = id,
                 Help = help,
+                HelpTitle = helpTitle,
                 Filter = filter,
                 ItemContainer = container,
                 ItemSlot = slot,
@@ -746,16 +742,18 @@ namespace Gordian.Engine.Actions
         /// allowed; Confirm sends C2S 0x037 with count 0 (LandSandBoat rejects any other count) for the item at
         /// <paramref name="container"/> / <paramref name="slot"/>. Open menus step aside and come back afterwards (retail
         /// capture 2026-10-11: a potion from the command menu's Items goes to the sub-target cursor). Returns whether the
-        /// cursor started; without a target allowed nearby, a notice is posted and nothing starts.
+        /// cursor started; without a target allowed nearby, a notice is posted and nothing starts. <paramref name="helpTitle"/>
+        /// and <paramref name="help"/> replace the help bar's item name and "Select target of item." (the Items windows'
+        /// "Items" / "Select target to use item on.", #1090).
         /// </summary>
         public bool BeginItemSubTarget(ContainerId container, byte slot, ushort itemId, int validTargets, WorldEntity? preferred = null,
-            Action? onFinished = null)
+            Action? onFinished = null, string? helpTitle = null, string? help = null)
         {
             var allowed = ItemTargetFlags.ToActionTargets(validTargets);
             if (allowed == ActionTargetFlags.None) allowed = ActionTargetFlags.Self;
             string name = Menus.ItemLookup?.Invoke(itemId)?.Name is { Length: > 0 } itemName ? itemName : $"Item #{itemId}";
             var result = StartSubTarget(name, allowed, entity => UseItemOnAsync(container, slot, itemId, entity), preferred,
-                SubTargetMenus.StepAside, ActionKind.Item, itemId, container, slot, onFinished);
+                SubTargetMenus.StepAside, ActionKind.Item, itemId, container, slot, onFinished, help: help, helpTitle: helpTitle);
             if (!result.Success) Menus.PostNotice(result.Message);
             return result.Success;
         }
@@ -863,9 +861,7 @@ namespace Gordian.Engine.Actions
         /// <summary>Your party's members (not the alliance's other parties) in the party window's order.</summary>
         private IEnumerable<PartyMember> OwnPartyMembers()
         {
-            var members = _partyModule.State.Members;
-            int ownParty = members.FirstOrDefault(m => m.ServerId == _localPlayer.ServerId)?.PartyNumber ?? 0;
-            return members.Where(m => m.PartyNumber == ownParty).OrderBy(m => m.MemberNumber);
+            return PartyWindowOrder.OwnParty(_partyModule.State.Members, _localPlayer.ServerId);
         }
 
         /// <summary>A party member's entity, or one standing in for a member in another zone (name and ids only, not in the world).</summary>

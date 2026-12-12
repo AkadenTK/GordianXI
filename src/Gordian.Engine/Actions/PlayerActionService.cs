@@ -379,8 +379,10 @@ namespace Gordian.Engine.Actions
             };
             // The Items and Equipment windows (#351, #352): whom an item is used on, and the job and level gear is checked against.
             Menus.ItemUseTarget = ResolveItemUseTarget;
-            // Items go through the sub-target cursor (#353), and the list they came from comes back afterwards.
-            Menus.ItemSubTarget = (row, validTargets) => BeginItemSubTarget(row.Container, row.Slot, row.ItemId, validTargets, onFinished: () => Menus.ResumeItemWindow());
+            // Items go through the sub-target cursor (#353), and the list they came from comes back afterwards. Its help bar
+            // reads "Items" over the list's line (retail on local LSB, 2026-12-11, #1090).
+            Menus.ItemSubTarget = (row, validTargets, help) => BeginItemSubTarget(row.Container, row.Slot, row.ItemId, validTargets,
+                onFinished: () => Menus.ResumeItemWindow(), helpTitle: StockUiItems.TitleItems, help: help);
             Menus.EquipCharacter = () => new StockUiEquipCharacter((byte)_localPlayer.MainJob, _localPlayer.MainJobLevel);
             Menus.Settings = _uiSettings;
             DeathMenu = new StockUiDeathMenu(Menus, _localPlayer, HomePointAsync, AnswerDeathOfferAsync);
@@ -770,11 +772,8 @@ namespace Gordian.Engine.Actions
         /// </summary>
         public bool SetTargetByPartySlot(int slot)
         {
-            var members = _partyModule.State.Members;
-            var self = members.FirstOrDefault(m => m.ServerId == _localPlayer.ServerId);
-            byte ownParty = self?.PartyNumber ?? 0;
-            var others = members.Where(m => m.PartyNumber == ownParty && m.ServerId != _localPlayer.ServerId)
-                .OrderBy(m => m.MemberNumber).ToList();
+            var others = PartyWindowOrder.OwnParty(_partyModule.State.Members, _localPlayer.ServerId)
+                .Where(m => m.ServerId != _localPlayer.ServerId).ToList();
             if (slot < 1 || slot > others.Count) return false;
             if (!_world.TryGetByServerId(others[slot - 1].ServerId, out var entity) || entity == null) return false;
             SetTarget(entity);
@@ -815,12 +814,8 @@ namespace Gordian.Engine.Actions
         /// Your party's members, then the alliance's other parties' (by party number: the upper alliance window, then the
         /// lower), each in the party window's order.
         /// </summary>
-        private IEnumerable<PartyMember> AllianceMembersInWindowOrder()
-        {
-            var members = _partyModule.State.Members;
-            int ownParty = members.FirstOrDefault(m => m.ServerId == _localPlayer.ServerId)?.PartyNumber ?? 0;
-            return members.OrderBy(m => m.PartyNumber == ownParty ? -1 : m.PartyNumber).ThenBy(m => m.MemberNumber);
-        }
+        private IEnumerable<PartyMember> AllianceMembersInWindowOrder() =>
+            PartyWindowOrder.All(_partyModule.State.Members, _localPlayer.ServerId);
 
         /// <summary>
         /// Clears the current target.
