@@ -105,10 +105,14 @@ namespace Gordian.Engine.Tests.Ui
             Assert.False((ore with { StackSize = 1 }).ShowsCount);
             Assert.True((ore with { StackSize = 1, Count = 2 }).ShowsCount);
 
+            // The rows take the stack size from the item's record.
             var (f, menus, _, _) = Setup();
-            f.Found(0, 4096, 497_000);
+            menus.ItemLookup = id => new ItemRecord { ItemId = id, Name = $"Item {id}", StackSize = id == 640 ? (ushort)12 : (ushort)1 };
+            f.Found(0, 640, 497_000);
+            f.Found(1, 12544, 497_000);
             var list = menus.OpenTreasurePool(null)!;
-            Assert.Equal(1, list.TreasureRows[0].StackSize); // the lookup's record: StackSize defaults to 1
+            Assert.Equal(new[] { true, false }, list.TreasureRows.Select(r => r.ShowsCount));
+            Assert.Equal(12, list.TreasureRows[0].StackSize);
         }
 
         [Fact]
