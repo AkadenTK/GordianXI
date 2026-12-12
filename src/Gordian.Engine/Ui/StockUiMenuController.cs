@@ -414,6 +414,8 @@ namespace Gordian.Engine.Ui
             // A set's options lie 17 px over the Equipment Sets list's frame, and the list stays drawn beside them (#385, retail
             // capture 2026-11-08; round 1 of 2026-11-12: the list went away while the options were open).
             if (IsEquipSetOptions && other.IsEquipSetList) return false;
+            // The Equipment list and its item info window stay drawn beside the storage choice (#1091, retail on local LSB 2026-12-11).
+            if (IsEquipStorageMenu && other.ItemListKind == StockUiItemListKind.Equipment) return false;
             var a = AuthoredBounds;
             var b = other.Menu.Frame;
             return a.X < b.X + b.Width && b.X < a.Right && a.Y < b.Y + b.Height && b.Y < a.Bottom;
