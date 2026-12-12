@@ -272,8 +272,8 @@ namespace Gordian.Engine.Ui
         public bool IsQuery => QueryCompleted != null;
 
         /// <summary>
-        /// The item an event's item window shows (<see cref="StockUiMenuController.EventItemWindow"/>, opcode 0x93, #1033); 0 on
-        /// every other window.
+        /// The item an event's item window shows (<see cref="StockUiMenuController.EventItemWindow"/>, opcode 0x93, #1033), or
+        /// the synthesis result's (<see cref="StockUiMenuController.SynthesisResultWindow"/>, #1156); 0 on every other window.
         /// </summary>
         public ushort EventItem { get; init; }
 
@@ -777,14 +777,15 @@ namespace Gordian.Engine.Ui
         /// <summary>Closes the top menu (a prompt closes as "No").</summary>
         public void CloseTop()
         {
-            if (TryCancelTrade()) return; // on a trade window the key only moves the cursor to Cancel (#756)
+            // On a trade window or the synthesis grid the key only moves the cursor to Cancel (#756, #1156).
+            if (TryCancelTrade() || TryCancelSynthesisGrid()) return;
             StockUiOpenMenu? closed;
             lock (_sync)
             {
                 if (_open.Length == 0) return;
                 closed = _open[^1];
                 if (closed.Pinned) return;
-                if (CancelItemMode(closed) || CancelSynthesisHistoryGrid(closed))
+                if (CancelItemMode(closed))
                 {
                     closed = null;
                 }

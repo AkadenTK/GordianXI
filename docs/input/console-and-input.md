@@ -15,7 +15,7 @@
 - Headless/early verification of movement, combat, and zoning against live server without requiring 3D rendering
 - Robust locomotion keepalive synchronization and automated C2S 0x016 CharReq entity discovery for reliable live server and Windower multi-session pairing
 
-- **Macro commands and chat placeholders ([#362](https://github.com/GordianXI/GordianXI/issues/362), awaiting the in-game test):** `/macro book|set n`, `/wait`, `/recast "name"`, `/targetnpc`, `/targetbnpc`, `/lastsynth`, `/acmd`, `/pcmd leader`; chat text fills `<hp>`, `<mp>`, `<hpp>`, `<mpp>`, `<tp>`, `<job>`, `<mjob>`, `<sjob>`, `<pethpp>`, `<petmpp>`, `<pettp>`, `<recast=X>` and the target placeholders with their values before it is sent (`StockUiChat.ExpandTokens` -> `PlayerActionService.ExpandChatTokens`). Details and the provisional formats: [macros.md](../ui/macros.md#commands-362).
+- **Macro commands and chat placeholders ([#362](https://github.com/GordianXI/GordianXI/issues/362), awaiting the in-game test):** `/macro book|set n`, `/wait`, `/recast "name"`, `/targetnpc`, `/targetbnpc`, `/lastsynth` (the last synthesis sent, from `/synth`, the Synthesis grid or its History; refused with "You must close the currently open window to use that command." while the synthesis grid is open, [#1157](https://github.com/GordianXI/GordianXI/issues/1157)), `/acmd`, `/pcmd leader`; chat text fills `<hp>`, `<mp>`, `<hpp>`, `<mpp>`, `<tp>`, `<job>`, `<mjob>`, `<sjob>`, `<pethpp>`, `<petmpp>`, `<pettp>`, `<recast=X>` and the target placeholders with their values before it is sent (`StockUiChat.ExpandTokens` -> `PlayerActionService.ExpandChatTokens`). Details and the provisional formats: [macros.md](../ui/macros.md#commands-362).
 
 ## Chat auto-translate
 

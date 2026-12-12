@@ -2929,7 +2929,6 @@ namespace Gordian.Engine.Actions
             try
             {
                 await module.SynthesizeAsync(crystal.ItemId, slots[0], ingredients).ConfigureAwait(false);
-                RememberSynthesis(crystal.ItemId, ingredients);
                 // Retail prints nothing for the request; the animation and the result lines follow.
                 return PlayerActionResult.Ok(string.Empty, kind);
             }

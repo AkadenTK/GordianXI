@@ -101,17 +101,24 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The main menu's Items list, its options and Use / Drop draw no cursor while a window over them takes input: no
-        /// pointer, and on the list no slot box or highlight bar either (retail on local LSB, 2026-12-11, #1090).
+        /// pointer, and on the list no slot box or highlight bar either (retail on local LSB, 2026-12-11, #1090). The synthesis
+        /// material list under its "No. of Items", that count prompt, and the History grid while the History list has the cursor
+        /// show none either (retail on local LSB, 2026-12-12, #1156).
         /// </summary>
         public bool HidesItemCursor =>
-            (ItemListKind == StockUiItemListKind.Items || (IsItemOptions || ItemAction != null) && Parent is { ItemListKind: StockUiItemListKind.Items })
-            && ItemOwner is { } owner && !ReferenceEquals(owner.Top, this);
+            ((ItemListKind == StockUiItemListKind.Items || (IsItemOptions || ItemAction != null) && Parent is { ItemListKind: StockUiItemListKind.Items })
+                && ItemOwner is { } owner && !ReferenceEquals(owner.Top, this))
+            || (ItemListKind == StockUiItemListKind.SynthesisMaterials && ShowsQuantity) || SynthesisPickRow != null || ShowsHistoryList;
+
+        /// <summary>A History grid with the History list beside it taking the cursor.</summary>
+        private bool ShowsHistoryList => IsSynthesisHistory && ItemOwner?.HasChild(this, m => m.ItemListKind == StockUiItemListKind.SynthesisHistory) == true;
 
         /// <summary>
         /// The options under Auto's question show no chosen option either: Auto goes back to its plain look (retail on local
-        /// LSB, 2026-12-11, #1090). Use / Drop under Drop's question keeps Drop's orange.
+        /// LSB, 2026-12-11, #1090). Use / Drop under Drop's question keeps Drop's orange. The History grid's OK is not drawn
+        /// selected while the History list beside it has the cursor (retail on local LSB, 2026-12-12, #1156).
         /// </summary>
-        public bool HidesItemSelection => IsItemOptions && ItemOwner?.HasChild(this, m => m.IsSortConfirm) == true;
+        public bool HidesItemSelection => (IsItemOptions && ItemOwner?.HasChild(this, m => m.IsSortConfirm) == true) || ShowsHistoryList;
 
         /// <summary>The help bar this window draws: only the item list or grid nearest the top of the stack draws one.</summary>
         public StockUiItemHelpBar? ItemHelpBar => ItemOwner?.ItemHelpBarFor(this);
