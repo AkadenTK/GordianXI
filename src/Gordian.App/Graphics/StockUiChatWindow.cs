@@ -321,7 +321,7 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// The full-screen log's top edge on the screen: the <c>fulllog</c> window's authored y (48, 2 px under the help bar,
         /// which stays up over it), kept under the help bar when that bar is drawn larger (#621). Retail at 1920 x 1080
-        /// (2026-12-11, #1083) draws the tabs at y 38-50 and the window from y 48.
+        /// (2026-12-11, #1083) draws the tabs at y 39-50 and the window from y 48.
         /// </summary>
         public static float FullLogTop(UiResourceLibrary library, float helpBarScale, float scale, uint width, uint height)
         {

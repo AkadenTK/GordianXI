@@ -1428,8 +1428,9 @@ namespace Gordian.App.Graphics
                 DrawInputLine();
                 return;
             }
-            // Only while the selection has the keys: a menu opened over the selected log shows its own bar (#1083 round 3).
-            bool selectionHasKeys = chat.IsLogSelected
+            // Only while the selection has the keys: a menu opened over the selected log shows its own bar (#1083 round 3), and
+            // the input line takes the keys while it is open.
+            bool selectionHasKeys = chat.IsLogSelected && !input.IsOpen
                 && StockUiMenuController.LeaveSelectionTheKeys(session.ActionService.Menus, session.ActionService.SubTargeting != null);
             if (helpBars && selectionHasKeys)
             {

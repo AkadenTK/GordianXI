@@ -220,7 +220,7 @@ namespace Gordian.Engine.Ui
         {
             Log.MultiWindow = multiWindow;
             if (SelectedLogWindow > 1) SelectedLogWindow = 1;
-            if (!HasFullLogTab(FullLogTab)) FullLogTab = StockUiLogTab.Window1;
+            if (!HasFullLogTab(FullLogTab)) (FullLogTab, FullLogScroll) = (StockUiLogTab.Window1, 0);
         }
 
         /// <summary>
