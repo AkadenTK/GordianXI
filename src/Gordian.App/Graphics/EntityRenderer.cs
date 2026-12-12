@@ -1206,10 +1206,11 @@ namespace Gordian.App.Graphics
                     float height = self ? point!.Value.Y : LookHeight(other, otherPosition, point?.Y);
                     var aim = point is { } p ? p with { Y = height } : new Vector3(-otherPosition.X, height, otherPosition.Z);
                     var ownHead = HeadPoint(entity.ServerId);
-                    // A target within 90 degrees of the body's heading holds the head at the turn limit; one further round is
-                    // not followed and the head eases back to straight ahead (#1020).
-                    // Without its own drawn head yet, the entity turns from its root and does not tilt.
-                    if (HeadLook.TryLookAngles(heading, ownHead ?? new Vector3(-position.X, -position.Y, position.Z), aim, out var angles))
+                    // A face target within 90 degrees of the body's heading holds the head at the turn limit (#1020), an event
+                    // look one within the limit itself (#402); one further round is not followed and the head eases back to
+                    // straight ahead. Without its own drawn head yet, the entity turns from its root and does not tilt.
+                    float followRange = look != null ? HeadLook.EventFollowRange : HeadLook.FaceTargetFollowRange;
+                    if (HeadLook.TryLookAngles(heading, ownHead ?? new Vector3(-position.X, -position.Y, position.Z), aim, followRange, out var angles))
                         target = ownHead != null ? angles : new Vector2(angles.X, 0f);
                 }
             }
