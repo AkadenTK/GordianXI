@@ -30,21 +30,21 @@ namespace Gordian.App.Graphics
         public static DecodedTexture Arrow => ArrowTexture.Value;
 
         /// <summary>The selection pointer's image size (RGBA, straight alpha); its tip is the image's top-left pixel.</summary>
-        public const int SelectionWidth = 6, SelectionHeight = 11;
+        public const int SelectionWidth = 9, SelectionHeight = 12;
 
         private static readonly Lazy<DecodedTexture> SelectionTexture = new(() =>
             new DecodedTexture("gordian:selection-pointer", SelectionWidth, SelectionHeight, BuildSelection()));
 
         /// <summary>
-        /// The small bronze pointer retail puts on a keyboard selection, here the selected log's top-left corner (#1083): a
-        /// slanted arrowhead about 4 x 9 px at UI scale 1, tip at the upper left, pale bronze (about 165, 148, 142) darkening
-        /// to about (90, 70, 60) at its tail, read off a 1:1 retail capture at 1920 x 1080 (local LSB, 2026-12-11). Not in any
-        /// UI DAT searched; drawn here as a look-alike, not traced.
+        /// The small bronze pointer retail puts on a keyboard selection, here the selected log's top-left corner (#1083): an
+        /// arrowhead about 7 x 10 px at UI scale 1 pointing up and left, dark brown (about 100, 60, 40) with its upper right
+        /// edge lit pale peach (about 236, 198, 160), read off 1:1 retail captures at 1920 x 1080 (local LSB, 2026-12-11 and
+        /// 2026-12-12). Not in any UI DAT searched; drawn here as a look-alike, not traced.
         /// </summary>
         public static DecodedTexture Selection => SelectionTexture.Value;
 
         // The selection pointer's outline, tip first (image pixels).
-        private static readonly (float X, float Y)[] SelectionShape = { (0, 0), (3.6f, 1.6f), (4, 9.2f), (2.8f, 9.2f), (1.2f, 3.2f) };
+        private static readonly (float X, float Y)[] SelectionShape = { (0, 0), (7, 5), (4, 10) };
         public static DecodedTexture Ring => RingTexture.Value;
 
         // The arrow outline, tip first (image pixels): a classic pointer with a short tail.
@@ -131,14 +131,17 @@ namespace Gordian.App.Graphics
                             int nx = x + dx, ny = y + dy;
                             if (nx >= 0 && ny >= 0 && nx < SelectionWidth && ny < SelectionHeight) edge = Math.Max(edge, fill[ny * SelectionWidth + nx]);
                         }
-                    // A faint dark edge (half opacity) around the bronze, lighter at the tip.
+                    // A faint dark edge (half opacity) around the brown body, lit pale peach along the upper right edge (the line from
+                    // the tip to (7, 5)), fading over 2.5 px from it.
                     float a = Math.Max(f, edge * 0.5f);
                     if (a <= 0) continue;
-                    float t = Math.Clamp(y / 9f, 0, 1), w = f / a;
+                    float px = x + 0.5f, py = y + 0.5f;
+                    float fromLit = MathF.Abs(5 * px - 7 * py) / MathF.Sqrt(74);
+                    float lit = Math.Clamp(1 - fromLit / 2.5f, 0, 1), w = f / a;
                     int i = (y * SelectionWidth + x) * 4;
-                    rgba[i] = (byte)Lerp(40, Lerp(168, 88, t), w);
-                    rgba[i + 1] = (byte)Lerp(32, Lerp(150, 68, t), w);
-                    rgba[i + 2] = (byte)Lerp(40, Lerp(142, 58, t), w);
+                    rgba[i] = (byte)Lerp(30, Lerp(100, 236, lit), w);
+                    rgba[i + 1] = (byte)Lerp(24, Lerp(60, 198, lit), w);
+                    rgba[i + 2] = (byte)Lerp(36, Lerp(40, 160, lit), w);
                     rgba[i + 3] = (byte)(255 * a);
                 }
             }

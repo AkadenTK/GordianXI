@@ -88,5 +88,23 @@ namespace Gordian.App.Tests.Graphics
             var shorter = new UiStretch(183, 400, 192, -100);
             Assert.Equal((shorter, (UiSpritePart?)null), StockUiRenderer.LayeredBodyParts(part, shorter));
         }
+
+        /// <summary>
+        /// The selected log's pointer is retail's small arrowhead (#1083, PR #1126 review): its tip at the image's top-left, its
+        /// lit edge running right and down to about (7, 5), its tail down to about (4, 10), and nothing outside that.
+        /// </summary>
+        [Fact]
+        public void TheSelectionPointer_IsASmallArrowheadPointingUpLeft()
+        {
+            var art = StockUiPointerArt.Selection;
+            byte Alpha(int x, int y) => art.RgbaPixels[(y * art.Width + x) * 4 + 3];
+            Assert.True(art.Width <= 10 && art.Height <= 12, $"{art.Width} x {art.Height}");
+            Assert.True(Alpha(0, 0) > 0);       // the tip
+            Assert.Equal(255, Alpha(4, 4));     // inside, near the lit edge
+            Assert.Equal(255, Alpha(3, 6));     // inside, toward the tail
+            Assert.Equal(0, Alpha(8, 0));       // above the lit edge
+            Assert.Equal(0, Alpha(0, 10));      // left of the tail
+            Assert.True(art.RgbaPixels[(4 * art.Width + 4) * 4] > art.RgbaPixels[(6 * art.Width + 3) * 4]); // lit edge brighter
+        }
     }
 }
