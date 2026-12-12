@@ -173,10 +173,18 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public const ushort TrustPartyMessageId = 711;
 
+        /// <summary>
+        /// Basic messages 200 "Time left until next use: (0:03:25)" and 202 "Time left: (0:03:25)": the recast time after
+        /// "Unable to use job ability." or "Unable to cast spells at this time.". Retail draws "Time left" in the server text
+        /// violet, not a battle colour (local LSB, 2026-12-11, #1119), so it is a server message line here.
+        /// </summary>
+        public static bool IsRecastTimeMessage(ushort messageId) => messageId is 200 or 202;
+
         /// <summary><see cref="LineFor(string, ushort, uint, uint, uint, System.DateTime)"/> with the line's styled runs.</summary>
         public static ChatLogLine LineFor(ChatLogText text, ushort messageId, uint actorId, uint targetId, uint localPlayerId, System.DateTime timestamp)
         {
             if (messageId == TrustPartyMessageId) return new ChatLogLine(ChatLogChannel.Party, text, timestamp);
+            if (IsRecastTimeMessage(messageId)) return new ChatLogLine(ChatLogChannel.ServerMessage, text, timestamp);
             var effect = EffectOf(messageId);
             uint subject = effect == CombatLogEffect.Defeat ? actorId : targetId;
             bool self = localPlayerId != 0 && subject == localPlayerId;

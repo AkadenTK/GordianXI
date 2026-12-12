@@ -425,10 +425,12 @@ namespace Gordian.Engine.Events
         /// basic-message table (file 7027) adds 0x9B, the number in tenths ("skill rises {7F 9B 01} points", retail
         /// "rises 0.1 points"), and 0xB4, an amount of gil with thousands separators ("obtains {7F B4 00}.", retail "obtains
         /// 300 gil."; the Auction House's bid line, system message 177 / 188, retail "You buy the 12 fire crystals for 1,080
-        /// gil.", local LSB 2026-12-08, #947).
+        /// gil.", local LSB 2026-12-08, #947), and 0x14, seconds as a time, hours unpadded ("Time left: ({14 00})", retail
+        /// "Time left: (0:03:25)" for 205 s, local LSB 2026-12-11, #1119).
         /// </summary>
         public static string FormatNumber(byte code, int value) => code switch
         {
+            0x14 => FormatTime(value),
             0x94 => value.ToString("D2", CultureInfo.InvariantCulture),
             0x99 => value.ToString("D4", CultureInfo.InvariantCulture),
             0x95 => value.ToString("X", CultureInfo.InvariantCulture),
@@ -438,6 +440,12 @@ namespace Gordian.Engine.Events
             0xB4 => value.ToString("N0", CultureInfo.InvariantCulture) + " gil",
             _ => value.ToString(CultureInfo.InvariantCulture),
         };
+
+        private static string FormatTime(int seconds)
+        {
+            var time = TimeSpan.FromSeconds(Math.Max(0, seconds));
+            return string.Create(CultureInfo.InvariantCulture, $"{(int)time.TotalHours}:{time.Minutes:D2}:{time.Seconds:D2}");
+        }
 
         /// <summary>
         /// One field of a date held as seconds since the Vana'diel epoch, 2001-12-31 15:00 UTC (LandSandBoat sends the
