@@ -205,7 +205,7 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// The Equipment list's first row (retail capture 2026-10-11): "Storage Options" in the menus' bold italic (the title
-        /// font) from 37 px into the row, then the white right arrow the menu labels use ("Chat ▶": <c>keytop</c> 243,95
+        /// font) from 34 px into the row, then the white right arrow the menu labels use ("Chat ▶": <c>keytop</c> 243,95
         /// 10 x 12 with its shadow 2 px down and right; #1091). With a Mog Wardrobe shown, the row's slot box holds the
         /// wardrobe's number (<see cref="DrawStorageNumber"/>).
         /// </summary>
@@ -231,7 +231,7 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// The wardrobe's number on the Storage Options row's 16 x 16 slot box (#1091, retail on local LSB 2026-12-11): the
-        /// wardrobe's colour over the box, strong at its top and gone at its bottom, the digit white in the menu font, centred.
+        /// wardrobe's colour over the box, strong at its top (alpha 0x70, estimated) and gone at its bottom, the digit white in the menu font, centred.
         /// The cursor's orange edge on the box in the captures is the cursor's own, as on any row.
         /// </summary>
         private static void DrawStorageNumber(StockUiRenderer renderer, UiFont font, float x, float y, float s, int wardrobe)

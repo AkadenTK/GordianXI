@@ -1046,7 +1046,23 @@ namespace Gordian.Engine.Tests.Ui
             h.Inventory.SetEquip(EquipSlotId.Head, ContainerId.Inventory, 4);
             var grid = h.OpenFromMainMenu(2);
             Assert.Equal(2, grid.WornWardrobeIn(StockUiCheck.ButtonOf(EquipSlotId.Main)));
-            // Confirm on the Main slot lists Mog Wardrobe 2, and the list beside the grid keeps it after Cancel.
+            Assert.Equal(0, grid.WornWardrobeIn(StockUiCheck.ButtonOf(EquipSlotId.Head)));
+            Assert.Equal(0, grid.WornWardrobeIn(StockUiCheck.ButtonOf(EquipSlotId.Feet)));
+            Assert.Equal(0, StockUiItems.WardrobeNumber(ContainerId.Inventory));
+            Assert.Equal(1, StockUiItems.WardrobeNumber(ContainerId.Wardrobe));
+            Assert.Equal(8, StockUiItems.WardrobeNumber(ContainerId.Wardrobe8));
+            Assert.Equal(0, StockUiItems.WardrobeNumber(ContainerId.MogSafe));
+        }
+
+        [Fact]
+        public void Equipment_ListBesideTheGridKeepsTheSlotListsStorageAfterCancel()
+        {
+            // Retail: Confirm on the Main slot lists Mog Wardrobe 2, and the list beside the grid keeps it after Cancel (#1091).
+            var h = new Harness();
+            h.Inventory.SetItem(ContainerId.Wardrobe2, 3, BronzeSword, 1, ItemLockFlag.Normal);
+            h.Inventory.SetEquip(EquipSlotId.Main, ContainerId.Wardrobe2, 3);
+            var grid = h.OpenFromMainMenu(2);
+            Assert.Equal(ContainerId.Inventory, grid.EquipContainer);
             grid.SelectedButtonId = StockUiCheck.ButtonOf(EquipSlotId.Main);
             h.Menus.Activate();
             Assert.Equal(ContainerId.Wardrobe2, h.Menus.Top!.ItemContainer);
@@ -1054,12 +1070,6 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Same(grid, h.Menus.Top);
             Assert.Equal(ContainerId.Wardrobe2, grid.EquipContainer);
             Assert.Equal(BronzeSword, grid.CompanionRows[1].ItemId);
-            Assert.Equal(0, grid.WornWardrobeIn(StockUiCheck.ButtonOf(EquipSlotId.Head)));
-            Assert.Equal(0, grid.WornWardrobeIn(StockUiCheck.ButtonOf(EquipSlotId.Feet)));
-            Assert.Equal(0, StockUiItems.WardrobeNumber(ContainerId.Inventory));
-            Assert.Equal(1, StockUiItems.WardrobeNumber(ContainerId.Wardrobe));
-            Assert.Equal(8, StockUiItems.WardrobeNumber(ContainerId.Wardrobe8));
-            Assert.Equal(0, StockUiItems.WardrobeNumber(ContainerId.MogSafe));
         }
 
         [Fact]
