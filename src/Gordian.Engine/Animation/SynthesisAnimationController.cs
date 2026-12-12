@@ -164,7 +164,7 @@ namespace Gordian.Engine.Animation
                 if (untilStand > TimeSpan.Zero) await Delay(untilStand).ConfigureAwait(false);
                 if (!IsCurrent(entity, run)) return;
                 // The effect is over: the crafter stands up though the server's synthesis status lasts a while longer.
-                entity.StandsThroughSynthesis = true;
+                if (entity.AnimationState == RestPosture.StatusSynthesis) entity.StandsThroughSynthesis = true;
                 if (own && EffectEnded is { } ended)
                 {
                     GordianLog.Debug(LogCategories.Craft, $"Synthesis effect on {entity.ServerId:X8} ended: C2S 0x059.");
