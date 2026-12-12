@@ -16,8 +16,8 @@ namespace Gordian.App.Graphics
     /// rest, the seeker's languages at x 247 ("E F") and the area at the right, blank for your own. The cursor's row keeps its
     /// names' colours over the red bar (image-28; round 2: the selection's orange was too close to the leader's yellow). A search's list starts with the "Search Results [3]  ▶more..." bar, its count the server's total (#643). A linkshell's members show their rank's
     /// item icon (shell, sack, pearl) tinted with the shell's colour at the row's left. The Linkshell window's items (image-30)
-    /// show the item's icon with its worn slot's digit, its kind ("Linkshell") at x 24, green while worn, and the shell's name
-    /// at x 164, under <c>link6</c> with the item's large icon and name (with no items, "No linkshell items in inventory." and
+    /// show the item's icon with its worn slot's digit, its kind ("Linkshell") at x 20, green while worn, and the shell's name
+    /// at x 163 (both in the log font), under <c>link6</c> with the item's large icon and name (with no items, "No linkshell items in inventory." and
     /// "No linkshell items equipped." in pink, #1148); the friend list shows "No friends registered." in pink
     /// while it is empty (image-39), the message list its "From To Type Date" bar (image-40), the Emote List the emotes in the
     /// log font (image-42).
