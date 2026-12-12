@@ -118,6 +118,20 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Same(list, menus.Top);
         }
 
+        [Theory]
+        [InlineData(StockUiActionList.Spells, true)]
+        [InlineData(StockUiActionList.JobAbilities, true)]
+        [InlineData(StockUiActionList.WeaponSkills, true)]
+        [InlineData(StockUiActionList.Mounts, true)]
+        [InlineData(StockUiActionList.PetCommands, true)]
+        [InlineData(StockUiActionList.PetAbilities, true)]
+        [InlineData(StockUiActionList.JobTraits, false)]
+        public void TheCategoryWindowStepsAside_ButForJobTraits(StockUiActionList kind, bool hides)
+        {
+            var list = new StockUiOpenMenu(List(StockUiActionMenu.AbilityListMenu, 1), null, Array.Empty<string>(), null) { ActionList = kind };
+            Assert.Equal(hides, list.HidesActionCategories);
+        }
+
         [Fact]
         public void Manual_TheFirstPickTakesTheSecondsPlace_AndTheOrderOutlivesTheList()
         {

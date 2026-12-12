@@ -52,6 +52,13 @@ namespace Gordian.Engine.Ui
         /// magic lists have none (image-14); the maintainer wants them anyway (#476 round 2), and the ability lists follow.
         /// </summary>
         public bool ShowsActionOptions => StockUiActionMenu.HasOptions(ActionList);
+
+        /// <summary>
+        /// Whether the main menu's category window (Magic, Abilities) steps aside while this list is open: for the Options window
+        /// at its place, and on Pet Command and its pet lists, which have no Options window but leave the top right empty too
+        /// (retail SMN/RDM with Carbuncle on local LSB, 2026-12-12, #1071). Job Traits leaves the Abilities window up.
+        /// </summary>
+        public bool HidesActionCategories => ShowsActionOptions || ActionList is StockUiActionList.PetCommands or StockUiActionList.PetAbilities;
     }
 
     public sealed partial class StockUiMenuController

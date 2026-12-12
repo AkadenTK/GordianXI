@@ -991,8 +991,8 @@ namespace Gordian.App.Graphics
                 bool covered = false;
                 for (int j = i + 1; j < open.Count && !covered; j++) covered = open[j].OverlapsAuthored(menu);
                 // A main-menu spell list puts its Options window where the Magic categories were (retail image-16), and Job Abil.,
-                // Weapon Skl. and Mount theirs where the Abilities window was (retail 2026-12-12, #1071).
-                for (int j = i + 1; j < open.Count && !covered; j++) covered = open[j].ShowsActionOptions && (menu.Name.Equals(StockUiActionMenu.MagicCategoryMenu, StringComparison.OrdinalIgnoreCase)
+                // Weapon Skl. and Mount theirs where the Abilities window was; Pet Command's lists leave it empty (retail 2026-12-12, #1071).
+                for (int j = i + 1; j < open.Count && !covered; j++) covered = open[j].HidesActionCategories && (menu.Name.Equals(StockUiActionMenu.MagicCategoryMenu, StringComparison.OrdinalIgnoreCase)
                     || menu.Name.Equals(StockUiActionMenu.AbilityMenu, StringComparison.OrdinalIgnoreCase));
                 // A View House storage puts its Options window where the storage list was (#23, round 1 image-8).
                 for (int j = i + 1; j < open.Count && !covered; j++) covered = open[j].ItemListKind == StockUiItemListKind.Storage && menu.Name.Equals(StockUiViewHouse.MenuName, StringComparison.OrdinalIgnoreCase);
