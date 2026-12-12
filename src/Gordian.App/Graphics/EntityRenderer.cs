@@ -1225,7 +1225,8 @@ namespace Gordian.App.Graphics
         /// this value to turn the entity's head towards the target"), or null: none, itself, not in the zone, or not while the
         /// entity takes part in a running event (the event's own look rules then) or is dead. The local player's is its own
         /// main target (#1020: retail turns its own player's head too). The turn and tilt use the event look's limits and ease
-        /// (<see cref="HeadLook"/>).
+        /// (<see cref="HeadLook"/>), but a face target is followed up to <see cref="HeadLook.FaceTargetFollowRange"/> (90 degrees)
+        /// instead of <see cref="HeadLook.EventFollowRange"/>.
         /// </summary>
         private WorldEntity? FaceTargetOf(WorldEntity entity)
         {
