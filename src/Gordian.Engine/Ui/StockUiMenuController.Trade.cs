@@ -575,7 +575,6 @@ namespace Gordian.Engine.Ui
             await SendTradeAsync(() => TradeRespond?.Invoke(TradeClientKind.Cancel, 0)).ConfigureAwait(false);
         }
 
-
         /// <summary>Sends a trade packet; false (with a notice posted) when the session has no sender or the send failed.</summary>
         private async Task<bool> SendTradeAsync(Func<Task?> send)
         {

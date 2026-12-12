@@ -81,7 +81,7 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>Opens the result's item info on <paramref name="itemId"/> for <see cref="StockUiSynthesis.ResultInfoDuration"/>.</summary>
-        public void ShowSynthesisResult(ushort itemId)
+        private void ShowSynthesisResult(ushort itemId)
         {
             var library = _library;
             if (itemId == 0 || library == null || !library.TryGetMenu(StockUiShop.InfoMenu, out var info)) return;
