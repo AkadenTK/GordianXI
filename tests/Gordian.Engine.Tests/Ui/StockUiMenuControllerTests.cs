@@ -22,7 +22,7 @@ namespace Gordian.Engine.Tests.Ui
         private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         /// <summary>A vertical list menu whose buttons link up/down in a ring and left/right to themselves (as retail lists do).</summary>
-        private static UiMenuDefinition List(string name, short x, short y, UiAnchor anchor, params int[] buttonIds)
+        internal static UiMenuDefinition List(string name, short x, short y, UiAnchor anchor, params int[] buttonIds)
         {
             var buttons = new List<UiMenuButton>();
             for (int i = 0; i < buttonIds.Length; i++)
@@ -127,6 +127,25 @@ namespace Gordian.Engine.Tests.Ui
 
             menus.CloseTop();
             Assert.False(menus.IsOpen);
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void RightClick_CancelsAsTheKeyDoes_KeepingTheEngagedCommandMenu(bool engaged)
+        {
+            // #1075: a right click is the Cancel key, sound and all: the engaged command menu stays (#325) and plays nothing.
+            var menus = Controller();
+            menus.InCombat = () => engaged;
+            Assert.True(menus.OpenCommandMenu(Target(StockUiTargetKind.Monster, engaged: engaged, engagedWithTarget: engaged)));
+            menus.SetScreenPlacements(new[] { new StockUiMenuPlacement(menus.Top!, 0, 0, 1) });
+            var cues = new List<StockUiSoundCue>();
+            menus.SoundCue += cues.Add;
+
+            Assert.True(menus.OnMouseDown(MouseButton.Right, 30, 10));
+
+            Assert.Equal(engaged, menus.IsOpen);
+            Assert.Equal(engaged ? Array.Empty<StockUiSoundCue>() : new[] { StockUiSoundCue.MenuCancel }, cues);
         }
 
         [Fact]
@@ -691,7 +710,8 @@ namespace Gordian.Engine.Tests.Ui
             Press(GordianKey.Down);     // cursor
             Press(GordianKey.OemMinus); // page
             Press(GordianKey.Escape);   // close
-            Assert.Equal(new[] { StockUiSoundCue.MainMenuOpen, StockUiSoundCue.CursorMove, StockUiSoundCue.PageSwitch, StockUiSoundCue.MenuCancel }, cues);
+            // Retail chimes se14 for the menu key turning the page, as for opening (#1074).
+            Assert.Equal(new[] { StockUiSoundCue.MainMenuOpen, StockUiSoundCue.CursorMove, StockUiSoundCue.MainMenuOpen, StockUiSoundCue.MenuCancel }, cues);
         }
 
         [Fact]
@@ -1441,6 +1461,28 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Same(list, h.Menus.Top);
             Assert.False(list.IsInTransaction);
             Assert.Empty(h.Buys);
+        }
+
+        [Fact]
+        public void Shop_ClickingACountStep_TicksOnlyWhenTheCountChanges()
+        {
+            // #1075: a click on + plays the cursor tick its key would, and nothing once the count is at its most.
+            var h = new ShopHarness(gil: 300);
+            h.OpenCapturedShop();
+            h.Menus.Activate();
+            h.Menus.Move(InputAction.MenuDown);
+            h.Menus.Move(InputAction.MenuDown);
+            h.Menus.Activate(); // 128 G a piece: two at most
+            var quantity = h.Menus.Top!;
+            Assert.True(quantity.IsQuantity);
+            h.Menus.SetScreenPlacements(new[] { new StockUiMenuPlacement(quantity, 0, 0, 1) });
+            var cues = new List<StockUiSoundCue>();
+            h.Menus.SoundCue += cues.Add;
+
+            h.Menus.OnMouseDown(MouseButton.Left, 46, 11); // + : 1 -> 2
+            h.Menus.OnMouseDown(MouseButton.Left, 46, 11); // + at the most
+            Assert.Equal(2u, quantity.Quantity);
+            Assert.Equal(new[] { StockUiSoundCue.CursorMove }, cues);
         }
 
         [Fact]
