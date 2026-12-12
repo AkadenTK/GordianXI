@@ -1295,7 +1295,10 @@ namespace Gordian.Engine.Ui
                 {
                     rows.Add(new StockUiListRow(rows.Count + 1, StockUiFontColors.Text(ConfigRowText, entry.TextIndex, entry.Label), (shown & StockUiChatLog.Bit(entry.Type)) != 0));
                 }
-                menu.ClientTitle = $"Log Settings (Window {menu.LogWindow})";
+                // The frame's own title (175 "Log Settings", which the help bar shows too) and the window (retail, #1145).
+                string title = menu.Menu.Frame.TitleTextId >= 0 && MenuTitleText?.Invoke(menu.Menu.Frame.TitleTextId) is { Length: > 0 } framed
+                    ? framed.Trim() : LogListTitle;
+                menu.ClientTitle = $"{title} (Window {menu.LogWindow})";
                 menu.LogRows = entries;
                 menu.Rows = rows;
             }
@@ -2173,6 +2176,9 @@ namespace Gordian.Engine.Ui
             _settings.SetValue(StockUiSettingKey.LogWindow2Types, (int)StockUiChatLog.DefaultWindow2Types);
             RefreshAll();
         }
+
+        /// <summary>The Log rows window's title when the menu title table is not read (its text 175).</summary>
+        public const string LogListTitle = "Log Settings";
 
         /// <summary>The setting that holds a Log page window's list (1 or 2).</summary>
         private static StockUiSettingKey LogWindowKey(int window) =>

@@ -1003,11 +1003,47 @@ namespace Gordian.App.Tests.Graphics
                 menus.Activate();                                              // Window 1
                 menus.Activate();                                              // Chat
                 Assert.Equal(StockUiConfigPages.LogListMenu, menus.Top!.Name);
-                Render(menus, "config_log_chat");
+                menus.MenuTitleText = i => rm.TryGetString(Gordian.Core.Resources.Models.DMsgCategory.MenuTitles, i, out var t) ? t : null;
+                menus.Move(Gordian.Engine.Input.InputAction.MenuLeft);           // refresh with the title table
+                menus.Move(Gordian.Engine.Input.InputAction.MenuRight);
+                Assert.Equal("Log Settings (Window 1)", menus.Top.ClientTitle);
+                pixels = Render(menus, "config_log_chat");
+                // The client-drawn title band: its text from x 24 in the band (#1145), and a row's text white in the log font.
+                bool LightIn(int x0, int x1, int y0, int y1)
+                {
+                    for (int x = x0; x < x1; x++)
+                        for (int y = y0; y < y1; y++)
+                        {
+                            var p = Pixel(pixels, width, 16 + x, 48 + y);
+                            if (p.R > 180 && p.G > 180 && p.B > 180) return true;
+                        }
+                    return false;
+                }
+                Assert.True(LightIn(24, 120, 4, 18), "the title band's text");
+                Assert.True(LightIn(70, 200, 22, 36), "the first row's text, cursor row included, in white");
                 menus.CloseAll();
                 Assert.True(menus.Open(StockUiConfigPages.EffectsPage));
                 menus.Activate();
                 Render(menus, "config_effects");
+
+                // Misc. 4's greyed Compact draws dimmer than Full beside it (#1146).
+                menus.CloseAll();
+                Assert.True(menus.Open(StockUiConfigPages.Misc4Page));
+                pixels = Render(menus, "config_misc4");
+                var full = menus.Top!.Menu.FindButton(2)!;
+                var compact = menus.Top.Menu.FindButton(3)!;
+                int Brightness(Gordian.Core.Resources.Ui.UiMenuButton b)
+                {
+                    int sum = 0;
+                    for (int x = 0; x < b.Width; x++)
+                        for (int y = 0; y < b.Height; y++)
+                        {
+                            var p = Pixel(pixels, width, 16 + b.X + x, 48 + b.Y + y);
+                            sum += p.R + p.G + p.B;
+                        }
+                    return sum;
+                }
+                Assert.True(Brightness(compact) < Brightness(full) * 3 / 4, "greyed Compact dimmer than Full");
 
                 framebuffer.Dispose(); depth.Dispose(); color.Dispose(); cl.Dispose();
             }
