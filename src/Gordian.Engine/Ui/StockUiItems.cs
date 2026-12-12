@@ -158,9 +158,10 @@ namespace Gordian.Engine.Ui
 
     /// <summary>
     /// The help bar an item window shows at the top of the screen (<c>titlewin</c> + <c>helpwind</c>): the title, the count
-    /// fraction drawn after it ("29/30", null for none) and the help text id (ROM/165/75; -1 for none).
+    /// fraction drawn after it ("29/30", null for none) and the help text id (ROM/165/75; -1 for none), or a help line from
+    /// another table (<paramref name="HelpText"/>, Auto's "Sort items?"), which wins over the id.
     /// </summary>
-    public readonly record struct StockUiItemHelpBar(string Title, int? Numerator, int? Denominator, int HelpTextId);
+    public readonly record struct StockUiItemHelpBar(string Title, int? Numerator, int? Denominator, int HelpTextId, string? HelpText = null);
 
     /// <summary>
     /// The stock Items window (#351) and Equipment window (#352) from the English menu DAT (39542, ROM/119/51; read
@@ -176,8 +177,8 @@ namespace Gordian.Engine.Ui
     /// <item><c>itmsort2</c> (top right 384,48, 112 x 77, "Options" / "+ : Sort"): Auto (help 269), Manual (help 270) and
     /// Recycle Bin (help 1068 "Display thrown-away items. They will disappear for good when you change areas, log out, or
     /// disconnect."). It stands at the top right while the main menu's Items list is open; + (keyboard) / Y (gamepad)
-    /// puts the cursor on it. Auto asks <c>sortyn</c> (384,124 under it: "Commands", Yes / No, help 80 "Sort list?", No
-    /// under the cursor); Manual returns to the list (help 5 "Select item to move.").</item>
+    /// puts the cursor on it. Auto asks <c>sortyn</c> (384,124 under it: "Commands", Yes / No, "Sort items?" (the menus' strings #61), No
+    /// under the cursor, the options staying up over it); Manual returns to the list (help 5 "Select item to move.").</item>
     /// <item><c>equip</c> (130,48 top-left, 182 x 190, title 20 "Equipment"): the 4 x 4 grid of the check window
     /// (<see cref="StockUiCheck"/>), cursor <c>anc_equi</c>; <c>persona</c> (16,48, 112 x 190, "Status") is the stats side
     /// and <c>money</c> ("Current Gil") under it; the item list beside the grid shows the storage's equipment and, after
@@ -235,8 +236,33 @@ namespace Gordian.Engine.Ui
         /// <summary>The Equipment window's description and the Drop / restore description beside the count box (layout x 130).</summary>
         public const int EquipDescriptionX = 130;
 
-        /// <summary>Help text ids (ROM/165/75): "Select an item.", "Select item to move.", "Sort list?".</summary>
-        public const int HelpSelectItem = 3, HelpSelectItemToMove = 5, HelpSortList = 80, HelpDisposeOfItem = 242;
+        /// <summary>Help text ids (ROM/165/75): "Select an item.", "Select target to use item on.", "Select item to move.", "Dispose of item?".</summary>
+        public const int HelpSelectItem = 3, HelpSelectTargetToUseItem = 4, HelpSelectItemToMove = 5, HelpDisposeOfItem = 242;
+
+        /// <summary>
+        /// The sub-target cursor's help line for an item used from the Items windows (help 4), when the table is not loaded:
+        /// retail shows it under the title "Items" (local LSB, 2026-12-11, #1090; GordianXI had the item's name and "Select
+        /// target of item.").
+        /// </summary>
+        public const string SelectTargetToUseItem = "Select target to use item on.";
+
+        /// <summary>
+        /// Auto's question, "Sort items?" (the menus' strings ROM/165/77, #61, next to #62 "Dispose of item?"): retail asks it,
+        /// not help 80 "Sort list?" (local LSB, 2026-12-11, #1090).
+        /// </summary>
+        public const int SortItemsText = 61;
+
+        /// <summary>The question's text when the table is not loaded.</summary>
+        public const string SortItemsPrompt = "Sort items?";
+
+        /// <summary>
+        /// The help bar's title over the options (window titles ROM/165/76): 63 "Auto-sort" on Auto, 64 "Manual Sort" on
+        /// Manual and 197 "Recycling Bin" on Recycle Bin, scrolling as it does not fit (retail on local LSB, 2026-12-11, #1090).
+        /// </summary>
+        public const int TitleAutoSortId = 63, TitleManualSortId = 64, TitleRecycleBinId = 197;
+
+        /// <summary>Those titles when the table is not loaded.</summary>
+        public const string TitleAutoSort = "Auto-sort", TitleManualSort = "Manual Sort";
 
         /// <summary>The item flags of Rare and Ex items (LandSandBoat <c>ItemFlag::Rare</c>, <c>ItemFlag::Exclusive</c>).</summary>
         public const uint RareFlag = 0x8000, ExclusiveFlag = 0x4000;

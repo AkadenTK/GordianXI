@@ -176,7 +176,27 @@ namespace Gordian.Engine.Tests.World
             // LandSandBoat sends MOUNT_SPEED (80) halved while mounted; retail moves 8 yalms/s (Mounts.mp4).
             local.UpdateFromCharStatus(new S2C_0x037_CharStatus(CharStatus(5, 0, 1, 40)));
             Assert.Equal(80, controller.GetEffectiveRunSpeed(entity));
-            Assert.Equal(40, controller.GetEffectiveWalkSpeed(entity));
+            Assert.Equal(8f / 3f, controller.GetEffectiveWalkSpeedYalms(entity), 3);
+        }
+
+        /// <summary>#1084: mounted, retail strafed at about 7.5 yalms/s, twice the on-foot strafe, as the run is doubled.</summary>
+        [Fact]
+        public void LocomotionController_StrafesMountedAtTwiceTheOnFootStrafe()
+        {
+            var world = new WorldState();
+            var local = new LocalPlayerState { ServerId = 0x01000001 };
+            var entity = new PlayerEntity(0x01000001, 1) { SpeedBase = 50 };
+            world.UpsertEntity(entity);
+            var input = new InputState();
+            var profile = InputProfile.CreateCompact();
+            profile.Bind(InputAction.StrafeRight, new InputChord(GordianKey.X));
+            var controller = new PlayerLocomotionController(input, profile, world, local);
+            local.UpdateFromCharStatus(new S2C_0x037_CharStatus(CharStatus(5, 0, 1, 40)));
+
+            input.SetKeyDown(GordianKey.X);
+            controller.Update(TimeSpan.FromSeconds(1.0));
+
+            Assert.Equal(PlayerLocomotionController.StrafeSpeedYalms * 2f, new Vector2(entity.Position.X, entity.Position.Z).Length(), 2);
         }
 
         [Fact]
