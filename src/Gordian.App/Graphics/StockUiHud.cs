@@ -796,17 +796,19 @@ namespace Gordian.App.Graphics
             var macros = session.Macros;
             // The same rule as the input tick: the target command menu alone, which stays up while engaged, does not hide the
             // palette (round 2, A22: this check hid it whenever any menu was open, so never while engaged).
-            if (macros.ShownPalette == Gordian.Engine.Macros.MacroPalette.None
+            // One reading of the palette and its pick for the whole frame: the input tick changes them meanwhile.
+            var picked = macros.Picked;
+            if (picked.Palette == Gordian.Engine.Macros.MacroPalette.None
                 || Gordian.Engine.Macros.MacroController.IsBlockedBy(menus, session.Chat, session.ActionService.SubTargeting != null)) return;
             var settings = session.ActionService.UiSettings;
             bool compact = settings.GetValue(StockUiSettingKey.MacroPaletteSize) == 1;
             // Static: always shifted right; Dynamic: while engaged, when retail draws your own HP / MP / TP bars at its left.
             bool shifted = settings.GetValue(StockUiSettingKey.MacroPalettePosition) == 1 || session.ActionService.Combat?.IsEngaged == true;
             // The palette always shows with its help bar, so it goes below that bar at its own size (#621 round 3).
-            StockUiMacroWindow.DrawPlayPalette(renderer, library, font, _logFont, macros, compact, shifted, Layout.EffectiveScale, width, height,
+            StockUiMacroWindow.DrawPlayPalette(renderer, library, font, _logFont, macros, picked, compact, shifted, Layout.EffectiveScale, width, height,
                 Stopwatch.GetTimestamp(), (frame, scale) => BelowHelpBarPush(renderer, library, frame, scale, width, height));
             var library2 = macros.Library;
-            StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, macros.SelectedTitle ?? StockUiMacroMenus.PaletteTitle,
+            StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, macros.TitleOf(picked.Palette, picked.Key) ?? StockUiMacroMenus.PaletteTitle,
                 $"Macro Set {library2.GetBookTitle(library2.CurrentBook)} (#{library2.CurrentSet + 1})", Layout.EffectiveScale, width, height);
         }
 

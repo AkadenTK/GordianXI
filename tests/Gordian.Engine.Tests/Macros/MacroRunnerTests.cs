@@ -231,6 +231,9 @@ namespace Gordian.Engine.Tests.Macros
             Tick(GordianKey.LeftCtrl);
             Assert.Equal(3, controller.SelectedKey);
             Assert.Equal("Link", controller.SelectedTitle);
+            Assert.Equal((MacroPalette.Ctrl, 3), controller.Picked);
+            Assert.Equal("Link", controller.TitleOf(MacroPalette.Ctrl, 3));
+            Assert.Null(controller.TitleOf(MacroPalette.Alt, 3));
         }
 
         [Fact]

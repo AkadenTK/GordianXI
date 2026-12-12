@@ -36,8 +36,8 @@ namespace Gordian.App.Tests.Graphics
             StockUiPlacement? full = null, compact = null;
             var shot = screen.Render(r =>
             {
-                full = StockUiMacroWindow.DrawPlayPalette(r, screen.Library, screen.Font, screen.LogFont, controller, compact: false, shifted: false, 1, screen.Width, screen.Height, 0);
-                compact = StockUiMacroWindow.DrawPlayPalette(r, screen.Library, screen.Font, screen.LogFont, controller, compact: true, shifted: true, 1, screen.Width, screen.Height, 0);
+                full = StockUiMacroWindow.DrawPlayPalette(r, screen.Library, screen.Font, screen.LogFont, controller, controller.Picked, compact: false, shifted: false, 1, screen.Width, screen.Height, 0);
+                compact = StockUiMacroWindow.DrawPlayPalette(r, screen.Library, screen.Font, screen.LogFont, controller, controller.Picked, compact: true, shifted: true, 1, screen.Width, screen.Height, 0);
                 StockUiHelpBar.DrawOnScreen(r, screen.Library, screen.Font, screen.LogFont, controller.SelectedTitle ?? StockUiMacroMenus.PaletteTitle, "Macro Set WAR (#1)", 1, screen.Width, screen.Height);
             }, "gpu_macro_palette.png");
             Assert.NotNull(full);

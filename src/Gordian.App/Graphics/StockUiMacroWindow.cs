@@ -172,7 +172,8 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// Lightens the editor's key label box (the frame's <c>itemslot</c> at 18..94 x 30..58): retail's is brighter than the
         /// same DAT box drawn as authored, (73, 70, 98) against our (50, 48, 67) over the same frame (local LSB 2026-12-11,
-        /// #1081). This lavender over the box measured (70, 68, 92) in game.
+        /// #1081). This lavender over the box measured (70, 68, 92) in game. A stopgap: retail's palette keys are brighter than ours
+        /// by the same ratio, probably one cause in how half-transparent DAT parts blend (#1109); drop this once that is fixed.
         /// </summary>
         private static readonly UiColor KeyBoxLift = new(0x40, 0x3E, 0x5A, 0x48);
 
@@ -243,13 +244,14 @@ namespace Gordian.App.Graphics
         /// <c>mcr1pall</c> / <c>mcr2pall</c>) at its authored place (16,48), moved <see cref="CombatShift"/> right when Misc. 2
         /// "Macro Palette Position" says so (Static always, Dynamic while engaged), with each key's macro title and the key picked
         /// with Left / Right (the d-pad on a pad) highlighted as a selected menu entry, the hand cursor at its left. <paramref name="helpBarPush"/> gives how far
-        /// (screen px) the palette moves down to clear a larger help bar (#621 round 3). Returns where it was drawn.
+        /// (screen px) the palette moves down to clear a larger help bar (#621 round 3). <paramref name="picked"/> is the frame's
+        /// one reading of <see cref="MacroController.Picked"/>. Returns where it was drawn.
         /// </summary>
         public static StockUiPlacement? DrawPlayPalette(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont,
-            MacroController macros, bool compact, bool shifted, float scale, uint width, uint height, long timestamp,
-            Func<UiMenuFrame, float, float>? helpBarPush = null)
+            MacroController macros, (MacroPalette Palette, int Key) picked, bool compact, bool shifted, float scale, uint width, uint height,
+            long timestamp, Func<UiMenuFrame, float, float>? helpBarPush = null)
         {
-            var palette = macros.ShownPalette;
+            var palette = picked.Palette;
             if (palette == MacroPalette.None || !library.TryGetMenu(StockUiMacroMenus.PaletteMenu(palette, compact), out var definition)) return null;
             var f = definition.Frame;
             var at = StockUiLayout.Place(f.Anchor, f.X, f.Y, f.Width, f.Height, scale, width, height);
@@ -257,7 +259,7 @@ namespace Gordian.App.Graphics
             if (helpBarPush?.Invoke(f, scale) is float push && push > 0) at = at with { Y = Math.Min(at.Y + push, Math.Max(0, height - f.Height * scale)) };
             // Opaque like the menu windows: the maintainer's retail check (#454, round A1 of the 2026-10-27 test).
             renderer.DrawMenu(definition, at, includeButtons: false, opaqueBody: true);
-            int selected = macros.SelectedKey + 1;
+            int selected = picked.Key + 1;
             foreach (var button in definition.Buttons)
             {
                 foreach (var shape in button.Shapes)
@@ -271,7 +273,7 @@ namespace Gordian.App.Graphics
             Array.Copy(set, palette == MacroPalette.Alt ? MacroLibrary.KeysPerPalette : 0, row, 0, row.Length);
             DrawKeyTitles(renderer, font, logFont, definition, at, row, 1, MacroLibrary.KeysPerPalette);
             // The hand cursor on the picked key, as on a menu entry (#1081: retail points at it, local LSB 2026-12-11).
-            if (definition.FindButton(selected) is { } picked) StockUiMenuWindow.DrawMenuCursor(renderer, library, definition.Frame, picked, at, timestamp);
+            if (definition.FindButton(selected) is { } pickedButton) StockUiMenuWindow.DrawMenuCursor(renderer, library, definition.Frame, pickedButton, at, timestamp);
             return at;
         }
     }
