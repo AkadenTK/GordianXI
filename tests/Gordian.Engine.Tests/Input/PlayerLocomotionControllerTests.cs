@@ -655,7 +655,7 @@ namespace Gordian.Engine.Tests.Input
 
         /// <summary>
         /// #1085: straight back turns the character to face the camera and runs at it; the camera stays where it is, as in
-        /// retail. Back-left still swings it round (retail: about 75-95 degrees per second).
+        /// retail. Back-left still swings it round (retail: 89-90 degrees per second).
         /// </summary>
         [Fact]
         public void Update_WhenHoldingBack_KeepsTheCamera_ButBackLeftSwingsIt()

@@ -136,6 +136,14 @@ namespace Gordian.Engine.Input
             (135f, 89.5f / 135f),
         };
 
+        /// <summary>
+        /// The camera swings in behind a camera-relative run only while the stick (or the movement keys) points less than
+        /// this many degrees off straight ahead (#1085). Retail swung behind back-left (135) and held still for straight
+        /// back (180); this line halfway between is estimated (keys give only 135 and 180; a pad pulled almost straight back
+        /// is unchecked), so a pad's slight drift off straight back doesn't spin the view at the 135-degree rate.
+        /// </summary>
+        private const float CameraFollowMaxStickDegrees = 157.5f;
+
         /// <summary>The <see cref="CameraFollowRates"/> rate for a gap of <paramref name="gapDegrees"/> (either side).</summary>
         private static float CameraFollowRate(float gapDegrees)
         {
@@ -1499,10 +1507,9 @@ namespace Gordian.Engine.Input
                 float stickAngleDeg = MathF.Atan2(leftStick.X, leftStick.Y) * (180.0f / MathF.PI);
                 TurnTowards(localEnt, NormalizeDegrees(CameraYaw + stickAngleDeg), dt);
                 localEnt.LocomotionDirection = LocomotionDirection.Forward;
-                // The camera swings in behind the run for every direction but straight back (#1085: retail on LSB, held
-                // left runs a circle and back-left curves too; straight back runs toward a camera that stays put). Rooted by
+                // The camera swings in behind the run for every direction but (nearly) straight back (#1085). Rooted by
                 // bind the player only turns, and a camera chasing it would spin the view on the spot.
-                if (!_inputRooted && (leftStick.Y > 0.1f || MathF.Abs(leftStick.X) > 0.1f)) FollowHeadingWithCamera(localEnt, dt);
+                if (!_inputRooted && MathF.Abs(stickAngleDeg) < CameraFollowMaxStickDegrees) FollowHeadingWithCamera(localEnt, dt);
 
                 bool walking = leftStick.Length() < padSettings.WalkTiltThreshold || _inputState.IsWalking;
                 float speedYalmsPerSec = MoveSpeedYalms(localEnt, LocomotionDirection.Forward, walking);
