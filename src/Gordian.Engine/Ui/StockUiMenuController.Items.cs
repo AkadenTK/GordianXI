@@ -101,12 +101,14 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The main menu's Items list, its options and Use / Drop draw no cursor while a window over them takes input: no
-        /// pointer, and on the list no slot box or highlight bar either (retail on local LSB, 2026-12-11, #1090). The synthesis
-        /// material list under its "No. of Items", that count prompt, and the History grid while the History list has the cursor
-        /// show none either (retail on local LSB, 2026-12-12, #1156).
+        /// pointer, and on the list no slot box or highlight bar either (retail on local LSB, 2026-12-11, #1090). The
+        /// Equipment window's list under its storage choice shows none either (#1091, same day), nor do the synthesis material
+        /// list under its "No. of Items", that count prompt, and the History grid while the History list has the cursor
+        /// (retail on local LSB, 2026-12-12, #1156).
         /// </summary>
         public bool HidesItemCursor =>
-            ((ItemListKind == StockUiItemListKind.Items || (IsItemOptions || ItemAction != null) && Parent is { ItemListKind: StockUiItemListKind.Items })
+            ((ItemListKind == StockUiItemListKind.Items || (IsItemOptions || ItemAction != null) && Parent is { ItemListKind: StockUiItemListKind.Items }
+                    || ItemListKind == StockUiItemListKind.Equipment && EquipSetNumber == 0)
                 && ItemOwner is { } owner && !ReferenceEquals(owner.Top, this))
             || (ItemListKind == StockUiItemListKind.SynthesisMaterials && ShowsQuantity) || SynthesisPickRow != null || ShowsHistoryList;
 
@@ -132,6 +134,12 @@ namespace Gordian.Engine.Ui
 
         /// <summary>The item worn in the slot a grid button shows (0 when empty or not the Equipment grid).</summary>
         public ushort EquippedItemIn(int buttonId) => IsEquipment ? WornPiece(buttonId).ItemId : (ushort)0;
+
+        /// <summary>
+        /// The Mog Wardrobe the item worn in a grid button's slot is worn from (1-8, drawn at its icon's top right), or 0 for one
+        /// worn from the inventory, an empty slot or another window (#1091, retail on local LSB 2026-12-11).
+        /// </summary>
+        public int WornWardrobeIn(int buttonId) => IsEquipment && WornPiece(buttonId) is { ItemId: not 0 } worn ? StockUiItems.WardrobeNumber(worn.Container) : 0;
 
         /// <summary>The item worn in the slot a grid button shows, and where it is (none when empty).</summary>
         private DescribedInstance WornPiece(int buttonId) =>
@@ -558,7 +566,7 @@ namespace Gordian.Engine.Ui
             grid.SelectedButtonId = definition.FindButton(_lastEquipButton) != null ? _lastEquipButton : FirstSelectable(definition);
             lock (_sync)
             {
-                grid.CompanionRows = StockUiItems.EquipRows(Inventory, grid.EquipContainer, null, ItemLookup, Character());
+                grid.CompanionRows = StockUiItems.EquipRows(Inventory, grid.EquipContainer, null, ItemLookup, Character(), SortType);
                 PushOpen(grid);
             }
             Changed?.Invoke();
@@ -682,7 +690,7 @@ namespace Gordian.Engine.Ui
             var rows = menu.ItemListKind switch
             {
                 StockUiItemListKind.Equipment when menu.EquipSetNumber > 0 => StockUiEquipSets.SetRows(Inventory, menu.ItemContainer, menu.ItemEquipSlot, ItemLookup, MenuMessageText),
-                StockUiItemListKind.Equipment => StockUiItems.EquipRows(Inventory, menu.ItemContainer, menu.ItemEquipSlot, ItemLookup, Character()),
+                StockUiItemListKind.Equipment => StockUiItems.EquipRows(Inventory, menu.ItemContainer, menu.ItemEquipSlot, ItemLookup, Character(), SortType),
                 StockUiItemListKind.Usable => CommandMenuRows(),
                 StockUiItemListKind.Crystals => StockUiSynthesis.CrystalRows(OrderedRows(ContainerId.Inventory)),
                 StockUiItemListKind.SynthesisMaterials when menu.Parent is { IsSynthesisGrid: true } grid =>
@@ -754,7 +762,7 @@ namespace Gordian.Engine.Ui
                     }
                     else if (menu.IsEquipment)
                     {
-                        menu.CompanionRows = StockUiItems.EquipRows(Inventory, menu.EquipContainer, null, ItemLookup, Character());
+                        menu.CompanionRows = StockUiItems.EquipRows(Inventory, menu.EquipContainer, null, ItemLookup, Character(), SortType);
                         changed = true;
                     }
                     else if (menu.Mannequin is { } mannequin)
@@ -1466,7 +1474,7 @@ namespace Gordian.Engine.Ui
                 if (list.Parent is { IsEquipment: true } grid)
                 {
                     grid.EquipContainer = container;
-                    grid.CompanionRows = StockUiItems.EquipRows(Inventory, container, null, ItemLookup, Character());
+                    grid.CompanionRows = StockUiItems.EquipRows(Inventory, container, null, ItemLookup, Character(), SortType);
                 }
                 list.FirstRow = 0;
                 list.ScrollFrom = 0;
@@ -1478,7 +1486,8 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Confirm on a grid slot: the list beside the grid shows that slot's items, from the storage the worn item is in (else
-        /// the storage shown), the cursor on the first item (the maintainer's retail captures, 2026-10-11).
+        /// the storage shown), the cursor on "Storage Options" with the item info window empty, and the grid's own list takes
+        /// that storage too (#1091, retail on local LSB 2026-12-11).
         /// </summary>
         private void ActivateEquipmentSlot(StockUiOpenMenu grid, UiMenuButton button)
         {
@@ -1518,15 +1527,10 @@ namespace Gordian.Engine.Ui
             lock (_sync)
             {
                 FillItemRows(list);
-                list.SelectedButtonId = list.ItemRows.Count > 1 ? 2 : 1;
-                if (worn != null)
-                {
-                    var rows = list.ItemRows;
-                    for (int i = 1; i < rows.Count && i < list.VisibleRows; i++)
-                    {
-                        if (rows[i].Container == worn.Container && rows[i].Slot == worn.Slot) list.SelectedButtonId = i + 1;
-                    }
-                }
+                list.SelectedButtonId = 1;
+                // The list beside the grid shows that storage from now on, after Cancel too (#1091, retail on local LSB 2026-12-11).
+                grid.EquipContainer = list.ItemContainer;
+                grid.CompanionRows = StockUiItems.EquipRows(Inventory, grid.EquipContainer, null, ItemLookup, Character(), SortType);
                 PushOpen(list);
             }
             Changed?.Invoke();
