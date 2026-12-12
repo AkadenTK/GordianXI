@@ -280,9 +280,11 @@ namespace Gordian.Engine.Tests.Ui
         {
             var h = new Harness();
             StockUiItemRow? started = null;
-            h.Menus.ItemSubTarget = (row, targets) =>
+            string? line = null;
+            h.Menus.ItemSubTarget = (row, targets, help) =>
             {
                 started = row;
+                line = help;
                 h.Menus.CloseAll(); // the cursor's owner closes the menus
                 return true;
             };
@@ -292,6 +294,7 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.Activate();
             h.Menus.Activate();
             Assert.Equal(itemId, started!.Value.ItemId);
+            Assert.Equal(StockUiItems.SelectTargetToUseItem, line); // retail's help 4 (#1090)
             Assert.Empty(h.Uses);
             Assert.False(h.Menus.IsOpen);
             var back = h.Menus.ResumeItemWindow()!;
@@ -310,8 +313,8 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.Activate();
             var action = h.Menus.Top!;
             Assert.True(action.IsGreyed(StockUiItems.UseButton));
-            Assert.Equal(StockUiItems.DropButton, action.SelectedButtonId);
-            action.SelectedButtonId = StockUiItems.UseButton;
+            // Retail opens Use / Drop on Use every time, a greyed Use too (#1090).
+            Assert.Equal(StockUiItems.UseButton, action.SelectedButtonId);
             h.Menus.Activate();
             Assert.Empty(h.Uses);
             Assert.Contains("Bronze Cap cannot be used.", h.Notices);
@@ -341,8 +344,10 @@ namespace Gordian.Engine.Tests.Ui
             uint stack = list.ItemRows.First(r => r.ItemId == Chestnut).Count;
             Assert.True(stack > 1);
             h.Menus.Activate();
-            h.Menus.Activate(); // Drop (Use is greyed)
-            // Auto-sort's Yes / No under Use / Drop, "Dispose of item?", No under the cursor.
+            Assert.Equal(StockUiItems.UseButton, h.Menus.Top!.SelectedButtonId); // on Use, greyed or not (#1090)
+            h.Menus.Top!.SelectedButtonId = StockUiItems.DropButton;
+            h.Menus.Activate();
+            // Auto-sort's Yes / No under Use / Drop, "Dispose of item?", No under the cursor; "Items" with no count (#1090).
             var prompt = h.Menus.Top!;
             Assert.False(prompt.IsQuantity);
             Assert.False(list.ShowsQuantity);
@@ -350,6 +355,10 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(stack, prompt.ItemDropCount);
             Assert.Equal(StockUiItems.SortNoButton, prompt.SelectedButtonId);
             Assert.Equal(StockUiItems.HelpDisposeOfItem, list.ItemHelpBar!.Value.HelpTextId);
+            Assert.Null(list.ItemHelpBar!.Value.Numerator);
+            // Use / Drop keeps Drop's orange but no pointer under the question (#1090).
+            var action = prompt.Parent!;
+            Assert.Equal((true, false), (action.HidesItemCursor, action.HidesItemSelection));
             prompt.SelectedButtonId = StockUiItems.SortYesButton;
             h.Menus.Activate();
             var dropped = await h.Dropped.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
@@ -432,7 +441,8 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.Activate();
             var action = h.Menus.Top!;
             Assert.True(action.IsGreyed(StockUiItems.DropButton));
-            Assert.True(list.HasItemActionOver);
+            // Use / Drop: "Items" with no count in the help bar (retail on local LSB, 2026-12-11, #1090).
+            Assert.Equal((StockUiItems.TitleItems, (int?)null), (list.ItemHelpBar!.Value.Title, list.ItemHelpBar!.Value.Numerator));
             action.SelectedButtonId = StockUiItems.DropButton;
             h.Menus.Activate();
             Assert.Contains("Bronze Cap is equipped and cannot be dropped.", h.Notices);
@@ -447,13 +457,26 @@ namespace Gordian.Engine.Tests.Ui
             var options = h.Menus.Top!;
             Assert.True(options.IsItemOptions);
             Assert.Equal(StockUiItems.AutoSortButton, options.SelectedButtonId);
+            // Retail on local LSB (2026-12-11, #1090): the title box names the option under the cursor, with no count.
+            Assert.Equal((StockUiItems.TitleAutoSort, (int?)null), (list.ItemHelpBar!.Value.Title, list.ItemHelpBar!.Value.Numerator));
+            options.SelectedButtonId = StockUiItems.ManualSortButton;
+            Assert.Equal(StockUiItems.TitleManualSort, list.ItemHelpBar!.Value.Title);
+            options.SelectedButtonId = StockUiItems.RecycleBinButton;
+            Assert.Equal(StockUiItems.TitleRecycleBin, list.ItemHelpBar!.Value.Title);
+            options.SelectedButtonId = StockUiItems.AutoSortButton;
             h.Menus.Activate();
             var confirm = h.Menus.Top!;
             Assert.True(confirm.IsSortConfirm);
             Assert.Equal(StockUiItems.SortNoButton, confirm.SelectedButtonId); // No under the cursor (retail capture)
-            Assert.Equal(StockUiItems.HelpSortList, list.ItemHelpBar!.Value.HelpTextId);
+            // "Sort items?" under "Items" with no count, and the options stay drawn over the Yes / No.
+            var bar = list.ItemHelpBar!.Value;
+            Assert.Equal((StockUiItems.TitleItems, (int?)null, StockUiItems.SortItemsPrompt), (bar.Title, bar.Numerator, bar.HelpText));
+            Assert.False(confirm.OverlapsAuthored(options));
+            // Neither the list nor the options show a cursor under the question, and Auto loses its orange (#1090).
+            Assert.Equal((true, true, true, false), (list.HidesItemCursor, options.HidesItemCursor, options.HidesItemSelection, confirm.HidesItemCursor));
             h.Menus.Activate(); // No: back to the options
             Assert.Same(options, h.Menus.Top);
+            Assert.Equal((true, false, false), (list.HidesItemCursor, options.HidesItemCursor, options.HidesItemSelection));
             Assert.Empty(h.Sorts);
             h.Menus.Activate();
             h.Menus.Top!.SelectedButtonId = StockUiItems.SortYesButton;
@@ -462,10 +485,17 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Same(list, h.Menus.Top);
             // Type 1 (by category): crystals, usable items, head gear by level, then the rest.
             Assert.Equal(new ushort[] { FireCrystal, Potion, EchoDrops, LeatherBandana, Brass, BronzeCap, Chestnut }, list.ItemRows.Select(r => r.ItemId));
+            Assert.False(list.HidesItemCursor);
             // + again from the list opens the options; pressed on them it returns to the list.
             Assert.True(h.Menus.ToggleItemOptions());
+            h.Menus.Top!.SelectedButtonId = StockUiItems.RecycleBinButton;
             Assert.True(h.Menus.ToggleItemOptions());
             Assert.Same(list, h.Menus.Top);
+            // They open again where their cursor was, after closing the Items window too (retail, #1090).
+            h.Menus.CloseAll();
+            h.OpenFromMainMenu(4);
+            Assert.True(h.Menus.ToggleItemOptions());
+            Assert.Equal(StockUiItems.RecycleBinButton, h.Menus.Top!.SelectedButtonId);
         }
 
         /// <summary>Two temporary items (container 3, 50 slots as LandSandBoat gives it): a usable Potion and a chestnut.</summary>
@@ -571,6 +601,8 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(list.IsManualSort); // the mode stays for the next pair (round 1, 2026-10-12)
             Assert.Null(list.ManualSortFrom);
             Assert.Equal(new ushort[] { Potion, BronzeCap, Chestnut, EchoDrops, LeatherBandana, Brass, FireCrystal }, list.ItemRows.Select(r => r.ItemId));
+            // The cursor stays on its row, now the moved item's (retail on local LSB, 2026-12-11, #1090).
+            Assert.Equal((3, Chestnut), (list.SelectedButtonId, list.SelectedItemRow!.Value.ItemId));
             // Echo Drops (fourth) onto Potion (first): it goes above it.
             list.SelectedButtonId = 4;
             h.Menus.Activate();
@@ -708,7 +740,7 @@ namespace Gordian.Engine.Tests.Ui
             // The combined branch's cursor sets the menus aside rather than closing them, then calls ResumeItemWindow: the list
             // must come back alone, so one Cancel leaves it (round 2, 2026-10-12: two Cancels were needed).
             var h = new Harness();
-            h.Menus.ItemSubTarget = (row, targets) => true;
+            h.Menus.ItemSubTarget = (row, targets, help) => true;
             var list = h.OpenFromMainMenu(4);
             int depth = h.Menus.OpenMenus.Count;
             h.SelectItem(list, Potion);
@@ -847,11 +879,14 @@ namespace Gordian.Engine.Tests.Ui
                 var h = WithPouch(ContainerId.Inventory, 9, DateTime.UtcNow.AddSeconds(-equippedAgo));
                 h.Inventory.SetEquip(EquipSlotId.Waist, ContainerId.Inventory, 9);
                 bool cursor = false;
-                h.Menus.ItemSubTarget = (row, targets) => cursor = true;
+                string? line = null;
+                h.Menus.ItemSubTarget = (row, targets, help) => { line = help; return cursor = true; };
                 var list = h.Menus.OpenItems(null, new StockUiTargetContext(StockUiTargetKind.Self, 0x01020304, "Knot"))!;
                 h.SelectItem(list, (ushort)BulletPouch.ItemId);
                 h.Menus.Activate();
                 Assert.Equal(expectUse, cursor);
+                // From the command menu's Items, "Items" over an empty help line (retail on local LSB, 2026-12-11, #1090).
+                Assert.Equal(expectUse ? string.Empty : null, line);
                 Assert.Empty(h.Uses);
             }
         }
@@ -1230,7 +1265,14 @@ namespace Gordian.Engine.Tests.Ui
             var help = Gordian.Core.Resources.Tables.DMsgStringTable.Parse(File.ReadAllBytes(Path.Combine(GameDirectory, "ROM", "165", "75.DAT")))!;
             Assert.Equal("Select an item.", help.Records[StockUiItems.HelpSelectItem].PrimaryText);
             Assert.Equal("Select item to move.", help.Records[StockUiItems.HelpSelectItemToMove].PrimaryText);
-            Assert.Equal("Sort list?", help.Records[StockUiItems.HelpSortList].PrimaryText);
+            Assert.Equal("Select target to use item on.", help.Records[StockUiItems.HelpSelectTargetToUseItem].PrimaryText);
+            // Auto's question and the options' titles (ROM/165/77 and /76, #1090).
+            var strings = Gordian.Core.Resources.Tables.DMsgStringTable.Parse(File.ReadAllBytes(Path.Combine(GameDirectory, "ROM", "165", "77.DAT")))!;
+            Assert.Equal(StockUiItems.SortItemsPrompt, strings.Records[StockUiItems.SortItemsText].PrimaryText);
+            var titles = Gordian.Core.Resources.Tables.DMsgStringTable.Parse(File.ReadAllBytes(Path.Combine(GameDirectory, "ROM", "165", "76.DAT")))!;
+            Assert.Equal((StockUiItems.TitleAutoSort, StockUiItems.TitleManualSort, StockUiItems.TitleRecycleBin),
+                (titles.Records[StockUiItems.TitleAutoSortId].PrimaryText, titles.Records[StockUiItems.TitleManualSortId].PrimaryText,
+                    titles.Records[StockUiItems.TitleRecycleBinId].PrimaryText));
 
             // The flows run on the retail frames.
             var h = new Harness();
