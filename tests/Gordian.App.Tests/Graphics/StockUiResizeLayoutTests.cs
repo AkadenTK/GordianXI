@@ -95,5 +95,28 @@ namespace Gordian.App.Tests.Graphics
                 Assert.Equal(22 + 16 * (lines - 1), log.Frame.Height);
             }
         }
+
+        /// <summary>
+        /// The full-screen log stands at the <c>fulllog</c> window's authored y, 2 px under the help bar that stays up over it,
+        /// and moves down with a larger help bar (#1083, #621); the log's help bar reads retail's lines (#1083).
+        /// </summary>
+        [Fact]
+        public void TheFullLog_StandsUnderTheHelpBar()
+        {
+            Gordian.Tests.Shared.RetailData.SkipIfMissing();
+            var rm = new Gordian.Core.Resources.ResourceManager(Gordian.Tests.Shared.RetailData.GameDirectory!);
+            rm.InitializeFileTable();
+            var library = UiResourceLibrary.Load(rm);
+            Assert.NotNull(library);
+            Assert.Equal(48, StockUiChatWindow.FullLogTop(library!, 1, 1, 1920, 1080), 3);
+            Assert.Equal(96, StockUiChatWindow.FullLogTop(library!, 2, 2, 1920, 1080), 3);
+            // The help bar at 1.5x ends at 69: the log 2 px under it.
+            Assert.Equal(71, StockUiChatWindow.FullLogTop(library!, 1.5f, 1, 1920, 1080), 3);
+
+            Assert.True(rm.TryGetString(Gordian.Core.Resources.Models.DMsgCategory.MenuTitles, StockUiChatWindow.LogHelpTitle, out var title));
+            Assert.Equal("Log Window", title);
+            Assert.True(rm.TryGetString(Gordian.Core.Resources.Models.DMsgCategory.MenuHelp, StockUiChatWindow.LogHelpText, out var help));
+            Assert.Equal("Press the confirm button to display full-screen log window.", help);
+        }
     }
 }
