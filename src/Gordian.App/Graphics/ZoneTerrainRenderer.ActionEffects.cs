@@ -456,7 +456,7 @@ namespace Gordian.App.Graphics
                 float childLayout = 1f;
                 if (SceneEffectPlayer.IsCameraSpace(emitter.Template))
                 {
-                    frame = cameraToWorld;
+                    (frame, sizeScale) = CameraSpaceFrame(emitter.Template.Definition, definition, cameraToWorld, camera.NearClip, camera.ViewFieldOfView);
                     distance = 0.0f;
                 }
                 else
