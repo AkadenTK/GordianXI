@@ -123,6 +123,13 @@ namespace Gordian.Engine.Ui
         AutoLockOnEngage,
 
         /// <summary>
+        /// GordianXI-only (#627): refuse a spell, job ability or weapon skill the server is sure to decline, at once and with
+        /// the server's own lines, instead of sending it. Retail sends these, so it is set with <c>/precheck [on|off]</c>.
+        /// Default off.
+        /// </summary>
+        ActionPreCheck,
+
+        /// <summary>
         /// Log page (conf11m -> conf11l -> conf11s): the message types shown in Window 2 when the log is split, one
         /// bit per <see cref="ChatLogType"/>; every other type goes to Window 1 (retail keeps each type in exactly one
         /// window). Default: the battle types, as a fresh character's cnf.dat routes them.
@@ -252,6 +259,7 @@ namespace Gordian.Engine.Ui
             Add(StockUiSettingKey.ClientChatFilters, 0, 0, int.MaxValue);
             Add(StockUiSettingKey.SystemMessageFilterLevel, 0, 0, 3, StockUiSettingScope.Server);
             Toggle(StockUiSettingKey.AutoLockOnEngage, true);
+            Toggle(StockUiSettingKey.ActionPreCheck, false);
             Add(StockUiSettingKey.LogWindow2Types, (int)StockUiChatLog.DefaultWindow2Types, 0, int.MaxValue);
             Add(StockUiSettingKey.EffectFilters, 0, 0, int.MaxValue);
             Add(StockUiSettingKey.PartyInviteAlarm, 0, 0, StockUiParty.AlarmSounds);

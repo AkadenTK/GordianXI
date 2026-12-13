@@ -147,9 +147,10 @@ namespace Gordian.Engine.Actions
         /// <c>&lt;stpt&gt;</c>, <c>&lt;stal&gt;</c>). Retail refuses the rest with its command error and sends nothing: no
         /// action, an unknown name, a name nobody here has, and no target at all, even for an action only you can take and
         /// with something targeted (<c>/ma "Cure"</c>, <c>/ma "Stoneskin"</c>, <c>/ja "Divine Seal"</c>, <c>/ma "Dia"</c> on a
-        /// targeted monster); a weapon skill without a target out of battle gets "You can only use that command during
-        /// battle." instead (retail on local LSB, 2026-12-11, WHM/WAR, #1064). Without the game's tables, numeric ids only,
-        /// and no target means the current target (else yourself).
+        /// targeted monster) (retail on local LSB, 2026-12-11, WHM/WAR, #1064). A weapon skill out of battle, with a target or
+        /// without, gets "You can only use that command during battle." instead and sends nothing (#1064; #627: on yourself,
+        /// on a monster and with no target, BLM/RDM, 2026-12-10). Without the game's tables, numeric ids only, and no target
+        /// means the current target (else yourself).
         /// </summary>
         private async Task<PlayerActionResult> RunTypedActionAsync(ActionKind kind, ChatCommandResult cmd)
         {
@@ -170,10 +171,9 @@ namespace Gordian.Engine.Actions
                     name = shorter;
                 }
             }
-            bool noTarget = targetArg.Length == 0 && cmd.TargetServerId == 0;
-            if (catalog != null && noTarget && kind == ActionKind.WeaponSkill && Combat?.IsEngaged != true)
+            if (catalog != null && kind == ActionKind.WeaponSkill && Combat?.IsEngaged != true)
             {
-                GordianLog.Info(LogCategories.Action, $"Not sending weapon skill \"{name}\": no target and not engaged (retail's battle-only line).");
+                GordianLog.Info(LogCategories.Action, $"Not sending weapon skill \"{name}\": not engaged (retail's battle-only line).");
                 return PlayerActionResult.Warn(OnlyDuringBattleText, resultKind);
             }
             if (id == null)
@@ -230,8 +230,8 @@ namespace Gordian.Engine.Actions
         }
 
         /// <summary>
-        /// Retail's line for a weapon skill typed without a target out of battle, in place of its command error (retail on
-        /// local LSB, 2026-12-11, #1064: <c>/ws</c> and <c>/ws "Hexa Strike"</c> unengaged).
+        /// Retail's line for a weapon skill typed out of battle, with a target or without, in place of its command error (retail
+        /// on local LSB, 2026-12-11, #1064: <c>/ws</c> and <c>/ws "Hexa Strike"</c> unengaged; #627: on yourself and on a monster).
         /// </summary>
         public const string OnlyDuringBattleText = "You can only use that command during battle.";
 

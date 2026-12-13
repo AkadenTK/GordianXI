@@ -1260,6 +1260,7 @@ namespace Gordian.Engine.Actions
                 (resolvedId, resolvedIdx) = SelfTarget();
                 resolvedName = "self";
             }
+            if (RefusedLocally(ActionKind.Spell, spellId, resolvedId)) return PlayerActionResult.Warn(string.Empty, ChatCommandResultKind.CombatCast);
 
             try
             {
@@ -1285,6 +1286,7 @@ namespace Gordian.Engine.Actions
             {
                 return PlayerActionResult.Warn("Cannot execute Weaponskill: No target selected.", ChatCommandResultKind.CombatWeaponskill);
             }
+            if (RefusedLocally(ActionKind.WeaponSkill, wsId, resolvedId)) return PlayerActionResult.Warn(string.Empty, ChatCommandResultKind.CombatWeaponskill);
 
             try
             {
@@ -1312,6 +1314,7 @@ namespace Gordian.Engine.Actions
                 (resolvedId, resolvedIdx) = SelfTarget();
                 resolvedName = "self";
             }
+            if (RefusedLocally(ActionKind.JobAbility, abilityId, resolvedId)) return PlayerActionResult.Warn(string.Empty, ChatCommandResultKind.CombatJobAbility);
 
             try
             {
@@ -2060,6 +2063,7 @@ namespace Gordian.Engine.Actions
             }
             sb.AppendLine("  /collision [layer] [on|off] - Toggle ground, walls or entities collision (/col)");
             sb.AppendLine("  /anchor [on|off]          - Ignore knockback (off by default; the server can forbid it)");
+            sb.AppendLine("  /precheck [on|off]        - Refuse at once a spell, ability or weapon skill the server is sure to decline (off by default)");
             sb.AppendLine("  /uilayout [window] [...]  - Stock UI scale, move, hide or reset windows; unlock to drag them (/uil)");
             sb.AppendLine("  /stockui [hide|show <el>] - Hide or show stock HUD elements until restart (target, party, chat, all...)");
             sb.AppendLine("  /perf [off|fps|full]      - Viewport performance overlay (Ctrl+F12 cycles)");
@@ -3645,6 +3649,7 @@ namespace Gordian.Engine.Actions
             // GordianXI's command lists (#1064: no longer retail's /help).
             or ChatCommandResultKind.DiscoverCommands or ChatCommandResultKind.DiscoverGmCommands
             or ChatCommandResultKind.CollisionToggle or ChatCommandResultKind.AnchorToggle or ChatCommandResultKind.ActionFreezeToggle
+            or ChatCommandResultKind.ActionPreCheckToggle
             or ChatCommandResultKind.UiLayout or ChatCommandResultKind.StockUiVisibility or ChatCommandResultKind.PerformanceOverlay
             or ChatCommandResultKind.PositionOverlay or ChatCommandResultKind.CameraPose or ChatCommandResultKind.CaptureControl
             or ChatCommandResultKind.DebugPlaySound or ChatCommandResultKind.DebugPlayMusic or ChatCommandResultKind.DebugPlayRoutine
@@ -3741,6 +3746,9 @@ namespace Gordian.Engine.Actions
 
                 case ChatCommandResultKind.ActionFreezeToggle:
                     return ApplyActionFreezeCommand(cmd.Message ?? string.Empty);
+
+                case ChatCommandResultKind.ActionPreCheckToggle:
+                    return ApplyPreCheckCommand(cmd.Message ?? string.Empty);
 
                 case ChatCommandResultKind.UiLayout:
                     return ApplyUiLayoutCommand(cmd.Message ?? string.Empty);
