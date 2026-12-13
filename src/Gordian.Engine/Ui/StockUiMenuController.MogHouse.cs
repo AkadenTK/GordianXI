@@ -307,7 +307,11 @@ namespace Gordian.Engine.Ui
             return true;
         }
 
-        /// <summary>Layout: the menus close, the camera goes up and the cursor goes on the first placed piece.</summary>
+        /// <summary>
+        /// Layout: the menus close, the camera goes up and the cursor goes on the first placed piece. With nothing placed on this
+        /// floor the empty room's menu (<c>rmlo1</c>: Layout, Remove All, Back) opens at once, on Layout; Cancel there leaves the bare
+        /// grid (retail on local LSB, 2026-12-13, #1169). With a piece placed no menu opens.
+        /// </summary>
         private void BeginLayout(IStockUiMogHouse house)
         {
             var layout = MogHouseLayout;
@@ -317,6 +321,10 @@ namespace Gordian.Engine.Ui
             layout.Active = true;
             Array.Clear(_layoutRepeat);
             CloseAll();
+            if (layout.Selected == null)
+            {
+                lock (_sync) Push(StockUiMogHouse.LayoutFloorMenu, null, Array.Empty<string>(), null, null);
+            }
             NoticePosted?.Invoke(StockUiMogHouse.LayoutEntryNotice);
         }
 

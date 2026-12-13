@@ -303,6 +303,35 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
+        public void Layout_InAnEmptyRoom_OpensTheFloorMenuAtOnce()
+        {
+            // #1169: retail opens rmlo1 (Layout, Remove All, Back) on Layout with nothing placed; Cancel leaves the bare grid.
+            var h = new Harness();
+            h.Inventory.SetItemAttributes(ContainerId.MogSafe, 1, SimpleBed, 1, 0, ItemLockFlag.Normal, Ext(false, 0, 0, 0));
+            h.Inventory.SetItemAttributes(ContainerId.MogSafe, 2, HumeMannequin, 1, 0, ItemLockFlag.Normal, Ext(false, 0, 0, 0));
+            h.Moogle(5);
+            var layout = h.Menus.MogHouseLayout;
+            Assert.True(layout.Active);
+            Assert.Null(layout.Selected);
+            Assert.Equal(StockUiMogHouse.LayoutFloorMenu, Assert.Single(h.Menus.OpenMenus).Name);
+            Assert.Equal(1, h.Menus.Top!.SelectedButtonId); // Layout
+            Assert.Equal(StockUiMogHouse.LayoutEntryNotice, h.Notices.Last());
+
+            h.Menus.CloseTop();
+            Assert.Empty(h.Menus.OpenMenus);
+            Assert.True(layout.Active);
+
+            // Back leaves the Layout, and the menu opens on Back the next time, as retail's does.
+            h.Menus.ConfirmLayoutCell();
+            h.Choose(3); // Back
+            Assert.False(layout.Active);
+            Assert.Equal(StockUiMogHouse.MoogleMenu, h.Menus.Top!.Name);
+            h.Choose(StockUiMogHouse.LayoutButton);
+            Assert.Equal(StockUiMogHouse.LayoutFloorMenu, h.Menus.Top!.Name);
+            Assert.Equal(3, h.Menus.Top!.SelectedButtonId);
+        }
+
+        [Fact]
         public void Layout_PlacesAPieceFromASafe_AndCancelBringsBackTheMoogleMenu()
         {
             var h = new Harness();
