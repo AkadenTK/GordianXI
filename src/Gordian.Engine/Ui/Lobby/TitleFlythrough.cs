@@ -51,7 +51,7 @@ namespace Gordian.Engine.Ui.Lobby
             _scene = scene ?? throw new ArgumentNullException(nameof(scene));
             _zoneAvailable = zoneAvailable ?? (_ => true);
             _random = random ?? new Random();
-            Presentation = new EventPresentation { Clock = () => _clock };
+            Presentation = new EventPresentation { Clock = () => _clock, CutHold = 0 };
             Presentation.Play(++_task, scene.Scene, Black, Vector3.Zero);
             // The first segment starts just after the black, so its fade in starts from it.
             _clock = 1.0 / EventPresentation.FramesPerSecond;

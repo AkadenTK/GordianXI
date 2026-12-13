@@ -17,7 +17,9 @@ namespace Gordian.Engine.Events
     /// A camera command plays its route over its duration and then holds the route's last pose until another shot
     /// starts or the camera is released (a still, duration 0, holds its first key). A one-key route with an easing mode
     /// played over a duration moves from the pose of the shot it replaces to its key instead (<see cref="CameraRoute"/>,
-    /// #613). The shot started last wins. A
+    /// #613). The shot started last wins, but only <see cref="EventPresentation.CutHoldTicks"/> after it starts: until
+    /// then the shot before it (or the player's camera) stays on screen, while the new route's own clock already runs
+    /// (#992). A
     /// fade moves from the colour on screen when it starts to its target over its duration and stays there. When the
     /// camera is released (0x46 00, retail kills every camera task then) the viewport's own camera takes over again;
     /// when the event ends everything returns to normal.
@@ -141,6 +143,23 @@ namespace Gordian.Engine.Events
 
         /// <summary>Frames per second of the routines' timing.</summary>
         public const double FramesPerSecond = 60.0;
+
+        /// <summary>
+        /// 60 Hz ticks a camera shot waits after its start before it takes the screen (#992). Retail keeps the shot before
+        /// it, or the player's own camera, for 4 ticks (2 frames at 30 fps) after a scheduler starts a camera route and cuts
+        /// on the next frame, every time: the Bastok Markets intro's five hard cuts in events 0 and 7 (<c>s000</c>,
+        /// <c>s006</c>, <c>s008</c> twice, <c>s028</c>; LandSandBoat, cutscene captures of 2026-12-12) all land 4 ticks
+        /// after the scheduler's start. The route's own timing is not delayed: the one-key move <c>s007</c> (mode 4 from
+        /// <c>s006</c>'s pose) and the eased <c>s006</c> run in step with GordianXI's from the start, so retail shows the
+        /// route 4 ticks in at the cut, not its first key.
+        /// </summary>
+        public const int CutHoldTicks = 4;
+
+        /// <summary>
+        /// Seconds a camera shot waits after its start before it is on screen: <see cref="CutHoldTicks"/> for an event;
+        /// the title fly-through, which no retail scheduler runs, sets 0.
+        /// </summary>
+        public double CutHold { get; init; } = CutHoldTicks / FramesPerSecond;
 
         /// <summary>Whether the event holds the camera (0x46 01 until 0x46 00): the player cannot turn it.</summary>
         public bool IsCameraHeld => _cameraHeld;
@@ -434,7 +453,10 @@ namespace Gordian.Engine.Events
             }
         }
 
-        /// <summary>The event camera now (internal axes), or false when no shot has started (the viewport's camera applies).</summary>
+        /// <summary>
+        /// The event camera now (internal axes), or false when no shot is on screen yet (the viewport's camera applies; a
+        /// shot takes the screen <see cref="CutHold"/> after its start).
+        /// </summary>
         public bool TryGetCamera(out CameraRoutePose pose) => TryGetCamera(Clock(), out pose);
 
         public bool TryGetCamera(double now, out CameraRoutePose pose)
@@ -444,7 +466,7 @@ namespace Gordian.Engine.Events
                 int current = -1;
                 for (int i = 0; i < _shots.Count; i++)
                 {
-                    if (_shots[i].Start <= now && (current < 0 || _shots[i].Start >= _shots[current].Start)) current = i;
+                    if (OnScreenBy(_shots[i], now) && (current < 0 || _shots[i].Start >= _shots[current].Start)) current = i;
                 }
                 if (current < 0)
                 {
@@ -463,7 +485,7 @@ namespace Gordian.Engine.Events
         /// <summary>
         /// Whether the event moves the camera at <paramref name="now"/> (cutscene capture, <c>docs/events/capture-mode.md</c>):
         /// the shot on screen is a route of more than one key, or a one-key move from the pose before it, that has not reached
-        /// its end. A held shot, a stopped one, a one-key move with no shot before it and a shot not started yet leave the
+        /// its end. A held shot, a stopped one, a one-key move with no shot before it and a shot not on screen yet (<see cref="CutHold"/>) leave the
         /// camera still.
         /// </summary>
         public bool IsCameraMovingAt(double now)
@@ -473,7 +495,7 @@ namespace Gordian.Engine.Events
                 int index = -1;
                 for (int i = 0; i < _shots.Count; i++)
                 {
-                    if (_shots[i].Start <= now && (index < 0 || _shots[i].Start >= _shots[index].Start)) index = i;
+                    if (OnScreenBy(_shots[i], now) && (index < 0 || _shots[i].Start >= _shots[index].Start)) index = i;
                 }
                 if (index < 0) return false;
                 // A one-key move starts from the pose before it; with no shot before it, it holds its key.
@@ -609,6 +631,13 @@ namespace Gordian.Engine.Events
             ResolveMoveStart(previous);
             shot.From = Sample(_shots[previous], shot.Start);
         }
+
+        /// <summary>
+        /// Whether <paramref name="shot"/> has taken the screen by <paramref name="now"/>: its start plus the cut hold. The
+        /// game clock counts whole ticks from its start, so the sum can land a rounding step past the tick it names; 1 µs
+        /// of slack keeps the cut on that tick.
+        /// </summary>
+        private bool OnScreenBy(Shot shot, double now) => shot.Start + CutHold <= now + 1e-6;
 
         private static CameraRoutePose Sample(Shot shot, double now)
         {
