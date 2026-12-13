@@ -28,10 +28,11 @@ namespace Gordian.App.Graphics
         private static readonly UiColor White = new(0x80, 0x80, 0x80, 0x80);
 
         /// <summary>
-        /// "Level 99" (76, 162, 208 in the capture, against white text at 220) while the capped-or-merit-mode bit is set, as the
-        /// stats side's main job line; white otherwise (#1170, #1114).
+        /// "Level 99" while the capped-or-merit-mode bit is set: the stats side's main job blue (#1170, #1114: retail under Ashita
+        /// on local LSB, 2026-12-13, level 50 under a cap of 50, peaks (66, 162, 214) for "Level 50" and (66, 168, 219) for
+        /// "Lv50 Warrior"; the old tint, (76, 162, 208) against white text at 220, drew it brighter than the job line).
         /// </summary>
-        private static readonly UiColor LevelTint = new(0x2C, 0x5E, 0x79, 0x80);
+        private static readonly UiColor LevelTint = StockUiItemWindow.MainJobTint;
 
         /// <summary>"EXP", "NEXT Level" and their numbers (108, 105, 113).</summary>
         private static readonly UiColor GreyTint = new(0x3F, 0x3D, 0x42, 0x80);
