@@ -485,6 +485,7 @@ namespace Gordian.Engine.Tests.Network
             StartEvent(h);
             SendStatus(h.Player, LocalPlayerState.StatusDead, 3570);
             Assert.True(h.Player.IsDead);
+            Assert.True(h.Actions.HoldsKnockout);
             Assert.False(h.Actions.DeathMenu.IsOpen);
             Assert.Empty(h.Actions.Menus.OpenMenus);
 
@@ -496,8 +497,21 @@ namespace Gordian.Engine.Tests.Network
             Assert.False(h.Actions.DeathMenu.IsOpen);
             SendStatus(h.Player, LocalPlayerState.StatusDead, 3560);
             Assert.True(h.Actions.DeathMenu.IsOpen);
+            Assert.False(h.Actions.HoldsKnockout);
             Assert.Equal(StockUiDeathMenu.MenuName, h.Actions.Menus.OpenMenus[0].Name);
             Assert.NotNull(h.Actions.DeathMenu.OfferPrompt);
+        }
+
+        [Fact]
+        public void KnockedOutBeforeAnEvent_StaysDown()
+        {
+            // Only a knockout during the event waits for it (#1192 round 1): one from before keeps its window and its fall.
+            var h = new Harness();
+            SendStatus(h.Player, LocalPlayerState.StatusDead, 3570);
+            Assert.True(h.Actions.DeathMenu.IsOpen);
+            StartEvent(h);
+            Assert.False(h.Actions.HoldsKnockout);
+            Assert.True(h.Actions.DeathMenu.IsOpen);
         }
 
         [Fact]

@@ -1211,7 +1211,7 @@ namespace Gordian.App.Graphics
                     localPlayerServerId = LocalPlayerServerId(_activeSession);
                     isLocalPlayerEngaged = _activeSession.Combat.IsEngaged;
                     // A knockout during an event waits for the event to end (#1192).
-                    isLocalPlayerKnockoutHeld = _activeSession.ActionService.IsInEvent;
+                    isLocalPlayerKnockoutHeld = _activeSession.ActionService.HoldsKnockout;
 
                     // Shows the hits of actions whose actor is not animated this frame (off screen, no model).
                     if (!IsThumbnail) _activeSession.ActionPlayback.Update();

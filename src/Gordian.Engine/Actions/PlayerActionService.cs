@@ -3536,6 +3536,12 @@ namespace Gordian.Engine.Actions
         public bool IsInEvent => ProgressionModule?.State.IsInEvent == true;
 
         /// <summary>
+        /// Whether an event holds back the character's knockout: the character stands until it ends (#1192). A knockout from
+        /// before the event, whose dead window is already up, is not held.
+        /// </summary>
+        public bool HoldsKnockout => IsInEvent && !DeathMenu.IsOpen;
+
+        /// <summary>
         /// The refusal for a parsed line the character can't use now, or null when it may run: while unconscious, the lines
         /// <see cref="UsableWhileUnconscious"/> refuses (#843); while an event runs, those <see cref="UsableDuringEvent"/>
         /// refuses (#1043). Typed lines, macros and the command console come here through <see cref="ExecuteCommandAsync"/>;

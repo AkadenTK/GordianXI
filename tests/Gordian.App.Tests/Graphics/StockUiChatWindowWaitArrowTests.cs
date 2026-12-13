@@ -23,14 +23,31 @@ namespace Gordian.App.Tests.Graphics
                 Row(ChatLogChannel.Dialog, "Endracion : Only citizens of San d'Oria may apply for missions here."),
                 Row(ChatLogChannel.Dialog, "Endracion : An earlier line."),
             };
-            Assert.Equal(1, StockUiChatWindow.WaitingLineRow(rows));
+            Assert.Equal(1, StockUiChatWindow.WaitingLineRow(rows, 2));
         }
 
         [Fact]
         public void TheNewestRowCarriesIt_WhenTheDialogLineIsNewest_AndNoRowWithoutADialogLine()
         {
-            Assert.Equal(0, StockUiChatWindow.WaitingLineRow(new[] { Row(ChatLogChannel.Dialog, "Moogle : Welcome, Master!") }));
-            Assert.Equal(-1, StockUiChatWindow.WaitingLineRow(new[] { Row(ChatLogChannel.Say, "Hello") }));
+            Assert.Equal(0, StockUiChatWindow.WaitingLineRow(new[] { Row(ChatLogChannel.Dialog, "Moogle : Welcome, Master!") }, 1));
+            Assert.Equal(-1, StockUiChatWindow.WaitingLineRow(new[] { Row(ChatLogChannel.Say, "Hello") }, 1));
+        }
+
+        [Fact]
+        public void NoArrow_OnADialogLineOlderThanTheWaitingOne()
+        {
+            // The event message mode shows the waiting line on the screen: an earlier NPC line in the log gets no arrow.
+            var rows = new[] { Row(ChatLogChannel.Combat, "Astrolabe falls to the ground."), Row(ChatLogChannel.Dialog, "Moogle : Earlier.") };
+            Assert.Equal(-1, StockUiChatWindow.WaitingLineRow(rows, 0));
+            Assert.Equal(-1, StockUiChatWindow.WaitingLineRow(rows, 1));
+        }
+
+        [Fact]
+        public void AWrappedWaitingLine_CarriesTheArrowOnItsLastRow()
+        {
+            var line = new ChatLogLine(ChatLogChannel.Dialog, "Endracion : a long line", DateTime.UnixEpoch);
+            var rows = new[] { (new ChatLogRow(12, 11), line), (new ChatLogRow(0, 12), line) };
+            Assert.Equal(0, StockUiChatWindow.WaitingLineRow(rows, 1));
         }
     }
 }

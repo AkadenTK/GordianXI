@@ -162,10 +162,12 @@ namespace Gordian.App.Graphics
         /// <paramref name="selected"/> for scrolling), its title over the top border, and <paramref name="rows"/>
         /// rows of text from the top, the newest line on the last row; the page-wait arrow when scrolled back. With a
         /// <paramref name="scroll"/> state, rows that arrived since the last frame slide in from the bottom.
+        /// <paramref name="dialogWaitLines"/>: how many of the newest lines were printed since the event line waiting for
+        /// Confirm (that line and any after it, <c>EventDialogController.DialogLogMark</c>); 0 when none waits in this log.
         /// </summary>
         public static void DrawLog(StockUiRenderer renderer, UiResourceLibrary library, UiMenuDefinition frame, StockUiLogFont logFont,
             UiFont? titleFallback, StockUiPlacement placement, float frameWidth, float frameHeight, int rows,
-            IReadOnlyList<ChatLogLine> lines, int timestampMode, bool scrolledBack, string title, bool selected, bool dialogWaiting = false,
+            IReadOnlyList<ChatLogLine> lines, int timestampMode, bool scrolledBack, string title, bool selected, int dialogWaitLines = 0,
             LogScrollState? scroll = null, StockUiSettings? settings = null, float riseRows = 0)
         {
             float s = placement.Scale;
@@ -197,7 +199,7 @@ namespace Gordian.App.Graphics
             bool clipped = slide > 0 || riseRows > 0;
             if (clipped) renderer.SetClip(placement.X, placement.Y + RowTop * s, frameWidth * s, Math.Max(0, rows - riseRows) * RowPitch * s);
 
-            int waitRow = dialogWaiting && !scrolledBack ? WaitingLineRow(visible) : -1;
+            int waitRow = dialogWaitLines > 0 && !scrolledBack ? WaitingLineRow(visible, dialogWaitLines) : -1;
             float waitEnd = 0, waitY = 0;
             bool waitDrawn = false;
             for (int k = 0; k < visible.Count; k++)
@@ -237,14 +239,23 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// Which of the rows (newest first) carries the page-wait arrow: the last row of the newest dialog line, the one
-        /// waiting for Confirm, whatever printed after it; -1 when no dialog line is among them.
+        /// Which of the rows (newest first) carries the page-wait arrow: the last row of the newest dialog line among the
+        /// <paramref name="waitLines"/> newest lines (those printed since the waiting event line, so that line is the
+        /// oldest of them), whatever printed after it; -1 when none of them is a dialog line in view.
         /// </summary>
-        internal static int WaitingLineRow(IReadOnlyList<(ChatLogRow Row, ChatLogLine Line)> rows)
+        internal static int WaitingLineRow(IReadOnlyList<(ChatLogRow Row, ChatLogLine Line)> rows, int waitLines)
         {
+            int seen = 0;
+            ChatLogLine? previous = null;
             for (int k = 0; k < rows.Count; k++)
             {
-                if (rows[k].Line.Channel == ChatLogChannel.Dialog) return k;
+                var line = rows[k].Line;
+                if (!ReferenceEquals(line, previous))
+                {
+                    if (++seen > waitLines) return -1;
+                    previous = line;
+                }
+                if (line.Channel == ChatLogChannel.Dialog) return k;
             }
             return -1;
         }
