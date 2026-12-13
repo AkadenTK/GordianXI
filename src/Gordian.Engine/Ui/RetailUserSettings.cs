@@ -20,70 +20,82 @@ namespace Gordian.Engine.Ui
         /// <summary>Size of every cnf.dat seen (15 files on the maintainer's install, 2026-09 / 10).</summary>
         public const int ExpectedSize = 744;
 
-        /// <summary>The Log page's per-window masks: Window 1 at 0x290 / 0x294, Window 2 at 0x298 / 0x29C (two words each, complements).</summary>
+        /// <summary>
+        /// The Log page's lists: Window 1's chat word at 0x290 and its other word at 0x294, Window 2's at 0x298 / 0x29C.
+        /// The two windows are independent (a type can be on in both or neither).
+        /// </summary>
         public const int LogWindow1Offset = 0x290, LogWindow2Offset = 0x298;
 
-        public RetailCnf(IReadOnlyDictionary<StockUiFontColorId, StockUiRgb> fontColors, uint? window2Battle, uint? window2Other)
+        public RetailCnf(IReadOnlyDictionary<StockUiFontColorId, StockUiRgb> fontColors, LogWords? window1, LogWords? window2)
         {
             FontColors = fontColors;
-            Window2Battle = window2Battle;
-            Window2Other = window2Other;
+            Window1 = window1;
+            Window2 = window2;
         }
 
         public IReadOnlyDictionary<StockUiFontColorId, StockUiRgb> FontColors { get; }
 
-        /// <summary>Window 2's two routing words (0x298 battle types, 0x29C chat and system types), when the file has them.</summary>
-        public uint? Window2Battle { get; }
-        public uint? Window2Other { get; }
+        /// <summary>One window's two Log page words: the chat rows and the other (For Self, For Others, System) rows.</summary>
+        public readonly record struct LogWords(uint Chat, uint Other);
+
+        /// <summary>Window 1's and Window 2's words, when the file has them.</summary>
+        public LogWords? Window1 { get; }
+        public LogWords? Window2 { get; }
 
         /// <summary>
-        /// The battle word's bits, in order (provisional, see the doc): For Self rows 48-53, For Others rows 54-59,
-        /// standard battle messages, calls for help.
+        /// The chat word's bits, in order (retail client on local LSB, 2026-12-12, #1146: rows toggled one or a few at a
+        /// time and the file read after each zone change). Bit 5 is never shown on the page (set in every file seen).
         /// </summary>
-        private static readonly ChatLogType[] BattleBits =
+        private static readonly ChatLogType?[] ChatBits =
         {
+            ChatLogType.Say, ChatLogType.Tell, ChatLogType.Party, ChatLogType.Linkshell, ChatLogType.Linkshell2, null,
+            ChatLogType.Unity, ChatLogType.Emote, ChatLogType.Message, ChatLogType.NpcConversation, ChatLogType.Shout, ChatLogType.Yell,
+            ChatLogType.AssistJ, ChatLogType.AssistE,
+        };
+
+        /// <summary>
+        /// The other word's bits (the same session): bit 0 unused, For Self 1-6 and For Others 7-12 in the page's order,
+        /// standard battle messages 13, calls for help 14, basic system messages 15. Confirmed one by one: the first and
+        /// last For Self rows, the first For Others row, calls for help and basic system messages; the rest by order.
+        /// </summary>
+        private static readonly ChatLogType?[] OtherBits =
+        {
+            null,
             ChatLogType.SelfRecover, ChatLogType.SelfLose, ChatLogType.SelfBeneficial, ChatLogType.SelfDetrimental, ChatLogType.SelfResist, ChatLogType.SelfEvade,
             ChatLogType.OthersRecover, ChatLogType.OthersLose, ChatLogType.OthersBeneficial, ChatLogType.OthersDetrimental, ChatLogType.OthersResist, ChatLogType.OthersEvade,
-            ChatLogType.StandardBattle, ChatLogType.CallsForHelp,
+            ChatLogType.StandardBattle, ChatLogType.CallsForHelp, ChatLogType.BasicSystem,
         };
 
-        /// <summary>
-        /// The other word's bits (provisional): basic system messages, the chat rows 36-47 in the config row table's
-        /// order, then Yell (row 196, added later).
-        /// </summary>
-        private static readonly ChatLogType[] OtherBits =
-        {
-            ChatLogType.BasicSystem,
-            ChatLogType.Say, ChatLogType.Shout, ChatLogType.Tell, ChatLogType.Party, ChatLogType.Linkshell, ChatLogType.Linkshell2,
-            ChatLogType.AssistJ, ChatLogType.AssistE, ChatLogType.Unity, ChatLogType.Emote, ChatLogType.Message, ChatLogType.NpcConversation,
-            ChatLogType.Yell,
-        };
+        /// <summary>Window 1's types as GordianXI's <see cref="StockUiSettingKey.LogWindow1Types"/> mask, or null when the file has no lists.</summary>
+        public uint? LogWindow1Types => Window1 is { } words ? ToMask(words) : null;
 
-        /// <summary>Window 2's types as GordianXI's <see cref="StockUiSettingKey.LogWindow2Types"/> mask, or null when the file has no routing.</summary>
-        public uint? LogWindow2Types
+        /// <summary>Window 2's types as GordianXI's <see cref="StockUiSettingKey.LogWindow2Types"/> mask, or null when the file has no lists.</summary>
+        public uint? LogWindow2Types => Window2 is { } words ? ToMask(words) : null;
+
+        private static uint ToMask(LogWords words)
         {
-            get
-            {
-                if (Window2Battle is not { } battle || Window2Other is not { } other) return null;
-                uint mask = 0;
-                for (int i = 0; i < BattleBits.Length; i++) if ((battle & (1u << i)) != 0) mask |= StockUiChatLog.Bit(BattleBits[i]);
-                for (int i = 0; i < OtherBits.Length; i++) if ((other & (1u << i)) != 0) mask |= StockUiChatLog.Bit(OtherBits[i]);
-                return mask;
-            }
+            uint mask = 0;
+            for (int i = 0; i < ChatBits.Length; i++) if (ChatBits[i] is { } type && (words.Chat & (1u << i)) != 0) mask |= StockUiChatLog.Bit(type);
+            for (int i = 0; i < OtherBits.Length; i++) if (OtherBits[i] is { } type && (words.Other & (1u << i)) != 0) mask |= StockUiChatLog.Bit(type);
+            return mask;
         }
 
         /// <summary>Decodes the importable parts of a cnf.dat; fields past the end of a short file are left out.</summary>
         public static RetailCnf Parse(ReadOnlySpan<byte> cnf)
         {
             var colors = StockUiFontColors.ReadCnf(cnf);
-            uint? battle = null, other = null;
+            LogWords? window1 = null, window2 = null;
             if (cnf.Length >= LogWindow2Offset + 8)
             {
-                battle = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(cnf.Slice(LogWindow2Offset, 4));
-                other = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(cnf.Slice(LogWindow2Offset + 4, 4));
+                window1 = ReadWords(cnf, LogWindow1Offset);
+                window2 = ReadWords(cnf, LogWindow2Offset);
             }
-            return new RetailCnf(colors, battle, other);
+            return new RetailCnf(colors, window1, window2);
         }
+
+        private static LogWords ReadWords(ReadOnlySpan<byte> cnf, int offset) => new(
+            System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(cnf.Slice(offset, 4)),
+            System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(cnf.Slice(offset + 4, 4)));
     }
 
     /// <summary>
@@ -156,9 +168,10 @@ namespace Gordian.Engine.Ui
                 colors++;
             }
             if (colors > 0) applied.Add($"{colors} font colors");
-            if (cnf.LogWindow2Types is { } mask)
+            if (cnf.LogWindow1Types is { } window1 && cnf.LogWindow2Types is { } window2)
             {
-                settings.SetValue(StockUiSettingKey.LogWindow2Types, (int)mask);
+                settings.SetValue(StockUiSettingKey.LogWindow1Types, (int)window1);
+                settings.SetValue(StockUiSettingKey.LogWindow2Types, (int)window2);
                 applied.Add("log window routing");
             }
             return applied;

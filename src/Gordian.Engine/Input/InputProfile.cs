@@ -253,9 +253,10 @@ namespace Gordian.Engine.Input
             action is InputAction.MenuUp or InputAction.MenuDown or InputAction.MenuLeft or InputAction.MenuRight;
 
         /// <summary>
-        /// Binds the retail menu navigation keys (arrows and the gamepad d-pad) when the profile has none, so profiles saved
-        /// before menus existed still navigate them. The keypad's 8/2/4/6 move the character with a menu open, as in retail
-        /// (#1039, <c>InputState.TryResolve</c>).
+        /// Binds the menu navigation keys (arrows, the numeric keypad's 8/2/4/6 and the gamepad d-pad) when the profile has
+        /// none, so profiles saved before menus existed still navigate them. Where the keypad is bound to moving (the Full
+        /// layout) it keeps moving the character with a menu open, as in retail (#1039, <c>InputState.TryResolve</c>); in the
+        /// Compact layouts, which leave it unbound, it moves the cursor.
         /// </summary>
         public void EnsureMenuNavigationBindings()
         {
@@ -469,6 +470,10 @@ namespace Gordian.Engine.Input
             p.Bind(InputAction.MenuDown, new InputChord(GordianKey.Down));
             p.Bind(InputAction.MenuLeft, new InputChord(GordianKey.Left));
             p.Bind(InputAction.MenuRight, new InputChord(GordianKey.Right));
+            p.Bind(InputAction.MenuUp, new InputChord(GordianKey.NumPad8));
+            p.Bind(InputAction.MenuDown, new InputChord(GordianKey.NumPad2));
+            p.Bind(InputAction.MenuLeft, new InputChord(GordianKey.NumPad4));
+            p.Bind(InputAction.MenuRight, new InputChord(GordianKey.NumPad6));
             p.Bind(InputAction.MenuUp, new InputChord(GamepadButton.DPadUp));
             p.Bind(InputAction.MenuDown, new InputChord(GamepadButton.DPadDown));
             p.Bind(InputAction.MenuLeft, new InputChord(GamepadButton.DPadLeft));
@@ -537,11 +542,14 @@ namespace Gordian.Engine.Input
 
         #region Standard FFXI Factory Presets
 
-        /// <summary>New storage uses Full with inherited keys; legacy files migrate with explicit overrides on load.</summary>
+        /// <summary>
+        /// New storage uses Compact 2 with inherited keys, retail's Keyboard Size for a fresh install (the retail client on
+        /// local LSB, 2026-12-12, #1146); legacy files migrate with explicit overrides on load.
+        /// </summary>
         public static InputProfile CreateDefault()
         {
-            var p = new InputProfile("Full (layered)", "Keyboard catalog v1; shared layout and overrides.");
-            p.KeyboardLayout = new KeyboardLayout { Mode = KeyboardMode.Full };
+            var p = new InputProfile("Compact 2 (layered)", "Keyboard catalog v1; shared layout and overrides.");
+            p.KeyboardLayout = new KeyboardLayout { Mode = KeyboardMode.Compact2 };
             BindDefaultGamepadButtons(p);
             return p;
         }

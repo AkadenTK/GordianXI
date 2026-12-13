@@ -899,7 +899,7 @@ namespace Gordian.Engine.Events
                     ActorId = entity.ServerId,
                     Motion = ActionMotion.EventMotionStop,
                     Routine = string.Empty,
-                    ReceivedTimestamp = System.Diagnostics.Stopwatch.GetTimestamp(),
+                    ReceivedTimestamp = entity.Animation.Now,
                 });
             }
             _banked.Clear();
@@ -2233,7 +2233,7 @@ namespace Gordian.Engine.Events
                     ActorId = entity.ServerId,
                     Motion = ActionMotion.EventMotion,
                     Routine = routine,
-                    ReceivedTimestamp = System.Diagnostics.Stopwatch.GetTimestamp(),
+                    ReceivedTimestamp = entity.Animation.Now,
                 });
             }
         }
@@ -2331,7 +2331,7 @@ namespace Gordian.Engine.Events
                 IsScriptGesture = true,
                 // Where the model's generators the motion brings play their target side (ActionEffectTracker), as 0x038's.
                 TargetId = targetServerId,
-                ReceivedTimestamp = System.Diagnostics.Stopwatch.GetTimestamp(),
+                ReceivedTimestamp = entity.Animation.Now,
             });
             if (source == EventMotionSource.Own) PlayRoutineEffects(_world, entity, targetServerId, routine);
             return entity.Animation.GetRoutineFrames(routine);
@@ -2386,7 +2386,7 @@ namespace Gordian.Engine.Events
                 ActorId = serverId,
                 Motion = ActionMotion.EventMotion,
                 Routine = routine,
-                ReceivedTimestamp = System.Diagnostics.Stopwatch.GetTimestamp(),
+                ReceivedTimestamp = entity.Animation.Now,
             });
             return bank.GetRoutineFrames(routine);
         }
@@ -2400,7 +2400,7 @@ namespace Gordian.Engine.Events
                 ActorId = serverId,
                 Motion = ActionMotion.EventMotionStop,
                 Routine = routine,
-                ReceivedTimestamp = System.Diagnostics.Stopwatch.GetTimestamp(),
+                ReceivedTimestamp = entity.Animation.Now,
             });
         }
 

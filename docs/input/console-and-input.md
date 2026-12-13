@@ -142,7 +142,8 @@ TMPDIR. Fixtures use no server login or public messages.
 `keyboardLayout` lives beside the bindings in the shared `input_profile.json`, with
 `revision: 1`, numeric `mode` (0 Full, 1 Compact 1, 2 Compact 2), and `overrides`
 keyed by action name. Missing overrides inherit defaults; `[]` explicitly unbinds;
-a nonempty list replaces that action's keyboard chords. New storage uses Full.
+a nonempty list replaces that action's keyboard chords. New storage uses Compact 2,
+retail's Keyboard Size for a fresh install (#1146; the retail client on local LSB, 2026-12-12).
 Both Controls & Input and Config → Misc. 2 → Keyboard Size edit this **same shared
 mode for every character**. Old character-local KeyboardSize values are ignored;
 other character settings, including camera inversion, stay per character.
@@ -205,7 +206,7 @@ numeric keypad, independent of Num Lock. “Fallback” is not a retail assertio
 | Function | Full | Compact 1 | Compact 2 |
 |---|---|---|---|
 | Movement | Num8/2/4/6 | W/S/A/D | W/S/A/D |
-| Menu cursor | arrows (Num8/2/4/6 keep moving the character with a menu open, [#1039](https://github.com/GordianXI/GordianXI/issues/1039)) | arrows | arrows |
+| Menu cursor | arrows (Num8/2/4/6 keep moving the character with a menu open, [#1039](https://github.com/GordianXI/GordianXI/issues/1039)) | arrows, Num8/2/4/6 | arrows, Num8/2/4/6 |
 | Turn in place / camera pan | no Q/E default | Q/E unbound | Q/E virtual-right-stick pan |
 | Strafe | Shift+Num4/6 | Shift+A/D fallback | Shift+A/D |
 | Camera | arrows | I/J/K/L plus arrows fallback | arrows, no inherited IJKL |
@@ -247,8 +248,8 @@ camera direction are unchanged by this feature.
 
 Exact Compact 1 assignments (autorun, R/Z, punctuation, Q/E, target cycle, Home/End),
 Compact 2 simultaneous Q/E/arrow priority, rates, view cycling and moving-only autorun
-still need retail validation. Full is Gordian's new-install policy, not a claim that
-modern retail starts Full. The official 2012 new-character default is Compact 2.
+still need retail validation. A new install starts on Compact 2, as the retail client does
+(#1146) and as the official 2012 new-character default says; an existing profile keeps its mode.
 
 Regression coverage lives in the solution: `SharedKeyboardMigrationTests`,
 `KeyboardLayoutTests`, `KeyboardPresetUiTests`, `KeyboardShortcutTests`,
@@ -315,7 +316,7 @@ The movement keys and the stick are camera-relative, and while the character run
 
 ### First- and third-person camera settings (#306)
 
-- Camera inversion comes only from the character's Mouse/Cam. page (`conf7`) rows, as in retail (#672): Third-Person and First-Person Camera Y / X Axis, Normal or Inverted. `CharacterSession` turns the rows into a `CameraInversion` (Engine `Input/`) and sets `PlayerLocomotionController.CameraInversion` at login and on every row change. One value drives mouse look, the right stick and the compact Q / E pan keys. A row never chosen is Normal, and first person never borrows the third-person rows. The rows persist per character in `ui_settings.json`. Controls & Input has no inversion toggles any more. Each camera card shows a line pointing to Config > Mouse/Cam. instead.
+- Camera inversion comes only from the character's Mouse/Cam. page (`conf7`) rows, as in retail (#672): Third-Person and First-Person Camera Y / X Axis, Normal or Inverted. `CharacterSession` turns the rows into a `CameraInversion` (Engine `Input/`) and sets `PlayerLocomotionController.CameraInversion` at login and on every row change. One value drives mouse look, the right stick and the compact Q / E pan keys. The camera keys (the arrows; I / J / K / L on the compact keyboard) follow the third-person rows too, as retail's do (retail client on local LSB, 2026-12-12, #1146: switching X reversed Left / Right, switching Y reversed Up / Down; with both Normal, Left turns the reported yaw down and Up the pitch down). Before #1146 they ignored the rows and turned as X Normal and Y Inverted, so a character on Normal / Normal now has its Up / Down camera keys reversed, as retail's Normal is. In first person the camera keys still ignore the rows (not compared with retail). A row never chosen is retail's fresh value: third person Inverted, first person Normal (#1146; the retail client with no cnf.dat, local LSB 2026-12-12). A `ui_settings.json` saved before #1146 keeps Normal for the rows it never set (`StockUiSettings` reads such a file's missing `DefaultsVersion`, and saving it again writes none), so an existing character's camera does not flip. First person never borrows the third-person rows. The rows persist per character in `ui_settings.json`. Controls & Input has no inversion toggles any more. Each camera card shows a line pointing to Config > Mouse/Cam. instead.
 - Sensitivity stays on Controls & Input, since retail has no rows for it. Mouse (`InputProfile`) and the right stick (`GamepadSettings`) each have an optional first-person set (`SeparateFirstPersonMouse` / `SeparateFirstPersonCamera`, #306). It is off by default, and first person then uses the third-person sensitivity. `UpdateCamera` picks the set by camera mode (`InputProfile.MouseCamera(firstPerson)`, `GamepadSettings.Camera(firstPerson)`).
 - Before #672: #668 wrote the rows into the session's profile copy, over the Controls & Input values, and left an unchosen row to the profile, so the Controls & Input toggles looked dead once a row was set. Choosing a first-person row also turned on the separate first-person settings, and an unchosen first-person row followed third person. All three are gone.
 - **Old profiles (#672):** builds before #672 always saved `invertMouseX`, `invertMouseY`, `firstPersonInvertMouseX` and `firstPersonInvertMouseY` at the top level, and `invertCameraX`, `invertCameraY`, `firstPersonInvertCameraX` and `firstPersonInvertCameraY` under `gamepadSettings`, so their presence marks such a file. This build does not read them as settings. They stay in the extension data (`InputProfile.ExtensionData`, `GamepadSettings.ExtensionData`) and are written back unchanged. When a character logs in, or the shared profile changes, `CameraInversion.FromLegacyProfile` works out what that build applied for the character. A Mouse/Cam. row the character had chosen replaced the profile value for both devices (#668). An unchosen first-person row used the device's first-person value when its separate set was on, else the third-person one (a chosen third-person row included). "Was on" means the flag as that build saved it: `InputProfile.FromJson` pins it once into the extension data (`separateFirstPersonMouseBefore672`, `separateFirstPersonCameraBefore672`), because the live flag now covers sensitivity and a player may change it before every character has logged in. An axis counts as inverted when either device had it inverted, because one row now drives both. The character's unchosen rows are then written once with those values, Normal included, and saved, so a row chosen later on this build is never taken for an old one. A row the player chose is left alone. A profile this build created (no old keys) seeds nothing. The `INPUT` log records each seed with the rows it wrote (`ThirdPersonInvertY=1 ...`).

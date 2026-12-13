@@ -361,6 +361,7 @@ namespace Gordian.Engine.Sessions
             Chat.CharacterId = () => CharacterId;
             Chat.Settings = () => ActionService.UiSettings;
             Chat.CancelStatus = id => _ = ActionService.CancelBuffAsync(id);
+            Chat.Log.Window1Types = () => (uint)ActionService.UiSettings.GetValue(Ui.StockUiSettingKey.LogWindow1Types);
             Chat.Log.Window2Types = () => (uint)ActionService.UiSettings.GetValue(Ui.StockUiSettingKey.LogWindow2Types);
             Chat.PageSize = window => ActionService.UiSettings.GetValue(
                 window == 2 ? Ui.StockUiSettingKey.Window2MaxLines : Ui.StockUiSettingKey.Window1MaxLines);
@@ -540,6 +541,11 @@ namespace Gordian.Engine.Sessions
             InventoryModule.LockstyleFailed += items =>
             {
                 foreach (string line in Ui.LockstyleLog.FormatErrors(items, id => ActionService.Menus.ItemLookup?.Invoke(id))) Chat.Log.Add(Ui.ChatLogChannel.Error, line);
+            };
+            // A check of another player prints "<name>'s title: <title>" when its 0x0CA comes (#1177).
+            Commands.Inspect.Received += info =>
+            {
+                if (Ui.StockUiCheck.TitleLine(info, ActionService.Menus.MenuNoticeText, ActionService.Menus.TitleName) is { } line) Chat.Log.Add(Ui.ChatLogChannel.System, line);
             };
             // A player check (#64): S2C 0x0C9's general block, sent last, opens the check window.
             Commands.Equipment.Completed += info =>

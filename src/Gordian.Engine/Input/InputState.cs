@@ -53,7 +53,8 @@ namespace Gordian.Engine.Input
         /// Buy / Sell, a selected log window or the sub-target cursor up, keypad 8/2/4/6 moved the character and left the
         /// cursor where it was, which only the arrow keys moved (retail client under Ashita on local LSB, 2026-12-10 and
         /// 2026-12-13). With the Map window open the same keys pan the map (#1029, #1030; <see cref="MovementCaptured"/>).
-        /// Profiles saved before #1039 still bind keypad 8/2/4/6 to the menu actions; this keeps those keys movement too.
+        /// The menu defaults bind keypad 8/2/4/6 to the menu actions too, so in the Compact layouts, where they move nothing,
+        /// they still move the cursor (retail's keypad there is unchecked).
         /// </summary>
         private static bool TryResolve(InputProfile profile, InputChord chord, bool menuContext, out InputAction action)
         {

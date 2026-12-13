@@ -828,7 +828,8 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// The macro palette in play while Ctrl / Alt (LT / RT) is held, and the help bar over it and over the macro windows
-        /// (#339): "MacroPalette" over the book windows, else the macro under the cursor or picked in play (#1081, retail on
+        /// (#339): the book under the cursor and "Macro Book (#n)" over the book list (#1176), "MacroPalette" over the book
+        /// options, else the macro under the cursor or picked in play (#1081, retail on
         /// local LSB 2026-12-11; "Edit Macros" in the editors and "MacroPalette" in play when it has no title, and "Edit Macros"
         /// while a field is typed in), and "Macro Set &lt;book&gt; (#&lt;set&gt;)" beside it, empty over the macro editor, as
         /// the maintainer's retail captures (2026-10-13) and #1081's show; over a window whose selected entry has a help line
@@ -844,7 +845,7 @@ namespace Gordian.App.Graphics
             {
                 string? help = top.SelectedButton is { } button && top.HelpTextIdOf(button) >= 0 ? menus.MenuHelpText?.Invoke(top.HelpTextIdOf(button)) : null;
                 string title = top.MacroHelpTitle;
-                if (help == null && top.MacroView is not (StockUiMacroView.BookList or StockUiMacroView.BookOptions or StockUiMacroView.Editor)) help = top.MacroSetCaption;
+                help ??= top.MacroHelpCaption;
                 StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, title, help, Layout.EffectiveScale, width, height);
                 return;
             }
