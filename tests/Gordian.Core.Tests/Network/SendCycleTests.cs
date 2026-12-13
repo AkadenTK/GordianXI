@@ -181,7 +181,7 @@ namespace Gordian.Core.Tests.Network
             await using var h = new Harness(cycle);
             await h.StartAsync();
             await h.WaitForDatagramsAsync(2);
-            await Task.Delay(100);
+            await Task.Delay(100, TestContext.Current.CancellationToken);
 
             await h.Session.QueueChunkAsync(EntityOutboundPackets.BuildCharReq(0x123), isHighPriority: true);
             await h.WaitForDatagramsAsync(h.Snapshot().Length + 2);
@@ -211,7 +211,7 @@ namespace Gordian.Core.Tests.Network
             var wait = Stopwatch.StartNew();
             while (times.Length < 5 && wait.ElapsedMilliseconds < 8000)
             {
-                await Task.Delay(20);
+                await Task.Delay(20, TestContext.Current.CancellationToken);
                 times = h.SentPackets().Where(e => e.SequenceId >= zoneInSeq).GroupBy(e => e.SequenceId)
                     .OrderBy(g => g.Key).Select(g => g.Min(e => e.Timestamp)).ToArray();
             }
