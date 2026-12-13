@@ -309,7 +309,7 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Layout: the menus close, the camera goes up and the cursor goes on the first placed piece. With nothing placed on this
-        /// floor the empty room's menu (<c>rmlo1</c>: Layout, Remove All, Back) opens at once, on Layout; Cancel there leaves the bare
+        /// floor the empty room's menu (<c>rmlo1</c>: Layout, Remove All, Back) opens at once, on Layout or the row last chosen there; Cancel there leaves the bare
         /// grid (retail on local LSB, 2026-12-13, #1169). With a piece placed no menu opens.
         /// </summary>
         private void BeginLayout(IStockUiMogHouse house)
