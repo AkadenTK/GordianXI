@@ -229,7 +229,7 @@ namespace Gordian.Engine.Ui
             Slider(StockUiSettingKey.ClippingPlane, 100);
             Toggle(StockUiSettingKey.FootstepEffects, true);
             Slider(StockUiSettingKey.AnimationFrameRate, 100);
-            Add(StockUiSettingKey.KeyboardSize, 0, 0, 2);
+            Add(StockUiSettingKey.KeyboardSize, 2, 0, 2); // Compact 2, a new input profile's (the shared layout is what the page shows, #1146)
             // Retail's bar sits about 61 % full on a fresh character (2026-12-12, #1146); its range is not known.
             Slider(StockUiSettingKey.BackgroundAspectRatio, BackgroundAspectRatioDefault);
             Add(StockUiSettingKey.KeyAssignment, 2, 0, 2);

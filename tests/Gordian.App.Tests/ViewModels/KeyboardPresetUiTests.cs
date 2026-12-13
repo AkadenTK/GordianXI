@@ -186,7 +186,7 @@ public class KeyboardPresetUiTests
             var vm = new ControlsInputViewModel(path, new InputProfileHub());
             vm.ResetDefaultsCommand.Execute(null);
             string question = vm.KeyboardChangeQuestion;
-            Assert.StartsWith("Restore the default Full keys for every character?", question);
+            Assert.StartsWith("Restore the default Compact 2 keys for every character?", question);
 
             vm.SaveProfileCommand.Execute(null);
             Assert.True(vm.KeyboardChangePending);
@@ -212,10 +212,10 @@ public class KeyboardPresetUiTests
             vm.ResetDefaultsCommand.Execute(null);
             hub.Edit(p => p.MouseSensitivityX = 2f);
             Assert.True(vm.KeyboardChangePending);
-            session.ActionService.Menus.SetSetting(Gordian.Engine.Ui.StockUiSettingKey.KeyboardSize, 2);
+            session.ActionService.Menus.SetSetting(Gordian.Engine.Ui.StockUiSettingKey.KeyboardSize, 0);
             Assert.False(vm.KeyboardChangePending);
-            Assert.Equal("Compact 2", vm.ActivePresetName);
-            Assert.Equal("Keyboard layout set to Compact 2. Keys you changed yourself are kept.", vm.StatusMessage);
+            Assert.Equal("Full", vm.ActivePresetName);
+            Assert.Equal("Keyboard layout set to Full. Keys you changed yourself are kept.", vm.StatusMessage);
         }
         finally { File.Delete(path); }
     }
@@ -233,7 +233,7 @@ public class KeyboardPresetUiTests
             var vm = new ControlsInputViewModel(path, hub);
             Assert.Equal("Unknown (saved by a newer version)", vm.ActivePresetName);
             vm.LoadCompact1PresetCommand.Execute(null);
-            Assert.Equal(KeyboardMode.Full, hub.Profile.KeyboardLayout!.Mode);
+            Assert.Equal(KeyboardMode.Compact2, hub.Profile.KeyboardLayout!.Mode);
             Assert.Contains("newer version of GordianXI", vm.StatusMessage);
             vm.ResetDefaultsCommand.Execute(null);
             Assert.False(vm.KeyboardChangePending);

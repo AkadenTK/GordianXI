@@ -150,8 +150,9 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(StockUiSettings.BackgroundAspectRatioDefault, settings.GetValue(StockUiSettingKey.BackgroundAspectRatio));
             Assert.Equal(1, StockUiSettings.Definitions[StockUiSettingKey.PartyIconDisplay].Default);
             Assert.True(new StockUiLayout().ShowPartyStatusIcons);                             // Party Icon Display ON
-            // Keyboard Size stays Full, GordianXI's choice for a new input profile (retail starts on Compact 2).
-            Assert.Equal(0, settings.GetValue(StockUiSettingKey.KeyboardSize));
+            // Keyboard Size Compact 2, as a new input profile starts (retail's).
+            Assert.Equal(2, settings.GetValue(StockUiSettingKey.KeyboardSize));
+            Assert.Equal(KeyboardMode.Compact2, InputProfile.CreateDefault().KeyboardLayout!.Mode);
         }
 
         /// <summary>Software Keyboard's Compact is greyed and cannot be chosen; Background Aspect Ratio shows "(16:9)" under its bar (#1146).</summary>

@@ -142,7 +142,8 @@ TMPDIR. Fixtures use no server login or public messages.
 `keyboardLayout` lives beside the bindings in the shared `input_profile.json`, with
 `revision: 1`, numeric `mode` (0 Full, 1 Compact 1, 2 Compact 2), and `overrides`
 keyed by action name. Missing overrides inherit defaults; `[]` explicitly unbinds;
-a nonempty list replaces that action's keyboard chords. New storage uses Full.
+a nonempty list replaces that action's keyboard chords. New storage uses Compact 2,
+retail's Keyboard Size for a fresh install (#1146; the retail client on local LSB, 2026-12-12).
 Both Controls & Input and Config → Misc. 2 → Keyboard Size edit this **same shared
 mode for every character**. Old character-local KeyboardSize values are ignored;
 other character settings, including camera inversion, stay per character.
@@ -246,8 +247,8 @@ camera direction are unchanged by this feature.
 
 Exact Compact 1 assignments (autorun, R/Z, punctuation, Q/E, target cycle, Home/End),
 Compact 2 simultaneous Q/E/arrow priority, rates, view cycling and moving-only autorun
-still need retail validation. Full is Gordian's new-install policy, not a claim that
-modern retail starts Full. The official 2012 new-character default is Compact 2.
+still need retail validation. A new install starts on Compact 2, as the retail client does
+(#1146) and as the official 2012 new-character default says; an existing profile keeps its mode.
 
 Regression coverage lives in the solution: `SharedKeyboardMigrationTests`,
 `KeyboardLayoutTests`, `KeyboardPresetUiTests`, `KeyboardShortcutTests`,
