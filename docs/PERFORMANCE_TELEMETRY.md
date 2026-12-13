@@ -28,7 +28,7 @@ This document establishes the runtime telemetry definitions, monitoring architec
 ### 1. Network Throughput & Packet Rates (`IN` / `OUT`)
 * **What it measures:** Inbound and outbound datagram packet chunks (`0x0A` framed structures) and total throughput in Kilobytes per second (`KB/s`), calculated over a rolling 250ms window alongside a 30-second moving average.
 * **Interpretation:**
-  * Steady state (idle / running around): ~4 c/s (4Hz position ping-pong `0x015`).
+  * Steady state (idle / running around): ~2.5 c/s at retail's 0.4 s send cycle, ~4 c/s at PacketFlow's 250 ms (one `0x015` per datagram, #991).
   * Busy state (combat action bursts, party status updates): 15 – 30 c/s.
   * Spikes above 150 c/s suggest an unhandled server packet loop or flooding bug.
 

@@ -589,6 +589,24 @@ namespace Gordian.App.Tests
         }
 
         [Fact]
+        public void SaveProfile_KeepsTheSendRateChoice_RetailByDefault()
+        {
+            using var vm = new MainWindowViewModel(_testRegistry);
+            vm.NewProfileCommand.Execute(null);
+            Assert.Equal((int)Gordian.Core.Config.SendCycle.Retail, vm.FormSendCycleIndex);
+            vm.FormProfileName = "Fast";
+            vm.FormServerHost = "10.0.0.5";
+            vm.FormUsername = "user";
+            vm.FormSendCycleIndex = (int)Gordian.Core.Config.SendCycle.PacketFlow;
+            vm.SaveProfileCommand.Execute(null);
+
+            var item = vm.Profiles.Single(p => p.ProfileName == "Fast");
+            Assert.Equal(Gordian.Core.Config.SendCycle.PacketFlow, item.Profile.SendCycle);
+            Assert.Equal(Gordian.Core.Config.SendCycle.PacketFlow, item.Profile.Clone().SendCycle);
+            Assert.Equal(2, vm.SendCycleChoices.Count);
+        }
+
+        [Fact]
         public void ProfileCard_AsksForTheCodeOnlyForEnterAtLaunch_AndKeepsDigitsOnly()
         {
             var atLaunch = new ProfileItemViewModel(new AccountProfile { ProfileName = "A", TwoFactor = TwoFactorMode.EnterAtLaunch }, _testRegistry);

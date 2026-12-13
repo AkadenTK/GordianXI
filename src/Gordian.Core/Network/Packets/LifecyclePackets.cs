@@ -1096,6 +1096,16 @@ namespace Gordian.Core.Network.Packets
         /// </summary>
         public bool RetailMapHandshake { get; set; }
 
+        /// <summary>
+        /// Whether the first S2C 0x00A is answered with C2S 0x011 alone: on a retail map server
+        /// (<see cref="RetailMapHandshake"/>), and on LandSandBoat at retail's send cycle (#991: the retail client under
+        /// Ashita on LSB sends 0x011 52 ms after the 0x00A, between cycles, and 0x00C in its first datagram after the
+        /// zone-in hold). Then 0x00C follows: at retail's cycle with the next datagram the session sends, at PacketFlow's
+        /// on a retail server after <see cref="RetailGameOkDelay"/>. Otherwise 0x00A is answered with 0x00C at once and
+        /// 0x011 goes after 0x008.
+        /// </summary>
+        public bool AnswersLoginWithZoneIn => RetailMapHandshake || _profile.SendCycle == SendCycle.Retail;
+
         /// <summary>How long after the retail 0x011 the client sends 0x00C (retail waits about 2 s while it loads the zone; 1 s works live). Settable for tests.</summary>
         public static TimeSpan RetailGameOkDelay { get; set; } = TimeSpan.FromSeconds(1);
 
@@ -1229,7 +1239,7 @@ namespace Gordian.Core.Network.Packets
                 }
             }
 
-            if (RetailMapHandshake)
+            if (AnswersLoginWithZoneIn)
             {
                 // The server resends its first datagram until it has our answer: answer it once.
                 if (Interlocked.Exchange(ref _retailZoneInAnswered, 1) != 0) return;
@@ -1238,35 +1248,42 @@ namespace Gordian.Core.Network.Packets
                 {
                     _logPacketCallback?.Invoke(PacketDirection.Outbound, 0x011, 0, zoneIn);
                 }
-                GordianLog.Info(LogCategories.Lifecycle, $"Retail map login: answering 0x00A with 0x011; 0x00C follows in {RetailGameOkDelay.TotalSeconds:0.#} s.");
-                _ = _sendChunkCallback(zoneIn, true);
-                _ = SendGameOkLaterAsync();
+                bool retailCycle = _profile.SendCycle == SendCycle.Retail;
+                GordianLog.Info(LogCategories.Lifecycle, retailCycle
+                    ? "Map login: answering 0x00A with 0x011; 0x00C goes with the first datagram after the zone-in hold."
+                    : $"Retail map login: answering 0x00A with 0x011; 0x00C follows in {RetailGameOkDelay.TotalSeconds:0.#} s.");
+                _ = AnswerWithZoneInAsync(zoneIn, retailCycle);
                 return;
             }
 
-            SendGameOk();
+            SendGameOk(sendNow: true);
         }
 
-        private void SendGameOk()
+        private void SendGameOk(bool sendNow)
         {
             byte[] gameOk = LifecycleOutboundPackets.BuildGameOk(sequenceId: 0);
             if (LogOutboundOnRoute)
             {
                 _logPacketCallback?.Invoke(PacketDirection.Outbound, 0x00C, 0, gameOk);
             }
-            _ = _sendChunkCallback(gameOk, true);
+            _ = _sendChunkCallback(gameOk, sendNow);
         }
 
-        private async Task SendGameOkLaterAsync()
+        /// <summary>
+        /// Sends the 0x011 at once, then 0x00C: queued for the next datagram at retail's cycle (which the session holds back
+        /// after a zone-in), or sent <see cref="RetailGameOkDelay"/> later at PacketFlow's.
+        /// </summary>
+        private async Task AnswerWithZoneInAsync(byte[] zoneIn, bool retailCycle)
         {
             try
             {
-                await Task.Delay(RetailGameOkDelay).ConfigureAwait(false);
-                SendGameOk();
+                await _sendChunkCallback(zoneIn, true).ConfigureAwait(false);
+                if (!retailCycle) await Task.Delay(RetailGameOkDelay).ConfigureAwait(false);
+                SendGameOk(sendNow: !retailCycle);
             }
             catch (Exception ex)
             {
-                GordianLog.Warn(LogCategories.Lifecycle, $"Retail map login: sending 0x00C failed: {ex.Message}");
+                GordianLog.Warn(LogCategories.Lifecycle, $"Map login: sending 0x011 or 0x00C failed: {ex.Message}");
             }
         }
 
@@ -1287,8 +1304,8 @@ namespace Gordian.Core.Network.Packets
             }
             _ = _sendChunkCallback(netEnd, true);
 
-            // 2. Send 0x011 (ZoneTransition confirmation, LandSandBoat order). Retail sent it in answer to 0x00A already.
-            if (!RetailMapHandshake)
+            // 2. Send 0x011 (ZoneTransition confirmation, LandSandBoat order), unless it answered 0x00A already.
+            if (!AnswersLoginWithZoneIn)
             {
                 byte[] zoneTransition = LifecycleOutboundPackets.BuildZoneTransition(sequenceId: 0);
                 if (LogOutboundOnRoute)

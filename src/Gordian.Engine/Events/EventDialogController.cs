@@ -720,6 +720,8 @@ namespace Gordian.Engine.Events
             MarkParticipants(scene);
             ApplyCutsceneFlags(scene, (CutsceneFlags)info.Mode);
             if (_player != null) _player.IsMovementLocked = true;
+            // Retail stops sending C2S 0x015 once the script runs (#991).
+            _progression?.MarkEventRunning(info);
             EventBegan?.Invoke(scene, info);
             Changed?.Invoke();
         }

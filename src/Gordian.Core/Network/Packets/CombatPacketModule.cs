@@ -265,9 +265,10 @@ namespace Gordian.Core.Network.Packets
         #region Outbound Action Methods
 
         /// <summary>
-        /// Player action requests (C2S 0x01A and the other requests below) leave at once instead of waiting for the next
-        /// 250 ms network tick: a cast waited up to a quarter second on our side before the server even saw it (#132 round
-        /// 2, "casting feels delayed"). The datagram also carries whatever else is queued.
+        /// Player action requests (C2S 0x01A and the other requests below) ask to leave at once: a cast waited up to a quarter
+        /// second for the next 250 ms datagram before the server even saw it (#132 round 2, "casting feels delayed"). The
+        /// datagram also carries whatever else is queued. Only PacketFlow's send cycle honours it: at retail's, the default
+        /// since #991, retail's own requests ride the next 0.4 s cycle datagram, and so do ours.
         /// </summary>
         internal const bool SendActionsAtOnce = true;
 
