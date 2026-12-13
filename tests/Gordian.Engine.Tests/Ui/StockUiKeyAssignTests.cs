@@ -74,7 +74,9 @@ namespace Gordian.Engine.Tests.Ui
         [Fact]
         public void OpenAssignmentWindow_RefreshesWhenAnotherCharacterChangesSharedLayout()
         {
-            var hub = new InputProfileHub(InputProfile.CreateDefault());
+            var full = InputProfile.CreateDefault();
+            full.KeyboardLayout!.Mode = KeyboardMode.Full;
+            var hub = new InputProfileHub(full);
             using var a = new Gordian.Engine.Sessions.CharacterSession("MenuRefresh_" + Guid.NewGuid().ToString("N"), 1, "fixture",
                 new Gordian.Core.Network.SessionNetworkManager("127.0.0.1", 54230), hub);
             using var b = new Gordian.Engine.Sessions.CharacterSession("MenuRefresh_" + Guid.NewGuid().ToString("N"), 2, "fixture",

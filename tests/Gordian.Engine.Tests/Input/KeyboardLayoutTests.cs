@@ -91,7 +91,8 @@ public class KeyboardLayoutTests
     public void FullTyping_DoesNotStealExplicitGameplayOverride()
     {
         var shared = InputProfile.CreateDefault();
-        shared.KeyboardLayout!.Overrides["MoveForward"] = new() { "B" };
+        shared.KeyboardLayout!.Mode = KeyboardMode.Full;
+        shared.KeyboardLayout.Overrides["MoveForward"] = new() { "B" };
         var chat = new Gordian.Engine.Ui.StockUiChat { Settings = () => new Gordian.Engine.Ui.StockUiSettings() };
         Assert.False(chat.TryOpenForTyping(GordianKey.B, InputModifiers.None, KeyboardLayout.Resolve(shared, KeyboardMode.Full)));
         Assert.True(chat.TryOpenForTyping(GordianKey.C, InputModifiers.None, KeyboardLayout.Resolve(shared, KeyboardMode.Full)));

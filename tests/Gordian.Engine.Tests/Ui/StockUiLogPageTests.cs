@@ -44,94 +44,183 @@ namespace Gordian.Engine.Tests.Ui
             }),
         };
 
+        /// <summary>A fresh character's lists (retail with no cnf.dat, #1146): chat in Window 2 only, everything else in Window 1 only.</summary>
         [Fact]
-        public void DefaultRouting_SendsTheBattleTypesToWindow2()
+        public void DefaultRouting_PutsChatInWindow2_AndTheRestInWindow1()
         {
-            uint mask = StockUiChatLog.DefaultWindow2Types;
+            uint window1 = StockUiChatLog.DefaultWindow1Types, window2 = StockUiChatLog.DefaultWindow2Types;
             foreach (var type in Enum.GetValues<ChatLogType>())
             {
-                bool battle = type >= ChatLogType.SelfRecover && type <= ChatLogType.CallsForHelp;
-                Assert.Equal(battle, (mask & StockUiChatLog.Bit(type)) != 0);
+                bool chat = type <= ChatLogType.NpcConversation;
+                Assert.Equal(chat, (window2 & StockUiChatLog.Bit(type)) != 0);
+                Assert.Equal(!chat, (window1 & StockUiChatLog.Bit(type)) != 0);
             }
-            Assert.Equal((int)mask, new StockUiSettings().GetValue(StockUiSettingKey.LogWindow2Types));
+            Assert.NotEqual(0u, window1 & StockUiChatLog.Bit(ChatLogType.BasicSystem));
+            var settings = new StockUiSettings();
+            Assert.Equal((int)window1, settings.GetValue(StockUiSettingKey.LogWindow1Types));
+            Assert.Equal((int)window2, settings.GetValue(StockUiSettingKey.LogWindow2Types));
         }
 
         [Fact]
-        public void Log_RoutesEachLineByItsType()
+        public void Log_ShowsALineInEveryWindowWhoseListHasItsType()
         {
-            uint window2 = StockUiChatLog.Bit(ChatLogType.Party) | StockUiChatLog.Bit(ChatLogType.SelfLose);
-            var log = new StockUiChatLog { MultiWindow = true, Window2Types = () => window2 };
+            uint window1 = StockUiChatLog.Bit(ChatLogType.Say) | StockUiChatLog.Bit(ChatLogType.OthersLose);
+            uint window2 = StockUiChatLog.Bit(ChatLogType.Say) | StockUiChatLog.Bit(ChatLogType.Party) | StockUiChatLog.Bit(ChatLogType.SelfLose);
+            var log = new StockUiChatLog { MultiWindow = true, Window1Types = () => window1, Window2Types = () => window2 };
             var t = new DateTime(2026, 10, 4, 12, 0, 0);
             log.Add(new ChatLogLine(ChatLogChannel.Say, "say", t));
             log.Add(new ChatLogLine(ChatLogChannel.Party, "party", t.AddSeconds(1)));
             log.Add(new ChatLogLine(ChatLogChannel.Combat, "you take 5", t.AddSeconds(2), StockUiFontColorId.SelfDamage, ChatLogType.SelfLose));
             log.Add(new ChatLogLine(ChatLogChannel.Combat, "it takes 5", t.AddSeconds(3), StockUiFontColorId.OthersDamage, ChatLogType.OthersLose));
+            log.Add(new ChatLogLine(ChatLogChannel.Linkshell, "in neither", t.AddSeconds(4)));
 
             var lines = new List<ChatLogLine>();
             log.CopyVisible(1, 10, lines);
             Assert.Equal(new[] { "say", "it takes 5" }, lines.Select(l => l.Text));
             log.CopyVisible(2, 10, lines);
-            Assert.Equal(new[] { "party", "you take 5" }, lines.Select(l => l.Text));
+            Assert.Equal(new[] { "say", "party", "you take 5" }, lines.Select(l => l.Text));
+            Assert.Equal(2, log.AddedCount(1));
+            Assert.Equal(3, log.AddedCount(2));
 
-            // Without multi-window, Window 1 shows everything in order.
+            // Without multi-window, Window 1 shows every line once, in order, the one neither list has included.
             log.MultiWindow = false;
             log.CopyVisible(1, 10, lines);
-            Assert.Equal(4, lines.Count);
+            Assert.Equal(new[] { "say", "party", "you take 5", "it takes 5", "in neither" }, lines.Select(l => l.Text));
+            Assert.Equal(5, log.AddedCount(1));
+            lines.Clear();
+            Assert.Equal(5, log.CopyTab(StockUiLogTab.Window1, 0, 10, lines));
         }
 
-        [Fact]
-        public void LogPage_PicksAWindowThenACategory_AndRowsMoveTypesBetweenWindows()
+        /// <summary>Opens Window 1's Chat list on a fresh controller.</summary>
+        private static (StockUiMenuController Menus, StockUiOpenMenu List) OpenChatList()
         {
             var menus = Controller();
             Assert.True(menus.Open(StockUiConfigPages.LogWindowMenu));
-            Assert.Equal(1, menus.Top!.SelectedButtonId);
             menus.Activate();                                   // Window 1
             Assert.Equal(StockUiConfigPages.LogCategoryMenu, menus.Top!.Name);
             Assert.Equal(1, menus.Top.LogWindow);
             menus.Activate();                                   // Chat
-            var list = menus.Top!;
-            Assert.Equal(StockUiListKind.LogRouting, list.ListKind);
+            Assert.Equal(StockUiListKind.LogRouting, menus.Top!.ListKind);
+            return (menus, menus.Top);
+        }
+
+        [Fact]
+        public void LogPage_ChatList_HasRetailsRowsAndTitle_AndIsOffInWindow1()
+        {
+            var (_, list) = OpenChatList();
+            Assert.Equal("Log Settings (Window 1)", list.ClientTitle);
             Assert.Equal(13, list.Rows.Count);
             Assert.Equal("Immediate vicinity (\"Say\")", list.Rows[0].Text);
-            Assert.All(list.Rows, r => Assert.True(r.Marked));  // chat is in Window 1 by default
+            Assert.All(list.Rows, r => Assert.False(r.Marked)); // chat is in Window 2 only by default
+        }
 
+        [Fact]
+        public void LogPage_ListStopsAtItsEnds()
+        {
+            var (menus, list) = OpenChatList();
+            menus.Move(InputAction.MenuUp);
+            Assert.Equal(1, list.SelectedButtonId);
+            for (int i = 0; i < 12; i++) menus.Move(InputAction.MenuDown);
+            Assert.Equal(13, list.SelectedButtonId);
+            menus.Move(InputAction.MenuDown);                   // thirteen rows in fourteen: stays
+            Assert.Equal(13, list.SelectedButtonId);
+        }
+
+        [Fact]
+        public void LogPage_ARowSwitchesItsTypeInThatWindowOnly()
+        {
+            var (menus, list) = OpenChatList();
             menus.Move(InputAction.MenuDown);
             menus.Move(InputAction.MenuDown);                   // Party (retail order: Say, Tell, Party ...)
             Assert.Equal(ChatLogType.Party, list.LogRows[list.EntryIndex(list.SelectedButtonId)].Type);
-            menus.Activate();                                   // OFF in Window 1 = to Window 2
-            Assert.False(list.Rows[2].Marked);
-            uint mask = (uint)menus.Settings.GetValue(StockUiSettingKey.LogWindow2Types);
-            Assert.NotEqual(0u, mask & StockUiChatLog.Bit(ChatLogType.Party));
+            menus.Activate();                                   // ON in Window 1; Window 2 keeps it too
+            Assert.True(list.Rows[2].Marked);
+            Assert.NotEqual(0, menus.Settings.GetValue(StockUiSettingKey.LogWindow1Types) & (int)StockUiChatLog.Bit(ChatLogType.Party));
+            Assert.NotEqual(0, menus.Settings.GetValue(StockUiSettingKey.LogWindow2Types) & (int)StockUiChatLog.Bit(ChatLogType.Party));
 
-            // In Window 2's list the row shows ON; the battle rows too.
             menus.CloseTop();
             menus.CloseTop();
             menus.Move(InputAction.MenuDown);                   // Window 2
             menus.Activate();
-            Assert.Equal(2, menus.Top!.LogWindow);
             menus.Activate();                                   // Chat
-            Assert.True(menus.Top!.Rows[2].Marked);
-            Assert.False(menus.Top.Rows[0].Marked);
+            var list2 = menus.Top!;
+            Assert.All(list2.Rows, r => Assert.True(r.Marked));
+            menus.Move(InputAction.MenuDown);
+            menus.Move(InputAction.MenuDown);
+            menus.Activate();                                   // Party OFF in Window 2 only
+            Assert.Equal(0, menus.Settings.GetValue(StockUiSettingKey.LogWindow2Types) & (int)StockUiChatLog.Bit(ChatLogType.Party));
+            Assert.NotEqual(0, menus.Settings.GetValue(StockUiSettingKey.LogWindow1Types) & (int)StockUiChatLog.Bit(ChatLogType.Party));
+        }
+
+        [Fact]
+        public void LogPage_LeftAndRightSwitchWindows_AndTheCategoryMenuFollows()
+        {
+            var (menus, list) = OpenChatList();
+            menus.Move(InputAction.MenuRight);
+            Assert.Equal(2, list.LogWindow);
+            Assert.Equal("Log Settings (Window 2)", list.ClientTitle);
+            Assert.All(list.Rows, r => Assert.True(r.Marked));
+            menus.Move(InputAction.MenuLeft);
+            Assert.Equal(1, list.LogWindow);
+            Assert.All(list.Rows, r => Assert.False(r.Marked));
+
+            menus.Move(InputAction.MenuRight);
             menus.CloseTop();
-            menus.Move(InputAction.MenuDown);                   // For Self
+            Assert.Equal(2, menus.Top!.LogWindow);
+            menus.Move(InputAction.MenuDown);                   // For Self, Window 2: OFF by default
             menus.Activate();
             Assert.Equal(6, menus.Top!.Rows.Count);
-            Assert.All(menus.Top.Rows, r => Assert.True(r.Marked));
+            Assert.All(menus.Top.Rows, r => Assert.False(r.Marked));
+        }
 
-            // Down from the last chat row wraps (thirteen rows in fourteen).
-            menus.CloseTop();
-            menus.Move(InputAction.MenuUp);
-            menus.Activate();
-            for (int i = 0; i < 12; i++) menus.Move(InputAction.MenuDown);
-            Assert.Equal(13, menus.Top!.SelectedButtonId);
-            menus.Move(InputAction.MenuDown);
-            Assert.Equal(1, menus.Top.SelectedButtonId);
+        /// <summary>
+        /// A settings file from before #1146 that never saved the Log page keeps those builds' split (battle in Window 2, the
+        /// rest in Window 1) through later saves, so an existing character's windows don't swap; a new character's file
+        /// takes retail's.
+        /// </summary>
+        [Fact]
+        public void OlderSettingsFile_WithoutLogLists_KeepsTheOldSplitAcrossSaves()
+        {
+            string path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "gordian-log-" + Guid.NewGuid().ToString("N") + ".json");
+            try
+            {
+                uint battle = 0;
+                for (var type = ChatLogType.SelfRecover; type <= ChatLogType.CallsForHelp; type++) battle |= StockUiChatLog.Bit(type);
+                System.IO.File.WriteAllText(path, "{\"Values\": {\"LogMultiWindow\": 1}}");
+                var settings = StockUiSettings.LoadOrDefault(path);
+                Assert.Equal((int)battle, settings.GetValue(StockUiSettingKey.LogWindow2Types));
+                Assert.Equal((int)(StockUiChatLog.AllTypes & ~battle), settings.GetValue(StockUiSettingKey.LogWindow1Types));
+                settings.SetValue(StockUiSettingKey.LogMultiWindow, 2);
+                settings.SaveToFile(path);
+                Assert.Equal((int)battle, StockUiSettings.LoadOrDefault(path).GetValue(StockUiSettingKey.LogWindow2Types));
+
+                new StockUiSettings().SaveToFile(path);
+                Assert.Equal((int)StockUiChatLog.DefaultWindow2Types, StockUiSettings.LoadOrDefault(path).GetValue(StockUiSettingKey.LogWindow2Types));
+            }
+            finally { System.IO.File.Delete(path); }
+        }
+
+        /// <summary>A settings file from before #1146 saved only Window 2's types; Window 1 gets the rest, the split those builds had.</summary>
+        [Fact]
+        public void OlderSettingsFile_GivesWindow1TheTypesWindow2DoesNotHave()
+        {
+            string path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "gordian-log-" + Guid.NewGuid().ToString("N") + ".json");
+            try
+            {
+                int window2 = (int)(StockUiChatLog.Bit(ChatLogType.SelfLose) | StockUiChatLog.Bit(ChatLogType.Party));
+                System.IO.File.WriteAllText(path, "{\"Values\": {\"LogWindow2Types\": " + window2 + "}}");
+                var settings = StockUiSettings.LoadOrDefault(path);
+                Assert.Equal(window2, settings.GetValue(StockUiSettingKey.LogWindow2Types));
+                Assert.Equal((int)(StockUiChatLog.AllTypes & ~(uint)window2), settings.GetValue(StockUiSettingKey.LogWindow1Types));
+            }
+            finally { System.IO.File.Delete(path); }
         }
 
         [Fact]
         public async Task LogPage_DefaultAsksThenRestoresTheRouting()
         {
             var menus = Controller();
+            menus.Settings.SetValue(StockUiSettingKey.LogWindow1Types, 0);
             menus.Settings.SetValue(StockUiSettingKey.LogWindow2Types, 0);
             Assert.True(menus.Open(StockUiConfigPages.LogWindowMenu));
             menus.Move(InputAction.MenuUp);                     // Default
@@ -141,6 +230,7 @@ namespace Gordian.Engine.Tests.Ui
             menus.Move(InputAction.MenuUp);                     // Yes
             menus.Activate();
             await Task.Delay(50, TestContext.Current.CancellationToken);
+            Assert.Equal((int)StockUiChatLog.DefaultWindow1Types, menus.Settings.GetValue(StockUiSettingKey.LogWindow1Types));
             Assert.Equal((int)StockUiChatLog.DefaultWindow2Types, menus.Settings.GetValue(StockUiSettingKey.LogWindow2Types));
         }
 
@@ -160,6 +250,15 @@ namespace Gordian.Engine.Tests.Ui
             for (int i = 0; i < 17; i++) menus.Move(InputAction.MenuDown);
             Assert.Equal(4, list.FirstRow);
             Assert.Equal("Screen shaking", list.Rows[list.EntryIndex(list.SelectedButtonId)].Text);
+            Assert.Equal("You → monster", list.Rows[2].Text);
+            // Down on the last row and Up on the first stay put (retail, #1145).
+            menus.Move(InputAction.MenuDown);
+            Assert.Equal(4, list.FirstRow);
+            Assert.Equal(14, list.SelectedButtonId);
+            for (int i = 0; i < 20; i++) menus.Move(InputAction.MenuUp);
+            Assert.Equal(0, list.FirstRow);
+            Assert.Equal(1, list.SelectedButtonId);
+            for (int i = 0; i < 17; i++) menus.Move(InputAction.MenuDown);
             menus.Activate();
             Assert.Equal(1 | (1 << 17), menus.Settings.GetValue(StockUiSettingKey.EffectFilters));
         }

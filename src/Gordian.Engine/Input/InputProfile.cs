@@ -540,11 +540,14 @@ namespace Gordian.Engine.Input
 
         #region Standard FFXI Factory Presets
 
-        /// <summary>New storage uses Full with inherited keys; legacy files migrate with explicit overrides on load.</summary>
+        /// <summary>
+        /// New storage uses Compact 2 with inherited keys, retail's Keyboard Size for a fresh install (the retail client on
+        /// local LSB, 2026-12-12, #1146); legacy files migrate with explicit overrides on load.
+        /// </summary>
         public static InputProfile CreateDefault()
         {
-            var p = new InputProfile("Full (layered)", "Keyboard catalog v1; shared layout and overrides.");
-            p.KeyboardLayout = new KeyboardLayout { Mode = KeyboardMode.Full };
+            var p = new InputProfile("Compact 2 (layered)", "Keyboard catalog v1; shared layout and overrides.");
+            p.KeyboardLayout = new KeyboardLayout { Mode = KeyboardMode.Compact2 };
             BindDefaultGamepadButtons(p);
             return p;
         }

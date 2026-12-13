@@ -24,25 +24,59 @@ namespace Gordian.Engine.Tests.Ui
             return cnf;
         }
 
+        /// <summary>
+        /// A fresh file is a fresh character's lists (chat in Window 2, the rest in Window 1), and the bit order is the one
+        /// read off the retail client (#1146): the maintainer's configured characters show chat in Window 1 and the battle
+        /// types in Window 2, the system rows in Window 1.
+        /// </summary>
         [Fact]
-        public void FreshRouting_IsTheDefault_AndAConfiguredOneMovesChatToWindow2()
+        public void FreshLists_AreTheDefault_AndAConfiguredFileReadsByTheRetailBitOrder()
         {
             var fresh = RetailCnf.Parse(FreshCnf());
+            Assert.Equal(StockUiChatLog.DefaultWindow1Types, fresh.LogWindow1Types);
             Assert.Equal(StockUiChatLog.DefaultWindow2Types, fresh.LogWindow2Types);
 
-            // The maintainer's configured characters: 0x298 = ffffc020, 0x29C = 00001ffe.
             var cnf = FreshCnf();
+            BinaryPrimitives.WriteUInt32LittleEndian(cnf.AsSpan(0x290), 0x00003FDF);
+            BinaryPrimitives.WriteUInt32LittleEndian(cnf.AsSpan(0x294), 0xFFFFE001);
             BinaryPrimitives.WriteUInt32LittleEndian(cnf.AsSpan(0x298), 0xFFFFC020);
             BinaryPrimitives.WriteUInt32LittleEndian(cnf.AsSpan(0x29C), 0x00001FFE);
-            uint mask = RetailCnf.Parse(cnf).LogWindow2Types!.Value;
-            Assert.NotEqual(0u, mask & StockUiChatLog.Bit(ChatLogType.Say));
-            Assert.NotEqual(0u, mask & StockUiChatLog.Bit(ChatLogType.NpcConversation));
-            Assert.NotEqual(0u, mask & StockUiChatLog.Bit(ChatLogType.SelfEvade));
-            Assert.Equal(0u, mask & StockUiChatLog.Bit(ChatLogType.Yell));
-            Assert.Equal(0u, mask & StockUiChatLog.Bit(ChatLogType.BasicSystem));
-            Assert.Equal(0u, mask & StockUiChatLog.Bit(ChatLogType.SelfLose));
+            var parsed = RetailCnf.Parse(cnf);
+            uint battle = 0;
+            for (var type = ChatLogType.SelfRecover; type <= ChatLogType.OthersEvade; type++) battle |= StockUiChatLog.Bit(type);
+            Assert.Equal(StockUiChatLog.DefaultWindow2Types | StockUiChatLog.Bit(ChatLogType.StandardBattle) | StockUiChatLog.Bit(ChatLogType.CallsForHelp)
+                | StockUiChatLog.Bit(ChatLogType.BasicSystem), parsed.LogWindow1Types);
+            Assert.Equal(battle, parsed.LogWindow2Types);
 
+            Assert.Null(RetailCnf.Parse(cnf.AsSpan(0, 0x100)).LogWindow1Types);
             Assert.Null(RetailCnf.Parse(cnf.AsSpan(0, 0x100)).LogWindow2Types);
+        }
+
+        /// <summary>
+        /// One bit at a time, as the retail client wrote them (2026-12-12, #1146): in the chat word (0x290) Say 0, Party 2,
+        /// Emotes 7, Shout 10, Yell 11 and bit 5 on no row; in the other word (0x294) bit 0 on no row, HP/MP you recover 1,
+        /// Actions you evade 6, HP/MP others recover 7, calls for help 14, basic system 15.
+        /// </summary>
+        [Theory]
+        [InlineData(0x290, 0, ChatLogType.Say)]
+        [InlineData(0x290, 2, ChatLogType.Party)]
+        [InlineData(0x290, 5, null)]
+        [InlineData(0x290, 7, ChatLogType.Emote)]
+        [InlineData(0x290, 10, ChatLogType.Shout)]
+        [InlineData(0x290, 11, ChatLogType.Yell)]
+        [InlineData(0x294, 0, null)]
+        [InlineData(0x294, 1, ChatLogType.SelfRecover)]
+        [InlineData(0x294, 6, ChatLogType.SelfEvade)]
+        [InlineData(0x294, 7, ChatLogType.OthersRecover)]
+        [InlineData(0x294, 14, ChatLogType.CallsForHelp)]
+        [InlineData(0x294, 15, ChatLogType.BasicSystem)]
+        public void Window1Words_ReadOneBitAsItsRetailRow(int offset, int bit, ChatLogType? type)
+        {
+            var cnf = FreshCnf();
+            BinaryPrimitives.WriteUInt32LittleEndian(cnf.AsSpan(0x290), 0);
+            BinaryPrimitives.WriteUInt32LittleEndian(cnf.AsSpan(0x294), 0);
+            BinaryPrimitives.WriteUInt32LittleEndian(cnf.AsSpan(offset), 1u << bit);
+            Assert.Equal(type is { } t ? StockUiChatLog.Bit(t) : 0u, RetailCnf.Parse(cnf).LogWindow1Types);
         }
 
         [Fact]
@@ -51,11 +85,13 @@ namespace Gordian.Engine.Tests.Ui
             var cnf = FreshCnf();
             cnf[0x50] = 0x00; cnf[0x51] = 0x00; cnf[0x52] = 0xFF;   // say: B 0, G 0, R 0xFF
             var settings = new StockUiSettings();
+            settings.SetValue(StockUiSettingKey.LogWindow1Types, 0);
             settings.SetValue(StockUiSettingKey.LogWindow2Types, 0);
             var applied = RetailUserSettings.Apply(RetailCnf.Parse(cnf), settings);
             Assert.Equal(new[] { "28 font colors", "log window routing" }, applied);
             Assert.Equal(new StockUiRgb(0xFF, 0, 0), settings.GetFontColor(StockUiFontColorId.Say));
             Assert.True(settings.HasFontColor(StockUiFontColorId.Tell));
+            Assert.Equal((int)StockUiChatLog.DefaultWindow1Types, settings.GetValue(StockUiSettingKey.LogWindow1Types));
             Assert.Equal((int)StockUiChatLog.DefaultWindow2Types, settings.GetValue(StockUiSettingKey.LogWindow2Types));
         }
 
@@ -115,7 +151,11 @@ namespace Gordian.Engine.Tests.Ui
                 Assert.NotNull(cnf);
                 Assert.Equal(StockUiFontColors.Entries.Count, cnf!.FontColors.Count);
                 Assert.NotNull(cnf.LogWindow2Types);
-                if (folder.Name is "3" or "4" or "5" or "6") Assert.Equal(StockUiChatLog.DefaultWindow2Types, cnf.LogWindow2Types);
+                if (folder.Name is "3" or "4" or "5" or "6")
+                {
+                    Assert.Equal(StockUiChatLog.DefaultWindow1Types, cnf.LogWindow1Types);
+                    Assert.Equal(StockUiChatLog.DefaultWindow2Types, cnf.LogWindow2Types);
+                }
             }
         }
     }
