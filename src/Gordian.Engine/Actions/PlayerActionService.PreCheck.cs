@@ -108,8 +108,8 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// Whether LandSandBoat would drop an action without a word, or answer it with another line: resting, synthesizing
         /// or mounted (its C2S 0x01A check drops the packet), and held by sleep, stun, petrification or terror, dead, or
-        /// frozen by an event (<c>CPlayerController</c> lets nothing start when the character cannot act). The pre-check
-        /// stays out of these and the action goes to the server as retail sends it.
+        /// stopped by the server's motion stop (<c>CPlayerController</c> lets nothing start when the character cannot act).
+        /// The pre-check stays out of these and the action goes to the server as retail sends it.
         /// </summary>
         private bool ServerDropsActions() =>
             _localPlayer.ServerStatus is RestPosture.StatusHealing or RestPosture.StatusSynthesis
