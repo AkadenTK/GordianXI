@@ -982,7 +982,8 @@ namespace Gordian.App.Graphics
                 // Buy / Sell window sits there too, while its item list and the gil, item info and quantity windows
                 // under the list keep their authored places at the top (the maintainer's in-game check 2026-09-28).
                 float h = rootFrame.Height * root.Scale;
-                root = root with { Y = Math.Clamp(logTop - h, 0, Math.Max(0, height - h)) };
+                float bottom = logTop - (open[0].IsCommandMenu ? StockUiWindowPlacement.CommandMenuLogGap * root.Scale : 0);
+                root = root with { Y = Math.Clamp(bottom - h, 0, Math.Max(0, height - h)) };
             }
             // A root at its place at the top left goes below the help bar (#621 round 2); its sub-menus follow it.
             if (!rootMoved) root = StockUiWindowPlacement.BelowHelpBar(renderer, rootFrame, root, height);
@@ -1050,7 +1051,8 @@ namespace Gordian.App.Graphics
                         // does: Say level with Chat on the seven-row list, and following the log when it shrinks (retail on local
                         // LSB, 2026-12-11, #1066). The DAT authors them 16 px lower (bottom at 312, the command menu's 296). A
                         // command menu the player has moved keeps them at its offset, as its other lists.
-                        (x, y) = StockUiWindowPlacement.OnLog(frame, _window1Left.X, chatLogTop, root.Scale, width, height);
+                        (x, y) = StockUiWindowPlacement.OnLog(frame, _window1Left.X, chatLogTop - StockUiWindowPlacement.CommandMenuLogGap * root.Scale,
+                            root.Scale, width, height);
                     }
                     else if (menu.PageRing.Count > 0)
                     {
@@ -1115,7 +1117,10 @@ namespace Gordian.App.Graphics
                 int drawnBefore = renderer.DrawnWindows.Count;
                 StockUiMenuWindow.Draw(renderer, library, _font, menu, placement, timestamp, logFont: _logFont,
                     screen: new StockUiScreen(width, height, _window1Top),
-                    treasureActionOpen: menu.IsTreasureList && HasTreasureAction(open));
+                    treasureActionOpen: menu.IsTreasureList && HasTreasureAction(open),
+                    // The command menu under its chat modes keeps Chat orange but shows no pointer (retail on local LSB,
+                    // 2026-12-13, #1173).
+                    hideCursor: open.Any(m => ReferenceEquals(m.Parent, menu) && m.Name.Equals(StockUiMenuEntries.ChatModeMenu, StringComparison.OrdinalIgnoreCase)));
                 // A confirm window beside the compass leaves it up (round 2 of the 2026-11-03 test: it only reaches the E's edge).
                 if (menu.IsPrompt && !StockUiWindowPlacement.KeepsOwnPlace(menu) && StockUiCompass.ClearsDial(placement.X, placement.Scale))
                     renderer.ForgetDrawnWindows(drawnBefore);

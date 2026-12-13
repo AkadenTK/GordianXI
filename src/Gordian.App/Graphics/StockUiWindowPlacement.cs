@@ -55,6 +55,12 @@ namespace Gordian.App.Graphics
             || menu.MacroView is StockUiMacroView.PaletteEditor or StockUiMacroView.Editor or StockUiMacroView.LineOptions or StockUiMacroView.ButtonOptions;
 
         /// <summary>
+        /// How far (layout px) the command menu and its chat modes stand above Window 1's top edge: their bottom border 5 px
+        /// above the log's where they stood 3 px above it (retail on local LSB, 2026-12-13, #1173).
+        /// </summary>
+        public const float CommandMenuLogGap = 2;
+
+        /// <summary>
         /// Where a window goes with its bottom on Window 1 top edge and its authored offset from the log left edge (the confirm
         /// windows, the chat modes): it moves with the log and follows its line count.
         /// </summary>
