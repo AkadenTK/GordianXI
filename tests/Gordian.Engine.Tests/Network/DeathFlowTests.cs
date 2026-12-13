@@ -479,8 +479,8 @@ namespace Gordian.Engine.Tests.Network
         [Fact]
         public void KnockedOutDuringAnEvent_TheDeadWindowWaitsForTheEventToEnd()
         {
-            // Retail on local LSB, 2026-12-12 (#1192): !hp 0 during Endracion's page left the page with Return and no KO
-            // window; the window came once Return closed the page and the event ended.
+            // Retail on local LSB, 2026-12-12 and 13 (#1192): !hp 0 during Endracion's page left the page with Return and no
+            // KO window; the window came with a status update (0x037) after Return closed the page and the event ended.
             var h = new Harness();
             StartEvent(h);
             SendStatus(h.Player, LocalPlayerState.StatusDead, 3570);
@@ -493,6 +493,8 @@ namespace Gordian.Engine.Tests.Network
             Assert.Null(h.Actions.DeathMenu.OfferPrompt);
 
             h.Progression.EndEvent();
+            Assert.False(h.Actions.DeathMenu.IsOpen);
+            SendStatus(h.Player, LocalPlayerState.StatusDead, 3560);
             Assert.True(h.Actions.DeathMenu.IsOpen);
             Assert.Equal(StockUiDeathMenu.MenuName, h.Actions.Menus.OpenMenus[0].Name);
             Assert.NotNull(h.Actions.DeathMenu.OfferPrompt);
