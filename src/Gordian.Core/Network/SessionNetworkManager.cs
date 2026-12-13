@@ -751,7 +751,7 @@ namespace Gordian.Core.Network
 
         /// <summary>
         /// Whether an outbound sub-packet may still be sent: nothing once the session is ending, and no C2S 0x015 while
-        /// position updates are suspended (see <see cref="PositionUpdatesSuspended"/>).
+        /// <see cref="PositionSendsHeld"/>.
         /// </summary>
         private bool MaySend(ushort packetId) => !SessionEnding && !(packetId == 0x015 && PositionSendsHeld);
 
@@ -759,7 +759,8 @@ namespace Gordian.Core.Network
         /// No C2S 0x015 now: position updates are suspended (<see cref="PositionUpdatesSuspended"/>), or a zone-line request
         /// is waiting for the server (#350). The retail client sends no position after its C2S 0x05E (maintainer's
         /// LandSandBoat map server log, 2026-10-12: GordianXI's updates after the request were rejected as "Character is
-        /// disappearing", retail sent none); they resume if the server refuses the line.
+        /// disappearing", retail sent none); they resume if the server refuses the line. Or, at retail's send cycle, an
+        /// event's script runs (<see cref="EventHoldsPosition"/>, #991).
         /// </summary>
         public bool PositionSendsHeld => _positionUpdatesSuspended || _zoneLines.PendingId != null || EventHoldsPosition;
 
@@ -1111,7 +1112,7 @@ namespace Gordian.Core.Network
                 EndPoint localBind = new IPEndPoint(_serverEndpoint.AddressFamily == AddressFamily.InterNetworkV6 ? IPAddress.IPv6Any : IPAddress.Any, 0);
                 _udpSocket.Bind(localBind);
 
-                GordianLog.Info(LogCategories.Net, $"UDP socket bound to {_udpSocket.LocalEndPoint}. Target map server: {_serverEndpoint}");
+                GordianLog.Info(LogCategories.Net, $"UDP socket bound to {_udpSocket.LocalEndPoint}. Target map server: {_serverEndpoint}. Send cycle: {Profile.SendCycle} ({SendInterval.TotalMilliseconds:0} ms).");
 
                 // Launch parallel background workers before transmitting initial datagram
                 _readTask = Task.Run(() => InboundNetworkReadLoopAsync(_udpSocket, _cts.Token), _cts.Token);

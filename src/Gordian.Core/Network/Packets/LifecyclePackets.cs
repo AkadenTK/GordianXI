@@ -1090,9 +1090,10 @@ namespace Gordian.Core.Network.Packets
 
         /// <summary>
         /// The retail map server's first exchange (spec v2.1.24 section 4.6.4): the first S2C 0x00A is answered with C2S
-        /// 0x011 alone, and 0x00C (GameOK) follows in a later datagram, after <see cref="RetailGameOkDelay"/>; the server
-        /// sends 0x008 only after it. Retail never answers the first datagram with 0x00C. LandSandBoat sessions keep
-        /// answering 0x00A with 0x00C and send 0x011 after 0x008.
+        /// 0x011 alone, and 0x00C (GameOK) follows in a later datagram (after the zone-in hold at retail's send cycle, after
+        /// <see cref="RetailGameOkDelay"/> at PacketFlow's); the server sends 0x008 only after it. Retail never answers the
+        /// first datagram with 0x00C. LandSandBoat sessions do the same at retail's send cycle and keep LandSandBoat's
+        /// order at PacketFlow's (<see cref="AnswersLoginWithZoneIn"/>).
         /// </summary>
         public bool RetailMapHandshake { get; set; }
 
@@ -1106,7 +1107,10 @@ namespace Gordian.Core.Network.Packets
         /// </summary>
         public bool AnswersLoginWithZoneIn => RetailMapHandshake || _profile.SendCycle == SendCycle.Retail;
 
-        /// <summary>How long after the retail 0x011 the client sends 0x00C (retail waits about 2 s while it loads the zone; 1 s works live). Settable for tests.</summary>
+        /// <summary>
+        /// At PacketFlow's send cycle on a retail server, how long after the 0x011 the client sends 0x00C (1 s works live).
+        /// At retail's cycle the 0x00C goes with the first datagram after the zone-in hold instead (#991). Settable for tests.
+        /// </summary>
         public static TimeSpan RetailGameOkDelay { get; set; } = TimeSpan.FromSeconds(1);
 
         private int _retailZoneInAnswered;

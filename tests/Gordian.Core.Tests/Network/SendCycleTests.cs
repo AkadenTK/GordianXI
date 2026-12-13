@@ -216,10 +216,15 @@ namespace Gordian.Core.Tests.Network
                     .OrderBy(g => g.Key).Select(g => g.Min(e => e.Timestamp)).ToArray();
             }
             Assert.True(times.Length >= 5, $"only {times.Length} datagrams from the 0x011");
-            double[] gaps = times.Zip(times.Skip(1), (a, b) => (b - a).TotalSeconds).Take(4).ToArray();
-            // In whole cycles: a loaded test runner delays single wakes by tens of milliseconds.
-            int[] cycles = gaps.Select(g => (int)Math.Round(g / 0.4)).ToArray();
-            Assert.True(cycles.SequenceEqual(new[] { 4, 3, 2, 1 }), "gaps " + string.Join(", ", gaps.Select(g => $"{g:F3}")));
+            // Gaps of 4, 3, 2 and 1 cycles: the datagrams go 1.6, 2.8, 3.6 and 4.0 s after the 0x011. The cycle is counted
+            // from the 0x011, so a wake a loaded test runner delays never moves the later ones: never early, rarely late.
+            double[] since = times.Skip(1).Take(4).Select(t => (t - times[0]).TotalSeconds).ToArray();
+            double[] expected = { 1.6, 2.8, 3.6, 4.0 };
+            for (int i = 0; i < expected.Length; i++)
+            {
+                Assert.True(since[i] >= expected[i] - 0.02 && since[i] <= expected[i] + 0.35,
+                    "since the 0x011: " + string.Join(", ", since.Select(g => $"{g:F3}")));
+            }
 
             // The 0x00C went in the first datagram after the hold.
             Assert.Equal(zoneInSeq + 1, h.SentPackets().Single(e => e.PacketId == 0x00C).SequenceId);
@@ -232,12 +237,19 @@ namespace Gordian.Core.Tests.Network
             await h.StartAsync();
             await h.WaitForDatagramsAsync(2);
 
-            int before = h.Snapshot().Length;
             await h.Session.QueueChunkAsync(LifecycleOutboundPackets.BuildZoneTransition(), isHighPriority: true);
-            await h.WaitForDatagramsAsync(before + 3);
-
-            var after = h.Snapshot().Skip(before).ToArray();
-            Assert.InRange(after[1].At - after[0].At, 0.0, 0.3);
+            ushort zoneInSeq = h.SentPackets().Single(e => e.PacketId == 0x011).SequenceId;
+            DateTime[] times = Array.Empty<DateTime>();
+            var wait = Stopwatch.StartNew();
+            while (times.Length < 3 && wait.ElapsedMilliseconds < 5000)
+            {
+                await Task.Delay(20, TestContext.Current.CancellationToken);
+                times = h.SentPackets().Where(e => e.SequenceId >= zoneInSeq).GroupBy(e => e.SequenceId)
+                    .OrderBy(g => g.Key).Select(g => g.Min(e => e.Timestamp)).ToArray();
+            }
+            Assert.True(times.Length >= 3, $"only {times.Length} datagrams from the 0x011");
+            // A hold would leave a gap of 4 cycles (1 s) after the 0x011; the next cycle comes within one (250 ms).
+            Assert.InRange((times[1] - times[0]).TotalSeconds, 0.0, 0.6);
         }
 
         /// <summary>
@@ -265,9 +277,15 @@ namespace Gordian.Core.Tests.Network
             await h.WaitForDatagramsAsync(datagramsBefore + 5);
             Assert.True(h.Snapshot().Length >= datagramsBefore + 5, "the cycle stopped during the event");
             int positions = h.SentPackets().Count(e => e.PacketId == 0x015) - positionsBefore;
-            // Retail: one more 0x015 in the first datagram after the start, then none.
             if (sendsPosition) Assert.True(positions >= 4, $"{positions} 0x015");
-            else Assert.Equal(1, positions);
+            else
+            {
+                // Retail: one more 0x015 in the first datagram after the start (two when a datagram was already on its way
+                // as the event started), then none.
+                Assert.InRange(positions, 1, 2);
+                // The rest of the cycle's datagrams went out empty.
+                Assert.True(h.Snapshot().Length - datagramsBefore >= positions + 3, "the cycle stopped during the event");
+            }
 
             progression.EndEvent();
             Assert.False(progression.IsEventRunning);
