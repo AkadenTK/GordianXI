@@ -133,6 +133,23 @@ namespace Gordian.Engine.Tests.Events
             Assert.All(zone.NameSlots, slot => Assert.Equal(default, slot));
         }
 
+        /// <summary>
+        /// Work keys 2048-4095 name no value (XiEvents getworkofs / setworkofs: 0 when read, nothing written); they used to
+        /// index the zone values below 0 and throw out of the VM.
+        /// </summary>
+        [Fact]
+        public void WorkKeysBelowTheZoneValuesReadZero_AndTakeNoWrite()
+        {
+            // 03 key 0x0800 ref0 (5) ; 03 zone[0] key 0x0FFF ; 00: write 5 to an unnamed key, then copy another into zone 0.
+            var code = new byte[] { 0x03, 0x00, 0x08, 0x00, 0x80, 0x03, 0x00, 0x10, 0xFF, 0x0F, 0x00 };
+            var zone = new EventWorkZone();
+            zone.Zone[0] = 9;
+            var vm = Make(code, new RecordingHost(), zone, new uint[] { 5 });
+            vm.Tick(Frame);
+            Assert.True(vm.IsFinished);
+            Assert.Equal(0, zone.Zone[0]);
+        }
+
         [Fact]
         public void TheWorkZoneClearClearsTheSlots()
         {

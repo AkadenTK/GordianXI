@@ -154,7 +154,7 @@ The forecast lines name the weathers with 0x01 kinds `17` (adjective: "will be s
 
 ## Not done
 
-The map window behind home point lists (0xD4 markers, 0x89/0x8B; [#168](https://github.com/GordianXI/GordianXI/issues/168)), 0x9D string cases and 0xB4 sub 0x04 (0xB4 subs 0x00, 0x01 and 0x13 and the 0xC3 name slots run since [#1042](https://github.com/GordianXI/GordianXI/issues/1042)), the 0x33 string parameters, gender selectors. The opcodes still stepped over are listed in [opcodes.md](opcodes.md), ranked by retail use in [opcode-usage.md](opcode-usage.md).
+The map window behind home point lists (0xD4 markers, 0x89/0x8B; [#168](https://github.com/GordianXI/GordianXI/issues/168)), 0x9D string cases and 0xB4 sub 0x04 (0xB4 subs 0x00, 0x01 and 0x13 and the 0xC3 name slots run since [#1042](https://github.com/GordianXI/GordianXI/issues/1042)), the 0x33 string parameters. The opcodes still stepped over are listed in [opcodes.md](opcodes.md), ranked by retail use in [opcode-usage.md](opcode-usage.md).
 
 ## Working notes
 

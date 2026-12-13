@@ -835,7 +835,8 @@ namespace Gordian.Engine.Events
                 return index < references.Length ? references[index] : 0;
             }
             if (key < 2048) return key < _local.Length ? _local[key] : 0;
-            if (key < 4352) return key - 4096 < _zone.Zone.Length ? _zone.Zone[key - 4096] : 0;
+            // 2048-4095 name nothing (XiEvents getworkofs): 0, as retail reads it.
+            if (key < 4352) return key >= 4096 && key - 4096 < _zone.Zone.Length ? _zone.Zone[key - 4096] : 0;
             if (key < 4608) return key - 4352 < _zone.Memorize.Length ? _zone.Memorize[key - 4352] : 0;
             if (key < 6144) return key - 5888 >= 0 && key - 5888 < _zone.Zone1700.Length ? _zone.Zone1700[key - 5888] : 0;
             if (key < 0x7F80)
@@ -912,7 +913,7 @@ namespace Gordian.Engine.Events
             }
             else if (key < 4352)
             {
-                if (key - 4096 < _zone.Zone.Length) _zone.Zone[key - 4096] = value;
+                if (key >= 4096 && key - 4096 < _zone.Zone.Length) _zone.Zone[key - 4096] = value;
             }
             else if (key < 4608)
             {
