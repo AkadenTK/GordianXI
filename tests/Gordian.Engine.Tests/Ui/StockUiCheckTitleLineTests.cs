@@ -20,7 +20,7 @@ namespace Gordian.Engine.Tests.Ui
         public void AnotherPlayer_PrintsNameAndTitle_FromTheNotice()
         {
             Assert.Equal("Bevel's title: New Adventurer",
-                StockUiCheck.TitleLine(Inspect(self: false), id => id == StockUiCheck.TitleNotice ? "%s's title: %s" : null, Titles));
+                StockUiCheck.TitleLine(Inspect(self: false), id => id == MenuNoticeTable.CheckTitle ? "%s's title: %s" : null, Titles));
         }
 
         [Fact]
@@ -48,7 +48,7 @@ namespace Gordian.Engine.Tests.Ui
             RetailData.SkipIfMissing();
             var rm = new ResourceManager(RetailData.GameDirectory ?? string.Empty);
             var notices = MenuNoticeTable.Load(rm.LoadDatBytes)!;
-            Assert.Equal("%s's title: %s", notices[StockUiCheck.TitleNotice]);
+            Assert.Equal("%s's title: %s", notices[MenuNoticeTable.CheckTitle]);
             var titles = rm.GetDMsgTable(DMsgCategory.Titles)!;
             string? Title(int id) => id < titles.Records.Count ? titles.Records[id].PrimaryText : null;
             Assert.Equal("Bevel's title: New Adventurer", StockUiCheck.TitleLine(Inspect(self: false), id => notices[id], Title));

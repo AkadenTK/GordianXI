@@ -376,9 +376,9 @@ namespace Gordian.Engine.Ui
         /// a transaction fee of 2 gil.", retail on local LSB, 2026-12-08, #946), the texts here when the table is missing.
         /// </summary>
         public static string FeeMessage(uint fee, int stackSize = 1, Func<int, string?>? notice = null) => stackSize > 1
-            ? Printf(notice?.Invoke(NoticeStackFee), "The total transaction fee for a set of %d items is %s gil.",
+            ? Gordian.Core.Resources.Tables.MenuNoticeTable.Printf(notice?.Invoke(NoticeStackFee), "The total transaction fee for a set of %d items is %s gil.",
                 stackSize.ToString(CultureInfo.InvariantCulture), StockUiShop.FormatGil(fee))
-            : Printf(notice?.Invoke(NoticeFee), "You have to pay a transaction fee of %s gil.", StockUiShop.FormatGil(fee));
+            : Gordian.Core.Resources.Tables.MenuNoticeTable.Printf(notice?.Invoke(NoticeFee), "You have to pay a transaction fee of %s gil.", StockUiShop.FormatGil(fee));
 
         /// <summary>
         /// A bid's question, ROM/165/73 #30 (round 2, image-27: "Make a bid of 110 gil" / "for the fire crystals?" on two lines, a
@@ -400,7 +400,7 @@ namespace Gordian.Engine.Ui
         /// sells as a single. Retail prints it in the pink of the client's errors (local LSB, 2026-12-08, #947).
         /// </summary>
         public static string PartialStackMessage(int stackSize, Func<int, string?>? notice = null) =>
-            Printf(notice?.Invoke(NoticePartialStack), "You can only place a single item or a set of %d such items on auction.",
+            Gordian.Core.Resources.Tables.MenuNoticeTable.Printf(notice?.Invoke(NoticePartialStack), "You can only place a single item or a set of %d such items on auction.",
                 stackSize.ToString(CultureInfo.InvariantCulture));
 
         /// <summary>
@@ -436,24 +436,6 @@ namespace Gordian.Engine.Ui
             string text = format is { Length: > 0 } ? format : fallback;
             for (int i = 0; i < values.Length; i++) text = text.Replace(Gordian.Core.Resources.Tables.XiStringTable.ParamMarker(i), values[i], StringComparison.Ordinal);
             return text;
-        }
-
-        /// <summary>A ROM/165/73 notice with its <c>%d</c> / <c>%s</c> filled in order, or <paramref name="fallback"/> filled when the table has none.</summary>
-        private static string Printf(string? format, string fallback, params string[] values)
-        {
-            string text = format is { Length: > 0 } ? format : fallback;
-            var filled = new System.Text.StringBuilder(text.Length + 16);
-            int next = 0;
-            for (int i = 0; i < text.Length; i++)
-            {
-                if (text[i] == '%' && i + 1 < text.Length && text[i + 1] is 'd' or 's' && next < values.Length)
-                {
-                    filled.Append(values[next++]);
-                    i++;
-                }
-                else filled.Append(text[i]);
-            }
-            return filled.ToString();
         }
 
         /// <summary>Parses a typed price: its digits, capped at <see cref="MaxPrice"/>; 0 when there are none.</summary>

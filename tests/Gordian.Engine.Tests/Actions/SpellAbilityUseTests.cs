@@ -129,26 +129,23 @@ namespace Gordian.Engine.Tests.Actions
             }
         }
 
-        /// <summary>#1177: <c>/check &lt;me&gt;</c> checks yourself, not the target (retail's self-check, 0x0CA with MyFlag).</summary>
-        [Fact]
-        public async Task CheckPlaceholder_ChecksWhatItStandsFor()
+        /// <summary>
+        /// #1177: <c>/check &lt;me&gt;</c> checks yourself, not the target; a placeholder that stands for nobody (no party
+        /// member in slot 1, nothing being fought) checks the current target, as retail does (local LSB, 2026-12-13).
+        /// </summary>
+        [Theory]
+        [InlineData("/check <me>", SelfId, SelfIndex)]
+        [InlineData("/check <t>", HareId, HareIndex)]
+        [InlineData("/check Tarudrake", FriendId, FriendIndex)]
+        [InlineData("/check <p1>", HareId, HareIndex)]
+        [InlineData("/check <bt>", HareId, HareIndex)]
+        public async Task CheckPlaceholder_ChecksWhatItStandsFor(string command, uint id, ushort index)
         {
             _service.SetTargetByName("Forest_Hare");
-            (uint, ushort) LastCheck()
-            {
-                byte[] packet;
-                lock (_sent) packet = _sent.Last(p => (BinaryPrimitives.ReadUInt16LittleEndian(p) & 0x1FF) == 0x0DD);
-                return (BinaryPrimitives.ReadUInt32LittleEndian(packet.AsSpan(4)), BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(8)));
-            }
-            Assert.True((await _service.ExecuteCommandAsync("/check <me>")).Success);
-            Assert.Equal((SelfId, SelfIndex), LastCheck());
-            Assert.True((await _service.ExecuteCommandAsync("/check <t>")).Success);
-            Assert.Equal((HareId, HareIndex), LastCheck());
-            Assert.True((await _service.ExecuteCommandAsync("/check Tarudrake")).Success);
-            Assert.Equal((FriendId, FriendIndex), LastCheck());
-            // No party member in slot 1: retail checks the current target (local LSB, 2026-12-13).
-            Assert.True((await _service.ExecuteCommandAsync("/check <p1>")).Success);
-            Assert.Equal((HareId, HareIndex), LastCheck());
+            Assert.True((await _service.ExecuteCommandAsync(command)).Success);
+            byte[] packet;
+            lock (_sent) packet = _sent.Last(p => (BinaryPrimitives.ReadUInt16LittleEndian(p) & 0x1FF) == 0x0DD);
+            Assert.Equal((id, index), (BinaryPrimitives.ReadUInt32LittleEndian(packet.AsSpan(4)), BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(8))));
         }
 
         /// <summary>
