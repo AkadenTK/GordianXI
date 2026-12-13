@@ -22,14 +22,15 @@ namespace Gordian.Engine.Animation
     /// despawns) and whose actor links run its own routines (<c>hitl</c>, the fishing sweat: <c>eflg</c>, <c>selg</c>).</item>
     /// <item><b>S2C 0x03A</b> (<see cref="MagicSchedulerRequest"/>): the presentation file of <c>fileNum</c> in the family
     /// its <c>type</c> names plays on the caster toward the target like an action's (#132): type 0 a spell
-    /// (2800 + n), 2 a job ability (4412 + n), 6 a weapon skill (the caster's race bank), 9 a monster skill (3900 + n /
-    /// 50159 + n - 512). The other types (1 item, 3 / 4 / 5 / 8 / 10 / 11 / 12 events, banners and warps) are logged and
-    /// not played: their files are not known.</item>
+    /// (2800 + n), 1 an item use (4912 + n, #1088), 2 a job ability (4412 + n), 6 a weapon skill (the caster's race bank),
+    /// 9 a monster skill (3900 + n / 50159 + n - 512). The other types (3 / 4 / 5 / 8 / 10 / 11 / 12 events, banners and
+    /// warps) are logged and not played: their files are not known.</item>
     /// </list>
     /// Packet semantics referenced from XiPackets (https://github.com/atom0s/XiPackets, world/server/0x0038 and 0x003A)
     /// and LandSandBoat (<c>entityAnimationPacket</c>, <c>independentAnimation</c>). That 0x03A's fileNum is the same
-    /// animation number as an action's for those four types is *inference*: LandSandBoat sends <c>xi.magic.spell.WARP</c>
+    /// animation number as an action's for those five types is *inference*: LandSandBoat sends <c>xi.magic.spell.WARP</c>
     /// with type 0 (<c>imperial_agent_rescue.lua</c>) and 122 with type 0 for a teleport-out (<c>Archaic_Gear.lua</c>).
+    /// Event opcode 0xAD sub 0 plays its item effect as a type 1 (#953).
     /// </summary>
     public sealed class SchedulerPlayback
     {
@@ -59,6 +60,7 @@ namespace Gordian.Engine.Animation
         public static ActionCategory? CategoryOf(MagicSchedulerType type) => (byte)type switch
         {
             0 => ActionCategory.MagicFinish,
+            1 => ActionCategory.ItemFinish,
             2 => ActionCategory.AbilityFinish,
             6 => ActionCategory.SkillFinish,
             9 => ActionCategory.MobSkillFinish,

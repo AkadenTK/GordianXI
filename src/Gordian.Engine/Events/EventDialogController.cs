@@ -1699,18 +1699,25 @@ namespace Gordian.Engine.Events
 
         /// <summary>
         /// Plays a magic scheduler on its actors (the session's <c>SchedulerPlayback.PlayMagic</c>, which plays the server's
-        /// S2C 0x03A), for event opcode 0x73; null in tests, where the opcode goes on without playing anything.
+        /// S2C 0x03A), for event opcodes 0x73 and 0xAD sub 0; null in tests, where the opcode goes on without playing anything.
         /// </summary>
         public Action<MagicSchedulerRequest>? PlayMagic { get; set; }
 
-        void IEventVmHost.StartMagicTask(int animation, uint casterServerId, uint targetServerId)
+        void IEventVmHost.StartMagicTask(int animation, uint casterServerId, uint targetServerId) =>
+            StartScheduler(MagicSchedulerType.CastSpell, animation, casterServerId, targetServerId);
+
+        void IEventVmHost.StartItemTask(int animation, uint casterServerId, uint targetServerId) =>
+            StartScheduler(MagicSchedulerType.UseItem, animation, casterServerId, targetServerId);
+
+        /// <summary>Plays an event's spell (0x73) or item effect (0xAD sub 0) as an S2C 0x03A of <paramref name="type"/>.</summary>
+        private void StartScheduler(MagicSchedulerType type, int animation, uint casterServerId, uint targetServerId)
         {
             uint player = _player?.ServerId ?? 0;
             if (casterServerId == 0) casterServerId = player;
             if (targetServerId == 0) targetServerId = player;
-            GordianLog.Debug(LogCategories.Event, $"Event casts spell animation {animation} from {casterServerId:X8} on {targetServerId:X8}.");
+            GordianLog.Debug(LogCategories.Event, $"Event plays {(type == MagicSchedulerType.UseItem ? "item" : "spell")} animation {animation} from {casterServerId:X8} on {targetServerId:X8}.");
             if (animation is <= 0 or > ushort.MaxValue) return;
-            PlayMagic?.Invoke(new MagicSchedulerRequest(_world?.CurrentZoneId ?? 0, (ushort)animation, (byte)MagicSchedulerType.CastSpell,
+            PlayMagic?.Invoke(new MagicSchedulerRequest(_world?.CurrentZoneId ?? 0, (ushort)animation, (byte)type,
                 casterServerId, targetServerId, 0, 0));
         }
 

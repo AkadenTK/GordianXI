@@ -1495,6 +1495,9 @@ namespace Gordian.Engine.Events
                 case 0x73:
                     ExecMagicTask();
                     return;
+                case 0xAD:
+                    ExecItemTask();
+                    return;
                 case 0xA3 or 0xBD or 0xC7 or 0xCF or 0xD2 or 0xD7:
                     ExecEndTask(EventSceneResource.GetBandFileId(op, GetWork(1)));
                     return;
@@ -2240,6 +2243,29 @@ namespace Gordian.Engine.Events
         {
             if (TryTaskActors(Code32(3), Code32(7), out uint caster, out uint target)) _host.StartMagicTask(GetWork(1), caster, target);
             _pc += 11;
+        }
+
+        /// <summary>
+        /// 0xAD: <c>AD sub:u8 resource:work actor:u32 target:u32</c> (12). XiEvents OpCodes/0x00AD hands the resource, both
+        /// actors and the tag <c>main</c> to an actor call picked by the sub's low nibble (0-9), and does nothing when the high
+        /// nibble is set. Sub 0 plays item use effect <c>resource</c> (file 4912 + n, the run an S2C 0x028 item finish plays,
+        /// #1088) from the first actor on the second, through <see cref="IEventVmHost.StartItemTask"/>; skipped when either
+        /// actor is not in the zone. The field manuals' and grounds tomes' food (resource 25, 27, 29) and Circumspection (76)
+        /// play it from the book on the buyer (#953). The other subs call other effects whose files are not known: stepped.
+        /// **Beyond XiEvents:** it does not name sub 0's call; the resource being the item animation is read from those
+        /// events against LandSandBoat's <c>item_usable.animation</c>.
+        /// </summary>
+        private void ExecItemTask()
+        {
+            byte sub = Code8(1);
+            if (sub != 0)
+            {
+                if ((sub & 0xF0) == 0) _host.OnSkippedOpcode(0xAD, _pc);
+                _pc += 12;
+                return;
+            }
+            if (TryTaskActors(Code32(4), Code32(8), out uint caster, out uint target)) _host.StartItemTask(GetWork(2), caster, target);
+            _pc += 12;
         }
 
         /// <summary>0x52 (CodeENDLOADSCHEDULER): the same operands without the value; stops that task.</summary>

@@ -137,13 +137,13 @@ namespace Gordian.Engine.Tests.Animation
         }
 
         [Fact]
-        public void CategoryOf_MapsTheFourKnownTypes()
+        public void CategoryOf_MapsTheFiveKnownTypes()
         {
             Assert.Equal(ActionCategory.MagicFinish, SchedulerPlayback.CategoryOf(MagicSchedulerType.CastSpell));
+            Assert.Equal(ActionCategory.ItemFinish, SchedulerPlayback.CategoryOf(MagicSchedulerType.UseItem));
             Assert.Equal(ActionCategory.AbilityFinish, SchedulerPlayback.CategoryOf((MagicSchedulerType)2));
             Assert.Equal(ActionCategory.SkillFinish, SchedulerPlayback.CategoryOf((MagicSchedulerType)6));
             Assert.Equal(ActionCategory.MobSkillFinish, SchedulerPlayback.CategoryOf((MagicSchedulerType)9));
-            Assert.Null(SchedulerPlayback.CategoryOf(MagicSchedulerType.UseItem));
             Assert.Null(SchedulerPlayback.CategoryOf((MagicSchedulerType)4));
         }
 
