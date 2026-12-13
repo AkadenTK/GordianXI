@@ -45,8 +45,10 @@ namespace Gordian.App.Tests.Graphics
             byte[] Shot(string name) => screen.Render(r => StockUiMenuWindow.Draw(r, screen.Library, screen.Font, menus.Top!, placement, 0, logFont: screen.LogFont, screen: layout), name);
 
             byte[] cats = Shot("gpu_key_item_categories.png");
-            // The second row (image-6: y 13 + 29): its name 35 px into the row.
-            Assert.True(screen.HasLightPixel(cats, px + 40 + 35, px + 250, py + 42 + 9), "no category name on the second row");
+            // The second row (image-6: y 13 + 29): its name 36 px into the row (#1162).
+            Assert.True(screen.HasLightPixel(cats, px + 40 + 36, px + 250, py + 42 + 9), "no category name on the second row");
+            // The scrollbar runs from the window's top, past where a title band would be: the thumb from y 4 (#1162).
+            Assert.True(screen.HasLightPixel(cats, px + frame.Width - 7, px + frame.Width - 1, py + 6), "no scrollbar thumb at the window's top");
 
             // The category holding the airship pass (a new key item, the big bullet), then Examine, then the description.
             int index = catalog!.Categories.ToList().FindIndex(c => c.Ids.Contains((ushort)8));

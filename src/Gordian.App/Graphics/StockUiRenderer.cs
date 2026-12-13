@@ -103,9 +103,6 @@ void main()
         /// </summary>
         public float Opacity { get; set; } = 1f;
 
-        /// <summary>Height of a menu window's title band in layout pixels (a list's scrollbar starts below it).</summary>
-        public const float MenuBandHeight = 20;
-
         private UiClip? _clip;
 
         /// <summary>Clips every quad drawn until <see cref="ClearClip"/> to a screen rectangle (scrolling lists).</summary>
