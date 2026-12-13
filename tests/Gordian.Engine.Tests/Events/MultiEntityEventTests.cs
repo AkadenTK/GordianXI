@@ -676,8 +676,8 @@ namespace Gordian.Engine.Tests.Events
         }
 
         /// <summary>
-        /// A running event that ends while the next start waits for its NPCs leaves the character held until that start
-        /// runs (#1037). Synthetic script: the talker carries events 155 and 156, an NPC not in the zone carries 156.
+        /// A running event that ends while the next start waits for its NPCs leaves the character held, and the next event
+        /// active, until that start runs (#1037). Synthetic script: the talker carries events 155 and 156, an NPC not in the zone carries 156.
         /// </summary>
         [Fact]
         public void RunningEventEnds_WhileTheNextStartWaits_TheCharacterStaysHeld()
@@ -700,6 +700,7 @@ namespace Gordian.Engine.Tests.Events
             for (int i = 0; i < 120 && controller.IsActive; i++) controller.Tick(Frame);
             Assert.False(controller.IsActive); // 155 ended, 156 still waits
             Assert.True(parser.LocalPlayer.IsMovementLocked);
+            Assert.Equal((ushort)156, parser.Progression.ActiveEvent?.EventPara); // 155's end left 156 to the server's cancel
 
             parser.World.UpsertEntity(new Gordian.Core.World.WorldEntity(Missing, 4, Gordian.Core.World.EntityType.Npc));
             controller.Tick(Frame);

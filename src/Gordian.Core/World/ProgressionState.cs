@@ -536,6 +536,26 @@ namespace Gordian.Core.World
             }
         }
 
+        /// <summary>
+        /// Ends the event the client sent its end for (C2S 0x05B / 0x05C), only if it is still <see cref="ActiveEvent"/>:
+        /// a newer event the server started meanwhile (its 0x032 replaced it while the client's start waits for the
+        /// event's NPCs, #1037) stays active, so commands stay refused and the server's cancel still finds it.
+        /// </summary>
+        public void EndEvent(uint uniqueNo, ushort eventPara)
+        {
+            bool wasActive;
+            lock (_lock)
+            {
+                wasActive = ActiveEvent is { } active && active.UniqueNo == uniqueNo && active.EventPara == eventPara;
+                if (wasActive) ActiveEvent = null;
+            }
+
+            if (wasActive)
+            {
+                EventEnded?.Invoke();
+            }
+        }
+
         public void UpdateKeyItems(ushort tableIndex, ReadOnlySpan<uint> acquiredFlags, ReadOnlySpan<uint> seenFlags)
         {
             lock (_lock)
