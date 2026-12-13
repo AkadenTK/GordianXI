@@ -1067,7 +1067,9 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// Opens an event query (opcode 0x24): a window built from the "query" DAT frame with one row per shown
         /// option (up to <paramref name="maxRows"/>, by default <see cref="QueryMaxRows"/>, then scrolling) under the comment
-        /// lines; with one comment and three rows it is the authored 366 x 88 window. Confirm answers with
+        /// lines; with one comment and three rows it is the authored 366 x 88 window. Fewer options keep the three rows' height:
+        /// retail's two-option "Are you sure?" in the Mog House tutorial (event 30000) is 88 px tall, its third row empty
+        /// (retail on local LSB, UI 1:1, 2026-12-13, #1175). Confirm answers with
         /// the option's number, Cancel with 255, through <paramref name="completed"/>; with <paramref name="refusesCancel"/>
         /// Cancel only buzzes (<see cref="StockUiOpenMenu.RefusesCancel"/>). Returns the open menu, or null when the UI is
         /// not loaded (the caller then treats the query as cancelled).
@@ -1102,7 +1104,7 @@ namespace Gordian.Engine.Ui
                 X = template.Frame.X,
                 Y = template.Frame.Y,
                 Width = template.Frame.Width,
-                Height = (short)(top + visible * QueryRowPitch),
+                Height = (short)(top + Math.Max(visible, QueryMaxRows) * QueryRowPitch),
                 // The background image is authored for the template's height; the window stretches it to the rows shown.
                 AuthoredHeight = template.Frame.ImageHeight,
                 Anchor = template.Frame.Anchor,
