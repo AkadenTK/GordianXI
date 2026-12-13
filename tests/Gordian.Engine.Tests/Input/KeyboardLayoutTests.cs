@@ -57,8 +57,9 @@ public class KeyboardLayoutTests
         var shared = InputProfile.FromJson("""{"keyboardLayout":{"revision":1,"mode":2,"overrides":{"FutureAction":["FutureKey"]}},"bindings":{}}""");
         var effective = KeyboardLayout.Resolve(shared, KeyboardMode.Compact2);
         KeyboardAssignments.Assign(effective, KeyboardAssignments.Movement[0], new InputChord(GordianKey.S));
-        Assert.Equal(new[] { "S" }, effective.KeyboardLayout!.Overrides["MoveForward"]);
-        Assert.Equal(new[] { "W" }, effective.KeyboardLayout.Overrides["MoveBackward"]);
+        // Keypad 8 is a fixed key in the compact sizes (#1039): it stays on Move Up beside the assigned key.
+        Assert.Equal(new[] { "NumPad8", "S" }, effective.KeyboardLayout!.Overrides["MoveForward"]);
+        Assert.Equal(new[] { "NumPad2", "W" }, effective.KeyboardLayout.Overrides["MoveBackward"]);
         KeyboardAssignments.ResetDefaults(effective);
         Assert.False(effective.KeyboardLayout.Overrides.ContainsKey("MoveForward"));
         Assert.Contains("FutureAction", effective.KeyboardLayout.Overrides.Keys);

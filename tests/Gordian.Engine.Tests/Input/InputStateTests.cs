@@ -178,16 +178,29 @@ namespace Gordian.Engine.Tests.Input
             Assert.False(state.IsActionHeldRaw(InputAction.MenuDown));
         }
 
-        /// <summary>#1039: the Compact layouts leave the keypad unbound outside menus, so with a menu open keypad 2 moves the cursor.</summary>
-        [Fact]
-        public void MenuContext_CompactKeypad_MovesTheCursor()
+        /// <summary>
+        /// #1039: retail's keypad walks in every Keyboard Size, the compact ones included (local LSB, 2026-12-13), with a
+        /// menu open too.
+        /// </summary>
+        [Theory]
+        [InlineData(KeyboardMode.Compact1)]
+        [InlineData(KeyboardMode.Compact2)]
+        [InlineData(KeyboardMode.Full)]
+        public void MenuContext_KeypadWalks_InEveryKeyboardSize(KeyboardMode mode)
         {
-            var profile = InputProfile.CreateCompact();
-            var state = new InputState { MenuContext = true };
+            var profile = KeyboardLayout.Catalog(mode);
+            var state = new InputState();
+            state.SetKeyDown(GordianKey.NumPad8);
+            state.Update(profile, TimeSpan.FromMilliseconds(16));
+            Assert.True(state.IsActionHeldRaw(InputAction.MoveForward));
+
+            state.SetKeyUp(GordianKey.NumPad8);
+            state.Update(profile, TimeSpan.FromMilliseconds(16));
+            state.MenuContext = true;
             state.SetKeyDown(GordianKey.NumPad2);
             state.Update(profile, TimeSpan.FromMilliseconds(16));
-            Assert.True(state.IsActionHeldRaw(InputAction.MenuDown));
-            Assert.False(state.IsActionHeldRaw(InputAction.MoveBackward));
+            Assert.True(state.IsActionHeldRaw(InputAction.MoveBackward));
+            Assert.False(state.IsActionHeldRaw(InputAction.MenuDown));
         }
 
         /// <summary>#1039: a key with no movement binding still moves the cursor (the arrows are camera keys outside menus).</summary>

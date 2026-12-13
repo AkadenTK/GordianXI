@@ -254,9 +254,9 @@ namespace Gordian.Engine.Input
 
         /// <summary>
         /// Binds the menu navigation keys (arrows, the numeric keypad's 8/2/4/6 and the gamepad d-pad) when the profile has
-        /// none, so profiles saved before menus existed still navigate them. Where the keypad is bound to moving (the Full
-        /// layout) it keeps moving the character with a menu open, as in retail (#1039, <c>InputState.TryResolve</c>); in the
-        /// Compact layouts, which leave it unbound, it moves the cursor.
+        /// none, so profiles saved before menus existed still navigate them. Where the keypad is bound to moving (every
+        /// keyboard size's catalog) it keeps moving the character with a menu open, as in retail (#1039,
+        /// <c>InputState.TryResolve</c>); a profile that unbinds it from moving still moves the cursor with it.
         /// </summary>
         public void EnsureMenuNavigationBindings()
         {

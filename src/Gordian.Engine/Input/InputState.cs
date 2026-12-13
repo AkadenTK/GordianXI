@@ -53,8 +53,9 @@ namespace Gordian.Engine.Input
         /// Buy / Sell, a selected log window or the sub-target cursor up, keypad 8/2/4/6 moved the character and left the
         /// cursor where it was, which only the arrow keys moved (retail client under Ashita on local LSB, 2026-12-10 and
         /// 2026-12-13). With the Map window open the same keys pan the map (#1029, #1030; <see cref="MovementCaptured"/>).
-        /// The menu defaults bind keypad 8/2/4/6 to the menu actions too, so in the Compact layouts, where they move nothing,
-        /// they still move the cursor (retail's keypad there is unchecked).
+        /// The keyboard catalogs bind keypad 8/2/4/6 to moving in every keyboard size (retail walked with them in Full,
+        /// Compact 1 and Compact 2); the menu defaults bind them to the menu actions too, which a profile that unbinds them
+        /// from moving still uses.
         /// </summary>
         private static bool TryResolve(InputProfile profile, InputChord chord, bool menuContext, out InputAction action)
         {
