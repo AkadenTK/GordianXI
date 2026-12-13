@@ -766,9 +766,14 @@ namespace Gordian.Core.Network
         /// <summary>
         /// At retail's send cycle, no C2S 0x015 while an event's script runs (<see cref="ProgressionState.IsEventRunning"/>,
         /// #991): retail's datagrams keep going on the cycle but empty (49 bytes on the wire against 74-79 with a 0x015);
-        /// its last 0x015 went right after the event's last NPC arrived, and they came back with the 0x05B that ends it.
+        /// its last 0x015 went in the first datagram after the event's last NPC arrived (the event starts on that frame),
+        /// and they came back with the 0x05B that ends it. So the hold starts after the first cycle the event runs in
+        /// (<see cref="_eventPositionHold"/>).
         /// </summary>
-        private bool EventHoldsPosition => Profile.SendCycle == SendCycle.Retail && _parser.Progression.IsEventRunning;
+        private bool EventHoldsPosition => Volatile.Read(ref _eventPositionHold) && Profile.SendCycle == SendCycle.Retail && _parser.Progression.IsEventRunning;
+
+        /// <summary>Set by the send loop once a cycle has gone out with the event running; cleared when it no longer runs.</summary>
+        private bool _eventPositionHold;
 
         /// <summary>
         /// The empty sub-packet header of a keep-alive datagram (type 0, size 0): LandSandBoat's parse loop stops at a
@@ -1400,7 +1405,11 @@ namespace Gordian.Core.Network
                         await _writeLock.WaitAsync(token).ConfigureAwait(false);
                         try
                         {
-                            if (!TakeCycleLocked()) continue;
+                            // A zone-in 0x011 that restarted the cycle after this wake owns the hold: this old cycle sends nothing.
+                            if (Volatile.Read(ref _cycleRestarts) != _loopRestarts || !TakeCycleLocked()) continue;
+                            // The cycle after the event's start still carries a 0x015; the hold applies from the next one.
+                            bool eventRunsThisCycle = Profile.SendCycle == SendCycle.Retail && _parser.Progression.IsEventRunning;
+                            if (!eventRunsThisCycle) Volatile.Write(ref _eventPositionHold, false);
 
                             // In ActiveInWorld or LoadingWorldData, ensure the 0x015 GP_CLI_POS keepalive heartbeat
                             // is bundled into outbound transmission with the active MoveFlame.
@@ -1492,6 +1501,7 @@ namespace Gordian.Core.Network
                             }
 
                             await FlushBundledPacketAsync(socket, _serverEndpoint, token).ConfigureAwait(false);
+                            if (eventRunsThisCycle) Volatile.Write(ref _eventPositionHold, true);
                         }
                         finally
                         {
