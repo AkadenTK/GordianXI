@@ -181,6 +181,44 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
+        public void BookList_HelpBarNamesTheBookUnderTheCursor()
+        {
+            // #1176, retail on local LSB 2026-12-13: "Book01" / "Macro Book (#1)", one row down "Book02" / "#2", on the
+            // second page "Book22" / "#22", and "MacroPalette" with the option's own help line over the book options.
+            var ui = Load();
+            if (ui == null) return;
+            var macros = new MacroLibrary();
+            macros.SetBookTitle(2, "WAR");
+            var controller = new StockUiMenuController { Library = ui, Macros = macros };
+            Assert.True(controller.Open(StockUiMacroMenus.Menu));
+            controller.Activate(); // Edit Macro
+            var list = controller.Top!;
+            Assert.Equal(StockUiMacroView.BookList, list.MacroView);
+            Assert.Equal(("Book01", "Macro Book (#1)"), (list.MacroHelpTitle, list.MacroHelpCaption));
+            // The book rows have no help line of their own, so the caption is what the help bar shows.
+            Assert.True(list.SelectedButton is { } row && list.HelpTextIdOf(row) < 0);
+
+            controller.Move(InputAction.MenuDown);
+            Assert.Equal(("Book02", "Macro Book (#2)"), (list.MacroHelpTitle, list.MacroHelpCaption));
+            controller.Move(InputAction.MenuDown);
+            Assert.Equal(("WAR", "Macro Book (#3)"), (list.MacroHelpTitle, list.MacroHelpCaption)); // a named book
+            controller.Move(InputAction.MenuUp);
+            controller.Move(InputAction.MenuRight);
+            Assert.Equal(("Book22", "Macro Book (#22)"), (list.MacroHelpTitle, list.MacroHelpCaption));
+
+            list.SelectedButtonId = StockUiMacroMenus.BookNextPage; // the page arrow (the mouse)
+            Assert.Equal(StockUiMacroMenus.PaletteTitle, list.MacroHelpTitle);
+            Assert.Null(list.MacroHelpCaption);
+            list.SelectedButtonId = 2;
+
+            controller.Activate(); // book 22
+            var options = controller.Top!;
+            Assert.Equal(StockUiMacroView.BookOptions, options.MacroView);
+            Assert.Equal(StockUiMacroMenus.PaletteTitle, options.MacroHelpTitle);
+            Assert.Null(options.MacroHelpCaption);
+        }
+
+        [Fact]
         public void Editor_EnterOnTheLastLineStopsTypingThere()
         {
             var ui = Load();

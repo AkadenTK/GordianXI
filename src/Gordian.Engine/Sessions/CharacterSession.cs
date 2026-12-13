@@ -317,8 +317,8 @@ namespace Gordian.Engine.Sessions
             ActionService.LocalPlayerMoved += (pos, dir) => NetworkManager.SetLocalPosition(pos, dir);
             ActionService.UiLayout = Ui.StockUiLayoutStore.GetForCharacter(Folder);
             ActionService.UiSettings = Ui.StockUiSettingsStore.GetForCharacter(Folder);
-            // One spell order per character, kept across relogs (#897).
-            ActionService.Menus.SpellOrder = Ui.StockUiSpellOrderStore.GetForCharacter(Folder);
+            // One spell order per character, kept across relogs (#897), and one each for Job Abil., Weapon Skl. and Mount (#1071).
+            foreach (var (list, file) in Ui.StockUiActionOrder.Files) ActionService.Menus.SetOrder(list, Ui.StockUiActionOrderStore.GetForCharacter(Folder, file));
             Macros = new Gordian.Engine.Macros.MacroController(Gordian.Engine.Macros.MacroStore.GetForCharacter(Folder));
             // Every character runs on its own copy of the user's input profile (#314); see InputProfileHub.
             Locomotion = new Input.PlayerLocomotionController(
@@ -361,6 +361,7 @@ namespace Gordian.Engine.Sessions
             Chat.CharacterId = () => CharacterId;
             Chat.Settings = () => ActionService.UiSettings;
             Chat.CancelStatus = id => _ = ActionService.CancelBuffAsync(id);
+            Chat.Log.Window1Types = () => (uint)ActionService.UiSettings.GetValue(Ui.StockUiSettingKey.LogWindow1Types);
             Chat.Log.Window2Types = () => (uint)ActionService.UiSettings.GetValue(Ui.StockUiSettingKey.LogWindow2Types);
             Chat.PageSize = window => ActionService.UiSettings.GetValue(
                 window == 2 ? Ui.StockUiSettingKey.Window2MaxLines : Ui.StockUiSettingKey.Window1MaxLines);
@@ -419,7 +420,8 @@ namespace Gordian.Engine.Sessions
             ActionService.Menus.PartyDisbandRequested = leader => ActionService.DisbandOrLeavePartyAsync(leader);
             // The rest of the Party menu, Search, Linkshell and Communication (#489, #490).
             ActionService.Menus.Social = new Gordian.Engine.Ui.StockUiSocialActions(ActionService, Party, PartyModule, ChatModule,
-                () => LocalPlayer.ServerId, () => CharacterName, () => World.CurrentZoneId, () => LocalPlayer.MainJobLevel);
+                () => LocalPlayer.ServerId, () => CharacterName, () => World.CurrentZoneId, () => LocalPlayer.MainJobLevel,
+                Progression.HasVisitedZone);
             // Unity membership (#65): the Unity leader (1-11) in S2C 0x061's unity_info; 0 = not in a Unity.
             ActionService.Menus.HasUnity = () => LocalPlayer.UnityFaction != 0;
             ChatModule.LinkshellMessageReceived += msg =>
@@ -540,6 +542,11 @@ namespace Gordian.Engine.Sessions
             {
                 foreach (string line in Ui.LockstyleLog.FormatErrors(items, id => ActionService.Menus.ItemLookup?.Invoke(id))) Chat.Log.Add(Ui.ChatLogChannel.Error, line);
             };
+            // A check of another player prints "<name>'s title: <title>" when its 0x0CA comes (#1177).
+            Commands.Inspect.Received += info =>
+            {
+                if (Ui.StockUiCheck.TitleLine(info, ActionService.Menus.MenuNoticeText, ActionService.Menus.TitleName) is { } line) Chat.Log.Add(Ui.ChatLogChannel.System, line);
+            };
             // A player check (#64): S2C 0x0C9's general block, sent last, opens the check window.
             Commands.Equipment.Completed += info =>
             {
@@ -576,6 +583,8 @@ namespace Gordian.Engine.Sessions
             // The synthesis animation (S2C 0x030) plays on the crafters. The guild shop's purchases and sales print to the log;
             // its lists and the open status print only for /guild while the guild shop window (#330) is not up.
             SynthesisAnimation.Attach(Combat, Crafting, World, LocalPlayer);
+            // Retail tells the server when its own synthesis effect has ended (C2S 0x059, #1158).
+            SynthesisAnimation.EffectEnded = () => CommandModule.SendEffectEndAsync();
             // A level up or down (S2C 0x02D message 9 / 11) plays its effect file, with its sound, on the character (#581).
             LevelChangeEffects.Attach(Combat, World);
             // A chocobo dig (S2C 0x02F) plays the riding routine chor on the rider and the chocobo (#437).

@@ -1433,6 +1433,8 @@ namespace Gordian.Engine.Tests.Input
         public void Update_LockedOn_CameraPitchIsHeldInsideTheMeasuredRange()
         {
             var (controller, input, world, me, actionService, mob) = EngagedHarness(lockOn: true);
+            // A fresh character's Inverted Y row: the camera keys follow the rows (#1146), K raising the camera.
+            controller.CameraInversion = new CameraInversion(false, ThirdPersonY: true, false, false);
             controller.CameraPitch = 10f;
             controller.Update(TimeSpan.FromMilliseconds(16));
 

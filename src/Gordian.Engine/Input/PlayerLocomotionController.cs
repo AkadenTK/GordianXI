@@ -929,6 +929,14 @@ namespace Gordian.Engine.Input
             if (_inputState.IsActionHeld(InputAction.CameraPitchDown)) pitchDelta += 60.0f * dt;
             if (_inputState.IsActionHeld(InputAction.CameraYawLeft)) yawDelta -= 120.0f * dt;
             if (_inputState.IsActionHeld(InputAction.CameraYawRight)) yawDelta += 120.0f * dt;
+            // The camera keys follow the third-person Mouse/Cam. rows as retail's do (retail client on local LSB, 2026-12-12,
+            // #1146: switching either row reversed the arrows' turn). The signs above are X Normal and Y Inverted, so a Normal Y
+            // row and an Inverted X row reverse them. In first person they keep these signs (not compared with retail).
+            if (_camera.Mode != CameraMode.FirstPerson)
+            {
+                if (!CameraInversion.ThirdPersonY) pitchDelta = -pitchDelta;
+                if (CameraInversion.ThirdPersonX) yawDelta = -yawDelta;
+            }
             if (_inputState.IsActionHeld(InputAction.CameraZoomIn)) zoomDelta -= 10.0f * dt;
             if (_inputState.IsActionHeld(InputAction.CameraZoomOut)) zoomDelta += 10.0f * dt;
 
