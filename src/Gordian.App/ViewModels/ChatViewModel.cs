@@ -10,6 +10,7 @@ using Gordian.App.Common;
 using Gordian.Core.Diagnostics;
 using Gordian.Core.Network;
 using Gordian.Core.Network.Packets;
+using Gordian.Engine.Actions;
 using Gordian.Engine.Sessions;
 using Gordian.Engine.Ui;
 using Gordian.Core.World;
@@ -208,6 +209,7 @@ namespace Gordian.App.ViewModels
                 _hookedSession.ActionService.Menus.NoticePosted -= OnMenuNoticePosted;
                 _hookedSession.ActionService.Menus.SystemPosted -= OnMenuNoticePosted;
                 _hookedSession.ActionService.Menus.ErrorPosted -= OnMenuNoticePosted;
+                _hookedSession.ActionService.Menus.TableLinePosted -= OnMenuTableLinePosted;
                 _hookedSession = null;
             }
 
@@ -230,6 +232,7 @@ namespace Gordian.App.ViewModels
                 // the trade, inventory, synthesis and auction errors.
                 session.ActionService.Menus.SystemPosted += OnMenuNoticePosted;
                 session.ActionService.Menus.ErrorPosted += OnMenuNoticePosted;
+                session.ActionService.Menus.TableLinePosted += OnMenuTableLinePosted;
                 _hookedSession = session;
                 StatusText = $"Connected to chat stream for {session.CharacterName}";
             }
@@ -294,6 +297,8 @@ namespace Gordian.App.ViewModels
         }
 
         /// <summary>Client messages from the stock menus (entries without a window yet, the current time).</summary>
+        private void OnMenuTableLinePosted(byte colourCode, string message) => OnMenuNoticePosted(message);
+
         private void OnMenuNoticePosted(string message)
         {
             DispatchToUi(() => AddMessageItem(ChatItemViewModel.CreateLocalNotice(message)));
@@ -519,8 +524,8 @@ namespace Gordian.App.ViewModels
             }
 
             var cmd = ChatCommandRouter.Parse(rawText, defaultKind, SelectedSession.World);
-            // This panel dispatches on its own, so it refuses what retail refuses while KO'd here (#843).
-            if (SelectedSession.ActionService.RefuseWhileUnconscious(cmd) is { } refused)
+            // This panel dispatches on its own, so it refuses what retail refuses while KO'd or in an event here (#843, #1043).
+            if (SelectedSession.ActionService.Refuse(cmd) is { } refused)
             {
                 DispatchToUi(() =>
                 {
@@ -708,8 +713,29 @@ namespace Gordian.App.ViewModels
                         break;
                     }
 
-                    case ChatCommandResultKind.LocalNotice:
+                    case ChatCommandResultKind.CommandError:
+                    {
+                        // Retail echoes the refused line with its placeholders filled in, then its error (#1045, #1064).
+                        string echoed = SelectedSession.ActionService.ExpandChatTokens(rawText);
+                        DispatchToUi(() =>
+                        {
+                            foreach (string line in PlayerActionResult.CommandErrorLines(cmd.Message, echoed))
+                            {
+                                AddMessageItem(ChatItemViewModel.CreateLocalNotice(line));
+                            }
+                            OutgoingMessage = string.Empty;
+                            StatusText = PlayerActionResult.CommandErrorText;
+                        });
+                        break;
+                    }
+
                     case ChatCommandResultKind.Unrecognized:
+                    case ChatCommandResultKind.Ignored:
+                        // Retail prints nothing for a command it does not know or takes and does nothing with (#1064).
+                        DispatchToUi(() => OutgoingMessage = string.Empty);
+                        break;
+
+                    case ChatCommandResultKind.LocalNotice:
                     {
                         DispatchToUi(() =>
                         {
@@ -801,6 +827,7 @@ namespace Gordian.App.ViewModels
                 _hookedSession.ActionService.Menus.NoticePosted -= OnMenuNoticePosted;
                 _hookedSession.ActionService.Menus.SystemPosted -= OnMenuNoticePosted;
                 _hookedSession.ActionService.Menus.ErrorPosted -= OnMenuNoticePosted;
+                _hookedSession.ActionService.Menus.TableLinePosted -= OnMenuTableLinePosted;
                 _hookedSession = null;
             }
         }

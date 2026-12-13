@@ -99,7 +99,7 @@ namespace Gordian.Engine.Tests.Ui
                     }
                 }
             }
-            Assert.Equal(StockUiConfigPages.ChatFilters.Count, StockUiConfigPages.ChatFilters.Select(f => (f.Word, f.Bit)).Distinct().Count());
+            Assert.Equal(StockUiConfigPages.ChatFilters.Count, StockUiConfigPages.ChatFilters.Select(f => (f.Word, f.Bit, f.HoldBit)).Distinct().Count());
             Assert.Equal(55, StockUiConfigPages.ChatFilters.Count); // retail's list, four captured screens
         }
 
@@ -176,18 +176,46 @@ namespace Gordian.Engine.Tests.Ui
             menus.Activate();                          // filter Say
             Assert.Equal((uint)ChatFilter1.Say, menus.Settings.MessageFilter1);
             Assert.True(list.Rows[0].Marked);
+            Assert.Equal(StockUiChatFilterState.On, list.Rows[0].FilterState);
             Assert.Equal(((uint)ChatFilter1.Say, 0u), Assert.Single(sent));
+            // Retail's Say goes on to Hold (the server bit cleared and sent), then back to OFF (#24, 2026-12-09).
+            menus.Activate();
+            Assert.Equal(StockUiChatFilterState.Hold, list.Rows[0].FilterState);
+            Assert.False(list.Rows[0].Marked);
+            Assert.Equal(0u, menus.Settings.MessageFilter1);
+            Assert.Equal(2, sent.Count);
+            menus.Activate();
+            Assert.Equal(StockUiChatFilterState.Off, list.Rows[0].FilterState);
+            Assert.Equal(0, menus.Settings.GetValue(StockUiSettingKey.ClientChatFilters));
+            Assert.Equal(2, sent.Count);
+            sent.Clear();
+            menus.Activate();                          // ON again for the rest of the test
+            Assert.Single(sent);
 
-            // Tell has no server bit: it toggles the client-only mask (persisted) and sends nothing.
+            // Tell has no server bit: OFF + note, Hold + note, OFF, Hold, OFF + note; persisted, nothing sent.
             menus.Move(InputAction.MenuDown);
             Assert.Equal("Tell", list.Rows[1].Text);
-            menus.Activate();
-            Assert.True(list.Rows[1].Marked);
-            Assert.Equal((int)StockUiConfigPages.ClientChatFilterTell, menus.Settings.GetValue(StockUiSettingKey.ClientChatFilters));
-            Assert.Single(sent);
-            menus.Activate();
-            Assert.False(list.Rows[1].Marked);
+            Assert.Equal((StockUiChatFilterState.Off, true), (list.Rows[1].FilterState, list.Rows[1].FilterNote));
+            var cycle = new List<(StockUiChatFilterState, bool)>();
+            for (int i = 0; i < 4; i++)
+            {
+                menus.Activate();
+                cycle.Add((list.Rows[1].FilterState, list.Rows[1].FilterNote));
+                Assert.False(list.Rows[1].Marked);
+            }
+            Assert.Equal(new[] { (StockUiChatFilterState.Hold, true), (StockUiChatFilterState.Off, false), (StockUiChatFilterState.Hold, false),
+                (StockUiChatFilterState.Off, true) }, cycle);
             Assert.Equal(0, menus.Settings.GetValue(StockUiSettingKey.ClientChatFilters));
+            Assert.Single(sent);
+
+            // Party: OFF, Hold.
+            menus.Move(InputAction.MenuDown);
+            menus.Activate();
+            Assert.Equal((StockUiChatFilterState.Hold, false), (list.Rows[2].FilterState, list.Rows[2].FilterNote));
+            Assert.Equal((int)StockUiConfigPages.ClientChatHoldParty, menus.Settings.GetValue(StockUiSettingKey.ClientChatFilters));
+            menus.Activate();
+            Assert.Equal(StockUiChatFilterState.Off, list.Rows[2].FilterState);
+            menus.Move(InputAction.MenuUp);
             menus.Move(InputAction.MenuUp);
 
             for (int i = 0; i < 13; i++) menus.Move(InputAction.MenuDown);
@@ -364,6 +392,87 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(2, sent.Count);
         }
 
+        /// <summary>A service with a config module whose 0x0B4 has arrived (auto-target on, flags clear).</summary>
+        private static (PlayerActionService Service, List<byte[]> Sent) ConfigService()
+        {
+            var profile = new SessionProfile();
+            var world = new WorldState();
+            var localPlayer = new LocalPlayerState { ServerId = 0x01020304 };
+            var sent = new List<byte[]>();
+            Task Send(ReadOnlyMemory<byte> chunk, bool urgent) { sent.Add(chunk.ToArray()); return Task.CompletedTask; }
+            var service = new PlayerActionService(profile, world, localPlayer,
+                new CombatPacketModule(new CombatState(), localPlayer, Send), new ChatPacketModule(Send),
+                new PartyPacketModule(new PartyState(), Send), new EntityPacketModule(world, localPlayer, Send),
+                new LifecyclePacketModule(profile, Send), Send);
+            var state = new PlayerConfigState();
+            service.ConfigModule = new ConfigPacketModule(state, Send);
+            state.Apply(new S2C_0x0B4_Config(new byte[20])); // auto-target on
+            return (service, sent);
+        }
+
+        /// <summary>#1062: <c>/autotarget on|off</c> flips the Config's auto-target row, which sends 0x0DC AutoTargetOff, and prints retail's line.</summary>
+        [Fact]
+        public async Task AutoTarget_SetsTheConfigRow_AndPrintsRetailsLine()
+        {
+            var (service, sent) = ConfigService();
+
+            var off = await service.ExecuteCommandAsync("/autotarget off");
+            Assert.Equal("Auto-target: OFF.", off.Message);
+            Assert.Equal(0, service.UiSettings.GetValue(StockUiSettingKey.AutoTarget));
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+            var flagPacket = Assert.Single(sent);
+            Assert.Equal(0x0DC, BitConverter.ToUInt16(flagPacket, 0) & 0x1FF);
+            Assert.Equal((uint)PlayerConfigFlags.AutoTargetOff, BitConverter.ToUInt32(flagPacket, 4));
+
+            Assert.Equal("Auto-target: ON.", (await service.ExecuteCommandAsync("/autotarget on")).Message);
+            Assert.Equal(1, service.UiSettings.GetValue(StockUiSettingKey.AutoTarget));
+        }
+
+        /// <summary>#1062: <c>/autotarget</c> alone only prints the setting; retail's printed "Auto-target: OFF." twice after <c>off</c>.</summary>
+        [Fact]
+        public async Task AutoTarget_NoArgument_OnlyShowsTheSetting()
+        {
+            var (service, sent) = ConfigService();
+            Assert.Equal("Auto-target: ON.", (await service.ExecuteCommandAsync("/autotarget")).Message);
+            Assert.Equal("Auto-target: ON.", (await service.ExecuteCommandAsync("/autotarget")).Message);
+            Assert.Equal(1, service.UiSettings.GetValue(StockUiSettingKey.AutoTarget));
+            Assert.Empty(sent);
+        }
+
+        /// <summary>
+        /// #1064: retail's <c>/invite [on|off]</c> is the Seek Party flag (0x0DC InviteFlg, bit 0), toggled with no argument,
+        /// printing nothing. The flag starts on (the server's 0x0B4).
+        /// </summary>
+        [Theory]
+        [InlineData("/invite on", 1)]
+        [InlineData("/invite off", 2)]
+        [InlineData("/invite", 2)]
+        public async Task Invite_SetsTheSeekPartyFlag(string line, byte mode)
+        {
+            var profile = new SessionProfile();
+            var world = new WorldState();
+            var localPlayer = new LocalPlayerState { ServerId = 0x01020304 };
+            var sent = new List<byte[]>();
+            Task Send(ReadOnlyMemory<byte> chunk, bool urgent) { sent.Add(chunk.ToArray()); return Task.CompletedTask; }
+            var service = new PlayerActionService(profile, world, localPlayer,
+                new CombatPacketModule(new CombatState(), localPlayer, Send), new ChatPacketModule(Send),
+                new PartyPacketModule(new PartyState(), Send), new EntityPacketModule(world, localPlayer, Send),
+                new LifecyclePacketModule(profile, Send), Send);
+            var state = new PlayerConfigState();
+            service.ConfigModule = new ConfigPacketModule(state, Send);
+            var payload = new byte[20];
+            BitConverter.GetBytes((uint)PlayerConfigFlags.Invite).CopyTo(payload, 0);
+            state.Apply(new S2C_0x0B4_Config(payload));
+
+            var seek = await service.ExecuteCommandAsync(line);
+
+            Assert.Equal(string.Empty, seek.Message);
+            var packet = Assert.Single(sent);
+            Assert.Equal(0x0DC, BitConverter.ToUInt16(packet, 0) & 0x1FF);
+            Assert.Equal((uint)PlayerConfigFlags.Invite, BitConverter.ToUInt32(packet, 4));
+            Assert.Equal(mode, packet[16]); // 1 on, 2 off
+        }
+
         /// <summary>
         /// #557: <c>/mentor [on|off]</c> sets 0x0DC MentorFlg (bit 25) for a registered mentor, toggling without a mode, and
         /// sends and prints nothing for a character without mentor status unlocked.
@@ -385,7 +494,7 @@ namespace Gordian.Engine.Tests.Ui
 
             Assert.Equal(ChatCommandResultKind.Mentor, ChatCommandRouter.Parse("/mentor").Kind);
             Assert.Equal(RestMode.Off, ChatCommandRouter.Parse("/mentor off").Rest);
-            Assert.Equal(ChatCommandResultKind.LocalNotice, ChatCommandRouter.Parse("/mentor maybe").Kind);
+            Assert.Equal(ChatCommandResultKind.Ignored, ChatCommandRouter.Parse("/mentor maybe").Kind); // retail prints nothing (#1064)
 
             var payload = new byte[20];
             state.Apply(new S2C_0x0B4_Config(payload));
@@ -425,7 +534,7 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(ChatCommandResultKind.Anonymity, ChatCommandRouter.Parse("/anon").Kind);
             Assert.Equal(RestMode.On, ChatCommandRouter.Parse("/ANON On").Rest);
             Assert.Equal(RestMode.Off, ChatCommandRouter.Parse("/anon off").Rest);
-            Assert.Equal(ChatCommandResultKind.LocalNotice, ChatCommandRouter.Parse("/anon maybe").Kind);
+            Assert.Equal(ChatCommandResultKind.Ignored, ChatCommandRouter.Parse("/anon maybe").Kind); // retail prints nothing (#1064)
 
             Assert.False((await service.ExecuteCommandAsync("/anon")).Success);
             Assert.Empty(sent);
