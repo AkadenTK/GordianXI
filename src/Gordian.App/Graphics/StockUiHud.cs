@@ -1085,10 +1085,11 @@ namespace Gordian.App.Graphics
                         float lowest = Math.Max(0, height - frame.Height * root.Scale);
                         y = Math.Min(lowest, shopWindow || underHelp ? y + push : Math.Max(y, authored.Y + push));
                     }
-                    if (menu.ItemDropRow != null && menu.PickerRow == null)
+                    if (menu.ItemDropRow != null && menu.PickerRow == null && menu.SynthesisPickRow == null)
                     {
                         // A Drop / Recycling Bin count box sits at the bottom left, its description beside it (retail capture 2026-10-11).
-                        // A picker's count box keeps its authored place under the trade windows, in Current Gil's (retail 2026-12-07, #868).
+                        // A picker's count box keeps its authored place under the trade windows, in Current Gil's (retail 2026-12-07, #868),
+                        // and a synthesis material's under the grid (retail on local LSB, 2026-12-12, #1156).
                         y = Math.Max(0, StockUiWindowPlacement.BottomOf(new StockUiScreen(width, height, _window1Top), root.Scale) - frame.Height * root.Scale);
                     }
                     else if (menu.Name.Equals(StockUiMenuEntries.ChatModeMenu, StringComparison.OrdinalIgnoreCase) && !rootMoved && _window1Top is { } chatLogTop)
@@ -1184,10 +1185,12 @@ namespace Gordian.App.Graphics
                     var f = itemOptions.Frame;
                     StockUiItemWindow.DrawOptions(renderer, library, AtOwnPlace(f, placement.Scale));
                 }
-                if (menu.ItemListKind == StockUiItemListKind.SynthesisHistory && i == open.Count - 1 && library.TryGetMenu(StockUiSynthesis.OptionsMenu, out var synthesisOptions))
+                if ((menu.ItemListKind == StockUiItemListKind.SynthesisHistory || menu.IsSynthesisHistory) && i == open.Count - 1
+                    && library.TryGetMenu(StockUiSynthesis.OptionsMenu, out var synthesisOptions))
                 {
                     // "+ : Synthesis Options" (Favorite / Unfavorite) stands at the top right while the History list takes input
-                    // (capture Synthesis_History.png); + / Y puts the cursor on it.
+                    // (capture Synthesis_History.png), and while its grid does (retail on local LSB, 2026-12-12, #1156); + / Y
+                    // puts the cursor on it from the list.
                     var f = synthesisOptions.Frame;
                     renderer.DrawMenu(synthesisOptions, AtOwnPlace(f, placement.Scale), includeButtons: true, opaqueBody: true);
                 }
@@ -1243,14 +1246,15 @@ namespace Gordian.App.Graphics
         /// The windows an event shows beside its dialog: the item window, describing the open query's option under the cursor
         /// when it names an item, else the item the script opened (opcode 0x93), above the query or else on Window 1's top edge
         /// at its left (#1033; retail has the one item window: the Sparks exchange's list, and its "Are you sure" line 2 px above
-        /// the log), and the event timer (opcode 0xB4, #1035).
+        /// the log), and the event timer (opcode 0xB4, #1035). The synthesis result's item info (#1156) stands in the item
+        /// window's place on the log.
         /// </summary>
         private void DrawEventWindows(StockUiRenderer renderer, UiResourceLibrary library, CharacterSession session, StockUiMenuController menus,
             uint width, uint height)
         {
             if (_font is not { } font) return;
             var query = _menuPlacements.LastOrDefault(p => p.Menu is { IsQuery: true });
-            var described = query.Menu is { ShownDescriptionPage: not null } ? query.Menu : menus.EventItemWindow;
+            var described = query.Menu is { ShownDescriptionPage: not null } ? query.Menu : menus.EventItemWindow ?? menus.SynthesisResultWindow;
             // Beside a query still opening, the item window comes with the query's contents (#698).
             bool queryOpening = query.Menu != null
                 && !_windowEffects.Opening(query.Menu, Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency).ShowsContents;
