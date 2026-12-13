@@ -283,6 +283,11 @@ namespace Gordian.App.Graphics
                             StockUiQuestLogWindow.DrawUnityRow(renderer, font, logFont, menu.ProgressionList, row, i == selectedEntry, placement, ry, firstRow.Height);
                             continue;
                         }
+                        if (menu.IsCurrencyList)
+                        {
+                            StockUiStatusPagesWindow.DrawCurrencyRow(renderer, library, font, logFont, row, i == selectedEntry, placement, frame, areaX, ry, firstRow.Height);
+                            continue;
+                        }
                         // The merit and job point lists (retail client): upright names, pink under the cursor, a job's group headers.
                         bool uprightRow = menu.ProgressionList is StockUiProgressionList.MeritCategories or StockUiProgressionList.Merits
                             or StockUiProgressionList.JobPointCategories or StockUiProgressionList.JobGifts;
