@@ -1130,13 +1130,9 @@ namespace Gordian.App
             return dragged || status || menu;
         }
 
-        /// <summary>
-        /// Whether the status icon selection has the keys, and so the mouse (#952): as for the keys, no menu but the engaged
-        /// command menu, no sub-target cursor and no input line open over it.
-        /// </summary>
+        /// <summary>Whether the status icon selection has the keys, and so the mouse (#952).</summary>
         private static bool StatusSelectionHasKeys(CharacterSession session) =>
-            session.Chat.SelectedStatusIcon >= 0 && !session.Chat.Input.IsOpen
-            && Gordian.Engine.Ui.StockUiMenuController.LeaveSelectionTheKeys(session.ActionService.Menus, session.ActionService.SubTargeting != null);
+            session.Chat.StatusSelectionHasKeys(session.ActionService.Menus, session.ActionService.SubTargeting != null);
 
         /// <summary>The pointer moved over the viewport: the stock pointer, the unlocked UI's drag and menu hover follow it.</summary>
         private static void StockUiMove(CharacterSession session, Point point)

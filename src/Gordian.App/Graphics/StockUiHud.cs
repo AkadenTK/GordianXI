@@ -169,6 +169,7 @@ namespace Gordian.App.Graphics
             if (!Enabled || library == null || session == null)
             {
                 PointerDrawn = false;
+                _statusIconsDrawn = null;
                 return;
             }
             _dialogWaiting = session.Events.IsWaitingForConfirm;
@@ -325,8 +326,9 @@ namespace Gordian.App.Graphics
             }
             // The Map window's map goes under the party, log and target windows (retail round 1 image-4: the chat over the map).
             _mapDrawn = false;
-            // The status icons the mouse can point at are only those drawn this frame (#952).
-            _statusIconsDrawn = null;
+            // The status icons the mouse can point at are only those drawn this frame (#952), published once the frame is done
+            // (the mouse reads them on another thread, and must not find none halfway through a frame).
+            _statusIconsBuilding = null;
             if (!zoning && !cutscene && (_hiddenElements & StockUiElement.Menus) == 0) DrawMap(renderer, library, session, width, height);
             // The event map (#168) likewise goes over the scene and under the HUD, in a cutscene too (the intro's map tutorial).
             if (!zoning) DrawEventMap(renderer, library, session, width, height);
@@ -420,6 +422,7 @@ namespace Gordian.App.Graphics
                 renderer.DrawScreenTint(width, height, new Vector3(1f - Math.Clamp(LoadingOpacity, 0f, 1f)));
             }
             DrawLoadingIndicator(renderer, library, width, height);
+            _statusIconsDrawn = _statusIconsBuilding;
             renderer.End(framebuffer, width, height);
         }
 
@@ -1385,15 +1388,16 @@ namespace Gordian.App.Graphics
                 _statusDurations.Add(StockUiStatusBlink.DurationText(left));
             }
             StockUiTargetWindow.DrawStatusIcons(renderer, icons, grid, placement, ids, _statusOpacities, _statusDurations, _font);
-            _statusIconsDrawn = new StatusIconsDrawn(grid, placement, ids.Count);
+            // The same record while nothing moves, so a frame allocates none.
+            if (_statusIconsDrawn is { } last && ReferenceEquals(last.Grid, grid) && last.Placement == placement && last.Count == ids.Count) _statusIconsBuilding = last;
+            else _statusIconsBuilding = new StatusIconsDrawn(grid, placement, ids.Count);
             var chat = session.Chat;
             int selected = chat.SelectedStatusIcon;
             if (selected >= 0)
             {
                 // The help bar, the cursor's bracket and the pointer at its corner, while the selection has the keys (#952), as the
                 // selected log's (#1083): a menu or sub-target cursor opened over it shows its own bar.
-                bool hasKeys = !chat.Input.IsOpen
-                    && StockUiMenuController.LeaveSelectionTheKeys(session.ActionService.Menus, session.ActionService.SubTargeting != null);
+                bool hasKeys = chat.StatusSelectionHasKeys(session.ActionService.Menus, session.ActionService.SubTargeting != null);
                 StockUiTargetWindow.DrawStatusCursor(renderer, grid, placement, selected, hasKeys);
                 if (hasKeys && (_hiddenElements & StockUiElement.Menus) == 0 && _font is { } font && chat.SelectedStatusHelp is { } help)
                 {
@@ -1407,6 +1411,9 @@ namespace Gordian.App.Graphics
         private sealed record StatusIconsDrawn(UiMenuDefinition Grid, StockUiPlacement Placement, int Count);
 
         private volatile StatusIconsDrawn? _statusIconsDrawn;
+
+        /// <summary>The status icons drawn so far this frame, published to <see cref="_statusIconsDrawn"/> at its end.</summary>
+        private StatusIconsDrawn? _statusIconsBuilding;
 
         /// <summary>The status icon under a screen point as last drawn (the slot and the gap to its neighbours), or -1 (#952).</summary>
         private int StatusIconAt(float x, float y) =>

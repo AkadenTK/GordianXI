@@ -75,13 +75,19 @@ namespace Gordian.Core.Resources.Tables
             if (count == 0) return null;
             var entries = new StatusInfo?[count];
             Span<byte> header = stackalloc byte[HeaderSize];
+            int skipped = 0;
             for (int id = 0; id < count; id++)
             {
                 var stored = file.Slice(id * RecordSize, HeaderSize);
-                if (!TryDecodeHeader(stored, header)) continue;
+                if (!TryDecodeHeader(stored, header))
+                {
+                    skipped++;
+                    continue;
+                }
                 string description = DMsgStringTable.DecodeTextWithGlyphs(header.Slice(DescriptionOffset));
                 entries[id] = new StatusInfo(description, (header[FlagsOffset] & CanCancelFlag) != 0);
             }
+            if (skipped > 0) GordianLog.Warn(LogCategories.Res, $"Status resource: {skipped} of {count} records have an unknown rotation; those effects show no help.");
             return new StatusInfoTable(entries);
         }
 

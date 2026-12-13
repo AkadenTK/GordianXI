@@ -734,6 +734,10 @@ namespace Gordian.Engine.Tests.Ui
             chat.CycleLogWindow();
             chat.CycleLogWindow();
 
+            var info = chat.StatusInfo;
+            chat.StatusInfo = null;                         // no status data yet: the name alone
+            Assert.Equal(new StockUiStatusHelp("Shell", ""), chat.SelectedStatusHelp);
+            chat.StatusInfo = info;                         // the data arriving replaces it
             Assert.Equal(new StockUiStatusHelp("Shell", "Magic defense is enhanced."), chat.SelectedStatusHelp);
             chat.MoveStatusSelection(1, 0);
             Assert.Equal(new StockUiStatusHelp("Weight", "Increased gravity is slowing down your movement."), chat.SelectedStatusHelp);

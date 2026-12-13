@@ -297,11 +297,30 @@ namespace Gordian.Engine.Ui
         /// <summary>Asks the server to cancel a status (C2S 0x0F1, <see cref="PlayerActionService.CancelBuffAsync"/>).</summary>
         public Action<ushort>? CancelStatus { get; set; }
 
+        private Func<ushort, string?>? _statusName;
+        private Func<ushort, StatusInfo?>? _statusInfo;
+
         /// <summary>A status's name as the log words it (d_msg ROM/180/102: "weight", "Protect"), or null; set by the HUD.</summary>
-        public Func<ushort, string?>? StatusName { get; set; }
+        public Func<ushort, string?>? StatusName
+        {
+            get => _statusName;
+            set
+            {
+                _statusName = value;
+                _statusHelp = null;
+            }
+        }
 
         /// <summary>A status's help line and whether it can be cancelled (<see cref="StatusInfoTable"/>), or null; set by the HUD.</summary>
-        public Func<ushort, StatusInfo?>? StatusInfo { get; set; }
+        public Func<ushort, StatusInfo?>? StatusInfo
+        {
+            get => _statusInfo;
+            set
+            {
+                _statusInfo = value;
+                _statusHelp = null;
+            }
+        }
 
         /// <summary>
         /// The status icon under a screen point (the index into <see cref="StatusIds"/>), or -1: the icons as the HUD last drew
@@ -340,6 +359,17 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
+        /// Whether the status icons are selected and the selection has the keys (#952): no menu but the engaged command menu,
+        /// no sub-target cursor (<paramref name="subTargeting"/>) and no input line over it
+        /// (<see cref="StockUiMenuController.LeaveSelectionTheKeys"/>). The help bar, the pointer and the mouse follow it.
+        /// </summary>
+        public bool StatusSelectionHasKeys(StockUiMenuController? menus, bool subTargeting) =>
+            SelectedStatusIcon >= 0 && !Input.IsOpen && StockUiMenuController.LeaveSelectionTheKeys(menus, subTargeting);
+
+        /// <summary>The last help built (<see cref="SelectedStatusHelp"/>, read every frame) and the status it is for.</summary>
+        private (ushort Id, StockUiStatusHelp Help)? _statusHelp;
+
+        /// <summary>
         /// The help bar for the selected status icon (#952): its name, capitalised as retail's bar shows it ("Weight" for the
         /// log's "weight"), and its one-line effect from the status resource DAT; null with no icon selected. Retail shows no
         /// timer here: the time left stays under the icon.
@@ -352,7 +382,10 @@ namespace Gordian.Engine.Ui
                 var ids = StatusIds();
                 if (index < 0 || index >= ids.Count) return null;
                 ushort id = ids[index];
-                return new StockUiStatusHelp(StockUiStatusHelp.HelpName(StatusName?.Invoke(id)), StatusInfo?.Invoke(id)?.Description ?? string.Empty);
+                if (_statusHelp is { } cached && cached.Id == id) return cached.Help;
+                var help = new StockUiStatusHelp(StockUiStatusHelp.HelpName(StatusName?.Invoke(id)), StatusInfo?.Invoke(id)?.Description ?? string.Empty);
+                _statusHelp = (id, help);
+                return help;
             }
         }
 
