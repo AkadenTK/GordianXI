@@ -1,6 +1,7 @@
 // tests/Gordian.App.Tests/Graphics/StockUiStatusWindowTests.cs
 using System.Diagnostics;
 using Gordian.App.Graphics;
+using Gordian.Core.Resources.Ui;
 using Gordian.Engine.Input;
 using Gordian.Engine.Ui;
 using Xunit;
@@ -14,10 +15,10 @@ namespace Gordian.App.Tests.Graphics
     /// </summary>
     public class StockUiStatusWindowTests
     {
-        private static StockUiStatusInfo Info()
+        private static StockUiStatusInfo Info(bool capped = true)
         {
             var stats = new StockUiCharacterStats("Gemini", "Lv99 Puppetmaster", "Lv49 Warrior", "ILv ---/Su 0", 9999, 9999, 0, 0, 3000,
-                new[] { 80, 91, 81, 92, 86, 73, 86 }, new int[7]);
+                new[] { 80, 91, 81, 92, 86, 73, 86 }, new int[7], XpCappedOrMeritMode: capped);
             var jobs = new byte[24];
             for (int i = 1; i <= 22; i++) jobs[i] = 99;
             var raw = new ushort[64];
@@ -44,6 +45,27 @@ namespace Gordian.App.Tests.Graphics
                 }
                 StockUiStatusWindow.DrawPanels(r, screen.Library, screen.Font, screen.LogFont, menus, 1, screen.Width, screen.Height);
             }, dump);
+        }
+
+        /// <summary>
+        /// "Level NN", the main job line and the EXP section go by S2C 0x063 type 0x02's capped-or-merit-mode bit alone (#1170,
+        /// #1114): blue, blue and grey while it is set, all white otherwise, even at 55,999 / 56,000 (retail's level 50 under a
+        /// cap of 99 at 7,799 / 7,800 is white).
+        /// </summary>
+        [Fact]
+        public void LevelBoxAndMainJob_FollowTheCappedOrMeritModeBit()
+        {
+            var capped = Info(capped: true);
+            var (level, exp) = StockUiStatusWindow.LevelBoxTints(capped);
+            Assert.True(level.B > level.R + 0x30, $"Level NN not blue: {level}");
+            Assert.True(exp.R < 0x50 && exp.G < 0x50 && exp.B < 0x50, $"EXP not grey: {exp}");
+            Assert.Equal(StockUiItemWindow.MainJobTint, StockUiItemWindow.MainJobLineTint(capped.Stats));
+
+            var open = Info(capped: false);
+            Assert.Equal(55999, open.ExpNow);
+            var white = new UiColor(0x80, 0x80, 0x80, 0x80);
+            Assert.Equal((white, white), StockUiStatusWindow.LevelBoxTints(open));
+            Assert.Null(StockUiItemWindow.MainJobLineTint(open.Stats));
         }
 
         [Fact]

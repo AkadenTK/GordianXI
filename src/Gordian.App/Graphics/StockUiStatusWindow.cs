@@ -12,8 +12,8 @@ namespace Gordian.App.Graphics
     /// (<c>Main_Menu_Page1.mp4</c>, 0:00-0:20, 2550 x 1434, UI 1:1) lays it out:
     /// <list type="bullet">
     /// <item>the stats side <c>statuswi</c> (the Equipment window's stats layout) and the level box <c>level</c> under it:
-    /// "Level 99" in the main job's blue, "EXP" and "NEXT Level" grey with the numbers under them right-aligned (comma
-    /// separated, grey), and the EXP gauge filled pink;</item>
+    /// "Level 99" and the EXP section ("EXP", "NEXT Level" and the comma-separated numbers right-aligned under them) blue and
+    /// grey while experience is capped or limit points are earned, white otherwise (#1170), and the EXP gauge filled pink;</item>
     /// <item>the help bar without its title box: the list entry's help line ("View all job levels achieved so far."), and
     /// "Title: New Adventurer" while Profile is open;</item>
     /// <item>the pages in <c>fontshp</c> at 7/8: Job Levels (each job's name and level in two columns, the main job yellow, the
@@ -27,7 +27,10 @@ namespace Gordian.App.Graphics
     {
         private static readonly UiColor White = new(0x80, 0x80, 0x80, 0x80);
 
-        /// <summary>"Level 99" and the main job (76, 162, 208 in the capture, against white text at 220).</summary>
+        /// <summary>
+        /// "Level 99" (76, 162, 208 in the capture, against white text at 220) while the capped-or-merit-mode bit is set, as the
+        /// stats side's main job line; white otherwise (#1170, #1114).
+        /// </summary>
         private static readonly UiColor LevelTint = new(0x2C, 0x5E, 0x79, 0x80);
 
         /// <summary>"EXP", "NEXT Level" and their numbers (108, 105, 113).</summary>
@@ -96,7 +99,7 @@ namespace Gordian.App.Graphics
                 var f = level.Frame;
                 var at = StockUiLayout.Place(f.Anchor, f.X, f.Y, f.Width, f.Height, scale, width, height);
                 renderer.DrawMenu(level, at, includeButtons: false, opaqueBody: true);
-                if (info != null) DrawLevel(renderer, font, info, at, ExpSectionGreyed(info, points));
+                if (info != null) DrawLevel(renderer, font, info, at);
             }
             if (box != null) StockUiStatusPagesWindow.DrawBox(renderer, library, font, box, open, points, scale, width, height, party, menus);
             if (topList != null) StockUiStatusPagesWindow.DrawInfo(renderer, library, font, logFont, topList, menus, scale, width, height);
@@ -125,19 +128,20 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// Whether the level box's EXP section is grey: while limit points are earned instead (Merit Points' Mode Switch) or
-        /// experience is capped one short of the next level (55,999 / 56,000), when limit points build by themselves; white
-        /// otherwise (round 1 of #487, image-5: the capture's grey is the capped state).
+        /// The level box's colours, both on S2C 0x063 type 0x02's capped-or-merit-mode bit alone
+        /// (<see cref="StockUiCharacterStats.XpCappedOrMeritMode"/>): "Level NN" blue and the EXP section grey while it is
+        /// set, both white otherwise (#1170, #1114: retail keeps level 45 at 7,299 / 7,300 white, and level 50 at 7,799 / 7,800
+        /// white under a cap of 99 but blue and grey under a cap of 50).
         /// </summary>
-        public static bool ExpSectionGreyed(StockUiStatusInfo info, StockUiStatusPoints? points) =>
-            points is { MeritModeEnabled: true } or { ExpCappedOrLimitMode: true } || (info.ExpNext > 0 && info.ExpNow >= info.ExpNext - 1);
+        public static (UiColor Level, UiColor Exp) LevelBoxTints(StockUiStatusInfo info) =>
+            info.Stats.XpCappedOrMeritMode ? (LevelTint, GreyTint) : (White, White);
 
-        private static void DrawLevel(StockUiRenderer renderer, UiFont font, StockUiStatusInfo info, StockUiPlacement at, bool greyed)
+        private static void DrawLevel(StockUiRenderer renderer, UiFont font, StockUiStatusInfo info, StockUiPlacement at)
         {
             float s = at.Scale, ts = s * StockUiPartyWindow.TextScale;
             var inv = CultureInfo.InvariantCulture;
-            var tint = greyed ? GreyTint : White;
-            renderer.DrawText(font, string.Create(inv, $"Level {info.Level}"), at.X + LevelX * s, at.Y + LevelY * s, ts, LevelTint);
+            var (levelTint, tint) = LevelBoxTints(info);
+            renderer.DrawText(font, string.Create(inv, $"Level {info.Level}"), at.X + LevelX * s, at.Y + LevelY * s, ts, levelTint);
             renderer.DrawText(font, "EXP", at.X + LabelX * s, at.Y + ExpLabelY * s, ts, tint);
             renderer.DrawText(font, "NEXT Level", at.X + LabelX * s, at.Y + NextLabelY * s, ts, tint);
             void Right(string text, float y) => renderer.DrawText(font, text, at.X + ValueRight * s - font.MeasureWidth(text) * ts, at.Y + y * s, ts, tint);

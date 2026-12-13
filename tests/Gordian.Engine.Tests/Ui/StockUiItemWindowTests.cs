@@ -113,7 +113,29 @@ namespace Gordian.Engine.Tests.Ui
             List(StockUiMenuEntries.MainMenuPage2, 384, 48, UiAnchor.TopRight, 12),
             List(StockUiViewHouse.MenuName, 384, 48, UiAnchor.TopRight, 15),
             List(StockUiViewHouse.OptionsMenu, 384, 48, UiAnchor.TopRight, 3),
+            List(StockUiStatus.CommandMenu, 384, 48, UiAnchor.TopRight, 15),
         });
+
+        /// <summary>
+        /// Retail sends C2S 0x061 each time the Status or Equipment window opens, so the capped-or-merit-mode bit those
+        /// windows draw is fresh (#1170); the main menu and Items alone send nothing.
+        /// </summary>
+        [Fact]
+        public void OpeningStatusOrEquipment_AsksForTheStatus()
+        {
+            var h = new Harness();
+            int requests = 0;
+            h.Menus.ClientStatusRequested = () => requests++;
+            h.OpenFromMainMenu(4);
+            Assert.Equal(0, requests);
+            h.Menus.CloseAll();
+            h.OpenFromMainMenu(1);
+            Assert.True(h.Menus.IsStatusOpen);
+            Assert.Equal(1, requests);
+            h.Menus.CloseAll();
+            Assert.True(h.OpenFromMainMenu(2).IsEquipment);
+            Assert.Equal(2, requests);
+        }
 
         private sealed class Harness
         {
@@ -164,7 +186,7 @@ namespace Gordian.Engine.Tests.Ui
                 Inventory.SetItem(ContainerId.Wardrobe, 1, BronzeSword, 1, ItemLockFlag.Normal);
             }
 
-            /// <summary>Opens the main menu and confirms one of its entries (2 Equipment, 4 Items).</summary>
+            /// <summary>Opens the main menu and confirms one of its entries (1 Status, 2 Equipment, 4 Items).</summary>
             public StockUiOpenMenu OpenFromMainMenu(int button)
             {
                 Assert.True(Menus.OpenMainMenu());
