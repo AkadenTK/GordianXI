@@ -90,6 +90,9 @@ namespace Gordian.Engine.Actions
                     else if (_localPlayer.HasStatusEffect(AmnesiaStatus)) lines.Add(Line(UnableToUseJobAbilityMessage));
                     break;
                 case ActionKind.WeaponSkill:
+                    // LandSandBoat first answers a weapon skill the character can't use now (190), which the client can't
+                    // word for every case: those go to the server.
+                    if (!_localPlayer.HasWeaponSkill(id)) break;
                     if (_localPlayer.HasStatusEffect(AmnesiaStatus)) lines.Add(Line(UnableToUseWeaponSkillsMessage));
                     else if (_localPlayer.CurrentTp < WeaponSkillTp) lines.Add(Line(NotEnoughTpMessage));
                     else if (onSelf && enemyOnly) lines.Add(Line(CannotAttackTargetMessage));

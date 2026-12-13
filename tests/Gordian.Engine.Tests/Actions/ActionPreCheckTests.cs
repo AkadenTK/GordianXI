@@ -214,6 +214,11 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal((Ids(PlayerActionService.NotEnoughTpMessage), false), await Run("/ws \"Fast Blade\" <t>"));
             SetTp(1000);
             Assert.Equal((string.Empty, true), await Run("/ws \"Fast Blade\" <t>"));
+
+            // One the character doesn't have (S2C 0x0AC) gets the server's own answer, which comes before the TP check.
+            _localPlayer.UpdateFromCommandData(new S2C_0x0AC_CommandData(new byte[224]));
+            SetTp(0);
+            Assert.Equal((string.Empty, true), await Run("/ws \"Fast Blade\" <t>"));
         }
 
         /// <summary>The checks run on every path to the server, not only typed lines: here the send methods the menus and cursor use.</summary>
