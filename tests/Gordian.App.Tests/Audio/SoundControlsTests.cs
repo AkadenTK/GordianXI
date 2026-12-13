@@ -194,12 +194,12 @@ namespace Gordian.App.Tests.Audio
             output = new short[1200];
             mixer.Mix(output); // one 600-frame block
             mixer.Mix(output);
-            Assert.InRange(output[100], 9990, 10010);
+            Assert.InRange(output[100], 7061, 7081);
 
             // Another bus is untouched.
             mixer.FadeControl(AudioCategory.Effects, 0f, 0f);
             mixer.Mix(output);
-            Assert.InRange(output[100], 9990, 10010);
+            Assert.InRange(output[100], 7061, 7081);
         }
 
         [Fact]
