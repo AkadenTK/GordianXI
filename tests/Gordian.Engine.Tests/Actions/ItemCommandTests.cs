@@ -8,6 +8,7 @@ using Gordian.Core.Config;
 using Gordian.Core.Network;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources.Models;
+using Gordian.Core.Resources.Ui;
 using Gordian.Engine.Ui;
 using Gordian.Core.World;
 using Xunit;
@@ -191,6 +192,53 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal(string.Empty, result.Message);
             Assert.DoesNotContain(_sent, p => (BinaryPrimitives.ReadUInt16LittleEndian(p) & 0x1FF) == 0x050);
         }
+
+        /// <summary>
+        /// #1089: with a window open past the main menu, retail refuses <c>/equip</c>, removing a piece too, and sends nothing;
+        /// with the main menu alone it equips.
+        /// </summary>
+        [Fact]
+        public async Task Equip_WithAWindowOpen_IsRefused()
+        {
+            const string StatusList = "statcom2";
+            _actions.Menus.Library = UiResourceLibrary.FromDefinitions(new[] { Menu(StockUiMenuEntries.MainMenu), Menu(StatusList) });
+            _inventory.SetEquip(EquipSlotId.Head, ContainerId.Wardrobe, 7);
+            Assert.True(_actions.Menus.OpenMainMenu());
+            Assert.True(_actions.Menus.Open(StatusList));
+            foreach (string line in new[] { "/equip head \"Bronze Cap\"", "/equip head" })
+            {
+                var refused = await _actions.ExecuteCommandAsync(line);
+                Assert.Equal(PlayerActionResultKind.Warning, refused.Kind);
+                Assert.Equal(PlayerActionService.CloseWindowFirstMessage, refused.Message);
+            }
+            Assert.Empty(_sent);
+
+            _actions.Menus.CloseMenu(_actions.Menus.Top!); // the main menu alone
+            var removed = await _actions.ExecuteCommandAsync("/equip head");
+            Assert.Equal("Equipment removed.", removed.Message);
+            SentPacket(0x050);
+        }
+
+        /// <summary>#1089: an item the job or level cannot wear is retail's refusal too (a Bronze sword on a Monk).</summary>
+        [Fact]
+        public async Task Equip_AnItemTheJobCannotWear_IsRefused()
+        {
+            var job = new byte[92];
+            job[4] = (byte)JobId.Monk;
+            job[68 + (int)JobId.Monk] = 5; // the Bronze Cap is level 7
+            _localPlayer.UpdateFromJobInfo(new S2C_0x01B_JobInfo(job));
+            var result = await _actions.ExecuteCommandAsync("/equip head \"Bronze Cap\"");
+            Assert.Equal(PlayerActionResultKind.Warning, result.Kind);
+            Assert.Equal(PlayerActionService.EquipRefusedMessage, result.Message);
+            Assert.Empty(_sent);
+        }
+
+        private static UiMenuDefinition Menu(string name) => new()
+        {
+            Name = name,
+            Frame = new UiMenuFrame { X = 384, Y = 48, Width = 112, Height = 26 },
+            Buttons = new List<UiMenuButton> { new() { ButtonId = 1, X = 16, Y = 6, Width = 88, Height = 16, NavUp = 1, NavDown = 1, NavLeft = 1, NavRight = 1 } },
+        };
 
         /// <summary>
         /// A slot that is no slot is retail's command error (<c>/equip foo</c>, #1064); an item that does not fit the slot is

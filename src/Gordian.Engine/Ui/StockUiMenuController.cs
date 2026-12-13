@@ -588,19 +588,10 @@ namespace Gordian.Engine.Ui
             {
                 foreach (var menu in _open)
                 {
-                    if (!menu.IsCommandMenu && !IsMainMenuPage(menu.Menu.Name)) return true;
+                    if (menu is not ({ IsCommandMenu: true } or { Name: StockUiMenuEntries.MainMenu or StockUiMenuEntries.MainMenuPage2 })) return true;
                 }
                 return false;
             }
-        }
-
-        private static bool IsMainMenuPage(string name)
-        {
-            foreach (string page in StockUiMenuEntries.MainMenuPages)
-            {
-                if (page.Equals(name, StringComparison.OrdinalIgnoreCase)) return true;
-            }
-            return false;
         }
 
         /// <summary>
