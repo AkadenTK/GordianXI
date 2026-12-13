@@ -212,7 +212,7 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public void Default_AsksThenResets()
+        public async System.Threading.Tasks.Task Default_AsksThenResets()
         {
             var (menus, hub) = Controller();
             hub.SetProfile(InputProfile.CreateDefault());
@@ -221,14 +221,14 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(menus.Open(StockUiConfigPages.Misc2Page));
             menus.Top!.SelectedButtonId = StockUiMenuController.KeyAssignDefaultButton;
             menus.Activate();
-            for (int i = 0; i < 100 && menus.Top?.Name != StockUiMenuEntries.MessageYesNoMenu; i++) System.Threading.Thread.Sleep(5);
-            Assert.Equal(StockUiMenuEntries.MessageYesNoMenu, menus.Top!.Name);
+            Assert.Equal(StockUiMenuEntries.MessageYesNoMenu, menus.Top!.Name); // the prompt opens before Activate returns
             menus.Top.SelectedButtonId = 1; // Yes
             menus.Activate();
-            for (int i = 0; i < 200 && hub.Profile.KeyboardLayout!.Overrides.ContainsKey("MoveForward"); i++)
+            // The answer arrives on a pool thread, which can be slow under load (#1182); the next input tick applies it.
+            for (int i = 0; i < 500 && hub.Profile.KeyboardLayout!.Overrides.ContainsKey("MoveForward"); i++)
             {
+                await System.Threading.Tasks.Task.Delay(10, TestContext.Current.CancellationToken);
                 Keys(input, hub.Profile, menus);
-                System.Threading.Thread.Sleep(5);
             }
             Assert.Contains(new InputChord(GordianKey.NumPad8), KeyboardLayout.Resolve(hub.Profile, KeyboardMode.Full).GetChords(InputAction.MoveForward));
         }

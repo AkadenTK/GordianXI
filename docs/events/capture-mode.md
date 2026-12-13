@@ -49,7 +49,7 @@ The same game clock replaces the wall clock for:
 
 All of these read Core's `SceneClock`. In normal play it is the game clock carried on between steps (`GameFrameClock.SecondsAt`); capture mode sets it to the stepped reading with nothing carried on, so each frame renders exactly the game's step.
 
-Other wall-clock readers are left alone, in normal play too: remote characters' motion playback, and the animation's stale-action, catch-up and motion-bank waits, which compare against the wall-clock times requests carry. The game clock falls behind the wall clock as frames run long, so only the frame claim reads it.
+Other wall-clock readers are left alone, in normal play too: remote characters' motion playback, and the animation's stale-action, catch-up and motion-bank waits, which compare against the wall-clock times requests carry (an event gesture is stamped on its body's animation clock, `EntityAnimationState.Clock`, which is the wall clock outside tests, so a test that steps that clock by hand steps the catch-up too, #1183). The game clock falls behind the wall clock as frames run long, so only the frame claim reads it.
 
 Present times stay real: `present_us` is the time `Present` returned, relative to the run's first frame.
 
