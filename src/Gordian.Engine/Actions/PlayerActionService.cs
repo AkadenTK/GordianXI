@@ -1207,7 +1207,7 @@ namespace Gordian.Engine.Actions
 
         /// <summary>
         /// Examines a target (<c>/check</c>, the command menu's Check): sends 0x0DD, after which the server prints
-        /// the check message (a monster's difficulty; a player's equipment is answered with 0x0C9, not shown yet).
+        /// the check message (a monster's difficulty; a player's equipment comes in 0x0C9 and opens the check window, #64).
         /// With no target given, the current target. A send prints nothing of its own and nothing targeted is retail's
         /// command error (#1015).
         /// </summary>

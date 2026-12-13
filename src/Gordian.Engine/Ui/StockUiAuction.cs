@@ -5,6 +5,7 @@ using System.Globalization;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.Network.Search;
 using Gordian.Core.Resources.Models;
+using Gordian.Core.Resources.Tables;
 using Gordian.Core.World;
 
 namespace Gordian.Engine.Ui
@@ -376,9 +377,9 @@ namespace Gordian.Engine.Ui
         /// a transaction fee of 2 gil.", retail on local LSB, 2026-12-08, #946), the texts here when the table is missing.
         /// </summary>
         public static string FeeMessage(uint fee, int stackSize = 1, Func<int, string?>? notice = null) => stackSize > 1
-            ? Gordian.Core.Resources.Tables.MenuNoticeTable.Printf(notice?.Invoke(NoticeStackFee), "The total transaction fee for a set of %d items is %s gil.",
+            ? MenuNoticeTable.Printf(notice?.Invoke(NoticeStackFee), "The total transaction fee for a set of %d items is %s gil.",
                 stackSize.ToString(CultureInfo.InvariantCulture), StockUiShop.FormatGil(fee))
-            : Gordian.Core.Resources.Tables.MenuNoticeTable.Printf(notice?.Invoke(NoticeFee), "You have to pay a transaction fee of %s gil.", StockUiShop.FormatGil(fee));
+            : MenuNoticeTable.Printf(notice?.Invoke(NoticeFee), "You have to pay a transaction fee of %s gil.", StockUiShop.FormatGil(fee));
 
         /// <summary>
         /// A bid's question, ROM/165/73 #30 (round 2, image-27: "Make a bid of 110 gil" / "for the fire crystals?" on two lines, a
@@ -400,7 +401,7 @@ namespace Gordian.Engine.Ui
         /// sells as a single. Retail prints it in the pink of the client's errors (local LSB, 2026-12-08, #947).
         /// </summary>
         public static string PartialStackMessage(int stackSize, Func<int, string?>? notice = null) =>
-            Gordian.Core.Resources.Tables.MenuNoticeTable.Printf(notice?.Invoke(NoticePartialStack), "You can only place a single item or a set of %d such items on auction.",
+            MenuNoticeTable.Printf(notice?.Invoke(NoticePartialStack), "You can only place a single item or a set of %d such items on auction.",
                 stackSize.ToString(CultureInfo.InvariantCulture));
 
         /// <summary>
