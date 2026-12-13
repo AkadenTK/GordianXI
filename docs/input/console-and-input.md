@@ -72,25 +72,38 @@ A complete leading slash-command phrase is consumed as syntax **only** when its
 identity resolves in the installed catalog to the exact displayed local English
 label, and the entire verb ends at whitespace or end-of-line. On explicit submission
 it uses the ordinary command dispatcher and its existing policy; Tab never executes
-it. No Unicode/braces stripping, guessed aliases, a phrase as a `!` command's verb, partial verbs
-or arbitrary recipient/action-argument conversion is performed. A command phrase
+it. No Unicode/braces stripping, guessed aliases, a phrase as a `!` command's verb, partial verbs,
+recipient conversion or argument conversion beyond the action names below is performed. A command phrase
 inside `/party`, `/tell`, `/say`, `/echo` or ordinary text remains a binary body token.
 Use `/say ` explicitly to send a leading command phrase as conversation. Unknown or
 mismatched identities do not gain execution authority.
 
 Placeholder expansion transforms only plain rich-body segments, not phrase labels,
-and cannot reparse an expanded rich body as a command. Other commands with remaining
-rich arguments are refused explicitly, rather than silently flattened or executed
-with altered syntax. This does **not** implement `/ma` or `/ja` phrase arguments.
+and cannot reparse an expanded rich body as a command. A command that names a spell,
+ability, weapon skill, item or mount (`/ma`, `/ja`, `/ws`, `/pet`, `/item`, `/equip`,
+`/mount`, `/recast`; `StockUiChat.NamesAnAction`) takes a phrase in its arguments as
+that name, as retail's macros write `/ma {Stone} <t>` ([#388](https://github.com/GordianXI/GordianXI/issues/388),
+the maintainer's retail capture 2026-12-09). **Decided** (the maintainer, #388 test round 2, 2026-12-12:
+retail allows auto-translate phrases in macros and commands): this holds in macros and typed chat alike,
+and it supersedes #670's refusal of every command with phrases in its arguments: `StockUiChat.NamePhrases` puts in the
+dictionary's name for the phrase's code, quoted when it has a space, and the line goes
+through the ordinary command path. It is refused when the label is not the dictionary's
+name for the code, or the name holds command syntax (quotes, angle brackets, a leading
+`/` or `!`), so a phrase cannot change a command's verb or target. Other commands with
+remaining rich arguments are refused explicitly, rather than silently flattened or
+executed with altered syntax.
 The official guide documents selected phrases and macro
-usage, but does not specify every command-position rule; this narrow routing policy
-is a Gordian choice, not a claim of complete retail parity.
+usage, but does not specify every command-position rule; apart from the action names
+above (retail's, decided in #388), this routing policy is a Gordian choice, not a claim
+of complete retail parity.
 
 ### Scope and verification
 
 This implements the installed English fixed dictionary, not all of #388: dynamic
-item/key-item catalogs, macro editing/import, rich `/ma` and `/ja` arguments,
-non-English UI/IME and mouse/controller completion remain unsupported. The ASCII
+item/key-item catalogs, non-English UI/IME and mouse/controller completion remain
+unsupported. Macros hold phrases as chat does (editing, storage, `/importretail`,
+running: [macros.md](../ui/macros.md)); the chat input line and the macro editor share
+the editing and completion (`StockUiPhraseLine`). The ASCII
 editor/font limit remains. The catalog is a resource snapshot attached when a
 viewport session is added, not a live dictionary reload feature.
 
