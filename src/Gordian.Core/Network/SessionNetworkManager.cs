@@ -48,8 +48,11 @@ namespace Gordian.Core.Network
         private long _cycleAnchor = System.Diagnostics.Stopwatch.GetTimestamp();
         private int _cycleRestarts;
 
-        /// <summary>Cycles still to skip before the next datagram, and the zone-in hold gap that comes next (under <see cref="_writeLock"/>).</summary>
-        private int _holdCycles;
+        /// <summary>
+        /// The zone-in hold (under <see cref="_writeLock"/>): the cycle, counted from the 0x011, before which nothing is sent,
+        /// and which of <see cref="ZoneInHoldCycles"/> set it (past the end: no hold).
+        /// </summary>
+        private long _holdUntilCycle;
         private int _zoneInHoldStage = int.MaxValue;
 
         private string _serverAddress;
@@ -1333,26 +1336,21 @@ namespace Gordian.Core.Network
             Volatile.Write(ref _cycleAnchor, System.Diagnostics.Stopwatch.GetTimestamp());
             Interlocked.Increment(ref _cycleRestarts);
             _zoneInHoldStage = 0;
-            _holdCycles = ZoneInHoldCycles[0] - 1;
+            _holdUntilCycle = ZoneInHoldCycles[0];
             GordianLog.Debug(LogCategories.Net, $"Zone-in 0x011 sent: holding datagrams for {ZoneInHoldCycles[0]}, {string.Join(", ", ZoneInHoldCycles[1..])} cycles.");
         }
 
         /// <summary>
-        /// Whether this cycle sends (call under <see cref="_writeLock"/>): false while the zone-in hold skips it. A cycle
-        /// that sends moves the hold on to its next, shorter gap.
+        /// Whether cycle <paramref name="cycle"/> sends (call under <see cref="_writeLock"/>): false while the zone-in hold
+        /// lasts. A cycle that sends moves the hold on to its next, shorter gap. Counted in cycles, not wakes, so a wake
+        /// a stall delays past a cycle does not lengthen the hold.
         /// </summary>
-        private bool TakeCycleLocked()
+        private bool TakeCycleLocked(long cycle)
         {
-            if (_holdCycles > 0)
-            {
-                _holdCycles--;
-                return false;
-            }
-            if (_zoneInHoldStage < ZoneInHoldCycles.Length)
-            {
-                _zoneInHoldStage++;
-                _holdCycles = _zoneInHoldStage < ZoneInHoldCycles.Length ? ZoneInHoldCycles[_zoneInHoldStage] - 1 : 0;
-            }
+            if (_zoneInHoldStage >= ZoneInHoldCycles.Length) return true;
+            if (cycle < _holdUntilCycle) return false;
+            _zoneInHoldStage++;
+            if (_zoneInHoldStage < ZoneInHoldCycles.Length) _holdUntilCycle = cycle + ZoneInHoldCycles[_zoneInHoldStage];
             return true;
         }
 
@@ -1407,7 +1405,7 @@ namespace Gordian.Core.Network
                         try
                         {
                             // A zone-in 0x011 that restarted the cycle after this wake owns the hold: this old cycle sends nothing.
-                            if (Volatile.Read(ref _cycleRestarts) != _loopRestarts || !TakeCycleLocked()) continue;
+                            if (Volatile.Read(ref _cycleRestarts) != _loopRestarts || !TakeCycleLocked(_loopCycle)) continue;
                             // The cycle after the event's start still carries a 0x015; the hold applies from the next one.
                             bool eventRunsThisCycle = Profile.SendCycle == SendCycle.Retail && _parser.Progression.IsEventRunning;
                             if (!eventRunsThisCycle) Volatile.Write(ref _eventPositionHold, false);
