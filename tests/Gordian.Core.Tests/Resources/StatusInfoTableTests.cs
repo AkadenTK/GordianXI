@@ -46,11 +46,11 @@ namespace Gordian.Core.Tests.Resources
         }
 
         [Fact]
-        public void Load_ReadsRom119_57_AndIsNullWithoutIt()
+        public void Load_ReadsFileId87_AndIsNullWithoutIt()
         {
-            string? asked = null;
-            var table = StatusInfoTable.Load(path => { asked = path; return new byte[StatusInfoTable.RecordSize]; });
-            Assert.Equal(Path.Combine("ROM", "119", "57.DAT"), asked);
+            int asked = -1;
+            var table = StatusInfoTable.Load(fileId => { asked = fileId; return new byte[StatusInfoTable.RecordSize]; });
+            Assert.Equal(87, asked);
             Assert.NotNull(table);
             Assert.Null(StatusInfoTable.Load(_ => null));
             Assert.Null(StatusInfoTable.Parse(new byte[16]));
@@ -80,7 +80,7 @@ namespace Gordian.Core.Tests.Resources
         public void RetailData_MatchesRetailsHelpBar(int statusId, string effect, bool canCancel)
         {
             string dir = RetailData.SkipIfMissing();
-            var table = StatusInfoTable.Load(path => File.ReadAllBytes(Path.Combine(dir, path)));
+            var table = StatusInfoTable.Parse(File.ReadAllBytes(Path.Combine(dir, "ROM", "119", "57.DAT")));
             Assert.Equal(new StatusInfo(effect, canCancel), table![statusId]);
         }
 
@@ -88,7 +88,7 @@ namespace Gordian.Core.Tests.Resources
         public void RetailData_EveryRecordDecodes_AndSongsFoodAndSignetCannotBeCancelled()
         {
             string dir = RetailData.SkipIfMissing();
-            var table = StatusInfoTable.Load(path => File.ReadAllBytes(Path.Combine(dir, path)))!;
+            var table = StatusInfoTable.Parse(File.ReadAllBytes(Path.Combine(dir, "ROM", "119", "57.DAT")))!;
             Assert.Equal(640, table.Count);
             for (int id = 0; id < table.Count; id++)
             {

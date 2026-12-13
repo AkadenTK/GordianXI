@@ -1,8 +1,8 @@
 // src/Gordian.Core/Resources/Tables/StatusInfoTable.cs
 using System;
 using System.Collections.Generic;
-using System.IO;
 using Gordian.Core.Diagnostics;
+using Gordian.Core.Resources.Ui;
 
 namespace Gordian.Core.Resources.Tables
 {
@@ -31,14 +31,11 @@ namespace Gordian.Core.Resources.Tables
     /// </summary>
     public sealed class StatusInfoTable
     {
-        /// <summary>The file the table is read from.</summary>
-        public static readonly string RelativePath = Path.Combine("ROM", "119", "57.DAT");
+        /// <summary>Bytes per status record, shared with the icons.</summary>
+        public const int RecordSize = StatusIconLibrary.RecordSize;
 
-        /// <summary>Bytes per status record (the icon follows the text at 0x280).</summary>
-        public const int RecordSize = 0x1800;
-
-        /// <summary>The stored-rotated header at the start of each record.</summary>
-        public const int HeaderSize = 0x280;
+        /// <summary>The scrambled text header at the start of each record; the icon follows it.</summary>
+        public const int HeaderSize = StatusIconLibrary.IconOffset;
 
         private const int FlagsOffset = 2, DescriptionOffset = 0x2C;
         private const byte CanCancelFlag = 0x01;
@@ -56,12 +53,15 @@ namespace Gordian.Core.Resources.Tables
         /// <summary>The entry for <paramref name="statusId"/>, or null when the file has none for it.</summary>
         public StatusInfo? this[int statusId] => (uint)statusId < (uint)_entries.Length ? _entries[statusId] : null;
 
-        /// <summary>Reads the table through <paramref name="load"/> (a relative DAT path to its bytes); null when the file is missing.</summary>
-        public static StatusInfoTable? Load(Func<string, byte[]?> load)
+        /// <summary>
+        /// Reads the table from file id 87, the file <see cref="StatusIconLibrary"/> reads the icons from, through
+        /// <paramref name="loadByFileId"/>; null when the file is missing.
+        /// </summary>
+        public static StatusInfoTable? Load(Func<int, byte[]?> loadByFileId)
         {
-            ArgumentNullException.ThrowIfNull(load);
-            var table = load(RelativePath) is { } bytes ? Parse(bytes) : null;
-            if (table == null) GordianLog.Warn(LogCategories.Res, $"Status resource {RelativePath} not found; selected status icons show no help.");
+            ArgumentNullException.ThrowIfNull(loadByFileId);
+            var table = loadByFileId(StatusIconLibrary.FileId) is { } bytes ? Parse(bytes) : null;
+            if (table == null) GordianLog.Warn(LogCategories.Res, $"Status resource (file id {StatusIconLibrary.FileId}) not found; selected status icons show no help.");
             return table;
         }
 

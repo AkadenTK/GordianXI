@@ -71,7 +71,7 @@ namespace Gordian.Core.Resources
         /// <summary>The status effects' help lines and cancel flags (ROM/119/57; #952), read once on first use; null without the file.</summary>
         public Tables.StatusInfoTable? StatusInfo =>
             LazyInitializer.EnsureInitialized(ref _statusInfo, () => new Lazy<Tables.StatusInfoTable?>(
-                () => Tables.StatusInfoTable.Load(LoadDatBytes))).Value;
+                () => Tables.StatusInfoTable.Load(LoadDatBytesByFileId))).Value;
 
         private Lazy<AutoTranslateCatalog>? _autoTranslate;
         /// <summary>Installed English dictionary; missing/invalid data yields an explicitly empty catalog.</summary>
