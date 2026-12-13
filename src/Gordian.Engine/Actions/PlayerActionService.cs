@@ -1237,7 +1237,7 @@ namespace Gordian.Engine.Actions
 
         /// <summary>
         /// Examines a target (<c>/check</c>, the command menu's Check): sends 0x0DD, after which the server prints
-        /// the check message (a monster's difficulty; a player's equipment is answered with 0x0C9, not shown yet).
+        /// the check message (a monster's difficulty; a player's equipment comes in 0x0C9 and opens the check window, #64).
         /// With no target given, the current target. A send prints nothing of its own and nothing targeted is retail's
         /// command error (#1015).
         /// </summary>
@@ -3894,6 +3894,12 @@ namespace Gordian.Engine.Actions
                     return await AttackAsync(cmd.TargetServerId, cmd.TargetIndex).ConfigureAwait(false);
 
                 case ChatCommandResultKind.Check:
+                    // A placeholder the router could not name (<me>, <p1>, <bt>...) checks what it stands for; one that stands for
+                    // nobody checks the current target, as retail does (/check <p1> with no party, <bt> out of battle; #1177).
+                    if (cmd.TargetServerId == 0 && cmd.TargetName is { Length: > 0 } token && ResolveTargetToken(token.ToLowerInvariant(), out _) is { } placed)
+                    {
+                        return await CheckAsync(placed.ServerId, placed.TargetIndex).ConfigureAwait(false);
+                    }
                     return await CheckAsync(cmd.TargetServerId, cmd.TargetIndex).ConfigureAwait(false);
 
                 case ChatCommandResultKind.CombatAttackOff:

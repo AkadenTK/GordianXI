@@ -130,6 +130,25 @@ namespace Gordian.Engine.Tests.Actions
         }
 
         /// <summary>
+        /// #1177: <c>/check &lt;me&gt;</c> checks yourself, not the target; a placeholder that stands for nobody (no party
+        /// member in slot 1, nothing being fought) checks the current target, as retail does (local LSB, 2026-12-13).
+        /// </summary>
+        [Theory]
+        [InlineData("/check <me>", SelfId, SelfIndex)]
+        [InlineData("/check <t>", HareId, HareIndex)]
+        [InlineData("/check Tarudrake", FriendId, FriendIndex)]
+        [InlineData("/check <p1>", HareId, HareIndex)]
+        [InlineData("/check <bt>", HareId, HareIndex)]
+        public async Task CheckPlaceholder_ChecksWhatItStandsFor(string command, uint id, ushort index)
+        {
+            _service.SetTargetByName("Forest_Hare");
+            Assert.True((await _service.ExecuteCommandAsync(command)).Success);
+            byte[] packet;
+            lock (_sent) packet = _sent.Last(p => (BinaryPrimitives.ReadUInt16LittleEndian(p) & 0x1FF) == 0x0DD);
+            Assert.Equal((id, index), (BinaryPrimitives.ReadUInt32LittleEndian(packet.AsSpan(4)), BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(8))));
+        }
+
+        /// <summary>
         /// #818: an action given an id and an index (a placeholder, the sub-target cursor, a menu) names the entity in the
         /// notices that keep one, rather than an empty name.
         /// </summary>
