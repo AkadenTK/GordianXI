@@ -129,6 +129,25 @@ namespace Gordian.Engine.Tests.Actions
             }
         }
 
+        /// <summary>#1177: <c>/check &lt;me&gt;</c> checks yourself, not the target (retail's self-check, 0x0CA with MyFlag).</summary>
+        [Fact]
+        public async Task CheckPlaceholder_ChecksWhatItStandsFor()
+        {
+            _service.SetTargetByName("Forest_Hare");
+            (uint, ushort) LastCheck()
+            {
+                byte[] packet;
+                lock (_sent) packet = _sent.Last(p => (BinaryPrimitives.ReadUInt16LittleEndian(p) & 0x1FF) == 0x0DD);
+                return (BinaryPrimitives.ReadUInt32LittleEndian(packet.AsSpan(4)), BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(8)));
+            }
+            Assert.True((await _service.ExecuteCommandAsync("/check <me>")).Success);
+            Assert.Equal((SelfId, SelfIndex), LastCheck());
+            Assert.True((await _service.ExecuteCommandAsync("/check <t>")).Success);
+            Assert.Equal((HareId, HareIndex), LastCheck());
+            Assert.True((await _service.ExecuteCommandAsync("/check Tarudrake")).Success);
+            Assert.Equal((FriendId, FriendIndex), LastCheck());
+        }
+
         /// <summary>
         /// #818: an action given an id and an index (a placeholder, the sub-target cursor, a menu) names the entity in the
         /// notices that keep one, rather than an empty name.
