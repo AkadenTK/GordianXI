@@ -676,6 +676,37 @@ namespace Gordian.Engine.Tests.Events
         }
 
         /// <summary>
+        /// A running event that ends while the next start waits for its NPCs leaves the character held until that start
+        /// runs (#1037). Synthetic script: the talker carries events 155 and 156, an NPC not in the zone carries 156.
+        /// </summary>
+        [Fact]
+        public void RunningEventEnds_WhileTheNextStartWaits_TheCharacterStaysHeld()
+        {
+            const uint Talker = 0x010E6001, Missing = 0x010E6004;
+            var script = Gordian.Tests.Shared.EventDatBuilder.Build(
+                (Talker, new ushort[] { 155, 156 }, new ushort[] { 0, 0 }, new uint[] { 30 }, new byte[] { 0x1C, 0x00, 0x80, 0x00 }),
+                (Missing, new ushort[] { 156 }, new ushort[] { 0 }, Array.Empty<uint>(), new byte[] { 0x00 }));
+            var parser = new Gordian.Core.Network.PacketParser(new Gordian.Core.Config.SessionProfile(), (_, _) => System.Threading.Tasks.Task.CompletedTask);
+            var controller = new EventDialogController(id => id == ZoneEventScript.GetFileId(0) ? script : null);
+            controller.Attach(parser.Progression, parser.ProgressionModule, parser.World, parser.LocalPlayer, new Gordian.Engine.Ui.StockUiChat(),
+                new Gordian.Engine.Ui.StockUiMenuController(), () => "Akaden", requestEntity: _ => { });
+            parser.World.UpsertEntity(new Gordian.Core.World.WorldEntity(Talker, 1, Gordian.Core.World.EntityType.Npc));
+
+            parser.Progression.StartEvent(Talker, 1, 0, 155, 0);
+            controller.Tick(Frame);
+            Assert.True(controller.IsActive);
+            parser.Progression.StartEvent(Talker, 1, 0, 156, 0);
+            controller.Tick(Frame);
+            for (int i = 0; i < 120 && controller.IsActive; i++) controller.Tick(Frame);
+            Assert.False(controller.IsActive); // 155 ended, 156 still waits
+            Assert.True(parser.LocalPlayer.IsMovementLocked);
+
+            parser.World.UpsertEntity(new Gordian.Core.World.WorldEntity(Missing, 4, Gordian.Core.World.EntityType.Npc));
+            controller.Tick(Frame);
+            Assert.True(controller.IsActive);
+        }
+
+        /// <summary>
         /// Answers a C2S 0x016 as the server does: the zone's NPC at that target index arrives, hidden as LandSandBoat
         /// sends cutscene NPCs (server id 0x01000000 | zone &lt;&lt; 12 | index).
         /// </summary>
@@ -706,8 +737,8 @@ namespace Gordian.Engine.Tests.Events
 
         /// <summary>
         /// The Southern San d'Oria intro (230, event 503) as the maintainer's retail recording showed it (2026-09-30): it
-        /// comes with the zone, its NPCs arrive seconds later (the start waits for them, and one arriving after the start
-        /// still joins the event with the place its script gave it), the narration shows on the screen in the event message
+        /// comes with the zone, its NPCs arrive seconds later (the start waits for every one whose block carries it, #1037,
+        /// and each takes part with the place its script gave it), the narration shows on the screen in the event message
         /// mode (0x67) instead of the log and closes by itself after its 0x7F 0x34 time (9 s).
         /// </summary>
         [Fact]
@@ -721,9 +752,11 @@ namespace Gordian.Engine.Tests.Events
             const uint Ceraule = 0x010E6001, Knight = 0x010E6068, TempleKnight = 0x010E60D7;
             // The server answers each C2S 0x016 with the NPC, hidden as LandSandBoat sends cutscene NPCs, once it is up.
             bool serving = false;
+            var requested = new List<ushort>();
             controller.Attach(parser.Progression, parser.ProgressionModule, parser.World, parser.LocalPlayer, chat,
                 new Gordian.Engine.Ui.StockUiMenuController(), () => "Cybin", requestEntity: index =>
                 {
+                    requested.Add(index);
                     if (serving) ServeNpc(parser, 230, index);
                 });
             byte[] login = new byte[144];
@@ -745,10 +778,10 @@ namespace Gordian.Engine.Tests.Events
             for (int i = 0; i < 6000 && !controller.IsActive; i++) controller.Tick(Frame);
             Assert.True(controller.IsActive);
 
-            // A knight not in the zone at the start (if its block does not carry the event) joins it when it arrives and
+            // The knight's block carries the event, so the start waited for it (#1037); it takes part in the event and
             // takes the place its script gave it.
-            if (!parser.World.TryGetByServerId(Knight, out _))
-                parser.World.UpsertEntity(new Gordian.Core.World.WorldEntity(Knight, 104, Gordian.Core.World.EntityType.Npc) { IsHidden = true });
+            Assert.Contains((ushort)(Knight & 0x3FF), requested);
+            Assert.True(parser.World.TryGetByServerId(Knight, out _));
             bool narrationShown = false, knightJoined = false, ceraulePosed = false;
             int narrationTicks = 0, logLinesInMode = 0, maxNarrationRun = 0, run = 0, narrationPages = 0, pagesBeforeKnight = -1;
             bool wasShowing = false;

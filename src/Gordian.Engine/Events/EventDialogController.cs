@@ -1040,7 +1040,8 @@ namespace Gordian.Engine.Events
             KeepPlayerEventPlacement();
             ClearStaging();
             EndEventSound();
-            if (_player != null) _player.IsMovementLocked = false;
+            // A start that waits for its NPCs keeps the character held (#1037).
+            if (_waitingStart == null && _player != null) _player.IsMovementLocked = false;
             // The end value is the shared work zone's, unless a query was cancelled.
             if (info != null) SendEnd(info, scene.EndParameter);
             Changed?.Invoke();
@@ -1532,7 +1533,7 @@ namespace Gordian.Engine.Events
         void IEventVmHost.SetControlLock(bool locked)
         {
             // The character is held for the whole event (see the class notes); the opcode's release is honoured.
-            if (!locked && _player != null) _player.IsMovementLocked = false;
+            if (!locked && _waitingStart == null && _player != null) _player.IsMovementLocked = false;
         }
 
         bool IEventVmHost.EntityExists(uint serverId) => serverId != 0 && (_world?.TryGetByServerId(serverId, out _) ?? false);
