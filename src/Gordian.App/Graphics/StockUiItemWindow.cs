@@ -21,7 +21,7 @@ namespace Gordian.App.Graphics
     /// <item>the description window: at the bottom left (on Window 1's top edge, or the screen's bottom while the log is
     /// hidden) while the list or Use / Drop takes input (retail, #1090), beside the count box at the bottom while a count
     /// is chosen; under the grid at x 130 in the Equipment window; under a storage's list and the inventory beside it, the
-    /// empty box on an empty slot (#1150);</item>
+    /// empty box on an empty slot (#1150), but at the bottom left for a storage only viewed (its list alone);</item>
     /// <item>the Equipment grid: the worn items' icons over the slots (the slot labels stay under them: weapon icons are
     /// transparent and show "Main" through them), the stats side (<c>persona</c>), the "Current Gil" window under it, the
     /// Attack / Defense values and the eight element marks drawn bright with their values, and the storage's equipment in
@@ -146,9 +146,11 @@ namespace Gordian.App.Graphics
             // (retail on local LSB, 2026-12-10, #946, #948); browsing it, at the bottom left as the Items list's.
             else if (menu.AuctionSaleConfirm) DrawDescription(renderer, library, font, logFont, menu, placement, frame.X,
                 placement.Y + (DescriptionTop - frame.Y) * s);
-            // A storage's list (View House, the moogle's Storage): right under the lists, its left edge on the storage's, and the
-            // empty box with its bare slot on an empty slot (retail on local LSB, 2026-12-12, #1150).
-            else if (menu.ItemListKind == StockUiItemListKind.Storage) DrawDescription(renderer, library, font, logFont, menu, placement, frame.X,
+            // A storage's list with the inventory beside it (View House, the moogle's Storage): right under the lists, its left
+            // edge on the storage's, and the empty box with its bare slot on an empty slot (retail on local LSB, 2026-12-12,
+            // #1150). A storage only viewed here (its list alone, an expired Mog Locker in the Mog House too) keeps the Items
+            // list's place at the bottom left on the log (the maintainer's retail capture, PR #1167 review).
+            else if (menu.ItemListKind == StockUiItemListKind.Storage && menu.StoragePartner != null) DrawDescription(renderer, library, font, logFont, menu, placement, frame.X,
                 placement.Y + (DescriptionTop - frame.Y) * s, emptyWhenNone: true);
             // With Use / Drop open too it stays at the bottom left (retail on local LSB, 2026-12-11, #1090).
             else DrawDescription(renderer, library, font, logFont, menu, placement, frame.X, null, screen);
