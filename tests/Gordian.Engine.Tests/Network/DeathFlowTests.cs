@@ -206,6 +206,7 @@ namespace Gordian.Engine.Tests.Network
         {
             public readonly LocalPlayerState Player = new() { ServerId = PlayerId };
             public readonly WorldState World = new();
+            public readonly ProgressionState Progression = new();
             public readonly List<byte[]> Sent = new();
             public readonly PlayerActionService Actions;
 
@@ -224,6 +225,7 @@ namespace Gordian.Engine.Tests.Network
                     new EntityPacketModule(World, Player, Capture),
                     new LifecyclePacketModule(profile, Capture),
                     Capture);
+                Actions.ProgressionModule = new ProgressionPacketModule(Progression, Player, Capture);
                 World.UpsertEntity(new WorldEntity(PlayerId, PlayerIndex, EntityType.Player) { Name = "Tester", Position = Vector3.Zero });
                 if (withUi) Actions.Menus.Library = Library();
             }
@@ -432,6 +434,68 @@ namespace Gordian.Engine.Tests.Network
             SendStatus(h.Player, 0);
             press(new[] { GordianKey.LeftCtrl, GordianKey.I });
             Assert.Equal(StockUiItems.ListMenu, h.Actions.Menus.Top?.Name);
+        }
+
+        /// <summary>An NPC's event holds the character (Endracion's page, event 1011, as in #1192).</summary>
+        private static void StartEvent(Harness h) => h.Progression.StartEvent(0x0100F0A1, 161, 1011, 1011, 0);
+
+        [Fact]
+        public void InEvent_MainMenuShortcutsAndPalettesOpenNothing()
+        {
+            // Retail under Ashita on LSB, 2026-12-12 (#1166): during the moogle's welcome the menu key, Ctrl+I, E and M and a
+            // held Ctrl / Alt opened nothing; the main menu opened once the event ended.
+            var h = new Harness();
+            var definitions = new List<UiMenuDefinition>(h.Actions.Menus.Library!.Menus.Values)
+            {
+                new UiMenuDefinition
+                {
+                    Name = StockUiItems.ListMenu,
+                    Frame = new UiMenuFrame { X = 200, Y = 48, Width = 160, Height = 200, Anchor = UiAnchor.TopRight },
+                    Buttons = new List<UiMenuButton> { new() { ButtonId = 1, X = 4, Y = 20, Width = 150, Height = 16, NavUp = 1, NavDown = 1, NavLeft = 1, NavRight = 1 } },
+                },
+            };
+            var menus = h.Actions.Menus;
+            menus.Library = UiResourceLibrary.FromDefinitions(definitions);
+            var press = KeyPresser(h);
+
+            StartEvent(h);
+            Assert.True(menus.MenusHeld);
+            Assert.False(menus.OpenMainMenu());
+            menus.ToggleMainMenu();
+            press(new[] { GordianKey.LeftCtrl, GordianKey.I });
+            Assert.Empty(menus.OpenMenus);
+            Assert.NotNull(Gordian.Engine.Macros.MacroController.BlockReason(menus, null));
+
+            h.Progression.EndEvent();
+            Assert.False(menus.MenusHeld);
+            Assert.Null(Gordian.Engine.Macros.MacroController.BlockReason(menus, null));
+            press(new[] { GordianKey.LeftCtrl, GordianKey.I });
+            Assert.Equal(StockUiItems.ListMenu, menus.Top?.Name);
+            menus.CloseAll();
+            Assert.True(menus.OpenMainMenu());
+            Assert.Equal(StockUiMenuEntries.MainMenu, menus.Top!.Name);
+        }
+
+        [Fact]
+        public void KnockedOutDuringAnEvent_TheDeadWindowWaitsForTheEventToEnd()
+        {
+            // Retail on local LSB, 2026-12-12 (#1192): !hp 0 during Endracion's page left the page with Return and no KO
+            // window; the window came once Return closed the page and the event ended.
+            var h = new Harness();
+            StartEvent(h);
+            SendStatus(h.Player, LocalPlayerState.StatusDead, 3570);
+            Assert.True(h.Player.IsDead);
+            Assert.False(h.Actions.DeathMenu.IsOpen);
+            Assert.Empty(h.Actions.Menus.OpenMenus);
+
+            // A Raise offer during the event waits with the window.
+            h.Player.ApplyDeathMenu(DeathMenuType.Raise);
+            Assert.Null(h.Actions.DeathMenu.OfferPrompt);
+
+            h.Progression.EndEvent();
+            Assert.True(h.Actions.DeathMenu.IsOpen);
+            Assert.Equal(StockUiDeathMenu.MenuName, h.Actions.Menus.OpenMenus[0].Name);
+            Assert.NotNull(h.Actions.DeathMenu.OfferPrompt);
         }
 
         [Fact]

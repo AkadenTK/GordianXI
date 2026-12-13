@@ -1205,10 +1205,13 @@ namespace Gordian.App.Graphics
 
                 uint localPlayerServerId = 0;
                 bool isLocalPlayerEngaged = false;
+                bool isLocalPlayerKnockoutHeld = false;
                 if (_activeSession != null)
                 {
                     localPlayerServerId = LocalPlayerServerId(_activeSession);
                     isLocalPlayerEngaged = _activeSession.Combat.IsEngaged;
+                    // A knockout during an event waits for the event to end (#1192).
+                    isLocalPlayerKnockoutHeld = _activeSession.ActionService.IsInEvent;
 
                     // Shows the hits of actions whose actor is not animated this frame (off screen, no model).
                     if (!IsThumbnail) _activeSession.ActionPlayback.Update();
@@ -1408,7 +1411,8 @@ namespace Gordian.App.Graphics
                                 isLocalPlayerEngaged,
                                 displayPlayerPos,
                                 present: false,
-                                targetFramebuffer: _deviceManager.Framebuffer);
+                                targetFramebuffer: _deviceManager.Framebuffer,
+                                isLocalPlayerKnockoutHeld: isLocalPlayerKnockoutHeld);
 
                             EndPerformancePass(ViewportPass.Scene);
                             _screenshot.CaptureIfDue(_deviceManager.Device!, _deviceManager.Framebuffer!, uiDrawn: false);

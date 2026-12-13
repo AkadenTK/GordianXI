@@ -244,8 +244,22 @@ namespace Gordian.Engine.Actions
         /// <summary>The inventory packet module (equipment, style lock, Auction House); null in sessions without one.</summary>
         public InventoryPacketModule? InventoryModule { get; set; }
 
-        /// <summary>The progression packet module (events, key items, Mog House, Unity); null in sessions without one.</summary>
-        public ProgressionPacketModule? ProgressionModule { get; set; }
+        /// <summary>
+        /// The progression packet module (events, key items, Mog House, Unity); null in sessions without one. The end of its
+        /// events brings up the dead window a knockout during the event held back (#1192).
+        /// </summary>
+        public ProgressionPacketModule? ProgressionModule
+        {
+            get => _progressionModule;
+            set
+            {
+                if (_progressionModule != null) _progressionModule.State.EventEnded -= DeathMenu.Refresh;
+                _progressionModule = value;
+                if (value != null) value.State.EventEnded += DeathMenu.Refresh;
+            }
+        }
+
+        private ProgressionPacketModule? _progressionModule;
         public TreasurePacketModule? TreasureModule { get; set; }
         public CraftingPacketModule? CraftingModule { get; set; }
 
@@ -400,6 +414,7 @@ namespace Gordian.Engine.Actions
                     shutdown ? ReqLogoutMode.ShutdownOn : ReqLogoutMode.LogoutOn,
                     shutdown ? ReqLogoutKind.Shutdown : ReqLogoutKind.Logout),
                 IsUnconscious = () => _localPlayer.IsDead,
+                IsInEvent = () => this.IsInEvent,
                 CurrentWindowSkin = () => UiLayout.WindowSkin,
                 WindowSkinSelected = skin => UiLayout.SetWindowSkin(skin),
                 CurrentPartyIcons = () => UiLayout.ShowPartyStatusIcons,
@@ -416,7 +431,7 @@ namespace Gordian.Engine.Actions
                 onFinished: () => Menus.ResumeItemWindow(), helpTitle: StockUiItems.TitleItems, help: help);
             Menus.EquipCharacter = () => new StockUiEquipCharacter((byte)_localPlayer.MainJob, _localPlayer.MainJobLevel);
             Menus.Settings = _uiSettings;
-            DeathMenu = new StockUiDeathMenu(Menus, _localPlayer, HomePointAsync, AnswerDeathOfferAsync);
+            DeathMenu = new StockUiDeathMenu(Menus, _localPlayer, HomePointAsync, AnswerDeathOfferAsync) { EventHolds = () => IsInEvent };
             WireActionMenus();
             _uiSettings.Changed += OnUiSettingChanged;
             _uiSettings.ChatFiltersChanged += OnChatFiltersChanged;
