@@ -609,6 +609,9 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public event Action<string>? SystemPosted;
 
+        /// <summary>A line in the log's plain system text, as the server's answers to <c>/sea</c> print (the Search menu's result count, #1147).</summary>
+        public event Action<string>? ReplyPosted;
+
         /// <summary>A notice drawn in a colour of its own (a search comment in its type's colour, #490).</summary>
         public event Action<string, UiColor>? TintedNoticePosted;
 
@@ -2120,8 +2123,10 @@ namespace Gordian.Engine.Ui
             if (!TryGetEntry(top, button.ButtonId, out var entry)) return;
             if (top.IsGreyed(button.ButtonId))
             {
-                // Lower at 0 upgrades and the Mog House's greyed rows: the retail client does nothing and says nothing.
-                if (!top.Name.Equals(StockUiProgression.MeritEditMenu, StringComparison.OrdinalIgnoreCase) && !IsSilentMogHouseRow(top, button.ButtonId))
+                // Lower at 0 upgrades, the Mog House's greyed rows and the Search menu's (#1147): the retail client does nothing
+                // and says nothing.
+                if (!top.Name.Equals(StockUiProgression.MeritEditMenu, StringComparison.OrdinalIgnoreCase) && !IsSilentMogHouseRow(top, button.ButtonId)
+                    && !top.Name.Equals(StockUiSearch.SearchMenu, StringComparison.OrdinalIgnoreCase))
                 {
                     NoticePosted?.Invoke(DescribeGreyed(top, button.ButtonId, entry));
                 }
@@ -2843,6 +2848,9 @@ namespace Gordian.Engine.Ui
         {
             var top = Top;
             if (top is { IsShopList: true }) return top.SelectedShopRow is { } row && IsRefused(top, row);
+            // A greyed Search entry (Friend, Linkshell, Ballista): retail buzzes (se4; #1147, local LSB 2026-12-12).
+            if (top != null && top.Name.Equals(StockUiSearch.SearchMenu, StringComparison.OrdinalIgnoreCase))
+                return top.SelectedButton is { } entry && top.IsGreyed(entry.ButtonId);
             return top is { IsActionList: true, IsManualSort: false } && top.SelectedActionRow is { } action
                 && ActionRefusal(action, Stopwatch.GetTimestamp()) != null;
         }

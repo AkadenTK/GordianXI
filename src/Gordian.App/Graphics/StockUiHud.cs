@@ -529,7 +529,7 @@ namespace Gordian.App.Graphics
             // frame's help (Level Sync's "Please select the player ...") shows.
             string? title = top.HelpTitle ?? (top.Parent is { ListKind: StockUiListKind.People } list ? list.HelpTitle : null) ?? StockUiParty.TitleOf(top.Name) ?? StockUiSearch.TitleOf(top.Name);
             if (title == null) return;
-            int helpId = top.SelectedButton is { } button && top.HelpTextIdOf(button) >= 0 ? top.HelpTextIdOf(button) : top.Menu.Frame.HelpTextId;
+            int helpId = StockUiMenuHelpBar.HelpIdOf(top);
             string? help = helpId >= 0 ? menus.MenuHelpText?.Invoke(helpId) : null;
             StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, title, help, Layout.EffectiveScale, width, height);
         }
