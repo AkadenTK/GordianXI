@@ -148,6 +148,18 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal((string.Empty, true), await Run("/ja Provoke <t>"));
         }
 
+        /// <summary>
+        /// An ability with charges (Stratagems, recast id 231) goes to the server however long its S2C 0x119 timer is: the timer
+        /// is not the time to the next charge (LandSandBoat <c>sql/abilities_charges.sql</c>).
+        /// </summary>
+        [Fact]
+        public async Task ChargedAbility_GoesToTheServer_WhateverItsTimer()
+        {
+            PreCheck(true);
+            SetAbilityRecast(231, 240);
+            Assert.Equal((string.Empty, true), await Run("/ja Penury <me>"));
+        }
+
         /// <summary>A spell on recast: "Unable to cast spells at this time."; inside the slack, or ready, it goes.</summary>
         [Fact]
         public async Task SpellOnRecast_IsUnableToCast_ButNotInsideTheSlack()
