@@ -464,7 +464,7 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Layout on a menu, then a Mog Safe: the item list ("Mog Safe 21/80") of the safe's furnishings not placed yet (video at
-        /// 0:31). The pick goes in hand, next to the piece under the cursor.
+        /// 0:31). The pick goes in hand where retail starts it (<see cref="MogHouseLayoutState.HoldNew"/>).
         /// </summary>
         private void OpenSafeList(StockUiOpenMenu from, ContainerId safe, string title)
         {
@@ -506,14 +506,7 @@ namespace Gordian.Engine.Ui
                 Changed?.Invoke();
                 return;
             }
-            if (layout.InfoFor(piece.ItemId).IsWall)
-            {
-                int slot = 0;
-                while (layout.Pieces.Any(p => layout.IsShown(p) && layout.InfoFor(p.ItemId).IsWall && p.X == slot)) slot++;
-                layout.Hold(piece, slot, 0, 0);
-            }
-            else if (layout.Selected is { } near && !layout.InfoFor(near.ItemId).IsWall) layout.Hold(piece, near.X, near.Z, 0);
-            else layout.Hold(piece, 2, MogHouseFurniture.Rows(layout.SecondFloor) / 2, 0);
+            layout.HoldNew(piece);
             Changed?.Invoke();
         }
 
