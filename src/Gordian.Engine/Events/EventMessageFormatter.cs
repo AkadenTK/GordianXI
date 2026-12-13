@@ -193,13 +193,17 @@ namespace Gordian.Engine.Events
         /// <summary>
         /// The lines before the choice list, and the choices (empty without a 0x0B code), each with its styled runs
         /// (<see cref="FormatRichQuery"/>) and the item it names: the id of its first item tag (kinds 0x23-0x2A), 0 for a choice
-        /// that names none (#1033: the Sparks exchange's rows, which the item info window describes).
+        /// that names none (#1033: the Sparks exchange's rows, which the item info window describes). A key item's name is put
+        /// in quote marks, which take its colour: retail's elite training list (West Ronfaure Field Manual, zone message 11485,
+        /// 2026-12-09, #814) draws "Elite Training: Introduction"(100) so, its key item tags (<c>01 05 33</c>) lavender between
+        /// quote glyphs, where the log writes the same tag ("Obtained key item: ...") without quotes. The glyphs are drawn as
+        /// <c>"</c> (PROVISIONAL, as for the client's 87 B2 / 87 B3 quotes).
         /// </summary>
         public static (List<ChatLogText> Comments, List<(ChatLogText Text, ushort ItemId)> Choices) FormatQueryOptions(EventMessage message,
             IEventMessageContext context)
         {
             var items = new List<ushort>();
-            var (comments, choices) = FormatRichQuery(message, context, items);
+            var (comments, choices) = FormatRichQuery(message, context, items, quoteKeyItems: true);
             var options = new List<(ChatLogText, ushort)>(choices.Count);
             for (int i = 0; i < choices.Count; i++) options.Add((choices[i], items[i]));
             return (comments, options);
@@ -213,7 +217,7 @@ namespace Gordian.Engine.Events
         /// highlight until <c>1E 01</c>. <paramref name="choiceItems"/>, when given, gets each choice's item id.
         /// </summary>
         private static (List<ChatLogText> Comments, List<ChatLogText> Choices) FormatRichQuery(EventMessage message, IEventMessageContext context,
-            List<ushort>? choiceItems)
+            List<ushort>? choiceItems, bool quoteKeyItems = false)
         {
             var comments = new List<ChatLogText>();
             var choices = new List<ChatLogText>();
@@ -249,7 +253,8 @@ namespace Gordian.Engine.Events
                     : colourCode is { } c ? (ChatLogRunCategory.Code, c)
                     : (category, (byte)0);
                 if (runCategory == ChatLogRunCategory.None) return;
-                var run = new ChatLogRun(start, text.Length, Color: StockUiTextColors.Resolve(runCategory, code), Category: runCategory, Code: code);
+                var run = new ChatLogRun(start, text.Length, Color: StockUiTextColors.Resolve(runCategory, code), Category: runCategory, Code: code,
+                    FontColor: runCategory == ChatLogRunCategory.Code ? StockUiTextColors.FontColorForCode(code) : null);
                 if (runs.Count > 0 && runs[^1] is var last && last.End == start && last with { Length = run.Length, Start = run.Start } == run)
                 {
                     runs[^1] = last with { Length = last.Length + run.Length };
@@ -265,6 +270,7 @@ namespace Gordian.Engine.Events
             {
                 if (caseMode == 1 && text.Length > 0) text = char.ToUpperInvariant(text[0]) + text.Substring(1);
                 caseMode = 0;
+                if (quoteKeyItems && category == ChatLogRunCategory.KeyItem && text.Length > 0) text = $"\"{text}\"";
                 Append(text, category);
             }
 

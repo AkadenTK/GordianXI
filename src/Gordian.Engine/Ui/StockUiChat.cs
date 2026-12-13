@@ -47,9 +47,6 @@ namespace Gordian.Engine.Ui
         /// <summary>Your character's server id: combat lines about it take the Font Colors "For Self" rows.</summary>
         public Func<uint> LocalPlayerId { get; set; } = () => 0;
 
-        /// <summary>The config menu's client-only chat filter mask (Tell, Party, Linkshell, Linkshell 2, Unity).</summary>
-        public Func<uint> ClientChatFilters { get; set; } = () => 0;
-
         /// <summary>Lines a log window shows (1 or 2), which is how far a page scroll moves.</summary>
         public Func<int, int> PageSize { get; set; } = _ => 8;
 
@@ -489,6 +486,7 @@ namespace Gordian.Engine.Ui
             menus.EchoPosted += message => Log.Add(ChatLogChannel.Echo, message);
             menus.TintedNoticePosted += (message, tint) => Log.Add(new ChatLogLine(ChatLogChannel.Notice, message, DateTime.Now) { Tint = tint });
             menus.ErrorPosted += message => Log.Add(ChatLogChannel.Error, message);
+            menus.TableLinePosted += (code, message) => Log.Add(StandardMessages.TableLine(code, ChatLogText.Plain(message), DateTime.Now));
             menus.SystemPosted += message => Log.Add(new ChatLogLine(ChatLogChannel.System, message, DateTime.Now, StockUiFontColorId.StandardBattle, ChatLogType.StandardBattle));
         }
 
@@ -523,18 +521,26 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public Func<ChatMessage, IReadOnlyList<string>?>? FormattedMessageResolver { get; set; }
 
+        /// <summary>
+        /// Whether the character's Chat Filters hide another player's line on <paramref name="channel"/> (the row is ON;
+        /// <see cref="StockUiConfigPages.HidesOthers"/>). Your own lines are never hidden.
+        /// </summary>
+        public bool HidesOthers(ChatLogChannel channel) =>
+            Settings() is { } settings && StockUiConfigPages.HidesOthers(channel, settings.MessageFilter1, settings.MessageFilter2);
+
         /// <summary>True for the kinds retail heads with <see cref="SystemMessageBanner"/>.</summary>
         public static bool HasSystemBanner(ChatMessageType type) => type is ChatMessageType.System1 or ChatMessageType.System2;
 
         /// <summary>
-        /// Logs an incoming chat line unless the client-only chat filters drop its channel. System kinds 6 and 7 get
+        /// Logs an incoming chat line unless the Chat Filters hide its channel (<see cref="HidesOthers"/>). System kinds 6 and 7 get
         /// the retail banner line first; a DAT message reference (<c>Attr</c> 0x08) is formatted from its table, and
         /// dropped (never shown as its raw value list) when the table is not available.
         /// </summary>
         public void OnChatMessage(ChatMessage msg)
         {
             var channel = ChannelOf(msg.Type);
-            if (IsClientFiltered(channel, ClientChatFilters())) return;
+            if (!string.Equals(msg.Sender, CharacterName(), StringComparison.OrdinalIgnoreCase) && HidesOthers(channel))
+                return;
             if (channel == ChatLogChannel.Tell && !string.IsNullOrEmpty(msg.Sender))
                 Input.TellTarget = _lastReceivedTell = msg.Sender;
 
@@ -974,15 +980,5 @@ namespace Gordian.Engine.Ui
             _ => $"{name} : {message}",
         };
 
-        /// <summary>True when the client-only chat filter mask drops a channel.</summary>
-        public static bool IsClientFiltered(ChatLogChannel channel, uint mask) => channel switch
-        {
-            ChatLogChannel.Tell => (mask & StockUiConfigPages.ClientChatFilterTell) != 0,
-            ChatLogChannel.Party => (mask & StockUiConfigPages.ClientChatFilterParty) != 0,
-            ChatLogChannel.Linkshell => (mask & StockUiConfigPages.ClientChatFilterLinkshell) != 0,
-            ChatLogChannel.Linkshell2 => (mask & StockUiConfigPages.ClientChatFilterLinkshell2) != 0,
-            ChatLogChannel.Unity => (mask & StockUiConfigPages.ClientChatFilterUnity) != 0,
-            _ => false,
-        };
     }
 }
