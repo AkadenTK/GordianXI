@@ -49,6 +49,28 @@ namespace Gordian.Engine.Ui
         /// <summary>The "View Wares" button (opens the checked character's bazaar in retail).</summary>
         public const int ViewWaresButton = 17;
 
+        /// <summary>"%s's title: %s", the menus' notice (ROM/165/73 row 51) a check of another player prints (#1177).</summary>
+        public const int TitleNotice = 51;
+
+        /// <summary>
+        /// The log line a check of another player prints (#1177): "Bevel's title: New Adventurer", no period, white like the
+        /// other system text (retail on local LSB, 2026-12-12). It comes with S2C 0x0CA, the only line a player check writes,
+        /// and only when its MyFlag is clear: a check of yourself and the copy LandSandBoat sends on zone-in set it, and print
+        /// none. The server sends the title id only; the wording is the client's notice <see cref="TitleNotice"/> (the typed
+        /// copy when the table is not loaded) and the name the titles table's (ROM/180/78). Null for our own 0x0CA.
+        /// </summary>
+        public static string? TitleLine(InspectMessageInfo info, Func<int, string?>? notice, Func<int, string?>? titleName)
+        {
+            ArgumentNullException.ThrowIfNull(info);
+            if (info.IsSelf) return null;
+            string format = notice?.Invoke(TitleNotice) is { Length: > 0 } text ? text : "%s's title: %s";
+            string title = titleName?.Invoke((int)info.TitleId) ?? string.Empty;
+            int first = format.IndexOf("%s", StringComparison.Ordinal);
+            int second = first < 0 ? -1 : format.IndexOf("%s", first + 2, StringComparison.Ordinal);
+            if (second < 0) return format;
+            return format[..first] + info.Name + format[(first + 2)..second] + title + format[(second + 2)..];
+        }
+
         /// <summary>
         /// Whether checking a command menu target opens this window: a player, yourself included. A monster's check only
         /// prints lines in the log, and the command menu stays open for it (retail, local LSB 2026-11-15, #580); pets and
