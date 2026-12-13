@@ -47,9 +47,6 @@ namespace Gordian.Engine.Ui
         /// <summary>Your character's server id: combat lines about it take the Font Colors "For Self" rows.</summary>
         public Func<uint> LocalPlayerId { get; set; } = () => 0;
 
-        /// <summary>The config menu's client-only chat filter mask (Tell, Party, Linkshell, Linkshell 2, Unity).</summary>
-        public Func<uint> ClientChatFilters { get; set; } = () => 0;
-
         /// <summary>Lines a log window shows (1 or 2), which is how far a page scroll moves.</summary>
         public Func<int, int> PageSize { get; set; } = _ => 8;
 
@@ -59,8 +56,8 @@ namespace Gordian.Engine.Ui
         public Func<ChatCommandResult, ChatText, Task<PlayerActionResult>>? ExecuteRich { get; set; }
 
         /// <summary>
-        /// The refusal for a line the character can't use now, or null (<see cref="PlayerActionService.RefuseWhileUnconscious"/>,
-        /// #843). A line with phrases is checked here, since it skips <see cref="Execute"/>, which checks its own.
+        /// The refusal for a line the character can't use now, or null (<see cref="PlayerActionService.Refuse"/>,
+        /// #843, #1043). A line with phrases is checked here, since it skips <see cref="Execute"/>, which checks its own.
         /// </summary>
         public Func<ChatCommandResult, PlayerActionResult?>? Refuse { get; set; }
 
@@ -99,6 +96,15 @@ namespace Gordian.Engine.Ui
             var parsed = command || defaultTell ? ChatCommandRouter.Parse(rich.Text, SendKindOf(mode))
                 : new ChatCommandResult { Kind = ChatCommandResultKind.SendChat, SpeechKind = SendKindOf(mode), Message = rich.Text };
             if (Refuse?.Invoke(parsed) is { } refused) { Log.Add(ChatLogChannel.Error, refused.Message); return; }
+            // A spell, ability, item or mount named by a phrase (/ma {Stone} <t>, #388): the command takes the phrase's name.
+            if (command && NamesAnAction(parsed.Kind))
+            {
+                string? flat = NamePhrases(rich, out string? error);
+                if (flat == null || ChatCommandRouter.Parse(flat, SendKindOf(mode)).Kind != parsed.Kind)
+                { Log.Add(ChatLogChannel.Error, error ?? "Auto-translate phrases are supported in chat message bodies only."); return; }
+                await SubmitAsync(flat, mode).ConfigureAwait(false);
+                return;
+            }
             // A server !command keeps the phrases in its arguments: LSB's !zone reads a zone name phrase's marker bytes (#779).
             bool serverCommand = parsed.Kind == ChatCommandResultKind.ServerCommand;
             if (parsed.Kind is not (ChatCommandResultKind.SendChat or ChatCommandResultKind.SendTell or ChatCommandResultKind.LocalEcho)
@@ -127,6 +133,47 @@ namespace Gordian.Engine.Ui
             { Log.Add(ChatLogChannel.Error, "Chat cannot be encoded within the 127-byte content limit."); }
             catch (Exception ex)
             { GordianLog.Error(LogCategories.ChatUi, "Auto-translate send failed.", ex); Log.Add(ChatLogChannel.Error, "Could not send chat."); }
+        }
+
+        /// <summary>
+        /// The commands whose arguments name a spell, ability, weapon skill, item or mount, which an auto-translate phrase can
+        /// stand for (#388): retail's macros write <c>/ma {Stone} &lt;t&gt;</c> (the maintainer's retail capture, 2026-12-09).
+        /// </summary>
+        public static bool NamesAnAction(ChatCommandResultKind kind) => kind is ChatCommandResultKind.CombatCast
+            or ChatCommandResultKind.CombatWeaponskill or ChatCommandResultKind.CombatJobAbility or ChatCommandResultKind.ItemUse
+            or ChatCommandResultKind.Equip or ChatCommandResultKind.Mount or ChatCommandResultKind.Recast;
+
+        /// <summary>
+        /// A command line with each phrase replaced by the name the dictionary gives its code, in quotes when the name has a
+        /// space and the phrase is not already quoted (<c>/ma {Cure II} &lt;t&gt;</c> is <c>/ma "Cure II" &lt;t&gt;</c>). Null, with
+        /// <paramref name="error"/>, when a phrase's label is not the dictionary's name for its code (an identity the
+        /// dictionary does not vouch for gains no command authority) or a name holds command syntax (quotes, angle brackets, or
+        /// a leading <c>/</c> or <c>!</c>: a command phrase is never a spell's name).
+        /// </summary>
+        public string? NamePhrases(ChatText line, out string? error)
+        {
+            ArgumentNullException.ThrowIfNull(line);
+            error = null;
+            var text = new System.Text.StringBuilder(line.Text.Length + 2 * line.Phrases.Count);
+            int pos = 0;
+            foreach (var phrase in line.Phrases)
+            {
+                string? name = Input.Catalog.Resolve(phrase.Key);
+                if (name == null || !line.Text.AsSpan(phrase.Start, phrase.Length).SequenceEqual(name)
+                    || name.IndexOfAny(['"', '<', '>']) >= 0 || name.StartsWith('/') || name.StartsWith('!'))
+                {
+                    error = "This auto-translate phrase cannot name a command's target.";
+                    return null;
+                }
+                text.Append(line.Text, pos, phrase.Start - pos);
+                bool quoted = phrase.Start > 0 && line.Text[phrase.Start - 1] == '"';
+                bool quote = !quoted && System.Linq.Enumerable.Any(name, char.IsWhiteSpace);
+                if (quote) text.Append('"').Append(name).Append('"');
+                else text.Append(name);
+                pos = phrase.Start + phrase.Length;
+            }
+            text.Append(line.Text, pos, line.Text.Length - pos);
+            return text.ToString();
         }
 
         /// <summary>
@@ -220,7 +267,14 @@ namespace Gordian.Engine.Ui
         {
             Log.MultiWindow = multiWindow;
             if (SelectedLogWindow > 1) SelectedLogWindow = 1;
+            if (!HasFullLogTab(FullLogTab)) (FullLogTab, FullLogScroll) = (StockUiLogTab.Window1, 0);
         }
+
+        /// <summary>
+        /// Whether the full-screen log shows <paramref name="tab"/>: every tab but Window 2, which shows only while the log is
+        /// split (retail with Multi-window off, 2026-12-11, #1083).
+        /// </summary>
+        public bool HasFullLogTab(StockUiLogTab tab) => tab != StockUiLogTab.Window2 || Log.MultiWindow;
 
         /// <summary>
         /// 1 while the log is selected, 0 otherwise. Retail's selection cycle (keypad +, gamepad Y; the maintainer's
@@ -279,7 +333,7 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public bool FullLogOpen { get; private set; }
 
-        /// <summary>The full-screen log's tab (Window 1, Window 2, then the chat types in retail's order).</summary>
+        /// <summary>The full-screen log's tab (Window 1, Window 2 when split, then the chat types in retail's order).</summary>
         public StockUiLogTab FullLogTab { get; private set; }
 
         /// <summary>How many lines the full-screen log is scrolled back from the tab's newest.</summary>
@@ -290,14 +344,15 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The next step of the selection cycle: the log, the status icons when there are any, then none; with the
-        /// full-screen log open, its next tab (wrapping).
+        /// full-screen log open, its next tab (wrapping, and passing over Window 2 while the log is not split).
         /// </summary>
         public void CycleLogWindow()
         {
             if (FullLogOpen)
             {
                 int count = Enum.GetValues<StockUiLogTab>().Length;
-                FullLogTab = (StockUiLogTab)(((int)FullLogTab + 1) % count);
+                do FullLogTab = (StockUiLogTab)(((int)FullLogTab + 1) % count);
+                while (!HasFullLogTab(FullLogTab));
                 FullLogScroll = 0;
                 return;
             }
@@ -432,6 +487,7 @@ namespace Gordian.Engine.Ui
             menus.TintedNoticePosted += (message, tint) => Log.Add(new ChatLogLine(ChatLogChannel.Notice, message, DateTime.Now) { Tint = tint });
             menus.ErrorPosted += message => Log.Add(ChatLogChannel.Error, message);
             menus.ReplyPosted += message => Log.Add(ChatLogChannel.System, message);
+            menus.TableLinePosted += (code, message) => Log.Add(StandardMessages.TableLine(code, ChatLogText.Plain(message), DateTime.Now));
             menus.SystemPosted += message => Log.Add(new ChatLogLine(ChatLogChannel.System, message, DateTime.Now, StockUiFontColorId.StandardBattle, ChatLogType.StandardBattle));
         }
 
@@ -466,18 +522,26 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public Func<ChatMessage, IReadOnlyList<string>?>? FormattedMessageResolver { get; set; }
 
+        /// <summary>
+        /// Whether the character's Chat Filters hide another player's line on <paramref name="channel"/> (the row is ON;
+        /// <see cref="StockUiConfigPages.HidesOthers"/>). Your own lines are never hidden.
+        /// </summary>
+        public bool HidesOthers(ChatLogChannel channel) =>
+            Settings() is { } settings && StockUiConfigPages.HidesOthers(channel, settings.MessageFilter1, settings.MessageFilter2);
+
         /// <summary>True for the kinds retail heads with <see cref="SystemMessageBanner"/>.</summary>
         public static bool HasSystemBanner(ChatMessageType type) => type is ChatMessageType.System1 or ChatMessageType.System2;
 
         /// <summary>
-        /// Logs an incoming chat line unless the client-only chat filters drop its channel. System kinds 6 and 7 get
+        /// Logs an incoming chat line unless the Chat Filters hide its channel (<see cref="HidesOthers"/>). System kinds 6 and 7 get
         /// the retail banner line first; a DAT message reference (<c>Attr</c> 0x08) is formatted from its table, and
         /// dropped (never shown as its raw value list) when the table is not available.
         /// </summary>
         public void OnChatMessage(ChatMessage msg)
         {
             var channel = ChannelOf(msg.Type);
-            if (IsClientFiltered(channel, ClientChatFilters())) return;
+            if (!string.Equals(msg.Sender, CharacterName(), StringComparison.OrdinalIgnoreCase) && HidesOthers(channel))
+                return;
             if (channel == ChatLogChannel.Tell && !string.IsNullOrEmpty(msg.Sender))
                 Input.TellTarget = _lastReceivedTell = msg.Sender;
 
@@ -496,13 +560,14 @@ namespace Gordian.Engine.Ui
                 return; // an unreadable reference: retail prints no value list either
             }
 
+            var fontColor = FontColorOf(msg.Type);
             if (HasSystemBanner(msg.Type)) Log.Add(channel, SystemMessageBanner);
             if (lines == null)
             {
-                Log.Add(new ChatLogLine(channel, PhraseText(FormatIncoming(msg.Type, msg.Sender, msg.Message), msg.Message, msg.Phrases), DateTime.Now));
+                Log.Add(new ChatLogLine(channel, PhraseText(FormatIncoming(msg.Type, msg.Sender, msg.Message), msg.Message, msg.Phrases), DateTime.Now, fontColor));
                 return;
             }
-            foreach (string line in lines) Log.Add(channel, line);
+            foreach (string line in lines) Log.Add(new ChatLogLine(channel, line, DateTime.Now, fontColor));
         }
 
         /// <summary>
@@ -575,11 +640,20 @@ namespace Gordian.Engine.Ui
                 return;
             }
 
+            if (command && (result.Kind == PlayerActionResultKind.CommandError || (result.Kind == PlayerActionResultKind.Warning && string.IsNullOrEmpty(result.Message))))
+            {
+                // Retail prints nothing or only its command error for these (#1064); the log keeps why, with the verb only so a
+                // mistyped tell's text stays out of it.
+                int space = raw.IndexOf(' ');
+                GordianLog.Info(LogCategories.ChatUi, $"Typed command not run: {(space < 0 ? raw : raw[..space])} ({result.CommandKind}, {result.Kind}).");
+            }
             if (result.Kind == PlayerActionResultKind.CommandError)
             {
-                // Retail echoes the line it refused, then its error, both white (#1015).
-                Log.Add(ChatLogChannel.System, $">> {raw}");
-                Log.Add(ChatLogChannel.System, result.Message);
+                // Retail echoes the line it refused with its placeholders filled in ("/t <r>" as "/t Needle") (#1015, #1064).
+                foreach (string row in PlayerActionResult.CommandErrorLines(result.Preface, ExpandTokens is { } fill ? fill(raw) : raw))
+                {
+                    Log.Add(ChatLogChannel.System, row);
+                }
                 return;
             }
             if (string.IsNullOrEmpty(result.Message)) return;
@@ -595,6 +669,17 @@ namespace Gordian.Engine.Ui
                 string text = row.TrimEnd('\r');
                 if (text.Length > 0) Log.Add(channel, text);
             }
+        }
+
+        /// <summary>
+        /// Opens the input line with "/tell &lt;name&gt; " typed, the default chat mode unchanged: the command menu's Chat on
+        /// yourself or another player (retail on local LSB, 2026-12-11, #1066).
+        /// </summary>
+        public void OpenTell(string name)
+        {
+            if (Input.IsOpen) return;
+            Input.Open();
+            Input.InsertText($"/tell {name} ");
         }
 
         /// <summary>
@@ -768,7 +853,7 @@ namespace Gordian.Engine.Ui
                 Log.Add(ChatLogChannel.Error, $"Import retail macros: USER/{folder.Name} has no macro files.");
                 return;
             }
-            var imported = Gordian.Engine.Macros.RetailMacroFiles.Import(folder.Path, library);
+            var imported = Gordian.Engine.Macros.RetailMacroFiles.Import(folder.Path, library, Input.Catalog);
             string dropped = imported.DroppedPhrases > 0 ? $" ({imported.DroppedPhrases} auto-translate phrases left out)" : string.Empty;
             Log.Add(ChatLogChannel.Notice, $"Imported {imported.Macros} macros in {imported.Sets} sets and {imported.BookTitles} book titles from USER/{folder.Name}{dropped}.");
         }
@@ -779,9 +864,14 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public static string InviteLine(string inviterName) => $"{inviterName} invites you to join a party.";
 
-        /// <summary>The commands whose replies are the server's answers (<c>/sea</c>, <c>/itemsearch</c>, <c>/blacklist</c>), logged as system text.</summary>
+        /// <summary>
+        /// The commands whose replies are the server's answers (<c>/sea</c>, <c>/itemsearch</c>, <c>/blacklist</c>) or the
+        /// retail client's own lines (<c>/autotarget</c>, <c>/clock</c>), logged as system text.
+        /// </summary>
         public static bool IsSystemReply(ChatCommandResultKind kind) =>
-            kind is ChatCommandResultKind.PlayerSearch or ChatCommandResultKind.ItemSearch or ChatCommandResultKind.Blacklist;
+            kind is ChatCommandResultKind.PlayerSearch or ChatCommandResultKind.ItemSearch or ChatCommandResultKind.Blacklist
+                // The retail client's own lines for /autotarget and /clock, white as its system lines (#1062).
+                or ChatCommandResultKind.AutoTarget or ChatCommandResultKind.Clock;
 
         public static ChatSendKind SendKindOf(ChatInputMode mode) => mode switch
         {
@@ -794,6 +884,15 @@ namespace Gordian.Engine.Ui
             ChatInputMode.AssistE => ChatSendKind.AssistE,
             _ => ChatSendKind.Say,
         };
+
+        /// <summary>
+        /// The Font Colors row of a server text kind drawn otherwise than its channel: kind 29 (LSB's GM command replies such as
+        /// <c>!pos</c>) takes the Basic system messages row. Retail draws a <c>!pos</c> reply (255, 255, 214-243) over a log
+        /// backdrop of B 54-82, the row's (255, 255, 160) plus the backdrop (#849), while kind 6 (<c>!addkeyitem</c>'s "Key item
+        /// 3 was given to ...", its banner too) stays the server message violet (local LSB 2026-12-11, #1098, kinds from the packet log).
+        /// </summary>
+        public static StockUiFontColorId? FontColorOf(ChatMessageType type) =>
+            type == ChatMessageType.System3 ? StockUiFontColorId.BasicSystem : null;
 
         public static ChatLogChannel ChannelOf(ChatMessageType type) => type switch
         {
@@ -882,15 +981,5 @@ namespace Gordian.Engine.Ui
             _ => $"{name} : {message}",
         };
 
-        /// <summary>True when the client-only chat filter mask drops a channel.</summary>
-        public static bool IsClientFiltered(ChatLogChannel channel, uint mask) => channel switch
-        {
-            ChatLogChannel.Tell => (mask & StockUiConfigPages.ClientChatFilterTell) != 0,
-            ChatLogChannel.Party => (mask & StockUiConfigPages.ClientChatFilterParty) != 0,
-            ChatLogChannel.Linkshell => (mask & StockUiConfigPages.ClientChatFilterLinkshell) != 0,
-            ChatLogChannel.Linkshell2 => (mask & StockUiConfigPages.ClientChatFilterLinkshell2) != 0,
-            ChatLogChannel.Unity => (mask & StockUiConfigPages.ClientChatFilterUnity) != 0,
-            _ => false,
-        };
     }
 }

@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using Gordian.Core.Diagnostics;
+using Gordian.Core.Network;
 
 namespace Gordian.Engine.Macros
 {
@@ -16,15 +17,20 @@ namespace Gordian.Engine.Macros
     /// <item>a line that opens the sub-target cursor (<c>&lt;st&gt;</c> ...) holds the next line until the target is chosen or
     /// the cursor cancelled (BG-Wiki: "the line after the subtarget runs once the player confirms").</item>
     /// </list>
-    /// Waits accept decimals and are capped at <see cref="MaxWaitSeconds"/>. Starting a macro while another is still
+    /// Waits accept decimals and are not capped: retail waits the whole time a line asks for (#1082). Starting a macro while another is still
     /// running stops the first (PROVISIONAL: the retail behaviour is not documented; to check in retail). Retail runs
     /// lines on a tick of about 0.42 s (BG-Wiki, third-party timing), which snaps waits to that tick; GordianXI runs
     /// lines back to back and waits exactly the time given.
     /// </summary>
     public sealed class MacroRunner
     {
-        /// <summary>Longest pause a line can ask for (PROVISIONAL: retail's limit is not documented).</summary>
-        public const double MaxWaitSeconds = 60;
+        /// <summary>
+        /// Longest pause a line can ask for. Retail has no cap we have seen: a <c>/wait 600</c> line waited the full 600 s
+        /// (retail client on local LSB, 2026-12-11, chat log 20:15:04 to 20:25:04; #1082; an earlier <c>/wait 90</c> waited
+        /// 90 s). This bound only keeps the timer's milliseconds within an <c>int</c> (about 24.8 days), well inside what
+        /// <see cref="Task.Delay(TimeSpan, CancellationToken)"/> takes; a longer wait is that long.
+        /// </summary>
+        public const double MaxWaitSeconds = int.MaxValue / 1000.0 - 1;
 
         /// <summary>How often a held line checks whether the sub-target cursor has closed.</summary>
         public static readonly TimeSpan SubTargetPoll = TimeSpan.FromMilliseconds(50);
@@ -33,8 +39,14 @@ namespace Gordian.Engine.Macros
         private CancellationTokenSource? _running;
         private Task _task = Task.CompletedTask;
 
-        /// <summary>Sends one line as typed (the chat's submit, with the default chat mode). Required to run anything.</summary>
+        /// <summary>Sends one plain line as typed (the chat's submit, with the default chat mode); used when <see cref="SubmitRichLine"/> is not set.</summary>
         public Func<string, Task>? SubmitLine { get; set; }
+
+        /// <summary>
+        /// Sends one line with its auto-translate phrases as typed (the chat's rich submit, so a phrase goes out as its 6-byte
+        /// code; #388). Takes every line when set.
+        /// </summary>
+        public Func<ChatText, Task>? SubmitRichLine { get; set; }
 
         /// <summary>True while the sub-target cursor waits for a target (a line using <c>&lt;st&gt;</c> holds the macro).</summary>
         public Func<bool>? IsSubTargeting { get; set; }
@@ -94,20 +106,21 @@ namespace Gordian.Engine.Macros
             {
                 // Run on the thread pool, so a caller on the input tick never waits for a send.
                 await Task.Yield();
-                foreach (string raw in macro.Lines)
+                foreach (var raw in macro.RichLines)
                 {
                     if (token.IsCancellationRequested) return;
-                    string line = raw.Trim();
-                    if (line.Length == 0) continue;
-                    if (TryParseWaitCommand(line, out double pause))
+                    if (raw.Text.Trim().Length == 0) continue;
+                    if (raw.Phrases.Count == 0 && TryParseWaitCommand(raw.Text, out double pause))
                     {
                         await WaitAsync(pause, token).ConfigureAwait(false);
                         continue;
                     }
-                    string text = ExtractWait(line, out double after);
-                    if (text.Length > 0 && SubmitLine is { } submit)
+                    var line = ExtractWait(raw, out double after);
+                    if (line.Text.Length > 0)
                     {
-                        await submit(text).ConfigureAwait(false);
+                        if (SubmitRichLine is { } rich) await rich(line).ConfigureAwait(false);
+                        else if (SubmitLine is { } submit) await submit(line.Text).ConfigureAwait(false);
+                        else continue;
                         await HoldWhileSubTargetingAsync(token).ConfigureAwait(false);
                     }
                     if (after > 0) await WaitAsync(after, token).ConfigureAwait(false);
@@ -169,6 +182,55 @@ namespace Gordian.Engine.Macros
                 return true;
             }
             return double.TryParse(rest, NumberStyles.Float, CultureInfo.InvariantCulture, out seconds) && seconds >= 0;
+        }
+
+        /// <summary>
+        /// Removes the <c>&lt;wait n&gt;</c> pauses from a line with phrases and returns the rest, trimmed; only the text between
+        /// phrases is read, so a phrase's label is never taken for a pause and every phrase keeps its code (#388).
+        /// <paramref name="seconds"/> is the pauses' sum.
+        /// </summary>
+        public static ChatText ExtractWait(ChatText line, out double seconds)
+        {
+            ArgumentNullException.ThrowIfNull(line);
+            if (line.Phrases.Count == 0) return new ChatText(ExtractWait(line.Text, out seconds));
+            double total = 0;
+            bool removed = false;
+            var text = line.TransformPlain(plain =>
+            {
+                string rest = RemoveWaits(plain, out double s, out bool any);
+                total += s;
+                removed |= any;
+                return rest;
+            });
+            // As the plain path does: a removed pause can leave a double space (never across a phrase, whose label is kept).
+            if (removed) text = text.TransformPlain(plain => plain.Replace("  ", " "));
+            seconds = total;
+            string full = text.Text;
+            int start = full.Length - full.TrimStart().Length;
+            return text.Slice(start, full.Trim().Length);
+        }
+
+        // The <wait n> pauses of plain text, removed with nothing else changed.
+        private static string RemoveWaits(string text, out double seconds, out bool any)
+        {
+            double total = 0;
+            bool found = false;
+            string rest = ChatTextTokens.Expand(text, _ => null, tidy: false);
+            int i = 0;
+            while ((i = text.IndexOf('<', i)) >= 0)
+            {
+                int close = text.IndexOf('>', i + 1);
+                if (close < 0) break;
+                if (ChatTextTokens.IsWait(ChatTextTokens.NormalizeWord(text.Substring(i + 1, close - i - 1)), out double s))
+                {
+                    total += s;
+                    found = true;
+                }
+                i = close + 1;
+            }
+            seconds = total;
+            any = found;
+            return rest;
         }
 
         /// <summary>
