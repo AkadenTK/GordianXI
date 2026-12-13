@@ -363,7 +363,6 @@ namespace Gordian.Engine.Sessions
             Chat.CancelStatus = id => _ = ActionService.CancelBuffAsync(id);
             Chat.Log.Window1Types = () => (uint)ActionService.UiSettings.GetValue(Ui.StockUiSettingKey.LogWindow1Types);
             Chat.Log.Window2Types = () => (uint)ActionService.UiSettings.GetValue(Ui.StockUiSettingKey.LogWindow2Types);
-            Chat.ClientChatFilters = () => (uint)ActionService.UiSettings.GetValue(Ui.StockUiSettingKey.ClientChatFilters);
             Chat.PageSize = window => ActionService.UiSettings.GetValue(
                 window == 2 ? Ui.StockUiSettingKey.Window2MaxLines : Ui.StockUiSettingKey.Window1MaxLines);
             Chat.Execute = (line, kind) => ActionService.ExecuteCommandAsync(line, kind);
@@ -437,6 +436,9 @@ namespace Gordian.Engine.Sessions
             ActionService.Menus.Macros = Macros.Library;
             ActionService.PetSnapshot = () => Pet.Current;
             Macros.Runner.SubmitLine = line => Chat.SubmitAsync(line, Chat.Input.Mode);
+            // A line with auto-translate phrases goes through the chat's rich submit, as the same line typed (#388).
+            Macros.Runner.SubmitRichLine = line => Chat.SubmitAsync(line, Chat.Input.Mode);
+            ActionService.Menus.AutoTranslate = () => Chat.Input.Catalog;
             Macros.Runner.IsSubTargeting = () => ActionService.SubTargeting != null;
             Locomotion.Macros = Macros;
             Chat.ExpandTokens = ActionService.ExpandChatTokens;

@@ -285,6 +285,11 @@ namespace Gordian.App.Graphics
                             StockUiQuestLogWindow.DrawUnityRow(renderer, font, logFont, menu.ProgressionList, row, i == selectedEntry, placement, ry, firstRow.Height);
                             continue;
                         }
+                        if (menu.IsCurrencyList)
+                        {
+                            StockUiStatusPagesWindow.DrawCurrencyRow(renderer, library, font, logFont, row, i == selectedEntry, placement, frame, areaX, ry, firstRow.Height);
+                            continue;
+                        }
                         // The merit and job point lists (retail client): upright names, pink under the cursor, a job's group headers.
                         bool uprightRow = menu.ProgressionList is StockUiProgressionList.MeritCategories or StockUiProgressionList.Merits
                             or StockUiProgressionList.JobPointCategories or StockUiProgressionList.JobGifts;
@@ -318,7 +323,7 @@ namespace Gordian.App.Graphics
                         }
                         continue;
                     }
-                    int stateImage = row.Marked ? StateOnImage : StateOffImage;
+                    int stateImage = StateImage(row);
                     if (states != null && stateImage < states.Images.Count) renderer.DrawImage(states.Images[stateImage], areaX, ry, s);
                     // Chat Filters, Effects and the Log page's rows: upright in the log font, white on every row, the
                     // cursor's too (retail client on local LSB, 2026-12-12, #1145).
@@ -1010,7 +1015,15 @@ namespace Gordian.App.Graphics
 
         /// <summary>The Chat Filters state balls live in the frames group ("frames" resolves to "framesus").</summary>
         private const string StateGroup = "frames";
-        private const int StateOnImage = 88, StateOffImage = 89;
+        private const int StateOnImage = 88, StateOffImage = 89, StateHoldImage = 83, StateOffNoteImage = 136, StateHoldNoteImage = 137;
+
+        /// <summary>
+        /// A list row's ball: ON / OFF by <see cref="StockUiListRow.Marked"/>, or a Chat Filters row's Hold, and its music note
+        /// drawn into the ball's image (<c>framesus</c> #136 "OFF" and #137 "Hold" with the note; retail, #24, 2026-12-09).
+        /// </summary>
+        internal static int StateImage(StockUiListRow row) => row.Marked ? StateOnImage
+            : row.FilterState == StockUiChatFilterState.Hold ? (row.FilterNote ? StateHoldNoteImage : StateHoldImage)
+            : row.FilterNote ? StateOffNoteImage : StateOffImage;
         private const float ListRowTextInset = 34;
 
         /// <summary>The gamepad key-assignment list: the function's text from the row's origin, its buttons ending this far from the window's right edge.</summary>
