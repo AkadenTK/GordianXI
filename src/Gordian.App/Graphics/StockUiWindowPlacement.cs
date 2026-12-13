@@ -62,7 +62,22 @@ namespace Gordian.App.Graphics
         /// Bastok Mog House event 30000, 2026-12-12; #1175).
         /// </summary>
         public static bool StandsOnLog(StockUiOpenMenu menu) =>
-            menu.IsCommandMenu || menu.IsShopMenu || menu.IsQuery || StockUiMogHouse.StandsOnLog(menu.Name);
+            menu.IsCommandMenu || menu.IsShopMenu || SubMenuStandsOnLog(menu);
+
+        /// <summary>
+        /// Whether a window opened over another menu still stands on Window 1's top edge rather than following its root: the
+        /// moogle's menus and Layout menus, and a question (Remodel's house styles over the moogle's menu; PROVISIONAL, retail
+        /// greyed Remodel for the tester, so only the event question's place is retail's).
+        /// </summary>
+        public static bool SubMenuStandsOnLog(StockUiOpenMenu menu) => menu.IsQuery || StockUiMogHouse.StandsOnLog(menu.Name);
+
+        /// <summary>
+        /// The top of a root window placed on the log (<see cref="StandsOnLog"/>), or null when it keeps its own place: the
+        /// player moved it (its layout slot, <c>/uilayout query</c> for a question), the log is not shown, or it is not one
+        /// of those windows.
+        /// </summary>
+        public static float? RootTopOnLog(StockUiOpenMenu root, bool moved, float? window1Top, float scale, float height) =>
+            !moved && window1Top is { } logTop && StandsOnLog(root) ? TopOnWindow1(root.Menu.Frame, logTop, scale, height) : null;
 
         /// <summary>
         /// Where a window goes with its bottom on Window 1 top edge and its authored offset from the log left edge (the confirm
