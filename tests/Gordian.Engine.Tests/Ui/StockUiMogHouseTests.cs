@@ -314,6 +314,8 @@ namespace Gordian.Engine.Tests.Ui
             h.Choose(3); // Layout
             Assert.Equal(StockUiMogHouse.SafeMenu, h.Menus.Top!.Name);
             h.Choose(1); // Mog Safe
+            // The safe's list stands alone: the Mog Safe picker and the piece's menu closed as it opened (retail, #1150).
+            Assert.True(Assert.Single(h.Menus.OpenMenus).IsItemList);
             h.Pick(OakBed);
             Assert.Empty(h.Menus.OpenMenus);
             Assert.Equal(OakBed, layout.Held?.ItemId);
@@ -678,6 +680,13 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(new ushort[] { SimpleBed, HumeMannequin, OakBed }, rows.Select(r => r.ItemId).OrderBy(i => i == SimpleBed ? 0 : i == HumeMannequin ? 1 : 2));
             Assert.True(rows.Single(r => r.ItemId == SimpleBed).Equipped);
             Assert.False(rows.Single(r => r.ItemId == OakBed).Equipped);
+            // Cancel goes back to the grid, the Layout still on (retail, #1150).
+            h.Menus.CloseTop();
+            Assert.Empty(h.Menus.OpenMenus);
+            Assert.True(layout.Active);
+            h.Menus.ConfirmLayoutCell();
+            h.Choose(3);
+            h.Choose(1);
             h.Pick(SimpleBed);
             Assert.Equal(SimpleBed, layout.Held?.ItemId);
             Assert.Equal((2, 16), (layout.HeldX, layout.HeldZ));
