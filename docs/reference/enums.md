@@ -383,7 +383,7 @@ The terrain of a collision triangle, from bit 3 of each of its four index words'
 | type | XiPackets | plays |
 |---|---|---|
 | 0 | cast spell | the spell presentation 2800 + n (LandSandBoat: `xi.magic.spell.WARP`, 122) |
-| 1 | use item | nothing (file not known) |
+| 1 | use item | the item use presentation 4912 + n ([#1088](https://github.com/GordianXI/GordianXI/issues/1088); event opcode 0xAD sub 0 plays it, [#953](https://github.com/GordianXI/GordianXI/issues/953)) |
 | 2 | ability | the job ability presentation 4412 + n |
 | 3, 4, 5, 8, 10, 11, 12 | events, banners, warps, casts | nothing (LandSandBoat's 250-252 with type 4: lightbulb, hearts, music notes) |
 | 6 | weapon skill | the weapon skill of the caster's race (`ActionMotionLibrary.WeaponSkillFileId`) |
