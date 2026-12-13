@@ -497,10 +497,10 @@ void main()
 
         /// <summary>
         /// Draws a rectangle (texture pixels) of a texture that does not come from the UI library (the log font's glyph
-        /// atlas), cached under <paramref name="cacheKey"/>.
+        /// atlas), cached under <paramref name="cacheKey"/>, alpha-blended unless <paramref name="blend"/> says otherwise.
         /// </summary>
         public void DrawTextureRegion(string cacheKey, DecodedTexture texture, float srcX, float srcY, float srcWidth, float srcHeight,
-            float x, float y, float width, float height, UiColor color)
+            float x, float y, float width, float height, UiColor color, UiBlendMode blend = UiBlendMode.Alpha)
         {
             if (width <= 0 || height <= 0) return;
             if (!_textures.TryGetValue(cacheKey, out var entry))
@@ -511,11 +511,29 @@ void main()
             if (entry is not { } e) return;
             float u0 = srcX / texture.Width, v0 = srcY / texture.Height, u1 = (srcX + srcWidth) / texture.Width, v1 = (srcY + srcHeight) / texture.Height;
             uint c = Pack(color, null);
-            AddQuad(e.Set, UiBlendMode.Alpha,
+            AddQuad(e.Set, blend,
                 new UiVertex { Position = new Vector2(x, y), TexCoord = new Vector2(u0, v0), Color = c },
                 new UiVertex { Position = new Vector2(x + width, y), TexCoord = new Vector2(u1, v0), Color = c },
                 new UiVertex { Position = new Vector2(x, y + height), TexCoord = new Vector2(u0, v1), Color = c },
                 new UiVertex { Position = new Vector2(x + width, y + height), TexCoord = new Vector2(u1, v1), Color = c });
+        }
+
+        /// <summary>
+        /// Draws a solid rectangle in <paramref name="color"/> (half scale, as every vertex colour here) with
+        /// <paramref name="blend"/>: the Treasure Pool's roll boxes, which retail adds onto the scene (#1080). It draws from
+        /// a pure white texel, so the colour is exact; the centre of <c>colorbal</c> that other fills sample is not quite
+        /// white and opaque (an added box drawn from it came out at about 0.7 of its colour in game).
+        /// </summary>
+        public void FillRect(float x, float y, float width, float height, UiColor color, UiBlendMode blend = UiBlendMode.Alpha)
+        {
+            if (width <= 0 || height <= 0) return;
+            if (WhiteSet() is not { } white) return;
+            uint c = Pack(color, null);
+            AddQuad(white, blend,
+                new UiVertex { Position = new Vector2(x, y), TexCoord = Vector2.Zero, Color = c },
+                new UiVertex { Position = new Vector2(x + width, y), TexCoord = Vector2.UnitX, Color = c },
+                new UiVertex { Position = new Vector2(x, y + height), TexCoord = Vector2.UnitY, Color = c },
+                new UiVertex { Position = new Vector2(x + width, y + height), TexCoord = Vector2.One, Color = c });
         }
 
         /// <summary>Draws a solid line between two screen points (the Mog House layout's grid, #93).</summary>
@@ -524,15 +542,10 @@ void main()
             var along = to - from;
             float length = along.Length();
             if (length < 0.001f) return;
-            if (!_textures.TryGetValue(WhiteTexel.Name, out var entry))
-            {
-                entry = Upload(WhiteTexel);
-                _textures[WhiteTexel.Name] = entry;
-            }
-            if (entry is not { } e) return;
+            if (WhiteSet() is not { } white) return;
             var side = new Vector2(-along.Y, along.X) * (thickness * 0.5f / length);
             uint c = Pack(color, null);
-            AddQuad(e.Set, UiBlendMode.Alpha,
+            AddQuad(white, UiBlendMode.Alpha,
                 new UiVertex { Position = from - side, TexCoord = Vector2.Zero, Color = c },
                 new UiVertex { Position = to - side, TexCoord = Vector2.UnitX, Color = c },
                 new UiVertex { Position = from + side, TexCoord = Vector2.UnitY, Color = c },
@@ -617,11 +630,13 @@ void main()
         /// unselected log, the help bar and the engaged vitals block, #454); without it the authored translucent gradient
         /// is kept (those three, #442). <paramref name="topBorderGap"/> breaks the
         /// top border line for a title. <paramref name="border"/> false leaves out the client's border lines (the lobby's
-        /// screens and prompts, whose frames carry their own edges).
+        /// screens and prompts, whose frames carry their own edges). <paramref name="bodyLayers"/> above 0 draws the background
+        /// as the full-screen log's: that many times over, its authored gradient kept at the authored height from the top edge
+        /// and opaque below when the frame is taller (<see cref="DrawLayeredBody"/>).
         /// </summary>
         public void DrawMenu(UiMenuDefinition menu, StockUiPlacement placement, bool includeButtons = true, float? frameWidth = null,
             Predicate<UiSpritePart>? excludeFramePart = null, bool opaqueBody = false, float? frameHeight = null,
-            (float Start, float End)? topBorderGap = null, UiImage? frameImage = null, bool border = true)
+            (float Start, float End)? topBorderGap = null, UiImage? frameImage = null, bool border = true, int bodyLayers = 0)
         {
             if (_library == null || placement.Hidden) return;
             var stretch = frameWidth is { } w ? UiStretch.Horizontal(menu.Frame.Width, w) : default;
@@ -670,7 +685,8 @@ void main()
                 foreach (var part in image.Parts)
                 {
                     if (!IsBackground(part)) continue;
-                    DrawPart(part, placement.X, placement.Y, placement.Scale, null, stretch);
+                    if (bodyLayers > 0) DrawLayeredBody(part, placement.X, placement.Y, placement.Scale, stretch, bodyLayers);
+                    else DrawPart(part, placement.X, placement.Y, placement.Scale, null, stretch);
                     // A window asked to be opaque (every stock window but an unselected log, the help bar and the engaged
                     // vitals block) is drawn again with full alpha and the authored colour gradient, from its top edge:
                     // retail's menus, party, target and alliance windows are as opaque as its selected log (#454). The DAT
@@ -882,6 +898,56 @@ void main()
                 new UiVertex { Position = br, TexCoord = new Vector2(u1, v1), Color = Pack(Opaque(part.ColorBottomRight), null) });
         }
 
+        /// <summary>
+        /// A background part drawn as retail draws the full-screen log (2026-12-11, #1083): <paramref name="layers"/> times, so its
+        /// alpha gradient compounds, at its authored height when <paramref name="stretch"/> makes it taller (the gradient stays
+        /// where it is authored), and the rows below that opaque in its bottom colour, the texture running on. A window no taller
+        /// than authored is the layered part squeezed to it. Retail's full log at 1920 x 1080 read 0.77 opaque 12 px under its
+        /// top, 0.86 at 132, 0.96 at 252 and 1.0 from about 330 on; the 0x40 -> 0x7F gradient over 384 px drawn twice gives 0.77,
+        /// 0.89, 0.97 and 1.0.
+        /// </summary>
+        private void DrawLayeredBody(UiSpritePart part, float x, float y, float scale, UiStretch stretch, int layers)
+        {
+            // The parts are built once per window part and height, not every frame the full log is open.
+            if (!ReferenceEquals(part, _layeredPart) || stretch != _layeredStretch)
+            {
+                (_layeredAcross, _layeredBelow) = LayeredBodyParts(part, stretch);
+                (_layeredPart, _layeredStretch) = (part, stretch);
+            }
+            var (across, below) = (_layeredAcross, _layeredBelow);
+            for (int i = 0; i < layers; i++) DrawPart(part, x, y, scale, null, across);
+            if (below != null) DrawBodyPlate(below, x, y, scale, across);
+        }
+
+        private UiSpritePart? _layeredPart, _layeredBelow;
+        private UiStretch _layeredStretch, _layeredAcross;
+
+        /// <summary>
+        /// <see cref="DrawLayeredBody"/>'s geometry: the stretch the layered part is drawn with (horizontal only when
+        /// <paramref name="stretch"/> makes it taller, so it keeps its authored height), and the part for the rows below it,
+        /// drawn opaque: from the part's bottom edge down by the extra height, in its bottom colours, its source rows running on
+        /// from the part's (the stripes continue). No part below for a frame no taller than authored.
+        /// </summary>
+        internal static (UiStretch Across, UiSpritePart? Below) LayeredBodyParts(UiSpritePart part, UiStretch stretch)
+        {
+            float quadHeight = part.BottomLeft.Y - part.TopLeft.Y;
+            if (stretch.ExtraY <= 0 || quadHeight <= 0) return (stretch, null);
+            var across = stretch with { PivotY = float.MaxValue, ExtraY = 0 };
+            float rest = MathF.Ceiling(stretch.ExtraY);
+            var below = new UiSpritePart
+            {
+                TopLeft = part.BottomLeft, TopRight = part.BottomRight,
+                BottomLeft = part.BottomLeft with { Y = (short)Math.Min(short.MaxValue, part.BottomLeft.Y + rest) },
+                BottomRight = part.BottomRight with { Y = (short)Math.Min(short.MaxValue, part.BottomRight.Y + rest) },
+                SourceX = part.SourceX, SourceY = (ushort)(part.SourceY + part.SourceHeight), SourceWidth = part.SourceWidth,
+                SourceHeight = (ushort)Math.Min(ushort.MaxValue, MathF.Ceiling(rest * part.SourceHeight / quadHeight)),
+                Flags = part.Flags, TextureAttributes = part.TextureAttributes, TextureName = part.TextureName,
+                ColorTopLeft = part.ColorBottomLeft, ColorTopRight = part.ColorBottomRight,
+                ColorBottomLeft = part.ColorBottomLeft, ColorBottomRight = part.ColorBottomRight,
+            };
+            return (across, below);
+        }
+
         private static UiColor Opaque(UiColor c) => c with { A = 0x80 };
 
         private Vector2 Point(UiPoint p, float x, float y, float scale, UiStretch stretch)
@@ -908,6 +974,17 @@ void main()
         /// <summary>A 1 x 1 white texel for solid quads.</summary>
         private static readonly DecodedTexture WhiteTexel = new("gordian:white", 1, 1, new byte[] { 255, 255, 255, 255 });
 
+        /// <summary>The white texel's resource set, uploaded on first use; null if the upload failed.</summary>
+        private ResourceSet? WhiteSet()
+        {
+            if (!_textures.TryGetValue(WhiteTexel.Name, out var entry))
+            {
+                entry = Upload(WhiteTexel);
+                _textures[WhiteTexel.Name] = entry;
+            }
+            return entry?.Set;
+        }
+
         /// <summary>
         /// Multiplies the whole screen drawn so far by a colour (1 = unchanged, 0 = black), for an event's screen fades:
         /// a black quad whose opacity darkens toward the colour, or a white one added for a colour above 1. A tinted
@@ -917,17 +994,12 @@ void main()
         {
             float level = (multiplier.X + multiplier.Y + multiplier.Z) / 3f;
             if (MathF.Abs(level - 1f) < 0.002f || width <= 0 || height <= 0) return;
-            if (!_textures.TryGetValue(WhiteTexel.Name, out var entry))
-            {
-                entry = Upload(WhiteTexel);
-                _textures[WhiteTexel.Name] = entry;
-            }
-            if (entry is not { } e) return;
+            if (WhiteSet() is not { } white) return;
             // The shader doubles the vertex colour: an alpha byte of 127.5 is full opacity.
             float alpha = level < 1f ? 1f - Math.Max(0f, level) : Math.Min(1f, level - 1f);
             byte shade = level < 1f ? (byte)0 : (byte)0x80;
             uint c = (uint)(shade | (shade << 8) | (shade << 16) | ((int)MathF.Round(alpha * 127.5f) << 24));
-            AddQuad(e.Set, level < 1f ? UiBlendMode.Alpha : UiBlendMode.Add,
+            AddQuad(white, level < 1f ? UiBlendMode.Alpha : UiBlendMode.Add,
                 new UiVertex { Position = new Vector2(0, 0), TexCoord = Vector2.Zero, Color = c },
                 new UiVertex { Position = new Vector2(width, 0), TexCoord = Vector2.Zero, Color = c },
                 new UiVertex { Position = new Vector2(0, height), TexCoord = Vector2.Zero, Color = c },
@@ -941,16 +1013,11 @@ void main()
         public void DrawScreenFlash(float width, float height, Vector3 color)
         {
             if (color.X + color.Y + color.Z < 0.004f || width <= 0 || height <= 0) return;
-            if (!_textures.TryGetValue(WhiteTexel.Name, out var entry))
-            {
-                entry = Upload(WhiteTexel);
-                _textures[WhiteTexel.Name] = entry;
-            }
-            if (entry is not { } e) return;
+            if (WhiteSet() is not { } white) return;
             // The shader doubles the vertex colour: 127.5 is full scale.
             static uint Channel(float value) => (uint)MathF.Round(Math.Clamp(value, 0f, 1f) * 127.5f);
             uint c = Channel(color.X) | (Channel(color.Y) << 8) | (Channel(color.Z) << 16) | (0x80u << 24);
-            AddQuad(e.Set, UiBlendMode.Add,
+            AddQuad(white, UiBlendMode.Add,
                 new UiVertex { Position = new Vector2(0, 0), TexCoord = Vector2.Zero, Color = c },
                 new UiVertex { Position = new Vector2(width, 0), TexCoord = Vector2.Zero, Color = c },
                 new UiVertex { Position = new Vector2(0, height), TexCoord = Vector2.Zero, Color = c },

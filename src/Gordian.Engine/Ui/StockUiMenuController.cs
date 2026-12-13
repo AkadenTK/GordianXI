@@ -60,8 +60,11 @@ namespace Gordian.Engine.Ui
     public readonly record struct StockUiQueryOption(int Number, string Text, bool Greyed = false, IReadOnlyList<ChatLogRun>? Runs = null,
         ushort ItemId = 0);
 
-    /// <summary>Client text drawn beside a button's label, starting at layout <paramref name="X"/> from the frame's left edge.</summary>
-    public readonly record struct StockUiSideText(string Text, float X, float Y = 0);
+    /// <summary>
+    /// Client text drawn beside a button's label, starting at layout <paramref name="X"/> from the frame's left edge, in
+    /// <paramref name="Tint"/> (half-scale, 0x80 = the font's own colour) or the font's own colour when null.
+    /// </summary>
+    public readonly record struct StockUiSideText(string Text, float X, float Y = 0, UiColor? Tint = null);
 
     /// <summary>
     /// Where the HUD drew an open menu on the last frame (its frame's top-left in screen pixels and the UI scale),
@@ -191,6 +194,9 @@ namespace Gordian.Engine.Ui
 
         /// <summary>The chat-mode list's tell candidates and which one the Tell row shows.</summary>
         public IReadOnlyList<string> TellCandidates { get; internal set; } = Array.Empty<string>();
+
+        /// <summary>Whether the Tell row has been put on the command menu's target (once, when the list opens; #1066).</summary>
+        internal bool TellTargetPlaced { get; set; }
         public int TellIndex { get; internal set; }
 
         /// <summary>ButtonId of the button under the cursor (0 when the menu has no selectable button).</summary>
@@ -259,6 +265,12 @@ namespace Gordian.Engine.Ui
         /// close it and closing every menu leaves it, but the main menu can still open over it.
         /// </summary>
         public bool Pinned { get; init; }
+
+        /// <summary>
+        /// An event query the event won't let the player back out of (opcode 0x42, #1076): Cancel only buzzes (se4) and
+        /// leaves it open, as retail does on Keturah's "Square your love?" (Bastok Mines event 546).
+        /// </summary>
+        public bool RefusesCancel { get; init; }
 
         /// <summary>
         /// Client text drawn after the frame's title at <see cref="TitleSuffixX"/> (layout px from the frame's left), read
@@ -423,6 +435,10 @@ namespace Gordian.Engine.Ui
             // A set's options lie 17 px over the Equipment Sets list's frame, and the list stays drawn beside them (#385, retail
             // capture 2026-11-08; round 1 of 2026-11-12: the list went away while the options were open).
             if (IsEquipSetOptions && other.IsEquipSetList) return false;
+            // Cast Lot / Pass lies over the Treasure Pool list's right part, and the list stays drawn under it (#1080).
+            if (TreasureActionSlot != null && other.IsTreasureList) return false;
+            // The Equipment list and its item info window stay drawn beside the storage choice (#1091, retail on local LSB 2026-12-11).
+            if (IsEquipStorageMenu && other.ItemListKind == StockUiItemListKind.Equipment) return false;
             // Auto's Yes / No touches the options' bottom edge, and the options stay drawn over it (retail on local LSB,
             // 2026-12-11, #1090).
             if (IsSortConfirm && other.IsItemOptions) return false;
@@ -511,6 +527,18 @@ namespace Gordian.Engine.Ui
 
         public bool IsOpen => _open.Length > 0;
 
+        /// <summary>
+        /// Whether a selection of the log, the status icons or the full-screen log has the keys: no menu, sub-target cursor
+        /// (<paramref name="subTargeting"/>) or Mog House layout has taken them, the engaged target command menu alone
+        /// excepted (#339 round 4: retail lets you read back and cancel a buff mid-fight). <paramref name="menus"/> is null
+        /// while the menus are hidden. The input and the selected log's help bar and pointer (#1083) both follow it.
+        /// </summary>
+        public static bool LeaveSelectionTheKeys(StockUiMenuController? menus, bool subTargeting)
+        {
+            bool menuOpen = (menus?.IsOpen ?? false) || subTargeting || (menus?.MogHouseLayout.Active ?? false);
+            return !menuOpen || (menus is { OpenMenus.Count: 1 } && menus.Top is { IsCommandMenu: true } && !subTargeting);
+        }
+
         public StockUiOpenMenu? Top
         {
             get
@@ -561,11 +589,17 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Cancel (the key, or a right click over a menu): closes the top window with the cancel sound. A pinned window stays, and
-        /// so does the command menu while fighting (the maintainer's round 1 note, 2026-10-12).
+        /// so does the command menu while fighting (the maintainer's round 1 note, 2026-10-12). An event query that refuses Cancel
+        /// stays too, with the buzz (<see cref="StockUiOpenMenu.RefusesCancel"/>, #1076).
         /// </summary>
         private void CancelWithCue()
         {
             if (Top is { Pinned: true }) return;
+            if (Top is { RefusesCancel: true })
+            {
+                SoundCue?.Invoke(StockUiSoundCue.Unavailable);
+                return;
+            }
             if (_open.Length == 1 && Top is { IsCommandMenu: true } && InCombat?.Invoke() == true) return;
             CloseTop();
             // Retail plays se3, not "Close Menu" (se15), when Cancel closes the main or the command menu (#705), and for a right
@@ -660,6 +694,11 @@ namespace Gordian.Engine.Ui
 
         /// <summary>Makes a name the tell partner (Confirm on the Tell row).</summary>
         public Action<string>? TellTargetSelected { get; set; }
+
+        /// <summary>
+        /// Opens the input line with "/tell &lt;name&gt; " typed (the command menu's Chat on yourself or another player, #1066).
+        /// </summary>
+        public Action<string>? TellOpened { get; set; }
 
         /// <summary>Whether a linkshell (1 or 2) is equipped; without one its chat mode is greyed "No Linkshell".</summary>
         public Func<int, bool>? HasLinkshell { get; set; }
@@ -792,7 +831,7 @@ namespace Gordian.Engine.Ui
             {
                 if (_open.Length == 0) return;
                 closed = _open[^1];
-                if (closed.Pinned) return;
+                if (closed.Pinned || closed.RefusesCancel) return;
                 if (CancelItemMode(closed) || CancelSynthesisHistoryGrid(closed))
                 {
                     closed = null;
@@ -980,10 +1019,12 @@ namespace Gordian.Engine.Ui
         /// Opens an event query (opcode 0x24): a window built from the "query" DAT frame with one row per shown
         /// option (up to <paramref name="maxRows"/>, by default <see cref="QueryMaxRows"/>, then scrolling) under the comment
         /// lines; with one comment and three rows it is the authored 366 x 88 window. Confirm answers with
-        /// the option's number, Cancel with 255, through <paramref name="completed"/>. Returns the open menu, or null
-        /// when the UI is not loaded (the caller then treats the query as cancelled).
+        /// the option's number, Cancel with 255, through <paramref name="completed"/>; with <paramref name="refusesCancel"/>
+        /// Cancel only buzzes (<see cref="StockUiOpenMenu.RefusesCancel"/>). Returns the open menu, or null when the UI is
+        /// not loaded (the caller then treats the query as cancelled).
         /// </summary>
-        public StockUiOpenMenu? OpenQuery(IReadOnlyList<string> comments, IReadOnlyList<StockUiQueryOption> options, int cursorIndex, Action<int> completed, int maxRows = QueryMaxRows)
+        public StockUiOpenMenu? OpenQuery(IReadOnlyList<string> comments, IReadOnlyList<StockUiQueryOption> options, int cursorIndex, Action<int> completed,
+            int maxRows = QueryMaxRows, bool refusesCancel = false)
         {
             var library = _library;
             if (library == null || options.Count == 0 || !library.TryGetMenu(QueryMenu, out var template)) return null;
@@ -1032,7 +1073,7 @@ namespace Gordian.Engine.Ui
             var rows = new List<StockUiListRow>(options.Count);
             foreach (var option in options) rows.Add(new StockUiListRow(rows.Count + 1, option.Text, false));
 
-            var menu = new StockUiOpenMenu(definition, Top, Array.Empty<string>(), null, visible) { QueryCompleted = completed, ItemLookup = ItemLookup };
+            var menu = new StockUiOpenMenu(definition, Top, Array.Empty<string>(), null, visible) { QueryCompleted = completed, ItemLookup = ItemLookup, RefusesCancel = refusesCancel };
             menu.Comments = comments;
             menu.QueryOptions = options;
             menu.Rows = rows;
@@ -1373,19 +1414,49 @@ namespace Gordian.Engine.Ui
                 string tell = TellTarget?.Invoke() ?? string.Empty;
                 var candidates = TellCandidates?.Invoke() ?? Array.Empty<string>();
                 if (candidates.Count == 0 && tell.Length > 0) candidates = new[] { tell };
+                if (menu.Parent?.Target is { Kind: StockUiTargetKind.Self or StockUiTargetKind.Player, Mounted: false, TargetName.Length: > 0 } target)
+                {
+                    // Opened from the command menu on yourself or another player: the target is a candidate, and the Tell
+                    // row starts on it (retail on local LSB, 2026-12-11, #1066).
+                    int at = IndexOfName(candidates, target.TargetName);
+                    if (at < 0) candidates = [target.TargetName, .. candidates];
+                    if (!menu.TellTargetPlaced) menu.TellIndex = Math.Max(at, 0);
+                }
+                menu.TellTargetPlaced = true;
                 menu.TellCandidates = candidates;
                 if (menu.TellIndex >= candidates.Count) menu.TellIndex = 0;
-                if (candidates.Count > 0) texts[StockUiMenuEntries.ChatModeTellButton] = new StockUiSideText(candidates[menu.TellIndex], nameX);
+                if (candidates.Count > 0) texts[StockUiMenuEntries.ChatModeTellButton] = new StockUiSideText(candidates[menu.TellIndex], nameX, Tint: TellNameTint);
                 if (HasLinkshell?.Invoke(1) != true) { greyed.Add(StockUiMenuEntries.ChatModeLinkshellButton); texts[StockUiMenuEntries.ChatModeLinkshellButton] = new StockUiSideText(NoLinkshellText, textX); }
                 if (HasLinkshell?.Invoke(2) != true) { greyed.Add(StockUiMenuEntries.ChatModeLinkshell2Button); texts[StockUiMenuEntries.ChatModeLinkshell2Button] = new StockUiSideText(NoLinkshellText, textX); }
-                if (HasUnity?.Invoke() != true) { greyed.Add(StockUiMenuEntries.ChatModeUnityButton); texts[StockUiMenuEntries.ChatModeUnityButton] = new StockUiSideText(NoUnityText, textX); }
+                if (HasUnity?.Invoke() != true) { greyed.Add(StockUiMenuEntries.ChatModeUnityButton); texts[StockUiMenuEntries.ChatModeUnityButton] = new StockUiSideText(NoUnityText, textX, Tint: NoUnityTint); }
                 menu.SetGreyed(greyed.Count > 0 ? greyed : null);
                 menu.SideTexts = texts;
             }
         }
 
+        private static int IndexOfName(IReadOnlyList<string> names, string name)
+        {
+            for (int i = 0; i < names.Count; i++)
+            {
+                if (string.Equals(names[i], name, StringComparison.OrdinalIgnoreCase)) return i;
+            }
+            return -1;
+        }
+
         /// <summary>The chat-mode list's client text beside a greyed mode (retail wording per the issue's DAT notes).</summary>
         public const string NoLinkshellText = "No Linkshell", NoUnityText = "No Unity";
+
+        /// <summary>
+        /// The tell candidate after Tell's red arrow is pale gold, cursor on the row or not (retail on local LSB, 2026-12-11,
+        /// #1066: its cores average (184, 183, 97) beside "No Linkshell"'s (183, 182, 192)).
+        /// </summary>
+        public static readonly UiColor TellNameTint = new(0x80, 0x80, 0x40, 0x80);
+
+        /// <summary>
+        /// "No Unity" is red where "No Linkshell" is white (retail on local LSB, 2026-12-11, #1066: its cores read (209, 83, 118)
+        /// beside the white's (209, 208, 217), so (255, 102, 140) at white's scale).
+        /// </summary>
+        public static readonly UiColor NoUnityTint = new(0x80, 0x33, 0x46, 0x80);
 
         /// <summary>Where the chat-mode list's client text starts when the DAT lacks the arrow button: its authored x.</summary>
         private const float ChatModeSideTextX = 81;
@@ -2299,6 +2370,13 @@ namespace Gordian.Engine.Ui
                     ChatModeSelected?.Invoke(mode);
                     break;
 
+                case StockUiMenuCommand.TellTarget:
+                    if (from.Target is not { TargetName.Length: > 0 } tellTarget) break;
+                    // The menus close first: the input line takes the keyboard.
+                    CloseAll();
+                    TellOpened?.Invoke(tellTarget.TargetName);
+                    break;
+
                 case StockUiMenuCommand.FontColorList:
                     bool listed;
                     lock (_sync) listed = OpenFontColorList((StockUiFontColorCategory)entry.Argument, from) != null;
@@ -2515,16 +2593,8 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public static string DescribeCurrentTime(DateTime utcNow, VanaClock? clock = null)
         {
-            long vanaSeconds = clock?.GetVanadielSeconds(utcNow) ?? VanaTime.GetVanadielSeconds(utcNow);
-            long day = vanaSeconds / VanaTime.SecondsPerVanadielDay;
-            int hour = (int)(vanaSeconds % VanaTime.SecondsPerVanadielDay / 3600);
-            int minute = (int)(vanaSeconds % 3600 / 60);
-            long year = day / 360 + 886; // the Vana'diel epoch (2002-01-01 Earth) is C.E. 886
-            int month = (int)(day % 360 / 30) + 1;
-            int dayOfMonth = (int)(day % 30) + 1;
-            string[] days = { "Firesday", "Earthsday", "Watersday", "Windsday", "Iceday", "Lightningday", "Lightsday", "Darksday" };
-            string weekday = days[day % 8];
-            return $"Vana'diel time: {weekday}, {year}/{month}/{dayOfMonth} {hour:00}:{minute:00}. Earth time: {utcNow.ToLocalTime():HH:mm:ss}.";
+            var (year, month, dayOfMonth, weekday, hour, minute) = VanaTime.GetDate(clock?.GetVanadielSeconds(utcNow) ?? VanaTime.GetVanadielSeconds(utcNow));
+            return $"Vana'diel time: {VanaTime.WeekdayNames[weekday]}, {year}/{month}/{dayOfMonth} {hour:00}:{minute:00}. Earth time: {utcNow.ToLocalTime():HH:mm:ss}.";
         }
 
         #endregion

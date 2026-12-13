@@ -664,7 +664,7 @@ namespace Gordian.Engine.Input
                 // The engaged target command menu alone (always up in combat) does not keep keypad + / Y from selecting the
                 // log or the status icons, nor the selection from taking the keys (round 4: retail lets you read back and
                 // cancel a buff mid-fight). Any other open menu keeps + / Y for itself (item options, Button / Line Edit).
-                bool chatGated = menuOpen && !(menus is { OpenMenus.Count: 1 } && menus.Top is { IsCommandMenu: true } && !subTargeting);
+                bool chatGated = !Ui.StockUiMenuController.LeaveSelectionTheKeys(menus, subTargeting);
                 if (_inputState.WasActionTriggered(InputAction.CycleLogWindow) && !chatGated) chat.CycleLogWindow();
                 if (chat.FullLogOpen && !chatGated)
                 {
@@ -725,7 +725,9 @@ namespace Gordian.Engine.Input
 
             // 4b. Lock-on works with a stock menu open too (the command menu stays up while engaged in retail, 2026-10-03
             //     recording); before #137 it sat behind the menu gate below, so T / NumPad * did nothing while it was open.
-            UpdateLockOnToggle();
+            //     Not during an event: retail's H, NumPad * and T printed and sent nothing with Keturah's question open
+            //     (local LSB with a packet log, 2026-12-11, #1043).
+            if (_actionService?.IsInEvent != true) UpdateLockOnToggle();
 
             // 5. Evaluate Action Triggers (Targeting, Selection); a menu takes Confirm/Cancel and targeting keys.
             if (!_menuOpen) UpdateActionTriggers();

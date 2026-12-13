@@ -691,7 +691,7 @@ namespace Gordian.App.Tests.Graphics
                     HasLinkshell = slot => slot == 1,
                 };
                 Assert.True(menus.OpenCommandMenu(new StockUiTargetContext(StockUiTargetKind.Self, 1, "Me")));
-                menus.Activate(); // Chat -> the chat-mode list
+                menus.Move(Gordian.Engine.Input.InputAction.MenuRight); // Chat ▶ -> the chat-mode list
                 Assert.Equal(2, menus.OpenMenus.Count);
                 menus.Move(Gordian.Engine.Input.InputAction.MenuDown); // Tell
 
@@ -726,13 +726,14 @@ namespace Gordian.App.Tests.Graphics
                 var below = Pixel(pixels, width, (int)placement.X + 4, (int)(placement.Y + command.Menu.Frame.Height) + 1);
                 Assert.True(below.G > below.B + 10, $"window plate extends past the composed frame: {below}");
 
-                // The tell partner's name is drawn after the red arrow (light glyph pixels right of x 81 on Tell's row).
+                // The tell partner's name is drawn after the red arrow (light glyph pixels right of x 81 on Tell's row), in pale
+                // gold (184, 183, 97) since #1066, so blue is not checked.
                 bool name = false;
                 int tellY = (int)modesPlacement.Y + 21 + 8;
                 for (int x = (int)modesPlacement.X + 101; x < (int)modesPlacement.X + 140 && !name; x++)
                 {
                     var p = Pixel(pixels, width, x, tellY);
-                    name = p.R > 180 && p.G > 180 && p.B > 180;
+                    name = p.R > 150 && p.G > 150;
                 }
                 Assert.True(name, "no tell partner name after the arrow");
 
@@ -1258,13 +1259,12 @@ namespace Gordian.App.Tests.Graphics
                 chat.Log.Add(new ChatLogLine(ChatLogChannel.Tell, "Cybin>> hello", t.AddSeconds(70)));
                 chat.CycleLogWindow();
                 chat.OpenFullLog();
-                chat.CycleLogWindow();
-                chat.CycleLogWindow();                                         // Window 1 -> Window 2 -> Say
+                chat.CycleLogWindow();                                         // Window 1 -> Say (one window: no Window 2 tab)
                 Assert.Equal(StockUiLogTab.Say, chat.FullLogTab);
 
                 using var renderer = new StockUiRenderer(gd, framebuffer.OutputDescription);
                 renderer.Begin(library);
-                int rows = StockUiChatWindow.DrawFullLog(renderer, library, logFont, chat, 8, height - 8, 600, 1, 2, null);
+                int rows = StockUiChatWindow.DrawFullLog(renderer, library, logFont, chat, 8, 22, height - 8, 600, 1, 2, null);
                 renderer.End(framebuffer, width, height);
                 Assert.True(rows > 20, $"{rows} rows");
 
@@ -1288,22 +1288,33 @@ namespace Gordian.App.Tests.Graphics
                 }
                 Assert.True(orange, "selected tab orange");
 
-                // The input line opened over the full log (#780) takes its bottom: the rows end above it, and the log is
-                // see-through: an empty spot of its body sits closer to the scene's colour than the opaque log's did.
+                // The input line opened over the full log (#780) takes its bottom: the rows end above it.
                 cl.Begin();
                 cl.SetFramebuffer(framebuffer);
                 cl.ClearColorTarget(0, new NeoVeldrid.RgbaFloat(0.2f, 0.19f, 0.18f, 1.0f));
                 cl.End();
                 gd.SubmitCommands(cl);
                 renderer.Begin(library);
-                int typingRows = StockUiChatWindow.DrawFullLog(renderer, library, logFont, chat, 8, height - 8, 600, 1, 2, null,
-                    bottomRoom: 23, seeThrough: true);
+                int typingRows = StockUiChatWindow.DrawFullLog(renderer, library, logFont, chat, 8, 22, height - 8, 600, 1, 2, null, bottomRoom: 23);
                 renderer.End(framebuffer, width, height);
                 Assert.Equal(rows - 1, typingRows); // 570 px tall: 34 rows, 33 above the line
-                var typing = ReadBack(gd, color, width, height);
+
+                // The full log is see-through (#780, #1083): an empty spot of its body sits closer to the scene's colour than
+                // the same frame drawn opaque.
+                cl.Begin();
+                cl.SetFramebuffer(framebuffer);
+                cl.ClearColorTarget(0, new NeoVeldrid.RgbaFloat(0.2f, 0.19f, 0.18f, 1.0f));
+                cl.End();
+                gd.SubmitCommands(cl);
+                renderer.Begin(library);
+                Assert.True(library.TryGetMenu(StockUiChatWindow.FullLogMenu, out var fullLogFrame));
+                renderer.DrawMenu(fullLogFrame, new StockUiPlacement(8, 22, 1, false), includeButtons: false, 600, opaqueBody: true, frameHeight: height - 30);
+                renderer.End(framebuffer, width, height);
+                var opaque = ReadBack(gd, color, width, height);
                 static int FromScene((byte R, byte G, byte B) p) => Math.Abs(p.R - 51) + Math.Abs(p.G - 48) + Math.Abs(p.B - 46);
-                var opaqueBody = Pixel(pixels, width, 500, 300);
-                var seeThroughBody = Pixel(typing, width, 500, 300);
+                // Sampled in the top third, the see-through part: lower down the body is opaque like retail's (#1083).
+                var seeThroughBody = Pixel(pixels, width, 500, 60);
+                var opaqueBody = Pixel(opaque, width, 500, 60);
                 Assert.True(FromScene(seeThroughBody) < FromScene(opaqueBody), $"see-through {seeThroughBody}, opaque {opaqueBody}");
                 framebuffer.Dispose(); color.Dispose(); cl.Dispose();
             }
