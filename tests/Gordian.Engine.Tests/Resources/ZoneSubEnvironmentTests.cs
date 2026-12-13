@@ -58,20 +58,14 @@ namespace Gordian.Engine.Tests.Resources
         }
 
         [Fact]
-        public void IndoorOnlyZone_IgnoresTheWeather_OutdoorZoneDoesNot()
+        public void IndoorZone_TakesTheWeathersKeyframes()
         {
-            // #612 round 2: Eldieme's dust keyframe (brown 0-39.5 yalm fog) is not shown inside; indoor zones keep fine.
+            // #653: vanilla retail draws Eldieme's and Garlaige's dust keyframe (brown 0-39.5 yalm fog) in a dust storm.
             var indoor = new ZoneEnvironmentData();
             indoor.AddKeyframe("fine", new EnvironmentKeyframe { Indoors = true, TerrainFogEnd = 84f });
             indoor.AddKeyframe("dust", new EnvironmentKeyframe { Indoors = true, TerrainFogEnd = 39.5f });
-            Assert.True(indoor.IsIndoorOnly);
-            Assert.Equal(84f, indoor.Interpolate(12f, "dust")!.TerrainFogEnd);
-
-            var outdoor = new ZoneEnvironmentData();
-            outdoor.AddKeyframe("fine", new EnvironmentKeyframe { TerrainFogEnd = 300f });
-            outdoor.AddKeyframe("dust", new EnvironmentKeyframe { TerrainFogEnd = 200f });
-            Assert.False(outdoor.IsIndoorOnly);
-            Assert.Equal(200f, outdoor.Interpolate(12f, "dust")!.TerrainFogEnd);
+            Assert.Equal(39.5f, indoor.Interpolate(12f, "dust")!.TerrainFogEnd);
+            Assert.Equal(84f, indoor.Interpolate(12f, "suny")!.TerrainFogEnd);
         }
 
         [Fact]
