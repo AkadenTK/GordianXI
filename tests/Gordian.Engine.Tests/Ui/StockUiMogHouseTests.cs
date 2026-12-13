@@ -8,6 +8,7 @@ using Gordian.Core.Resources.Models;
 using Gordian.Core.Resources.Tables;
 using Gordian.Core.Resources.Ui;
 using Gordian.Core.World;
+using Gordian.Engine.Input;
 using Gordian.Engine.Ui;
 using Xunit;
 
@@ -300,6 +301,26 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(HumeMannequin, layout.Selected?.ItemId);
             h.Menus.MoveLayoutCursor(0, 1);
             Assert.Equal(SimpleBed, layout.Selected?.ItemId);
+        }
+
+        /// <summary>
+        /// #1039: the keypad's movement keys stay movement with a menu open, and the Layout takes them as its directions, as
+        /// it does the arrows; the character stands there.
+        /// </summary>
+        [Theory]
+        [InlineData(GordianKey.NumPad6)]
+        [InlineData(GordianKey.Right)]
+        public void Layout_TakesTheKeypadAndTheArrows_AsDirections(GordianKey key)
+        {
+            var h = new Harness();
+            h.Moogle(5);
+            var layout = h.Menus.MogHouseLayout;
+            Assert.Equal(SimpleBed, layout.Selected?.ItemId);
+            var input = new InputState { MenuContext = true };
+            input.SetKeyDown(key);
+            input.Update(InputProfile.CreateFullNumpad(), TimeSpan.FromMilliseconds(16));
+            Assert.True(h.Menus.ProcessInput(input, TimeSpan.FromMilliseconds(16)));
+            Assert.Equal(HumeMannequin, layout.Selected?.ItemId);
         }
 
         [Fact]

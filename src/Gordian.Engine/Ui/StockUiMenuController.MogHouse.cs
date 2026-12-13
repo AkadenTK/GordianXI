@@ -335,7 +335,9 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// The Layout's own input while no menu is over it: the directions jump between the pieces, or move the piece in hand;
+        /// The Layout's own input while no menu is over it: the directions (the menu cursor's keys, and the movement keys, which
+        /// stay movement with a menu open since #1039 and would otherwise do nothing here, where the character stands) jump
+        /// between the pieces, or move the piece in hand;
         /// the menu button turns it (the maintainer, round 1), Confirm opens the piece's menu or places the piece in hand, Cancel
         /// puts it back or leaves. False when the Layout does not have the input.
         /// </summary>
@@ -348,19 +350,20 @@ namespace Gordian.Engine.Ui
                 layout.Active = false;
                 return false;
             }
-            ReadOnlySpan<(InputAction Action, int X, int Z)> directions = stackalloc (InputAction, int, int)[]
+            ReadOnlySpan<(InputAction Menu, InputAction Move, int X, int Z)> directions = stackalloc (InputAction, InputAction, int, int)[]
             {
-                (InputAction.MenuUp, 0, 1), (InputAction.MenuDown, 0, -1), (InputAction.MenuLeft, -1, 0), (InputAction.MenuRight, 1, 0),
+                (InputAction.MenuUp, InputAction.MoveForward, 0, 1), (InputAction.MenuDown, InputAction.MoveBackward, 0, -1),
+                (InputAction.MenuLeft, InputAction.TurnLeft, -1, 0), (InputAction.MenuRight, InputAction.TurnRight, 1, 0),
             };
             for (int i = 0; i < directions.Length; i++)
             {
-                var (action, x, z) = directions[i];
-                if (!input.IsActionHeld(action))
+                var (menu, move, x, z) = directions[i];
+                if (!input.IsActionHeld(menu) && !input.IsActionHeld(move))
                 {
                     _layoutRepeat[i] = null;
                     continue;
                 }
-                if (input.WasActionTriggered(action) || _layoutRepeat[i] == null)
+                if (input.WasActionTriggered(menu) || input.WasActionTriggered(move) || _layoutRepeat[i] == null)
                 {
                     MoveLayoutCursor(x, z);
                     _layoutRepeat[i] = RepeatDelay;
