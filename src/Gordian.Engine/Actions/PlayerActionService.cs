@@ -3881,7 +3881,8 @@ namespace Gordian.Engine.Actions
                     return await AttackAsync(cmd.TargetServerId, cmd.TargetIndex).ConfigureAwait(false);
 
                 case ChatCommandResultKind.Check:
-                    // A placeholder the router could not name (<me>, <p1>, <bt>...) checks what it stands for, not the target (#1177).
+                    // A placeholder the router could not name (<me>, <p1>, <bt>...) checks what it stands for; one that stands for
+                    // nobody checks the current target, as retail does (/check <p1> with no party, <bt> out of battle; #1177).
                     if (cmd.TargetServerId == 0 && cmd.TargetName is { Length: > 0 } token && ResolveTargetToken(token.ToLowerInvariant(), out _) is { } placed)
                     {
                         return await CheckAsync(placed.ServerId, placed.TargetIndex).ConfigureAwait(false);

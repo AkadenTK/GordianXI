@@ -146,6 +146,9 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal((HareId, HareIndex), LastCheck());
             Assert.True((await _service.ExecuteCommandAsync("/check Tarudrake")).Success);
             Assert.Equal((FriendId, FriendIndex), LastCheck());
+            // No party member in slot 1: retail checks the current target (local LSB, 2026-12-13).
+            Assert.True((await _service.ExecuteCommandAsync("/check <p1>")).Success);
+            Assert.Equal((HareId, HareIndex), LastCheck());
         }
 
         /// <summary>
