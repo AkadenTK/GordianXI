@@ -299,9 +299,10 @@ namespace Gordian.App.Graphics
                         UiColor? tint = i == selectedEntry ? (uprightRow ? StockUiProgression.SelectedPink : SelectedGlyphTint) : row.Color;
                         // Unity Lists draws as the Change Map lists do (retail client, 2026-11-07): upright names, a red bar under the cursor.
                         bool mapRow = menu.ListKind is StockUiListKind.MapAreas or StockUiListKind.People || menu.ProgressionList == StockUiProgressionList.UnityLeaders;
+                        // The bar stops where the scrollbar starts (retail's Change Map list, local LSB, 2026-12-13, #1162).
                         if (mapRow && i == selectedEntry)
                             DrawMapRowBar(renderer, placement.X + ListClipInset * s, ry,
-                                placement.X + (frame.Width - RowBarRightInset) * s, firstRow.Height * s);
+                                placement.X + (frame.Width - ScrollbarWidth) * s, firstRow.Height * s);
                         if (mapRow && logFont != null)
                         {
                             logFont.Draw(renderer, row.Text, areaX + MapRowTextInset * s, ry + (firstRow.Height - StockUiLogFont.CellHeight) * 0.5f * s, s, White);
@@ -920,12 +921,10 @@ namespace Gordian.App.Graphics
         /// </summary>
         private const string ScrollbarGroup = "scroll";
         private const int ScrollbarTopCap = 0, ScrollbarTrack = 1, ScrollbarBottomCap = 2;
-        private const float ScrollbarWidth = 8, ScrollbarCapHeight = 4, ScrollThumbInset = 1, ScrollThumbWidth = 6;
+        internal const float ScrollbarWidth = 8;
+        private const float ScrollbarCapHeight = 4, ScrollThumbInset = 1, ScrollThumbWidth = 6;
         private const byte ScrollTrackAlpha = 0x40;
         private static readonly UiColor ScrollThumbTint = new(0x93, 0x6E, 0x73, 0x80);
-
-        /// <summary>The Change Map and People lists' selected-row bar ends this far in from the window's right edge.</summary>
-        internal const float RowBarRightInset = 4;
 
         /// <summary>
         /// A list's page arrows, the DAT's buttons <paramref name="previous"/> and <paramref name="next"/> outside its frame,
