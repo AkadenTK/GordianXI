@@ -885,6 +885,16 @@ namespace Gordian.Engine.Tests.Ui
             chat.Input.Cancel();
             chat.Input.Open();
             Assert.Equal(ChatInputMode.Party, chat.Input.TabMode);
+            chat.Input.Cancel();
+
+            // Up / Down recall a sent line over it: the tab is the default's again.
+            chat.Input.Open();
+            chat.Input.InsertText("hello");
+            chat.Input.HandleKey(GordianKey.Enter, InputModifiers.None);
+            chat.OpenTell("Bevel");
+            chat.Input.HandleKey(GordianKey.Up, InputModifiers.None);
+            Assert.Equal("hello", chat.Input.Text);
+            Assert.Equal(ChatInputMode.Party, chat.Input.TabMode);
         }
 
         /// <summary>#1115: a typed slash command keeps the default mode's tab ("/p test" in Say mode shows Say, retail).</summary>

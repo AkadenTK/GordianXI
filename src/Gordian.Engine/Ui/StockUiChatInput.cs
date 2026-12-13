@@ -138,7 +138,7 @@ namespace Gordian.Engine.Ui
         /// Opens the line. <paramref name="swallowText"/> is the text the opening key is about to type (Space), which
         /// is dropped when it arrives next rather than starting the line with it. <paramref name="text"/> starts the line
         /// typed; <paramref name="lineMode"/> is the tab's mode for this line only (<see cref="TabMode"/>), until the line
-        /// closes or is erased, the default mode unchanged: the command menu's Chat opens "/tell name " under a Tell tab, and
+        /// closes, is erased or a sent line is recalled over it, the default mode unchanged: the command menu's Chat opens "/tell name " under a Tell tab, and
         /// erasing the line or the next line shows the default mode's again (retail on local LSB, 2026-12-13, #1115).
         /// </summary>
         public void Open(string swallowText = "", string text = "", ChatInputMode? lineMode = null)
@@ -341,6 +341,7 @@ namespace Gordian.Engine.Ui
             if (_history.Count == 0) return;
             _historyIndex = Math.Clamp(_historyIndex + delta, 0, _history.Count);
             _line.Reset(_historyIndex < _history.Count ? _history[_historyIndex] : null);
+            _lineMode = null; // a recalled line replaces the one the tab belonged to
         }
 
         /// <summary>

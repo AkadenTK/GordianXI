@@ -658,7 +658,7 @@ namespace Gordian.Engine.Ui
             if (string.IsNullOrEmpty(result.Message)) return;
             // Search, item search and blacklist replies are server answers retail prints as plain system text (white,
             // Basic system messages); /echo, /recast and /clock print in the echo yellow ("/clock"'s three lines peak (255, 255,
-            // 232-247) in retail, as /echo's do, local LSB 2026-12-13, #1173); other client results keep GordianXI's notice colour.
+            // 213-247) in retail, as /echo's do, local LSB 2026-12-13, #1173); other client results keep GordianXI's notice colour.
             var channel = result.Kind is PlayerActionResultKind.Warning or PlayerActionResultKind.Error
                 ? ChatLogChannel.Error
                 : result.Kind == PlayerActionResultKind.System || IsSystemReply(parsed.Kind) ? ChatLogChannel.System
