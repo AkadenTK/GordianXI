@@ -975,14 +975,14 @@ namespace Gordian.App.Graphics
                 : StockUiWindowIds.MainMenu;
             var root = ResolveWindow(rootId, rootFrame, width, height, out bool rootMoved);
             var unclampedRoot = root;
-            if ((open[0].IsCommandMenu || open[0].IsShopMenu || StockUiMogHouse.StandsOnLog(open[0].Name)) && !rootMoved && _window1Top is { } logTop)
+            if (StockUiWindowPlacement.StandsOnLog(open[0]) && !rootMoved && _window1Top is { } logTop)
             {
                 // Retail keeps the command menu's bottom on Window 1's top edge whatever the log's line count
                 // (in-game check 2026-09-28); the DAT's authored place only fits the eight-line window. The shop's
                 // Buy / Sell window sits there too, while its item list and the gil, item info and quantity windows
                 // under the list keep their authored places at the top (the maintainer's in-game check 2026-09-28).
-                float h = rootFrame.Height * root.Scale;
-                root = root with { Y = Math.Clamp(logTop - h, 0, Math.Max(0, height - h)) };
+                // So does an event's question (#1175).
+                root = root with { Y = StockUiWindowPlacement.TopOnWindow1(rootFrame, logTop, root.Scale, height) };
             }
             // A root at its place at the top left goes below the help bar (#621 round 2); its sub-menus follow it.
             if (!rootMoved) root = StockUiWindowPlacement.BelowHelpBar(renderer, rootFrame, root, height);
@@ -1027,7 +1027,7 @@ namespace Gordian.App.Graphics
                     float? promptScale = null;
                     var authored = StockUiLayout.Place(frame.Anchor, frame.X, frame.Y, frame.Width, frame.Height, root.Scale, width, height);
                     bool shopWindow = StockUiWindowPlacement.KeepsOwnPlace(menu);
-                    bool underHelp = rootOnLog && !StockUiMogHouse.StandsOnLog(menu.Name);
+                    bool underHelp = rootOnLog && !menu.IsQuery && !StockUiMogHouse.StandsOnLog(menu.Name);
                     float x = shopWindow ? authored.X : Math.Clamp(authored.X + (underHelp ? mainDx : dx), 0, Math.Max(0, width - frame.Width * root.Scale));
                     float y = shopWindow ? authored.Y : Math.Clamp(authored.Y + (underHelp ? mainDy : dy), 0, Math.Max(0, height - frame.Height * root.Scale));
                     // Below the help bar, whatever its size (#621 round 2): the windows at their own places at the top, and those
@@ -1076,11 +1076,12 @@ namespace Gordian.App.Graphics
                         promptScale = renderer.ScaleOf(StockUiWindowIds.Prompt, root.Scale);
                         (x, y) = StockUiWindowPlacement.OnLog(frame, _window1Left.X, promptLogTop, promptScale.Value, width, height);
                     }
-                    else if (StockUiMogHouse.StandsOnLog(menu.Name) && _window1Top is { } roomLogTop)
+                    else if ((menu.IsQuery || StockUiMogHouse.StandsOnLog(menu.Name)) && _window1Top is { } roomLogTop)
                     {
-                        // The moogle's menu and the Layout's menus stand on Window 1's top edge, opened from anywhere (round 2).
+                        // The moogle's menu and the Layout's menus stand on Window 1's top edge, opened from anywhere (round 2),
+                        // as a question does over another menu (Remodel's house styles, #1175).
                         x = authored.X;
-                        y = Math.Clamp(roomLogTop - frame.Height * root.Scale, 0, Math.Max(0, height - frame.Height * root.Scale));
+                        y = StockUiWindowPlacement.TopOnWindow1(frame, roomLogTop, root.Scale, height);
                     }
                     else if (menu.IsActionList && _window1Top is { } listTop)
                     {

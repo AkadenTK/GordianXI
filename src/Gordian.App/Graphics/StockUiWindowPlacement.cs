@@ -55,12 +55,25 @@ namespace Gordian.App.Graphics
             || menu.MacroView is StockUiMacroView.PaletteEditor or StockUiMacroView.Editor or StockUiMacroView.LineOptions or StockUiMacroView.ButtonOptions;
 
         /// <summary>
+        /// Whether a root window the player has not moved stands with its bottom on Window 1's top edge, rising and falling
+        /// with the log's line count: the command menu, the shop's Buy / Sell window, the moogle's menus and an event's
+        /// question. The DAT authors them for the eight-line log only. Retail's question box (366 x 88) ends on the log's top
+        /// border with its left edge level with the log's at 4, 8 and 9 lines (retail on local LSB, 1920x1080, UI 1:1,
+        /// Bastok Mog House event 30000, 2026-12-12; #1175).
+        /// </summary>
+        public static bool StandsOnLog(StockUiOpenMenu menu) =>
+            menu.IsCommandMenu || menu.IsShopMenu || menu.IsQuery || StockUiMogHouse.StandsOnLog(menu.Name);
+
+        /// <summary>
         /// Where a window goes with its bottom on Window 1 top edge and its authored offset from the log left edge (the confirm
         /// windows, the chat modes): it moves with the log and follows its line count.
         /// </summary>
         public static (float X, float Y) OnLog(UiMenuFrame frame, float logLeft, float logTop, float scale, float width, float height) =>
-            (Math.Clamp(logLeft + (frame.X - LogAuthoredX) * scale, 0, Math.Max(0, width - frame.Width * scale)),
-             Math.Clamp(logTop - frame.Height * scale, 0, Math.Max(0, height - frame.Height * scale)));
+            (Math.Clamp(logLeft + (frame.X - LogAuthoredX) * scale, 0, Math.Max(0, width - frame.Width * scale)), TopOnWindow1(frame, logTop, scale, height));
+
+        /// <summary>The top of a window whose bottom is on Window 1's top edge (<paramref name="logTop"/>), kept on screen.</summary>
+        public static float TopOnWindow1(UiMenuFrame frame, float logTop, float scale, float height) =>
+            Math.Clamp(logTop - frame.Height * scale, 0, Math.Max(0, height - frame.Height * scale));
 
         /// <summary>
         /// A window at its authored place under the help bar, moved down so a help bar larger than it (the help bar's own size,
