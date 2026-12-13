@@ -351,25 +351,62 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// The selection cursor over status icon <paramref name="index"/> (keypad + / gamepad Y cycle, #52): the target
-        /// cursor's arrow pointing down at the icon's top edge, and the icon's slot outlined. How retail marks the
-        /// selected icon is not captured yet (provisional look).
+        /// The status cursor's colour at the renderer's half scale, (248, 112, 44) on screen: retail's orange bracket, about
+        /// (248, 113, 43) (the maintainer's 1:1 retail captures on local LandSandBoat, 2026-12-08, #952).
         /// </summary>
-        public static void DrawStatusCursor(StockUiRenderer renderer, UiResourceLibrary library, UiMenuDefinition grid, StockUiPlacement placement,
-            int index, long timestamp)
+        public static readonly UiColor StatusCursorColor = new(124, 56, 22, 0x80);
+
+        /// <summary>
+        /// The status cursor's box around a 24-px icon slot of the <c>buff</c> grid (layout px): a 2-px orange rectangle 34 wide
+        /// and 32 tall, from <see cref="StatusCursorLeft"/> left of the slot and <see cref="StatusCursorTop"/> above it, so it
+        /// takes in the time left under the icon and overlaps its neighbours' edges (26-px pitch). Retail's 1:1 captures
+        /// (2026-12-08, #952): on the top row its top line falls on the help bar's bottom edge and is hidden under the bar; on
+        /// the second row the whole rectangle shows.
+        /// </summary>
+        public const float StatusCursorWidth = 34, StatusCursorHeight = 32, StatusCursorLeft = 5, StatusCursorTop = 3, StatusCursorLine = 2;
+
+        /// <summary>
+        /// The selection cursor over status icon <paramref name="index"/> (keypad + twice, #952): retail's orange bracket around
+        /// the icon and its time left, drawn before the help bar so the bar covers its top line on the first row; with
+        /// <paramref name="pointer"/> (the selection has the keys), the small bronze selection pointer with its tip at the
+        /// bracket's bottom-right corner, as the selected log carries it on its top-left corner (#1083).
+        /// </summary>
+        public static void DrawStatusCursor(StockUiRenderer renderer, UiMenuDefinition grid, StockUiPlacement placement, int index, bool pointer)
         {
             if (index < 0 || index >= grid.Buttons.Count) return;
             float s = placement.Scale;
             var slot = grid.Buttons[index];
-            float x = placement.X + slot.X * s, y = placement.Y + slot.Y * s, w = slot.Width * s, h = slot.Height * s;
-            var edge = new UiColor(0x80, 0x70, 0x40, 0x80);
-            float t = Math.Max(1, s);
-            renderer.DrawTextureRect("gauge", 30, 12, 1, 1, x - t, y - t, w + 2 * t, t, edge);
-            renderer.DrawTextureRect("gauge", 30, 12, 1, 1, x - t, y + h, w + 2 * t, t, edge);
-            renderer.DrawTextureRect("gauge", 30, 12, 1, 1, x - t, y, t, h, edge);
-            renderer.DrawTextureRect("gauge", 30, 12, 1, 1, x + w, y, t, h, edge);
-            DrawCursor(renderer, library, new Vector2(x + w * 0.5f, y - 2 * s), s, timestamp);
+            float x = placement.X + (slot.X - StatusCursorLeft) * s, y = placement.Y + (slot.Y - StatusCursorTop) * s;
+            float w = StatusCursorWidth * s, h = StatusCursorHeight * s, t = StatusCursorLine * s;
+            renderer.FillRect(x, y, w, t, StatusCursorColor);
+            renderer.FillRect(x, y + h - t, w, t, StatusCursorColor);
+            renderer.FillRect(x, y + t, t, h - 2 * t, StatusCursorColor);
+            renderer.FillRect(x + w - t, y + t, t, h - 2 * t, StatusCursorColor);
+            if (pointer) StockUiMenuWindow.DrawSelectionPointer(renderer, x + w - 2 * t, y + h - 2 * t, s);
         }
+
+        /// <summary>
+        /// The status icon of the first <paramref name="count"/> slots of the <c>buff</c> grid at <paramref name="placement"/> under
+        /// the screen point (<paramref name="x"/>, <paramref name="y"/>), or -1 (#952, the mouse while the icons are selected).
+        /// Each slot takes in half the gap to its neighbours, so the pointer moving along a row never falls between two icons.
+        /// </summary>
+        public static int StatusIconAt(UiMenuDefinition grid, StockUiPlacement placement, int count, float x, float y)
+        {
+            float s = placement.Scale;
+            if (s <= 0) return -1;
+            float lx = (x - placement.X) / s, ly = (y - placement.Y) / s;
+            int slots = Math.Min(count, grid.Buttons.Count);
+            for (int i = 0; i < slots; i++)
+            {
+                var slot = grid.Buttons[i];
+                const float half = (StatusIconPitch - StatusIconSize) / 2f;
+                if (lx >= slot.X - half && lx < slot.X + slot.Width + half && ly >= slot.Y - half && ly < slot.Y + slot.Height + half) return i;
+            }
+            return -1;
+        }
+
+        /// <summary>The <c>buff</c> grid's icon size and pitch (layout px).</summary>
+        private const float StatusIconSize = 24, StatusIconPitch = 26;
 
         /// <summary>
         /// The screen rectangle the first <paramref name="count"/> status icon slots of the "buff" grid cover at a

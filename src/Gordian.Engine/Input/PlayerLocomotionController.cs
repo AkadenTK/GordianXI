@@ -884,7 +884,7 @@ namespace Gordian.Engine.Input
 
         /// <summary>
         /// The status-icon step of the selection cycle: the menu directions move the cursor over the icons, Confirm
-        /// cancels the status under it (it stays selected), Cancel ends the selection.
+        /// cancels the status under it when it can be cancelled (the cursor keeps its slot), Cancel ends the selection (#952).
         /// </summary>
         private void UpdateStatusSelection(Ui.StockUiChat chat)
         {
