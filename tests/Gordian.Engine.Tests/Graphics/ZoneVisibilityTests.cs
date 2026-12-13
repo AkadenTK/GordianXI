@@ -93,10 +93,6 @@ namespace Gordian.Engine.Tests.Graphics
             Assert.Equal(ZoneDrawPolicy.Retail.FogMultiplier, env.FogDistanceMultiplier);
             Assert.Equal(ZoneDrawPolicy.Retail.GeneratorMultiplier, env.GeneratorDistanceMultiplier);
             Assert.Equal(1.0f, ZoneDrawPolicy.Retail.LargeMultiplier);
-            // Vanilla retail fades torch pools at the authored distances; Extended pushes them out with the rest (#653).
-            Assert.Equal(1.0f, ZoneDrawPolicy.Retail.GeneratorMultiplier);
-            ZoneDrawPolicy.Extended.ApplyTo(env);
-            Assert.Equal(3.0f, env.GeneratorDistanceMultiplier);
             Assert.Equal(1.0f, ZoneDrawPolicy.Retail.SmallMultiplier);
             Assert.True(float.IsPositiveInfinity(ZoneDrawPolicy.Retail.SwayRange));
 
@@ -111,6 +107,19 @@ namespace Gordian.Engine.Tests.Graphics
                 Assert.True(policy.SubPixelCull);
             }
             Assert.True(ZoneDrawPolicy.Low.SwayRange > ZoneDrawPolicy.Minimum.SwayRange);
+        }
+
+        [Fact]
+        public void GeneratorDistances_AreAuthoredAtRetail_AndScaledAtExtended()
+        {
+            // Vanilla retail fades Eldieme's torch pools at the authored 5-22 yalms; Extended pushes them out with the
+            // rest of the draw distance, as Windower's draw distance setting does (#653).
+            var env = new ZoneEnvironmentSettings();
+            Assert.Equal(1.0f, env.GeneratorDistanceMultiplier);
+            ZoneDrawPolicy.Extended.ApplyTo(env);
+            Assert.Equal(3.0f, env.GeneratorDistanceMultiplier);
+            ZoneDrawPolicy.Retail.ApplyTo(env);
+            Assert.Equal(1.0f, env.GeneratorDistanceMultiplier);
         }
 
         [Fact]
