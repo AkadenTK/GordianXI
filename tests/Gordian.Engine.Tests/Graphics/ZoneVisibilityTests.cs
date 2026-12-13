@@ -61,8 +61,9 @@ namespace Gordian.Engine.Tests.Graphics
         [Theory]
         [InlineData(false, 1.0f, 1.0f, 0.0f, 500.0f)] // Retail: authored start to 1.25 x the end, past the 300-yalm cut as retail's (#606 round 5)
         [InlineData(false, 3.0f, 3.0f, 0.0f, 1500.0f)] // Extended: x3
-        [InlineData(true, 1.0f, 1.0f, 0.0f, 1200.0f)]   // dungeons keep their x3 fog and authored start (#612 round 2)
-        public void ApplyKeyframe_ScalesTheOutdoorFogByItsOwnMultiplier(bool indoors, float large, float fog, float fogStart, float fogEnd)
+        [InlineData(true, 1.0f, 1.0f, 0.0f, 400.0f)]    // Retail dungeon: the authored fog, as vanilla retail (#653)
+        [InlineData(true, 3.0f, 3.0f, 0.0f, 1200.0f)]   // Extended dungeon: x3, no outdoor end scale (#653)
+        public void ApplyKeyframe_ScalesTheFogByItsOwnMultiplier(bool indoors, float large, float fog, float fogStart, float fogEnd)
         {
             var env = new ZoneEnvironmentSettings { DrawDistanceMultiplier = large, FogDistanceMultiplier = fog };
             env.ApplyKeyframe(new EnvironmentKeyframe { Indoors = indoors, TerrainFogStart = 0.0f, TerrainFogEnd = 400.0f, DrawDistance = 300.0f });
@@ -90,7 +91,12 @@ namespace Gordian.Engine.Tests.Graphics
             Assert.Equal(ZoneDrawPolicy.Retail.LargeMultiplier, env.DrawDistanceMultiplier);
             Assert.Equal(ZoneDrawPolicy.Retail.SmallMultiplier, env.SmallDrawDistanceMultiplier);
             Assert.Equal(ZoneDrawPolicy.Retail.FogMultiplier, env.FogDistanceMultiplier);
+            Assert.Equal(ZoneDrawPolicy.Retail.GeneratorMultiplier, env.GeneratorDistanceMultiplier);
             Assert.Equal(1.0f, ZoneDrawPolicy.Retail.LargeMultiplier);
+            // Vanilla retail fades torch pools at the authored distances; Extended pushes them out with the rest (#653).
+            Assert.Equal(1.0f, ZoneDrawPolicy.Retail.GeneratorMultiplier);
+            ZoneDrawPolicy.Extended.ApplyTo(env);
+            Assert.Equal(3.0f, env.GeneratorDistanceMultiplier);
             Assert.Equal(1.0f, ZoneDrawPolicy.Retail.SmallMultiplier);
             Assert.True(float.IsPositiveInfinity(ZoneDrawPolicy.Retail.SwayRange));
 

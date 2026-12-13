@@ -75,9 +75,10 @@ namespace Gordian.Engine.Tests.Resources
         }
 
         [Fact]
-        public void IndoorKeyframe_TakesTheIndoorLightConversion_AndScaledFog()
+        public void IndoorKeyframe_TakesTheIndoorLightConversion_AndAuthoredFog()
         {
-            // #612 round 2: indoor ambient byte/255 with the dark lift, directional light without the lift, fog x multiplier.
+            // #612 round 2: indoor ambient byte/255 with the dark lift, directional light without the lift; the fog as
+            // authored at the Retail preset, as vanilla retail (Garlaige's far corridor near black, #653).
             var ambient = new Vector4(0x41 / 255f, 0x45 / 255f, 0x49 / 255f, 1f); // Garlaige Citadel
             var sun = new Vector4(0x36 / 255f, 0x3E / 255f, 0x45 / 255f, 1f);
             var settings = new ZoneEnvironmentSettings();
@@ -89,7 +90,7 @@ namespace Gordian.Engine.Tests.Resources
             Assert.Equal(2f * ZoneEnvironmentSettings.AmbientToLight(ambient).X, settings.AmbientColor.X, 4);
             Assert.Equal(0x36 / 255f * 1.98f, settings.SunColor.X, 4);
             Assert.Equal(0f, settings.FogStart);
-            Assert.Equal(61.7f * ZoneEnvironmentSettings.IndoorFogMultiplier, settings.FogEnd, 3);
+            Assert.Equal(61.7f, settings.FogEnd, 3);
         }
 
         [Fact]
