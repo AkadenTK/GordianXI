@@ -511,9 +511,13 @@ namespace Gordian.App.Graphics
             if (actions.Menus.Suspended || actions.Menus.OpenMenus.LastOrDefault(m => m.IsActionList) is not { } list) return;
             // Set Spells over the Magic list draws its own help bar; only one is ever drawn (round 1, N11, image-19).
             if (actions.Menus.OpenMenus.Any(m => m.IsBlueMagicWindow)) return;
+            // The Options window's bar is its own button's title and help, as any menu's ("Manual Sort" / "Manually rearrange
+            // abilities.", and the spell lists' "Auto-sort"; retail 2026-12-12, #1071).
+            if (actions.Menus.OpenMenus.LastOrDefault() is { IsActionOptions: true }) return;
             string title = list.ActionList == StockUiActionList.Spells ? "Magic List" : "Abilities";
-            // Manual sort shows the item lists' "Select item to move." (#476).
-            string? help = list.IsManualSort ? actions.Menus.MenuHelpText?.Invoke(StockUiItems.HelpSelectItemToMove) : list.SelectedActionRow?.Help;
+            // Manual sort: the list's own "Select ... to move.", then "... to switch places with." after the first pick (#1071).
+            string? help = list.IsManualSort ? actions.Menus.MenuHelpText?.Invoke(StockUiActionMenu.ManualSortHelp(list.ActionList, list.ManualSortFrom != null))
+                : list.SelectedActionRow?.Help;
             StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, title, help, Layout.EffectiveScale, width, height);
         }
 
@@ -529,7 +533,7 @@ namespace Gordian.App.Graphics
             // frame's help (Level Sync's "Please select the player ...") shows.
             string? title = top.HelpTitle ?? (top.Parent is { ListKind: StockUiListKind.People } list ? list.HelpTitle : null) ?? StockUiParty.TitleOf(top.Name) ?? StockUiSearch.TitleOf(top.Name);
             if (title == null) return;
-            int helpId = top.SelectedButton is { } button && top.HelpTextIdOf(button) >= 0 ? top.HelpTextIdOf(button) : top.Menu.Frame.HelpTextId;
+            int helpId = StockUiMenuHelpBar.HelpIdOf(top);
             string? help = helpId >= 0 ? menus.MenuHelpText?.Invoke(helpId) : null;
             StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, title, help, Layout.EffectiveScale, width, height);
         }
@@ -1049,8 +1053,10 @@ namespace Gordian.App.Graphics
                 var menu = open[i];
                 bool covered = false;
                 for (int j = i + 1; j < open.Count && !covered; j++) covered = open[j].OverlapsAuthored(menu);
-                // A main-menu spell list puts its Options window where the Magic categories were (retail image-16).
-                for (int j = i + 1; j < open.Count && !covered; j++) covered = open[j].ShowsActionOptions && menu.Name.Equals(StockUiActionMenu.MagicCategoryMenu, StringComparison.OrdinalIgnoreCase);
+                // A main-menu spell list puts its Options window where the Magic categories were (retail image-16), and Job Abil.,
+                // Weapon Skl. and Mount theirs where the Abilities window was; Pet Command's lists leave it empty (retail 2026-12-12, #1071).
+                for (int j = i + 1; j < open.Count && !covered; j++) covered = open[j].HidesActionCategories && (menu.Name.Equals(StockUiActionMenu.MagicCategoryMenu, StringComparison.OrdinalIgnoreCase)
+                    || menu.Name.Equals(StockUiActionMenu.AbilityMenu, StringComparison.OrdinalIgnoreCase));
                 // A View House storage puts its Options window where the storage list was (#23, round 1 image-8).
                 for (int j = i + 1; j < open.Count && !covered; j++) covered = open[j].ItemListKind == StockUiItemListKind.Storage && menu.Name.Equals(StockUiViewHouse.MenuName, StringComparison.OrdinalIgnoreCase);
                 if (covered) continue;
@@ -1079,10 +1085,11 @@ namespace Gordian.App.Graphics
                         float lowest = Math.Max(0, height - frame.Height * root.Scale);
                         y = Math.Min(lowest, shopWindow || underHelp ? y + push : Math.Max(y, authored.Y + push));
                     }
-                    if (menu.ItemDropRow != null && menu.PickerRow == null)
+                    if (menu.ItemDropRow != null && menu.PickerRow == null && menu.SynthesisPickRow == null)
                     {
                         // A Drop / Recycling Bin count box sits at the bottom left, its description beside it (retail capture 2026-10-11).
-                        // A picker's count box keeps its authored place under the trade windows, in Current Gil's (retail 2026-12-07, #868).
+                        // A picker's count box keeps its authored place under the trade windows, in Current Gil's (retail 2026-12-07, #868),
+                        // and a synthesis material's under the grid (retail on local LSB, 2026-12-12, #1156).
                         y = Math.Max(0, StockUiWindowPlacement.BottomOf(new StockUiScreen(width, height, _window1Top), root.Scale) - frame.Height * root.Scale);
                     }
                     else if (menu.Name.Equals(StockUiMenuEntries.ChatModeMenu, StringComparison.OrdinalIgnoreCase) && !rootMoved && _window1Top is { } chatLogTop)
@@ -1178,10 +1185,12 @@ namespace Gordian.App.Graphics
                     var f = itemOptions.Frame;
                     StockUiItemWindow.DrawOptions(renderer, library, AtOwnPlace(f, placement.Scale));
                 }
-                if (menu.ItemListKind == StockUiItemListKind.SynthesisHistory && i == open.Count - 1 && library.TryGetMenu(StockUiSynthesis.OptionsMenu, out var synthesisOptions))
+                if ((menu.ItemListKind == StockUiItemListKind.SynthesisHistory || menu.IsSynthesisHistory) && i == open.Count - 1
+                    && library.TryGetMenu(StockUiSynthesis.OptionsMenu, out var synthesisOptions))
                 {
                     // "+ : Synthesis Options" (Favorite / Unfavorite) stands at the top right while the History list takes input
-                    // (capture Synthesis_History.png); + / Y puts the cursor on it.
+                    // (capture Synthesis_History.png), and while its grid does (retail on local LSB, 2026-12-12, #1156); + / Y
+                    // puts the cursor on it from the list.
                     var f = synthesisOptions.Frame;
                     renderer.DrawMenu(synthesisOptions, AtOwnPlace(f, placement.Scale), includeButtons: true, opaqueBody: true);
                 }
@@ -1194,7 +1203,7 @@ namespace Gordian.App.Graphics
                     StockUiMacroWindow.DrawOptions(renderer, library, macroOptions, AtOwnPlace(f, placement.Scale));
                 }
                 if (menu.ShowsActionOptions && !open.Any(m => m.IsActionOptions)
-                    && library.TryGetMenu(menus.OptionsMenuFor(menu.ActionCategory), out var options))
+                    && library.TryGetMenu(menus.OptionsMenuFor(menu.ActionList, menu.ActionCategory), out var options))
                 {
                     var f = options.Frame;
                     renderer.DrawMenu(options, AtOwnPlace(f, placement.Scale), opaqueBody: true);
@@ -1237,14 +1246,15 @@ namespace Gordian.App.Graphics
         /// The windows an event shows beside its dialog: the item window, describing the open query's option under the cursor
         /// when it names an item, else the item the script opened (opcode 0x93), above the query or else on Window 1's top edge
         /// at its left (#1033; retail has the one item window: the Sparks exchange's list, and its "Are you sure" line 2 px above
-        /// the log), and the event timer (opcode 0xB4, #1035).
+        /// the log), and the event timer (opcode 0xB4, #1035). The synthesis result's item info (#1156) stands in the item
+        /// window's place on the log.
         /// </summary>
         private void DrawEventWindows(StockUiRenderer renderer, UiResourceLibrary library, CharacterSession session, StockUiMenuController menus,
             uint width, uint height)
         {
             if (_font is not { } font) return;
             var query = _menuPlacements.LastOrDefault(p => p.Menu is { IsQuery: true });
-            var described = query.Menu is { ShownDescriptionPage: not null } ? query.Menu : menus.EventItemWindow;
+            var described = query.Menu is { ShownDescriptionPage: not null } ? query.Menu : menus.EventItemWindow ?? menus.SynthesisResultWindow;
             // Beside a query still opening, the item window comes with the query's contents (#698).
             bool queryOpening = query.Menu != null
                 && !_windowEffects.Opening(query.Menu, Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency).ShowsContents;
