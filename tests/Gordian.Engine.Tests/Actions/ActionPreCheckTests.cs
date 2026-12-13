@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Threading.Tasks;
+using Gordian.Core.Animation;
 using Gordian.Core.Config;
 using Gordian.Core.Network;
 using Gordian.Core.Network.Packets;
@@ -169,6 +170,45 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal((Ids(PlayerActionService.UnableToCastMessage), false), await Run("/ma Fire <t>"));
             _combat.SetSpellRecast(TestCatalog.Fire, 1);
             Assert.Equal((string.Empty, true), await Run("/ma Fire <t>"));
+        }
+
+        /// <summary>
+        /// LandSandBoat's <c>resetRecasts</c> (Revitalizer, <c>!reset</c>) clears spell and ability recasts but sends only S2C
+        /// 0x119: once a running ability timer is cleared early, an older spell recast goes to the server; a recast the server
+        /// starts after it is refused again, and an ability timer that simply ran out changes nothing.
+        /// </summary>
+        [Fact]
+        public async Task SpellRecast_AfterTheServerClearsRecasts_GoesToTheServer()
+        {
+            PreCheck(true);
+            SetAbilityRecast(ProvokeRecastId, 1);
+            _combat.SetSpellRecast(TestCatalog.Fire, 30);
+            SetAbilityRecast(0, 0);
+            Assert.Equal((Ids(PlayerActionService.UnableToCastMessage), false), await Run("/ma Fire <t>"));
+
+            SetAbilityRecast(ProvokeRecastId, 591);
+            SetAbilityRecast(0, 0);
+            Assert.Equal((string.Empty, true), await Run("/ma Fire <t>"));
+
+            _combat.SetSpellRecast(TestCatalog.Fire, 30);
+            Assert.Equal((Ids(PlayerActionService.UnableToCastMessage), false), await Run("/ma Fire <t>"));
+        }
+
+        /// <summary>
+        /// Resting, synthesizing, mounted or asleep, LandSandBoat drops the action without a word, so the pre-check prints
+        /// nothing and the action goes out as retail sends it.
+        /// </summary>
+        [Theory]
+        [InlineData(RestPosture.StatusHealing, 0)]
+        [InlineData(RestPosture.StatusSynthesis, 0)]
+        [InlineData(MountAppearance.StatusChocobo, 0)]
+        [InlineData(0, StatusEffectHolds.Sleep)]
+        public async Task WhereTheServerDropsActions_NothingIsRefused(byte serverStatus, ushort effectId)
+        {
+            PreCheck(true);
+            _localPlayer.ApplyLoginStatus(new LoginStatus(serverStatus, 100, 0));
+            if (effectId != 0) SetStatus(effectId);
+            Assert.Equal((string.Empty, true), await Run("/ma Fire <me>"));
         }
 
         /// <summary>

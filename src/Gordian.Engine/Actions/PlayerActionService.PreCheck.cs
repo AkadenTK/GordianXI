@@ -1,9 +1,11 @@
 // src/Gordian.Engine/Actions/PlayerActionService.PreCheck.cs
 using System;
 using System.Collections.Generic;
+using Gordian.Core.Animation;
 using Gordian.Core.Diagnostics;
 using Gordian.Core.Network;
 using Gordian.Core.Network.Packets;
+using Gordian.Core.World;
 using Gordian.Engine.Ui;
 
 namespace Gordian.Engine.Actions
@@ -12,10 +14,11 @@ namespace Gordian.Engine.Actions
     /// The opt-in pre-check (#627, <c>/precheck</c>): a spell, job ability or weapon skill the server is sure to decline is
     /// refused at once, with the server's own lines, and nothing is sent. Retail sends every one of these and lets the server
     /// answer (retail under Ashita on local LSB, 2026-12-12: recasts however close to ready, 0 TP, Stone on yourself, silence,
-    /// amnesia), so it is off by default. Only refusals with a known server reply are covered: stun, sleep, petrification
-    /// and terror get no reply from LSB, and the MP check is left out because LSB's cost takes gear modifiers and a random
-    /// free cast the client cannot know (<c>battleutils::CalculateSpellCost</c>). The checks and their messages follow
-    /// LandSandBoat's order (https://github.com/LandSandBoat/server: <c>player_controller.cpp</c>, <c>magic_state.cpp</c>,
+    /// amnesia), so it is off by default. Only refusals with a known server reply are covered: while resting, mounted or
+    /// held by stun, sleep, petrification or terror LSB drops the action without a word, so the pre-check leaves those to
+    /// it, and the MP check is left out because LSB's cost takes gear modifiers and a random free cast the client cannot
+    /// know (<c>battleutils::CalculateSpellCost</c>). Among the checks it makes, the order and messages follow LandSandBoat
+    /// (https://github.com/LandSandBoat/server: <c>player_controller.cpp</c>, <c>magic_state.cpp</c>,
     /// <c>ability_state.cpp</c>, <c>char_entity.cpp</c> <c>applyTargetRestrictions</c>).
     /// </summary>
     public sealed partial class PlayerActionService
@@ -67,6 +70,7 @@ namespace Gordian.Engine.Actions
         private List<CombatMessageRecord> PreCheck(ActionKind kind, ushort id, uint targetId)
         {
             var lines = new List<CombatMessageRecord>();
+            if (ServerDropsActions()) return lines;
             var combat = Combat;
             var catalog = Catalog;
             bool onSelf = targetId != 0 && targetId == _localPlayer.ServerId;
@@ -75,7 +79,7 @@ namespace Gordian.Engine.Actions
             switch (kind)
             {
                 case ActionKind.Spell:
-                    if (combat != null && combat.GetSpellRecastRemaining(id) > RecastSlack) lines.Add(Line(UnableToCastMessage));
+                    if (combat != null && combat.GetSpellRecastRemaining(id) > RecastSlack && !combat.IsSpellRecastStale(id)) lines.Add(Line(UnableToCastMessage));
                     else if (onSelf && enemyOnly) lines.Add(Line(CannotAttackTargetMessage));
                     else if (_localPlayer.HasStatusEffect(SilenceStatus) || _localPlayer.HasStatusEffect(MuteStatus)) lines.Add(Line(UnableToCastSpellsMessage, id));
                     break;
@@ -100,6 +104,17 @@ namespace Gordian.Engine.Actions
             }
             return lines;
         }
+
+        /// <summary>
+        /// Whether LandSandBoat would drop an action without a word, or answer it with another line: resting, synthesizing
+        /// or mounted (its C2S 0x01A check drops the packet), and held by sleep, stun, petrification or terror, dead, or
+        /// frozen by an event (<c>CPlayerController</c> lets nothing start when the character cannot act). The pre-check
+        /// stays out of these and the action goes to the server as retail sends it.
+        /// </summary>
+        private bool ServerDropsActions() =>
+            _localPlayer.ServerStatus is RestPosture.StatusHealing or RestPosture.StatusSynthesis
+            || _localPlayer.IsMounted
+            || _localPlayer.MovementHold == PlayerMovementHold.Immobile;
 
         /// <summary>A battle message from the character to itself, as LandSandBoat sends each of these refusals.</summary>
         private CombatMessageRecord Line(ushort messageId, uint param = 0)
