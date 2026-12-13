@@ -27,21 +27,48 @@ namespace Gordian.Engine.Tests.Events
         }
 
         /// <summary>
-        /// #1009: the chocobo raising lines' 0x84 tag prints the event string its value names, the chocobo's name LandSandBoat
-        /// sends as string 0 (Bastok Mines 13187, Zopago); with no string it stays a visible placeholder.
+        /// #1009, #1042: the chocobo raising lines' 0x84 tag prints the name in the event name slot its value names (the
+        /// chocobo's name, which Zopago's event copies there from event string 0; Bastok Mines 13187); with no slots it stays
+        /// a visible placeholder.
         /// </summary>
         [Fact]
-        public void ChocoboNameTag_PrintsTheEventString()
+        public void NameSlotTag_PrintsTheSlotsName()
         {
-            // "Lately, " 0x01 0x05 0x84 0x82 0x80 0x80 0x80 " has been making an awful fuss at night."
-            var raw = Ascii("Lately, ").Concat(new byte[] { 0x01, 0x05, EventMessageFormatter.ChocoboNameKind, 0x82, 0x80, 0x80, 0x80 })
+            // "Lately, " 0x01 0x05 0x84 0x82 0x81 0x80 0x80 " has been making an awful fuss at night." (slot 1)
+            var raw = Ascii("Lately, ").Concat(new byte[] { 0x01, 0x05, EventMessageFormatter.NameSlotKind, 0x82, 0x81, 0x80, 0x80 })
                 .Concat(Ascii(" has been making an awful fuss at night.")).ToArray();
             var message = EventMessageDecoder.Decode(raw);
 
-            var named = new SimpleMessageContext(new[] { 7 }) { Strings = new[] { "GFat", "G", "Fat", "Fat" } };
-            Assert.Equal("Lately, GFat has been making an awful fuss at night.", Assert.Single(EventMessageFormatter.FormatLines(message, named)));
-            Assert.Equal("Lately, <84:0> has been making an awful fuss at night.",
+            var named = new SimpleMessageContext(new[] { 7 })
+            {
+                Strings = new[] { "GFat" },
+                NameSlots = new[] { new EventNameSlot("GFat", 1), new EventNameSlot("Rival", 0) },
+            };
+            Assert.Equal("Lately, Rival has been making an awful fuss at night.", Assert.Single(EventMessageFormatter.FormatLines(message, named)));
+            Assert.Equal("Lately, <84:1> has been making an awful fuss at night.",
                 Assert.Single(EventMessageFormatter.FormatLines(message, new SimpleMessageContext(new[] { 7 }))));
+        }
+
+        /// <summary>
+        /// #1042: "Your chocobo seems to be a {01 05 85 82 80 80 80}[male/female]!" (Bastok Mines 13560) picks by name slot
+        /// 0's value, the sex Zopago's event put there (1 a hen), not by message parameter 0; without slots the list shows.
+        /// </summary>
+        [Fact]
+        public void NameSlotSelector_PicksByTheSlotsValue()
+        {
+            var raw = Ascii("Your chocobo seems to be a ").Concat(new byte[] { 0x01, 0x05, 0x85, 0x82, 0x80, 0x80, 0x80 })
+                .Concat(Ascii("[male/female]!")).ToArray();
+            var message = EventMessageDecoder.Decode(raw);
+            var slot = Assert.Single(message.Segments, s => s.Kind == EventMessageSegmentKind.NameSlotSelector);
+            Assert.Equal(new[] { "male", "female" }, slot.Alternatives);
+
+            string Line(int sex) => Assert.Single(EventMessageFormatter.FormatLines(message,
+                new SimpleMessageContext(new[] { 0 }) { NameSlots = new[] { new EventNameSlot("GFat", sex) } }));
+            Assert.Equal("Your chocobo seems to be a female!", Line(1));
+            Assert.Equal("Your chocobo seems to be a male!", Line(0));
+            Assert.Equal("Your chocobo seems to be a female!", Line(7));
+            Assert.Equal("Your chocobo seems to be a [male/female]!",
+                Assert.Single(EventMessageFormatter.FormatLines(message, new SimpleMessageContext(new[] { 1 }))));
         }
 
         /// <summary>The home point list's question (round 1 of #168): the full-width parentheses read as retail shows them.</summary>

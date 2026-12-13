@@ -1474,6 +1474,9 @@ namespace Gordian.Engine.Events
 
         int IEventVmHost.EventTimerFrames => EventTimerFrames ?? 0;
 
+        string? IEventVmHost.GetEventString(int index) =>
+            _info?.StringParams is { } strings && index >= 0 && index < strings.Length ? strings[index] : null;
+
         private void CloseEventTimer()
         {
             if (!_timerOpen) return;
@@ -2495,6 +2498,10 @@ namespace Gordian.Engine.Events
             public string? ResolveName(byte kind, int id) => EventDialogController.ResolveName(kind, id);
 
             public string? ResolveActionName(byte code, int id) => _owner.DialogActionName(code, id);
+
+            /// <summary>Name slot n of the work zone (opcode 0xC3, #1042), or null outside 0-7.</summary>
+            public EventNameSlot? GetNameSlot(int index) =>
+                index >= 0 && index < _zone.NameSlots.Length ? _zone.NameSlots[index] : null;
         }
     }
 }
