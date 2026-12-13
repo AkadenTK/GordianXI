@@ -210,6 +210,7 @@ namespace Gordian.App.ViewModels
                 _hookedSession.ActionService.Menus.NoticePosted -= OnMenuNoticePosted;
                 _hookedSession.ActionService.Menus.SystemPosted -= OnMenuNoticePosted;
                 _hookedSession.ActionService.Menus.ErrorPosted -= OnMenuNoticePosted;
+                _hookedSession.ActionService.Menus.ReplyPosted -= OnMenuNoticePosted;
                 _hookedSession.ActionService.Menus.TableLinePosted -= OnMenuTableLinePosted;
                 _hookedSession = null;
             }
@@ -235,6 +236,7 @@ namespace Gordian.App.ViewModels
                 // the trade, inventory, synthesis and auction errors.
                 session.ActionService.Menus.SystemPosted += OnMenuNoticePosted;
                 session.ActionService.Menus.ErrorPosted += OnMenuNoticePosted;
+                session.ActionService.Menus.ReplyPosted += OnMenuNoticePosted;
                 session.ActionService.Menus.TableLinePosted += OnMenuTableLinePosted;
                 _hookedSession = session;
                 StatusText = $"Connected to chat stream for {session.CharacterName}";
@@ -831,6 +833,7 @@ namespace Gordian.App.ViewModels
                 _hookedSession.ActionService.Menus.NoticePosted -= OnMenuNoticePosted;
                 _hookedSession.ActionService.Menus.SystemPosted -= OnMenuNoticePosted;
                 _hookedSession.ActionService.Menus.ErrorPosted -= OnMenuNoticePosted;
+                _hookedSession.ActionService.Menus.ReplyPosted -= OnMenuNoticePosted;
                 _hookedSession.ActionService.Menus.TableLinePosted -= OnMenuTableLinePosted;
                 _hookedSession = null;
             }

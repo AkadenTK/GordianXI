@@ -293,8 +293,8 @@ namespace Gordian.Engine.Ui
         public bool IsQuery => QueryCompleted != null;
 
         /// <summary>
-        /// The item an event's item window shows (<see cref="StockUiMenuController.EventItemWindow"/>, opcode 0x93, #1033); 0 on
-        /// every other window.
+        /// The item an event's item window shows (<see cref="StockUiMenuController.EventItemWindow"/>, opcode 0x93, #1033), or
+        /// the synthesis result's (<see cref="StockUiMenuController.SynthesisResultWindow"/>, #1156); 0 on every other window.
         /// </summary>
         public ushort EventItem { get; init; }
 
@@ -609,6 +609,9 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public event Action<string>? SystemPosted;
 
+        /// <summary>A line in the log's plain system text, as the server's answers to <c>/sea</c> print (the Search menu's result count, #1147).</summary>
+        public event Action<string>? ReplyPosted;
+
         /// <summary>A notice drawn in a colour of its own (a search comment in its type's colour, #490).</summary>
         public event Action<string, UiColor>? TintedNoticePosted;
 
@@ -874,14 +877,16 @@ namespace Gordian.Engine.Ui
         /// <summary>Closes the top menu (a prompt closes as "No").</summary>
         public void CloseTop()
         {
-            if (TryCancelTrade()) return; // on a trade window the key only moves the cursor to Cancel (#756)
+            // On a trade window or the synthesis grid the key only moves the cursor to Cancel (#756, #1156).
+            if (TryMoveToCancel(m => m.IsTradeWindow, StockUiTrade.CancelButton)
+                || TryMoveToCancel(m => m.IsSynthesisGrid, StockUiSynthesis.CancelButton)) return;
             StockUiOpenMenu? closed;
             lock (_sync)
             {
                 if (_open.Length == 0) return;
                 closed = _open[^1];
                 if (closed.Pinned || closed.RefusesCancel) return;
-                if (CancelItemMode(closed) || CancelSynthesisHistoryGrid(closed))
+                if (CancelItemMode(closed))
                 {
                     closed = null;
                 }
@@ -916,6 +921,20 @@ namespace Gordian.Engine.Ui
                 && ReferenceEquals(Top, auctionList)) lock (_sync) ScrollChosenRowToTop(auctionList);
             if (closed.IsShopMenu) EndShopSession();
             Changed?.Invoke();
+        }
+
+        /// <summary>
+        /// The cancel key on a window that keeps it open: the cursor moves to the window's Cancel button and a second press does
+        /// nothing; Confirm on the button cancels. The trade window (retail on local LSB, 2026-12-03, #756: a second Escape left
+        /// it open and sent nothing) and the synthesis grid (2026-12-12, #1156). False when the top window is not one.
+        /// </summary>
+        private bool TryMoveToCancel(Func<StockUiOpenMenu, bool> isWindow, int cancelButton)
+        {
+            if (Top is not { } top || !isWindow(top)) return false;
+            if (top.SelectedButtonId == cancelButton) return true;
+            lock (_sync) top.SelectedButtonId = cancelButton;
+            Changed?.Invoke();
+            return true;
         }
 
         /// <summary>Closes every menu (prompts close as "No") except a <see cref="StockUiOpenMenu.Pinned"/> root.</summary>
@@ -2120,8 +2139,10 @@ namespace Gordian.Engine.Ui
             if (!TryGetEntry(top, button.ButtonId, out var entry)) return;
             if (top.IsGreyed(button.ButtonId))
             {
-                // Lower at 0 upgrades and the Mog House's greyed rows: the retail client does nothing and says nothing.
-                if (!top.Name.Equals(StockUiProgression.MeritEditMenu, StringComparison.OrdinalIgnoreCase) && !IsSilentMogHouseRow(top, button.ButtonId))
+                // Lower at 0 upgrades, the Mog House's greyed rows and the Search menu's (#1147): the retail client does nothing
+                // and says nothing.
+                if (!top.Name.Equals(StockUiProgression.MeritEditMenu, StringComparison.OrdinalIgnoreCase) && !IsSilentMogHouseRow(top, button.ButtonId)
+                    && !top.Name.Equals(StockUiSearch.SearchMenu, StringComparison.OrdinalIgnoreCase))
                 {
                     NoticePosted?.Invoke(DescribeGreyed(top, button.ButtonId, entry));
                 }
@@ -2843,6 +2864,9 @@ namespace Gordian.Engine.Ui
         {
             var top = Top;
             if (top is { IsShopList: true }) return top.SelectedShopRow is { } row && IsRefused(top, row);
+            // A greyed Search entry (Friend, Linkshell, Ballista): retail buzzes (se4; #1147, local LSB 2026-12-12).
+            if (top != null && top.Name.Equals(StockUiSearch.SearchMenu, StringComparison.OrdinalIgnoreCase))
+                return top.SelectedButton is { } entry && top.IsGreyed(entry.ButtonId);
             return top is { IsActionList: true, IsManualSort: false } && top.SelectedActionRow is { } action
                 && ActionRefusal(action, Stopwatch.GetTimestamp()) != null;
         }
