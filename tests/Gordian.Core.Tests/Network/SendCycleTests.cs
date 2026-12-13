@@ -287,9 +287,11 @@ namespace Gordian.Core.Tests.Network
             progression.MarkEventRunning(first);
             Assert.False(progression.IsEventRunning);
 
-            // A 0x05C replaces the active event with a copy; the running event still matches it.
-            progression.MarkEventRunning(progression.ActiveEvent!);
+            // A 0x05C replaces the active event with a copy; the event the VM started still matches it.
+            var started = progression.ActiveEvent!;
             progression.UpdateEventNumbers(new int[8]);
+            Assert.NotSame(started, progression.ActiveEvent);
+            progression.MarkEventRunning(started);
             Assert.True(progression.IsEventRunning);
         }
     }

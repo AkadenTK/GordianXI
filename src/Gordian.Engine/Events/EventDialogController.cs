@@ -205,8 +205,9 @@ namespace Gordian.Engine.Events
         private double _waitingRequestSeconds;
 
         /// <summary>
-        /// How long a waiting start waits for the NPC it asked for before asking again: two of GordianXI's 250 ms datagrams,
-        /// so an answer to the first request has come before a second goes. Retail asks again in each outgoing datagram
+        /// How long a waiting start waits for the NPC it asked for before asking again: two of PacketFlow's 250 ms datagrams,
+        /// so an answer to the first request has come before a second goes; at retail's 0.4 s send cycle, the default since
+        /// #991, the repeat goes one or two datagrams after the ask. Retail asks again in each outgoing datagram
         /// while the NPC is still missing, and does not move on to the next (#986: the Bastok Markets intro's zone-in asked
         /// for 0x010EB001 in its datagrams at 15.60, 16.83 and 18.88 s after the zone change, while the zone loaded, and asked
         /// for the next once it came at 19.73 s).

@@ -101,7 +101,7 @@ Tried or weighed and left out:
   * Sustained latency > 50 µs indicates degenerate clustering (e.g. hundreds of entities in a single 10-yalm cell) or excessive search radii.
 
 ### 7. Entity Dead-Reckoning Latency (`RECKONING`)
-* **What it measures:** High-resolution duration to extrapolate positions, headings, and velocities across all active world entities between 250ms network ticks.
+* **What it measures:** High-resolution duration to extrapolate positions, headings, and velocities across all active world entities between network position updates.
 * **Interpretation:**
   * A 60 FPS frame has a total budget of **16.6 ms (16,666 µs)**.
   * Dead reckoning should consume less than **0.1%** of that frame budget (< 20 µs).
