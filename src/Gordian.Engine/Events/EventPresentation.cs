@@ -17,7 +17,7 @@ namespace Gordian.Engine.Events
     /// A camera command plays its route over its duration and then holds the route's last pose until another shot
     /// starts or the camera is released (a still, duration 0, holds its first key). A one-key route with an easing mode
     /// played over a duration moves from the pose of the shot it replaces to its key instead (<see cref="CameraRoute"/>,
-    /// #613). The shot started last wins, but only <see cref="EventPresentation.CutHoldTicks"/> after it starts: until
+    /// #613). The shot started last wins, but only <see cref="EventPresentation.CutHoldTicks"/> ticks after it starts: until
     /// then the shot before it (or the player's camera) stays on screen, while the new route's own clock already runs
     /// (#992). A
     /// fade moves from the colour on screen when it starts to its target over its duration and stays there. When the
@@ -145,15 +145,16 @@ namespace Gordian.Engine.Events
         public const double FramesPerSecond = 60.0;
 
         /// <summary>
-        /// 60 Hz ticks a camera shot waits after its start before it takes the screen (#992). Retail keeps the shot before
-        /// it, or the player's own camera, for 4 ticks (2 frames at 30 fps) after a scheduler starts a camera route and cuts
-        /// on the next frame, every time: the Bastok Markets intro's five hard cuts in events 0 and 7 (<c>s000</c>,
-        /// <c>s006</c>, <c>s008</c> twice, <c>s028</c>; LandSandBoat, cutscene captures of 2026-12-12) all land 4 ticks
-        /// after the scheduler's start. The route's own timing is not delayed: the one-key move <c>s007</c> (mode 4 from
-        /// <c>s006</c>'s pose) and the eased <c>s006</c> run in step with GordianXI's from the start, so retail shows the
-        /// route 4 ticks in at the cut, not its first key.
+        /// 60 Hz ticks a camera shot waits after its start before it takes the screen (#992): retail keeps the shot before
+        /// it, or the player's own camera, on screen for one more frame at 30 fps and cuts on the next. Measured from the
+        /// picture in retail cutscene captures on LandSandBoat (2026-12-11/12): the Bastok Markets intro's <c>s008</c> (twice)
+        /// and <c>s028</c>, and Lower Delkfutt's Tower's <c>w003</c>-<c>w006</c>, <c>y002</c>-<c>y009</c> and others all cut 2
+        /// ticks after the scheduler starts. A few cut 2 ticks later still (Bastok <c>s000</c> and <c>s006</c>, Lower
+        /// Delkfutt's <c>x005</c> and 30777 <c>x002</c>); nothing in their scheduler or route data sets them apart, so they
+        /// get the same hold for now (<c>docs/events/vm.md</c>, cut hold). The route's own timing is not delayed: the
+        /// one-key move <c>s007</c> and the eased <c>s006</c> run in step with a route counted from the scheduler's start.
         /// </summary>
-        public const int CutHoldTicks = 4;
+        public const int CutHoldTicks = 2;
 
         /// <summary>
         /// Seconds a camera shot waits after its start before it is on screen: <see cref="CutHoldTicks"/> for an event;
