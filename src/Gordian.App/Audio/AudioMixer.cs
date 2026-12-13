@@ -462,9 +462,9 @@ namespace Gordian.App.Audio
         /// <summary>
         /// Constant-power pan gains for -1 (left) to 1 (right): cos and sin of 0-90 degrees, so a centred voice plays at
         /// 0.707 (-3.0 dB) of its file in each ear. Every voice without an emitter goes through it (music, ambient loops,
-        /// UI cues). Retail plays them so (#1054: seven zone loops in six zones and the menu cue se14 at -3.0 dB of the
-        /// file, both ears alike, retail client under Ashita on local LSB, 2026-12-12); GordianXI had scaled the law by
-        /// the square root of 2 to put the centre at unity, 3 dB above retail.
+        /// UI cues, an event's unplaced sounds, the tell cue). Retail plays ambience and UI cues so (#1054: seven zone
+        /// loops in six zones and the menu cue se14 at -3.0 dB of the file, both ears alike, retail client under Ashita on
+        /// local LSB, 2026-12-12).
         /// </summary>
         public static (float Left, float Right) PanGains(float pan)
         {

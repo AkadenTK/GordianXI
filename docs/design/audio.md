@@ -116,7 +116,7 @@ With both sliders at Max, retail plays every voice without a position 3.0 dB und
 - 2026-12-12, GordianXI main: loops 1005 / 1007 (East Ronfaure), 1061 (Eastern Altepa tunnel), 1085 (Bastok Markets), 1077 (West Sarutabaruta), 1066 (Zeruhn Mines), 1081 (Southern San d'Oria) and the main menu cue se14 all at -3.0 dB in retail (both ears alike) and 0.0 in GordianXI; track 108 at -5.4 dB in retail (8 of 8 chunks within -5.2 to -5.6) and 0.0 in GordianXI.
 - 2026-12-13, after the change, both clients side by side: 1007 retail -2.95 / -3.02 dB (left / right), GordianXI -2.97 / -3.11; 1077 retail -3.43 / -2.48, GordianXI -3.48 / -2.70; se14 -3.0 in both; tracks 108 and 113 (`changeMusic` on the day and night slots) within 0.25 dB of retail per ear by RMS over the same 16 s of track.
 
-Not measured: the sliders below Max, the lobby's title music level (`LobbyVolume` goes through the same buses), zone sound generators (positional, Zone bus).
+Not measured: the sliders below Max, the event sounds that play without a position (0x60 / 0x4A / 0x53) and the tell cue (Notification bus), which take the same -3.0 dB, the lobby's title music level (`LobbyVolume` goes through the same buses), zone sound generators (positional, Zone bus).
 
 ## Volume (#44)
 
