@@ -188,7 +188,7 @@ namespace Gordian.Engine.Tests.Events
                 presentation.Play(1, resource, resource.Routines["s000"], Vector3.Zero);
                 now = origin + tick / 60.0;
                 presentation.Play(2, resource, resource.Routines["move"], Vector3.Zero);
-                for (int after = 0; after < EventPresentation.CutHoldTicks; after += 2)
+                for (int after = 0; after < EventPresentation.CutHoldTicks; after++)
                 {
                     now = origin + (tick + after) / 60.0;
                     Assert.True(presentation.TryGetCamera(out var old));
