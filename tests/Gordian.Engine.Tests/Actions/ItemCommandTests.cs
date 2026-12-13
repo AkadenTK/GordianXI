@@ -152,12 +152,18 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal((7, (byte)EquipSlotId.Head, (byte)ContainerId.Wardrobe), (p[4], p[5], p[6]));
         }
 
-        /// <summary>#1089: the item already in the slot sends and prints nothing, as retail's.</summary>
-        [Fact]
-        public async Task Equip_TheItemAlreadyInTheSlot_DoesNothing()
+        /// <summary>
+        /// #1089: a name with no item that is not worn sends and prints nothing, as retail's: not held at all, or only the
+        /// piece already on, asked for its own slot or another.
+        /// </summary>
+        [Theory]
+        [InlineData("/equip head \"Bronze Cap\"", true)]
+        [InlineData("/equip body \"Bronze Cap\"", true)]
+        [InlineData("/equip head \"Fooxyz\"", false)]
+        public async Task Equip_NoItemThatIsNotWorn_DoesNothing(string input, bool capWorn)
         {
-            _inventory.SetEquip(EquipSlotId.Head, ContainerId.Wardrobe, 7);
-            var result = await _actions.ExecuteCommandAsync("/equip head \"Bronze Cap\"");
+            if (capWorn) _inventory.SetEquip(EquipSlotId.Head, ContainerId.Wardrobe, 7);
+            var result = await _actions.ExecuteCommandAsync(input);
             Assert.True(result.Success);
             Assert.Equal(string.Empty, result.Message);
             Assert.Empty(_sent);
@@ -187,14 +193,13 @@ namespace Gordian.Engine.Tests.Actions
         }
 
         /// <summary>
-        /// A slot that is no slot is retail's command error (<c>/equip foo</c>, #1064); an item that does not fit the slot or a
-        /// name not held is retail's "You were unable to change your equipped items." in the error pink (#1089).
+        /// A slot that is no slot is retail's command error (<c>/equip foo</c>, #1064); an item that does not fit the slot is
+        /// retail's "You were unable to change your equipped items." in the error pink (#1089).
         /// </summary>
         [Theory]
         [InlineData("/equip hat \"Bronze Cap\"", PlayerActionResultKind.CommandError)]
         [InlineData("/equip", PlayerActionResultKind.CommandError)]
         [InlineData("/equip body \"Bronze Cap\"", PlayerActionResultKind.Warning)]
-        [InlineData("/equip head \"Fooxyz\"", PlayerActionResultKind.Warning)]
         [InlineData("/equip head \"Echo Drops\"", PlayerActionResultKind.Warning)]
         public async Task Equip_WrongSlotSendsNothing(string input, PlayerActionResultKind kind)
         {

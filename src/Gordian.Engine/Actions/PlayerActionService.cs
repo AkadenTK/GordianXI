@@ -2220,9 +2220,9 @@ namespace Gordian.Engine.Actions
         private const int EquipmentChangedMessage = 67, EquipmentRemovedMessage = 68;
 
         /// <summary>
-        /// Retail's refusal of <c>/equip</c>, in the error pink, for a name it does not hold, an item that does not fit the
-        /// slot or one the job cannot wear: the client message table (ROM/165/70) #142. Nothing is sent (retail on local LSB,
-        /// 2026-12-13, #1089: "Fooxyz", a Maple log on the head, a Bronze cap on the body, a Bronze sword on a Monk).
+        /// Retail's refusal of <c>/equip</c>, in the error pink, for an item that does not fit the slot or one the job cannot
+        /// wear: the client message table (ROM/165/70) #142. Nothing is sent (retail on local LSB, 2026-12-13, #1089: a Maple
+        /// log on the head, a Bronze cap on the body, a Bronze sword on a Monk).
         /// </summary>
         public const string EquipRefusedMessage = "You were unable to change your equipped items.";
 
@@ -2233,9 +2233,10 @@ namespace Gordian.Engine.Actions
         public const string CloseWindowFirstMessage = "You must close the currently open window to use that command.";
 
         /// <summary>
-        /// <c>/equip &lt;slot&gt; ["&lt;name&gt;"]</c>: equips the first item of that name that fits the slot and is not worn in
-        /// another slot (inventory, then the wardrobes), or without a name removes the slot's item (C2S 0x050, index 0). An item
-        /// already in the slot sends and prints nothing, as retail's (#1089).
+        /// <c>/equip &lt;slot&gt; ["&lt;name&gt;"]</c>: equips the first item of that name that fits the slot and is not worn
+        /// (inventory, then the wardrobes), or without a name removes the slot's item (C2S 0x050, index 0). A name with no item
+        /// that is not worn (not held, "Fooxyz", or only the piece already on: the Bronze cap on the head, asked for the head or
+        /// the body) sends and prints nothing, as retail's (#1089).
         /// </summary>
         public async Task<PlayerActionResult> EquipCommandAsync(string args)
         {
@@ -2256,13 +2257,17 @@ namespace Gordian.Engine.Actions
                     await module.EquipItemAsync(0, slot, ContainerId.Inventory).ConfigureAwait(false);
                     return PlayerActionResult.SystemLine(Menus.MenuText(EquipmentRemovedMessage, "Equipment removed."), ChatCommandResultKind.Equip);
                 }
+                // Retail looks only at the items not worn: a name with none of them (not held, or only the piece already
+                // worn) prints nothing, one that is held but fits no such slot is refused (#1089).
                 var worn = StockUiItems.EquippedSlots(inventory);
-                var wornHere = StockUiItems.EquippedItem(inventory, slot);
                 var item = StockUiItems.FindItem(inventory, Menus.ItemLookup, name, StockUiItems.EquippableContainers, (it, record) =>
-                    StockUiItems.FitsSlot(record, slot)
-                    && (!worn.Contains((it.Container, it.Slot)) || (wornHere != null && wornHere.Container == it.Container && wornHere.Slot == it.Slot)));
-                if (item == null) return PlayerActionResult.Warn(EquipRefusedMessage, ChatCommandResultKind.Equip);
-                if (wornHere != null && wornHere.Container == item.Container && wornHere.Slot == item.Slot) return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.Equip);
+                    StockUiItems.FitsSlot(record, slot) && !worn.Contains((it.Container, it.Slot)));
+                if (item == null)
+                {
+                    bool held = StockUiItems.FindItem(inventory, Menus.ItemLookup, name, StockUiItems.EquippableContainers,
+                        (it, _) => !worn.Contains((it.Container, it.Slot))) != null;
+                    return held ? PlayerActionResult.Warn(EquipRefusedMessage, ChatCommandResultKind.Equip) : PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.Equip);
+                }
                 var found = StockUiShop.Lookup(Menus.ItemLookup, item.ItemId);
                 if (StockUiItems.CannotEquipReason(found, new StockUiEquipCharacter((byte)_localPlayer.MainJob, _localPlayer.MainJobLevel)) != null)
                 {
