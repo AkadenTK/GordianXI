@@ -229,7 +229,10 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(StockUiMenuEntries.YesNoMenu, menus.Top!.Name);
             menus.Move(InputAction.MenuUp);                     // Yes
             menus.Activate();
-            await Task.Delay(50, TestContext.Current.CancellationToken);
+            // The answer arrives on a pool thread, which can be slow under load (#1182).
+            for (int i = 0; i < 500 && (menus.Settings.GetValue(StockUiSettingKey.LogWindow1Types) == 0
+                                        || menus.Settings.GetValue(StockUiSettingKey.LogWindow2Types) == 0); i++)
+                await Task.Delay(10, TestContext.Current.CancellationToken);
             Assert.Equal((int)StockUiChatLog.DefaultWindow1Types, menus.Settings.GetValue(StockUiSettingKey.LogWindow1Types));
             Assert.Equal((int)StockUiChatLog.DefaultWindow2Types, menus.Settings.GetValue(StockUiSettingKey.LogWindow2Types));
         }
