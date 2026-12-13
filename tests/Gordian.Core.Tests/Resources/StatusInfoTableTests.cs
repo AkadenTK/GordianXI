@@ -1,6 +1,5 @@
 // tests/Gordian.Core.Tests/Resources/StatusInfoTableTests.cs
 using System.IO;
-using System.Numerics;
 using System.Text;
 using Gordian.Core.Resources.Tables;
 using Gordian.Tests.Shared;
@@ -12,37 +11,28 @@ namespace Gordian.Core.Tests.Resources
     public class StatusInfoTableTests
     {
         /// <summary>
-        /// Builds a record header as the file stores it: id, flags and help line, every byte rotated one place (right for
-        /// <paramref name="key"/> 0, left otherwise), then byte 12 set so the key the table reads (the bit counts of bytes 2
-        /// and 12 less that of 11, modulo 5) is <paramref name="key"/>.
+        /// Builds a record header as the file stores it: id and help line scrambled with the spell records' rotation, byte 2
+        /// 0x01 for a cancellable effect, and byte 12 given the bits that make the rotation key <paramref name="key"/>.
         /// </summary>
         private static void WriteRecord(byte[] file, int index, string text, bool canCancel, int key)
         {
             var header = new byte[StatusInfoTable.HeaderSize];
             header[0] = (byte)index;
             header[1] = (byte)(index >> 8);
-            if (canCancel) header[2] = 0x80;
+            if (canCancel) header[2] = 0x01;
+            header[12] = (byte)((1 << ((key - header[2] + 5) % 5)) - 1);
             Encoding.ASCII.GetBytes(text).CopyTo(header, 0x2C);
-            bool rotateRight = key == 0;
-            for (int i = 0; i < header.Length; i++)
-            {
-                byte b = header[i];
-                header[i] = rotateRight ? (byte)(b >> 1 | b << 7) : (byte)(b << 1 | b >> 7);
-            }
-            // Byte 11 cleared and byte 12 given the bits the key still needs (their decoded values are not read).
-            header[11] = 0;
-            int bits = ((key - BitOperations.PopCount(header[2])) % 5 + 5) % 5;
-            header[12] = (byte)((1 << bits) - 1);
+            SpellCommandTables.Scramble(header);
             header.CopyTo(file, index * StatusInfoTable.RecordSize);
         }
 
         [Fact]
-        public void Parse_UndoesEitherRotation_AndReadsTheHelpLineAndCancelFlag()
+        public void Parse_UndoesTheRotation_AndReadsTheHelpLineAndCancelFlag()
         {
             var file = new byte[3 * StatusInfoTable.RecordSize];
             WriteRecord(file, 0, "You are rooted to the spot.", canCancel: false, key: 0);
             WriteRecord(file, 1, "Defense is enhanced.", canCancel: true, key: 1);
-            WriteRecord(file, 2, "Never read.", canCancel: true, key: 3);
+            WriteRecord(file, 2, "Reduces damage you receive.", canCancel: false, key: 3);
 
             var table = StatusInfoTable.Parse(file);
 
@@ -50,7 +40,7 @@ namespace Gordian.Core.Tests.Resources
             Assert.Equal(3, table!.Count);
             Assert.Equal(new StatusInfo("You are rooted to the spot.", false), table[0]);
             Assert.Equal(new StatusInfo("Defense is enhanced.", true), table[1]);
-            Assert.Null(table[2]);                     // a key other than 0 or 1: unknown, left out
+            Assert.Equal(new StatusInfo("Reduces damage you receive.", false), table[2]);
             Assert.Null(table[3]);
             Assert.Null(table[-1]);
         }
