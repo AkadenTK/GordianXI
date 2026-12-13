@@ -140,14 +140,15 @@ namespace Gordian.App.Graphics
             else if (menu.ItemListKind == StockUiItemListKind.Picker && menu.Parent is { IsTradeWindow: true }) DrawDescription(renderer, library, font, logFont, menu, placement,
                 // The trade picker's: under the trade windows beside "Current Gil", with the count prompt open too (retail, 2026-12-07, #868).
                 StockUiTrade.DescriptionX, placement.Y + (DescriptionTop - frame.Y) * s);
-            else if (menu.ShowsQuantity) DrawDescription(renderer, library, font, logFont, menu, placement,
-                StockUiItems.EquipDescriptionX, null, screen);
             else if (menu.ItemListKind is StockUiItemListKind.SynthesisMaterials or StockUiItemListKind.SynthesisHistory)
             {
-                // Under the synthesis grid at (16, 240), as the video and the History capture show it.
-                DrawDescription(renderer, library, font, logFont, menu, placement, StockUiSynthesis.DescriptionX,
-                    placement.Y + (DescriptionTop - frame.Y) * s);
+                // Under the synthesis grid at (16, 240), as the video and the History capture show it; beside the count prompt
+                // while that stands there (retail on local LSB, 2026-12-12, #1156).
+                DrawDescription(renderer, library, font, logFont, menu, placement,
+                    menu.ShowsQuantity ? StockUiItems.EquipDescriptionX : StockUiSynthesis.DescriptionX, placement.Y + (DescriptionTop - frame.Y) * s);
             }
+            else if (menu.ShowsQuantity) DrawDescription(renderer, library, font, logFont, menu, placement,
+                StockUiItems.EquipDescriptionX, null, screen);
             // The sell list under the Auction House's fee or "Place ... ?" question: the item under the list, at the list's bottom
             // (retail on local LSB, 2026-12-10, #946, #948); browsing it, at the bottom left as the Items list's.
             else if (menu.AuctionSaleConfirm) DrawDescription(renderer, library, font, logFont, menu, placement, frame.X,
@@ -192,13 +193,16 @@ namespace Gordian.App.Graphics
                 // ready, light blue in both (round 3 of the 2026-11-22 test).
                 bool commandList = menu.ItemListKind == StockUiItemListKind.Usable;
                 bool grey = row.Greyed || (commandList && row.IsGreyedAt(now));
-                // A stack in a trade slot is orange though Confirm refuses it; in the synthesis grid, red unless greyed.
-                UiColor? tint = i == picked ? PickedTint : i == selected ? SelectedRowTint : row.PlacedIn == StockUiRowPlacedIn.TradeSlot ? TradePlacedTint
+                // A stack in a trade slot is orange though Confirm refuses it; in the synthesis grid, red unless greyed, under the
+                // cursor too (retail on local LSB, 2026-12-12, #1156).
+                bool selectedTint = i == selected && row.PlacedIn != StockUiRowPlacedIn.SynthesisGrid;
+                UiColor? tint = i == picked ? PickedTint : selectedTint ? SelectedRowTint : row.PlacedIn == StockUiRowPlacedIn.TradeSlot ? TradePlacedTint
                     : grey ? GreyTint : row.PlacedIn == StockUiRowPlacedIn.SynthesisGrid ? SynthesisPlacedTint
                     : row.IsUseReadyAt(now) && menu.ItemListKind is StockUiItemListKind.Items or StockUiItemListKind.Usable ? UseReadyTint
                     : row.Equipped ? EquippedTint
                     : row.IsTemporary ? TemporaryTint : row.SetAction != StockUiSetRowAction.None ? SetActionTint
-                    : row.Usable && menu.ItemListKind is StockUiItemListKind.Items or StockUiItemListKind.Usable ? UsableTint : null;
+                    // Crystal Synthesis's crystals too (retail on local LSB, 2026-12-12, #1156).
+                    : row.Usable && menu.ItemListKind is StockUiItemListKind.Items or StockUiItemListKind.Usable or StockUiItemListKind.Crystals ? UsableTint : null;
                 // A linkpearl, sack or shell takes its linkshell's colour (#490 round 1).
                 UiColor? iconTint = null;
                 if (row.LinkshellColor != 0)
@@ -253,12 +257,12 @@ namespace Gordian.App.Graphics
             renderer.DrawText(font, digit, x + (Box * s - font.MeasureWidth(digit) * s) * 0.5f, y + (Box * s - font.LineHeight * s) * 0.5f, s);
         }
 
-        /// <summary>A list drawn beside another window without the cursor: its frame, slot boxes and rows from the first.</summary>
+        /// <summary>A list drawn beside another window without the cursor: its frame, slot boxes and rows from <paramref name="firstRow"/>.</summary>
         internal static void DrawCompanion(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
-            UiMenuDefinition inventor, StockUiPlacement at, IReadOnlyList<StockUiItemRow> rows)
+            UiMenuDefinition inventor, StockUiPlacement at, IReadOnlyList<StockUiItemRow> rows, int firstRow = 0)
         {
             renderer.DrawMenu(inventor, at, includeButtons: true, opaqueBody: true);
-            DrawRows(renderer, library, font, logFont, menu, inventor, at, rows, 0, -1, -1);
+            DrawRows(renderer, library, font, logFont, menu, inventor, at, rows, firstRow, -1, -1);
         }
 
         private static string SlotName(EquipSlotId slot) => slot switch
