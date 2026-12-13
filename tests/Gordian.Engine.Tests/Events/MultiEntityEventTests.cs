@@ -271,7 +271,7 @@ namespace Gordian.Engine.Tests.Events
             var parser = new Gordian.Core.Network.PacketParser(new Gordian.Core.Config.SessionProfile(), (_, _) => System.Threading.Tasks.Task.CompletedTask);
             var controller = new EventDialogController(rm.LoadDatBytesByFileId);
             controller.Attach(parser.Progression, parser.ProgressionModule, parser.World, parser.LocalPlayer, new Gordian.Engine.Ui.StockUiChat(),
-                new Gordian.Engine.Ui.StockUiMenuController(), () => "Cybin");
+                new Gordian.Engine.Ui.StockUiMenuController(), () => "Cybin", requestEntity: index => ServeNpc(parser, 231, index));
             const uint Moogle = 0x010E7169, Mumor = 0x010E7177, TrustMumor = 0x010E7178, Blank = 0x010E7179;
             byte[] login = new byte[144];
             System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(login.AsSpan(0, 4), PlayerId);
@@ -511,7 +511,8 @@ namespace Gordian.Engine.Tests.Events
             if (rm == null) return;
             var parser = new Gordian.Core.Network.PacketParser(new Gordian.Core.Config.SessionProfile(), (_, _) => System.Threading.Tasks.Task.CompletedTask);
             var controller = new EventDialogController(rm.LoadDatBytesByFileId);
-            controller.Attach(parser.Progression, parser.ProgressionModule, parser.World, parser.LocalPlayer, new Gordian.Engine.Ui.StockUiChat(), new Gordian.Engine.Ui.StockUiMenuController(), () => "Cybin");
+            controller.Attach(parser.Progression, parser.ProgressionModule, parser.World, parser.LocalPlayer, new Gordian.Engine.Ui.StockUiChat(), new Gordian.Engine.Ui.StockUiMenuController(), () => "Cybin",
+                requestEntity: index => ServeNpc(parser, 184, index));
             byte[] login = new byte[144];
             System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(login.AsSpan(0, 4), PlayerId);
             System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(login.AsSpan(4, 2), 0x0400);
@@ -597,38 +598,30 @@ namespace Gordian.Engine.Tests.Events
         }
 
         /// <summary>
-        /// A start waiting for missing NPCs asks the server (C2S 0x016) for the first one missing in block order only, and
-        /// again only once a different one is first (the one asked for arrived); at the timeout those still missing are asked
-        /// for together on the frame the event starts (#986: retail's InitEvent2 stops at the first missing entity; the Bastok
-        /// Markets intro's event 7 asked for its four NPCs one after another). Synthetic script, no game data needed.
+        /// A start waiting for missing NPCs asks the server (C2S 0x016) for the first one missing in block order only, again
+        /// every 2 s while it is still missing, and for the next only once it came; it never gives up or starts without one,
+        /// and holds the character meanwhile (#986: retail's InitEvent2 stops at the first missing entity; #1037: retail
+        /// asked for a withheld NPC 156 times over 5.4 min and started only after it and the rest came). Synthetic script, no
+        /// game data needed.
         /// </summary>
         [Fact]
-        public void MissingNpcs_AreRequestedOneAtATimeInBlockOrder_AgainUntilTheyCome_ThenTheRestTogetherAtTheTimeout()
+        public void MissingNpcs_AreRequestedOneAtATimeInBlockOrder_EveryTwoSeconds_AndTheStartWaitsForAll()
         {
             // Blocks carrying event 155 in this order: the talker (in the zone, waits 30 frames), then 0x...04, 0x...02,
             // 0x...03, none in the zone.
             const uint Talker = 0x010E6001, Fourth = 0x010E6004, Second = 0x010E6002, Third = 0x010E6003;
-            var script = Gordian.Tests.Shared.EventDatBuilder.Build(
-                (Talker, new ushort[] { 155 }, new ushort[] { 0 }, new uint[] { 30 }, new byte[] { 0x1C, 0x00, 0x80, 0x00 }),
-                (Fourth, new ushort[] { 155 }, new ushort[] { 0 }, Array.Empty<uint>(), new byte[] { 0x00 }),
-                (Second, new ushort[] { 155 }, new ushort[] { 0 }, Array.Empty<uint>(), new byte[] { 0x00 }),
-                (Third, new ushort[] { 155 }, new ushort[] { 0 }, Array.Empty<uint>(), new byte[] { 0x00 }));
-            var parser = new Gordian.Core.Network.PacketParser(new Gordian.Core.Config.SessionProfile(), (_, _) => System.Threading.Tasks.Task.CompletedTask);
-            var controller = new EventDialogController(id => id == ZoneEventScript.GetFileId(0) ? script : null);
-            var requested = new List<ushort>();
-            controller.Attach(parser.Progression, parser.ProgressionModule, parser.World, parser.LocalPlayer, new Gordian.Engine.Ui.StockUiChat(),
-                new Gordian.Engine.Ui.StockUiMenuController(), () => "Akaden", requestEntity: requested.Add);
+            var (controller, parser, requested) = WaitingFourNpcEvent(Talker, Fourth, Second, Third);
             void Arrive(uint id) => parser.World.UpsertEntity(new Gordian.Core.World.WorldEntity(id, (ushort)(id & 0x3FF), Gordian.Core.World.EntityType.Npc));
-            Arrive(Talker);
 
             parser.Progression.StartEvent(Talker, 1, 0, 155, 0);
             controller.Tick(Frame);
             Assert.False(controller.IsActive);
+            Assert.True(parser.LocalPlayer.IsMovementLocked); // held while the start waits
             Assert.Equal(new ushort[] { 4 }, requested); // the first missing in block order, not the lowest index
 
-            // Asked again, and only it, while it is still the first missing: once per EntityRequestRepeatSeconds.
-            int repeatFrames = (int)Math.Round(60 * EventDialogController.EntityRequestRepeatSeconds);
-            for (int i = 0; i < repeatFrames - 2; i++) controller.Tick(Frame);
+            // Asked again, and only it, while it is still the first missing: once per EntityRequestRepeatSeconds (2 s).
+            Assert.Equal(2.0, EventDialogController.EntityRequestRepeatSeconds);
+            for (int i = 0; i < 118; i++) controller.Tick(Frame);
             Assert.Equal(new ushort[] { 4 }, requested);
             for (int i = 0; i < 4; i++) controller.Tick(Frame);
             Assert.Equal(new ushort[] { 4, 4 }, requested);
@@ -638,15 +631,77 @@ namespace Gordian.Engine.Tests.Events
             controller.Tick(Frame);
             Assert.Equal(new ushort[] { 4, 4, 2 }, requested);
 
-            // Nothing else comes: 2 is asked for again until the timeout, then the two still missing together as the
-            // event starts.
-            int waited = 0;
-            while (!controller.IsActive && waited++ < 600) controller.Tick(Frame);
+            // 2 never comes for 5 minutes: asked for every 2 s, never 3, and the event never starts.
+            for (int i = 0; i < 5 * 60 * 60; i++) controller.Tick(Frame);
+            Assert.False(controller.IsActive);
+            Assert.True(parser.LocalPlayer.IsMovementLocked);
+            Assert.All(requested.Skip(2), index => Assert.Equal(2, index));
+            Assert.InRange(requested.Count(i => i == 2), 148, 152); // one every 120 frames
+
+            // 2 comes: 3 is asked for on the next frame, and the event starts on the frame it comes.
+            int before = requested.Count;
+            Arrive(Second);
+            controller.Tick(Frame);
+            Assert.Equal(new ushort[] { 3 }, requested.Skip(before));
+            Assert.False(controller.IsActive);
+            Arrive(Third);
+            controller.Tick(Frame);
             Assert.True(controller.IsActive);
-            Assert.InRange(waited, 60 * EventDialogController.EntityWaitSeconds - 2, 60 * EventDialogController.EntityWaitSeconds + 2);
-            Assert.Equal(new ushort[] { 2, 3 }, requested.Skip(requested.Count - 2));
-            Assert.All(requested.Skip(2).SkipLast(1), index => Assert.Equal(2, index));
-            Assert.InRange(requested.Count(i => i == 2), 3, 5); // the first ask, about two repeats in 1.5 s, the timeout's
+            Assert.Equal(before + 1, requested.Count);
+        }
+
+        /// <summary>
+        /// A zone change or the server's cancel ends a start that waits for its NPCs and lets the character move again
+        /// (#1037: with no limit on the wait, these are its only ends besides the NPCs coming).
+        /// </summary>
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void WaitingStart_EndedByZoneChangeOrCancel_ReleasesTheCharacter(bool zoneChange)
+        {
+            const uint Talker = 0x010E6001, Fourth = 0x010E6004, Second = 0x010E6002, Third = 0x010E6003;
+            var (controller, parser, requested) = WaitingFourNpcEvent(Talker, Fourth, Second, Third);
+            parser.Progression.StartEvent(Talker, 1, 0, 155, 0);
+            controller.Tick(Frame);
+            Assert.True(parser.LocalPlayer.IsMovementLocked);
+
+            if (zoneChange) parser.World.CurrentZoneId = 231;
+            else parser.Progression.CancelEventByServer();
+            controller.Tick(Frame);
+            Assert.False(parser.LocalPlayer.IsMovementLocked);
+            int asked = requested.Count;
+            for (int i = 0; i < 300; i++) controller.Tick(Frame);
+            Assert.Equal(asked, requested.Count); // no more requests
+            Assert.False(controller.IsActive);
+        }
+
+        /// <summary>
+        /// Answers a C2S 0x016 as the server does: the zone's NPC at that target index arrives, hidden as LandSandBoat
+        /// sends cutscene NPCs (server id 0x01000000 | zone &lt;&lt; 12 | index).
+        /// </summary>
+        private static void ServeNpc(Gordian.Core.Network.PacketParser parser, ushort zone, ushort index) =>
+            parser.World.UpsertEntity(new Gordian.Core.World.WorldEntity(0x01000000u | ((uint)zone << 12) | index, index,
+                Gordian.Core.World.EntityType.Npc) { IsHidden = true });
+
+        /// <summary>
+        /// A controller attached to a session whose zone script has event 155 carried by <paramref name="talker"/> (in the
+        /// zone) and three NPCs not in the zone, in the order given; the list collects the C2S 0x016 requests.
+        /// </summary>
+        private static (EventDialogController Controller, Gordian.Core.Network.PacketParser Parser, List<ushort> Requested) WaitingFourNpcEvent(
+            uint talker, uint first, uint second, uint third)
+        {
+            var script = Gordian.Tests.Shared.EventDatBuilder.Build(
+                (talker, new ushort[] { 155 }, new ushort[] { 0 }, new uint[] { 30 }, new byte[] { 0x1C, 0x00, 0x80, 0x00 }),
+                (first, new ushort[] { 155 }, new ushort[] { 0 }, Array.Empty<uint>(), new byte[] { 0x00 }),
+                (second, new ushort[] { 155 }, new ushort[] { 0 }, Array.Empty<uint>(), new byte[] { 0x00 }),
+                (third, new ushort[] { 155 }, new ushort[] { 0 }, Array.Empty<uint>(), new byte[] { 0x00 }));
+            var parser = new Gordian.Core.Network.PacketParser(new Gordian.Core.Config.SessionProfile(), (_, _) => System.Threading.Tasks.Task.CompletedTask);
+            var controller = new EventDialogController(id => id == ZoneEventScript.GetFileId(0) ? script : null);
+            var requested = new List<ushort>();
+            controller.Attach(parser.Progression, parser.ProgressionModule, parser.World, parser.LocalPlayer, new Gordian.Engine.Ui.StockUiChat(),
+                new Gordian.Engine.Ui.StockUiMenuController(), () => "Akaden", requestEntity: requested.Add);
+            parser.World.UpsertEntity(new Gordian.Core.World.WorldEntity(talker, (ushort)(talker & 0x3FF), Gordian.Core.World.EntityType.Npc));
+            return (controller, parser, requested);
         }
 
         /// <summary>
@@ -664,8 +719,13 @@ namespace Gordian.Engine.Tests.Events
             var controller = new EventDialogController(rm.LoadDatBytesByFileId);
             var chat = new Gordian.Engine.Ui.StockUiChat();
             const uint Ceraule = 0x010E6001, Knight = 0x010E6068, TempleKnight = 0x010E60D7;
+            // The server answers each C2S 0x016 with the NPC, hidden as LandSandBoat sends cutscene NPCs, once it is up.
+            bool serving = false;
             controller.Attach(parser.Progression, parser.ProgressionModule, parser.World, parser.LocalPlayer, chat,
-                new Gordian.Engine.Ui.StockUiMenuController(), () => "Cybin");
+                new Gordian.Engine.Ui.StockUiMenuController(), () => "Cybin", requestEntity: index =>
+                {
+                    if (serving) ServeNpc(parser, 230, index);
+                });
             byte[] login = new byte[144];
             System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(login.AsSpan(0, 4), PlayerId);
             System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(login.AsSpan(4, 2), 0x0400);
@@ -677,17 +737,18 @@ namespace Gordian.Engine.Tests.Events
             // Nothing for 5 s: the zone-in start keeps waiting.
             for (int i = 0; i < 300; i++) controller.Tick(Frame);
             Assert.False(controller.IsActive);
-            // Ceraule arrives (hidden by the server, as LandSandBoat sends cutscene NPCs); 1.5 s later the event runs.
+            // Ceraule arrives (hidden by the server, as LandSandBoat sends cutscene NPCs), then the server answers the rest.
             parser.World.UpsertEntity(new Gordian.Core.World.WorldEntity(Ceraule, 1, Gordian.Core.World.EntityType.Npc) { IsHidden = true });
             // A cutscene-only knight of the 1:50 scene: placed at the start, out of sight until the script shows it.
             parser.World.UpsertEntity(new Gordian.Core.World.WorldEntity(TempleKnight, 0xD7, Gordian.Core.World.EntityType.Npc) { IsHidden = true });
-            int waited = 0;
-            for (; waited < 600 && !controller.IsActive; waited++) controller.Tick(Frame);
+            serving = true;
+            for (int i = 0; i < 6000 && !controller.IsActive; i++) controller.Tick(Frame);
             Assert.True(controller.IsActive);
-            Assert.InRange(waited, 60 * EventDialogController.EntityWaitSeconds - 2, 60 * EventDialogController.EntityWaitSeconds + 2);
 
-            // A knight arrives after the start: it joins the event and takes the place its script gave it.
-            parser.World.UpsertEntity(new Gordian.Core.World.WorldEntity(Knight, 104, Gordian.Core.World.EntityType.Npc) { IsHidden = true });
+            // A knight not in the zone at the start (if its block does not carry the event) joins it when it arrives and
+            // takes the place its script gave it.
+            if (!parser.World.TryGetByServerId(Knight, out _))
+                parser.World.UpsertEntity(new Gordian.Core.World.WorldEntity(Knight, 104, Gordian.Core.World.EntityType.Npc) { IsHidden = true });
             bool narrationShown = false, knightJoined = false, ceraulePosed = false;
             int narrationTicks = 0, logLinesInMode = 0, maxNarrationRun = 0, run = 0, narrationPages = 0, pagesBeforeKnight = -1;
             bool wasShowing = false;
@@ -864,7 +925,7 @@ namespace Gordian.Engine.Tests.Events
             var controller = new EventDialogController(rm.LoadDatBytesByFileId);
             const uint OtherPc = 0x00054321, Bystander = 0x010F1050, Hidden = 0x010F1081, Nanaa = 0x010F100F, Director = 0x010F100B;
             controller.Attach(parser.Progression, parser.ProgressionModule, parser.World, parser.LocalPlayer, new Gordian.Engine.Ui.StockUiChat(),
-                new Gordian.Engine.Ui.StockUiMenuController(), () => "Cybin");
+                new Gordian.Engine.Ui.StockUiMenuController(), () => "Cybin", requestEntity: index => ServeNpc(parser, 241, index));
             byte[] login = new byte[144];
             System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(login.AsSpan(0, 4), PlayerId);
             System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(login.AsSpan(4, 2), 0x0400);
@@ -884,7 +945,7 @@ namespace Gordian.Engine.Tests.Events
             int loadTicks = 0, eventTicks = 0, wallsTicks = 0;
             parser.World.UpdateWeather(1);
             parser.World.DisplayedZoneId = 241; // a viewport draws the session's zone
-            for (int i = 0; i < 200_000 && (i < 60 * (int)EventDialogController.ZoneInEntityWaitSeconds + 120 || controller.IsActive); i++)
+            for (int i = 0; i < 200_000 && (i < 600 || controller.IsActive); i++)
             {
                 // The viewport takes half a second to load a zone the event opens (0x34 / 0x35, #175).
                 if (parser.World.DisplayedZoneId != parser.World.SceneZoneId && ++loadTicks >= 30)
@@ -950,7 +1011,7 @@ namespace Gordian.Engine.Tests.Events
             var controller = new EventDialogController(rm.LoadDatBytesByFileId);
             const uint Nanaa = 0x010F100F, Outsider = 0x010F1050;
             controller.Attach(parser.Progression, parser.ProgressionModule, parser.World, parser.LocalPlayer, new Gordian.Engine.Ui.StockUiChat(),
-                new Gordian.Engine.Ui.StockUiMenuController(), () => "Cybin");
+                new Gordian.Engine.Ui.StockUiMenuController(), () => "Cybin", requestEntity: index => ServeNpc(parser, 241, index));
             byte[] login = new byte[144];
             System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(login.AsSpan(0, 4), PlayerId);
             System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(login.AsSpan(4, 2), 0x0400);
@@ -966,7 +1027,7 @@ namespace Gordian.Engine.Tests.Events
             Assert.False(nanaa!.IsDrawn);
 
             bool drawnDuring = false, outsiderDrawn = false;
-            for (int i = 0; i < 200_000 && (i < 60 * (int)EventDialogController.ZoneInEntityWaitSeconds + 120 || controller.IsActive); i++)
+            for (int i = 0; i < 200_000 && (i < 600 || controller.IsActive); i++)
             {
                 controller.Tick(Frame);
                 controller.Confirm();
