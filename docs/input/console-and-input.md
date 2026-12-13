@@ -205,6 +205,7 @@ numeric keypad, independent of Num Lock. “Fallback” is not a retail assertio
 | Function | Full | Compact 1 | Compact 2 |
 |---|---|---|---|
 | Movement | Num8/2/4/6 | W/S/A/D | W/S/A/D |
+| Menu cursor | arrows (Num8/2/4/6 keep moving the character with a menu open, [#1039](https://github.com/GordianXI/GordianXI/issues/1039)) | arrows | arrows |
 | Turn in place / camera pan | no Q/E default | Q/E unbound | Q/E virtual-right-stick pan |
 | Strafe | Shift+Num4/6 | Shift+A/D fallback | Shift+A/D |
 | Camera | arrows | I/J/K/L plus arrows fallback | arrows, no inherited IJKL |

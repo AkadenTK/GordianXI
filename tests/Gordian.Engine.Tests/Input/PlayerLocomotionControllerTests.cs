@@ -2105,5 +2105,30 @@ namespace Gordian.Engine.Tests.Input
             Assert.True(map.MapCenterX > x, $"map centre {map.MapCenterX} from {x}");
             Assert.Equal(selected, map.SelectedButtonId);
         }
+
+        /// <summary>
+        /// #1039: with the main menu open, holding keypad 2 walks the character back and leaves the menu's cursor where it
+        /// was, as retail does; a saved profile's keypad menu binding doesn't change that.
+        /// </summary>
+        [Fact]
+        public void MainMenu_KeypadMovementWalks_AndLeavesTheCursor()
+        {
+            var (controller, input, _, _, me, actionService) = CreateTestHarnessWithActionService();
+            controller.Profile.Bind(InputAction.MoveBackward, new InputChord(GordianKey.NumPad2));
+            controller.Profile.Bind(InputAction.MenuDown, new InputChord(GordianKey.NumPad2));
+            var menus = actionService.Menus;
+            menus.Library = Gordian.Engine.Tests.Ui.StockUiMenuControllerTests.SyntheticLibrary();
+            controller.Update(TimeSpan.FromMilliseconds(16));
+            Assert.True(menus.OpenMainMenu());
+            int selected = menus.Top!.SelectedButtonId;
+            var start = me.Position;
+
+            input.SetKeyDown(GordianKey.NumPad2);
+            for (int i = 0; i < 10; i++) controller.Update(TimeSpan.FromMilliseconds(50));
+
+            Assert.True(menus.IsOpen);
+            Assert.Equal(selected, menus.Top!.SelectedButtonId);
+            Assert.True(Vector3.Distance(start, me.Position) > 0.5f, $"moved {Vector3.Distance(start, me.Position)}");
+        }
     }
 }

@@ -253,8 +253,9 @@ namespace Gordian.Engine.Input
             action is InputAction.MenuUp or InputAction.MenuDown or InputAction.MenuLeft or InputAction.MenuRight;
 
         /// <summary>
-        /// Binds the retail menu navigation keys (arrows, the numeric keypad's 8/2/4/6 and the gamepad d-pad) when
-        /// the profile has none, so profiles saved before menus existed still navigate them.
+        /// Binds the retail menu navigation keys (arrows and the gamepad d-pad) when the profile has none, so profiles saved
+        /// before menus existed still navigate them. The keypad's 8/2/4/6 move the character with a menu open, as in retail
+        /// (#1039, <c>InputState.TryResolve</c>).
         /// </summary>
         public void EnsureMenuNavigationBindings()
         {
@@ -468,10 +469,6 @@ namespace Gordian.Engine.Input
             p.Bind(InputAction.MenuDown, new InputChord(GordianKey.Down));
             p.Bind(InputAction.MenuLeft, new InputChord(GordianKey.Left));
             p.Bind(InputAction.MenuRight, new InputChord(GordianKey.Right));
-            p.Bind(InputAction.MenuUp, new InputChord(GordianKey.NumPad8));
-            p.Bind(InputAction.MenuDown, new InputChord(GordianKey.NumPad2));
-            p.Bind(InputAction.MenuLeft, new InputChord(GordianKey.NumPad4));
-            p.Bind(InputAction.MenuRight, new InputChord(GordianKey.NumPad6));
             p.Bind(InputAction.MenuUp, new InputChord(GamepadButton.DPadUp));
             p.Bind(InputAction.MenuDown, new InputChord(GamepadButton.DPadDown));
             p.Bind(InputAction.MenuLeft, new InputChord(GamepadButton.DPadLeft));

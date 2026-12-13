@@ -39,30 +39,25 @@ namespace Gordian.Engine.Input
         public bool IsWalking { get; set; }
 
         /// <summary>
-        /// True while a stock menu is open: the menu navigation bindings (arrows, keypad, d-pad) then win over the
-        /// camera and party-targeting bindings that share their keys. Set by the menu controller before each tick's
-        /// <see cref="Update"/>. The gamepad's left stick is untouched: it keeps moving the character, like WASD.
+        /// True while a stock menu is open: the menu navigation bindings (arrows, d-pad) then win over the camera and
+        /// party-targeting bindings that share their keys. A key bound to moving, turning or strafing keeps doing that
+        /// (<see cref="TryResolve"/>). Set by the menu controller before each tick's <see cref="Update"/>. The gamepad's
+        /// left stick is untouched: it keeps moving the character, like WASD.
         /// </summary>
         public bool MenuContext { get; set; }
 
         /// <summary>
-        /// True while the Map window is open (#1029, #1030): the keys bound to moving, turning and strafing keep those actions
-        /// in the <see cref="MenuContext"/>, so the keypad pans the map (and moves a marker being placed) instead of the Map
-        /// list's cursor, which the arrow keys and the d-pad still move. Retail's keypad pans its map and leaves the list's
-        /// cursor where it is (local LSB, 2026-12-10). Set by the locomotion controller before each tick's <see cref="Update"/>.
+        /// The action a key chord holds for this tick's context: the menu context's
+        /// (<see cref="InputProfile.TryGetAction(InputChord, bool, out InputAction)"/>), but a key bound to moving, turning or
+        /// strafing keeps that in the menu context too (#1039), as retail's keypad does: with the main menu, a shop's
+        /// Buy / Sell, a selected log window or the sub-target cursor up, keypad 8/2/4/6 moved the character and left the
+        /// cursor where it was, which only the arrow keys moved (retail client under Ashita on local LSB, 2026-12-10 and
+        /// 2026-12-13). With the Map window open the same keys pan the map (#1029, #1030; <see cref="MovementCaptured"/>).
+        /// Profiles saved before #1039 still bind keypad 8/2/4/6 to the menu actions; this keeps those keys movement too.
         /// </summary>
-        public bool MapContext { get; set; }
-
-        /// <summary>The <see cref="MapContext"/> of the last <see cref="Update"/>.</summary>
-        private bool _mapContextBefore;
-
-        /// <summary>
-        /// The action a chord holds for this tick's contexts: the menu context's (<see cref="InputProfile.TryGetAction(InputChord, bool, out InputAction)"/>),
-        /// but a movement binding while the <see cref="MapContext"/> holds.
-        /// </summary>
-        private bool TryResolve(InputProfile profile, InputChord chord, bool menuContext, bool mapContext, out InputAction action)
+        private static bool TryResolve(InputProfile profile, InputChord chord, bool menuContext, out InputAction action)
         {
-            if (mapContext && menuContext && profile.TryGetAction(chord, false, out action) && IsMovement(action))
+            if (menuContext && profile.TryGetAction(chord, false, out action) && IsMovement(action))
             {
                 return true;
             }
@@ -126,7 +121,7 @@ namespace Gordian.Engine.Input
         private static bool IsCapturedAction(InputAction action) =>
             IsMovement(action) || action is >= InputAction.CameraPitchUp and <= InputAction.CameraZoomOut;
 
-        /// <summary>Moving, turning and strafing: the actions the Map window keeps for the keypad (<see cref="MapContext"/>).</summary>
+        /// <summary>Moving, turning and strafing: the actions a key keeps while a menu is open (<see cref="TryResolve"/>).</summary>
         private static bool IsMovement(InputAction action) => action is >= InputAction.MoveForward and <= InputAction.StrafeRight;
 
         private GamepadButton _padIgnored;
@@ -348,23 +343,7 @@ namespace Gordian.Engine.Input
 
             lock (_lock)
             {
-                bool menuContext = MenuContext, mapContext = MapContext;
-                if (_mapContextBefore && !mapContext)
-                {
-                    // The map closed with a keypad key held as movement that is a menu move in the menu context: it would turn
-                    // into a fresh move on the main menu under it, so it waits for its release (#1029). Keys that stay movement
-                    // (W, A, S, D) keep going.
-                    foreach (var key in _heldKeys)
-                    {
-                        var chord = new InputChord(key, _modifiers);
-                        if (profile.TryGetAction(chord, false, out var held) && IsMovement(held)
-                            && menuContext && profile.TryGetAction(chord, true, out var asMenu) && asMenu != held)
-                        {
-                            _layoutBlockedKeys.Add(key);
-                        }
-                    }
-                }
-                _mapContextBefore = mapContext;
+                bool menuContext = MenuContext;
                 _previousActions.Clear();
                 foreach (var a in _heldActions)
                 {
@@ -392,7 +371,7 @@ namespace Gordian.Engine.Input
                     if (_layoutBlockedKeys.Contains(key)) continue;
                     // Chord with exact modifiers
                     var chord = new InputChord(key, _modifiers);
-                    if (TryResolve(profile, chord, menuContext, mapContext, out var act))
+                    if (TryResolve(profile, chord, menuContext, out var act))
                     {
                         _heldActions.Add(act);
                     }
@@ -402,7 +381,7 @@ namespace Gordian.Engine.Input
                     else if (_modifiers != InputModifiers.None && !IsMacroPaletteKey(key, _modifiers))
                     {
                         var plainChord = new InputChord(key, InputModifiers.None);
-                        if (TryResolve(profile, plainChord, menuContext, mapContext, out var plainAct))
+                        if (TryResolve(profile, plainChord, menuContext, out var plainAct))
                         {
                             _heldActions.Add(plainAct);
                         }
