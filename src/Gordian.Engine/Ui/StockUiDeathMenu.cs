@@ -18,7 +18,8 @@ namespace Gordian.Engine.Ui
     /// event holds the character opens it only after the event ends, with the next status update (#1192: retail on local
     /// LandSandBoat, 2026-12-12 and 13, <c>!hp 0</c> during Endracion's page in Southern San d'Oria kept Return on the page;
     /// after Return the character fell at once and the window came with a later S2C 0x037, about 6 s on, twice. Retail let
-    /// the 0x037 LandSandBoat sends 0.4 s after the event's 0x052 go by, which this does not; why is not known).
+    /// the 0x037 LandSandBoat sends 0.4 s after the event's 0x052 go by and opened it beside the S2C 0x00D answering a C2S 0x016
+    /// it sent for itself about 5 s after its 0x05B, at a time nothing received sets; this opens on the first 0x037).
     /// <para>
     /// Confirming "Back to Home Point" asks "Return to Home Point?" (yes/no, No under the cursor) and on Yes sends C2S
     /// 0x01A HomepointMenu with ActionBuf[0] = 0. A Raise offer (S2C 0x0F9 type 1) opens the DAT's own Raise window,
