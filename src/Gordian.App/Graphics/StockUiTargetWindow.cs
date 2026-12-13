@@ -351,24 +351,27 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// The status cursor's colour at the renderer's half scale, (248, 112, 44) on screen: retail's orange bracket, about
-        /// (248, 113, 43) (the maintainer's 1:1 retail captures on local LandSandBoat, 2026-12-08, #952).
+        /// The status cursor's colour at the renderer's half scale, (250, 130, 58) on screen: retail's orange bracket, whose
+        /// line pixels read 216-255 / 114-138 / 47-63 with a median of about (250, 130, 58) over a dark backdrop (retail under
+        /// Ashita on local LandSandBoat, 1:1 at 1920 x 1080, Bastok Markets, 2026-12-13, #952; the maintainer's earlier
+        /// estimate was about (248, 113, 43)). Drawn opaque.
         /// </summary>
-        public static readonly UiColor StatusCursorColor = new(124, 56, 22, 0x80);
+        public static readonly UiColor StatusCursorColor = new(125, 65, 29, 0x80);
 
         /// <summary>
-        /// The status cursor's box around a 24-px icon slot of the <c>buff</c> grid (layout px): a 2-px orange rectangle 34 wide
-        /// and 32 tall, from <see cref="StatusCursorLeft"/> left of the slot and <see cref="StatusCursorTop"/> above it, so it
-        /// takes in the time left under the icon and overlaps its neighbours' edges (26-px pitch). Retail's 1:1 captures
-        /// (2026-12-08, #952): on the top row its top line falls on the help bar's bottom edge and is hidden under the bar; on
-        /// the second row the whole rectangle shows.
+        /// The status cursor's box around a 24-px icon slot of the <c>buff</c> grid (layout px): a 2-px orange rectangle 34 x 34,
+        /// from <see cref="StatusCursorLeft"/> left of the slot and <see cref="StatusCursorTop"/> above it, so it takes in the
+        /// time left under the icon and overlaps its neighbours' edges (26-px pitch). Retail under Ashita on local LandSandBoat
+        /// (1:1 at 1920 x 1080, Bastok Markets, 2026-12-13, #952), the icon slot at (144, 76) on the second row: the lines on
+        /// columns 138-139 and 170-171 and rows 70-71 and 102-103. On the top row the top line falls under the help bar, which
+        /// is drawn over it, so retail looks to have none there (the maintainer's 2026-12-08 captures).
         /// </summary>
-        public const float StatusCursorWidth = 34, StatusCursorHeight = 32, StatusCursorLeft = 5, StatusCursorTop = 3, StatusCursorLine = 2;
+        public const float StatusCursorWidth = 34, StatusCursorHeight = 34, StatusCursorLeft = 6, StatusCursorTop = 6, StatusCursorLine = 2;
 
         /// <summary>
         /// The selection cursor over status icon <paramref name="index"/> (keypad + twice, #952): retail's orange bracket around
         /// the icon and its time left, drawn before the help bar so the bar covers its top line on the first row; with
-        /// <paramref name="pointer"/> (the selection has the keys), the small bronze selection pointer with its tip at the
+        /// <paramref name="pointer"/> (the selection has the keys), the small bronze selection pointer with its tip on the
         /// bracket's bottom-right corner, as the selected log carries it on its top-left corner (#1083).
         /// </summary>
         public static void DrawStatusCursor(StockUiRenderer renderer, UiMenuDefinition grid, StockUiPlacement placement, int index, bool pointer)
@@ -382,7 +385,8 @@ namespace Gordian.App.Graphics
             renderer.FillRect(x, y + h - t, w, t, StatusCursorColor);
             renderer.FillRect(x, y + t, t, h - 2 * t, StatusCursorColor);
             renderer.FillRect(x + w - t, y + t, t, h - 2 * t, StatusCursorColor);
-            if (pointer) StockUiMenuWindow.DrawSelectionPointer(renderer, x + w - 2 * t, y + h - 2 * t, s);
+            // Its tip on the bracket's outer bottom-right pixel (retail, 2026-12-13: (171, 103) for the bracket above).
+            if (pointer) StockUiMenuWindow.DrawSelectionPointer(renderer, x + w - t, y + h - t, s);
         }
 
         /// <summary>
