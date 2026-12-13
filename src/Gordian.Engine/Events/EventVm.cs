@@ -2019,10 +2019,10 @@ namespace Gordian.Engine.Events
         }
 
         /// <summary>The bytes of a work string: 15 characters and the NUL the client puts after them.</summary>
-        internal const int WorkStringBytes = 16;
+        private const int WorkStringBytes = 16;
 
         /// <summary>
-        /// 0xB4's string subs (XiEvents OpCodes/0x00B4, #1042): sub 0x00 (<c>B4 00 dest:work pad:2 text:16</c>) copies the
+        /// 0xB4's string subs (XiEvents OpCodes/0x00B4, #1042): sub 0x00 (<c>B4 00 dest:work text:16</c>) copies the
         /// opcode's own 16 bytes into the work string at <c>dest</c>, sub 0x13 the same with every <c>@</c> made a space; sub
         /// 0x01 (<c>B4 01 dest:work index:work</c>) copies event string <c>index</c> (0-3, any other reads 0: the S2C
         /// 0x033 / 0x05D strings) there. The copy keeps 15 characters and a NUL. Each yields a frame (RetFlag).

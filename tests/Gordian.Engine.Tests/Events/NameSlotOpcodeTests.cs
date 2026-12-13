@@ -24,7 +24,7 @@ namespace Gordian.Engine.Tests.Events
             return new EventVm(block, 509, zone, host, 0x010EA090, 0x90);
         }
 
-        /// <summary>B4 sub dest:work 00 00, then 16 bytes of text (NUL-padded).</summary>
+        /// <summary>B4 sub dest:work, then 16 bytes of text (NUL-padded): 20 bytes.</summary>
         private static byte[] CopyInline(byte sub, ushort dest, string text)
         {
             var code = new byte[20];
