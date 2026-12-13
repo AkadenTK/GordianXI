@@ -222,15 +222,18 @@ namespace Gordian.Engine.Ui
         public int MacroLine { get; internal set; }
 
         /// <summary>
-        /// The help bar's title over this macro window: "MacroPalette" over the book windows; over the palette editor the macro
-        /// under the cursor, over the macro editor the macro being edited, or "Edit Macros" when it has no title or a field is
-        /// typed in (#1081, retail on local LSB 2026-12-11: "Find" on Ctrl1, "Edit Macros" on an empty key and while typing,
-        /// the new title once a line was kept).
+        /// The help bar's title over this macro window: over the book list the name of the book under the cursor ("Book01", or
+        /// the name it was given), "MacroPalette" over the book options (and the book list's page arrows); over the palette
+        /// editor the macro under the cursor, over the macro editor the macro being edited, or "Edit Macros" when it has no
+        /// title or a field is typed in (#1081, retail on local LSB 2026-12-11: "Find" on Ctrl1, "Edit Macros" on an empty key
+        /// and while typing, the new title once a line was kept; #1176, retail on local LSB 2026-12-13: "Book01", "Book02"
+        /// one row down, "Book22" on the second page, "MacroPalette" over the options).
         /// </summary>
         public string MacroHelpTitle
         {
             get
             {
+                if (MacroView == StockUiMacroView.BookList && MacroLibrary is { } books && SelectedBook is { } book) return books.GetBookTitle(book);
                 if (MacroView is StockUiMacroView.BookList or StockUiMacroView.BookOptions) return StockUiMacroMenus.PaletteTitle;
                 if (MacroLibrary is not { } library) return StockUiMacroMenus.EditTitle;
                 string title = MacroView switch
@@ -254,6 +257,23 @@ namespace Gordian.Engine.Ui
         public string MacroSetCaption => MacroLibrary is { } library
             ? $"Macro Set {library.GetBookTitle(MacroBook)} (#{MacroSet + 1})"
             : string.Empty;
+
+        /// <summary>The book list's row under the cursor as a book (0-39); null on a page arrow or another window.</summary>
+        private int? SelectedBook => MacroView == StockUiMacroView.BookList && SelectedButtonId is >= 1 and <= StockUiMacroMenus.BooksPerPage
+            ? MacroBookPage * StockUiMacroMenus.BooksPerPage + SelectedButtonId - 1
+            : null;
+
+        /// <summary>
+        /// The help bar's line beside <see cref="MacroHelpTitle"/> when the entry under the cursor has none of its own:
+        /// "Macro Book (#&lt;book&gt;)" over the book list (#1176, retail on local LSB 2026-12-13), nothing over the book
+        /// options and the macro editor, else <see cref="MacroSetCaption"/>.
+        /// </summary>
+        public string? MacroHelpCaption => MacroView switch
+        {
+            StockUiMacroView.BookList => SelectedBook is { } book ? $"Macro Book (#{book + 1})" : null,
+            StockUiMacroView.BookOptions or StockUiMacroView.Editor => null,
+            _ => MacroSetCaption,
+        };
     }
 
     public sealed partial class StockUiMenuController
