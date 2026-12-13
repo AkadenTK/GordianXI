@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Gordian.Core.Network.Packets;
+using Gordian.Core.Resources.Tables;
 using Gordian.Core.World;
 
 namespace Gordian.Engine.Ui
@@ -48,6 +49,21 @@ namespace Gordian.Engine.Ui
 
         /// <summary>The "View Wares" button (opens the checked character's bazaar in retail).</summary>
         public const int ViewWaresButton = 17;
+
+        /// <summary>
+        /// The log line a check of another player prints (#1177): "Bevel's title: New Adventurer", no period, white like the
+        /// other system text (retail on local LSB, 2026-12-12). It comes with S2C 0x0CA, the only line a player check writes,
+        /// and only when its MyFlag is clear: a check of yourself and the copy LandSandBoat sends on zone-in set it, and print
+        /// none. The server sends the title id only; the wording is the client's notice <see cref="MenuNoticeTable.CheckTitle"/>
+        /// (the typed copy when the table is not loaded) and the name the titles table's (ROM/180/78). Null for our own 0x0CA.
+        /// </summary>
+        public static string? TitleLine(InspectMessageInfo info, Func<int, string?>? notice, Func<int, string?>? titleName)
+        {
+            ArgumentNullException.ThrowIfNull(info);
+            if (info.IsSelf) return null;
+            return MenuNoticeTable.Printf(notice?.Invoke(MenuNoticeTable.CheckTitle), "%s's title: %s",
+                info.Name, titleName?.Invoke((int)info.TitleId) ?? string.Empty);
+        }
 
         /// <summary>
         /// Whether checking a command menu target opens this window: a player, yourself included. A monster's check only

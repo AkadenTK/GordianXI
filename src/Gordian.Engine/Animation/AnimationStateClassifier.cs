@@ -136,8 +136,10 @@ namespace Gordian.Engine.Animation
             }
 
             // Resting (/heal, status 33) or sitting (/sit, status 47) while standing still (#343). Movement comes first: the
-            // player's own /heal-off goes out when they move, and the status follows a moment later.
-            if (RestPosture.CategoryFor(entity.AnimationState) is { } seated)
+            // player's own /heal-off goes out when they move, and the status follows a moment later. A crafter stands through
+            // the start and end of its synthesis status (#1158).
+            if (RestPosture.CategoryFor(entity.AnimationState) is { } seated
+                && !(entity.AnimationState == RestPosture.StatusSynthesis && entity.StandsThroughSynthesis))
             {
                 return seated;
             }

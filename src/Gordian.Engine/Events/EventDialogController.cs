@@ -899,7 +899,7 @@ namespace Gordian.Engine.Events
                     ActorId = entity.ServerId,
                     Motion = ActionMotion.EventMotionStop,
                     Routine = string.Empty,
-                    ReceivedTimestamp = System.Diagnostics.Stopwatch.GetTimestamp(),
+                    ReceivedTimestamp = entity.Animation.Now,
                 });
             }
             _banked.Clear();
@@ -931,6 +931,7 @@ namespace Gordian.Engine.Events
                     entity.HidesEventName = false;
                     entity.EventRenderFlags = EventRenderFlags.None;
                     entity.EventStatus = 0;
+                    entity.EventMount = null;
                     entity.EventAppearance = null;
                     entity.EventModelScale = 0;
                 }
@@ -2054,6 +2055,15 @@ namespace Gordian.Engine.Events
             _staged.Add(serverId);
         }
 
+        void IEventVmHost.SetEntityMount(uint serverId, MountAppearance? mount)
+        {
+            if (serverId == 0) serverId = _player?.ServerId ?? 0;
+            if (_world == null || !_world.TryGetByServerId(serverId, out var entity)) return; // retail skips a missing entity too
+            entity.EventMount = mount;
+            _staged.Add(serverId);
+            GordianLog.Debug(LogCategories.Event, $"Event mount 0x{serverId:X8}: {(mount is { } m ? $"{m.Kind} {m.MountId}" : "the server's")}.");
+        }
+
         void IEventVmHost.SetEntityAppearance(uint serverId, EventAppearanceChange change)
         {
             if (serverId == 0) serverId = _player?.ServerId ?? 0;
@@ -2223,7 +2233,7 @@ namespace Gordian.Engine.Events
                     ActorId = entity.ServerId,
                     Motion = ActionMotion.EventMotion,
                     Routine = routine,
-                    ReceivedTimestamp = System.Diagnostics.Stopwatch.GetTimestamp(),
+                    ReceivedTimestamp = entity.Animation.Now,
                 });
             }
         }
@@ -2321,7 +2331,7 @@ namespace Gordian.Engine.Events
                 IsScriptGesture = true,
                 // Where the model's generators the motion brings play their target side (ActionEffectTracker), as 0x038's.
                 TargetId = targetServerId,
-                ReceivedTimestamp = System.Diagnostics.Stopwatch.GetTimestamp(),
+                ReceivedTimestamp = entity.Animation.Now,
             });
             if (source == EventMotionSource.Own) PlayRoutineEffects(_world, entity, targetServerId, routine);
             return entity.Animation.GetRoutineFrames(routine);
@@ -2376,7 +2386,7 @@ namespace Gordian.Engine.Events
                 ActorId = serverId,
                 Motion = ActionMotion.EventMotion,
                 Routine = routine,
-                ReceivedTimestamp = System.Diagnostics.Stopwatch.GetTimestamp(),
+                ReceivedTimestamp = entity.Animation.Now,
             });
             return bank.GetRoutineFrames(routine);
         }
@@ -2390,7 +2400,7 @@ namespace Gordian.Engine.Events
                 ActorId = serverId,
                 Motion = ActionMotion.EventMotionStop,
                 Routine = routine,
-                ReceivedTimestamp = System.Diagnostics.Stopwatch.GetTimestamp(),
+                ReceivedTimestamp = entity.Animation.Now,
             });
         }
 
