@@ -17,7 +17,8 @@ namespace Gordian.Engine.Ui
     /// (a filter that is ON, drawn with the "ON" ball instead of "OFF").
     /// </summary>
     /// <param name="Value">Client text drawn at the row's right (the gamepad key-assignment list's buttons); null for none.</param>
-    public readonly record struct StockUiListRow(int ButtonId, string Text, bool Marked, UiColor? Color = null, string? Value = null, UiColor? ValueColor = null, string? Note = null, bool Header = false);
+    public readonly record struct StockUiListRow(int ButtonId, string Text, bool Marked, UiColor? Color = null, string? Value = null, UiColor? ValueColor = null, string? Note = null, bool Header = false,
+        StockUiChatFilterState FilterState = StockUiChatFilterState.Off, bool FilterNote = false);
 
     /// <summary>
     /// The client-drawn list pages: rows over the DAT's invisible row buttons. The Chat Filters, Log and Effects lists draw
@@ -139,6 +140,14 @@ namespace Gordian.Engine.Ui
         public UiMenuDefinition Menu { get; }
         public string Name => Menu.Name;
         public StockUiOpenMenu? Parent { get; }
+
+        /// <summary>
+        /// A window its parent already shows beside itself that + / Y pushes to take the cursor: the Items, storage, spell list
+        /// and History options, Spoils Options, a macro's Button Edit and Line Edit. It is on screen before it is pushed and
+        /// after it goes back, so it plays no opening or closing effect (#698, round 2 of the 2026-12-09 test).
+        /// </summary>
+        public bool IsShownCompanion => IsItemOptions || IsActionOptions || IsTreasureDone || IsSynthesisOptions
+            || MacroView is StockUiMacroView.LineOptions or StockUiMacroView.ButtonOptions;
 
         /// <summary>
         /// A composed target command menu's rows (<see cref="StockUiCommandMenu"/>), indexed by ButtonId - 1; empty
@@ -476,6 +485,55 @@ namespace Gordian.Engine.Ui
         private StockUiSettings _settings = new();
 
         private readonly TimeSpan?[] _repeat = new TimeSpan?[4];
+        private volatile StockUiInputHold? _inputHold;
+        private readonly List<(StockUiOpenMenu Menu, InputAction Action)> _heldInput = new();
+
+        /// <summary>
+        /// The top window's input hold while it opens (#698), set by the HUD each frame from the window effect; null when the top
+        /// window is not opening or the effect is off. Confirm and the arrows pressed on that window wait until the hold ends and
+        /// then act in the order pressed, as retail's do (<see cref="StockUiWindowEffect.InputHoldFrames"/>).
+        /// </summary>
+        public void SetInputHold(StockUiInputHold? hold) => _inputHold = hold;
+
+        /// <summary>The clock the input hold is read against, in Stopwatch seconds (tests set it).</summary>
+        internal Func<double> HoldClock { get; set; } = () => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+
+        /// <summary>Whether Confirm and the arrows on the top window wait (it is opening: <see cref="SetInputHold"/>).</summary>
+        private bool OpeningHoldsInput() => _inputHold is { } hold && ReferenceEquals(hold.Top, Top) && HoldClock() < hold.HeldUntil;
+
+        /// <summary>Queues the Confirm and arrow presses made on the opening top window.</summary>
+        private void HoldInput(InputState input, ReadOnlySpan<InputAction> directions)
+        {
+            if (Top is not { } top) return;
+            if (input.WasActionTriggered(InputAction.Confirm)) _heldInput.Add((top, InputAction.Confirm));
+            for (int i = 0; i < directions.Length; i++)
+            {
+                if (!input.WasActionTriggered(directions[i])) continue;
+                _heldInput.Add((top, directions[i]));
+                // A direction still held when the hold ends repeats after the usual delay, not at once.
+                _repeat[i] = RepeatDelay;
+            }
+        }
+
+        /// <summary>
+        /// Acts on the presses held during an opening, in order, once it has reached the hold's end (retail plays se2 then).
+        /// Presses made on a window that is no longer the top (closed, or replaced by what an earlier press opened) are dropped.
+        /// </summary>
+        private void ReplayHeldInput()
+        {
+            while (_heldInput.Count > 0 && !OpeningHoldsInput())
+            {
+                var (menu, action) = _heldInput[0];
+                _heldInput.RemoveAt(0);
+                if (!ReferenceEquals(menu, Top))
+                {
+                    _heldInput.Clear();
+                    return;
+                }
+                if (action == InputAction.Confirm) ConfirmWithCue();
+                else MoveWithCue(action);
+            }
+        }
 
         public StockUiMenuController()
         {
@@ -1377,12 +1435,14 @@ namespace Gordian.Engine.Ui
             {
                 var entries = StockUiConfigPages.ChatFilters;
                 uint filter1 = _settings.MessageFilter1, filter2 = _settings.MessageFilter2;
-                uint clientFilters = (uint)_settings.GetValue(StockUiSettingKey.ClientChatFilters);
+                uint clientMask = (uint)_settings.GetValue(StockUiSettingKey.ClientChatFilters);
                 int systemLevel = _settings.GetValue(StockUiSettingKey.SystemMessageFilterLevel);
                 var rows = new List<StockUiListRow>(entries.Count);
                 for (int i = 0; i < entries.Count; i++)
                 {
-                    rows.Add(new StockUiListRow(i + 1, entries[i].Label, entries[i].IsFiltered(filter1, filter2, clientFilters, systemLevel)));
+                    var state = entries[i].StateOf(filter1, filter2, clientMask, systemLevel);
+                    rows.Add(new StockUiListRow(i + 1, entries[i].Label, state == StockUiChatFilterState.On,
+                        FilterState: state, FilterNote: entries[i].ShowsNote(clientMask)));
                 }
                 menu.Rows = rows;
                 menu.SetMarks(null);
@@ -1519,8 +1579,18 @@ namespace Gordian.Engine.Ui
             if (!wasOpen)
             {
                 Array.Clear(_repeat);
+                _heldInput.Clear();
                 return false;
             }
+
+            ReadOnlySpan<InputAction> directions = stackalloc InputAction[]
+            {
+                InputAction.MenuUp, InputAction.MenuDown, InputAction.MenuLeft, InputAction.MenuRight,
+            };
+            // Confirm and the arrows pressed while the top window opens wait for the hold's end, then act (#698).
+            bool held = OpeningHoldsInput();
+            if (held) HoldInput(input, directions);
+            else ReplayHeldInput();
 
             if (input.WasActionTriggered(InputAction.CycleLogWindow) && (ToggleTreasureDone() || ToggleItemOptions() || ToggleActionOptions() || ToggleMacroOptions() || ToggleSynthesisOptions()))
             {
@@ -1530,19 +1600,17 @@ namespace Gordian.Engine.Ui
             }
             if (input.WasActionTriggered(InputAction.Cancel))
             {
+                _heldInput.Clear();
                 CancelWithCue();
                 return true;
             }
+            if (held) return true;
             if (input.WasActionTriggered(InputAction.Confirm))
             {
                 ConfirmWithCue();
                 return true;
             }
 
-            ReadOnlySpan<InputAction> directions = stackalloc InputAction[]
-            {
-                InputAction.MenuUp, InputAction.MenuDown, InputAction.MenuLeft, InputAction.MenuRight,
-            };
             for (int i = 0; i < directions.Length; i++)
             {
                 var action = directions[i];
@@ -2100,14 +2168,7 @@ namespace Gordian.Engine.Ui
             var entries = StockUiConfigPages.ChatFilters;
             if (index < 0 || index >= entries.Count) return;
             var entry = entries[index];
-            if (entry.IsServerBit)
-            {
-                uint filter1 = _settings.MessageFilter1, filter2 = _settings.MessageFilter2;
-                if (entry.Word == 1) filter1 ^= entry.Bit;
-                else filter2 ^= entry.Bit;
-                _settings.SetChatFilters(filter1, filter2);
-            }
-            else if (entry.IsSystemLevel)
+            if (entry.IsSystemLevel)
             {
                 // The levels stack: turning Lv. N on raises the level to N, turning it off drops it to N - 1.
                 int level = _settings.GetValue(StockUiSettingKey.SystemMessageFilterLevel), n = (int)entry.Bit;
@@ -2115,7 +2176,11 @@ namespace Gordian.Engine.Ui
             }
             else
             {
-                _settings.SetValue(StockUiSettingKey.ClientChatFilters, (int)((uint)_settings.GetValue(StockUiSettingKey.ClientChatFilters) ^ entry.Bit));
+                uint filter1 = _settings.MessageFilter1, filter2 = _settings.MessageFilter2;
+                uint clientMask = (uint)_settings.GetValue(StockUiSettingKey.ClientChatFilters);
+                var (next1, next2, nextMask) = StockUiConfigPages.NextState(entry, filter1, filter2, clientMask);
+                if (nextMask != clientMask) _settings.SetValue(StockUiSettingKey.ClientChatFilters, (int)nextMask);
+                if (next1 != filter1 || next2 != filter2) _settings.SetChatFilters(next1, next2);
             }
             lock (_sync) Refresh(list);
             Changed?.Invoke();

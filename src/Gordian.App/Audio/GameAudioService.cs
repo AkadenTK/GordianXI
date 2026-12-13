@@ -1102,19 +1102,39 @@ namespace Gordian.App.Audio
 
         /// <summary>
         /// An incoming tell plays the tell sound (<see cref="StockUiSoundCue.TellArrival"/>) on the Notification bus: the heard character's always, another
-        /// character's only when the sound controls let it through (#265).
+        /// character's only when the sound controls let it through (#265), and none while the receiver's Chat Filters Tell row has
+        /// no music note (#24).
         /// </summary>
         private void OnChatMessage(CharacterSession receiver, Gordian.Core.Network.Packets.ChatMessage message)
         {
-            if (message.Type != Gordian.Core.Network.Packets.ChatMessageType.Tell
-                || string.Equals(message.Sender, receiver.CharacterName, StringComparison.OrdinalIgnoreCase))
+            if (message.Type != Gordian.Core.Network.Packets.ChatMessageType.Tell)
             {
+                return;
+            }
+
+            if (string.Equals(message.Sender, receiver.CharacterName, StringComparison.OrdinalIgnoreCase))
+            {
+                // A tell to yourself: no chime (whether retail chimes here is not checked).
+                GordianLog.Debug(LogCategories.Audio, $"[{receiver.CharacterName}] Tell from yourself: no chime.");
+                return;
+            }
+
+            // The Chat Filters' Tell row without its music note silences the chime (#24: retail's note "will give a chime
+            // when receiving a message, for example with /tell").
+            if (!StockUiConfigPages.PlaysTellSound((uint)receiver.ActionService.UiSettings.GetValue(StockUiSettingKey.ClientChatFilters)))
+            {
+                GordianLog.Debug(LogCategories.Audio, $"[{receiver.CharacterName}] Tell from {message.Sender}: no chime (the Chat Filters' Tell row has no music note).");
                 return;
             }
 
             if (SoundControls.PlaysTellCue(SoundControls.Current, ReferenceEquals(receiver, Session)))
             {
+                GordianLog.Debug(LogCategories.Audio, $"[{receiver.CharacterName}] Tell from {message.Sender}: chime (sound {(int)StockUiSoundCue.TellArrival}).");
                 PlayEffect((int)StockUiSoundCue.TellArrival, AudioCategory.Notification);
+            }
+            else
+            {
+                GordianLog.Debug(LogCategories.Audio, $"[{receiver.CharacterName}] Tell from {message.Sender}: no chime (not the character heard, and Notifications from all characters is off).");
             }
         }
 
