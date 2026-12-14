@@ -651,6 +651,26 @@ namespace Gordian.Engine.Tests.Events
         }
 
         /// <summary>
+        /// A missing NPC at a target index above 0x3FF is asked for by its full 12-bit index, as LandSandBoat numbers them
+        /// (server id 0x01000000 | zone &lt;&lt; 12 | index), and the start runs once it comes.
+        /// </summary>
+        [Fact]
+        public void MissingNpc_AtAnIndexAbove0x3FF_IsRequestedByItsFullIndex()
+        {
+            const uint Talker = 0x010E6001, High = 0x010E6412, Second = 0x010E6002, Third = 0x010E6003;
+            var (controller, parser, requested) = WaitingFourNpcEvent(Talker, High, Second, Third);
+            parser.Progression.StartEvent(Talker, 1, 0, 155, 0);
+            controller.Tick(Frame);
+            Assert.Equal(new ushort[] { 0x412 }, requested);
+
+            parser.World.UpsertEntity(new Gordian.Core.World.WorldEntity(High, 0x412, Gordian.Core.World.EntityType.Npc));
+            parser.World.UpsertEntity(new Gordian.Core.World.WorldEntity(Second, 2, Gordian.Core.World.EntityType.Npc));
+            parser.World.UpsertEntity(new Gordian.Core.World.WorldEntity(Third, 3, Gordian.Core.World.EntityType.Npc));
+            controller.Tick(Frame);
+            Assert.True(controller.IsActive);
+        }
+
+        /// <summary>
         /// A zone change or the server's cancel ends a start that waits for its NPCs and lets the character move again
         /// (#1037: with no limit on the wait, these are its only ends besides the NPCs coming).
         /// </summary>

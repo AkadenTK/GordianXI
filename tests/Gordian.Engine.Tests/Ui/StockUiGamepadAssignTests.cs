@@ -147,9 +147,14 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(StockUiMenuController.GamepadResetPrompt, menus.Top.Message);
             menus.Move(InputAction.MenuUp);                      // Yes (No is the default)
             menus.Activate();
-            await System.Threading.Tasks.Task.Delay(50, TestContext.Current.CancellationToken);
-            Assert.Equal("X", list.Rows[0].Value);               // applied on the next input tick, not from the answer's thread
-            menus.ProcessInput(new InputState(), Tick);
+            // The answer arrives on a pool thread, which can be slow under load (#1182): tick until the reset lands. It is
+            // applied on an input tick, never from the answer's thread, so the row reads X until a tick runs.
+            for (int i = 0; i < 500 && list.Rows[0].Value != "A"; i++)
+            {
+                await System.Threading.Tasks.Task.Delay(10, TestContext.Current.CancellationToken);
+                Assert.Equal("X", list.Rows[0].Value);
+                menus.ProcessInput(new InputState(), Tick);
+            }
             Assert.Equal("A", list.Rows[0].Value);
             Assert.True(hub.Profile.TryGetAction(new InputChord(GamepadButton.A), out var a));
             Assert.Equal(InputAction.Confirm, a);

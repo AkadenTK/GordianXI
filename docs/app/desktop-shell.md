@@ -116,7 +116,10 @@ CharConfig/
         ui_layout.json          StockUiLayoutStore
         ui_settings.json        StockUiSettingsStore (also the camera zoom, #680)
         synthesis_history.json  SynthesisHistoryStore
-        spell_order.json        StockUiSpellOrderStore (the one spell order, #897)
+        spell_order.json        StockUiActionOrderStore (the one spell order, #897)
+        job_ability_order.json  StockUiActionOrderStore (Job Abil., Weapon Skl. and Mount orders, #1071)
+        weapon_skill_order.json
+        mount_order.json
   127.0.0.1_54331/      (a second server on the same host, another port, #683)
     ...
   Retail/
@@ -188,6 +191,7 @@ The editor's **Server** toggle (`AccountProfile.ServerType`) decides which field
 | Two-factor authentication | ✓ | ✓ | `TwoFactor`, `OtpSeed` (encrypted) |
 | Login: Character Select / Auto-Login | ✓ | ✓ | `LoginMode`, `CharacterName`, `CharacterSlot` |
 | Game Folder | ✓ | ✓ | `GameDirectory` |
+| Send rate: Retail (every 0.4 s, the default) / PacketFlow (every 0.25 s, detectable on retail) | ✓ | ✓ | `SendCycle` ([#991](https://github.com/GordianXI/GordianXI/issues/991), [session-and-packets.md](../network/session-and-packets.md)) |
 
 The retail field limits come from [retail-login-spec.md](../network/retail-login-spec.md) section 6.1. **Show passwords** reveals the password fields and the authenticator key.
 
@@ -206,6 +210,7 @@ The retail field limits come from [retail-login-spec.md](../network/retail-login
   - Without a server type, a profile is LandSandBoat when it names a server host and retail otherwise.
   - The removed `BootloaderPath` and `Arguments` fields are ignored when a file loads and dropped when it is saved. They are not migrated: the bootloader launch was never distributed.
   - A stored key means the authenticator-key mode.
+  - Without a send rate, a profile sends at retail's rate.
   - The old Folder Group, Target Bootloader and Custom Arguments fields are gone from the editor.
 
 ## LSB Accounts tab (#652)

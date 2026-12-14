@@ -24,7 +24,36 @@ namespace Gordian.Core.Network
     {
         private const int FfxiHeaderSize = 28;
         private const int MaxDatagramSize = 1360; // FFXI MTU-safe datagram window
-        private const int NetworkTickIntervalMs = 250; // 4Hz standard FFXI update tick frequency
+
+        /// <summary>
+        /// Retail's send cycle (#991): a datagram every 24/60 s. The retail client counts frames (12 at 30 fps, 24 at 60, 8
+        /// at 20), which all come to about 0.4 s; measured 400.6-409.1 ms under Ashita on LSB (2026-12-12, wire capture).
+        /// </summary>
+        internal static readonly TimeSpan RetailSendInterval = TimeSpan.FromSeconds(24 / 60.0);
+
+        /// <summary>The PacketFlow plugin's send cycle, the opt-in <see cref="SendCycle.PacketFlow"/>.</summary>
+        internal static readonly TimeSpan PacketFlowSendInterval = TimeSpan.FromMilliseconds(250);
+
+        /// <summary>
+        /// Retail's zone-in hold (#991): after the 0x011 that answers S2C 0x00A, the first datagram goes 4 cycles later,
+        /// the next 3 cycles after that, then 2, then one every cycle. Measured 1.611 / 1.225 / 0.818 s, then 0.408 s, the
+        /// same to the millisecond into Bastok Mines and back into Bastok Markets (retail under Ashita on LSB, 2026-12-12).
+        /// </summary>
+        internal static readonly int[] ZoneInHoldCycles = { 4, 3, 2 };
+
+        /// <summary>The session's send cycle length (<see cref="SessionProfile.SendCycle"/>).</summary>
+        internal TimeSpan SendInterval => Profile.SendCycle == SendCycle.PacketFlow ? PacketFlowSendInterval : RetailSendInterval;
+
+        /// <summary>The cycle's start: the 0x011 of a zone-in restarts it, as retail's frame count does. Stopwatch ticks.</summary>
+        private long _cycleAnchor = System.Diagnostics.Stopwatch.GetTimestamp();
+        private int _cycleRestarts;
+
+        /// <summary>
+        /// The zone-in hold (under <see cref="_writeLock"/>): the cycle, counted from the 0x011, before which nothing is sent,
+        /// and which of <see cref="ZoneInHoldCycles"/> set it (past the end: no hold).
+        /// </summary>
+        private long _holdUntilCycle;
+        private int _zoneInHoldStage = int.MaxValue;
 
         private string _serverAddress;
         private int _serverPort;
@@ -445,8 +474,8 @@ namespace Gordian.Core.Network
         /// <summary>
         /// Time since the last datagram from the map server that verified and parsed (or since the session connected),
         /// zero while disconnected. The LandSandBoat map server sends only in reply to a client datagram
-        /// (<c>MapNetworking::parse</c> then <c>send_parse</c>), and the client sends at least the 4 Hz C2S 0x015, so a
-        /// healthy session hears from it several times a second. A server that has dropped the session's key (a second
+        /// (<c>MapNetworking::parse</c> then <c>send_parse</c>), and the client sends a datagram every send cycle (0.4 s, or
+        /// 250 ms at PacketFlow's rate), so a healthy session hears from it several times a second. A server that has dropped the session's key (a second
         /// login on the account, #235) cannot decrypt the client's datagrams and answers none.
         /// </summary>
         public TimeSpan TimeSinceLastServerPacket => CurrentState == SessionState.Disconnected
@@ -481,7 +510,7 @@ namespace Gordian.Core.Network
         }
 
         /// <summary>
-        /// The session's server-silence watchdog, run on every outbound network tick (4 Hz): turns
+        /// The session's server-silence watchdog, run on every send cycle: turns
         /// <see cref="IsConnectionLost"/> on after <see cref="ConnectionLostAfter"/> without a server datagram, and after
         /// <see cref="ServerSilenceTimeout"/> ends the session as a logout with state Timeout (8,
         /// <c>GP_GAME_LOGOUT_STATE_TIMEOUT</c>, "the client has timed out", XiPackets https://github.com/atom0s/XiPackets
@@ -725,7 +754,7 @@ namespace Gordian.Core.Network
 
         /// <summary>
         /// Whether an outbound sub-packet may still be sent: nothing once the session is ending, and no C2S 0x015 while
-        /// position updates are suspended (see <see cref="PositionUpdatesSuspended"/>).
+        /// <see cref="PositionSendsHeld"/>.
         /// </summary>
         private bool MaySend(ushort packetId) => !SessionEnding && !(packetId == 0x015 && PositionSendsHeld);
 
@@ -733,9 +762,22 @@ namespace Gordian.Core.Network
         /// No C2S 0x015 now: position updates are suspended (<see cref="PositionUpdatesSuspended"/>), or a zone-line request
         /// is waiting for the server (#350). The retail client sends no position after its C2S 0x05E (maintainer's
         /// LandSandBoat map server log, 2026-10-12: GordianXI's updates after the request were rejected as "Character is
-        /// disappearing", retail sent none); they resume if the server refuses the line.
+        /// disappearing", retail sent none); they resume if the server refuses the line. Or, at retail's send cycle, an
+        /// event's script runs (<see cref="EventHoldsPosition"/>, #991).
         /// </summary>
-        public bool PositionSendsHeld => _positionUpdatesSuspended || _zoneLines.PendingId != null;
+        public bool PositionSendsHeld => _positionUpdatesSuspended || _zoneLines.PendingId != null || EventHoldsPosition;
+
+        /// <summary>
+        /// At retail's send cycle, no C2S 0x015 while an event's script runs (<see cref="ProgressionState.IsEventRunning"/>,
+        /// #991): retail's datagrams keep going on the cycle but empty (49 bytes on the wire against 74-79 with a 0x015);
+        /// its last 0x015 went in the first datagram after the event's last NPC arrived (the event starts on that frame),
+        /// and they came back with the 0x05B that ends it. So the hold starts after the first cycle the event runs in
+        /// (<see cref="_eventPositionHold"/>).
+        /// </summary>
+        private bool EventHoldsPosition => Volatile.Read(ref _eventPositionHold) && Profile.SendCycle == SendCycle.Retail && _parser.Progression.IsEventRunning;
+
+        /// <summary>Set by the send loop once a cycle has gone out with the event running; cleared when it no longer runs.</summary>
+        private bool _eventPositionHold;
 
         /// <summary>
         /// The empty sub-packet header of a keep-alive datagram (type 0, size 0): LandSandBoat's parse loop stops at a
@@ -906,7 +948,8 @@ namespace Gordian.Core.Network
 
         /// <summary>
         /// Receives real-time locomotion telemetry from PlayerLocomotionController.
-        /// When movement starts or stops, immediately transmits a high-priority 0x015 datagram to eliminate motion latency.
+        /// When movement starts or stops, queues a high-priority 0x015: it goes at once at PacketFlow's send cycle, and with the
+        /// next cycle datagram at retail's (#991).
         /// </summary>
         public void NotifyLocomotionChanged(Vector3 position, byte direction, byte speed)
         {
@@ -1072,7 +1115,7 @@ namespace Gordian.Core.Network
                 EndPoint localBind = new IPEndPoint(_serverEndpoint.AddressFamily == AddressFamily.InterNetworkV6 ? IPAddress.IPv6Any : IPAddress.Any, 0);
                 _udpSocket.Bind(localBind);
 
-                GordianLog.Info(LogCategories.Net, $"UDP socket bound to {_udpSocket.LocalEndPoint}. Target map server: {_serverEndpoint}");
+                GordianLog.Info(LogCategories.Net, $"UDP socket bound to {_udpSocket.LocalEndPoint}. Target map server: {_serverEndpoint}. Send cycle: {Profile.SendCycle} ({SendInterval.TotalMilliseconds:0} ms).");
 
                 // Launch parallel background workers before transmitting initial datagram
                 _readTask = Task.Run(() => InboundNetworkReadLoopAsync(_udpSocket, _cts.Token), _cts.Token);
@@ -1135,16 +1178,18 @@ namespace Gordian.Core.Network
         }
 
         /// <summary>
-        /// Bitpacks a logical command chunk into the outbound staging buffer queue thread-safely.
-        /// Can be flagged as high priority to bypass the standard network tick interval and flush instantly.
+        /// Bitpacks a logical command chunk into the outbound staging buffer queue thread-safely. Flagged as high priority,
+        /// it goes at once at PacketFlow's cycle; at retail's it waits for the next cycle datagram like everything else,
+        /// except the 0x011 that answers S2C 0x00A, the one packet retail sends between cycles (#991). That 0x011 restarts
+        /// the cycle and starts the zone-in hold (<see cref="ZoneInHoldCycles"/>).
         /// </summary>
         public async Task QueueChunkAsync(ReadOnlyMemory<byte> chunkData, bool isHighPriority = false)
         {
             ObjectDisposedException.ThrowIf(_isDisposed, this);
 
+            ushort packetId = chunkData.Length >= 2 ? (ushort)(BinaryPrimitives.ReadUInt16LittleEndian(chunkData.Span) & 0x1FF) : (ushort)0;
             if (chunkData.Length >= 2)
             {
-                ushort packetId = (ushort)(BinaryPrimitives.ReadUInt16LittleEndian(chunkData.Span) & 0x1FF);
                 if (!MaySend(packetId))
                 {
                     GordianLog.Debug(LogCategories.Net, $"Dropped outbound 0x{packetId:X3}: {(SessionEnding ? "the session is logging out" : "position updates are suspended")}.");
@@ -1174,10 +1219,13 @@ namespace Gordian.Core.Network
                 chunkData.Span.CopyTo(_outboundQueueBuffer.AsSpan(_currentBufferLength));
                 _currentBufferLength += chunkData.Length;
 
-                if (isHighPriority)
+                bool retailCycle = Profile.SendCycle == SendCycle.Retail;
+                bool zoneIn = retailCycle && packetId == 0x011;
+                if (isHighPriority && (!retailCycle || zoneIn))
                 {
                     await FlushBundledPacketAsync(_udpSocket, _serverEndpoint, _cts!.Token).ConfigureAwait(false);
                 }
+                if (zoneIn && isHighPriority) StartZoneInHoldLocked();
             }
             finally
             {
@@ -1279,6 +1327,63 @@ namespace Gordian.Core.Network
             }
         }
 
+        /// <summary>
+        /// Restarts the cycle at the zone-in's 0x011 and holds the next datagrams back by <see cref="ZoneInHoldCycles"/>.
+        /// Call under <see cref="_writeLock"/>.
+        /// </summary>
+        private void StartZoneInHoldLocked()
+        {
+            Volatile.Write(ref _cycleAnchor, System.Diagnostics.Stopwatch.GetTimestamp());
+            Interlocked.Increment(ref _cycleRestarts);
+            _zoneInHoldStage = 0;
+            _holdUntilCycle = ZoneInHoldCycles[0];
+            GordianLog.Debug(LogCategories.Net, $"Zone-in 0x011 sent: holding datagrams for {ZoneInHoldCycles[0]}, {string.Join(", ", ZoneInHoldCycles[1..])} cycles.");
+        }
+
+        /// <summary>
+        /// Whether cycle <paramref name="cycle"/> sends (call under <see cref="_writeLock"/>): false while the zone-in hold
+        /// lasts. A cycle that sends moves the hold on to its next, shorter gap. Counted in cycles, not wakes, so a wake
+        /// a stall delays past a cycle does not lengthen the hold.
+        /// </summary>
+        private bool TakeCycleLocked(long cycle)
+        {
+            if (_zoneInHoldStage >= ZoneInHoldCycles.Length) return true;
+            if (cycle < _holdUntilCycle) return false;
+            _zoneInHoldStage++;
+            if (_zoneInHoldStage < ZoneInHoldCycles.Length) _holdUntilCycle = cycle + ZoneInHoldCycles[_zoneInHoldStage];
+            return true;
+        }
+
+        /// <summary>
+        /// Waits for the next cycle (<see cref="SendInterval"/>), counted from <see cref="_cycleAnchor"/> rather than from
+        /// the last wake, so the cadence does not drift by the flush's own time. Returns false when the cycle was restarted
+        /// meanwhile (the caller waits again).
+        /// </summary>
+        private async Task<bool> WaitForCycleAsync(CancellationToken token)
+        {
+            int restarts = Volatile.Read(ref _cycleRestarts);
+            if (restarts != _loopRestarts)
+            {
+                _loopRestarts = restarts;
+                _loopCycle = 0;
+            }
+            long anchor = Volatile.Read(ref _cycleAnchor);
+            double interval = SendInterval.TotalSeconds;
+            double elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(anchor).TotalSeconds;
+            // The next cycle after the last one sent and after now: a stall past several cycles sends once, not a burst, and
+            // a timer that wakes a little early does not send the same cycle twice.
+            long cycle = Math.Max(_loopCycle + 1, (long)Math.Floor(elapsed / interval) + 1);
+            double wait = cycle * interval - elapsed;
+            if (wait > 0) await Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling(wait * 1000)), token).ConfigureAwait(false);
+            if (Volatile.Read(ref _cycleRestarts) != restarts) return false;
+            _loopCycle = cycle;
+            return true;
+        }
+
+        /// <summary>The send loop's own count: the restart it counts from and the last cycle it woke for.</summary>
+        private int _loopRestarts;
+        private long _loopCycle;
+
         private async Task OutboundNetworkFlushLoopAsync(Socket socket, CancellationToken token)
         {
             GordianLog.SetFlowScope(LogScope);
@@ -1288,7 +1393,7 @@ namespace Gordian.Core.Network
                 {
                     try
                     {
-                        await Task.Delay(NetworkTickIntervalMs, token).ConfigureAwait(false);
+                        if (!await WaitForCycleAsync(token).ConfigureAwait(false)) continue;
 
                         // May end the session (server silent past the timeout); the loop then stops on the cancelled token.
                         CheckServerSilence();
@@ -1299,6 +1404,12 @@ namespace Gordian.Core.Network
                         await _writeLock.WaitAsync(token).ConfigureAwait(false);
                         try
                         {
+                            // A zone-in 0x011 that restarted the cycle after this wake owns the hold: this old cycle sends nothing.
+                            if (Volatile.Read(ref _cycleRestarts) != _loopRestarts || !TakeCycleLocked(_loopCycle)) continue;
+                            // The cycle after the event's start still carries a 0x015; the hold applies from the next one.
+                            bool eventRunsThisCycle = Profile.SendCycle == SendCycle.Retail && _parser.Progression.IsEventRunning;
+                            if (!eventRunsThisCycle) Volatile.Write(ref _eventPositionHold, false);
+
                             // In ActiveInWorld or LoadingWorldData, ensure the 0x015 GP_CLI_POS keepalive heartbeat
                             // is bundled into outbound transmission with the active MoveFlame.
                             // Not while the character is leaving this map server (S2C 0x00B) or before the next one's login.
@@ -1382,8 +1493,14 @@ namespace Gordian.Core.Network
                             {
                                 QueueKeepAliveLocked();
                             }
+                            else if (CurrentState == SessionState.ActiveInWorld && EventHoldsPosition && _currentBufferLength == 0)
+                            {
+                                // Retail keeps its cycle through an event with datagrams that carry no sub-packet (#991).
+                                _emptyDatagramQueued = true;
+                            }
 
                             await FlushBundledPacketAsync(socket, _serverEndpoint, token).ConfigureAwait(false);
+                            if (eventRunsThisCycle) Volatile.Write(ref _eventPositionHold, true);
                         }
                         finally
                         {

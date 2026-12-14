@@ -629,6 +629,23 @@ namespace Gordian.Core.Tests.Network
             Assert.Equal(1, ended);
         }
 
+        /// <summary>
+        /// The client's own end of the running event (C2S 0x05B / 0x05C) stops it running, so the position updates the
+        /// retail send cycle holds back during an event go out again (#991, #1037).
+        /// </summary>
+        [Fact]
+        public void ProgressionState_ClientEnd_StopsTheRunningEvent()
+        {
+            var state = new ProgressionState();
+            state.StartEvent(0x010E6001, 1, 0, 155, 0);
+            state.MarkEventRunning(state.ActiveEvent!);
+            Assert.True(state.IsEventRunning);
+
+            state.EndEvent(0x010E6001, 155);
+            Assert.False(state.IsEventRunning);
+            Assert.False(state.IsInEvent);
+        }
+
         [Fact]
         public void ProgressionState_ManagesKeyItemsAndEvents()
         {

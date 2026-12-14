@@ -52,6 +52,25 @@ namespace Gordian.Core.Config
     }
 
     /// <summary>
+    /// How often a character's map session sends its datagrams (#991), chosen per profile.
+    /// </summary>
+    public enum SendCycle
+    {
+        /// <summary>
+        /// Retail's rate, the default: a datagram every 0.4 s (retail counts 24 frames at 60 fps), and every packet waits
+        /// for it except the 0x011 that answers the server's 0x00A. A zone-in holds the first datagrams back, and a
+        /// running event sends no C2S 0x015.
+        /// </summary>
+        Retail = 0,
+
+        /// <summary>
+        /// The PacketFlow plugin's rate, opt-in: a datagram every 250 ms, player requests sent at once, no zone-in hold.
+        /// The server sees the rate on every datagram, so it is detectable on retail.
+        /// </summary>
+        PacketFlow = 1
+    }
+
+    /// <summary>
     /// Represents the isolated, instance-level configuration matrix for a single character session.
     /// REMOVED 'static' keyword to guarantee 6-box data isolation.
     /// </summary>
@@ -83,6 +102,9 @@ namespace Gordian.Core.Config
         /// Returns whether the given capability is currently blocked by the server's feature restrictions.
         /// </summary>
         public bool IsRestricted(FeatureRestrictions flag) => (FeatureRestrictions & flag) != 0;
+
+        /// <summary>The session's send cycle (#991): retail's 0.4 s by default, PacketFlow's 250 ms as an opt-in.</summary>
+        public SendCycle SendCycle { get; set; }
 
         public bool ShowNativePartyList { get; set; } = true;
         public bool ShowNativeAllianceList { get; set; } = true;

@@ -316,7 +316,7 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// Opt-in enhancement (not in the legacy client): each row's status icons in a line beside the party window,
+        /// Misc. 3's Party Icon Display (on for a new layout, #1146): each row's status icons in a line beside the party window,
         /// on the chosen side, the first icon nearest the window, centred on the row's name line.
         /// </summary>
         public static void DrawStatusIcons(StockUiRenderer renderer, StatusIconLibrary icons, UiMenuDefinition menu,

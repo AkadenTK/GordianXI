@@ -207,7 +207,8 @@ namespace Gordian.Core.Tests.Network
         [Fact]
         public async Task LifecycleModule_HandleEnterZone_SendsNetEndAndZoneTransition0x011()
         {
-            var profile = new SessionProfile();
+            // LandSandBoat's order (0x011 after 0x008) is kept at PacketFlow's send cycle; at retail's the 0x011 answers 0x00A (#991).
+            var profile = new SessionProfile { SendCycle = SendCycle.PacketFlow };
             int sentPackets = 0;
             ushort lastSentId = 0;
 

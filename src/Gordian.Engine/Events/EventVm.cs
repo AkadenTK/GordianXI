@@ -357,6 +357,49 @@ namespace Gordian.Engine.Events
         }
 
         /// <summary>
+        /// 0x7E <c>CodeCHOCOBO</c>: seats the actor at +2 on a mount for the event or takes it off (XiEvents OpCodes/0x007E,
+        /// #1034). Sub 1 seats it on a chocobo (retail <c>StatusEvent</c> 5), sub 7 on the mount whose client id is the work
+        /// value at +6 (<c>StatusEvent</c> 85, <c>MountId</c> = id + 1); subs 0, 5 and 8 clear the event's status, which
+        /// gives the actor back the server's mount, or none. Sub 2 waits until the mount is attached; GordianXI loads it when
+        /// it is drawn, so it passes. Subs 3 and 6 seat it on a chocobo of a colour and parts from work values whose order
+        /// is not known and are stepped over; sub 4 does nothing in retail either. With the actor in the zone, every sub
+        /// yields a frame; an actor that is not is passed over.
+        /// </summary>
+        private void ExecChocobo()
+        {
+            int length = EventOpcodeTable.GetLength(_code, _pc);
+            if (length <= 0)
+            {
+                // Retail gives an unknown sub no length and would run it forever; end it now.
+                _host.OnSkippedOpcode(0x7E, _pc);
+                EndRequest();
+                return;
+            }
+            byte sub = Code8(1);
+            uint actor = TaskActor(Code32(2));
+            if (actor != uint.MaxValue)
+            {
+                switch (sub)
+                {
+                    case 0 or 5 or 8:
+                        _host.SetEntityMount(actor, null);
+                        break;
+                    case 1:
+                        _host.SetEntityMount(actor, new MountAppearance(MountKind.Chocobo, 0));
+                        break;
+                    case 7:
+                        _host.SetEntityMount(actor, MountAppearance.FromWire(MountAppearance.StatusMount, (byte)(GetWork(6) + 1)));
+                        break;
+                    case 3 or 6:
+                        _host.OnSkippedOpcode(0x7E, _pc);
+                        break;
+                }
+                _retFlag = true;
+            }
+            _pc += length;
+        }
+
+        /// <summary>
         /// 0xB6: changes the look of the event's own entity for the event (XiEvents OpCodes/0x00B6, #704). Sub 0x01 sets
         /// its race, 0x00 and 0x02-0x0A one look field (0x00 and 0x02 both the hair, then head to ranged), 0x0B the race
         /// and the fields hair to sub from nine work values, 0x0F its model size (the value / 100), 0x0D / 0x0E a chocobo's
@@ -954,7 +997,7 @@ namespace Gordian.Engine.Events
             {
                 return _host.TryGetPartyMember(party, slot, out uint serverId, out ushort index) ? (serverId, index) : (uint.MaxValue, (ushort)0);
             }
-            if ((value & 0xFF000000) != 0) return (value, (ushort)(value & 0x3FF));
+            if ((value & 0xFF000000) != 0) return (value, (ushort)(value & 0xFFF));
             return (EntityServerId, EntityIndex);
         }
 
@@ -1495,6 +1538,9 @@ namespace Gordian.Engine.Events
                 case 0x73:
                     ExecMagicTask();
                     return;
+                case 0xAD:
+                    ExecItemTask();
+                    return;
                 case 0xA3 or 0xBD or 0xC7 or 0xCF or 0xD2 or 0xD7:
                     ExecEndTask(EventSceneResource.GetBandFileId(op, GetWork(1)));
                     return;
@@ -1623,6 +1669,9 @@ namespace Gordian.Engine.Events
                     return;
                 case 0xB6:
                     ExecLook();
+                    return;
+                case 0x7E:
+                    ExecChocobo();
                     return;
                 case 0x4C:
                 case 0x4D:
@@ -2240,6 +2289,29 @@ namespace Gordian.Engine.Events
         {
             if (TryTaskActors(Code32(3), Code32(7), out uint caster, out uint target)) _host.StartMagicTask(GetWork(1), caster, target);
             _pc += 11;
+        }
+
+        /// <summary>
+        /// 0xAD: <c>AD sub:u8 resource:work actor:u32 target:u32</c> (12). XiEvents OpCodes/0x00AD hands the resource, both
+        /// actors and the tag <c>main</c> to an actor call picked by the sub's low nibble (0-9), and does nothing when the high
+        /// nibble is set. Sub 0 plays item use effect <c>resource</c> (file 4912 + n, the run an S2C 0x028 item finish plays,
+        /// #1088) from the first actor on the second, through <see cref="IEventVmHost.StartItemTask"/>; skipped when either
+        /// actor is not in the zone. The field manuals' and grounds tomes' food (resource 25, 27, 29) and Circumspection (76)
+        /// play it from the book on the buyer (#953). The other subs call other effects whose files are not known: stepped.
+        /// **Beyond XiEvents:** it does not name sub 0's call; the resource being the item animation is read from those
+        /// events against LandSandBoat's <c>item_usable.animation</c>.
+        /// </summary>
+        private void ExecItemTask()
+        {
+            byte sub = Code8(1);
+            if (sub != 0)
+            {
+                if ((sub & 0xF0) == 0) _host.OnSkippedOpcode(0xAD, _pc);
+                _pc += 12;
+                return;
+            }
+            if (TryTaskActors(Code32(4), Code32(8), out uint caster, out uint target)) _host.StartItemTask(GetWork(2), caster, target);
+            _pc += 12;
         }
 
         /// <summary>0x52 (CodeENDLOADSCHEDULER): the same operands without the value; stops that task.</summary>

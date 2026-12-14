@@ -2027,7 +2027,8 @@ namespace Gordian.App.Graphics
             bool isLocalPlayerEngaged = false,
             Vector3? localPlayerDisplayPos = null,
             bool present = true,
-            Framebuffer? targetFramebuffer = null)
+            Framebuffer? targetFramebuffer = null,
+            bool isLocalPlayerKnockoutHeld = false)
         {
             _renderHeight = Math.Max(height, 1u);
             if (_disposed || _gd == null || (targetFramebuffer == null && _gd.MainSwapchain == null)) return;
@@ -2364,7 +2365,8 @@ namespace Gordian.App.Graphics
             if (_entityRenderer != null && entities != null)
             {
                 _entityRenderer.SceneFramebuffer = offscreen ? sceneTarget : null;
-                _entityRenderer.RenderEntities(_commandList, camera, environment, entities, resourceManager, deltaSeconds, localPlayerServerId, isLocalPlayerEngaged, localPlayerDisplayPos, ActorCollision, _platformHeights, LoadedZone, _subEnvironmentActorLights, LocalPlayerRidingPlatformId, LocalPlayerDisplayHeading);
+                _entityRenderer.RenderEntities(_commandList, camera, environment, entities, resourceManager, deltaSeconds, localPlayerServerId, isLocalPlayerEngaged, localPlayerDisplayPos, ActorCollision, _platformHeights, LoadedZone, _subEnvironmentActorLights, LocalPlayerRidingPlatformId, LocalPlayerDisplayHeading,
+                    isLocalPlayerKnockoutHeld: isLocalPlayerKnockoutHeld);
                 draws += _entityRenderer.DrawCalls;
                 visible += _entityRenderer.VisibleEntities;
                 culled += _entityRenderer.CulledEntities;

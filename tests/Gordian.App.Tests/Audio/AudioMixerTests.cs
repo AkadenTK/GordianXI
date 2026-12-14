@@ -21,14 +21,27 @@ namespace Gordian.App.Tests.Audio
             return output;
         }
 
+        /// <summary>#1054: a voice without an emitter plays at the plain constant-power centre, -3.0 dB in each ear.</summary>
         [Fact]
-        public void CentredMonoVoice_PlaysAtUnityOnBothSides()
+        public void CentredMonoVoice_PlaysThreeDecibelsUnderTheFileOnBothSides()
         {
             var mixer = new AudioMixer();
             mixer.Play(Constant(10000, 4800).Open(), AudioCategory.Effects);
             short[] output = Mix(mixer, 256);
-            Assert.InRange(output[100], 9990, 10010);
-            Assert.InRange(output[101], 9990, 10010);
+            Assert.InRange(output[100], 7061, 7081);
+            Assert.InRange(output[101], 7061, 7081);
+        }
+
+        [Fact]
+        public void PanGains_AreConstantPowerWithTheCentreAtMinusThreeDecibels()
+        {
+            var (left, right) = AudioMixer.PanGains(0f);
+            Assert.Equal(-3.01f, 20f * MathF.Log10(left), 2);
+            Assert.Equal(left, right, 5);
+            Assert.Equal((1f, 0f), (AudioMixer.PanGains(-1f).Left, MathF.Round(AudioMixer.PanGains(-1f).Right, 5)));
+            Assert.Equal((0f, 1f), (MathF.Round(AudioMixer.PanGains(1f).Left, 5), AudioMixer.PanGains(1f).Right));
+            var (l, r) = AudioMixer.PanGains(0.3f);
+            Assert.Equal(1f, l * l + r * r, 5);
         }
 
         [Fact]
@@ -39,7 +52,7 @@ namespace Gordian.App.Tests.Audio
             mixer.SetMasterVolume(0.5f);
             mixer.Play(Constant(10000, 4800).Open(), AudioCategory.Music);
             short[] output = Mix(mixer, 256);
-            Assert.InRange(output[100], 2490, 2510);
+            Assert.InRange(output[100], 1758, 1778); // 0.25 of the centred 7071
         }
 
         [Fact]
@@ -73,7 +86,7 @@ namespace Gordian.App.Tests.Audio
             Mix(mixer, 10);
             mixer.Stop(handle, 1f);
             short[] output = Mix(mixer, 500);
-            Assert.InRange(output[2 * 250], 7000, 8000); // a quarter of the way down
+            Assert.InRange(output[2 * 250], 4950, 5660); // a quarter of the way down from the centred 7071
             Mix(mixer, 600);
             Assert.False(mixer.IsPlaying(handle));
         }
@@ -113,7 +126,7 @@ namespace Gordian.App.Tests.Audio
             Mix(mixer, 64);
             mixer.Decay(handle, 20f);
             short[] output = Mix(mixer, 24000);
-            Assert.InRange(20f * MathF.Log10(output[^2] / 10000f), -10.5f, -9.5f);
+            Assert.InRange(20f * MathF.Log10(output[^2] / 7071f), -10.5f, -9.5f);
             Mix(mixer, 48000 * 2);
             Assert.True(mixer.IsPlaying(handle));
             Mix(mixer, 48000 + 4800);
@@ -154,7 +167,7 @@ namespace Gordian.App.Tests.Audio
             }
 
             short[] late = Mix(mixer, 100);
-            Assert.True(early[0] > 8000);
+            Assert.True(early[0] > 5600);
             Assert.Equal(0, late[50]);
         }
     }

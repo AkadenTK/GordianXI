@@ -253,8 +253,10 @@ namespace Gordian.Engine.Input
             action is InputAction.MenuUp or InputAction.MenuDown or InputAction.MenuLeft or InputAction.MenuRight;
 
         /// <summary>
-        /// Binds the retail menu navigation keys (arrows, the numeric keypad's 8/2/4/6 and the gamepad d-pad) when
-        /// the profile has none, so profiles saved before menus existed still navigate them.
+        /// Binds the menu navigation keys (arrows, the numeric keypad's 8/2/4/6 and the gamepad d-pad) when the profile has
+        /// none, so profiles saved before menus existed still navigate them. Where the keypad is bound to moving (every
+        /// keyboard size's catalog) it keeps moving the character with a menu open, as in retail (#1039,
+        /// <c>InputState.TryResolve</c>); a profile that unbinds it from moving still moves the cursor with it.
         /// </summary>
         public void EnsureMenuNavigationBindings()
         {
@@ -540,11 +542,14 @@ namespace Gordian.Engine.Input
 
         #region Standard FFXI Factory Presets
 
-        /// <summary>New storage uses Full with inherited keys; legacy files migrate with explicit overrides on load.</summary>
+        /// <summary>
+        /// New storage uses Compact 2 with inherited keys, retail's Keyboard Size for a fresh install (the retail client on
+        /// local LSB, 2026-12-12, #1146); legacy files migrate with explicit overrides on load.
+        /// </summary>
         public static InputProfile CreateDefault()
         {
-            var p = new InputProfile("Full (layered)", "Keyboard catalog v1; shared layout and overrides.");
-            p.KeyboardLayout = new KeyboardLayout { Mode = KeyboardMode.Full };
+            var p = new InputProfile("Compact 2 (layered)", "Keyboard catalog v1; shared layout and overrides.");
+            p.KeyboardLayout = new KeyboardLayout { Mode = KeyboardMode.Compact2 };
             BindDefaultGamepadButtons(p);
             return p;
         }

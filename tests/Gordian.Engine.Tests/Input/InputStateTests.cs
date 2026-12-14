@@ -142,70 +142,77 @@ namespace Gordian.Engine.Tests.Input
         }
 
         /// <summary>
-        /// #1029, #1030: with the Map window open the keypad's movement keys stay movement (the map pans, a marker being placed
-        /// moves) while the arrows keep moving the menu cursor; without the map the keypad is the menu's, as before.
+        /// #1039: with a menu open the keypad's movement keys stay movement (retail walks with the main menu, a shop's
+        /// Buy / Sell, a selected log or the sub-target cursor up) while the arrows move the menu cursor.
         /// </summary>
         [Fact]
-        public void MapContext_KeepsTheKeypadsMovement_AndTheArrowsMenuMoves()
+        public void MenuContext_KeepsTheKeypadsMovement_AndTheArrowsMenuMoves()
         {
             var profile = InputProfile.CreateFullNumpad();
             var dt = TimeSpan.FromMilliseconds(16);
             var state = new InputState { MenuContext = true };
             state.SetKeyDown(GordianKey.NumPad6);
-            state.Update(profile, dt);
-            Assert.True(state.IsActionHeldRaw(InputAction.MenuRight));
-            Assert.False(state.IsActionHeldRaw(InputAction.TurnRight));
-
-            state.SetKeyUp(GordianKey.NumPad6);
-            state.Update(profile, dt);
-            state.MapContext = true;
-            state.SetKeyDown(GordianKey.NumPad6);
+            state.SetKeyDown(GordianKey.NumPad2);
             state.SetKeyDown(GordianKey.Up);
             state.Update(profile, dt);
             Assert.True(state.IsActionHeldRaw(InputAction.TurnRight));
-            Assert.False(state.WasActionTriggered(InputAction.MenuRight));
+            Assert.True(state.IsActionHeldRaw(InputAction.MoveBackward));
+            Assert.False(state.IsActionHeldRaw(InputAction.MenuRight));
+            Assert.False(state.IsActionHeldRaw(InputAction.MenuDown));
             Assert.True(state.WasActionTriggered(InputAction.MenuUp));
+            Assert.False(state.IsActionHeldRaw(InputAction.CameraPitchUp));
         }
 
         /// <summary>
-        /// #1029: a keypad key still held as the map closes does not turn into a fresh menu move on the main menu under it; it
-        /// waits for its release.
+        /// #1039: the Full layout binds keypad 2 both to moving back and to the menu's Down; with a menu open it walks.
         /// </summary>
         [Fact]
-        public void MapContext_Ending_BlocksTheKeysHeldAsMovement()
+        public void MenuContext_KeepsMovement_OfAKeyAlsoBoundToAMenuMove()
         {
             var profile = InputProfile.CreateFullNumpad();
-            var dt = TimeSpan.FromMilliseconds(16);
-            var state = new InputState { MenuContext = true, MapContext = true };
-            state.SetKeyDown(GordianKey.NumPad8);
-            state.Update(profile, dt);
-            Assert.True(state.IsActionHeldRaw(InputAction.MoveForward));
-
-            state.MapContext = false;
-            state.Update(profile, dt);
-            Assert.False(state.WasActionTriggered(InputAction.MenuUp));
-            Assert.False(state.IsActionHeldRaw(InputAction.MenuUp));
-
-            state.SetKeyUp(GordianKey.NumPad8);
-            state.Update(profile, dt);
-            state.SetKeyDown(GordianKey.NumPad8);
-            state.Update(profile, dt);
-            Assert.True(state.WasActionTriggered(InputAction.MenuUp));
+            Assert.Contains(new InputChord(GordianKey.NumPad2), profile.GetChords(InputAction.MenuDown));
+            var state = new InputState { MenuContext = true };
+            state.SetKeyDown(GordianKey.NumPad2);
+            state.Update(profile, TimeSpan.FromMilliseconds(16));
+            Assert.True(state.IsActionHeldRaw(InputAction.MoveBackward));
+            Assert.False(state.IsActionHeldRaw(InputAction.MenuDown));
         }
 
-        /// <summary>#1029: a key that is movement in the menu context too (W in the compact layout) keeps walking after the map closes.</summary>
-        [Fact]
-        public void MapContext_Ending_LeavesKeysThatStayMovement()
+        /// <summary>
+        /// #1039: retail's keypad walks in every Keyboard Size, the compact ones included (local LSB, 2026-12-13), with a
+        /// menu open too.
+        /// </summary>
+        [Theory]
+        [InlineData(KeyboardMode.Compact1)]
+        [InlineData(KeyboardMode.Compact2)]
+        [InlineData(KeyboardMode.Full)]
+        public void MenuContext_KeypadWalks_InEveryKeyboardSize(KeyboardMode mode)
         {
-            var profile = InputProfile.CreateCompact();
-            var dt = TimeSpan.FromMilliseconds(16);
-            var state = new InputState { MenuContext = true, MapContext = true };
-            state.SetKeyDown(GordianKey.W);
-            state.Update(profile, dt);
-            state.MapContext = false;
-            state.Update(profile, dt);
+            var profile = KeyboardLayout.Catalog(mode);
+            var state = new InputState();
+            state.SetKeyDown(GordianKey.NumPad8);
+            state.Update(profile, TimeSpan.FromMilliseconds(16));
             Assert.True(state.IsActionHeldRaw(InputAction.MoveForward));
-            Assert.False(state.IsKeyBlockedUntilRelease(GordianKey.W));
+
+            state.SetKeyUp(GordianKey.NumPad8);
+            state.Update(profile, TimeSpan.FromMilliseconds(16));
+            state.MenuContext = true;
+            state.SetKeyDown(GordianKey.NumPad2);
+            state.Update(profile, TimeSpan.FromMilliseconds(16));
+            Assert.True(state.IsActionHeldRaw(InputAction.MoveBackward));
+            Assert.False(state.IsActionHeldRaw(InputAction.MenuDown));
+        }
+
+        /// <summary>#1039: a key with no movement binding still moves the cursor (the arrows are camera keys outside menus).</summary>
+        [Fact]
+        public void MenuContext_SharedCameraKeysStillMoveTheCursor()
+        {
+            var profile = InputProfile.CreateFullNumpad();
+            var state = new InputState { MenuContext = true };
+            state.SetKeyDown(GordianKey.Left);
+            state.Update(profile, TimeSpan.FromMilliseconds(16));
+            Assert.True(state.IsActionHeldRaw(InputAction.MenuLeft));
+            Assert.False(state.IsActionHeldRaw(InputAction.CameraYawLeft));
         }
     }
 }

@@ -14,7 +14,12 @@ namespace Gordian.Engine.Ui
     /// window: top-left (16, 94), a 128 x 44 frame (its art 144 wide), titled "Time Left:" with one button, "Back to Home Point" (label sprite
     /// windowps #254, help text 241, title 57; read from ROM/119/51 with <c>GORDIAN_UI_DUMP_MENUS=dead</c>,
     /// 2026-10-05). It stays up while the character is dead: Cancel does not close it (the main menu can still open
-    /// over it), and it closes when the character is raised, home-pointed or otherwise alive again.
+    /// over it), and it closes when the character is raised, home-pointed or otherwise alive again. A knockout while an
+    /// event holds the character opens it only after the event ends, with the next status update (#1192: retail on local
+    /// LandSandBoat, 2026-12-12 and 13, <c>!hp 0</c> during Endracion's page in Southern San d'Oria kept Return on the page;
+    /// after Return the character fell at once and the window came with a later S2C 0x037, about 6 s on, twice. Retail let
+    /// the 0x037 LandSandBoat sends 0.4 s after the event's 0x052 go by and opened it beside the S2C 0x00D answering a C2S 0x016
+    /// it sent for itself about 5 s after its 0x05B, at a time nothing received sets; this opens on the first 0x037).
     /// <para>
     /// Confirming "Back to Home Point" asks "Return to Home Point?" (yes/no, No under the cursor) and on Yes sends C2S
     /// 0x01A HomepointMenu with ActionBuf[0] = 0. A Raise offer (S2C 0x0F9 type 1) opens the DAT's own Raise window,
@@ -82,6 +87,9 @@ namespace Gordian.Engine.Ui
             _player.VitalsUpdated += Refresh;
         }
 
+        /// <summary>Whether an event holds the character, which keeps the dead window shut until it ends (#1192).</summary>
+        public Func<bool> EventHolds { get; set; } = () => false;
+
         /// <summary>Whether the dead window is open.</summary>
         public bool IsOpen
         {
@@ -136,7 +144,8 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Brings the windows in line with the state: opens the dead window while the character is dead (also after a
-        /// zone change or once the UI has loaded), its pending offer prompt, and keeps the time left current.
+        /// zone change, once the UI has loaded or with the first status update after the event holding the character
+        /// ends), its pending offer prompt, and keeps the time left current.
         /// </summary>
         public void Refresh()
         {
@@ -151,7 +160,7 @@ namespace Gordian.Engine.Ui
                 _lastSeconds = seconds;
                 _deadlineTimestamp = seconds == 0 ? 0 : Stopwatch.GetTimestamp() + seconds * Stopwatch.Frequency;
             }
-            if (IsOpen || _menus.Library == null) return;
+            if (IsOpen || _menus.Library == null || EventHolds()) return;
 
             var window = _menus.OpenPinned(MenuName, TimeLeftText, TimeLeftX);
             if (window == null) return;
