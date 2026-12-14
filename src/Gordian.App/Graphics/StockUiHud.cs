@@ -1188,9 +1188,11 @@ namespace Gordian.App.Graphics
                     var f = spoils.Frame;
                     renderer.DrawMenu(spoils, AtOwnPlace(f, placement.Scale), opaqueBody: true);
                 }
-                if (menu.ItemListKind == StockUiItemListKind.Storage && i == open.Count - 1 && library.TryGetMenu(StockUiViewHouse.OptionsMenu, out var storageOptions))
+                if (menu.ItemListKind == StockUiItemListKind.Storage && i == open.Count - 1 && menus.HasStorageOptions(menu)
+                    && library.TryGetMenu(StockUiViewHouse.OptionsMenu, out var storageOptions))
                 {
-                    // A storage's options ("+ : Sort": Auto, Manual, Switch) stand at the top right while its list takes input (image-8).
+                    // A storage's options ("+ : Sort": Auto, Manual, Switch) stand at the top right while its list takes input (image-8);
+                    // a locked Mog Locker has none (#1200).
                     var f = storageOptions.Frame;
                     renderer.DrawMenu(storageOptions, AtOwnPlace(f, placement.Scale), includeButtons: true, opaqueBody: true);
                 }
