@@ -42,11 +42,12 @@ namespace Gordian.App.Graphics
         /// selected entry tinted orange, glyphs and capsule, as retail does), the red bar under the
         /// option in effect, a prompt's message, and the animated DAT cursor (the frame's kind-6 reference, "anc_s" on
         /// list menus) at the selected button's origin plus the cursor offsets. <paramref name="treasureActionOpen"/> says a
-        /// Cast Lot / Pass window stands over the Treasure Pool list (<see cref="StockUiTreasureWindow.Draw"/>).
+        /// Cast Lot / Pass window stands over the Treasure Pool list (<see cref="StockUiTreasureWindow.Draw"/>);
+        /// <paramref name="hideCursor"/> leaves the cursor out (the selected entry keeps its orange).
         /// </summary>
         public static void Draw(StockUiRenderer renderer, UiResourceLibrary library, UiFont? font, StockUiOpenMenu menu, StockUiPlacement placement,
             long timestamp, (float X, float Y) companionShift = default, StockUiLogFont? logFont = null, StockUiScreen? screen = null,
-            bool border = true, bool treasureActionOpen = false)
+            bool border = true, bool treasureActionOpen = false, bool hideCursor = false)
         {
             if (font != null && menu.AuctionBidConfirm)
             {
@@ -138,8 +139,12 @@ namespace Gordian.App.Graphics
                 if (font != null && menu.SideTexts.TryGetValue(button.ButtonId, out var side) && side.Text.Length > 0)
                 {
                     // Client text beside a label (the chat-mode list: the tell partner after Tell's red arrow, "No
-                    // Linkshell" / "No Unity" beside greyed modes), centred on the row.
-                    renderer.DrawText(font, side.Text, placement.X + side.X * s, by + (button.Height * s - font.LineHeight * s) * 0.5f + side.Y * s, s, side.Tint);
+                    // Linkshell" / "No Unity" beside greyed modes), centred on the row; added to the window where the side
+                    // text says so (StockUiSideText.Added), at the smaller text scale there (retail's "No Linkshell" is 80 px wide,
+                    // local LSB 2026-12-13, #1173).
+                    float ts = side.Added ? s * StockUiPartyWindow.TextScale : s;
+                    renderer.DrawText(font, side.Text, placement.X + side.X * s, by + (button.Height * s - font.LineHeight * ts) * 0.5f + side.Y * s, ts, side.Tint,
+                        blend: side.Added ? UiBlendMode.Add : null);
                 }
 
                 if (menu.SliderFractions.TryGetValue(button.ButtonId, out float fraction) && fraction > 0)
@@ -398,7 +403,7 @@ namespace Gordian.App.Graphics
             // A trade window's cursor only while it has the cursor: under the picker or a prompt, only the tint marks the
             // selection; the picker and its count prompt hide theirs under the prompt (#913 follow-up).
             // The Items list, its options and Use / Drop show none while a window over them takes input (#1090).
-            bool hidden = (menu.IsTradeWindow && menu.TradeActiveSide == StockUiTradeSide.None) || menu.HidesTradeCursor || menu.HidesAuctionCursor || menu.HidesItemCursor
+            bool hidden = hideCursor || (menu.IsTradeWindow && menu.TradeActiveSide == StockUiTradeSide.None) || menu.HidesTradeCursor || menu.HidesAuctionCursor || menu.HidesItemCursor
                 // A shop list draws its cursor under its rows (DrawShopList); the shop's count shows none (retail, #1010).
                 || (font != null && menu.IsShopList) || (menu.IsQuantity && menu.ShopSide != null)
                 // The macro editor shows no cursor while a line or the title is typed in (retail on local LSB 2026-12-11, #1081).

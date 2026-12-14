@@ -782,13 +782,15 @@ void main()
         /// Returns the pen position after the last glyph. <paramref name="tracking"/> font pixels are added to every glyph's
         /// advance, the last one's included; <c>UiFont.MeasureWidth</c> does not count them.
         /// </summary>
-        public float DrawText(UiFont font, ReadOnlySpan<char> text, float x, float y, float scale, UiColor? color = null, float tracking = 0)
+        public float DrawText(UiFont font, ReadOnlySpan<char> text, float x, float y, float scale, UiColor? color = null, float tracking = 0,
+            UiBlendMode? blend = null)
         {
-            // Glyphs carry their own dark outline in the font texture; no extra shadow is drawn.
+            // Glyphs carry their own dark outline in the font texture; no extra shadow is drawn. Added (<paramref name="blend"/>
+            // Add) the outline only lightens what is behind it a little, so the text shows none.
             float pen = x;
             foreach (char c in text)
             {
-                if (font.TryGetGlyph(c, out var glyph)) DrawImage(glyph, pen, y, scale, color);
+                if (font.TryGetGlyph(c, out var glyph)) DrawImage(glyph, pen, y, scale, color, blend: blend);
                 pen += (font.GetAdvance(c) + tracking) * scale * WidthScale;
             }
             return pen;
