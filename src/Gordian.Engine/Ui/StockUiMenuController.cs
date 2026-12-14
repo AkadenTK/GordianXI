@@ -588,6 +588,24 @@ namespace Gordian.Engine.Ui
         public bool IsOpen => _open.Length > 0;
 
         /// <summary>
+        /// Whether a window past the main menu and the target command menu is open, which makes retail refuse <c>/equip</c>
+        /// with "You must close the currently open window to use that command." (retail on local LSB, 2026-12-13, #1089: refused
+        /// over the Items list and its Use / Drop window, the Status list, the Equipment window and the command menu's Items;
+        /// carried out with the main menu or the command menu alone open).
+        /// </summary>
+        public bool HasWindowOpen
+        {
+            get
+            {
+                foreach (var menu in _open)
+                {
+                    if (menu is not ({ IsCommandMenu: true } or { Name: StockUiMenuEntries.MainMenu or StockUiMenuEntries.MainMenuPage2 })) return true;
+                }
+                return false;
+            }
+        }
+
+        /// <summary>
         /// Whether a selection of the log, the status icons or the full-screen log has the keys: no menu, sub-target cursor
         /// (<paramref name="subTargeting"/>) or Mog House layout has taken them, the engaged target command menu alone
         /// excepted (#339 round 4: retail lets you read back and cancel a buff mid-fight). <paramref name="menus"/> is null
