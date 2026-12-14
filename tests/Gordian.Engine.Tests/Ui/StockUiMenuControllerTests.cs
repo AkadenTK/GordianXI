@@ -424,6 +424,40 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         /// <summary>
+        /// #1173 review: Left out of the chat modes plays no sound (retail recorded on local LSB, 2026-12-14: no cursor or
+        /// cancel sound there, where Escape out of them played the cancel sound).
+        /// </summary>
+        [Fact]
+        public void ChatModes_LeftBackPlaysNoSound()
+        {
+            var menus = Controller();
+            menus.TellTarget = () => "Ayame";
+            menus.OpenCommandMenu(Target(StockUiTargetKind.Self));
+            var command = menus.Top!;
+            var cues = new List<StockUiSoundCue>();
+            menus.SoundCue += cues.Add;
+            var profile = InputProfile.CreateCompact();
+            var input = new InputState();
+            var dt = TimeSpan.FromMilliseconds(16);
+            void Press(GordianKey key)
+            {
+                input.SetKeyDown(key);
+                input.MenuContext = menus.IsOpen;
+                input.Update(profile, dt);
+                menus.ProcessInput(input, dt);
+                input.SetKeyUp(key);
+                input.Update(profile, dt);
+            }
+
+            Press(GordianKey.Right);
+            Assert.Equal(StockUiMenuEntries.ChatModeMenu, menus.Top!.Name);
+            cues.Clear();
+            Press(GordianKey.Left);
+            Assert.Same(command, menus.Top);
+            Assert.Empty(cues);
+        }
+
+        /// <summary>
         /// #1066 (retail on local LSB, 2026-12-11): Confirm on Chat with yourself or another player targeted opens the input
         /// line addressed to the target, with help 23 "Chat in "tell" mode." on the row; a target outside the nearby names
         /// still heads the Tell row.

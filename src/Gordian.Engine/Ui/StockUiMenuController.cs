@@ -682,10 +682,17 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Moves the cursor and cues the cursor sound when the selection (or a slider / count) changed, or the menu-open sound
-        /// when it turned the main menu's page (retail, #1074).
+        /// when it turned the main menu's page (retail, #1074). Left out of the chat modes plays nothing: retail recorded on
+        /// local LSB, 2026-12-14, had neither the cursor nor the cancel sound there, where Escape out of them played the cancel
+        /// sound (#1173).
         /// </summary>
         private void MoveWithCue(InputAction direction)
         {
+            if (direction == InputAction.MenuLeft && LeavesChatModes())
+            {
+                Move(direction);
+                return;
+            }
             bool moved = false;
             Action onChanged = () => moved = true;
             var before = Top;

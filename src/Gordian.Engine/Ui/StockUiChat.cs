@@ -823,14 +823,14 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// Opens the input line with "/tell &lt;name&gt; " typed under a Tell tab for that line only, the default chat mode
-        /// unchanged: the command menu's Chat on yourself or another player (retail on local LSB, 2026-12-11, #1066; the
+        /// Opens the input line with "/tell &lt;name&gt; " typed, which shows a Tell tab as any typed "/tell " does
+        /// (<see cref="StockUiChatInput.TabModeFor"/>), the default chat mode unchanged: the command menu's Chat on yourself or another player (retail on local LSB, 2026-12-11, #1066; the
         /// tab 2026-12-13, #1115).
         /// </summary>
         public void OpenTell(string name)
         {
             if (Input.IsOpen) return;
-            Input.Open(text: $"/tell {name} ", lineMode: ChatInputMode.Tell);
+            Input.Open(text: $"/tell {name} ");
         }
 
         /// <summary>
@@ -866,19 +866,7 @@ namespace Gordian.Engine.Ui
                 return true;
             }
 
-            ChatInputMode? mode = words[1].ToLowerInvariant() switch
-            {
-                "say" or "s" => ChatInputMode.Say,
-                "shout" or "sh" => ChatInputMode.Shout,
-                "tell" or "t" => ChatInputMode.Tell,
-                "party" or "p" => ChatInputMode.Party,
-                "linkshell" or "linkshell1" or "l" or "l1" => ChatInputMode.Linkshell,
-                "linkshell2" or "l2" => ChatInputMode.Linkshell2,
-                "unity" or "u" => ChatInputMode.Unity,
-                "assistj" => ChatInputMode.AssistJ,
-                "assiste" => ChatInputMode.AssistE,
-                _ => null,
-            };
+            ChatInputMode? mode = StockUiChatInput.CommandMode(words[1]);
             if (mode == null)
             {
                 Log.Add(ChatLogChannel.Error, $"Unknown chat mode \"{words[1]}\".");

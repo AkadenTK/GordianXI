@@ -491,8 +491,8 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// Draws the chat input line: the <c>inline</c> strip opaque (as menus are) and stretched to
-        /// <paramref name="frameWidth"/>, the tab of the line's chat mode on its top edge (<see cref="StockUiChatInput.TabMode"/>,
-        /// slash lines too, #1115), the text in the log font added to the line as the log's is, with no outline (retail on
+        /// <paramref name="frameWidth"/>, the tab of the line's chat mode on its top edge (<see cref="StockUiChatInput.TabMode"/>;
+        /// none on a slash line that is not a chat-mode command, #1115), the text in the log font added to the line as the log's is, with no outline (retail on
         /// local LSB, 2026-12-13, #1115; scrolled left so the caret stays in view) and a blinking caret; chosen
         /// auto-translate phrases in pale blue and the menu's highlighted row in green where the word it completes was
         /// typed, then the menu above the line (<see cref="DrawCompletion"/>).
@@ -505,8 +505,7 @@ namespace Gordian.App.Graphics
 
             var view = input.View;
             string text = view.Text;
-            var tab = input.TabMode;
-            if (library.TryGetGroup("fep", out var fep) && (int)tab < fep.Images.Count)
+            if (input.TabMode is { } tab && library.TryGetGroup("fep", out var fep) && (int)tab < fep.Images.Count)
             {
                 renderer.DrawImage(fep.Images[(int)tab], placement.X + TabLeft * s, placement.Y + TabTop * s, s);
             }

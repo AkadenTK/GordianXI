@@ -96,16 +96,45 @@ namespace Gordian.Engine.Ui
         public ChatInputMode Mode { get; private set; } = ChatInputMode.Say;
 
         /// <summary>
-        /// The mode the line's tab shows (<c>fep</c>): the line's own mode while it has one (<see cref="Open"/>), else
-        /// <see cref="Mode"/>. Retail shows the tab on every line, slash lines too, and a typed slash command does not change
-        /// it ("/p test" typed in Say mode keeps Say, retail on local LSB 2026-12-11 and 2026-12-13, #1115).
+        /// The mode the line's tab shows (<c>fep</c>), or null for no tab (<see cref="TabModeFor"/>).
         /// </summary>
-        public ChatInputMode TabMode
+        public ChatInputMode? TabMode
         {
-            get { lock (_sync) return _lineMode ?? Mode; }
+            get { lock (_sync) return TabModeFor(_line.Text, Mode); }
         }
 
-        private ChatInputMode? _lineMode;
+        /// <summary>
+        /// The tab for a line reading <paramref name="text"/> in default mode <paramref name="mode"/>: an empty or plain-text
+        /// line shows the default mode; a slash line shows a tab only while it starts with a chat-mode command and its space
+        /// ("/s " Say, "/p " Party, "/sh " Shout, "/tell " Tell), and none otherwise ("/", "/s" or "/tell" before the space,
+        /// "/sh" again once its space is erased, "/echo hi"). The maintainer's recording of retail on local LSB, 2026-12-14
+        /// (#1115). A line starting with a space is plain text, so it keeps the default mode's tab. The other chat-mode
+        /// commands (<see cref="CommandMode"/>) follow the same rule, unchecked against retail.
+        /// </summary>
+        public static ChatInputMode? TabModeFor(string text, ChatInputMode mode)
+        {
+            if (text.Length == 0 || text[0] != '/') return mode;
+            int space = text.IndexOf(' ');
+            return space > 1 ? CommandMode(text[1..space]) : null;
+        }
+
+        /// <summary>
+        /// The chat mode a command word names, without its slash ("p", "party", "l2"...), or null: the speech commands
+        /// with a mode of their own, also the words <c>/chatmode</c> takes. Case is ignored.
+        /// </summary>
+        public static ChatInputMode? CommandMode(string word) => word.ToLowerInvariant() switch
+        {
+            "say" or "s" => ChatInputMode.Say,
+            "shout" or "sh" => ChatInputMode.Shout,
+            "tell" or "t" => ChatInputMode.Tell,
+            "party" or "p" => ChatInputMode.Party,
+            "linkshell" or "linkshell1" or "l" or "l1" => ChatInputMode.Linkshell,
+            "linkshell2" or "l2" => ChatInputMode.Linkshell2,
+            "unity" or "u" => ChatInputMode.Unity,
+            "assistj" => ChatInputMode.AssistJ,
+            "assiste" => ChatInputMode.AssistE,
+            _ => null,
+        };
 
 
         /// <summary>Last tell partner (who you told or who told you): Tell mode sends to them.</summary>
@@ -137,11 +166,9 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// Opens the line. <paramref name="swallowText"/> is the text the opening key is about to type (Space), which
         /// is dropped when it arrives next rather than starting the line with it. <paramref name="text"/> starts the line
-        /// typed; <paramref name="lineMode"/> is the tab's mode for this line only (<see cref="TabMode"/>), until the line
-        /// closes, is erased or a sent line is recalled over it, the default mode unchanged: the command menu's Chat opens "/tell name " under a Tell tab, and
-        /// erasing the line or the next line shows the default mode's again (retail on local LSB, 2026-12-13, #1115).
+        /// typed (the command menu's Chat opens "/tell name ", under a Tell tab by <see cref="TabModeFor"/>).
         /// </summary>
-        public void Open(string swallowText = "", string text = "", ChatInputMode? lineMode = null)
+        public void Open(string swallowText = "", string text = "")
         {
             lock (_sync)
             {
@@ -151,7 +178,6 @@ namespace Gordian.Engine.Ui
                 _historyIndex = _history.Count;
                 _swallowText = swallowText ?? string.Empty;
                 if (!string.IsNullOrEmpty(text)) InsertUnlocked(text);
-                _lineMode = _line.Text.Length > 0 ? lineMode : null;
             }
             OpenChanged?.Invoke(true);
         }
@@ -185,7 +211,6 @@ namespace Gordian.Engine.Ui
                 if (!IsOpen) return;
                 IsOpen = false;
                 _line.Clear();
-                _lineMode = null;
                 _swallowText = string.Empty;
             }
             OpenChanged?.Invoke(false);
@@ -306,7 +331,6 @@ namespace Gordian.Engine.Ui
                         break;
                     case GordianKey.Backspace or GordianKey.Delete or GordianKey.Left or GordianKey.Right or GordianKey.Home or GordianKey.End:
                         _line.HandleEditKey(key);
-                        if (_line.Text.Length == 0) _lineMode = null;
                         break;
                     case GordianKey.Up when _numberEntered == null:
                         RecallHistory(-1);
@@ -341,7 +365,6 @@ namespace Gordian.Engine.Ui
             if (_history.Count == 0) return;
             _historyIndex = Math.Clamp(_historyIndex + delta, 0, _history.Count);
             _line.Reset(_historyIndex < _history.Count ? _history[_historyIndex] : null);
-            _lineMode = null; // a recalled line replaces the one the tab belonged to
         }
 
         /// <summary>
