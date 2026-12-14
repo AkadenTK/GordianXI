@@ -17,7 +17,7 @@ namespace Gordian.Engine.Tests.Actions
     internal static class TestCatalog
     {
         public const ushort Cure = 1, Fire = 144, FireV = 148, Shantotto = 896, ValorMinuet = 394;
-        public const ushort Berserk = 31, Provoke = 35, CuringWaltz = 190;
+        public const ushort Berserk = 31, Provoke = 35, CuringWaltz = 190, Penury = 215;
         public const ushort FastBlade = 32;
         public const ushort Fight = 69, MagicDefBonus = 6;
 
@@ -28,7 +28,7 @@ namespace Gordian.Engine.Tests.Actions
 
         public static readonly Dictionary<int, string> CommandNames = new()
         {
-            [FastBlade] = "Fast Blade", [512 + Berserk] = "Berserk", [512 + Provoke] = "Provoke", [512 + CuringWaltz] = "Curing Waltz",
+            [FastBlade] = "Fast Blade", [512 + Berserk] = "Berserk", [512 + Provoke] = "Provoke", [512 + Penury] = "Penury", [512 + CuringWaltz] = "Curing Waltz",
             [512 + 1] = "Dual Wield", // a job trait (type 4): never an ability
             [512 + Fight] = "Fight", [512 + 91] = "Blood Pact: Rage", [1025] = "Poison Nails", [1024] = "Healing Ruby", [1536 + MagicDefBonus] = "Magic Def. Bonus",
         };
@@ -51,6 +51,7 @@ namespace Gordian.Engine.Tests.Actions
             Command(commands, FastBlade, type: 3, flags: 0x20, recastId: 900, tp: -1, range: 2); // melee reach, 3 yalms
             Command(commands, 512 + Berserk, type: 1, flags: 0x01, recastId: 1, tp: -1, icon: 40, icon2: 361);
             Command(commands, 512 + Provoke, type: 1, flags: 0x20, recastId: 5, tp: -1, range: 9); // 12 yalms
+            Command(commands, 512 + Penury, type: 1, flags: 0x01, recastId: 231, tp: -1); // a Stratagem: charges
             Command(commands, 512 + CuringWaltz, type: 12, flags: 0x3F, recastId: 217, tp: 200);
             Command(commands, 512 + 1, type: 4, flags: 0x01, recastId: 0, tp: -1);
             Command(commands, 512 + Fight, type: 2, flags: 0x20, recastId: 100, tp: -1);

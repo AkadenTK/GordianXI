@@ -204,7 +204,7 @@ namespace Gordian.App.Graphics
         ];
 
         /// <summary>The red page arrows of <c>frames</c>, the paging window's (<c>quest01</c> buttons 9, 10).</summary>
-        private const int LeftArrowImage = 25, RightArrowImage = 26;
+        internal const int LeftArrowImage = 25, RightArrowImage = 26;
 
         /// <summary>
         /// The title bar of the Job Points pages, over <c>jbpcat</c>'s rows: "Job Points", or "Gifts" and "Combo Total:" the job

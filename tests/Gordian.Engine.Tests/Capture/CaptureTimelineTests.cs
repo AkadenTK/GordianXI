@@ -2,8 +2,10 @@
 using System;
 using System.Buffers;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -65,6 +67,9 @@ namespace Gordian.Engine.Tests.Capture
         /// <summary>One presented frame at 30 fps: two 60 Hz ticks.</summary>
         private const float FrameSeconds = 2f / 60f;
 
+        /// <summary><see cref="FrameSeconds"/> in <see cref="Stopwatch"/> ticks.</summary>
+        private static readonly long FrameTicks = (long)Math.Round(FrameSeconds * (double)Stopwatch.Frequency);
+
         private sealed class Rig
         {
             public required PacketParser Parser;
@@ -75,15 +80,27 @@ namespace Gordian.Engine.Tests.Capture
             public EntityModel? CrystalModel;
             public readonly List<CaptureRow> Rows = new();
 
+            /// <summary>
+            /// The bodies' animation clock (<see cref="Stopwatch"/> ticks), moved on by one frame at the start of each
+            /// <see cref="Frame"/>. A gesture the script queues and the renderer's pass that starts it read the same time, so a
+            /// stall of the test thread between them can't make the gesture start partway through as caught up (#1183).
+            /// </summary>
+            public required StrongBox<long> Clock;
+
+            /// <summary>Runs between the update and the renderer's advance, with the frame's index; null for none.</summary>
+            public Action<int>? BeforeAdvance;
+
             /// <summary>One presented frame: the update with the press around it, the renderer's advance, then the row.</summary>
             public CaptureRow Frame()
             {
+                Clock.Value += FrameTicks;
                 Timeline.StepFrames = 2;
                 Timeline.BeforeTick();
                 // The game step, then the input tick, as the capturing viewport runs them.
                 Events.Tick(GameFrameClock.StepTime(2));
                 Locomotion.Update(GameFrameClock.StepTime(2));
                 Timeline.AfterTick();
+                BeforeAdvance?.Invoke(Rows.Count);
                 // The renderer's advance: with no model (the crystal's is CrystalModel, if any), a queued gesture is dropped as a
                 // model-less entity's is.
                 foreach (var entity in Parser.World.GetAllEntities())
@@ -156,16 +173,22 @@ namespace Gordian.Engine.Tests.Capture
             parser.World.UpsertEntity(new WorldEntity(Player, 1, EntityType.Player) { Name = "Akaden" });
             var crystal = new WorldEntity(Crystal, 0x89, EntityType.Npc) { Name = "Home Point #1" };
             parser.World.UpsertEntity(crystal);
+            var clock = new StrongBox<long>(Stopwatch.Frequency);
+            foreach (var entity in parser.World.GetAllEntities()) entity.Animation.Clock = () => clock.Value;
             if (crystalModel != null)
             {
-                for (int f = 0; f < 70; f++) crystal.Animation.Advance(FrameSeconds, AnimationCategory.Idle, 0, crystalModel);
+                for (int f = 0; f < 70; f++)
+                {
+                    clock.Value += FrameTicks;
+                    crystal.Animation.Advance(FrameSeconds, AnimationCategory.Idle, 0, crystalModel);
+                }
             }
             var input = new InputState();
             var profile = KeyboardLayout.Catalog(KeyboardMode.Full); // Confirm on Enter, as the keyboard layouts bind it
             var locomotion = new PlayerLocomotionController(input, profile, parser.World, parser.LocalPlayer, service) { Events = events };
             var settings = new CaptureSettings();
             var timeline = new CaptureTimeline(events, parser.World, parser.LocalPlayer, input, () => profile, settings);
-            return new Rig { Parser = parser, Events = events, Locomotion = locomotion, Timeline = timeline, Settings = settings, CrystalModel = crystalModel };
+            return new Rig { Parser = parser, Events = events, Locomotion = locomotion, Timeline = timeline, Settings = settings, CrystalModel = crystalModel, Clock = clock };
         }
 
         private static string Json(CaptureRow row)
@@ -663,6 +686,26 @@ namespace Gordian.Engine.Tests.Capture
                 Assert.Empty(rows[f].Ends);
                 Assert.DoesNotContain(rows[f].Starts, s => s.Kind != CaptureItemKind.Effect);
             }
+        }
+
+        /// <summary>
+        /// The gesture's wait is measured on its body's animation clock, the one the rig steps (#1183): 0.2 s on that clock
+        /// between the script queuing <c>bind</c> on frame 1 and the renderer's pass starts it 12 ticks in, as one given off
+        /// screen, and the frame's own 2 ticks play on from there, so its clip ends 14 ticks (7 frames) early, on frame 14
+        /// instead of 21. A stall of the wall clock there does nothing.
+        /// </summary>
+        [Fact]
+        public void GestureOnTheBody_CatchesUpByItsBodysClock_NotTheWallClock()
+        {
+            var rig = Start(crystalModel: CrystalModel());
+            rig.BeforeAdvance = frame =>
+            {
+                if (frame == 1) rig.Clock.Value += (long)Math.Round(0.2 * Stopwatch.Frequency);
+            };
+            rig.Parser.Progression.StartEvent(Crystal, 0x89, 0, 155, 0);
+            for (int f = 0; f < 23; f++) rig.Frame();
+            var clipEnd = new CaptureEnd(Crystal, CaptureItemKind.Clip, "kn00", MotionEndReason.Finished);
+            Assert.Equal(new[] { 14L }, rig.Rows.Where(r => r.Ends.Contains(clipEnd)).Select(r => r.Frame));
         }
 
         /// <summary>

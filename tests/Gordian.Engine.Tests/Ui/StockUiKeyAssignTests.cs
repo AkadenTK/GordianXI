@@ -74,7 +74,9 @@ namespace Gordian.Engine.Tests.Ui
         [Fact]
         public void OpenAssignmentWindow_RefreshesWhenAnotherCharacterChangesSharedLayout()
         {
-            var hub = new InputProfileHub(InputProfile.CreateDefault());
+            var full = InputProfile.CreateDefault();
+            full.KeyboardLayout!.Mode = KeyboardMode.Full;
+            var hub = new InputProfileHub(full);
             using var a = new Gordian.Engine.Sessions.CharacterSession("MenuRefresh_" + Guid.NewGuid().ToString("N"), 1, "fixture",
                 new Gordian.Core.Network.SessionNetworkManager("127.0.0.1", 54230), hub);
             using var b = new Gordian.Engine.Sessions.CharacterSession("MenuRefresh_" + Guid.NewGuid().ToString("N"), 2, "fixture",
@@ -98,8 +100,9 @@ namespace Gordian.Engine.Tests.Ui
             Keys(input, KeyboardLayout.Resolve(hub.Profile, KeyboardMode.Compact2), menus, GordianKey.Enter);
             Keys(input, KeyboardLayout.Resolve(hub.Profile, KeyboardMode.Compact2), menus);
             Keys(input, KeyboardLayout.Resolve(hub.Profile, KeyboardMode.Compact2), menus, GordianKey.S);
-            Assert.Equal(new[] { "S" }, hub.Profile.KeyboardLayout.Overrides["MoveForward"]);
-            Assert.Equal(new[] { "W" }, hub.Profile.KeyboardLayout.Overrides["MoveBackward"]);
+            // Keypad 8 / 2 are fixed keys in the compact sizes (#1039): the rows don't show them and keep them bound.
+            Assert.Equal(new[] { "NumPad8", "S" }, hub.Profile.KeyboardLayout.Overrides["MoveForward"]);
+            Assert.Equal(new[] { "NumPad2", "W" }, hub.Profile.KeyboardLayout.Overrides["MoveBackward"]);
             Assert.Equal(KeyboardMode.Compact2, hub.Profile.KeyboardLayout.Mode);
             Assert.Equal("S", list.Rows[0].Value);
         }
@@ -212,7 +215,7 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public void Default_AsksThenResets()
+        public async System.Threading.Tasks.Task Default_AsksThenResets()
         {
             var (menus, hub) = Controller();
             hub.SetProfile(InputProfile.CreateDefault());
@@ -221,14 +224,14 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(menus.Open(StockUiConfigPages.Misc2Page));
             menus.Top!.SelectedButtonId = StockUiMenuController.KeyAssignDefaultButton;
             menus.Activate();
-            for (int i = 0; i < 100 && menus.Top?.Name != StockUiMenuEntries.MessageYesNoMenu; i++) System.Threading.Thread.Sleep(5);
-            Assert.Equal(StockUiMenuEntries.MessageYesNoMenu, menus.Top!.Name);
+            Assert.Equal(StockUiMenuEntries.MessageYesNoMenu, menus.Top!.Name); // the prompt opens before Activate returns
             menus.Top.SelectedButtonId = 1; // Yes
             menus.Activate();
-            for (int i = 0; i < 200 && hub.Profile.KeyboardLayout!.Overrides.ContainsKey("MoveForward"); i++)
+            // The answer arrives on a pool thread, which can be slow under load (#1182); the next input tick applies it.
+            for (int i = 0; i < 500 && hub.Profile.KeyboardLayout!.Overrides.ContainsKey("MoveForward"); i++)
             {
+                await System.Threading.Tasks.Task.Delay(10, TestContext.Current.CancellationToken);
                 Keys(input, hub.Profile, menus);
-                System.Threading.Thread.Sleep(5);
             }
             Assert.Contains(new InputChord(GordianKey.NumPad8), KeyboardLayout.Resolve(hub.Profile, KeyboardMode.Full).GetChords(InputAction.MoveForward));
         }

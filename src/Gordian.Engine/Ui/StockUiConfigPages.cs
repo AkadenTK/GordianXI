@@ -5,8 +5,11 @@ using Gordian.Core.Network.Packets;
 
 namespace Gordian.Engine.Ui
 {
-    /// <summary>One selectable value of an option row: the DAT button that shows it and the setting value it stands for.</summary>
-    public readonly record struct StockUiConfigChoice(int ButtonId, int Value, string Name);
+    /// <summary>
+    /// One value of an option row: the DAT button that shows it and the setting value it stands for. A greyed choice is
+    /// drawn grey and cannot be chosen (Software Keyboard's Compact, greyed on retail's PC client, #1146).
+    /// </summary>
+    public readonly record struct StockUiConfigChoice(int ButtonId, int Value, string Name, bool Greyed = false);
 
     /// <summary>A row of a config page: a setting and how the page's buttons present it.</summary>
     public abstract class StockUiConfigRow
@@ -66,6 +69,12 @@ namespace Gordian.Engine.Ui
 
         /// <summary>True when the row shows its value as a number beside the label (the log windows' line counts).</summary>
         public bool ShowValue { get; init; }
+
+        /// <summary>
+        /// Text under the bar's right end, whatever the value: Background Aspect Ratio's "(16:9)" (retail client on local
+        /// LSB, 2026-12-12, #1146). PROVISIONAL: the bar did not move there, so what the text reads at other values is not known.
+        /// </summary>
+        public string? Caption { get; init; }
 
         /// <summary>The bar's fill fraction for a value (0 at Min, 1 at Max).</summary>
         public float Fraction(int value)
@@ -284,14 +293,23 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// The Log page's rows per category: the Font Colors page's rows (<see cref="StockUiFontColors"/>), which list
         /// the same message types (config row table 36-62, 196) in retail's order (the Font Colors screenshots,
-        /// 2026-10-04; that the Log page shares the order is our reading).
+        /// 2026-10-04; the Log page's order checked on the retail client, 2026-12-12). The System list's first row
+        /// reads "Battle Messages" there (<see cref="LogBattleMessagesTextIndex"/>), not Font Colors' "Standard battle messages".
         /// </summary>
         public static IReadOnlyList<StockUiLogRow> LogRows(StockUiFontColorCategory category)
         {
             var rows = new List<StockUiLogRow>();
-            foreach (var e in StockUiFontColors.InCategory(category)) rows.Add(new StockUiLogRow(e.Label, LogTypeOf(e.Id), e.LabelIndex));
+            foreach (var e in StockUiFontColors.InCategory(category))
+            {
+                rows.Add(e.Id == StockUiFontColorId.StandardBattle
+                    ? new StockUiLogRow("Battle Messages", ChatLogType.StandardBattle, LogBattleMessagesTextIndex)
+                    : new StockUiLogRow(e.Label, LogTypeOf(e.Id), e.LabelIndex));
+            }
             return rows;
         }
+
+        /// <summary>The config row table's "Battle Messages" (ROM/165/74 202), the Log page's System row (retail client, 2026-12-12, #1145).</summary>
+        public const int LogBattleMessagesTextIndex = 202;
 
         /// <summary>The Log page message type a Font Colors row stands for.</summary>
         public static ChatLogType LogTypeOf(StockUiFontColorId id) => id switch
@@ -326,20 +344,21 @@ namespace Gordian.Engine.Ui
             _ => ChatLogType.BasicSystem,
         };
 
-        /// <summary>
-        /// The Effects page's rows, worded as the config row table (ROM/165/74 153-170, CP932 0x81A8 drawn as "->"
-        /// since the menu font has no arrow glyph); a row's index is its bit in <see cref="StockUiSettingKey.EffectFilters"/>.
-        /// </summary>
         /// <summary>The config row table index of the Effects page's first row.</summary>
         public const int EffectFiltersTextIndex = 153;
 
+        /// <summary>
+        /// The Effects page's rows, worded as the config row table (ROM/165/74 153-170); a row's index is its bit in
+        /// <see cref="StockUiSettingKey.EffectFilters"/>. The arrow is CP932 0x81A8, drawn with the log font's own glyph
+        /// as retail draws it (#1145).
+        /// </summary>
         public static IReadOnlyList<string> EffectFilters { get; } = new[]
         {
             "All effects during battle",
-            "You -> you", "You -> monster", "You -> party", "You -> non-party PC",
-            "Monster -> you", "Monster -> monster", "Monster -> party", "Monster -> non-party PC",
-            "Party -> you", "Party -> monster", "Party -> party", "Party -> non-party PC",
-            "Non-party PC -> you", "Non-party PC -> monster", "Non-party PC -> party", "Non-party PC -> non-party PC",
+            "You → you", "You → monster", "You → party", "You → non-party PC",
+            "Monster → you", "Monster → monster", "Monster → party", "Monster → non-party PC",
+            "Party → you", "Party → monster", "Party → party", "Party → non-party PC",
+            "Non-party PC → you", "Non-party PC → monster", "Non-party PC → party", "Non-party PC → non-party PC",
             "Screen shaking",
         };
 
@@ -397,7 +416,7 @@ namespace Gordian.Engine.Ui
                 new StockUiOptionRow("Footstep Effects", StockUiSettingKey.FootstepEffects, On(2), Off(3)),
                 new StockUiSliderRow("Animation Frame Rate", StockUiSettingKey.AnimationFrameRate, 4),
                 new StockUiOptionRow("Keyboard Size", StockUiSettingKey.KeyboardSize, new(5, 0, "Full"), new(6, 1, "Compact 1"), new(11, 2, "Compact 2")),
-                new StockUiSliderRow("Background Aspect Ratio", StockUiSettingKey.BackgroundAspectRatio, 7),
+                new StockUiSliderRow("Background Aspect Ratio", StockUiSettingKey.BackgroundAspectRatio, 7) { Caption = "(16:9)" },
                 // Key Assignment's Movement / Commands / Default (8, 9, 10) open the keyboard windows and reset the keys
                 // (StockUiMenuController.Keyboard, #337): buttons, not a choice.
                 new StockUiOptionRow("Macro Palette Size", StockUiSettingKey.MacroPaletteSize, new(12, 0, "Full"), new(13, 1, "Compact")),
@@ -413,7 +432,7 @@ namespace Gordian.Engine.Ui
                 new StockUiOptionRow("Furniture Camera Collision", StockUiSettingKey.FurnitureCameraCollision, On(13), Off(14))));
 
             Add(new StockUiConfigPage(Misc4Page, "Misc. 4",
-                new StockUiOptionRow("Software Keyboard", StockUiSettingKey.SoftwareKeyboard, new(1, 0, "Off"), new(2, 1, "Full"), new(3, 2, "Compact")),
+                new StockUiOptionRow("Software Keyboard", StockUiSettingKey.SoftwareKeyboard, new(1, 0, "Off"), new(2, 1, "Full"), new(3, 2, "Compact", Greyed: true)),
                 new StockUiOptionRow("Term Filter", StockUiSettingKey.TermFilter, new(4, 0, "On"), new(5, 1, "Display Name Only"), new(6, 2, "Off"))));
 
             Add(new StockUiConfigPage(MouseCameraPage, "Mouse/Camera",

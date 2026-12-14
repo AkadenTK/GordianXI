@@ -213,7 +213,8 @@ namespace Gordian.Core.Tests.Network
             var sent = new List<byte[]>();
             using var suite = new LegacyBlowfishCryptoSuite();
             suite.InitializeKey(Encoding.ASCII.GetBytes("TestSessionKey16"));
-            var parser = new PacketParser(new SessionProfile(), (mem, _) => { lock (sent) sent.Add(mem.ToArray()); return Task.CompletedTask; }, suite);
+            // At PacketFlow's send cycle the 0x00C follows after RetailGameOkDelay; at retail's it rides the next cycle (#991, SendCycleTests).
+            var parser = new PacketParser(new SessionProfile { SendCycle = SendCycle.PacketFlow }, (mem, _) => { lock (sent) sent.Add(mem.ToArray()); return Task.CompletedTask; }, suite);
             parser.LifecycleModule.RetailMapHandshake = true;
             LifecyclePacketModule.RetailGameOkDelay = TimeSpan.FromMilliseconds(50);
 
@@ -264,7 +265,8 @@ namespace Gordian.Core.Tests.Network
         [Fact]
         public void PacketParser_HandshakeFlow_TriggersGameOkThenNetEnd()
         {
-            var profile = new SessionProfile();
+            // LandSandBoat's order at PacketFlow's send cycle (#991).
+            var profile = new SessionProfile { SendCycle = SendCycle.PacketFlow };
             var sentPackets = new List<byte[]>();
             var inspectedPackets = new List<PacketLogEntry>();
             bool handshakeCompletedFired = false;

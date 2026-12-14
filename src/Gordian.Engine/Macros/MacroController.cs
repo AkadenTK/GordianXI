@@ -172,8 +172,9 @@ namespace Gordian.Engine.Macros
 
         /// <summary>
         /// Whether the menus or the chat keep the palettes from showing and running (one rule for the input tick and the
-        /// HUD): an open menu other than the target command menu alone (which stays up while engaged), the sub-target
-        /// cursor, the chat input line, or a selected log window / status icon / full-screen log.
+        /// HUD): an event holding the character (#1166: retail's Ctrl / Alt bring up no palette during an NPC's dialog), an
+        /// open menu other than the target command menu alone (which stays up while engaged), the sub-target cursor, the
+        /// chat input line, or a selected log window / status icon / full-screen log.
         /// </summary>
         public static bool IsBlockedBy(Ui.StockUiMenuController? menus, Ui.StockUiChat? chat, bool subTargeting = false) =>
             BlockReason(menus, chat, subTargeting) != null;
@@ -182,6 +183,7 @@ namespace Gordian.Engine.Macros
         public static string? BlockReason(Ui.StockUiMenuController? menus, Ui.StockUiChat? chat, bool subTargeting = false)
         {
             if (subTargeting) return "the sub-target cursor is up";
+            if (menus != null && menus.IsInEvent()) return "an event holds the character";
             if (menus != null && menus.IsOpen && !(menus.OpenMenus.Count == 1 && menus.Top is { IsCommandMenu: true }))
             {
                 var names = new System.Collections.Generic.List<string>();

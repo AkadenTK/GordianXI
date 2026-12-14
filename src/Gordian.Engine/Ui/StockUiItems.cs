@@ -147,14 +147,19 @@ namespace Gordian.Engine.Ui
 
     /// <summary>
     /// The Equipment window's stats side (the English menu DAT's <c>persona</c> panel, laid out as the maintainer's retail
-    /// capture 2026-10-11 shows it: the name, "Lv99 Bard" (the main job, blue), "Lv49 White Mage", "ILv 119/Su 0", then
+    /// capture 2026-10-11 shows it: the name, "Lv99 Bard" (the main job, blue while <paramref name="XpCappedOrMeritMode"/>),
+    /// "Lv49 White Mage", "ILv 119/Su 0", then
     /// HP and MP as current / max, TP, and STR ... CHR as the base with the bonus in green after it). Attack, Defense and the
     /// eight elemental resistances (Fire, Ice, Wind, Earth, Thunder, Water, Light, Dark, as
     /// <see cref="LocalPlayerState.ElementalResistances"/>) fill the labels and element marks baked under the grid.
     /// </summary>
+    /// <param name="XpCappedOrMeritMode">S2C 0x063 type 0x02's capped-or-merit-mode bit (<see cref="ProgressionState.XpCappedOrMeritMode"/>):
+    /// the job is at its level cap with experience one short of the next level, or limit points are being earned. Retail
+    /// draws the main job line and the Status window's "Level NN" blue and greys the EXP numbers on this bit alone (#1170,
+    /// retail under Ashita on local LSB, 2026-12-12: two level-50 characters with the same S2C 0x061 differ only by it).</param>
     public sealed record StockUiCharacterStats(string Name, string MainJob, string SubJob, string ItemLevelLine,
         int Hp, int MaxHp, int Mp, int MaxMp, int Tp, IReadOnlyList<int> BaseStats, IReadOnlyList<int> StatBonuses,
-        int Attack = 0, int Defense = 0, IReadOnlyList<int>? Resistances = null);
+        int Attack = 0, int Defense = 0, IReadOnlyList<int>? Resistances = null, bool XpCappedOrMeritMode = false);
 
     /// <summary>
     /// The help bar an item window shows at the top of the screen (<c>titlewin</c> + <c>helpwind</c>): the title, the count

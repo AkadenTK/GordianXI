@@ -68,6 +68,8 @@ namespace Gordian.Engine.Tests.Ui
             {
                 Page(StockUiConfigPages.GameplayPage, 1, 2, 3, 4),
                 Page(StockUiConfigPages.GlobalPage, 1, 2, 3, 9),
+                Page(StockUiConfigPages.Misc2Page, 7),
+                Page(StockUiConfigPages.Misc4Page, 1, 2, 3, 4, 5, 6),
                 FilterList(),
             }),
         };
@@ -121,14 +123,57 @@ namespace Gordian.Engine.Tests.Ui
             Assert.False(page.IsMarked(1));
             Assert.Equal((StockUiSettingKey.AutoTarget, 0), Assert.Single(changes));
 
-            // The Global page's auto-disconnect row carries values, not indices: button 9 is OFF (0).
+            // The Global page's auto-disconnect row carries values, not indices: button 4 is 20, a fresh character's (#1146).
             Assert.True(menus.Open(StockUiConfigPages.GlobalPage));
-            Assert.True(menus.Top!.IsMarked(9));
+            Assert.True(menus.Top!.IsMarked(4));
+            Assert.True(menus.Top.IsMarked(1));        // Chat Language Filter ON
             menus.Move(InputAction.MenuDown);
             menus.Move(InputAction.MenuDown);          // 3 = 10 minutes
             menus.Activate();
             Assert.Equal(10, menus.Settings.GetValue(StockUiSettingKey.AutoDisconnectMinutes));
             Assert.True(menus.Top.IsMarked(3));
+        }
+
+        /// <summary>A fresh character's rows that #1146 found different, as the retail client shows them with no cnf.dat.</summary>
+        [Fact]
+        public void FreshDefaults_MatchARetailCharacterWithNoSettings()
+        {
+            var settings = new StockUiSettings();
+            Assert.Equal(2, settings.GetValue(StockUiSettingKey.TermFilter));                 // Off
+            Assert.Equal(0, settings.GetValue(StockUiSettingKey.ScreenEdgePanning));          // OFF
+            Assert.Equal(1, settings.GetValue(StockUiSettingKey.ThirdPersonInvertY));         // Inverted
+            Assert.Equal(1, settings.GetValue(StockUiSettingKey.ThirdPersonInvertX));
+            Assert.Equal(0, settings.GetValue(StockUiSettingKey.FirstPersonInvertY));         // Normal
+            Assert.Equal(0, settings.GetValue(StockUiSettingKey.FirstPersonInvertX));
+            Assert.Equal(1, settings.GetValue(StockUiSettingKey.ChatLanguageFilter));         // ON
+            Assert.Equal(20, settings.GetValue(StockUiSettingKey.AutoDisconnectMinutes));
+            Assert.Equal(StockUiSettings.BackgroundAspectRatioDefault, settings.GetValue(StockUiSettingKey.BackgroundAspectRatio));
+            Assert.Equal(1, StockUiSettings.Definitions[StockUiSettingKey.PartyIconDisplay].Default);
+            Assert.True(new StockUiLayout().ShowPartyStatusIcons);                             // Party Icon Display ON
+            // Keyboard Size Compact 2, as a new input profile starts (retail's).
+            Assert.Equal(2, settings.GetValue(StockUiSettingKey.KeyboardSize));
+            Assert.Equal(KeyboardMode.Compact2, InputProfile.CreateDefault().KeyboardLayout!.Mode);
+        }
+
+        /// <summary>Software Keyboard's Compact is greyed and cannot be chosen; Background Aspect Ratio shows "(16:9)" under its bar (#1146).</summary>
+        [Fact]
+        public void Misc4_CompactIsGreyed_AndMisc2_ShowsTheAspectRatioCaption()
+        {
+            var menus = Controller();
+            Assert.True(menus.Open(StockUiConfigPages.Misc4Page));
+            var page = menus.Top!;
+            Assert.True(page.IsGreyed(3));
+            Assert.False(page.IsGreyed(2));
+            menus.Move(InputAction.MenuDown);
+            menus.Move(InputAction.MenuDown);          // 3 = Compact
+            menus.Activate();
+            Assert.Equal(0, menus.Settings.GetValue(StockUiSettingKey.SoftwareKeyboard));
+            Assert.False(menus.Settings.HasValue(StockUiSettingKey.SoftwareKeyboard));
+            Assert.True(page.IsMarked(6));             // Term Filter Off
+
+            Assert.True(menus.Open(StockUiConfigPages.Misc2Page));
+            Assert.Equal("(16:9)", menus.Top!.SideTexts[7].Text);
+            Assert.Equal(0.6f, menus.Top.SliderFractions[7], 3);
         }
 
         [Fact]
@@ -232,17 +277,18 @@ namespace Gordian.Engine.Tests.Ui
             menus.Move(InputAction.MenuUp);            // scrolls back up
             Assert.Equal(0, list.FirstRow);
             Assert.Equal(1, list.SelectedButtonId);
-            menus.Move(InputAction.MenuUp);            // nothing above: wraps to the end (a jump, not a slide)
-            Assert.Equal(total - 14, list.FirstRow);
-            Assert.Equal((float)(total - 14), list.ScrollFrom);
-            Assert.Equal(14, list.SelectedButtonId);
-            Assert.Equal(total - 1, list.EntryIndex(14));
-            menus.Move(InputAction.MenuDown);          // and forward past the end wraps to the top
+            menus.Move(InputAction.MenuUp);            // nothing above: the cursor stays (retail, #1145)
             Assert.Equal(0, list.FirstRow);
             Assert.Equal(1, list.SelectedButtonId);
+            for (int i = 0; i < total; i++) menus.Move(InputAction.MenuDown);
+            Assert.Equal(total - 14, list.FirstRow);
+            Assert.Equal(14, list.SelectedButtonId);
+            Assert.Equal(total - 1, list.EntryIndex(14));
+            menus.Move(InputAction.MenuDown);          // nothing below: it stays there too
+            Assert.Equal(total - 14, list.FirstRow);
+            Assert.Equal(14, list.SelectedButtonId);
 
             // The three "System Lv." rows stack on the server's 2-bit level, sent in the flag word.
-            menus.Move(InputAction.MenuUp);
             Assert.Equal("System Lv. 3 (Countdowns)", list.Rows[list.EntryIndex(14)].Text);
             menus.Activate();
             Assert.Equal(3, menus.Settings.GetValue(StockUiSettingKey.SystemMessageFilterLevel));
@@ -262,7 +308,9 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(total - 14, menus.Top!.FirstRow);
             Assert.Equal(13, menus.Top.SelectedButtonId);
             menus.Move(InputAction.MenuDown);
-            menus.Move(InputAction.MenuDown);          // wrap to the top: Say
+            menus.Move(InputAction.MenuDown);          // no wrap: the last row stays
+            Assert.Equal(14, menus.Top.SelectedButtonId);
+            for (int i = 0; i < total; i++) menus.Move(InputAction.MenuUp);
             Assert.Equal(0, menus.Top.FirstRow);
             Assert.Equal(1, menus.Top.SelectedButtonId);
             menus.Activate();                          // un-filter Say

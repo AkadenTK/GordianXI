@@ -113,6 +113,7 @@ namespace Gordian.Engine.Tests.Actions
         public async Task SentActions_PrintNoClientLine_WhateverTheTarget()
         {
             _service.SetTargetByName("Forest_Hare");
+            _combat.Engage(HareId, HareIndex); // a weapon skill out of battle is refused (#627)
             foreach (string command in new[]
             {
                 "/ma \"Cure\" <me>", "/ma Cure Tarudrake", "/ma \"Cure\" <t>", "/ma shantotto <me>",
@@ -127,6 +128,25 @@ namespace Gordian.Engine.Tests.Actions
                 Assert.Equal(PlayerActionResultKind.Success, result.Kind);
                 Assert.Equal(string.Empty, result.Message);
             }
+        }
+
+        /// <summary>
+        /// #1177: <c>/check &lt;me&gt;</c> checks yourself, not the target; a placeholder that stands for nobody (no party
+        /// member in slot 1, nothing being fought) checks the current target, as retail does (local LSB, 2026-12-13).
+        /// </summary>
+        [Theory]
+        [InlineData("/check <me>", SelfId, SelfIndex)]
+        [InlineData("/check <t>", HareId, HareIndex)]
+        [InlineData("/check Tarudrake", FriendId, FriendIndex)]
+        [InlineData("/check <p1>", HareId, HareIndex)]
+        [InlineData("/check <bt>", HareId, HareIndex)]
+        public async Task CheckPlaceholder_ChecksWhatItStandsFor(string command, uint id, ushort index)
+        {
+            _service.SetTargetByName("Forest_Hare");
+            Assert.True((await _service.ExecuteCommandAsync(command)).Success);
+            byte[] packet;
+            lock (_sent) packet = _sent.Last(p => (BinaryPrimitives.ReadUInt16LittleEndian(p) & 0x1FF) == 0x0DD);
+            Assert.Equal((id, index), (BinaryPrimitives.ReadUInt32LittleEndian(packet.AsSpan(4)), BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(8))));
         }
 
         /// <summary>
@@ -184,6 +204,7 @@ namespace Gordian.Engine.Tests.Actions
         public async Task Targets_PlaceholdersNamesAndUnquotedMultiWordNames()
         {
             _service.SetTargetByName("Forest_Hare");
+            _combat.Engage(HareId, HareIndex); // a weapon skill out of battle is refused (#627)
             Assert.True((await _service.ExecuteCommandAsync("/ws \"fast blade\" <t>")).Success);
             Assert.Equal((HareId, HareIndex, CliActionId.Weaponskill, (uint)TestCatalog.FastBlade), LastAction());
 
@@ -209,9 +230,12 @@ namespace Gordian.Engine.Tests.Actions
             var unknown = await _service.ExecuteCommandAsync("/ma \"Cure XII\" <me>");
             Assert.Equal(PlayerActionResultKind.CommandError, unknown.Kind); // retail: /ma "Fooxyz" (#1064)
 
+            // Out of battle a weapon skill is "only during battle" before its target is looked at (#627).
             var noTarget = await _service.ExecuteCommandAsync("/ws \"Fast Blade\" <t>");
             Assert.False(noTarget.Success);
-            Assert.Equal("Nothing is targeted.", noTarget.Message);
+            Assert.Equal(PlayerActionService.OnlyDuringBattleText, noTarget.Message);
+            var nothingTargeted = await _service.ExecuteCommandAsync("/ma \"Cure\" <t>");
+            Assert.Equal("Nothing is targeted.", nothingTargeted.Message);
 
             var notHere = await _service.ExecuteCommandAsync("/ma \"Cure\" Nobody");
             Assert.Equal(PlayerActionResultKind.CommandError, notHere.Kind); // retail: /ma "Cure" Nobodyxyz (#1064)
@@ -300,8 +324,8 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal(StockUiSoundCue.TargetSelect, cues[^1]);
 
             // Opened on the target you hold: no beep.
-            cues.Clear();
             _service.SetTargetByName("Tarudrake");
+            cues.Clear();
             await _service.ExecuteCommandAsync("/ma \"Cure\" <st>");
             Assert.Equal(FriendId, _service.SubTargeting!.Current.ServerId);
             Assert.Empty(cues);
@@ -313,6 +337,87 @@ namespace Gordian.Engine.Tests.Actions
             Assert.NotNull(_service.SubTargeting);
             Assert.Empty(cues);
             _service.CancelSubTarget();
+        }
+
+        /// <summary>
+        /// Confirm in the cursor with nothing targeted makes the pick your target, with se9; on the target you hold it plays se9;
+        /// on another entity your target stays and Confirm plays se10 (#886, retail on local LSB 2026-12-12).
+        /// </summary>
+        [Fact]
+        public async Task SubTargetConfirm_TakesThePickOnlyWithNoTargetHeld()
+        {
+            var cues = new List<StockUiSoundCue>();
+            _service.Menus.SoundCue += cues.Add;
+            await _service.ExecuteCommandAsync("/ma \"Cure\" <st>");
+            Assert.True(_service.MoveSubTarget(FriendId));
+            cues.Clear();
+            await _service.ConfirmSubTargetAsync();
+            Assert.Equal(FriendId, _service.CurrentTarget!.ServerId);
+            Assert.Equal(new[] { StockUiSoundCue.TargetSelect }, cues);
+
+            _service.SetTargetByName("Forest_Hare");
+            await _service.ExecuteCommandAsync("/ma \"Cure\" <st>");
+            Assert.True(_service.MoveSubTarget(FriendId));
+            cues.Clear();
+            await _service.ConfirmSubTargetAsync();
+            Assert.Equal(HareId, _service.CurrentTarget!.ServerId);
+            Assert.Equal(new[] { StockUiSoundCue.TargetSwitch }, cues);
+
+            _service.SetTargetByName("Tarudrake");
+            await _service.ExecuteCommandAsync("/ma \"Cure\" <st>");
+            Assert.Equal(FriendId, _service.SubTargeting!.Current.ServerId);
+            cues.Clear();
+            await _service.ConfirmSubTargetAsync();
+            Assert.Equal(FriendId, _service.CurrentTarget!.ServerId);
+            Assert.Equal(new[] { StockUiSoundCue.TargetSelect }, cues);
+        }
+
+        /// <summary>
+        /// Your own job ability, spell start or item start with nothing targeted makes its target yours, with se9 (#886);
+        /// another's action, your other kinds (a melee round), or yours with a target held, change nothing.
+        /// </summary>
+        [Theory]
+        [InlineData(ActionCategory.AbilityFinish)]
+        [InlineData(ActionCategory.MagicStart)]
+        [InlineData(ActionCategory.ItemStart)]
+        [InlineData(ActionCategory.Dancer)]
+        [InlineData(ActionCategory.RuneFencer)]
+        public void OwnAction_TakesItsTargetOnlyWithNoTargetHeld(ActionCategory category)
+        {
+            var cues = new List<StockUiSoundCue>();
+            _service.Menus.SoundCue += cues.Add;
+            CombatActionRecord Action(uint actor, uint target, ActionCategory kind) => new()
+            {
+                ActorId = actor, Category = kind, Targets = { new CombatActionTargetRecord { TargetId = target } },
+            };
+
+            _combat.RecordAction(Action(FriendId, FriendId, category));
+            _combat.RecordAction(Action(SelfId, HareId, ActionCategory.BasicAttack));
+            Assert.Null(_service.CurrentTarget);
+            Assert.Empty(cues);
+
+            _combat.RecordAction(Action(SelfId, SelfId, category));
+            Assert.Equal(SelfId, _service.CurrentTarget!.ServerId);
+            Assert.Equal(new[] { StockUiSoundCue.TargetSelect }, cues);
+
+            _service.SetTargetByName("Forest_Hare");
+            cues.Clear();
+            _combat.RecordAction(Action(SelfId, SelfId, category));
+            Assert.Equal(HareId, _service.CurrentTarget!.ServerId);
+            Assert.Empty(cues);
+        }
+
+        /// <summary>A new target plays se10, the first one too; clearing it or keeping the same one plays nothing (#705).</summary>
+        [Fact]
+        public void SetTarget_PlaysTargetSwitchForANewTargetOnly()
+        {
+            var cues = new List<StockUiSoundCue>();
+            _service.Menus.SoundCue += cues.Add;
+            _service.SetTargetByName("Forest_Hare");
+            _service.SetTargetByName("Forest_Hare");
+            _service.SetTargetByName("Tarudrake");
+            _service.ClearTarget();
+            Assert.Equal(new[] { StockUiSoundCue.TargetSwitch, StockUiSoundCue.TargetSwitch }, cues);
         }
 
         [Fact]
@@ -991,6 +1096,20 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal(HareId, _combat.TargetServerId);
             var menu = Assert.Single(_service.Menus.OpenMenus);
             Assert.Equal((true, RabbitId, 1), (menu.IsCommandMenu, menu.Target!.Value.TargetServerId, menu.SelectedButtonId));
+        }
+
+        /// <summary>#886: Confirm on another monster plays the new target's se10 once, not a second one of its own.</summary>
+        [Fact]
+        public async Task SwitchTarget_Confirm_PlaysOneTargetSwitch()
+        {
+            await OpenSwitchTargetAsync();
+            Assert.True(_service.MoveSubTarget(RabbitId));
+            var cues = new List<StockUiSoundCue>();
+            _service.Menus.SoundCue += cues.Add;
+
+            await _service.ConfirmSubTargetAsync();
+
+            Assert.Equal(new[] { StockUiSoundCue.TargetSwitch }, cues);
         }
 
         /// <summary>#770 (#739): the server's S2C 0x058 for the picked monster moves the engagement; the menu stays on it.</summary>

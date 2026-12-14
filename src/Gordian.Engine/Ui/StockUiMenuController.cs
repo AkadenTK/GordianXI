@@ -105,6 +105,15 @@ namespace Gordian.Engine.Ui
         /// <summary>The Log page's category a list shows.</summary>
         public StockUiFontColorCategory LogCategory { get; init; }
 
+        /// <summary>
+        /// Text the client draws in the window's title band, for a window whose DAT frame has an empty band (the Log
+        /// page's lists: "Log Settings (Window 1)", #1145).
+        /// </summary>
+        public string? ClientTitle { get; internal set; }
+
+        /// <summary>Whether Up on the first row and Down on the last stay put rather than wrap (Chat Filters, Effects, the Log page's lists; #1145).</summary>
+        public bool StopsAtEnds => ListKind is StockUiListKind.ChatFilters or StockUiListKind.Effects or StockUiListKind.LogRouting;
+
         /// <summary>The Log page list's rows, parallel to <see cref="Rows"/>.</summary>
         public IReadOnlyList<StockUiLogRow> LogRows { get; internal set; } = Array.Empty<StockUiLogRow>();
 
@@ -293,8 +302,8 @@ namespace Gordian.Engine.Ui
         public bool IsQuery => QueryCompleted != null;
 
         /// <summary>
-        /// The item an event's item window shows (<see cref="StockUiMenuController.EventItemWindow"/>, opcode 0x93, #1033); 0 on
-        /// every other window.
+        /// The item an event's item window shows (<see cref="StockUiMenuController.EventItemWindow"/>, opcode 0x93, #1033), or
+        /// the synthesis result's (<see cref="StockUiMenuController.SynthesisResultWindow"/>, #1156); 0 on every other window.
         /// </summary>
         public ushort EventItem { get; init; }
 
@@ -627,6 +636,9 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public event Action<string>? SystemPosted;
 
+        /// <summary>A line in the log's plain system text, as the server's answers to <c>/sea</c> print (the Search menu's result count, #1147).</summary>
+        public event Action<string>? ReplyPosted;
+
         /// <summary>A notice drawn in a colour of its own (a search comment in its type's colour, #490).</summary>
         public event Action<string, UiColor>? TintedNoticePosted;
 
@@ -728,6 +740,21 @@ namespace Gordian.Engine.Ui
         /// menu's Log Out cannot get round the refused <c>/logout</c>.
         /// </summary>
         public Func<bool> IsUnconscious { get; set; } = () => false;
+
+        /// <summary>
+        /// Whether an event holds the character (<c>PlayerActionService.IsInEvent</c>). While it does, the main menu and its
+        /// keyboard shortcuts open nothing and the macro palettes stay down (#1166): retail under Ashita on LSB, 2026-12-12,
+        /// the moogle's welcome (event 30000) in Bastok's Mog House, opened nothing for the menu key, Ctrl+I, E, M or a held
+        /// Ctrl / Alt at a plain line, at a choice or at "Are you sure?", and the main menu after the event ended. What the
+        /// menu would send there the server refuses ("Invalid state: InEvent").
+        /// </summary>
+        public Func<bool> IsInEvent { get; set; } = () => false;
+
+        /// <summary>
+        /// Whether the menu key and the menu shortcuts open nothing: the character is unconscious (<see cref="IsUnconscious"/>,
+        /// #843) or an event holds it (<see cref="IsInEvent"/>, #1166).
+        /// </summary>
+        public bool MenusHeld => IsUnconscious() || IsInEvent();
 
         /// <summary>
         /// The session's Vana'diel clock (<see cref="WorldState.Clock"/>) for the "Current Time" entry; without one the
@@ -865,10 +892,13 @@ namespace Gordian.Engine.Ui
             CloseAll();
         }
 
-        /// <summary>Opens the main menu on the page it was last on; false when the UI resources are not loaded or the character is unconscious (#843).</summary>
+        /// <summary>
+        /// Opens the main menu on the page it was last on; false when the UI resources are not loaded, the character is
+        /// unconscious (#843) or an event holds it (#1166, <see cref="MenusHeld"/>).
+        /// </summary>
         public bool OpenMainMenu()
         {
-            if (IsUnconscious()) return false;
+            if (MenusHeld) return false;
             lock (_sync)
             {
                 // The main menu opens over the target command menu (the maintainer's round 1 note, 2026-10-12).
@@ -892,14 +922,16 @@ namespace Gordian.Engine.Ui
         /// <summary>Closes the top menu (a prompt closes as "No").</summary>
         public void CloseTop()
         {
-            if (TryCancelTrade()) return; // on a trade window the key only moves the cursor to Cancel (#756)
+            // On a trade window or the synthesis grid the key only moves the cursor to Cancel (#756, #1156).
+            if (TryMoveToCancel(m => m.IsTradeWindow, StockUiTrade.CancelButton)
+                || TryMoveToCancel(m => m.IsSynthesisGrid, StockUiSynthesis.CancelButton)) return;
             StockUiOpenMenu? closed;
             lock (_sync)
             {
                 if (_open.Length == 0) return;
                 closed = _open[^1];
                 if (closed.Pinned || closed.RefusesCancel) return;
-                if (CancelItemMode(closed) || CancelSynthesisHistoryGrid(closed))
+                if (CancelItemMode(closed))
                 {
                     closed = null;
                 }
@@ -934,6 +966,20 @@ namespace Gordian.Engine.Ui
                 && ReferenceEquals(Top, auctionList)) lock (_sync) ScrollChosenRowToTop(auctionList);
             if (closed.IsShopMenu) EndShopSession();
             Changed?.Invoke();
+        }
+
+        /// <summary>
+        /// The cancel key on a window that keeps it open: the cursor moves to the window's Cancel button and a second press does
+        /// nothing; Confirm on the button cancels. The trade window (retail on local LSB, 2026-12-03, #756: a second Escape left
+        /// it open and sent nothing) and the synthesis grid (2026-12-12, #1156). False when the top window is not one.
+        /// </summary>
+        private bool TryMoveToCancel(Func<StockUiOpenMenu, bool> isWindow, int cancelButton)
+        {
+            if (Top is not { } top || !isWindow(top)) return false;
+            if (top.SelectedButtonId == cancelButton) return true;
+            lock (_sync) top.SelectedButtonId = cancelButton;
+            Changed?.Invoke();
+            return true;
         }
 
         /// <summary>Closes every menu (prompts close as "No") except a <see cref="StockUiOpenMenu.Pinned"/> root.</summary>
@@ -1085,7 +1131,9 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// Opens an event query (opcode 0x24): a window built from the "query" DAT frame with one row per shown
         /// option (up to <paramref name="maxRows"/>, by default <see cref="QueryMaxRows"/>, then scrolling) under the comment
-        /// lines; with one comment and three rows it is the authored 366 x 88 window. Confirm answers with
+        /// lines; with one comment and three rows it is the authored 366 x 88 window. Fewer options keep the three rows' height:
+        /// retail's two-option "Are you sure?" in the Mog House tutorial (event 30000) is 88 px tall, its third row empty
+        /// (retail on local LSB, UI 1:1, 2026-12-13, #1175). Confirm answers with
         /// the option's number, Cancel with 255, through <paramref name="completed"/>; with <paramref name="refusesCancel"/>
         /// Cancel only buzzes (<see cref="StockUiOpenMenu.RefusesCancel"/>). Returns the open menu, or null when the UI is
         /// not loaded (the caller then treats the query as cancelled).
@@ -1120,7 +1168,7 @@ namespace Gordian.Engine.Ui
                 X = template.Frame.X,
                 Y = template.Frame.Y,
                 Width = template.Frame.Width,
-                Height = (short)(top + visible * QueryRowPitch),
+                Height = (short)(top + Math.Max(visible, QueryMaxRows) * QueryRowPitch),
                 // The background image is authored for the template's height; the window stretches it to the rows shown.
                 AuthoredHeight = template.Frame.ImageHeight,
                 Anchor = template.Frame.Anchor,
@@ -1235,7 +1283,9 @@ namespace Gordian.Engine.Ui
             }
 
             // The Status list as the character has it: entries greyed without their key items (#487).
-            var greyed = menuName.Equals(StockUiStatus.CommandMenu, StringComparison.OrdinalIgnoreCase) ? StatusListGreyed() : null;
+            bool statusList = menuName.Equals(StockUiStatus.CommandMenu, StringComparison.OrdinalIgnoreCase);
+            var greyed = statusList ? StatusListGreyed() : null;
+            if (statusList) ClientStatusRequested?.Invoke();
             var menu = new StockUiOpenMenu(definition, parent, pageRing, message) { Prompt = prompt };
             menu.SelectedButtonId = _lastSelection.TryGetValue(menuName, out int last) && definition.FindButton(last) != null
                 ? last
@@ -1341,6 +1391,9 @@ namespace Gordian.Engine.Ui
 
         private const float SliderValueRight = 181, SliderValueDigitWidth = 8.5f, SliderValueRise = -16;
 
+        /// <summary>A slider caption's start from the bar's left edge and its drop below the bar's row (layout px, #1146).</summary>
+        private const float SliderCaptionX = 173, SliderCaptionDrop = 18;
+
         /// <summary>Rebuilds a menu's markers, slider fills and list rows from the current settings.</summary>
         private void Refresh(StockUiOpenMenu menu)
         {
@@ -1348,6 +1401,7 @@ namespace Gordian.Engine.Ui
             if (menu.ConfigPage is { } page)
             {
                 var marked = new HashSet<int>();
+                HashSet<int>? greyed = null;
                 var sliders = new Dictionary<int, float>();
                 Dictionary<int, StockUiSideText>? values = null;
                 foreach (var row in page.Rows)
@@ -1358,6 +1412,7 @@ namespace Gordian.Engine.Ui
                         case StockUiOptionRow option:
                             int button = option.ButtonFor(value);
                             if (button != 0) marked.Add(button);
+                            foreach (var choice in option.Choices) if (choice.Greyed) (greyed ??= new()).Add(choice.ButtonId);
                             break;
                         case StockUiSliderRow slider:
                             sliders[slider.ButtonId] = slider.Fraction(value);
@@ -1368,10 +1423,16 @@ namespace Gordian.Engine.Ui
                                 string text = value.ToString(System.Globalization.CultureInfo.InvariantCulture);
                                 (values ??= new())[slider.ButtonId] = new StockUiSideText(text, bar.X + SliderValueRight - SliderValueDigitWidth * text.Length, SliderValueRise);
                             }
+                            else if (slider.Caption is { } caption && menu.Menu.FindButton(slider.ButtonId) is { } captioned)
+                            {
+                                // Under the bar, ending past its right knob (retail capture 1:1, 2026-12-12, #1146).
+                                (values ??= new())[slider.ButtonId] = new StockUiSideText(caption, captioned.X + SliderCaptionX, SliderCaptionDrop);
+                            }
                             break;
                     }
                 }
                 menu.SetMarks(marked);
+                menu.SetGreyed(greyed);
                 menu.SliderFractions = sliders;
                 if (values != null) menu.SideTexts = values;
                 if (page.Menu.Equals(StockUiConfigPages.FontColorEditPage, StringComparison.OrdinalIgnoreCase))
@@ -1384,15 +1445,18 @@ namespace Gordian.Engine.Ui
             }
             else if (menu.ListKind == StockUiListKind.LogRouting)
             {
-                // A row is ON when the list's window shows the type: Window 2 has its bit set, Window 1 has it clear.
-                uint window2 = (uint)_settings.GetValue(StockUiSettingKey.LogWindow2Types);
+                // A row is ON when the list's window shows the type; each window has its own list (retail, #1146).
+                uint shown = (uint)_settings.GetValue(LogWindowKey(menu.LogWindow));
                 var entries = StockUiConfigPages.LogRows(menu.LogCategory);
                 var rows = new List<StockUiListRow>(entries.Count);
                 foreach (var entry in entries)
                 {
-                    bool inWindow2 = (window2 & StockUiChatLog.Bit(entry.Type)) != 0;
-                    rows.Add(new StockUiListRow(rows.Count + 1, StockUiFontColors.Text(ConfigRowText, entry.TextIndex, entry.Label), inWindow2 == (menu.LogWindow == 2)));
+                    rows.Add(new StockUiListRow(rows.Count + 1, StockUiFontColors.Text(ConfigRowText, entry.TextIndex, entry.Label), (shown & StockUiChatLog.Bit(entry.Type)) != 0));
                 }
+                // The frame's own title (175 "Log Settings", which the help bar shows too) and the window (retail, #1145).
+                string title = menu.Menu.Frame.TitleTextId >= 0 && MenuTitleText?.Invoke(menu.Menu.Frame.TitleTextId) is { Length: > 0 } framed
+                    ? framed.Trim() : LogListTitle;
+                menu.ClientTitle = $"{title} (Window {menu.LogWindow})";
                 menu.LogRows = entries;
                 menu.Rows = rows;
             }
@@ -1411,8 +1475,8 @@ namespace Gordian.Engine.Ui
                 var rows = new List<StockUiListRow>(labels.Count);
                 for (int i = 0; i < labels.Count; i++)
                 {
-                    // ROM/165/74 153-170; its arrow (CP932 0x81A8) has no glyph in the menu font, so it is drawn "->".
-                    string label = StockUiFontColors.Text(ConfigRowText, StockUiConfigPages.EffectFiltersTextIndex + i, labels[i]).Replace("→", "->");
+                    // ROM/165/74 153-170, the arrow drawn with the log font's glyph (#1145).
+                    string label = StockUiFontColors.Text(ConfigRowText, StockUiConfigPages.EffectFiltersTextIndex + i, labels[i]);
                     rows.Add(new StockUiListRow(i + 1, label, (filtered & (1u << i)) != 0));
                 }
                 menu.Rows = rows;
@@ -1696,12 +1760,35 @@ namespace Gordian.Engine.Ui
                         _ => -1,
                     };
 
-                    if (!horizontal && top.ListKind is StockUiListKind.FontColors or StockUiListKind.GamepadAssign or StockUiListKind.KeyAssign or StockUiListKind.MapAreas or StockUiListKind.StatusValues or StockUiListKind.People && top.CanScroll
+                    if (!horizontal && top.StopsAtEnds)
+                    {
+                        // Chat Filters, Effects and the Log page's lists stop at their first and last rows (retail on
+                        // local LSB, 2026-12-12, #1145); short of an end the cursor moves one row, and the edge rows
+                        // scroll a longer list.
+                        bool down = direction == InputAction.MenuDown;
+                        int entry = top.EntryIndex(button.ButtonId);
+                        bool atEnd = down ? entry >= top.Rows.Count - 1 : entry <= 0;
+                        if (!atEnd && (down ? top.SelectedButtonId >= top.VisibleRows : top.SelectedButtonId <= 1)) changed = ScrollList(top, down, wrap: false);
+                        else if (!atEnd)
+                        {
+                            top.SelectedButtonId += down ? 1 : -1;
+                            changed = true;
+                        }
+                    }
+                    else if (horizontal && top.ListKind == StockUiListKind.LogRouting)
+                    {
+                        // Left and right show the same category for the other window, the title band's arrows (retail, 2026-12-12).
+                        top.LogWindow = top.LogWindow == 2 ? 1 : 2;
+                        if (top.Parent is { } category) category.LogWindow = top.LogWindow;
+                        Refresh(top);
+                        changed = true;
+                    }
+                    else if (!horizontal && top.ListKind is StockUiListKind.FontColors or StockUiListKind.GamepadAssign or StockUiListKind.KeyAssign or StockUiListKind.MapAreas or StockUiListKind.StatusValues or StockUiListKind.People && top.CanScroll
                         && (direction == InputAction.MenuDown ? top.SelectedButtonId == top.VisibleRows : top.SelectedButtonId == 1))
                     {
                         // The Font Colors list's DAT rows wrap (11 down to 1), as do conf11s's (14 down to 1), which the
-                        // gamepad key-assignment list uses; with more rows than fit (the chat list's thirteen, the
-                        // gamepad list's twenty) the edge rows scroll it instead, as the other lists do. Without this the
+                        // gamepad key-assignment list uses; with more rows than fit (the Font Colors chat list's thirteen,
+                        // the gamepad list's twenty) the edge rows scroll it instead, as the other lists do. Without this the
                         // gamepad list's last rows (Reset to Default) could never be reached (round 1, B5).
                         changed = ScrollList(top, direction == InputAction.MenuDown);
                     }
@@ -1762,10 +1849,9 @@ namespace Gordian.Engine.Ui
                     }
                     else if (link >= 0 && link != button.ButtonId && top.VisibleRows > 0)
                     {
-                        // A link past the visible rows (the DAT links the last row down to 26 and the first up to
-                        // 16 on the 14-row filter list) or to a row with no entry scrolls the list by one entry
+                        // A link past the visible rows or to a row with no entry scrolls the list by one entry
                         // (forward from the bottom, back from the top), wrapping at the ends; an event query's cursor
-                        // stops there instead (retail, #956).
+                        // stops there instead (retail, #956). The config lists that stop (StopsAtEnds) never get here.
                         bool forward = direction is InputAction.MenuDown or InputAction.MenuRight;
                         changed = ScrollList(top, forward, wrap: !top.IsQuery);
                     }
@@ -2061,6 +2147,7 @@ namespace Gordian.Engine.Ui
             {
                 if (page.TryGetOption(button.ButtonId, out var row, out var choice))
                 {
+                    if (choice.Greyed) return;
                     SetSetting(row.Key, choice.Value);
                     lock (_sync) Refresh(top);
                     Changed?.Invoke();
@@ -2090,11 +2177,12 @@ namespace Gordian.Engine.Ui
 
             if (top.ListKind == StockUiListKind.LogRouting)
             {
-                // Each type sits in one window: switching a row ON or OFF in either window moves it to the other.
+                // A row switches the type ON or OFF in this window only: the other window's list is its own (retail, #1146).
                 int index = top.EntryIndex(button.ButtonId);
                 if (index < 0 || index >= top.LogRows.Count) return;
-                uint mask = (uint)_settings.GetValue(StockUiSettingKey.LogWindow2Types) ^ StockUiChatLog.Bit(top.LogRows[index].Type);
-                _settings.SetValue(StockUiSettingKey.LogWindow2Types, (int)mask);
+                var key = LogWindowKey(top.LogWindow);
+                uint mask = (uint)_settings.GetValue(key) ^ StockUiChatLog.Bit(top.LogRows[index].Type);
+                _settings.SetValue(key, (int)mask);
                 lock (_sync) Refresh(top);
                 Changed?.Invoke();
                 return;
@@ -2138,8 +2226,10 @@ namespace Gordian.Engine.Ui
             if (!TryGetEntry(top, button.ButtonId, out var entry)) return;
             if (top.IsGreyed(button.ButtonId))
             {
-                // Lower at 0 upgrades and the Mog House's greyed rows: the retail client does nothing and says nothing.
-                if (!top.Name.Equals(StockUiProgression.MeritEditMenu, StringComparison.OrdinalIgnoreCase) && !IsSilentMogHouseRow(top, button.ButtonId))
+                // Lower at 0 upgrades, the Mog House's greyed rows and the Search menu's (#1147): the retail client does nothing
+                // and says nothing.
+                if (!top.Name.Equals(StockUiProgression.MeritEditMenu, StringComparison.OrdinalIgnoreCase) && !IsSilentMogHouseRow(top, button.ButtonId)
+                    && !top.Name.Equals(StockUiSearch.SearchMenu, StringComparison.OrdinalIgnoreCase))
                 {
                     NoticePosted?.Invoke(DescribeGreyed(top, button.ButtonId, entry));
                 }
@@ -2273,14 +2363,22 @@ namespace Gordian.Engine.Ui
             return menu;
         }
 
-        /// <summary>The Log page's Default: asks, then routes every type back to its default window.</summary>
+        /// <summary>The Log page's Default: asks, then returns both windows' lists to a fresh character's.</summary>
         private async Task ConfirmLogResetAsync()
         {
             bool yes = await PromptYesNoAsync(null, defaultYes: false).ConfigureAwait(false);
             if (!yes) return;
+            _settings.SetValue(StockUiSettingKey.LogWindow1Types, (int)StockUiChatLog.DefaultWindow1Types);
             _settings.SetValue(StockUiSettingKey.LogWindow2Types, (int)StockUiChatLog.DefaultWindow2Types);
             RefreshAll();
         }
+
+        /// <summary>The Log rows window's title when the menu title table is not read (its text 175).</summary>
+        private const string LogListTitle = "Log Settings";
+
+        /// <summary>The setting that holds a Log page window's list (1 or 2).</summary>
+        private static StockUiSettingKey LogWindowKey(int window) =>
+            window == 2 ? StockUiSettingKey.LogWindow2Types : StockUiSettingKey.LogWindow1Types;
 
         /// <summary>The Font Colors page's Default: asks (the bare yes/no window, No by default), then returns every row to its retail default.</summary>
         private async Task ConfirmFontColorResetAsync()
@@ -2861,6 +2959,9 @@ namespace Gordian.Engine.Ui
         {
             var top = Top;
             if (top is { IsShopList: true }) return top.SelectedShopRow is { } row && IsRefused(top, row);
+            // A greyed Search entry (Friend, Linkshell, Ballista): retail buzzes (se4; #1147, local LSB 2026-12-12).
+            if (top != null && top.Name.Equals(StockUiSearch.SearchMenu, StringComparison.OrdinalIgnoreCase))
+                return top.SelectedButton is { } entry && top.IsGreyed(entry.ButtonId);
             return top is { IsActionList: true, IsManualSort: false } && top.SelectedActionRow is { } action
                 && ActionRefusal(action, Stopwatch.GetTimestamp()) != null;
         }
