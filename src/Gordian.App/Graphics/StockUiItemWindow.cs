@@ -18,7 +18,7 @@ namespace Gordian.App.Graphics
     /// (peak (255, 255, 220)); the scrollbar at the right;</item>
     /// <item>the help bar at the top of the screen (<c>titlewin</c> "Items" with the fraction "29/30" after it, <c>helpwind</c>
     /// the help of the window taking input), as the check window's;</item>
-    /// <item>the description window: at the bottom left (on Window 1's top edge, or the screen's bottom while the log is
+    /// <item>the description window: at the bottom left (on the log's top edge, or the screen's bottom while the log is
     /// hidden) while the list or Use / Drop takes input (retail, #1090), beside the count box at the bottom while a count
     /// is chosen; under the grid at x 130 in the Equipment window; under a storage's list and the inventory beside it, the
     /// empty box on an empty slot (#1150), but at the bottom left for a storage only viewed (its list alone);</item>
