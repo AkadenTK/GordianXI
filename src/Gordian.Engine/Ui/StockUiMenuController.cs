@@ -113,8 +113,12 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public string? ClientTitle { get; internal set; }
 
-        /// <summary>Whether Up on the first row and Down on the last stay put rather than wrap (Chat Filters, Effects, the Log page's lists; #1145).</summary>
-        public bool StopsAtEnds => ListKind is StockUiListKind.ChatFilters or StockUiListKind.Effects or StockUiListKind.LogRouting;
+        /// <summary>
+        /// Whether Up on the first row and Down on the last stay put rather than wrap: Chat Filters, Effects, the Log page's
+        /// lists (#1145) and Search's area, zone and Unity lists (retail on local LSB, 2026-12-14, #1260).
+        /// </summary>
+        public bool StopsAtEnds => ListKind is StockUiListKind.ChatFilters or StockUiListKind.Effects or StockUiListKind.LogRouting
+            || SearchList != StockUiSearchList.None;
 
         /// <summary>The Log page list's rows, parallel to <see cref="Rows"/>.</summary>
         public IReadOnlyList<StockUiLogRow> LogRows { get; internal set; } = Array.Empty<StockUiLogRow>();
@@ -1776,9 +1780,9 @@ namespace Gordian.Engine.Ui
 
                     if (!horizontal && top.StopsAtEnds)
                     {
-                        // Chat Filters, Effects and the Log page's lists stop at their first and last rows (retail on
-                        // local LSB, 2026-12-12, #1145); short of an end the cursor moves one row, and the edge rows
-                        // scroll a longer list.
+                        // Chat Filters, Effects, the Log page's lists and Search's lists stop at their first and last rows
+                        // (retail on local LSB, 2026-12-12, #1145, and 2026-12-14, #1260); short of an end the cursor
+                        // moves one row, and the edge rows scroll a longer list.
                         bool down = direction == InputAction.MenuDown;
                         int entry = top.EntryIndex(button.ButtonId);
                         bool atEnd = down ? entry >= top.Rows.Count - 1 : entry <= 0;
@@ -1865,7 +1869,7 @@ namespace Gordian.Engine.Ui
                     {
                         // A link past the visible rows or to a row with no entry scrolls the list by one entry
                         // (forward from the bottom, back from the top), wrapping at the ends; an event query's cursor
-                        // stops there instead (retail, #956). The config lists that stop (StopsAtEnds) never get here.
+                        // stops there instead (retail, #956). The lists that stop (StopsAtEnds) never get here.
                         bool forward = direction is InputAction.MenuDown or InputAction.MenuRight;
                         changed = ScrollList(top, forward, wrap: !top.IsQuery);
                     }

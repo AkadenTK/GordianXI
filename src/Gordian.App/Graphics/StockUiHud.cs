@@ -1177,8 +1177,8 @@ namespace Gordian.App.Graphics
                     screen: new StockUiScreen(width, height, _window1Top),
                     treasureActionOpen: menu.IsTreasureList && HasTreasureAction(open),
                     // The command menu under its chat modes keeps Chat orange but shows no pointer (retail on local LSB,
-                    // 2026-12-13, #1173).
-                    hideCursor: HasChatModesOver(open, menu));
+                    // 2026-12-13, #1173), as do the main menu and the Search menu under a window opened over them (#1260).
+                    hideCursor: HasChatModesOver(open, menu) || (menu.HidesPointerUnderChild && i < open.Count - 1));
                 // A confirm window beside the compass leaves it up (round 2 of the 2026-11-03 test: it only reaches the E's edge).
                 if (menu.IsPrompt && !StockUiWindowPlacement.KeepsOwnPlace(menu) && StockUiCompass.ClearsDial(placement.X, placement.Scale))
                     renderer.ForgetDrawnWindows(drawnBefore);

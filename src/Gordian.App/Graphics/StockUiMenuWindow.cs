@@ -337,7 +337,8 @@ namespace Gordian.App.Graphics
                     else renderer.DrawText(font, row.Text, areaX + ListRowTextInset * s, textY, s);
                 }
                 renderer.ClearClip();
-                if (menu.CanScroll) DrawScrollbar(renderer, library, placement, frame, first, menu.Rows.Count, menu.VisibleRows);
+                // Search's area, zone and Unity lists show no scrollbar (retail at UI 1:1, local LSB, 2026-12-14, #1260).
+                if (menu.CanScroll && menu.SearchList == StockUiSearchList.None) DrawScrollbar(renderer, library, placement, frame, first, menu.Rows.Count, menu.VisibleRows);
                 if (colorRows) DrawFontColorBox(renderer, library, font, logFont, menu, placement);
             }
 
