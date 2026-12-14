@@ -65,8 +65,9 @@ namespace Gordian.App.Tests.Graphics
             menus.Activate();
             Assert.True(menus.Top!.IsKeyItemDescription);
             byte[] description = Shot("gpu_key_item_description.png");
-            Assert.True(screen.HasLightPixel(description, px + 51, px + 200, py + 18 + 8), "no name on the description");
-            Assert.True(screen.HasLightPixel(description, px + 42, px + 340, py + 49 + 8), "no description text");
+            // The name from (50, 20), the text from (40, 66) (#1162's retail capture).
+            Assert.True(screen.HasLightPixel(description, px + 50, px + 200, py + 20 + 8), "no name on the description");
+            Assert.True(screen.HasLightPixel(description, px + 40, px + 340, py + 66 + 8), "no description text");
             Assert.Contains((ushort)8, seen);
         }
 
