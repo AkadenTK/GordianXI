@@ -194,7 +194,8 @@ namespace Gordian.Core.Network
         /// <summary>The session's login profile (keys, character identity) the outgoing packets are built from.</summary>
         internal SessionProfile Profile => _profile;
 
-        /// <summary>Sends one outgoing packet chunk (the bool asks for it to go out at once).</summary>
+        /// <summary>Sends one outgoing packet chunk (the bool asks for it to go out at once, which only PacketFlow's send cycle and the
+        /// zone-in 0x011 honour, #991).</summary>
         internal Func<ReadOnlyMemory<byte>, bool, Task> SendChunk => _sendChunkCallback;
 
         /// <summary>

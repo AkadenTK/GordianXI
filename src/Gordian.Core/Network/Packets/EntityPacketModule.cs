@@ -970,7 +970,8 @@ namespace Gordian.Core.Network.Packets
         }
 
         /// <summary>
-        /// Asks the server for the entity at a target index (C2S 0x016). Sent at once by default; with
+        /// Asks the server for the entity at a target index (C2S 0x016). Sent at once by default (at PacketFlow's send cycle; at
+        /// retail's everything rides the next cycle datagram, #991); with
         /// <paramref name="sendNow"/> unset it goes in the next regular outgoing datagram, as retail sends an event's
         /// requests for its missing NPCs (one per datagram, #986).
         /// </summary>

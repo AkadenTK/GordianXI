@@ -165,6 +165,12 @@ namespace Gordian.Core.Profiles
         /// </summary>
         public Network.LandSandBoat.LsbLobbyTransport LobbyTransport { get; set; }
 
+        /// <summary>
+        /// How often this character's map session sends (#991): <see cref="Config.SendCycle.Retail"/> (the default, also
+        /// what an older profile file loads as) or the PacketFlow plugin's 250 ms, which the server can detect.
+        /// </summary>
+        public Config.SendCycle SendCycle { get; set; }
+
         /// <summary>The server host in effect (<see cref="ServerHost"/>, trimmed).</summary>
         [JsonIgnore]
         public string EffectiveServerHost => (ServerHost ?? string.Empty).Trim();
@@ -430,6 +436,7 @@ namespace Gordian.Core.Profiles
                 DataPort = DataPort,
                 ViewPort = ViewPort,
                 LobbyTransport = LobbyTransport,
+                SendCycle = SendCycle,
                 Password = Password,
                 OtpSeed = OtpSeed,
                 TwoFactor = TwoFactor,
