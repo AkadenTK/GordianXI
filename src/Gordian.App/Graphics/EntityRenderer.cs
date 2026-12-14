@@ -529,7 +529,8 @@ namespace Gordian.App.Graphics
         private static void AdvanceHiddenEventActor(WorldEntity entity, EntityModel? model, float deltaSeconds)
         {
             if (entity.IsMotionFrozen) return;
-            AdvanceOffScreen(entity, model, mounted: false, MountFrame.None, null, localPlayerServerId: 0, isLocalPlayerEngaged: false, deltaSeconds);
+            AdvanceOffScreen(entity, model, mounted: false, MountFrame.None, null, localPlayerServerId: 0, isLocalPlayerEngaged: false,
+                isLocalPlayerKnockoutHeld: false, deltaSeconds);
         }
 
         /// <summary>
@@ -566,6 +567,9 @@ namespace Gordian.App.Graphics
         /// Whether an entity first drawn with a model fades in (#575). The lobby's character preview passes false: retail's
         /// character select was not measured.
         /// </param>
+        /// <param name="isLocalPlayerKnockoutHeld">
+        /// An event holds the local player: a knockout keeps the character standing until the event ends (#1192).
+        /// </param>
         public void RenderEntities(
             CommandList cl,
             ViewportCamera camera,
@@ -582,7 +586,8 @@ namespace Gordian.App.Graphics
             IReadOnlyDictionary<string, ActorLighting>? subEnvironments = null,
             string localPlayerRidingPlatformId = "",
             float? localPlayerDisplayHeading = null,
-            bool fadeIn = true)
+            bool fadeIn = true,
+            bool isLocalPlayerKnockoutHeld = false)
         {
             _shadowDraws.Clear(); // drawn later by DrawQueuedShadows; a frame that never drew them must not pile up
             _shadowCollision = collision;
@@ -809,7 +814,8 @@ namespace Gordian.App.Graphics
                 if (eventPose == null && !rideUnboxed && !frustum.IntersectsBox(minBox, maxBox))
                 {
                     culled++;
-                    AdvanceOffScreen(entity, entityModel, mounted, mountFrame, resourceManager, localPlayerServerId, isLocalPlayerEngaged, deltaSeconds);
+                    AdvanceOffScreen(entity, entityModel, mounted, mountFrame, resourceManager, localPlayerServerId, isLocalPlayerEngaged,
+                        isLocalPlayerKnockoutHeld, deltaSeconds);
                     continue;
                 }
 
@@ -965,7 +971,7 @@ namespace Gordian.App.Graphics
                 {
                     bool isLocalPlayer = entity.ServerId == localPlayerServerId;
                     bool engaged = isLocalPlayer ? isLocalPlayerEngaged : (entity.ClaimServerId != 0 || entity.AnimationState == 1);
-                    var category = AnimationStateClassifier.Classify(entity, engaged, isLocalPlayer);
+                    var category = AnimationStateClassifier.Classify(entity, engaged, isLocalPlayer, knockoutHeld: isLocalPlayerKnockoutHeld);
 
                     // A frozen entity's state does not follow its category: logging it would repeat every frame.
                     if (!isLocalPlayer && category != entity.Animation.Current && !entity.IsMotionFrozen)
@@ -1310,14 +1316,15 @@ namespace Gordian.App.Graphics
         /// claim of the frame's time, state and freeze rule as the drawn path, which takes over where this leaves off.
         /// </summary>
         private static void AdvanceOffScreen(WorldEntity entity, EntityModel? entityModel, bool mounted, in MountFrame mountFrame,
-            ResourceManager? resourceManager, uint localPlayerServerId, bool isLocalPlayerEngaged, float deltaSeconds)
+            ResourceManager? resourceManager, uint localPlayerServerId, bool isLocalPlayerEngaged, bool isLocalPlayerKnockoutHeld,
+            float deltaSeconds)
         {
             if (entityModel?.Skeleton is not { Count: > 0 }) return;
             EntityModel skinnedModel = mounted ? RiderOrSelf(entity, mountFrame, entityModel, resourceManager) : entityModel;
             float frameSeconds = entity.Animation.ClaimFrameTime(deltaSeconds);
             bool isLocalPlayer = entity.ServerId == localPlayerServerId;
             bool engaged = isLocalPlayer ? isLocalPlayerEngaged : (entity.ClaimServerId != 0 || entity.AnimationState == 1);
-            StepMotion(entity, frameSeconds, AnimationStateClassifier.Classify(entity, engaged, isLocalPlayer), skinnedModel);
+            StepMotion(entity, frameSeconds, AnimationStateClassifier.Classify(entity, engaged, isLocalPlayer, knockoutHeld: isLocalPlayerKnockoutHeld), skinnedModel);
         }
 
         /// <summary>

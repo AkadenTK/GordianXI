@@ -29,6 +29,18 @@ namespace Gordian.Engine.Tests.Animation
         }
 
         [Fact]
+        public void Classify_KnockoutHeldByAnEvent_KeepsTheLocalPlayerStanding()
+        {
+            // #1192: a knockout during an event waits for it to end (retail keeps the character standing on the page).
+            var entity = CreateEntity(hpp: 0);
+            entity.AnimationState = 3;
+            Assert.Equal(AnimationCategory.Idle, AnimationStateClassifier.Classify(entity, isEngaged: false, isLocalPlayer: true, knockoutHeld: true));
+            Assert.Equal(AnimationCategory.Death, AnimationStateClassifier.Classify(entity, isEngaged: false, isLocalPlayer: true));
+            // Only the local player's own event holds it.
+            Assert.Equal(AnimationCategory.Death, AnimationStateClassifier.Classify(entity, isEngaged: false, isLocalPlayer: false, knockoutHeld: true));
+        }
+
+        [Fact]
         public void Classify_Engaged_ReturnsCombat()
         {
             var entity = CreateEntity(speed: 0);

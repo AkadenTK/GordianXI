@@ -400,6 +400,7 @@ namespace Gordian.Engine.Actions
                     shutdown ? ReqLogoutMode.ShutdownOn : ReqLogoutMode.LogoutOn,
                     shutdown ? ReqLogoutKind.Shutdown : ReqLogoutKind.Logout),
                 IsUnconscious = () => _localPlayer.IsDead,
+                IsInEvent = () => this.IsInEvent,
                 CurrentWindowSkin = () => UiLayout.WindowSkin,
                 WindowSkinSelected = skin => UiLayout.SetWindowSkin(skin),
                 CurrentPartyIcons = () => UiLayout.ShowPartyStatusIcons,
@@ -416,7 +417,7 @@ namespace Gordian.Engine.Actions
                 onFinished: () => Menus.ResumeItemWindow(), helpTitle: StockUiItems.TitleItems, help: help);
             Menus.EquipCharacter = () => new StockUiEquipCharacter((byte)_localPlayer.MainJob, _localPlayer.MainJobLevel);
             Menus.Settings = _uiSettings;
-            DeathMenu = new StockUiDeathMenu(Menus, _localPlayer, HomePointAsync, AnswerDeathOfferAsync);
+            DeathMenu = new StockUiDeathMenu(Menus, _localPlayer, HomePointAsync, AnswerDeathOfferAsync) { EventHolds = () => IsInEvent };
             WireActionMenus();
             _uiSettings.Changed += OnUiSettingChanged;
             _uiSettings.ChatFiltersChanged += OnChatFiltersChanged;
@@ -3546,6 +3547,12 @@ namespace Gordian.Engine.Actions
 
         /// <summary>Whether the server has an event running for the character (<see cref="ProgressionState.IsInEvent"/>, #1043).</summary>
         public bool IsInEvent => ProgressionModule?.State.IsInEvent == true;
+
+        /// <summary>
+        /// Whether an event holds back the character's knockout: the character stands until it ends (#1192). A knockout from
+        /// before the event, whose dead window is already up, is not held.
+        /// </summary>
+        public bool HoldsKnockout => IsInEvent && !DeathMenu.IsOpen;
 
         /// <summary>
         /// The refusal for a parsed line the character can't use now, or null when it may run: while unconscious, the lines

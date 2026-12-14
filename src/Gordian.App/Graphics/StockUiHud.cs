@@ -171,7 +171,9 @@ namespace Gordian.App.Graphics
                 PointerDrawn = false;
                 return;
             }
-            _dialogWaiting = session.Events.IsWaitingForConfirm;
+            // In the event message mode the waiting line is on the screen, not in the log (#1192 round 1).
+            _dialogWaiting = session.Events.IsWaitingForConfirm && !session.Events.IsCutsceneHud;
+            _dialogMark = session.Events.DialogLogMark;
             Layout = session.ActionService.UiLayout;
             Layout.DisplayScale = DisplayScale;
             Settings = session.ActionService.UiSettings;
@@ -1653,12 +1655,25 @@ namespace Gordian.App.Graphics
             // for the rows that slide out of the top while new ones slide in.
             log.CopyVisible(window, rows + 2, _logLines);
             StockUiChatWindow.DrawLog(renderer, library, menu, logFont, _font, placement, frameWidth, frameHeight, rows, _logLines,
-                Settings.GetValue(StockUiSettingKey.LogTimestamp), log.ScrollOffset(window) > 0, title, selected, _dialogWaiting,
+                Settings.GetValue(StockUiSettingKey.LogTimestamp), log.ScrollOffset(window) > 0, title, selected, DialogWaitLines(log, window),
                 _logScroll[Math.Clamp(window - 1, 0, 1)], Settings, riseRows);
         }
 
         /// <summary>Each log window's slide of newly arrived rows (see StockUiChatWindow.LogScrollState).</summary>
         private readonly StockUiChatWindow.LogScrollState[] _logScroll = { new(), new() };
+
+        /// <summary>
+        /// How many of a log window's newest lines were printed since the event line waiting for Confirm (that line and the
+        /// ones after it), for its page-wait arrow; 0 when no line waits in the log.
+        /// </summary>
+        private int DialogWaitLines(StockUiChatLog log, int window)
+        {
+            if (!_dialogWaiting) return 0;
+            long added = log.AddedCount(window) - (window == 2 ? _dialogMark.Window2 : _dialogMark.Window1);
+            return (int)Math.Clamp(added, 0, int.MaxValue);
+        }
+
+        private (long Window1, long Window2) _dialogMark;
 
         /// <summary>Whether the session's event dialog waits for Confirm this frame (the log then shows the wait arrow).</summary>
         private bool _dialogWaiting;

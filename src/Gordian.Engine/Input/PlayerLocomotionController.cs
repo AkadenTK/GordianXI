@@ -2291,9 +2291,9 @@ namespace Gordian.Engine.Input
             UpdateCombatShortcuts();
 
             // Explicit keyboard requests use the same menu constructors as their main-menu entries, and like the main
-            // menu open nothing while the character is unconscious (#843).
+            // menu open nothing while the character is unconscious (#843) or an event holds it (#1166).
             var menus = _actionService.Menus;
-            if (!menus.IsUnconscious())
+            if (!menus.MenusHeld)
             {
                 if (_inputState.WasActionTriggered(InputAction.OpenEquipment)) menus.OpenEquipment(null);
                 if (_inputState.WasActionTriggered(InputAction.OpenItems)) menus.OpenItems(null);

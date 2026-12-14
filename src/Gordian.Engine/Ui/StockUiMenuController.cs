@@ -724,6 +724,21 @@ namespace Gordian.Engine.Ui
         public Func<bool> IsUnconscious { get; set; } = () => false;
 
         /// <summary>
+        /// Whether an event holds the character (<c>PlayerActionService.IsInEvent</c>). While it does, the main menu and its
+        /// keyboard shortcuts open nothing and the macro palettes stay down (#1166): retail under Ashita on LSB, 2026-12-12,
+        /// the moogle's welcome (event 30000) in Bastok's Mog House, opened nothing for the menu key, Ctrl+I, E, M or a held
+        /// Ctrl / Alt at a plain line, at a choice or at "Are you sure?", and the main menu after the event ended. What the
+        /// menu would send there the server refuses ("Invalid state: InEvent").
+        /// </summary>
+        public Func<bool> IsInEvent { get; set; } = () => false;
+
+        /// <summary>
+        /// Whether the menu key and the menu shortcuts open nothing: the character is unconscious (<see cref="IsUnconscious"/>,
+        /// #843) or an event holds it (<see cref="IsInEvent"/>, #1166).
+        /// </summary>
+        public bool MenusHeld => IsUnconscious() || IsInEvent();
+
+        /// <summary>
         /// The session's Vana'diel clock (<see cref="WorldState.Clock"/>) for the "Current Time" entry; without one the
         /// entry reads the local clock.
         /// </summary>
@@ -859,10 +874,13 @@ namespace Gordian.Engine.Ui
             CloseAll();
         }
 
-        /// <summary>Opens the main menu on the page it was last on; false when the UI resources are not loaded or the character is unconscious (#843).</summary>
+        /// <summary>
+        /// Opens the main menu on the page it was last on; false when the UI resources are not loaded, the character is
+        /// unconscious (#843) or an event holds it (#1166, <see cref="MenusHeld"/>).
+        /// </summary>
         public bool OpenMainMenu()
         {
-            if (IsUnconscious()) return false;
+            if (MenusHeld) return false;
             lock (_sync)
             {
                 // The main menu opens over the target command menu (the maintainer's round 1 note, 2026-10-12).
