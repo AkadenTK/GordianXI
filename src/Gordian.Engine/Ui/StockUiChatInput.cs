@@ -109,13 +109,19 @@ namespace Gordian.Engine.Ui
         /// ("/s " Say, "/p " Party, "/sh " Shout, "/tell " Tell), and none otherwise ("/", "/s" or "/tell" before the space,
         /// "/sh" again once its space is erased, "/echo hi"). The maintainer's recording of retail on local LSB, 2026-12-14
         /// (#1115). A line starting with a space is plain text, so it keeps the default mode's tab. The other chat-mode
-        /// commands (<see cref="CommandMode"/>) follow the same rule, unchecked against retail.
+        /// commands follow the same rule ("/l ", "/linkshell ", "/l2 ", "/linkshell2 ", "/u ", "/unity ", "/t ", "/assistj ",
+        /// "/assiste "), except "/l1 " and "/linkshell1 ", which show no tab (retail side by side on local LSB, 2026-12-14).
         /// </summary>
         public static ChatInputMode? TabModeFor(ReadOnlySpan<char> text, ChatInputMode mode)
         {
             if (text.Length == 0 || text[0] != '/') return mode;
             int space = text.IndexOf(' ');
-            return space > 1 ? CommandMode(text[1..space]) : null;
+            if (space <= 1) return null;
+            var word = text[1..space];
+            // Retail shows no tab for "/l1 " and "/linkshell1 " (retail on local LSB, 2026-12-14), though both name a mode.
+            return word.Equals("l1", StringComparison.OrdinalIgnoreCase) || word.Equals("linkshell1", StringComparison.OrdinalIgnoreCase)
+                ? null
+                : CommandMode(word);
         }
 
         /// <summary>
