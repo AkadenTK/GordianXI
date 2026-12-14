@@ -1,5 +1,7 @@
 // tests/Gordian.Core.Tests/Resources/VfsHotReloadTests.cs
 using System;
+using System.Collections.Concurrent;
+using System.Linq;
 using System.Diagnostics;
 using System.IO;
 using System.Threading;
@@ -95,17 +97,58 @@ namespace Gordian.Core.Tests.Resources
             // Added: the pack's index (built when it was mounted) must learn the new file.
             Directory.CreateDirectory(pack);
             File.WriteAllText(Path.Combine(pack, "1.DAT"), "added");
-            Assert.True(await WaitUntilAsync(() => ReadResolved(vfs) == "added"), "added file not resolved");
+            Assert.True(await WaitUntilAsync(() => ReadResolved(vfs) == "added"),
+                $"added: ROM/1/1.DAT resolved to '{ReadResolved(vfs)}', not 'added', after {Volatile.Read(ref reloads)} reload(s)");
 
             // Replaced in place (copy over it): a reload is raised so the caches drop the old bytes.
             int before = Volatile.Read(ref reloads);
             File.Copy(Path.Combine(_dats, "Pack", "ROM", "2", "2.DAT"), Path.Combine(pack, "1.DAT"), overwrite: true);
-            Assert.True(await WaitUntilAsync(() => Volatile.Read(ref reloads) > before), "no reload after a replace");
-            Assert.Equal("other", ReadResolved(vfs));
+            Assert.True(await WaitUntilAsync(() => Volatile.Read(ref reloads) > before),
+                $"replaced: no reload after the copy ({before} before it), ROM/1/1.DAT resolves to '{ReadResolved(vfs)}'");
+            Assert.True(ReadResolved(vfs) == "other", $"replaced: ROM/1/1.DAT resolved to '{ReadResolved(vfs)}', not 'other'");
 
             // Deleted: back to the game's own file.
             File.Delete(Path.Combine(pack, "1.DAT"));
-            Assert.True(await WaitUntilAsync(() => ReadResolved(vfs) == "base"), "deleted file still resolved");
+            Assert.True(await WaitUntilAsync(() => ReadResolved(vfs) == "base"),
+                $"deleted: ROM/1/1.DAT resolved to '{ReadResolved(vfs)}', not 'base', after {Volatile.Read(ref reloads)} reload(s)");
+        }
+
+        /// <summary>
+        /// A folder moved in with its files already in it raises one event, for the folder: the watcher reads the files
+        /// itself and reports them with it (#1263).
+        /// </summary>
+        [Fact]
+        public async Task FolderMovedIn_ReportsTheFilesAlreadyInIt()
+        {
+            string staging = Path.Combine(_root, "staging", "Pack", "ROM", "1");
+            Directory.CreateDirectory(staging);
+            File.WriteAllText(Path.Combine(staging, "1.DAT"), "moved");
+            File.WriteAllText(Path.Combine(staging, ".hidden"), "x");
+
+            using var watcher = new VfsHotReloadWatcher(debounceDelayMs: 50);
+            var reported = new ConcurrentQueue<string>();
+            watcher.OnAssetsChanged += paths => { foreach (var path in paths) reported.Enqueue(path); };
+            watcher.WatchDirectory(_dats);
+
+            Directory.Move(Path.Combine(_root, "staging", "Pack"), Path.Combine(_dats, "Pack"));
+
+            string moved = Path.Combine(_dats, "Pack", "ROM", "1", "1.DAT");
+            Assert.True(await WaitUntilAsync(() => reported.Contains(moved)), $"moved-in file not reported; got [{string.Join(", ", reported)}]");
+            Assert.DoesNotContain(reported, p => Path.GetFileName(p) == ".hidden");
+        }
+
+        /// <summary>A watcher error (an overflowed event queue) re-mounts the packs, as changes may have been missed (#1263).</summary>
+        [Fact]
+        public async Task WatcherError_RaisesAStructuralChange()
+        {
+            using var watcher = new VfsHotReloadWatcher(debounceDelayMs: 50);
+            int structural = 0;
+            watcher.OnPacksStructureChanged += () => Interlocked.Increment(ref structural);
+            using var source = new FileSystemWatcher(_dats) { IncludeSubdirectories = true };
+
+            watcher.OnWatcherError(source, new ErrorEventArgs(new InternalBufferOverflowException()));
+
+            Assert.True(await WaitUntilAsync(() => Volatile.Read(ref structural) > 0), "no structural change after a watcher error");
         }
 
         [Fact]
