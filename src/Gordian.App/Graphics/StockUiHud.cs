@@ -1298,7 +1298,11 @@ namespace Gordian.App.Graphics
 
         private readonly List<StockUiMenuPlacement> _menuPlacements = new();
 
-        /// <summary>Window 1's top edge (screen px) as drawn this frame, null while the log is hidden: the command menu sits on it.</summary>
+        /// <summary>
+        /// The log's top edge (screen px) as drawn this frame, null while the log is hidden: the command menu, prompts, the item
+        /// info box and the compass sit on it. Window 1's, or Window 2's when Vertical stacks it on Window 1 (#1257: retail
+        /// puts them on Window 2, local LSB, 2026-12-14).
+        /// </summary>
         private float? _window1Top;
 
         /// <summary>Window 1's left edge (screen px) and scale as drawn this frame: the Map window's Change Map lists sit on the log.</summary>
@@ -1482,8 +1486,8 @@ namespace Gordian.App.Graphics
         /// The log window(s) and the chat input line. Window 1 keeps its authored left edge and stretches right to
         /// meet the party window (retail spans the bottom of the screen up to it; the authored 366 x 134 frame only
         /// fills the 512-wide layout). That width is the retail arrangement's and stays when either window is moved
-        /// (a moved party window counts at its retail place), so a dragged log keeps its size. The Window 1/2 settings pick each window's frame ("log1".."log8" by "Maximum lines displayed", plus
-        /// the title band) and its share of that width ("Window Width"); "Log Window Multi-window" adds Window 2 above
+        /// (a moved party window counts at its retail place), so a dragged log keeps its size. The Window 1/2 settings pick each window's frame ("log1".."log8" by "Maximum lines displayed")
+        /// and its share of that width ("Window Width"); "Log Window Multi-window" adds Window 2 above
         /// Window 1 (Vertical) or beside it (Horizontal). The input line takes the bottom of Window 1, whose rows that
         /// no longer fit above it are not shown (retail capture, 2026-09-27). Each window is titled with the chat
         /// mode ("Say"; "Window 1:Say" and "Window 2" when split).
@@ -1592,7 +1596,7 @@ namespace Gordian.App.Graphics
             }
 
             string modeLabel = StockUiChatInput.Label(input.Mode);
-            float fullHeight1 = menu1.Frame.Height + StockUiChatWindow.TitleBand;
+            float fullHeight1 = menu1.Frame.Height;
             float height1 = Math.Min(fullHeight1, StockUiChatWindow.WindowHeight(display1));
             float rise1 = (fullHeight1 - height1) / StockUiChatWindow.RowPitch;
             var window1 = new StockUiPlacement(placement.X, logBottom - height1 * s, s, false);
@@ -1627,7 +1631,7 @@ namespace Gordian.App.Graphics
                     if (!horizontal) width2 = fullWidth * s / s2;
                     width2 = Math.Min(ApplyWidthSetting(width2, StockUiSettingKey.Window2Width), width / s2);
                     _logTextWidth[1] = width2 - StockUiChatWindow.TextLeft - StockUiChatWindow.TextRight;
-                    float fullHeight2 = menu2.Frame.Height + StockUiChatWindow.TitleBand;
+                    float fullHeight2 = menu2.Frame.Height;
                     float height2 = Math.Min(fullHeight2, StockUiChatWindow.WindowHeight(display2));
                     float rise2 = (fullHeight2 - height2) / StockUiChatWindow.RowPitch;
                     float x2, bottom2;
@@ -1647,6 +1651,8 @@ namespace Gordian.App.Graphics
                         bottom2 = window1.Y - 2 * s;
                     }
                     var window2 = new StockUiPlacement(x2, bottom2 - height2 * s2, s2, false);
+                    // Stacked on Window 1, Window 2 is the log's top: what stands on the log stands on it (#1257).
+                    if (!moved2 && !horizontal) _window1Top = window2.Y;
                     DrawLog(renderer, library, chat.Log, 2, menu2, window2, width2, height2,
                         StockUiChatWindow.RowsThatFit(fullHeight2 - StockUiChatWindow.BottomPadding, maxRows2), "Window 2",
                         chat.IsLogSelected, logFont, rise2);

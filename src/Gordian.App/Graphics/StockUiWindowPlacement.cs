@@ -9,7 +9,8 @@ namespace Gordian.App.Graphics
     /// Where a window goes relative to another or to the log (#418: one rule each instead of a copy per window). The menu DAT
     /// authors a window's companions (the help bar, the item info window, the gil window, the list beside a grid) at layout
     /// places in the same 512 x 448 space as the window itself, so a companion keeps its authored offset from the window
-    /// wherever the window was moved; a window at the bottom left sits on Window 1's top edge and rises with it.
+    /// wherever the window was moved; a window at the bottom left sits on Window 1's top edge (Window 2's while Vertical stacks it on Window 1, #1257) and
+    /// rises with it.
     /// </summary>
     public static class StockUiWindowPlacement
     {

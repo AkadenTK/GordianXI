@@ -12,20 +12,17 @@ namespace Gordian.App.Graphics
     /// input line (<c>inline</c>) with the chat mode's tab above it. Frames are DAT menus; the text is composed by
     /// the client in the log font (<see cref="StockUiLogFont"/>).
     /// <para>
-    /// Layout measured from a retail capture at 1:1 (2026-09-27, 2560 x 1440, two log windows side by side): a log
-    /// window is its DAT frame ("log1".."log8": 22 px + 16 per extra line) plus a 16-px band at the top, so eight
-    /// lines make a 150-px window; rows are 16 px from 18 px below the frame top, text 6 px in; the title ends 45 px
-    /// from the right edge, centred on the top border, which breaks around it. The input line takes the bottom 22 px
+    /// Layout measured from retail at 1:1: a log window is its DAT frame ("log1".."log8": 22 px + 16 per extra line,
+    /// so 6 + 16 a line) from border to border (local LSB, 2026-12-14, #1207: 166 px at ten lines, 118 at seven); rows
+    /// are 16 px from 2 px below the frame top, text 6 px in; the title ends 45 px from the right edge, centred on the
+    /// top border, which breaks around it (capture of 2026-09-27, 2560 x 1440). The input line takes the bottom 22 px
     /// of Window 1 and the rows that no longer fit above it are not shown (the log keeps its top).
     /// </para>
     /// </summary>
     public static class StockUiChatWindow
     {
-        /// <summary>Extra height over the DAT log frame (the title band), layout pixels.</summary>
-        public const float TitleBand = 16;
-
         /// <summary>First row's top below the frame top, row pitch, and the text's side insets (layout pixels).</summary>
-        public const float RowTop = 18, RowPitch = 16, TextLeft = 6, TextRight = 6, BottomPadding = 3;
+        public const float RowTop = 2, RowPitch = 16, TextLeft = 6, TextRight = 6, BottomPadding = 3;
 
         /// <summary>The title's right end (from the frame's right edge), its top (from the frame top), and the border break around it.</summary>
         public const float TitleRightInset = 45, TitleTop = -3, TitleGap = 4;
@@ -124,10 +121,10 @@ namespace Gordian.App.Graphics
         public static readonly UiColor TimestampColor = StockUiFontColors.EchoColor;
 
         /// <summary>
-        /// A log window's height (layout px, title band included) for a fractional line count: the frame "logN" is 22 px
-        /// + 16 per line after the first, plus the 16-px band; below one line it shrinks to nothing.
+        /// A log window's height (layout px) for a fractional line count: the frame "logN", 22 px + 16 per line after the
+        /// first; below one line it shrinks to nothing.
         /// </summary>
-        public static float WindowHeight(float lines) => lines >= 1 ? 22 + 16 * (lines - 1) + TitleBand : Math.Max(0, lines) * (22 + TitleBand);
+        public static float WindowHeight(float lines) => lines >= 1 ? 22 + RowPitch * (lines - 1) : Math.Max(0, lines) * 22;
 
         /// <summary>Rows that fit in a window of <paramref name="textBottom"/> layout pixels (from its top) of text area.</summary>
         public static int RowsThatFit(float textBottom, int maxRows)
@@ -348,6 +345,13 @@ namespace Gordian.App.Graphics
         public const int FullLogMaxRows = 50;
 
         /// <summary>
+        /// The full-screen log's first row top below its top edge (layout px): the page is counted from here down to the
+        /// bottom room, its rows held against the bottom, so the last row ends 3 px above the bottom border at 1920 x 1080,
+        /// within 2 px of retail's (local LSB, 2026-12-14).
+        /// </summary>
+        public const float FullLogRowTop = 18;
+
+        /// <summary>
         /// The full-screen log's body: the <c>fulllog</c> gradient twice over its authored 384 px and opaque below
         /// (<see cref="StockUiRenderer.DrawMenu"/>'s <c>bodyLayers</c>), which fits retail's opacity at 1920 x 1080 within
         /// 0.03 row by row (2026-12-11, #1083): see-through at the top, the scene gone a third of the way down.
@@ -407,7 +411,7 @@ namespace Gordian.App.Graphics
         {
             if (!library.TryGetMenu(FullLogMenu, out var frame)) return 0;
             float s = scale;
-            float height = Math.Max(RowTop + RowPitch, (bottom - top) / s);
+            float height = Math.Max(FullLogRowTop + RowPitch, (bottom - top) / s);
             var placement = new StockUiPlacement(x, top, s, false);
             renderer.DrawMenu(frame, placement, includeButtons: false, width, frameHeight: height, bodyLayers: FullLogBodyLayers);
 
@@ -426,7 +430,7 @@ namespace Gordian.App.Graphics
             }
 
             var (fit, rows) = FullLogPage(height, bottomRoom);
-            float rowsTop = top + (RowTop + (fit - rows) * RowPitch) * s;
+            float rowsTop = top + (FullLogRowTop + (fit - rows) * RowPitch) * s;
             float textWidth = width - TextLeft - TextRight - ScrollbarRoom;
             int total = chat.Log.CopyTab(chat.FullLogTab, chat.FullLogScroll, rows, FullLogLines);
             var visible = new List<(ChatLogRow Row, ChatLogLine Line)>(rows);
@@ -443,18 +447,14 @@ namespace Gordian.App.Graphics
                 DrawRow(renderer, library, logFont, visible[k].Line, visible[k].Row, timestampMode, rx, ry, s, settings);
             }
 
-            // The scrollbar (retail: a pale pink thumb at the right edge): the track over the text area, the thumb as
-            // long as the rows' share of the tab's lines, at the scroll position. None while every line is in view (#1083).
+            // The lists' scrollbar (#1222): the menu DAT's caps and pale blue track in the 8 px column at the window's right
+            // edge, from its top to its bottom border, as retail draws it (y 48 to 1063 at 1920 x 1080, local LSB,
+            // 2026-12-14); the thumb as long as the page's share of the tab's lines, at the bottom at the newest lines and
+            // rising by the share scrolled back. None while every line is in view (#1083).
             if (ShowsFullLogScrollbar(total, wholeLines, chat.FullLogScroll))
             {
-                float trackX = x + (width - ScrollbarInset) * s, trackY = top + RowTop * s, trackH = fit * RowPitch * s;
-                renderer.DrawTextureRect(CaretTexture, 30, 3, 1, 1, trackX, trackY, ScrollbarWidth * s, trackH, ScrollTrackTint);
-                float share = Math.Min(1f, rows / (float)total);
-                float thumbH = Math.Max(4 * s, trackH * share);
-                float back = Math.Clamp(chat.FullLogScroll / (float)total, 0f, 1f);
-                // At the newest lines the thumb sits at the bottom; scrolled back it rises by the share scrolled.
-                float thumbY = Math.Clamp(trackY + (trackH - thumbH) - trackH * back, trackY, trackY + trackH - thumbH);
-                renderer.DrawTextureRect(CaretTexture, 30, 12, 1, 1, trackX, thumbY, ScrollbarWidth * s, thumbH, ScrollThumbTint);
+                StockUiMenuWindow.DrawScrollbar(renderer, library, x + (width - StockUiMenuWindow.ScrollbarWidth) * s, top, top + height * s, s,
+                    FullLogFirstLine(total, rows, chat.FullLogScroll), total, Math.Min(rows, total));
             }
             return rows;
         }
@@ -466,7 +466,7 @@ namespace Gordian.App.Graphics
         /// </summary>
         internal static (int Fit, int Rows) FullLogPage(float height, float bottomRoom)
         {
-            int fit = Math.Max(1, (int)Math.Floor((height - RowTop - bottomRoom) / RowPitch));
+            int fit = Math.Max(1, (int)Math.Floor((height - FullLogRowTop - bottomRoom) / RowPitch));
             return (fit, Math.Min(fit, FullLogMaxRows));
         }
 
@@ -476,9 +476,13 @@ namespace Gordian.App.Graphics
         /// </summary>
         internal static bool ShowsFullLogScrollbar(int total, int wholeLines, int scroll) => total > wholeLines || scroll > 0;
 
-        private const float ScrollbarWidth = 6, ScrollbarInset = 4, ScrollbarRoom = 8;
-        private static readonly UiColor ScrollTrackTint = new(0x80, 0x80, 0x80, 0x30);
-        private static readonly UiColor ScrollThumbTint = new(0x93, 0x6E, 0x73, 0x80);
+        /// <summary>
+        /// The scrollbar's first entry for a page of <paramref name="rows"/> of the tab's <paramref name="total"/> lines,
+        /// <paramref name="scroll"/> lines back from the newest: the thumb sits at the track's bottom at the newest lines.
+        /// </summary>
+        internal static int FullLogFirstLine(int total, int rows, int scroll) => Math.Clamp(total - Math.Min(rows, total) - scroll, 0, total);
+
+        private const float ScrollbarRoom = StockUiMenuWindow.ScrollbarWidth;
 
         /// <summary>
         /// A chosen auto-translate phrase on the input line: pale blue, no braces (retail client on local LSB, 2026-12-08,

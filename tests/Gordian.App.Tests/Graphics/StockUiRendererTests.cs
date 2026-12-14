@@ -1391,7 +1391,7 @@ namespace Gordian.App.Tests.Graphics
 
                 using var renderer = new StockUiRenderer(gd, framebuffer.OutputDescription);
                 renderer.Begin(library);
-                float frameHeight = log.Frame.Height + StockUiChatWindow.TitleBand;
+                float frameHeight = log.Frame.Height;
                 const float width1 = 420, width2 = 660;
                 var window1 = new StockUiPlacement(4, height - 4 - frameHeight, 1, false);
                 var window2 = new StockUiPlacement(4 + width1 + 2, window1.Y, 1, false);
@@ -1478,7 +1478,7 @@ namespace Gordian.App.Tests.Graphics
 
                 using var renderer = new StockUiRenderer(gd, framebuffer.OutputDescription);
                 renderer.Begin(library);
-                float frameHeight = log.Frame.Height + StockUiChatWindow.TitleBand;
+                float frameHeight = log.Frame.Height;
                 const float width1 = 520;
                 var window1 = new StockUiPlacement(4, height - 4 - frameHeight, 1, false);
                 float strip = inline.Frame.Height;
@@ -1491,7 +1491,7 @@ namespace Gordian.App.Tests.Graphics
                 StockUiHelpBar.DrawOnScreen(renderer, library, font, logFont, "Equipment", "Shows the equipment you have on.", 1, width, height);
 
                 // The unlocked overlay's outline and resize handle on the log (anchored bottom-left: handle top-right).
-                var region = new StockUiDragRegion(StockUiWindowIds.Log, log.Frame, window1.X, window1.Y + StockUiChatWindow.TitleBand, 1,
+                var region = new StockUiDragRegion(StockUiWindowIds.Log, log.Frame, window1.X, window1.Y, 1,
                     window1.X, window1.Y, width1, frameHeight, false, UiAnchor.BottomLeft, StockUiDragController.HandleUnits);
                 StockUiDragOverlay.Draw(renderer, font, new[] { region }, StockUiWindowIds.Log, StockUiWindowIds.Log,
                     StockUiWindowIds.Log, StockUiWindowIds.Log, 1.5f);
