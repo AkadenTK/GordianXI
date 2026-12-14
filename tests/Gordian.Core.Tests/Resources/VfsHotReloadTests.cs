@@ -97,20 +97,20 @@ namespace Gordian.Core.Tests.Resources
             // Added: the pack's index (built when it was mounted) must learn the new file.
             Directory.CreateDirectory(pack);
             File.WriteAllText(Path.Combine(pack, "1.DAT"), "added");
-            Assert.True(await WaitUntilAsync(() => ReadResolved(vfs) == "added"),
-                $"added: ROM/1/1.DAT resolved to '{ReadResolved(vfs)}', not 'added', after {Volatile.Read(ref reloads)} reload(s)");
+            string last = ""; // what the last look resolved, for the message: a second read could throw mid-copy
+            Assert.True(await WaitUntilAsync(() => (last = ReadResolved(vfs)) == "added"),
+                $"added: ROM/1/1.DAT resolved to '{last}', not 'added', after {Volatile.Read(ref reloads)} reload(s)");
 
             // Replaced in place (copy over it): a reload is raised so the caches drop the old bytes.
             int before = Volatile.Read(ref reloads);
             File.Copy(Path.Combine(_dats, "Pack", "ROM", "2", "2.DAT"), Path.Combine(pack, "1.DAT"), overwrite: true);
-            Assert.True(await WaitUntilAsync(() => Volatile.Read(ref reloads) > before),
-                $"replaced: no reload after the copy ({before} before it), ROM/1/1.DAT resolves to '{ReadResolved(vfs)}'");
-            Assert.True(ReadResolved(vfs) == "other", $"replaced: ROM/1/1.DAT resolved to '{ReadResolved(vfs)}', not 'other'");
+            Assert.True(await WaitUntilAsync(() => Volatile.Read(ref reloads) > before), $"replaced: no reload after the copy ({before} before it)");
+            Assert.Equal("other", ReadResolved(vfs));
 
             // Deleted: back to the game's own file.
             File.Delete(Path.Combine(pack, "1.DAT"));
-            Assert.True(await WaitUntilAsync(() => ReadResolved(vfs) == "base"),
-                $"deleted: ROM/1/1.DAT resolved to '{ReadResolved(vfs)}', not 'base', after {Volatile.Read(ref reloads)} reload(s)");
+            Assert.True(await WaitUntilAsync(() => (last = ReadResolved(vfs)) == "base"),
+                $"deleted: ROM/1/1.DAT resolved to '{last}', not 'base', after {Volatile.Read(ref reloads)} reload(s)");
         }
 
         /// <summary>A watcher error (an overflowed event queue) re-mounts the packs, as changes may have been missed (#1263).</summary>
