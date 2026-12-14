@@ -395,6 +395,10 @@
                                         <Button Grid.Column="2" Content="Browse..." Click="OnBrowseGameDirectoryClick" Background="#3E3E42" Foreground="White"/>
                                         <Button Grid.Column="4" Content="Clear" Command="{Binding ClearGameDirectoryCommand}" Background="#3E3E42" Foreground="White"/>
                                     </Grid>
+
+                                    <TextBlock Text="Send rate:" Foreground="#A0A0A0" Margin="0,5,0,0"/>
+                                    <ComboBox ItemsSource="{Binding SendCycleChoices}" SelectedIndex="{Binding FormSendCycleIndex, Mode=TwoWay}" HorizontalAlignment="Stretch"
+                                              ToolTip.Tip="How often the client talks to the map server. Retail sends every 0.4 s. PacketFlow's 250 ms makes actions feel quicker, but the server sees the rate, so it is detectable on retail."/>
                                 </StackPanel>
                             </Grid>
                         </ScrollViewer>

@@ -205,8 +205,9 @@ namespace Gordian.Engine.Events
         private double _waitingRequestSeconds;
 
         /// <summary>
-        /// How long a waiting start waits for the NPC it asked for before asking again: two of GordianXI's 250 ms datagrams,
-        /// so an answer to the first request has come before a second goes. Retail asks again in each outgoing datagram
+        /// How long a waiting start waits for the NPC it asked for before asking again: two of PacketFlow's 250 ms datagrams,
+        /// so an answer to the first request has come before a second goes; at retail's 0.4 s send cycle, the default since
+        /// #991, the repeat goes one or two datagrams after the ask. Retail asks again in each outgoing datagram
         /// while the NPC is still missing, and does not move on to the next (#986: the Bastok Markets intro's zone-in asked
         /// for 0x010EB001 in its datagrams at 15.60, 16.83 and 18.88 s after the zone change, while the zone loaded, and asked
         /// for the next once it came at 19.73 s).
@@ -720,6 +721,8 @@ namespace Gordian.Engine.Events
             MarkParticipants(scene);
             ApplyCutsceneFlags(scene, (CutsceneFlags)info.Mode);
             if (_player != null) _player.IsMovementLocked = true;
+            // Retail stops sending C2S 0x015 once the script runs (#991).
+            _progression?.MarkEventRunning(info);
             EventBegan?.Invoke(scene, info);
             Changed?.Invoke();
         }
@@ -899,7 +902,7 @@ namespace Gordian.Engine.Events
                     ActorId = entity.ServerId,
                     Motion = ActionMotion.EventMotionStop,
                     Routine = string.Empty,
-                    ReceivedTimestamp = System.Diagnostics.Stopwatch.GetTimestamp(),
+                    ReceivedTimestamp = entity.Animation.Now,
                 });
             }
             _banked.Clear();
@@ -1700,18 +1703,25 @@ namespace Gordian.Engine.Events
 
         /// <summary>
         /// Plays a magic scheduler on its actors (the session's <c>SchedulerPlayback.PlayMagic</c>, which plays the server's
-        /// S2C 0x03A), for event opcode 0x73; null in tests, where the opcode goes on without playing anything.
+        /// S2C 0x03A), for event opcodes 0x73 and 0xAD sub 0; null in tests, where the opcode goes on without playing anything.
         /// </summary>
         public Action<MagicSchedulerRequest>? PlayMagic { get; set; }
 
-        void IEventVmHost.StartMagicTask(int animation, uint casterServerId, uint targetServerId)
+        void IEventVmHost.StartMagicTask(int animation, uint casterServerId, uint targetServerId) =>
+            StartScheduler(MagicSchedulerType.CastSpell, animation, casterServerId, targetServerId);
+
+        void IEventVmHost.StartItemTask(int animation, uint casterServerId, uint targetServerId) =>
+            StartScheduler(MagicSchedulerType.UseItem, animation, casterServerId, targetServerId);
+
+        /// <summary>Plays an event's spell (0x73) or item effect (0xAD sub 0) as an S2C 0x03A of <paramref name="type"/>.</summary>
+        private void StartScheduler(MagicSchedulerType type, int animation, uint casterServerId, uint targetServerId)
         {
             uint player = _player?.ServerId ?? 0;
             if (casterServerId == 0) casterServerId = player;
             if (targetServerId == 0) targetServerId = player;
-            GordianLog.Debug(LogCategories.Event, $"Event casts spell animation {animation} from {casterServerId:X8} on {targetServerId:X8}.");
+            GordianLog.Debug(LogCategories.Event, $"Event plays {(type == MagicSchedulerType.UseItem ? "item" : "spell")} animation {animation} from {casterServerId:X8} on {targetServerId:X8}.");
             if (animation is <= 0 or > ushort.MaxValue) return;
-            PlayMagic?.Invoke(new MagicSchedulerRequest(_world?.CurrentZoneId ?? 0, (ushort)animation, (byte)MagicSchedulerType.CastSpell,
+            PlayMagic?.Invoke(new MagicSchedulerRequest(_world?.CurrentZoneId ?? 0, (ushort)animation, (byte)type,
                 casterServerId, targetServerId, 0, 0));
         }
 
@@ -2233,7 +2243,7 @@ namespace Gordian.Engine.Events
                     ActorId = entity.ServerId,
                     Motion = ActionMotion.EventMotion,
                     Routine = routine,
-                    ReceivedTimestamp = System.Diagnostics.Stopwatch.GetTimestamp(),
+                    ReceivedTimestamp = entity.Animation.Now,
                 });
             }
         }
@@ -2331,7 +2341,7 @@ namespace Gordian.Engine.Events
                 IsScriptGesture = true,
                 // Where the model's generators the motion brings play their target side (ActionEffectTracker), as 0x038's.
                 TargetId = targetServerId,
-                ReceivedTimestamp = System.Diagnostics.Stopwatch.GetTimestamp(),
+                ReceivedTimestamp = entity.Animation.Now,
             });
             if (source == EventMotionSource.Own) PlayRoutineEffects(_world, entity, targetServerId, routine);
             return entity.Animation.GetRoutineFrames(routine);
@@ -2386,7 +2396,7 @@ namespace Gordian.Engine.Events
                 ActorId = serverId,
                 Motion = ActionMotion.EventMotion,
                 Routine = routine,
-                ReceivedTimestamp = System.Diagnostics.Stopwatch.GetTimestamp(),
+                ReceivedTimestamp = entity.Animation.Now,
             });
             return bank.GetRoutineFrames(routine);
         }
@@ -2400,7 +2410,7 @@ namespace Gordian.Engine.Events
                 ActorId = serverId,
                 Motion = ActionMotion.EventMotionStop,
                 Routine = routine,
-                ReceivedTimestamp = System.Diagnostics.Stopwatch.GetTimestamp(),
+                ReceivedTimestamp = entity.Animation.Now,
             });
         }
 

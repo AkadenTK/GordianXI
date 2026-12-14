@@ -49,7 +49,7 @@ The same game clock replaces the wall clock for:
 
 All of these read Core's `SceneClock`. In normal play it is the game clock carried on between steps (`GameFrameClock.SecondsAt`); capture mode sets it to the stepped reading with nothing carried on, so each frame renders exactly the game's step.
 
-Other wall-clock readers are left alone, in normal play too: remote characters' motion playback, and the animation's stale-action, catch-up and motion-bank waits, which compare against the wall-clock times requests carry. The game clock falls behind the wall clock as frames run long, so only the frame claim reads it.
+Other wall-clock readers are left alone, in normal play too: remote characters' motion playback, and the animation's stale-action, catch-up and motion-bank waits, which compare against the wall-clock times requests carry (an event gesture is stamped on its body's animation clock, `EntityAnimationState.Clock`, which is the wall clock outside tests, so a test that steps that clock by hand steps the catch-up too, #1183). The game clock falls behind the wall clock as frames run long, so only the frame claim reads it.
 
 Present times stay real: `present_us` is the time `Present` returned, relative to the run's first frame.
 
@@ -67,7 +67,7 @@ Present times stay real: `present_us` is the time `Present` returned, relative t
 | `starts`, `ends` (kind `routine`), `starts`, `ends`, `loops` (kind `clip`) | The motion trace on each event actor's `EntityAnimationState`, reported from the render pass. Each entry has `entity`, `entity_name`, `kind` and `name`; a clip names the `routine` that plays it, if any, and says whether it `loops` |
 | `starts`, `ends` (kind `routine`) | Also `EventScene.TaskTrace`: tasks of the main scheduler (0x45 family) and zone schedulers, started, replaced, stopped (0x52) or run out |
 | `starts` (kind `effect`) | `WorldState.ActorEffectPosted` for an event actor: an event's 0x2C routine effects, S2C 0x038 / 0x03A. GordianXI does not know when an effect ends, so effects have no `ends` |
-| `camera` | `EventPresentation.IsCameraMovingAt`: the shot on screen is a route of more than one key, or a one-key move from the previous pose, that has not reached its end |
+| `camera` | `EventPresentation.IsCameraMovingAt`: the shot on screen is a route of more than one key, or a one-key move from the previous pose, that has not reached its end. A shot is on screen from 2 ticks after its start ([cut hold](vm.md#cut-hold-992)) |
 | `moving` | An actor whose event pose has a walking speed, or with a scripted turn still running (`EventScene.IsTurning`) |
 | `fade` | `EventPresentation.FadeAt`: a scene fade (`fdo?` / `fdi?`), else a white fade, in progress |
 | `dialog` | `EventDialogController.CaptureDialog`: `prompt` for a line with a prompt waiting, `showing` for a timed line, `choice` for an open query with its shown rows as `options`. The message number comes from the last line or query |

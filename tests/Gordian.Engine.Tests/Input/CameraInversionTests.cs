@@ -55,16 +55,52 @@ namespace Gordian.Engine.Tests.Input
             return session;
         }
 
-        [Fact]
-        public void FromSettings_UnchosenRowsAreNormal()
+        /// <summary>Settings with every axis row chosen Normal, the baseline the row tests flip one row from.</summary>
+        internal static StockUiSettings NormalRows()
         {
-            Assert.Equal(default, CameraInversion.FromSettings(new StockUiSettings()));
+            var settings = new StockUiSettings();
+            foreach (var row in CameraInversion.Rows) settings.SetValue(row, 0);
+            return settings;
+        }
+
+        /// <summary>A fresh character starts as retail's does: third-person axes Inverted, first-person Normal (#1146).</summary>
+        [Fact]
+        public void FromSettings_UnchosenRowsAreRetailsFreshDefaults()
+        {
+            Assert.Equal(new CameraInversion(ThirdPersonX: true, ThirdPersonY: true, false, false), CameraInversion.FromSettings(new StockUiSettings()));
+        }
+
+        /// <summary>A settings file saved before #1146 keeps Normal for the rows it never set, so an existing camera does not flip.</summary>
+        [Fact]
+        public void FromSettings_AFileSavedBefore1146_KeepsNormalForItsUnchosenRows()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "gordian-camera-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                string older = Path.Combine(dir, "older.json"), saved = Path.Combine(dir, "saved.json");
+                File.WriteAllText(older, "{\"Values\": {\"KeyboardSize\": 0}}");
+                var loaded = StockUiSettings.LoadOrDefault(older);
+                Assert.Equal(default, CameraInversion.FromSettings(loaded));
+                foreach (var row in CameraInversion.Rows) Assert.False(loaded.HasValue(row));
+
+                // Saving it again (any setting change, the zoom at logout) keeps it an older file.
+                loaded.SetValue(StockUiSettingKey.KeyboardSize, 1);
+                loaded.SaveToFile(older);
+                var again = StockUiSettings.LoadOrDefault(older);
+                Assert.Equal(default, CameraInversion.FromSettings(again));
+                foreach (var row in CameraInversion.Rows) Assert.False(again.HasValue(row));
+
+                new StockUiSettings().SaveToFile(saved);
+                Assert.Equal(new CameraInversion(true, true, false, false), CameraInversion.FromSettings(StockUiSettings.LoadOrDefault(saved)));
+            }
+            finally { Directory.Delete(dir, recursive: true); }
         }
 
         [Fact]
         public void FromSettings_EachRowSetsOnlyItsViewAndAxis()
         {
-            var settings = new StockUiSettings();
+            var settings = NormalRows();
             settings.SetValue(StockUiSettingKey.FirstPersonInvertY, 1);
             var inversion = CameraInversion.FromSettings(settings);
             Assert.Equal(new CameraInversion(false, false, false, FirstPersonY: true), inversion);
@@ -80,7 +116,7 @@ namespace Gordian.Engine.Tests.Input
         [InlineData(StockUiSettingKey.FirstPersonInvertY)]
         public void IsInverted_ReadsOnlyTheFieldTheRowSets(StockUiSettingKey row)
         {
-            var settings = new StockUiSettings();
+            var settings = NormalRows();
             settings.SetValue(row, 1);
             var inversion = CameraInversion.FromSettings(settings);
             Assert.All(CameraInversion.Rows, other => Assert.Equal(other == row, inversion.IsInverted(other)));
@@ -206,24 +242,29 @@ namespace Gordian.Engine.Tests.Input
             Assert.Equal(Legacy(profile), Legacy(profile.Clone()));
         }
 
-        /// <summary>The issue's test: a character with no row values behaves as Normal, for the stick and the mouse.</summary>
+        /// <summary>
+        /// A new character with no row values turns as retail's fresh one: third person Inverted on both axes, first person
+        /// Normal (#1146), for the stick and the mouse.
+        /// </summary>
         [Theory]
         [InlineData(false, "pad")]
         [InlineData(true, "pad")]
         [InlineData(false, "mouse")]
         [InlineData(true, "mouse")]
-        public void NoRowsChosen_BehavesAsNormal(bool first, string device)
+        public void NoRowsChosen_TurnsAsRetailsFreshCharacter(bool first, string device)
         {
             string name = "CameraNone_" + Guid.NewGuid().ToString("N");
             string path = CameraConfigSessionTests.SettingsPath(name);
             try
             {
                 using var session = NewSession(name, InputProfile.CreateCompact());
-                Assert.Equal(default, session.Locomotion.CameraInversion);
+                Assert.Equal(new CameraInversion(true, true, false, false), session.Locomotion.CameraInversion);
                 var motion = CameraConfigSessionTests.Motion(session.Locomotion, session.InputState, first, device);
-                // The retail Normal baseline that CameraConfigSessionTests checks with every row set to Normal.
-                Assert.Equal(device == "pad" && first ? 1 : -1, Math.Sign(motion.X));
-                Assert.Equal(1, Math.Sign(motion.Y));
+                // The retail Normal baseline that CameraConfigSessionTests checks with every row set to Normal, reversed
+                // on both axes in third person.
+                int flip = first ? 1 : -1;
+                Assert.Equal((device == "pad" && first ? 1 : -1) * flip, Math.Sign(motion.X));
+                Assert.Equal(flip, Math.Sign(motion.Y));
                 foreach (var row in CameraInversion.Rows) Assert.False(session.ActionService.UiSettings.HasValue(row));
                 Assert.False(File.Exists(path)); // nothing to seed, so nothing is written
             }
@@ -245,7 +286,8 @@ namespace Gordian.Engine.Tests.Input
                 using var session = NewSession(name, InputProfile.CreateCompact());
                 var pad = CameraConfigSessionTests.Motion(session.Locomotion, session.InputState, first, "pad");
                 var mouse = CameraConfigSessionTests.Motion(session.Locomotion, session.InputState, first, "mouse");
-                session.ActionService.UiSettings.SetValue(CameraConfigSessionTests.Key(first, x), 1);
+                var key = CameraConfigSessionTests.Key(first, x);
+                session.ActionService.UiSettings.SetValue(key, session.ActionService.UiSettings.IsOn(key) ? 0 : 1);
                 Vector2 Flip(Vector2 v) => x ? new Vector2(-v.X, v.Y) : new Vector2(v.X, -v.Y);
                 Assert.Equal(Flip(pad), CameraConfigSessionTests.Motion(session.Locomotion, session.InputState, first, "pad"));
                 Assert.Equal(Flip(mouse), CameraConfigSessionTests.Motion(session.Locomotion, session.InputState, first, "mouse"));

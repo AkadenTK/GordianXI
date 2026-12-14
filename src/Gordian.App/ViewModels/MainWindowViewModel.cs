@@ -41,6 +41,7 @@ namespace Gordian.App.ViewModels
         private int _formDataPort = AccountProfile.DefaultLsbDataPort;
         private int _formViewPort = AccountProfile.DefaultLsbViewPort;
         private int _formLobbyTransportIndex;
+        private int _formSendCycleIndex;
         private string _defaultGameDirectory = string.Empty;
         private ProfileServerType _formServerType = ProfileServerType.LandSandBoat;
         private string _formUsername = string.Empty;
@@ -275,6 +276,17 @@ namespace Gordian.App.ViewModels
         /// <summary>The lobby connection choices, in <see cref="LsbLobbyTransport"/> order.</summary>
         public IReadOnlyList<string> LobbyTransportChoices { get; } =
             new[] { "Automatic", "TLS (xiloader 3.0 servers)", "Plain (older servers)" };
+
+        /// <summary>The send rate choice, an index into <see cref="SendCycleChoices"/> (<see cref="SendCycle"/> order, #991).</summary>
+        public int FormSendCycleIndex
+        {
+            get => _formSendCycleIndex;
+            set => SetProperty(ref _formSendCycleIndex, value);
+        }
+
+        /// <summary>The send rate choices, in <see cref="SendCycle"/> order.</summary>
+        public IReadOnlyList<string> SendCycleChoices { get; } =
+            new[] { "Retail (every 0.4 s)", "PacketFlow (every 0.25 s, detectable on retail)" };
 
         /// <summary>The 2FA mode radio group's value.</summary>
         public TwoFactorMode FormTwoFactorMode
@@ -1545,6 +1557,7 @@ namespace Gordian.App.ViewModels
             FormDataPort = item.Profile.EffectiveDataPort;
             FormViewPort = item.Profile.EffectiveViewPort;
             FormLobbyTransportIndex = (int)item.Profile.LobbyTransport;
+            FormSendCycleIndex = (int)item.Profile.SendCycle;
             FormUsername = item.Profile.Username;
             FormPassword = item.Profile.Password;
             FormPolId = item.Profile.PolId;
@@ -1653,6 +1666,7 @@ namespace Gordian.App.ViewModels
             FormDataPort = AccountProfile.DefaultLsbDataPort;
             FormViewPort = AccountProfile.DefaultLsbViewPort;
             FormLobbyTransportIndex = (int)LsbLobbyTransport.Auto;
+            FormSendCycleIndex = (int)SendCycle.Retail;
             FormUsername = string.Empty;
             FormPassword = string.Empty;
             FormPolId = string.Empty;
@@ -1775,6 +1789,7 @@ namespace Gordian.App.ViewModels
                 DataPort = lsb ? FormDataPort : 0,
                 ViewPort = lsb ? FormViewPort : 0,
                 LobbyTransport = lsb && Enum.IsDefined((LsbLobbyTransport)FormLobbyTransportIndex) ? (LsbLobbyTransport)FormLobbyTransportIndex : LsbLobbyTransport.Auto,
+                SendCycle = Enum.IsDefined((SendCycle)FormSendCycleIndex) ? (SendCycle)FormSendCycleIndex : SendCycle.Retail,
                 Username = FormUsername.Trim(),
                 Password = FormPassword,
                 PolId = lsb ? string.Empty : FormPolId.Trim(),
@@ -2488,6 +2503,7 @@ namespace Gordian.App.ViewModels
             netManager.LoginDatagramBuilder = ticket.LoginDatagramBuilder;
             netManager.RetailMapProtocol = ticket.RetailMapProtocol;
             netManager.RetailClientAddress = ticket.RetailClientAddress;
+            netManager.Profile.SendCycle = profile.SendCycle;
             if (!string.IsNullOrWhiteSpace(ticket.SearchIp) && ticket.SearchPort > 0)
             {
                 netManager.Parser.Search.Configure(ticket.SearchIp, ticket.SearchPort, retail: ticket.RetailMapProtocol);

@@ -93,13 +93,19 @@ namespace Gordian.App.Graphics
         /// </summary>
         internal static readonly UiColor PickedTint = new(0x80, 0x50, 0x3A, 0x80);
 
-        /// <summary>
-        /// The stats side's bonuses (peak (110, 212, 116), green). The main job line is white like the others: retail on local
-        /// LSB, 2026-12-11 (#1091), in the Equipment and Status windows of a WAR/SAM with its job points mastered. The capture
-        /// of 2026-10-11 had a Bard's line blue (peak (58, 161, 214)); what turns it blue is not known.
-        /// </summary>
+        /// <summary>The stats side's bonuses (peak (110, 212, 116), green).</summary>
         private static readonly UiColor BonusTint = new(0x37, 0x6A, 0x3A, 0x80),
             MalusTint = new(0x80, 0x40, 0x40, 0x80);
+
+        /// <summary>
+        /// The stats side's main job line while <see cref="StockUiCharacterStats.XpCappedOrMeritMode"/> is set (peak (58, 161,
+        /// 214), blue: the Bard of the 2026-10-11 capture), white otherwise (#1170: retail under Ashita on local LSB,
+        /// 2026-12-12, in the Equipment and Status windows; mastery and the level alone don't matter). The sub job stays white.
+        /// </summary>
+        internal static readonly UiColor MainJobTint = new(0x1D, 0x50, 0x6B, 0x80);
+
+        /// <summary>The main job line's colour: <see cref="MainJobTint"/> on the capped-or-merit-mode bit, else white (#1170).</summary>
+        internal static UiColor? MainJobLineTint(StockUiCharacterStats stats) => stats.XpCappedOrMeritMode ? MainJobTint : null;
 
         /// <summary>An item list: rows, scrollbar, the help bar, the bin's companion inventory list and the description.</summary>
         public static void DrawList(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
@@ -305,8 +311,9 @@ namespace Gordian.App.Graphics
                 DrawCompanion(renderer, library, font, logFont, menu, inventor, at, menu.CompanionRows);
             }
             if (menu.ItemHelpBar is { } bar) DrawHelpBar(renderer, library, font, logFont, menu, bar, placement, screen);
+            // With the cursor on the grid the item info window stands beside "Current Gil", empty on an empty slot (#1172).
             if (!menu.IsListOpen) DrawDescription(renderer, library, font, logFont, menu, placement, StockUiItems.EquipDescriptionX,
-                placement.Y + (DescriptionTop - frame.Y) * s);
+                placement.Y + (DescriptionTop - frame.Y) * s, emptyWhenNone: true);
         }
 
         /// <summary>
@@ -417,7 +424,7 @@ namespace Gordian.App.Graphics
             void Right(float right, float y, string text, UiColor? tint = null) =>
                 renderer.DrawText(font, text, at.X + right * s - font.MeasureWidth(text) * ts, at.Y + y * s, ts, tint);
             Left(0, stats.Name);
-            Left(1, stats.MainJob);
+            Left(1, stats.MainJob, MainJobLineTint(stats));
             Left(2, stats.SubJob);
             Left(3, stats.ItemLevelLine);
             var inv = CultureInfo.InvariantCulture;

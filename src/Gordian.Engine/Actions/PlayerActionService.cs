@@ -400,6 +400,7 @@ namespace Gordian.Engine.Actions
                     shutdown ? ReqLogoutMode.ShutdownOn : ReqLogoutMode.LogoutOn,
                     shutdown ? ReqLogoutKind.Shutdown : ReqLogoutKind.Logout),
                 IsUnconscious = () => _localPlayer.IsDead,
+                IsInEvent = () => this.IsInEvent,
                 CurrentWindowSkin = () => UiLayout.WindowSkin,
                 WindowSkinSelected = skin => UiLayout.SetWindowSkin(skin),
                 CurrentPartyIcons = () => UiLayout.ShowPartyStatusIcons,
@@ -416,7 +417,7 @@ namespace Gordian.Engine.Actions
                 onFinished: () => Menus.ResumeItemWindow(), helpTitle: StockUiItems.TitleItems, help: help);
             Menus.EquipCharacter = () => new StockUiEquipCharacter((byte)_localPlayer.MainJob, _localPlayer.MainJobLevel);
             Menus.Settings = _uiSettings;
-            DeathMenu = new StockUiDeathMenu(Menus, _localPlayer, HomePointAsync, AnswerDeathOfferAsync);
+            DeathMenu = new StockUiDeathMenu(Menus, _localPlayer, HomePointAsync, AnswerDeathOfferAsync) { EventHolds = () => IsInEvent };
             WireActionMenus();
             _uiSettings.Changed += OnUiSettingChanged;
             _uiSettings.ChatFiltersChanged += OnChatFiltersChanged;
@@ -1237,7 +1238,7 @@ namespace Gordian.Engine.Actions
 
         /// <summary>
         /// Examines a target (<c>/check</c>, the command menu's Check): sends 0x0DD, after which the server prints
-        /// the check message (a monster's difficulty; a player's equipment is answered with 0x0C9, not shown yet).
+        /// the check message (a monster's difficulty; a player's equipment comes in 0x0C9 and opens the check window, #64).
         /// With no target given, the current target. A send prints nothing of its own and nothing targeted is retail's
         /// command error (#1015).
         /// </summary>
@@ -3552,6 +3553,12 @@ namespace Gordian.Engine.Actions
         public bool IsInEvent => ProgressionModule?.State.IsInEvent == true;
 
         /// <summary>
+        /// Whether an event holds back the character's knockout: the character stands until it ends (#1192). A knockout from
+        /// before the event, whose dead window is already up, is not held.
+        /// </summary>
+        public bool HoldsKnockout => IsInEvent && !DeathMenu.IsOpen;
+
+        /// <summary>
         /// The refusal for a parsed line the character can't use now, or null when it may run: while unconscious, the lines
         /// <see cref="UsableWhileUnconscious"/> refuses (#843); while an event runs, those <see cref="UsableDuringEvent"/>
         /// refuses (#1043). Typed lines, macros and the command console come here through <see cref="ExecuteCommandAsync"/>;
@@ -3902,6 +3909,12 @@ namespace Gordian.Engine.Actions
                     return await AttackAsync(cmd.TargetServerId, cmd.TargetIndex).ConfigureAwait(false);
 
                 case ChatCommandResultKind.Check:
+                    // A placeholder the router could not name (<me>, <p1>, <bt>...) checks what it stands for; one that stands for
+                    // nobody checks the current target, as retail does (/check <p1> with no party, <bt> out of battle; #1177).
+                    if (cmd.TargetServerId == 0 && cmd.TargetName is { Length: > 0 } token && ResolveTargetToken(token.ToLowerInvariant(), out _) is { } placed)
+                    {
+                        return await CheckAsync(placed.ServerId, placed.TargetIndex).ConfigureAwait(false);
+                    }
                     return await CheckAsync(cmd.TargetServerId, cmd.TargetIndex).ConfigureAwait(false);
 
                 case ChatCommandResultKind.CombatAttackOff:

@@ -73,6 +73,34 @@ namespace Gordian.Core.World
         public CutsceneEventInfo? ActiveEvent { get; private set; }
         public bool IsInEvent => ActiveEvent != null;
 
+        private bool _eventRunning;
+
+        /// <summary>
+        /// Whether the active event's script runs: the event VM started it (<see cref="MarkEventRunning"/>) once the NPCs
+        /// it names were in the zone, and it has not ended. False while the start still waits for them. Retail sends no
+        /// C2S 0x015 while it holds (#991).
+        /// </summary>
+        public bool IsEventRunning
+        {
+            get { lock (_lock) return _eventRunning; }
+        }
+
+        /// <summary>
+        /// Called by the event VM (<c>EventDialogController</c>) when it starts running <paramref name="info"/>; ignored
+        /// when that is no longer the active event. <see cref="EndEvent"/> clears it.
+        /// </summary>
+        public void MarkEventRunning(CutsceneEventInfo info)
+        {
+            lock (_lock)
+            {
+                // A 0x05C / 0x05D replaces ActiveEvent with a copy, so the event is matched by its actor and number.
+                if (ActiveEvent is { } active && active.UniqueNo == info.UniqueNo && active.EventNum == info.EventNum && active.EventPara == info.EventPara)
+                {
+                    _eventRunning = true;
+                }
+            }
+        }
+
         #endregion
 
         #region Key Items (Scenario Items)
@@ -464,6 +492,7 @@ namespace Gordian.Core.World
                     eventNum2.HasValue
                 );
                 ActiveEvent = info;
+                _eventRunning = false;
             }
 
             EventStarted?.Invoke(info);
@@ -528,6 +557,7 @@ namespace Gordian.Core.World
             {
                 wasActive = ActiveEvent != null;
                 ActiveEvent = null;
+                _eventRunning = false;
             }
 
             if (wasActive)

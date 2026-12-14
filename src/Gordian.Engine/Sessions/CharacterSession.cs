@@ -361,6 +361,7 @@ namespace Gordian.Engine.Sessions
             Chat.CharacterId = () => CharacterId;
             Chat.Settings = () => ActionService.UiSettings;
             Chat.CancelStatus = id => _ = ActionService.CancelBuffAsync(id);
+            Chat.Log.Window1Types = () => (uint)ActionService.UiSettings.GetValue(Ui.StockUiSettingKey.LogWindow1Types);
             Chat.Log.Window2Types = () => (uint)ActionService.UiSettings.GetValue(Ui.StockUiSettingKey.LogWindow2Types);
             Chat.PageSize = window => ActionService.UiSettings.GetValue(
                 window == 2 ? Ui.StockUiSettingKey.Window2MaxLines : Ui.StockUiSettingKey.Window1MaxLines);
@@ -501,6 +502,7 @@ namespace Gordian.Engine.Sessions
             ActionService.Menus.StatusPoints = StatusPoints;
             ActionService.Menus.CurrenciesRequested = second => _ = second ? InventoryModule.RequestCurrencies2Async() : InventoryModule.RequestCurrencies1Async();
             ActionService.Menus.JobPointsRequested = () => _ = ProgressionModule.SendJobPointsReqAsync();
+            ActionService.Menus.ClientStatusRequested = () => _ = EntityModule.RequestClientStatusAsync();
             ActionService.Menus.MeritModeChanged = mode => ProgressionModule.SendMeritsAsync(MeritCommandKind.ChangeMode, mode, 0);
             Inventory.CurrenciesChanged += ActionService.Menus.OnStatusPointsChanged;
             Progression.MeritsUpdated += ActionService.Menus.OnStatusPointsChanged;
@@ -542,6 +544,11 @@ namespace Gordian.Engine.Sessions
             InventoryModule.LockstyleFailed += items =>
             {
                 foreach (string line in Ui.LockstyleLog.FormatErrors(items, id => ActionService.Menus.ItemLookup?.Invoke(id))) Chat.Log.Add(Ui.ChatLogChannel.Error, line);
+            };
+            // A check of another player prints "<name>'s title: <title>" when its 0x0CA comes (#1177).
+            Commands.Inspect.Received += info =>
+            {
+                if (Ui.StockUiCheck.TitleLine(info, ActionService.Menus.MenuNoticeText, ActionService.Menus.TitleName) is { } line) Chat.Log.Add(Ui.ChatLogChannel.System, line);
             };
             // A player check (#64): S2C 0x0C9's general block, sent last, opens the check window.
             Commands.Equipment.Completed += info =>
@@ -712,7 +719,7 @@ namespace Gordian.Engine.Sessions
             var resistances = new int[8];
             for (int i = 0; i < 8; i++) resistances[i] = p.ElementalResistances[i];
             return new Ui.StockUiCharacterStats(CharacterName, main, sub, itemLevel, p.CurrentHp, p.MaxHp, p.CurrentMp, p.MaxMp, p.CurrentTp,
-                bases, bonuses, p.Attack, p.Defense, resistances);
+                bases, bonuses, p.Attack, p.Defense, resistances, Progression.XpCappedOrMeritMode);
         }
 
         /// <summary>
@@ -750,8 +757,7 @@ namespace Gordian.Engine.Sessions
             var upgrades = new int[categories.Count];
             for (int i = 0; i < upgrades.Length; i++) upgrades[i] = g.GetAlterEgoUpgrade(categories[i].Category);
             return new Ui.StockUiStatusPoints(g.LimitPoints, g.MeritPoints, g.MaxMeritPoints, g.CanUseMeritMode, g.MeritModeEnabled,
-                jobs, g.AlterEgoPoints, upgrades, Inventory.GetCurrency, Inventory.GetCurrency, World.PlayTimeSecondsNow, (byte)LocalPlayer.MainJob,
-                g.XpCappedOrMeritMode);
+                jobs, g.AlterEgoPoints, upgrades, Inventory.GetCurrency, Inventory.GetCurrency, World.PlayTimeSecondsNow, (byte)LocalPlayer.MainJob);
         }
 
         /// <summary>The merits S2C 0x08C listed (#491).</summary>

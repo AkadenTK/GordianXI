@@ -75,6 +75,13 @@ namespace Gordian.App.Tests.Graphics
             var tab = screen.Pixel(equipment, gx + main.X + 28, gy + main.Y);
             Assert.True(tab.R > tab.B + 60 && tab.G > tab.B + 60, $"no yellow wardrobe tab on Main: {tab}");
 
+            // The cursor on an empty slot (Body): the item info window still stands under the grid beside "Current Gil",
+            // empty (#1172), its blue body over the green clear colour.
+            grid.SelectedButtonId = StockUiCheck.ButtonOf(EquipSlotId.Body);
+            byte[] emptySlot = screen.Render(r => StockUiMenuWindow.Draw(r, screen.Library, screen.Font, grid, at, 0, logFont: screen.LogFont, screen: layout), "gpu_equipment_empty_slot.png");
+            var info = screen.Pixel(emptySlot, gx + 20, gy + (int)(StockUiItemWindow.DescriptionTop - gridFrame.Y) + 20);
+            Assert.True(info.B > info.G + 10, $"no empty item info window under the grid: {info}");
+
             // Confirm on Main: the list holds Mog Wardrobe 2, the cursor on "Storage Options" with the wardrobe's number box.
             grid.SelectedButtonId = main.ButtonId;
             menus.Activate();

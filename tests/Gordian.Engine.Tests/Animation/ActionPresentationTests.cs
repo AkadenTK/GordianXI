@@ -90,6 +90,17 @@ namespace Gordian.Engine.Tests.Animation
         }
 
         [Theory]
+        [InlineData(1, 4913)]     // Antidote, ROM/16/41
+        [InlineData(4, 4916)]     // Echo Drops, ROM/16/44 (#1088)
+        [InlineData(34, 4946)]    // Elixir and Gnostic's Drink, ROM/16/74
+        [InlineData(76, 4988)]    // the EXP rings and Circumspection (#953), ROM/155/116
+        [InlineData(121, 5033)]   // the highest in LandSandBoat's item_usable
+        [InlineData(0, -1)]       // no effect
+        [InlineData(122, -1)]
+        public void ItemFileId_Is4912PlusTheAnimation(int animation, int fileId) =>
+            Assert.Equal(fileId, ActionMotionLibrary.ItemFileId(animation));
+
+        [Theory]
         [InlineData(ActionCategory.SkillFinish, ActionAssetKind.WeaponSkill)]
         [InlineData(ActionCategory.MobSkillFinish, ActionAssetKind.MonsterSkill)]
         [InlineData(ActionCategory.PetSkillFinish, ActionAssetKind.PetSkill)]
@@ -97,15 +108,16 @@ namespace Gordian.Engine.Tests.Animation
         [InlineData(ActionCategory.Dancer, ActionAssetKind.JobAbility)]
         [InlineData(ActionCategory.RuneFencer, ActionAssetKind.JobAbility)]
         [InlineData(ActionCategory.MagicFinish, ActionAssetKind.Spell)]
+        [InlineData(ActionCategory.ItemFinish, ActionAssetKind.Item)]
         public void KindOf_MapsTheFinishPackets(ActionCategory category, ActionAssetKind kind) =>
             Assert.Equal(kind, ActionMotionLibrary.KindOf(category));
 
         [Fact]
-        public void KindOf_HasNothingForStartsAttacksAndItems()
+        public void KindOf_HasNothingForStartsAndAttacks()
         {
             Assert.Null(ActionMotionLibrary.KindOf(ActionCategory.BasicAttack));
             Assert.Null(ActionMotionLibrary.KindOf(ActionCategory.MagicStart));
-            Assert.Null(ActionMotionLibrary.KindOf(ActionCategory.ItemFinish));
+            Assert.Null(ActionMotionLibrary.KindOf(ActionCategory.ItemStart));
         }
 
         // --- A synthetic job ability DAT -----------------------------------------------------------------------------
@@ -889,6 +901,27 @@ namespace Gordian.Engine.Tests.Animation
             Assert.Equal(new[] { "mw1", "mw2" }, cure.Segments.Select(s => s.ClipName).ToArray());
             Assert.Equal(new[] { 265 }, cure.HitTicks);
             Assert.True(EntityAnimationState.BodyEndTick(cure) < 265);
+        }
+
+        /// <summary>
+        /// #1088: Echo Drops (item animation 4, ROM/16/44) links the user's own <c>shit</c> (0x3C) and starts the effect on
+        /// the target; its textures are <c>yamabiko</c> (echo).
+        /// </summary>
+        [Fact]
+        public void Retail_EchoDrops_PlaysTheUsersShitAndItsEffect()
+        {
+            if (Retail() is not { } rm || HumeMale(rm) is not { } model) return;
+            var library = new ActionMotionLibrary(rm.LoadDatBytesByFileId);
+
+            var asset = library.Resolve(ActionCategory.ItemFinish, 4, CharacterRace.HumeMale);
+
+            Assert.NotNull(asset);
+            Assert.Equal(ActionAssetKind.Item, asset!.Kind);
+            Assert.Equal(4916, asset.FileId);
+            var routine = asset.Motion!.BuildOnModel(model, ActionAsset.MainRoutine)!;
+            var shit = model.MotionRoutines["shit"];
+            Assert.Equal(shit.Segments.Select(s => s.ClipName), routine.Segments.Select(s => s.ClipName));
+            Assert.True(asset.Effects!.Routines.ContainsKey(ActionAsset.MainRoutine));
         }
 
         /// <summary>

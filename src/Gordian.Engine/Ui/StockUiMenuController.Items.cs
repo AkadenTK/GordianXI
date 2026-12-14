@@ -547,8 +547,8 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Opens the Equipment window (#352) over <paramref name="parent"/>: the slot grid with the worn items' icons, the stats
-        /// side and the storage's equipment beside it, the cursor on the slot last chosen. Returns it, or null when the UI is
-        /// not loaded.
+        /// side and the storage's equipment beside it, the cursor on the slot last chosen; asks for the status as retail does
+        /// (<see cref="ClientStatusRequested"/>). Returns it, or null when the UI is not loaded.
         /// </summary>
         public StockUiOpenMenu? OpenEquipment(StockUiOpenMenu? parent)
         {
@@ -564,6 +564,7 @@ namespace Gordian.Engine.Ui
                 ItemOwner = this,
             };
             grid.SelectedButtonId = definition.FindButton(_lastEquipButton) != null ? _lastEquipButton : FirstSelectable(definition);
+            ClientStatusRequested?.Invoke();
             lock (_sync)
             {
                 grid.CompanionRows = StockUiItems.EquipRows(Inventory, grid.EquipContainer, null, ItemLookup, Character(), SortType);

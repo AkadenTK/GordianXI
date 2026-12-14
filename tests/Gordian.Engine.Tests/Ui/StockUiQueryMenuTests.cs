@@ -54,12 +54,16 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public void ShorterQuery_StretchesTheAuthoredImagesToItsHeight()
+        public void TwoOptions_KeepTheThreeRowsHeight_ALongerQuestionStretchesTheImages()
         {
-            // A guild's rank query with two options (round 1 of #405, image-45): the window is 68 px tall, and its 88 px
-            // background must shrink with it, or the bottom border lands inside the background.
-            var menu = Controller().OpenQuery(new[] { "Which rank of synthesis do you ask about?" }, Options("Never mind.", "Amateur."), 1, _ => { });
-            Assert.Equal(68, menu!.Menu.Frame.Height);
+            // Retail's two-option "Are you sure?" (Mog House tutorial, #1175) is the authored 88 px, its third row empty.
+            var menu = Controller().OpenQuery(new[] { "Are you sure?" }, Options("I'm sure!", "Maybe I'm not so sure..."), 0, _ => { });
+            Assert.Equal(88, menu!.Menu.Frame.Height);
+            Assert.Equal(2, menu.Menu.Buttons.Count);
+
+            // A second question line makes it 16 px taller, and the 88 px background stretches to it (#405 round 1, image-45).
+            menu = Controller().OpenQuery(new[] { "Which rank", "of synthesis?" }, Options("Never mind.", "Amateur."), 1, _ => { });
+            Assert.Equal(104, menu!.Menu.Frame.Height);
             Assert.Equal(88, menu.Menu.Frame.ImageHeight);
         }
 

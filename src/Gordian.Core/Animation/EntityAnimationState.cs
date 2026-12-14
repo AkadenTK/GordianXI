@@ -74,7 +74,8 @@ namespace Gordian.Core.Animation
         /// <summary>
         /// The clock this state reads (<see cref="Stopwatch"/> timestamps): the wall clock unless a test sets a simulated one
         /// that advances with the frames it steps (#611), so stale-action and stale-reaction checks follow the simulated time
-        /// rather than how slowly a loaded machine ran the frames.
+        /// rather than how slowly a loaded machine ran the frames. <c>EventDialogController</c> stamps the event gestures it
+        /// queues with <see cref="Now"/>, so their catch-up follows the same clock (#1183).
         /// </summary>
         internal Func<long>? Clock { get; set; }
 

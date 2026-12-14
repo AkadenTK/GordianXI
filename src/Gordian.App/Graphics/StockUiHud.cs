@@ -169,9 +169,12 @@ namespace Gordian.App.Graphics
             if (!Enabled || library == null || session == null)
             {
                 PointerDrawn = false;
+                _statusIconsDrawn = null;
                 return;
             }
-            _dialogWaiting = session.Events.IsWaitingForConfirm;
+            // In the event message mode the waiting line is on the screen, not in the log (#1192 round 1).
+            _dialogWaiting = session.Events.IsWaitingForConfirm && !session.Events.IsCutsceneHud;
+            _dialogMark = session.Events.DialogLogMark;
             Layout = session.ActionService.UiLayout;
             Layout.DisplayScale = DisplayScale;
             Settings = session.ActionService.UiSettings;
@@ -193,6 +196,10 @@ namespace Gordian.App.Graphics
                 menus.MenuHelpText = i => strings.TryGetString(DMsgCategory.MenuHelp, i, out var help) ? help : null;
                 // The window titles (ROM/165/76) for the help bar's title box (#313).
                 menus.MenuTitleText = i => strings.TryGetString(DMsgCategory.MenuTitles, i, out var title) ? title : null;
+                // A selected status icon's name (ROM/180/102) and its help line and cancel flag (ROM/119/57; #952).
+                session.Chat.StatusName = i => strings.TryGetString(DMsgCategory.StatusNames, i, out var name) ? name : null;
+                session.Chat.StatusInfo = i => strings.StatusInfo?[i];
+                session.Chat.StatusIconAt = StatusIconAt;
                 // The menus' own texts (ROM/165/72): "Examine %s?", "Remove piece.", the equipment set prompts (#91, #92).
                 menus.MenuMessageText = i => strings.TryGetString(DMsgCategory.MenuMessages, i, out var text) ? text : null;
                 // The menus' notices (ROM/165/73, XISTRING): "You offer to trade with %s." (#756).
@@ -321,6 +328,9 @@ namespace Gordian.App.Graphics
             }
             // The Map window's map goes under the party, log and target windows (retail round 1 image-4: the chat over the map).
             _mapDrawn = false;
+            // The status icons the mouse can point at are only those drawn this frame (#952), published once the frame is done
+            // (the mouse reads them on another thread, and must not find none halfway through a frame).
+            _statusIconsBuilding = null;
             if (!zoning && !cutscene && (_hiddenElements & StockUiElement.Menus) == 0) DrawMap(renderer, library, session, width, height);
             // The event map (#168) likewise goes over the scene and under the HUD, in a cutscene too (the intro's map tutorial).
             if (!zoning) DrawEventMap(renderer, library, session, width, height);
@@ -415,6 +425,7 @@ namespace Gordian.App.Graphics
                 renderer.DrawScreenTint(width, height, new Vector3(1f - Math.Clamp(LoadingOpacity, 0f, 1f)));
             }
             DrawLoadingIndicator(renderer, library, width, height);
+            _statusIconsDrawn = _statusIconsBuilding;
             renderer.End(framebuffer, width, height);
         }
 
@@ -828,7 +839,8 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// The macro palette in play while Ctrl / Alt (LT / RT) is held, and the help bar over it and over the macro windows
-        /// (#339): "MacroPalette" over the book windows, else the macro under the cursor or picked in play (#1081, retail on
+        /// (#339): the book under the cursor and "Macro Book (#n)" over the book list (#1176), "MacroPalette" over the book
+        /// options, else the macro under the cursor or picked in play (#1081, retail on
         /// local LSB 2026-12-11; "Edit Macros" in the editors and "MacroPalette" in play when it has no title, and "Edit Macros"
         /// while a field is typed in), and "Macro Set &lt;book&gt; (#&lt;set&gt;)" beside it, empty over the macro editor, as
         /// the maintainer's retail captures (2026-10-13) and #1081's show; over a window whose selected entry has a help line
@@ -844,7 +856,7 @@ namespace Gordian.App.Graphics
             {
                 string? help = top.SelectedButton is { } button && top.HelpTextIdOf(button) >= 0 ? menus.MenuHelpText?.Invoke(top.HelpTextIdOf(button)) : null;
                 string title = top.MacroHelpTitle;
-                if (help == null && top.MacroView is not (StockUiMacroView.BookList or StockUiMacroView.BookOptions or StockUiMacroView.Editor)) help = top.MacroSetCaption;
+                help ??= top.MacroHelpCaption;
                 StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, title, help, Layout.EffectiveScale, width, height);
                 return;
             }
@@ -1020,15 +1032,13 @@ namespace Gordian.App.Graphics
                 : StockUiWindowIds.MainMenu;
             var root = ResolveWindow(rootId, rootFrame, width, height, out bool rootMoved);
             var unclampedRoot = root;
-            if ((open[0].IsCommandMenu || open[0].IsShopMenu || StockUiMogHouse.StandsOnLog(open[0].Name)) && !rootMoved && _window1Top is { } logTop)
-            {
-                // Retail keeps the command menu's bottom on Window 1's top edge whatever the log's line count
-                // (in-game check 2026-09-28); the DAT's authored place only fits the eight-line window. The shop's
-                // Buy / Sell window sits there too, while its item list and the gil, item info and quantity windows
-                // under the list keep their authored places at the top (the maintainer's in-game check 2026-09-28).
-                float h = rootFrame.Height * root.Scale;
-                root = root with { Y = Math.Clamp(logTop - h, 0, Math.Max(0, height - h)) };
-            }
+            // Retail keeps the command menu's bottom on Window 1's top edge whatever the log's line count
+            // (in-game check 2026-09-28); the DAT's authored place only fits the eight-line window. The shop's
+            // Buy / Sell window sits there too, while its item list and the gil, item info and quantity windows
+            // under the list keep their authored places at the top (the maintainer's in-game check 2026-09-28).
+            // So does an event's question (#1175).
+            if (StockUiWindowPlacement.RootTopOnLog(open[0], rootMoved, _window1Top, root.Scale, height) is { } rootTop)
+                root = root with { Y = rootTop };
             // A root at its place at the top left goes below the help bar (#621 round 2); its sub-menus follow it.
             if (!rootMoved) root = StockUiWindowPlacement.BelowHelpBar(renderer, rootFrame, root, height);
             if (root.Hidden)
@@ -1074,7 +1084,7 @@ namespace Gordian.App.Graphics
                     float? promptScale = null;
                     var authored = StockUiLayout.Place(frame.Anchor, frame.X, frame.Y, frame.Width, frame.Height, root.Scale, width, height);
                     bool shopWindow = StockUiWindowPlacement.KeepsOwnPlace(menu);
-                    bool underHelp = rootOnLog && !StockUiMogHouse.StandsOnLog(menu.Name);
+                    bool underHelp = rootOnLog && !StockUiWindowPlacement.SubMenuStandsOnLog(menu);
                     float x = shopWindow ? authored.X : Math.Clamp(authored.X + (underHelp ? mainDx : dx), 0, Math.Max(0, width - frame.Width * root.Scale));
                     float y = shopWindow ? authored.Y : Math.Clamp(authored.Y + (underHelp ? mainDy : dy), 0, Math.Max(0, height - frame.Height * root.Scale));
                     // Below the help bar, whatever its size (#621 round 2): the windows at their own places at the top, and those
@@ -1124,11 +1134,12 @@ namespace Gordian.App.Graphics
                         promptScale = renderer.ScaleOf(StockUiWindowIds.Prompt, root.Scale);
                         (x, y) = StockUiWindowPlacement.OnLog(frame, _window1Left.X, promptLogTop, promptScale.Value, width, height);
                     }
-                    else if (StockUiMogHouse.StandsOnLog(menu.Name) && _window1Top is { } roomLogTop)
+                    else if (StockUiWindowPlacement.SubMenuStandsOnLog(menu) && _window1Top is { } roomLogTop)
                     {
-                        // The moogle's menu and the Layout's menus stand on Window 1's top edge, opened from anywhere (round 2).
+                        // The moogle's menu and the Layout's menus stand on Window 1's top edge, opened from anywhere (round 2),
+                        // as a question does over another menu (Remodel's house styles, #1175).
                         x = authored.X;
-                        y = Math.Clamp(roomLogTop - frame.Height * root.Scale, 0, Math.Max(0, height - frame.Height * root.Scale));
+                        y = StockUiWindowPlacement.TopOnWindow1(frame, roomLogTop, root.Scale, height);
                     }
                     else if (menu.IsActionList && _window1Top is { } listTop)
                     {
@@ -1430,10 +1441,36 @@ namespace Gordian.App.Graphics
                 _statusDurations.Add(StockUiStatusBlink.DurationText(left));
             }
             StockUiTargetWindow.DrawStatusIcons(renderer, icons, grid, placement, ids, _statusOpacities, _statusDurations, _font);
-            int selected = session.Chat.SelectedStatusIcon;
-            if (selected >= 0) StockUiTargetWindow.DrawStatusCursor(renderer, library, grid, placement, selected, Stopwatch.GetTimestamp());
+            // The same record while nothing moves, so a frame allocates none.
+            if (_statusIconsDrawn is { } last && ReferenceEquals(last.Grid, grid) && last.Placement == placement && last.Count == ids.Count) _statusIconsBuilding = last;
+            else _statusIconsBuilding = new StatusIconsDrawn(grid, placement, ids.Count);
+            var chat = session.Chat;
+            int selected = chat.SelectedStatusIcon;
+            if (selected >= 0)
+            {
+                // The help bar, the cursor's bracket and the pointer at its corner, while the selection has the keys (#952), as the
+                // selected log's (#1083): a menu or sub-target cursor opened over it shows its own bar.
+                bool hasKeys = chat.StatusSelectionHasKeys(session.ActionService.Menus, session.ActionService.SubTargeting != null);
+                StockUiTargetWindow.DrawStatusCursor(renderer, grid, placement, selected, hasKeys);
+                if (hasKeys && (_hiddenElements & StockUiElement.Menus) == 0 && _font is { } font && chat.SelectedStatusHelp is { } help)
+                {
+                    StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, help.Name, help.Effect, Layout.EffectiveScale, width, height);
+                }
+            }
             Drag.Register(StockUiWindowIds.StatusIcons, grid.Frame, placement, extent.X, extent.Y, extent.Width, extent.Height);
         }
+
+        /// <summary>The status icons as last drawn, for the mouse (<see cref="StatusIconAt"/>); null while none are drawn.</summary>
+        private sealed record StatusIconsDrawn(UiMenuDefinition Grid, StockUiPlacement Placement, int Count);
+
+        private volatile StatusIconsDrawn? _statusIconsDrawn;
+
+        /// <summary>The status icons drawn so far this frame, published to <see cref="_statusIconsDrawn"/> at its end.</summary>
+        private StatusIconsDrawn? _statusIconsBuilding;
+
+        /// <summary>The status icon under a screen point as last drawn (the slot and the gap to its neighbours), or -1 (#952).</summary>
+        private int StatusIconAt(float x, float y) =>
+            _statusIconsDrawn is { } drawn ? StockUiTargetWindow.StatusIconAt(drawn.Grid, drawn.Placement, drawn.Count, x, y) : -1;
 
         private readonly List<ChatLogLine> _logLines = new();
 
@@ -1653,12 +1690,25 @@ namespace Gordian.App.Graphics
             // for the rows that slide out of the top while new ones slide in.
             log.CopyVisible(window, rows + 2, _logLines);
             StockUiChatWindow.DrawLog(renderer, library, menu, logFont, _font, placement, frameWidth, frameHeight, rows, _logLines,
-                Settings.GetValue(StockUiSettingKey.LogTimestamp), log.ScrollOffset(window) > 0, title, selected, _dialogWaiting,
+                Settings.GetValue(StockUiSettingKey.LogTimestamp), log.ScrollOffset(window) > 0, title, selected, DialogWaitLines(log, window),
                 _logScroll[Math.Clamp(window - 1, 0, 1)], Settings, riseRows);
         }
 
         /// <summary>Each log window's slide of newly arrived rows (see StockUiChatWindow.LogScrollState).</summary>
         private readonly StockUiChatWindow.LogScrollState[] _logScroll = { new(), new() };
+
+        /// <summary>
+        /// How many of a log window's newest lines were printed since the event line waiting for Confirm (that line and the
+        /// ones after it), for its page-wait arrow; 0 when no line waits in the log.
+        /// </summary>
+        private int DialogWaitLines(StockUiChatLog log, int window)
+        {
+            if (!_dialogWaiting) return 0;
+            long added = log.AddedCount(window) - (window == 2 ? _dialogMark.Window2 : _dialogMark.Window1);
+            return (int)Math.Clamp(added, 0, int.MaxValue);
+        }
+
+        private (long Window1, long Window2) _dialogMark;
 
         /// <summary>Whether the session's event dialog waits for Confirm this frame (the log then shows the wait arrow).</summary>
         private bool _dialogWaiting;

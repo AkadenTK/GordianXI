@@ -121,6 +121,12 @@ public sealed class KeyboardLayout
             Set(InputAction.StrafeRight, new InputChord(GordianKey.D, InputModifiers.Shift));
             // Enter and keypad Enter are Confirm in every layout (#673); the compact factory gives only Enter.
             p.Bind(InputAction.Confirm, K(GordianKey.NumPadEnter));
+            // Keypad 8/2/4/6 move the character in the compact sizes too, beside W/S/A/D, with a menu open or not (retail
+            // client on local LSB, 2026-12-13, Keyboard Size Compact 1 and Compact 2; #1039).
+            p.Bind(InputAction.MoveForward, K(GordianKey.NumPad8));
+            p.Bind(InputAction.MoveBackward, K(GordianKey.NumPad2));
+            p.Bind(InputAction.TurnLeft, K(GordianKey.NumPad4));
+            p.Bind(InputAction.TurnRight, K(GordianKey.NumPad6));
             if (mode == KeyboardMode.Compact1)
             {
                 Set(InputAction.CameraPanLeft);

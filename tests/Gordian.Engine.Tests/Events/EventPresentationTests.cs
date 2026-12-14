@@ -17,6 +17,8 @@ namespace Gordian.Engine.Tests.Events
     /// </summary>
     public class EventPresentationTests
     {
+        /// <summary>The cut hold in seconds (<see cref="EventPresentation.CutHoldTicks"/>).</summary>
+        private const double Hold = EventPresentation.CutHoldTicks / EventPresentation.FramesPerSecond;
         private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         private static ResourceManager? OpenGame()
@@ -152,9 +154,12 @@ namespace Gordian.Engine.Tests.Events
             Assert.False(presentation.TryGetCamera(out _));
             presentation.SetCameraHeld(true);
             presentation.Play(1, resource, routine, Vector3.Zero);
+            // The cut waits CutHoldTicks (#992), and then shows the route as far as its own clock has run.
+            Assert.False(presentation.TryGetCamera(out _));
+            now += Hold;
             Assert.True(presentation.TryGetCamera(out var start));
-            Assert.Equal(0f, start.Eye.X, 3);
-            now += 0.5;
+            Assert.Equal(10f * EventPresentation.CutHoldTicks / 60f, start.Eye.X, 3);
+            now = 100.5;
             Assert.True(presentation.TryGetCamera(out var half));
             Assert.Equal(5f, half.Eye.X, 3);
             now += 5;
@@ -163,6 +168,58 @@ namespace Gordian.Engine.Tests.Events
 
             presentation.SetCameraHeld(false);
             Assert.False(presentation.TryGetCamera(out _));
+        }
+
+        /// <summary>
+        /// The Bastok Markets intro's hard cuts (#992): retail keeps the shot before a scheduler's camera route on screen for
+        /// the frame the scheduler starts on and cuts on the next (2 ticks at 30 fps). Times are read as the game clock gives them, a
+        /// start plus whole ticks / 60, so the cut lands on its tick whatever the rounding.
+        /// </summary>
+        [Fact]
+        public void HardCut_KeepsTheShotBeforeIt_ForTheCutHold()
+        {
+            var resource = CaptureShots();
+            const double origin = 12345.678;
+            foreach (long tick in new long[] { 2, 6, 754, 1764, 3816, 6726, 9414, 123457 })
+            {
+                double now = origin + (tick - 10) / 60.0;
+                var presentation = new EventPresentation { Clock = () => now };
+                presentation.SetCameraHeld(true);
+                presentation.Play(1, resource, resource.Routines["s000"], Vector3.Zero);
+                now = origin + tick / 60.0;
+                presentation.Play(2, resource, resource.Routines["move"], Vector3.Zero);
+                for (int after = 0; after < EventPresentation.CutHoldTicks; after++)
+                {
+                    now = origin + (tick + after) / 60.0;
+                    Assert.True(presentation.TryGetCamera(out var old));
+                    Assert.Equal(-5f, old.Eye.X, 3);
+                    Assert.False(presentation.IsCameraMovingAt(now));
+                }
+                now = origin + (tick + EventPresentation.CutHoldTicks) / 60.0;
+                Assert.True(presentation.TryGetCamera(out var cut));
+                // The route's clock ran from the scheduler's start: the cut shows it CutHoldTicks in, not at its first key.
+                Assert.Equal(10f * EventPresentation.CutHoldTicks / 60f, cut.Eye.X, 3);
+                Assert.True(presentation.IsCameraMovingAt(now));
+            }
+        }
+
+        /// <summary>
+        /// An event's first shot (#992): the player's camera stays for the cut hold before the cut.
+        /// </summary>
+        [Fact]
+        public void FirstShot_LeavesThePlayersCamera_ForTheCutHold()
+        {
+            var resource = CaptureShots();
+            double now = 100 + 2 / 60.0;
+            var presentation = new EventPresentation { Clock = () => now };
+            presentation.SetCameraHeld(true);
+            presentation.Play(1, resource, resource.Routines["s000"], Vector3.Zero);
+            Assert.False(presentation.TryGetCamera(out _));
+            now = 100 + 3 / 60.0;
+            Assert.False(presentation.TryGetCamera(out _));
+            now = 100 + (2 + EventPresentation.CutHoldTicks) / 60.0;
+            Assert.True(presentation.TryGetCamera(out var shot));
+            Assert.Equal(-5f, shot.Eye.X, 3);
         }
 
         /// <summary>
@@ -187,9 +244,10 @@ namespace Gordian.Engine.Tests.Events
             var presentation = new EventPresentation { Clock = () => now };
             presentation.SetCameraHeld(true);
             presentation.Play(1, resource, main, Vector3.Zero);
+            now += Hold;
             Assert.True(presentation.TryGetCamera(out var first));
             Assert.Equal(-5f, first.Eye.X, 3);
-            now += 2.0; // main frame 120 = cut1 frame 60: half way through c001
+            now = 102.0; // main frame 120 = cut1 frame 60: half way through c001
             Assert.True(presentation.TryGetCamera(out var half));
             Assert.Equal(5f, half.Eye.X, 3);
         }
@@ -235,9 +293,10 @@ namespace Gordian.Engine.Tests.Events
             presentation.SetCameraHeld(true);
             presentation.Play(1, resource, cut, Vector3.Zero);
             presentation.Play(2, resource, move, Vector3.Zero);
+            now += Hold;
             Assert.True(presentation.TryGetCamera(out var start));
-            Assert.Equal(0f, start.Eye.X, 3);
-            now += 0.5;
+            Assert.Equal(10f * CameraRoute.Ease(EventPresentation.CutHoldTicks / 60f, 4), start.Eye.X, 3);
+            now = 100.5;
             Assert.True(presentation.TryGetCamera(out var half));
             Assert.Equal(5f, half.Eye.X, 3);
             now += 5;
@@ -319,6 +378,7 @@ namespace Gordian.Engine.Tests.Events
             var presentation = new EventPresentation { Clock = () => now };
             presentation.SetCameraHeld(true);
             presentation.Play(1, resource, still, Vector3.Zero);
+            now += Hold;
             Assert.True(presentation.TryGetCamera(out _));
             presentation.Play(2, resource, held, Vector3.Zero);
             now += 0.5;
@@ -338,6 +398,7 @@ namespace Gordian.Engine.Tests.Events
             var presentation = new EventPresentation { Clock = () => now };
             presentation.SetCameraHeld(true);
             presentation.Play(1, resource, move, Vector3.Zero);
+            now += Hold;
             Assert.True(presentation.TryGetCamera(out var first));
             Assert.Equal(20f, first.Eye.X, 3);
             now += 0.5;
@@ -689,7 +750,9 @@ namespace Gordian.Engine.Tests.Events
         /// shows the still <c>s000</c>, then plays the routine under test and samples it <paramref name="after"/> seconds later.
         /// </summary>
         [Theory]
-        [InlineData("move", 0.0, true)]   // two keys, at its start
+        [InlineData("move", 0.0, false)]  // two keys, at its start: s000 stays on screen for the cut hold (#992)
+        [InlineData("move", 0.02, false)] // 1 tick in
+        [InlineData("move", 0.04, true)]  // past the hold
         [InlineData("move", 0.5, true)]   // half way
         [InlineData("move", 1.0, false)]  // at its end: it holds its last key
         [InlineData("move", 5.0, false)]  // held long after

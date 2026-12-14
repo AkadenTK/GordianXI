@@ -162,10 +162,12 @@ namespace Gordian.App.Graphics
         /// <paramref name="selected"/> for scrolling), its title over the top border, and <paramref name="rows"/>
         /// rows of text from the top, the newest line on the last row; the page-wait arrow when scrolled back. With a
         /// <paramref name="scroll"/> state, rows that arrived since the last frame slide in from the bottom.
+        /// <paramref name="dialogWaitLines"/>: how many of the newest lines were printed since the event line waiting for
+        /// Confirm (that line and any after it, <c>EventDialogController.DialogLogMark</c>); 0 when none waits in this log.
         /// </summary>
         public static void DrawLog(StockUiRenderer renderer, UiResourceLibrary library, UiMenuDefinition frame, StockUiLogFont logFont,
             UiFont? titleFallback, StockUiPlacement placement, float frameWidth, float frameHeight, int rows,
-            IReadOnlyList<ChatLogLine> lines, int timestampMode, bool scrolledBack, string title, bool selected, bool dialogWaiting = false,
+            IReadOnlyList<ChatLogLine> lines, int timestampMode, bool scrolledBack, string title, bool selected, int dialogWaitLines = 0,
             LogScrollState? scroll = null, StockUiSettings? settings = null, float riseRows = 0)
         {
             float s = placement.Scale;
@@ -197,31 +199,35 @@ namespace Gordian.App.Graphics
             bool clipped = slide > 0 || riseRows > 0;
             if (clipped) renderer.SetClip(placement.X, placement.Y + RowTop * s, frameWidth * s, Math.Max(0, rows - riseRows) * RowPitch * s);
 
-            float newestEnd = 0, newestY = 0;
+            int waitRow = dialogWaitLines > 0 && !scrolledBack ? WaitingLineRow(visible, dialogWaitLines) : -1;
+            float waitEnd = 0, waitY = 0;
+            bool waitDrawn = false;
             for (int k = 0; k < visible.Count; k++)
             {
                 float row = rows - 1 - k + slide;
                 if (row >= rows || row <= -1) continue;
                 float x = placement.X + TextLeft * s, y = placement.Y + (RowTop + (row - riseRows) * RowPitch) * s;
                 float end = DrawRow(renderer, library, logFont, visible[k].Line, visible[k].Row, timestampMode, x, y, s, settings);
-                if (k == 0)
+                if (k == waitRow)
                 {
-                    newestEnd = end;
-                    newestY = y;
+                    waitEnd = end;
+                    waitY = y;
+                    waitDrawn = true;
                 }
             }
             if (clipped) renderer.ClearClip();
 
             // An event line waiting for Confirm carries the page-wait arrow right after its text (a retail recording,
-            // 2026-09-28): the "kaipage" group's six-frame gold arrow, stepped like the target cursor.
-            if (dialogWaiting && !scrolledBack && visible.Count > 0 && lines[^1].Channel == ChatLogChannel.Dialog
-                && library.TryGetGroup("kaipage", out var wait) && wait.Images.Count > 0)
+            // 2026-09-28): the "kaipage" group's six-frame gold arrow, stepped like the target cursor. It stays on that line
+            // when other lines print below it (#1192: retail kept it after Endracion's line with "<name> falls to the ground."
+            // under it, local LSB, 2026-12-13).
+            if (waitDrawn && library.TryGetGroup("kaipage", out var wait) && wait.Images.Count > 0)
             {
                 int step = (int)(Stopwatch.GetTimestamp() / (Stopwatch.Frequency * StockUiTargetWindow.CursorStepSeconds));
                 int cycle = Math.Max(1, 2 * wait.Images.Count - 2);
                 int frameIndex = step % cycle;
                 if (frameIndex >= wait.Images.Count) frameIndex = cycle - frameIndex;
-                renderer.DrawImage(wait.Images[frameIndex], newestEnd + WaitArrowGap * s, newestY + WaitArrowTop * s, s);
+                renderer.DrawImage(wait.Images[frameIndex], waitEnd + WaitArrowGap * s, waitY + WaitArrowTop * s, s);
             }
 
             if (scrolledBack && library.TryGetGroup("kaipage", out var marker) && marker.Images.Count > 0)
@@ -230,6 +236,28 @@ namespace Gordian.App.Graphics
                 renderer.DrawImage(marker.Images[0], placement.X + (frameWidth - MoreMarkerInset) * s,
                     placement.Y + (bottom - MoreMarkerInset + 2) * s, s);
             }
+        }
+
+        /// <summary>
+        /// Which of the rows (newest first) carries the page-wait arrow: the last row of the newest dialog line among the
+        /// <paramref name="waitLines"/> newest lines (those printed since the waiting event line, so that line is the
+        /// oldest of them), whatever printed after it; -1 when none of them is a dialog line in view.
+        /// </summary>
+        internal static int WaitingLineRow(IReadOnlyList<(ChatLogRow Row, ChatLogLine Line)> rows, int waitLines)
+        {
+            int seen = 0;
+            ChatLogLine? previous = null;
+            for (int k = 0; k < rows.Count; k++)
+            {
+                var line = rows[k].Line;
+                if (!ReferenceEquals(line, previous))
+                {
+                    if (++seen > waitLines) return -1;
+                    previous = line;
+                }
+                if (line.Channel == ChatLogChannel.Dialog) return k;
+            }
+            return -1;
         }
 
         private static readonly List<StockUiChatLog.Piece> RowPieces = new();

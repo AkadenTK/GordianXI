@@ -9,6 +9,7 @@ using Gordian.Core.Resources.Models;
 using Gordian.Core.Resources.Tables;
 using Gordian.Core.Resources.Ui;
 using Gordian.Core.World;
+using Gordian.Engine.Input;
 using Gordian.Engine.Ui;
 using Xunit;
 
@@ -301,6 +302,55 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(HumeMannequin, layout.Selected?.ItemId);
             h.Menus.MoveLayoutCursor(0, 1);
             Assert.Equal(SimpleBed, layout.Selected?.ItemId);
+        }
+
+        /// <summary>
+        /// #1039: the arrows move the Layout's cursor and the keypad's movement keys don't, as in retail (local LSB,
+        /// 2026-12-13: with an Oak Table in hand, Right moved it a cell, keypad 6 and a held keypad 8 left it where it was).
+        /// </summary>
+        [Theory]
+        [InlineData(GordianKey.Right, true)]
+        [InlineData(GordianKey.NumPad6, false)]
+        public void Layout_TheArrowsMoveTheCursor_TheKeypadDoesNot(GordianKey key, bool moves)
+        {
+            var h = new Harness();
+            h.Moogle(5);
+            var layout = h.Menus.MogHouseLayout;
+            Assert.Equal(SimpleBed, layout.Selected?.ItemId);
+            var input = new InputState { MenuContext = true };
+            input.SetKeyDown(key);
+            input.Update(InputProfile.CreateFullNumpad(), TimeSpan.FromMilliseconds(16));
+            Assert.True(h.Menus.ProcessInput(input, TimeSpan.FromMilliseconds(16)));
+            Assert.Equal(moves ? HumeMannequin : SimpleBed, layout.Selected?.ItemId);
+        }
+
+        [Fact]
+        public void Layout_InAnEmptyRoom_OpensTheFloorMenuAtOnce()
+        {
+            // #1169: retail opens rmlo1 (Layout, Remove All, Back) on Layout with nothing placed; Cancel leaves the bare grid.
+            var h = new Harness();
+            h.Inventory.SetItemAttributes(ContainerId.MogSafe, 1, SimpleBed, 1, 0, ItemLockFlag.Normal, Ext(false, 0, 0, 0));
+            h.Inventory.SetItemAttributes(ContainerId.MogSafe, 2, HumeMannequin, 1, 0, ItemLockFlag.Normal, Ext(false, 0, 0, 0));
+            h.Moogle(5);
+            var layout = h.Menus.MogHouseLayout;
+            Assert.True(layout.Active);
+            Assert.Null(layout.Selected);
+            Assert.Equal(StockUiMogHouse.LayoutFloorMenu, Assert.Single(h.Menus.OpenMenus).Name);
+            Assert.Equal(1, h.Menus.Top!.SelectedButtonId); // Layout
+            Assert.Equal(StockUiMogHouse.LayoutEntryNotice, h.Notices.Last());
+
+            h.Menus.CloseTop();
+            Assert.Empty(h.Menus.OpenMenus);
+            Assert.True(layout.Active);
+
+            // Back leaves the Layout, and the menu opens on Back the next time, as retail's does.
+            h.Menus.ConfirmLayoutCell();
+            h.Choose(3); // Back
+            Assert.False(layout.Active);
+            Assert.Equal(StockUiMogHouse.MoogleMenu, h.Menus.Top!.Name);
+            h.Choose(StockUiMogHouse.LayoutButton);
+            Assert.Equal(StockUiMogHouse.LayoutFloorMenu, h.Menus.Top!.Name);
+            Assert.Equal(3, h.Menus.Top!.SelectedButtonId);
         }
 
         [Fact]

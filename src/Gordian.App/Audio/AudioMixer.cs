@@ -459,12 +459,17 @@ namespace Gordian.App.Audio
             return 1f - (distance - near) / (far - near);
         }
 
-        /// <summary>Constant-power pan gains for -1 (left) to 1 (right).</summary>
+        /// <summary>
+        /// Constant-power pan gains for -1 (left) to 1 (right): cos and sin of 0-90 degrees, so a centred voice plays at
+        /// 0.707 (-3.0 dB) of its file in each ear. Every voice without an emitter goes through it (music, ambient loops,
+        /// UI cues, an event's unplaced sounds, the tell cue). Retail plays ambience and UI cues so (#1054: seven zone
+        /// loops in six zones and the menu cue se14 at -3.0 dB of the file, both ears alike, retail client under Ashita on
+        /// local LSB, 2026-12-12).
+        /// </summary>
         public static (float Left, float Right) PanGains(float pan)
         {
-            // Constant power, scaled so the centre is unity on both sides like an unpanned voice.
             float angle = (Math.Clamp(pan, -1f, 1f) + 1f) * MathF.PI / 4f;
-            return (Math.Min(1f, MathF.Cos(angle) * MathF.Sqrt(2f)), Math.Min(1f, MathF.Sin(angle) * MathF.Sqrt(2f)));
+            return (MathF.Cos(angle), MathF.Sin(angle));
         }
 
         private Voice? Find(int handle)
