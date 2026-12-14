@@ -219,6 +219,31 @@ namespace Gordian.Engine.Tests.Events
             Assert.Empty(host.Skipped);
         }
 
+        /// <summary>0xAD sub resource actor target (12 bytes).</summary>
+        private static IEnumerable<byte> ItemEffect(byte sub, int refIndex, uint actor, uint target) =>
+            new byte[] { 0xAD, sub }.Concat(Ref(refIndex)).Concat(U32(actor)).Concat(U32(target));
+
+        [Fact]
+        public void ItemScheduler_0xADSub0_PlaysTheItemEffectFromTheEntityOnThePlayer_AndStepsTheOtherSubs()
+        {
+            // AD 00 25 entity -> player (West Ronfaure 61's Dried Meat from the field manual, #953) ; AD 00 76 unknown -> player ;
+            // AD 02 25 (another call, stepped) ; AD 10 (table data, nothing) ; print ; 00
+            var code = ItemEffect(0, 0, 0x7FFFFFF8, 0x7FFFFFF0).Concat(ItemEffect(0, 1, 0x01999999, 0x7FFFFFF0))
+                .Concat(ItemEffect(2, 0, 0x7FFFFFF8, 0x7FFFFFF0)).Concat(ItemEffect(0x10, 0, 0x7FFFFFF8, 0x7FFFFFF0))
+                .Concat(Print(2)).Concat(new byte[] { 0x00 }).ToArray();
+            var host = new RecordingHost();
+            var vm = Make(code, host, new uint[] { 25, 76, 9 });
+
+            TicksUntilPrinted(vm, host, 1);
+
+            var effect = Assert.Single(host.ItemTasks);
+            Assert.Equal(25, effect.Animation);
+            Assert.Equal(Npc, effect.Caster);
+            Assert.Equal(vm.Scene.PlayerServerId, effect.Target);
+            Assert.Empty(host.MagicTasks);
+            Assert.Equal(new byte[] { 0xAD }, host.Skipped);
+        }
+
         [Fact]
         public void A1_StopsAMainSceneTaskLike0x52_NotThe0x62BandsTask()
         {

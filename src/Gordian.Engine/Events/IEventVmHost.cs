@@ -151,6 +151,14 @@ namespace Gordian.Engine.Events
         }
 
         /// <summary>
+        /// 0x7E: seats an entity on a mount for the event (<see cref="WorldEntity.EventMount"/>), or puts it back on the
+        /// server's mount, or on foot, with null (XiEvents OpCodes/0x007E, #1034). A missing entity is passed over, as in retail.
+        /// </summary>
+        void SetEntityMount(uint serverId, MountAppearance? mount)
+        {
+        }
+
+        /// <summary>
         /// 0xB6 (the event's own entity): changes the look it is drawn with while the event runs, its race, face and gear
         /// (<see cref="EventAppearanceChange"/>; XiEvents OpCodes/0x00B6, #704).
         /// </summary>
@@ -308,6 +316,15 @@ namespace Gordian.Engine.Events
         /// ids; 0 = the local player). The event does not wait for it.
         /// </summary>
         void StartMagicTask(int animation, uint casterServerId, uint targetServerId)
+        {
+        }
+
+        /// <summary>
+        /// Opcode 0xAD sub 0: <paramref name="casterServerId"/> plays item use effect <paramref name="animation"/>
+        /// (presentation file 4912 + n) on <paramref name="targetServerId"/>, as an S2C 0x03A magic scheduler of type 1 plays
+        /// it (server ids; 0 = the local player). The event does not wait for it.
+        /// </summary>
+        void StartItemTask(int animation, uint casterServerId, uint targetServerId)
         {
         }
 

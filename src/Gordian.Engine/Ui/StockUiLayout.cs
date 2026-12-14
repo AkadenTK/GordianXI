@@ -196,9 +196,10 @@ namespace Gordian.Engine.Ui
         public bool ShowPartyTp { get; set; }
 
         /// <summary>
-        /// Opt-in enhancement (not in the legacy client): show each party member's status icons beside their row.
+        /// Show each party member's status icons beside their row: retail's Misc. 3 "Status Icons: Party Icon Display",
+        /// ON for a fresh character (#1146). A layout file saved earlier keeps its own value.
         /// </summary>
-        public bool ShowPartyStatusIcons { get; set; }
+        public bool ShowPartyStatusIcons { get; set; } = true;
 
         /// <summary>
         /// Opt-in enhancement (not in the legacy client, #491): show each merit category's upgrades and most ("12/75") in the
@@ -588,7 +589,7 @@ namespace Gordian.Engine.Ui
                 SnapToEdges = false;
                 GridSize = DefaultGridSize;
                 ShowPartyTp = false;
-                ShowPartyStatusIcons = false;
+                ShowPartyStatusIcons = true;
                 ShowMeritCategoryTotals = false;
                 PartyStatusIconSide = PartyStatusIconSide.Left;
                 NamePlateScale = 1.0f;

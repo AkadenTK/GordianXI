@@ -33,12 +33,16 @@ namespace Gordian.Engine.Animation
         /// isEngaged should reflect CombatState.IsEngaged for the local player; for any other
         /// entity, callers should pass whether it currently has a claim (entity.ClaimServerId != 0)
         /// or active combat stance.
+        /// <paramref name="knockoutHeld"/>: an event holds the local player, so a knockout waits for it to end and the
+        /// character keeps standing (#1192: retail on local LandSandBoat, 2026-12-12, <c>!hp 0</c> during Endracion's
+        /// page in Southern San d'Oria; the fall comes once Return closes the page and the event ends).
         /// </summary>
-        public static AnimationCategory Classify(WorldEntity entity, bool isEngaged, bool isLocalPlayer = false, DateTime? utcNow = null)
+        public static AnimationCategory Classify(WorldEntity entity, bool isEngaged, bool isLocalPlayer = false, DateTime? utcNow = null,
+            bool knockoutHeld = false)
         {
             ArgumentNullException.ThrowIfNull(entity);
 
-            if (entity.Hpp == 0 || entity.AnimationState == 3)
+            if ((entity.Hpp == 0 || entity.AnimationState == 3) && !(isLocalPlayer && knockoutHeld))
             {
                 return AnimationCategory.Death;
             }
@@ -136,8 +140,10 @@ namespace Gordian.Engine.Animation
             }
 
             // Resting (/heal, status 33) or sitting (/sit, status 47) while standing still (#343). Movement comes first: the
-            // player's own /heal-off goes out when they move, and the status follows a moment later.
-            if (RestPosture.CategoryFor(entity.AnimationState) is { } seated)
+            // player's own /heal-off goes out when they move, and the status follows a moment later. A crafter stands through
+            // the start and end of its synthesis status (#1158).
+            if (RestPosture.CategoryFor(entity.AnimationState) is { } seated
+                && !(entity.AnimationState == RestPosture.StatusSynthesis && entity.StandsThroughSynthesis))
             {
                 return seated;
             }

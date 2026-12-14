@@ -8,7 +8,7 @@
   - Tracking for LocalPlayer, other PCs, NPCs, Monsters, Pets, and Trusts
   - Indexing by Server ID (`uint32`) and Zone Target Index (`uint16`)
   - Fast 3D spatial partitioning (Uniform Grid / BVH) for distance, cone, and line-of-sight queries
-  - Dead-reckoning & position interpolation between 250ms network ticks
+  - Dead-reckoning & position interpolation between network position updates
 - **Game State Caches:**
   - Multi-container inventory cache (Inventory, Wardrobes 1-8, Satchel, Sack, Case, Safe, Storage)
   - Active player vitals (HP/MP/TP), base attributes, equipment loadout, buff/debuff timers

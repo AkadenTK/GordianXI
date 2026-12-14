@@ -45,14 +45,15 @@ namespace Gordian.Core.World.Collision
         public const float UnloadedCharacterRadius = BodyReachShare * 0.4f;
 
         /// <summary>
-        /// The client's position update interval: C2S 0x015 goes out every 250 ms (<c>SessionNetworkManager</c>'s network tick).
+        /// A position update interval of 250 ms, PacketFlow's send cycle (<c>SessionNetworkManager</c>), which the hold below
+        /// was tuned at. Retail's cycle, the default since #991, is 0.4 s; the hold stays at the value tested in game.
         /// </summary>
         public const float PositionUpdateSeconds = 0.25f;
 
         /// <summary>
         /// How long the player must keep pushing into a character before passing through it, whatever its size: two position
         /// updates (provisional). Retail's hold of about 0.7-0.8 s against a Hume-size NPC (#16) reads as two of its ~400 ms
-        /// updates; at GordianXI's 250 ms that is 0.5 s (round 1 test, 2026-10-21: 0.7 s felt slightly long). A larger model
+        /// updates; at 250 ms that is 0.5 s (round 1 test, 2026-10-21: 0.7 s felt slightly long). A larger model
         /// stops the player further out but does not hold it longer (round 2 test, 2026-10-22).
         /// </summary>
         public const float HoldSeconds = 2 * PositionUpdateSeconds;

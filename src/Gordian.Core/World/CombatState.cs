@@ -25,6 +25,13 @@ namespace Gordian.Core.World
         private readonly ushort[] _abilityRecasts = new ushort[256];
         private long _abilityRecastStamp;
 
+        /// <summary>When an S2C 0x119 last cleared a running ability timer early (<see cref="IsSpellRecastStale"/>), if one has.</summary>
+        private long _abilityRecastsClearedStamp;
+        private bool _abilityRecastsCleared;
+
+        /// <summary>How much a timer must have had left for its clearing to count as early: more than the packet's rounding to whole seconds.</summary>
+        private static readonly TimeSpan EarlyClearMargin = TimeSpan.FromSeconds(2);
+
         #region Engagement & Target
 
         public bool IsEngaged { get; private set; }
@@ -200,6 +207,9 @@ namespace Gordian.Core.World
 
             lock (_lock)
             {
+                Span<ushort> previous = stackalloc ushort[_abilityRecasts.Length];
+                _abilityRecasts.CopyTo(previous);
+                var elapsed = Elapsed(_abilityRecastStamp);
                 Array.Clear(_abilityRecasts, 0, _abilityRecasts.Length);
                 for (int i = 0; i < 31; i++)
                 {
@@ -208,6 +218,15 @@ namespace Gordian.Core.World
                     if (timer.TimerId < _abilityRecasts.Length)
                     {
                         _abilityRecasts[timer.TimerId] = timer.TimerSeconds;
+                    }
+                }
+                for (int id = 0; id < previous.Length; id++)
+                {
+                    if (previous[id] != 0 && _abilityRecasts[id] == 0 && TimeSpan.FromSeconds(previous[id]) - elapsed > EarlyClearMargin)
+                    {
+                        _abilityRecastsClearedStamp = Clock();
+                        _abilityRecastsCleared = true;
+                        break;
                     }
                 }
                 MountRecastSeconds = recastPacket.MountRecast;
@@ -275,6 +294,22 @@ namespace Gordian.Core.World
                 else _spellRecasts[spellId] = (Clock(), seconds);
             }
             RecastsUpdated?.Invoke();
+        }
+
+        /// <summary>
+        /// Whether a spell's recast may no longer hold on the server: an S2C 0x119 since it started cleared a running ability
+        /// timer early. LandSandBoat clears the magic and ability recasts together (<c>CLuaBaseEntity::resetRecasts</c>:
+        /// Revitalizer, the GM <c>!reset</c>) and tells the client only the ability list, so the spell timers the client
+        /// kept are stale after it. A job change clears the ability timers alone and lands here too; a reset with no ability
+        /// timer running cannot be seen.
+        /// </summary>
+        public bool IsSpellRecastStale(ushort spellId)
+        {
+            lock (_lock)
+            {
+                return _abilityRecastsCleared && _spellRecasts.TryGetValue(spellId, out var recast)
+                    && recast.Stamp <= _abilityRecastsClearedStamp;
+            }
         }
 
         /// <summary>The time left on a spell's recast; zero when ready.</summary>

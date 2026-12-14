@@ -20,7 +20,8 @@ namespace Gordian.App.Graphics
     /// the help of the window taking input), as the check window's;</item>
     /// <item>the description window: at the bottom left (on Window 1's top edge, or the screen's bottom while the log is
     /// hidden) while the list or Use / Drop takes input (retail, #1090), beside the count box at the bottom while a count
-    /// is chosen; under the grid at x 130 in the Equipment window;</item>
+    /// is chosen; under the grid at x 130 in the Equipment window; under a storage's list and the inventory beside it, the
+    /// empty box on an empty slot (#1150), but at the bottom left for a storage only viewed (its list alone);</item>
     /// <item>the Equipment grid: the worn items' icons over the slots (the slot labels stay under them: weapon icons are
     /// transparent and show "Main" through them), the stats side (<c>persona</c>), the "Current Gil" window under it, the
     /// Attack / Defense values and the eight element marks drawn bright with their values, and the storage's equipment in
@@ -92,13 +93,19 @@ namespace Gordian.App.Graphics
         /// </summary>
         internal static readonly UiColor PickedTint = new(0x80, 0x50, 0x3A, 0x80);
 
-        /// <summary>
-        /// The stats side's bonuses (peak (110, 212, 116), green). The main job line is white like the others: retail on local
-        /// LSB, 2026-12-11 (#1091), in the Equipment and Status windows of a WAR/SAM with its job points mastered. The capture
-        /// of 2026-10-11 had a Bard's line blue (peak (58, 161, 214)); what turns it blue is not known.
-        /// </summary>
+        /// <summary>The stats side's bonuses (peak (110, 212, 116), green).</summary>
         private static readonly UiColor BonusTint = new(0x37, 0x6A, 0x3A, 0x80),
             MalusTint = new(0x80, 0x40, 0x40, 0x80);
+
+        /// <summary>
+        /// The stats side's main job line while <see cref="StockUiCharacterStats.XpCappedOrMeritMode"/> is set (peak (58, 161,
+        /// 214), blue: the Bard of the 2026-10-11 capture), white otherwise (#1170: retail under Ashita on local LSB,
+        /// 2026-12-12, in the Equipment and Status windows; mastery and the level alone don't matter). The sub job stays white.
+        /// </summary>
+        internal static readonly UiColor MainJobTint = new(0x1D, 0x50, 0x6B, 0x80);
+
+        /// <summary>The main job line's colour: <see cref="MainJobTint"/> on the capped-or-merit-mode bit, else white (#1170).</summary>
+        internal static UiColor? MainJobLineTint(StockUiCharacterStats stats) => stats.XpCappedOrMeritMode ? MainJobTint : null;
 
         /// <summary>An item list: rows, scrollbar, the help bar, the bin's companion inventory list and the description.</summary>
         public static void DrawList(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
@@ -139,18 +146,25 @@ namespace Gordian.App.Graphics
             else if (menu.ItemListKind == StockUiItemListKind.Picker && menu.Parent is { IsTradeWindow: true }) DrawDescription(renderer, library, font, logFont, menu, placement,
                 // The trade picker's: under the trade windows beside "Current Gil", with the count prompt open too (retail, 2026-12-07, #868).
                 StockUiTrade.DescriptionX, placement.Y + (DescriptionTop - frame.Y) * s);
-            else if (menu.ShowsQuantity) DrawDescription(renderer, library, font, logFont, menu, placement,
-                StockUiItems.EquipDescriptionX, null, screen);
             else if (menu.ItemListKind is StockUiItemListKind.SynthesisMaterials or StockUiItemListKind.SynthesisHistory)
             {
-                // Under the synthesis grid at (16, 240), as the video and the History capture show it.
-                DrawDescription(renderer, library, font, logFont, menu, placement, StockUiSynthesis.DescriptionX,
-                    placement.Y + (DescriptionTop - frame.Y) * s);
+                // Under the synthesis grid at (16, 240), as the video and the History capture show it; beside the count prompt
+                // while that stands there (retail on local LSB, 2026-12-12, #1156).
+                DrawDescription(renderer, library, font, logFont, menu, placement,
+                    menu.ShowsQuantity ? StockUiItems.EquipDescriptionX : StockUiSynthesis.DescriptionX, placement.Y + (DescriptionTop - frame.Y) * s);
             }
+            else if (menu.ShowsQuantity) DrawDescription(renderer, library, font, logFont, menu, placement,
+                StockUiItems.EquipDescriptionX, null, screen);
             // The sell list under the Auction House's fee or "Place ... ?" question: the item under the list, at the list's bottom
             // (retail on local LSB, 2026-12-10, #946, #948); browsing it, at the bottom left as the Items list's.
             else if (menu.AuctionSaleConfirm) DrawDescription(renderer, library, font, logFont, menu, placement, frame.X,
                 placement.Y + (DescriptionTop - frame.Y) * s);
+            // A storage's list with the inventory beside it (View House, the moogle's Storage): right under the lists, its left
+            // edge on the storage's, and the empty box with its bare slot on an empty slot (retail on local LSB, 2026-12-12,
+            // #1150). A storage only viewed here (its list alone, an expired Mog Locker in the Mog House too) keeps the Items
+            // list's place at the bottom left on the log (the maintainer's retail capture, PR #1167 review).
+            else if (menu.ItemListKind == StockUiItemListKind.Storage && menu.StoragePartner != null) DrawDescription(renderer, library, font, logFont, menu, placement, frame.X,
+                placement.Y + (DescriptionTop - frame.Y) * s, emptyWhenNone: true);
             // With Use / Drop open too it stays at the bottom left (retail on local LSB, 2026-12-11, #1090).
             else DrawDescription(renderer, library, font, logFont, menu, placement, frame.X, null, screen);
         }
@@ -185,13 +199,16 @@ namespace Gordian.App.Graphics
                 // ready, light blue in both (round 3 of the 2026-11-22 test).
                 bool commandList = menu.ItemListKind == StockUiItemListKind.Usable;
                 bool grey = row.Greyed || (commandList && row.IsGreyedAt(now));
-                // A stack in a trade slot is orange though Confirm refuses it; in the synthesis grid, red unless greyed.
-                UiColor? tint = i == picked ? PickedTint : i == selected ? SelectedRowTint : row.PlacedIn == StockUiRowPlacedIn.TradeSlot ? TradePlacedTint
+                // A stack in a trade slot is orange though Confirm refuses it; in the synthesis grid, red unless greyed, under the
+                // cursor too (retail on local LSB, 2026-12-12, #1156).
+                bool selectedTint = i == selected && row.PlacedIn != StockUiRowPlacedIn.SynthesisGrid;
+                UiColor? tint = i == picked ? PickedTint : selectedTint ? SelectedRowTint : row.PlacedIn == StockUiRowPlacedIn.TradeSlot ? TradePlacedTint
                     : grey ? GreyTint : row.PlacedIn == StockUiRowPlacedIn.SynthesisGrid ? SynthesisPlacedTint
                     : row.IsUseReadyAt(now) && menu.ItemListKind is StockUiItemListKind.Items or StockUiItemListKind.Usable ? UseReadyTint
                     : row.Equipped ? EquippedTint
                     : row.IsTemporary ? TemporaryTint : row.SetAction != StockUiSetRowAction.None ? SetActionTint
-                    : row.Usable && menu.ItemListKind is StockUiItemListKind.Items or StockUiItemListKind.Usable ? UsableTint : null;
+                    // Crystal Synthesis's crystals too (retail on local LSB, 2026-12-12, #1156).
+                    : row.Usable && menu.ItemListKind is StockUiItemListKind.Items or StockUiItemListKind.Usable or StockUiItemListKind.Crystals ? UsableTint : null;
                 // A linkpearl, sack or shell takes its linkshell's colour (#490 round 1).
                 UiColor? iconTint = null;
                 if (row.LinkshellColor != 0)
@@ -246,12 +263,12 @@ namespace Gordian.App.Graphics
             renderer.DrawText(font, digit, x + (Box * s - font.MeasureWidth(digit) * s) * 0.5f, y + (Box * s - font.LineHeight * s) * 0.5f, s);
         }
 
-        /// <summary>A list drawn beside another window without the cursor: its frame, slot boxes and rows from the first.</summary>
+        /// <summary>A list drawn beside another window without the cursor: its frame, slot boxes and rows from <paramref name="firstRow"/>.</summary>
         internal static void DrawCompanion(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
-            UiMenuDefinition inventor, StockUiPlacement at, IReadOnlyList<StockUiItemRow> rows)
+            UiMenuDefinition inventor, StockUiPlacement at, IReadOnlyList<StockUiItemRow> rows, int firstRow = 0)
         {
             renderer.DrawMenu(inventor, at, includeButtons: true, opaqueBody: true);
-            DrawRows(renderer, library, font, logFont, menu, inventor, at, rows, 0, -1, -1);
+            DrawRows(renderer, library, font, logFont, menu, inventor, at, rows, firstRow, -1, -1);
         }
 
         private static string SlotName(EquipSlotId slot) => slot switch
@@ -294,8 +311,9 @@ namespace Gordian.App.Graphics
                 DrawCompanion(renderer, library, font, logFont, menu, inventor, at, menu.CompanionRows);
             }
             if (menu.ItemHelpBar is { } bar) DrawHelpBar(renderer, library, font, logFont, menu, bar, placement, screen);
+            // With the cursor on the grid the item info window stands beside "Current Gil", empty on an empty slot (#1172).
             if (!menu.IsListOpen) DrawDescription(renderer, library, font, logFont, menu, placement, StockUiItems.EquipDescriptionX,
-                placement.Y + (DescriptionTop - frame.Y) * s);
+                placement.Y + (DescriptionTop - frame.Y) * s, emptyWhenNone: true);
         }
 
         /// <summary>
@@ -406,7 +424,7 @@ namespace Gordian.App.Graphics
             void Right(float right, float y, string text, UiColor? tint = null) =>
                 renderer.DrawText(font, text, at.X + right * s - font.MeasureWidth(text) * ts, at.Y + y * s, ts, tint);
             Left(0, stats.Name);
-            Left(1, stats.MainJob);
+            Left(1, stats.MainJob, MainJobLineTint(stats));
             Left(2, stats.SubJob);
             Left(3, stats.ItemLevelLine);
             var inv = CultureInfo.InvariantCulture;

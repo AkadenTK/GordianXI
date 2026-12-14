@@ -72,6 +72,13 @@ namespace Gordian.Engine.Ui
         /// <summary>Asks the server for the job points (C2S 0x0C0); set by the session.</summary>
         public Action? JobPointsRequested { get; set; }
 
+        /// <summary>
+        /// Asks the server for the character's status (C2S 0x061); set by the session. Retail sends it each time the Status or
+        /// Equipment window opens, and LSB answers with S2C 0x061 and 0x063 type 0x02, so the capped-or-merit-mode bit those
+        /// windows draw is fresh (#1170: after <c>!takexp</c> alone, which sends only 0x061, the bit is stale until then).
+        /// </summary>
+        public Action? ClientStatusRequested { get; set; }
+
         /// <summary>Sends the merit mode (C2S 0x0BE kind 2: 0 experience points, 1 limit points); set by the session.</summary>
         public Func<byte, Task>? MeritModeChanged { get; set; }
 

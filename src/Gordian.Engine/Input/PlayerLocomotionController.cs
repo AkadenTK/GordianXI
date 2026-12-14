@@ -657,8 +657,6 @@ namespace Gordian.Engine.Input
             bool menuOpen = (menus?.IsOpen ?? false) || subTargeting || (menus?.MogHouseLayout.Active ?? false);
             // A selected log window takes the menu navigation keys (Up/Down scroll it) as an open menu does.
             _inputState.MenuContext = menuOpen || (chat?.IsSelecting ?? false);
-            // The Map window's map takes the movement keys, the keypad included, rather than its list (#1029, #1030).
-            _inputState.MapContext = menus?.MapWindow is { } shownMap && ReferenceEquals(menus.PannedMap, shownMap);
             // The gamepad key-assignment list is waiting for a button: the pad drives nothing until it is let go (#21).
             _inputState.SuppressGamepadActions = menus?.IsCapturingGamepad ?? false;
             // A keyboard key-assignment window is waiting for a key: the keyboard drives nothing until it is let go (#337).
@@ -884,7 +882,7 @@ namespace Gordian.Engine.Input
 
         /// <summary>
         /// The status-icon step of the selection cycle: the menu directions move the cursor over the icons, Confirm
-        /// cancels the status under it (it stays selected), Cancel ends the selection.
+        /// cancels the status under it when it can be cancelled (the cursor keeps its slot), Cancel ends the selection (#952).
         /// </summary>
         private void UpdateStatusSelection(Ui.StockUiChat chat)
         {
@@ -929,6 +927,14 @@ namespace Gordian.Engine.Input
             if (_inputState.IsActionHeld(InputAction.CameraPitchDown)) pitchDelta += 60.0f * dt;
             if (_inputState.IsActionHeld(InputAction.CameraYawLeft)) yawDelta -= 120.0f * dt;
             if (_inputState.IsActionHeld(InputAction.CameraYawRight)) yawDelta += 120.0f * dt;
+            // The camera keys follow the third-person Mouse/Cam. rows as retail's do (retail client on local LSB, 2026-12-12,
+            // #1146: switching either row reversed the arrows' turn). The signs above are X Normal and Y Inverted, so a Normal Y
+            // row and an Inverted X row reverse them. In first person they keep these signs (not compared with retail).
+            if (_camera.Mode != CameraMode.FirstPerson)
+            {
+                if (!CameraInversion.ThirdPersonY) pitchDelta = -pitchDelta;
+                if (CameraInversion.ThirdPersonX) yawDelta = -yawDelta;
+            }
             if (_inputState.IsActionHeld(InputAction.CameraZoomIn)) zoomDelta -= 10.0f * dt;
             if (_inputState.IsActionHeld(InputAction.CameraZoomOut)) zoomDelta += 10.0f * dt;
 
@@ -2283,9 +2289,9 @@ namespace Gordian.Engine.Input
             UpdateCombatShortcuts();
 
             // Explicit keyboard requests use the same menu constructors as their main-menu entries, and like the main
-            // menu open nothing while the character is unconscious (#843).
+            // menu open nothing while the character is unconscious (#843) or an event holds it (#1166).
             var menus = _actionService.Menus;
-            if (!menus.IsUnconscious())
+            if (!menus.MenusHeld)
             {
                 if (_inputState.WasActionTriggered(InputAction.OpenEquipment)) menus.OpenEquipment(null);
                 if (_inputState.WasActionTriggered(InputAction.OpenItems)) menus.OpenItems(null);

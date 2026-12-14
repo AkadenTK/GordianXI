@@ -54,5 +54,13 @@ namespace Gordian.Core.Tests.Resources
             Assert.Null(MenuNoticeTable.Load(_ => "d_msg\0\0\0"u8.ToArray()));
             Assert.Null(MenuNoticeTable.Load(_ => throw new IOException("locked")));
         }
+
+        [Fact]
+        public void Printf_FillsMarkersInOrder_OrTheFallback()
+        {
+            Assert.Equal("Bevel's title: New Adventurer", MenuNoticeTable.Printf("%s's title: %s", "unused", "Bevel", "New Adventurer"));
+            Assert.Equal("A set of 12 for 14 gil.", MenuNoticeTable.Printf(null, "A set of %d for %s gil.", "12", "14"));
+            Assert.Equal("Only Bevel: %s", MenuNoticeTable.Printf("Only %s: %s", "", "Bevel"));
+        }
     }
 }

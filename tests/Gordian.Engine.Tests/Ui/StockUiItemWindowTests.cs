@@ -113,7 +113,29 @@ namespace Gordian.Engine.Tests.Ui
             List(StockUiMenuEntries.MainMenuPage2, 384, 48, UiAnchor.TopRight, 12),
             List(StockUiViewHouse.MenuName, 384, 48, UiAnchor.TopRight, 15),
             List(StockUiViewHouse.OptionsMenu, 384, 48, UiAnchor.TopRight, 3),
+            List(StockUiStatus.CommandMenu, 384, 48, UiAnchor.TopRight, 15),
         });
+
+        /// <summary>
+        /// Retail sends C2S 0x061 each time the Status or Equipment window opens, so the capped-or-merit-mode bit those
+        /// windows draw is fresh (#1170); the main menu and Items alone send nothing.
+        /// </summary>
+        [Fact]
+        public void OpeningStatusOrEquipment_AsksForTheStatus()
+        {
+            var h = new Harness();
+            int requests = 0;
+            h.Menus.ClientStatusRequested = () => requests++;
+            h.OpenFromMainMenu(4);
+            Assert.Equal(0, requests);
+            h.Menus.CloseAll();
+            h.OpenFromMainMenu(1);
+            Assert.True(h.Menus.IsStatusOpen);
+            Assert.Equal(1, requests);
+            h.Menus.CloseAll();
+            Assert.True(h.OpenFromMainMenu(2).IsEquipment);
+            Assert.Equal(2, requests);
+        }
 
         private sealed class Harness
         {
@@ -164,7 +186,7 @@ namespace Gordian.Engine.Tests.Ui
                 Inventory.SetItem(ContainerId.Wardrobe, 1, BronzeSword, 1, ItemLockFlag.Normal);
             }
 
-            /// <summary>Opens the main menu and confirms one of its entries (2 Equipment, 4 Items).</summary>
+            /// <summary>Opens the main menu and confirms one of its entries (1 Status, 2 Equipment, 4 Items).</summary>
             public StockUiOpenMenu OpenFromMainMenu(int button)
             {
                 Assert.True(Menus.OpenMainMenu());
@@ -1378,6 +1400,32 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.Activate();
             Assert.Equal((5u, ContainerId.MogSafe, (byte)3, ContainerId.Inventory, StockUiItems.AnyFreeSlot), h.Moves[1]);
             Assert.Same(safe, h.Menus.Top);
+        }
+
+        /// <summary>
+        /// #1150: with no item under the cursor (an empty Mog Safe) the help bar shows the title and count alone, as retail does;
+        /// on the inventory's items beside it the move line comes back.
+        /// </summary>
+        [Fact]
+        public void ViewHouse_EmptyMogSafe_ShowsNoHelpLine()
+        {
+            var h = new Harness();
+            h.Inventory.SetContainerSizes(ContainerId.MogSafe, 80, 80);
+            h.Menus.InMogHouse = () => true;
+            Assert.True(h.Menus.Open(StockUiMenuEntries.MainMenuPage2));
+            h.Menus.Top!.SelectedButtonId = 4; // View House
+            h.Menus.Activate();
+            h.Menus.Top!.SelectedButtonId = 1; // Mog Safe
+            h.Menus.Activate();
+            var safe = h.Menus.Top!;
+            Assert.Equal(ContainerId.MogSafe, safe.ItemContainer);
+            Assert.Null(safe.SelectedItemRow);
+            Assert.Equal(new StockUiItemHelpBar(StockUiItems.ContainerName(ContainerId.MogSafe), 0, 80, -1), safe.ItemHelpBar);
+
+            h.Menus.Move(InputAction.MenuRight);
+            Assert.True(safe.StorageInventorySide);
+            Assert.NotNull(safe.SelectedItemRow);
+            Assert.Equal(StockUiViewHouse.HelpMoveTo(ContainerId.MogSafe), safe.ItemHelpBar!.Value.HelpTextId);
         }
 
         /// <summary>The tests that set the process-wide augment sources: run on their own (<see cref="Gordian.Engine.Tests.Ui.AugmentSourcesCollection"/>).</summary>
