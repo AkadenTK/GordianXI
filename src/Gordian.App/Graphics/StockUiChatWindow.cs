@@ -505,7 +505,7 @@ namespace Gordian.App.Graphics
 
             var view = input.View;
             string text = view.Text;
-            if (input.TabMode is { } tab && library.TryGetGroup("fep", out var fep) && (int)tab < fep.Images.Count)
+            if (StockUiChatInput.TabModeFor(text, input.Mode) is { } tab && library.TryGetGroup("fep", out var fep) && (int)tab < fep.Images.Count)
             {
                 renderer.DrawImage(fep.Images[(int)tab], placement.X + TabLeft * s, placement.Y + TabTop * s, s);
             }

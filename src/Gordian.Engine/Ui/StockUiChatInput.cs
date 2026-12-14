@@ -111,7 +111,7 @@ namespace Gordian.Engine.Ui
         /// (#1115). A line starting with a space is plain text, so it keeps the default mode's tab. The other chat-mode
         /// commands (<see cref="CommandMode"/>) follow the same rule, unchecked against retail.
         /// </summary>
-        public static ChatInputMode? TabModeFor(string text, ChatInputMode mode)
+        public static ChatInputMode? TabModeFor(ReadOnlySpan<char> text, ChatInputMode mode)
         {
             if (text.Length == 0 || text[0] != '/') return mode;
             int space = text.IndexOf(' ');
@@ -120,21 +120,30 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The chat mode a command word names, without its slash ("p", "party", "l2"...), or null: the speech commands
-        /// with a mode of their own, also the words <c>/chatmode</c> takes. Case is ignored.
+        /// with a mode of their own, also the words <c>/chatmode</c> takes. Case is ignored; nothing is allocated (the tab
+        /// reads it every frame).
         /// </summary>
-        public static ChatInputMode? CommandMode(string word) => word.ToLowerInvariant() switch
+        public static ChatInputMode? CommandMode(ReadOnlySpan<char> word)
         {
-            "say" or "s" => ChatInputMode.Say,
-            "shout" or "sh" => ChatInputMode.Shout,
-            "tell" or "t" => ChatInputMode.Tell,
-            "party" or "p" => ChatInputMode.Party,
-            "linkshell" or "linkshell1" or "l" or "l1" => ChatInputMode.Linkshell,
-            "linkshell2" or "l2" => ChatInputMode.Linkshell2,
-            "unity" or "u" => ChatInputMode.Unity,
-            "assistj" => ChatInputMode.AssistJ,
-            "assiste" => ChatInputMode.AssistE,
-            _ => null,
-        };
+            foreach (var (name, mode) in CommandModes)
+            {
+                if (word.Equals(name, StringComparison.OrdinalIgnoreCase)) return mode;
+            }
+            return null;
+        }
+
+        private static readonly (string Name, ChatInputMode Mode)[] CommandModes =
+        [
+            ("say", ChatInputMode.Say), ("s", ChatInputMode.Say),
+            ("shout", ChatInputMode.Shout), ("sh", ChatInputMode.Shout),
+            ("tell", ChatInputMode.Tell), ("t", ChatInputMode.Tell),
+            ("party", ChatInputMode.Party), ("p", ChatInputMode.Party),
+            ("linkshell", ChatInputMode.Linkshell), ("linkshell1", ChatInputMode.Linkshell), ("l", ChatInputMode.Linkshell), ("l1", ChatInputMode.Linkshell),
+            ("linkshell2", ChatInputMode.Linkshell2), ("l2", ChatInputMode.Linkshell2),
+            ("unity", ChatInputMode.Unity), ("u", ChatInputMode.Unity),
+            ("assistj", ChatInputMode.AssistJ),
+            ("assiste", ChatInputMode.AssistE),
+        ];
 
 
         /// <summary>Last tell partner (who you told or who told you): Tell mode sends to them.</summary>
