@@ -41,7 +41,8 @@ namespace Gordian.Engine.Ui
         Defeat,
         /// <summary>
         /// "X falls to the ground." (battle message 20, a KO): your own in the error pink (the fixed colour of code
-        /// <c>1F 7B</c>), anyone else's white (#1218).
+        /// <c>1F 7B</c>), anyone else's white (#1218). PROVISIONAL for a monster's, pet's or Trust's KO: only characters were
+        /// compared with retail.
         /// </summary>
         KnockedOut,
     }
