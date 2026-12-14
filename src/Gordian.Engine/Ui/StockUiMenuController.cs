@@ -62,12 +62,6 @@ namespace Gordian.Engine.Ui
         ushort ItemId = 0);
 
     /// <summary>
-    /// The client text beside the chat input line's tab (<see cref="StockUiMenuController.ChatInputTarget"/>, #1267): its text and
-    /// added tint, and for a linkshell the item whose icon goes before it, drawn in the shell's colour.
-    /// </summary>
-    public readonly record struct StockUiInputTarget(string Text, UiColor Tint, StockUiLinkshellKind? Shell = null, ushort ShellColor = 0);
-
-    /// <summary>
     /// Client text drawn beside a button's label, starting at layout <paramref name="X"/> from the frame's left edge, in
     /// <paramref name="Tint"/> (half-scale, 0x80 = the font's own colour) or the font's own colour when null. With
     /// <paramref name="Added"/> the glyphs are added to the window behind them, so their dark outline shows none and
@@ -1574,8 +1568,7 @@ namespace Gordian.Engine.Ui
                 void Target(int button, ChatInputMode mode, bool available)
                 {
                     if (!available) greyed.Add(button);
-                    if (ChatInputTarget(mode) is { } target)
-                        texts[button] = new StockUiSideText(target.Text, textX, Tint: target.Tint, Added: true, Shell: target.Shell, ShellColor: target.ShellColor);
+                    if (ChatInputTarget(mode) is { } target) texts[button] = target with { X = textX };
                 }
             }
         }
@@ -1608,23 +1601,24 @@ namespace Gordian.Engine.Ui
         /// the other modes. Retail on local LSB, 2026-12-14: "/l2 " with a pearlsack of "Chatmodes" worn shows its icon in the
         /// shell's colour and the name in a pink that does not follow it (cores (210, 160, 166) for a black shell and a red one);
         /// "/u " in Maat's Unity "Maat" in the "No Linkshell" grey (cores (211, 211, 219)); "No Linkshell" and "No Unity" as
-        /// the chat-mode list draws them. A worn shell whose item the server hasn't placed (S2C 0x0E0) shows nothing.
+        /// the chat-mode list draws them. A worn shell whose item the server hasn't placed (S2C 0x0E0) shows nothing. The
+        /// text is added (<see cref="StockUiSideText.Added"/>) at X 0: the chat-mode list places it, the input line ignores X.
         /// </summary>
-        public StockUiInputTarget? ChatInputTarget(ChatInputMode? tab)
+        public StockUiSideText? ChatInputTarget(ChatInputMode? tab)
         {
             switch (tab)
             {
                 case ChatInputMode.Linkshell or ChatInputMode.Linkshell2:
                     int slot = tab == ChatInputMode.Linkshell ? 1 : 2;
-                    if (HasLinkshell?.Invoke(slot) != true) return new StockUiInputTarget(NoLinkshellText, NoLinkshellTint);
+                    if (HasLinkshell?.Invoke(slot) != true) return new StockUiSideText(NoLinkshellText, 0, Tint: NoLinkshellTint, Added: true);
                     return Social?.WornLinkshell(slot) is { Name.Length: > 0 } shell
-                        ? new StockUiInputTarget(shell.Name, LinkshellNameTint, shell.Kind, shell.Color)
+                        ? new StockUiSideText(shell.Name, 0, Tint: LinkshellNameTint, Added: true, Shell: shell.Kind, ShellColor: shell.Color)
                         : null;
                 case ChatInputMode.Unity:
                     int leader = UnityLeader?.Invoke() ?? 0;
-                    if (leader is < 1 or > StockUiProgression.UnityLeaderCount) return new StockUiInputTarget(NoUnityText, NoUnityTint);
+                    if (leader is < 1 or > StockUiProgression.UnityLeaderCount) return new StockUiSideText(NoUnityText, 0, Tint: NoUnityTint, Added: true);
                     string name = MenuStringText?.Invoke(StockUiProgression.FirstUnityName + leader - 1) is { Length: > 0 } text ? text : "Unity " + leader;
-                    return new StockUiInputTarget(name, NoLinkshellTint);
+                    return new StockUiSideText(name, 0, Tint: NoLinkshellTint, Added: true);
                 default:
                     return null;
             }

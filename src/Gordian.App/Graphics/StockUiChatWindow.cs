@@ -500,7 +500,7 @@ namespace Gordian.App.Graphics
         /// </summary>
         public static void DrawInput(StockUiRenderer renderer, UiResourceLibrary library, StockUiLogFont logFont, UiMenuDefinition inline,
             StockUiPlacement placement, float frameWidth, StockUiChatInput input, long timestamp, UiFont? font = null,
-            Func<ChatInputMode?, StockUiInputTarget?>? targetOf = null, Func<ushort, ItemRecord?>? itemLookup = null)
+            StockUiMenuController? menus = null)
         {
             float s = placement.Scale;
             renderer.DrawMenu(inline, placement, includeButtons: false, frameWidth, opaqueBody: true);
@@ -512,7 +512,8 @@ namespace Gordian.App.Graphics
             {
                 renderer.DrawImage(fep.Images[(int)shown], placement.X + TabLeft * s, placement.Y + TabTop * s, s);
             }
-            if (font != null && targetOf?.Invoke(tab) is { } target) DrawTarget(renderer, font, itemLookup, target, placement.X + TabLeft * s, placement.Y + TabTop * s, s);
+            if (font != null && menus?.ChatInputTarget(tab) is { } target)
+                DrawTarget(renderer, font, menus.ItemLookup, target, placement.X + TabLeft * s, placement.Y + TabTop * s, s);
 
             int caret = Math.Clamp(view.Caret, 0, text.Length);
             float available = frameWidth - InputTextLeft - TextRight;
@@ -575,7 +576,7 @@ namespace Gordian.App.Graphics
         /// (<paramref name="tabX"/>, <paramref name="tabY"/>): at the chat-mode list's smaller text scale, added to what is
         /// behind it as that list draws it, a linkshell's name after its item's icon (<see cref="DrawShellIcon"/>).
         /// </summary>
-        private static void DrawTarget(StockUiRenderer renderer, UiFont font, Func<ushort, ItemRecord?>? itemLookup, StockUiInputTarget target,
+        private static void DrawTarget(StockUiRenderer renderer, UiFont font, Func<ushort, ItemRecord?>? itemLookup, StockUiSideText target,
             float tabX, float tabY, float s)
         {
             float x = tabX + TargetTextLeft * s;

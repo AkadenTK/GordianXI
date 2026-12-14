@@ -94,6 +94,11 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(StockUiLinkshellKind.Pearlsack, target.Shell);
             Assert.Equal((ushort)0x00F, target.ShellColor);
             Assert.Equal(StockUiMenuController.NoLinkshellText, session.ActionService.Menus.ChatInputTarget(ChatInputMode.Linkshell)!.Value.Text);
+
+            // A new colour for the same item is read again, not the last frame's.
+            BinaryPrimitives.WriteUInt16LittleEndian(ext.AsSpan(6), 0xF0F0);
+            parser.Inventory.SetItemAttributes(ContainerId.Inventory, 1, 514, 1, 0, ItemLockFlag.Linkshell, ext);
+            Assert.Equal((ushort)0x0F0, session.ActionService.Menus.ChatInputTarget(ChatInputMode.Linkshell2)!.Value.ShellColor);
         }
     }
 }

@@ -1676,9 +1676,8 @@ namespace Gordian.App.Graphics
                     }
                     return;
                 }
-                var menus = session.ActionService.Menus;
                 StockUiChatWindow.DrawInput(renderer, library, logFont, inline, inputPlacement, inputWidth, input, Stopwatch.GetTimestamp(),
-                    _font, menus.ChatInputTarget, menus.ItemLookup);
+                    _font, session.ActionService.Menus);
                 Drag.Register(StockUiWindowIds.ChatInput, inline.Frame, inputPlacement, hitWidth: inputWidth * inputScale, hitHeight: stripHeight * inputScale);
             }
         }

@@ -223,9 +223,21 @@ namespace Gordian.Engine.Ui
         /// The linkshell item worn in slot 1 or 2: the one S2C 0x0E0 placed there, read on its own (the chat input line asks
         /// every frame its tab is a linkshell's, #1267).
         /// </summary>
-        public StockUiLinkshellItem? WornLinkshell(int slot) =>
-            _party.GetLinkshellItem(slot) is { } at && _actions.InventoryModule?.State is { } inventory
-                && inventory.TryGetItem(at.Container, at.ItemIndex, out var item) ? Describe(item, slot) : null;
+        public StockUiLinkshellItem? WornLinkshell(int slot)
+        {
+            if (slot is not (1 or 2) || _party.GetLinkshellItem(slot) is not { } at || _actions.InventoryModule?.State is not { } inventory
+                || !inventory.TryGetItem(at.Container, at.ItemIndex, out var item)) return null;
+            // The inventory replaces an item's record when it changes, so the same record decodes to the same shell.
+            if (_worn[slot - 1] is { } cached && ReferenceEquals(cached.Item, item)) return cached.Shell;
+            var shell = Describe(item, slot);
+            _worn[slot - 1] = new WornShell(item, shell);
+            return shell;
+        }
+
+        /// <summary>The last item read for a worn slot and what it decoded to (one reference, so another thread never sees half of it).</summary>
+        private sealed record WornShell(InventoryItem Item, StockUiLinkshellItem? Shell);
+
+        private readonly WornShell?[] _worn = new WornShell?[2];
 
         /// <summary>A held item as a linkshell item (worn in <paramref name="wornSlot"/>, 0 when not), or null for any other item.</summary>
         private static StockUiLinkshellItem? Describe(InventoryItem item, int wornSlot)
