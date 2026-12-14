@@ -208,20 +208,34 @@ namespace Gordian.Engine.Ui
             {
                 foreach (var item in inventory.SnapshotItems(container))
                 {
-                    if (item.ItemId is < (ushort)StockUiLinkshellKind.Linkshell or > (ushort)StockUiLinkshellKind.Linkpearl || item.Slot == 0) continue;
-                    var kind = (StockUiLinkshellKind)item.ItemId;
-                    byte[]? ext = item.ExtData;
-                    uint groupId = ext is { Length: >= 4 } ? System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(ext) : 0;
-                    string name = ext is { Length: >= 24 } ? LinkshellNameCodec.Decode(ext.AsSpan(9, 15)) : string.Empty;
                     int slot = 0;
                     for (int i = 0; i < worn.Length; i++)
                     {
                         if (worn[i] is { } at && at.Container == container && at.ItemIndex == item.Slot) slot = i + 1;
                     }
-                    items.Add(new StockUiLinkshellItem(name, kind, (byte)container, item.Slot, groupId, slot, StockUiItems.LinkshellColorOf(item.ItemId, ext)));
+                    if (Describe(item, slot) is { } shell) items.Add(shell);
                 }
             }
             return items.OrderBy(i => i.WornSlot == 0 ? 3 : i.WornSlot).ToList();
+        }
+
+        /// <summary>
+        /// The linkshell item worn in slot 1 or 2: the one S2C 0x0E0 placed there, read on its own (the chat input line asks
+        /// every frame its tab is a linkshell's, #1267).
+        /// </summary>
+        public StockUiLinkshellItem? WornLinkshell(int slot) =>
+            _party.GetLinkshellItem(slot) is { } at && _actions.InventoryModule?.State is { } inventory
+                && inventory.TryGetItem(at.Container, at.ItemIndex, out var item) ? Describe(item, slot) : null;
+
+        /// <summary>A held item as a linkshell item (worn in <paramref name="wornSlot"/>, 0 when not), or null for any other item.</summary>
+        private static StockUiLinkshellItem? Describe(InventoryItem item, int wornSlot)
+        {
+            if (item.ItemId is < (ushort)StockUiLinkshellKind.Linkshell or > (ushort)StockUiLinkshellKind.Linkpearl || item.Slot == 0) return null;
+            byte[]? ext = item.ExtData;
+            uint groupId = ext is { Length: >= 4 } ? System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(ext) : 0;
+            string name = ext is { Length: >= 24 } ? LinkshellNameCodec.Decode(ext.AsSpan(9, 15)) : string.Empty;
+            return new StockUiLinkshellItem(name, (StockUiLinkshellKind)item.ItemId, (byte)item.Container, item.Slot, groupId, wornSlot,
+                StockUiItems.LinkshellColorOf(item.ItemId, ext));
         }
 
         /// <summary>
