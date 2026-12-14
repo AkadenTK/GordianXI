@@ -121,7 +121,13 @@ namespace Gordian.Engine.Actions
             }
             if (request.Type == StockUiActionType.Mount)
             {
-                // Calling a mount needs no target (retail capture Mounts.mp4: the mount comes at once).
+                // Calling a mount needs no target (retail capture Mounts.mp4: the mount comes at once). Already mounted, retail's
+                // refusal goes in the error pink as the typed /mount's does (#1249), not in the list's notice colour.
+                if (_localPlayer.IsMounted)
+                {
+                    Menus.PostError(MountedRefusalMessage);
+                    return Task.FromResult(PlayerActionResult.Warn(string.Empty, ChatCommandResultKind.Mount));
+                }
                 return MountAsync(request.Id);
             }
             if (request.Type == StockUiActionType.RangedAttack)

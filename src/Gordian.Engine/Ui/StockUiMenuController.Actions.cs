@@ -229,7 +229,7 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Confirm on an action list's row: a refused one posts why (<see cref="ActionRefusal"/>), a trait does nothing, a
-        /// mount closes the Mount list and is called; otherwise the action service opens the sub-target cursor and the menus
+        /// mount is called and closes the Mount list; otherwise the action service opens the sub-target cursor and the menus
         /// step aside until it ends.
         /// </summary>
         private void ActivateActionRow(StockUiOpenMenu list)
@@ -257,10 +257,10 @@ namespace Gordian.Engine.Ui
                 })?.Invoke(refusal.Message);
                 return;
             }
-            // Calling a mount closes the Mount list, back on the window it was opened from with Mount still selected
-            // (retail on local LSB, 2026-12-13, #1249).
-            if (row.Type == StockUiActionType.Mount) CloseMenu(list);
-            _ = RequestActionAsync(new StockUiActionRequest(row.Type, row.Id, row.Name, row.TargetFlags, list.ActionTarget));
+            // A mount that goes out closes the Mount list, back on the window it was opened from with Mount still selected; a
+            // refused one (already mounted) leaves it open (retail on local LSB, 2026-12-13 and 2026-12-14, #1249).
+            _ = RequestActionAsync(new StockUiActionRequest(row.Type, row.Id, row.Name, row.TargetFlags, list.ActionTarget),
+                row.Type == StockUiActionType.Mount ? list : null);
         }
 
         /// <summary>
@@ -304,7 +304,8 @@ namespace Gordian.Engine.Ui
             return null;
         }
 
-        private async Task RequestActionAsync(StockUiActionRequest request)
+        /// <summary>Runs an action chosen in a list; <paramref name="closeOnSuccess"/> closes when the action went out.</summary>
+        private async Task RequestActionAsync(StockUiActionRequest request, StockUiOpenMenu? closeOnSuccess = null)
         {
             var run = ActionRequested;
             if (run == null)
@@ -319,6 +320,7 @@ namespace Gordian.Engine.Ui
                 {
                     NoticePosted?.Invoke(result.Message);
                 }
+                if (result.Success && closeOnSuccess != null) CloseMenu(closeOnSuccess);
             }
             catch (Exception ex)
             {

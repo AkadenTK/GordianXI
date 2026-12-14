@@ -758,6 +758,20 @@ namespace Gordian.Engine.Tests.World
             s.Actions.Menus.Activate();
             Assert.Null(s.Actions.Menus.Top);
             Assert.Equal((CliActionId.Mount, 0u), s.LastAction());
+
+            // Already mounted: retail's refusal in the error pink, as typed /mount gives it, nothing sent, the list left open.
+            var errors = new List<string>();
+            var notices = new List<string>();
+            s.Actions.Menus.ErrorPosted += errors.Add;
+            s.Actions.Menus.NoticePosted += notices.Add;
+            s.Local.UpdateFromCharStatus(new S2C_0x037_CharStatus(CharStatus(85, 2, 2)));
+            int sent = s.Sent.Count;
+            var again = s.Actions.Menus.OpenActionList(StockUiActionList.Mounts, 0, null);
+            s.Actions.Menus.Activate();
+            Assert.Same(again, s.Actions.Menus.Top); // the list stays open, as in retail
+            Assert.Equal(new[] { PlayerActionService.MountedRefusalMessage }, errors);
+            Assert.Empty(notices);
+            Assert.Equal(sent, s.Sent.Count);
         }
     }
 }
