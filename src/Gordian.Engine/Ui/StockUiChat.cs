@@ -7,6 +7,7 @@ using Gordian.Core.Diagnostics;
 using Gordian.Engine.Input;
 using Gordian.Core.Network;
 using Gordian.Core.Network.Packets;
+using Gordian.Core.Resources.Tables;
 using Gordian.Core.World;
 
 namespace Gordian.Engine.Ui
@@ -296,23 +297,95 @@ namespace Gordian.Engine.Ui
         /// <summary>Asks the server to cancel a status (C2S 0x0F1, <see cref="PlayerActionService.CancelBuffAsync"/>).</summary>
         public Action<ushort>? CancelStatus { get; set; }
 
-        private int _selectedStatus = -1;
+        private Func<ushort, string?>? _statusName;
+        private Func<ushort, StatusInfo?>? _statusInfo;
+
+        /// <summary>A status's name as the log words it (d_msg ROM/180/102: "weight", "Protect"), or null; set by the HUD.</summary>
+        public Func<ushort, string?>? StatusName
+        {
+            get => _statusName;
+            set
+            {
+                _statusName = value;
+                _statusHelp = null;
+            }
+        }
+
+        /// <summary>A status's help line and whether it can be cancelled (<see cref="StatusInfoTable"/>), or null; set by the HUD.</summary>
+        public Func<ushort, StatusInfo?>? StatusInfo
+        {
+            get => _statusInfo;
+            set
+            {
+                _statusInfo = value;
+                _statusHelp = null;
+            }
+        }
+
+        /// <summary>
+        /// The status icon under a screen point (the index into <see cref="StatusIds"/>), or -1: the icons as the HUD last drew
+        /// them, for the mouse (#952).
+        /// </summary>
+        public Func<float, float, int>? StatusIconAt { get; set; }
+
+        /// <summary>Whether the status icons are the selection (the second step of the keypad + cycle).</summary>
+        private bool _statusSelected;
+
+        /// <summary>
+        /// The cursor's slot on the status icons, kept when the selection ends: retail opens the next selection on the same
+        /// index, not on the first icon (#952, the maintainer's retail check 2026-12-08).
+        /// </summary>
+        private int _statusSlot;
 
         /// <summary>The index of the status icon under the selection cursor, -1 when none is selected.</summary>
         public int SelectedStatusIcon
         {
             get
             {
-                if (_selectedStatus < 0) return -1;
+                if (!_statusSelected) return -1;
                 int count = StatusIds().Count;
                 if (count == 0)
                 {
                     // The last icon went away: the selection ends. Left pending, it came back with the next icon (often one
                     // gained in combat) and silently took the arrows / d-pad and blocked the macro palettes (#339 round 2).
-                    _selectedStatus = -1;
+                    _statusSelected = false;
                     return -1;
                 }
-                return Math.Min(_selectedStatus, count - 1);
+                // The selected icon wore off from the end of the row: the cursor moves to the new last icon and stays there
+                // when another icon comes (retail, #952).
+                if (_statusSlot >= count) _statusSlot = count - 1;
+                return _statusSlot;
+            }
+        }
+
+        /// <summary>
+        /// Whether the status icons are selected and the selection has the keys (#952): no menu but the engaged command menu,
+        /// no sub-target cursor (<paramref name="subTargeting"/>) and no input line over it
+        /// (<see cref="StockUiMenuController.LeaveSelectionTheKeys"/>). The help bar, the pointer and the mouse follow it.
+        /// </summary>
+        public bool StatusSelectionHasKeys(StockUiMenuController? menus, bool subTargeting) =>
+            SelectedStatusIcon >= 0 && !Input.IsOpen && StockUiMenuController.LeaveSelectionTheKeys(menus, subTargeting);
+
+        /// <summary>The last help built (<see cref="SelectedStatusHelp"/>, read every frame) and the status it is for.</summary>
+        private (ushort Id, StockUiStatusHelp Help)? _statusHelp;
+
+        /// <summary>
+        /// The help bar for the selected status icon (#952): its name, capitalised as retail's bar shows it ("Weight" for the
+        /// log's "weight"), and its one-line effect from the status resource DAT; null with no icon selected. Retail shows no
+        /// timer here: the time left stays under the icon.
+        /// </summary>
+        public StockUiStatusHelp? SelectedStatusHelp
+        {
+            get
+            {
+                int index = SelectedStatusIcon;
+                var ids = StatusIds();
+                if (index < 0 || index >= ids.Count) return null;
+                ushort id = ids[index];
+                if (_statusHelp is { } cached && cached.Id == id) return cached.Help;
+                var help = new StockUiStatusHelp(StockUiStatusHelp.HelpName(StatusName?.Invoke(id)), StatusInfo?.Invoke(id)?.Description ?? string.Empty);
+                _statusHelp = (id, help);
+                return help;
             }
         }
 
@@ -356,9 +429,9 @@ namespace Gordian.Engine.Ui
                 FullLogScroll = 0;
                 return;
             }
-            if (_selectedStatus >= 0)
+            if (_statusSelected)
             {
-                _selectedStatus = -1;
+                _statusSelected = false;
                 return;
             }
             if (SelectedLogWindow == 0)
@@ -368,7 +441,7 @@ namespace Gordian.Engine.Ui
             }
             SelectedLogWindow = 0;
             Log.ScrollToNewest();
-            if (StatusIds().Count > 0) _selectedStatus = 0;
+            _statusSelected = StatusIds().Count > 0;
         }
 
         /// <summary>Confirm while the log is selected: opens the full-screen log on its first tab (Window 1).</summary>
@@ -410,33 +483,100 @@ namespace Gordian.Engine.Ui
         public void ReleaseLogWindow()
         {
             SelectedLogWindow = 0;
-            _selectedStatus = -1;
+            _statusSelected = false;
             FullLogOpen = false;
             FullLogScroll = 0;
             Log.ScrollToNewest();
         }
 
-        /// <summary>Moves the status cursor: left/right an icon, up/down a row of the grid, staying on the icons shown.</summary>
+        /// <summary>
+        /// Moves the status cursor (retail, #952): left / right an icon, running on from the end of a row into the next and
+        /// wrapping from the last icon to the first and back; up / down the same column of the other rows of the nine-wide
+        /// grid, wrapping from the bottom row to the top, onto the last icon when the column is past the end of a short row.
+        /// </summary>
         public void MoveStatusSelection(int dx, int dy)
         {
             int index = SelectedStatusIcon;
             if (index < 0) return;
             int count = StatusIds().Count;
-            int next = index + dx + dy * StatusIconsPerRow;
-            if (dx != 0) next = (next % count + count) % count;
-            else if (next < 0 || next >= count) next = index;
-            _selectedStatus = next;
+            if (dx != 0)
+            {
+                _statusSlot = ((index + dx) % count + count) % count;
+                return;
+            }
+            if (dy == 0) return;
+            int rows = (count + StatusIconsPerRow - 1) / StatusIconsPerRow;
+            int row = ((index / StatusIconsPerRow + dy) % rows + rows) % rows;
+            _statusSlot = Math.Min(row * StatusIconsPerRow + index % StatusIconsPerRow, count - 1);
         }
 
-        /// <summary>Confirm on a selected status icon: asks the server to cancel that status. Returns the status id, or null.</summary>
+        /// <summary>
+        /// Confirm on a selected status icon: asks the server to cancel that status at once, with no prompt, when it is one the
+        /// player can cancel (retail: Shell wears off, Slow does nothing; #952). The cursor keeps its slot, so it lands on the
+        /// next icon once the effect is gone. Returns the status id asked for, or null.
+        /// </summary>
         public ushort? ConfirmStatusSelection()
         {
             int index = SelectedStatusIcon;
             var ids = StatusIds();
             if (index < 0 || index >= ids.Count) return null;
             ushort id = ids[index];
+            // With no status data (no install), the server decides.
+            if (StatusInfo?.Invoke(id) is { CanCancel: false }) return null;
             CancelStatus?.Invoke(id);
             return id;
+        }
+
+        /// <summary>The mouse buttons whose press the status selection took, so their release is not game input either.</summary>
+        private bool _statusLeftPressed, _statusRightPressed;
+
+        /// <summary>
+        /// The pointer moved while the status icons are selected: over an icon, the cursor jumps to it and the help bar follows
+        /// (#952, retail with either Mouse Control type). Outside the selection the icons do nothing of their own.
+        /// </summary>
+        public void OnStatusMouseMove(float x, float y)
+        {
+            if (SelectedStatusIcon < 0 || StatusIconAt?.Invoke(x, y) is not { } index) return;
+            if (index >= 0 && index < StatusIds().Count) _statusSlot = index;
+        }
+
+        /// <summary>
+        /// A mouse press while the status icons are selected (#952): a left press on an icon selects it and confirms it, as
+        /// Confirm does; a right press anywhere ends the selection, as Cancel does. Returns true when it took the press. A left
+        /// press off the icons, and every press outside the selection, is left to the game.
+        /// </summary>
+        public bool OnStatusMouseDown(MouseButton button, float x, float y)
+        {
+            if (SelectedStatusIcon < 0) return false;
+            if (button == MouseButton.Right)
+            {
+                ReleaseLogWindow();
+                _statusRightPressed = true;
+                return true;
+            }
+            if (button != MouseButton.Left || StatusIconAt?.Invoke(x, y) is not { } index || index < 0 || index >= StatusIds().Count) return false;
+            _statusSlot = index;
+            ConfirmStatusSelection();
+            _statusLeftPressed = true;
+            return true;
+        }
+
+        /// <summary>A mouse release: true when its press was the status selection's (<see cref="OnStatusMouseDown"/>).</summary>
+        public bool OnStatusMouseUp(MouseButton button)
+        {
+            bool taken;
+            if (button == MouseButton.Left)
+            {
+                taken = _statusLeftPressed;
+                _statusLeftPressed = false;
+            }
+            else if (button == MouseButton.Right)
+            {
+                taken = _statusRightPressed;
+                _statusRightPressed = false;
+            }
+            else taken = false;
+            return taken;
         }
 
         /// <summary>Subscribes the log to a session's message sources.</summary>

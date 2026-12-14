@@ -66,6 +66,13 @@ namespace Gordian.Core.Resources
             LazyInitializer.EnsureInitialized(ref _augmentBundles, () => new Lazy<Tables.AugmentBundleTable?>(
                 () => Tables.AugmentBundleTable.Load(LoadDatBytes))).Value;
 
+        private Lazy<Tables.StatusInfoTable?>? _statusInfo;
+
+        /// <summary>The status effects' help lines and cancel flags (ROM/119/57; #952), read once on first use; null without the file.</summary>
+        public Tables.StatusInfoTable? StatusInfo =>
+            LazyInitializer.EnsureInitialized(ref _statusInfo, () => new Lazy<Tables.StatusInfoTable?>(
+                () => Tables.StatusInfoTable.Load(LoadDatBytesByFileId))).Value;
+
         private Lazy<AutoTranslateCatalog>? _autoTranslate;
         /// <summary>Installed English dictionary; missing/invalid data yields an explicitly empty catalog.</summary>
         public AutoTranslateCatalog AutoTranslate => LazyInitializer.EnsureInitialized(ref _autoTranslate,

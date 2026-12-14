@@ -1090,6 +1090,9 @@ namespace Gordian.App
                 if (drag.Unlocked) LogUnlockedPress(path, drag, x, y);
                 if (taken) return true;
             }
+            // The selected status icons take the mouse first (#952): a left click on an icon confirms it, a right click ends
+            // the selection; a left click off the icons goes on to the menus and the game.
+            if (StatusSelectionHasKeys(session) && session.Chat.OnStatusMouseDown(button, x, y)) return true;
             if (session.ActionService.Menus.OnMouseDown(button, x, y)) return true;
             if (button == Gordian.Engine.Input.MouseButton.Left)
             {
@@ -1122,9 +1125,14 @@ namespace Gordian.App
         {
             float x = (float)point.X, y = (float)point.Y;
             bool dragged = button == Gordian.Engine.Input.MouseButton.Left && session.ActionService.UiDrag.OnMouseUp(x, y);
+            bool status = session.Chat.OnStatusMouseUp(button);
             bool menu = session.ActionService.Menus.OnMouseUp(button, x, y);
-            return dragged || menu;
+            return dragged || status || menu;
         }
+
+        /// <summary>Whether the status icon selection has the keys, and so the mouse (#952).</summary>
+        private static bool StatusSelectionHasKeys(CharacterSession session) =>
+            session.Chat.StatusSelectionHasKeys(session.ActionService.Menus, session.ActionService.SubTargeting != null);
 
         /// <summary>The pointer moved over the viewport: the stock pointer, the unlocked UI's drag and menu hover follow it.</summary>
         private static void StockUiMove(CharacterSession session, Point point)
@@ -1132,6 +1140,8 @@ namespace Gordian.App
             float x = (float)point.X, y = (float)point.Y;
             session.ActionService.UiPointer.MoveTo(x, y);
             session.ActionService.UiDrag.OnMouseMove(x, y);
+            // Hovering a status icon moves the cursor to it, only while the icons are selected (#952).
+            if (StatusSelectionHasKeys(session)) session.Chat.OnStatusMouseMove(x, y);
             session.ActionService.Menus.OnMouseMove(x, y);
         }
 
