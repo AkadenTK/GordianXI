@@ -13,7 +13,8 @@ namespace Gordian.App.Graphics
     /// the client in the log font (<see cref="StockUiLogFont"/>).
     /// <para>
     /// Layout measured from retail at 1:1: a log window is its DAT frame ("log1".."log8": 22 px + 16 per extra line,
-    /// so 6 + 16 a line) from border to border (local LSB, 2026-12-14, #1207: 166 px at ten lines, 118 at seven); rows
+    /// so 6 + 16 a line) from its border's outer row to the bottom border's (local LSB, 2026-12-14, #1207: 898 to 1063 at
+    /// ten lines, the bright middle rows 16 + 3 px a line apart: 163, 147 and 131 at ten, nine and eight); rows
     /// are 16 px from 2 px below the frame top, text 6 px in; the title ends 45 px from the right edge, centred on the
     /// top border, which breaks around it (capture of 2026-09-27, 2560 x 1440). The input line takes the bottom 22 px
     /// of Window 1 and the rows that no longer fit above it are not shown (the log keeps its top).

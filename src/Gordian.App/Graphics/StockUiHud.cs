@@ -1140,7 +1140,7 @@ namespace Gordian.App.Graphics
                         // The moogle's menu and the Layout's menus stand on the log's top edge, opened from anywhere (round 2),
                         // as a question does over another menu (Remodel's house styles, #1175).
                         x = authored.X;
-                        y = StockUiWindowPlacement.TopOnWindow1(frame, roomLogTop, root.Scale, height);
+                        y = StockUiWindowPlacement.TopOnLogEdge(frame, roomLogTop, root.Scale, height);
                     }
                     else if (menu.IsActionList && _logTop is { } listTop)
                     {

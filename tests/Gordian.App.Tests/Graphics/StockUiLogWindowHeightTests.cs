@@ -8,8 +8,9 @@ namespace Gordian.App.Tests.Graphics
     public class StockUiLogWindowHeightTests
     {
         /// <summary>
-        /// Retail's log window is its DAT frame, 6 + 16 px a line from border to border (local LSB, 2026-12-14: 166 px at ten
-        /// lines, 118 at seven), with no band above the first row.
+        /// Retail's log window is its DAT frame, 6 + 16 px a line between the borders' outer rows (local LSB, 2026-12-14: 898 to
+        /// 1063 at ten lines; the bright middle rows 163, 147 and 131 px apart at ten, nine and eight), with no band above the
+        /// first row.
         /// </summary>
         [Theory]
         [InlineData(1, 22)]

@@ -94,7 +94,7 @@ namespace Gordian.App.Graphics
         /// </summary>
         public static float? RootTopOnLog(StockUiOpenMenu root, bool moved, float? window1Top, float scale, float height) =>
             !moved && window1Top is { } logTop && StandsOnLog(root)
-                ? TopOnWindow1(root.Menu.Frame, logTop - (root.IsCommandMenu ? CommandMenuLogGap * scale : 0), scale, height)
+                ? TopOnLogEdge(root.Menu.Frame, logTop - (root.IsCommandMenu ? CommandMenuLogGap * scale : 0), scale, height)
                 : null;
 
         /// <summary>
@@ -102,10 +102,10 @@ namespace Gordian.App.Graphics
         /// windows, the chat modes): it moves with the log and follows its line count.
         /// </summary>
         public static (float X, float Y) OnLog(UiMenuFrame frame, float logLeft, float logTop, float scale, float width, float height) =>
-            (Math.Clamp(logLeft + (frame.X - LogAuthoredX) * scale, 0, Math.Max(0, width - frame.Width * scale)), TopOnWindow1(frame, logTop, scale, height));
+            (Math.Clamp(logLeft + (frame.X - LogAuthoredX) * scale, 0, Math.Max(0, width - frame.Width * scale)), TopOnLogEdge(frame, logTop, scale, height));
 
         /// <summary>The top of a window whose bottom is on the log's top edge (<paramref name="logTop"/>), kept on screen.</summary>
-        public static float TopOnWindow1(UiMenuFrame frame, float logTop, float scale, float height) =>
+        public static float TopOnLogEdge(UiMenuFrame frame, float logTop, float scale, float height) =>
             Math.Clamp(logTop - frame.Height * scale, 0, Math.Max(0, height - frame.Height * scale));
 
         /// <summary>

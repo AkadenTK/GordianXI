@@ -490,7 +490,7 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// The described item's page in the item info window (<see cref="StockUiItemInfoWindow"/>) at layout x
-        /// <paramref name="layoutX"/>: at <paramref name="top"/> (screen px) when given, else with its bottom on Window 1's top
+        /// <paramref name="layoutX"/>: at <paramref name="top"/> (screen px) when given, else with its bottom on the log's top
         /// edge or the screen's bottom (<see cref="StockUiWindowPlacement.TopOnLog"/>). <paramref name="emptyWhenNone"/> draws
         /// the empty window off an item.
         /// </summary>
