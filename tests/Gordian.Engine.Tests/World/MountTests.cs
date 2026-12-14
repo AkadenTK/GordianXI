@@ -711,7 +711,9 @@ namespace Gordian.Engine.Tests.World
         public async Task MountCommand_ByName_SendsTheClientMountId()
         {
             var s = new Service();
-            Assert.True((await s.Actions.ExecuteCommandAsync("/mount raptor")).Success);
+            var mount = await s.Actions.ExecuteCommandAsync("/mount raptor");
+            Assert.True(mount.Success);
+            Assert.Equal(string.Empty, mount.Message); // retail prints nothing (#1249)
             Assert.Equal((CliActionId.Mount, 1u), s.LastAction());
             Assert.False((await s.Actions.ExecuteCommandAsync("/mount Tiger")).Success); // not owned
             Assert.Equal(new[] { 0, 1 }, s.Actions.UnlockedMounts);
@@ -723,9 +725,12 @@ namespace Gordian.Engine.Tests.World
             var s = new Service();
             Assert.False((await s.Actions.ExecuteCommandAsync("/dismount")).Success);
             s.Local.UpdateFromCharStatus(new S2C_0x037_CharStatus(CharStatus(85, 2, 2)));
-            Assert.True((await s.Actions.ExecuteCommandAsync("/dismount")).Success);
+            var dismount = await s.Actions.ExecuteCommandAsync("/dismount");
+            Assert.True(dismount.Success);
+            Assert.Equal(string.Empty, dismount.Message); // retail prints nothing (#1249)
             Assert.Equal((CliActionId.Dismount, 0u), s.LastAction());
-            Assert.False((await s.Actions.ExecuteCommandAsync("/mount raptor")).Success); // already mounted
+            var mounted = await s.Actions.ExecuteCommandAsync("/mount raptor");
+            Assert.Equal((false, PlayerActionService.MountedRefusalMessage), (mounted.Success, mounted.Message)); // retail's own line (#1249)
         }
 
         [Fact]
@@ -748,6 +753,11 @@ namespace Gordian.Engine.Tests.World
             var list = s.Actions.Menus.OpenActionList(StockUiActionList.Mounts, 0, null)!;
             Assert.Equal(StockUiActionMenu.MountListMenu, list.Name);
             Assert.Equal(new[] { "Chocobo", "Raptor" }, list.ActionRows.Select(r => r.Name));
+
+            // Confirm on a mount calls it and closes the list, as retail does (#1249).
+            s.Actions.Menus.Activate();
+            Assert.Null(s.Actions.Menus.Top);
+            Assert.Equal((CliActionId.Mount, 0u), s.LastAction());
         }
     }
 }

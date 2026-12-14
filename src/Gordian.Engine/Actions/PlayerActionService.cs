@@ -1097,8 +1097,8 @@ namespace Gordian.Engine.Actions
         public async Task<PlayerActionResult> TalkToTargetAsync(Graphics.ViewportCamera? camera = null)
         {
             var target = CurrentTarget;
-            if (target == null) return PlayerActionResult.Warn("Nothing is targeted.", ChatCommandResultKind.Talk);
-            if (!CanTalkToTarget) return PlayerActionResult.Warn($"{target.Name} cannot be talked to.", ChatCommandResultKind.Talk);
+            // Nothing to talk to: Confirm targets the closest thing or opens the command menu instead, and retail prints nothing (#1262).
+            if (target == null || !CanTalkToTarget) return PlayerActionResult.Warn(string.Empty, ChatCommandResultKind.Talk);
             // The Mog House door is the client's own: Confirm on it asks before leaving, the server is told only on Yes (#354).
             if (MogHouseRooms.IsExitDoor(target))
             {
@@ -1117,7 +1117,7 @@ namespace Gordian.Engine.Actions
             try
             {
                 await _combatModule.RequestTalkAsync(target.ServerId, target.TargetIndex).ConfigureAwait(false);
-                return PlayerActionResult.Ok($"Talking to {target.Name}.", ChatCommandResultKind.Talk);
+                return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.Talk); // the server's event or line answers it (#1262)
             }
             catch (Exception ex)
             {
@@ -1366,16 +1366,16 @@ namespace Gordian.Engine.Actions
 
         public async Task<PlayerActionResult> ShootAsync(uint targetId = 0, ushort targetIndex = 0)
         {
-            var (resolvedId, resolvedIdx, resolvedName) = ResolveTarget(targetId, targetIndex, string.Empty);
+            var (resolvedId, resolvedIdx, _) = ResolveTarget(targetId, targetIndex, string.Empty);
             if (resolvedId == 0)
             {
-                return PlayerActionResult.Warn("Cannot shoot: No target selected.", ChatCommandResultKind.CombatRanged);
+                return PlayerActionResult.CommandError(ChatCommandResultKind.CombatRanged); // retail: /ra with nothing targeted (local LSB, 2026-12-14, #1262)
             }
 
             try
             {
                 await _combatModule.RequestShootAsync(resolvedId, resolvedIdx).ConfigureAwait(false);
-                return PlayerActionResult.Ok($"Fired ranged attack at {resolvedName}.", ChatCommandResultKind.CombatRanged);
+                return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.CombatRanged); // only the server's lines print (#1262)
             }
             catch (Exception ex)
             {
@@ -1495,7 +1495,7 @@ namespace Gordian.Engine.Actions
         /// answers with 0x02F, which <see cref="CombatPacketModule"/> acknowledges with C2S 0x063.
         /// </summary>
         public Task<PlayerActionResult> ChocoboDigAsync()
-            => SelfActionAsync(CliActionId.ChocoboDig, 0, "Digging.", ChatCommandResultKind.ChocoboDig);
+            => SelfActionAsync(CliActionId.ChocoboDig, 0, string.Empty, ChatCommandResultKind.ChocoboDig); // only the server's line prints (#1249)
 
         /// <summary>
         /// Calls forth mount <paramref name="mountId"/> (the client's mount id: 0 Chocobo, 1 Raptor ...; the mount list and
@@ -1504,10 +1504,15 @@ namespace Gordian.Engine.Actions
         /// </summary>
         public Task<PlayerActionResult> MountAsync(int mountId)
         {
-            string name = MountName?.Invoke(mountId) ?? $"mount {mountId}";
-            if (_localPlayer.IsMounted) return Task.FromResult(PlayerActionResult.Warn("You are already mounted.", ChatCommandResultKind.Mount));
-            return SelfActionAsync(CliActionId.Mount, (uint)mountId, $"Calling forth {name}.", ChatCommandResultKind.Mount);
+            if (_localPlayer.IsMounted) return Task.FromResult(PlayerActionResult.Warn(MountedRefusalMessage, ChatCommandResultKind.Mount));
+            return SelfActionAsync(CliActionId.Mount, (uint)mountId, string.Empty, ChatCommandResultKind.Mount); // retail prints nothing (#1249)
         }
+
+        /// <summary>
+        /// Retail's own line, in the error pink, for <c>/mount</c> while mounted; nothing is sent (local LSB with a packet log,
+        /// 2026-12-14, #1249).
+        /// </summary>
+        public const string MountedRefusalMessage = "You cannot use that command while mounted.";
 
         /// <summary><c>/mount &lt;name&gt;</c>: the owned mount of that name (S2C 0x0AE), matched without case.</summary>
         public Task<PlayerActionResult> MountAsync(string name)
@@ -1520,7 +1525,7 @@ namespace Gordian.Engine.Actions
             {
                 if (string.Equals(names?.Invoke(id), name, StringComparison.OrdinalIgnoreCase)) return MountAsync(id);
             }
-            return Task.FromResult(PlayerActionResult.Warn($"You do not have a mount named \"{name}\".", Kind));
+            return Task.FromResult(PlayerActionResult.CommandError(Kind)); // retail: /mount Foo (local LSB, 2026-12-14, #1249)
         }
 
         /// <summary>The mounts S2C 0x0AE unlocked (client mount ids, lowest first); empty before it arrives.</summary>
@@ -1529,10 +1534,10 @@ namespace Gordian.Engine.Actions
         /// <summary>The command menu's Dismount and <c>/dismount</c> (#87): C2S 0x01A Dismount.</summary>
         public Task<PlayerActionResult> DismountAsync()
         {
-            if (!_localPlayer.IsMounted) return Task.FromResult(PlayerActionResult.Warn("You are not mounted.", ChatCommandResultKind.Dismount));
+            if (!_localPlayer.IsMounted) return Task.FromResult(PlayerActionResult.Warn(string.Empty, ChatCommandResultKind.Dismount)); // retail prints nothing (#1249)
             // Asked for: the mount leaves with coff, not cdam (#437).
             Gordian.Engine.Animation.MountTransitions.NoteDismountRequest(_localPlayer.ServerId);
-            return SelfActionAsync(CliActionId.Dismount, 0, "Dismounted.", ChatCommandResultKind.Dismount);
+            return SelfActionAsync(CliActionId.Dismount, 0, string.Empty, ChatCommandResultKind.Dismount); // retail prints nothing (#1249)
         }
 
         /// <summary>
@@ -1605,18 +1610,17 @@ namespace Gordian.Engine.Actions
         /// </summary>
         public async Task<PlayerActionResult> MonsterSkillAsync(ushort skillId, uint targetId = 0, ushort targetIndex = 0)
         {
-            var (resolvedId, resolvedIdx, resolvedName) = ResolveTarget(targetId, targetIndex, string.Empty);
+            var (resolvedId, resolvedIdx, _) = ResolveTarget(targetId, targetIndex, string.Empty);
             if (resolvedId == 0)
             {
                 resolvedId = _localPlayer.ServerId;
                 resolvedIdx = _world.TryGetByServerId(resolvedId, out var self) && self != null ? self.TargetIndex : (ushort)0;
-                resolvedName = "self";
             }
 
             try
             {
                 await _combatModule.RequestActionAsync(CliActionId.MonsterSkill, resolvedId, resolvedIdx, skillId).ConfigureAwait(false);
-                return PlayerActionResult.Ok($"Used monster skill #{skillId} on {resolvedName}.", ChatCommandResultKind.MonsterSkill);
+                return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.MonsterSkill); // the server's lines answer it (#1262)
             }
             catch (Exception ex)
             {
@@ -1666,8 +1670,11 @@ namespace Gordian.Engine.Actions
             var trusts = GetOwnTrusts();
             if (trusts.Count == 0)
             {
-                // Retail: /refa foo with no Trust is its command error (local LSB, 2026-12-11, #1064).
-                return string.IsNullOrWhiteSpace(args) ? PlayerActionResult.Warn("You have no Trusts to release.", kind) : PlayerActionResult.CommandError(kind);
+                // Retail with no Trust: /refa all prints nothing, /refa and /refa foo are its command error (local LSB, 2026-12-11,
+                // #1064; 2026-12-14, #1262).
+                return (args ?? string.Empty).Trim().Equals("all", StringComparison.OrdinalIgnoreCase)
+                    ? PlayerActionResult.Warn(string.Empty, kind)
+                    : PlayerActionResult.CommandError(kind);
             }
 
             string arg = (args ?? string.Empty).Trim();
@@ -1679,7 +1686,7 @@ namespace Gordian.Engine.Actions
                     {
                         await _combatModule.RequestActionAsync(CliActionId.Talk, trusts[i].ServerId, trusts[i].TargetIndex, (uint)i).ConfigureAwait(false);
                     }
-                    return PlayerActionResult.Ok($"Released {trusts.Count} Trust(s).", kind);
+                    return PlayerActionResult.Ok(string.Empty, kind); // the server's release lines answer it (#1262)
                 }
 
                 WorldEntity? trust = arg.Length == 0 || arg is "<t>" or "t"
@@ -1689,7 +1696,7 @@ namespace Gordian.Engine.Actions
                 if (trust == null) return PlayerActionResult.CommandError(kind); // retail: /refa foo (#1064)
 
                 await _combatModule.RequestActionAsync(CliActionId.Talk, trust.ServerId, trust.TargetIndex, 1).ConfigureAwait(false);
-                return PlayerActionResult.Ok($"Released {trust.Name}.", kind);
+                return PlayerActionResult.Ok(string.Empty, kind);
             }
             catch (Exception ex)
             {
@@ -1703,7 +1710,7 @@ namespace Gordian.Engine.Actions
             try
             {
                 await _combatModule.RequestBuffCancelAsync(buffId).ConfigureAwait(false);
-                return PlayerActionResult.Ok($"Cancelled buff #{buffId}.", ChatCommandResultKind.CombatBuffCancel);
+                return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.CombatBuffCancel); // the server's "effect wears off" answers it (#1262)
             }
             catch (Exception ex)
             {

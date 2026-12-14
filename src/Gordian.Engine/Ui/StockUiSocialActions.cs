@@ -254,13 +254,14 @@ namespace Gordian.Engine.Ui
         {
             switch (command)
             {
+                // Retail prints nothing for these: the entry's label and the name plate icon change, and that's all
+                // (local LSB, 2026-12-13, #1233).
                 case StockUiSocialCommand.SetSeekParty:
-                    return await SetFlagAsync(PlayerConfigFlags.Invite, argument != 0, "Party flag on.", "Party flag off.").ConfigureAwait(false);
+                    return await SetFlagAsync(PlayerConfigFlags.Invite, argument != 0).ConfigureAwait(false);
                 case StockUiSocialCommand.SetAutogroup:
-                    return await SetFlagAsync(PlayerConfigFlags.AutoParty, argument != 0, "Autogroup on.", "Autogroup off.").ConfigureAwait(false);
+                    return await SetFlagAsync(PlayerConfigFlags.AutoParty, argument != 0).ConfigureAwait(false);
                 case StockUiSocialCommand.SetRecruit:
-                    return await SetFlagAsync(PlayerConfigFlags.Recruit, argument != 0,
-                        "You are now accepting party requests.", "You are no longer accepting party requests.").ConfigureAwait(false);
+                    return await SetFlagAsync(PlayerConfigFlags.Recruit, argument != 0).ConfigureAwait(false);
                 case StockUiSocialCommand.SetPartyLanguages:
                     if (_actions.ConfigModule is not { } config) return "Languages are unavailable in this session.";
                     await config.SetPartyLanguagesAsync((PartyLanguages)argument).ConfigureAwait(false);
@@ -357,12 +358,11 @@ namespace Gordian.Engine.Ui
             return $"Focus targeting is enabled. ({person.Name})";
         }
 
-        private async Task<string?> SetFlagAsync(PlayerConfigFlags flag, bool on, string onNotice, string offNotice)
+        private async Task<string?> SetFlagAsync(PlayerConfigFlags flag, bool on)
         {
             if (_actions.ConfigModule is not { } config) return "That is unavailable in this session.";
             await config.SetFlagAsync(flag, on).ConfigureAwait(false);
-            // PROVISIONAL: LandSandBoat sends no message for these flags; retail's wording is not captured.
-            return on ? onNotice : offNotice;
+            return null;
         }
 
         /// <summary>Runs a chat command as typed, and returns what it printed.</summary>
