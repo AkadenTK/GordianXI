@@ -76,8 +76,12 @@ namespace Gordian.App.Graphics
         /// <summary>A set slot list's description: under the set's grid at x 16 (image-13).</summary>
         private const float EquipSetDescriptionX = 16;
 
-        /// <summary>A material already in the synthesis grid (the video, 2026-10-16: the seashells' name turned red; PROVISIONAL shade).</summary>
-        private static readonly UiColor SynthesisPlacedTint = new(0x80, 0x34, 0x34, 0x80);
+        /// <summary>
+        /// A material already in the synthesis grid: salmon, sampled peak (255, 161, 108) on the retail client on local LSB
+        /// (2026-12-14, #1255; the sample includes the window's backdrop, #849), scaled from GordianXI's own render of the old
+        /// red tint (0x80, 0x34, 0x34), which peaked at (255, 104, 104) on the same row.
+        /// </summary>
+        private static readonly UiColor SynthesisPlacedTint = new(0x80, 0x50, 0x36, 0x80);
 
         /// <summary>
         /// A stack already in a trade slot (#913): orange, sampled peak (255, 180, 123) on the retail client on local LSB
@@ -199,8 +203,8 @@ namespace Gordian.App.Graphics
                 // ready, light blue in both (round 3 of the 2026-11-22 test).
                 bool commandList = menu.ItemListKind == StockUiItemListKind.Usable;
                 bool grey = row.Greyed || (commandList && row.IsGreyedAt(now));
-                // A stack in a trade slot is orange though Confirm refuses it; in the synthesis grid, red unless greyed, under the
-                // cursor too (retail on local LSB, 2026-12-12, #1156).
+                // A stack in a trade slot is orange though Confirm refuses it; in the synthesis grid, salmon unless greyed, under
+                // the cursor too (retail on local LSB, 2026-12-12, #1156).
                 bool selectedTint = i == selected && row.PlacedIn != StockUiRowPlacedIn.SynthesisGrid;
                 UiColor? tint = i == picked ? PickedTint : selectedTint ? SelectedRowTint : row.PlacedIn == StockUiRowPlacedIn.TradeSlot ? TradePlacedTint
                     : grey ? GreyTint : row.PlacedIn == StockUiRowPlacedIn.SynthesisGrid ? SynthesisPlacedTint
