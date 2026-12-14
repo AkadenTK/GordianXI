@@ -267,7 +267,7 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// The longest prefix that fits with ".." after it (the dots may overhang).
+        /// The longest prefix that fits with <paramref name="dots"/> after it (".." by default; the dots may overhang).
         /// </summary>
         private static string Truncate(TextMeasure measure, string text, float limit, string dots = "..")
         {

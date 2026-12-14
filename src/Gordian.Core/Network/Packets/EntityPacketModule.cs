@@ -763,11 +763,7 @@ namespace Gordian.Core.Network.Packets
                         // LandSandBoat sends this packet for a Trust "to make the client aware that this pet is a trust".
                         if (entity.Type is EntityType.Monster or EntityType.Npc) entity.Type = EntityType.Trust;
                     }
-                    if (sync.Name.Length > 0)
-                    {
-                        // LandSandBoat sends database names ("Island_Rarab"); the client shows them with spaces.
-                        entity.Name = sync.Name.Replace('_', ' ');
-                    }
+                    if (sync.Name.Length > 0) entity.Name = DisplayNameOf(sync.Name);
                     GordianLog.Debug(LogCategories.Entity, $"0x{packetId:X3} entity update: id=0x{sync.UniqueNo:X8} index={sync.ActIndex} owner={sync.SecondIndex} name='{entity.Name}' type={entity.Type}");
                     _world.UpsertEntity(entity);
                     break;
@@ -835,9 +831,10 @@ namespace Gordian.Core.Network.Packets
         }
 
         /// <summary>
-        /// The name the client shows for a database name from a pet sync, when the pet's own S2C 0x00E name is not known
-        /// yet (#1252): LandSandBoat sends the mob's database name ("Savanna_Rarab"), and a dynamic entity's carries a "DE_"
-        /// prefix ("DE_RigDummy") that its 0x00E name lacks. Retail shows "Savanna Rarab" and "RigDummy".
+        /// The name the client shows for a database name from an entity sync (a mode 3 rename, or a pet sync whose pet's
+        /// S2C 0x00E name is not known yet, #1252): LandSandBoat sends database names ("Island_Rarab", "Savanna_Rarab"),
+        /// and a dynamic entity's carries a "DE_" prefix ("DE_RigDummy") that its 0x00E name lacks. Retail shows
+        /// "Savanna Rarab" and "RigDummy".
         /// Referenced from LandSandBoat (https://github.com/LandSandBoat/server) src/map/packets/entity_update.cpp (the
         /// mob's <c>packetName</c>).
         /// </summary>

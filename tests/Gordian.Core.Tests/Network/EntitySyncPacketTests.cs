@@ -273,6 +273,18 @@ namespace Gordian.Core.Tests.Network
         }
 
         [Fact]
+        public void RenameOfADynamicEntity_DropsTheDatabasePrefix()
+        {
+            var f = new Fixture();
+            f.World.UpsertEntity(new WorldEntity(0x01000702, 0x702, EntityType.Npc) { Name = "Old" });
+
+            f.Send(0x067, Rename(0x01000702, 0x702, 0, "DE_Rig_Post"));
+
+            Assert.True(f.World.TryGetByServerId(0x01000702, out var npc));
+            Assert.Equal("Rig Post", npc!.Name);
+        }
+
+        [Fact]
         public void RenameWithoutAnOwner_KeepsTheEntityType()
         {
             var f = new Fixture();
