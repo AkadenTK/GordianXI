@@ -92,9 +92,9 @@ namespace Gordian.App.Graphics
         /// player moved it (its layout slot, <c>/uilayout query</c> for a question), the log is not shown, or it is not one
         /// of those windows.
         /// </summary>
-        public static float? RootTopOnLog(StockUiOpenMenu root, bool moved, float? window1Top, float scale, float height) =>
-            !moved && window1Top is { } logTop && StandsOnLog(root)
-                ? TopOnLogEdge(root.Menu.Frame, logTop - (root.IsCommandMenu ? CommandMenuLogGap * scale : 0), scale, height)
+        public static float? RootTopOnLog(StockUiOpenMenu root, bool moved, float? logTop, float scale, float height) =>
+            !moved && logTop is { } top && StandsOnLog(root)
+                ? TopOnLogEdge(root.Menu.Frame, top - (root.IsCommandMenu ? CommandMenuLogGap * scale : 0), scale, height)
                 : null;
 
         /// <summary>
