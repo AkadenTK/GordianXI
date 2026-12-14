@@ -349,7 +349,7 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal((StockUiFontColorId.OthersNoEffect, ChatLogType.OthersResist), (others.FontColor, others.Type));
             // A KO is about who falls (#1218): yours the fixed error pink, another character's white, neither a Font Colors row.
             var myKo = StockUiCombatLog.LineFor("Me falls to the ground.", StockUiCombatLog.KnockedOutMessageId, me, me, me, DateTime.Now);
-            Assert.Equal((null, StockUiTextColors.ForCode(0x7B)), (myKo.FontColor, myKo.Tint));
+            Assert.Equal((null, StockUiTextColors.ForCode(StandardMessages.ErrorPinkCode)), (myKo.FontColor, myKo.Tint));
             var friendKo = StockUiCombatLog.LineFor("Friend falls to the ground.", StockUiCombatLog.KnockedOutMessageId, friend, friend, me, DateTime.Now);
             Assert.Equal((null, (UiColor?)null), (friendKo.FontColor, friendKo.Tint));
             // Experience and levels are Basic system messages (#849); a job ability's "uses" line, a player's (100, 115) or a

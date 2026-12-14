@@ -151,7 +151,7 @@ namespace Gordian.Engine.Ui
         /// PROVISIONAL: that the pink is fixed, not a row's, is read from its hue at the default Font Colors only.
         /// </summary>
         public static UiColor? TintOf(CombatLogEffect effect, bool self) =>
-            effect == CombatLogEffect.KnockedOut && self ? StockUiTextColors.ForCode(StockUiTextColors.ErrorCode) : null;
+            effect == CombatLogEffect.KnockedOut && self ? StockUiTextColors.ForCode(StandardMessages.ErrorPinkCode) : null;
 
         /// <summary>The Log page type for an effect on yourself or on someone else.</summary>
         public static ChatLogType TypeOf(CombatLogEffect effect, bool self) => effect switch

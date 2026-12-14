@@ -75,9 +75,6 @@ namespace Gordian.Engine.Ui
         /// <summary>The auto-translate marker byte, which the decoder reads before any <c>1F</c> could take it.</summary>
         private const byte AutoTranslateMarker = 0xFD;
 
-        /// <summary>Code <c>1F 7B</c>, the error pink, the commonest of the fixed pinks.</summary>
-        public const byte ErrorCode = 0x7B;
-
         private static readonly Dictionary<byte, StockUiFontColorId> Rows = new()
         {
             [0x01] = StockUiFontColorId.Say,
