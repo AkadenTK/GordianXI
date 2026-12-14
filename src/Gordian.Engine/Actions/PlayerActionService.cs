@@ -400,6 +400,7 @@ namespace Gordian.Engine.Actions
                     shutdown ? ReqLogoutMode.ShutdownOn : ReqLogoutMode.LogoutOn,
                     shutdown ? ReqLogoutKind.Shutdown : ReqLogoutKind.Logout),
                 IsUnconscious = () => _localPlayer.IsDead,
+                IsInEvent = () => this.IsInEvent,
                 CurrentWindowSkin = () => UiLayout.WindowSkin,
                 WindowSkinSelected = skin => UiLayout.SetWindowSkin(skin),
                 CurrentPartyIcons = () => UiLayout.ShowPartyStatusIcons,
@@ -416,7 +417,7 @@ namespace Gordian.Engine.Actions
                 onFinished: () => Menus.ResumeItemWindow(), helpTitle: StockUiItems.TitleItems, help: help);
             Menus.EquipCharacter = () => new StockUiEquipCharacter((byte)_localPlayer.MainJob, _localPlayer.MainJobLevel);
             Menus.Settings = _uiSettings;
-            DeathMenu = new StockUiDeathMenu(Menus, _localPlayer, HomePointAsync, AnswerDeathOfferAsync);
+            DeathMenu = new StockUiDeathMenu(Menus, _localPlayer, HomePointAsync, AnswerDeathOfferAsync) { EventHolds = () => IsInEvent };
             WireActionMenus();
             _uiSettings.Changed += OnUiSettingChanged;
             _uiSettings.ChatFiltersChanged += OnChatFiltersChanged;
@@ -427,6 +428,7 @@ namespace Gordian.Engine.Actions
             _world.WorldCleared += OnWorldCleared;
             _combatModule.State.EngagementChanged += OnEngagementChanged;
             _combatModule.State.AssistTargetReceived += OnAssistTargetReceived;
+            _combatModule.State.ActionExecuted += OnActionExecuted;
         }
 
         /// <summary>
@@ -457,6 +459,29 @@ namespace Gordian.Engine.Actions
                 CommandModule = parser.CommandModule,
                 LoginDataModule = parser.LoginDataModule,
             };
+        }
+
+        /// <summary>
+        /// The character's own action arrived (S2C 0x028, network thread) while it holds no target: its target becomes the
+        /// character's, with "Target Selection" (se9), as retail does (#886). A zone-in clears the target, so in retail it shows
+        /// as se9 at the first ability after each zone-in. Retail on local LSB, 2026-12-12, Divider (DRK/SAM) in West
+        /// Sarutabaruta, sounds found by cross-correlation: with no target, a job ability finish, a spell's casting start and an
+        /// item's use start on yourself each target you and play se9 0.042-0.046 s after the packet, zone-in or not; with a
+        /// target held the target stays and nothing plays; an ability refused on recast (no 0x028) does neither. No S2C 0x058
+        /// came with them. GordianXI plays it 0.091 s after the packet, its Souleater sound as much later than retail's (the
+        /// sound output's own delay). Only those kinds take the target, with the Dancer and Rune Fencer job ability finishes
+        /// (untested); melee rounds, weapon skills and the rest were not checked. Taking a target other than yourself this way
+        /// is untested: an action on another entity is picked with the sub-target cursor, whose Confirm already took it
+        /// (<see cref="ConfirmSubTargetAsync"/>).
+        /// </summary>
+        private void OnActionExecuted(CombatActionRecord record)
+        {
+            if (record.ActorId != _localPlayer.ServerId || CurrentTarget != null || record.Targets.Count == 0) return;
+            if (record.Category is not (ActionCategory.AbilityFinish or ActionCategory.Dancer or ActionCategory.RuneFencer
+                or ActionCategory.MagicStart or ActionCategory.ItemStart)) return;
+            if (!_world.TryGetByServerId(record.Targets[0].TargetId, out var target) || target == null) return;
+            GordianLog.Debug(LogCategories.Action, $"Own action {record.Category} takes its target 0x{target.ServerId:X8}.");
+            SetTarget(target, StockUiSoundCue.TargetSelect);
         }
 
         /// <summary>
@@ -715,9 +740,14 @@ namespace Gordian.Engine.Actions
         #region Targeting Subsystem
 
         /// <summary>
-        /// Selects an entity as the active target.
+        /// Selects an entity as the active target. A new target plays "Target Switch" (se10), the first one too, as retail plays
+        /// se10 for the first Tab and each Tab after it (#705, 2026-12-06); clearing the target or keeping the same one plays
+        /// nothing.
         /// </summary>
-        public void SetTarget(WorldEntity? target)
+        public void SetTarget(WorldEntity? target) => SetTarget(target, StockUiSoundCue.TargetSwitch);
+
+        /// <summary>Selects an entity as the active target; a new one plays <paramref name="cue"/>.</summary>
+        private void SetTarget(WorldEntity? target, StockUiSoundCue cue)
         {
             if (CurrentTarget != target)
             {
@@ -739,6 +769,7 @@ namespace Gordian.Engine.Actions
                 else
                 {
                     TargetSelectedTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
+                    Menus.RaiseSoundCue(cue);
                 }
                 TargetChanged?.Invoke(CurrentTarget);
             }
@@ -1207,7 +1238,7 @@ namespace Gordian.Engine.Actions
 
         /// <summary>
         /// Examines a target (<c>/check</c>, the command menu's Check): sends 0x0DD, after which the server prints
-        /// the check message (a monster's difficulty; a player's equipment is answered with 0x0C9, not shown yet).
+        /// the check message (a monster's difficulty; a player's equipment comes in 0x0C9 and opens the check window, #64).
         /// With no target given, the current target. A send prints nothing of its own and nothing targeted is retail's
         /// command error (#1015).
         /// </summary>
@@ -1260,6 +1291,7 @@ namespace Gordian.Engine.Actions
                 (resolvedId, resolvedIdx) = SelfTarget();
                 resolvedName = "self";
             }
+            if (RefusedLocally(ActionKind.Spell, spellId, resolvedId)) return PlayerActionResult.Warn(string.Empty, ChatCommandResultKind.CombatCast);
 
             try
             {
@@ -1285,6 +1317,7 @@ namespace Gordian.Engine.Actions
             {
                 return PlayerActionResult.Warn("Cannot execute Weaponskill: No target selected.", ChatCommandResultKind.CombatWeaponskill);
             }
+            if (RefusedLocally(ActionKind.WeaponSkill, wsId, resolvedId)) return PlayerActionResult.Warn(string.Empty, ChatCommandResultKind.CombatWeaponskill);
 
             try
             {
@@ -1312,6 +1345,7 @@ namespace Gordian.Engine.Actions
                 (resolvedId, resolvedIdx) = SelfTarget();
                 resolvedName = "self";
             }
+            if (RefusedLocally(ActionKind.JobAbility, abilityId, resolvedId)) return PlayerActionResult.Warn(string.Empty, ChatCommandResultKind.CombatJobAbility);
 
             try
             {
@@ -2060,6 +2094,7 @@ namespace Gordian.Engine.Actions
             }
             sb.AppendLine("  /collision [layer] [on|off] - Toggle ground, walls or entities collision (/col)");
             sb.AppendLine("  /anchor [on|off]          - Ignore knockback (off by default; the server can forbid it)");
+            sb.AppendLine("  /precheck [on|off]        - Refuse at once a spell, ability or weapon skill the server is sure to decline (off by default)");
             sb.AppendLine("  /uilayout [window] [...]  - Stock UI scale, move, hide or reset windows; unlock to drag them (/uil)");
             sb.AppendLine("  /stockui [hide|show <el>] - Hide or show stock HUD elements until restart (target, party, chat, all...)");
             sb.AppendLine("  /perf [off|fps|full]      - Viewport performance overlay (Ctrl+F12 cycles)");
@@ -2606,7 +2641,7 @@ namespace Gordian.Engine.Actions
         /// <c>/sea</c>, not case-sensitive (the maintainer's grammar, #495 round 1): searches players on the search server in
         /// the current zone, a named zone, or every zone with <c>all</c>. Filters combine (<see cref="ParseSearchQuery"/>):
         /// <c>/sea all inv brd 24-35</c>. With the stock menus wired (<see cref="StockUiMenuController.Social"/>) the results
-        /// open in the Search menu's results window and the log gets <see cref="SearchResultLine"/> or an error; without them
+        /// open in the Search menu's results window and the log gets <see cref="StockUiPeople.SearchResultLines"/> or an error; without them
         /// the message lists the first names. The full result is in <c>SearchService.State.LastSearch</c>.
         /// </summary>
         public async Task<PlayerActionResult> PlayerSearchAsync(string arguments)
@@ -2625,8 +2660,7 @@ namespace Gordian.Engine.Actions
                     var people = nobody ? new StockUiPeopleResult(Array.Empty<StockUiPerson>()) : await social.SearchAsync(query).ConfigureAwait(false);
                     if (people.Error is { Length: > 0 } error) return PlayerActionResult.Warn(error, Kind);
                     Menus.OpenSearchResults(people);
-                    string line = SearchResultLine(query, people.Total);
-                    return PlayerActionResult.Info(people.IsTruncated ? line + "\n" + SearchTruncatedNote : line, Kind);
+                    return PlayerActionResult.Info(StockUiPeople.SearchResultLines(query, people), Kind);
                 }
                 catch (Exception ex)
                 {
@@ -2634,14 +2668,14 @@ namespace Gordian.Engine.Actions
                     return PlayerActionResult.Fail($"/sea failed: {ex.Message}", Kind);
                 }
             }
-            if (nobody) return PlayerActionResult.Info(SearchResultLine(query, 0), Kind);
+            if (nobody) return PlayerActionResult.Info(StockUiPeople.SearchResultLine(query, 0), Kind);
             try
             {
                 var result = await service.SearchAsync(query).ConfigureAwait(false);
                 if (result.Players.Count == 0)
                 {
                     return result.Complete
-                        ? PlayerActionResult.Info(SearchResultLine(query, 0), Kind)
+                        ? PlayerActionResult.Info(StockUiPeople.SearchResultLine(query, 0), Kind)
                         : PlayerActionResult.Warn("The search server did not answer.", Kind);
                 }
 
@@ -2657,21 +2691,6 @@ namespace Gordian.Engine.Actions
                 return PlayerActionResult.Fail($"/sea failed: {ex.Message}", Kind);
             }
         }
-
-        /// <summary>
-        /// The log line of a search, by the count and <c>all</c> (retail client on local LSB, 2026-11-06 and 2026-11-07,
-        /// Sea_Found_Lines.png): "Search result: 0 people found in this area." / "... in all known areas.", "Search result: Only
-        /// one person found in this area." / "... in the entire world." (<c>/sea all</c> finding one, name or not), "Search
-        /// result: 2 people found in this area." / "... in all known areas.". A search of another named zone says "this area" too.
-        /// The count is the server's total, which can be more than it listed (#643; retail, 2026-11-23: "785 people found" over
-        /// a shorter list).
-        /// </summary>
-        private static string SearchResultLine(SearchQuery query, int found) => found == 1
-            ? $"Search result: Only one person found in {(query.AllAreas ? "the entire world" : "this area")}."
-            : $"Search result: {found} people found in {(query.AllAreas ? "all known areas" : "this area")}.";
-
-        /// <summary>The line retail prints after <see cref="SearchResultLine"/> when the server listed fewer than it found (#643, 2026-11-23).</summary>
-        private const string SearchTruncatedNote = "(※ Note: The list of people found has been truncated.)";
 
         /// <summary>
         /// <c>/sea &lt;t&gt;</c> (#495 round 2): a placeholder is the player's name, as <c>/sea Cybin</c>. It leaves the arguments,
@@ -2998,7 +3017,6 @@ namespace Gordian.Engine.Actions
             try
             {
                 await module.SynthesizeAsync(crystal.ItemId, slots[0], ingredients).ConfigureAwait(false);
-                RememberSynthesis(crystal.ItemId, ingredients);
                 // Retail prints nothing for the request; the animation and the result lines follow.
                 return PlayerActionResult.Ok(string.Empty, kind);
             }
@@ -3535,6 +3553,12 @@ namespace Gordian.Engine.Actions
         public bool IsInEvent => ProgressionModule?.State.IsInEvent == true;
 
         /// <summary>
+        /// Whether an event holds back the character's knockout: the character stands until it ends (#1192). A knockout from
+        /// before the event, whose dead window is already up, is not held.
+        /// </summary>
+        public bool HoldsKnockout => IsInEvent && !DeathMenu.IsOpen;
+
+        /// <summary>
         /// The refusal for a parsed line the character can't use now, or null when it may run: while unconscious, the lines
         /// <see cref="UsableWhileUnconscious"/> refuses (#843); while an event runs, those <see cref="UsableDuringEvent"/>
         /// refuses (#1043). Typed lines, macros and the command console come here through <see cref="ExecuteCommandAsync"/>;
@@ -3645,6 +3669,7 @@ namespace Gordian.Engine.Actions
             // GordianXI's command lists (#1064: no longer retail's /help).
             or ChatCommandResultKind.DiscoverCommands or ChatCommandResultKind.DiscoverGmCommands
             or ChatCommandResultKind.CollisionToggle or ChatCommandResultKind.AnchorToggle or ChatCommandResultKind.ActionFreezeToggle
+            or ChatCommandResultKind.ActionPreCheckToggle
             or ChatCommandResultKind.UiLayout or ChatCommandResultKind.StockUiVisibility or ChatCommandResultKind.PerformanceOverlay
             or ChatCommandResultKind.PositionOverlay or ChatCommandResultKind.CameraPose or ChatCommandResultKind.CaptureControl
             or ChatCommandResultKind.DebugPlaySound or ChatCommandResultKind.DebugPlayMusic or ChatCommandResultKind.DebugPlayRoutine
@@ -3741,6 +3766,9 @@ namespace Gordian.Engine.Actions
 
                 case ChatCommandResultKind.ActionFreezeToggle:
                     return ApplyActionFreezeCommand(cmd.Message ?? string.Empty);
+
+                case ChatCommandResultKind.ActionPreCheckToggle:
+                    return ApplyPreCheckCommand(cmd.Message ?? string.Empty);
 
                 case ChatCommandResultKind.UiLayout:
                     return ApplyUiLayoutCommand(cmd.Message ?? string.Empty);
@@ -3881,6 +3909,12 @@ namespace Gordian.Engine.Actions
                     return await AttackAsync(cmd.TargetServerId, cmd.TargetIndex).ConfigureAwait(false);
 
                 case ChatCommandResultKind.Check:
+                    // A placeholder the router could not name (<me>, <p1>, <bt>...) checks what it stands for; one that stands for
+                    // nobody checks the current target, as retail does (/check <p1> with no party, <bt> out of battle; #1177).
+                    if (cmd.TargetServerId == 0 && cmd.TargetName is { Length: > 0 } token && ResolveTargetToken(token.ToLowerInvariant(), out _) is { } placed)
+                    {
+                        return await CheckAsync(placed.ServerId, placed.TargetIndex).ConfigureAwait(false);
+                    }
                     return await CheckAsync(cmd.TargetServerId, cmd.TargetIndex).ConfigureAwait(false);
 
                 case ChatCommandResultKind.CombatAttackOff:

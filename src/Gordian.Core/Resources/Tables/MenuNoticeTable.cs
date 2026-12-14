@@ -1,6 +1,7 @@
 // src/Gordian.Core/Resources/Tables/MenuNoticeTable.cs
 using System;
 using System.IO;
+using System.Text;
 using Gordian.Core.Diagnostics;
 
 namespace Gordian.Core.Resources.Tables
@@ -17,6 +18,27 @@ namespace Gordian.Core.Resources.Tables
 
         /// <summary>"You offer to trade with %s."</summary>
         public const int OfferToTrade = 20;
+
+        /// <summary>"%s's title: %s", printed by a check of another player (#1177).</summary>
+        public const int CheckTitle = 51;
+
+        /// <summary>A ROM/165/73 notice with its <c>%d</c> / <c>%s</c> filled in order, or <paramref name="fallback"/> filled when the table has none.</summary>
+        public static string Printf(string? format, string fallback, params string[] values)
+        {
+            string text = format is { Length: > 0 } ? format : fallback;
+            var filled = new StringBuilder(text.Length + 16);
+            int next = 0;
+            for (int i = 0; i < text.Length; i++)
+            {
+                if (text[i] == '%' && i + 1 < text.Length && text[i + 1] is 'd' or 's' && next < values.Length)
+                {
+                    filled.Append(values[next++]);
+                    i++;
+                }
+                else filled.Append(text[i]);
+            }
+            return filled.ToString();
+        }
 
         /// <summary>
         /// Reads the table through <paramref name="loadDat"/> (a game-relative path to bytes); null when it is missing,

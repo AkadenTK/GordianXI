@@ -146,6 +146,8 @@ namespace Gordian.Core.Tests.Network
         {
             var inspected = new System.Collections.Generic.List<PacketLogEntry>();
             using var mgr = new SessionNetworkManager("127.0.0.1", 59999);
+            // At PacketFlow's send cycle a high-priority chunk goes at once (#991; at retail's it waits for the cycle).
+            mgr.Profile.SendCycle = SendCycle.PacketFlow;
             mgr.PacketInspected += (s, e) =>
             {
                 if (e.Direction == PacketDirection.Outbound)

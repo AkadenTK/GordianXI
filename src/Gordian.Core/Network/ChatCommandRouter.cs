@@ -67,6 +67,8 @@ namespace Gordian.Core.Network
         AnchorToggle,
         /// <summary><c>/actionfreeze [actions|engage|all] [on|off]</c>: keep, ignore or toggle the action freezes (#511), unless the server forbids ignoring them.</summary>
         ActionFreezeToggle,
+        /// <summary><c>/precheck [on|off]</c>: refuse actions the server is sure to decline at once, with its lines (#627); client only.</summary>
+        ActionPreCheckToggle,
         UiLayout,
         /// <summary><c>/stockui [hide|show &lt;element&gt;...] | reset</c>: hides stock HUD elements at run time (#29); client only.</summary>
         StockUiVisibility,
@@ -334,6 +336,7 @@ namespace Gordian.Core.Network
                     "collision" or "col" or "noclip" => new ChatCommandResult { Kind = ChatCommandResultKind.CollisionToggle, Message = args },
                     "anchor" => new ChatCommandResult { Kind = ChatCommandResultKind.AnchorToggle, Message = args },
                     "actionfreeze" or "freeze" => new ChatCommandResult { Kind = ChatCommandResultKind.ActionFreezeToggle, Message = args },
+                    "precheck" => new ChatCommandResult { Kind = ChatCommandResultKind.ActionPreCheckToggle, Message = args },
 
                     // Resting, sitting, dice, votes and wide scan
                     "heal" => ParseRest(ChatCommandResultKind.Heal, args),

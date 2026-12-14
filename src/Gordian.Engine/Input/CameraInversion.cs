@@ -11,8 +11,9 @@ namespace Gordian.Engine.Input
     /// <summary>
     /// Which camera axes are inverted, per view (#672). One character's Mouse/Cam. config rows (Third-Person and
     /// First-Person Camera X / Y Axis) are the only source, as in retail, and they apply to mouse look, the right stick
-    /// and the keyboard pan keys alike. The default (all false) is Normal. The two views never share a value: first
-    /// person uses only the first-person rows. Controls &amp; Input keeps sensitivity, which retail has no rows for.
+    /// and the keyboard pan keys alike. A fresh character's third-person rows are Inverted, as retail's (#1146). The two
+    /// views never share a value: first person uses only the first-person rows. Controls &amp; Input keeps sensitivity,
+    /// which retail has no rows for.
     /// </summary>
     public readonly record struct CameraInversion(bool ThirdPersonX, bool ThirdPersonY, bool FirstPersonX, bool FirstPersonY)
     {
@@ -39,7 +40,7 @@ namespace Gordian.Engine.Input
             _ => throw new ArgumentOutOfRangeException(nameof(row), row, "Not a Mouse/Cam. axis row."),
         };
 
-        /// <summary>The inversion the character's Mouse/Cam. rows select; a row never chosen is Normal.</summary>
+        /// <summary>The inversion the character's Mouse/Cam. rows select; a row never chosen takes its default (<see cref="StockUiSettings.GetValue"/>).</summary>
         public static CameraInversion FromSettings(StockUiSettings settings) => new(
             settings.IsOn(StockUiSettingKey.ThirdPersonInvertX),
             settings.IsOn(StockUiSettingKey.ThirdPersonInvertY),

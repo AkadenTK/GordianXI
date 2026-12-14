@@ -173,6 +173,8 @@ namespace Gordian.Engine.Tests.Events
 
         public List<(int Animation, uint Caster, uint Target)> MagicTasks { get; } = new();
         public void StartMagicTask(int animation, uint casterServerId, uint targetServerId) => MagicTasks.Add((animation, casterServerId, targetServerId));
+        public List<(int Animation, uint Caster, uint Target)> ItemTasks { get; } = new();
+        public void StartItemTask(int animation, uint casterServerId, uint targetServerId) => ItemTasks.Add((animation, casterServerId, targetServerId));
         public void SetEventCamera(bool held) => CameraHolds.Add(held);
 
         /// <summary>How many frames each zone routine (by name) runs for 0x2D; routines not listed are missing (0 frames).</summary>
@@ -258,6 +260,9 @@ namespace Gordian.Engine.Tests.Events
         }
         public List<(uint Id, byte Status)> EventStatuses { get; } = new();
         public void SetEntityEventStatus(uint serverId, byte status) => EventStatuses.Add((serverId, status));
+        /// <summary>The 0x7E mounts the VM asked for, in order (null: back to the server's).</summary>
+        public List<(uint Id, MountAppearance? Mount)> Mounts { get; } = new();
+        public void SetEntityMount(uint serverId, MountAppearance? mount) => Mounts.Add((serverId, mount));
         public List<(uint Id, int Speed)> HeadTurnSpeeds { get; } = new();
         public void SetEntityHeadTurnSpeed(uint serverId, int speed) => HeadTurnSpeeds.Add((serverId, speed));
         public List<(uint Id, int Speed)> TurnSpeeds { get; } = new();

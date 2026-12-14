@@ -87,6 +87,7 @@ namespace Gordian.App.Graphics
 
             if (font != null) StockUiStatusPagesWindow.DrawJobPointTitle(renderer, library, font, menu, placement);
             if (font != null && menu.IsQuestFrameList) StockUiQuestLogWindow.DrawRoeTitle(renderer, library, font, logFont, menu, placement);
+            if (font != null && menu.ClientTitle is { Length: > 0 } clientTitle) DrawClientTitle(renderer, library, font, definition, clientTitle, placement);
 
             foreach (var button in definition.Buttons)
             {
@@ -115,9 +116,10 @@ namespace Gordian.App.Graphics
                             if (!IsGlyph(part)) renderer.DrawPart(part, bx, by, s);
                         }
                     }
-                    else if (menu.IsMannequinWindow && menu.IsGreyed(button.ButtonId))
+                    else if ((menu.IsMannequinWindow || menu.ConfigPage != null) && menu.IsGreyed(button.ButtonId))
                     {
-                        // The slots a mannequin does not wear are dim (image-49).
+                        // The slots a mannequin does not wear are dim (image-49), and so is a config choice that cannot be
+                        // chosen, under the cursor too (Software Keyboard's Compact, retail on local LSB 2026-12-12, #1146).
                         renderer.DrawImage(label, bx, by, s, DimLabel);
                     }
                     else if (!isSelected)
@@ -328,8 +330,10 @@ namespace Gordian.App.Graphics
                     }
                     int stateImage = StateImage(row);
                     if (states != null && stateImage < states.Images.Count) renderer.DrawImage(states.Images[stateImage], areaX, ry, s);
-                    renderer.DrawText(font, row.Text, areaX + ListRowTextInset * s, textY, s,
-                        i == selectedEntry ? SelectedGlyphTint : null);
+                    // Chat Filters, Effects and the Log page's rows: upright in the log font, white on every row, the
+                    // cursor's too (retail client on local LSB, 2026-12-12, #1145).
+                    if (logFont != null) logFont.Draw(renderer, row.Text, areaX + ListRowTextInset * s, ry + (firstRow.Height - StockUiLogFont.CellHeight) * 0.5f * s, s, White);
+                    else renderer.DrawText(font, row.Text, areaX + ListRowTextInset * s, textY, s);
                 }
                 renderer.ClearClip();
                 if (menu.CanScroll) DrawScrollbar(renderer, placement, frame, first, menu.Rows.Count, menu.VisibleRows);
@@ -408,13 +412,52 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
+        /// A title band the client draws over a frame whose band is empty (the Log page's lists, #1145): the band strip the
+        /// Chat Filters frame bakes in (its <c>gauge</c> part, fading to red on the right), the title in the menu font
+        /// after the left arrow, and the DAT's arrow buttons (<c>conf11s</c> 15 and 16) drawn as the red page arrows
+        /// (<c>frames</c> #25 / #26, the Records of Eminence title's). Places from a retail capture at 1:1 (local LSB, 2026-12-12).
+        /// Not <c>StockUiQuestLogWindow.DrawRoeTitle</c>: that title is log-font text at the quest frame's own places with no
+        /// band, where this one is the menu font over the band with the arrows on the DAT's buttons.
+        /// </summary>
+        private static void DrawClientTitle(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, UiMenuDefinition definition, string title, StockUiPlacement at)
+        {
+            float s = at.Scale;
+            if (TitleBandPart(library) is { } band) renderer.DrawPart(band, at.X, at.Y, s);
+            renderer.DrawText(font, title, at.X + ClientTitleX * s, at.Y + TitleSuffixY * s, s);
+            if (!library.TryGetGroup("frames", out var frames) || frames.Images.Count <= StockUiStatusPagesWindow.RightArrowImage) return;
+            if (definition.FindButton(ClientTitleLeftArrowButton) is { } left)
+                renderer.DrawImage(frames.Images[StockUiStatusPagesWindow.LeftArrowImage], at.X + left.X * s, at.Y + left.Y * s, s);
+            if (definition.FindButton(ClientTitleRightArrowButton) is { } right)
+                renderer.DrawImage(frames.Images[StockUiStatusPagesWindow.RightArrowImage], at.X + right.X * s, at.Y + right.Y * s, s);
+        }
+
+        /// <summary>The client title's left edge (layout px): after the left arrow (retail capture, 2026-12-12).</summary>
+        private const float ClientTitleX = 24;
+
+        /// <summary><c>conf11s</c>'s arrow buttons at either end of its band (2,8 and 338,8; 15 x 9).</summary>
+        private const int ClientTitleLeftArrowButton = 15, ClientTitleRightArrowButton = 16;
+
+        /// <summary>The band strip of a baked title band: the Chat Filters frame's <c>gauge</c> part (0,4 to 358,20), or null.</summary>
+        private static UiSpritePart? TitleBandPart(UiResourceLibrary library)
+        {
+            if (!library.TryGetMenu(StockUiConfigPages.ChatFiltersPage, out var filters)) return null;
+            foreach (var shape in filters.Frame.Shapes)
+            {
+                if (shape.Kind != 0 || !library.TryGetImage(shape, out var image)) continue;
+                foreach (var part in image.Parts)
+                    if (part.TextureName.Contains("gauge", StringComparison.OrdinalIgnoreCase)) return part;
+            }
+            return null;
+        }
+
+        /// <summary>Top of the title line's text (the "Time Left:" glyphs of the dead window start at y 5).</summary>
+        private const float TitleSuffixY = 5;
+
+        /// <summary>
         /// Where a query's comment lines start (layout px from the window's top-left) and their pitch, and how far
         /// into a row its text starts: a retail recording (2026-09-28, 1:1) has the question 14 px in at y 8 and the
         /// options 37 px in (the cursor arrow sits in the 28 px before the row buttons).
         /// </summary>
-        /// <summary>Top of the title line's text (the "Time Left:" glyphs of the dead window start at y 5).</summary>
-        private const float TitleSuffixY = 5;
-
         private const float QueryCommentX = 14, QueryCommentY = 8, QueryCommentPitch = 16, QueryOptionTextInset = 9;
 
         /// <summary>

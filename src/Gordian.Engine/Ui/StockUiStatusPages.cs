@@ -25,12 +25,9 @@ namespace Gordian.Engine.Ui
     /// <param name="Currency2">A currency of S2C 0x118.</param>
     /// <param name="PlayTimeSeconds">The seconds played (S2C 0x00A <c>PlayTime</c> plus the time since); null before the first zone-in.</param>
     /// <param name="MainJob">The main job (its Job Points row is first under the cursor).</param>
-    /// <param name="ExpCappedOrLimitMode">S2C 0x063 type 0x02's flag: experience is capped (one short of the next level) or limit
-    /// points are being earned. The level box's EXP section is grey then, white otherwise (round 1 image-5).</param>
     public sealed record StockUiStatusPoints(int LimitPoints, int MeritPoints, int MaxMeritPoints, bool CanUseMeritMode, bool MeritModeEnabled,
         IReadOnlyList<StockUiJobPointTotals> JobPoints, int AlterEgoPoints, IReadOnlyList<int> AlterEgoUpgrades,
-        Func<Currency1Kind, int> Currency1, Func<Currency2Kind, int> Currency2, long? PlayTimeSeconds, byte MainJob,
-        bool ExpCappedOrLimitMode = false);
+        Func<Currency1Kind, int> Currency1, Func<Currency2Kind, int> Currency2, long? PlayTimeSeconds, byte MainJob);
 
     /// <summary>One row of a Currencies page: the currency, its name in ROM/165/77 and its help line in ROM/165/75 (-1 for none).</summary>
     public readonly record struct StockUiCurrencyRow(int Kind, int NameId, int HelpId);

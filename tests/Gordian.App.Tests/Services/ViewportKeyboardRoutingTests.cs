@@ -34,7 +34,9 @@ public class ViewportKeyboardRoutingTests
     public Task FullAssignmentCapture_OwnsTypingAndChatShortcutsUntilRelease(
         Key key, PhysicalKey physical, string text, KeyModifiers modifiers, GordianKey gordianKey) => Run(() =>
     {
-        var hub = new InputProfileHub(InputProfile.CreateDefault());
+        var full = InputProfile.CreateDefault();
+        full.KeyboardLayout!.Mode = KeyboardMode.Full;
+        var hub = new InputProfileHub(full);
         using var session = Session(hub);
         using var shell = new Shell(session);
         var window = shell.Window;

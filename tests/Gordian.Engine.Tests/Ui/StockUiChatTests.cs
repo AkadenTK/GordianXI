@@ -8,6 +8,7 @@ using Gordian.Engine.Input;
 using Gordian.Core.Network;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources.Ui;
+using Gordian.Core.Resources.Tables;
 using Gordian.Engine.Ui;
 using Xunit;
 
@@ -67,7 +68,7 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public void Log_SplitsCombatIntoWindow2OnlyWithMultiWindow()
+        public void Log_SplitsChatIntoWindow2OnlyWithMultiWindow()
         {
             var log = new StockUiChatLog();
             log.Add(new ChatLogLine(ChatLogChannel.Say, "hello", new DateTime(2026, 9, 26, 12, 0, 0)));
@@ -78,9 +79,10 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(new[] { "hello", "hit", "party" }, Texts(log, 1));
             Assert.Empty(Texts(log, 2));
 
+            // Split: a fresh character's chat goes to Window 2, everything else to Window 1 (retail, #1146).
             log.MultiWindow = true;
-            Assert.Equal(new[] { "hello", "party" }, Texts(log, 1));
-            Assert.Equal(new[] { "hit" }, Texts(log, 2));
+            Assert.Equal(new[] { "hit" }, Texts(log, 1));
+            Assert.Equal(new[] { "hello", "party" }, Texts(log, 2));
         }
 
         [Fact]
@@ -675,23 +677,135 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(0, chat.SelectedStatusIcon);
             chat.MoveStatusSelection(0, 1);            // down a row of nine
             Assert.Equal(9, chat.SelectedStatusIcon);
-            chat.MoveStatusSelection(0, 1);            // no third row: stays
+            chat.MoveStatusSelection(0, 1);            // no third row: wraps to the top
+            Assert.Equal(0, chat.SelectedStatusIcon);
+            chat.MoveStatusSelection(0, -1);           // and up from the top to the bottom row
             Assert.Equal(9, chat.SelectedStatusIcon);
 
             Assert.Equal((ushort)49, chat.ConfirmStatusSelection());
             Assert.Equal(new ushort[] { 49 }, cancelled);
             ids.RemoveAt(9);
-            ids.RemoveAt(9);                           // the cursor stays on the icons that are left
+            ids.RemoveAt(9);                           // the selected icon and the last wore off: the cursor takes the new last
+            Assert.Equal(8, chat.SelectedStatusIcon);
+            ids.Add(51);                               // and stays there when another icon comes
             Assert.Equal(8, chat.SelectedStatusIcon);
 
             chat.CycleLogWindow();                     // after the icons: none
             Assert.False(chat.IsSelecting);
 
             chat.CycleLogWindow();
-            chat.CycleLogWindow();
-            Assert.Equal(0, chat.SelectedStatusIcon);
+            chat.CycleLogWindow();                     // retail opens on the slot it left, not the first icon
+            Assert.Equal(8, chat.SelectedStatusIcon);
             chat.ReleaseLogWindow();                   // Cancel ends the selection
             Assert.False(chat.IsSelecting);
+        }
+
+        /// <summary>
+        /// Retail's keys over two rows (#952, the maintainer's check 2026-12-08, 15 icons): Right runs on from the end of row 1
+        /// into row 2 and wraps from the last icon to the first; Down from a column past the end of the short row goes to its
+        /// last icon.
+        /// </summary>
+        [Fact]
+        public void StatusSelection_DownPastTheShortRow_GoesToItsLastIcon()
+        {
+            var ids = new List<ushort>();
+            for (ushort id = 32; id < 47; id++) ids.Add(id);   // 15 icons: nine, then six
+            var chat = new StockUiChat { StatusIds = () => ids };
+            chat.CycleLogWindow();
+            chat.CycleLogWindow();
+
+            for (int i = 0; i < 8; i++) chat.MoveStatusSelection(1, 0);
+            Assert.Equal(8, chat.SelectedStatusIcon);  // the end of row 1
+            chat.MoveStatusSelection(1, 0);
+            Assert.Equal(9, chat.SelectedStatusIcon);  // runs on into row 2
+            chat.MoveStatusSelection(-1, 0);
+            chat.MoveStatusSelection(0, 1);            // column 8, past row 2's six: its last icon
+            Assert.Equal(14, chat.SelectedStatusIcon);
+            chat.MoveStatusSelection(0, 1);            // wraps to the top row, same column
+            Assert.Equal(5, chat.SelectedStatusIcon);
+            chat.MoveStatusSelection(0, -1);           // up from the top row: the bottom one
+            Assert.Equal(14, chat.SelectedStatusIcon);
+            chat.MoveStatusSelection(1, 0);            // the last icon wraps to the first
+            Assert.Equal(0, chat.SelectedStatusIcon);
+        }
+
+        /// <summary>
+        /// Confirm cancels only what the status data marks as cancellable (#952: Shell went at once, Slow did nothing), and the
+        /// help bar shows the selected icon's name, capitalised as retail's ("Weight"), and its effect line.
+        /// </summary>
+        [Fact]
+        public void StatusSelection_ConfirmCancelsOnlyCancellableEffects_AndShowsTheirHelp()
+        {
+            var ids = new List<ushort> { 41, 12 };
+            var cancelled = new List<ushort>();
+            var chat = new StockUiChat
+            {
+                StatusIds = () => ids,
+                CancelStatus = cancelled.Add,
+                StatusName = id => id == 41 ? "Shell" : "weight",
+                StatusInfo = id => id == 41
+                    ? new StatusInfo("Magic defense is enhanced.", true)
+                    : new StatusInfo("Increased gravity is slowing down your movement.", false),
+            };
+            Assert.Null(chat.SelectedStatusHelp);
+            chat.CycleLogWindow();
+            chat.CycleLogWindow();
+
+            var info = chat.StatusInfo;
+            chat.StatusInfo = null;                         // no status data yet: the name alone
+            Assert.Equal(new StockUiStatusHelp("Shell", ""), chat.SelectedStatusHelp);
+            chat.StatusInfo = info;                         // the data arriving replaces it
+            Assert.Equal(new StockUiStatusHelp("Shell", "Magic defense is enhanced."), chat.SelectedStatusHelp);
+            chat.MoveStatusSelection(1, 0);
+            Assert.Equal(new StockUiStatusHelp("Weight", "Increased gravity is slowing down your movement."), chat.SelectedStatusHelp);
+            Assert.Null(chat.ConfirmStatusSelection());   // detrimental: nothing
+            Assert.Empty(cancelled);
+            chat.MoveStatusSelection(1, 0);
+            Assert.Equal((ushort)41, chat.ConfirmStatusSelection());
+            Assert.Equal(new ushort[] { 41 }, cancelled);
+            Assert.Equal(0, chat.SelectedStatusIcon);       // the cursor keeps its slot: the next icon once Shell is gone
+            ids.RemoveAt(0);
+            Assert.Equal(new StockUiStatusHelp("Weight", "Increased gravity is slowing down your movement."), chat.SelectedStatusHelp);
+        }
+
+        /// <summary>
+        /// The mouse inside the selection (#952, retail with either Mouse Control type): hover moves the cursor, a left click on
+        /// an icon confirms it and a right click ends the selection; outside it the icons take nothing.
+        /// </summary>
+        [Fact]
+        public void StatusSelection_MouseHoversConfirmsAndCancels_OnlyWhileSelected()
+        {
+            var ids = new List<ushort> { 33, 40, 41, 42 };
+            var cancelled = new List<ushort>();
+            var chat = new StockUiChat
+            {
+                StatusIds = () => ids,
+                CancelStatus = cancelled.Add,
+                StatusInfo = _ => new StatusInfo("Buff.", true),
+                StatusIconAt = (x, _) => x >= 0 && x < 104 ? (int)(x / 26) : -1,
+            };
+
+            chat.OnStatusMouseMove(60, 0);               // not selected: nothing
+            Assert.False(chat.OnStatusMouseDown(MouseButton.Left, 60, 0));
+            Assert.False(chat.OnStatusMouseDown(MouseButton.Right, 60, 0));
+            Assert.Empty(cancelled);
+
+            chat.CycleLogWindow();
+            chat.CycleLogWindow();
+            chat.OnStatusMouseMove(60, 0);               // hover the third icon
+            Assert.Equal(2, chat.SelectedStatusIcon);
+            chat.OnStatusMouseMove(500, 0);              // off the icons: the cursor stays
+            Assert.Equal(2, chat.SelectedStatusIcon);
+            Assert.False(chat.OnStatusMouseDown(MouseButton.Left, 500, 0));  // a left click off the icons goes to the game
+
+            Assert.True(chat.OnStatusMouseDown(MouseButton.Left, 60, 0));    // left click: confirm (Shell goes)
+            Assert.Equal(new ushort[] { 41 }, cancelled);
+            Assert.True(chat.OnStatusMouseUp(MouseButton.Left));
+            Assert.False(chat.OnStatusMouseUp(MouseButton.Left));
+
+            Assert.True(chat.OnStatusMouseDown(MouseButton.Right, 500, 0));  // right click: the selection ends
+            Assert.False(chat.IsSelecting);
+            Assert.True(chat.OnStatusMouseUp(MouseButton.Right));
         }
 
         [Fact]
