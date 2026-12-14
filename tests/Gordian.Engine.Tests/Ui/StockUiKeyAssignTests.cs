@@ -100,8 +100,9 @@ namespace Gordian.Engine.Tests.Ui
             Keys(input, KeyboardLayout.Resolve(hub.Profile, KeyboardMode.Compact2), menus, GordianKey.Enter);
             Keys(input, KeyboardLayout.Resolve(hub.Profile, KeyboardMode.Compact2), menus);
             Keys(input, KeyboardLayout.Resolve(hub.Profile, KeyboardMode.Compact2), menus, GordianKey.S);
-            Assert.Equal(new[] { "S" }, hub.Profile.KeyboardLayout.Overrides["MoveForward"]);
-            Assert.Equal(new[] { "W" }, hub.Profile.KeyboardLayout.Overrides["MoveBackward"]);
+            // Keypad 8 / 2 are fixed keys in the compact sizes (#1039): the rows don't show them and keep them bound.
+            Assert.Equal(new[] { "NumPad8", "S" }, hub.Profile.KeyboardLayout.Overrides["MoveForward"]);
+            Assert.Equal(new[] { "NumPad2", "W" }, hub.Profile.KeyboardLayout.Overrides["MoveBackward"]);
             Assert.Equal(KeyboardMode.Compact2, hub.Profile.KeyboardLayout.Mode);
             Assert.Equal("S", list.Rows[0].Value);
         }

@@ -137,7 +137,7 @@ namespace Gordian.Engine.Input
             var keys = new List<InputChord>();
             foreach (var chord in profile.GetChords(function.Actions[0]))
             {
-                if (!IsKeyboard(chord) || keys.Contains(chord)) continue;
+                if (!IsKeyboard(chord) || keys.Contains(chord) || IsFixedKeypadMove(profile, function.Actions[0], chord)) continue;
                 if (function.Actions.Skip(1).All(a => profile.GetChords(a).Contains(chord))) keys.Add(chord);
             }
             return keys;
@@ -277,6 +277,16 @@ namespace Gordian.Engine.Input
             };
             return prefix + name;
         }
+
+        /// <summary>
+        /// Keypad 8/2/4/6 on moving in a compact Keyboard Size: fixed keys, not the Move rows' own. Retail walked with them in
+        /// Compact 1 and Compact 2 while its Movement window listed only W/S/A/D on those rows (local LSB, 2026-12-13, #1039),
+        /// so the rows don't show them and assigning a row's key leaves them bound.
+        /// </summary>
+        private static bool IsFixedKeypadMove(InputProfile profile, InputAction action, InputChord chord) =>
+            profile.KeyboardLayout is { Mode: KeyboardMode.Compact1 or KeyboardMode.Compact2 } && chord.Modifiers == InputModifiers.None
+            && (action, chord.Key) is (InputAction.MoveForward, GordianKey.NumPad8) or (InputAction.MoveBackward, GordianKey.NumPad2)
+                or (InputAction.TurnLeft, GordianKey.NumPad4) or (InputAction.TurnRight, GordianKey.NumPad6);
 
         private static bool IsKeyboard(InputChord chord) => !chord.IsEmpty && !chord.IsGamepadChord && !chord.IsMouseChord && chord.Key != GordianKey.None;
     }
