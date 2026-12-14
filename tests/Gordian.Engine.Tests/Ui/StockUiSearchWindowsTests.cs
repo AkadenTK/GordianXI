@@ -263,6 +263,11 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(menus.Top!.HidesPointerUnderChild);
             Choose(menus, 1);
             Assert.False(menus.Top!.HidesPointerUnderChild);
+
+            // The main menu under the Linkshell window (retail, 2026-12-14): the main menu is the one with a page ring.
+            menus.CloseAll();
+            Assert.True(menus.OpenMainMenu());
+            Assert.True(menus.Top!.HidesPointerUnderChild);
         }
 
         [Fact]
