@@ -1615,10 +1615,9 @@ namespace Gordian.Engine.Ui
                         ? new StockUiSideText(shell.Name, 0, Tint: LinkshellNameTint, Added: true, Shell: shell.Kind, ShellColor: shell.Color)
                         : null;
                 case ChatInputMode.Unity:
-                    int leader = UnityLeader?.Invoke() ?? 0;
-                    if (leader is < 1 or > StockUiProgression.UnityLeaderCount) return new StockUiSideText(NoUnityText, 0, Tint: NoUnityTint, Added: true);
-                    string name = MenuStringText?.Invoke(StockUiProgression.FirstUnityName + leader - 1) is { Length: > 0 } text ? text : "Unity " + leader;
-                    return new StockUiSideText(name, 0, Tint: NoLinkshellTint, Added: true);
+                    return StockUiProgression.UnityLeaderName(UnityLeader?.Invoke() ?? 0, MenuStringText) is { } name
+                        ? new StockUiSideText(name, 0, Tint: NoLinkshellTint, Added: true)
+                        : new StockUiSideText(NoUnityText, 0, Tint: NoUnityTint, Added: true);
                 default:
                     return null;
             }
