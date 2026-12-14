@@ -43,7 +43,7 @@ namespace Gordian.Engine.Events
 
         /// <summary>
         /// Event name slot <paramref name="index"/> (<see cref="EventWorkZone.NameSlots"/>, which opcode 0xC3 fills), or null
-        /// when the message has no event behind it or the index is not a slot. Read by the 0x01 kinds 0x84 (its name) and
+        /// when the message has no event behind it, the index is not a slot or no 0xC3 has filled the slot. Read by the 0x01 kinds 0x84 (its name) and
         /// 0x85 (a pick by its value).
         /// </summary>
         EventNameSlot? GetNameSlot(int index) => null;
@@ -152,7 +152,7 @@ namespace Gordian.Engine.Events
         /// The name in an event name slot (0x01 kind 0x84, <see cref="IEventMessageContext.GetNameSlot"/>): the raised
         /// chocobo's name in the chocobo raising lines ("Lately, {84} has been making an awful fuss at night.", Bastok Mines
         /// 13187; #1009, #1042). The trainers' events copy event string 0 (LandSandBoat sends the chocobo's full name there,
-        /// <c>startEventString(509, fullName, ...)</c> in <c>scripts/globals/hobbies/chocobo_raising/event_vm.lua</c>;
+        /// <c>startEventString(509, fullName, ...)</c> in <c>xi.chocoboRaising.onTrigger</c>, <c>scripts/globals/hobbies/chocobo_raising/event_playout.lua</c>;
         /// "Chocobo" while it is unnamed) into slot 0 with opcode 0xC3 when they start, and the tags name slot 0; later
         /// slots hold other names (a rival's). <b>Beyond xi-tools:</b> its kind list does not name 0x84.
         /// </summary>
@@ -340,7 +340,7 @@ namespace Gordian.Engine.Events
                     }
                     case EventMessageSegmentKind.NameSlotSelector when segment.Alternatives is { Count: > 0 } slotWords:
                         // 0x01 kind 0x85 "[male/female]": by the name slot's value, as 0x0C picks (#1042); the list as written
-                        // when the message has no slots.
+                        // when the slot is not filled.
                         Substitute(context.GetNameSlot(segment.Argument) is { } nameSlot
                             ? slotWords[Math.Clamp(nameSlot.Value, 0, slotWords.Count - 1)]
                             : $"[{string.Join('/', slotWords)}]");
@@ -519,7 +519,8 @@ namespace Gordian.Engine.Events
             if (kind == NameSlotKind)
             {
                 int index = values is { Count: > 0 } ? values[0] : 0;
-                return context.GetNameSlot(index)?.Text ?? $"<{kind:X2}:{index}>";
+                // A slot no 0xC3 filled: the event string of that number, the chocobo's name in LandSandBoat's trainer events.
+                return context.GetNameSlot(index)?.Text ?? context.GetEventString(index) ?? $"<{kind:X2}:{index}>";
             }
             int first = values is { Count: > 0 } ? context.GetNumber(values[0]) : 0;
             int id = values is { Count: > 0 } ? context.GetNumber(values[IdValueIndex(segment)]) : 0;
@@ -599,7 +600,8 @@ namespace Gordian.Engine.Events
         /// <summary>The event name slots the 0x01 kinds 0x84 / 0x85 read, or null.</summary>
         public IReadOnlyList<EventNameSlot>? NameSlots { get; init; }
 
-        public EventNameSlot? GetNameSlot(int index) => NameSlots != null && index >= 0 && index < NameSlots.Count ? NameSlots[index] : null;
+        public EventNameSlot? GetNameSlot(int index) =>
+            NameSlots != null && index >= 0 && index < NameSlots.Count && NameSlots[index].IsFilled ? NameSlots[index] : null;
 
         public string? GetEventString(int index) =>
             Strings != null && index >= 0 && index < Strings.Count && !string.IsNullOrEmpty(Strings[index]) ? Strings[index] : null;

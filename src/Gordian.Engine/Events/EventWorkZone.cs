@@ -124,5 +124,8 @@ namespace Gordian.Engine.Events
     {
         /// <summary>The slot's name, empty when the slot was never filled.</summary>
         public string Text => Name ?? string.Empty;
+
+        /// <summary>Whether a 0xC3 has filled the slot (its name may still be empty).</summary>
+        public bool IsFilled => Name != null;
     }
 }

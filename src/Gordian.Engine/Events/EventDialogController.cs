@@ -2499,9 +2499,9 @@ namespace Gordian.Engine.Events
 
             public string? ResolveActionName(byte code, int id) => _owner.DialogActionName(code, id);
 
-            /// <summary>Name slot n of the work zone (opcode 0xC3, #1042), or null outside 0-7.</summary>
+            /// <summary>Name slot n of the work zone (opcode 0xC3, #1042), or null outside 0-7 or when no 0xC3 has filled it.</summary>
             public EventNameSlot? GetNameSlot(int index) =>
-                index >= 0 && index < _zone.NameSlots.Length ? _zone.NameSlots[index] : null;
+                index >= 0 && index < _zone.NameSlots.Length && _zone.NameSlots[index].IsFilled ? _zone.NameSlots[index] : null;
         }
     }
 }

@@ -50,6 +50,28 @@ namespace Gordian.Engine.Tests.Events
         }
 
         /// <summary>
+        /// A slot no 0xC3 filled is no slot: the 0x84 tag falls back to the event string of that number (a trainer's event
+        /// before its 0xC3 ran; review of #1223), and 0x85 shows its list as written rather than picking the first.
+        /// </summary>
+        [Fact]
+        public void UnfilledNameSlot_FallsBackToTheEventString_AndLeavesTheListAsWritten()
+        {
+            var nameTag = EventMessageDecoder.Decode(Ascii("Lately, ").Concat(new byte[] { 0x01, 0x05, EventMessageFormatter.NameSlotKind, 0x82, 0x80, 0x80, 0x80 })
+                .Concat(Ascii(" has been making an awful fuss at night.")).ToArray());
+            var sexTag = EventMessageDecoder.Decode(Ascii("a ").Concat(new byte[] { 0x01, 0x05, 0x85, 0x82, 0x80, 0x80, 0x80 })
+                .Concat(Ascii("[male/female]!")).ToArray());
+            var context = new SimpleMessageContext(new[] { 0 }) { Strings = new[] { "GFat" }, NameSlots = new EventNameSlot[8] };
+
+            Assert.Equal("Lately, GFat has been making an awful fuss at night.", Assert.Single(EventMessageFormatter.FormatLines(nameTag, context)));
+            Assert.Equal("a [male/female]!", Assert.Single(EventMessageFormatter.FormatLines(sexTag, context)));
+
+            // Filled with an empty name, it is a slot: the empty name and the pick stand.
+            var filled = new SimpleMessageContext(new[] { 0 }) { Strings = new[] { "GFat" }, NameSlots = new[] { new EventNameSlot(string.Empty, 1) } };
+            Assert.Equal("Lately,  has been making an awful fuss at night.", Assert.Single(EventMessageFormatter.FormatLines(nameTag, filled)));
+            Assert.Equal("a female!", Assert.Single(EventMessageFormatter.FormatLines(sexTag, filled)));
+        }
+
+        /// <summary>
         /// #1042: "Your chocobo seems to be a {01 05 85 82 80 80 80}[male/female]!" (Bastok Mines 13560) picks by name slot
         /// 0's value, the sex Zopago's event put there (1 a hen), not by message parameter 0; without slots the list shows.
         /// </summary>
