@@ -801,7 +801,7 @@ namespace Gordian.Engine.Tests.Events
 
             // The knight's block carries the event, so the start waited for it (#1037); it takes part in the event and
             // takes the place its script gave it.
-            Assert.Contains((ushort)(Knight & 0x3FF), requested);
+            Assert.Contains((ushort)(Knight & 0xFFF), requested);
             Assert.True(parser.World.TryGetByServerId(Knight, out _));
             bool narrationShown = false, knightJoined = false, ceraulePosed = false;
             int narrationTicks = 0, logLinesInMode = 0, maxNarrationRun = 0, run = 0, narrationPages = 0, pagesBeforeKnight = -1;
