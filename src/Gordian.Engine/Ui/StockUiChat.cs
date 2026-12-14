@@ -527,6 +527,15 @@ namespace Gordian.Engine.Ui
             return id;
         }
 
+        private Action<CombatMessageRecord>? _battleMessage;
+
+        /// <summary>
+        /// Prints a battle message as the server's S2C 0x029 is printed: the server's, and the action pre-check's refusals,
+        /// which repeat the server's lines (<c>PlayerActionService.LocalBattleMessage</c>, #627). Nothing before
+        /// <see cref="Attach"/>.
+        /// </summary>
+        public void AddBattleMessage(CombatMessageRecord record) => _battleMessage?.Invoke(record);
+
         /// <summary>The mouse buttons whose press the status selection took, so their release is not game input either.</summary>
         private bool _statusLeftPressed, _statusRightPressed;
 
@@ -613,7 +622,7 @@ namespace Gordian.Engine.Ui
                     Log.Add(StockUiCombatLog.LineFor(line, me, DateTime.Now));
                 }
             };
-            combat.BattleMessageReceived += record =>
+            _battleMessage = record =>
             {
                 // A message may span lines (a monster check prints its level, then its defense and evasion).
                 uint me = LocalPlayerId();
@@ -622,6 +631,7 @@ namespace Gordian.Engine.Ui
                     if (line.Text.Length > 0) Log.Add(StockUiCombatLog.LineFor(line, record.MessageId, record.CasterId, record.TargetId, me, DateTime.Now));
                 }
             };
+            combat.BattleMessageReceived += AddBattleMessage;
             menus.NoticePosted += message => Log.Add(ChatLogChannel.Notice, message);
             menus.EchoPosted += message => Log.Add(ChatLogChannel.Echo, message);
             menus.TintedNoticePosted += (message, tint) => Log.Add(new ChatLogLine(ChatLogChannel.Notice, message, DateTime.Now) { Tint = tint });

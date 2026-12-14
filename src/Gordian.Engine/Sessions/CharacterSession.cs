@@ -380,6 +380,8 @@ namespace Gordian.Engine.Sessions
             Chat.Attach(ChatModule, Party, Combat, ActionService.Menus, ResolveEntityName,
                 id => World.TryGetByServerId(id, out var e) && e is { TakesArticle: true },
                 id => World.TryGetByServerId(id, out var e) ? Gordian.Engine.Events.MessageEntity.SexOf(e) : null);
+            // The action pre-check's refusals print as the server's lines would (#627).
+            ActionService.LocalBattleMessage += Chat.AddBattleMessage;
             // Every log line also goes to the character's chat log file (#565), after older builds' files for the
             // character are moved into its world folder (#639).
             GordianLog.MoveLegacyChatLogs(Folder);

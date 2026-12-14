@@ -113,6 +113,7 @@ namespace Gordian.Engine.Tests.Actions
         public async Task SentActions_PrintNoClientLine_WhateverTheTarget()
         {
             _service.SetTargetByName("Forest_Hare");
+            _combat.Engage(HareId, HareIndex); // a weapon skill out of battle is refused (#627)
             foreach (string command in new[]
             {
                 "/ma \"Cure\" <me>", "/ma Cure Tarudrake", "/ma \"Cure\" <t>", "/ma shantotto <me>",
@@ -203,6 +204,7 @@ namespace Gordian.Engine.Tests.Actions
         public async Task Targets_PlaceholdersNamesAndUnquotedMultiWordNames()
         {
             _service.SetTargetByName("Forest_Hare");
+            _combat.Engage(HareId, HareIndex); // a weapon skill out of battle is refused (#627)
             Assert.True((await _service.ExecuteCommandAsync("/ws \"fast blade\" <t>")).Success);
             Assert.Equal((HareId, HareIndex, CliActionId.Weaponskill, (uint)TestCatalog.FastBlade), LastAction());
 
@@ -228,9 +230,12 @@ namespace Gordian.Engine.Tests.Actions
             var unknown = await _service.ExecuteCommandAsync("/ma \"Cure XII\" <me>");
             Assert.Equal(PlayerActionResultKind.CommandError, unknown.Kind); // retail: /ma "Fooxyz" (#1064)
 
+            // Out of battle a weapon skill is "only during battle" before its target is looked at (#627).
             var noTarget = await _service.ExecuteCommandAsync("/ws \"Fast Blade\" <t>");
             Assert.False(noTarget.Success);
-            Assert.Equal("Nothing is targeted.", noTarget.Message);
+            Assert.Equal(PlayerActionService.OnlyDuringBattleText, noTarget.Message);
+            var nothingTargeted = await _service.ExecuteCommandAsync("/ma \"Cure\" <t>");
+            Assert.Equal("Nothing is targeted.", nothingTargeted.Message);
 
             var notHere = await _service.ExecuteCommandAsync("/ma \"Cure\" Nobody");
             Assert.Equal(PlayerActionResultKind.CommandError, notHere.Kind); // retail: /ma "Cure" Nobodyxyz (#1064)

@@ -206,6 +206,7 @@ namespace Gordian.App.ViewModels
                 _hookedSession.Party.PartyDisbanded -= OnPartyDisbanded;
                 _hookedSession.Combat.ActionExecuted -= OnCombatActionExecuted;
                 _hookedSession.Combat.BattleMessageReceived -= OnBattleMessageReceived;
+                _hookedSession.ActionService.LocalBattleMessage -= OnBattleMessageReceived;
                 _hookedSession.ActionService.Menus.NoticePosted -= OnMenuNoticePosted;
                 _hookedSession.ActionService.Menus.SystemPosted -= OnMenuNoticePosted;
                 _hookedSession.ActionService.Menus.ErrorPosted -= OnMenuNoticePosted;
@@ -228,6 +229,8 @@ namespace Gordian.App.ViewModels
                 session.Party.PartyDisbanded += OnPartyDisbanded;
                 session.Combat.ActionExecuted += OnCombatActionExecuted;
                 session.Combat.BattleMessageReceived += OnBattleMessageReceived;
+                // The action pre-check's refusals, which repeat the server's lines (#627).
+                session.ActionService.LocalBattleMessage += OnBattleMessageReceived;
                 session.ActionService.Menus.NoticePosted += OnMenuNoticePosted;
                 // The menus' system and error lines too, as the stock log shows them: an action list's refusals (#1068, #1072), and
                 // the trade, inventory, synthesis and auction errors.
@@ -826,6 +829,7 @@ namespace Gordian.App.ViewModels
                 _hookedSession.Party.PartyDisbanded -= OnPartyDisbanded;
                 _hookedSession.Combat.ActionExecuted -= OnCombatActionExecuted;
                 _hookedSession.Combat.BattleMessageReceived -= OnBattleMessageReceived;
+                _hookedSession.ActionService.LocalBattleMessage -= OnBattleMessageReceived;
                 _hookedSession.ActionService.Menus.NoticePosted -= OnMenuNoticePosted;
                 _hookedSession.ActionService.Menus.SystemPosted -= OnMenuNoticePosted;
                 _hookedSession.ActionService.Menus.ErrorPosted -= OnMenuNoticePosted;

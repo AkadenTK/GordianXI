@@ -7,6 +7,7 @@ using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources;
 using Gordian.Core.Resources.Tables;
 using Gordian.Engine.Events;
+using Gordian.Engine.Actions;
 using Gordian.Engine.Ui;
 using Xunit;
 
@@ -370,6 +371,13 @@ namespace Gordian.Engine.Tests.Network
             // A job ability still recasting: retail's "Time left: (0:03:25)" for 205 s (#1119).
             Assert.Equal("Time left: (0:03:25)", Retail(202, Knot, Knot, 205, 0));
             Assert.Equal("Time left until next use: (0:03:25)", Retail(200, Knot, Knot, 205, 0));
+            // The refusals the action pre-check repeats (#627; the retail column of the issue's 2026-12-12 table).
+            Assert.Equal("Unable to cast spells at this time.", Retail(PlayerActionService.UnableToCastMessage, Knot, Knot, 0, 0));
+            Assert.Equal("Gemini is unable to cast spells.", Retail(PlayerActionService.UnableToCastSpellsMessage, Knot, Knot, 159, 0));
+            Assert.Equal("Unable to use job ability.", Retail(PlayerActionService.UnableToUseJobAbilityMessage, Knot, Knot, 0, 0));
+            Assert.Equal("Gemini is unable to use weapon skills.", Retail(PlayerActionService.UnableToUseWeaponSkillsMessage, Knot, Knot, 0, 0));
+            Assert.Equal("Gemini does not have enough TP.", Retail(PlayerActionService.NotEnoughTpMessage, Knot, Knot, 0, 0));
+            Assert.Equal("You cannot attack that target.", Retail(PlayerActionService.CannotAttackTargetMessage, Knot, Knot, 0, 0));
 
             // S2C 0x028 reads the same table: a critical hit is two lines, a monster's spell and its effect too.
             var crit = CombatLogFormatter.FormatActionLines(
