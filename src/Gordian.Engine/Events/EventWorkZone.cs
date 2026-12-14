@@ -119,12 +119,9 @@ namespace Gordian.Engine.Events
         }
     }
 
-    /// <summary>One name slot of <see cref="EventWorkZone.NameSlots"/>: a name (empty when never filled) and a number.</summary>
+    /// <summary>One name slot of <see cref="EventWorkZone.NameSlots"/>: a name (null until a 0xC3 fills the slot) and a number.</summary>
     public readonly record struct EventNameSlot(string? Name, int Value)
     {
-        /// <summary>The slot's name, empty when the slot was never filled.</summary>
-        public string Text => Name ?? string.Empty;
-
         /// <summary>Whether a 0xC3 has filled the slot (its name may still be empty).</summary>
         public bool IsFilled => Name != null;
     }

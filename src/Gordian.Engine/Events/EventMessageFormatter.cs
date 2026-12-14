@@ -520,7 +520,7 @@ namespace Gordian.Engine.Events
             {
                 int index = values is { Count: > 0 } ? values[0] : 0;
                 // A slot no 0xC3 filled: the event string of that number, the chocobo's name in LandSandBoat's trainer events.
-                return context.GetNameSlot(index)?.Text ?? context.GetEventString(index) ?? $"<{kind:X2}:{index}>";
+                return context.GetNameSlot(index)?.Name ?? context.GetEventString(index) ?? $"<{kind:X2}:{index}>";
             }
             int first = values is { Count: > 0 } ? context.GetNumber(values[0]) : 0;
             int id = values is { Count: > 0 } ? context.GetNumber(values[IdValueIndex(segment)]) : 0;
