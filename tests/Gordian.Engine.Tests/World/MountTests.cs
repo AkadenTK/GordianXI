@@ -737,18 +737,20 @@ namespace Gordian.Engine.Tests.World
         public void MountList_ListsTheOwnedMounts()
         {
             var s = new Service();
+            static Gordian.Core.Resources.Ui.UiMenuDefinition Window(string name, int rows) => new()
+            {
+                Name = name,
+                Frame = new Gordian.Core.Resources.Ui.UiMenuFrame { X = 16, Y = 96, Width = 182, Height = 200 },
+                Buttons = Enumerable.Range(1, rows).Select(i => new Gordian.Core.Resources.Ui.UiMenuButton
+                {
+                    ButtonId = (short)i, X = 16, Y = (short)(4 + 16 * (i - 1)), Width = 132, Height = 16,
+                    NavUp = (sbyte)Math.Max(1, i - 1), NavDown = (sbyte)Math.Min(rows, i + 1), NavLeft = (sbyte)i, NavRight = (sbyte)i,
+                }).ToList(),
+            };
             s.Actions.Menus.Library = Gordian.Core.Resources.Ui.UiResourceLibrary.FromDefinitions(new[]
             {
-                new Gordian.Core.Resources.Ui.UiMenuDefinition
-                {
-                    Name = StockUiActionMenu.MountListMenu,
-                    Frame = new Gordian.Core.Resources.Ui.UiMenuFrame { X = 16, Y = 96, Width = 182, Height = 200 },
-                    Buttons = Enumerable.Range(1, 12).Select(i => new Gordian.Core.Resources.Ui.UiMenuButton
-                    {
-                        ButtonId = (short)i, X = 16, Y = (short)(4 + 16 * (i - 1)), Width = 132, Height = 16,
-                        NavUp = (sbyte)Math.Max(1, i - 1), NavDown = (sbyte)Math.Min(12, i + 1), NavLeft = (sbyte)i, NavRight = (sbyte)i,
-                    }).ToList(),
-                },
+                Window(StockUiActionMenu.AbilityMenu, 6),
+                Window(StockUiActionMenu.MountListMenu, 12),
             });
             var list = s.Actions.Menus.OpenActionList(StockUiActionList.Mounts, 0, null)!;
             Assert.Equal(StockUiActionMenu.MountListMenu, list.Name);
@@ -758,6 +760,17 @@ namespace Gordian.Engine.Tests.World
             s.Actions.Menus.Activate();
             Assert.Null(s.Actions.Menus.Top);
             Assert.Equal((CliActionId.Mount, 0u), s.LastAction());
+
+            // Opened from Abilities, it goes back there with Mount still selected.
+            var menus = s.Actions.Menus;
+            Assert.True(menus.Open(StockUiActionMenu.AbilityMenu));
+            for (int i = 0; i < 5; i++) menus.Move(InputAction.MenuDown); // Mount, button 6
+            menus.Activate();
+            Assert.Equal(StockUiActionList.Mounts, menus.Top!.ActionList);
+            menus.Activate();
+            Assert.Equal((StockUiActionMenu.AbilityMenu, 6), (menus.Top!.Name, menus.Top.SelectedButtonId));
+            Assert.Equal((CliActionId.Mount, 0u), s.LastAction());
+            menus.CloseAll();
 
             // Already mounted: retail's refusal in the error pink, as typed /mount gives it, nothing sent, the list left open.
             var errors = new List<string>();
