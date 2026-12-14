@@ -8,8 +8,9 @@ using Xunit;
 namespace Gordian.Engine.Tests.Events
 {
     /// <summary>
-    /// Event opcode 0x73 as the controller plays it (#953): the spell animation it names goes to the session's S2C 0x03A
-    /// playback as a type 0 (spell) magic scheduler from the first actor on the second.
+    /// Event opcodes 0x73 and 0xAD sub 0 as the controller plays them (#953): the spell animation 0x73 names goes to the
+    /// session's S2C 0x03A playback as a type 0 (spell) magic scheduler from the first actor on the second, and 0xAD's item
+    /// animation as a type 1 (item).
     /// </summary>
     public class EventMagicTaskTests
     {
@@ -38,6 +39,20 @@ namespace Gordian.Engine.Tests.Events
             var request = Assert.Single(played);
             Assert.Equal(137, request.FileNumber);
             Assert.Equal(MagicSchedulerType.CastSpell, request.Type);
+            Assert.Equal(FieldManual, request.CasterServerId);
+            Assert.Equal(Player, request.TargetServerId);
+        }
+
+        [Fact]
+        public void StartItemTask_PlaysTheItemEffectFromTheBookOnThePlayer()
+        {
+            var (host, played) = Attached();
+
+            host.StartItemTask(25, FieldManual, 0); // West Ronfaure 61: Dried Meat from the field manual on the buyer
+
+            var request = Assert.Single(played);
+            Assert.Equal(25, request.FileNumber);
+            Assert.Equal(MagicSchedulerType.UseItem, request.Type);
             Assert.Equal(FieldManual, request.CasterServerId);
             Assert.Equal(Player, request.TargetServerId);
         }

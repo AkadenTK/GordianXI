@@ -319,6 +319,15 @@ namespace Gordian.Engine.Events
         {
         }
 
+        /// <summary>
+        /// Opcode 0xAD sub 0: <paramref name="casterServerId"/> plays item use effect <paramref name="animation"/>
+        /// (presentation file 4912 + n) on <paramref name="targetServerId"/>, as an S2C 0x03A magic scheduler of type 1 plays
+        /// it (server ids; 0 = the local player). The event does not wait for it.
+        /// </summary>
+        void StartItemTask(int animation, uint casterServerId, uint targetServerId)
+        {
+        }
+
         /// <summary>Opcode 0x52 (or the same task started again): stops the task's routine where it is.</summary>
         void StopSceneTask(int taskId)
         {

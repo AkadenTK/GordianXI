@@ -173,6 +173,8 @@ namespace Gordian.Engine.Tests.Events
 
         public List<(int Animation, uint Caster, uint Target)> MagicTasks { get; } = new();
         public void StartMagicTask(int animation, uint casterServerId, uint targetServerId) => MagicTasks.Add((animation, casterServerId, targetServerId));
+        public List<(int Animation, uint Caster, uint Target)> ItemTasks { get; } = new();
+        public void StartItemTask(int animation, uint casterServerId, uint targetServerId) => ItemTasks.Add((animation, casterServerId, targetServerId));
         public void SetEventCamera(bool held) => CameraHolds.Add(held);
 
         /// <summary>How many frames each zone routine (by name) runs for 0x2D; routines not listed are missing (0 frames).</summary>

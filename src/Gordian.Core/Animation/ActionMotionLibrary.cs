@@ -32,6 +32,12 @@ namespace Gordian.Core.Animation
         /// <summary>A spell (<c>cmd_no</c> 4): its <c>main</c> links the caster's release (<c>shwh</c>, <c>shbk</c>...).</summary>
         Spell,
 
+        /// <summary>
+        /// An item use (<c>cmd_no</c> 5, #1088): its <c>main</c> links the user's use motion (<c>shit</c>) and plays the item's
+        /// effect on the target.
+        /// </summary>
+        Item,
+
         /// <summary>A synthesis (S2C 0x030, #315): the crystal's element file, its <c>main</c> built from <c>frst</c> and the result's ending.</summary>
         Synthesis,
 
@@ -147,7 +153,7 @@ namespace Gordian.Core.Animation
     }
 
     /// <summary>
-    /// Finds and caches the presentation DAT of a weapon skill, monster TP move, pet skill, job ability or spell from the
+    /// Finds and caches the presentation DAT of a weapon skill, monster TP move, pet skill, job ability, spell or item use from the
     /// animation number S2C 0x028 sends in the result's <c>sub_kind</c> (XiPackets world/server/0x0028: "sub_kind is set
     /// to the animation id to be played").
     /// <list type="bullet">
@@ -157,7 +163,8 @@ namespace Gordian.Core.Animation
     /// (docs/anim/weapon-skills.md, "The two banks in FFXiMain.dll"); the companion used is A (which lower-body variant
     /// picks B is not known there either).</item>
     /// <item><b>Job abilities</b>: file 4412 + animation; <b>spells</b>: file 2800 (0xAF0) + animation. Referenced from
-    /// xi-tools (docs/ability/inspect.md, docs/fx/spells.md "The resolution chain").</item>
+    /// xi-tools (docs/ability/inspect.md, docs/fx/spells.md "The resolution chain"). <b>Item uses</b>: file
+    /// <see cref="ItemFileBase"/> + animation (#1088).</item>
     /// <item><b>Monster TP moves and pet skills</b>: animation 0-511 is file 3900 + animation, 512-1791 is file
     /// 50159 + animation - 512. <b>Beyond xi-tools</b> (which says only that the number indexes the monster's own
     /// animation): located in the retail file table (2026-10-11, #132). Both ranges begin with the placeholder
@@ -207,6 +214,22 @@ namespace Gordian.Core.Animation
 
         /// <summary>The highest pet move animation in the run (49391 + 185 = 49576, the last file with a <c>main</c>).</summary>
         public const int MaxPetSkillAnimation = 185;
+
+        /// <summary>
+        /// Item use presentation files: 4912 + the item finish result's animation (#1088). LandSandBoat's item finish
+        /// (<c>CCharEntity::OnItemFinish</c>) sends <c>item_usable.animation</c> as each target's result animation (XiPackets
+        /// 0x0028's <c>sub_kind</c>), and the texture names in the run match the items: 4913 the antidote's <c>dokukesi</c>
+        /// (1), 4916 Echo Drops' <c>yamabiko</c> (4), 4937 <c>up_dex</c> (25, most food), 4942 <c>potion</c> (30), 4944
+        /// <c>ether</c> (32), 4946 <c>elixir</c> (34, Gnostic's Drink too), 4988 <c>all_good</c> (76, the EXP rings). Each
+        /// <c>main</c> links the user's <c>shit</c> (0x3C) and then the effect on the target, as a job ability file links the
+        /// actor's own motion. 16-23 are the synthesis files (<see cref="SynthesisEffectFileBase"/>), which no item uses; 0
+        /// is no effect (file 4912 is a copy of 4913, padding). <b>Beyond XiPackets / LandSandBoat</b>: found in the retail
+        /// DATs 2026-12-12 by texture name.
+        /// </summary>
+        public const int ItemFileBase = 4912;
+
+        /// <summary>The highest item animation LandSandBoat's <c>item_usable</c> uses (121, file 5033).</summary>
+        public const int MaxItemAnimation = 121;
 
         /// <summary>Weapon skill body files per retail race index (Hume male ... Galka), animation 0-255 (xi-tools).</summary>
         private static readonly int[] PrimaryWeaponSkillBase = [33227, 33995, 34763, 35531, 36299, 36299, 37067, 37835];
@@ -369,10 +392,9 @@ namespace Gordian.Core.Animation
         /// The synthesis effect files: 4912 + S2C 0x030's <c>EffectNum</c> (0x10-0x17), ROM/16/56-63, one per element in
         /// LandSandBoat's <c>SynthesisEffect</c> order (water, wind, fire, earth, lightning, ice, light, dark; textures
         /// <c>cris_aq</c>, <c>cris_ar</c>, <c>cris_ig</c>, <c>cris_tr</c>, <c>cris_th</c>, <c>cris_ic</c>, <c>cris_lt</c>,
-        /// <c>cris_dk</c>). 4912 starts the item use effect files (4912 / 4913 the antidote's <c>doku</c>, potions and ethers
-        /// after). <b>Beyond XiPackets / xi-tools / LandSandBoat</b>: found in the retail DATs 2026-10-18 by texture name.
+        /// <c>cris_dk</c>), inside the item use effect run (<see cref="ItemFileBase"/>). <b>Beyond XiPackets / xi-tools / LandSandBoat</b>: found in the retail DATs 2026-10-18 by texture name.
         /// </summary>
-        public const int SynthesisEffectFileBase = 4912;
+        public const int SynthesisEffectFileBase = ItemFileBase;
 
         /// <summary>The first and last synthesis <c>EffectNum</c>.</summary>
         public const int FirstSynthesisEffect = 0x10, LastSynthesisEffect = 0x17;
@@ -512,6 +534,10 @@ namespace Gordian.Core.Animation
         public static int JobAbilityFileId(int animation) =>
             animation is >= 0 and <= MaxJobAbilityAnimation ? JobAbilityFileBase + animation : -1;
 
+        /// <summary>The presentation file of item use animation <paramref name="animation"/>, or -1 (0 is no effect).</summary>
+        public static int ItemFileId(int animation) =>
+            animation is > 0 and <= MaxItemAnimation ? ItemFileBase + animation : -1;
+
         /// <summary>The presentation file of spell animation <paramref name="animation"/>, or -1.</summary>
         public static int SpellFileId(int animation) =>
             animation is > 0 and <= MaxSpellAnimation ? SpellFileBase + animation : -1;
@@ -524,6 +550,7 @@ namespace Gordian.Core.Animation
             ActionCategory.PetSkillFinish => ActionAssetKind.PetSkill,
             ActionCategory.AbilityFinish or ActionCategory.Dancer or ActionCategory.RuneFencer => ActionAssetKind.JobAbility,
             ActionCategory.MagicFinish => ActionAssetKind.Spell,
+            ActionCategory.ItemFinish => ActionAssetKind.Item,
             _ => null
         };
 
@@ -591,6 +618,7 @@ namespace Gordian.Core.Animation
                 ActionAssetKind.MonsterSkill => MonsterSkillFileId(animation),
                 ActionAssetKind.PetSkill => PetSkillFileId(animation),
                 ActionAssetKind.JobAbility => JobAbilityFileId(animation),
+                ActionAssetKind.Item => ItemFileId(animation),
                 _ => SpellFileId(animation)
             };
             if (fileId < 0) return null;
