@@ -636,6 +636,7 @@ namespace Gordian.Engine.Events
             foreach (ushort index in MissingEntityIndices(info))
             {
                 if (index == _waitingRequested && _waitingRequestSeconds < EntityRequestRepeatSeconds) return;
+                GordianLog.Debug(LogCategories.Event, $"Event {info.EventPara} asks for NPC index 0x{index:X3} (C2S 0x016{(index == _waitingRequested ? ", again" : string.Empty)}).");
                 _requestEntity?.Invoke(index);
                 _waitingRequested = index;
                 _waitingRequestSeconds = 0;
