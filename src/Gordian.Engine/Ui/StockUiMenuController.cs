@@ -1247,7 +1247,9 @@ namespace Gordian.Engine.Ui
             }
 
             // The Status list as the character has it: entries greyed without their key items (#487).
-            var greyed = menuName.Equals(StockUiStatus.CommandMenu, StringComparison.OrdinalIgnoreCase) ? StatusListGreyed() : null;
+            bool statusList = menuName.Equals(StockUiStatus.CommandMenu, StringComparison.OrdinalIgnoreCase);
+            var greyed = statusList ? StatusListGreyed() : null;
+            if (statusList) ClientStatusRequested?.Invoke();
             var menu = new StockUiOpenMenu(definition, parent, pageRing, message) { Prompt = prompt };
             menu.SelectedButtonId = _lastSelection.TryGetValue(menuName, out int last) && definition.FindButton(last) != null
                 ? last
