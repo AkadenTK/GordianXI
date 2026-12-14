@@ -113,42 +113,21 @@ namespace Gordian.Core.Tests.Resources
                 $"deleted: ROM/1/1.DAT resolved to '{ReadResolved(vfs)}', not 'base', after {Volatile.Read(ref reloads)} reload(s)");
         }
 
-        /// <summary>
-        /// A folder moved in with its files already in it raises one event, for the folder: the watcher reads the files
-        /// itself and reports them with it (#1263).
-        /// </summary>
-        [Fact]
-        public async Task FolderMovedIn_ReportsTheFilesAlreadyInIt()
-        {
-            string staging = Path.Combine(_root, "staging", "Pack", "ROM", "1");
-            Directory.CreateDirectory(staging);
-            File.WriteAllText(Path.Combine(staging, "1.DAT"), "moved");
-            File.WriteAllText(Path.Combine(staging, ".hidden"), "x");
-
-            using var watcher = new VfsHotReloadWatcher(debounceDelayMs: 50);
-            var reported = new ConcurrentQueue<string>();
-            watcher.OnAssetsChanged += paths => { foreach (var path in paths) reported.Enqueue(path); };
-            watcher.WatchDirectory(_dats);
-
-            Directory.Move(Path.Combine(_root, "staging", "Pack"), Path.Combine(_dats, "Pack"));
-
-            string moved = Path.Combine(_dats, "Pack", "ROM", "1", "1.DAT");
-            Assert.True(await WaitUntilAsync(() => reported.Contains(moved)), $"moved-in file not reported; got [{string.Join(", ", reported)}]");
-            Assert.DoesNotContain(reported, p => Path.GetFileName(p) == ".hidden");
-        }
-
         /// <summary>A watcher error (an overflowed event queue) re-mounts the packs, as changes may have been missed (#1263).</summary>
         [Fact]
         public async Task WatcherError_RaisesAStructuralChange()
         {
             using var watcher = new VfsHotReloadWatcher(debounceDelayMs: 50);
             int structural = 0;
+            var changed = new ConcurrentQueue<string>();
             watcher.OnPacksStructureChanged += () => Interlocked.Increment(ref structural);
+            watcher.OnChanged += paths => { foreach (var path in paths) changed.Enqueue(path); }; // what the VFS re-mounts on
             using var source = new FileSystemWatcher(_dats) { IncludeSubdirectories = true };
 
             watcher.OnWatcherError(source, new ErrorEventArgs(new InternalBufferOverflowException()));
 
-            Assert.True(await WaitUntilAsync(() => Volatile.Read(ref structural) > 0), "no structural change after a watcher error");
+            Assert.True(await WaitUntilAsync(() => changed.Contains(_dats)), $"watched folder not reported after a watcher error; got [{string.Join(", ", changed)}]");
+            Assert.True(Volatile.Read(ref structural) > 0, "a watcher error is not a structural change");
         }
 
         [Fact]

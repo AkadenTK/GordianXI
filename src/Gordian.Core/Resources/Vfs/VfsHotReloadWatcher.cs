@@ -11,17 +11,14 @@ namespace Gordian.Core.Resources.Vfs
     /// <summary>
     /// Thread-safe, debounced filesystem watcher for runtime hot-reloading of VFS assets and mod packs.
     /// Safely suppresses intermediate write events and verifies file readability before notifying consumers.
-    /// A folder created or moved in is read for the files already in it, which no event reports (the watch on a new folder
-    /// is added only once its own event is seen, so on Linux a file that lands first is never reported), and a watcher that
-    /// reports an error (its event queue overflowed, a folder's watch could not be added) raises a structural change, so
-    /// the packs are re-mounted (#1263).
+    /// A watcher that reports an error (its event queue overflowed, a folder's watch could not be added) raises a
+    /// structural change, so the packs are re-mounted (#1263).
     /// </summary>
     public sealed class VfsHotReloadWatcher : IDisposable
     {
         private readonly object _lock = new();
         private readonly List<FileSystemWatcher> _watchers = new();
         private readonly ConcurrentDictionary<string, byte> _pendingChanges = new(StringComparer.OrdinalIgnoreCase);
-        private readonly ConcurrentDictionary<string, byte> _newDirectories = new(StringComparer.OrdinalIgnoreCase);
         private readonly ConcurrentDictionary<string, int> _retries = new(StringComparer.OrdinalIgnoreCase);
         private const int MaxRetries = 40;
         private readonly Timer _debounceTimer;
@@ -133,24 +130,13 @@ namespace Gordian.Core.Resources.Vfs
 
         private void OnFileSystemEvent(object sender, FileSystemEventArgs e)
         {
-            if (e.ChangeType == WatcherChangeTypes.Created) NoteIfDirectory(e.FullPath);
             EnqueueChange(e.FullPath);
         }
 
         private void OnFileSystemRenamed(object sender, RenamedEventArgs e)
         {
-            NoteIfDirectory(e.FullPath);
             EnqueueChange(e.OldFullPath);
             EnqueueChange(e.FullPath);
-        }
-
-        /// <summary>
-        /// A folder created or moved in: its files are read when the burst settles (<see cref="AddFilesOfNewDirectories"/>),
-        /// as the events for the files that were in it before its watch existed never come.
-        /// </summary>
-        private void NoteIfDirectory(string path)
-        {
-            if (!_disposed && Directory.Exists(path)) _newDirectories[path] = 0;
         }
 
         /// <summary>
@@ -201,7 +187,6 @@ namespace Gordian.Core.Resources.Vfs
             {
                 if (_pendingChanges.TryRemove(path, out _)) changedPaths.Add(path);
             }
-            AddFilesOfNewDirectories(changedPaths);
 
             if (changedPaths.Count == 0) return;
 
@@ -257,31 +242,6 @@ namespace Gordian.Core.Resources.Vfs
             if (structuralChange || accessibleChangedFiles.Count > 0)
             {
                 OnChanged?.Invoke(changedPaths);
-            }
-        }
-
-        /// <summary>
-        /// Adds to <paramref name="changedPaths"/> the files in every folder created or moved in since the last burst (and in
-        /// its subfolders), so they are waited for until readable and reported like files that raised their own event.
-        /// </summary>
-        private void AddFilesOfNewDirectories(List<string> changedPaths)
-        {
-            if (_newDirectories.IsEmpty) return;
-            var seen = new HashSet<string>(changedPaths, StringComparer.OrdinalIgnoreCase);
-            foreach (var directory in _newDirectories.Keys)
-            {
-                if (!_newDirectories.TryRemove(directory, out _)) continue;
-                try
-                {
-                    foreach (var file in Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories))
-                    {
-                        if (!IsIgnored(file) && seen.Add(file)) changedPaths.Add(file);
-                    }
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    // Gone or moved again before it was read: its own events cover it.
-                }
             }
         }
 
