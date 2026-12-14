@@ -703,7 +703,7 @@ When a change makes an opcode run, update its row and detail section in the same
 ### 0x93
 
 - Layout: `93 item:work` (XiEvents OpCodes/0x0093). A non-zero item opens the item information window on it; 0 closes the window and clears it. Does not yield.
-- GordianXI: `EventVm` calls `IEventVmHost.ShowItemInfo`, and `EventDialogController` opens `StockUiMenuController.EventItemWindow`, the `iteminfo` window describing the item, outside the menu stack (it never takes the cursor). The HUD draws it above the open query, else on Window 1's top edge at its left; the event's end closes it ([ui/stock-ui.md](../ui/stock-ui.md#dialog-text-chunk-6)).
+- GordianXI: `EventVm` calls `IEventVmHost.ShowItemInfo`, and `EventDialogController` opens `StockUiMenuController.EventItemWindow`, the `iteminfo` window describing the item, outside the menu stack (it never takes the cursor). The HUD draws it above the open query, else on the log's top edge (Window 2's with Vertical, #1257) at its left; the event's end closes it ([ui/stock-ui.md](../ui/stock-ui.md#dialog-text-chunk-6)).
 - **Checked against retail** (local LSB, 2026-12-10, Southern San d'Oria, Rolandienne's Sparks exchange, `!cs 995 0 100000 0 0 0 100000`): after a row is picked the script runs 0x93 on the item before "Are you sure you want to expend 10 sparks of eminence on this?", and retail shows the Scroll of Instant Warp's window over the log there; it runs 0x93 with 0 before "Make the exchange?", whose Yes / No has no window. The window over the list while a row is highlighted is not 0x93's: the menu describes its own item rows ([#1033](https://github.com/GordianXI/GordianXI/issues/1033)). **Beyond XiEvents:** that use (XiEvents guesses at crafting results).
 
 ### 0x94
