@@ -997,7 +997,7 @@ namespace Gordian.Engine.Events
             {
                 return _host.TryGetPartyMember(party, slot, out uint serverId, out ushort index) ? (serverId, index) : (uint.MaxValue, (ushort)0);
             }
-            if ((value & 0xFF000000) != 0) return (value, (ushort)(value & 0x3FF));
+            if ((value & 0xFF000000) != 0) return (value, (ushort)(value & 0xFFF));
             return (EntityServerId, EntityIndex);
         }
 
