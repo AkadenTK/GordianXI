@@ -739,6 +739,9 @@ namespace Gordian.Engine.Ui
         /// <summary>Whether the character is engaged: the target command menu cannot be cancelled then.</summary>
         public Func<bool>? InCombat { get; set; }
 
+        /// <summary>Whether the character is riding a mount: the Mount list refuses its rows then (<see cref="RowRefusal"/>).</summary>
+        public Func<bool>? Mounted { get; set; }
+
         /// <summary>
         /// The text of the key / button hint the windows with a baked "+ : ..." hint show (#360), from the device in use and
         /// the user's mapping (<see cref="StockUiButtonHints.Label"/>); null keeps the DAT's own glyph.
@@ -3027,7 +3030,7 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// Whether Confirm on the menu taking input would be refused: a shop row you cannot take (greyed: too dear, out of the
         /// guild's stock, or one the shop will not buy), for which retail plays se4 and nothing else (#1012); or an action list's
-        /// row the list refuses (<see cref="ActionRefusal"/>), for which retail plays se4 before its line (#1072).
+        /// row the list refuses (<see cref="RowRefusal"/>), for which retail plays se4 before its line (#1072).
         /// </summary>
         private bool RefusesConfirm()
         {
@@ -3037,7 +3040,7 @@ namespace Gordian.Engine.Ui
             if (top != null && top.Name.Equals(StockUiSearch.SearchMenu, StringComparison.OrdinalIgnoreCase))
                 return top.SelectedButton is { } entry && top.IsGreyed(entry.ButtonId);
             return top is { IsActionList: true, IsManualSort: false } && top.SelectedActionRow is { } action
-                && ActionRefusal(action, Stopwatch.GetTimestamp()) != null;
+                && RowRefusal(action, Stopwatch.GetTimestamp()) != null;
         }
 
         /// <summary>Whether a shop row can't be taken: greyed, or a Buy row dearer than the gil in hand.</summary>

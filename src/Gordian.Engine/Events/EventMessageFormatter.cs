@@ -500,8 +500,9 @@ namespace Gordian.Engine.Events
         }
 
         /// <summary>
-        /// The text of a 0x01 tag. Item kinds 0x23-0x2A (xi-tools docs/dialog/format.md): 0x23, 0x24 and 0x26-0x28 the item's
-        /// singular log name (0x23 too, as retail prints it, #1033; xi-tools calls 0x23 the name), 0x25 its plural log name, 0x29 / 0x2A (two values: count parameter, item
+        /// The text of a 0x01 tag. Item kinds 0x23-0x2A (xi-tools docs/dialog/format.md): 0x23, 0x24, 0x26 and 0x27 the item's
+        /// singular log name (0x23 too, as retail prints it, #1033; xi-tools calls 0x23 the name), 0x25 and 0x28 its plural log
+        /// name (0x28 as retail prints it, #1249), 0x29 / 0x2A (two values: count parameter, item
         /// parameter) the singular or plural log name by the count; 0x03 / 0x04 a number; 0x33 / 0x36 a key item's name,
         /// 0x35 its plural; 0x37 / 0x38 a zone's name; 0x17 a weather's adjective, 0x18 its noun; 0x40 / 0x41 a Records of
         /// Eminence objective's name; 0x84 the name in the event name slot the value names (the raised chocobo's name); 0x88 a Trust's
@@ -532,8 +533,11 @@ namespace Gordian.Engine.Events
                     return first.ToString(CultureInfo.InvariantCulture);
                 case 0x26:
                 case 0x27:
-                case 0x28:
                     resolveAs = ItemLogNameKind;
+                    break;
+                case 0x28:
+                    // "You don't have any 0x28." (system message 39): retail prints the plural there (#1249).
+                    resolveAs = ItemPluralKind;
                     break;
                 case 0x29:
                 case 0x2A:

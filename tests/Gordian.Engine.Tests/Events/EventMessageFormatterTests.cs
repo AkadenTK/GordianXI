@@ -207,6 +207,10 @@ namespace Gordian.Engine.Tests.Events
             var plural = EventMessageDecoder.Decode(Ascii("You cannot obtain the ").Concat(Tag(0x25, 0)).Concat(Ascii(".")).ToArray());
             Assert.Equal("You cannot obtain the chunks of copper ore.", Assert.Single(EventMessageFormatter.FormatLines(plural, new SimpleMessageContext(new[] { 640 }, resolveName: Item))));
             Assert.Equal("You cannot obtain the <%7>.", Assert.Single(EventMessageFormatter.FormatLines(plural, new SimpleMessageContext(new[] { 7 }))));
+
+            // System message 39, "You don't have any " {01 05 28 p0} ".": retail prints the plural (#1249).
+            var any = EventMessageDecoder.Decode(Ascii("You don't have any ").Concat(Tag(0x28, 0)).Concat(Ascii(".")).ToArray());
+            Assert.Equal("You don't have any chunks of copper ore.", Assert.Single(EventMessageFormatter.FormatLines(any, new SimpleMessageContext(new[] { 640 }, resolveName: Item))));
         }
 
         [Fact]
