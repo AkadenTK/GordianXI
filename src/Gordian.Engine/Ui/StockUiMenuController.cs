@@ -65,9 +65,11 @@ namespace Gordian.Engine.Ui
     /// Client text drawn beside a button's label, starting at layout <paramref name="X"/> from the frame's left edge, in
     /// <paramref name="Tint"/> (half-scale, 0x80 = the font's own colour) or the font's own colour when null. With
     /// <paramref name="Added"/> the glyphs are added to the window behind them, so their dark outline shows none and
-    /// <paramref name="Tint"/> is what each glyph adds (the chat-mode list's, #1173).
+    /// <paramref name="Tint"/> is what each glyph adds (the chat-mode list's, #1173). With <paramref name="Shell"/> the text
+    /// is a linkshell's name and the item's icon goes first, drawn in <paramref name="ShellColor"/> (#1267).
     /// </summary>
-    public readonly record struct StockUiSideText(string Text, float X, float Y = 0, UiColor? Tint = null, bool Added = false);
+    public readonly record struct StockUiSideText(string Text, float X, float Y = 0, UiColor? Tint = null, bool Added = false,
+        StockUiLinkshellKind? Shell = null, ushort ShellColor = 0);
 
     /// <summary>
     /// Where the HUD drew an open menu on the last frame (its frame's top-left in screen pixels and the UI scale),
@@ -113,8 +115,12 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public string? ClientTitle { get; internal set; }
 
-        /// <summary>Whether Up on the first row and Down on the last stay put rather than wrap (Chat Filters, Effects, the Log page's lists; #1145).</summary>
-        public bool StopsAtEnds => ListKind is StockUiListKind.ChatFilters or StockUiListKind.Effects or StockUiListKind.LogRouting;
+        /// <summary>
+        /// Whether Up on the first row and Down on the last stay put rather than wrap: Chat Filters, Effects, the Log page's
+        /// lists (#1145) and Search's area, zone and Unity lists (retail on local LSB, 2026-12-14, #1260).
+        /// </summary>
+        public bool StopsAtEnds => ListKind is StockUiListKind.ChatFilters or StockUiListKind.Effects or StockUiListKind.LogRouting
+            || SearchList != StockUiSearchList.None;
 
         /// <summary>The Log page list's rows, parallel to <see cref="Rows"/>.</summary>
         public IReadOnlyList<StockUiLogRow> LogRows { get; internal set; } = Array.Empty<StockUiLogRow>();
@@ -806,8 +812,10 @@ namespace Gordian.Engine.Ui
         /// <summary>Whether a linkshell (1 or 2) is equipped; without one its chat mode is greyed "No Linkshell".</summary>
         public Func<int, bool>? HasLinkshell { get; set; }
 
-        /// <summary>Whether the character is in a Unity; without one its chat mode is greyed "No Unity".</summary>
-        public Func<bool>? HasUnity { get; set; }
+        /// <summary>
+        /// The character's Unity leader (1-11, S2C 0x061's unity_info), 0 outside a Unity: then its chat mode is greyed "No Unity".
+        /// </summary>
+        public Func<int>? UnityLeader { get; set; }
 
         /// <summary>
         /// Runs a command menu action on the target the menu was opened for (Attack, Disengage, Invite, Check); a
@@ -1295,7 +1303,7 @@ namespace Gordian.Engine.Ui
             bool statusList = menuName.Equals(StockUiStatus.CommandMenu, StringComparison.OrdinalIgnoreCase);
             var greyed = statusList ? StatusListGreyed() : null;
             if (statusList) ClientStatusRequested?.Invoke();
-            var menu = new StockUiOpenMenu(definition, parent, pageRing, message) { Prompt = prompt };
+            var menu = new StockUiOpenMenu(definition, parent, pageRing, message) { Prompt = prompt, ItemLookup = ItemLookup };
             menu.SelectedButtonId = _lastSelection.TryGetValue(menuName, out int last) && definition.FindButton(last) != null
                 ? last
                 : FirstSelectable(definition);
@@ -1532,8 +1540,9 @@ namespace Gordian.Engine.Ui
             }
             else if (menu.Name.Equals(StockUiMenuEntries.ChatModeMenu, StringComparison.OrdinalIgnoreCase))
             {
-                // Chat modes: the tell partner's name after Tell's red arrow; Linkshell, Linkshell 2 and Unity greyed
-                // (their kind-4 alternates) with "No Linkshell" / "No Unity" beside them when there is none.
+                // Chat modes: the tell partner's name after Tell's red arrow; beside Linkshell, Linkshell 2 and Unity what the
+                // input line shows beside their tab (the worn shell with its icon, the Unity leader), greyed (their kind-4
+                // alternates) with "No Linkshell" / "No Unity" when there is none (retail on local LSB, 2026-12-14, #1267).
                 var greyed = new HashSet<int>();
                 var texts = new Dictionary<int, StockUiSideText>();
                 var arrow = menu.Menu.FindButton(StockUiMenuEntries.ChatModeArrowButton);
@@ -1554,11 +1563,17 @@ namespace Gordian.Engine.Ui
                 menu.TellCandidates = candidates;
                 if (menu.TellIndex >= candidates.Count) menu.TellIndex = 0;
                 if (candidates.Count > 0) texts[StockUiMenuEntries.ChatModeTellButton] = new StockUiSideText(candidates[menu.TellIndex], nameX, Tint: TellNameTint, Added: true);
-                if (HasLinkshell?.Invoke(1) != true) { greyed.Add(StockUiMenuEntries.ChatModeLinkshellButton); texts[StockUiMenuEntries.ChatModeLinkshellButton] = new StockUiSideText(NoLinkshellText, textX, Tint: NoLinkshellTint, Added: true); }
-                if (HasLinkshell?.Invoke(2) != true) { greyed.Add(StockUiMenuEntries.ChatModeLinkshell2Button); texts[StockUiMenuEntries.ChatModeLinkshell2Button] = new StockUiSideText(NoLinkshellText, textX, Tint: NoLinkshellTint, Added: true); }
-                if (HasUnity?.Invoke() != true) { greyed.Add(StockUiMenuEntries.ChatModeUnityButton); texts[StockUiMenuEntries.ChatModeUnityButton] = new StockUiSideText(NoUnityText, textX, Tint: NoUnityTint, Added: true); }
+                Target(StockUiMenuEntries.ChatModeLinkshellButton, ChatInputMode.Linkshell, HasLinkshell?.Invoke(1) == true);
+                Target(StockUiMenuEntries.ChatModeLinkshell2Button, ChatInputMode.Linkshell2, HasLinkshell?.Invoke(2) == true);
+                Target(StockUiMenuEntries.ChatModeUnityButton, ChatInputMode.Unity, UnityLeader?.Invoke() is > 0);
                 menu.SetGreyed(greyed.Count > 0 ? greyed : null);
                 menu.SideTexts = texts;
+
+                void Target(int button, ChatInputMode mode, bool available)
+                {
+                    if (!available) greyed.Add(button);
+                    if (ChatInputTarget(mode) is { } target) texts[button] = target with { X = textX };
+                }
             }
         }
 
@@ -1583,6 +1598,40 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public static readonly UiColor NoLinkshellTint = new(0x5A, 0x59, 0x51, 0x80), TellNameTint = new(0x59, 0x58, 0x21, 0x80),
             NoUnityTint = new(0x58, 0x17, 0x1A, 0x80);
+
+        /// <summary>
+        /// The client text beside the chat input line's tab (#1267), for a line whose tab is <paramref name="tab"/>: a linkshell's
+        /// name with its item (Linkshell, Linkshell 2) or "No Linkshell", the Unity leader's name or "No Unity", and nothing for
+        /// the other modes. Retail on local LSB, 2026-12-14: "/l2 " with a pearlsack of "Chatmodes" worn shows its icon in the
+        /// shell's colour and the name in a pink that does not follow it (cores (210, 160, 166) for a black shell and a red one);
+        /// "/u " in Maat's Unity "Maat" in the "No Linkshell" grey (cores (211, 211, 219)); "No Linkshell" and "No Unity" as
+        /// the chat-mode list draws them. A worn shell whose item the server hasn't placed (S2C 0x0E0) shows nothing. The
+        /// text is added (<see cref="StockUiSideText.Added"/>) at X 0: the chat-mode list places it, the input line ignores X.
+        /// </summary>
+        public StockUiSideText? ChatInputTarget(ChatInputMode? tab)
+        {
+            switch (tab)
+            {
+                case ChatInputMode.Linkshell or ChatInputMode.Linkshell2:
+                    int slot = tab == ChatInputMode.Linkshell ? 1 : 2;
+                    if (HasLinkshell?.Invoke(slot) != true) return new StockUiSideText(NoLinkshellText, 0, Tint: NoLinkshellTint, Added: true);
+                    return Social?.WornLinkshell(slot) is { Name.Length: > 0 } shell
+                        ? new StockUiSideText(shell.Name, 0, Tint: LinkshellNameTint, Added: true, Shell: shell.Kind, ShellColor: shell.Color)
+                        : null;
+                case ChatInputMode.Unity:
+                    return StockUiProgression.UnityLeaderName(UnityLeader?.Invoke() ?? 0, MenuStringText) is { } name
+                        ? new StockUiSideText(name, 0, Tint: NoLinkshellTint, Added: true)
+                        : new StockUiSideText(NoUnityText, 0, Tint: NoUnityTint, Added: true);
+                default:
+                    return null;
+            }
+        }
+
+        /// <summary>
+        /// The linkshell's name beside the input line's tab, added like the chat-mode list's text: retail's cores (210, 160, 166)
+        /// over a backdrop of about (43, 42, 75) (#1267).
+        /// </summary>
+        public static readonly UiColor LinkshellNameTint = new(0x56, 0x3D, 0x2F, 0x80);
 
         /// <summary>Where the chat-mode list's client text starts when the DAT lacks the arrow button: its authored x.</summary>
         private const float ChatModeSideTextX = 81;
@@ -1776,9 +1825,9 @@ namespace Gordian.Engine.Ui
 
                     if (!horizontal && top.StopsAtEnds)
                     {
-                        // Chat Filters, Effects and the Log page's lists stop at their first and last rows (retail on
-                        // local LSB, 2026-12-12, #1145); short of an end the cursor moves one row, and the edge rows
-                        // scroll a longer list.
+                        // Chat Filters, Effects, the Log page's lists and Search's lists stop at their first and last rows
+                        // (retail on local LSB, 2026-12-12, #1145, and 2026-12-14, #1260); short of an end the cursor
+                        // moves one row, and the edge rows scroll a longer list.
                         bool down = direction == InputAction.MenuDown;
                         int entry = top.EntryIndex(button.ButtonId);
                         bool atEnd = down ? entry >= top.Rows.Count - 1 : entry <= 0;
@@ -1844,8 +1893,9 @@ namespace Gordian.Engine.Ui
                     {
                         // The shop list's end rows link to themselves: up from the first row and down from the last
                         // (or from the last row with an item) scroll the list, wrapping at the ends. The item list
-                        // (inventor) is authored the same way.
-                        changed = ScrollList(top, direction == InputAction.MenuDown);
+                        // (inventor) is authored the same way. The synthesis material list stops at its ends (retail on
+                        // local LSB, 2026-12-14, #1255).
+                        changed = ScrollList(top, direction == InputAction.MenuDown, wrap: top.ItemListKind != StockUiItemListKind.SynthesisMaterials);
                     }
                     else if (top.IsActionList || top.PagesAsList)
                     {
@@ -1865,7 +1915,7 @@ namespace Gordian.Engine.Ui
                     {
                         // A link past the visible rows or to a row with no entry scrolls the list by one entry
                         // (forward from the bottom, back from the top), wrapping at the ends; an event query's cursor
-                        // stops there instead (retail, #956). The config lists that stop (StopsAtEnds) never get here.
+                        // stops there instead (retail, #956). The lists that stop (StopsAtEnds) never get here.
                         bool forward = direction is InputAction.MenuDown or InputAction.MenuRight;
                         changed = ScrollList(top, forward, wrap: !top.IsQuery);
                     }
