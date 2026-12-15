@@ -184,7 +184,7 @@ namespace Gordian.Engine.Actions
         public static (ContainerId Container, byte Index)? LocatePiece(EquipmentSetPiece piece, InventoryState? inventory, ICollection<(ContainerId, byte)>? taken = null)
         {
             if (!piece.HasItem || inventory == null) return null;
-            if (inventory.GetContainer(piece.Container).TryGetItem(piece.Index, out var at) && at.ItemId == piece.ItemId
+            if (inventory.TryGetItem(piece.Container, piece.Index, out var at) && at.ItemId == piece.ItemId
                 && taken?.Contains((piece.Container, piece.Index)) != true)
             {
                 return (piece.Container, piece.Index);

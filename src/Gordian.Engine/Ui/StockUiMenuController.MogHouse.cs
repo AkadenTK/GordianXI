@@ -684,7 +684,7 @@ namespace Gordian.Engine.Ui
             {
                 var row = rows[i];
                 if (row.Container is not (ContainerId.MogSafe or ContainerId.MogSafe2) || !MogHouseFurniture.IsFurniture(row.ItemId, ItemLookup)) continue;
-                if (inventory.GetContainer(row.Container).TryGetItem(row.Slot, out var item) && FurniturePlacement.Read(item).Installed)
+                if (inventory.TryGetItem(row.Container, row.Slot, out var item) && FurniturePlacement.Read(item).Installed)
                 {
                     rows[i] = row with { Greyed = true, GreyedReason = StockUiMogHouse.PlacedNotice };
                 }
@@ -692,10 +692,10 @@ namespace Gordian.Engine.Ui
         }
 
         private MannequinGear MannequinGearOf(FurniturePlacement mannequin) =>
-            Inventory is { } inventory && inventory.GetContainer(mannequin.Container).TryGetItem(mannequin.Slot, out var item) ? MannequinGear.Read(item) : default;
+            Inventory is { } inventory && inventory.TryGetItem(mannequin.Container, mannequin.Slot, out var item) ? MannequinGear.Read(item) : default;
 
         private InventoryItem? StorageItem(byte slot) =>
-            Inventory is { } inventory && inventory.GetContainer(ContainerId.Storage).TryGetItem(slot, out var item) ? item : null;
+            Inventory is { } inventory && inventory.TryGetItem(ContainerId.Storage, slot, out var item) ? item : null;
 
         private async Task SendMogHouseAsync(Func<Task> send, string what)
         {

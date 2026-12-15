@@ -10,7 +10,11 @@
   - Fast 3D spatial partitioning (Uniform Grid / BVH) for distance, cone, and line-of-sight queries
   - Dead-reckoning & position interpolation between network position updates
 - **Game State Caches:**
-  - Multi-container inventory cache (Inventory, Wardrobes 1-8, Satchel, Sack, Case, Safe, Storage)
+  - Multi-container inventory cache (Inventory, Wardrobes 1-8, Satchel, Sack, Case, Safe, Storage). The network thread
+    writes the items while the UI and render threads read them, so `InventoryState` keeps them private and every read takes
+    its lock: `TryGetItem(container, slot, out item)`, `ItemCount(container)` and the copy `SnapshotItems(container)`.
+    `GetContainer` gives only a container's sizes and `Locked`; trade, shop and bazaar lists are read through their
+    `Snapshot*` copies too ([#824](https://github.com/GordianXI/GordianXI/issues/824)).
   - Active player vitals (HP/MP/TP), base attributes, equipment loadout, buff/debuff timers
   - Server answers the UI will read later ([#5](https://github.com/GordianXI/GordianXI/issues/5)); each raises its state's change event:
 

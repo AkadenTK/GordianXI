@@ -3007,14 +3007,13 @@ namespace Gordian.Engine.Actions
             var inventory = InventoryModule?.State;
             if (module == null || inventory == null) return PlayerActionResult.Fail("Synthesis is unavailable.", kind);
 
-            var bag = inventory.GetContainer(ContainerId.Inventory);
-            if (!bag.TryGetItem(slots[0], out var crystal) || crystal.ItemId == 0) return PlayerActionResult.Warn($"Inventory slot {slots[0]} is empty.", kind);
+            if (!inventory.TryGetItem(ContainerId.Inventory, slots[0], out var crystal) || crystal.ItemId == 0) return PlayerActionResult.Warn($"Inventory slot {slots[0]} is empty.", kind);
 
             var used = new Dictionary<byte, int>();
             var ingredients = new (ushort ItemId, byte Slot)[slots.Length - 1];
             for (int i = 1; i < slots.Length; i++)
             {
-                if (!bag.TryGetItem(slots[i], out var item) || item.ItemId == 0) return PlayerActionResult.Warn($"Inventory slot {slots[i]} is empty.", kind);
+                if (!inventory.TryGetItem(ContainerId.Inventory, slots[i], out var item) || item.ItemId == 0) return PlayerActionResult.Warn($"Inventory slot {slots[i]} is empty.", kind);
                 used[slots[i]] = used.GetValueOrDefault(slots[i]) + 1;
                 if (used[slots[i]] > item.Count) return PlayerActionResult.Warn($"Inventory slot {slots[i]} does not hold {used[slots[i]]} items.", kind);
                 ingredients[i - 1] = (item.ItemId, slots[i]);
@@ -3088,7 +3087,7 @@ namespace Gordian.Engine.Actions
                         {
                             return PlayerActionResult.Warn(GuildUsage, kind);
                         }
-                        if (!module.State.GetContainer(ContainerId.Inventory).TryGetItem(slot, out var item) || item.ItemId == 0)
+                        if (!module.State.TryGetItem(ContainerId.Inventory, slot, out var item) || item.ItemId == 0)
                         {
                             return PlayerActionResult.Warn($"Inventory slot {slot} is empty.", kind);
                         }
