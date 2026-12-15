@@ -111,8 +111,9 @@ namespace Gordian.App.Tests.Graphics
             var white = Peak(onMember, 2, nameX, nameEnd);
             Assert.True(white.R > 235 && white.B > 235, $"a party member on the cursor should be white ({white})");
 
-            // The emblem (15 px at x 132): added at about 0.37, so even its white rim stays dim.
-            var emblem = Peak(onBar, 1, (int)StockUiPeopleWindow.RankBoxX, (int)StockUiPeopleWindow.RankBoxX + 10);
+            // The emblem (15 px at x 132): added at about 0.37, so even its white rim stays dim. Its left half only: the rank's
+            // digit stands at its right edge.
+            var emblem = Peak(onBar, 1, (int)StockUiPeopleWindow.RankBoxX, (int)StockUiPeopleWindow.RankBoxX + 7);
             Assert.True(emblem.R + emblem.G + emblem.B < 3 * 170, $"the emblem should be dim ({emblem})");
 
             // The cursor's bar covers the frame's first columns (ours used to start 8 px in).
