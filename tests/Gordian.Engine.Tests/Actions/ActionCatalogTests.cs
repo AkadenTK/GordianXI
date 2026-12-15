@@ -44,7 +44,7 @@ namespace Gordian.Engine.Tests.Actions
             // Fire V as the retail table has it for a Red Mage: a job point gift, level 100 (BLM 86).
             Spell(spells, FireV, kind: 2, flags: 0x20, mp: 0, menu: 201, (4, 86), (5, 100));
             // Valor Minuet as the retail table has it: a party song (singing, self only, an area around the target, 20 yalms).
-            Spell(spells, ValorMinuet, kind: 4, flags: 0x01, mp: 0, menu: 300, (10, 3));
+            Spell(spells, ValorMinuet, kind: SpellRecord.SongKind, flags: 0x01, mp: 0, menu: 300, (10, 3));
             SetSpellArea(spells, ValorMinuet, skill: Pianissimo.SingingSkill, range: 12, radius: 8, AreaOfEffectShape.AroundTarget);
             Spell(spells, Shantotto, kind: 8, flags: 0x01, mp: 0, menu: 918, Enumerable.Range(1, 22).Select(j => (j, 1)).ToArray());
             var commands = new byte[SpellCommandTables.CommandRecordSize * 2816];

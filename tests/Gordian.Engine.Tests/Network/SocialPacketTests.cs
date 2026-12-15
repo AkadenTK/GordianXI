@@ -377,8 +377,8 @@ namespace Gordian.Engine.Tests.Network
             Assert.Equal(new FriendPassInfo(1, 167, 10000, "1234567890", 6), parser.Social.LastFriendPass);
 
             // The character holds item 4096 in the inventory (slot 5, 12 of them) and the wardrobe (slot 2).
-            parser.Inventory.GetContainer(ContainerId.Inventory)._items[5] = new InventoryItem(4096, 12, 5, ContainerId.Inventory, 0, ItemLockFlag.Normal);
-            parser.Inventory.GetContainer(ContainerId.Wardrobe)._items[2] = new InventoryItem(4096, 1, 2, ContainerId.Wardrobe, 0, ItemLockFlag.Normal);
+            parser.Inventory.SetItem(ContainerId.Inventory, 5, 4096, 12, ItemLockFlag.Normal);
+            parser.Inventory.SetItem(ContainerId.Wardrobe, 2, 4096, 1, ItemLockFlag.Normal);
 
             var search = new byte[68];
             U16(search, 0, 4096);
@@ -558,7 +558,7 @@ namespace Gordian.Engine.Tests.Network
             var sent = new List<byte[]>();
             var parser = NewParser(out var dispatcher, sent);
             var actions = PlayerActionService.ForParser(parser);
-            parser.Inventory.GetContainer(ContainerId.Inventory)._items[5] = new InventoryItem(4096, 12, 5, ContainerId.Inventory, 0, ItemLockFlag.Normal);
+            parser.Inventory.SetItem(ContainerId.Inventory, 5, 4096, 12, ItemLockFlag.Normal);
 
             var task = actions.ItemSearchAsync("Cure Potion");
             // The command subscribes to the answer and sends the request before its first real await, so the request is out
@@ -671,11 +671,27 @@ namespace Gordian.Engine.Tests.Network
         }
 
         /// <summary>
-        /// #1349: a delete of a name not on the list is refused by the server (retail on local LSB, 2026-12-15), so an
-        /// unrelated change to the list while it waits doesn't print "Removed from blacklist.".
+        /// #1349 review: LSB's 0x041 carries character ids and its 0x042 account ids, so after a zone the list can still hold a
+        /// name the server already removed. A 0x042 with the edit's mode and name answers it whatever the list says.
         /// </summary>
         [Fact]
-        public async Task BlacklistDelete_OfANameNotOnTheList_WaitsForTheRefusal()
+        public async Task BlacklistAdd_AnsweredByTheServer_PrintsAddedEvenWhenTheListStillHoldsTheName()
+        {
+            var sent = new List<byte[]>();
+            var parser = NewParser(out var dispatcher, sent);
+            var actions = PlayerActionService.ForParser(parser);
+            Receive(dispatcher, 0x041, BlackListPage(0x03, (0x0100_0005, "Bevel")));      // the character id
+            Receive(dispatcher, 0x042, BlackEdit(5, "Bevel", BlacklistEditMode.Delete));  // the account id: the entry stays
+
+            var adding = actions.BlacklistAsync("add Bevel");
+            Assert.False(adding.IsCompleted);
+            Receive(dispatcher, 0x042, BlackEdit(5, "Bevel", BlacklistEditMode.Add));
+            Assert.Equal(PlayerActionService.BlacklistAddedText, (await adding).Message);
+        }
+
+        /// <summary>#1349: a refusal answers the edit, and another edit in between does not.</summary>
+        [Fact]
+        public async Task BlacklistDelete_OfANameNotOnTheList_PrintsTheRefusal()
         {
             var sent = new List<byte[]>();
             var parser = NewParser(out var dispatcher, sent);
@@ -683,7 +699,6 @@ namespace Gordian.Engine.Tests.Network
             Receive(dispatcher, 0x041, BlackListPage(0x03, (1, "Ayame")));
 
             var removing = actions.BlacklistAsync("delete Bob");
-            Receive(dispatcher, 0x041, BlackListPage(0x03, (1, "Ayame")));
             Receive(dispatcher, 0x042, BlackEdit(1, "Ayame", BlacklistEditMode.Delete));
             Assert.False(removing.IsCompleted);
             Receive(dispatcher, 0x042, BlackEdit(0, string.Empty, BlacklistEditMode.Error));

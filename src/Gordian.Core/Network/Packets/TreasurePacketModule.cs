@@ -97,10 +97,10 @@ namespace Gordian.Core.Network.Packets
         private byte FirstEmptyInventoryIndex()
         {
             if (_inventory == null) return 0;
-            var bag = _inventory.GetContainer(ContainerId.Inventory);
-            for (int i = 1; i <= bag.MaxSize; i++)
+            int size = _inventory.GetContainer(ContainerId.Inventory).MaxSize;
+            for (int i = 1; i <= size; i++)
             {
-                if (!bag.Items.TryGetValue((byte)i, out var item) || item.ItemId == 0) return (byte)i;
+                if (!_inventory.TryGetItem(ContainerId.Inventory, (byte)i, out var item) || item.ItemId == 0) return (byte)i;
             }
             return 0;
         }

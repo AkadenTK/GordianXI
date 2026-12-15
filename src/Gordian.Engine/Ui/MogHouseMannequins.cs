@@ -122,7 +122,7 @@ namespace Gordian.Engine.Ui
 
         /// <summary>The race in the item's extra data, which wins over the item id: retail's item 260 held Hume (2026-11-06).</summary>
         private byte RaceInExtData(FurniturePlacement piece) =>
-            _inventory.GetContainer(piece.Container).TryGetItem(piece.Slot, out var item) ? MannequinGear.Read(item).Race : (byte)0;
+            _inventory.TryGetItem(piece.Container, piece.Slot, out var item) ? MannequinGear.Read(item).Race : (byte)0;
 
         /// <summary>Turns the mannequin whose window is open.</summary>
         public void Spin(FurniturePlacement? mannequin, float seconds)

@@ -415,7 +415,7 @@ namespace Gordian.Engine.Ui
             if (inventory == null) return null;
             var (container, index) = inventory.GetEquipped(slot);
             if (index == 0 || index == 0xFF) return null;
-            return inventory.GetContainer(container).TryGetItem(index, out var item) && item.ItemId != 0 ? item : null;
+            return inventory.TryGetItem(container, index, out var item) && item.ItemId != 0 ? item : null;
         }
 
         /// <summary>

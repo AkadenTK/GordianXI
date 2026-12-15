@@ -17,23 +17,39 @@ namespace Gordian.Engine.Tests.Network
             _ => null
         };
 
-        [Fact]
-        public void FormatBattleMessage_MonsterCheck_PrintsLevelThenDefenseAndEvasion()
+        [Theory]
+        [InlineData(64, "The Wild Rabbit seems too weak to be worthwhile.")]
+        [InlineData(65, "The Wild Rabbit seems like incredibly easy prey.")]
+        [InlineData(66, "The Wild Rabbit seems like easy prey.")]
+        [InlineData(67, "The Wild Rabbit seems like a decent challenge.")]
+        [InlineData(68, "The Wild Rabbit seems like an even match.")]
+        [InlineData(69, "The Wild Rabbit seems tough.")]
+        [InlineData(70, "The Wild Rabbit seems very tough.")]
+        [InlineData(71, "The Wild Rabbit seems incredibly tough.")]
+        public void FormatBattleMessage_MonsterCheck_PrintsRetailsRatingWithoutTheLevel(uint value, string expected)
         {
-            // LandSandBoat: 174 = even, -1/+1 high/low defense, -3/+3 high/low evasion; Param = level, Value = 64 + difficulty.
-            var msg = new CombatMessageRecord { CasterId = 1001, TargetId = 2001, MessageId = 178, Param = 35, Value = 64 };
-            Assert.Equal("The Wild Rabbit seems to be level 35 (TW).\nIt seems to have low evasion and defense.",
+            // Retail on LandSandBoat (#1348): Value = 64 + difficulty; the level (Param, real or -1) is never printed.
+            foreach (uint level in new[] { 35u, unchecked((uint)-1) })
+            {
+                var msg = new CombatMessageRecord { CasterId = 1001, TargetId = 2001, MessageId = 174, Param = level, Value = value };
+                Assert.Equal(expected, CombatLogFormatter.FormatBattleMessage(msg, MockEntityResolver));
+            }
+        }
+
+        [Fact]
+        public void FormatBattleMessage_MonsterCheck_PrintsDefenseAndEvasionOnASecondLine()
+        {
+            // LandSandBoat: 174 = even, -1/+1 high/low defense, -3/+3 high/low evasion.
+            var msg = new CombatMessageRecord { CasterId = 1001, TargetId = 2001, MessageId = 178, Param = unchecked((uint)-1), Value = 64 };
+            Assert.Equal("The Wild Rabbit seems too weak to be worthwhile.\nIt seems to have low evasion and defense.",
                 CombatLogFormatter.FormatBattleMessage(msg, MockEntityResolver));
 
-            msg = new CombatMessageRecord { CasterId = 1001, TargetId = 2001, MessageId = 174, Param = 40, Value = 68 };
-            Assert.Equal("The Wild Rabbit seems to be level 40 (EM).", CombatLogFormatter.FormatBattleMessage(msg, MockEntityResolver));
-
             msg = new CombatMessageRecord { CasterId = 1001, TargetId = 2001, MessageId = 172, Param = 50, Value = 71 };
-            Assert.Equal("The Wild Rabbit seems to be level 50 (IT).\nIt seems to have high evasion but low defense.",
+            Assert.Equal("The Wild Rabbit seems incredibly tough.\nIt seems to have high evasion but low defense.",
                 CombatLogFormatter.FormatBattleMessage(msg, MockEntityResolver));
 
             msg = new CombatMessageRecord { CasterId = 1001, TargetId = 2001, MessageId = 173, Param = 50, Value = 69 };
-            Assert.Equal("The Wild Rabbit seems to be level 50 (T).\nIt seems to have high defense.",
+            Assert.Equal("The Wild Rabbit seems tough.\nIt seems to have high defense.",
                 CombatLogFormatter.FormatBattleMessage(msg, MockEntityResolver));
 
             msg = new CombatMessageRecord { CasterId = 1001, TargetId = 2001, MessageId = 249 };

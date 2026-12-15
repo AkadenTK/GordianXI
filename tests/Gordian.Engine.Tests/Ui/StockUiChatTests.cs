@@ -481,6 +481,27 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(ChatLogChannel.Error, lines[4].Channel);
         }
 
+        /// <summary>#1349: the blacklist edit answers take the Basic system messages row (retail's pale yellow); the list keeps white.</summary>
+        [Fact]
+        public async Task Chat_BlacklistAnswers_TakeTheBasicSystemRow()
+        {
+            var chat = new StockUiChat
+            {
+                Execute = (line, _) => Task.FromResult(line.Contains("add")
+                    ? PlayerActionResult.SystemLine(PlayerActionService.BlacklistAddedText, ChatCommandResultKind.Blacklist)
+                    : PlayerActionResult.Info("Your blacklist is empty.", ChatCommandResultKind.Blacklist)),
+            };
+
+            await chat.SubmitAsync("/blacklist add Zed", ChatInputMode.Say);
+            await chat.SubmitAsync("/blacklist list", ChatInputMode.Say);
+
+            var lines = new List<ChatLogLine>();
+            chat.Log.CopyVisible(1, 100, lines);
+            Assert.Equal(new[] { PlayerActionService.BlacklistAddedText, "Your blacklist is empty." }, lines.Select(l => l.Text));
+            Assert.Equal(StockUiFontColorId.BasicSystem, lines[0].FontColor);
+            Assert.Null(lines[1].FontColor);
+        }
+
         /// <summary>
         /// #1015: a command the client refuses itself echoes the line as typed, then retail's "...A command error occurred.",
         /// both in white system text; a command that prints nothing adds no line.

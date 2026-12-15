@@ -815,10 +815,15 @@ namespace Gordian.Engine.Ui
                 : result.Kind == PlayerActionResultKind.System || IsSystemReply(parsed.Kind) ? ChatLogChannel.System
                 : parsed.Kind is ChatCommandResultKind.LocalEcho or ChatCommandResultKind.Recast or ChatCommandResultKind.Clock ? ChatLogChannel.Echo
                 : ChatLogChannel.Notice;
+            // The blacklist edit answers take the Basic system messages row: retail's measure 1 : 1 : 0.42 at the glyph edges,
+            // the row's (192, 192, 80) (local LSB, 2026-12-15, #1349).
+            StockUiFontColorId? fontColor = parsed.Kind == ChatCommandResultKind.Blacklist && result.Kind == PlayerActionResultKind.System
+                ? StockUiFontColorId.BasicSystem
+                : null;
             foreach (var row in result.Message.Split('\n'))
             {
                 string text = row.TrimEnd('\r');
-                if (text.Length > 0) Log.Add(channel, text);
+                if (text.Length > 0) Log.Add(new ChatLogLine(channel, text, DateTime.Now, fontColor));
             }
         }
 

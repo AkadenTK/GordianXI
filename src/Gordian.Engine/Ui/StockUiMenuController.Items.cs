@@ -307,7 +307,7 @@ namespace Gordian.Engine.Ui
         }
 
         private static InventoryItem? ItemAt(InventoryState inventory, ContainerId container, byte slot) =>
-            inventory.GetContainer(container).TryGetItem(slot, out var item) ? item : null;
+            inventory.TryGetItem(container, slot, out var item) ? item : null;
 
         /// <summary>
         /// The live footer of the described enchanted equipment (<see cref="StockUiItems.UseFooter"/>: charges left and the
@@ -797,7 +797,7 @@ namespace Gordian.Engine.Ui
                     }
                     else if (menu.ItemAction is { } action && closeFrom == null)
                     {
-                        if (Inventory?.GetContainer(action.Container).TryGetItem(action.Slot, out var item) != true || item.ItemId != action.ItemId)
+                        if (Inventory?.TryGetItem(action.Container, action.Slot, out var item) != true || item.ItemId != action.ItemId)
                         {
                             closeFrom = menu;
                         }
