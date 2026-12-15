@@ -612,7 +612,7 @@ namespace Gordian.Engine.Tests.Network
         }
 
         /// <summary>
-        /// #1349: retail prints nothing when it sends a blacklist edit and one white line for the server's S2C 0x042 answer:
+        /// #1349: retail prints nothing when it sends a blacklist edit and one line (the Basic system row) for the server's S2C 0x042 answer:
         /// "Removed from blacklist." for a delete, and "Failed to add / remove from blacklist." when the server refuses.
         /// </summary>
         [Theory]
