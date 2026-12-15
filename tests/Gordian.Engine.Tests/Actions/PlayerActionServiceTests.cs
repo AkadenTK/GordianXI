@@ -1344,7 +1344,7 @@ namespace Gordian.Engine.Tests.Actions
 
         /// <summary>
         /// #1306, retail on local LSB with a packet log (2026-12-14): after the player's own disengage the target stays, so
-        /// <c>/attack on</c> attacks it again.
+        /// <c>/attack on</c> attacks it again, and the engaged command menu closes.
         /// </summary>
         [Theory]
         [InlineData("/attack off")]
@@ -1354,12 +1354,16 @@ namespace Gordian.Engine.Tests.Actions
         {
             EngageHare();
             SendServerStatus(1);
+            _actionService.Menus.Library = Gordian.Engine.Tests.Ui.StockUiMenuControllerTests.SyntheticLibrary();
+            Assert.True(_actionService.OpenTargetCommandMenu());
+            Assert.True(_actionService.Menus.CommandMenuTarget?.Engaged);
 
             await _actionService.ExecuteCommandAsync(input);
             SendServerStatus(0);
 
             Assert.False(_combatState.IsEngaged);
             Assert.Equal(0x02020202u, _actionService.CurrentTarget?.ServerId);
+            Assert.Null(_actionService.Menus.CommandMenuTarget); // the engaged command menu closes (PR #1334 review)
             await _actionService.ExecuteCommandAsync("/attack on");
             Assert.Equal((ushort)CliActionId.Attack, ActionIdOf(_sentChunks[^1]));
         }

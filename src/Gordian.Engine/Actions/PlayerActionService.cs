@@ -1265,7 +1265,8 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// Stops attacking (<c>/attackoff</c>, <c>/attack off</c>, a bare <c>/attack</c> while engaged, the command menu's
         /// Disengage); retail prints nothing for it (#1015). C2S 0x01A attack-off names the local player, as retail's does
-        /// (retail on local LSB with a packet log, 2026-12-14, #1306), engaged or not.
+        /// (retail on local LSB with a packet log, 2026-12-14, #1306), engaged or not. The engaged command menu closes and
+        /// the target stays, as retail does (the maintainer's check on local LSB, PR #1334).
         /// </summary>
         public async Task<PlayerActionResult> DisengageAsync()
         {
@@ -1273,6 +1274,8 @@ namespace Gordian.Engine.Actions
             {
                 await _combatModule.RequestAttackOffAsync(_localPlayer.ServerId, SelfIndex).ConfigureAwait(false);
                 SetLockOn(false);
+                // The engaged command menu (Switch Target ... Disengage) goes; the target stays (retail on local LSB, #1306).
+                if (Menus.CommandMenuTarget is { Engaged: true }) Menus.CloseCommandMenu();
                 return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.CombatAttackOff);
             }
             catch (Exception ex)
