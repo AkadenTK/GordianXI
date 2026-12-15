@@ -121,7 +121,7 @@ namespace Gordian.App.ViewModels
             QuickNearbyCommand = new RelayCommand(async () => await ExecuteSlashCommandAsync("/nearby 50"));
             QuickTargetInfoCommand = new RelayCommand(async () => await ExecuteSlashCommandAsync("/targetinfo"));
             QuickVitalsCommand = new RelayCommand(async () => await ExecuteSlashCommandAsync("/vitals"));
-            QuickAttackCommand = new RelayCommand(async () => await ExecuteSlashCommandAsync("/attack"));
+            QuickAttackCommand = new RelayCommand(async () => await ExecuteSlashCommandAsync("/attack on"));
             QuickDisengageCommand = new RelayCommand(async () => await ExecuteSlashCommandAsync("/attackoff"));
 
             // Welcome banner
