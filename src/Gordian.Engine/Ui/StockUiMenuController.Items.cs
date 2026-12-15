@@ -703,6 +703,13 @@ namespace Gordian.Engine.Ui
                 _ => OrderedRows(menu.ItemContainer),
             };
             if (menu.ItemListKind == StockUiItemListKind.RecycleBin) menu.CompanionRows = OrderedRows(ContainerId.Inventory);
+            // A Mog Locker with no access shows its items greyed (retail on local LSB, 2026-12-14, #1200).
+            if (menu.ItemListKind == StockUiItemListKind.Storage && IsLockedLocker(menu.StorageContainer))
+            {
+                var greyed = new List<StockUiItemRow>(rows.Count);
+                foreach (var row in rows) greyed.Add(row with { Greyed = true });
+                rows = greyed;
+            }
             if (menu.ItemListKind == StockUiItemListKind.Storage && menu.StoragePartner is { } partner)
             {
                 // A Mog Wardrobe takes equipment only: the inventory's other items are greyed (round 2).
@@ -976,8 +983,10 @@ namespace Gordian.Engine.Ui
                 // View House (#23): "Move an item to your inventory." / "... to your Mog Wardrobe." where it can be, else the
                 // storage's own line ("View content of Mog Safe ..."). With no item under the cursor (an empty Mog Safe or
                 // inventory) retail shows the title and count alone (local LSB, 2026-12-12, #1150).
+                // A locked Mog Locker shows no help line at all (#1200).
                 else if (menu.ItemListKind == StockUiItemListKind.Storage)
-                    help = !CanMoveFromStorage(menu.StorageContainer) ? menu.Parent?.SelectedButton?.HelpTextId ?? -1
+                    help = IsLockedLocker(menu.StorageContainer) ? -1
+                        : !CanMoveFromStorage(menu.StorageContainer) ? menu.Parent?.SelectedButton?.HelpTextId ?? -1
                         : menu.SelectedItemRow == null ? -1
                         : menu.StorageInventorySide ? StockUiViewHouse.HelpMoveTo(menu.StorageContainer) : StockUiViewHouse.HelpMoveToInventory;
                 else if (menu.SelectedButton is { HelpTextId: >= 0 } button) help = button.HelpTextId;
@@ -1003,7 +1012,7 @@ namespace Gordian.Engine.Ui
             }
             var library = _library;
             if (top is not { ItemListKind: StockUiItemListKind.Items or StockUiItemListKind.Storage, IsManualSort: false } || library == null
-                || !library.TryGetMenu(OptionsMenuOf(top), out var definition)) return false;
+                || !HasStorageOptions(top) || !library.TryGetMenu(OptionsMenuOf(top), out var definition)) return false;
             var options = new StockUiOpenMenu(definition, top, Array.Empty<string>(), null) { IsItemOptions = true, ItemOwner = this };
             // The Items options open where their cursor last was (retail, #1090).
             options.SelectedButtonId = top.ItemListKind == StockUiItemListKind.Items ? _lastItemOptionsButton : StockUiItems.AutoSortButton;
