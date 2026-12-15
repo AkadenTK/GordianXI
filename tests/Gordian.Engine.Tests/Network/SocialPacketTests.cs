@@ -262,7 +262,7 @@ namespace Gordian.Engine.Tests.Network
             Assert.False(list.IsBlacklisted(3u));
 
             bool failed = false;
-            list.EditFailed += () => failed = true;
+            list.Edited += (mode, name) => failed = mode == BlacklistEditMode.Error && name.Length == 0;
             add[20] = (byte)BlacklistEditMode.Error;
             Receive(dispatcher, 0x042, add);
             Assert.True(failed);

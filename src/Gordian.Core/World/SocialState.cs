@@ -180,12 +180,9 @@ namespace Gordian.Core.World
         /// <summary>Raised when the list changed.</summary>
         public event Action? Changed;
 
-        /// <summary>Raised when the server refused an edit (S2C 0x042 with the error mode).</summary>
-        public event Action? EditFailed;
-
         /// <summary>
-        /// Raised for every S2C 0x042 after it is applied: the mode and the entry's name (empty for
-        /// <see cref="BlacklistEditMode.Error"/>, which names no edit).
+        /// Raised for every S2C 0x042 after it is applied: the mode and the entry's name, or
+        /// <see cref="BlacklistEditMode.Error"/> and an empty name when the server refused an edit (it names no edit).
         /// </summary>
         public event Action<BlacklistEditMode, string>? Edited;
 
@@ -244,7 +241,6 @@ namespace Gordian.Core.World
             if (!edit.IsValid) return;
             if (edit.Mode == BlacklistEditMode.Error)
             {
-                EditFailed?.Invoke();
                 Edited?.Invoke(edit.Mode, string.Empty);
                 return;
             }
