@@ -66,8 +66,8 @@ namespace Gordian.Engine.Ui
     }
 
     /// <summary>
-    /// A people row's name colour: yellow for your party's leader, cyan for its members, white for everyone else (round 1
-    /// image-26, image-28, image-33 and image-44).
+    /// A people row's name colour: pale yellow for your party's leader, pale cyan for its members, the row's grey-white for
+    /// everyone else (round 1 image-26, image-28, image-33 and image-44; the shades are #1279's, <c>StockUiPeopleWindow</c>).
     /// </summary>
     public enum StockUiPersonStanding
     {
