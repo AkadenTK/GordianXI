@@ -45,7 +45,7 @@ Each source below can be listed in full, so a pass over it finds every gap, not 
 | Status > Alter Ego Points | done | | | | `StockUiStatusPages.cs`; #491 |
 | Status window: level box / Merit box see-through | partial | 1.0 | #1214 | Cosmetic | issue |
 | Equipment window | done | | | Slot / capsule colours open | `StockUiItems.cs`, `StockUiMenuController.Items.cs`; #352; #1171 (Beta, wrong) |
-| Magic > White, Black, Songs, Ninjutsu, Summoning, Blue, Geomancy | done | | | Sort order wrong (#1174, Beta) | `StockUiActionMenu.cs` CategoryKinds; #240 |
+| Magic > White, Black, Songs, Ninjutsu, Summoning, Blue, Geomancy (incl. Options Auto / Manual sort) | done | | | Auto skips the "Sort list?" prompt; a newly learned spell's place is not checked (#1343, Beta) | `StockUiActionMenu.cs` CategoryKinds, `StockUiActionOrder.cs`; #240, #1174 |
 | Magic > Trust (incl. Options Auto / Manual sort) | done | | | | `StockUiActionMenu.cs` TrustKind; #240, #476 |
 | Magic > Blue Magic > Set Spells | done | | | Set spells' stat bonuses not shown | stock-ui.md "Blue Magic Set Spells window"; #363 |
 | Magic / Abilities: AoE range guide, Magic Skills (`mgcskill`) window | missing | Beta | #1297 | Listed as not done. Ability charges (Ready, Quick Draw's shots, Stratagems) are done (#365); Quick Draw's own list is #1340 | stock-ui.md "Magic and Abilities windows" Not done |
@@ -118,7 +118,7 @@ Each source below can be listed in full, so a pass over it finds every gap, not 
 | Windows (Shared): Window Type | done | | | | `StockUiMenuController.cs`, `StockUiLayout` |
 | Windows (Shared): Window Effect | done | | | | `StockUiWindowEffect.cs`; #698 |
 | Windows (Window 1 / 2): Reactive sizing, Max / Min lines, Width, Resize Time | done | | | Log a line taller #1207 (1.0) | `StockUiHud.cs`; #48 |
-| Chat Filters: Say, Shout, Yell, Emotes, Assist, Tell (note), Party, LS, LS2, Unity | done | | | Hold stored, effect not captured (#24) | stock-ui.md chunk 4c; #24, #1145 |
+| Chat Filters: Say, Shout, Yell, Emotes, Assist, Tell (note), Party, LS, LS2, Unity | done | | | Hold stored, no effect: the same as OFF for other players' lines on an idle log in retail; a busy or scrolled-back log not captured (#24) | stock-ui.md chunk 4c; #24, #1145 |
 | Chat Filters: battle, spam, lot and System Lv. rows | partial | Alpha | #1195 | Sent to server, not applied on client | stock-ui.md chunk 4c |
 | Font Colors (Chat, For Self, For Others, System, Default, R/G/B editor) | done | | | | stock-ui.md "Font Colors"; #53, #20 |
 | Log (Window 1 / 2 routing, Default) | done | | | | stock-ui.md "Log and Effects pages"; #49 |
@@ -153,7 +153,7 @@ Each source below can be listed in full, so a pass over it finds every gap, not 
 | Global: Chat Language Filter | missing | Beta | #1288 | Stored only; what it hides not captured | stock-ui.md chunk 4c; `StockUiSettings.cs` |
 | Global: Idle time until auto-disconnect | missing | Beta | #1288 | Stored only | `StockUiSettings.cs` only |
 | Gamepad (key assignment) | done | | | Retail starts an external program; GordianXI has its own list | stock-ui.md "Gamepad key assignment"; #21 |
-| Retail config defaults | partial | Alpha | #24 | Hold effect and greyed main-menu entries open | issue |
+| Retail config defaults | partial | Alpha | #24 | Open: Hold on a busy log, and when Synthesis, Party and Gamepad are greyed (no crystals and party states not tried) | issue; stock-ui.md chunk 4c |
 
 ## Text commands
 
