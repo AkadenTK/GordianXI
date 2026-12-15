@@ -228,7 +228,7 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// Confirm on an action list's row: a refused one posts why (<see cref="ActionRefusal"/>), a trait does nothing, a
+        /// Confirm on an action list's row: a refused one posts why (<see cref="RowRefusal"/>), a trait does nothing, a
         /// mount is called and closes the Mount list; otherwise the action service opens the sub-target cursor and the menus
         /// step aside until it ends.
         /// </summary>
@@ -264,13 +264,6 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// Why the list refuses Confirm on an action row at <paramref name="now"/>, and the log channel its line goes to; null when
-        /// it goes ahead. A recast that greys the row prints retail's "You must wait longer to use that spell." / "...ability."
-        /// (#1068), a mount still recasting retail's red "You must wait a little while before calling forth your mount.", a weapon
-        /// skill out of combat retail's error line (#1072), any other greyed row its reason. Ready keeps going
-        /// while it has charges. Confirm on a refused row buzzes (<see cref="RefusesConfirm"/>).
-        /// </summary>
-        /// <summary>
         /// <see cref="ActionRefusal"/> with the character's state: a mount while riding one is refused first with retail's
         /// "You cannot use that command while mounted." in red, nothing sent and the list left open, even while the mount
         /// recast runs (retail on local LSB, 2026-12-14; the maintainer's review of #1249).
@@ -280,6 +273,13 @@ namespace Gordian.Engine.Ui
                 ? (PlayerActionService.MountedRefusalMessage, ChatLogChannel.Error)
                 : ActionRefusal(row, now);
 
+        /// <summary>
+        /// Why the list refuses Confirm on an action row at <paramref name="now"/>, and the log channel its line goes to; null when
+        /// it goes ahead. A recast that greys the row prints retail's "You must wait longer to use that spell." / "...ability."
+        /// (#1068), a mount still recasting retail's red "You must wait a little while before calling forth your mount.", a weapon
+        /// skill out of combat retail's error line (#1072), any other greyed row its reason. Ready keeps going
+        /// while it has charges. Confirm on a refused row buzzes (<see cref="RefusesConfirm"/>).
+        /// </summary>
         internal static (string Message, ChatLogChannel Channel)? ActionRefusal(in StockUiActionRow row, long now)
         {
             if (row.Type is StockUiActionType.Trait or StockUiActionType.PetList) return null;

@@ -3030,7 +3030,7 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// Whether Confirm on the menu taking input would be refused: a shop row you cannot take (greyed: too dear, out of the
         /// guild's stock, or one the shop will not buy), for which retail plays se4 and nothing else (#1012); or an action list's
-        /// row the list refuses (<see cref="ActionRefusal"/>), for which retail plays se4 before its line (#1072).
+        /// row the list refuses (<see cref="RowRefusal"/>), for which retail plays se4 before its line (#1072).
         /// </summary>
         private bool RefusesConfirm()
         {
