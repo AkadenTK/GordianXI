@@ -27,7 +27,8 @@ namespace Gordian.App.Graphics
     /// A pass is timed from its start mark (<see cref="BeginPass"/>, made right before its commands are submitted) to its
     /// end mark (<see cref="EndPass"/>, right after), so the time is the GPU's work on it and not the CPU's recording, which
     /// an idle GPU would otherwise count (#618: a mark made before recording timed the recording). A pass without a start
-    /// mark is timed from the mark before it.
+    /// mark is timed from the mark before it. The marks are the GPU's clock, so on a GPU shared with other processes a pass
+    /// also counts the time the GPU spends on their work between its marks (#1184).
     /// </para>
     /// </summary>
     public abstract class GpuPassTimer : IDisposable
