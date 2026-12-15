@@ -80,7 +80,7 @@ namespace Gordian.Core.Tests.Network
         }
 
         [Fact]
-        public async Task TlsLobby_SelectsACharacter_WhenTheServersWritesFinishLate()
+        public async Task TlsLobby_SelectsACharacter_WhenTheServerWritesFinishLate()
         {
             // #1254: the client answers a data prompt before the server's TLS write of it has finished, and the server
             // writes the same channel again from its other loop. The stand-in must not lose that write.
