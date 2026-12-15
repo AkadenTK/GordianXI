@@ -138,12 +138,14 @@ namespace Gordian.App.Graphics
 
                 if (font != null && menu.SideTexts.TryGetValue(button.ButtonId, out var side) && side.Text.Length > 0)
                 {
-                    // Client text beside a label (the chat-mode list: the tell partner after Tell's red arrow, "No
-                    // Linkshell" / "No Unity" beside greyed modes), centred on the row; added to the window where the side
-                    // text says so (StockUiSideText.Added), at the smaller text scale there (retail's "No Linkshell" is 80 px wide,
-                    // local LSB 2026-12-13, #1173).
+                    // Client text beside a label (the chat-mode list: the tell partner after Tell's red arrow, the worn
+                    // shell after its icon, the Unity leader, "No Linkshell" / "No Unity" beside greyed modes), centred on the
+                    // row; added to the window where the side text says so (StockUiSideText.Added), at the smaller text scale
+                    // there (retail's "No Linkshell" is 80 px wide, local LSB 2026-12-13, #1173).
                     float ts = side.Added ? s * StockUiPartyWindow.TextScale : s;
-                    renderer.DrawText(font, side.Text, placement.X + side.X * s, by + (button.Height * s - font.LineHeight * ts) * 0.5f + side.Y * s, ts, side.Tint,
+                    float sx = placement.X + side.X * s;
+                    if (side.Shell is { } shell) sx = StockUiChatWindow.DrawShellIcon(renderer, menu.ItemLookup, shell, side.ShellColor, sx, by, button.Height, s);
+                    renderer.DrawText(font, side.Text, sx, by + (button.Height * s - font.LineHeight * ts) * 0.5f + side.Y * s, ts, side.Tint,
                         blend: side.Added ? UiBlendMode.Add : null);
                 }
 
@@ -1014,11 +1016,18 @@ namespace Gordian.App.Graphics
             secondRow != null && secondRow.Y > firstRow.Y ? secondRow.Y - firstRow.Y : firstRow.Height;
 
         internal static void DrawScrollbar(StockUiRenderer renderer, UiResourceLibrary library, StockUiPlacement placement, UiMenuFrame frame, float first,
-            int total, int visible, float? frameWidth = null)
+            int total, int visible, float? frameWidth = null) =>
+            DrawScrollbar(renderer, library, placement.X + ((frameWidth ?? frame.Width) - ScrollbarWidth) * placement.Scale, placement.Y,
+                placement.Y + frame.Height * placement.Scale, placement.Scale, first, total, visible);
+
+        /// <summary>
+        /// The scrollbar in the column from <paramref name="x"/> (its left edge, screen px) between <paramref name="top"/> and
+        /// <paramref name="bottom"/>: the caps, the track between them and the thumb for <paramref name="visible"/> of
+        /// <paramref name="total"/> entries from <paramref name="first"/>.
+        /// </summary>
+        internal static void DrawScrollbar(StockUiRenderer renderer, UiResourceLibrary library, float x, float top, float bottom, float s, float first,
+            int total, int visible)
         {
-            float s = placement.Scale;
-            float x = placement.X + ((frameWidth ?? frame.Width) - ScrollbarWidth) * s;
-            float top = placement.Y, bottom = placement.Y + frame.Height * s;
             float trackTop = top + ScrollbarCapHeight * s, trackHeight = bottom - top - 2 * ScrollbarCapHeight * s;
             if (trackHeight <= 0 || total <= 0) return;
             if (library.TryGetGroup(ScrollbarGroup, out var group) && group.Images.Count > ScrollbarBottomCap)
