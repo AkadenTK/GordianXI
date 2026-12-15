@@ -339,7 +339,8 @@ namespace Gordian.App.Graphics
                     else renderer.DrawText(font, row.Text, areaX + ListRowTextInset * s, textY, s);
                 }
                 renderer.ClearClip();
-                if (menu.CanScroll) DrawScrollbar(renderer, library, placement, frame, first, menu.Rows.Count, menu.VisibleRows);
+                // Search's area, zone and Unity lists show no scrollbar (retail at UI 1:1, local LSB, 2026-12-14, #1260).
+                if (menu.CanScroll && menu.SearchList == StockUiSearchList.None) DrawScrollbar(renderer, library, placement, frame, first, menu.Rows.Count, menu.VisibleRows);
                 if (colorRows) DrawFontColorBox(renderer, library, font, logFont, menu, placement);
             }
 
@@ -1015,11 +1016,18 @@ namespace Gordian.App.Graphics
             secondRow != null && secondRow.Y > firstRow.Y ? secondRow.Y - firstRow.Y : firstRow.Height;
 
         internal static void DrawScrollbar(StockUiRenderer renderer, UiResourceLibrary library, StockUiPlacement placement, UiMenuFrame frame, float first,
-            int total, int visible, float? frameWidth = null)
+            int total, int visible, float? frameWidth = null) =>
+            DrawScrollbar(renderer, library, placement.X + ((frameWidth ?? frame.Width) - ScrollbarWidth) * placement.Scale, placement.Y,
+                placement.Y + frame.Height * placement.Scale, placement.Scale, first, total, visible);
+
+        /// <summary>
+        /// The scrollbar in the column from <paramref name="x"/> (its left edge, screen px) between <paramref name="top"/> and
+        /// <paramref name="bottom"/>: the caps, the track between them and the thumb for <paramref name="visible"/> of
+        /// <paramref name="total"/> entries from <paramref name="first"/>.
+        /// </summary>
+        internal static void DrawScrollbar(StockUiRenderer renderer, UiResourceLibrary library, float x, float top, float bottom, float s, float first,
+            int total, int visible)
         {
-            float s = placement.Scale;
-            float x = placement.X + ((frameWidth ?? frame.Width) - ScrollbarWidth) * s;
-            float top = placement.Y, bottom = placement.Y + frame.Height * s;
             float trackTop = top + ScrollbarCapHeight * s, trackHeight = bottom - top - 2 * ScrollbarCapHeight * s;
             if (trackHeight <= 0 || total <= 0) return;
             if (library.TryGetGroup(ScrollbarGroup, out var group) && group.Images.Count > ScrollbarBottomCap)

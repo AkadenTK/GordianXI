@@ -33,6 +33,12 @@ namespace Gordian.Core.World
         public ContainerId Id { get; }
         public byte MaxSize { get; internal set; }
         public ushort UsableSize { get; internal set; }
+
+        /// <summary>
+        /// Whether S2C 0x01C sent a usable size of 0: the server gives no access. Only the Mog Locker uses it (an expired lease:
+        /// retail shows the locker's list alone, its items greyed; XiPackets 0x001C, retail on local LSB 2026-12-14, #1200).
+        /// </summary>
+        public bool Locked { get; internal set; }
         internal readonly Dictionary<byte, InventoryItem> _items = new Dictionary<byte, InventoryItem>();
 
         public ContainerState(ContainerId id)
@@ -253,7 +259,7 @@ namespace Gordian.Core.World
             }
         }
 
-        public void SetContainerSizes(ContainerId container, byte maxSize, ushort usableSize)
+        public void SetContainerSizes(ContainerId container, byte maxSize, ushort usableSize, bool locked = false)
         {
             int idx = (int)container;
             if (idx < 0 || idx >= _containers.Length) return;
@@ -262,6 +268,7 @@ namespace Gordian.Core.World
             {
                 _containers[idx].MaxSize = maxSize;
                 _containers[idx].UsableSize = usableSize;
+                _containers[idx].Locked = locked;
             }
 
             ContainerSizesChanged?.Invoke(container, maxSize, usableSize);

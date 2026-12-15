@@ -32,6 +32,19 @@ namespace Gordian.App.Tests.Graphics
             Assert.False(StockUiWindowPlacement.HasScreen(default));
         }
 
+        /// <summary>
+        /// #1257: with Vertical, Window 2 stacked on Window 1 is the log's top, as retail; Horizontal, a moved Window 2 or none
+        /// drawn leaves the log's top on Window 1.
+        /// </summary>
+        [Fact]
+        public void TheLogsTop_IsWindow2s_OnlyWhileStackedOnWindow1()
+        {
+            Assert.Equal(764, StockUiWindowPlacement.LogTop(916, 764, window2Moved: false, horizontal: false));
+            Assert.Equal(916, StockUiWindowPlacement.LogTop(916, 916, window2Moved: false, horizontal: true));
+            Assert.Equal(916, StockUiWindowPlacement.LogTop(916, 300, window2Moved: true, horizontal: false));
+            Assert.Equal(916, StockUiWindowPlacement.LogTop(916, null, window2Moved: false, horizontal: false));
+        }
+
         [Fact]
         public void AnEventQuestion_StandsOnTheLog_UnlessMoved()
         {
