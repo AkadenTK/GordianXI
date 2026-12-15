@@ -887,6 +887,49 @@ namespace Gordian.Core.Resources
         /// </summary>
         internal static HashSet<int> InitialHiddenWeaponSlots(IReadOnlyDictionary<string, RawMotionRoutine> routines)
         {
+            var hidden = new HashSet<int>();
+            if (!routines.TryGetValue("init", out var init)) return hidden;
+            foreach (var (slot, hide) in InitWeaponVisibility(init, routines.GetValueOrDefault)) if (hide) hidden.Add(slot);
+            return hidden;
+        }
+
+        /// <summary>
+        /// The weapon slots hidden once a gear part's own <c>init</c> has run after the ones before it (#1341): every DAT of a
+        /// character carries its own routines, and a weapon DAT can have an <c>init</c> of its own (Tauret, sub-slot model 847: the
+        /// Hume male's file id 82206, beside its <c>!w1?</c> effect routines). That <c>init</c> runs as well as the race
+        /// base's, so it changes only the slots its own op 0x75 and links name, and <paramref name="hiddenSlots"/> (the race
+        /// base's <c>hwpc</c>: the ranged weapon) keeps the rest. Folded into one routine table by name, the part's
+        /// <c>init</c> replaced the race's: the ranged weapon was no longer hidden by default, and the battle stance, which
+        /// holds its mount bone at scale 1 by the feet, drew the gun on the ground between the legs. Links resolve in the
+        /// part's own routines first, then in <paramref name="links"/> (the race's), then the shared <c>ROM/0/0</c> ones.
+        /// </summary>
+        internal static int HiddenWeaponSlotsAfterInit(int hiddenSlots, IReadOnlyList<RawMotionRoutine> partRoutines,
+            IReadOnlyDictionary<string, RawMotionRoutine> links)
+        {
+            RawMotionRoutine? init = null;
+            foreach (var routine in partRoutines) if (routine.Name == "init") init = routine;
+            if (init == null) return hiddenSlots;
+            RawMotionRoutine? Resolve(string name)
+            {
+                RawMotionRoutine? own = null;
+                foreach (var routine in partRoutines) if (routine.Name == name) own = routine;
+                return own ?? links.GetValueOrDefault(name);
+            }
+            foreach (var (slot, hide) in InitWeaponVisibility(init, Resolve))
+            {
+                if (slot is < 0 or >= 32) continue;
+                if (hide) hiddenSlots |= 1 << slot;
+                else hiddenSlots &= ~(1 << slot);
+            }
+            return hiddenSlots;
+        }
+
+        /// <summary>
+        /// Each weapon slot <paramref name="init"/> shows (false) or hides (true), following its op 0x75 commands and its
+        /// links (<paramref name="resolve"/>, then the shared <c>ROM/0/0</c> weapon routines) in order; the last word wins.
+        /// </summary>
+        private static Dictionary<int, bool> InitWeaponVisibility(RawMotionRoutine init, Func<string, RawMotionRoutine?> resolve)
+        {
             var state = new Dictionary<int, bool>();
             void Walk(RawMotionRoutine routine, int depth)
             {
@@ -894,17 +937,15 @@ namespace Gordian.Core.Resources
                 foreach (var command in routine.Commands)
                 {
                     if (command.Op == 0x75 && command.WeaponSlot >= 0) state[command.WeaponSlot] = command.HideWeapon;
-                    else if (command.Op is 0x03 or 0x3B && routines.TryGetValue(command.Reference, out var child)) Walk(child, depth + 1);
+                    else if (command.Op is 0x03 or 0x3B && resolve(command.Reference) is { } child) Walk(child, depth + 1);
                     else if (command.Op is 0x03 or 0x3B && SharedWeaponRoutines.ByName.TryGetValue(command.Reference, out var shared))
                     {
                         foreach (var (slot, hide) in shared) state[slot] = hide;
                     }
                 }
             }
-            if (routines.TryGetValue("init", out var init)) Walk(init, 0);
-            var hidden = new HashSet<int>();
-            foreach (var (slot, hide) in state) if (hide) hidden.Add(slot);
-            return hidden;
+            Walk(init, 0);
+            return state;
         }
 
         /// <summary>

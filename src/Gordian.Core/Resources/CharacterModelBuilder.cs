@@ -196,11 +196,9 @@ namespace Gordian.Core.Resources
                 {
                     foreach (var routine in part.Routines) if (routine.Name.Length > 0) routines[routine.Name] = routine;
                 }
-                int hiddenSlots = 0;
-                foreach (int slot in EntityModelLoader.InitialHiddenWeaponSlots(routines))
-                {
-                    if (slot is >= 0 and < 32) hiddenSlots |= 1 << slot;
-                }
+                // The race base's init (the set's default), then each part's own (#1341): a weapon's init must not undo hwpc.
+                int hiddenSlots = set.DefaultHiddenWeaponSlots;
+                foreach (var part in parts) hiddenSlots = EntityModelLoader.HiddenWeaponSlotsAfterInit(hiddenSlots, part.Routines, set.BaseRoutines!);
                 foreach (var (name, routine) in set.PackRoutines!) routines[name] = routine;
                 model.ShareClipsFrom(set, routines, hiddenSlots, rangedType);
             }
