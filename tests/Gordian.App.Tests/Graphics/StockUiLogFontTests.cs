@@ -44,15 +44,13 @@ namespace Gordian.App.Tests.Graphics
         private static int Added(int shade, byte channel) => (int)System.Math.Round(System.Math.Min(1.0, shade / 255.0 * channel / 255.0 * 2) * 255);
 
         /// <summary>
-        /// The log adds a row's colour as set, a channel past 0x80 included: retail's Basic system line (<c>C0 C0 50</c>) has
-        /// its setting's 1:1:0.42 at the glyph edges, and the <c>/echo</c> yellow 1:1:0.33 there with cores at B 160 of their
-        /// own (#1282, #1347, local LSB).
+        /// The row defaults' ratios at a glyph's grey edge texel (85), by the UI shader's sum: the Basic system row's 1:1:0.42 and
+        /// the <c>/echo</c> yellow's 1:1:0.33 with cores at B 160, retail's (#1282, #1347, local LSB).
         /// </summary>
         [Fact]
-        public void AddedColours_KeepTheirRatioAtTheGlyphEdges()
+        public void RowDefaults_GiveRetailsEdgeRatios()
         {
             var basic = StockUiFontColors.Get(StockUiFontColorId.BasicSystem).Default.ToUiColor();
-            Assert.Equal(Added(85, basic.R), Added(85, basic.G));
             Assert.InRange(Added(85, basic.B) / (double)Added(85, basic.R), 0.40, 0.44);
 
             var echo = StockUiFontColors.FixedColor(ChatLogChannel.Echo);
@@ -60,6 +58,38 @@ namespace Gordian.App.Tests.Graphics
             Assert.InRange(Added(255, echo.B), 155, 165);
             Assert.Equal(255, Added(170, echo.R));
             Assert.InRange(Added(85, echo.B) / (double)Added(85, echo.R), 0.32, 0.35);
+        }
+
+        /// <summary>
+        /// <see cref="StockUiLogFont.Draw"/> adds a colour past 0x80 as set (#1347): the Basic system row's <c>C0 C0 50</c> drawn
+        /// on the GPU keeps B at 0.42 of R wherever R is not clipped, where a cap at 0x80 drew 0.62. Windows with the retail
+        /// install (the offscreen target); GORDIAN_UI_DUMP writes the frame.
+        /// </summary>
+        [Fact]
+        public void Draw_AddsAColourPastTheGlyphsShadeAsSet()
+        {
+            using var screen = StockUiOffscreen.TryCreate(256, 64);
+            if (screen?.LogFont is not { } font) return;
+            var color = StockUiFontColors.Get(StockUiFontColorId.BasicSystem).Default.ToUiColor();
+            var clear = screen.Render(_ => { });
+            var shot = screen.Render(r => font.Draw(r, "Hello world", 8, 8, 2, color, blend: UiBlendMode.Add), "gpu_log_font_basic_system.png");
+
+            double ratios = 0;
+            int count = 0;
+            for (int y = 0; y < screen.Height; y++)
+            {
+                for (int x = 0; x < screen.Width; x++)
+                {
+                    var p = screen.Pixel(shot, x, y);
+                    var bg = screen.Pixel(clear, x, y);
+                    int r = p.R - bg.R, b = p.B - bg.B;
+                    if (r < 60 || p.R >= 250) continue;
+                    ratios += b / (double)r;
+                    count++;
+                }
+            }
+            Assert.True(count > 20, $"only {count} unclipped glyph pixels");
+            Assert.InRange(ratios / count, 0.38, 0.46);
         }
 
         [Fact]
