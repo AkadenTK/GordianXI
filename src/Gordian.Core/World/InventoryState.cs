@@ -883,13 +883,13 @@ namespace Gordian.Core.World
         private readonly Dictionary<byte, uint> _personalBazaarPrices = new Dictionary<byte, uint>();
 
         /// <summary>A copy of the bazaar being browsed (S2C 0x105), taken under the state lock.</summary>
-        public BazaarItemEntry[] SnapshotBrowsedBazaarItems()
+        internal BazaarItemEntry[] SnapshotBrowsedBazaarItems()
         {
             lock (_lock) return _browsedBazaarItems.ToArray();
         }
 
         /// <summary>A copy of the prices set on our own bazaar by slot, taken under the state lock.</summary>
-        public Dictionary<byte, uint> SnapshotPersonalBazaarPrices()
+        internal Dictionary<byte, uint> SnapshotPersonalBazaarPrices()
         {
             lock (_lock) return new Dictionary<byte, uint>(_personalBazaarPrices);
         }

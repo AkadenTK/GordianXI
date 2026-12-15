@@ -66,7 +66,7 @@ namespace Gordian.Core.Tests.World
                     state.ClearContainer(ContainerId.MogSatchel);
                     round++;
                 }
-            });
+            }, TestContext.Current.CancellationToken);
 
             var reader = Task.Run(() =>
             {
@@ -86,7 +86,7 @@ namespace Gordian.Core.Tests.World
                     foreach (var item in state.SnapshotItems(ContainerId.Inventory)) Assert.Equal(ContainerId.Inventory, item.Container);
                 }
                 return reads;
-            });
+            }, TestContext.Current.CancellationToken);
 
             await Task.WhenAll(writer, reader);
             Assert.True(await reader > 0, "the reader saw no items while the writer ran");
