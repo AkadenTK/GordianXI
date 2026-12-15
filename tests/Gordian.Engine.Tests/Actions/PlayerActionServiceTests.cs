@@ -205,9 +205,22 @@ namespace Gordian.Engine.Tests.Actions
             var res = await _actionService.ExecuteCommandAsync("/target Forest_Hare");
 
             Assert.True(res.Success);
+            Assert.Equal(string.Empty, res.Message); // retail prints nothing (#1339)
             Assert.NotNull(_actionService.CurrentTarget);
             Assert.Equal("Forest_Hare", _actionService.CurrentTarget!.Name);
             Assert.Equal(0x02020202u, _actionService.CurrentTarget.ServerId);
+        }
+
+        /// <summary>#1339: retail's bare <c>/target</c> prints nothing and leaves the target as it is.</summary>
+        [Fact]
+        public async Task ExecuteCommand_Target_Bare_KeepsTheTargetAndPrintsNothing()
+        {
+            await _actionService.ExecuteCommandAsync("/target Forest_Hare");
+
+            var res = await _actionService.ExecuteCommandAsync("/target");
+
+            Assert.Equal(string.Empty, res.Message);
+            Assert.Equal("Forest_Hare", _actionService.CurrentTarget?.Name);
         }
 
         [Fact]
@@ -807,6 +820,7 @@ namespace Gordian.Engine.Tests.Actions
             var res = await _actionService.ExecuteCommandAsync("/target 0x01020304");
 
             Assert.True(res.Success);
+            Assert.Equal(string.Empty, res.Message);
             Assert.NotNull(_actionService.CurrentTarget);
             Assert.Equal(0x01020304u, _actionService.CurrentTarget!.ServerId);
         }

@@ -9,6 +9,7 @@ using Gordian.Core.Config;
 using Gordian.Core.Network;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.World;
+using Gordian.Engine.Actions;
 using Xunit;
 
 namespace Gordian.Engine.Tests.Network
@@ -280,7 +281,7 @@ namespace Gordian.Engine.Tests.Network
         public void ShopSale_IsPaleYellow_OtherSystemMessagesWhite()
         {
             var parser = NewParser(out var dispatcher);
-            var actions = Gordian.Engine.Actions.PlayerActionService.ForParser(parser);
+            var actions = PlayerActionService.ForParser(parser);
             var chat = new Gordian.Engine.Ui.StockUiChat();
             var lines = new List<Gordian.Engine.Ui.ChatLogLine>();
             chat.Log.LineAdded += lines.Add;
@@ -556,7 +557,7 @@ namespace Gordian.Engine.Tests.Network
         {
             var sent = new List<byte[]>();
             var parser = NewParser(out var dispatcher, sent);
-            var actions = Gordian.Engine.Actions.PlayerActionService.ForParser(parser);
+            var actions = PlayerActionService.ForParser(parser);
             parser.Inventory.GetContainer(ContainerId.Inventory)._items[5] = new InventoryItem(4096, 12, 5, ContainerId.Inventory, 0, ItemLockFlag.Normal);
 
             var task = actions.ItemSearchAsync("Cure Potion");
@@ -580,11 +581,11 @@ namespace Gordian.Engine.Tests.Network
         {
             var sent = new List<byte[]>();
             var parser = NewParser(out _, sent);
-            var actions = Gordian.Engine.Actions.PlayerActionService.ForParser(parser);
+            var actions = PlayerActionService.ForParser(parser);
 
             var result = await actions.ItemSearchAsync(" ");
 
-            Assert.Equal(Gordian.Engine.Actions.PlayerActionResultKind.CommandError, result.Kind);
+            Assert.Equal(PlayerActionResultKind.CommandError, result.Kind);
             Assert.Empty(sent);
         }
 
@@ -593,12 +594,14 @@ namespace Gordian.Engine.Tests.Network
         {
             var sent = new List<byte[]>();
             var parser = NewParser(out var dispatcher, sent);
-            var actions = Gordian.Engine.Actions.PlayerActionService.ForParser(parser);
+            var actions = PlayerActionService.ForParser(parser);
             Receive(dispatcher, 0x041, BlackListPage(0x03, (1, "Ayame"), (2, "Cybin")));
 
-            var added = await actions.BlacklistAsync("add Zed");
-            Assert.Contains("Zed", added.Message);
+            var adding = actions.BlacklistAsync("add Zed");
+            Assert.False(adding.IsCompleted);
             Assert.Equal(0x03D, Header(sent[^1]).Id);
+            Receive(dispatcher, 0x042, BlackEdit(3, "Zed", BlacklistEditMode.Add));
+            Assert.Equal(PlayerActionService.BlacklistAddedText, (await adding).Message);
 
             var listed = await actions.BlacklistAsync("list");
             Assert.Contains("Ayame, Cybin", listed.Message);
@@ -606,6 +609,72 @@ namespace Gordian.Engine.Tests.Network
             // Retail prints nothing for /blacklist foo (#1064).
             Assert.Equal(string.Empty, (await actions.BlacklistAsync("add")).Message);
             Assert.Equal(string.Empty, (await actions.BlacklistAsync("foo")).Message);
+        }
+
+        /// <summary>
+        /// #1349: retail prints nothing when it sends a blacklist edit and one white line for the server's S2C 0x042 answer:
+        /// "Removed from blacklist." for a delete, and "Failed to add / remove from blacklist." when the server refuses.
+        /// </summary>
+        [Theory]
+        [InlineData("add Testname", PlayerActionService.BlacklistAddFailedText)]
+        [InlineData("delete Testname", PlayerActionService.BlacklistRemoveFailedText)]
+        public async Task BlacklistEdit_RefusedByTheServer_PrintsRetailsFailureLine(string arguments, string expected)
+        {
+            var sent = new List<byte[]>();
+            var parser = NewParser(out var dispatcher, sent);
+            var actions = PlayerActionService.ForParser(parser);
+
+            var editing = actions.BlacklistAsync(arguments);
+            Assert.False(editing.IsCompleted);
+            Receive(dispatcher, 0x042, BlackEdit(0, string.Empty, BlacklistEditMode.Error));
+            var result = await editing;
+
+            Assert.Equal(expected, result.Message);
+            Assert.Equal(PlayerActionResultKind.System, result.Kind);
+            Assert.False(result.Success);
+        }
+
+        [Fact]
+        public async Task BlacklistDelete_AnsweredByTheServer_PrintsRemoved()
+        {
+            var sent = new List<byte[]>();
+            var parser = NewParser(out var dispatcher, sent);
+            var actions = PlayerActionService.ForParser(parser);
+            Receive(dispatcher, 0x041, BlackListPage(0x03, (1, "Ayame")));
+
+            var removing = actions.BlacklistAsync("delete ayame");
+            Assert.False(removing.IsCompleted);
+            Assert.Equal(1, sent[^1][24]);
+            Receive(dispatcher, 0x042, BlackEdit(1, "Ayame", BlacklistEditMode.Delete));
+            var result = await removing;
+
+            Assert.Equal(PlayerActionService.BlacklistRemovedText, result.Message);
+            Assert.Equal(PlayerActionResultKind.System, result.Kind);
+            Assert.True(result.Success);
+        }
+
+        /// <summary>#1349: with no answer from the server, nothing is printed (no "requested" line of our own).</summary>
+        [Fact]
+        public async Task BlacklistEdit_WithNoAnswer_PrintsNothing()
+        {
+            var sent = new List<byte[]>();
+            var parser = NewParser(out _, sent);
+            var actions = PlayerActionService.ForParser(parser);
+            actions.SocialReplyTimeout = TimeSpan.FromMilliseconds(50);
+
+            var result = await actions.BlacklistAsync("add Zed");
+
+            Assert.Equal(string.Empty, result.Message);
+            Assert.Equal(0x03D, Header(Assert.Single(sent)).Id);
+        }
+
+        private static byte[] BlackEdit(uint id, string name, BlacklistEditMode mode)
+        {
+            var edit = new byte[24];
+            U32(edit, 0, id);
+            Text(edit, 4, name);
+            edit[20] = (byte)mode;
+            return edit;
         }
     }
 }
