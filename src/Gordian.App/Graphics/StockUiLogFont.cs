@@ -141,16 +141,13 @@ namespace Gordian.App.Graphics
         /// <para>
         /// <paramref name="blend"/> <see cref="UiBlendMode.Add"/> adds the glyphs to what is behind them, as retail draws the log
         /// and the Font Colors samples (#849): the drawn colour is the setting doubled plus the backdrop, and the outline adds
-        /// nothing, its texels being black, so that text has none, like retail's. Each channel stops at the glyph's own shade
-        /// (0x80): retail's "Obtained key item:" (the Messages row, <c>A0 D0 D0</c>) is as heavy as its white Say lines, where a
-        /// larger factor brightened the sheet's grey edge texels (85, 170) and drew it bold (local LSB 2026-12-11). The
-        /// <c>/echo</c> yellow is the exception (<see cref="AddedColor"/>).
+        /// nothing, its texels being black, so that text has none, like retail's. A channel past 0x80 is not stopped there: retail's
+        /// Basic system line (<c>C0 C0 50</c>) has its setting's ratio at the glyph edges, 1:1:0.42 (local LSB 2026-12-15, #1347).
         /// </para>
         /// </summary>
         public float Draw(StockUiRenderer renderer, ReadOnlySpan<char> text, float x, float y, float scale, UiColor color, bool snap = true,
             UiBlendMode blend = UiBlendMode.Alpha)
         {
-            if (blend == UiBlendMode.Add) color = AddedColor(color);
             int cell = _atlasCell;
             float size = cell / _sourceScale * scale, pad = _pad / _sourceScale * scale;
             float pen = x;
@@ -166,15 +163,6 @@ namespace Gordian.App.Graphics
             }
             return pen;
         }
-
-        /// <summary>
-        /// The colour <see cref="Draw"/> adds a glyph in: each channel stopped at the glyph's own shade (0x80), except for the
-        /// <c>/echo</c> yellow (<see cref="StockUiFontColors.EchoColor"/>), whose R and G go past it, so retail's saturated
-        /// yellow edges come out (#1282). The exemption goes by the value: a Font Colors row set to the same bytes skips the cap too.
-        /// </summary>
-        internal static UiColor AddedColor(UiColor color) => color == StockUiFontColors.EchoColor
-            ? color
-            : new UiColor(Math.Min(color.R, (byte)0x80), Math.Min(color.G, (byte)0x80), Math.Min(color.B, (byte)0x80), color.A);
 
         /// <summary>The atlas texel at the top left of a slot's cell (its outline pad included, its gutter not).</summary>
         private (int X, int Y) CellOrigin(int slot) => (slot % _columns * _stride + Gutter, slot / _columns * _stride + Gutter);

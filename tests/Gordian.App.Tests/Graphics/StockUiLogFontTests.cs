@@ -44,23 +44,22 @@ namespace Gordian.App.Tests.Graphics
         private static int Added(int shade, byte channel) => (int)System.Math.Round(System.Math.Min(1.0, shade / 255.0 * channel / 255.0 * 2) * 255);
 
         /// <summary>
-        /// A Font Colors row stops at the glyph's shade (#849: the Messages row <c>A0 D0 D0</c> is drawn no heavier than
-        /// white), but the <c>/echo</c> yellow goes past it: retail's echo glyphs have saturated yellow edges, R and G about
-        /// 3.2 times B, and cores at B 160 of their own (#1282, local LSB 2026-12-14).
+        /// The log adds a row's colour as set, a channel past 0x80 included: retail's Basic system line (<c>C0 C0 50</c>) has
+        /// its setting's 1:1:0.42 at the glyph edges, and the <c>/echo</c> yellow 1:1:0.33 there with cores at B 160 of their
+        /// own (#1282, #1347, local LSB).
         /// </summary>
         [Fact]
-        public void AddedColor_StopsFontColorsRowsAtTheShade_ButNotTheEchoYellow()
+        public void AddedColours_KeepTheirRatioAtTheGlyphEdges()
         {
-            Assert.Equal(new UiColor(0x80, 0x80, 0x80, 0x80), StockUiLogFont.AddedColor(new UiColor(0xA0, 0xD0, 0xD0, 0x80)));
-            Assert.Equal(new UiColor(0x50, 0x20, 0x80, 0x80), StockUiLogFont.AddedColor(new UiColor(0x50, 0x20, 0x80, 0x80)));
+            var basic = StockUiFontColors.Get(StockUiFontColorId.BasicSystem).Default.ToUiColor();
+            Assert.Equal(Added(85, basic.R), Added(85, basic.G));
+            Assert.InRange(Added(85, basic.B) / (double)Added(85, basic.R), 0.40, 0.44);
 
-            var echo = StockUiLogFont.AddedColor(StockUiFontColors.EchoColor);
+            var echo = StockUiFontColors.FixedColor(ChatLogChannel.Echo);
             Assert.Equal(StockUiFontColors.EchoColor, echo);
-            Assert.Equal(StockUiFontColors.EchoColor, StockUiFontColors.FixedColor(ChatLogChannel.Echo));
             Assert.InRange(Added(255, echo.B), 155, 165);
             Assert.Equal(255, Added(170, echo.R));
-            Assert.Equal(255, Added(170, echo.G));
-            Assert.InRange(Added(85, echo.R) / (double)Added(85, echo.B), 3.0, 3.4);
+            Assert.InRange(Added(85, echo.B) / (double)Added(85, echo.R), 0.32, 0.35);
         }
 
         [Fact]

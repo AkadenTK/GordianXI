@@ -1306,7 +1306,8 @@ namespace Gordian.Engine.Events
                 ActionNames = DialogActionName,
             };
             var lines = EventMessageFormatter.FormatRichLines(decoded, context);
-            PrintLines(lines, speaker, message.HideName ? ChatLogChannel.Message : ChatLogChannel.Dialog);
+            // With the name hidden too: retail's chat mode 151, the NPC conversations row ("Obtained key item:" is white, #1347).
+            PrintLines(lines, speaker, ChatLogChannel.Dialog);
         }
 
         #endregion
