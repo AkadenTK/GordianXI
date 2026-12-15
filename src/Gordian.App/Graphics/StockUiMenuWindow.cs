@@ -138,12 +138,14 @@ namespace Gordian.App.Graphics
 
                 if (font != null && menu.SideTexts.TryGetValue(button.ButtonId, out var side) && side.Text.Length > 0)
                 {
-                    // Client text beside a label (the chat-mode list: the tell partner after Tell's red arrow, "No
-                    // Linkshell" / "No Unity" beside greyed modes), centred on the row; added to the window where the side
-                    // text says so (StockUiSideText.Added), at the smaller text scale there (retail's "No Linkshell" is 80 px wide,
-                    // local LSB 2026-12-13, #1173).
+                    // Client text beside a label (the chat-mode list: the tell partner after Tell's red arrow, the worn
+                    // shell after its icon, the Unity leader, "No Linkshell" / "No Unity" beside greyed modes), centred on the
+                    // row; added to the window where the side text says so (StockUiSideText.Added), at the smaller text scale
+                    // there (retail's "No Linkshell" is 80 px wide, local LSB 2026-12-13, #1173).
                     float ts = side.Added ? s * StockUiPartyWindow.TextScale : s;
-                    renderer.DrawText(font, side.Text, placement.X + side.X * s, by + (button.Height * s - font.LineHeight * ts) * 0.5f + side.Y * s, ts, side.Tint,
+                    float sx = placement.X + side.X * s;
+                    if (side.Shell is { } shell) sx = StockUiChatWindow.DrawShellIcon(renderer, menu.ItemLookup, shell, side.ShellColor, sx, by, button.Height, s);
+                    renderer.DrawText(font, side.Text, sx, by + (button.Height * s - font.LineHeight * ts) * 0.5f + side.Y * s, ts, side.Tint,
                         blend: side.Added ? UiBlendMode.Add : null);
                 }
 

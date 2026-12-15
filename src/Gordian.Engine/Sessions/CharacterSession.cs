@@ -425,7 +425,7 @@ namespace Gordian.Engine.Sessions
                 () => LocalPlayer.ServerId, () => CharacterName, () => World.CurrentZoneId, () => LocalPlayer.MainJobLevel,
                 Progression.HasVisitedZone);
             // Unity membership (#65): the Unity leader (1-11) in S2C 0x061's unity_info; 0 = not in a Unity.
-            ActionService.Menus.HasUnity = () => LocalPlayer.UnityFaction != 0;
+            ActionService.Menus.UnityLeader = () => LocalPlayer.UnityFaction;
             ChatModule.LinkshellMessageReceived += msg =>
             {
                 if (!string.IsNullOrEmpty(msg.LinkshellName)) Party.SetLinkshellEquipped(msg.Slot == LinkshellSlot.LS1 ? 1 : 2, true);

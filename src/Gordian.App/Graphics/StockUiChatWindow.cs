@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using Gordian.Core.Resources.Models;
 using Gordian.Core.Resources.Ui;
 using Gordian.Engine.Ui;
 
@@ -503,17 +504,21 @@ namespace Gordian.App.Graphics
         /// typed, then the menu above the line (<see cref="DrawCompletion"/>).
         /// </summary>
         public static void DrawInput(StockUiRenderer renderer, UiResourceLibrary library, StockUiLogFont logFont, UiMenuDefinition inline,
-            StockUiPlacement placement, float frameWidth, StockUiChatInput input, long timestamp)
+            StockUiPlacement placement, float frameWidth, StockUiChatInput input, long timestamp, UiFont? font = null,
+            StockUiMenuController? menus = null)
         {
             float s = placement.Scale;
             renderer.DrawMenu(inline, placement, includeButtons: false, frameWidth, opaqueBody: true);
 
             var view = input.View;
             string text = view.Text;
-            if (StockUiChatInput.TabModeFor(text, input.Mode) is { } tab && library.TryGetGroup("fep", out var fep) && (int)tab < fep.Images.Count)
+            var tab = StockUiChatInput.TabModeFor(text, input.Mode);
+            if (tab is { } shown && library.TryGetGroup("fep", out var fep) && (int)shown < fep.Images.Count)
             {
-                renderer.DrawImage(fep.Images[(int)tab], placement.X + TabLeft * s, placement.Y + TabTop * s, s);
+                renderer.DrawImage(fep.Images[(int)shown], placement.X + TabLeft * s, placement.Y + TabTop * s, s);
             }
+            if (font != null && menus?.ChatInputTarget(tab) is { } target)
+                DrawTarget(renderer, font, menus.ItemLookup, target, placement.X + TabLeft * s, placement.Y + TabTop * s, s);
 
             int caret = Math.Clamp(view.Caret, 0, text.Length);
             float available = frameWidth - InputTextLeft - TextRight;
@@ -559,6 +564,44 @@ namespace Gordian.App.Graphics
                 float caretY = rowY + (StockUiLogFont.CellHeight - CaretHeight) * 0.5f * s;
                 renderer.DrawTextureRect(CaretTexture, CaretSourceX, CaretSourceY, 1, 1, caretX, caretY, Math.Max(1, s), CaretHeight * s, Neutral);
             }
+        }
+
+        /// <summary>
+        /// Where the text beside the tab goes (#1267): <see cref="TargetTextLeft"/> from the tab's left edge. A linkshell's item
+        /// icon (<see cref="ShellIconSize"/> square, centred on the row, from <see cref="ShellIconLeft"/> px left of where the
+        /// text would start) goes there first and its name <see cref="ShellNameLeft"/> px further right; the chat-mode list
+        /// draws its shell the same way. Retail on local LSB, 2026-12-14, UI 1:1: the tab's 64 px from x 16, "No Linkshell",
+        /// "No Unity" and "Maat" from x 83, a pearlsack's icon over x 83-97 and y 1029-1042 under a tab from y 1030 to 1041,
+        /// "Chatmodes" from x 99 (its "C" starts a column into the glyph cell).
+        /// </summary>
+        public const float TargetTextLeft = 67, ShellIconLeft = 1, ShellNameLeft = 15, ShellIconSize = 16;
+
+        /// <summary>
+        /// Draws the text beside the tab (<see cref="StockUiMenuController.ChatInputTarget"/>) with the tab's top left at
+        /// (<paramref name="tabX"/>, <paramref name="tabY"/>): at the chat-mode list's smaller text scale, added to what is
+        /// behind it as that list draws it, a linkshell's name after its item's icon (<see cref="DrawShellIcon"/>).
+        /// </summary>
+        private static void DrawTarget(StockUiRenderer renderer, UiFont font, Func<ushort, ItemRecord?>? itemLookup, StockUiSideText target,
+            float tabX, float tabY, float s)
+        {
+            float x = tabX + TargetTextLeft * s;
+            if (target.Shell is { } shell) x = DrawShellIcon(renderer, itemLookup, shell, target.ShellColor, x, tabY, TabHeight, s);
+            float ts = s * StockUiPartyWindow.TextScale;
+            renderer.DrawText(font, target.Text, x, tabY + (TabHeight * s - font.LineHeight * ts) * 0.5f, ts, target.Tint, blend: UiBlendMode.Add);
+        }
+
+        /// <summary>
+        /// Draws a linkshell item's icon in the shell's <paramref name="color"/> where a name beside a row would start
+        /// (<paramref name="x"/>, screen px), centred on the row (<paramref name="rowTop"/>, <paramref name="rowHeight"/> layout
+        /// px tall), and returns where the shell's name goes.
+        /// </summary>
+        public static float DrawShellIcon(StockUiRenderer renderer, Func<ushort, ItemRecord?>? itemLookup, StockUiLinkshellKind shell, ushort color,
+            float x, float rowTop, float rowHeight, float s)
+        {
+            var (r, g, b) = StockUiLinkshellColors.Rgb(color);
+            StockUiMenuWindow.DrawItemIcon(renderer, itemLookup, (ushort)shell, x - ShellIconLeft * s, rowTop + (rowHeight - ShellIconSize) * 0.5f * s,
+                ShellIconSize * s, StockUiNamePlates.PearlTint(r, g, b));
+            return x + ShellNameLeft * s;
         }
 
         /// <summary>
