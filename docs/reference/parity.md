@@ -173,9 +173,9 @@ A verb the command router does not know prints nothing, as retail does for an un
 | `/emote`, `/em` (free text) | done | | #1018, #1019 (closed) | | CCR:318 `ParseEmote`; docs/network/session-and-packets.md |
 | `/echo` | done | | | | CCR:278 |
 | `/chatmode`, `/cm` | done | | | | StockUiChat.cs `TryChatModeCommand` |
-| `/servmes`, `/smes` | done | | #1286 | | CCR:405; PAS `ServerMessage` |
+| `/servmes`, `/smes` | done | | #1286 | | CCR:414; PAS `ServerMessage` |
 | `/search`, `/sea` | done | | #495, #578 (closed) | Opens the results window and prints retail's count lines | CCR:354; docs/ui/stock-ui.md (`/sea`) |
-| `/blacklist`, `/blist` | done | | #1286 | add / delete / list | CCR:356; PAS `BlacklistAsync` |
+| `/blacklist`, `/blist` | done | | #1286 | add / delete / list | CCR:365; PAS `BlacklistAsync` |
 | `/itemsearch` | done | | | C2S 0x02C, answer 0x049 | CCR:355; PAS `ItemSearchAsync` |
 | `/seacom`, `/sc`; `/seacomup`, `/scu` | missing | Beta | #1305 | Search comment saved from the macro palette and written to the search comment | not in CCR |
 | `/friendlist`, `/flist` | missing | Beta | #1302 | Main menu Friend List exists (`flistmai`); no command | not in CCR; docs/ui/stock-ui.md (Communication) |
@@ -184,12 +184,12 @@ A verb the command router does not know prints nothing, as retail does for an un
 | `/online`, `/hide` (`/invisible`) | missing | Beta | #1095 | Same Friend List online status as `/away`; extend #1095 | not in CCR (Online Stat. menu only keeps the pick, docs/ui/stock-ui.md) |
 | `/anon` | done | | | C2S 0x0DC `AnonymityFlg` | CCR:362; docs/reference/entity-flags.md |
 | `/mentor` | done | | #557 | | CCR:359 |
-| `/invite on\|off`, `/inv` (Seek Party) | done | | #1286 | `/invite Name` does nothing, as retail | CCR:285; docs/input/console-and-input.md |
+| `/invite on\|off`, `/inv` (Seek Party) | done | | #1286 | `/invite Name` does nothing, as retail | CCR:292; docs/input/console-and-input.md |
 | `/autogroup`, `/ag` | missing | Beta | #1302 | Party menu's Autogroup exists (#1233 for its lines); no command | not in CCR |
 | `/join` | done | | | GordianXI also `/accept` | CCR:281 |
 | `/decline` | done | | | GordianXI also `/refuse` | CCR:282 |
-| `/partycmd`, `/pcmd` `add\|leave\|kick\|breakup\|leader` | done | | #1286 | GordianXI also takes `/leave`, `/kick`, `/disband` | CCR:289 `ParsePartyCmd` |
-| `/alliancecmd`, `/acmd` `add\|leave\|kick\|breakup\|leader` | done | | #1286 | Prints GordianXI's own confirmation lines ("Invited X's party to the alliance.", "Left the alliance."...); retail's lines not compared | CCR:377; PAS.Macros.cs:272-295 |
+| `/partycmd`, `/pcmd` `add\|leave\|kick\|breakup\|leader` | done | | #1286 | GordianXI also takes `/leave`, `/kick`, `/disband` | CCR:296 `ParsePartyCmd` |
+| `/alliancecmd`, `/acmd` `add\|leave\|kick\|breakup\|leader` | done | | #1286 | Prints GordianXI's own confirmation lines ("Invited X's party to the alliance.", "Left the alliance."...); retail's lines not compared | CCR:386; PAS.Macros.cs:272-295 |
 | `/nominate`, `/propose` | done | | | | CCR:349 |
 | `/vote` | done | | | | CCR:350 |
 | `/random` | done | | #1065 (closed) | | CCR:348 |
@@ -217,8 +217,8 @@ A verb the command router does not know prints nothing, as retail does for an un
 | `/pet` | done | | | Pet commands, blood pacts, Ready by name | CCR:300 |
 | `/bstpet` | missing | Beta | #1304 | BST Ready / pet command by slot number | not in CCR |
 | `/monsterskill`, `/ms` | done | | | Monstrosity | CCR:313 |
-| `/range`, `/ra`, `/shoot`, `/throw` | done | | #1286 | | CCR:301 |
-| `/check`, `/c` | done | | #1177 (closed), #1286 | | CCR:294 |
+| `/range`, `/ra`, `/shoot`, `/throw` | done | | #1286 | | CCR:310 |
+| `/check`, `/c` | done | | #1177 (closed), #1286 | | CCR:301 |
 | `/item` | done | | #1089 (closed) | | CCR:401 |
 | `/equip` | done | | | GordianXI also `/eq` | CCR:402 |
 | `/equipset` | done | | | | CCR:398 |
@@ -228,7 +228,7 @@ A verb the command router does not know prints nothing, as retail does for an un
 | `/heal` | done | | | | CCR:342 |
 | `/sit` | done | | | | CCR:343 |
 | `/sitchair [n]` | done | | | Plain and numbered chairs | CCR:344; PAS `SitChairAsync` |
-| `/help`, `/h` | done | | #1064 (closed), #1286 | Call for help, as retail; GordianXI also `/callforhelp`, `/cfh` | CCR:312 |
+| `/help`, `/h` | done | | #1064 (closed), #1286 | Call for help, as retail; GordianXI also `/callforhelp`, `/cfh` | CCR:321 |
 | `/fish` | partial | Beta | #1028 | Casts (0x01A); never gets a bite, no mini-game | CCR:305; PAS `FishAsync` |
 | `/dig` | partial | Beta | #1249 | Works; prints GordianXI's own lines | CCR:307 |
 | `/mount`, `/dismount` | partial | Beta | #1249 | Works; prints GordianXI's own lines | CCR:308-309 |

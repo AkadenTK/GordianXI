@@ -668,10 +668,6 @@ namespace Gordian.Core.Network
         }
 
         /// <summary>
-        /// A command that takes a target: a placeholder or a name, looked up here. A name nobody here has is retail's command
-        /// error for <c>/check</c>, and nothing at all for <c>/attack</c> and <c>/assist</c> (retail on local LSB, 2026-12-11, #1064).
-        /// </summary>
-        /// <summary>
         /// <c>/attack [on|off|target]</c> (the subcommands from the client's own command help, <c>ROM/119/65.DAT</c>, #1306):
         /// <c>on</c> engages the current target, <c>off</c> disengages as <c>/attackoff</c> does, and anything else names the
         /// target. With nothing after it, <c>/attack</c> toggles: <see cref="ChatCommandResult.Rest"/> is
@@ -695,6 +691,10 @@ namespace Gordian.Core.Network
             };
         }
 
+        /// <summary>
+        /// A command that takes a target: a placeholder or a name, looked up here. A name nobody here has is retail's command
+        /// error for <c>/check</c>, and nothing at all for <c>/attack</c> and <c>/assist</c> (retail on local LSB, 2026-12-11, #1064).
+        /// </summary>
         private static ChatCommandResult ParseCombatTargetCommand(ChatCommandResultKind kind, string args, WorldState? world)
         {
             string targetName = args.Trim();
