@@ -1962,7 +1962,7 @@ namespace Gordian.Engine.Actions
                     case "check" or "c":
                         return "Usage: /check [target] - Examine the targeted or specified entity.";
                     case "magic" or "ma" or "cast" or "ninjutsu" or "nin" or "song" or "so":
-                        return "Usage: /magic <spell_id> [target] - Cast magic spell on target.";
+                        return "Usage: /magic <spell_id> [target] - Cast magic spell on target; /ninjutsu and /song cast only ninjutsu and songs.";
                     case "ws" or "weaponskill":
                         return "Usage: /ws <ws_id> [target] - Execute weapon skill on target.";
                     case "ja" or "jobability":
