@@ -80,21 +80,24 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// Formats an inbound S2C 0x029 / 0x02D BattleMessage record into user-facing combat text.
+        /// Retail's rating of a checked monster by check value - 64 (LandSandBoat's EMobDifficulty: Too Weak, Incredibly
+        /// Easy Prey, Easy Prey, Decent Challenge, Even Match, Tough, Very Tough, Incredibly Tough), as the retail client
+        /// words it after "The X seems ": all eight read on LandSandBoat 2026-12-15 by setting a West Ronfaure Tunnel
+        /// Worm's level against level 20 and 99 checkers (#1348).
         /// </summary>
-        /// <summary>
-        /// Retail's difficulty abbreviations by check value - 64 (LandSandBoat's EMobDifficulty: Too Weak, Incredibly
-        /// Easy Prey, Easy Prey, Decent Challenge, Even Match, Tough, Very Tough, Incredibly Tough).
-        /// </summary>
-        private static readonly string[] CheckDifficulty = { "TW", "IEP", "EP", "DC", "EM", "T", "VT", "IT" };
+        private static readonly string[] CheckRating =
+        {
+            "too weak to be worthwhile", "like incredibly easy prey", "like easy prey", "like a decent challenge",
+            "like an even match", "tough", "very tough", "incredibly tough",
+        };
 
         /// <summary>
-        /// A monster check (0x029 message 170-178): "The X seems to be level N (TW)." then, unless both are even,
-        /// its defense and evasion. LandSandBoat sends message 174 offset by -1/+1 for high/low defense and -3/+3
-        /// for high/low evasion, with the level as the parameter and 64 + difficulty as the value
-        /// (<c>packets/c2s/0x0dd_equip_inspect.cpp</c>); the first line is the retail client's rendering of message
-        /// 178 on a level-35 Too Weak monster (the maintainer's capture, 2026-09-28), the second lines are retail's
-        /// wording. Lines are joined with '\n'.
+        /// A monster check (0x029 message 170-178): "The X seems tough." then, unless both are even, its defense and
+        /// evasion. LandSandBoat sends message 174 offset by -1/+1 for high/low defense and -3/+3 for high/low evasion,
+        /// with the level (or -1) as the parameter and 64 + difficulty as the value
+        /// (<c>packets/c2s/0x0dd_equip_inspect.cpp</c>). The retail client never prints the level, real or -1: it prints
+        /// the rating alone (<see cref="CheckRating"/>; retail on LandSandBoat, levels 1 to 106 and -1, 2026-12-15,
+        /// #1348). The second lines are retail's wording. Lines are joined with '\n'.
         /// </summary>
         private static string FormatCheck(string target, ushort messageId, int level, int value)
         {
@@ -102,8 +105,9 @@ namespace Gordian.Engine.Ui
             int evasion = k >= 2 ? 1 : k <= -2 ? -1 : 0; // +1 low evasion, -1 high evasion
             int defense = k - 3 * evasion;              // +1 low defense, -1 high defense
             int difficulty = value - 64;
-            string rating = difficulty >= 0 && difficulty < CheckDifficulty.Length ? $" ({CheckDifficulty[difficulty]})" : string.Empty;
-            string first = $"The {target} seems to be level {level}{rating}.";
+            string first = difficulty >= 0 && difficulty < CheckRating.Length
+                ? $"The {target} seems {CheckRating[difficulty]}."
+                : $"The {target} seems to be level {level}."; // a value LandSandBoat never sends; no retail evidence
             if (evasion == 0 && defense == 0) return first;
             string eva = evasion > 0 ? "low" : "high", def = defense > 0 ? "low" : "high";
             string second = evasion != 0 && defense != 0
