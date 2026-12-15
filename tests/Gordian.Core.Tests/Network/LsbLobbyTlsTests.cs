@@ -29,9 +29,9 @@ namespace Gordian.Core.Tests.Network
             return X509CertificateLoader.LoadPkcs12(ephemeral.Export(X509ContentType.Pfx), null);
         }
 
-        private static FakeLsbLobbyServer Server(X509Certificate2? certificate)
+        private static FakeLsbLobbyServer Server(X509Certificate2? certificate, TimeSpan writeCompletionDelay = default)
         {
-            var server = new FakeLsbLobbyServer(Account, Hash, certificate);
+            var server = new FakeLsbLobbyServer(Account, Hash, certificate) { WriteCompletionDelay = writeCompletionDelay };
             server.Characters.Add(new FakeLsbLobbyServer.Character { Id = 21828, Name = "Knot", Race = 2, Face = 5, Job = 4, Nation = 1, Zone = 236 });
             server.Characters.Add(new FakeLsbLobbyServer.Character { Id = 21900, Name = "Blm", Race = 7, Face = 14, Job = 6, Size = 2, Zone = 0x101 });
             return server;
@@ -77,6 +77,19 @@ namespace Gordian.Core.Tests.Network
             Assert.Equal("Blm", ticket.CharacterName);
             Assert.Equal(0, server.FailedHandshakes);
             Assert.Contains((byte)0xA2, server.DataCommands);
+        }
+
+        [Fact]
+        public async Task TlsLobby_SelectsACharacter_WhenTheServersWritesFinishLate()
+        {
+            // #1254: the client answers a data prompt before the server's TLS write of it has finished, and the server
+            // writes the same channel again from its other loop. The stand-in must not lose that write.
+            using var certificate = SelfSigned();
+            using var server = Server(certificate, writeCompletionDelay: TimeSpan.FromMilliseconds(100));
+            var client = new LsbLoginClient();
+            var ticket = await client.SelectCharacterAsync("127.0.0.1", server.DataPort, server.ViewPort, Account, Hash,
+                targetCharacterSlot: 2, ct: TestContext.Current.CancellationToken, lobbyServerKey: LsbLobbyTls.KeyFingerprint(certificate));
+            Assert.Equal("Blm", ticket.CharacterName);
         }
 
         [Fact]
