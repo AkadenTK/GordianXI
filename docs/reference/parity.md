@@ -224,7 +224,7 @@ A verb the command router does not know prints nothing, as retail does for an un
 | `/monsterskill`, `/ms` | done | | | Monstrosity | CCR:313 |
 | `/range`, `/ra`, `/shoot` | done | | | | CCR:301 |
 | `/throw`, `/range` (aliases) | missing | Alpha | #1286 | `/ra` and `/shoot` work; retail's own long name `/range` and `/throw` do not | not in CCR |
-| `/check` | done | | #1177 (closed) | | CCR:294 |
+| `/check` | done | | #1177 (closed), #1348 | Prints retail's rating ("seems tough"), never the level (#1348) | CCR:294; `CombatLogFormatter.FormatCheck` |
 | `/c` (alias of `/check`) | missing | Beta | #1286 | | not in CCR |
 | `/item` | done | | #1089 (closed) | | CCR:401 |
 | `/equip` | done | | | GordianXI also `/eq` | CCR:402 |

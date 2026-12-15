@@ -126,7 +126,7 @@ namespace Gordian.Engine.Tests.Network
             // A number the packet does not carry (index 3), a message the table lacks, and the monster check.
             Assert.Equal("Knot's spikes deal 5 damage to Wild Rabbit.", Format(44, Rabbit, Knot, 5, 0));
             Assert.Equal("Knot defeats Wild Rabbit.", Format(6, Knot, Rabbit, 0, 0));
-            Assert.Equal("The Wild Rabbit seems to be level 40 (EM).", Format(174, Knot, Rabbit, 40, 68));
+            Assert.Equal("The Wild Rabbit seems like an even match.", Format(174, Knot, Rabbit, 40, 68));
         }
 
         private static CombatActionRecord Action(ActionCategory category, uint actionId, CombatActionResult result) => new()
