@@ -2943,7 +2943,8 @@ namespace Gordian.Engine.Actions
         /// blacklist." / "Failed to remove from blacklist." when the server refuses the edit (retail on local LSB, 2026-12-15,
         /// #1349: an unknown name, a name added twice and a name deleted twice are all refused). With no answer within
         /// <see cref="SocialReplyTimeout"/> nothing is printed. Only a 0x042 for this edit (its mode and name) or a refusal
-        /// answers it; an edit the list already says the server will refuse waits for the refusal alone.
+        /// answers it; an edit the list already says the server will refuse waits for the refusal alone. A refusal names no
+        /// edit, so with two edits in flight it answers whichever is waiting.
         /// </summary>
         private async Task<PlayerActionResult> EditBlacklistAsync(SocialPacketModule module, string name, bool add)
         {
@@ -2964,7 +2965,7 @@ namespace Gordian.Engine.Actions
                 if (await Task.WhenAny(answered.Task, Task.Delay(SocialReplyTimeout)).ConfigureAwait(false) != answered.Task)
                 {
                     GordianLog.Info(LogCategories.Blacklist, $"No answer to the blacklist {(add ? "add" : "delete")} of {name}.");
-                    return PlayerActionResult.Warn(string.Empty, Kind);
+                    return PlayerActionResult.Ok(string.Empty, Kind);
                 }
             }
             finally
