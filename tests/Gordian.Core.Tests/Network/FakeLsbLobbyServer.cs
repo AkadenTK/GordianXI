@@ -48,6 +48,16 @@ namespace Gordian.Core.Tests.Network
         private int _increment;
         private readonly object _sync = new();
 
+        // The data loop writes the view channel (0x20, 0x0B) and the view loop writes the data channel (0x01, 0x02), so
+        // both channels have two writers. SslStream refuses a write while another is pending, and its WriteAsync stays
+        // pending a moment after the bytes reach the socket: the client can answer and the other loop write in that window
+        // (#1254). Every write takes this lock.
+        private readonly SemaphoreSlim _writeLock = new(1, 1);
+
+        // The first exception that ended a loop other than a dropped connection: a bug in this stand-in, which would
+        // otherwise only show as the client timing out. Dispose throws it.
+        private Exception? _fault;
+
         // Set once the data channel's 0xFE has been read: LandSandBoat prompts on the data session that 0xFE registered,
         // so the view loop waits for it (under load the data accept could otherwise lag behind the first 0x1F, and its
         // prompt would be dropped while the request was counted).
@@ -93,12 +103,18 @@ namespace Gordian.Core.Tests.Network
         /// <summary>How many TLS handshakes failed (a client that refused the certificate, or spoke plain TCP).</summary>
         public int FailedHandshakes { get; private set; }
 
+        /// <summary>
+        /// Holds each write this long after its bytes reach the socket, so the TLS stream's write is still pending when the
+        /// client's answer arrives: a loaded CI runner whose write continuation runs late (#1254). TLS only.
+        /// </summary>
+        public TimeSpan WriteCompletionDelay { get; init; }
+
         /// <summary>The connection's stream: as accepted, or wrapped in TLS 1.3 when the server has a certificate.</summary>
         private async Task<Stream> SecureAsync(TcpClient client)
         {
             Stream stream = client.GetStream();
             if (_tlsCertificate == null) return stream;
-            var ssl = new SslStream(stream);
+            var ssl = new SslStream(WriteCompletionDelay > TimeSpan.Zero ? new LateWriteStream(stream, WriteCompletionDelay) : stream);
             try
             {
                 await ssl.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
@@ -171,7 +187,7 @@ namespace Gordian.Core.Tests.Network
                     }
                 }
             }
-            catch (Exception) { }
+            catch (Exception ex) { RecordFault(ex); }
         }
 
         private async Task AcceptViewAsync()
@@ -186,7 +202,7 @@ namespace Gordian.Core.Tests.Network
                     await ServeViewAsync(_viewStream);
                 }
             }
-            catch (Exception) { }
+            catch (Exception ex) { RecordFault(ex); }
         }
 
         private async Task ServeViewAsync(Stream stream)
@@ -412,13 +428,30 @@ namespace Gordian.Core.Tests.Network
         {
             if (_viewStream == null) return;
             if (count) CountReply(packet);
-            await _viewStream.WriteAsync(packet);
+            await WriteLockedAsync(_viewStream, packet);
         }
 
         private async Task WriteData(byte[] packet)
         {
             if (_dataStream == null) return;
-            await _dataStream.WriteAsync(packet);
+            await WriteLockedAsync(_dataStream, packet);
+        }
+
+        private async Task WriteLockedAsync(Stream stream, byte[] packet)
+        {
+            await _writeLock.WaitAsync(_cts.Token);
+            try { await stream.WriteAsync(packet, _cts.Token); }
+            finally { _writeLock.Release(); }
+        }
+
+        /// <summary>
+        /// A loop's end: shutting down, a dropped connection and a failed handshake (counted in <see cref="FailedHandshakes"/>)
+        /// are expected; anything else is kept for Dispose.
+        /// </summary>
+        private void RecordFault(Exception ex)
+        {
+            if (_cts.IsCancellationRequested || ex is IOException or SocketException or ObjectDisposedException or OperationCanceledException or AuthenticationException) return;
+            Interlocked.CompareExchange(ref _fault, ex, null);
         }
 
         private static async Task<bool> ReadExactly(Stream stream, Memory<byte> buffer)
@@ -441,6 +474,45 @@ namespace Gordian.Core.Tests.Network
             _data.Stop();
             _view.Stop();
             _viewClient?.Dispose();
+            if (_fault != null) throw new InvalidOperationException($"The fake lobby server's loop failed: {_fault.Message}", _fault);
+        }
+
+        /// <summary>A stream whose writes finish <c>delay</c> after the inner write (see <see cref="WriteCompletionDelay"/>).</summary>
+        private sealed class LateWriteStream : Stream
+        {
+            private readonly Stream _inner;
+            private readonly TimeSpan _delay;
+
+            public LateWriteStream(Stream inner, TimeSpan delay)
+            {
+                _inner = inner;
+                _delay = delay;
+            }
+
+            public override bool CanRead => true;
+            public override bool CanSeek => false;
+            public override bool CanWrite => true;
+            public override long Length => throw new NotSupportedException();
+            public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+            public override void Flush() => _inner.Flush();
+            public override Task FlushAsync(CancellationToken ct) => _inner.FlushAsync(ct);
+            public override int Read(byte[] buffer, int offset, int count) => _inner.Read(buffer, offset, count);
+            public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken ct) => _inner.ReadAsync(buffer, offset, count, ct);
+            public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default) => _inner.ReadAsync(buffer, ct);
+            public override void Write(byte[] buffer, int offset, int count) => _inner.Write(buffer, offset, count);
+            public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken ct) => WriteAsync(buffer.AsMemory(offset, count), ct).AsTask();
+            public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default)
+            {
+                await _inner.WriteAsync(buffer, ct);
+                await Task.Delay(_delay, ct);
+            }
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing) _inner.Dispose();
+                base.Dispose(disposing);
+            }
         }
     }
 }

@@ -12,9 +12,11 @@ namespace Gordian.App.Graphics
     /// image-44, all at about 1:1 to the 366-px frame): the jobs and race in the log font at 0.8 from x 21 ("[MNK99/RDM49]Elv",
     /// round 2 image-54: 106 px for those 16 characters, 9 px tall with the brackets; 0.7 since round 4), the nation's emblem at x 132 with the
     /// mission rank's digit at its right edge, a seeker's Seek Party icon or an anonymous player's "?" left of the jobs, the search comment's dot just before the name (in the comment type's colour,
-    /// round 2), the name in the menu font from x 154, yellow for your party's leader, cyan for its members and white for the
-    /// rest, the seeker's languages at x 247 ("E F") and the area at the right, blank for your own. The cursor's row keeps its
-    /// names' colours over the red bar (image-28; round 2: the selection's orange was too close to the leader's yellow). A search's list starts with the "Search Results [3]  ▶more..." bar, its count the server's total (#643). A linkshell's members show their rank's
+    /// round 2), the name in the menu font from x 154, pale yellow for your party's leader, pale cyan for its members and a dim
+    /// grey-white for the rest, the seeker's languages at x 247 ("E F") and the area at the right, blank for your own. On the
+    /// cursor's row, over a red bar from the frame's left edge, the text turns a warm off-white, a member's name white and the
+    /// leader's stays yellow (#1279; round 2: the selection's orange was too close to the leader's yellow), and the nation's
+    /// emblem is added dimly in both. A search's list starts with the "Search Results [3]  ▶more..." bar, its count the server's total (#643). A linkshell's members show their rank's
     /// item icon (shell, sack, pearl) tinted with the shell's colour at the row's left. The Linkshell window's items (image-30)
     /// show the item's icon with its worn slot's digit, its kind ("Linkshell") at x 20, green while worn, and the shell's name
     /// at x 163 (both in the log font), under <c>link6</c> with the item's large icon and name (with no items, "No linkshell items in inventory." and
@@ -58,10 +60,36 @@ namespace Gordian.App.Graphics
         /// </summary>
         internal const string AnonymousIconGroup = "keytops3";
         internal const int AnonymousIconImage = 96;
-        private const float IconX = 3, IconSize = 16, IconClipInset = 2, SeekIconX = 7, SeekIconScale = 0.7f, SeekIconDrop = 1.5f;
+        private const float IconX = 3, IconSize = 16, SeekIconX = 7, SeekIconScale = 0.7f, SeekIconDrop = 1.5f;
 
-        /// <summary>The names' colours (half scale): yellow leader, cyan party (round 1 image-28: about FFE070 and 90E8FF).</summary>
-        private static readonly UiColor LeaderTint = new(0x80, 0x70, 0x38, 0x80), PartyTint = new(0x48, 0x74, 0x80, 0x80);
+        /// <summary>
+        /// A person row's text (a name not in your party, the languages and the area, and the jobs and rank digit off the
+        /// cursor): a dim grey-white off the cursor and a warm off-white on its row (#1279; retail client on local LSB,
+        /// 2026-12-14, 1:1, a Bastok Markets search: the names peak at (198-206, 198-206, 205-212) and (255, 242, 219), the jobs at
+        /// (198-202, 198-201, 202-204) off the cursor; half scale).
+        /// </summary>
+        internal static readonly UiColor RowTint = new(0x64, 0x64, 0x67, 0x80), SelectedRowTint = new(0x80, 0x79, 0x6D, 0x80);
+
+        /// <summary>
+        /// The jobs and the rank's digit on the cursor's row: warmer than the name (#1279, the same search and the Member List:
+        /// peaks (255, 228-233, 205-212); half scale).
+        /// </summary>
+        internal static readonly UiColor SelectedJobsTint = new(0x80, 0x73, 0x68, 0x80);
+
+        /// <summary>
+        /// Your party's names, off the cursor and on it (half scale): the leader pale yellow both ways, a member pale cyan and
+        /// white on the cursor's row (#1279; retail client on local LSB, 2026-12-14, 1:1, the Member List of a two-person party:
+        /// the leader peaks at (255, 255, 194) and (255, 255, 202), a member at (194, 255, 255) and (255, 255, 255); round 1's
+        /// image-28 had read about FFE070 and 90E8FF).
+        /// </summary>
+        internal static readonly UiColor LeaderTint = new(0x80, 0x80, 0x61, 0x80), SelectedLeaderTint = new(0x80, 0x80, 0x65, 0x80),
+            PartyTint = new(0x61, 0x80, 0x80, 0x80), SelectedPartyTint = new(0x80, 0x80, 0x80, 0x80);
+
+        /// <summary>
+        /// The nation's emblem in a row: added to the row behind it at about 0.37 of its colour, on and off the cursor (#1279,
+        /// the same search: the emblems' 11-px centres are the window or the red bar plus 0.34-0.41 of ours, in every channel).
+        /// </summary>
+        internal static readonly UiColor EmblemTint = new(0x30, 0x30, 0x30, 0x80);
 
         /// <summary>
         /// The rank boxes' nation colours (half scale): San d'Oria red (round 1 image-28), Bastok blue, Windurst green
@@ -142,12 +170,9 @@ namespace Gordian.App.Graphics
                     renderer.DrawText(font, text, areaX + x * s, areaY + (firstRow.Height * s - font.LineHeight * s) * 0.5f, s, HeaderTint);
                 return;
             }
-            // The linkshell lists' icons start 3-5 px into the frame (image-30, image-33), left of the other lists' 8-px clip
-            // (round 2: they were cut off), so those lists clip at the frame's border instead.
-            bool icons = menu.PeoplePurpose is StockUiPeoplePurpose.LinkshellItems or StockUiPeoplePurpose.LinkshellMembers
-                || (menu.People.Count > 0 && menu.People[0].LinkshellRank != 0) || AnyRowIcon(menu);
-            float clipInset = icons ? IconClipInset : StockUiMenuWindow.ListClipInset;
-            renderer.SetClip(placement.X + clipInset * s, areaY, (frame.Width - clipInset) * s, menu.VisibleRows * pitch * s);
+            // The rows clip at the frame's left edge, where their bars start (#1279), left of the linkshell lists' icons 3-5 px in
+            // (image-30, image-33; round 2: an 8-px clip cut them off).
+            renderer.SetClip(placement.X, areaY, frame.Width * s, menu.VisibleRows * pitch * s);
             int selected = menu.EntryIndex(menu.SelectedButtonId);
             int from = Math.Max(0, (int)Math.Floor(first) - 1), to = Math.Min(menu.Rows.Count - 1, (int)Math.Ceiling(first) + menu.VisibleRows);
             float logY = (firstRow.Height - StockUiLogFont.CellHeight) * 0.5f * s;
@@ -155,7 +180,7 @@ namespace Gordian.App.Graphics
             for (int i = from; i <= to; i++)
             {
                 float ry = areaY + (i - first) * pitch * s;
-                float barLeft = placement.X + StockUiMenuWindow.ListClipInset * s, barRight = placement.X + (frame.Width - StockUiMenuWindow.ScrollbarWidth) * s;
+                float barLeft = placement.X, barRight = placement.X + (frame.Width - StockUiMenuWindow.ScrollbarWidth) * s;
                 if (i < menu.PeopleOffset)
                 {
                     // The search's bar: its own bar, then its title, the count and "more...".
@@ -198,16 +223,18 @@ namespace Gordian.App.Graphics
                 if (person.LinkshellRank == 0 && person.IsSeeking) DrawSeekIcon(renderer, font, areaX + SeekIconX * s, iconY, s * SeekIconScale);
                 else if (person.LinkshellRank == 0 && person.IsAnonymous)
                     StockUiMenuWindow.DrawImageInBox(renderer, library, AnonymousIconGroup, AnonymousIconImage, areaX + SeekIconX * s, iconY, IconSize * SeekIconScale, s);
+                bool onCursor = i == selected;
+                UiColor rowTint = onCursor ? SelectedRowTint : RowTint, jobsTint = onCursor ? SelectedJobsTint : RowTint;
                 if (person.Jobs is { Length: > 0 } jobs)
                 {
-                    if (logFont != null) DrawJobs(renderer, logFont, jobs, areaX + JobsX * s, ry + (firstRow.Height - StockUiLogFont.CellHeight * JobsScale) * 0.5f * s, s);
-                    else renderer.DrawText(font, jobs, areaX + JobsX * s, ry + fontY, s * StockUiPartyWindow.TextScale);
+                    if (logFont != null) DrawJobs(renderer, logFont, jobs, areaX + JobsX * s, ry + (firstRow.Height - StockUiLogFont.CellHeight * JobsScale) * 0.5f * s, s, jobsTint);
+                    else renderer.DrawText(font, jobs, areaX + JobsX * s, ry + fontY, s * StockUiPartyWindow.TextScale, jobsTint);
                 }
                 if (person.MissionRank != 0)
                 {
                     // The nation's emblem, the Profile's (round 4: a coloured square was not it).
                     float bx = areaX + RankBoxX * s, by = ry + (firstRow.Height - RankBoxHeight) * 0.5f * s;
-                    if (!StockUiStatusWindow.DrawNationEmblem(renderer, library, person.Nation, bx, by, RankBoxWidth, s))
+                    if (!StockUiStatusWindow.DrawNationEmblem(renderer, library, person.Nation, bx, by, RankBoxWidth, s, EmblemTint, UiBlendMode.Add))
                     {
                         var box = NationTints[Math.Min(person.Nation, (byte)(NationTints.Length - 1))];
                         renderer.DrawTextureRect(StockUiMenuWindow.SolidTexture, StockUiMenuWindow.SolidTexelX, StockUiMenuWindow.SolidTexelY, 1, 1,
@@ -216,7 +243,7 @@ namespace Gordian.App.Graphics
                     // The digit at the flag's right edge, its foot on the flag's (image-54: "1" and "3" over the flag's right third).
                     string digit = person.MissionRank.ToString(System.Globalization.CultureInfo.InvariantCulture);
                     float ts = s * StockUiPartyWindow.TextScale;
-                    renderer.DrawText(font, digit, bx + RankBoxWidth * s - font.MeasureWidth(digit) * ts, by + (RankBoxHeight * s - font.LineHeight * ts), ts);
+                    renderer.DrawText(font, digit, bx + RankBoxWidth * s - font.MeasureWidth(digit) * ts, by + (RankBoxHeight * s - font.LineHeight * ts), ts, jobsTint);
                 }
                 if (person.CommentType != 0)
                 {
@@ -224,7 +251,12 @@ namespace Gordian.App.Graphics
                     renderer.DrawTextureRect("colorbal", genre % 4 * 16, genre / 4 * 16, 16, 16, areaX + CommentDotX * s, ry + CommentDotY * s,
                         CommentDotSize * s, CommentDotSize * s, StockUiMenuWindow.White);
                 }
-                UiColor? nameTint = person.Standing switch { StockUiPersonStanding.PartyLeader => LeaderTint, StockUiPersonStanding.PartyMember => PartyTint, _ => null };
+                UiColor nameTint = person.Standing switch
+                {
+                    StockUiPersonStanding.PartyLeader => onCursor ? SelectedLeaderTint : LeaderTint,
+                    StockUiPersonStanding.PartyMember => onCursor ? SelectedPartyTint : PartyTint,
+                    _ => rowTint,
+                };
                 bool plain = person.Jobs == null && person.MissionRank == 0 && person.LinkshellRank == 0;
                 renderer.DrawText(font, person.Name, areaX + (plain ? JobsX : NameX) * s, ry + fontY, s, nameTint);
                 if (person.Languages is { Length: > 0 } languages) renderer.DrawText(font, languages, areaX + LanguagesX * s, ry + fontY, s, nameTint);
@@ -232,7 +264,7 @@ namespace Gordian.App.Graphics
                 {
                     // The area in the name's font and size (round 3; image-76: "LowJeuno", "ZvahlBails").
                     float rightEdge = placement.X + (frame.Width - StockUiMenuWindow.MapValueRightPad) * s;
-                    renderer.DrawText(font, right, rightEdge - font.MeasureWidth(right) * s, ry + fontY, s);
+                    renderer.DrawText(font, right, rightEdge - font.MeasureWidth(right) * s, ry + fontY, s, rowTint);
                 }
             }
             renderer.ClearClip();
@@ -247,14 +279,6 @@ namespace Gordian.App.Graphics
             float width = (part.TopRight.X - part.TopLeft.X) * s, height = (part.BottomLeft.Y - part.TopLeft.Y) * s;
             renderer.DrawTextureRect(part.TrimmedTextureName, part.SourceX, part.SourceY, part.SourceWidth, part.SourceHeight,
                 x, rowY + (rowHeight * s - height) * 0.5f, width, height, color);
-        }
-
-        /// <summary>Whether a row draws an icon left of its jobs (seeking a party, or anonymous).</summary>
-        private static bool AnyRowIcon(StockUiOpenMenu menu)
-        {
-            foreach (var person in menu.People)
-                if (person.IsSeeking || person.IsAnonymous) return true;
-            return false;
         }
 
         /// <summary>
@@ -274,7 +298,7 @@ namespace Gordian.App.Graphics
         /// The jobs column in the log font at <see cref="JobsScale"/>, monospaced as retail draws it: each character centred in
         /// its cell (<see cref="JobsCellOf"/>).
         /// </summary>
-        private static void DrawJobs(StockUiRenderer renderer, StockUiLogFont logFont, string jobs, float x, float y, float s)
+        private static void DrawJobs(StockUiRenderer renderer, StockUiLogFont logFont, string jobs, float x, float y, float s, UiColor tint)
         {
             float glyphScale = s * JobsScale;
             for (int i = 0; i < jobs.Length; i++)
@@ -282,7 +306,7 @@ namespace Gordian.App.Graphics
                 char c = jobs[i];
                 float advance = logFont.GetAdvance(c) * glyphScale;
                 float cell = JobsCellOf(c) * s;
-                if (c != ' ') logFont.Draw(renderer, jobs.AsSpan(i, 1), x + (cell - advance) * 0.5f, y, glyphScale, StockUiMenuWindow.White);
+                if (c != ' ') logFont.Draw(renderer, jobs.AsSpan(i, 1), x + (cell - advance) * 0.5f, y, glyphScale, tint);
                 x += cell;
             }
         }

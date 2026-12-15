@@ -373,6 +373,32 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
+        public void CommandMenu_ChatModes_ShowTheWornShellAndTheUnityLeader()
+        {
+            // #1267, retail on local LSB 2026-12-14: a pearlsack of "Chatmodes" in slot 2 and Maat's Unity.
+            var social = new StockUiPartyActionsTests.FakeSocial();
+            social.Linkshells.Add(new StockUiLinkshellItem("Chatmodes", StockUiLinkshellKind.Pearlsack, 0, 1, 3, 2, 0x00F));
+            var menus = Controller();
+            menus.Social = social;
+            menus.HasLinkshell = slot => slot == 2;
+            menus.UnityLeader = () => 5;
+            menus.MenuStringText = id => id == StockUiProgression.FirstUnityName + 4 ? "Maat" : null;
+            menus.OpenCommandMenu(Target(StockUiTargetKind.Self));
+            menus.Move(InputAction.MenuRight); // Chat ▶
+            var modes = menus.Top!;
+
+            Assert.True(modes.IsGreyed(StockUiMenuEntries.ChatModeLinkshellButton));
+            Assert.Equal(StockUiMenuController.NoLinkshellText, modes.SideTexts[StockUiMenuEntries.ChatModeLinkshellButton].Text);
+            Assert.False(modes.IsGreyed(StockUiMenuEntries.ChatModeLinkshell2Button));
+            var shell = modes.SideTexts[StockUiMenuEntries.ChatModeLinkshell2Button];
+            Assert.Equal(("Chatmodes", StockUiLinkshellKind.Pearlsack, (ushort)0x00F), (shell.Text, shell.Shell!.Value, shell.ShellColor));
+            Assert.Equal(StockUiMenuController.LinkshellNameTint, shell.Tint);
+            Assert.False(modes.IsGreyed(StockUiMenuEntries.ChatModeUnityButton));
+            Assert.Equal("Maat", modes.SideTexts[StockUiMenuEntries.ChatModeUnityButton].Text);
+            Assert.All(modes.SideTexts.Values, t => Assert.True(t.Added));
+        }
+
+        [Fact]
         public void CommandMenu_RightOpensArrowedEntries_AndTheTellRowCyclesCandidates()
         {
             var menus = Controller();

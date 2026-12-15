@@ -104,13 +104,14 @@ namespace Gordian.Engine.Ui
         /// pointer, and on the list no slot box or highlight bar either (retail on local LSB, 2026-12-11, #1090). The
         /// Equipment window's list under its storage choice shows none either (#1091, same day), nor do the synthesis material
         /// list under its "No. of Items", that count prompt, and the History grid while the History list has the cursor
-        /// (retail on local LSB, 2026-12-12, #1156).
+        /// (retail on local LSB, 2026-12-12, #1156). The synthesis grid shows none under its material list or count prompt
+        /// either: only the slot's orange marks it (retail on local LSB, 2026-12-14, #1255).
         /// </summary>
         public bool HidesItemCursor =>
             ((ItemListKind == StockUiItemListKind.Items || (IsItemOptions || ItemAction != null) && Parent is { ItemListKind: StockUiItemListKind.Items }
-                    || ItemListKind == StockUiItemListKind.Equipment && EquipSetNumber == 0)
+                    || ItemListKind == StockUiItemListKind.Equipment && EquipSetNumber == 0 || IsSynthesisGrid)
                 && ItemOwner is { } owner && !ReferenceEquals(owner.Top, this))
-            || (ItemListKind == StockUiItemListKind.SynthesisMaterials && ShowsQuantity) || SynthesisPickRow != null || ShowsHistoryList;
+            || (ItemListKind == StockUiItemListKind.SynthesisMaterials && ShowsQuantity) || SynthesisPickRow != null;
 
         /// <summary>A History grid with the History list beside it taking the cursor.</summary>
         private bool ShowsHistoryList => IsSynthesisHistory && ItemOwner?.HasChild(this, m => m.ItemListKind == StockUiItemListKind.SynthesisHistory) == true;
@@ -187,10 +188,11 @@ namespace Gordian.Engine.Ui
             }
             if (IsSynthesisGrid)
             {
-                // A slot's material, or (History, on OK / Cancel) the recipe's result.
+                // A slot's material. OK and Cancel describe nothing, a chosen History recipe's too: retail empties the item info
+                // under the grid once a recipe is chosen (local LSB, 2026-12-12, #1255).
                 return button is >= 1 and <= StockUiSynthesis.SlotCount && SynthesisSlots[button - 1] is { } s
                     ? new(s.ItemId, DescribedOrigin.Own, ContainerId.Inventory, s.InventorySlot)
-                    : IsSynthesisHistory && SynthesisRecipe is { } recipe ? new(recipe.ResultItemId) : default;
+                    : default;
             }
             if (IsTradeWindow)
             {
