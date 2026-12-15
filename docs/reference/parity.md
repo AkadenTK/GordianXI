@@ -97,9 +97,9 @@ Each source below can be listed in full, so a pass over it finds every gap, not 
 | Mog House moogle > Delivery Box | missing | Alpha | #1153 | "not available yet" | `StockUiMenuController.MogHouse.cs:231` |
 | Mog House moogle > Change Jobs | missing | Alpha | #1284 | "not available yet"; C2S 0x100 built but unused | `StockUiMenuController.MogHouse.cs:231`; docs/network/packets.md 0x100 row |
 | Mog House moogle > Gardening | missing | Beta | #1289 | To split from #1153 (Alpha keeps the Delivery Box); planting packets C2S 0x0FC-0x0FF | `StockUiMenuController.MogHouse.cs:231` |
-| Mog House moogle > Layout (place, rearrange, remove, mannequin Equip) | partial | Beta | #509 | Mannequin / statue models, wall slots | stock-ui.md "Mog House menus" |
+| Mog House moogle > Layout (place, rearrange, remove, mannequin Equip) | partial | Beta | #1151 | Ceiling beams and a lantern cover the view in the Bastok room; your name plate stays up | stock-ui.md "Mog House menus"; #93, #509 |
 | Mog House moogle > Open Mog House / Remodel | done | | | | `StockUiMenuController.MogHouse.cs` (OpenHouse, Remodel) |
-| Mog House exit menu, incl. Mog Garden | done | | | Mog Garden content itself is not this pass | `MogHouseExitMenu.cs`; #354 |
+| Mog House exit menu, incl. Change floors and Mog Garden | done | | | Mog Garden content itself is not this pass. Retail's menu without the exit quest, outside the home nation and on a visit not checked: #1345 | `MogHouseExitMenu.cs`; #354, #509 |
 | Away-from-home moogle (`mogext`: Storage, Delivery Box, Change Jobs) | partial | Alpha | #1153, #1284 | Same gaps as the home moogle | `StockUiMenuEntries.cs` AwayMoogleMenu |
 | Chat mode list (Say, Tell, Party, Linkshell, Linkshell 2, Unity, Shout) | done | | | Tab name beside input #1267 (1.0) | `StockUiMenuEntries.cs` chatctrl |
 
@@ -273,7 +273,7 @@ A verb the command router does not know prints nothing, as retail does for an un
 | Activity | Status | Release | Issue | Notes | Evidence |
 |---|---|---|---|---|---|
 | Job change (Mog House moogle, Nomad Moogle) | missing | Alpha | #1284 | The moogle menu's Change Jobs prints "Change Jobs is not available yet." in the own house (`myroom`) and away (`mogext`); C2S 0x100 `MYROOM_JOB` is built but nothing calls it. No other way to change job in the client. LSB: implemented (0x100 handler). | `StockUiMenuController.MogHouse.cs:231`; `ProgressionPacketModule.SendMyRoomJobChangeAsync` (no caller); packets.md C2S 0x100 `built, unused`; stock-ui.md "Entries" |
-| Mog House layout, remodel, Open Mog, visiting | partial | Beta | #509 | Mannequin and statue models, visitors' furniture, furniture collision, second-floor walls missing; layout view issues #1151 | #93 closed; stock-ui.md Layout flow; event opcode 0xC2 runs (#509) |
+| Mog House layout, remodel, Open Mog, visiting | partial | Beta | #1151 | Layout view in the Bastok room (above) | stock-ui.md Layout flow, "Second-floor wall slots", "Statues"; event opcode 0xC2 runs; #93, #509 |
 | Mog Garden | partial | Beta | - | Entry from the Mog House exit menu (mode 127) is built; the garden's NPCs run on the event VM. Unverified. LSB: minimal (zone with Green Thumb Moogle, Mog Dinghy, Porter Moogle; `mog_garden.lua` 36 lines with TODOs) | `MogHouseExitMenu.AreaOptions`, `MogHouseRooms.OffersMogGarden` |
 | Porter Moogle (storage slips) | partial | Beta | - | Event and trade driven; unverified. LSB: implemented (`porter_moogle.lua`) | NPC trade window #486 (packets.md C2S 0x036) |
 | Auction House | done | | #90 | Range and remote access are their own parity row (#449, Beta) | #90, #944-#948, #464 closed; packets.md S2C 0x04C / C2S 0x04E |

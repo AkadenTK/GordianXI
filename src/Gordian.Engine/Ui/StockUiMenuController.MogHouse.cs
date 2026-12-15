@@ -462,7 +462,7 @@ namespace Gordian.Engine.Ui
                 layout.UpdatePiece(moved);
                 _ = SendMogHouseAsync(() => house.PlaceAsync(child, secondFloor, moved.X, moved.Level, moved.Z, moved.Rotation), "Place");
             }
-            var placed = held with { Installed = true, SecondFloor = secondFloor, X = (byte)x, Z = (byte)z, Level = (byte)level, Rotation = wall ? (byte)0 : rotation };
+            var placed = held with { Installed = true, SecondFloor = secondFloor, X = (byte)x, Z = (byte)z, Level = (byte)level, Rotation = wall ? MogHouseFurniture.WallRotation(x, secondFloor) : rotation };
             layout.UpdatePiece(placed);
             layout.Held = null;
             layout.SelectedKey = (placed.Container, placed.Slot);
@@ -546,14 +546,18 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Remodel: the house styles (<c>roomlist</c>, the query's own frame). LandSandBoat changes the second floor's
-        /// look and, on the second floor, rezones the character into it; without the Mog Patio's key item it uses the
-        /// nation's style.
+        /// look and, on the second floor, rezones the character into it. Mog Patio is greyed without its key item
+        /// (<see cref="StockUiMogHouse.MogPatioKeyItem"/>).
         /// </summary>
         private void OpenStyleList(IStockUiMogHouse house)
         {
             var styles = StockUiMogHouse.HouseStyles;
             var options = new List<StockUiQueryOption>(styles.Count);
-            foreach (var (_, name) in styles) options.Add(new StockUiQueryOption(options.Count + 1, name));
+            foreach (var (style, name) in styles)
+            {
+                bool greyed = style == StockUiMogHouse.MogPatioStyle && KeyItemHeld?.Invoke(StockUiMogHouse.MogPatioKeyItem) != true;
+                options.Add(new StockUiQueryOption(options.Count + 1, name, Greyed: greyed));
+            }
             OpenQuery(new[] { StockUiMogHouse.StyleQuestion }, options, 0, answer =>
             {
                 if (answer < 1 || answer > styles.Count) return;

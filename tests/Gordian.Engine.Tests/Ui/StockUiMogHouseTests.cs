@@ -18,7 +18,7 @@ namespace Gordian.Engine.Tests.Ui
     /// <summary>The Mog House menus (#93): the moogle's menu, Layout (C2S 0x0FA / 0x0FB), Open Mog House / Remodel (0x0CB), the mannequin (0x03B).</summary>
     public class StockUiMogHouseTests
     {
-        private const ushort SimpleBed = 2, OakBed = 3, OakTable = 24, Vase = 150, Flag = 181, BrassFlowerpot = 217, HumeMannequin = 256, BronzeCap = 12448, LeatherVest = 12568;
+        private const ushort SimpleBed = 2, OakBed = 3, OakTable = 24, Vase = 150, Flag = 181, BrassFlowerpot = 217, HumeMannequin = 256, AtomosStatue = 281, BronzeCap = 12448, LeatherVest = 12568;
 
         private static readonly Dictionary<ushort, ItemRecord> Records = new()
         {
@@ -29,6 +29,7 @@ namespace Gordian.Engine.Tests.Ui
             [Flag] = new ItemRecord { ItemId = Flag, Name = "San d'Orian Flag", ItemType = MogHouseFurniture.FurnishingItemType },
             [BrassFlowerpot] = new ItemRecord { ItemId = BrassFlowerpot, Name = "Brass Flowerpot", ItemType = MogHouseFurniture.FlowerpotItemType },
             [HumeMannequin] = new ItemRecord { ItemId = HumeMannequin, Name = "H Mannequin", ItemType = MogHouseFurniture.MannequinItemType, EquipSlotsMask = 28 },
+            [AtomosStatue] = new ItemRecord { ItemId = AtomosStatue, Name = "Atomos Statue", ItemType = MogHouseFurniture.FurnishingItemType },
             [BronzeCap] = new ItemRecord { ItemId = BronzeCap, Name = "Bronze Cap", ItemType = 5, EquipSlotsMask = 1 << (int)EquipSlotId.Head },
             [LeatherVest] = new ItemRecord { ItemId = LeatherVest, Name = "Leather Vest", ItemType = 5, EquipSlotsMask = 1 << (int)EquipSlotId.Body },
         };
@@ -42,6 +43,7 @@ namespace Gordian.Engine.Tests.Ui
             [Flag] = new FurnitureInfo(FurnitureFlags.Wall, 3, 1, 250),
             [BrassFlowerpot] = new FurnitureInfo(FurnitureFlags.OnTable | FurnitureFlags.Flowerpot, 1, 1, 100),
             [HumeMannequin] = new FurnitureInfo(FurnitureFlags.Floor, 3, 2, 1),
+            [AtomosStatue] = new FurnitureInfo(FurnitureFlags.OnTable, 1, 1, 1),
         };
 
         private static UiMenuDefinition List(string name, short x, short y, int count)
@@ -484,7 +486,40 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(4, layout.HeldX); // west wall, north, and no further
             h.Menus.TurnHeldPiece();
             h.Menus.ConfirmLayoutCell();
-            Assert.Equal($"0x0FA {Flag} {(byte)ContainerId.MogSafe}:6 f0 4,0,0 r0", h.House.Sent.Last());
+            // A wall piece sends its wall's rotation (retail: v1 on the east wall, v3 on the west), not the turns pressed.
+            Assert.Equal($"0x0FA {Flag} {(byte)ContainerId.MogSafe}:6 f0 4,0,0 r3", h.House.Sent.Last());
+        }
+
+        [Fact]
+        public void Layout_OnTheSecondFloor_AWallPieceWalksRetailsSlots()
+        {
+            // Retail on local LSB, 2026-12-13 (#509): a San d'Orian Flag at slot 83 went to 67 with four Downs, then Left
+            // crossed the floor to 19, sending v1 on the east wall and v3 on the west.
+            var h = new Harness();
+            h.House.OnSecondFloor = true;
+            var ext = new byte[24];
+            ext[1] = 0x41; // placed, second floor
+            ext[6] = 83;
+            h.Inventory.SetItemAttributes(ContainerId.MogSafe, 3, Flag, 1, 0, ItemLockFlag.Normal, ext);
+            h.Moogle(5);
+            var layout = h.Menus.MogHouseLayout;
+            Assert.Equal(Flag, layout.Selected?.ItemId);
+            Assert.NotNull(layout.CenterOf(layout.Selected!.Value));
+
+            h.Menus.ConfirmLayoutCell();
+            h.Choose(1); // Rearrange
+            for (int i = 0; i < 4; i++) h.Menus.MoveLayoutCursor(0, -1);
+            Assert.Equal(67, layout.HeldX);
+            Assert.NotNull(layout.HeldTransform());
+            h.Menus.ConfirmLayoutCell();
+            Assert.Equal($"0x0FA {Flag} {(byte)ContainerId.MogSafe}:3 f1 67,0,0 r1", h.House.Sent.Last());
+
+            h.Menus.ConfirmLayoutCell();
+            h.Choose(1);
+            h.Menus.MoveLayoutCursor(-1, 0);
+            Assert.Equal(19, layout.HeldX);
+            h.Menus.ConfirmLayoutCell();
+            Assert.Equal($"0x0FA {Flag} {(byte)ContainerId.MogSafe}:3 f1 19,0,0 r3", h.House.Sent.Last());
         }
 
         [Fact]
@@ -694,6 +729,55 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
+        public void Statues_AreEntitiesOfTheirActorFile_AndFadeInOnlyWithTheRoom()
+        {
+            // An Atomos Statue at (9, 12), v1: its file 51464 is an actor's (#509).
+            var h = new Harness();
+            h.Inventory.SetItemAttributes(ContainerId.MogSafe, 7, AtomosStatue, 1, 0, ItemLockFlag.Normal, Ext(true, 9, 12, 1));
+            var fadeIn = new Gordian.Core.Resources.Events.SceneRoutine
+            {
+                Name = FurnitureActor.AppearRoutine,
+                TotalFrames = 90,
+                Commands = new[]
+                {
+                    new Gordian.Core.Resources.Events.SceneCommand(0x29, Gordian.Core.Resources.Events.SceneCommandKind.ActorColor, 0, 0, string.Empty, 0x00000000),
+                    new Gordian.Core.Resources.Events.SceneCommand(0x29, Gordian.Core.Resources.Events.SceneCommandKind.ActorColor, 4, 86, string.Empty, 0x80808080),
+                },
+            };
+            uint model = CharacterEquipmentResolver.FileModelId(FurnitureTable.ModelFileId(AtomosStatue));
+            var layout = h.Menus.MogHouseLayout;
+            layout.ActorOf = id => id == AtomosStatue ? new FurnitureActor(id, model, fadeIn, HasEffectsRoutine: true) : null;
+            h.Moogle(5);
+            var world = new WorldState();
+            var statues = new MogHouseStatues(world, layout);
+
+            // Entering the room: it fades in with its pop0.
+            statues.NoteRoomEntered();
+            statues.Sync(inRoom: true);
+            var shown = world.Entities.Single();
+            Assert.True(MogHouseStatues.IsStatue(shown));
+            Assert.False(MogHouseMannequins.IsMannequin(shown));
+            Assert.False(TargetCycling.IsTargetable(shown));
+            Assert.Equal(model, shown.Appearance.ModelId);
+            Assert.Equal(51464, CharacterEquipmentResolver.GetMonsterFileId(shown.Appearance.ModelId));
+            Assert.Equal(MogHouseMannequins.FacingOf(1), shown.Direction);
+            var center = layout.CenterOf(layout.Pieces.Single(p => p.ItemId == AtomosStatue))!.Value;
+            Assert.Equal(new Vector3(-center.X, -center.Y, center.Z), shown.Position);
+            Assert.True(shown.ActorColor.IsActive);
+            Assert.Equal(FurnitureActor.EffectsRoutine, shown.Animation.PeekQueuedRoutine()); // its effects
+
+            // Gone and back in the same visit (taken away, set down again): it appears at once, as retail's did.
+            statues.Sync(inRoom: false);
+            Assert.Empty(world.Entities);
+            var later = new MogHouseStatues(world, layout);
+            later.Sync(inRoom: true);
+            Assert.False(world.Entities.Single().ActorColor.IsActive);
+
+            // Pieces that are not actors are left to the mesh renderer.
+            Assert.DoesNotContain(world.Entities, e => e.Appearance.ModelId == 0);
+        }
+
+        [Fact]
         public void Safe2_IsGreyedUntilUnlocked_AndReadsSafe2()
         {
             var h = new Harness();
@@ -813,9 +897,61 @@ namespace Gordian.Engine.Tests.Ui
 
             Vector2 Focus()
             {
-                var (_, target, _) = camera.View(Vector3.Zero, Vector3.Zero);
+                var (_, target, _, _) = camera.View(Vector3.Zero, Vector3.Zero, 1f);
                 return new Vector2(target.X, target.Z);
             }
+        }
+
+        /// <summary>
+        /// The focus stops 4 yalms east and west of the room's middle and 5 (second floor 6) north and south, so a wall piece, in
+        /// hand or under the cursor, is seen from inside the room (#509; display x runs west). The row does not move the view.
+        /// </summary>
+        [Theory]
+        [InlineData(true, 83, -4f, 6f)]   // east wall, north column
+        [InlineData(true, 80, -4f, 6f)]   // its top row
+        [InlineData(true, 79, -4f, 5.18f)] // the next column south is level with the middle of the screen
+        [InlineData(true, 67, -4f, 0f)]
+        [InlineData(true, 19, 4f, 0f)]    // west wall
+        [InlineData(true, 34, 4f, 6f)]
+        [InlineData(true, 43, 0f, 6f)]    // north wall
+        [InlineData(true, 85, 4f, -6f)]   // south wall, west of the stairs
+        [InlineData(true, 89, -4f, -6f)]
+        [InlineData(false, 0, -4f, 4.56f)]
+        [InlineData(false, 3, 4f, 0f)]
+        public void Camera_LooksAtWallPiecesFromInsideTheRoom(bool secondFloor, int slot, float x, float z)
+        {
+            var flag = new FurniturePlacement(ContainerId.MogSafe, 1, Flag, true, secondFloor, (byte)slot, 0, 0, MogHouseFurniture.WallRotation(slot, secondFloor));
+            foreach (bool inHand in new[] { false, true })
+            {
+                var layout = new MogHouseLayoutState { InfoOf = _ => new FurnitureInfo(FurnitureFlags.Wall, 1, 1, 0), Active = true, SecondFloor = secondFloor };
+                layout.SetPieces(new List<FurniturePlacement> { flag });
+                layout.SelectFirst();
+                if (inHand) layout.Hold(flag, slot, 0, flag.Rotation);
+                var camera = new MogHouseLayoutCamera();
+                camera.Update(layout, 1f);
+                var (eye, target, up, fieldOfView) = camera.View(Vector3.Zero, Vector3.Zero, 1f);
+                Assert.Equal(new Vector2(x, z), new Vector2(target.X, target.Z), new Vector2Comparer());
+                Assert.Equal(secondFloor ? 9.34f : 7.33f, eye.Y, 2);
+                Assert.InRange(target.Z - eye.Z, 0.1f, 0.25f); // the eye sits a little south
+                Assert.Equal(74.5f * MathF.PI / 180f, fieldOfView, 3);
+                Assert.Equal(Vector3.UnitZ, up);
+            }
+        }
+
+        /// <summary>A floor piece stops at the same limits: retail's Oak Table at the first floor's north-west corner cell is off the screen's middle both ways.</summary>
+        [Fact]
+        public void Camera_StopsAtTheSameLimitsForFloorPieces()
+        {
+            var table = new FurniturePlacement(ContainerId.MogSafe, 1, OakTable, true, false, 0, 0, 20, 0);
+            var layout = new MogHouseLayoutState { InfoOf = _ => new FurnitureInfo(FurnitureFlags.Floor, 3, 4, 0), Active = true };
+            layout.SetPieces(new List<FurniturePlacement> { table });
+            layout.SelectFirst();
+            var center = layout.CenterOf(table)!.Value;
+            Assert.Equal(new Vector2(5.1f, 6f), new Vector2(center.X, center.Z), new Vector2Comparer());
+            var camera = new MogHouseLayoutCamera();
+            camera.Update(layout, 1f);
+            var target = camera.View(Vector3.Zero, Vector3.Zero, 1f).Target;
+            Assert.Equal(new Vector2(4f, 5f), new Vector2(target.X, target.Z), new Vector2Comparer());
         }
 
         private sealed class Vector2Comparer : IEqualityComparer<Vector2>
@@ -895,6 +1031,20 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(4, h.Menus.Top!.Rows.Count);
             h.Answer(2);
             Assert.Equal(new[] { "0x0CB Remodel 616" }, h.House.Sent);
+        }
+
+        /// <summary>Mog Patio needs the Mog Patio Design Document (key item 3051): greyed, and sending nothing, without it.</summary>
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Remodel_GreysMogPatioWithoutItsKeyItem(bool held)
+        {
+            var h = new Harness();
+            h.Menus.KeyItemHeld = id => held && id == StockUiMogHouse.MogPatioKeyItem;
+            h.Moogle(7);
+            Assert.Equal(new[] { false, false, false, !held }, h.Menus.Top!.QueryOptions.Select(o => o.Greyed));
+            h.Answer(4);
+            Assert.Equal(held ? new[] { "0x0CB Remodel 618" } : Array.Empty<string>(), h.House.Sent);
         }
 
         [Fact]
