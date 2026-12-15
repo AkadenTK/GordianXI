@@ -653,6 +653,43 @@ namespace Gordian.Engine.Tests.Network
             Assert.True(result.Success);
         }
 
+        /// <summary>#1349: only the 0x042 for this edit answers it; another edit or a list page in between does not.</summary>
+        [Fact]
+        public async Task BlacklistEdit_IgnoresAnswersToOtherEdits()
+        {
+            var sent = new List<byte[]>();
+            var parser = NewParser(out var dispatcher, sent);
+            var actions = PlayerActionService.ForParser(parser);
+            Receive(dispatcher, 0x041, BlackListPage(0x03, (1, "Ayame")));
+
+            var adding = actions.BlacklistAsync("add Zed");
+            Receive(dispatcher, 0x042, BlackEdit(2, "Cybin", BlacklistEditMode.Add));
+            Receive(dispatcher, 0x042, BlackEdit(1, "Ayame", BlacklistEditMode.Delete));
+            Assert.False(adding.IsCompleted);
+            Receive(dispatcher, 0x042, BlackEdit(3, "Zed", BlacklistEditMode.Add));
+            Assert.Equal(PlayerActionService.BlacklistAddedText, (await adding).Message);
+        }
+
+        /// <summary>
+        /// #1349: a delete of a name not on the list is refused by the server (retail on local LSB, 2026-12-15), so an
+        /// unrelated change to the list while it waits doesn't print "Removed from blacklist.".
+        /// </summary>
+        [Fact]
+        public async Task BlacklistDelete_OfANameNotOnTheList_WaitsForTheRefusal()
+        {
+            var sent = new List<byte[]>();
+            var parser = NewParser(out var dispatcher, sent);
+            var actions = PlayerActionService.ForParser(parser);
+            Receive(dispatcher, 0x041, BlackListPage(0x03, (1, "Ayame")));
+
+            var removing = actions.BlacklistAsync("delete Bob");
+            Receive(dispatcher, 0x041, BlackListPage(0x03, (1, "Ayame")));
+            Receive(dispatcher, 0x042, BlackEdit(1, "Ayame", BlacklistEditMode.Delete));
+            Assert.False(removing.IsCompleted);
+            Receive(dispatcher, 0x042, BlackEdit(0, string.Empty, BlacklistEditMode.Error));
+            Assert.Equal(PlayerActionService.BlacklistRemoveFailedText, (await removing).Message);
+        }
+
         /// <summary>#1349: with no answer from the server, nothing is printed (no "requested" line of our own).</summary>
         [Fact]
         public async Task BlacklistEdit_WithNoAnswer_PrintsNothing()

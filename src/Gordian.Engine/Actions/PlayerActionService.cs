@@ -2609,7 +2609,7 @@ namespace Gordian.Engine.Actions
             }
         }
 
-        /// <summary>How long <c>/itemsearch</c> and <c>/blacklist list</c> wait for the packet that answers them.</summary>
+        /// <summary>How long <c>/itemsearch</c> and <c>/blacklist list|add|delete</c> wait for the packet that answers them.</summary>
         public TimeSpan SocialReplyTimeout { get; set; } = TimeSpan.FromSeconds(3);
 
         /// <summary>
@@ -2942,17 +2942,22 @@ namespace Gordian.Engine.Actions
         /// sending and one white line for the answer: "Added to blacklist." / "Removed from blacklist.", or "Failed to add to
         /// blacklist." / "Failed to remove from blacklist." when the server refuses the edit (retail on local LSB, 2026-12-15,
         /// #1349: an unknown name, a name added twice and a name deleted twice are all refused). With no answer within
-        /// <see cref="SocialReplyTimeout"/> nothing is printed.
+        /// <see cref="SocialReplyTimeout"/> nothing is printed. Only a 0x042 for this edit (its mode and name) or a refusal
+        /// answers it; an edit the list already says the server will refuse waits for the refusal alone.
         /// </summary>
         private async Task<PlayerActionResult> EditBlacklistAsync(SocialPacketModule module, string name, bool add)
         {
             const ChatCommandResultKind Kind = ChatCommandResultKind.Blacklist;
             var list = module.Blacklist;
+            var mode = add ? BlacklistEditMode.Add : BlacklistEditMode.Delete;
+            bool refusable = list.IsComplete && list.IsBlacklisted(name) == add;
             var answered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            void OnChanged() { if (list.IsBlacklisted(name) == add) answered.TrySetResult(true); }
-            void OnFailed() => answered.TrySetResult(false);
-            list.Changed += OnChanged;
-            list.EditFailed += OnFailed;
+            void OnEdited(BlacklistEditMode answer, string entry)
+            {
+                if (answer == BlacklistEditMode.Error) answered.TrySetResult(false);
+                else if (!refusable && answer == mode && entry.Equals(name, StringComparison.OrdinalIgnoreCase)) answered.TrySetResult(true);
+            }
+            list.Edited += OnEdited;
             try
             {
                 await (add ? module.AddToBlacklistAsync(name) : module.RemoveFromBlacklistAsync(name)).ConfigureAwait(false);
@@ -2964,8 +2969,7 @@ namespace Gordian.Engine.Actions
             }
             finally
             {
-                list.Changed -= OnChanged;
-                list.EditFailed -= OnFailed;
+                list.Edited -= OnEdited;
             }
 
             if (await answered.Task.ConfigureAwait(false))
