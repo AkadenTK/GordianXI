@@ -1,6 +1,8 @@
 // tests/Gordian.App.Tests/Graphics/StockUiLogFontTests.cs
 using Gordian.App.Graphics;
 using Gordian.Core.Resources.Graphics;
+using Gordian.Core.Resources.Ui;
+using Gordian.Engine.Ui;
 using Xunit;
 
 namespace Gordian.App.Tests.Graphics
@@ -35,6 +37,30 @@ namespace Gordian.App.Tests.Graphics
             var (cx, cy) = font.CellOrigin(Glyph);
             int ax = cx + pad + x, ay = cy + pad + y;
             return font.Atlas.RgbaPixels[(ay * font.Atlas.Width + ax) * 4 + 3];
+        }
+
+        /// <summary>What an added glyph texel of <paramref name="shade"/> puts on screen in a channel: the UI shader's
+        /// <c>min(texel * colour * 2, 1)</c>, in 0-255.</summary>
+        private static int Added(int shade, byte channel) => (int)System.Math.Round(System.Math.Min(1.0, shade / 255.0 * channel / 255.0 * 2) * 255);
+
+        /// <summary>
+        /// A Font Colors row stops at the glyph's shade (#849: the Messages row <c>A0 D0 D0</c> is drawn no heavier than
+        /// white), but the <c>/echo</c> yellow goes past it: retail's echo glyphs have saturated yellow edges, R and G about
+        /// 3.2 times B, and cores at B 160 of their own (#1282, local LSB 2026-12-14).
+        /// </summary>
+        [Fact]
+        public void AddedColor_StopsFontColorsRowsAtTheShade_ButNotTheEchoYellow()
+        {
+            Assert.Equal(new UiColor(0x80, 0x80, 0x80, 0x80), StockUiLogFont.AddedColor(new UiColor(0xA0, 0xD0, 0xD0, 0x80)));
+            Assert.Equal(new UiColor(0x50, 0x20, 0x80, 0x80), StockUiLogFont.AddedColor(new UiColor(0x50, 0x20, 0x80, 0x80)));
+
+            var echo = StockUiLogFont.AddedColor(StockUiFontColors.EchoColor);
+            Assert.Equal(StockUiFontColors.EchoColor, echo);
+            Assert.Equal(StockUiFontColors.EchoColor, StockUiFontColors.FixedColor(ChatLogChannel.Echo));
+            Assert.InRange(Added(255, echo.B), 155, 165);
+            Assert.Equal(255, Added(170, echo.R));
+            Assert.Equal(255, Added(170, echo.G));
+            Assert.InRange(Added(85, echo.R) / (double)Added(85, echo.B), 3.0, 3.4);
         }
 
         [Fact]
