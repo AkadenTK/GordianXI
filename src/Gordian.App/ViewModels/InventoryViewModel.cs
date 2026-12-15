@@ -254,7 +254,7 @@ namespace Gordian.App.ViewModels
                 var coreCont = inv.GetContainer(contSummary.Id);
                 contSummary.MaxSize = coreCont.MaxSize;
                 contSummary.UsableSize = coreCont.UsableSize;
-                contSummary.ItemCount = coreCont.Items.Count;
+                contSummary.ItemCount = inv.ItemCount(contSummary.Id);
             }
 
             // 2. Refresh equipped slots
@@ -271,7 +271,7 @@ namespace Gordian.App.ViewModels
                 else
                 {
                     ushort? itemId = null;
-                    if (inv.GetContainer(eq.Container).TryGetItem(eq.Slot, out var coreItem))
+                    if (inv.TryGetItem(eq.Container, eq.Slot, out var coreItem))
                     {
                         itemId = coreItem.ItemId;
                     }
@@ -316,12 +316,8 @@ namespace Gordian.App.ViewModels
                 return;
             }
 
-            var coreCont = SelectedSession.Inventory.GetContainer(SelectedContainer.Id);
-            var sortedSlots = coreCont.Items.Keys.OrderBy(k => k);
-
-            foreach (var slot in sortedSlots)
+            foreach (var coreItem in SelectedSession.Inventory.SnapshotItems(SelectedContainer.Id).OrderBy(i => i.Slot))
             {
-                var coreItem = coreCont.Items[slot];
                 var vm = InventoryItemViewModel.FromCore(coreItem);
                 CheckAndSetEquippedStatus(vm);
                 ContainerItems.Add(vm);
@@ -384,7 +380,7 @@ namespace Gordian.App.ViewModels
                 var summary = Containers.FirstOrDefault(c => c.Id == container);
                 if (summary != null && SelectedSession != null)
                 {
-                    summary.ItemCount = SelectedSession.Inventory.GetContainer(container).Items.Count;
+                    summary.ItemCount = SelectedSession.Inventory.ItemCount(container);
                 }
 
                 // If currently viewing this container, update ContainerItems
@@ -472,7 +468,7 @@ namespace Gordian.App.ViewModels
                     else
                     {
                         ushort? itemId = null;
-                        if (SelectedSession != null && SelectedSession.Inventory.GetContainer(container).TryGetItem(slotIndex, out var it))
+                        if (SelectedSession != null && SelectedSession.Inventory.TryGetItem(container, slotIndex, out var it))
                         {
                             itemId = it.ItemId;
                         }

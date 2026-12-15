@@ -1,5 +1,6 @@
 // tests/Gordian.App.Tests/Graphics/VulkanGpuPassTimerTests.cs
 using System;
+using System.Diagnostics;
 using Gordian.App.Graphics;
 using NeoVeldrid;
 using Xunit;
@@ -46,9 +47,16 @@ namespace Gordian.App.Tests.Graphics
 
                 Span<float> passes = stackalloc float[GpuPassTimer.PassCount];
                 Assert.False(timer.TryReadLatest(passes));
+                // The stamps are the GPU's clock, so a pass also counts the time the GPU spends on other processes between
+                // its marks: with other test hosts and game clients on the GPU one came back at 2.1 s (#1184). No fixed
+                // ceiling holds, but every stamp of a frame lands between the frame's first submit and the wait for idle
+                // that ends it, so the passes together never take longer than the longest such frame did on the CPU.
+                var clock = new Stopwatch();
+                double longestFrameMs = 0;
                 bool read = false;
                 for (int frame = 0; frame < 100 && !read; frame++)
                 {
+                    clock.Restart();
                     timer.BeginFrame();
                     timer.BeginPass(ViewportPass.Scene);
                     Pass();
@@ -58,10 +66,19 @@ namespace Gordian.App.Tests.Graphics
                     timer.EndPass(ViewportPass.Overlay);
                     timer.EndFrame();
                     gd.WaitForIdle();
+                    longestFrameMs = Math.Max(longestFrameMs, clock.Elapsed.TotalMilliseconds);
                     read = timer.TryReadLatest(passes);
                 }
                 Assert.True(read, $"no pass times from '{gd.DeviceName}'");
-                foreach (float ms in passes) Assert.InRange(ms, 0f, 1000f);
+                float total = 0;
+                foreach (float ms in passes)
+                {
+                    Assert.True(ms >= 0, $"a negative pass time: {ms} ms");
+                    total += ms;
+                }
+                // 1 ms and 1 % for the two clocks' rounding and drift.
+                Assert.True(total <= longestFrameMs * 1.01 + 1,
+                    $"passes {string.Join(" + ", passes.ToArray())} ms add up to more than the longest frame, {longestFrameMs:0.###} ms");
             }
             finally
             {

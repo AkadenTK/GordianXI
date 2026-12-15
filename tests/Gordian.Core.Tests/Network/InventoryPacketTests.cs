@@ -703,14 +703,14 @@ namespace Gordian.Core.Tests.Network
 
             // Add item
             state.SetItem(ContainerId.Inventory, 1, 4096, 12, ItemLockFlag.Normal);
-            Assert.True(state.GetContainer(ContainerId.Inventory).TryGetItem(1, out var item));
+            Assert.True(state.TryGetItem(ContainerId.Inventory, 1, out var item));
             Assert.Equal(4096, item.ItemId);
             Assert.Equal(12u, item.Count);
 
             // Move item to Wardrobe slot 5
             state.MoveItem(ContainerId.Inventory, 1, ContainerId.Wardrobe, 5, 12);
-            Assert.False(state.GetContainer(ContainerId.Inventory).TryGetItem(1, out _));
-            Assert.True(state.GetContainer(ContainerId.Wardrobe).TryGetItem(5, out var moved));
+            Assert.False(state.TryGetItem(ContainerId.Inventory, 1, out _));
+            Assert.True(state.TryGetItem(ContainerId.Wardrobe, 5, out var moved));
             Assert.Equal(4096, moved.ItemId);
             Assert.Equal(12u, moved.Count);
             Assert.Equal(ContainerId.Wardrobe, moved.Container);
@@ -753,7 +753,7 @@ namespace Gordian.Core.Tests.Network
             p01F[7] = 2; // Slot 2
             dispatcher.Dispatch(new PacketHeader(0x01F, 16, 2), p01F);
 
-            Assert.True(inventoryState.GetContainer(ContainerId.Inventory).TryGetItem(2, out var item));
+            Assert.True(inventoryState.TryGetItem(ContainerId.Inventory, 2, out var item));
             Assert.Equal(16420, item.ItemId);
 
             // 3. Simulate 0x050 equip change
@@ -1038,8 +1038,9 @@ namespace Gordian.Core.Tests.Network
             // An error closes it and clears both offers.
             state.SetTradeStatus(TradeResultKind.ErrYouTrade, 0x1234, 10);
             Assert.False(state.IsTrading);
-            Assert.Empty(state.MyTradeItems);
-            Assert.Empty(state.PartnerTradeItems);
+            var (mineAfter, partnerAfter) = state.SnapshotTrade();
+            Assert.Empty(mineAfter);
+            Assert.Empty(partnerAfter);
         }
 
         [Fact]
@@ -1054,19 +1055,20 @@ namespace Gordian.Core.Tests.Network
             Assert.Equal(10, state.TradePartnerIndex);
 
             state.SetPartnerTradeItem(0, 4096, 12, ReadOnlySpan<byte>.Empty);
-            Assert.True(state.PartnerTradeItems.TryGetValue(0, out var partnerItem));
+            Assert.True(state.SnapshotTrade().Partner.TryGetValue(0, out var partnerItem));
             Assert.Equal(4096, partnerItem.ItemId);
             Assert.Equal(12u, partnerItem.Count);
 
             state.SetMyTradeItem(0, 4112, 1, 3);
-            Assert.True(state.MyTradeItems.TryGetValue(0, out var myItem));
+            Assert.True(state.SnapshotTrade().Mine.TryGetValue(0, out var myItem));
             Assert.Equal(4112, myItem.ItemId);
             Assert.Equal(3, myItem.Slot);
 
             state.SetTradeStatus(TradeResultKind.End);
             Assert.False(state.IsTrading);
-            Assert.Empty(state.PartnerTradeItems);
-            Assert.Empty(state.MyTradeItems);
+            var (mine, partner) = state.SnapshotTrade();
+            Assert.Empty(partner);
+            Assert.Empty(mine);
 
             // Shop lifecycle
             state.OpenShop(5);
@@ -1082,14 +1084,14 @@ namespace Gordian.Core.Tests.Network
             Assert.True(state.IsViewingBazaar);
             Assert.Equal("Merchant", state.ViewedBazaarPlayer);
             state.AddBazaarItem(new BazaarItemEntry(1000, 1, 0, 4096, 0, Array.Empty<byte>()));
-            Assert.Single(state.BrowsedBazaarItems);
+            Assert.Single(state.SnapshotBrowsedBazaarItems());
             state.StopViewingBazaar();
             Assert.False(state.IsViewingBazaar);
 
             state.SetPersonalBazaarPrice(1, 20000);
-            Assert.Equal(20000u, state.PersonalBazaarPrices[1]);
+            Assert.Equal(20000u, state.SnapshotPersonalBazaarPrices()[1]);
             state.ClearPersonalBazaar();
-            Assert.Empty(state.PersonalBazaarPrices);
+            Assert.Empty(state.SnapshotPersonalBazaarPrices());
         }
 
         #endregion

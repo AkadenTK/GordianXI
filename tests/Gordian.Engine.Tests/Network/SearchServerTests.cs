@@ -759,8 +759,7 @@ namespace Gordian.Engine.Tests.Network
 
             var ext = new byte[24];
             BinaryPrimitives.WriteUInt32LittleEndian(ext, 0x5678);
-            session.Parser.Inventory.GetContainer(ContainerId.Inventory)._items[9] =
-                new InventoryItem(513, 1, 9, ContainerId.Inventory, 0, ItemLockFlag.Linkshell, ext);
+            session.Parser.Inventory.SetItemAttributes(ContainerId.Inventory, 9, 513, 1, 0, ItemLockFlag.Linkshell, ext);
             session.Parser.Party.SetLinkshellItem(1, 9, ContainerId.Inventory);
 
             Assert.Equal(0x5678u, service.GetWornLinkshellId(1));

@@ -376,8 +376,8 @@ namespace Gordian.Engine.Tests.Network
             Assert.Equal(new FriendPassInfo(1, 167, 10000, "1234567890", 6), parser.Social.LastFriendPass);
 
             // The character holds item 4096 in the inventory (slot 5, 12 of them) and the wardrobe (slot 2).
-            parser.Inventory.GetContainer(ContainerId.Inventory)._items[5] = new InventoryItem(4096, 12, 5, ContainerId.Inventory, 0, ItemLockFlag.Normal);
-            parser.Inventory.GetContainer(ContainerId.Wardrobe)._items[2] = new InventoryItem(4096, 1, 2, ContainerId.Wardrobe, 0, ItemLockFlag.Normal);
+            parser.Inventory.SetItem(ContainerId.Inventory, 5, 4096, 12, ItemLockFlag.Normal);
+            parser.Inventory.SetItem(ContainerId.Wardrobe, 2, 4096, 1, ItemLockFlag.Normal);
 
             var search = new byte[68];
             U16(search, 0, 4096);
@@ -557,7 +557,7 @@ namespace Gordian.Engine.Tests.Network
             var sent = new List<byte[]>();
             var parser = NewParser(out var dispatcher, sent);
             var actions = Gordian.Engine.Actions.PlayerActionService.ForParser(parser);
-            parser.Inventory.GetContainer(ContainerId.Inventory)._items[5] = new InventoryItem(4096, 12, 5, ContainerId.Inventory, 0, ItemLockFlag.Normal);
+            parser.Inventory.SetItem(ContainerId.Inventory, 5, 4096, 12, ItemLockFlag.Normal);
 
             var task = actions.ItemSearchAsync("Cure Potion");
             // The command subscribes to the answer and sends the request before its first real await, so the request is out

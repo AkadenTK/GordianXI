@@ -2,7 +2,7 @@
 
 > One row for every feature of the retail client a player can use: windows and menus, config settings, text commands, activities, events and the PlayOnline services. Each row has a GordianXI status and the issue behind any gap, so what is missing is found by listing retail rather than by running into it. Release rules: [release-targets.md](../release-targets.md). Packets and event opcodes have their own registries ([network/packets.md](../network/packets.md), [events/opcodes.md](../events/opcodes.md)); a row here names the ids and points at them rather than repeating them.
 
-**Status: first full pass 2026-12-13.** 301 rows: 139 done, 65 partial, 86 missing, 11 n/a. Many `partial` activities run through the event VM with no doc, test or capture behind them; those say "unverified" and are listed under [Needs an in-game check](#needs-an-in-game-check).
+**Status: first full pass 2026-12-13.** 293 rows: 142 done, 65 partial, 75 missing, 11 n/a. Many `partial` activities run through the event VM with no doc, test or capture behind them; those say "unverified" and are listed under [Needs an in-game check](#needs-an-in-game-check).
 
 ## Conventions
 
@@ -173,11 +173,9 @@ A verb the command router does not know prints nothing, as retail does for an un
 | `/emote`, `/em` (free text) | done | | #1018, #1019 (closed) | | CCR:318 `ParseEmote`; docs/network/session-and-packets.md |
 | `/echo` | done | | | | CCR:278 |
 | `/chatmode`, `/cm` | done | | | | StockUiChat.cs `TryChatModeCommand` |
-| `/servmes` | done | | | | CCR:405; PAS `ServerMessage` |
-| `/smes` (alias of `/servmes`) | missing | Beta | #1286 | Alias not routed | CCR has no `smes` |
+| `/servmes`, `/smes` | done | | #1286 | | CCR:414; PAS `ServerMessage` |
 | `/search`, `/sea` | done | | #495, #578 (closed) | Opens the results window and prints retail's count lines | CCR:354; docs/ui/stock-ui.md (`/sea`) |
-| `/blacklist` | done | | | add / delete / list | CCR:356; PAS `BlacklistAsync` |
-| `/blist` (alias of `/blacklist`) | missing | Beta | #1286 | | CCR has no `blist` |
+| `/blacklist`, `/blist` | partial | | #1335 | add / delete work; with no subcommand or `list` retail opens a Blacklist window, GordianXI prints a line | CCR:365; PAS `BlacklistAsync` |
 | `/itemsearch` | done | | | C2S 0x02C, answer 0x049 | CCR:355; PAS `ItemSearchAsync` |
 | `/seacom`, `/sc`; `/seacomup`, `/scu` | missing | Beta | #1305 | Search comment saved from the macro palette and written to the search comment | not in CCR |
 | `/friendlist`, `/flist` | missing | Beta | #1302 | Main menu Friend List exists (`flistmai`); no command | not in CCR; docs/ui/stock-ui.md (Communication) |
@@ -186,15 +184,12 @@ A verb the command router does not know prints nothing, as retail does for an un
 | `/online`, `/hide` (`/invisible`) | missing | Beta | #1095 | Same Friend List online status as `/away`; extend #1095 | not in CCR (Online Stat. menu only keeps the pick, docs/ui/stock-ui.md) |
 | `/anon` | done | | | C2S 0x0DC `AnonymityFlg` | CCR:362; docs/reference/entity-flags.md |
 | `/mentor` | done | | #557 | | CCR:359 |
-| `/invite on\|off` (Seek Party) | done | | | `/invite Name` does nothing, as retail | CCR:285; docs/input/console-and-input.md |
-| `/inv` (alias of `/invite`) | missing | Beta | #1286 | | not in CCR |
+| `/invite on\|off`, `/inv` (Seek Party) | done | | #1286 | `/invite Name` does nothing, as retail | CCR:292; docs/input/console-and-input.md |
 | `/autogroup`, `/ag` | missing | Beta | #1302 | Party menu's Autogroup exists (#1233 for its lines); no command | not in CCR |
 | `/join` | done | | | GordianXI also `/accept` | CCR:281 |
 | `/decline` | done | | | GordianXI also `/refuse` | CCR:282 |
-| `/pcmd add\|leave\|kick\|breakup\|leader` | done | | | GordianXI also takes `/leave`, `/kick`, `/disband` | CCR:289 `ParsePartyCmd` |
-| `/partycmd` (alias of `/pcmd`) | missing | Beta | #1286 | | not in CCR |
-| `/acmd add\|leave\|kick\|breakup\|leader` | done | | | Prints GordianXI's own confirmation lines ("Invited X's party to the alliance.", "Left the alliance."...); retail's lines not compared | CCR:377; PAS.Macros.cs:272-295 |
-| `/alliancecmd` (alias of `/acmd`) | missing | Beta | #1286 | | not in CCR |
+| `/partycmd`, `/pcmd` `add\|leave\|kick\|breakup\|leader` | done | | #1286 | GordianXI also takes `/leave`, `/kick`, `/disband` | CCR:296 `ParsePartyCmd` |
+| `/alliancecmd`, `/acmd` `add\|leave\|kick\|breakup\|leader` | done | | #1286 | Prints GordianXI's own confirmation lines ("Invited X's party to the alliance.", "Left the alliance."...); retail's lines not compared | CCR:386; PAS.Macros.cs:272-295 |
 | `/nominate`, `/propose` | done | | | | CCR:349 |
 | `/vote` | done | | | | CCR:350 |
 | `/random` | done | | #1065 (closed) | | CCR:348 |
@@ -204,7 +199,7 @@ A verb the command router does not know prints nothing, as retail does for an un
 | `/?` (command help) | partial | 1.0 | #1303 | GordianXI's `/?` lists its own commands (`/commands`); retail's prints the help text from ROM/119/65 | CCR:416 |
 | `/logout` | done | | | on/off/toggle | CCR:345 |
 | `/shutdown` | done | | | | CCR:346 |
-| `/attack`, `/a` | partial | Beta | #1306 | Targeting works; retail's `on` / `off` subcommands are read as a target name and ignored | CCR:292, `ParseCombatTargetCommand` (665) |
+| `/attack`, `/a` | done | | #1306 | `on` / `off` subcommands; no argument toggles | CCR `ParseAttack`; docs/input/console-and-input.md |
 | `/attackoff` | done | | | GordianXI also `/aoff`, `/disengage` | CCR:293 |
 | `/target`, `/ta` | done | | | | CCR:332 |
 | `/targetnpc` | done | | | | CCR:374 |
@@ -215,17 +210,15 @@ A verb the command router does not know prints nothing, as retail does for an un
 | `/follow` | missing | Beta | #1061 | | not in CCR |
 | `/automove` | missing | Beta | #1301 | Keeps running in the current direction | not in CCR |
 | `/magic`, `/ma` | done | | | GordianXI also `/cast` | CCR:296 |
-| `/ninjutsu`, `/nin` | missing | Alpha | #1286 | Common in retail macros (`/nin "Utsusemi: Ichi" <me>`); imported macros fail silently | not in CCR |
-| `/song`, `/so` | missing | Alpha | #1286 | Common in retail BRD macros | not in CCR |
+| `/ninjutsu`, `/nin` | done | | #1286 | As `/magic`, ninjutsu only | CCR:304 |
+| `/song`, `/so` | done | | #1286 | As `/magic`, songs only | CCR:305 |
 | `/weaponskill`, `/ws` | done | | | | CCR:297 |
 | `/jobability`, `/ja` | done | | | | CCR:298 |
 | `/pet` | done | | | Pet commands, blood pacts, Ready by name | CCR:300 |
 | `/bstpet` | missing | Beta | #1304 | BST Ready / pet command by slot number | not in CCR |
 | `/monsterskill`, `/ms` | done | | | Monstrosity | CCR:313 |
-| `/range`, `/ra`, `/shoot` | done | | | | CCR:301 |
-| `/throw`, `/range` (aliases) | missing | Alpha | #1286 | `/ra` and `/shoot` work; retail's own long name `/range` and `/throw` do not | not in CCR |
-| `/check` | done | | #1177 (closed), #1348 | Prints retail's rating ("seems tough"), never the level (#1348) | CCR:294; `CombatLogFormatter.FormatCheck` |
-| `/c` (alias of `/check`) | missing | Beta | #1286 | | not in CCR |
+| `/range`, `/ra`, `/shoot`, `/throw` | done | | #1286 | | CCR:310 |
+| `/check`, `/c` | done | | #1177 (closed), #1286, #1348 | Prints retail's rating ("seems tough"), never the level (#1348) | CCR:301; `CombatLogFormatter.FormatCheck` |
 | `/item` | done | | #1089 (closed) | | CCR:401 |
 | `/equip` | done | | | GordianXI also `/eq` | CCR:402 |
 | `/equipset` | done | | | | CCR:398 |
@@ -235,8 +228,7 @@ A verb the command router does not know prints nothing, as retail does for an un
 | `/heal` | done | | | | CCR:342 |
 | `/sit` | done | | | | CCR:343 |
 | `/sitchair [n]` | done | | | Plain and numbered chairs | CCR:344; PAS `SitChairAsync` |
-| `/help` | done | | #1064 (closed) | Call for help, as retail; GordianXI also `/callforhelp`, `/cfh` | CCR:312 |
-| `/h` (alias of `/help`) | missing | Beta | #1286 | | not in CCR |
+| `/help`, `/h` | done | | #1064 (closed), #1286 | Call for help, as retail; GordianXI also `/callforhelp`, `/cfh` | CCR:321 |
 | `/fish` | partial | Beta | #1028 | Casts (0x01A); never gets a bite, no mini-game | CCR:305; PAS `FishAsync` |
 | `/dig` | partial | Beta | #1249 | Works; prints GordianXI's own lines | CCR:307 |
 | `/mount`, `/dismount` | partial | Beta | #1249 | Works; prints GordianXI's own lines | CCR:308-309 |
@@ -262,7 +254,7 @@ A verb the command router does not know prints nothing, as retail does for an un
 | Emotes with text / motion subcommands: `/point`, `/bow`, `/salute`, `/kneel`, `/laugh`, `/cry`, `/no`, `/yes`, `/wave`, `/goodbye` (`/farewell`), `/welcome`, `/joy`, `/cheer`, `/clap`, `/praise`, `/smile`, `/poke`, `/slap`, `/stagger`, `/sigh`, `/comfort`, `/surprised`, `/amazed`, `/stare`, `/blush`, `/angry`, `/disgusted`, `/muted`, `/doze`, `/panic`, `/grin`, `/dance`, `/think`, `/fume`, `/doubt`, `/sulk`, `/psych`, `/huh`, `/shocked`, `/hurray`, `/toss` | done | | #178 (closed) | `[target] [motion\|text\|both]`; seated variants not checked | CCR `TryGetEmote` (~983); docs/network/session-and-packets.md |
 | `/dance1`-`/dance4`, `/jobemote <job>`, `/bell [note]` | done | | | | CCR `TryGetEmote`, `ParseJobEmote`, `ParseBell` |
 | `/jump` (emote) | done | | | Sends C2S 0x11D; prints "Jumped." (retail's line not compared) | CCR:304; PAS `JumpAsync` |
-| `/nod` (alias of `/yes`), `/upset` (alias of `/disgusted`) | missing | Beta | #1286 | | CCR `TryGetEmote` lacks them |
+| `/nod` (alias of `/yes`), `/upset` (alias of `/disgusted`) | done | | #1286 | | CCR `TryGetEmote` |
 | `/aim` | missing | Beta | #1304 | `EmoteId.Aim` exists, not routed | docs/reference/enums.md; CCR comment ~978 |
 | `/bellsw` | missing | Beta | #1304 | BG-Wiki lists it as the bell's mute switch (not in ROM/119/65) | not in CCR |
 
