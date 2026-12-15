@@ -620,7 +620,7 @@ namespace Gordian.App.Graphics
         /// window with no target, 2 px apart (retail image-14, -16, -20 ... -23, 2026-10-11): in <c>fontshp</c> at the party
         /// rows' 7/8 scale, labels 7 px in and values right-aligned 8 px from the right edge, glyph tops 9 and 27 px down.
         /// Spells: "MP Cost" and the cost, then "Next" and the recast ("0:00" when ready); job abilities, pet commands and
-        /// mounts: "Next" on the second line only; weapon skills: "TP", then your TP right-aligned on the second line; job
+        /// mounts: "Next" on the second line only, and "Charge" above it for an ability that takes charges (#365); weapon skills: "TP", then your TP right-aligned on the second line; job
         /// traits: no window.
         /// </summary>
         public static void DrawActionInfo(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiOpenMenu list,
@@ -635,6 +635,14 @@ namespace Gordian.App.Graphics
             float line1 = placement.Y + InfoLine1Y * s, line2 = placement.Y + InfoLine2Y * s;
             void Value(string text, float y) => renderer.DrawText(font, text, right - font.MeasureWidth(text) * ts, y, ts);
             var row = list.SelectedActionRow;
+            void Charges(AbilityChargeTimes times)
+            {
+                var recast = row?.RecastLeft(timestamp) ?? TimeSpan.Zero;
+                renderer.DrawText(font, "Charge", left, line1, ts);
+                Value(times.Charges(recast).ToString(System.Globalization.CultureInfo.InvariantCulture), line1);
+                renderer.DrawText(font, "Next", left, line2, ts);
+                Value(StockUiActionMenu.FormatRecast(times.NextCharge(recast)), line2);
+            }
             switch (list.ActionList)
             {
                 case StockUiActionList.Spells:
@@ -654,12 +662,12 @@ namespace Gordian.App.Graphics
                     Value((row is { MpCost: >= 0 } r ? r.MpCost : 0).ToString(System.Globalization.CultureInfo.InvariantCulture), line2);
                     break;
                 case StockUiActionList.PetAbilities when list.ActionCategory == StockUiActionMenu.ReadyCommandType:
-                    // Ready (retail image-47): "Charge" and the charges left, then "Next".
-                    var readyLeft = row?.RecastLeft(timestamp) ?? TimeSpan.Zero;
-                    renderer.DrawText(font, "Charge", left, line1, ts);
-                    Value(StockUiActionMenu.ReadyCharges(readyLeft).ToString(System.Globalization.CultureInfo.InvariantCulture), line1);
-                    renderer.DrawText(font, "Next", left, line2, ts);
-                    Value(StockUiActionMenu.FormatRecast(readyLeft), line2);
+                    // Ready (retail image-47): "Charge" and the charges left, then "Next", the time to the next charge (#365).
+                    Charges(row is { Charges.HasCharges: true } readyRow ? readyRow.Charges : AbilityCharges.ReadyBase);
+                    break;
+                // The Corsair's shots and the Stratagems: as Ready (#365; the layout outside Ready's list is PROVISIONAL).
+                case not StockUiActionList.WeaponSkills when row is { Charges.HasCharges: true } charged:
+                    Charges(charged.Charges);
                     break;
                 case StockUiActionList.WeaponSkills:
                     renderer.DrawText(font, "TP", left, line1, ts);
