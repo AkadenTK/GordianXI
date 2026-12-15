@@ -478,30 +478,39 @@ namespace Gordian.Core.Tests.Network
         }
 
         /// <summary>A stream whose writes finish <c>delay</c> after the inner write (see <see cref="WriteCompletionDelay"/>).</summary>
-        private sealed class LateWriteStream(Stream inner, TimeSpan delay) : Stream
+        private sealed class LateWriteStream : Stream
         {
+            private readonly Stream _inner;
+            private readonly TimeSpan _delay;
+
+            public LateWriteStream(Stream inner, TimeSpan delay)
+            {
+                _inner = inner;
+                _delay = delay;
+            }
+
             public override bool CanRead => true;
             public override bool CanSeek => false;
             public override bool CanWrite => true;
             public override long Length => throw new NotSupportedException();
             public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
-            public override void Flush() => inner.Flush();
-            public override Task FlushAsync(CancellationToken ct) => inner.FlushAsync(ct);
-            public override int Read(byte[] buffer, int offset, int count) => inner.Read(buffer, offset, count);
-            public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken ct) => inner.ReadAsync(buffer, offset, count, ct);
-            public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default) => inner.ReadAsync(buffer, ct);
-            public override void Write(byte[] buffer, int offset, int count) => inner.Write(buffer, offset, count);
+            public override void Flush() => _inner.Flush();
+            public override Task FlushAsync(CancellationToken ct) => _inner.FlushAsync(ct);
+            public override int Read(byte[] buffer, int offset, int count) => _inner.Read(buffer, offset, count);
+            public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken ct) => _inner.ReadAsync(buffer, offset, count, ct);
+            public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default) => _inner.ReadAsync(buffer, ct);
+            public override void Write(byte[] buffer, int offset, int count) => _inner.Write(buffer, offset, count);
             public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken ct) => WriteAsync(buffer.AsMemory(offset, count), ct).AsTask();
             public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default)
             {
-                await inner.WriteAsync(buffer, ct);
-                await Task.Delay(delay, ct);
+                await _inner.WriteAsync(buffer, ct);
+                await Task.Delay(_delay, ct);
             }
             public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
             public override void SetLength(long value) => throw new NotSupportedException();
             protected override void Dispose(bool disposing)
             {
-                if (disposing) inner.Dispose();
+                if (disposing) _inner.Dispose();
                 base.Dispose(disposing);
             }
         }
