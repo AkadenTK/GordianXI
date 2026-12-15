@@ -1520,6 +1520,8 @@ namespace Gordian.Engine.Actions
             const ChatCommandResultKind Kind = ChatCommandResultKind.Mount;
             name = name.Trim();
             if (name.Length == 0) return Task.FromResult(PlayerActionResult.CommandError(Kind)); // retail: /mount alone (#1064)
+            // Mounted, retail refuses any name with its mounted line, one it doesn't own too (the maintainer's review of #1249).
+            if (_localPlayer.IsMounted) return Task.FromResult(PlayerActionResult.Warn(MountedRefusalMessage, Kind));
             var names = MountName;
             foreach (int id in UnlockedMounts)
             {
@@ -1667,6 +1669,8 @@ namespace Gordian.Engine.Actions
         public async Task<PlayerActionResult> ReleaseTrustAsync(string args)
         {
             const ChatCommandResultKind kind = ChatCommandResultKind.ReleaseTrust;
+            // Mounted, retail answers /refa, /refa all and /refa foo with its mounted line (the maintainer's review of #1262).
+            if (_localPlayer.IsMounted) return PlayerActionResult.Warn(MountedRefusalMessage, kind);
             var trusts = GetOwnTrusts();
             if (trusts.Count == 0)
             {

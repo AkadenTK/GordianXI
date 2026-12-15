@@ -731,6 +731,12 @@ namespace Gordian.Engine.Tests.World
             Assert.Equal((CliActionId.Dismount, 0u), s.LastAction());
             var mounted = await s.Actions.ExecuteCommandAsync("/mount raptor");
             Assert.Equal((false, PlayerActionService.MountedRefusalMessage), (mounted.Success, mounted.Message)); // retail's own line (#1249)
+            // A name you don't own and /refa, with or without a Trust named, get the same line while mounted (the maintainer's review).
+            foreach (string line in new[] { "/mount Foo", "/refa", "/refa all", "/refa foo" })
+            {
+                var refused = await s.Actions.ExecuteCommandAsync(line);
+                Assert.Equal((PlayerActionResultKind.Warning, PlayerActionService.MountedRefusalMessage), (refused.Kind, refused.Message));
+            }
         }
 
         [Fact]
@@ -772,12 +778,16 @@ namespace Gordian.Engine.Tests.World
             Assert.Equal((CliActionId.Mount, 0u), s.LastAction());
             menus.CloseAll();
 
-            // Already mounted: retail's refusal in the error pink, as typed /mount gives it, nothing sent, the list left open.
+            // Already mounted, with the mount recast still running: retail's mounted refusal in the error pink, not the recast
+            // line, as typed /mount gives it, nothing sent, the list left open (the maintainer's review of #1249).
             var errors = new List<string>();
             var notices = new List<string>();
             s.Actions.Menus.ErrorPosted += errors.Add;
             s.Actions.Menus.NoticePosted += notices.Add;
             s.Local.UpdateFromCharStatus(new S2C_0x037_CharStatus(CharStatus(85, 2, 2)));
+            var recast = new byte[256];
+            BinaryPrimitives.WriteUInt32LittleEndian(recast.AsSpan(248, 4), 60);
+            s.Actions.Combat!.UpdateRecasts(new S2C_0x119_AbilRecast(recast));
             int sent = s.Sent.Count;
             var again = s.Actions.Menus.OpenActionList(StockUiActionList.Mounts, 0, null);
             s.Actions.Menus.Activate();

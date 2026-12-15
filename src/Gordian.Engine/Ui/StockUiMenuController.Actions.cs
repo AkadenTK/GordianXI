@@ -246,7 +246,7 @@ namespace Gordian.Engine.Ui
                 OpenActionList(StockUiActionList.PetAbilities, row.OpensPetList, list);
                 return;
             }
-            if (ActionRefusal(row, Stopwatch.GetTimestamp()) is { } refusal)
+            if (RowRefusal(row, Stopwatch.GetTimestamp()) is { } refusal)
             {
                 GordianLog.Info(LogCategories.Ui, $"{row.Name} refused in the list: {refusal.Message}");
                 (refusal.Channel switch
@@ -270,6 +270,16 @@ namespace Gordian.Engine.Ui
         /// skill out of combat retail's error line (#1072), any other greyed row its reason. Ready keeps going
         /// while it has charges. Confirm on a refused row buzzes (<see cref="RefusesConfirm"/>).
         /// </summary>
+        /// <summary>
+        /// <see cref="ActionRefusal"/> with the character's state: a mount while riding one is refused first with retail's
+        /// "You cannot use that command while mounted." in red, nothing sent and the list left open, even while the mount
+        /// recast runs (retail on local LSB, 2026-12-14; the maintainer's review of #1249).
+        /// </summary>
+        private (string Message, ChatLogChannel Channel)? RowRefusal(in StockUiActionRow row, long now) =>
+            row.Type == StockUiActionType.Mount && Mounted?.Invoke() == true
+                ? (PlayerActionService.MountedRefusalMessage, ChatLogChannel.Error)
+                : ActionRefusal(row, now);
+
         internal static (string Message, ChatLogChannel Channel)? ActionRefusal(in StockUiActionRow row, long now)
         {
             if (row.Type is StockUiActionType.Trait or StockUiActionType.PetList) return null;

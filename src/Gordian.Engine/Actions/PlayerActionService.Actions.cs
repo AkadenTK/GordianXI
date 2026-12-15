@@ -49,6 +49,7 @@ namespace Gordian.Engine.Actions
             Menus.ActionRowsProvider = ComposeActionRows;
             Menus.ActionRequested = RunMenuActionAsync;
             Menus.InCombat = () => Combat?.IsEngaged == true;
+            Menus.Mounted = () => _localPlayer.IsMounted;
             Action refresh = () =>
             {
                 if (Menus.IsOpen) Menus.RefreshActionLists();
@@ -121,13 +122,8 @@ namespace Gordian.Engine.Actions
             }
             if (request.Type == StockUiActionType.Mount)
             {
-                // Calling a mount needs no target (retail capture Mounts.mp4: the mount comes at once). Already mounted, retail's
-                // refusal goes in the error pink as the typed /mount's does (#1249), not in the list's notice colour.
-                if (_localPlayer.IsMounted)
-                {
-                    Menus.PostError(MountedRefusalMessage);
-                    return Task.FromResult(PlayerActionResult.Warn(string.Empty, ChatCommandResultKind.Mount));
-                }
+                // Calling a mount needs no target (retail capture Mounts.mp4: the mount comes at once). The list refuses it
+                // while mounted itself (Menus.Mounted, #1249).
                 return MountAsync(request.Id);
             }
             if (request.Type == StockUiActionType.RangedAttack)
