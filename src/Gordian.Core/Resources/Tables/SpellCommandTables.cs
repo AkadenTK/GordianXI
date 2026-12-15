@@ -64,6 +64,12 @@ namespace Gordian.Core.Resources.Tables
         /// <summary>The <see cref="JobLevels"/> value of a job that cannot learn the spell.</summary>
         public const int CannotLearn = 0xFFFF;
 
+        /// <summary>The <see cref="Kind"/> of ninjutsu, the only spells <c>/ninjutsu</c> casts.</summary>
+        public const int NinjutsuKind = 4;
+
+        /// <summary>The <see cref="Kind"/> of songs, the only spells <c>/song</c> casts.</summary>
+        public const int SongKind = 5;
+
         /// <summary>The level at which <paramref name="job"/> learns the spell, or null when it cannot.</summary>
         public int? LevelFor(int job) => job >= 0 && job < JobLevels.Count && JobLevels[job] != CannotLearn ? JobLevels[job] : null;
     }

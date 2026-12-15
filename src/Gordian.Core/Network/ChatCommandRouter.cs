@@ -1,6 +1,7 @@
 // src/Gordian.Core/Network/ChatCommandRouter.cs
 using System;
 using Gordian.Core.Network.Packets;
+using Gordian.Core.Resources.Tables;
 using Gordian.Core.World;
 
 namespace Gordian.Core.Network
@@ -211,7 +212,7 @@ namespace Gordian.Core.Network
         public ushort TargetIndex { get; init; }
         public string TargetName { get; init; } = string.Empty;
         public ushort ActionParam { get; init; }
-        /// <summary>The mode of <c>/heal</c>, <c>/sit</c> and <c>/sitchair</c>: toggle, on or off.</summary>
+        /// <summary>The mode of <c>/heal</c>, <c>/sit</c> and <c>/sitchair</c>: toggle, on or off. For <c>/attack</c>, toggle when nothing followed it (#1306).</summary>
         public RestMode Rest { get; init; }
         public EmoteId Emote { get; init; }
         /// <summary>How an emote command plays: its trailing <c>motion</c>, <c>text</c> or <c>both</c> word (default both).</summary>
@@ -220,6 +221,12 @@ namespace Gordian.Core.Network
         public float MoveY { get; init; }
         public float MoveZ { get; init; }
         public float ParamFloat { get; init; }
+        /// <summary>
+        /// <c>/ninjutsu</c> and <c>/song</c>: the only <see cref="SpellRecord.Kind"/> the line casts, 0 for any (<c>/magic</c>).
+        /// Retail refuses another spell with its command error (<c>/song "Cure"</c>, <c>/nin "Cure"</c> on a BRD/WHM, retail
+        /// on local LSB, 2026-12-14, #1286).
+        /// </summary>
+        public int SpellKind { get; init; }
     }
 
     /// <summary>
@@ -282,23 +289,25 @@ namespace Gordian.Core.Network
                     "decline" or "refuse" => new ChatCommandResult { Kind = ChatCommandResultKind.PartyDecline },
                     "leave" or "break" => new ChatCommandResult { Kind = ChatCommandResultKind.PartyLeave },
                     "disband" or "breakup" => new ChatCommandResult { Kind = ChatCommandResultKind.PartyDisband },
-                    "invite" => TryParseRestMode(args.Trim(), out var seekMode)
+                    "invite" or "inv" => TryParseRestMode(args.Trim(), out var seekMode)
                         ? new ChatCommandResult { Kind = ChatCommandResultKind.SeekParty, Rest = seekMode }
                         : Ignored(), // retail's /invite Name sends nothing and prints nothing (#1064)
                     "kick" => ParseKick(args, world),
-                    "pcmd" => ParsePartyCmd(args, world),
+                    "pcmd" or "partycmd" => ParsePartyCmd(args, world),
 
                     // Combat & Action commands
-                    "a" or "attack" => ParseCombatTargetCommand(ChatCommandResultKind.CombatAttack, args, world),
+                    "a" or "attack" => ParseAttack(args, world),
                     "aoff" or "attackoff" or "disengage" => new ChatCommandResult { Kind = ChatCommandResultKind.CombatAttackOff },
-                    "check" => ParseCombatTargetCommand(ChatCommandResultKind.Check, args, world),
+                    "check" or "c" => ParseCombatTargetCommand(ChatCommandResultKind.Check, args, world),
                     "lockon" => new ChatCommandResult { Kind = ChatCommandResultKind.ToggleLockOn, Message = args },
                     "ma" or "magic" or "cast" => ParseCombatActionCommand(ChatCommandResultKind.CombatCast, args, world),
+                    "ninjutsu" or "nin" => ParseCombatActionCommand(ChatCommandResultKind.CombatCast, args, world, SpellRecord.NinjutsuKind),
+                    "song" or "so" => ParseCombatActionCommand(ChatCommandResultKind.CombatCast, args, world, SpellRecord.SongKind),
                     "ws" or "weaponskill" => ParseCombatActionCommand(ChatCommandResultKind.CombatWeaponskill, args, world),
                     "ja" or "jobability" => ParseCombatActionCommand(ChatCommandResultKind.CombatJobAbility, args, world),
                     // Pet commands, blood pacts and Ready moves are job abilities to the server (C2S 0x01A kind 9).
                     "pet" => ParseCombatActionCommand(ChatCommandResultKind.CombatJobAbility, args, world),
-                    "ra" or "shoot" => ParseCombatTargetCommand(ChatCommandResultKind.CombatRanged, args, world),
+                    "ra" or "range" or "shoot" or "throw" => ParseCombatTargetCommand(ChatCommandResultKind.CombatRanged, args, world),
                     "as" or "assist" => ParseCombatTargetCommand(ChatCommandResultKind.CombatAssist, args, world),
                     "cancel" => ParseBuffCancel(args),
                     "jump" => new ChatCommandResult { Kind = ChatCommandResultKind.CombatJump },
@@ -309,7 +318,7 @@ namespace Gordian.Core.Network
                     "dismount" => new ChatCommandResult { Kind = ChatCommandResultKind.Dismount },
                     "blockaid" => ParseBlockaid(args),
                     // Retail's /help calls for help, whatever follows it (retail on local LSB, 2026-12-11, #1064).
-                    "help" or "callforhelp" or "cfh" => new ChatCommandResult { Kind = ChatCommandResultKind.CallForHelp },
+                    "help" or "h" or "callforhelp" or "cfh" => new ChatCommandResult { Kind = ChatCommandResultKind.CallForHelp },
                     "monsterskill" or "ms" => ParseMonsterSkill(args, world),
                     "homepoint" => new ChatCommandResult { Kind = ChatCommandResultKind.HomePoint },
                     "acceptraise" => ParseReviveAnswer(ChatCommandResultKind.RaiseAnswer, "acceptraise", args),
@@ -353,7 +362,7 @@ namespace Gordian.Core.Network
                     "conquest" or "cq" => new ChatCommandResult { Kind = ChatCommandResultKind.ConquestRequest },
                     "sea" or "search" => new ChatCommandResult { Kind = ChatCommandResultKind.PlayerSearch, Message = args },
                     "itemsearch" => new ChatCommandResult { Kind = ChatCommandResultKind.ItemSearch, Message = args },
-                    "blacklist" => new ChatCommandResult { Kind = ChatCommandResultKind.Blacklist, Message = args },
+                    "blacklist" or "blist" => new ChatCommandResult { Kind = ChatCommandResultKind.Blacklist, Message = args },
                     "untrack" => new ChatCommandResult { Kind = ChatCommandResultKind.TrackTarget, Message = "off" },
                     "jobmasterdisp" => ParseJobMasterDisplay(args),
                     "mentor" => TryParseRestMode(args.Trim(), out var mentorMode)
@@ -374,7 +383,7 @@ namespace Gordian.Core.Network
                     "targetnpc" => new ChatCommandResult { Kind = ChatCommandResultKind.TargetNpc },
                     "targetbnpc" => new ChatCommandResult { Kind = ChatCommandResultKind.TargetBattleNpc },
                     "lastsynth" => new ChatCommandResult { Kind = ChatCommandResultKind.LastSynth },
-                    "acmd" => new ChatCommandResult { Kind = ChatCommandResultKind.AllianceCommand, Message = args },
+                    "acmd" or "alliancecmd" => new ChatCommandResult { Kind = ChatCommandResultKind.AllianceCommand, Message = args },
 
                     // Treasure pool
                     "lot" => new ChatCommandResult { Kind = ChatCommandResultKind.TreasureLot, Message = args },
@@ -402,7 +411,7 @@ namespace Gordian.Core.Network
                     "equip" or "eq" => new ChatCommandResult { Kind = ChatCommandResultKind.Equip, Message = args },
 
                     // Server message
-                    "servmes" => new ChatCommandResult { Kind = ChatCommandResultKind.ServerMessage, Message = args },
+                    "servmes" or "smes" => new ChatCommandResult { Kind = ChatCommandResultKind.ServerMessage, Message = args },
 
                     // Debug audio (client only)
                     "playsound" => new ChatCommandResult { Kind = ChatCommandResultKind.DebugPlaySound, Message = args },
@@ -662,6 +671,30 @@ namespace Gordian.Core.Network
         /// A command that takes a target: a placeholder or a name, looked up here. A name nobody here has is retail's command
         /// error for <c>/check</c>, and nothing at all for <c>/attack</c> and <c>/assist</c> (retail on local LSB, 2026-12-11, #1064).
         /// </summary>
+        /// <summary>
+        /// <c>/attack [on|off|target]</c> (the subcommands from the client's own command help, <c>ROM/119/65.DAT</c>, #1306):
+        /// <c>on</c> engages the current target, <c>off</c> disengages as <c>/attackoff</c> does, and anything else names the
+        /// target. With nothing after it, <c>/attack</c> toggles: <see cref="ChatCommandResult.Rest"/> is
+        /// <see cref="RestMode.Toggle"/>, and <see cref="RestMode.On"/> otherwise. Retail on local LSB with a packet log,
+        /// 2026-12-14: <c>/attack</c> while engaged sent C2S 0x01A disengage (action 4), <c>/attack on</c> attack (action 2).
+        /// </summary>
+        private static ChatCommandResult ParseAttack(string args, WorldState? world)
+        {
+            string word = args.Trim();
+            if (word.Length == 0) return ParseCombatTargetCommand(ChatCommandResultKind.CombatAttack, word, world);
+            if (word.Equals("off", StringComparison.OrdinalIgnoreCase)) return new ChatCommandResult { Kind = ChatCommandResultKind.CombatAttackOff };
+            if (word.Equals("on", StringComparison.OrdinalIgnoreCase)) word = string.Empty;
+            var res = ParseCombatTargetCommand(ChatCommandResultKind.CombatAttack, word, world);
+            return res.Kind != ChatCommandResultKind.CombatAttack ? res : new ChatCommandResult
+            {
+                Kind = res.Kind,
+                TargetServerId = res.TargetServerId,
+                TargetIndex = res.TargetIndex,
+                TargetName = res.TargetName,
+                Rest = RestMode.On
+            };
+        }
+
         private static ChatCommandResult ParseCombatTargetCommand(ChatCommandResultKind kind, string args, WorldState? world)
         {
             string targetName = args.Trim();
@@ -697,11 +730,11 @@ namespace Gordian.Core.Network
             };
         }
 
-        private static ChatCommandResult ParseCombatActionCommand(ChatCommandResultKind kind, string args, WorldState? world)
+        private static ChatCommandResult ParseCombatActionCommand(ChatCommandResultKind kind, string args, WorldState? world, int spellKind = 0)
         {
             // Nothing to use: retail's command error, which the action service gives (a weapon skill out of battle has its own
             // line there; #1064).
-            if (string.IsNullOrWhiteSpace(args)) return new ChatCommandResult { Kind = kind };
+            if (string.IsNullOrWhiteSpace(args)) return new ChatCommandResult { Kind = kind, SpellKind = spellKind };
 
             var (actionName, targetPart) = SplitActionArguments(args);
 
@@ -727,6 +760,7 @@ namespace Gordian.Core.Network
             return new ChatCommandResult
             {
                 Kind = kind,
+                SpellKind = spellKind,
                 Message = actionName,
                 ActionParam = actionId,
                 TargetServerId = targetId,
@@ -991,7 +1025,7 @@ namespace Gordian.Core.Network
                 "laugh" => EmoteId.Laugh,
                 "cry" => EmoteId.Cry,
                 "no" => EmoteId.No,
-                "yes" => EmoteId.Yes,
+                "yes" or "nod" => EmoteId.Yes,
                 "wave" => EmoteId.Wave,
                 "goodbye" or "farewell" => EmoteId.Goodbye,
                 "welcome" => EmoteId.Welcome,
@@ -1010,7 +1044,7 @@ namespace Gordian.Core.Network
                 "stare" => EmoteId.Stare,
                 "blush" => EmoteId.Blush,
                 "angry" => EmoteId.Angry,
-                "disgusted" => EmoteId.Disgusted,
+                "disgusted" or "upset" => EmoteId.Disgusted,
                 "muted" => EmoteId.Muted,
                 "doze" => EmoteId.Doze,
                 "panic" => EmoteId.Panic,

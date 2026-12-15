@@ -147,7 +147,8 @@ namespace Gordian.Engine.Actions
         /// <c>&lt;stpt&gt;</c>, <c>&lt;stal&gt;</c>). Retail refuses the rest with its command error and sends nothing: no
         /// action, an unknown name, a name nobody here has, and no target at all, even for an action only you can take and
         /// with something targeted (<c>/ma "Cure"</c>, <c>/ma "Stoneskin"</c>, <c>/ja "Divine Seal"</c>, <c>/ma "Dia"</c> on a
-        /// targeted monster) (retail on local LSB, 2026-12-11, WHM/WAR, #1064). A weapon skill out of battle, with a target or
+        /// targeted monster) (retail on local LSB, 2026-12-11, WHM/WAR, #1064), and a spell <c>/ninjutsu</c> or <c>/song</c>
+        /// does not cast (<see cref="ChatCommandResult.SpellKind"/>, #1286). A weapon skill out of battle, with a target or
         /// without, gets "You can only use that command during battle." instead and sends nothing (#1064; #627: on yourself,
         /// on a monster and with no target, BLM/RDM, 2026-12-10). Without the game's tables, numeric ids only, and no target
         /// means the current target (else yourself).
@@ -184,6 +185,12 @@ namespace Gordian.Engine.Actions
                 return PlayerActionResult.CommandError(resultKind);
             }
             ushort actionId = (ushort)id.Value;
+            if (catalog != null && kind == ActionKind.Spell && cmd.SpellKind != 0
+                && (actionId >= catalog.Tables.Spells.Count || catalog.Tables.Spells[actionId]?.Kind != cmd.SpellKind))
+            {
+                GordianLog.Info(LogCategories.Action, $"Not sending spell {catalog.Name(kind, actionId) ?? $"#{actionId}"}: not of the kind /ninjutsu or /song casts (retail's command error).");
+                return PlayerActionResult.CommandError(resultKind);
+            }
             if (catalog != null && !CanUse(catalog, kind, actionId))
             {
                 GordianLog.Info(LogCategories.Action, $"Not sending {Describe(kind)} {catalog.Name(kind, actionId) ?? $"#{actionId}"}: the character cannot use it on its jobs (retail's command error).");

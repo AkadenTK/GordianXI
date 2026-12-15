@@ -270,6 +270,30 @@ namespace Gordian.Engine.Tests.Actions
         }
 
         /// <summary>
+        /// #1286: <c>/song</c> and <c>/ninjutsu</c> cast only their own kind; retail refuses another spell with its command
+        /// error and sends nothing (<c>/song "Cure"</c>, <c>/nin "Cure"</c> on a BRD/WHM, retail on local LSB, 2026-12-14).
+        /// </summary>
+        [Fact]
+        public async Task SongAndNinjutsu_CastOnlyTheirOwnKind()
+        {
+            TestCatalog.TeachEverything(_localPlayer, JobId.Bard, JobId.WhiteMage);
+            Learn(TestCatalog.Cure, TestCatalog.ValorMinuet);
+            int before = SentCount;
+
+            foreach (string line in new[] { "/song \"Cure\" <me>", "/so Cure <me>", "/nin \"Cure\" <me>", "/ninjutsu \"Valor Minuet\" <me>" })
+            {
+                var refused = await _service.ExecuteCommandAsync(line);
+                Assert.Equal((PlayerActionResultKind.CommandError, PlayerActionResult.CommandErrorText), (refused.Kind, refused.Message));
+            }
+            Assert.Equal(before, SentCount);
+
+            Assert.True((await _service.ExecuteCommandAsync("/song \"Valor Minuet\" <me>")).Success);
+            Assert.Equal((SelfId, SelfIndex, CliActionId.CastMagic, (uint)TestCatalog.ValorMinuet), LastAction());
+            Assert.True((await _service.ExecuteCommandAsync("/ma \"Cure\" <me>")).Success);
+            Assert.Equal(before + 2, SentCount);
+        }
+
+        /// <summary>
         /// A job point gift (the spell table's level above 99: Fire V is RDM 100) is left to the server from a main job at
         /// 99, since the client does not track job points; below 99 it is the command error. The Magic list leaves it white
         /// the same way (#1069), and a support job never reaches one.

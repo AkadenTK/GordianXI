@@ -723,12 +723,16 @@ namespace Gordian.Engine.Actions
 
         /// <summary>
         /// Ends the engagement locally (the server has already ended it, so no disengage request is sent) and clears the
-        /// target if it is the one the character was fighting.
+        /// target if it is the one the character was fighting. After the player's own disengage the engagement is already
+        /// over here, and the target stays, as retail keeps it (retail on local LSB with a packet log, 2026-12-14, #1306:
+        /// <c>/attack on</c> and <c>/a &lt;t&gt;</c> after <c>/attack off</c> attacked the same monster).
         /// </summary>
         private void EndEngagement()
         {
             var combat = Combat;
             if (combat == null) return;
+            // Our own disengage has already ended it here (CombatState.Disengage keeps the target's id).
+            if (!combat.IsEngaged) return;
             uint engagedTarget = combat.TargetServerId;
             _relockAfterTargetDied = IsLockedOn ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             combat.Disengage();
@@ -1258,15 +1262,16 @@ namespace Gordian.Engine.Actions
             }
         }
 
-        /// <summary>Stops attacking (<c>/attackoff</c>, the command menu's Disengage); retail prints nothing for it (#1015).</summary>
+        /// <summary>
+        /// Stops attacking (<c>/attackoff</c>, <c>/attack off</c>, a bare <c>/attack</c> while engaged, the command menu's
+        /// Disengage); retail prints nothing for it (#1015). C2S 0x01A attack-off names the local player, as retail's does
+        /// (retail on local LSB with a packet log, 2026-12-14, #1306), engaged or not.
+        /// </summary>
         public async Task<PlayerActionResult> DisengageAsync()
         {
-            uint tid = CurrentTarget?.ServerId ?? 0;
-            ushort tidx = CurrentTarget?.TargetIndex ?? 0;
-
             try
             {
-                await _combatModule.RequestAttackOffAsync(tid, tidx).ConfigureAwait(false);
+                await _combatModule.RequestAttackOffAsync(_localPlayer.ServerId, SelfIndex).ConfigureAwait(false);
                 SetLockOn(false);
                 return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.CombatAttackOff);
             }
@@ -1951,19 +1956,19 @@ namespace Gordian.Engine.Actions
                     case "nearby" or "scan" or "entities":
                         return "Usage: /nearby [radius] - Scan nearby entities within given radius (default 50 yalms).";
                     case "attack" or "a":
-                        return "Usage: /attack [target] - Engage targeted or specified entity in melee combat.";
+                        return "Usage: /attack [on|off|target] - Engage targeted or specified entity in melee combat; off disengages, and without an argument it toggles.";
                     case "attackoff" or "disengage" or "aoff":
                         return "Usage: /attackoff - Disengage from combat.";
-                    case "check":
+                    case "check" or "c":
                         return "Usage: /check [target] - Examine the targeted or specified entity.";
-                    case "magic" or "ma" or "cast":
+                    case "magic" or "ma" or "cast" or "ninjutsu" or "nin" or "song" or "so":
                         return "Usage: /magic <spell_id> [target] - Cast magic spell on target.";
                     case "ws" or "weaponskill":
                         return "Usage: /ws <ws_id> [target] - Execute weapon skill on target.";
                     case "ja" or "jobability":
                         return "Usage: /ja <ability_id> [target] - Use job ability on target.";
-                    case "shoot" or "ra":
-                        return "Usage: /shoot [target] - Perform ranged attack on target.";
+                    case "range" or "ra" or "shoot" or "throw":
+                        return "Usage: /range [target] - Perform ranged attack on target.";
                     case "assist" or "as":
                         return "Usage: /assist [target] - Assist targeted or named player.";
                     case "cancel":
@@ -1982,7 +1987,7 @@ namespace Gordian.Engine.Actions
                         return "Usage: /dismount - Get off your mount.";
                     case "blockaid":
                         return "Usage: /blockaid [on|off] - Refuse or accept aid from outside your party; toggles without an argument.";
-                    case "help" or "callforhelp" or "cfh":
+                    case "help" or "h" or "callforhelp" or "cfh":
                         return "Usage: /help - Call for help against the monster you are fighting (/callforhelp).";
                     case "autotarget":
                         return "Usage: /autotarget [on|off] - Turn Auto-target during battle on or off; without an argument, show the setting.";
@@ -2104,7 +2109,7 @@ namespace Gordian.Engine.Actions
             sb.AppendLine("  /item \"<name>\" <target>   - Use an item on <me>, <t> or a name");
             sb.AppendLine("  /equip <slot> [\"<name>\"]  - Equip an item in a slot, or without a name remove the slot's item (/eq)");
             sb.AppendLine("  /equipset <n>             - Equip an equipment set; /lockstyleset <n> [echo] locks your look to one");
-            sb.AppendLine("  /servmes                  - Show the server message");
+            sb.AppendLine("  /servmes                  - Show the server message (/smes)");
             sb.AppendLine("  /lot [slot], /pass [slot] - Lot or pass on a treasure pool item (all undecided items without a slot)");
             sb.AppendLine("  /synth <crystal slot> <slot> [slot ...] - Synthesize with inventory slots (repeat a slot to use several of a stack)");
             sb.AppendLine("  /guild buylist | selllist | buy <item id> [n] | sell <slot> [n] - Guild shop requests (while a guild shop is open)");
@@ -2113,17 +2118,17 @@ namespace Gordian.Engine.Actions
             sb.AppendLine("  /playmusic <n> | stop     - Play musicNNN.bgw instead of the zone music; stop returns to it");
             sb.AppendLine("  /reloaddats               - Re-read the VFS packs and every DAT (zone, models, textures, UI)");
             sb.AppendLine("[Combat & Abilities]");
-            sb.AppendLine("  /attack [target]          - Engage target in melee combat (/a)");
+            sb.AppendLine("  /attack [on|off|target]   - Engage target in melee combat; off disengages, none toggles (/a)");
             sb.AppendLine("  /attackoff                - Disengage from combat (/disengage, /aoff)");
-            sb.AppendLine("  /check [target]           - Examine a target (the command menu's Check)");
-            sb.AppendLine("  /magic <spell_id> [target]- Cast magic spell (/ma, /cast)");
+            sb.AppendLine("  /check [target]           - Examine a target (the command menu's Check) (/c)");
+            sb.AppendLine("  /magic <spell_id> [target]- Cast magic spell (/ma, /cast, /ninjutsu, /nin, /song, /so)");
             sb.AppendLine("  /ws <ws_id> [target]      - Execute weapon skill (/weaponskill)");
             sb.AppendLine("  /ja <ability_id> [target] - Use job ability (/jobability)");
-            sb.AppendLine("  /shoot [target]           - Perform ranged attack (/ra)");
+            sb.AppendLine("  /range [target]           - Perform ranged attack (/ra, /shoot, /throw)");
             sb.AppendLine("  /assist [target]          - Assist target (/as)");
             sb.AppendLine("  /cancel <buff_id>         - Cancel active buff");
             sb.AppendLine("  /jump                     - Perform jump action");
-            sb.AppendLine("  /help                     - Call for help against your monster (/callforhelp, /cfh)");
+            sb.AppendLine("  /help                     - Call for help against your monster (/h, /callforhelp, /cfh)");
             sb.AppendLine("  /autotarget [on|off]      - Auto-target during battle; without an argument, show it");
             sb.AppendLine("  /clock                    - Vana'diel and Earth date and time, and the moon phase");
             sb.AppendLine("  /blockaid [on|off]        - Refuse aid from outside your party");
@@ -2160,8 +2165,8 @@ namespace Gordian.Engine.Actions
             sb.AppendLine("  /linkshell <msg>          - Send chat to Linkshell (/l, /l1, /l2)");
             sb.AppendLine("  /echo <msg>               - Print local echo message");
             sb.AppendLine("[Party Management]");
-            sb.AppendLine("  /pcmd add <player>        - Invite player to party");
-            sb.AppendLine("  /invite [on|off]          - Seek Party (toggles without an argument)");
+            sb.AppendLine("  /pcmd add <player>        - Invite player to party (/partycmd)");
+            sb.AppendLine("  /invite [on|off]          - Seek Party (toggles without an argument) (/inv)");
             sb.AppendLine("  /accept                   - Accept party invite (/join)");
             sb.AppendLine("  /decline                  - Decline party invite (/refuse)");
             sb.AppendLine("  /leave                    - Leave party (/break)");
@@ -3912,6 +3917,8 @@ namespace Gordian.Engine.Actions
 
                 // Combat Actions
                 case ChatCommandResultKind.CombatAttack:
+                    // A bare /attack toggles: engaged, it disengages, as retail does (#1306).
+                    if (cmd.Rest == RestMode.Toggle && Combat is { IsEngaged: true }) return await DisengageAsync().ConfigureAwait(false);
                     return await AttackAsync(cmd.TargetServerId, cmd.TargetIndex).ConfigureAwait(false);
 
                 case ChatCommandResultKind.Check:

@@ -632,6 +632,36 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal(28, _sentChunks[0].Length);
         }
 
+        /// <summary>
+        /// #1306, retail on local LSB with a packet log (2026-12-14): a bare <c>/attack</c> toggles, so engaged it sends
+        /// attack-off naming the player, as <c>/attack off</c> does; <c>/attack on</c> engaged sends attack again.
+        /// </summary>
+        [Theory]
+        [InlineData("/attack", CliActionId.AttackOff)]
+        [InlineData("/a", CliActionId.AttackOff)]
+        [InlineData("/attack off", CliActionId.AttackOff)]
+        [InlineData("/attack on", CliActionId.Attack)]
+        public async Task ExecuteCommand_AttackSubcommands_WhileEngaged(string input, CliActionId action)
+        {
+            EngageHare();
+            var res = await _actionService.ExecuteCommandAsync(input);
+
+            Assert.True(res.Success);
+            byte[] packet = Assert.Single(_sentChunks);
+            Assert.Equal((ushort)action, ActionIdOf(packet));
+            uint expectedId = action == CliActionId.AttackOff ? 0x01020304u : 0x02020202u;
+            Assert.Equal(expectedId, System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(packet.AsSpan(4, 4)));
+        }
+
+        [Fact]
+        public async Task ExecuteCommand_BareAttack_NotEngaged_EngagesTheTarget()
+        {
+            _actionService.SetTargetByServerId(0x02020202);
+            await _actionService.ExecuteCommandAsync("/attack");
+
+            Assert.Equal((ushort)CliActionId.Attack, ActionIdOf(Assert.Single(_sentChunks)));
+        }
+
         [Fact]
         public async Task ExecuteCommand_Cast_SendsMagicRequest()
         {
@@ -1302,6 +1332,28 @@ namespace Gordian.Engine.Tests.Actions
 
             Assert.False(_combatState.IsEngaged);
             Assert.Null(_actionService.CurrentTarget);
+        }
+
+        /// <summary>
+        /// #1306, retail on local LSB with a packet log (2026-12-14): after the player's own disengage the target stays, so
+        /// <c>/attack on</c> attacks it again.
+        /// </summary>
+        [Theory]
+        [InlineData("/attack off")]
+        [InlineData("/attack")]
+        [InlineData("/attackoff")]
+        public async Task OwnDisengage_KeepsTheTarget(string input)
+        {
+            EngageHare();
+            SendServerStatus(1);
+
+            await _actionService.ExecuteCommandAsync(input);
+            SendServerStatus(0);
+
+            Assert.False(_combatState.IsEngaged);
+            Assert.Equal(0x02020202u, _actionService.CurrentTarget?.ServerId);
+            await _actionService.ExecuteCommandAsync("/attack on");
+            Assert.Equal((ushort)CliActionId.Attack, ActionIdOf(_sentChunks[^1]));
         }
 
         [Fact]
