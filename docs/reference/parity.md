@@ -175,7 +175,7 @@ A verb the command router does not know prints nothing, as retail does for an un
 | `/chatmode`, `/cm` | done | | | | StockUiChat.cs `TryChatModeCommand` |
 | `/servmes`, `/smes` | done | | #1286 | | CCR:414; PAS `ServerMessage` |
 | `/search`, `/sea` | done | | #495, #578 (closed) | Opens the results window and prints retail's count lines | CCR:354; docs/ui/stock-ui.md (`/sea`) |
-| `/blacklist`, `/blist` | done | | #1286 | add / delete / list | CCR:365; PAS `BlacklistAsync` |
+| `/blacklist`, `/blist` | partial | | #1335 | add / delete work; with no subcommand or `list` retail opens a Blacklist window, GordianXI prints a line | CCR:365; PAS `BlacklistAsync` |
 | `/itemsearch` | done | | | C2S 0x02C, answer 0x049 | CCR:355; PAS `ItemSearchAsync` |
 | `/seacom`, `/sc`; `/seacomup`, `/scu` | missing | Beta | #1305 | Search comment saved from the macro palette and written to the search comment | not in CCR |
 | `/friendlist`, `/flist` | missing | Beta | #1302 | Main menu Friend List exists (`flistmai`); no command | not in CCR; docs/ui/stock-ui.md (Communication) |
