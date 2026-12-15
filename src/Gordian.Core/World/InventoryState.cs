@@ -237,6 +237,15 @@ namespace Gordian.Core.World
         /// <summary>The item id of gil (inventory slot 0).</summary>
         public const ushort GilItemId = 65535;
 
+        /// <summary>The item at <paramref name="slot"/> of <paramref name="container"/>, read under the state lock (safe off the packet thread).</summary>
+        public bool TryGetItem(ContainerId container, byte slot, [System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out InventoryItem item)
+        {
+            item = null;
+            int idx = (int)container;
+            if (idx < 0 || idx >= _containers.Length) return false;
+            lock (_lock) return _containers[idx]._items.TryGetValue(slot, out item);
+        }
+
         /// <summary>A copy of a container's items taken under the state lock (safe to read off the packet thread).</summary>
         public InventoryItem[] SnapshotItems(ContainerId container)
         {

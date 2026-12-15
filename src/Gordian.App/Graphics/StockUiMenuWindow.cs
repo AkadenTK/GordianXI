@@ -138,12 +138,14 @@ namespace Gordian.App.Graphics
 
                 if (font != null && menu.SideTexts.TryGetValue(button.ButtonId, out var side) && side.Text.Length > 0)
                 {
-                    // Client text beside a label (the chat-mode list: the tell partner after Tell's red arrow, "No
-                    // Linkshell" / "No Unity" beside greyed modes), centred on the row; added to the window where the side
-                    // text says so (StockUiSideText.Added), at the smaller text scale there (retail's "No Linkshell" is 80 px wide,
-                    // local LSB 2026-12-13, #1173).
+                    // Client text beside a label (the chat-mode list: the tell partner after Tell's red arrow, the worn
+                    // shell after its icon, the Unity leader, "No Linkshell" / "No Unity" beside greyed modes), centred on the
+                    // row; added to the window where the side text says so (StockUiSideText.Added), at the smaller text scale
+                    // there (retail's "No Linkshell" is 80 px wide, local LSB 2026-12-13, #1173).
                     float ts = side.Added ? s * StockUiPartyWindow.TextScale : s;
-                    renderer.DrawText(font, side.Text, placement.X + side.X * s, by + (button.Height * s - font.LineHeight * ts) * 0.5f + side.Y * s, ts, side.Tint,
+                    float sx = placement.X + side.X * s;
+                    if (side.Shell is { } shell) sx = StockUiChatWindow.DrawShellIcon(renderer, menu.ItemLookup, shell, side.ShellColor, sx, by, button.Height, s);
+                    renderer.DrawText(font, side.Text, sx, by + (button.Height * s - font.LineHeight * ts) * 0.5f + side.Y * s, ts, side.Tint,
                         blend: side.Added ? UiBlendMode.Add : null);
                 }
 
@@ -618,7 +620,7 @@ namespace Gordian.App.Graphics
         /// window with no target, 2 px apart (retail image-14, -16, -20 ... -23, 2026-10-11): in <c>fontshp</c> at the party
         /// rows' 7/8 scale, labels 7 px in and values right-aligned 8 px from the right edge, glyph tops 9 and 27 px down.
         /// Spells: "MP Cost" and the cost, then "Next" and the recast ("0:00" when ready); job abilities, pet commands and
-        /// mounts: "Next" on the second line only; weapon skills: "TP", then your TP right-aligned on the second line; job
+        /// mounts: "Next" on the second line only, and "Charge" above it for an ability that takes charges (#365); weapon skills: "TP", then your TP right-aligned on the second line; job
         /// traits: no window.
         /// </summary>
         public static void DrawActionInfo(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiOpenMenu list,
@@ -633,6 +635,14 @@ namespace Gordian.App.Graphics
             float line1 = placement.Y + InfoLine1Y * s, line2 = placement.Y + InfoLine2Y * s;
             void Value(string text, float y) => renderer.DrawText(font, text, right - font.MeasureWidth(text) * ts, y, ts);
             var row = list.SelectedActionRow;
+            void Charges(AbilityChargeTimes times)
+            {
+                var recast = row?.RecastLeft(timestamp) ?? TimeSpan.Zero;
+                renderer.DrawText(font, "Charge", left, line1, ts);
+                Value(times.Charges(recast).ToString(System.Globalization.CultureInfo.InvariantCulture), line1);
+                renderer.DrawText(font, "Next", left, line2, ts);
+                Value(StockUiActionMenu.FormatRecast(times.NextCharge(recast)), line2);
+            }
             switch (list.ActionList)
             {
                 case StockUiActionList.Spells:
@@ -652,12 +662,12 @@ namespace Gordian.App.Graphics
                     Value((row is { MpCost: >= 0 } r ? r.MpCost : 0).ToString(System.Globalization.CultureInfo.InvariantCulture), line2);
                     break;
                 case StockUiActionList.PetAbilities when list.ActionCategory == StockUiActionMenu.ReadyCommandType:
-                    // Ready (retail image-47): "Charge" and the charges left, then "Next".
-                    var readyLeft = row?.RecastLeft(timestamp) ?? TimeSpan.Zero;
-                    renderer.DrawText(font, "Charge", left, line1, ts);
-                    Value(StockUiActionMenu.ReadyCharges(readyLeft).ToString(System.Globalization.CultureInfo.InvariantCulture), line1);
-                    renderer.DrawText(font, "Next", left, line2, ts);
-                    Value(StockUiActionMenu.FormatRecast(readyLeft), line2);
+                    // Ready (retail image-47): "Charge" and the charges left, then "Next", the time to the next charge (#365).
+                    Charges(row is { Charges.HasCharges: true } readyRow ? readyRow.Charges : AbilityCharges.ReadyBase);
+                    break;
+                // The Corsair's shots and the Stratagems: as Ready (#365; the layout outside Ready's list is PROVISIONAL).
+                case not StockUiActionList.WeaponSkills when row is { Charges.HasCharges: true } charged:
+                    Charges(charged.Charges);
                     break;
                 case StockUiActionList.WeaponSkills:
                     renderer.DrawText(font, "TP", left, line1, ts);
@@ -680,14 +690,15 @@ namespace Gordian.App.Graphics
         /// <paramref name="y"/>): a 32-px <c>keytops3</c> icon drawn at a list row's size, without the caption some carry in
         /// their other parts (#96's "Invisible", #642). False when the image is not loaded.
         /// </summary>
-        internal static bool DrawImageInBox(StockUiRenderer renderer, UiResourceLibrary library, string group, int index, float x, float y, float box, float s)
+        internal static bool DrawImageInBox(StockUiRenderer renderer, UiResourceLibrary library, string group, int index, float x, float y, float box, float s,
+            UiColor? tint = null, UiBlendMode? blend = null)
         {
             if (!library.TryGetGroup(group, out var images) || index >= images.Images.Count) return false;
             var image = images.Images[index];
             if (image.Parts.Length == 0) return false;
             var part = image.Parts[0];
             float size = Math.Max(1f, part.TopRight.X - part.TopLeft.X), k = box / size;
-            renderer.DrawPart(part, x - part.TopLeft.X * k * s, y - part.TopLeft.Y * k * s, s * k);
+            renderer.DrawPart(part, x - part.TopLeft.X * k * s, y - part.TopLeft.Y * k * s, s * k, tint, blend: blend);
             return true;
         }
 
@@ -1014,11 +1025,18 @@ namespace Gordian.App.Graphics
             secondRow != null && secondRow.Y > firstRow.Y ? secondRow.Y - firstRow.Y : firstRow.Height;
 
         internal static void DrawScrollbar(StockUiRenderer renderer, UiResourceLibrary library, StockUiPlacement placement, UiMenuFrame frame, float first,
-            int total, int visible, float? frameWidth = null)
+            int total, int visible, float? frameWidth = null) =>
+            DrawScrollbar(renderer, library, placement.X + ((frameWidth ?? frame.Width) - ScrollbarWidth) * placement.Scale, placement.Y,
+                placement.Y + frame.Height * placement.Scale, placement.Scale, first, total, visible);
+
+        /// <summary>
+        /// The scrollbar in the column from <paramref name="x"/> (its left edge, screen px) between <paramref name="top"/> and
+        /// <paramref name="bottom"/>: the caps, the track between them and the thumb for <paramref name="visible"/> of
+        /// <paramref name="total"/> entries from <paramref name="first"/>.
+        /// </summary>
+        internal static void DrawScrollbar(StockUiRenderer renderer, UiResourceLibrary library, float x, float top, float bottom, float s, float first,
+            int total, int visible)
         {
-            float s = placement.Scale;
-            float x = placement.X + ((frameWidth ?? frame.Width) - ScrollbarWidth) * s;
-            float top = placement.Y, bottom = placement.Y + frame.Height * s;
             float trackTop = top + ScrollbarCapHeight * s, trackHeight = bottom - top - 2 * ScrollbarCapHeight * s;
             if (trackHeight <= 0 || total <= 0) return;
             if (library.TryGetGroup(ScrollbarGroup, out var group) && group.Images.Count > ScrollbarBottomCap)

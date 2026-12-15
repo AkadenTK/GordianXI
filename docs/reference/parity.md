@@ -45,10 +45,10 @@ Each source below can be listed in full, so a pass over it finds every gap, not 
 | Status > Alter Ego Points | done | | | | `StockUiStatusPages.cs`; #491 |
 | Status window: level box / Merit box see-through | partial | 1.0 | #1214 | Cosmetic | issue |
 | Equipment window | done | | | Slot / capsule colours open | `StockUiItems.cs`, `StockUiMenuController.Items.cs`; #352; #1171 (Beta, wrong) |
-| Magic > White, Black, Songs, Ninjutsu, Summoning, Blue, Geomancy | done | | | Sort order wrong (#1174, Beta) | `StockUiActionMenu.cs` CategoryKinds; #240 |
+| Magic > White, Black, Songs, Ninjutsu, Summoning, Blue, Geomancy (incl. Options Auto / Manual sort) | done | | | Auto skips the "Sort list?" prompt; a newly learned spell's place is not checked (#1343, Beta) | `StockUiActionMenu.cs` CategoryKinds, `StockUiActionOrder.cs`; #240, #1174 |
 | Magic > Trust (incl. Options Auto / Manual sort) | done | | | | `StockUiActionMenu.cs` TrustKind; #240, #476 |
 | Magic > Blue Magic > Set Spells | done | | | Set spells' stat bonuses not shown | stock-ui.md "Blue Magic Set Spells window"; #363 |
-| Magic / Abilities: AoE range guide, Magic Skills (`mgcskill`) window, ability charges | missing | Beta | #1297 | Listed as not done | stock-ui.md "Magic and Abilities windows" Not done |
+| Magic / Abilities: AoE range guide, Magic Skills (`mgcskill`) window | missing | Beta | #1297 | Listed as not done. Ability charges (Ready, Quick Draw's shots, Stratagems) are done (#365); Quick Draw's own list is #1340 | stock-ui.md "Magic and Abilities windows" Not done |
 | Items window (use, drop, sort, item info, temporary items) | done | | | Temp items listed wrongly (#1212, Beta) | `StockUiMenuController.Items.cs`; #351, #1090 |
 | Synthesis > Crystal Synthesis / History | done | | | Retail look gaps #1255 (1.0) | `StockUiSynthesis.cs`; #330 |
 | Synthesis / Party / Gamepad greyed main-menu labels | partial | Alpha | #24 | When retail greys them is not captured | stock-ui.md config section; #24 |
@@ -97,9 +97,9 @@ Each source below can be listed in full, so a pass over it finds every gap, not 
 | Mog House moogle > Delivery Box | missing | Alpha | #1153 | "not available yet" | `StockUiMenuController.MogHouse.cs:231` |
 | Mog House moogle > Change Jobs | missing | Alpha | #1284 | "not available yet"; C2S 0x100 built but unused | `StockUiMenuController.MogHouse.cs:231`; docs/network/packets.md 0x100 row |
 | Mog House moogle > Gardening | missing | Beta | #1289 | To split from #1153 (Alpha keeps the Delivery Box); planting packets C2S 0x0FC-0x0FF | `StockUiMenuController.MogHouse.cs:231` |
-| Mog House moogle > Layout (place, rearrange, remove, mannequin Equip) | partial | Beta | #509 | Mannequin / statue models, wall slots | stock-ui.md "Mog House menus" |
+| Mog House moogle > Layout (place, rearrange, remove, mannequin Equip) | partial | Beta | #1151 | Ceiling beams and a lantern cover the view in the Bastok room; your name plate stays up | stock-ui.md "Mog House menus"; #93, #509 |
 | Mog House moogle > Open Mog House / Remodel | done | | | | `StockUiMenuController.MogHouse.cs` (OpenHouse, Remodel) |
-| Mog House exit menu, incl. Mog Garden | done | | | Mog Garden content itself is not this pass | `MogHouseExitMenu.cs`; #354 |
+| Mog House exit menu, incl. Change floors and Mog Garden | done | | | Mog Garden content itself is not this pass. Retail's menu without the exit quest, outside the home nation and on a visit not checked: #1345 | `MogHouseExitMenu.cs`; #354, #509 |
 | Away-from-home moogle (`mogext`: Storage, Delivery Box, Change Jobs) | partial | Alpha | #1153, #1284 | Same gaps as the home moogle | `StockUiMenuEntries.cs` AwayMoogleMenu |
 | Chat mode list (Say, Tell, Party, Linkshell, Linkshell 2, Unity, Shout) | done | | | Tab name beside input #1267 (1.0) | `StockUiMenuEntries.cs` chatctrl |
 
@@ -118,7 +118,7 @@ Each source below can be listed in full, so a pass over it finds every gap, not 
 | Windows (Shared): Window Type | done | | | | `StockUiMenuController.cs`, `StockUiLayout` |
 | Windows (Shared): Window Effect | done | | | | `StockUiWindowEffect.cs`; #698 |
 | Windows (Window 1 / 2): Reactive sizing, Max / Min lines, Width, Resize Time | done | | | Log a line taller #1207 (1.0) | `StockUiHud.cs`; #48 |
-| Chat Filters: Say, Shout, Yell, Emotes, Assist, Tell (note), Party, LS, LS2, Unity | done | | | Hold stored, effect not captured (#24) | stock-ui.md chunk 4c; #24, #1145 |
+| Chat Filters: Say, Shout, Yell, Emotes, Assist, Tell (note), Party, LS, LS2, Unity | done | | | Hold stored, no effect: the same as OFF for other players' lines on an idle log in retail; a busy or scrolled-back log not captured (#24) | stock-ui.md chunk 4c; #24, #1145 |
 | Chat Filters: battle, spam, lot and System Lv. rows | partial | Alpha | #1195 | Sent to server, not applied on client | stock-ui.md chunk 4c |
 | Font Colors (Chat, For Self, For Others, System, Default, R/G/B editor) | done | | | | stock-ui.md "Font Colors"; #53, #20 |
 | Log (Window 1 / 2 routing, Default) | done | | | | stock-ui.md "Log and Effects pages"; #49 |
@@ -153,7 +153,7 @@ Each source below can be listed in full, so a pass over it finds every gap, not 
 | Global: Chat Language Filter | missing | Beta | #1288 | Stored only; what it hides not captured | stock-ui.md chunk 4c; `StockUiSettings.cs` |
 | Global: Idle time until auto-disconnect | missing | Beta | #1288 | Stored only | `StockUiSettings.cs` only |
 | Gamepad (key assignment) | done | | | Retail starts an external program; GordianXI has its own list | stock-ui.md "Gamepad key assignment"; #21 |
-| Retail config defaults | partial | Alpha | #24 | Hold effect and greyed main-menu entries open | issue |
+| Retail config defaults | partial | Alpha | #24 | Open: Hold on a busy log, and when Synthesis, Party and Gamepad are greyed (no crystals and party states not tried) | issue; stock-ui.md chunk 4c |
 
 ## Text commands
 
@@ -265,7 +265,7 @@ A verb the command router does not know prints nothing, as retail does for an un
 | Activity | Status | Release | Issue | Notes | Evidence |
 |---|---|---|---|---|---|
 | Job change (Mog House moogle, Nomad Moogle) | missing | Alpha | #1284 | The moogle menu's Change Jobs prints "Change Jobs is not available yet." in the own house (`myroom`) and away (`mogext`); C2S 0x100 `MYROOM_JOB` is built but nothing calls it. No other way to change job in the client. LSB: implemented (0x100 handler). | `StockUiMenuController.MogHouse.cs:231`; `ProgressionPacketModule.SendMyRoomJobChangeAsync` (no caller); packets.md C2S 0x100 `built, unused`; stock-ui.md "Entries" |
-| Mog House layout, remodel, Open Mog, visiting | partial | Beta | #509 | Mannequin and statue models, visitors' furniture, furniture collision, second-floor walls missing; layout view issues #1151 | #93 closed; stock-ui.md Layout flow; event opcode 0xC2 runs (#509) |
+| Mog House layout, remodel, Open Mog, visiting | partial | Beta | #1151 | Layout view in the Bastok room (above) | stock-ui.md Layout flow, "Second-floor wall slots", "Statues"; event opcode 0xC2 runs; #93, #509 |
 | Mog Garden | partial | Beta | - | Entry from the Mog House exit menu (mode 127) is built; the garden's NPCs run on the event VM. Unverified. LSB: minimal (zone with Green Thumb Moogle, Mog Dinghy, Porter Moogle; `mog_garden.lua` 36 lines with TODOs) | `MogHouseExitMenu.AreaOptions`, `MogHouseRooms.OffersMogGarden` |
 | Porter Moogle (storage slips) | partial | Beta | - | Event and trade driven; unverified. LSB: implemented (`porter_moogle.lua`) | NPC trade window #486 (packets.md C2S 0x036) |
 | Auction House | done | | #90 | Range and remote access are their own parity row (#449, Beta) | #90, #944-#948, #464 closed; packets.md S2C 0x04C / C2S 0x04E |
