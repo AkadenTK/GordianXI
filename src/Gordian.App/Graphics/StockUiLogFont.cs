@@ -170,7 +170,7 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// The colour <see cref="Draw"/> adds a glyph in: each channel stopped at the glyph's own shade (0x80), except for the
         /// <c>/echo</c> yellow (<see cref="StockUiFontColors.EchoColor"/>), whose R and G go past it, so retail's saturated
-        /// yellow edges come out (#1282).
+        /// yellow edges come out (#1282). The exemption goes by the value: a Font Colors row set to the same bytes skips the cap too.
         /// </summary>
         internal static UiColor AddedColor(UiColor color) => color == StockUiFontColors.EchoColor
             ? color
