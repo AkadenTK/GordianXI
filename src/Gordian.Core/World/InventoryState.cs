@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using Gordian.Core.Network.Packets;
 
@@ -26,7 +27,9 @@ namespace Gordian.Core.World
     public readonly record struct MannequinLook(ushort Head, ushort Body, ushort Hands, ushort Legs, ushort Feet, ushort Main, ushort Sub, ushort Range, byte Race, byte Pose);
 
     /// <summary>
-    /// Individual container state containing size information and slot items.
+    /// A container's sizes and lock (S2C 0x01C). Its items are held by <see cref="InventoryState"/>, read under the state's lock
+    /// with <see cref="InventoryState.TryGetItem"/>, <see cref="InventoryState.ItemCount"/> or <see cref="InventoryState.SnapshotItems"/>:
+    /// the network thread writes them while the UI and render threads read them (#824).
     /// </summary>
     public sealed class ContainerState
     {
@@ -39,18 +42,10 @@ namespace Gordian.Core.World
         /// retail shows the locker's list alone, its items greyed; XiPackets 0x001C, retail on local LSB 2026-12-14, #1200).
         /// </summary>
         public bool Locked { get; internal set; }
-        internal readonly Dictionary<byte, InventoryItem> _items = new Dictionary<byte, InventoryItem>();
 
         public ContainerState(ContainerId id)
         {
             Id = id;
-        }
-
-        public IReadOnlyDictionary<byte, InventoryItem> Items => _items;
-
-        public bool TryGetItem(byte slot, out InventoryItem item)
-        {
-            return _items.TryGetValue(slot, out item!);
         }
     }
 
@@ -164,6 +159,12 @@ namespace Gordian.Core.World
     {
         private readonly object _lock = new object();
         private readonly ContainerState[] _containers = new ContainerState[(int)ContainerId.Count];
+
+        /// <summary>
+        /// Each container's items by slot, indexed by <see cref="ContainerId"/>. Only touched under <see cref="_lock"/>: never handed
+        /// out, since a <see cref="Dictionary{TKey,TValue}"/> read while the network thread writes it can throw or return garbage (#824).
+        /// </summary>
+        private readonly Dictionary<byte, InventoryItem>[] _items = new Dictionary<byte, InventoryItem>[(int)ContainerId.Count];
         private readonly (ContainerId Container, byte Slot)[] _equippedGear = new (ContainerId, byte)[(int)EquipSlotId.Count];
         private readonly DateTime[] _equippedAtUtc = new DateTime[(int)EquipSlotId.Count];
 
@@ -205,6 +206,7 @@ namespace Gordian.Core.World
             for (int i = 0; i < (int)ContainerId.Count; i++)
             {
                 _containers[i] = new ContainerState((ContainerId)i);
+                _items[i] = new Dictionary<byte, InventoryItem>();
             }
 
             for (int i = 0; i < (int)EquipSlotId.Count; i++)
@@ -229,22 +231,13 @@ namespace Gordian.Core.World
             {
                 lock (_lock)
                 {
-                    return _containers[(int)ContainerId.Inventory]._items.TryGetValue(0, out var gil) && gil.ItemId == GilItemId ? gil.Count : 0;
+                    return _items[(int)ContainerId.Inventory].TryGetValue(0, out var gil) && gil.ItemId == GilItemId ? gil.Count : 0;
                 }
             }
         }
 
         /// <summary>The item id of gil (inventory slot 0).</summary>
         public const ushort GilItemId = 65535;
-
-        /// <summary>The item at <paramref name="slot"/> of <paramref name="container"/>, read under the state lock (safe off the packet thread).</summary>
-        public bool TryGetItem(ContainerId container, byte slot, [System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out InventoryItem item)
-        {
-            item = null;
-            int idx = (int)container;
-            if (idx < 0 || idx >= _containers.Length) return false;
-            lock (_lock) return _containers[idx]._items.TryGetValue(slot, out item);
-        }
 
         /// <summary>A copy of a container's items taken under the state lock (safe to read off the packet thread).</summary>
         public InventoryItem[] SnapshotItems(ContainerId container)
@@ -253,9 +246,32 @@ namespace Gordian.Core.World
             if (idx < 0 || idx >= _containers.Length) return Array.Empty<InventoryItem>();
             lock (_lock)
             {
-                var items = new InventoryItem[_containers[idx]._items.Count];
-                _containers[idx]._items.Values.CopyTo(items, 0);
+                var items = new InventoryItem[_items[idx].Count];
+                _items[idx].Values.CopyTo(items, 0);
                 return items;
+            }
+        }
+
+        /// <summary>The item in a container slot, read under the state lock (safe to call off the packet thread).</summary>
+        public bool TryGetItem(ContainerId container, byte slot, [NotNullWhen(true)] out InventoryItem? item)
+        {
+            int idx = (int)container;
+            item = null;
+            if (idx < 0 || idx >= _containers.Length) return false;
+            lock (_lock)
+            {
+                return _items[idx].TryGetValue(slot, out item);
+            }
+        }
+
+        /// <summary>How many slots of a container hold an item (gil's slot counted), read under the state lock.</summary>
+        public int ItemCount(ContainerId container)
+        {
+            int idx = (int)container;
+            if (idx < 0 || idx >= _containers.Length) return 0;
+            lock (_lock)
+            {
+                return _items[idx].Count;
             }
         }
 
@@ -284,14 +300,14 @@ namespace Gordian.Core.World
             {
                 if (count == 0 || itemId == 0)
                 {
-                    _containers[idx]._items.Remove(slot);
+                    _items[idx].Remove(slot);
                     item = null!;
                 }
                 else
                 {
-                    _containers[idx]._items.TryGetValue(slot, out var existing);
+                    _items[idx].TryGetValue(slot, out var existing);
                     item = new InventoryItem(itemId, count, slot, container, existing?.Price ?? 0, lockFlag, existing?.ExtData);
-                    _containers[idx]._items[slot] = item;
+                    _items[idx][slot] = item;
                 }
             }
 
@@ -308,12 +324,12 @@ namespace Gordian.Core.World
             {
                 if (count == 0)
                 {
-                    _containers[idx]._items.Remove(slot);
+                    _items[idx].Remove(slot);
                 }
-                else if (_containers[idx]._items.TryGetValue(slot, out var existing))
+                else if (_items[idx].TryGetValue(slot, out var existing))
                 {
                     item = existing with { Count = count, LockFlag = lockFlag };
-                    _containers[idx]._items[slot] = item;
+                    _items[idx][slot] = item;
                 }
             }
 
@@ -330,14 +346,14 @@ namespace Gordian.Core.World
             {
                 if (count == 0 || itemId == 0)
                 {
-                    _containers[idx]._items.Remove(slot);
+                    _items[idx].Remove(slot);
                     item = null!;
                 }
                 else
                 {
                     byte[] ext = extData.IsEmpty ? Array.Empty<byte>() : extData.ToArray();
                     item = new InventoryItem(itemId, count, slot, container, price, lockFlag, ext);
-                    _containers[idx]._items[slot] = item;
+                    _items[idx][slot] = item;
                 }
             }
 
@@ -351,7 +367,7 @@ namespace Gordian.Core.World
 
             lock (_lock)
             {
-                _containers[idx]._items.Remove(slot);
+                _items[idx].Remove(slot);
             }
 
             ItemChanged?.Invoke(container, slot, null);
@@ -368,28 +384,28 @@ namespace Gordian.Core.World
 
             lock (_lock)
             {
-                if (!_containers[srcIdx]._items.TryGetValue(srcSlot, out var sourceItem)) return;
+                if (!_items[srcIdx].TryGetValue(srcSlot, out var sourceItem)) return;
 
                 if (sourceItem.Count <= count)
                 {
-                    _containers[srcIdx]._items.Remove(srcSlot);
+                    _items[srcIdx].Remove(srcSlot);
                     srcResult = null;
                 }
                 else
                 {
                     srcResult = sourceItem with { Count = sourceItem.Count - count };
-                    _containers[srcIdx]._items[srcSlot] = srcResult;
+                    _items[srcIdx][srcSlot] = srcResult;
                 }
 
-                if (_containers[dstIdx]._items.TryGetValue(dstSlot, out var destItem) && destItem.ItemId == sourceItem.ItemId)
+                if (_items[dstIdx].TryGetValue(dstSlot, out var destItem) && destItem.ItemId == sourceItem.ItemId)
                 {
                     dstResult = destItem with { Count = destItem.Count + count };
-                    _containers[dstIdx]._items[dstSlot] = dstResult;
+                    _items[dstIdx][dstSlot] = dstResult;
                 }
                 else
                 {
                     dstResult = sourceItem with { Slot = dstSlot, Container = dstCont, Count = count };
-                    _containers[dstIdx]._items[dstSlot] = dstResult;
+                    _items[dstIdx][dstSlot] = dstResult;
                 }
             }
 
@@ -409,7 +425,7 @@ namespace Gordian.Core.World
         {
             lock (_lock)
             {
-                var items = _containers[idx]._items;
+                var items = _items[idx];
                 if (removed != null)
                 {
                     foreach (byte slot in items.Keys) removed.Add(((ContainerId)idx, slot));
@@ -624,9 +640,6 @@ namespace Gordian.Core.World
         private readonly Dictionary<byte, (ushort ItemId, uint Count, byte[] ExtData)> _partnerTradeItems = new Dictionary<byte, (ushort, uint, byte[])>();
         private readonly Dictionary<byte, (ushort ItemId, uint Count, byte Slot)> _myTradeItems = new Dictionary<byte, (ushort, uint, byte)>();
 
-        public IReadOnlyDictionary<byte, (ushort ItemId, uint Count, byte[] ExtData)> PartnerTradeItems => _partnerTradeItems;
-        public IReadOnlyDictionary<byte, (ushort ItemId, uint Count, byte Slot)> MyTradeItems => _myTradeItems;
-
         /// <summary>S2C 0x021: another player asks to trade (server id, target index).</summary>
         public event Action<uint, ushort>? TradeRequested;
 
@@ -777,8 +790,6 @@ namespace Gordian.Core.World
         public byte AppraisedSlot { get; private set; }
         private readonly List<ShopItemEntry> _shopItems = new List<ShopItemEntry>();
 
-        public IReadOnlyList<ShopItemEntry> ShopItems => _shopItems;
-
         /// <summary>How many appraisals (S2C 0x03D) have arrived; a change means <see cref="AppraisedSellPrice"/> is a new answer.</summary>
         public int AppraisalCount { get; private set; }
 
@@ -871,8 +882,17 @@ namespace Gordian.Core.World
         private readonly List<BazaarItemEntry> _browsedBazaarItems = new List<BazaarItemEntry>();
         private readonly Dictionary<byte, uint> _personalBazaarPrices = new Dictionary<byte, uint>();
 
-        public IReadOnlyList<BazaarItemEntry> BrowsedBazaarItems => _browsedBazaarItems;
-        public IReadOnlyDictionary<byte, uint> PersonalBazaarPrices => _personalBazaarPrices;
+        /// <summary>A copy of the bazaar being browsed (S2C 0x105), taken under the state lock.</summary>
+        internal BazaarItemEntry[] SnapshotBrowsedBazaarItems()
+        {
+            lock (_lock) return _browsedBazaarItems.ToArray();
+        }
+
+        /// <summary>A copy of the prices set on our own bazaar by slot, taken under the state lock.</summary>
+        internal Dictionary<byte, uint> SnapshotPersonalBazaarPrices()
+        {
+            lock (_lock) return new Dictionary<byte, uint>(_personalBazaarPrices);
+        }
 
         public void StartViewingBazaar(string sellerName)
         {

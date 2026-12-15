@@ -157,7 +157,7 @@ namespace Gordian.Core.Network.Search
         {
             var location = _party?.GetLinkshellItem(slot);
             if (location == null || _inventory == null) return 0;
-            if (!_inventory.GetContainer(location.Container).TryGetItem(location.ItemIndex, out var item)) return 0;
+            if (!_inventory.TryGetItem(location.Container, location.ItemIndex, out var item)) return 0;
             byte[]? ext = item.ExtData;
             return ext is { Length: >= 4 } ? BinaryPrimitives.ReadUInt32LittleEndian(ext) : 0;
         }
