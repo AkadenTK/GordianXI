@@ -747,7 +747,7 @@ namespace Gordian.Engine.Tests.Network
             Receive(dispatcher, 0x043, name);
 
             // 0x043's name is the text's string, not the speaker: the line is headed by the entity's own name.
-            Assert.Equal(new[] { (ChatLogChannel.Message, "Cybin caught 3 fish!"), (ChatLogChannel.Dialog, "Moogle : Hello, Cybin.") }, lines);
+            Assert.Equal(new[] { (ChatLogChannel.Dialog, "Cybin caught 3 fish!"), (ChatLogChannel.Dialog, "Moogle : Hello, Cybin.") }, lines);
         }
 
         /// <summary>
@@ -774,8 +774,8 @@ namespace Gordian.Engine.Tests.Network
             {
                 (ChatLogChannel.Dialog, "Olwyn : Welcome to Mjoll's Goods!"),
                 (ChatLogChannel.Dialog, "  What can I do for you?"),
-                (ChatLogChannel.Message, "Welcome to Mjoll's Goods!"),
-                (ChatLogChannel.Message, "What can I do for you?"),
+                (ChatLogChannel.Dialog, "Welcome to Mjoll's Goods!"),
+                (ChatLogChannel.Dialog, "What can I do for you?"),
             }, lines);
         }
 
@@ -795,7 +795,7 @@ namespace Gordian.Engine.Tests.Network
             BinaryPrimitives.WriteUInt16LittleEndian(p.AsSpan(0x16), 0x8000 | 0);
             Receive(dispatcher, 0x02A, p);
 
-            Assert.Equal((ChatLogChannel.Message, "You learned Trust: Shantotto!"), Assert.Single(lines));
+            Assert.Equal((ChatLogChannel.Dialog, "You learned Trust: Shantotto!"), Assert.Single(lines));
         }
 
         // ---- retail data ----

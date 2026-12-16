@@ -234,7 +234,6 @@ namespace Gordian.Engine.Ui
             ChatLogChannel.AssistE => StockUiFontColorId.AssistE,
             ChatLogChannel.Emote => StockUiFontColorId.Emote,
             ChatLogChannel.Dialog => StockUiFontColorId.Npc,
-            ChatLogChannel.Message => StockUiFontColorId.Message,
             _ => null,
         };
 
@@ -259,13 +258,11 @@ namespace Gordian.Engine.Ui
         };
 
         /// <summary>
-        /// The <c>/echo</c> lines' and the timestamps' pale yellow (<see cref="FixedColor"/>). Unlike the Font Colors rows it goes
-        /// past 0x80 in R and G, and the log does not stop it at the glyph's shade (<c>StockUiLogFont.AddedColor</c>): retail
-        /// draws its glyphs' grey edge texels saturated yellow, R and G about 3.2 times B wherever they stay under 255, and the
-        /// cores at B 160 of their own, R and G clipped (Bastok Mines over the log, 1920 x 1080 at UI 1:1, local LSB 2026-12-14,
-        /// #1282), close to the (255, 255, 166) peaks #849 measured. Held at 0x80 it drew the edges at the cores' pale ratio,
-        /// so the lines read nearly white.
+        /// The <c>/echo</c> lines' and the timestamps' pale yellow (<see cref="FixedColor"/>). Retail draws its glyphs' grey edge
+        /// texels saturated yellow, R:G:B about 1:1:0.33 wherever they stay under 255, and the cores at B 160 of their own, R and G
+        /// clipped (Bastok Mines over the log, 1920 x 1080 at UI 1:1, local LSB 2026-12-14, #1282, #1347), close to the
+        /// (255, 255, 166) peaks #849 measured. R and G at 0xF0 give the edge ratio (0xFF gave 1:1:0.31).
         /// </summary>
-        public static readonly UiColor EchoColor = new(0xFF, 0xFF, 0x50, 0x80);
+        public static readonly UiColor EchoColor = new(0xF0, 0xF0, 0x50, 0x80);
     }
 }
