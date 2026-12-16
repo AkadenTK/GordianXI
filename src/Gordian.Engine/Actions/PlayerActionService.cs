@@ -1962,7 +1962,7 @@ namespace Gordian.Engine.Actions
                     case "pos" or "where" or "loc":
                         return "Usage: /pos - Print current player coordinates, heading, and server ID.";
                     case "target" or "ta":
-                        return "Usage: /target <name|id> - Target entity by name or server ID. Use without args to clear.";
+                        return "Usage: /target <name|id> - Target entity by name or server ID.";
                     case "targetinfo" or "ti":
                         return "Usage: /targetinfo - Display detailed stats, HP%, and distance for current target.";
                     case "vitals" or "hp" or "stats":
@@ -2617,7 +2617,7 @@ namespace Gordian.Engine.Actions
             }
         }
 
-        /// <summary>How long <c>/itemsearch</c> and <c>/blacklist list</c> wait for the packet that answers them.</summary>
+        /// <summary>How long <c>/itemsearch</c> and <c>/blacklist list|add|delete</c> wait for the packet that answers them.</summary>
         public TimeSpan SocialReplyTimeout { get; set; } = TimeSpan.FromSeconds(3);
 
         /// <summary>
@@ -2897,11 +2897,9 @@ namespace Gordian.Engine.Actions
                 switch (verb)
                 {
                     case "add" when name.Length > 0:
-                        await module.AddToBlacklistAsync(name).ConfigureAwait(false);
-                        return PlayerActionResult.Ok($"Blacklist add requested for {name}.", Kind);
+                        return await EditBlacklistAsync(module, name, add: true).ConfigureAwait(false);
                     case "delete" or "remove" or "del" when name.Length > 0:
-                        await module.RemoveFromBlacklistAsync(name).ConfigureAwait(false);
-                        return PlayerActionResult.Ok($"Blacklist removal requested for {name}.", Kind);
+                        return await EditBlacklistAsync(module, name, add: false).ConfigureAwait(false);
                     case "list":
                     {
                         if (!module.Blacklist.IsComplete)
@@ -2933,6 +2931,67 @@ namespace Gordian.Engine.Actions
                 GordianLog.Error(LogCategories.Action, $"/blacklist failed: {ex.Message}", ex);
                 return PlayerActionResult.Fail($"/blacklist failed: {ex.Message}", Kind);
             }
+        }
+
+        /// <summary>Retail's line for a blacklist add the server made (the client's string table ROM/97/37, #1349).</summary>
+        public const string BlacklistAddedText = "Added to blacklist.";
+
+        /// <summary>Retail's line for a blacklist add the server refused: no such name, or the name is already on the list (ROM/97/37, #1349).</summary>
+        public const string BlacklistAddFailedText = "Failed to add to blacklist.";
+
+        /// <summary>Retail's line for a blacklist delete the server made (ROM/97/37, #1349).</summary>
+        public const string BlacklistRemovedText = "Removed from blacklist.";
+
+        /// <summary>Retail's line for a blacklist delete the server refused: no such name, or the name is not on the list (ROM/97/37, #1349).</summary>
+        public const string BlacklistRemoveFailedText = "Failed to remove from blacklist.";
+
+        /// <summary>
+        /// Sends a blacklist add or delete (C2S 0x03D) and waits for the S2C 0x042 that answers it. Retail prints nothing on
+        /// sending and one line in the Basic system row for the answer: "Added to blacklist." / "Removed from blacklist.", or "Failed to add to
+        /// blacklist." / "Failed to remove from blacklist." when the server refuses the edit (retail on local LSB, 2026-12-15,
+        /// #1349: an unknown name, a name added twice and a name deleted twice are all refused). With no answer within
+        /// <see cref="SocialReplyTimeout"/> nothing is printed. Only a 0x042 for this edit (its mode and name) or a refusal
+        /// answers it. The list isn't asked first: LSB's 0x041 carries character ids and its 0x042 account ids, so after a zone
+        /// the list can keep an entry the server already dropped (#1349 review). A refusal names no edit, so with two edits in
+        /// flight it answers whichever is waiting.
+        /// </summary>
+        private async Task<PlayerActionResult> EditBlacklistAsync(SocialPacketModule module, string name, bool add)
+        {
+            const ChatCommandResultKind Kind = ChatCommandResultKind.Blacklist;
+            var list = module.Blacklist;
+            var mode = add ? BlacklistEditMode.Add : BlacklistEditMode.Delete;
+            var answered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            void OnEdited(BlacklistEditMode answer, string entry)
+            {
+                if (answer == BlacklistEditMode.Error) answered.TrySetResult(false);
+                else if (answer == mode && entry.Equals(name, StringComparison.OrdinalIgnoreCase)) answered.TrySetResult(true);
+            }
+            list.Edited += OnEdited;
+            try
+            {
+                await (add ? module.AddToBlacklistAsync(name) : module.RemoveFromBlacklistAsync(name)).ConfigureAwait(false);
+                if (await Task.WhenAny(answered.Task, Task.Delay(SocialReplyTimeout)).ConfigureAwait(false) != answered.Task)
+                {
+                    GordianLog.Info(LogCategories.Blacklist, $"No answer to the blacklist {(add ? "add" : "delete")} of {name}.");
+                    return PlayerActionResult.Ok(string.Empty, Kind);
+                }
+            }
+            finally
+            {
+                list.Edited -= OnEdited;
+            }
+
+            if (await answered.Task.ConfigureAwait(false))
+            {
+                return PlayerActionResult.SystemLine(add ? BlacklistAddedText : BlacklistRemovedText, Kind);
+            }
+            return new PlayerActionResult
+            {
+                Success = false,
+                Kind = PlayerActionResultKind.System,
+                Message = add ? BlacklistAddFailedText : BlacklistRemoveFailedText,
+                CommandKind = Kind
+            };
         }
 
         /// <summary>How long <c>/conquest</c> waits for the S2C 0x05E that answers it.</summary>
@@ -3740,20 +3799,16 @@ namespace Gordian.Engine.Actions
                 // Targeting
                 case ChatCommandResultKind.SetTarget:
                 {
+                    // Retail prints nothing for /target: not when it targets, and a bare /target leaves the target as it is
+                    // (retail on local LSB, 2026-12-15, #1339).
                     if (string.IsNullOrWhiteSpace(cmd.TargetName) && cmd.TargetServerId == 0)
                     {
-                        ClearTarget();
-                        return PlayerActionResult.Info("Target cleared.", cmd.Kind);
+                        return PlayerActionResult.Ok(string.Empty, cmd.Kind);
                     }
 
-                    if (cmd.TargetServerId != 0 && SetTargetByServerId(cmd.TargetServerId))
+                    if ((cmd.TargetServerId != 0 && SetTargetByServerId(cmd.TargetServerId)) || SetTargetByName(cmd.TargetName))
                     {
-                        return PlayerActionResult.Ok($"Targeted {CurrentTarget?.Name} [0x{cmd.TargetServerId:X8}].", cmd.Kind);
-                    }
-
-                    if (SetTargetByName(cmd.TargetName))
-                    {
-                        return PlayerActionResult.Ok($"Targeted {CurrentTarget?.Name}.", cmd.Kind);
+                        return PlayerActionResult.Ok(string.Empty, cmd.Kind);
                     }
 
                     return PlayerActionResult.Warn(string.Empty, cmd.Kind); // retail prints nothing for /target Nobody (#1064)

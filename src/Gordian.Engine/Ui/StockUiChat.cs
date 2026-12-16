@@ -807,18 +807,23 @@ namespace Gordian.Engine.Ui
                 return;
             }
             if (string.IsNullOrEmpty(result.Message)) return;
-            // Search, item search and blacklist replies are server answers retail prints as plain system text (white,
-            // Basic system messages); /echo, /recast and /clock print in the echo yellow ("/clock"'s three lines peak (255, 255,
+            // Search, item search and the blacklist list are server answers retail prints as plain system text (white; the
+            // blacklist edit answers take the Basic system row, below); /echo, /recast and /clock print in the echo yellow ("/clock"'s three lines peak (255, 255,
             // 213-247) in retail, as /echo's do, local LSB 2026-12-13, #1173); other client results keep GordianXI's notice colour.
             var channel = result.Kind is PlayerActionResultKind.Warning or PlayerActionResultKind.Error
                 ? ChatLogChannel.Error
                 : result.Kind == PlayerActionResultKind.System || IsSystemReply(parsed.Kind) ? ChatLogChannel.System
                 : parsed.Kind is ChatCommandResultKind.LocalEcho or ChatCommandResultKind.Recast or ChatCommandResultKind.Clock ? ChatLogChannel.Echo
                 : ChatLogChannel.Notice;
+            // The blacklist edit answers take the Basic system messages row: retail's measure 1 : 1 : 0.42 at the glyph edges,
+            // the row's (192, 192, 80) (local LSB, 2026-12-15, #1349).
+            StockUiFontColorId? fontColor = parsed.Kind == ChatCommandResultKind.Blacklist && result.Kind == PlayerActionResultKind.System
+                ? StockUiFontColorId.BasicSystem
+                : null;
             foreach (var row in result.Message.Split('\n'))
             {
                 string text = row.TrimEnd('\r');
-                if (text.Length > 0) Log.Add(channel, text);
+                if (text.Length > 0) Log.Add(new ChatLogLine(channel, text, DateTime.Now, fontColor));
             }
         }
 
