@@ -247,6 +247,27 @@ namespace Gordian.Core.Tests.Resources
             Assert.Equal([2], EntityModelLoader.InitialHiddenWeaponSlots(RangedRoutines()).ToArray());
         }
 
+        /// <summary>
+        /// A gear part's own <c>init</c> runs beside the race base's (#1341): one with no weapon commands (a weapon's
+        /// effect start) leaves the ranged weapon hidden, and only the slots it names itself change.
+        /// </summary>
+        [Fact]
+        public void PartInit_KeepsTheRaceBasesHiddenRangedWeapon()
+        {
+            var raceBase = RangedRoutines();
+            var effectsOnly = new[] { R("init", MotionRoutineBuilder.Routine(0, MotionRoutineBuilder.Link(0x03, "!w10", 0))), R("!w10", MotionRoutineBuilder.Routine(0)) };
+            Assert.Equal(1 << 2, EntityModelLoader.HiddenWeaponSlotsAfterInit(1 << 2, effectsOnly, raceBase));
+
+            var hidesItself = new[] { R("init", MotionRoutineBuilder.Routine(0, MotionRoutineBuilder.Link(0x03, "wof1", 0))), R("wof1", MotionRoutineBuilder.Routine(0, ShowHide(1, true))) };
+            Assert.Equal(0b110, EntityModelLoader.HiddenWeaponSlotsAfterInit(1 << 2, hidesItself, raceBase));
+
+            var showsRanged = new[] { R("init", MotionRoutineBuilder.Routine(0, MotionRoutineBuilder.Link(0x03, "hwso", 0))) };
+            Assert.Equal(0b011, EntityModelLoader.HiddenWeaponSlotsAfterInit(1 << 2, showsRanged, raceBase));
+
+            var noInit = new[] { R("lop1", MotionRoutineBuilder.Routine(0)) };
+            Assert.Equal(1 << 2, EntityModelLoader.HiddenWeaponSlotsAfterInit(1 << 2, noInit, raceBase));
+        }
+
         private static EntityModel Model(int rangeType)
         {
             var model = new EntityModel { Name = "Test", RangedType = rangeType, DefaultHiddenWeaponSlots = 1 << 2 };
@@ -373,6 +394,27 @@ namespace Gordian.Core.Tests.Resources
 
             var idle = SkeletonPoseEvaluator.EvaluatePose(skeleton, model.Animations["idl"], 0.5f, true);
             Assert.True(RangedWeaponAt(rm, idle, bowFile).Extent < 0.01f, "the stance holds the bow at scale 0");
+        }
+
+        /// <summary>
+        /// Death Penalty (ranged model 95) with Tauret in the off hand (sub model 847, whose DAT has an <c>init</c> of its own)
+        /// keeps the gun hidden while stowed (#1341): Tauret's <c>init</c> replaced the race's, and the engaged stance drew the
+        /// gun on the ground between the legs. The main Rostam (814) has no <c>init</c>.
+        /// </summary>
+        [Fact]
+        public void HumeMaleGunWithTauret_StaysHiddenWhileStowed()
+        {
+            var rm = Retail();
+            if (rm == null) return;
+            var grap = new ushort[9];
+            grap[6] = 814;
+            grap[7] = 847;
+            grap[8] = 95;
+            var model = EntityModelLoader.AssembleCharacter(CharacterRace.HumeMale, 1, grap, rm.LoadDatBytes, rm.LoadDatBytesByFileId)!;
+            Assert.Contains(model.AnimatedMeshGroups, g => g.WeaponSlot == 2);
+            Assert.True(EntityModel.IsWeaponSlotHidden(model.DefaultHiddenWeaponSlots, 2));
+            Assert.False(EntityModel.IsWeaponSlotHidden(model.DefaultHiddenWeaponSlots, 0));
+            Assert.False(EntityModel.IsWeaponSlotHidden(model.DefaultHiddenWeaponSlots, 1));
         }
 
         /// <summary>A gun (RangeType 3) goes to the right hand (joint 68, reference 127) in <c>gu1</c>.</summary>
