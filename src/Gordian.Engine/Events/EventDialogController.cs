@@ -1272,7 +1272,11 @@ namespace Gordian.Engine.Events
 
         private long _dialogMark1, _dialogMark2, _dialogEnd1, _dialogEnd2;
 
-        /// <summary>Prints the event's own line, marking where it starts and ends in each log window (<see cref="DialogLogMark"/>).</summary>
+        /// <summary>
+        /// Prints the event's own line, marking where it starts and ends in each log window (<see cref="DialogLogMark"/>,
+        /// <see cref="DialogLogEnd"/>); with no lines (the event message mode shows the line on the screen) both marks
+        /// close on the log's newest line.
+        /// </summary>
         private void PrintEventLines(IReadOnlyList<ChatLogText> lines, string? speaker)
         {
             var chat = _chat;
@@ -1364,6 +1368,8 @@ namespace Gordian.Engine.Events
                 // The line's own position (0x02 code), else the mode's values.
                 var (x, y) = decoded.Position ?? (_eventTextX, _eventTextY);
                 _eventText = new EventScreenText(shown, x, y);
+                // Nothing goes to the log: the marks close on its newest line, so no older line keeps the log's floor.
+                PrintEventLines(Array.Empty<ChatLogText>(), null);
             }
             else
             {

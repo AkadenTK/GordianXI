@@ -52,5 +52,29 @@ namespace Gordian.Engine.Tests.Events
             Assert.Equal(1, controller.DialogLogMark.Window1); // the log's floor still holds the NPC's line
             Assert.Equal(2, controller.DialogLogEnd.Window1); // the arrow stays on it, one line up
         }
+
+        [Fact]
+        public void InTheMessageMode_TheMarksCloseOnTheLogsNewestLine()
+        {
+            // 67 x y (message mode: the line shows on the screen) ; 1D msg 0 ; 23 (wait for the line) ; 21 (end)
+            var code = new byte[] { 0x67, 0x01, 0x80, 0x02, 0x80, 0x1D, 0x00, 0x80, 0x23, 0x21 };
+            var script = EventDatBuilder.Build((Actor, new ushort[] { 155 }, new ushort[] { 0 }, new uint[] { 0, 80, 340 }, code));
+            var dialog = ZoneDialogTableTests.BuildDialogDat(Prompted("Halt!"));
+            var parser = new Gordian.Core.Network.PacketParser(new Gordian.Core.Config.SessionProfile(), (_, _) => System.Threading.Tasks.Task.CompletedTask);
+            var controller = new EventDialogController(id => id == ZoneEventScript.GetFileId(0) ? script : id == ZoneDialogTable.GetFileId(0) ? dialog : null);
+            var chat = new StockUiChat();
+            controller.Attach(parser.Progression, parser.ProgressionModule, parser.World, parser.LocalPlayer, chat, new StockUiMenuController(), () => "Gauge");
+            parser.World.UpsertEntity(new WorldEntity(Actor, (ushort)(Actor & 0x3FF), EntityType.Npc));
+            chat.Log.Add(new ChatLogLine(ChatLogChannel.Dialog, "An earlier conversation.", DateTime.UnixEpoch));
+
+            parser.Progression.StartEvent(Actor, 0x60, 0, 155, 0);
+            for (int i = 0; i < 60 && !controller.IsWaitingForConfirm; i++) controller.Tick(Frame);
+            Assert.True(controller.IsWaitingForConfirm);
+            Assert.True(controller.IsCutsceneHud);
+
+            // The earlier line holds no floor and carries no arrow.
+            Assert.Equal(1, controller.DialogLogMark.Window1);
+            Assert.Equal(controller.DialogLogMark, controller.DialogLogEnd);
+        }
     }
 }
