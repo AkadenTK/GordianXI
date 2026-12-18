@@ -52,23 +52,17 @@ namespace Gordian.Core.Diagnostics
         public double BytesPerSecond { get; private set; }
 
         /// <summary>
-        /// The runtime's cheap allocated-bytes total at the last sample (<see cref="GC.GetTotalAllocatedBytes(bool)"/>,
-        /// not precise). Never decreases, but can stand still for a while under Server GC; see the class summary.
-        /// </summary>
-        public long TotalAllocatedBytes { get; private set; }
-
-        /// <summary>
         /// Reads the counters and updates <see cref="BytesPerSecond"/> over the time since the previous sample
         /// (<paramref name="timestamp"/> in <see cref="System.Diagnostics.Stopwatch"/> ticks). The caller decides how often;
-        /// a sample at or before the last one's timestamp only refreshes <see cref="TotalAllocatedBytes"/>.
+        /// a sample at or before the last one's timestamp does nothing.
         /// </summary>
         public void Sample(long timestamp)
         {
+            if (_started && timestamp <= _lastTimestamp) return;
             // A collection that ends between the count and the reading shows in the next count, so each interval runs from
             // the count before the previous reading to the count after this one.
             int collectionsBefore = _counters.CollectionCount();
             long approximate = _counters.ApproximateAllocatedBytes();
-            TotalAllocatedBytes = approximate;
             if (!_started)
             {
                 // Under Server GC the first interval is measured with the precise reading, so it is right even when the
@@ -79,8 +73,6 @@ namespace Gordian.Core.Diagnostics
                 Remember(timestamp, approximate, collectionsBefore);
                 return;
             }
-            if (timestamp <= _lastTimestamp) return;
-
             // With one heap the cheap total cannot stall, so standing still there means nothing was allocated.
             bool stalled = approximate <= _lastApproximate && _counters.HeapCountCanChange;
             bool measured = true;

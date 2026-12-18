@@ -82,7 +82,6 @@ namespace Gordian.Core.Tests.Diagnostics
             }
             Assert.Equal(reads, counters.PreciseReads);
             Assert.True(startReads >= 1);
-            Assert.Equal(104 * MB + 14 * MB, rate.TotalAllocatedBytes);
         }
 
         [Fact]
@@ -100,12 +99,12 @@ namespace Gordian.Core.Tests.Diagnostics
             rate.Sample(3 * Second);
             Assert.Equal(3 * MB, rate.BytesPerSecond); // the stall's first sample: the last rate is kept
 
-            long stalledTotal = rate.TotalAllocatedBytes;
+            long stalledTotal = counters.ApproximateAllocatedBytes();
             for (int i = 4; i < 20; i++)
             {
                 counters.Allocated += 5 * MB;
                 rate.Sample(i * Second);
-                Assert.Equal(stalledTotal, rate.TotalAllocatedBytes); // what the old rate read as 0 MB/s
+                Assert.Equal(stalledTotal, counters.ApproximateAllocatedBytes()); // what the old rate read as 0 MB/s
                 Assert.Equal(5 * MB, rate.BytesPerSecond);
             }
         }
@@ -226,9 +225,10 @@ namespace Gordian.Core.Tests.Diagnostics
             counters.Allocated += 8 * MB;
             rate.Sample(2 * Second);
             counters.Allocated += 1 * MB;
+            int reads = counters.PreciseReads;
             rate.Sample(2 * Second);
             Assert.Equal(8 * MB, rate.BytesPerSecond);
-            Assert.Equal(109 * MB, rate.TotalAllocatedBytes);
+            Assert.Equal(reads, counters.PreciseReads);
         }
 
         [Fact]
