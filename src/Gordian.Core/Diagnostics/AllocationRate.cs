@@ -20,7 +20,8 @@ namespace Gordian.Core.Diagnostics
     /// </para>
     /// <para>
     /// So the cheap total is read each sample, and under Server GC the precise one only while the cheap one stands still
-    /// (a stall, or nothing allocated since the last sample) and for the sample after it moves again. A delta is only ever taken between two readings of the same kind: the two kinds were seen
+    /// (a stall, or nothing allocated since the last sample), for the sample after it moves again, and for the first
+    /// interval. A delta is only ever taken between two readings of the same kind: the two kinds were seen
     /// 14 MB apart in the test host. The heap count only changes during a collection, so a delta with no collection in its
     /// interval is exact, and with workstation GC there is one heap and every delta is. Under Server GC a delta across a
     /// collection is taken only when it is not negative and no larger than the heap could have held
@@ -70,11 +71,11 @@ namespace Gordian.Core.Diagnostics
             TotalAllocatedBytes = approximate;
             if (!_started)
             {
-                // The first interval is measured with the precise reading, so it is right even when the cheap total is
-                // already standing still.
+                // Under Server GC the first interval is measured with the precise reading, so it is right even when the
+                // cheap total is already standing still.
                 _started = true;
-                _lastPrecise = _counters.PreciseAllocatedBytes();
-                _hasPrecise = true;
+                _hasPrecise = _counters.HeapCountCanChange;
+                if (_hasPrecise) _lastPrecise = _counters.PreciseAllocatedBytes();
                 Remember(timestamp, approximate, collectionsBefore);
                 return;
             }

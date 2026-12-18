@@ -177,10 +177,10 @@ namespace Gordian.Core.Tests.Diagnostics
             rate.Sample(Second);
             counters.Allocated += 8 * MB;
             rate.Sample(2 * Second);
-            int reads = counters.PreciseReads;
+            Assert.Equal(8 * MB, rate.BytesPerSecond);
             rate.Sample(3 * Second);
             Assert.Equal(0, rate.BytesPerSecond);
-            Assert.Equal(reads, counters.PreciseReads);
+            Assert.Equal(0, counters.PreciseReads);
         }
 
         [Fact]
@@ -194,6 +194,7 @@ namespace Gordian.Core.Tests.Diagnostics
             rate.Sample(2 * Second);
             Assert.Equal(500 * MB, rate.BytesPerSecond);
             Assert.Equal(0, counters.HeapReads);
+            Assert.Equal(0, counters.PreciseReads);
         }
 
         [Fact]
