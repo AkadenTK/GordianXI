@@ -837,9 +837,8 @@ namespace Gordian.Engine.Ui
             }
             if (string.IsNullOrEmpty(result.Message)) return;
             // Item search and the blacklist list are logged as plain white system text, /sea's result in the Basic system row
-            // (below); /echo,
-            // /recast and /clock print in the echo yellow ("/clock"'s three lines peak (255, 255, 213-247) in retail, as /echo's
-            // do, local LSB 2026-12-13, #1173); other client results keep GordianXI's notice colour.
+            // (below); /echo, /recast and /clock print in the echo yellow ("/clock"'s three lines peak (255, 255, 213-247) in
+            // retail, as /echo's do, local LSB 2026-12-13, #1173); other client results keep GordianXI's notice colour.
             var channel = result.Kind is PlayerActionResultKind.Warning or PlayerActionResultKind.Error
                 ? ChatLogChannel.Error
                 : result.Kind == PlayerActionResultKind.System || IsSystemReply(parsed.Kind) ? ChatLogChannel.System
