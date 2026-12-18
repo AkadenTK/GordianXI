@@ -111,6 +111,26 @@ namespace Gordian.Core.Tests.Diagnostics
         }
 
         [Fact]
+        public void HeapCountDrop_WhileReadingPrecisely_KeepsTheLastRate()
+        {
+            var counters = new FakeCounters { Allocated = 1000 * MB };
+            var rate = new AllocationRate(counters);
+            rate.Sample(Second);
+            counters.Allocated += 2 * MB;
+            rate.Sample(2 * Second);
+            rate.Sample(3 * Second); // idle: the next interval is measured with the precise reading
+            Assert.Equal(2 * MB, rate.BytesPerSecond);
+            int reads = counters.PreciseReads;
+
+            // Then the GC stops using heaps that had allocated 400 MB: the precise total goes back 399 MB.
+            counters.Collect(frozenChange: 400 * MB);
+            counters.Allocated += 1 * MB;
+            rate.Sample(4 * Second);
+            Assert.Equal(reads + 1, counters.PreciseReads);
+            Assert.Equal(2 * MB, rate.BytesPerSecond);
+        }
+
+        [Fact]
         public void HeapCountRise_JumpIsNotTakenAsAllocation()
         {
             var counters = new FakeCounters { Allocated = 5000 * MB };
