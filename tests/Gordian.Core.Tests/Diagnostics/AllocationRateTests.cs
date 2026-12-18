@@ -170,6 +170,20 @@ namespace Gordian.Core.Tests.Diagnostics
         }
 
         [Fact]
+        public void WorkstationGc_IdleReadsZeroWithoutThePreciseReading()
+        {
+            var counters = new FakeCounters { Allocated = 100 * MB, ServerGc = false };
+            var rate = new AllocationRate(counters);
+            rate.Sample(Second);
+            counters.Allocated += 8 * MB;
+            rate.Sample(2 * Second);
+            int reads = counters.PreciseReads;
+            rate.Sample(3 * Second);
+            Assert.Equal(0, rate.BytesPerSecond);
+            Assert.Equal(reads, counters.PreciseReads);
+        }
+
+        [Fact]
         public void WorkstationGc_TakesEveryDeltaAcrossCollections()
         {
             var counters = new FakeCounters { Allocated = 100 * MB, ServerGc = false, NewObjectBytes = 10 * MB };
