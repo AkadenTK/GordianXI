@@ -1266,14 +1266,15 @@ namespace Gordian.App.Graphics
         /// when it names an item, else the item the script opened (opcode 0x93), above the query or else on the log's top edge
         /// at its left (#1033; retail has the one item window: the Sparks exchange's list, and its "Are you sure" line 2 px above
         /// the log), and the event timer (opcode 0xB4, #1035). The synthesis result's item info (#1156) stands in the item
-        /// window's place on the log.
+        /// window's place on the log and fades out at its end (<see cref="StockUiMenuController.SynthesisResultOpacity"/>, #1337).
         /// </summary>
         private void DrawEventWindows(StockUiRenderer renderer, UiResourceLibrary library, CharacterSession session, StockUiMenuController menus,
             uint width, uint height)
         {
             if (_font is not { } font) return;
             var query = _menuPlacements.LastOrDefault(p => p.Menu is { IsQuery: true });
-            var described = query.Menu is { ShownDescriptionPage: not null } ? query.Menu : menus.EventItemWindow ?? menus.SynthesisResultWindow;
+            var synthesisResult = menus.SynthesisResultWindow;
+            var described = query.Menu is { ShownDescriptionPage: not null } ? query.Menu : menus.EventItemWindow ?? synthesisResult;
             // Beside a query still opening, the item window comes with the query's contents (#698).
             bool queryOpening = query.Menu != null
                 && !_windowEffects.Opening(query.Menu, Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency).ShowsContents;
@@ -1284,7 +1285,10 @@ namespace Gordian.App.Graphics
                 float x = query.Menu != null ? query.X : _window1Left.X;
                 float bottom = query.Menu != null ? query.Y : StockUiWindowPlacement.BottomOf(new StockUiScreen(width, height, _logTop), s);
                 var at = new StockUiPlacement(x, Math.Max(0, bottom - StockUiMenuWindow.QueryItemInfoGap * s - h), s, false);
+                float opacity = renderer.Opacity;
+                if (synthesisResult != null && ReferenceEquals(described, synthesisResult)) renderer.Opacity = opacity * menus.SynthesisResultOpacity;
                 StockUiItemInfoWindow.Draw(renderer, library, font, _logFont, described, at, fixedCorner: UiAnchor.BottomLeft);
+                renderer.Opacity = opacity;
             }
             if (session.Events.EventTimerFrames is int frames && library.TryGetMenu(StockUiEventTimer.MenuName, out var timer))
             {

@@ -56,15 +56,29 @@ namespace Gordian.Engine.Ui
         public Func<SynthesisHistory?>? SynthesisHistory { get; set; }
 
         private volatile StockUiOpenMenu? _synthesisResultWindow;
-        private long _synthesisResultUntil;
+        private long _synthesisResultShownAt;
 
         /// <summary>
         /// The result's item info after the character's own successful synthesis (S2C 0x06F): the <c>iteminfo</c> window
-        /// describing the item made (the HQ item for an HQ), up for <see cref="StockUiSynthesis.ResultInfoDuration"/> and drawn
-        /// where an event's item window is (retail on local LSB, 2026-12-12, #1156); null when none is up.
+        /// describing the item made (the HQ item for an HQ), up for <see cref="StockUiSynthesis.ResultInfoDuration"/>, then
+        /// fading out (<see cref="SynthesisResultOpacity"/>), drawn where an event's item window is (retail on local LSB,
+        /// 2026-12-12, #1156); null when none is up.
         /// </summary>
-        public StockUiOpenMenu? SynthesisResultWindow =>
-            _synthesisResultWindow is { } window && Stopwatch.GetTimestamp() < Interlocked.Read(ref _synthesisResultUntil) ? window : null;
+        public StockUiOpenMenu? SynthesisResultWindow => SynthesisResultOpacity > 0 ? _synthesisResultWindow : null;
+
+        /// <summary>
+        /// How opaque the result's item info is now (<see cref="StockUiSynthesis.ResultInfoOpacity"/>): 1 while it is up, falling
+        /// to 0 as it fades out (#1337); 0 when none is up.
+        /// </summary>
+        public float SynthesisResultOpacity
+        {
+            get
+            {
+                if (_synthesisResultWindow == null) return 0;
+                long ticks = Stopwatch.GetTimestamp() - Interlocked.Read(ref _synthesisResultShownAt);
+                return StockUiSynthesis.ResultInfoOpacity(TimeSpan.FromSeconds(ticks / (double)Stopwatch.Frequency));
+            }
+        }
 
         /// <summary>
         /// The character's own synthesis ended (S2C 0x06F) for <paramref name="request"/>, the last C2S 0x096 sent. Successes and
@@ -85,9 +99,8 @@ namespace Gordian.Engine.Ui
         {
             var library = _library;
             if (itemId == 0 || library == null || !library.TryGetMenu(StockUiShop.InfoMenu, out var info)) return;
+            Interlocked.Exchange(ref _synthesisResultShownAt, Stopwatch.GetTimestamp());
             _synthesisResultWindow = new StockUiOpenMenu(info, null, Array.Empty<string>(), null) { EventItem = itemId, ItemLookup = ItemLookup };
-            Interlocked.Exchange(ref _synthesisResultUntil,
-                Stopwatch.GetTimestamp() + (long)(StockUiSynthesis.ResultInfoDuration.TotalSeconds * Stopwatch.Frequency));
             GordianLog.Debug(LogCategories.Craft, $"Synthesis result {itemId}: item info shown.");
             Changed?.Invoke();
         }
@@ -147,7 +160,7 @@ namespace Gordian.Engine.Ui
             grid.SelectedButtonId = 1;
             lock (_sync)
             {
-                grid.CompanionRows = StockUiSynthesis.MaterialRows(OrderedRows(ContainerId.Inventory), grid.SynthesisCrystal, grid.SynthesisSlots);
+                grid.CompanionRows = StockUiSynthesis.MaterialRows(OrderedRows(ContainerId.Inventory), grid.SynthesisCrystal, grid.SynthesisSlots, ItemLookup);
                 PushOpen(grid);
             }
             GordianLog.Debug(LogCategories.Craft, $"Synthesis grid opened with crystal {crystal.ItemId} (inventory slot {crystal.Slot}).");
@@ -325,18 +338,15 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// Confirm on a material: a greyed row says why; a stack of which more than one can go in asks the count ("No. of
+        /// Confirm on a material: a greyed row does nothing and prints nothing, as retail's (local LSB, 2026-12-17, #1337: the
+        /// crystal in use and a pearlsack); a stack of which more than one can go in asks the count ("No. of
         /// Items", from 1, at most what is held and what the eight-item limit leaves); otherwise one goes in at once. An item
         /// holds one slot: picked for another slot it moves there (<see cref="PlaceMaterial"/>).
         /// </summary>
         private void PickMaterial(StockUiOpenMenu list, StockUiItemRow row)
         {
             if (list.Parent is not { IsSynthesisGrid: true } grid || list.SynthesisTargetSlot < 0) return;
-            if (row.Greyed)
-            {
-                NoticePosted?.Invoke(row.GreyedReason ?? $"{row.Name} cannot be used for synthesis.");
-                return;
-            }
+            if (row.Greyed) return;
             uint max = MaterialRoom(grid, list.SynthesisTargetSlot, row.ItemId);
             if (max == 0)
             {
@@ -435,7 +445,7 @@ namespace Gordian.Engine.Ui
                 grid.CompanionRows = StockUiSynthesis.HistoryRows(HistoryEntries(), ItemLookup);
                 return;
             }
-            grid.CompanionRows = StockUiSynthesis.MaterialRows(OrderedRows(ContainerId.Inventory), grid.SynthesisCrystal, grid.SynthesisSlots);
+            grid.CompanionRows = StockUiSynthesis.MaterialRows(OrderedRows(ContainerId.Inventory), grid.SynthesisCrystal, grid.SynthesisSlots, ItemLookup);
         }
 
         /// <summary>
