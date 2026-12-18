@@ -289,21 +289,6 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Null(grid.SynthesisSlots[0]);
         }
 
-        /// <summary>
-        /// #1337: the result's item info stays opaque, then fades out linearly over 0.37 s with the middle of the fade at 5 s,
-        /// as retail's (local LSB, 2026-12-14).
-        /// </summary>
-        [Fact]
-        public void ResultInfo_FadesOutOverItsLastThirdOfASecond_CentredOnFiveSeconds()
-        {
-            Assert.Equal(1f, StockUiSynthesis.ResultInfoOpacity(TimeSpan.Zero));
-            Assert.Equal(1f, StockUiSynthesis.ResultInfoOpacity(TimeSpan.FromSeconds(4.8)));
-            Assert.Equal(0.5f, StockUiSynthesis.ResultInfoOpacity(StockUiSynthesis.ResultInfoDuration), 3);
-            Assert.Equal(0.25f, StockUiSynthesis.ResultInfoOpacity(TimeSpan.FromSeconds(5 + 0.37 / 4)), 3);
-            Assert.Equal(0f, StockUiSynthesis.ResultInfoOpacity(TimeSpan.FromSeconds(5.185)), 3);
-            Assert.Equal(0f, StockUiSynthesis.ResultInfoOpacity(TimeSpan.FromSeconds(6)));
-        }
-
         [Fact]
         public void PlacingAStack_AsksTheCount_ThenMovesToTheNextSlot()
         {
@@ -625,14 +610,12 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.OnSynthesisCompleted(Outcome(SynthesisAnswer.Success, ZincOxide), request);
             Assert.Equal(ZincOxide, h.History.Entries.Single().ResultItemId);
             Assert.Equal(ZincOxide, h.Menus.SynthesisResultWindow!.DescribedItem);
-            Assert.Equal(1f, h.Menus.SynthesisResultOpacity);
             Assert.False(h.Menus.IsOpen);
 
             var breakOnly = new Harness();
             breakOnly.Menus.Library = h.Menus.Library;
             breakOnly.Menus.OnSynthesisCompleted(Outcome(SynthesisAnswer.Failed, MangledMess), request);
             Assert.Null(breakOnly.Menus.SynthesisResultWindow);
-            Assert.Equal(0f, breakOnly.Menus.SynthesisResultOpacity);
             h.Menus.OnSynthesisCompleted(Outcome(SynthesisAnswer.Failed, MangledMess), request);
             Assert.Equal(MangledMess, h.History.Entries.Single().ResultItemId);
 

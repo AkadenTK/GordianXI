@@ -11,17 +11,23 @@ namespace Gordian.App.Graphics
     /// </summary>
     public static class StockUiWindowEffectView
     {
-        public static void Draw(StockUiRenderer renderer, StockUiOpenMenu menu, StockUiPlacement placement, StockUiWindowEffectFrame effect)
+        public static void Draw(StockUiRenderer renderer, StockUiOpenMenu menu, StockUiPlacement placement, StockUiWindowEffectFrame effect) =>
+            Draw(renderer, menu.Menu, placement, effect, menu.FrameImage);
+
+        /// <summary>The effect of a window drawn from <paramref name="definition"/> outside the menu stack (the synthesis result's item info, #1337).</summary>
+        public static void Draw(StockUiRenderer renderer, UiMenuDefinition definition, StockUiPlacement placement, StockUiWindowEffectFrame effect,
+            UiImage? frameImage = null)
         {
             if (placement.Hidden) return;
-            DrawPanel(renderer, menu, placement, effect.GhostScale, effect.GhostOpacity);
-            DrawPanel(renderer, menu, placement, effect.PanelScale, effect.PanelOpacity);
+            DrawPanel(renderer, definition, frameImage, placement, effect.GhostScale, effect.GhostOpacity);
+            DrawPanel(renderer, definition, frameImage, placement, effect.PanelScale, effect.PanelOpacity);
         }
 
-        private static void DrawPanel(StockUiRenderer renderer, StockUiOpenMenu menu, StockUiPlacement placement, float share, float opacity)
+        private static void DrawPanel(StockUiRenderer renderer, UiMenuDefinition definition, UiImage? frameImage, StockUiPlacement placement, float share,
+            float opacity)
         {
             if (share <= 0 || opacity <= 0) return;
-            var frame = menu.Menu.Frame;
+            var frame = definition.Frame;
             float s = placement.Scale;
             float cx = placement.X + frame.Width * s * 0.5f, cy = placement.Y + frame.Height * s * 0.5f;
             float ps = s * share;
@@ -29,8 +35,8 @@ namespace Gordian.App.Graphics
             float before = renderer.Opacity;
             renderer.Opacity = before * Math.Clamp(opacity, 0f, 1f);
             // The background parts only: every other frame part (title, band, labels) is left out.
-            renderer.DrawMenu(menu.Menu, at, includeButtons: false, excludeFramePart: static _ => true, opaqueBody: true,
-                frameHeight: frame.AuthoredHeight > 0 ? frame.Height : null, frameImage: menu.FrameImage);
+            renderer.DrawMenu(definition, at, includeButtons: false, excludeFramePart: static _ => true, opaqueBody: true,
+                frameHeight: frame.AuthoredHeight > 0 ? frame.Height : null, frameImage: frameImage);
             renderer.Opacity = before;
         }
     }

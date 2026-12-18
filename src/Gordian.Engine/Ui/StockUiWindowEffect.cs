@@ -329,4 +329,34 @@ namespace Gordian.Engine.Ui
             return copy;
         }
     }
+
+    /// <summary>
+    /// The window effect (#698) of a window outside the menu stack that comes and goes by itself: the synthesis result's item
+    /// info, which retail opens and closes with the same effect as its menus (local LSB, 2026-12-17, #1337: the panel grows
+    /// from the box's centre as it comes, and 5 s later its contents go at once and the panel collapses). Fed by the HUD once
+    /// a frame with the window shown then, or null when none is.
+    /// </summary>
+    public sealed class StockUiTransientWindowEffect
+    {
+        private object? _shown;
+        private double _openedAt, _closedAt = double.NegativeInfinity;
+
+        /// <summary>
+        /// This frame's effect: the opening of <paramref name="window"/> (a window not shown last frame opens from
+        /// <paramref name="now"/>), or with none shown the closing of the last one, from the frame it went. With
+        /// <paramref name="enabled"/> false (Window Effect OFF) a window shows at once and goes at once.
+        /// </summary>
+        public StockUiWindowEffectFrame Update(object? window, double now, bool enabled)
+        {
+            if (window != null)
+            {
+                if (!ReferenceEquals(window, _shown)) _openedAt = enabled ? now : double.NegativeInfinity;
+                _shown = window;
+                return StockUiWindowEffect.Opening(now - _openedAt);
+            }
+            if (_shown != null) _closedAt = enabled ? now : double.NegativeInfinity;
+            _shown = null;
+            return StockUiWindowEffect.Closing(now - _closedAt);
+        }
+    }
 }

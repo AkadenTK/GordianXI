@@ -78,26 +78,11 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// How long the result's item info stays up after the character's own successful synthesis: 4.94 s on retail from the
-        /// middle of its opening to the middle of its closing, each about 0.3 s (local LSB, 2026-12-14, 13 fps, #1255). The
-        /// middle of its fade-out (<see cref="ResultInfoFadeOut"/>) falls here.
+        /// middle of its opening to the middle of its closing, each about 0.3 s (local LSB, 2026-12-14, 13 fps, #1255). It
+        /// opens and closes with the window effect (<see cref="StockUiWindowEffect"/>; retail on local LSB, 2026-12-17,
+        /// #1337), the closing starting once this time is up.
         /// </summary>
         public static readonly TimeSpan ResultInfoDuration = TimeSpan.FromSeconds(5);
-
-        /// <summary>
-        /// How long the result's item info takes to fade out: retail fades it over about 0.37 s where GordianXI took it down at
-        /// once (local LSB, 2026-12-14, #1337).
-        /// </summary>
-        public static readonly TimeSpan ResultInfoFadeOut = TimeSpan.FromSeconds(0.37);
-
-        /// <summary>
-        /// The result's item info's opacity <paramref name="sinceShown"/> after it opened: 1 until the fade-out, which runs
-        /// linearly over <see cref="ResultInfoFadeOut"/> with its middle at <see cref="ResultInfoDuration"/>, then 0 (#1337).
-        /// </summary>
-        public static float ResultInfoOpacity(TimeSpan sinceShown)
-        {
-            double end = (ResultInfoDuration + ResultInfoFadeOut / 2).TotalSeconds;
-            return (float)Math.Clamp((end - sinceShown.TotalSeconds) / ResultInfoFadeOut.TotalSeconds, 0, 1);
-        }
 
         /// <summary>The lock message retail prints when a synthesis is already running (pink; capture 2026-10-07).</summary>
         public const string LockedMessage = "You cannot use that command during synthesis.";

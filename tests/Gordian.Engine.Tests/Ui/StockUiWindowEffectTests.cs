@@ -223,5 +223,36 @@ namespace Gordian.Engine.Tests.Ui
             off.Update(new[] { main }, 10, enabled: false);
             Assert.Equal(double.NegativeInfinity, off.InputHeldUntil(main));
         }
+
+        /// <summary>
+        /// #1337: a window outside the stack (the synthesis result's box) opens over 12 frames from the frame it is first
+        /// shown, and when it goes collapses over 10; with the effect off it comes and goes at once.
+        /// </summary>
+        [Fact]
+        public void TransientWindow_OpensWhenShown_AndCollapsesWhenItGoes()
+        {
+            var effect = new StockUiTransientWindowEffect();
+            var box = Window("iteminfo");
+            Assert.Equal(StockUiWindowEffectFrame.Nothing, effect.Update(null, 1, enabled: true));
+
+            Assert.False(effect.Update(box, 10, enabled: true).ShowsContents);
+            Assert.False(effect.Update(box, 10 + 11 * Frame, enabled: true).ShowsContents);
+            Assert.True(effect.Update(box, 10 + 12 * Frame, enabled: true).ShowsContents);
+            Assert.True(effect.Update(box, 15, enabled: true).ShowsContents);
+
+            var closing = effect.Update(null, 15.01, enabled: true);
+            Assert.False(closing.ShowsContents);
+            Assert.True(closing.PanelScale > 1, "the oversized panel first");
+            Assert.True(effect.Update(null, 15.01 + 5 * Frame, enabled: true).PanelScale > 0);
+            Assert.Equal(StockUiWindowEffectFrame.Nothing, effect.Update(null, 15.01 + 10 * Frame, enabled: true));
+
+            // Another result opens again from its own first frame.
+            var next = Window("iteminfo");
+            Assert.False(effect.Update(next, 20, enabled: true).ShowsContents);
+
+            var off = new StockUiTransientWindowEffect();
+            Assert.True(off.Update(box, 10, enabled: false).ShowsContents);
+            Assert.Equal(StockUiWindowEffectFrame.Nothing, off.Update(null, 15, enabled: false));
+        }
     }
 }
