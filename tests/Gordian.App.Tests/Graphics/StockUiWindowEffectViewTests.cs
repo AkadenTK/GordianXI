@@ -38,6 +38,16 @@ namespace Gordian.App.Tests.Graphics
                 "gpu_window_effect_frame10.png");
             Assert.True(Lit(over, cx, cy));
             Assert.True(Lit(over, (int)at.X - 10, cy), "the oversized panel stops at the window's edge");
+
+            // The panels do not hide the compass (#1337): they leave no window behind for it.
+            int added = -1;
+            screen.Render(r =>
+            {
+                int before = r.DrawnWindows.Count;
+                StockUiWindowEffectView.Draw(r, menu, at, StockUiWindowEffect.Opening(10 * StockUiWindowEffect.FrameSeconds));
+                added = r.DrawnWindows.Count - before;
+            });
+            Assert.Equal(0, added);
         }
     }
 }

@@ -7,7 +7,9 @@ namespace Gordian.App.Graphics
 {
     /// <summary>
     /// Draws a frame of a stock window's opening or closing effect (#698, <see cref="StockUiWindowEffect"/>): the window's own
-    /// background and border, without its title, rows or pointer, scaled about the centre of the window's rectangle.
+    /// background and border, without its title, rows or pointer, scaled about the centre of the window's rectangle. The
+    /// panels do not hide the compass: retail drew it beside the synthesis result's box opening and collapsing over it, and
+    /// hid it only while the box itself was up (local LSB, 2026-12-17, #1337).
     /// </summary>
     public static class StockUiWindowEffectView
     {
@@ -19,8 +21,10 @@ namespace Gordian.App.Graphics
             UiImage? frameImage = null)
         {
             if (placement.Hidden) return;
+            int drawn = renderer.DrawnWindows.Count;
             DrawPanel(renderer, definition, frameImage, placement, effect.GhostScale, effect.GhostOpacity);
             DrawPanel(renderer, definition, frameImage, placement, effect.PanelScale, effect.PanelOpacity);
+            renderer.ForgetDrawnWindows(drawn);
         }
 
         private static void DrawPanel(StockUiRenderer renderer, UiMenuDefinition definition, UiImage? frameImage, StockUiPlacement placement, float share,
