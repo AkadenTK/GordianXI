@@ -265,6 +265,12 @@ namespace Gordian.Engine.Tests.Ui
             // Zoning with the box up: no windows drawn, then the box is gone on arrival.
             effect.Reset();
             Assert.Equal(StockUiWindowEffectFrame.Nothing, effect.Update(null, 20, enabled: true));
+
+            // Menus hidden and shown again with the box still up: it comes back whole, and a later result opens as usual.
+            Assert.False(effect.Update(box, 30, enabled: true).ShowsContents);
+            effect.Reset();
+            Assert.True(effect.Update(box, 30.1, enabled: true).ShowsContents);
+            Assert.False(effect.Update(Window("iteminfo"), 40, enabled: true).ShowsContents);
         }
     }
 }

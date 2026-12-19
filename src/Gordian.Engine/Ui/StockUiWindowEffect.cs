@@ -340,6 +340,7 @@ namespace Gordian.Engine.Ui
     {
         private object? _shown;
         private double _openedAt, _closedAt = double.NegativeInfinity;
+        private bool _resumed;
 
         /// <summary>
         /// This frame's effect: the opening of <paramref name="window"/> (a window not shown last frame opens from
@@ -348,9 +349,11 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public StockUiWindowEffectFrame Update(object? window, double now, bool enabled)
         {
+            bool resumed = _resumed;
+            _resumed = false;
             if (window != null)
             {
-                if (!ReferenceEquals(window, _shown)) _openedAt = enabled ? now : double.NegativeInfinity;
+                if (!ReferenceEquals(window, _shown)) _openedAt = enabled && !resumed ? now : double.NegativeInfinity;
                 _shown = window;
                 return StockUiWindowEffect.Opening(now - _openedAt);
             }
@@ -361,12 +364,14 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Forgets the window without its closing, for frames the HUD draws no windows (zoning, menus hidden): one shown then
-        /// and gone after doesn't collapse (PR #1388 review), and one still shown opens again.
+        /// and gone after doesn't collapse (PR #1388 review), and one still shown comes back without opening again, as the
+        /// menus do (<see cref="StockUiWindowEffects.Update"/> with <c>visible</c> false).
         /// </summary>
         public void Reset()
         {
             _shown = null;
             _closedAt = double.NegativeInfinity;
+            _resumed = true;
         }
     }
 }
