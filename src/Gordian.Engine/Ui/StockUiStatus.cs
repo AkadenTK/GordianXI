@@ -230,10 +230,11 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// The level box's "Level NN": the main job's own level from S2C 0x01B's job levels, not the synced or capped level the
         /// top lines show (#1414: retail at WHM60 synced to 30 reads "Lv30 White Mage" above "Level 60" and level 60's 18,799 /
-        /// 18,800). Falls back to <paramref name="shownLevel"/> before 0x01B has named the job.
+        /// 18,800). The higher of the two, so a level-up 0x061 reports before a new 0x01B still shows, and
+        /// <paramref name="shownLevel"/> before 0x01B has named the job.
         /// </summary>
         public static int LevelBoxLevel(IReadOnlyList<byte> jobLevels, int mainJob, int shownLevel) =>
-            mainJob > 0 && mainJob < jobLevels.Count && jobLevels[mainJob] > 0 ? jobLevels[mainJob] : shownLevel;
+            mainJob > 0 && mainJob < jobLevels.Count ? Math.Max(jobLevels[mainJob], shownLevel) : shownLevel;
 
         /// <summary>
         /// The Job Levels page's levels: S2C 0x01B's job levels with the main job's row at its current level from S2C 0x061, as

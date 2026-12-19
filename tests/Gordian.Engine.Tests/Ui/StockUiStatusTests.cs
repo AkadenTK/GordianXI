@@ -129,6 +129,7 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(60, StockUiStatus.LevelBoxLevel(jobs, 3, 30));
             Assert.Equal(30, StockUiStatus.LevelBoxLevel(new byte[24], 3, 30));
             Assert.Equal(30, StockUiStatus.LevelBoxLevel(jobs, 0, 30));
+            Assert.Equal(61, StockUiStatus.LevelBoxLevel(jobs, 3, 61));
         }
 
         /// <summary>Job Levels shows the main job at its synced level and the support job at its own (#1414: retail WHM60/SCH30 synced to 30).</summary>
