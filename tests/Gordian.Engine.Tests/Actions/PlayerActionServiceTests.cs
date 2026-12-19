@@ -91,6 +91,10 @@ namespace Gordian.Engine.Tests.Actions
         [InlineData("/acmd")]
         [InlineData("/acmd foo")]
         [InlineData("/acmd add")]
+        [InlineData("/acmd invite Tarudrake")] // retail knows add and breakup only (#1425)
+        [InlineData("/acmd disband")]
+        [InlineData("/pcmd invite Tarudrake")]
+        [InlineData("/pcmd disband")]
         [InlineData("/refa all")] // no Trust out (#1262)
         [InlineData("/dismount")] // not mounted (#1249)
         public async Task ExecuteCommand_RetailSilence_PrintsAndSendsNothing(string line)

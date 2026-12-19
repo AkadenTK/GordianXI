@@ -3638,6 +3638,12 @@ namespace Gordian.Engine.Actions
         /// <summary>The line retail prints, in the error colour, for a command it refuses while the character is unconscious (#843).</summary>
         public const string UnconsciousRefusal = "You cannot use that command while unconscious.";
 
+        /// <summary>
+        /// The line retail prints, in the error colour, for a tell to a name on the blacklist, which it doesn't send (retail on
+        /// local LSB, 2026-12-19, #1416). A party or alliance invite to one is sent: the server answers it.
+        /// </summary>
+        public const string BlacklistTellRefusal = "That command cannot be used on players on your blacklist.";
+
         /// <summary>The line retail prints, in the error colour, for a command it refuses while an event runs (#1043).</summary>
         public const string EventRefusal = "You cannot use that command at this time.";
 
@@ -4073,6 +4079,7 @@ namespace Gordian.Engine.Actions
                     return PlayerActionResult.Ok($"[{cmd.SpeechKind}] {cmd.Message}", cmd.Kind);
 
                 case ChatCommandResultKind.SendTell:
+                    if (SocialModule?.Blacklist.IsBlacklisted(cmd.Recipient) == true) return PlayerActionResult.Fail(BlacklistTellRefusal, cmd.Kind);
                     await _chatModule.SendTellAsync(cmd.Recipient, cmd.Message).ConfigureAwait(false);
                     return PlayerActionResult.Ok($">> {cmd.Recipient}: {cmd.Message}", cmd.Kind);
 
@@ -4106,7 +4113,7 @@ namespace Gordian.Engine.Actions
                     if (cmd.TargetServerId != 0)
                     {
                         await _partyModule.KickMemberAsync(cmd.TargetServerId, cmd.TargetIndex, cmd.TargetName).ConfigureAwait(false);
-                        return PlayerActionResult.Ok($"Kicked {cmd.TargetName} from party.", cmd.Kind);
+                        return PlayerActionResult.Ok(string.Empty, cmd.Kind); // retail prints nothing (#1425)
                     }
                     return PlayerActionResult.Warn($"Member '{cmd.TargetName}' not found in party.", cmd.Kind);
 

@@ -653,11 +653,13 @@ namespace Gordian.Core.Network
 
             return subVerb switch
             {
-                "add" or "invite" => ParseInvite(subArgs, world),
+                // Retail knows add and breakup only: /pcmd invite and /pcmd disband send and print nothing (retail on local
+                // LSB, 2026-12-19, #1425).
+                "add" => ParseInvite(subArgs, world),
                 "accept" => new ChatCommandResult { Kind = ChatCommandResultKind.PartyAccept },
                 "decline" => new ChatCommandResult { Kind = ChatCommandResultKind.PartyDecline },
                 "leave" => new ChatCommandResult { Kind = ChatCommandResultKind.PartyLeave },
-                "breakup" or "disband" => new ChatCommandResult { Kind = ChatCommandResultKind.PartyDisband },
+                "breakup" => new ChatCommandResult { Kind = ChatCommandResultKind.PartyDisband },
                 "kick" => ParseKick(subArgs, world),
                 "leader" => subArgs.Length == 0
                     // Retail: "Spelling of name is incorrect.", then the command error (local LSB, 2026-12-11, #1064).
