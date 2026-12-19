@@ -55,6 +55,7 @@ namespace Gordian.Engine.Tests.Network
 
         [Theory]
         [InlineData("/pcmd add Tarudrake")]
+        [InlineData("/pcmd invite Tarudrake")]
         public void Parse_InviteCommands_ResolvesTargetFromWorldState(string cmd)
         {
             var result = ChatCommandRouter.Parse(cmd, ChatSendKind.Say, _world);
@@ -87,6 +88,7 @@ namespace Gordian.Engine.Tests.Network
         [Theory]
         [InlineData("/disband")]
         [InlineData("/breakup")]
+        [InlineData("/pcmd disband")]
         [InlineData("/pcmd breakup")]
         public void Parse_DisbandCommands_ReturnsPartyDisband(string cmd)
         {
@@ -167,8 +169,6 @@ namespace Gordian.Engine.Tests.Network
         [InlineData("/kick", ChatCommandResultKind.Ignored)]
         [InlineData("/pcmd", ChatCommandResultKind.Ignored)]
         [InlineData("/pcmd foo", ChatCommandResultKind.Ignored)]
-        [InlineData("/pcmd invite Tarudrake", ChatCommandResultKind.Ignored)] // retail knows add and breakup only (#1425)
-        [InlineData("/pcmd disband", ChatCommandResultKind.Ignored)]
         [InlineData("/cancel", ChatCommandResultKind.Ignored)]
         [InlineData("/cancel foo", ChatCommandResultKind.Ignored)]
         [InlineData("/attack Nobodyxyz", ChatCommandResultKind.Ignored)]

@@ -261,8 +261,8 @@ namespace Gordian.Engine.Actions
         /// <c>0x077_group_change2.h</c> (https://github.com/LandSandBoat/server). Retail prints nothing for <c>/acmd</c> alone or
         /// <c>/acmd foo</c>, and "Spelling of name is incorrect." and its command error for <c>/acmd leader</c> alone (retail on
         /// local LSB, 2026-12-11, #1064); a missing name after <c>add</c> or <c>kick</c> is nothing, as <c>/kick</c> alone is
-        /// (PROVISIONAL: not tried with <c>/acmd</c>). Every subcommand it knows prints nothing of its own, and it knows no
-        /// <c>invite</c> or <c>disband</c>: those send and print nothing (retail on local LSB, 2026-12-19, #1425).
+        /// (PROVISIONAL: not tried with <c>/acmd</c>). Every subcommand prints nothing of its own (retail on local LSB,
+        /// 2026-12-19, #1425). <c>invite</c> and <c>disband</c> are GordianXI's aliases of <c>add</c> and <c>breakup</c>.
         /// </summary>
         public async Task<PlayerActionResult> AllianceCommandAsync(string args)
         {
@@ -278,7 +278,7 @@ namespace Gordian.Engine.Actions
 
             switch (parts[0].ToLowerInvariant())
             {
-                case "add":
+                case "add" or "invite":
                     if (name.Length == 0) return PlayerActionResult.Warn(string.Empty, kind);
                     if (named == null) return await InviteOutOfZoneAsync(name, PartyKind.Alliance, kind).ConfigureAwait(false);
                     await _partyModule.SendInviteAsync(named.ServerId, named.TargetIndex, PartyKind.Alliance).ConfigureAwait(false);
@@ -286,7 +286,7 @@ namespace Gordian.Engine.Actions
                 case "leave":
                     await _partyModule.LeavePartyAsync(PartyKind.Alliance).ConfigureAwait(false);
                     return PlayerActionResult.Ok(string.Empty, kind);
-                case "breakup":
+                case "breakup" or "disband":
                     await _partyModule.DisbandPartyAsync(PartyKind.Alliance).ConfigureAwait(false);
                     return PlayerActionResult.Ok(string.Empty, kind);
                 case "kick":
