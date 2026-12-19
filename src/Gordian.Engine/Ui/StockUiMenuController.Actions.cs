@@ -52,7 +52,7 @@ namespace Gordian.Engine.Ui
         /// (<see cref="StockUiActionMenu.HasOptions"/>, #1071). The spell lists show it from the command menu too: retail's
         /// command menu magic lists have none (image-14), but the maintainer wants them anyway (#476 round 2). The ability
         /// lists show it from the main menu alone, as retail (Job Abil. and Weapon Skl. from the engaged command menu, local
-        /// LSB 2026-12-18, #1426).
+        /// LSB 2026-12-18 and 2026-12-19, #1426).
         /// </summary>
         public bool ShowsActionOptions => StockUiActionMenu.HasOptions(ActionList) && (ActionTarget == null || ActionList == StockUiActionList.Spells);
 
