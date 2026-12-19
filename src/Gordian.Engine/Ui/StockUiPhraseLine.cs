@@ -34,6 +34,13 @@ namespace Gordian.Engine.Ui
         public int MaxLength { get; set; } = int.MaxValue;
 
         /// <summary>
+        /// The longest line that starts with a slash (a command), when it differs from <see cref="MaxLength"/>: the
+        /// chat line holds more for a command than for plain text. Typing or deleting the slash changes which one
+        /// applies; a line already past the new cap keeps its text and only stops taking more.
+        /// </summary>
+        public int? CommandMaxLength { get; set; }
+
+        /// <summary>
         /// What a phrase counts towards <see cref="MaxLength"/>: 0 for its label's characters (the chat line), else this many
         /// (the macro editor: a phrase's 6 bytes, as the retail file stores it).
         /// </summary>
@@ -105,7 +112,7 @@ namespace Gordian.Engine.Ui
         /// <summary>Types one character at the caret, unless it is not printable ASCII or the line is full; returns whether it did.</summary>
         public bool Insert(char c)
         {
-            if (c < 0x20 || c > 0x7E || LengthAfter(1, 0) > MaxLength) return false;
+            if (c < 0x20 || c > 0x7E || LengthAfter(1, 0) > MaxLengthFor(_caret == 0 ? c : _text[0])) return false;
             EditSpans(_caret, 0, 1);
             _text.Insert(_caret++, c);
             return true;
@@ -179,6 +186,9 @@ namespace Gordian.Engine.Ui
         }
 
         // The line's length with `addedChars` more characters and `addedLabel` more characters of a new phrase's label (0: none).
+        /// <summary>The cap for a line whose first character is <paramref name="first"/>.</summary>
+        private int MaxLengthFor(char first) => first == '/' && CommandMaxLength is { } command ? command : MaxLength;
+
         private int LengthAfter(int addedChars, int addedPhraseLabel, int removedRange = 0)
         {
             int length = _text.Length + addedChars - removedRange;
@@ -293,7 +303,8 @@ namespace Gordian.Engine.Ui
                 return;
             }
             int removed = _completionEnd - _completionStart;
-            if (LengthAfter(0, row.Label.Length, removed) > MaxLength) return;
+            char first = _completionStart == 0 ? row.Label.FirstOrDefault() : _text[0];
+            if (LengthAfter(0, row.Label.Length, removed) > MaxLengthFor(first)) return;
             int at = _completionStart;
             EditSpans(at, removed, row.Label.Length);
             _text.Remove(at, removed).Insert(at, row.Label);
