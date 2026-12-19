@@ -191,7 +191,6 @@ namespace Gordian.Engine.Ui
             first == '/' && _phrases.Count == 0 && CommandMaxLength is { } command ? command : MaxLength;
 
         // The line's length with `addedChars` more characters and `addedLabel` more characters of a new phrase's label (0: none).
-
         private int LengthAfter(int addedChars, int addedPhraseLabel, int removedRange = 0)
         {
             int length = _text.Length + addedChars - removedRange;
