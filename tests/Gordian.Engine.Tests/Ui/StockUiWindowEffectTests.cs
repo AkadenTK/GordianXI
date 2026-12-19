@@ -254,5 +254,17 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(off.Update(box, 10, enabled: false).ShowsContents);
             Assert.Equal(StockUiWindowEffectFrame.Nothing, off.Update(null, 15, enabled: false));
         }
+
+        [Fact]
+        public void TransientWindow_ResetWhileHidden_DoesNotCollapseAfterwards()
+        {
+            var effect = new StockUiTransientWindowEffect();
+            var box = Window("iteminfo");
+            Assert.True(effect.Update(box, 10, enabled: false).ShowsContents);
+
+            // Zoning with the box up: no windows drawn, then the box is gone on arrival.
+            effect.Reset();
+            Assert.Equal(StockUiWindowEffectFrame.Nothing, effect.Update(null, 20, enabled: true));
+        }
     }
 }

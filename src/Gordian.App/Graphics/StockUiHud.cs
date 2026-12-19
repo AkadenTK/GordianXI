@@ -339,7 +339,9 @@ namespace Gordian.App.Graphics
             if (!zoning) DrawEventMap(renderer, library, session, width, height);
             if (zoning)
             {
-                // Nothing but the black and the loading sprite below.
+                // Nothing but the black and the loading sprite below. A result box up as the zone began doesn't collapse after it
+                // (PR #1388 review).
+                _synthesisResultEffect.Reset();
             }
             else if (!cutscene)
             {
@@ -375,6 +377,7 @@ namespace Gordian.App.Graphics
                 DrawMogHouseLayout(renderer, library, menus, width, height);
                 DrawMenus(renderer, library, session, menus, width, height);
                 if ((_hiddenElements & StockUiElement.Menus) == 0) DrawEventWindows(renderer, library, session, menus, width, height);
+                else _synthesisResultEffect.Reset();
                 if (!cutscene && (_hiddenElements & StockUiElement.Menus) == 0) DrawActionHelpBar(renderer, library, session, width, height);
                 if (!cutscene) DrawMacros(renderer, library, session, width, height);
                 if (!cutscene && (_hiddenElements & StockUiElement.Menus) == 0)
@@ -396,7 +399,10 @@ namespace Gordian.App.Graphics
                 if (!cutscene && (_hiddenElements & StockUiElement.Compass) == 0 && !session.LocalPlayer.IsServerFrozen && !_mapDrawn
                     && !session.Chat.FullLogOpen)
                 {
+                    // Under the window effect panels drawn this frame, which cover it (PR #1388 review).
+                    int compassFrom = renderer.Mark();
                     DrawCompass(renderer, library, session, coverFrom, width, height);
+                    if (renderer.EffectPanelsFrom is { } panels) renderer.MoveUnder(compassFrom, panels);
                 }
             }
             // The windows drawn this frame that have a size but no place of their own get their resize handles (#621 round 2).
@@ -1294,7 +1300,8 @@ namespace Gordian.App.Graphics
             bool queryOpening = query.Menu != null
                 && !_windowEffects.Opening(query.Menu, Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency).ShowsContents;
             var page = queryOpening ? null : described?.ShownDescriptionPage;
-            var shownResult = page != null && synthesisResult != null && ReferenceEquals(described, synthesisResult) ? synthesisResult : null;
+            // A result box hidden for a query's opening stays shown: it neither collapses nor opens again (PR #1388 review).
+            var shownResult = synthesisResult is { ShownDescriptionPage: not null } && ReferenceEquals(described, synthesisResult) ? synthesisResult : null;
             var resultEffect = _synthesisResultEffect.Update(shownResult, Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency,
                 session.ActionService.UiSettings.IsOn(StockUiSettingKey.WindowEffect));
             if (page != null)
@@ -1310,7 +1317,7 @@ namespace Gordian.App.Graphics
                     StockUiItemInfoWindow.Draw(renderer, library, font, _logFont, described!, at, fixedCorner: UiAnchor.BottomLeft);
             }
             // The result's box opening, or collapsing where it was last drawn.
-            if ((shownResult == null || !resultEffect.ShowsContents) && _synthesisResultBox is { } last)
+            if ((shownResult == null || (page != null && !resultEffect.ShowsContents)) && _synthesisResultBox is { } last)
                 StockUiWindowEffectView.Draw(renderer, last.Box, last.At, resultEffect);
             if (session.Events.EventTimerFrames is int frames && library.TryGetMenu(StockUiEventTimer.MenuName, out var timer))
             {

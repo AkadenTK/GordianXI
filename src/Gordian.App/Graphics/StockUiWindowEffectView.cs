@@ -8,8 +8,9 @@ namespace Gordian.App.Graphics
     /// <summary>
     /// Draws a frame of a stock window's opening or closing effect (#698, <see cref="StockUiWindowEffect"/>): the window's own
     /// background and border, without its title, rows or pointer, scaled about the centre of the window's rectangle. The
-    /// panels do not hide the compass: retail drew it beside the synthesis result's box opening and collapsing over it, and
-    /// hid it only while the box itself was up (local LSB, 2026-12-17, #1337).
+    /// panels do not hide the compass but cover it: retail draws it around the synthesis result's box and the target command
+    /// menu while they open and collapse over it, and hides it only while the window itself is up (local LSB, 2026-12-17,
+    /// #1337; PR #1388 review). The HUD moves the compass under them (<see cref="StockUiRenderer.EffectPanelsFrom"/>).
     /// </summary>
     public static class StockUiWindowEffectView
     {
@@ -31,6 +32,7 @@ namespace Gordian.App.Graphics
             float opacity)
         {
             if (share <= 0 || opacity <= 0) return;
+            renderer.MarkEffectPanel();
             var frame = definition.Frame;
             float s = placement.Scale;
             float cx = placement.X + frame.Width * s * 0.5f, cy = placement.Y + frame.Height * s * 0.5f;

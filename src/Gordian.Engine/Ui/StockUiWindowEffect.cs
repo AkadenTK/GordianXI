@@ -358,5 +358,15 @@ namespace Gordian.Engine.Ui
             _shown = null;
             return StockUiWindowEffect.Closing(now - _closedAt);
         }
+
+        /// <summary>
+        /// Forgets the window without its closing, for frames the HUD draws no windows (zoning, menus hidden): one shown then
+        /// and gone after doesn't collapse (PR #1388 review), and one still shown opens again.
+        /// </summary>
+        public void Reset()
+        {
+            _shown = null;
+            _closedAt = double.NegativeInfinity;
+        }
     }
 }
