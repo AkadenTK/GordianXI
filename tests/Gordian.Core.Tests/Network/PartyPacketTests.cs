@@ -1,5 +1,6 @@
 // tests/Gordian.Core.Tests/Network/PartyPacketTests.cs
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Buffers.Binary;
 using System.Text;
@@ -595,7 +596,7 @@ namespace Gordian.Core.Tests.Network
             dispatcher.Dispatch(new PacketHeader(packetId, (ushort)(closed.Length + 4), 2), closed);
             Assert.False(party.Members.Single(m => m.ServerId == 6).IsMogHouseOpen);
         }
-    
+
         /// <summary>
         /// #1417: a linkshell item going on raises <see cref="PartyState.LinkshellItemEquipped"/> once; the same item sent
         /// again at a later zone-in does not, and neither does unequipping. Retail asks for the shell's message at the same times.
@@ -604,7 +605,7 @@ namespace Gordian.Core.Tests.Network
         public void SetLinkshellItem_RaisesEquippedOnlyWhenTheSlotGetsAnItem()
         {
             var party = new PartyState();
-            var raised = new System.Collections.Generic.List<int>();
+            var raised = new List<int>();
             party.LinkshellItemEquipped += raised.Add;
 
             party.SetLinkshellItem(1, 5, ContainerId.Inventory);   // login
