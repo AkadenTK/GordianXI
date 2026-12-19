@@ -514,6 +514,27 @@ namespace Gordian.Engine.Tests.Network
             Assert.Equal((true, string.Empty), (alliance.Success, alliance.Message));
         }
 
+        /// <summary>#1416: a tell with an auto-translate phrase goes through the same refusal, and nothing is sent.</summary>
+        [Fact]
+        public async Task PhraseTellToABlacklistedName_IsRefused()
+        {
+            var parser = NewParser(out var dispatcher);
+            var actions = PlayerActionService.ForParser(parser);
+            Receive(dispatcher, 0x041, BlackListPage(0x03, (0x101, "Gemini")));
+            var chat = new Gordian.Engine.Ui.StockUiChat { Refuse = actions.Refuse };
+            chat.Input.Catalog = Gordian.Engine.Tests.Ui.PhraseCommandTests.Catalog("Synthetic body");
+            int sends = 0;
+            chat.ExecuteRich = (_, _) => { sends++; return Task.FromResult(PlayerActionResult.Ok(string.Empty)); };
+            var lines = new List<Gordian.Engine.Ui.ChatLogLine>();
+            chat.Log.LineAdded += lines.Add;
+
+            await chat.SubmitAsync(new ChatText("/t gemini Synthetic body",
+                [new(10, 14, Gordian.Engine.Tests.Ui.PhraseCommandTests.Key())]), Gordian.Engine.Ui.ChatInputMode.Say);
+
+            Assert.Equal(0, sends);
+            Assert.Equal((Gordian.Engine.Ui.ChatLogChannel.Error, PlayerActionService.BlacklistTellRefusal), (lines[^1].Channel, lines[^1].Text));
+        }
+
         /// <summary>
         /// #1425: retail prints nothing of its own for the party and alliance commands it sends (retail on local LSB,
         /// 2026-12-19, packet log); each still goes out.

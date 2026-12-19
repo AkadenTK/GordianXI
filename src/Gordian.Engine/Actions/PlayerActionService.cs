@@ -3659,16 +3659,21 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// The refusal for a parsed line the character can't use now, or null when it may run: while unconscious, the lines
         /// <see cref="UsableWhileUnconscious"/> refuses (#843); while an event runs, those <see cref="UsableDuringEvent"/>
-        /// refuses (#1043). Typed lines, macros and the command console come here through <see cref="ExecuteCommandAsync"/>;
-        /// lines with auto-translate phrases through the chat's own check, and the desktop chat panel, which dispatches on
-        /// its own, calls it directly.
+        /// refuses (#1043); a tell to a blacklisted name (#1416). Typed lines, macros and the command console come here through
+        /// <see cref="ExecuteCommandAsync"/>; lines with auto-translate phrases through the chat's own check, and the desktop
+        /// chat panel, which dispatches on its own, calls it directly.
         /// </summary>
         public PlayerActionResult? Refuse(ChatCommandResult cmd)
         {
             if (RefuseWhileUnconscious(cmd) is { } refused) return refused;
-            if (!IsInEvent || UsableDuringEvent(cmd)) return null;
-            GordianLog.Info(LogCategories.Action, $"Refused {cmd.Kind} during an event.");
-            return PlayerActionResult.Fail(EventRefusal, cmd.Kind);
+            if (IsInEvent && !UsableDuringEvent(cmd))
+            {
+                GordianLog.Info(LogCategories.Action, $"Refused {cmd.Kind} during an event.");
+                return PlayerActionResult.Fail(EventRefusal, cmd.Kind);
+            }
+            if (cmd.Kind == ChatCommandResultKind.SendTell && SocialModule?.Blacklist.IsBlacklisted(cmd.Recipient) == true)
+                return PlayerActionResult.Fail(BlacklistTellRefusal, cmd.Kind);
+            return null;
         }
 
         private PlayerActionResult? RefuseWhileUnconscious(ChatCommandResult cmd)
@@ -4079,7 +4084,6 @@ namespace Gordian.Engine.Actions
                     return PlayerActionResult.Ok($"[{cmd.SpeechKind}] {cmd.Message}", cmd.Kind);
 
                 case ChatCommandResultKind.SendTell:
-                    if (SocialModule?.Blacklist.IsBlacklisted(cmd.Recipient) == true) return PlayerActionResult.Fail(BlacklistTellRefusal, cmd.Kind);
                     await _chatModule.SendTellAsync(cmd.Recipient, cmd.Message).ConfigureAwait(false);
                     return PlayerActionResult.Ok($">> {cmd.Recipient}: {cmd.Message}", cmd.Kind);
 
