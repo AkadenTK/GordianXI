@@ -593,8 +593,8 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         /// <summary>
-        /// #1063: a line retail's client prints after a command (<c>PlayerActionResult.SystemLine</c>) is white system text,
-        /// not GordianXI's notice colour.
+        /// #1063: a line retail's client prints after a command (<c>PlayerActionResult.SystemLine</c>) is system text in the
+        /// Basic system messages row (#1358), not GordianXI's notice colour.
         /// </summary>
         [Fact]
         public async Task Chat_RetailsOwnCommandLine_IsSystemText()
@@ -609,6 +609,7 @@ namespace Gordian.Engine.Tests.Ui
             var line = Assert.Single(GetLines(chat.Log));
             Assert.Equal("Equipment removed.", line.Text);
             Assert.Equal(ChatLogChannel.System, line.Channel);
+            Assert.Equal(StockUiFontColorId.BasicSystem, line.FontColor);
         }
 
         /// <summary>#1173: <c>/clock</c>'s three lines print in the echo yellow, as retail's do (local LSB, 2026-12-13).</summary>
