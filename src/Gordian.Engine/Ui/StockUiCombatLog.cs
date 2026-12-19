@@ -32,7 +32,7 @@ namespace Gordian.Engine.Ui
         /// ("uses Berserk." with its effect line). White in retail's log for a player and a monster alike (local LSB,
         /// 2026-12-11, #1041). Phantom Roll and Double-Up's lines (420-427, the bust and its "loses the effect of" too) and
         /// 441 ("uses Random Deal. Y receives the effect of Random Deal.") likewise, on yourself and a party member (local
-        /// LSB, 2026-12-18, #1422: (255, 255, 255) peaks on retail, (255, 255, 99-115) here before; 422, 423 and 425, a roll's
+        /// LSB, 2026-12-18 and 19, #1422: (255, 255, 255) peaks on retail, (255, 255, 99-115) here before; 422, 423 and 425, a roll's
         /// "No effect on X.", were not seen and are taken to match). Which white row and Log page type retail files them under
         /// is not checked, so they keep the Standard battle messages type.
         /// </summary>
