@@ -78,7 +78,8 @@ namespace Gordian.Engine.Events
         /// <see cref="FormatSystemMessage"/> with each line's styled runs (the table's colour codes, #633). The packet carries
         /// no names, so string parameter 0 (the table's <c>1C 00</c>) is the player's own name: message 19, LSB's
         /// <c>OBTAINS_GIL</c> for a treasure chest's gil, is "{string0} obtains {gil}." and retail prints the player's name
-        /// there (#1421).
+        /// there (#1421). Messages 24-26 use <c>1C 00</c> for another player's name, but those are the trade lines, which the
+        /// trade window prints from S2C 0x021 / 0x022, not from this packet.
         /// </summary>
         public List<ChatLogText> FormatSystemMessageRich(SystemMessageInfo message)
         {

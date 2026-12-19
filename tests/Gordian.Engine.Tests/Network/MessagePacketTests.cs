@@ -91,7 +91,7 @@ namespace Gordian.Engine.Tests.Network
             [27] = Msg(Caster, " claps ", HisHer, " hands.", Prompt),
         });
 
-        /// <summary>System messages 7 (logout countdown, two lines) and 10 (the 0x7F 0x86 plural) of the retail table.</summary>
+        /// <summary>System messages 7 (logout countdown, two lines), 10 (the 0x7F 0x86 plural) and 19 (string 0, a chest's gil) of the retail table.</summary>
         private static byte[] SystemTable() => SparseTable(20, new Dictionary<int, byte[]>
         {
             [7] = Msg(0x1F, 0x88, "Executing logout in ", 0x12, 0x00, " seconds.", 0x07, "Cancel healing to remain logged in.", Prompt),
