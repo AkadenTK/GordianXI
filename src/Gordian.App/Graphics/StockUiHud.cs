@@ -175,6 +175,7 @@ namespace Gordian.App.Graphics
             // In the event message mode the waiting line is on the screen, not in the log (#1192 round 1).
             _dialogWaiting = session.Events.IsWaitingForConfirm && !session.Events.IsCutsceneHud;
             _dialogMark = session.Events.DialogLogMark;
+            _dialogEnd = session.Events.DialogLogEnd;
             Layout = session.ActionService.UiLayout;
             Layout.DisplayScale = DisplayScale;
             Settings = session.ActionService.UiSettings;
@@ -1703,7 +1704,7 @@ namespace Gordian.App.Graphics
             // for the rows that slide out of the top while new ones slide in.
             log.CopyVisible(window, rows + 2, _logLines);
             StockUiChatWindow.DrawLog(renderer, library, menu, logFont, _font, placement, frameWidth, frameHeight, rows, _logLines,
-                Settings.GetValue(StockUiSettingKey.LogTimestamp), log.ScrollOffset(window) > 0, title, selected, DialogWaitLines(log, window),
+                Settings.GetValue(StockUiSettingKey.LogTimestamp), log.ScrollOffset(window) > 0, title, selected, DialogWaitLine(log, window),
                 _logScroll[Math.Clamp(window - 1, 0, 1)], Settings, riseRows);
         }
 
@@ -1711,17 +1712,24 @@ namespace Gordian.App.Graphics
         private readonly StockUiChatWindow.LogScrollState[] _logScroll = { new(), new() };
 
         /// <summary>
-        /// How many of a log window's newest lines were printed since the event line waiting for Confirm (that line and the
-        /// ones after it), for its page-wait arrow; 0 when no line waits in the log.
+        /// Which of a log window's lines, counted from the newest (0), is the last line of the event line waiting for Confirm, for
+        /// its page-wait arrow: the number of lines printed below it (#1360); -1 when no line waits in this window.
         /// </summary>
-        private int DialogWaitLines(StockUiChatLog log, int window)
+        private int DialogWaitLine(StockUiChatLog log, int window) => !_dialogWaiting ? -1
+            : DialogWaitLine(log.AddedCount(window), window == 2 ? _dialogMark.Window2 : _dialogMark.Window1,
+                window == 2 ? _dialogEnd.Window2 : _dialogEnd.Window1);
+
+        /// <summary>
+        /// <see cref="DialogWaitLine(StockUiChatLog, int)"/> from a window's line count (<paramref name="added"/>) and the counts
+        /// before (<paramref name="mark"/>) and after (<paramref name="end"/>) the waiting event line printed.
+        /// </summary>
+        internal static int DialogWaitLine(long added, long mark, long end)
         {
-            if (!_dialogWaiting) return 0;
-            long added = log.AddedCount(window) - (window == 2 ? _dialogMark.Window2 : _dialogMark.Window1);
-            return (int)Math.Clamp(added, 0, int.MaxValue);
+            long below = added - end;
+            return below >= 0 && end > mark ? (int)Math.Min(below, int.MaxValue) : -1;
         }
 
-        private (long Window1, long Window2) _dialogMark;
+        private (long Window1, long Window2) _dialogMark, _dialogEnd;
 
         /// <summary>Whether the session's event dialog waits for Confirm this frame (the log then shows the wait arrow).</summary>
         private bool _dialogWaiting;
