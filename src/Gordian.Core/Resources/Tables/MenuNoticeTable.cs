@@ -2,7 +2,6 @@
 using System;
 using System.IO;
 using System.Text;
-using Gordian.Core.Diagnostics;
 
 namespace Gordian.Core.Resources.Tables
 {
@@ -46,25 +45,7 @@ namespace Gordian.Core.Resources.Tables
             return filled.ToString();
         }
 
-        /// <summary>
-        /// Reads the table through <paramref name="loadDat"/> (a game-relative path to bytes); null when it is missing,
-        /// unreadable or not an <c>XISTRING</c> table, logged once here: the menus then print their typed fallbacks.
-        /// </summary>
-        public static XiStringTable? Load(Func<string, byte[]?> loadDat)
-        {
-            ArgumentNullException.ThrowIfNull(loadDat);
-            XiStringTable? table = null;
-            try
-            {
-                if (loadDat(TablePath) is { } bytes) table = XiStringTable.Parse(bytes);
-            }
-            catch (Exception ex)
-            {
-                GordianLog.Warn(LogCategories.Res, $"Menu notices ({TablePath}) could not be read: {ex.Message}");
-                return null;
-            }
-            if (table == null) GordianLog.Warn(LogCategories.Res, $"Menu notices ({TablePath}) not found or not an XISTRING table; the menus use their own texts.");
-            return table;
-        }
+        /// <summary>Reads the table (<see cref="XiStringTable.Load"/>); without it the menus print their typed fallbacks.</summary>
+        public static XiStringTable? Load(Func<string, byte[]?> loadDat) => XiStringTable.Load(loadDat, TablePath, "Menu notices");
     }
 }

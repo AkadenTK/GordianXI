@@ -438,10 +438,11 @@ namespace Gordian.Engine.Ui.Lobby
                 }
             }, onError: () => GoToStep(LobbyCreationStep.Name));
 
-            // The character exists but could not enter the game: creation is over, so it is on the character list.
+            // The character exists but could not enter the game: creation is over, so it is on the character list. Should the
+            // list have come back empty, OpenList does nothing and the title menu is up.
             void ShowCreated()
             {
-                CreationMenu = null;
+                LeaveCreation();
                 OpenList(deleting: false);
             }
         }

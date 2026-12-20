@@ -117,23 +117,18 @@ namespace Gordian.Core.Resources.Tables
         {
             ArgumentNullException.ThrowIfNull(loadDat);
             DMsgStringTable? errors = null;
-            try { if (loadDat(ErrorTablePath) is { } e) errors = DMsgStringTable.Parse(e); }
-            catch (Exception ex) { GordianLog.Warn(LogCategories.Res, $"Lobby text ({ErrorTablePath}) could not be read: {ex.Message}"); }
+            try
+            {
+                if (loadDat(ErrorTablePath) is { } e) errors = DMsgStringTable.Parse(e);
+                if (errors == null) GordianLog.Warn(LogCategories.Res, $"Lobby errors ({ErrorTablePath}) not found or not a d_msg table; errors show their code only.");
+            }
+            catch (Exception ex)
+            {
+                GordianLog.Warn(LogCategories.Res, $"Lobby errors ({ErrorTablePath}) could not be read: {ex.Message}");
+            }
             return new LobbyTextTables(Strings(StatusTablePath), errors, Strings(ConfigTablePath), Strings(NoticeTablePath), MenuNoticeTable.Load(loadDat));
 
-            XiStringTable? Strings(string path)
-            {
-                try
-                {
-                    if (loadDat(path) is { } data && XiStringTable.Parse(data) is { } table) return table;
-                    GordianLog.Warn(LogCategories.Res, $"Lobby text ({path}) not found or not an XISTRING table; the lobby uses its own texts.");
-                }
-                catch (Exception ex)
-                {
-                    GordianLog.Warn(LogCategories.Res, $"Lobby text ({path}) could not be read: {ex.Message}");
-                }
-                return null;
-            }
+            XiStringTable? Strings(string path) => XiStringTable.Load(loadDat, path, "Lobby text");
         }
 
         public bool HasStatusText => _status != null;

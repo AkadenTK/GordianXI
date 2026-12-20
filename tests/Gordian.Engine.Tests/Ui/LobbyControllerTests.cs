@@ -1,11 +1,14 @@
 // tests/Gordian.Engine.Tests/Ui/LobbyControllerTests.cs
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Gordian.Core.Network.LandSandBoat;
 using Gordian.Core.Network.Lobby;
+using Gordian.Core.Resources.Tables;
 using Gordian.Engine.Ui.Lobby;
+using Gordian.Tests.Shared;
 using Xunit;
 
 namespace Gordian.Engine.Tests.Ui
@@ -436,6 +439,33 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal((LobbyCreationStep.Nation, 2), (lobby.CreationStep, lobby.CreationMenu!.SelectedButtonId));
         }
 
+        /// <summary>#1470: the new character gone again before it could enter (deleted elsewhere): the title menu, not a step with no window.</summary>
+        [Fact]
+        public void Create_WhenTheNewCharacterIsGone_ShowsTheTitle()
+        {
+            var backend = Backend(Free(1));
+            backend.OnCreate = (slot, creation) =>
+            {
+                backend.List[0] = Character(slot.Slot, creation.Name);
+                return Task.CompletedTask;
+            };
+            backend.OnSelect = _ =>
+            {
+                backend.List[0] = Free(1);
+                return Task.FromException<MapSessionTicket>(new LobbyRequestException("select", 0, "gone"));
+            };
+            var lobby = OpenCreation(backend);
+            WalkToNation(lobby, "newcomer");
+            lobby.HandleInput(LobbyInput.Confirm);
+            lobby.HandleInput(LobbyInput.Left);
+            lobby.HandleInput(LobbyInput.Confirm);
+            WaitIdle(lobby);
+            lobby.HandleInput(LobbyInput.Confirm); // "Player data registered."
+            WaitIdle(lobby);
+            lobby.HandleInput(LobbyInput.Confirm); // the error
+            Assert.Equal(LobbyScreen.MainMenu, lobby.Screen);
+        }
+
         /// <summary>#1470: a creation the server refuses (the name taken since its check) goes back to the name, the choices kept.</summary>
         [Fact]
         public void Create_Refused_GoesBackToTheName()
@@ -708,6 +738,59 @@ namespace Gordian.Engine.Tests.Ui
             second.Pass(1);
             Assert.Contains(lobby.Prompt!.Lines, l => l.Contains("29"));
             Assert.DoesNotContain(backend.Calls, c => c.StartsWith("delete"));
+        }
+
+        /// <summary>#1472: a countdown that fails closes its window and keeps the character.</summary>
+        [Fact]
+        public void Delete_CountdownFails_KeepsTheCharacter()
+        {
+            var backend = DeletingBackend(Character(1, "Knot"));
+            var lobby = OpenDeleteList(backend);
+            var fail = new TaskCompletionSource();
+            lobby.DeleteCountdownTick = () => fail.Task;
+            StartDeleteCountdown(lobby);
+            Assert.NotNull(lobby.Prompt);
+            var closed = new TaskCompletionSource();
+            lobby.Changed += () => { if (lobby.Prompt == null) closed.TrySetResult(); };
+            fail.SetException(new InvalidOperationException("no timer"));
+            Assert.True(closed.Task.Wait(TimeSpan.FromMinutes(1)), "the countdown window stayed up");
+            Assert.Equal(LobbyScreen.CharacterList, lobby.Screen);
+            Assert.DoesNotContain(backend.Calls, c => c.StartsWith("delete"));
+        }
+
+        /// <summary>Lobby tables whose every row names its file and index ("165/71#99"); a <c>%s</c> row also has its argument.</summary>
+        private static LobbyTextTables NamedRows() => LobbyTextTables.Load(path =>
+        {
+            if (path == LobbyTextTables.ErrorTablePath) return null;
+            string file = path.Replace('\\', '/').Replace("ROM/", string.Empty).Replace(".DAT", string.Empty);
+            return XiStringFileBuilder.Build(Enumerable.Range(0, 300).Select(i => $"{file}#{i}%s").ToArray());
+        });
+
+        /// <summary>#1470, #1472: each help line and window reads the DAT row retail shows, from the right table.</summary>
+        [Fact]
+        public void Texts_ComeFromTheRowsRetailShows()
+        {
+            var creation = new LobbyController(Backend(Free(1)), null, NamedRows(), showLicence: false);
+            creation.HandleInput(LobbyInput.Down);
+            creation.HandleInput(LobbyInput.Confirm);
+            for (int i = 0; i < 5; i++) creation.HandleInput(LobbyInput.Confirm);
+            Assert.Equal((LobbyCreationStep.Name, "159/61#4%s"), (creation.CreationStep, creation.HelpText));
+            creation.HandleText("Knot");
+            creation.HandleInput(LobbyInput.Confirm);
+            WaitIdle(creation);
+            Assert.Equal((LobbyCreationStep.World, "97/36#112%s"), (creation.CreationStep, creation.HelpText));
+
+            var lobby = new LobbyController(DeletingBackend(Character(1, "Knot")), null, NamedRows(), showLicence: false)
+            {
+                DeleteCountdownTick = () => new TaskCompletionSource().Task,
+            };
+            lobby.Activate(lobby.ActiveMenu!, LobbyController.DeleteButton);
+            lobby.HandleInput(LobbyInput.Confirm);
+            Assert.Equal(new[] { "165/73#41Knot", "165/71#172%s" }, lobby.Prompt!.Lines);
+            lobby.Activate(lobby.ActiveMenu!, LobbyController.PromptFirstButton);
+            Assert.Equal(new[] { "165/71#186%s", "159/61#11%s", "159/61#12%s", "159/61#13%s" }, lobby.Prompt!.Lines);
+            lobby.Activate(lobby.ActiveMenu!, LobbyController.PromptFirstButton, deleteHeld: true);
+            Assert.Equal(new[] { "165/73#5530", "165/71#229%s" }, lobby.Prompt!.Lines);
         }
 
         /// <summary>CancelDeletion leaves every other window alone.</summary>
