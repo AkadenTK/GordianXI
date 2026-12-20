@@ -134,22 +134,11 @@ namespace Gordian.Engine.Ui
         };
 
         /// <summary>
-        /// The inventory's crystals for the Crystal Synthesis list, in the client's order. A stack priced in the bazaar is
-        /// greyed and Confirm on it does nothing (retail on local LSB, 2026-12-19, #1411).
+        /// The inventory's crystals for the Crystal Synthesis list, in the client's order, stacks priced in the bazaar greyed
+        /// (<see cref="StockUiItems.GreyInBazaar"/>).
         /// </summary>
-        public static List<StockUiItemRow> CrystalRows(List<StockUiItemRow> inventoryRows, InventoryState? inventory)
-        {
-            var rows = new List<StockUiItemRow>();
-            foreach (var row in inventoryRows)
-            {
-                if (ElementOf(row.ItemId) >= 0) rows.Add(IsInBazaar(inventory, row) ? row with { Greyed = true } : row);
-            }
-            return rows;
-        }
-
-        /// <summary>Whether a row's stack has a price in the character's own bazaar: synthesis does not take from it (#1411).</summary>
-        private static bool IsInBazaar(InventoryState? inventory, StockUiItemRow row) =>
-            inventory != null && inventory.TryGetItem(row.Container, row.Slot, out var item) && item.Price > 0;
+        public static List<StockUiItemRow> CrystalRows(List<StockUiItemRow> inventoryRows, InventoryState? inventory) =>
+            StockUiItems.GreyInBazaar(inventoryRows.FindAll(row => ElementOf(row.ItemId) >= 0), inventory);
 
         /// <summary>The slot (0-7) holding a row's stack, or -1: a stack holds one slot at most (#1412).</summary>
         public static int SlotOf(IReadOnlyList<StockUiSynthesisSlot?> slots, StockUiItemRow row)
@@ -187,7 +176,7 @@ namespace Gordian.Engine.Ui
             {
                 bool isCrystal = row.Container == ContainerId.Inventory && row.Slot == crystal.InventorySlot && row.ItemId == crystal.ItemId;
                 var r = row with { PlacedIn = SlotOf(slots, row) >= 0 ? StockUiRowPlacedIn.SynthesisGrid : StockUiRowPlacedIn.None };
-                if (isCrystal || row.Equipped || IsInBazaar(inventory, row) || lookup?.Invoke(row.ItemId)?.ItemType == StockUiItems.ItemTypeLinkshell)
+                if (isCrystal || row.Equipped || StockUiItems.IsInBazaar(inventory, row) || lookup?.Invoke(row.ItemId)?.ItemType == StockUiItems.ItemTypeLinkshell)
                     r = r with { Greyed = true };
                 rows.Add(r);
             }
@@ -228,7 +217,7 @@ namespace Gordian.Engine.Ui
             SynthesisHistoryEntry recipe)
         {
             ArgumentNullException.ThrowIfNull(recipe);
-            var free = inventoryRows.FindAll(row => !row.Equipped && !IsInBazaar(inventory, row));
+            var free = inventoryRows.FindAll(row => !row.Equipped && !StockUiItems.IsInBazaar(inventory, row));
             int element = ElementOf(recipe.CrystalItemId);
             int crystalRow = free.FindIndex(row => row.ItemId == recipe.CrystalItemId);
             if (crystalRow < 0 && element >= 0) crystalRow = free.FindIndex(row => row.ItemId == BaseCrystal(element));

@@ -390,6 +390,28 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         /// <summary>
+        /// #1411: a priced stack is greyed in the main menu's and the command menu's Items lists too, and Confirm on it opens
+        /// neither Use / Drop nor the grid (retail on local LSB, 2026-12-19).
+        /// </summary>
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void BazaarPricedStack_IsGreyedInTheItemsLists_AndConfirmDoesNothing(bool commandMenu)
+        {
+            var h = new Harness();
+            h.Inventory.SetItemAttributes(ContainerId.Inventory, 8, FireCrystal, 7, 10000, ItemLockFlag.Normal, default);
+            var list = h.Menus.OpenItems(null, commandMenu ? new StockUiTargetContext(StockUiTargetKind.Self, 0x01020304, "Knot") : null)!;
+            Assert.Equal(new[] { (byte)8 }, list.ItemRows.Where(r => r.Greyed).Select(r => r.Slot));
+            Harness.SelectStack(list, 8);
+            h.Menus.Activate();
+            Assert.Same(list, h.Menus.Top);
+
+            Harness.SelectStack(list, 1);
+            h.Menus.Activate();
+            Assert.NotSame(list, h.Menus.Top);
+        }
+
+        /// <summary>
         /// #1412: each stack holds a slot of its own, only the stacks picked are marked, and the count is the stack's whatever
         /// the grid holds already; OK refuses more than eight items (retail on local LSB, 2026-12-19).
         /// </summary>

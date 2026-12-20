@@ -700,14 +700,15 @@ namespace Gordian.Engine.Ui
             {
                 StockUiItemListKind.Equipment when menu.EquipSetNumber > 0 => StockUiEquipSets.SetRows(Inventory, menu.ItemContainer, menu.ItemEquipSlot, ItemLookup, MenuMessageText),
                 StockUiItemListKind.Equipment => StockUiItems.EquipRows(Inventory, menu.ItemContainer, menu.ItemEquipSlot, ItemLookup, Character(), SortType),
-                StockUiItemListKind.Usable => CommandMenuRows(),
+                StockUiItemListKind.Usable => StockUiItems.GreyInBazaar(CommandMenuRows(), Inventory),
                 StockUiItemListKind.Crystals => StockUiSynthesis.CrystalRows(OrderedRows(ContainerId.Inventory), Inventory),
                 StockUiItemListKind.SynthesisMaterials when menu.Parent is { IsSynthesisGrid: true } grid =>
                     StockUiSynthesis.MaterialRows(OrderedRows(ContainerId.Inventory), Inventory, grid.SynthesisCrystal, grid.SynthesisSlots, ItemLookup),
                 StockUiItemListKind.SynthesisHistory => StockUiSynthesis.HistoryRows(HistoryEntries(), ItemLookup),
                 StockUiItemListKind.AuctionSell => AuctionSellRows(),
                 StockUiItemListKind.Picker when menu.Picker is { } picker => picker.Rows(OrderedRows(ContainerId.Inventory)),
-                StockUiItemListKind.Items when menu.ItemContainer == ContainerId.Inventory => WithTemporaryItems(OrderedRows(ContainerId.Inventory), usableOnly: false),
+                StockUiItemListKind.Items when menu.ItemContainer == ContainerId.Inventory =>
+                    StockUiItems.GreyInBazaar(WithTemporaryItems(OrderedRows(ContainerId.Inventory), usableOnly: false), Inventory),
                 _ => OrderedRows(menu.ItemContainer),
             };
             if (menu.ItemListKind == StockUiItemListKind.RecycleBin) menu.CompanionRows = OrderedRows(ContainerId.Inventory);
@@ -1065,7 +1066,7 @@ namespace Gordian.Engine.Ui
                     ActivateEquipRow(list, row);
                     return;
                 case StockUiItemListKind.Usable:
-                    // A grey row (a worn piece whose Use is not ready) does nothing: retail opens no sub-target cursor and
+                    // A grey row (a worn piece whose Use is not ready, a stack in the bazaar) does nothing: retail opens no sub-target cursor and
                     // sends nothing (round 3 of the 2026-11-22 test).
                     if (row.IsGreyedAt(DateTime.UtcNow)) return;
                     UseItem(row, list.ItemTarget, list);
@@ -1099,6 +1100,7 @@ namespace Gordian.Engine.Ui
                 ManualSortStep(list);
                 return;
             }
+            if (row.Greyed) return; // priced in the bazaar: retail opens no Use / Drop window (#1411)
             var library = _library;
             if (library == null || !library.TryGetMenu(StockUiItems.ActionMenu, out var definition)) return;
             var record = ItemLookup?.Invoke(row.ItemId);

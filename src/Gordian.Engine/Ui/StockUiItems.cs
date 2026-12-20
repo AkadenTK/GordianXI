@@ -389,6 +389,23 @@ namespace Gordian.Engine.Ui
             return (used, Math.Max(0, total));
         }
 
+        /// <summary>Whether a row's stack has a price in the character's own bazaar: it can't be used, dropped or synthesized with (#1411).</summary>
+        public static bool IsInBazaar(InventoryState? inventory, StockUiItemRow row) =>
+            inventory != null && inventory.TryGetItem(row.Container, row.Slot, out var item) && item.Price > 0;
+
+        /// <summary>
+        /// Greys the stacks priced in the bazaar, in place: in both Items lists and Crystal Synthesis's, where Confirm on one
+        /// does nothing (retail on local LSB, 2026-12-19, #1411).
+        /// </summary>
+        public static List<StockUiItemRow> GreyInBazaar(List<StockUiItemRow> rows, InventoryState? inventory)
+        {
+            for (int i = 0; i < rows.Count; i++)
+            {
+                if (IsInBazaar(inventory, rows[i])) rows[i] = rows[i] with { Greyed = true };
+            }
+            return rows;
+        }
+
         /// <summary>Whether the inventory is full (its size known from S2C 0x01C).</summary>
         public static bool IsInventoryFull(InventoryState? inventory)
         {
