@@ -231,7 +231,7 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// Height (yalms above the feet) of each model's overhead point, where the target cursor sits: one fixed height per
         /// model, so the cursor stays still while the target animates (following the live pose, a bird's wing beat
-        /// bounced it). A model with no mesh follows its pose instead (<see cref="PosedOverheadHeight"/>).
+        /// bounced it). A model with no mesh follows its pose instead (<see cref="OverheadHeight"/>).
         /// </summary>
         private readonly ConditionalWeakTable<EntityModel, StrongBox<float>> _cursorHeightByModel = new();
 
@@ -1004,17 +1004,10 @@ namespace Gordian.App.Graphics
                     hiddenWeapons = entity.Animation.HiddenWeaponSlots;
                 }
 
-                float bodyHeight = isSkinned ? CursorHeight(entityModel!) * drawScale : ProxyOverheadHeight;
-                float overheadHeight = isSkinned && entityModel!.AnimatedMeshGroups.Count == 0 && PosedOverheadHeight(entityModel, _actorAnchors[entity.ServerId].Pose) is { } posed
-                    ? posed * drawScale
-                    : bodyHeight;
+                float overheadHeight = isSkinned ? OverheadHeight(entityModel!, _actorAnchors[entity.ServerId].Pose) * drawScale : ProxyOverheadHeight;
                 // A rider's name plate (#87, round 2 H12): its own overhead point over the mount's seat, about a yalm over the
                 // seated head as in retail (image-9.png), not over the head itself.
-                if (ride is { } plated && isSkinned)
-                {
-                    overheadHeight += plated.PlateLift * drawScale;
-                    bodyHeight = overheadHeight;
-                }
+                if (ride is { } plated && isSkinned) overheadHeight += plated.PlateLift * drawScale;
                 var overhead = pos + new Vector3(0.0f, overheadHeight, 0.0f);
                 _overheadAnchors.Add(new OverheadAnchor(entity.ServerId, overhead));
                 if (isTarget) TargetAnchor = overhead;
@@ -1027,7 +1020,7 @@ namespace Gordian.App.Graphics
                 if (!faded && paletteSet != null && skinnedModel?.BlurAura is { } aura) QueueBlurAura(uniform, paletteSet, gpuModel, hiddenWeapons, aura, entity.ServerId, _actorAnchors[entity.ServerId].Pose);
                 // A model with no body (a Home Point, an invisible event NPC) casts no shadow (#577 round 2).
                 if (castsShadow && !isFallback && !entity.HidesShadow && entityModel?.HasNoBody != true)
-                    QueueShadow(uniform, paletteSet, gpuModel, hiddenWeapons, pos, entity.ServerId == localPlayerServerId, bodyHeight, entity.ServerId, deltaSeconds);
+                    QueueShadow(uniform, paletteSet, gpuModel, hiddenWeapons, pos, entity.ServerId == localPlayerServerId, overhead.Y - pos.Y, entity.ServerId, deltaSeconds);
                 if (faded)
                 {
                     // The depth pass above; now the colour, blended, only where the body is nearest.
@@ -1158,21 +1151,10 @@ namespace Gordian.App.Graphics
         {
             if (_cursorHeightByModel.TryGetValue(model, out var cached)) return cached.Value;
 
-            var skeleton = model.Skeleton!;
-            if (skeleton.References.Count > OverheadReference)
+            if (PosedOverheadHeight(model, SkeletonPoseEvaluator.ComputeBindPose(model.Skeleton!)) is { } height)
             {
-                var reference = skeleton.References[OverheadReference];
-                var bind = SkeletonPoseEvaluator.ComputeBindPose(skeleton);
-                if (reference.Index < bind.Translations.Length)
-                {
-                    var point = bind.Translations[reference.Index] + Vector3.Transform(reference.Offset, bind.Rotations[reference.Index]);
-                    float height = -point.Y; // model space is Y-down (EntityRotMatrix flips it)
-                    if (height > 0.0f)
-                    {
-                        _cursorHeightByModel.AddOrUpdate(model, new StrongBox<float>(height));
-                        return height;
-                    }
-                }
+                _cursorHeightByModel.AddOrUpdate(model, new StrongBox<float>(height));
+                return height;
             }
 
             float top = MathF.Max(0.0f, -IdleMotionOf(model).IdleMin.Y);
@@ -1182,15 +1164,23 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// The height (yalms above the feet, at the authored size) of a model's overhead point in the pose it is drawn in, or
-        /// null for a skeleton without one (<see cref="CursorHeight"/> then). Used for a model with no mesh, whose name and
-        /// cursor follow the pose in retail (#1475): a Memory Receptacle's reference 2 hangs from the joint its idle lifts, 1.0
+        /// The height (yalms above the feet, at the authored size) of a model's overhead point while it is drawn in
+        /// <paramref name="pose"/>: <see cref="CursorHeight"/>, or the point in that pose for a model with no mesh, whose name
+        /// and cursor follow the pose in retail (#1475): a Memory Receptacle's reference 2 hangs from the joint its idle lifts, 1.0
         /// in the bind pose and 4.06 idling, and they rise with the orb when it lifts to send out a Stray (Promyvion - Holla,
         /// side by side, 2026-12-20). A model with a body keeps its fixed height (<see cref="_cursorHeightByModel"/>).
+        /// </summary>
+        private float OverheadHeight(EntityModel model, in SkeletonPoseEvaluator.EvaluatedPose pose) =>
+            (model.AnimatedMeshGroups.Count == 0 ? PosedOverheadHeight(model, pose) : null) ?? CursorHeight(model);
+
+        /// <summary>
+        /// The height of a model's overhead point (<see cref="OverheadReference"/>) in <paramref name="pose"/>, or null for a
+        /// skeleton without one or with it at the feet.
         /// </summary>
         internal static float? PosedOverheadHeight(EntityModel model, in SkeletonPoseEvaluator.EvaluatedPose pose)
         {
             if (model.Skeleton is not { } skeleton || skeleton.References.Count <= OverheadReference) return null;
+            // Model space is Y-down (EntityRotMatrix flips it).
             float height = -Skeleton.ResolveJointReference(skeleton, pose.Translations, pose.Rotations, pose.Scales, OverheadReference).Y;
             return height > 0f ? height : null;
         }

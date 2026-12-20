@@ -2,6 +2,9 @@
 using System.IO;
 using Gordian.Core.Animation;
 using Gordian.Core.Resources;
+using Gordian.Core.Resources.Graphics;
+using Gordian.Core.Resources.Models;
+using Gordian.Tests.Shared;
 using Xunit;
 
 namespace Gordian.Core.Tests.Animation
@@ -181,6 +184,32 @@ namespace Gordian.Core.Tests.Animation
             for (int i = 0; i < 600; i++) state.Advance(1f / 60f, AnimationCategory.Idle, 6, jailer);
             Assert.Null(state.ActiveRoutine);
             Assert.Same(jailer.Animations["1dl0"], state.CurrentClip);
+        }
+
+        /// <summary>
+        /// #1475: the stance <c>ini&lt;state&gt;</c> sets wins where a routine sets another than its state's number (the Jailer of
+        /// Hope's 0, 1, 0), over the Uragnite rule its <c>1tl0</c> would match on 5; with each state its own, that rule stands.
+        /// </summary>
+        [Theory]
+        [InlineData(0, 1, 0, true, 0, 1, 0)]
+        [InlineData(1, 2, 3, false, 1, 0, 0)]
+        public void StanceSetByTheEntryRoutines_WinsWhenItIsNotTheStatesNumber(byte ini1, byte ini2, byte ini3, bool remaps, int on5, int on6, int on7)
+        {
+            var model = new EntityModel { Name = "Synthetic" };
+            foreach (string name in new[] { "idl0", "1dl0", "1tl0" }) model.Animations[name] = StateModelBuilder.Clip(name, 1f);
+            byte[] stances = { ini1, ini2, ini3 };
+            for (int i = 0; i < stances.Length; i++)
+            {
+                byte[] set = MotionRoutineBuilder.Command(0x8C, 3, 0, 0);
+                set[8] = stances[i];
+                string name = $"ini{i + 1}";
+                model.RawMotionRoutines[name] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(2, set), name)!;
+            }
+
+            Assert.Equal(remaps, NpcStanceResolver.RemapsItsStates(model));
+            Assert.Equal(on5, NpcStanceResolver.ResolveEffectiveStance(model, 5));
+            Assert.Equal(on6, NpcStanceResolver.ResolveEffectiveStance(model, 6));
+            Assert.Equal(on7, NpcStanceResolver.ResolveEffectiveStance(model, 7));
         }
 
         /// <summary>#1475: a model whose routines set no stance but the state's own number keeps the family patterns.</summary>
