@@ -108,15 +108,18 @@ namespace Gordian.Engine.Ui
         /// <summary>The region map a Region Info page draws behind it, panned like the Map window.</summary>
         public RegionMap? RegionMap { get; init; }
 
-        /// <summary>The quest or mission under a page's cursor, if any.</summary>
-        public StockUiQuestLogRow? SelectedQuestLogRow
+        /// <summary>The line under a page's cursor, if any.</summary>
+        internal StockUiQuestLogLine? SelectedQuestLogLine
         {
             get
             {
                 int index = EntryIndex(SelectedButtonId);
-                return QuestLogView == StockUiQuestLogView.Pages && index >= 0 && index < QuestLogLines.Count ? QuestLogLines[index].Row : null;
+                return QuestLogView == StockUiQuestLogView.Pages && index >= 0 && index < QuestLogLines.Count ? QuestLogLines[index] : null;
             }
         }
+
+        /// <summary>The quest or mission under a page's cursor, if any.</summary>
+        public StockUiQuestLogRow? SelectedQuestLogRow => SelectedQuestLogLine?.Row;
 
         /// <summary>Whether the cursor can rest on line <paramref name="index"/> of a page.</summary>
         internal bool TakesQuestLogCursor(int index) => index >= 0 && index < QuestLogLines.Count && QuestLogLines[index].TakesCursor;
@@ -310,12 +313,11 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// Fills a paging window with page <paramref name="page"/> (wrapping): the cursor on the entry with id
-        /// <paramref name="keep"/> if it is still there (in the same section if it can), else on the mission in progress, else on
-        /// the first mission, quest or note, else nowhere.
-        /// Call under the lock.
+        /// Fills a paging window with page <paramref name="page"/> (wrapping): the cursor on the line <paramref name="keep"/>
+        /// if it is still there, else on the same mission in the other section, else on the mission in progress, else on the first
+        /// mission, quest or note, else nowhere. Call under the lock.
         /// </summary>
-        private void ShowPage(StockUiOpenMenu pages, int page, StockUiQuestLogCatalog catalog, StockUiQuestLogState state, StockUiQuestLogRow? keep)
+        private void ShowPage(StockUiOpenMenu pages, int page, StockUiQuestLogCatalog catalog, StockUiQuestLogState state, StockUiQuestLogLine? keep)
         {
             var books = pages.QuestLogBooks;
             page = ((page % books.Count) + books.Count) % books.Count;
@@ -332,8 +334,8 @@ namespace Gordian.Engine.Ui
             pages.QuestLogHeading = StockUiQuestLog.PageTitle(book, pages.QuestLogCompleted);
             pages.QuestLogLines = lines;
             pages.Rows = rows;
-            int index = keep is { } kept ? lines.FindIndex(l => l.Row is { } r && r == kept) : -1;
-            if (index < 0 && keep is { } moved) index = lines.FindIndex(l => l.Row?.Entry == moved.Entry);
+            int index = keep is { } kept ? lines.IndexOf(kept) : -1;
+            if (index < 0 && keep?.Row is { } moved) index = lines.FindIndex(l => l.Row?.Entry == moved.Entry);
             if (index < 0) index = lines.FindIndex(l => l.Row?.Status == StockUiQuestLogStatus.Current);
             if (index < 0) index = lines.FindIndex(l => l.TakesCursor);
             pages.FirstRow = 0;
@@ -472,7 +474,7 @@ namespace Gordian.Engine.Ui
             return true;
         }
 
-        /// <summary>S2C 0x056 changed the quest log: the open pages take fresh lines, keeping the cursor on its entry.</summary>
+        /// <summary>S2C 0x056 changed the quest log: the open pages take fresh lines, keeping the cursor on its line.</summary>
         public void RefreshQuestLog()
         {
             if (QuestLogCatalog?.Invoke() is not { } catalog || QuestLogState?.Invoke() is not { } state) return;
@@ -482,7 +484,7 @@ namespace Gordian.Engine.Ui
                 foreach (var menu in _open)
                 {
                     if (menu.QuestLogView != StockUiQuestLogView.Pages) continue;
-                    ShowPage(menu, menu.QuestLogPage, catalog, state, menu.SelectedQuestLogRow);
+                    ShowPage(menu, menu.QuestLogPage, catalog, state, menu.SelectedQuestLogLine);
                     changed = true;
                 }
             }

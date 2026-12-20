@@ -406,6 +406,9 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(StockUiQuestLogView.Pages, pages.QuestLogView);
             Assert.Equal(StockUiQuestLog.StorylineMenu, pages.Name);
             Assert.Equal("San d'Oria", pages.QuestLogHeading);
+            // The groups' cursor is not drawn under the page (retail, #1486).
+            Assert.True(groups.HidesPointerUnderChild);
+            Assert.False(pages.HidesPointerUnderChild);
             Assert.Equal(new[] { "Current:", "Save the Children", "Completed:", "Smash the Orcish Scouts", "Bat Hunt" }, pages.Rows.Select(r => r.Text));
             Assert.True(pages.Rows[1].Marked);
             Assert.Equal(2, pages.SelectedButtonId);
@@ -443,6 +446,12 @@ namespace Gordian.Engine.Tests.Ui
             h.State = new StockUiQuestLogState { Zilart = 0xFFFF, TalesBeginning = 1 };
             h.Menus.RefreshQuestLog();
             Assert.Equal(new[] { "Current:", "To Commence RotZ", "Completed:", "No completed missions." }, zilart.Rows.Select(r => r.Text));
+
+            // A refresh that changes nothing on the page leaves the cursor on its note.
+            h.Menus.Move(Gordian.Engine.Input.InputAction.MenuDown);
+            Assert.Equal(4, zilart.SelectedButtonId);
+            h.Menus.RefreshQuestLog();
+            Assert.Equal(4, zilart.SelectedButtonId);
 
             // The other groups' pages (retail, 2026-12-20, #1486).
             foreach (var (group, title) in new[]

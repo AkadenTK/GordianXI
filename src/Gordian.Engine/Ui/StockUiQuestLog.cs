@@ -243,7 +243,7 @@ namespace Gordian.Engine.Ui
 
         public const string MissionsTitle = "Missions", QuestsTitle = "Quests";
 
-        /// <summary>Main menu page 2's helps (ROM/165/75): 468 "View list of current missions.", 469 "View list of current quests."</summary>
+        /// <summary><c>missionm</c>'s help (ROM/165/75): "View list of current missions."</summary>
         public const int HelpMissions = 468;
 
         /// <summary><c>miss00</c> / <c>quest01</c>: eight rows at x 39, y 40 + 25 n, 320 x 18.</summary>
