@@ -325,6 +325,21 @@ namespace Gordian.Engine.Tests.World.Collision
             Assert.Equal(to, localEnt.Position.Y, 2);
         }
 
+        /// <summary>The same for another character first seen on that edge (#1463).</summary>
+        [Fact]
+        public void RemoteCharacter_UnderAShaftDoorsTop_RidesTheCar()
+        {
+            var (world, elevator) = LiftWorld(-10.0f);
+            var mesh = world.Collision!;
+            mesh.Doors = new[] { new DoorBlocker("_3z4", new Vector3(-56, -4.0f, -12), 0f, new Vector3(0.6f, 12.06f, 5f)) }; // top -10.03
+            var rider = new PlayerEntity(0x2002, 2) { Position = new Vector3(-56, -10.0f, -12), IsSpawned = true };
+            elevator.AnimationState = MovingPlatforms.AnimationDown;
+            elevator.TransportStartSeconds = 1000;
+
+            Assert.Equal(-10.0f, EntityGrounding.GetDisplayHeight(rider, mesh, MovingPlatforms.Evaluate(mesh, world, 999.0)), 3);
+            Assert.Equal(2.0f, EntityGrounding.GetDisplayHeight(rider, mesh, MovingPlatforms.Evaluate(mesh, world, 1010.0)), 2);
+        }
+
         [Fact]
         public void RemoteCharacterOnTheLift_IsDrawnRidingIt()
         {

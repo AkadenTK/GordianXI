@@ -202,7 +202,9 @@ namespace Gordian.Core.World.Collision
             GroundHit ground = default;
             bool found = collision != null &&
                          collision.TryGetSteppedGround(position, stepUp, maxDrop, FootRadius, RoundedStepHeight, out ground);
-            if (MovingPlatforms.TryGetPlatformUnder(platforms, position, stepUp, maxDrop, out var under) &&
+            // A car at the feet before a shaft door's top over its edge, as for the local player.
+            if ((MovingPlatforms.TryGetPlatformUnder(platforms, position, stepUp, stepUp, out var under, liftsOnly: true) ||
+                 MovingPlatforms.TryGetPlatformUnder(platforms, position, stepUp, maxDrop, out under)) &&
                 (!found || under.Height <= ground.Height + MovingPlatforms.LevelTolerance))
             {
                 if (!under.Platform.IsDoor) entity.RidingPlatformId = under.Platform.Id;
