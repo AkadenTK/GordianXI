@@ -253,7 +253,7 @@ namespace Gordian.App.ViewModels
             {
                 var item = ChatItemViewModel.CreatePartyNotification(StockUiChat.InviteLine(invite));
                 AddMessageItem(item);
-                StatusText = $"Party invite received from {invite.InviterName}. Type /join to accept.";
+                StatusText = $"{(invite.Kind == PartyKind.Alliance ? "Alliance" : "Party")} invite received from {invite.InviterName}. Type /join to accept.";
             });
         }
 
