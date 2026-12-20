@@ -296,6 +296,13 @@ namespace Gordian.Engine.Tests.Ui.Lobby
             Assert.NotNull(lobby.Prompt);
             Assert.Equal(StockUiMenuController.GamepadResetPrompt, Assert.Single(lobby.Prompt!.Lines));
             Assert.Equal(LobbyController.PromptSecondButton, lobby.Prompt.Menu.SelectedButtonId); // No first
+            string assigned = GamepadAssignments.Describe(profile, confirm);
+            lobby.HandleInput(LobbyInput.Cancel); // the Cancel key is No
+            Assert.Null(lobby.Prompt);
+            lobby.UpdateGamepadCapture(GamepadButton.None, Tick);
+            Assert.Equal(assigned, GamepadAssignments.Describe(profile, confirm));
+
+            lobby.HandleInput(LobbyInput.Confirm);
             lobby.HandleInput(LobbyInput.Left);
             lobby.HandleInput(LobbyInput.Confirm);
             Assert.Null(lobby.Prompt);

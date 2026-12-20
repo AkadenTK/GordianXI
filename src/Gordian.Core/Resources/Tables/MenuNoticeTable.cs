@@ -22,6 +22,12 @@ namespace Gordian.Core.Resources.Tables
         /// <summary>"%s's title: %s", printed by a check of another player (#1177).</summary>
         public const int CheckTitle = 51;
 
+        /// <summary>"Delete character: %s?", the lobby's first deletion question (#1472).</summary>
+        public const int DeleteCharacterQuestion = 41;
+
+        /// <summary>"Your character will be deleted in %d seconds.", the lobby's deletion countdown (#1472).</summary>
+        public const int DeleteCountdown = 55;
+
         /// <summary>A ROM/165/73 notice with its <c>%d</c> / <c>%s</c> filled in order, or <paramref name="fallback"/> filled when the table has none.</summary>
         public static string Printf(string? format, string fallback, params string[] values)
         {

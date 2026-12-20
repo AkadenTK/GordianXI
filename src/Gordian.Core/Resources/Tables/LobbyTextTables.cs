@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Gordian.Core.Diagnostics;
 
 namespace Gordian.Core.Resources.Tables
 {
@@ -13,14 +14,13 @@ namespace Gordian.Core.Resources.Tables
     /// Japanese set is ROM/165/55; ROM/97/36 is an older English snapshot of the same table (XiPackets lobby/Protocol.md
     /// names ROM/97/36 as the lobby status messages).</item>
     /// <item>ROM/165/70 (<c>d_msg</c>, English): the lobby error messages, shown for S2C 0x04 codes plus 3000.</item>
-    /// <item>ROM/97/36 (<c>XISTRING</c>, English): the same table with rows ROM/165/71 lacks, among them the lobby Config
-    /// window's help lines (244-257, 270; read 2026-12-07, #554). Only those rows are read from it: its other rows sit at
-    /// other indices (the deletion hint is 231 there, 229 in ROM/165/71). The world step's help line (112) is also read
-    /// from it: retail shows that one, not ROM/165/71's older line about a World Pass (2026-12-20, #1470).</item>
+    /// <item>ROM/97/36 (<c>XISTRING</c>, English): the same table with rows ROM/165/71 lacks. Two sets are read from it: the
+    /// lobby Config window's help lines (244-257, 270; read 2026-12-07, #554) and the world step's (112), which retail shows
+    /// in place of ROM/165/71's older line about a World Pass (2026-12-20, #1470). Its other rows sit at other indices (the
+    /// deletion hint is 231 there, 229 in ROM/165/71).</item>
     /// <item>ROM/159/61 (<c>XISTRING</c>, English, 14 rows): the name step's help line and the "hold down the L3 button or
     /// the "D" key" lines of the deletion (#1470, #1472).</item>
-    /// <item>ROM/97/38 (<c>XISTRING</c>, English): the client's format lines, among them "Delete character: %s?" and the
-    /// deletion countdown (#1472).</item>
+    /// <item>ROM/165/73 (<see cref="MenuNoticeTable"/>): "Delete character: %s?" and the deletion countdown (#1472).</item>
     /// </list>
     /// Indices were read from the retail files (2026-10-04); see docs/design/character-lobby.md.
     /// </summary>
@@ -30,15 +30,10 @@ namespace Gordian.Core.Resources.Tables
         public static readonly string ErrorTablePath = Path.Combine("ROM", "165", "70.DAT");
         public static readonly string ConfigTablePath = Path.Combine("ROM", "97", "36.DAT");
         public static readonly string NoticeTablePath = Path.Combine("ROM", "159", "61.DAT");
-        public static readonly string FormatTablePath = Path.Combine("ROM", "97", "38.DAT");
 
         // ROM/159/61 rows.
         public const int HelpEnterName = 4;
         public const int DeleteHoldLine1 = 11, DeleteHoldLine2 = 12, DeleteHoldLine3 = 13;
-
-        // ROM/97/38 rows.
-        public const int DeleteCharacterQuestion = 41;
-        public const int DeleteCountdown = 55;
 
         // ROM/97/36 rows: the world step's help line, and the lobby Config window's (#554).
         public const int HelpChooseWorld = 112;
@@ -105,16 +100,16 @@ namespace Gordian.Core.Resources.Tables
         private readonly DMsgStringTable? _errors;
         private readonly XiStringTable? _config;
         private readonly XiStringTable? _notices;
-        private readonly XiStringTable? _formats;
+        private readonly XiStringTable? _menuNotices;
 
         public LobbyTextTables(XiStringTable? status, DMsgStringTable? errors, XiStringTable? config = null, XiStringTable? notices = null,
-            XiStringTable? formats = null)
+            XiStringTable? menuNotices = null)
         {
             _status = status;
             _errors = errors;
             _config = config;
             _notices = notices;
-            _formats = formats;
+            _menuNotices = menuNotices;
         }
 
         /// <summary>Reads the tables through <paramref name="loadDat"/> (a game-relative path to bytes).</summary>
@@ -122,13 +117,22 @@ namespace Gordian.Core.Resources.Tables
         {
             ArgumentNullException.ThrowIfNull(loadDat);
             DMsgStringTable? errors = null;
-            try { if (loadDat(ErrorTablePath) is { } e) errors = DMsgStringTable.Parse(e); } catch { }
-            return new LobbyTextTables(Strings(StatusTablePath), errors, Strings(ConfigTablePath), Strings(NoticeTablePath), Strings(FormatTablePath));
+            try { if (loadDat(ErrorTablePath) is { } e) errors = DMsgStringTable.Parse(e); }
+            catch (Exception ex) { GordianLog.Warn(LogCategories.Res, $"Lobby text ({ErrorTablePath}) could not be read: {ex.Message}"); }
+            return new LobbyTextTables(Strings(StatusTablePath), errors, Strings(ConfigTablePath), Strings(NoticeTablePath), MenuNoticeTable.Load(loadDat));
 
             XiStringTable? Strings(string path)
             {
-                try { return loadDat(path) is { } data ? XiStringTable.Parse(data) : null; }
-                catch { return null; }
+                try
+                {
+                    if (loadDat(path) is { } data && XiStringTable.Parse(data) is { } table) return table;
+                    GordianLog.Warn(LogCategories.Res, $"Lobby text ({path}) not found or not an XISTRING table; the lobby uses its own texts.");
+                }
+                catch (Exception ex)
+                {
+                    GordianLog.Warn(LogCategories.Res, $"Lobby text ({path}) could not be read: {ex.Message}");
+                }
+                return null;
             }
         }
 
@@ -143,8 +147,8 @@ namespace Gordian.Core.Resources.Tables
         /// <summary>A ROM/159/61 line, or an empty string when the table is missing.</summary>
         public string Notice(int index) => _notices?[index] ?? string.Empty;
 
-        /// <summary>A ROM/97/38 line, or an empty string when the table is missing.</summary>
-        public string Format(int index) => _formats?[index] ?? string.Empty;
+        /// <summary>A <see cref="MenuNoticeTable"/> line (ROM/165/73), or an empty string when the table is missing.</summary>
+        public string MenuNotice(int index) => _menuNotices?[index] ?? string.Empty;
 
         /// <summary>A ROM/165/70 row, or an empty string when the table is missing.</summary>
         public string ErrorRow(int row) =>

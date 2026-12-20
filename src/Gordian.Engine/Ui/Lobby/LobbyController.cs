@@ -448,9 +448,8 @@ namespace Gordian.Engine.Ui.Lobby
         /// </summary>
         private void ConfirmDelete(LobbyCharacter character)
         {
-            string question = _text?.Format(LobbyTextTables.DeleteCharacterQuestion) ?? string.Empty;
             string warning = Status(LobbyTextTables.DeleteConfirm);
-            var lines = new List<string> { question.Length > 0 ? question.Replace("%s", character.Name, StringComparison.Ordinal) : $"Delete {character.Name}?" };
+            var lines = new List<string> { MenuNoticeTable.Printf(_text?.MenuNotice(MenuNoticeTable.DeleteCharacterQuestion), "Delete %s?", character.Name) };
             if (warning.Length > 0) lines.Add(warning);
             ShowChoice(YesNoPromptMenu, lines, yes =>
             {
@@ -532,9 +531,8 @@ namespace Gordian.Engine.Ui.Lobby
 
         private IReadOnlyList<string> CountdownLines(int seconds)
         {
-            string countdown = _text?.Format(LobbyTextTables.DeleteCountdown) ?? string.Empty;
             string hint = Status(LobbyTextTables.DeleteCountdownCancel);
-            string first = countdown.Length > 0 ? countdown.Replace("%d", seconds.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal) : $"Deleting in {seconds}.";
+            string first = MenuNoticeTable.Printf(_text?.MenuNotice(MenuNoticeTable.DeleteCountdown), "Deleting in %d.", seconds.ToString(System.Globalization.CultureInfo.InvariantCulture));
             return hint.Length > 0 ? new[] { first, hint } : new[] { first };
         }
 

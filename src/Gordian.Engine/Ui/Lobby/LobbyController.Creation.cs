@@ -407,9 +407,7 @@ namespace Gordian.Engine.Ui.Lobby
         /// <summary>"Register "Name" and begin play?" over the nation step: No, where the cursor starts, goes back to the step.</summary>
         private void AskToRegister()
         {
-            var lines = new List<string>();
-            string first = Status(LobbyTextTables.RegisterAndBeginLine1);
-            lines.Add(first.Length > 0 ? first.Replace("%s", NameText, StringComparison.Ordinal) : $"Register \"{NameText}\"");
+            var lines = new List<string> { MenuNoticeTable.Printf(Status(LobbyTextTables.RegisterAndBeginLine1), "Register \"%s\"", NameText) };
             string second = Status(LobbyTextTables.RegisterAndBeginLine2);
             if (second.Length > 0) lines.Add(second);
             ShowChoice(YesNoPromptMenu, lines, yes =>
@@ -418,7 +416,10 @@ namespace Gordian.Engine.Ui.Lobby
             });
         }
 
-        /// <summary>Creates the character (0x21) and says "Player data registered."; its OK starts the game with the character.</summary>
+        /// <summary>
+        /// Creates the character (0x21) and says "Player data registered."; its OK starts the game with the character. A
+        /// refusal (the name taken since its check) goes back to the name, the choices kept.
+        /// </summary>
         private void Create()
         {
             var slot = _freeSlot!;
@@ -435,7 +436,7 @@ namespace Gordian.Engine.Ui.Lobby
                     ShowMessage(new[] { registered.Length > 0 ? registered : $"\"{creation.Name}\" was created." }, () => Select(created, onError: ShowCreated));
                     Touch();
                 }
-            });
+            }, onError: () => GoToStep(LobbyCreationStep.Name));
 
             // The character exists but could not enter the game: creation is over, so it is on the character list.
             void ShowCreated()

@@ -436,6 +436,24 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal((LobbyCreationStep.Nation, 2), (lobby.CreationStep, lobby.CreationMenu!.SelectedButtonId));
         }
 
+        /// <summary>#1470: a creation the server refuses (the name taken since its check) goes back to the name, the choices kept.</summary>
+        [Fact]
+        public void Create_Refused_GoesBackToTheName()
+        {
+            var backend = Backend(Free(1));
+            backend.OnCreate = (_, _) => Task.FromException(LobbyRequestException.FromServer("create", LobbyErrorCode.CharacterNameUnavailable));
+            var lobby = OpenCreation(backend);
+            lobby.HandleInput(LobbyInput.Down); // Hume female
+            WalkToNation(lobby, "taken");
+            lobby.HandleInput(LobbyInput.Confirm);
+            lobby.HandleInput(LobbyInput.Left);
+            lobby.HandleInput(LobbyInput.Confirm); // Yes
+            WaitIdle(lobby);
+            Assert.Contains(lobby.Prompt!.Lines, l => l.Contains("3313"));
+            lobby.HandleInput(LobbyInput.Confirm);
+            Assert.Equal((LobbyCreationStep.Name, "Taken", 2), (lobby.CreationStep, lobby.NameText, lobby.PreviewCreation.Race));
+        }
+
         /// <summary>#1470: a created character that cannot enter the game is on the list, and the next creation starts afresh.</summary>
         [Fact]
         public void Create_WhenTheNewCharacterCannotEnter_ShowsTheListAndResetsTheChoices()
@@ -485,6 +503,38 @@ namespace Gordian.Engine.Tests.Ui
             WaitIdle(lobby);
             Assert.Contains("rename Badname Goodname", backend.Calls);
             Assert.Equal("Goodname", ticket?.CharacterName);
+        }
+
+        /// <summary>#1470: a rename types its own name; cancelled, the next creation still has the name typed before it.</summary>
+        [Fact]
+        public void Rename_Cancelled_KeepsTheCreationsName()
+        {
+            var lobby = new LobbyController(Backend(Character(1, "Badname", rename: true), Free(2)), null, null, showLicence: false);
+            void StartCreation()
+            {
+                lobby.Activate(lobby.ActiveMenu!, LobbyController.CreateButton);
+                WaitIdle(lobby);
+            }
+
+            StartCreation();
+            for (int i = 0; i < 5; i++) lobby.HandleInput(LobbyInput.Confirm); // race to job
+            Assert.Equal(LobbyCreationStep.Name, lobby.CreationStep);
+            lobby.HandleText("Newname");
+            for (int i = 0; i < 6; i++) lobby.HandleInput(LobbyInput.Cancel); // name back to the title
+            Assert.Equal(LobbyScreen.MainMenu, lobby.Screen);
+
+            lobby.Activate(lobby.ActiveMenu!, LobbyController.SelectButton);
+            lobby.HandleInput(LobbyInput.Confirm); // rename required
+            lobby.HandleInput(LobbyInput.Confirm);
+            Assert.True(lobby.IsRenaming);
+            Assert.Equal(string.Empty, lobby.NameText);
+            lobby.HandleText("other");
+            lobby.HandleInput(LobbyInput.Cancel);
+            Assert.Equal(LobbyScreen.CharacterList, lobby.Screen);
+            lobby.HandleInput(LobbyInput.Cancel);
+
+            StartCreation();
+            Assert.Equal("Newname", lobby.NameText);
         }
 
         private static LobbyController OpenDeleteList(FakeBackend backend)
@@ -614,7 +664,7 @@ namespace Gordian.Engine.Tests.Ui
             lobby.HandleInput(LobbyInput.Cancel); // nor does the Cancel key
             countdown.Pass(LobbyController.DeleteCountdownSeconds - 1);
             Assert.Same(window, lobby.Prompt);
-            Assert.Contains(window.Lines, l => l.Contains('1') && !l.Contains("30"));
+            Assert.Equal("Deleting in 1.", Assert.Single(window.Lines));
             Assert.DoesNotContain(backend.Calls, c => c.StartsWith("delete"));
 
             EndDeletion(lobby, countdown);
