@@ -276,6 +276,9 @@ namespace Gordian.Core.World.Collision
         /// </summary>
         public IReadOnlyList<DoorBlocker> Doors { get; internal set; } = Array.Empty<DoorBlocker>();
 
+        /// <summary>The closed doors' floors <see cref="MovingPlatforms.Evaluate"/> last returned, reused while they are the same.</summary>
+        internal PlatformHeight[] LastDoorFloors { get; set; } = Array.Empty<PlatformHeight>();
+
         /// <summary>
         /// The zone's zone-line volumes (Section 0x36 <c>z</c> records from every table), see <see cref="ZoneLines"/>.
         /// </summary>
