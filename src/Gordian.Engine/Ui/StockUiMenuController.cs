@@ -2019,7 +2019,7 @@ namespace Gordian.Engine.Ui
         private static bool IsPopulated(StockUiOpenMenu menu, int buttonId)
         {
             if (menu.IsTreasureList) return buttonId >= 1 && buttonId <= menu.TreasureRows.Count;
-            if (menu.QuestLogView == StockUiQuestLogView.Pages) return menu.IsQuestLogEntry(menu.EntryIndex(buttonId));
+            if (menu.QuestLogView == StockUiQuestLogView.Pages) return menu.TakesQuestLogCursor(menu.EntryIndex(buttonId));
             if (menu.VisibleRows == 0) return true;
             int index = menu.EntryIndex(buttonId);
             return index >= 0 && index < menu.Rows.Count;
@@ -2141,6 +2141,12 @@ namespace Gordian.Engine.Ui
             }
             // The Auction House windows (#90): the Price Set window has no button to select.
             if (top != null && (TryActivateAuction(top, button) || TryActivateBlueMagic(top))) return;
+            if (top is { QuestLogView: StockUiQuestLogView.Description } or { IsKeyItemDescription: true })
+            {
+                // Confirm on a mission's, quest's or key item's text goes back to its list, as Cancel does (retail, #1486).
+                CloseTop();
+                return;
+            }
             if (top == null || button == null) return;
 
             if (top.IsPrompt)

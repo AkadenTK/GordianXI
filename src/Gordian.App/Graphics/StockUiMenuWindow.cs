@@ -301,12 +301,12 @@ namespace Gordian.App.Graphics
                         // A greyed row (#491: a merit that cannot be raised; #493: an objective done for good) keeps its colour.
                         if (menu.IsRoeList || menu.ProgressionList == StockUiProgressionList.UnityRanking)
                         {
-                            StockUiQuestLogWindow.DrawRoeRow(renderer, font, logFont, row, i == selectedEntry, placement, ry, firstRow.Height);
+                            StockUiQuestLogWindow.DrawRoeRow(renderer, library, font, logFont, row, i == selectedEntry, placement, ry, firstRow.Height);
                             continue;
                         }
                         if (menu.IsUnityQuestList)
                         {
-                            StockUiQuestLogWindow.DrawUnityRow(renderer, font, logFont, menu.ProgressionList, row, i == selectedEntry, placement, ry, firstRow.Height);
+                            StockUiQuestLogWindow.DrawUnityRow(renderer, library, font, logFont, menu.ProgressionList, row, i == selectedEntry, placement, ry, firstRow.Height);
                             continue;
                         }
                         if (menu.IsCurrencyList)

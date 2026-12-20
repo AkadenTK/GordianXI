@@ -68,8 +68,9 @@ namespace Gordian.App.Tests.Graphics
             Assert.True(screen.HasLightPixel(promathia, px + 120, px + 250, py + 15), "no page title");
             Assert.True(screen.HasLightPixel(promathia, px + 22, px + 90, py + 40 + 9), "no Current: heading");
             Assert.True(screen.HasLightPixel(promathia, px + 55, px + 250, py + 65 + 9, threshold: 120), "no mission in progress");
+            Assert.True(screen.HasLightPixel(promathia, px + 55, px + 250, py + 115 + 9), "the mission in progress is not under Completed:");
 
-            // Right: Treasures of Aht Urhgan; Nations opens on San d'Oria, whose orders Confirm shows.
+            // Nations opens on San d'Oria, whose orders Confirm shows; right is Bastok.
             menus.CloseAll();
             Assert.NotNull(menus.OpenMissionGroup(1, null));
             Shot("gpu_missions_sandoria.png");
@@ -79,7 +80,7 @@ namespace Gordian.App.Tests.Graphics
             menus.Move(InputAction.MenuLeft);
             menus.Activate();
             byte[] orders = Shot("gpu_missions_orders.png");
-            Assert.True(screen.HasLightPixel(orders, px + 20, px + 300, py + 36 + 8), "no mission orders");
+            Assert.True(screen.HasLightPixel(orders, px + 20, px + 300, py + 50 + 8), "no mission orders");
             menus.CloseAll();
 
             // Quests: Current / Completed, then San d'Oria's current quests.

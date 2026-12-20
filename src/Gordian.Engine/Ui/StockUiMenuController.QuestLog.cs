@@ -58,7 +58,7 @@ namespace Gordian.Engine.Ui
         /// <summary>The quest or mission a description shows.</summary>
         public StockUiQuestLogRow? QuestLogShown { get; init; }
 
-        /// <summary>The page's title between the arrows and the help bar's line ("Chains of Promathia", "San d'Oria: Current Quests").</summary>
+        /// <summary>The page's title between the arrows ("Chains of Promathia", "San d'Oria: Current Quests").</summary>
         public string? QuestLogHeading { get; internal set; }
 
         /// <summary>The Conquest map's windows for the region under its cursor, rebuilt when the cursor or S2C 0x05E changes.</summary>
@@ -118,8 +118,8 @@ namespace Gordian.Engine.Ui
             }
         }
 
-        /// <summary>Whether line <paramref name="index"/> of a page is a quest or mission the cursor can rest on.</summary>
-        internal bool IsQuestLogEntry(int index) => index >= 0 && index < QuestLogLines.Count && QuestLogLines[index].IsEntry;
+        /// <summary>Whether the cursor can rest on line <paramref name="index"/> of a page.</summary>
+        internal bool TakesQuestLogCursor(int index) => index >= 0 && index < QuestLogLines.Count && QuestLogLines[index].TakesCursor;
 
         /// <summary>The window title the help bar shows: "Missions", "Quests" or "Region Info".</summary>
         public string QuestLogTitle => QuestLogView == StockUiQuestLogView.Conquest ? StockUiConquest.Title
@@ -236,19 +236,19 @@ namespace Gordian.Engine.Ui
             }
             index = Math.Clamp(index, 0, count - 1);
             int first = menu.FirstRow;
-            if (index < first) first = index > 0 && !menu.IsQuestLogEntry(index - 1) ? index - 1 : index;
+            if (index < first) first = index > 0 && !menu.TakesQuestLogCursor(index - 1) ? index - 1 : index;
             else if (index >= first + visible) first = index - visible + 1;
             menu.FirstRow = Math.Clamp(first, 0, maxFirst);
             menu.ScrollFrom = menu.FirstRow;
             menu.SelectedButtonId = index - menu.FirstRow + 1;
         }
 
-        /// <summary>A Missions group (<c>missionm</c> button <paramref name="group"/>): the paging window on its first storyline.</summary>
+        /// <summary>A Missions group (<c>missionm</c> button <paramref name="group"/>): the paging window on its storyline.</summary>
         public StockUiOpenMenu? OpenMissionGroup(int group, StockUiOpenMenu? parent)
         {
-            if (!StockUiQuestLog.Groups.ContainsKey(group) || !TryGetQuestLog(out var catalog, out var state)) return null;
-            var books = StockUiQuestLog.MissionPages;
-            int page = Math.Max(0, IndexOf(books, StockUiQuestLog.FirstPageOf(group, state)));
+            if (!TryGetQuestLog(out var catalog, out var state) || StockUiQuestLog.FirstPageOf(group, state) is not { } first) return null;
+            var books = StockUiQuestLog.MissionPages(state);
+            int page = Math.Max(0, IndexOf(books, first));
             return OpenPages(StockUiQuestLog.StorylineMenu, books, page, quests: false, completed: false, parent, catalog, state);
         }
 
@@ -311,10 +311,11 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Fills a paging window with page <paramref name="page"/> (wrapping): the cursor on the entry with id
-        /// <paramref name="keep"/> if it is still there, else on the mission in progress, else on the first entry, else nowhere.
+        /// <paramref name="keep"/> if it is still there (in the same section if it can), else on the mission in progress, else on
+        /// the first mission, quest or note, else nowhere.
         /// Call under the lock.
         /// </summary>
-        private void ShowPage(StockUiOpenMenu pages, int page, StockUiQuestLogCatalog catalog, StockUiQuestLogState state, int? keep)
+        private void ShowPage(StockUiOpenMenu pages, int page, StockUiQuestLogCatalog catalog, StockUiQuestLogState state, StockUiQuestLogRow? keep)
         {
             var books = pages.QuestLogBooks;
             page = ((page % books.Count) + books.Count) % books.Count;
@@ -331,9 +332,10 @@ namespace Gordian.Engine.Ui
             pages.QuestLogHeading = StockUiQuestLog.PageTitle(book, pages.QuestLogCompleted);
             pages.QuestLogLines = lines;
             pages.Rows = rows;
-            int index = keep is { } id ? lines.FindIndex(l => l.Row is { } r && r.Entry.Id == id && r.Status != StockUiQuestLogStatus.Heading) : -1;
+            int index = keep is { } kept ? lines.FindIndex(l => l.Row is { } r && r == kept) : -1;
+            if (index < 0 && keep is { } moved) index = lines.FindIndex(l => l.Row?.Entry == moved.Entry);
             if (index < 0) index = lines.FindIndex(l => l.Row?.Status == StockUiQuestLogStatus.Current);
-            if (index < 0) index = lines.FindIndex(l => l.IsEntry);
+            if (index < 0) index = lines.FindIndex(l => l.TakesCursor);
             pages.FirstRow = 0;
             ScrollTo(pages, index);
         }
@@ -357,11 +359,25 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// Up and down on a page step over its headings and notes to the next quest or mission (wrapping); left and right
-        /// turn the page (wrapping). Call under the lock.
+        /// Up and down on a page step over its headings to the next quest, mission or note (wrapping); left and right turn the
+        /// page (wrapping). On the Quests window's choices up and down wrap, left goes to the first and right to the last
+        /// (retail, 2026-12-20, #1486). Call under the lock.
         /// </summary>
         private bool TryMoveQuestLog(InputAction direction)
         {
+            if (Top is { QuestLogView: StockUiQuestLogView.QuestKind } kind)
+            {
+                int last = kind.Rows.Count;
+                kind.SelectedButtonId = direction switch
+                {
+                    InputAction.MenuUp => kind.SelectedButtonId <= 1 ? last : kind.SelectedButtonId - 1,
+                    InputAction.MenuDown => kind.SelectedButtonId >= last ? 1 : kind.SelectedButtonId + 1,
+                    InputAction.MenuLeft => 1,
+                    InputAction.MenuRight => last,
+                    _ => kind.SelectedButtonId,
+                };
+                return true;
+            }
             if (Top is not { QuestLogView: StockUiQuestLogView.Pages } top) return false;
             if (direction is InputAction.MenuLeft or InputAction.MenuRight)
             {
@@ -371,11 +387,11 @@ namespace Gordian.Engine.Ui
             if (direction is not (InputAction.MenuUp or InputAction.MenuDown)) return false;
             int count = top.QuestLogLines.Count, step = direction == InputAction.MenuDown ? 1 : -1;
             int from = top.EntryIndex(top.SelectedButtonId);
-            if (!top.IsQuestLogEntry(from)) from = step > 0 ? -1 : count;
+            if (!top.TakesQuestLogCursor(from)) from = step > 0 ? -1 : count;
             for (int i = 1; i <= count; i++)
             {
                 int index = ((from + step * i) % count + count) % count;
-                if (!top.IsQuestLogEntry(index)) continue;
+                if (!top.TakesQuestLogCursor(index)) continue;
                 if (index != from) ScrollTo(top, index);
                 break;
             }
@@ -446,7 +462,7 @@ namespace Gordian.Engine.Ui
                 case StockUiQuestLogView.QuestKind:
                     if (TryGetQuestLog(out var catalog, out var state))
                     {
-                        OpenPages(StockUiQuestLog.AreaMenu, StockUiQuestLog.Areas, 0, quests: true, completed: button.ButtonId == 2, top, catalog, state);
+                        OpenPages(StockUiQuestLog.AreaMenu, StockUiQuestLog.Areas, IndexOf(StockUiQuestLog.Areas, StockUiQuestLog.FirstAreaOf(state)), quests: true, completed: button.ButtonId == 2, top, catalog, state);
                     }
                     break;
                 case StockUiQuestLogView.Pages when top.SelectedQuestLogRow is { } row:
@@ -466,7 +482,7 @@ namespace Gordian.Engine.Ui
                 foreach (var menu in _open)
                 {
                     if (menu.QuestLogView != StockUiQuestLogView.Pages) continue;
-                    ShowPage(menu, menu.QuestLogPage, catalog, state, menu.SelectedQuestLogRow?.Entry.Id);
+                    ShowPage(menu, menu.QuestLogPage, catalog, state, menu.SelectedQuestLogRow);
                     changed = true;
                 }
             }

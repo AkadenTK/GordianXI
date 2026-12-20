@@ -41,9 +41,11 @@ namespace Gordian.Engine.Ui
         /// Whether this window leaves its pointer out while a window opened over it has the cursor: the main menu under the
         /// Linkshell window and the Search menu under its lists and results keep their selected row orange but show no
         /// pointer (retail client on local LSB, 2026-12-14, #1260). The Linkshell window under an item's options, the naming
-        /// window or a Link List shows neither its pointer nor its row's bar (2026-12-18, #1164).
+        /// window or a Link List shows neither its pointer nor its row's bar (2026-12-18, #1164). The Missions groups show none
+        /// under their pages (2026-12-20, #1486).
         /// </summary>
-        public bool HidesPointerUnderChild => PageRing.Count > 0 || PeoplePurpose == StockUiPeoplePurpose.LinkshellItems || Name.Equals(StockUiSearch.SearchMenu, StringComparison.OrdinalIgnoreCase);
+        public bool HidesPointerUnderChild => PageRing.Count > 0 || PeoplePurpose == StockUiPeoplePurpose.LinkshellItems || Name.Equals(StockUiSearch.SearchMenu, StringComparison.OrdinalIgnoreCase)
+            || Name.Equals(StockUiQuestLog.GroupMenu, StringComparison.OrdinalIgnoreCase);
 
         /// <summary>Search by Level's range (<c>scchar</c>), drawn in its two fields.</summary>
         public byte LevelMin { get; internal set; }
