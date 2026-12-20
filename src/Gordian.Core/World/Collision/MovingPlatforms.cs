@@ -276,15 +276,16 @@ namespace Gordian.Core.World.Collision
 
         /// <summary>
         /// The highest platform under (<paramref name="feet"/>'s XZ) whose floor is at most <paramref name="stepUp"/>
-        /// above and <paramref name="maxDrop"/> below the feet (internal -Y up).
+        /// above and <paramref name="maxDrop"/> below the feet (internal -Y up). With <paramref name="liftsOnly"/> door floors don't
+        /// count.
         /// </summary>
-        public static bool TryGetPlatformUnder(ReadOnlySpan<PlatformHeight> platforms, Vector3 feet, float stepUp, float maxDrop, out PlatformHeight hit)
+        public static bool TryGetPlatformUnder(ReadOnlySpan<PlatformHeight> platforms, Vector3 feet, float stepUp, float maxDrop, out PlatformHeight hit, bool liftsOnly = false)
         {
             hit = default;
             bool found = false;
             foreach (var platform in platforms)
             {
-                if (!platform.Platform.Contains(feet.X, feet.Z)) continue;
+                if ((liftsOnly && platform.Platform.IsDoor) || !platform.Platform.Contains(feet.X, feet.Z)) continue;
                 if (platform.Height < feet.Y - stepUp || platform.Height > feet.Y + maxDrop) continue;
                 if (!found || platform.Height < hit.Height)
                 {

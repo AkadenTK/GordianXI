@@ -296,6 +296,35 @@ namespace Gordian.Engine.Tests.World.Collision
             Assert.Equal(-10.0f, localEnt.Position.Y, 2);
         }
 
+        /// <summary>
+        /// A closed shaft door whose top lies over the edge of the car doesn't take its rider off, up or down (Palborough Mines'
+        /// <c>_3z4</c> over <c>@3z0</c>, #1463).
+        /// </summary>
+        [Theory]
+        [InlineData(MovingPlatforms.AnimationUp, 2.0f, -10.0f)]
+        [InlineData(MovingPlatforms.AnimationDown, -10.0f, 2.0f)]
+        public void Locomotion_ShaftDoorOverTheCarsEdge_DoesNotStopTheRide(byte animation, float from, float to)
+        {
+            var (world, elevator) = LiftWorld(from);
+            world.Collision!.Doors = new[] { new DoorBlocker("_3z4", new Vector3(-56, -4.0f, -12), 0f, new Vector3(0.6f, 12.06f, 5f)) }; // top -10.03
+            var player = new LocalPlayerState { ServerId = 0x1001 };
+            var localEnt = new PlayerEntity(player.ServerId, 1) { Position = new Vector3(-56, from, -12), IsSpawned = true };
+            world.UpsertEntity(localEnt);
+            elevator.AnimationState = animation;
+            elevator.TransportStartSeconds = 1000;
+            double clock = 999.0;
+            var controller = new Gordian.Engine.Input.PlayerLocomotionController(new Gordian.Engine.Input.InputState(),
+                Gordian.Engine.Input.InputProfile.CreateCompact(), world, player) { PlatformClock = () => clock };
+            for (int tick = 0; tick < 600; tick++)
+            {
+                clock += 1.0 / 60.0;
+                controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+                var car = MovingPlatforms.Evaluate(world.Collision, world, clock).Single(p => !p.Platform.IsDoor);
+                Assert.Equal(car.Height, localEnt.Position.Y, 3);
+            }
+            Assert.Equal(to, localEnt.Position.Y, 2);
+        }
+
         [Fact]
         public void RemoteCharacterOnTheLift_IsDrawnRidingIt()
         {

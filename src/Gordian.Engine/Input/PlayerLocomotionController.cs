@@ -1976,7 +1976,7 @@ namespace Gordian.Engine.Input
             if ((EffectiveCollision & CollisionLayers.Ground) == 0) return;
             var collision = _world.Collision;
             if (collision == null) return;
-            // The last tick's platforms are the zone's the player came from: it fell through a closed drop floor it arrived on (#1463).
+            // Until the next tick _platforms holds the last zone's, which miss a closed drop floor under the arrival (#1463).
             _platforms = MovingPlatforms.Evaluate(collision, _world, PlatformNow());
             // Under the floor (#427): rise onto the highest floor within ArrivalRiseLimit above the feet.
             if (!TryFindGround(collision, localEnt.Position, FootRadius, out var ground)
@@ -2023,8 +2023,8 @@ namespace Gordian.Engine.Input
         /// </summary>
         private bool TryFindGround(ZoneCollisionMesh collision, Vector3 feet, float footRadius, out GroundHit ground)
         {
-            // On a platform the treads beside it are measured from its floor, not from feet still above it: the feet stayed up on the
-            // ledge round a Garlaige Citadel plate as it sank (retail stands on the pressed plate, #1463).
+            // On a platform the treads beside it are measured from its floor, not from feet still above it, or the ledge round a
+            // Garlaige Citadel plate holds the feet up as it sinks (retail stands on the pressed plate, #1463).
             var from = feet;
             if (footRadius > 0.0f && MovingPlatforms.TryGetPlatformUnder(_platforms, feet, StepUpHeight, MaxFallDistance, out var platform)
                 && (!collision.TryGetGround(feet, StepUpHeight, MaxFallDistance, out var under) || under.Height > platform.Height))
@@ -2046,7 +2046,8 @@ namespace Gordian.Engine.Input
             if (_platforms.Length == 0 || _airborne || (EffectiveCollision & CollisionLayers.Ground) == 0) return;
             var feet = localEnt.Position;
             string riding = string.Empty;
-            if (MovingPlatforms.TryGetPlatformUnder(_platforms, feet, StepUpHeight, StepUpHeight, out var platform) && !platform.Platform.IsDoor)
+            // A closed shaft door's top can lie over the edge of the car (Palborough Mines' _3z4 over @3z0): the car carries it there too.
+            if (MovingPlatforms.TryGetPlatformUnder(_platforms, feet, StepUpHeight, StepUpHeight, out var platform, liftsOnly: true))
             {
                 localEnt.Position = feet with { Y = platform.Height };
                 riding = platform.Platform.Id;
@@ -2072,6 +2073,11 @@ namespace Gordian.Engine.Input
         private void DropThroughOpenedDoor(WorldEntity localEnt)
         {
             string standingOn = string.Empty;
+            if (_ridingPlatformId.Length > 0)
+            {
+                _doorFloorId = string.Empty; // the lift carries the player, whatever door top it passes
+                return;
+            }
             if (!_airborne && (EffectiveCollision & CollisionLayers.Ground) != 0
                 && MovingPlatforms.TryGetPlatformUnder(_platforms, localEnt.Position, MovingPlatforms.LevelTolerance, MovingPlatforms.LevelTolerance, out var floor)
                 && floor.Platform.IsDoor)
