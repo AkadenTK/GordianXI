@@ -123,8 +123,8 @@ namespace Gordian.App.Tests.Graphics
 
         /// <summary>
         /// Character creation offscreen: the race window with the Mithra under the cursor (caption and model follow it),
-        /// the nation step with its flag and description, the name field with typed text, the world list and the
-        /// register prompt. Writes lobby_create_*.png when GORDIAN_UI_DUMP is set.
+        /// the name field with typed text, the world list, the nation step with its flag and description, and the register
+        /// prompt. Writes lobby_create_*.png when GORDIAN_UI_DUMP is set.
         /// </summary>
         [Fact]
         public void RendersCreationSteps()
