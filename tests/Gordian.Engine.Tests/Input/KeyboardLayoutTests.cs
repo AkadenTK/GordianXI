@@ -208,6 +208,72 @@ public class KeyboardLayoutTests
         Assert.True(chat.TryOpen(GordianKey.OemSlash, InputModifiers.None, profile, "/"));
     }
 
+    /// <summary>A Commands key changed at one Keyboard Size leaves every size its own plain key (#1484).</summary>
+    [Theory]
+    [InlineData(KeyboardMode.Full)]
+    [InlineData(KeyboardMode.Compact1)]
+    [InlineData(KeyboardMode.Compact2)]
+    public void CommandsKey_ChangedAtOneSize_LeavesThePlainKeysOfEverySize(KeyboardMode assignedAt)
+    {
+        var p = InputProfile.CreateDefault();
+        p.KeyboardLayout!.Mode = assignedAt;
+        KeyboardAssignments.Assign(p, KeyboardAssignments.Commands.Single(f => f.Label == "Heal"), new InputChord(GordianKey.K));
+        p = InputProfile.FromJson(p.SaveToJson());
+
+        foreach (var mode in Enum.GetValues<KeyboardMode>())
+        {
+            var resolved = KeyboardLayout.Resolve(p, mode);
+            var plain = KeyboardLayout.Catalog(mode).GetChords(InputAction.Heal).Where(c => c.Modifiers == InputModifiers.None);
+            Assert.Equal(plain, resolved.GetChords(InputAction.Heal).Where(c => c.Modifiers == InputModifiers.None));
+            foreach (var modifier in new[] { InputModifiers.Control, InputModifiers.Alt })
+            {
+                Assert.True(resolved.TryGetAction(new InputChord(GordianKey.K, modifier), out var action));
+                Assert.Equal(InputAction.Heal, action);
+                Assert.DoesNotContain(new InputChord(GordianKey.H, modifier), resolved.GetChords(InputAction.Heal));
+            }
+        }
+
+        p.KeyboardLayout!.Mode = KeyboardMode.Full;
+        Assert.True(new Gordian.Engine.Ui.StockUiChat().TryOpenForTyping(GordianKey.H, InputModifiers.None, KeyboardLayout.Resolve(p, KeyboardMode.Full)));
+
+        KeyboardAssignments.ResetDefaults(p);
+        Assert.Empty(p.KeyboardLayout.CtrlAltOverrides);
+        Assert.Contains(new InputChord(GordianKey.H, InputModifiers.Control), KeyboardLayout.Resolve(p, KeyboardMode.Full).GetChords(InputAction.Heal));
+    }
+
+    /// <summary>A Movement key changed after the Commands key saves the whole action once, with both keys.</summary>
+    [Fact]
+    public void MovementKey_ChangedAfterTheCommandsKey_KeepsBoth()
+    {
+        var p = InputProfile.CreateDefault();
+        p.KeyboardLayout!.Mode = KeyboardMode.Compact2;
+        KeyboardAssignments.Assign(p, KeyboardAssignments.Commands.Single(f => f.Label == "Heal"), new InputChord(GordianKey.K));
+        KeyboardAssignments.Assign(p, KeyboardAssignments.Movement.Single(f => f.Label == "Heal"), new InputChord(GordianKey.G));
+        Assert.False(p.KeyboardLayout.CtrlAltOverrides.ContainsKey(nameof(InputAction.Heal)));
+        Assert.Equal(new[] { "Alt+K", "Ctrl+K", "G" }, KeyboardLayout.Resolve(p, KeyboardMode.Compact2).GetChords(InputAction.Heal)
+            .Where(Keyboard).Select(KeyboardAssignments.KeyName).Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>A row that takes Ctrl with a Commands key empties that row instead of leaving it half a key.</summary>
+    [Fact]
+    public void CtrlKeyGivenToAnotherRow_EmptiesTheCommandsRow()
+    {
+        var p = InputProfile.CreateDefault();
+        var items = KeyboardAssignments.Commands.Single(f => f.Label == "Items");
+        var reset = KeyboardAssignments.Commands.Single(f => f.Label == "Reset Camera");
+        KeyboardAssignments.Assign(p, reset, new InputChord(GordianKey.I, InputModifiers.Control));
+        var resolved = KeyboardLayout.Resolve(p, p.KeyboardLayout!.Mode);
+        Assert.Equal("Ctrl+I", KeyboardAssignments.Describe(resolved, reset));
+        Assert.Equal(string.Empty, KeyboardAssignments.Describe(resolved, items));
+
+        // The other way round, the row gets the Commands row's previous key as it had its own: with Ctrl alone.
+        var magic = KeyboardAssignments.Commands.Single(f => f.Label == "Magic");
+        KeyboardAssignments.Assign(p, magic, new InputChord(GordianKey.I));
+        resolved = KeyboardLayout.Resolve(p, p.KeyboardLayout.Mode);
+        Assert.Equal("I", KeyboardAssignments.Describe(resolved, magic));
+        Assert.Equal("Ctrl+M", KeyboardAssignments.Describe(resolved, reset));
+    }
+
     [Fact]
     public void KeyboardResolution_DoesNotReorderExistingControllerCollisions()
     {

@@ -199,6 +199,7 @@ namespace Gordian.Engine.Ui
                         effective.KeyboardLayout!.Mode = SharedKeyboardMode;
                         KeyboardAssignments.Assign(effective, function, chord);
                         profile.KeyboardLayout.Overrides = effective.KeyboardLayout.Overrides;
+                        profile.KeyboardLayout.CtrlAltOverrides = effective.KeyboardLayout.CtrlAltOverrides;
                     }
                     else NoticePosted?.Invoke("Unsupported keyboard catalog; assignment unchanged.");
                 });

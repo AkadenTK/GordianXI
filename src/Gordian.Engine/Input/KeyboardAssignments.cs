@@ -33,7 +33,7 @@ namespace Gordian.Engine.Input
 
         /// <summary>Whether a keyboard chord of the function's actions is this row's.</summary>
         public bool Owns(InputChord chord) =>
-            Use == KeyboardKeyUse.Any || (Use == KeyboardKeyUse.CtrlAlt) == (chord.Modifiers is InputModifiers.Control or InputModifiers.Alt);
+            Use == KeyboardKeyUse.Any || (Use == KeyboardKeyUse.CtrlAlt) == KeyboardLayout.IsCtrlAlt(chord);
 
         /// <summary>The chords the row gets when <paramref name="pressed"/> is the key pressed for it.</summary>
         public IReadOnlyList<InputChord> ChordsFor(InputChord pressed) => Use switch
@@ -203,7 +203,10 @@ namespace Gordian.Engine.Input
         /// Assigns <paramref name="key"/> to <paramref name="function"/>: the function loses its other keys
         /// and gets this one (<see cref="KeyboardFunction.ChordsFor"/>: with Ctrl and with Alt in the Commands window). Any other
         /// function of the same context that had the key gets the function's previous key instead (a swap; nothing when it had
-        /// none), and actions outside both windows let it go, so the key drives one function per context.
+        /// none), and actions outside both windows let it go, so the key drives one function per context. A row that takes
+        /// its key as pressed empties a Commands row it takes Ctrl or Alt with a key from: that row needs both.
+        /// <para>With a keyboard layout, a change to an action's Ctrl / Alt keys alone is saved apart
+        /// (<see cref="KeyboardLayout.CtrlAltOverrides"/>), so its plain key stays each Keyboard Size's own.</para>
         /// </summary>
         public static void Assign(InputProfile profile, KeyboardFunction function, InputChord key)
         {
@@ -217,10 +220,17 @@ namespace Gordian.Engine.Input
                 {
                     var after = effective.GetChords(action).Where(IsKeyboard).ToArray();
                     if (!function.Actions.Contains(action) && before.TryGetValue(action, out var old) && old.SequenceEqual(after)) continue;
-                    var names = after.Select(c => c.ToString()).ToList();
-                    if (layout.Overrides.TryGetValue(action.ToString(), out var saved))
-                        names.AddRange(saved.Where(n => !InputChord.TryParse(n, out var c) || !IsKeyboard(c)));
-                    layout.Overrides[action.ToString()] = names;
+                    string name = action.ToString();
+                    var plainBefore = (before.TryGetValue(action, out var had) ? had : Array.Empty<InputChord>()).Where(c => !KeyboardLayout.IsCtrlAlt(c));
+                    bool ctrlAltOnly = !layout.Overrides.ContainsKey(name)
+                        && (function.Use == KeyboardKeyUse.CtrlAlt || !function.Actions.Contains(action))
+                        && plainBefore.SequenceEqual(after.Where(c => !KeyboardLayout.IsCtrlAlt(c)));
+                    var names = after.Where(c => !ctrlAltOnly || KeyboardLayout.IsCtrlAlt(c)).Select(c => c.ToString()).ToList();
+                    foreach (var saved in new[] { layout.Overrides, layout.CtrlAltOverrides })
+                    {
+                        if (saved.Remove(name, out var kept)) names.AddRange(kept.Where(n => !InputChord.TryParse(n, out var c) || !IsKeyboard(c)));
+                    }
+                    (ctrlAltOnly ? layout.CtrlAltOverrides : layout.Overrides)[name] = names;
                 }
                 return;
             }
@@ -244,8 +254,16 @@ namespace Gordian.Engine.Input
                 {
                     var lost = keys.Where(k => other.Owns(k) && profile.GetChords(action).Contains(k)).ToList();
                     if (lost.Count == 0) continue;
+                    if (other.Use == KeyboardKeyUse.CtrlAlt && function.Use != KeyboardKeyUse.CtrlAlt)
+                    {
+                        // Half a Commands key is no key: let both chords go, and leave the row visibly blank.
+                        foreach (var chord in other.ChordsFor(key)) profile.Unbind(action, chord);
+                        continue;
+                    }
                     foreach (var chord in lost) profile.Unbind(action, chord);
-                    foreach (var chord in swapIn.Where(other.Owns)) profile.Bind(action, chord);
+                    // A row that had the key with Ctrl alone gets the previous key with Ctrl alone.
+                    foreach (var chord in swapIn.Where(c => other.Owns(c)
+                        && (function.Use != KeyboardKeyUse.CtrlAlt || lost.Any(l => l.Modifiers == c.Modifiers)))) profile.Bind(action, chord);
                 }
             }
 
@@ -278,10 +296,11 @@ namespace Gordian.Engine.Input
             if (profile.KeyboardLayout is { } layout)
             {
                 if (!layout.Supported) throw new InvalidOperationException("Unsupported keyboard catalog; use a compatible build.");
-                foreach (var name in layout.Overrides.Keys.ToArray())
-                    if (Enum.TryParse<InputAction>(name, out var action) && Enum.IsDefined(action)
-                        && layout.Overrides[name].All(n => InputChord.TryParse(n, out var c) && IsKeyboard(c)))
-                        layout.Overrides.Remove(name);
+                foreach (var saved in new[] { layout.Overrides, layout.CtrlAltOverrides })
+                    foreach (var name in saved.Keys.ToArray())
+                        if (Enum.TryParse<InputAction>(name, out var action) && Enum.IsDefined(action)
+                            && saved[name].All(n => InputChord.TryParse(n, out var c) && IsKeyboard(c)))
+                            saved.Remove(name);
                 return;
             }
             // Compatibility for direct factory callers. Persisted profiles migrate before reaching the UI.
