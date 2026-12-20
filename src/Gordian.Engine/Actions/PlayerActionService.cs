@@ -462,28 +462,23 @@ namespace Gordian.Engine.Actions
         }
 
         /// <summary>
-        /// The character's own action on itself arrived (S2C 0x028, network thread) while it holds no target: it targets
-        /// itself, with "Target Selection" (se9), as retail does (#886). A zone-in clears the target, so in retail it shows
-        /// as se9 at the first ability after each zone-in. Retail on local LSB, 2026-12-12, Divider (DRK/SAM) in West
-        /// Sarutabaruta, sounds found by cross-correlation: with no target, a job ability finish, a spell's casting start and an
-        /// item's use start on yourself each target you and play se9 0.042-0.046 s after the packet, zone-in or not; with a
-        /// target held the target stays and nothing plays; an ability refused on recast (no 0x028) does neither. No S2C 0x058
-        /// came with them. GordianXI plays it 0.091 s after the packet, its Souleater sound as much later than retail's (the
-        /// sound output's own delay). Only those kinds take the target, with the Dancer and Rune Fencer job ability finishes
-        /// (untested); melee rounds, weapon skills and the rest were not checked. An action on anyone else takes no target:
-        /// Cure, Devotion and a Catholicon typed on a party member by name with nothing targeted left none, while Cure and
-        /// Afflatus Solace typed on your own name targeted you (retail on local LSB, 2026-12-20, WHM/BLM, #1466). A target
-        /// picked with the sub-target cursor is taken by its Confirm (<see cref="ConfirmSubTargetAsync"/>).
+        /// An action aimed at the character arrived (S2C 0x028, network thread) while it holds no target: whoever acted becomes
+        /// its target, with "Target Selection" (se9), as retail does. Your own action on yourself therefore targets you (#886)
+        /// and one on someone else leaves you with no target (#1466). Retail on local LSB, 2026-12-20, nothing targeted: another
+        /// player's Cure (its start, and its finish when the target is cleared in between), Devotion and Catholicon, in a party
+        /// or not, and a Forest Hare's hits, misses, Foot Kick and Dust Cloud each target the one acting; your own Cure,
+        /// Devotion and Catholicon on a party member take nothing, and neither does being reached by an action whose first target is someone
+        /// else (Protectra V, Sacrosanctity). A target held stays. The kinds not tried (ranged, pets') are taken to do the same.
+        /// se9 comes 0.042-0.069 s after the packet (2026-12-12 and 2026-12-20, cross-correlation), and no S2C 0x058 comes with it.
+        /// A zone-in clears the target, so retail plays it at the first ability on yourself after each zone-in. A target picked
+        /// with the sub-target cursor is taken by its Confirm (<see cref="ConfirmSubTargetAsync"/>).
         /// </summary>
         private void OnActionExecuted(CombatActionRecord record)
         {
-            if (record.ActorId != _localPlayer.ServerId || CurrentTarget != null || record.Targets.Count == 0) return;
-            if (record.Category is not (ActionCategory.AbilityFinish or ActionCategory.Dancer or ActionCategory.RuneFencer
-                or ActionCategory.MagicStart or ActionCategory.ItemStart)) return;
-            if (record.Targets[0].TargetId != _localPlayer.ServerId) return;
-            if (!_world.TryGetByServerId(_localPlayer.ServerId, out var self) || self == null) return;
-            GordianLog.Debug(LogCategories.Action, $"Own action {record.Category} on yourself targets you.");
-            SetTarget(self, StockUiSoundCue.TargetSelect);
+            if (CurrentTarget != null || record.Targets.Count == 0 || record.Targets[0].TargetId != _localPlayer.ServerId) return;
+            if (!_world.TryGetByServerId(record.ActorId, out var actor) || actor == null) return;
+            GordianLog.Debug(LogCategories.Action, $"{record.Category} on you by 0x{actor.ServerId:X8} targets it.");
+            SetTarget(actor, StockUiSoundCue.TargetSelect);
         }
 
         /// <summary>

@@ -400,38 +400,47 @@ namespace Gordian.Engine.Tests.Actions
         }
 
         /// <summary>
-        /// Your own job ability, spell start or item start with nothing targeted, on yourself, targets you with se9 (#886);
-        /// on someone else it takes no target (#1466); another's action, your other kinds (a melee round), or yours with a target held, change nothing.
+        /// An action aimed at you with nothing targeted makes whoever acted your target, with se9: yourself (#886), another
+        /// player or a monster (#1466). Your own action on someone else, an action that only reaches you as a further target,
+        /// and any action with a target held change nothing.
         /// </summary>
         [Theory]
-        [InlineData(ActionCategory.AbilityFinish)]
+        [InlineData(ActionCategory.BasicAttack)]
         [InlineData(ActionCategory.MagicStart)]
+        [InlineData(ActionCategory.MagicFinish)]
+        [InlineData(ActionCategory.AbilityFinish)]
         [InlineData(ActionCategory.ItemStart)]
-        [InlineData(ActionCategory.Dancer)]
-        [InlineData(ActionCategory.RuneFencer)]
-        public void OwnAction_OnYourselfTargetsYouOnlyWithNoTargetHeld(ActionCategory category)
+        [InlineData(ActionCategory.MobSkillFinish)]
+        public void ActionOnYou_TargetsWhoActed_OnlyWithNoTargetHeld(ActionCategory category)
         {
             var cues = new List<StockUiSoundCue>();
             _service.Menus.SoundCue += cues.Add;
-            CombatActionRecord Action(uint actor, uint target, ActionCategory kind) => new()
+            void Act(uint actor, params uint[] targets)
             {
-                ActorId = actor, Category = kind, Targets = { new CombatActionTargetRecord { TargetId = target } },
-            };
+                var record = new CombatActionRecord { ActorId = actor, Category = category };
+                foreach (uint id in targets) record.Targets.Add(new CombatActionTargetRecord { TargetId = id });
+                _combat.RecordAction(record);
+            }
 
-            _combat.RecordAction(Action(FriendId, FriendId, category));
-            _combat.RecordAction(Action(SelfId, SelfId, ActionCategory.BasicAttack));
-            _combat.RecordAction(Action(SelfId, FriendId, category));
-            _combat.RecordAction(Action(SelfId, HareId, category));
+            Act(SelfId, FriendId);
+            Act(SelfId, HareId);
+            Act(FriendId, FriendId, SelfId);
+            Act(FriendId);
+            Act(0x0DEAD000, SelfId); // an actor not in the zone
             Assert.Null(_service.CurrentTarget);
             Assert.Empty(cues);
 
-            _combat.RecordAction(Action(SelfId, SelfId, category));
-            Assert.Equal(SelfId, _service.CurrentTarget!.ServerId);
-            Assert.Equal(new[] { StockUiSoundCue.TargetSelect }, cues);
+            foreach (uint actor in new[] { SelfId, FriendId, HareId })
+            {
+                _service.ClearTarget();
+                cues.Clear();
+                Act(actor, SelfId);
+                Assert.Equal(actor, _service.CurrentTarget!.ServerId);
+                Assert.Equal(new[] { StockUiSoundCue.TargetSelect }, cues);
+            }
 
-            _service.SetTargetByName("Forest_Hare");
             cues.Clear();
-            _combat.RecordAction(Action(SelfId, SelfId, category));
+            Act(FriendId, SelfId);
             Assert.Equal(HareId, _service.CurrentTarget!.ServerId);
             Assert.Empty(cues);
         }
