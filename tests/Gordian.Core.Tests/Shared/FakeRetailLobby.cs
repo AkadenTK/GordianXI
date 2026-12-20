@@ -176,8 +176,10 @@ namespace Gordian.Tests.Shared
                 byte[] reply;
                 lock (_sync) reply = Answer(command, packet, seed);
                 if (fault == Fault.CloseAfterActing) return;
-                await stream.WriteAsync(reply, _stop.Token);
+                // The idle limit counts from the reply's time on this clock, which is now: stamped before the write, as the
+                // client can have the reply and the test move the clock on before a write's continuation runs (#1518).
                 lock (_sync) _lastReply = _now;
+                await stream.WriteAsync(reply, _stop.Token);
                 if (reply[8] == 0x0B) return; // the server closes after the handoff
             }
         }

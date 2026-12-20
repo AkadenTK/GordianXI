@@ -44,6 +44,11 @@ namespace Gordian.Core.Tests.Network
         private Stream? _dataStream, _viewStream;
         private TcpClient? _viewClient, _dataClient;
         private bool _hashKnown = true;
+
+        // Which login each channel belongs to: the count of IssueSession calls when it first showed the hash it was given
+        // (0xFE on data, any request on view), or -1 before that. LandSandBoat keeps a session per hash, so a channel of an
+        // old login closing late never drops a newer one (#1499).
+        private int _login, _viewLogin = -1, _dataLogin = -1;
         private uint _requestedCharacter;
         private string _requestedNewName = string.Empty;
         private bool _justCreated;
@@ -86,6 +91,7 @@ namespace Gordian.Core.Tests.Network
             {
                 SessionHash = sessionHash;
                 _hashKnown = true;
+                _login++;
                 _increment = 0;
                 _justCreated = false;
             }
@@ -105,21 +111,44 @@ namespace Gordian.Core.Tests.Network
             if (data) _dataClient?.Close();
         }
 
-        private bool HashIs(ReadOnlySpan<byte> hash) { lock (_sync) return _hashKnown && hash.SequenceEqual(SessionHash); }
+        /// <summary>Whether <paramref name="hash"/> is the live session's; if so, the channel now belongs to that login.</summary>
+        private bool Attach(Stream stream, ReadOnlySpan<byte> hash)
+        {
+            lock (_sync)
+            {
+                if (!_hashKnown || !hash.SequenceEqual(SessionHash)) return false;
+                if (ReferenceEquals(_viewStream, stream)) _viewLogin = _login;
+                else if (ReferenceEquals(_dataStream, stream)) _dataLogin = _login;
+                return true;
+            }
+        }
 
-        /// <summary>LandSandBoat's handle_error: the hash goes with the second channel.</summary>
+        /// <summary>
+        /// LandSandBoat's handle_error: the hash goes with its second channel. A channel of an older login, or one that never
+        /// showed a live hash, takes nothing with it.
+        /// </summary>
         private void ChannelClosed(Stream stream)
         {
             lock (_sync)
             {
-                if (ReferenceEquals(_viewStream, stream)) _viewStream = null;
+                int login;
+                if (ReferenceEquals(_viewStream, stream))
+                {
+                    _viewStream = null;
+                    login = _viewLogin;
+                    _viewLogin = -1;
+                }
                 else if (ReferenceEquals(_dataStream, stream))
                 {
                     _dataStream = null;
+                    login = _dataLogin;
+                    _dataLogin = -1;
                     _dataReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 }
-                else return; // counted already: a new login may have a new hash by now
-                if (_viewStream == null && _dataStream == null) _hashKnown = false;
+                else return; // counted already
+                bool viewHolds = _viewStream != null && _viewLogin == _login;
+                bool dataHolds = _dataStream != null && _dataLogin == _login;
+                if (login == _login && !viewHolds && !dataHolds) _hashKnown = false;
             }
         }
         public int DataPort => ((IPEndPoint)_data.LocalEndpoint).Port;
@@ -215,8 +244,9 @@ namespace Gordian.Core.Tests.Network
                 {
                     _dataClient = await _data.AcceptTcpClientAsync(_cts.Token);
                     Stream stream;
-                    try { _dataStream = stream = await SecureAsync(_dataClient); }
+                    try { stream = await SecureAsync(_dataClient); }
                     catch (Exception) when (!_cts.IsCancellationRequested) { _dataClient.Dispose(); continue; }
+                    lock (_sync) (_dataStream, _dataLogin) = (stream, -1);
                     try { await ServeDataAsync(stream); }
                     catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
                     ChannelClosed(stream);
@@ -235,7 +265,7 @@ namespace Gordian.Core.Tests.Network
                 switch (buffer[0])
                 {
                     case 0xFE:
-                        if (HashIs(buffer.AsSpan(12, 16))) _dataReady.TrySetResult();
+                        if (Attach(stream, buffer.AsSpan(12, 16))) _dataReady.TrySetResult();
                         break;
                     case 0xA1:
                         if (BinaryPrimitives.ReadUInt32LittleEndian(buffer.AsSpan(1)) != AccountId) break;
@@ -256,8 +286,9 @@ namespace Gordian.Core.Tests.Network
                 {
                     _viewClient = await _view.AcceptTcpClientAsync(_cts.Token);
                     Stream stream;
-                    try { _viewStream = stream = await SecureAsync(_viewClient); }
+                    try { stream = await SecureAsync(_viewClient); }
                     catch (Exception) when (!_cts.IsCancellationRequested) { _viewClient.Dispose(); continue; }
+                    lock (_sync) (_viewStream, _viewLogin) = (stream, -1);
                     try { await ServeViewAsync(stream); }
                     catch (Exception ex) when (ex is IOException or ObjectDisposedException) { } // a channel closed under a reply
                     ChannelClosed(stream);
@@ -276,7 +307,7 @@ namespace Gordian.Core.Tests.Network
                 var packet = new byte[size];
                 header.CopyTo(packet, 0);
                 if (!await ReadExactly(stream, packet.AsMemory(4))) return;
-                if (!HashIs(packet.AsSpan(12, 16))) continue; // "Session requested without valid sessionHash": no reply
+                if (!Attach(stream, packet.AsSpan(12, 16))) continue; // "Session requested without valid sessionHash": no reply
                 await _dataReady.Task.WaitAsync(_cts.Token);
                 if (_delayNextRequest)
                 {
