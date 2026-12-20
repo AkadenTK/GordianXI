@@ -84,6 +84,11 @@ namespace Gordian.Core.Resources.Graphics
             // (xi-tools docs/zone/format.md "Visibility"); 0 for none.
             int cullingTable = cullingTables?.TableAt(BinaryPrimitives.ReadUInt32LittleEndian(payload.Slice(transformOffset + 0xA8, 4))) ?? -1;
             int mapFloor = MapFloorOf(BinaryPrimitives.ReadUInt32LittleEndian(payload.Slice(transformOffset + 0xA4, 4)));
+            // +0xBC: the sub-area (building interior) whose closed building this object is part of, 0 for none: the same id as
+            // the +0x50 file-id link of the placement the transform belongs to. **Beyond xi-tools**, which leaves the word
+            // unnamed: read from every retail zone (2026-12-20, #1462), where the two agree on all 477,000 transforms but the
+            // 25 of zone 0, whose words are not ids.
+            int subAreaLink = ReadOffset(payload, transformOffset + 0xBC);
 
             int positions = ReadOffset(payload, meshOffset + 0x00);
             int normals = ReadOffset(payload, meshOffset + 0x04);
@@ -127,7 +132,7 @@ namespace Gordian.Core.Resources.Graphics
                 int terrain = ((w0 >> 15) & 1) + ((w1 >> 14) & 2) + ((w2 >> 13) & 4) + ((w3 >> 12) & 8);
                 bool cameraTransparent = meshFlagged && (w2 & 0x4000) != 0;
 
-                triangles.Add(new CollisionTriangle(a, b, c, normal, isWall, (CollisionTerrain)terrain, cameraTransparent, cullingTable, mapFloor));
+                triangles.Add(new CollisionTriangle(a, b, c, normal, isWall, (CollisionTerrain)terrain, cameraTransparent, cullingTable, mapFloor, SubAreaLink: subAreaLink));
             }
         }
 

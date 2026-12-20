@@ -56,7 +56,7 @@ namespace Gordian.App.Tests.Graphics
             if (!rm.TryLoadZone(231, out var zone, out var textures) || zone.Collision is not { } street) return;
             Assert.NotNull(zone.FootEffects!.RootFor((int)CollisionTerrain.Path, wet: true));
             Assert.NotNull(zone.FootEffects.RootFor((int)CollisionTerrain.Grass, wet: true));
-            var merged = ZoneCollisionMesh.Merge(street, new[] { rm.TryLoadSubAreaCollision(349)! });
+            var merged = ZoneCollisionMesh.Merge(street, new System.Collections.Generic.Dictionary<int, ZoneCollisionMesh> { [349] = rm.TryLoadSubAreaCollision(349)! });
             Vector3? indoor = null, outdoor = null;
             foreach (var t in merged.Triangles)
             {

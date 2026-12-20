@@ -147,32 +147,68 @@ namespace Gordian.Core.Tests.World
             }
         }
 
-        private static CollisionTriangle Wall(float x, float minZ, float maxZ, float bottom, float top) =>
-            new(new Vector3(x, bottom, minZ), new Vector3(x, top, minZ), new Vector3(x, bottom, maxZ), Vector3.UnitX, true, default, false);
+        private static Dictionary<int, ZoneCollisionMesh> Interior(int id, ZoneCollisionMesh mesh) => new() { [id] = mesh };
 
+        /// <summary>
+        /// The zone's triangles linked to a merged interior go, wherever they lie; its own floor stays, inside the interior's
+        /// bounds too, and so does the closed building of an interior that is not merged (#1462).
+        /// </summary>
         [Fact]
-        public void Merge_DropsTheZonesWallsInsideAnInteriorsRoom_AndKeepsTheRest()
+        public void Merge_DropsOnlyTheClosedBuildingOfTheMergedInteriors()
         {
-            // The interior: a floor from x = 2 to 20 at y = 0.5 under a ceiling at y = -4 (up is -Y).
-            var room = new List<CollisionTriangle>(Floor(2, -5, 20, 5, 0.5f).Triangles.ToArray())
-            {
-                new(new Vector3(2, -4, -5), new Vector3(2, -4, 5), new Vector3(20, -4, -5), Vector3.UnitY, false, default, false),
-            };
-            var interior = new ZoneCollisionMesh(room);
-            // The zone: its street floor, a wall through the middle of the room (Lower Jeuno's stables, round 3), one on the
-            // room's side (a shop front) and one out in the street.
-            var zone = new ZoneCollisionMesh(new List<CollisionTriangle>(Floor(-50, -50, 50, 50).Triangles.ToArray())
-            {
-                Wall(11, -1, 1, 0, -3),
-                Wall(2, -1, 1, 0, -3),
-                Wall(-10, -1, 1, 0, -3),
-            });
+            static IEnumerable<CollisionTriangle> Linked(ZoneCollisionMesh mesh, int link) => mesh.Triangles.ToArray().Select(t => t with { SubAreaLink = link });
+            var zone = new ZoneCollisionMesh(Linked(Floor(0, 0, 10, 10), 0)
+                .Concat(Linked(Floor(0, 0, 10, 10, -1f), 5))
+                .Concat(Linked(Floor(40, 40, 50, 50), 5))
+                .Concat(Linked(Floor(20, 0, 30, 10), 6)).ToList());
+            var room = Floor(0, 0, 4, 4, 0.5f);
 
-            var merged = ZoneCollisionMesh.Merge(zone, new[] { interior });
-            Assert.Equal(zone.TriangleCount - 1 + interior.TriangleCount, merged.TriangleCount);
-            Assert.DoesNotContain(merged.Triangles.ToArray(), t => t.A.X == 11f);
-            Assert.Contains(merged.Triangles.ToArray(), t => t.A.X == 2f && t.Normal == Vector3.UnitX);
-            Assert.Contains(merged.Triangles.ToArray(), t => t.A.X == -10f);
+            var merged = ZoneCollisionMesh.Merge(zone, Interior(5, room)).Triangles.ToArray();
+
+            Assert.DoesNotContain(merged, t => t.SubAreaLink == 5);
+            Assert.Equal(Floor(0, 0, 10, 10).TriangleCount, merged.Count(t => t.SubAreaLink == 0 && !t.Interior));
+            Assert.Equal(Floor(20, 0, 30, 10).TriangleCount, merged.Count(t => t.SubAreaLink == 6));
+            Assert.Equal(room.TriangleCount, merged.Count(t => t.Interior));
+        }
+
+        /// <summary>
+        /// The retail client's walks of #1462 (local LandSandBoat, 2026-12-20): the zone has a floor where these interiors have
+        /// none, and the merge dropped it, so the player fell into the sea or to the storey below. Each walk keeps to the floor
+        /// and ends where retail's did, or at the point retail was still walking to.
+        /// </summary>
+        [Theory]
+        [InlineData(50, 567, -80f, -6f, 117f, -80f, 137.8f, -6f)]
+        [InlineData(50, 567, -80f, -6f, 128f, -69.8f, 128f, -6f)]
+        [InlineData(50, 565, 80f, -6f, -130f, 64.9f, -126.6f, -6f)]
+        [InlineData(50, 565, 80f, -6f, -130f, 79.8f, -137.9f, -6f)]
+        [InlineData(242, 427, -7f, -25.5f, -2f, 0.8f, -2f, -25.5f)]
+        [InlineData(242, 427, 14f, -26.2f, 18f, 23.8f, 23.9f, -26.2f)]
+        [InlineData(289, 631, -330f, -40f, -285f, -330f, -268.2f, -40f)]
+        [InlineData(289, 631, -393f, -8f, -140f, -381.9f, -151.8f, -8.2f)]
+        [InlineData(122, 522, 281f, 4f, -37.2f, 287.7f, -39.4f, 4.5f)] // Ro'Maeve: the terrain past the side area's ledges
+        [InlineData(122, 522, 281f, 4f, -37.2f, 271.1f, -34.2f, 4f)]   // and back under the ledge
+        public void RetailWalks_KeepToTheZonesFloor(int zoneId, int interior, float x, float y, float z, float endX, float endZ, float endY)
+        {
+            RetailData.SkipIfMissing();
+            var rm = new ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            var merged = ZoneCollisionMesh.Merge(rm.TryLoadZoneCollision(zoneId)!, Interior(interior, rm.TryLoadSubAreaCollision(interior)!));
+
+            var feet = new Vector3(x, y, z);
+            var end = new Vector2(endX, endZ);
+            for (int step = 0; step < 400; step++)
+            {
+                var left = end - new Vector2(feet.X, feet.Z);
+                if (left.Length() < 0.05f) break;
+                var move = left.Length() <= 0.1f ? left : Vector2.Normalize(left) * 0.1f;
+                var next = merged.ResolveWalls(feet, feet + new Vector3(move.X, 0f, move.Y), 0.53f, EntityGrounding.StepUpHeight, 1.6f);
+                Assert.True(merged.TryGetGround(next, EntityGrounding.StepUpHeight, 60f, out var ground), $"no ground at {next}");
+                Assert.True(ground.Height - feet.Y < 1f, $"falls from {feet} to {ground.Height}");
+                feet = next with { Y = ground.Height };
+            }
+            _output.WriteLine($"ends at {feet}");
+            Assert.True(Vector2.Distance(new Vector2(feet.X, feet.Z), end) < 0.6f, $"ends at {feet}");
+            Assert.Equal(endY, feet.Y, 0.3f);
         }
 
         /// <summary>
@@ -190,7 +226,7 @@ namespace Gordian.Core.Tests.World
             var zone = rm.TryLoadZoneCollision(237)!;
             var basement = rm.TryLoadSubAreaCollision(310)!;
             Assert.InRange(basement.MinBounds.Y, 0.5f, 0.6f);
-            var merged = ZoneCollisionMesh.Merge(zone, new[] { basement });
+            var merged = ZoneCollisionMesh.Merge(zone, Interior(310, basement));
 
             int streetPoints = 0;
             for (float x = -34f; x <= -20f; x += 1f)
@@ -222,7 +258,7 @@ namespace Gordian.Core.Tests.World
             rm.InitializeFileTable();
             var zone = rm.TryLoadZoneCollision(249)!;
             var hotel = rm.TryLoadSubAreaCollision(491)!;
-            var merged = ZoneCollisionMesh.Merge(zone, new[] { hotel });
+            var merged = ZoneCollisionMesh.Merge(zone, Interior(491, hotel));
 
             int landingPoints = 0;
             for (float x = 14f; x <= 26f; x += 0.5f)
@@ -262,56 +298,12 @@ namespace Gordian.Core.Tests.World
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var zone = rm.TryLoadZoneCollision(232)!;
-            var merged = ZoneCollisionMesh.Merge(zone, new[] { rm.TryLoadSubAreaCollision(367)! });
+            var merged = ZoneCollisionMesh.Merge(zone, Interior(367, rm.TryLoadSubAreaCollision(367)!));
             var overTheStairs = new Vector3(1.3f, -8f, -116.7f);
             Assert.True(zone.TryGetGround(overTheStairs, 0.5f, 60f, out var closed));
             Assert.Equal(-8f, closed.Height, 0.01f);
             Assert.True(merged.TryGetGround(overTheStairs, 0.5f, 60f, out var stairs));
             Assert.InRange(stairs.Height, -5f, -4f);
-        }
-
-        /// <summary>
-        /// Ro'Maeve's side area behind the eastern moon door (interior 522) ends at edges with no floor beyond them, which stop
-        /// the player. The zone's own terrain lies 6.5 yalms under these two; round 1 of #1408 kept it, so the player stepped
-        /// off onto it.
-        /// </summary>
-        [Theory]
-        [InlineData(275.16f, -2.49f, -37.16f, 275.96f, -37.16f)]
-        [InlineData(144.78f, -2.51f, 77.35f, 144.22f, 76.78f)]
-        public void RoMaeve_SideAreasEdge_HasNoZoneTerrainBeyondIt(float x, float y, float z, float beyondX, float beyondZ)
-        {
-            RetailData.SkipIfMissing();
-            var rm = new ResourceManager(GameDirectory);
-            rm.InitializeFileTable();
-            var zone = rm.TryLoadZoneCollision(122)!;
-            var merged = ZoneCollisionMesh.Merge(zone, new[] { rm.TryLoadSubAreaCollision(522)! });
-            Assert.True(merged.TryGetGround(new Vector3(x, y, z), 0.1f, 0.1f, out var edge));
-            Assert.True(merged.Triangles[edge.TriangleIndex].Interior);
-
-            var beyond = new Vector3(beyondX, y, beyondZ);
-            Assert.True(zone.TryGetGround(beyond, EntityGrounding.StepUpHeight, 60f, out _), "the zone has terrain there");
-            Assert.False(merged.TryGetGround(beyond, EntityGrounding.StepUpHeight, 60f, out var below), $"ground at {below.Height}");
-        }
-
-        /// <summary>The rule of #1408 on a room with a floor at 0 and a ceiling at -4 over its western half only.</summary>
-        [Theory]
-        [InlineData(4f, -8f, true)]   // a landing over the ceiling
-        [InlineData(14f, -8f, false)] // the closed building's upper floor over the open stairwell
-        [InlineData(4f, -1f, false)]  // the closed building's floor, a yalm off the room's
-        [InlineData(4f, 1f, false)]
-        [InlineData(4f, 6f, false)]   // the ground under the room (Ro'Maeve)
-        [InlineData(9f, -8f, false)]  // centroid over the ceiling, a corner over the stairwell
-        public void Merge_KeepsAZoneFloor_OnlyOutsideTheRoom(float x, float y, bool stays)
-        {
-            var room = new List<CollisionTriangle>(Floor(0, 0, 20, 20).Triangles.ToArray());
-            foreach (var t in Floor(0, 0, 10, 20, -4f).Triangles) room.Add(t with { Normal = Vector3.UnitY });
-            // The room's bounds reach from -20 to 10 (a tower and a cellar beside it).
-            room.AddRange(Floor(18, 18, 20, 20, -20f).Triangles.ToArray());
-            room.AddRange(Floor(18, 18, 20, 20, 10f).Triangles.ToArray());
-            var floor = new CollisionTriangle(new Vector3(x - 2, y, 5), new Vector3(x + 3, y, 5), new Vector3(x - 2, y, 8), -Vector3.UnitY, false, default, false);
-
-            var merged = ZoneCollisionMesh.Merge(new ZoneCollisionMesh(new[] { floor }), new[] { new ZoneCollisionMesh(room) });
-            Assert.Equal(stays ? 1 : 0, merged.Triangles.ToArray().Count(t => !t.Interior));
         }
 
         /// <summary>
@@ -326,7 +318,7 @@ namespace Gordian.Core.Tests.World
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var zone = rm.TryLoadZoneCollision(231)!;
-            var merged = ZoneCollisionMesh.Merge(zone, new[] { rm.TryLoadSubAreaCollision(349)! });
+            var merged = ZoneCollisionMesh.Merge(zone, Interior(349, rm.TryLoadSubAreaCollision(349)!));
             var andreas = new Vector3(-189.282f, 10.999f, 262.626f);
             Assert.Equal(12f, EntityGrounding.GetDisplayHeight(andreas, zone), 0.01f);
             Assert.Equal(11f, EntityGrounding.GetDisplayHeight(andreas, merged), 0.01f);
@@ -337,7 +329,7 @@ namespace Gordian.Core.Tests.World
         {
             var street = Floor(-10, -10, 10, 10);
             var room = Floor(20, 20, 30, 30, 1f);
-            var merged = ZoneCollisionMesh.Merge(street, new[] { room });
+            var merged = ZoneCollisionMesh.Merge(street, Interior(1, room));
             Assert.All(street.Triangles.ToArray(), t => Assert.False(t.Interior));
             Assert.Equal(room.Triangles.Length, merged.Triangles.ToArray().Count(t => t.Interior));
             Assert.True(merged.TryGetGround(new Vector3(25, 0, 25), 2f, 4f, out var hit));
@@ -367,7 +359,7 @@ namespace Gordian.Core.Tests.World
             rm.InitializeFileTable();
             var zone = rm.TryLoadZoneCollision(245)!;
             var interiors = zone.SubAreaVolumes.Select(v => v.Param).Distinct()
-                .Select(id => rm.TryLoadSubAreaCollision(id)).OfType<ZoneCollisionMesh>().ToList();
+                .ToDictionary(id => id, id => rm.TryLoadSubAreaCollision(id)!);
             var merged = ZoneCollisionMesh.Merge(zone, interiors);
             // !pos -87.19 -0.10 -186.15 245: every wall within 1.5 yalms there is an interior's own.
             var at = new Vector3(-87.19f, -0.10f, -186.15f);

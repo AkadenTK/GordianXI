@@ -166,10 +166,10 @@ namespace Gordian.Core.World
             string key = string.Join(",", _near);
             if (key == _mergedKey) return;
             _mergedKey = key;
-            var parts = new List<ZoneCollisionMesh>();
+            var parts = new Dictionary<int, ZoneCollisionMesh>();
             foreach (int id in _near)
             {
-                if (_interiors.TryGetValue(id, out var mesh) && mesh != null) parts.Add(mesh);
+                if (_interiors.TryGetValue(id, out var mesh) && mesh != null) parts[id] = mesh;
             }
             if (parts.Count == 0)
             {
