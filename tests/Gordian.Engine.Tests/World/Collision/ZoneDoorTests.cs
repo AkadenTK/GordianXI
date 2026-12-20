@@ -580,6 +580,9 @@ namespace Gordian.Engine.Tests.World.Collision
             var door = new WorldEntity(0x0100F000, 0x100, EntityType.Door) { TransportId = "_6l0", AnimationState = ZoneDoors.StatusClosed, IsSpawned = true };
             world.UpsertEntity(door);
             Assert.Same(unsent, MovingPlatforms.Evaluate(world.Collision, world, 1.0));
+            var other = WorldWithDoor(ZoneDoors.StatusOpen); // another session on the same mesh, which sees the door open
+            Assert.Empty(MovingPlatforms.Evaluate(world.Collision, other, 1.0));
+            Assert.Same(unsent, MovingPlatforms.Evaluate(world.Collision, world, 1.0));
             door.AnimationState = ZoneDoors.StatusOpen;
             Assert.Empty(MovingPlatforms.Evaluate(world.Collision, world, 2.0));
             door.EventStatus = ZoneDoors.StatusClosed;

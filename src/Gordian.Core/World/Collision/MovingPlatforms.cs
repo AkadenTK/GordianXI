@@ -226,7 +226,7 @@ namespace Gordian.Core.World.Collision
 
         /// <summary>
         /// Every platform of the zone with its current height, for one tick or frame, then the floors of its closed doors
-        /// (#1448, #1463). Not to be written to: a zone with no elevator gets the same array until a door opens or closes.
+        /// (#1448, #1463). Not to be written to: in a zone with no elevator a session gets the same array until a door opens or closes.
         /// </summary>
         public static PlatformHeight[] Evaluate(ZoneCollisionMesh? collision, WorldState world, double earthSecondsSinceEpoch)
         {
@@ -237,8 +237,8 @@ namespace Gordian.Core.World.Collision
             if (collision.MovingPlatforms.Count == 0)
             {
                 // Nearly every zone has doors and this runs every tick and frame, so the array is kept (#724).
-                var last = collision.LastDoorFloors;
-                if (!SameFloors(last, doorFloors)) collision.LastDoorFloors = last = doorFloors.ToArray();
+                var last = world.LastDoorFloors;
+                if (!SameFloors(last, doorFloors)) world.LastDoorFloors = last = doorFloors.ToArray();
                 return last;
             }
 
