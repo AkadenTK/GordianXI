@@ -27,7 +27,7 @@ namespace Gordian.Core.Resources.Tables
         /// <summary>"Your character will be deleted in %d seconds.", the lobby's deletion countdown (#1472).</summary>
         public const int DeleteCountdown = 55;
 
-        /// <summary>A ROM/165/73 notice with its <c>%d</c> / <c>%s</c> filled in order, or <paramref name="fallback"/> filled when the table has none.</summary>
+        /// <summary>A DAT line with its <c>%d</c> / <c>%s</c> filled in order, or <paramref name="fallback"/> filled when the table has none.</summary>
         public static string Printf(string? format, string fallback, params string[] values)
         {
             string text = format is { Length: > 0 } ? format : fallback;
