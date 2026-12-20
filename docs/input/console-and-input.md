@@ -234,10 +234,10 @@ numeric keypad, independent of Num Lock. “Fallback” is not a retail assertio
 | F7/F8/F9 | self / nearest non-player / nearest other player | same | same |
 | F10/F11/F12 | self / first member of other alliance parties | same | same |
 | Ctrl/Alt + 1–0 | macros | macros | macros |
-| Ctrl/Alt + P/S/L/T/R/U/X/Q | `/party`, `/say`, `/linkshell`, `/tell`, reply, `/unity`, `/linkshell2`, `/assiste` typed on a new line, the chat mode unchanged | shared fallback | same |
-| Ctrl/Alt + A/B/C/E | attack toggle / pet commands / check / equipment | shared fallback | same |
-| Ctrl/Alt + H/I/J/M/W | heal / items / abilities / spells / weapon skills | shared fallback | same |
-| Ctrl/Alt + minus/V | main menu / view | shared fallback | same |
+| Ctrl/Alt + P/S/L/T/R/U/X/Q | `/party`, `/say`, `/linkshell`, `/tell`, reply, `/unity`, `/linkshell2`, `/assiste` typed on a new line, the chat mode unchanged | same | same |
+| Ctrl/Alt + A/B/C/E | attack toggle / pet commands / check / equipment | same | same |
+| Ctrl/Alt + H/I/J/M/W | heal / items / abilities / spells / weapon skills | same | same |
+| Ctrl/Alt + minus/V | main menu / view | same | same |
 | Ctrl/Alt + Y/N/F/Z/period/comma/]/[ | confirm / cancel / select window / walk-run / zoom in / zoom out / hide-show / screenshot ([#1484](https://github.com/GordianXI/GordianXI/issues/1484)) | same | same |
 | Ctrl/Alt + D/G/K/O | unbound | unbound | unbound |
 
