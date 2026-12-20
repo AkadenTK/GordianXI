@@ -291,7 +291,7 @@ namespace Gordian.Engine.Actions
                     return PlayerActionResult.Ok(string.Empty, kind);
                 case "kick":
                     if (name.Length == 0) return PlayerActionResult.Warn(string.Empty, kind);
-                    await _partyModule.KickMemberAsync(named?.ServerId ?? 0, named?.TargetIndex ?? 0, name, AllianceKind).ConfigureAwait(false);
+                    await _partyModule.KickMemberAsync(name, AllianceKind).ConfigureAwait(false);
                     return PlayerActionResult.Ok(string.Empty, kind);
                 case "leader":
                     if (name.Length == 0) return PlayerActionResult.CommandError(kind, PlayerActionResult.NameMisspeltText);

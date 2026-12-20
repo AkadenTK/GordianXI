@@ -197,16 +197,13 @@ namespace Gordian.Core.Tests.Network
         [Fact]
         public void PartyPacketBuilder_BuildGroupStrike_CreatesValidPacket()
         {
-            byte[] packet = PartyPacketBuilder.BuildGroupStrike(54321, 99, "KickedPlayer", 0, 106);
+            byte[] packet = PartyPacketBuilder.BuildGroupStrike("kickedPlayer", 0, 106);
             Assert.Equal(28, packet.Length);
             ushort header = BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(0, 2));
             Assert.Equal(0x071, header & 0x01FF);
             Assert.Equal(7, (header >> 9) & 0x7F); // 7 words = 28 bytes
 
-            uint targetId = BinaryPrimitives.ReadUInt32LittleEndian(packet.AsSpan(4, 4));
-            ushort targetIndex = BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(8, 2));
-            Assert.Equal(54321u, targetId);
-            Assert.Equal(99, targetIndex);
+            Assert.All(packet[4..10], b => Assert.Equal(0, b)); // the ids: LandSandBoat refuses the packet with them set
 
             string name = Encoding.ASCII.GetString(packet.AsSpan(12, 12));
             Assert.Equal("KickedPlayer", name);
@@ -600,7 +597,7 @@ namespace Gordian.Core.Tests.Network
 
             await module.DisbandPartyAsync(kind);
             await module.LeavePartyAsync(kind);
-            await module.KickMemberAsync(1002, 0, "Zeid", (byte)kind);
+            await module.KickMemberAsync("Zeid", (byte)kind);
 
             Assert.All(sent.Take(2), packet => Assert.Equal((byte)kind, packet[4]));
             Assert.Equal(3, party.Members.Count);

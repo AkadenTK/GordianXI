@@ -342,7 +342,7 @@ namespace Gordian.Engine.Ui
                         command == StockUiSocialCommand.LinkshellToSack ? PearlToSack : SackToPearl).ConfigureAwait(false);
                     return null;
                 case StockUiSocialCommand.LinkshellKick when argument is 1 or 2:
-                    await _partyModule.KickMemberAsync(0, 0, person.Name, (byte)argument).ConfigureAwait(false);
+                    await _partyModule.KickMemberAsync(person.Name, (byte)argument).ConfigureAwait(false);
                     return null;
                 case StockUiSocialCommand.Emote:
                     return await CommandAsync(person.Name).ConfigureAwait(false);

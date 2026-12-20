@@ -257,16 +257,16 @@ namespace Gordian.Core.Network.Packets
         /// Asks to kick / strike a member from the party or alliance (C2S 0x071). The member stays listed until the server's
         /// group table drops it, as with <see cref="LeavePartyAsync"/>.
         /// </summary>
-        public async Task KickMemberAsync(uint targetServerId, ushort targetIndex, string name, byte kind = 0)
+        public async Task KickMemberAsync(string name, byte kind = 0)
         {
             ushort seq = ++_sequenceNumber;
-            byte[] packet = PartyPacketBuilder.BuildGroupStrike(targetServerId, targetIndex, name, kind, seq);
+            byte[] packet = PartyPacketBuilder.BuildGroupStrike(name, kind, seq);
             if (LogOutboundOnRoute)
             {
                 _logPacketCallback?.Invoke(PacketDirection.Outbound, 0x071, seq, packet);
             }
             await _sendChunkCallback(packet, true).ConfigureAwait(false);
-            GordianLog.Info(LogCategories.Party, $"Sent kick for '{name}' (ID: 0x{targetServerId:X8}).");
+            GordianLog.Info(LogCategories.Party, $"Sent kick for '{name}' (kind {kind}).");
         }
 
         /// <summary>

@@ -2315,8 +2315,8 @@ namespace Gordian.Engine.Ui
             if (!TryGetEntry(top, button.ButtonId, out var entry)) return;
             if (top.IsGreyed(button.ButtonId))
             {
-                // Lower at 0 upgrades, the Mog House's greyed rows, the Search menu's (#1147) and the Party lists' (#1469): the retail client does nothing
-                // and says nothing.
+                // Lower at 0 upgrades, the Mog House's greyed rows, the Search menu's (#1147) and the Party lists' (#1469): the
+                // retail client does nothing and says nothing.
                 if (!top.Name.Equals(StockUiProgression.MeritEditMenu, StringComparison.OrdinalIgnoreCase) && !IsSilentMogHouseRow(top, button.ButtonId)
                     && !top.Name.Equals(StockUiSearch.SearchMenu, StringComparison.OrdinalIgnoreCase) && StockUiParty.TitleOf(top.Name) == null)
                 {

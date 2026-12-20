@@ -542,6 +542,7 @@ namespace Gordian.Engine.Tests.Network
         [Theory]
         [InlineData("/pcmd leader Gemini", 0x077)]
         [InlineData("/pcmd kick Gemini", 0x071)]
+        [InlineData("/pcmd kick Faraway", 0x071)] // not in this zone
         [InlineData("/acmd add Gemini", 0x06E)]
         [InlineData("/acmd kick Gemini", 0x071)]
         [InlineData("/acmd leader Gemini", 0x077)]
