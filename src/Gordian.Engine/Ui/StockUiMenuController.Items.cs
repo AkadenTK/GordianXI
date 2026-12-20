@@ -701,9 +701,9 @@ namespace Gordian.Engine.Ui
                 StockUiItemListKind.Equipment when menu.EquipSetNumber > 0 => StockUiEquipSets.SetRows(Inventory, menu.ItemContainer, menu.ItemEquipSlot, ItemLookup, MenuMessageText),
                 StockUiItemListKind.Equipment => StockUiItems.EquipRows(Inventory, menu.ItemContainer, menu.ItemEquipSlot, ItemLookup, Character(), SortType),
                 StockUiItemListKind.Usable => CommandMenuRows(),
-                StockUiItemListKind.Crystals => StockUiSynthesis.CrystalRows(OrderedRows(ContainerId.Inventory)),
+                StockUiItemListKind.Crystals => StockUiSynthesis.CrystalRows(OrderedRows(ContainerId.Inventory), Inventory),
                 StockUiItemListKind.SynthesisMaterials when menu.Parent is { IsSynthesisGrid: true } grid =>
-                    StockUiSynthesis.MaterialRows(OrderedRows(ContainerId.Inventory), grid.SynthesisCrystal, grid.SynthesisSlots, ItemLookup),
+                    StockUiSynthesis.MaterialRows(OrderedRows(ContainerId.Inventory), Inventory, grid.SynthesisCrystal, grid.SynthesisSlots, ItemLookup),
                 StockUiItemListKind.SynthesisHistory => StockUiSynthesis.HistoryRows(HistoryEntries(), ItemLookup),
                 StockUiItemListKind.AuctionSell => AuctionSellRows(),
                 StockUiItemListKind.Picker when menu.Picker is { } picker => picker.Rows(OrderedRows(ContainerId.Inventory)),
@@ -1075,6 +1075,7 @@ namespace Gordian.Engine.Ui
                     else RestoreItem(row, 1);
                     return;
                 case StockUiItemListKind.Crystals:
+                    if (row.Greyed) return;
                     OpenSynthesisGrid(list, row);
                     return;
                 case StockUiItemListKind.SynthesisMaterials:

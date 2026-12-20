@@ -204,8 +204,10 @@ namespace Gordian.App.Graphics
                 bool commandList = menu.ItemListKind == StockUiItemListKind.Usable;
                 bool grey = row.Greyed || (commandList && row.IsGreyedAt(now));
                 // A stack in a trade slot is orange though Confirm refuses it; in the synthesis grid, salmon unless greyed, under
-                // the cursor too (retail on local LSB, 2026-12-12, #1156).
-                bool selectedTint = i == selected && row.PlacedIn != StockUiRowPlacedIn.SynthesisGrid;
+                // the cursor too (retail on local LSB, 2026-12-12, #1156). The synthesis lists' greyed rows stay grey under the
+                // cursor (retail on local LSB, 2026-12-19, #1411).
+                bool synthesisGrey = row.Greyed && menu.ItemListKind is (StockUiItemListKind.Crystals or StockUiItemListKind.SynthesisMaterials);
+                bool selectedTint = i == selected && row.PlacedIn != StockUiRowPlacedIn.SynthesisGrid && !synthesisGrey;
                 UiColor? tint = i == picked ? PickedTint : selectedTint ? SelectedRowTint : row.PlacedIn == StockUiRowPlacedIn.TradeSlot ? TradePlacedTint
                     : grey ? GreyTint : row.PlacedIn == StockUiRowPlacedIn.SynthesisGrid ? SynthesisPlacedTint
                     : row.IsUseReadyAt(now) && menu.ItemListKind is StockUiItemListKind.Items or StockUiItemListKind.Usable ? UseReadyTint
