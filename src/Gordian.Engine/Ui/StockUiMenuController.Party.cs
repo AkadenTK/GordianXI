@@ -33,9 +33,6 @@ namespace Gordian.Engine.Ui
         /// <summary>The session's party, search server and social commands for the Party, Search, Linkshell and Communication windows (#489, #490).</summary>
         public IStockUiSocial? Social { get; set; }
 
-        /// <summary>The prompt before Alliance &gt; Dissolve. <b>Provisional:</b> retail's wording is not captured.</summary>
-        public const string DissolveAlliancePrompt = "Dissolve alliance?";
-
         private StockUiPartyContext CurrentParty => PartyContext?.Invoke() ?? default;
 
         // The flags just toggled, until the server's S2C 0x0B4 copy of the config agrees: the label flips at once.
@@ -79,6 +76,22 @@ namespace Gordian.Engine.Ui
             var state = SocialState;
             menu.SetMarks(StockUiParty.MarkedButtons(menu.Name, state, _settings.GetValue(StockUiSettingKey.PartyInviteAlarm)));
             menu.LabelImages = (IReadOnlyDictionary<int, UiShapeReference>?)StockUiParty.LabelImages(menu.Name, state) ?? StockUiOpenMenu.NoLabelImages;
+        }
+
+        /// <summary>The party changed (S2C 0x0C8, 0x0DD): an open Party list greys and lights its entries to match (#1469).</summary>
+        public void RefreshPartyMenus()
+        {
+            bool changed = false;
+            lock (_sync)
+            {
+                foreach (var menu in _open)
+                {
+                    if (StockUiParty.TitleOf(menu.Name) == null) continue;
+                    menu.SetGreyed(StockUiParty.GreyedButtons(menu.Name, CurrentParty));
+                    changed = true;
+                }
+            }
+            if (changed) Changed?.Invoke();
         }
 
         /// <summary>
@@ -171,7 +184,17 @@ namespace Gordian.Engine.Ui
                     RunSocialAndClose(StockUiSocialCommand.AllianceInviteTarget, default);
                     break;
                 case StockUiPartyAction.AllianceDissolve:
-                    _ = ConfirmSocialAsync(DissolveAlliancePrompt, StockUiSocialCommand.AllianceDissolve, default);
+                    // At once, back to the Party list (retail on local LSB, 2026-12-19, #1469).
+                    lock (_sync)
+                    {
+                        if (ReferenceEquals(Top, from)) _open = _open[..^1];
+                    }
+                    Changed?.Invoke();
+                    _ = RunSocialAsync(StockUiSocialCommand.AllianceDissolve, default);
+                    break;
+                case StockUiPartyAction.AllianceLeave:
+                    // At once, and the list stays open: the server's group table greys Dissolve and lights Disband (#1469).
+                    _ = RunSocialAsync(StockUiSocialCommand.AllianceLeave, default);
                     break;
                 case StockUiPartyAction.Language:
                     int languages = state.PartyLanguages ^ value;

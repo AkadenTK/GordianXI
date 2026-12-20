@@ -577,6 +577,40 @@ namespace Gordian.Core.Tests.Network
             Assert.True(party.IsLeaderOf(1001));
         }
 
+        /// <summary>
+        /// #1461: leaving, disbanding and kicking only ask. The server refuses to break up a party in an alliance and then sends
+        /// nothing, so the party stays until its group table says otherwise.
+        /// </summary>
+        [Theory]
+        [InlineData(PartyKind.Party)]
+        [InlineData(PartyKind.Alliance)]
+        public async Task LeaveDisbandAndKick_KeepThePartyUntilTheServersTable(PartyKind kind)
+        {
+            var party = new PartyState();
+            var dispatcher = new PacketDispatcher();
+            var sent = new List<byte[]>();
+            var module = new PartyPacketModule(party, (packet, _) => { sent.Add(packet.ToArray()); return Task.CompletedTask; });
+            module.Register(dispatcher);
+            void Table(params (uint, byte)[] entries)
+            {
+                byte[] payload = GroupTable(entries);
+                dispatcher.Dispatch(new PacketHeader(S2C_0x0C8_GroupTbl.PacketId, (ushort)(payload.Length + 4), 1), payload);
+            }
+            Table((1001, 0x04), (1002, 0), (1003, 0x05)); // 1003 leads the alliance's second party
+
+            await module.DisbandPartyAsync(kind);
+            await module.LeavePartyAsync(kind);
+            await module.KickMemberAsync(1002, 0, "Zeid", (byte)kind);
+
+            Assert.All(sent.Take(2), packet => Assert.Equal((byte)kind, packet[4]));
+            Assert.Equal(3, party.Members.Count);
+
+            Table((1001, 0x04), (1002, 0)); // the alliance is gone, the party is not
+            Assert.Equal(new uint[] { 1001, 1002 }, party.Members.Select(m => m.ServerId));
+            Table();
+            Assert.False(party.IsInParty);
+        }
+
         /// <summary>S2C 0x0DD / 0x0E2's <c>MoghouseFlg</c> marks the member's Mog House open, and a later update clears it (#509).</summary>
         [Theory]
         [InlineData(S2C_0x0DD_GroupList.PacketId)]

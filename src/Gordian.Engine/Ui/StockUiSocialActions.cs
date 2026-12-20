@@ -314,6 +314,8 @@ namespace Gordian.Engine.Ui
                     return await CommandAsync("/acmd add <t>").ConfigureAwait(false);
                 case StockUiSocialCommand.AllianceDissolve:
                     return await CommandAsync("/acmd breakup").ConfigureAwait(false);
+                case StockUiSocialCommand.AllianceLeave:
+                    return await CommandAsync("/acmd leave").ConfigureAwait(false);
                 case StockUiSocialCommand.LevelSync:
                     await _partyModule.SendGroupChange2Async(person.Name, PartyKindParty, SetLevelSync).ConfigureAwait(false);
                     return null;

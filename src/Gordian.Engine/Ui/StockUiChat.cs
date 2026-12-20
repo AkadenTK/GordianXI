@@ -640,7 +640,7 @@ namespace Gordian.Engine.Ui
                 foreach (string line in SplitServerMessage(message)) Log.Add(ChatLogChannel.ServerMessage, line);
             };
             party.InviteReceived += invite =>
-                Log.Add(ChatLogChannel.System, InviteLine(invite.InviterName));
+                Log.Add(ChatLogChannel.System, InviteLine(invite));
             combat.ActionExecuted += record =>
             {
                 // Each line takes its Font Colors row and Log page type from what it reports and whom (StockUiCombatLog).
@@ -1103,10 +1103,14 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// The invitee's line when a party invite arrives, retail's only line for it: "Gauge invites you to join a party."
-        /// with no hint (#1077; retail on local LSB, 2026-12-11). The client's notice table holds it as ROM/165/73 row 4.
+        /// The invitee's line when an invite arrives, retail's only line for it: "Gauge invites you to join a party." with no
+        /// hint (#1077; retail on local LSB, 2026-12-11), or for an alliance "Ephemeris invites you to form an alliance with
+        /// their party." (#1464; 2026-12-19). The client's notice table holds them as ROM/165/73 rows 4 and 3, which also have a
+        /// "his" and a "her" form; LandSandBoat sends the invite with no race, which gives these.
         /// </summary>
-        public static string InviteLine(string inviterName) => $"{inviterName} invites you to join a party.";
+        public static string InviteLine(PartyInvite invite) => invite.Kind == PartyKind.Alliance
+            ? $"{invite.InviterName} invites you to form an alliance with their party."
+            : $"{invite.InviterName} invites you to join a party.";
 
         /// <summary>
         /// The commands whose replies are the server's answers (<c>/sea</c>, <c>/itemsearch</c>, <c>/blacklist</c>) or the
