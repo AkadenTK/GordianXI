@@ -345,8 +345,8 @@ namespace Gordian.Engine.Tests.World.Collision
         }
 
         /// <summary>
-        /// Arriving in a zone on a closed drop floor stands the player on it, though the last tick's platforms were the previous
-        /// zone's (#1463).
+        /// Arriving in a zone on a drop floor stands the player on it, though the last tick's platforms were the previous zone's
+        /// (#1463). When the server then says it is open, still behind the loading screen, the player falls at the reveal.
         /// </summary>
         [Fact]
         public void ZoneIn_OnAClosedDoorFloor_StandsOnIt()
@@ -361,9 +361,19 @@ namespace Gordian.Engine.Tests.World.Collision
 
             world.Collision = new ZoneCollisionMesh(Floor(-20, -20, 20, 20, 20.0f).ToList()) { Doors = new[] { new DoorBlocker("_0b3", new Vector3(0, 12.0f, 0), 0f, new Vector3(6f, 0.4f, 6f)) } };
             me.Position = new Vector3(0, 11.5f, 0);
+            controller.InputBlocked = true;
+            world.NotifyZoneEntered(11);
             player.RequestGroundSettle();
-            controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+            for (int i = 0; i < 10; i++) controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
             Assert.Equal(11.8f, me.Position.Y, 3);
+
+            world.UpsertEntity(new WorldEntity(0x100B0D1, 0x100, EntityType.Door) { TransportId = "_0b3", AnimationState = ZoneDoors.StatusOpen, IsSpawned = true });
+            for (int i = 0; i < 10; i++) controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+            Assert.True(controller.ArrivalHeld);
+            Assert.Equal(11.8f, me.Position.Y, 3);
+            controller.InputBlocked = false;
+            for (int i = 0; i < 120; i++) controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+            Assert.Equal(20.0f, me.Position.Y, 3);
         }
 
         /// <summary>

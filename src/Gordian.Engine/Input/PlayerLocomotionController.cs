@@ -1984,6 +1984,7 @@ namespace Gordian.Engine.Input
             localEnt.Position = new Vector3(localEnt.Position.X, ground.Height, localEnt.Position.Z);
             _airborne = false;
             _fallSpeed = 0.0f;
+            _doorFloorId = DoorFloorUnder(localEnt); // an open door the server sends during the zone-in hold then drops the player
         }
 
         /// <summary>
@@ -2071,16 +2072,15 @@ namespace Gordian.Engine.Input
         /// </summary>
         private void DropThroughOpenedDoor(WorldEntity localEnt)
         {
-            string standingOn = string.Empty;
-            if (!_airborne && (EffectiveCollision & CollisionLayers.Ground) != 0
-                && MovingPlatforms.TryGetPlatformUnder(_platforms, localEnt.Position, MovingPlatforms.LevelTolerance, MovingPlatforms.LevelTolerance, out var floor)
-                && floor.Platform.IsDoor)
-            {
-                standingOn = floor.Platform.Id;
-            }
+            string standingOn = _airborne || (EffectiveCollision & CollisionLayers.Ground) == 0 ? string.Empty : DoorFloorUnder(localEnt);
             if (_doorFloorId.Length > 0 && standingOn.Length == 0 && !_airborne) SnapToGround(localEnt);
             _doorFloorId = standingOn;
         }
+
+        /// <summary>The closed door whose top is at the player's feet; empty for none.</summary>
+        private string DoorFloorUnder(WorldEntity localEnt) =>
+            MovingPlatforms.TryGetPlatformUnder(_platforms, localEnt.Position, MovingPlatforms.LevelTolerance, MovingPlatforms.LevelTolerance, out var floor)
+            && floor.Platform.IsDoor ? floor.Platform.Id : string.Empty;
 
         /// <summary>The closed door the player stood on top of at the last tick; empty for none.</summary>
         private string _doorFloorId = string.Empty;
