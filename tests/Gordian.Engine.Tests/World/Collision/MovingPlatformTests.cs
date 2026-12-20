@@ -301,23 +301,27 @@ namespace Gordian.Engine.Tests.World.Collision
         /// <c>_3z4</c> over <c>@3z0</c>, #1463).
         /// </summary>
         [Theory]
-        [InlineData(MovingPlatforms.AnimationUp, 2.0f, -10.0f)]
-        [InlineData(MovingPlatforms.AnimationDown, -10.0f, 2.0f)]
-        public void Locomotion_ShaftDoorOverTheCarsEdge_DoesNotStopTheRide(byte animation, float from, float to)
+        [InlineData(MovingPlatforms.AnimationUp, 2.0f, -10.0f, false)]
+        [InlineData(MovingPlatforms.AnimationDown, -10.0f, 2.0f, false)]
+        [InlineData(MovingPlatforms.AnimationDown, -10.0f, 2.0f, true)] // walking about under the top
+        public void Locomotion_ShaftDoorOverTheCarsEdge_DoesNotStopTheRide(byte animation, float from, float to, bool walking)
         {
             var (world, elevator) = LiftWorld(from);
-            world.Collision!.Doors = new[] { new DoorBlocker("_3z4", new Vector3(-56, -4.0f, -12), 0f, new Vector3(0.6f, 12.06f, 5f)) }; // top -10.03
+            world.Collision!.Doors = new[] { new DoorBlocker("_3z4", new Vector3(-56, -4.0f, -12), 0f, new Vector3(5f, 12.06f, 5f)) }; // top -10.03
             var player = new LocalPlayerState { ServerId = 0x1001 };
             var localEnt = new PlayerEntity(player.ServerId, 1) { Position = new Vector3(-56, from, -12), IsSpawned = true };
             world.UpsertEntity(localEnt);
             elevator.AnimationState = animation;
             elevator.TransportStartSeconds = 1000;
             double clock = 999.0;
-            var controller = new Gordian.Engine.Input.PlayerLocomotionController(new Gordian.Engine.Input.InputState(),
+            var input = new Gordian.Engine.Input.InputState();
+            var controller = new Gordian.Engine.Input.PlayerLocomotionController(input,
                 Gordian.Engine.Input.InputProfile.CreateCompact(), world, player) { PlatformClock = () => clock };
+            if (walking) input.SetKeyDown(Gordian.Engine.Input.GordianKey.W);
             for (int tick = 0; tick < 600; tick++)
             {
                 clock += 1.0 / 60.0;
+                if (walking && tick % 10 == 0) localEnt.Position = localEnt.Position with { X = -56f, Z = -12f };
                 controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
                 var car = MovingPlatforms.Evaluate(world.Collision, world, clock).Single(p => !p.Platform.IsDoor);
                 Assert.Equal(car.Height, localEnt.Position.Y, 3);
@@ -338,6 +342,55 @@ namespace Gordian.Engine.Tests.World.Collision
 
             Assert.Equal(-10.0f, EntityGrounding.GetDisplayHeight(rider, mesh, MovingPlatforms.Evaluate(mesh, world, 999.0)), 3);
             Assert.Equal(2.0f, EntityGrounding.GetDisplayHeight(rider, mesh, MovingPlatforms.Evaluate(mesh, world, 1010.0)), 2);
+        }
+
+        /// <summary>
+        /// Arriving in a zone on a closed drop floor stands the player on it, though the last tick's platforms were the previous
+        /// zone's (#1463).
+        /// </summary>
+        [Fact]
+        public void ZoneIn_OnAClosedDoorFloor_StandsOnIt()
+        {
+            var world = new WorldState { Collision = new ZoneCollisionMesh(Floor(-20, -20, 20, 20, 0.0f).ToList()) };
+            var player = new LocalPlayerState { ServerId = 0x1001 };
+            var me = new PlayerEntity(player.ServerId, 1) { Position = Vector3.Zero, IsSpawned = true };
+            world.UpsertEntity(me);
+            var controller = new Gordian.Engine.Input.PlayerLocomotionController(new Gordian.Engine.Input.InputState(),
+                Gordian.Engine.Input.InputProfile.CreateCompact(), world, player);
+            controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+
+            world.Collision = new ZoneCollisionMesh(Floor(-20, -20, 20, 20, 20.0f).ToList()) { Doors = new[] { new DoorBlocker("_0b3", new Vector3(0, 12.0f, 0), 0f, new Vector3(6f, 0.4f, 6f)) } };
+            me.Position = new Vector3(0, 11.5f, 0);
+            player.RequestGroundSettle();
+            controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+            Assert.Equal(11.8f, me.Position.Y, 3);
+        }
+
+        /// <summary>
+        /// A plate sinking beside a ledge (Garlaige Citadel's: 0.51 up, then 0.16, the ledge at 0.75) takes the player down with
+        /// it: treads are measured from the plate, not from feet still above it (#1463).
+        /// </summary>
+        [Fact]
+        public void SinkingPlate_DoesNotLeaveTheFeetOnTheLedge()
+        {
+            var raised = new DoorBlocker("_5k1", new Vector3(0, -0.25f, 0), 0f, new Vector3(1.5f, 0.52f, 3f));
+            var pressed = new DoorBlocker("_nk4", new Vector3(0, 0.1f, 0), 0f, new Vector3(1.5f, 0.52f, 3f));
+            var ledge = Floor(0.75f, -2, 5, 2, -0.75f); // its edge 0.75 from the plate's centre
+            var world = new WorldState { Collision = new ZoneCollisionMesh(Floor(-20, -20, 20, 20, 0.0f).Concat(ledge).ToList()) { Doors = new[] { raised, pressed } } };
+            var player = new LocalPlayerState { ServerId = 0x1001 };
+            var me = new PlayerEntity(player.ServerId, 1) { Position = new Vector3(0, -0.51f, 0), IsSpawned = true };
+            world.UpsertEntity(me);
+            var door = new WorldEntity(0x10C8000, 0x100, EntityType.Door) { TransportId = "_5k1", AnimationState = ZoneDoors.StatusClosed, IsSpawned = true };
+            world.UpsertEntity(door);
+            var controller = new Gordian.Engine.Input.PlayerLocomotionController(new Gordian.Engine.Input.InputState(),
+                Gordian.Engine.Input.InputProfile.CreateCompact(), world, player);
+            void Run() { for (int i = 0; i < 30; i++) controller.Update(TimeSpan.FromSeconds(1.0 / 60.0)); }
+
+            Run();
+            Assert.Equal(-0.51f, me.Position.Y, 3);
+            door.AnimationState = ZoneDoors.StatusOpen;
+            Run();
+            Assert.Equal(-0.16f, me.Position.Y, 3);
         }
 
         [Fact]

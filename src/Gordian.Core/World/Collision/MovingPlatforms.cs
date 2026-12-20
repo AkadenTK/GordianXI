@@ -276,20 +276,23 @@ namespace Gordian.Core.World.Collision
 
         /// <summary>
         /// The highest platform under (<paramref name="feet"/>'s XZ) whose floor is at most <paramref name="stepUp"/>
-        /// above and <paramref name="maxDrop"/> below the feet (internal -Y up). With <paramref name="liftsOnly"/> door floors don't
-        /// count.
+        /// above and <paramref name="maxDrop"/> below the feet (internal -Y up). A lift within a step of the
+        /// feet comes before any door floor: a closed shaft door's top can lie over the car's edge (Palborough Mines' <c>_3z4</c>
+        /// over <c>@3z0</c>), and the car carries whoever stands there.
         /// </summary>
-        public static bool TryGetPlatformUnder(ReadOnlySpan<PlatformHeight> platforms, Vector3 feet, float stepUp, float maxDrop, out PlatformHeight hit, bool liftsOnly = false)
+        public static bool TryGetPlatformUnder(ReadOnlySpan<PlatformHeight> platforms, Vector3 feet, float stepUp, float maxDrop, out PlatformHeight hit)
         {
             hit = default;
-            bool found = false;
+            bool found = false, onCar = false;
             foreach (var platform in platforms)
             {
-                if ((liftsOnly && platform.Platform.IsDoor) || !platform.Platform.Contains(feet.X, feet.Z)) continue;
+                if (!platform.Platform.Contains(feet.X, feet.Z)) continue;
                 if (platform.Height < feet.Y - stepUp || platform.Height > feet.Y + maxDrop) continue;
-                if (!found || platform.Height < hit.Height)
+                bool car = !platform.Platform.IsDoor && MathF.Abs(platform.Height - feet.Y) <= EntityGrounding.StepUpHeight;
+                if (!found || (car == onCar ? platform.Height < hit.Height : car))
                 {
                     hit = platform;
+                    onCar = car;
                     found = true;
                 }
             }

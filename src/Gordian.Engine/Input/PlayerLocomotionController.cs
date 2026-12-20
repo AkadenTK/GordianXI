@@ -2046,8 +2046,7 @@ namespace Gordian.Engine.Input
             if (_platforms.Length == 0 || _airborne || (EffectiveCollision & CollisionLayers.Ground) == 0) return;
             var feet = localEnt.Position;
             string riding = string.Empty;
-            // A closed shaft door's top can lie over the edge of the car (Palborough Mines' _3z4 over @3z0): the car carries it there too.
-            if (MovingPlatforms.TryGetPlatformUnder(_platforms, feet, StepUpHeight, StepUpHeight, out var platform, liftsOnly: true))
+            if (MovingPlatforms.TryGetPlatformUnder(_platforms, feet, StepUpHeight, StepUpHeight, out var platform) && !platform.Platform.IsDoor)
             {
                 localEnt.Position = feet with { Y = platform.Height };
                 riding = platform.Platform.Id;
@@ -2073,11 +2072,6 @@ namespace Gordian.Engine.Input
         private void DropThroughOpenedDoor(WorldEntity localEnt)
         {
             string standingOn = string.Empty;
-            if (_ridingPlatformId.Length > 0)
-            {
-                _doorFloorId = string.Empty; // the lift carries the player, whatever door top it passes
-                return;
-            }
             if (!_airborne && (EffectiveCollision & CollisionLayers.Ground) != 0
                 && MovingPlatforms.TryGetPlatformUnder(_platforms, localEnt.Position, MovingPlatforms.LevelTolerance, MovingPlatforms.LevelTolerance, out var floor)
                 && floor.Platform.IsDoor)
