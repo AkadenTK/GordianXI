@@ -46,10 +46,7 @@ namespace Gordian.Engine.Ui
         /// <summary>The index into <see cref="QuestLogBooks"/> of the page shown.</summary>
         public int QuestLogPage { get; internal set; }
 
-        /// <summary>The book a page or a description is for.</summary>
-        public StockUiQuestLogBook? QuestLogBook { get; internal set; }
-
-        /// <summary>Whether the Quests window's pages (and their descriptions) show the completed quests.</summary>
+        /// <summary>Whether the Quests window's pages show the completed quests.</summary>
         public bool QuestLogCompleted { get; init; }
 
         /// <summary>A page's lines, parallel to <see cref="Rows"/>.</summary>
@@ -330,7 +327,6 @@ namespace Gordian.Engine.Ui
             // The mission in progress is marked; a quest page's rows are all alike.
             foreach (var line in lines) rows.Add(new StockUiListRow(rows.Count + 1, line.Text, line.Row?.Status == StockUiQuestLogStatus.Current));
             pages.QuestLogPage = page;
-            pages.QuestLogBook = book;
             pages.QuestLogHeading = StockUiQuestLog.PageTitle(book, pages.QuestLogCompleted);
             pages.QuestLogLines = lines;
             pages.Rows = rows;

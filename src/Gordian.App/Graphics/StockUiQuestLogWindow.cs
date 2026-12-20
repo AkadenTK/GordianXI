@@ -189,7 +189,7 @@ namespace Gordian.App.Graphics
                 Text(renderer, font, logFont, value, at.X + (row.ButtonId == 1 ? UnityLeaderValueX : UnityValueX) * s, ty, s, White);
         }
 
-        /// <summary>The green ball of an objective: the bullet's ball drawn larger.</summary>
+        /// <summary>The green ball of an objective (<see cref="BallTexture"/>).</summary>
         private static void Ball(StockUiRenderer renderer, float x, float y, float size) =>
             renderer.DrawTextureRect(BallTexture, BallCellX, BallCellY, BallCell, BallCell, x, y, size, size, BallTint);
 
