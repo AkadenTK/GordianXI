@@ -157,7 +157,11 @@ namespace Gordian.Engine.Tests.Ui
                 List(StockUiParty.AlarmMenu, 1, 2, 3, 4, 5, 6, 7, 8),
             }));
             var menus = new StockUiMenuController { Library = library, PartyContext = () => party, Social = social };
-            if (notices != null) menus.NoticePosted += notices.Add;
+            if (notices != null)
+            {
+                menus.NoticePosted += notices.Add;
+                menus.ReplyPosted += notices.Add;
+            }
             return menus;
         }
 

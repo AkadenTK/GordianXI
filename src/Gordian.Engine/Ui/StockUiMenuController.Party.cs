@@ -171,12 +171,12 @@ namespace Gordian.Engine.Ui
                     else _ = OpenPeopleAsync(StockUiPeoplePurpose.LevelSync, social.MemberListAsync(), from, StockUiPeople.LevelSyncMenu);
                     break;
                 case StockUiPartyAction.ShowDistribution:
-                    NoticePosted?.Invoke(StockUiParty.DistributionLine(state.QuartermasterName));
+                    ReplyPosted?.Invoke(StockUiParty.DistributionLine(state.QuartermasterName));
                     break;
                 case StockUiPartyAction.OpenDistribution:
                     // The leader's list opens and the setting prints too (retail on local LSB, 2026-12-20).
                     lock (_sync) Push(StockUiParty.DistributionMenu, from, Array.Empty<string>(), null, null);
-                    NoticePosted?.Invoke(StockUiParty.DistributionLine(state.QuartermasterName));
+                    ReplyPosted?.Invoke(StockUiParty.DistributionLine(state.QuartermasterName));
                     break;
                 case StockUiPartyAction.Lottery:
                     RunSocialAndClose(StockUiSocialCommand.SetLottery, default);
