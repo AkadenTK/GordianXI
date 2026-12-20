@@ -117,7 +117,7 @@ The `Mode` of S2C 0x032 / 0x033 / 0x034 and the zone-in `EventMode` of S2C 0x00A
 | Value | LandSandBoat name | Meaning | In `CutsceneFlags` | Read by GordianXI |
 |---|---|---|---|---|
 | 0x0001 | RESET_CAMERA | at the end, the player back at the server's position and the camera behind | `ResetCamera` | no |
-| 0x0002 | NO_PCS | other players not in the event are not drawn | `NoPcs` | yes: `EventDialogController` hides them, late arrivals too; from the server's flags and from 0x38's mask ([#704](https://github.com/GordianXI/GordianXI/issues/704)) |
+| 0x0002 | NO_PCS | other players not in the event are not drawn | `NoPcs` | yes: `EventDialogController` hides them, late arrivals too; from the server's flags and from 0x38's mask ([#704](https://github.com/GordianXI/GordianXI/issues/704)); from the mask alone it also hides the status icons until the event ends ([#1490](https://github.com/GordianXI/GordianXI/issues/1490)) |
 | 0x0004 | SEND_POSITION | keep sending the player's position while the event moves it | `SendPosition` | no |
 | 0x0008 | UNKNOWN_0008 | often set, unused by the client | absent | |
 | 0x0010 | NO_NPCS | NPCs and monsters not in the event are not drawn | `NoNpcs` | yes, as NO_PCS (both sources) |
