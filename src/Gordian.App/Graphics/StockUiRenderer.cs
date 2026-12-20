@@ -256,7 +256,12 @@ void main()
         public int Mark() => _sealedBatches = _batches.Count;
 
         /// <summary>Moves what was drawn since <paramref name="from"/> (a <see cref="Mark"/>) under what was drawn from <paramref name="under"/> on.</summary>
-        public void MoveUnder(int from, int under) => MoveRange(_batches, from, under);
+        public void MoveUnder(int from, int under)
+        {
+            MoveRange(_batches, from, under);
+            // The last batch's vertices are no longer the newest, so nothing drawn next may join it.
+            Mark();
+        }
 
         /// <summary>Moves the items from <paramref name="from"/> to the end of <paramref name="list"/> to index <paramref name="to"/>, in order.</summary>
         internal static void MoveRange<T>(List<T> list, int from, int to)
