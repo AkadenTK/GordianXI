@@ -27,6 +27,7 @@ namespace Gordian.App.Tests.Graphics
             state.MissionComplete[0] = 0b11111;           // San d'Oria 0-4 done
             state.QuestOffer[0] = 0b1000_0001;            // two current San d'Oria quests
             state.QuestComplete[0] = 0b0110;
+            state.QuestOffer[(int)QuestLogArea.Abyssea * 8 + 5] = 1u << 19; // quest 179, Heroes of Abyssea
             var progression = new ProgressionState();
             byte[] conquest = new byte[176];
             conquest[0] = 1 | (2 << 2) | (3 << 4);
@@ -90,6 +91,12 @@ namespace Gordian.App.Tests.Graphics
             menus.Activate();
             byte[] quests = Shot("gpu_quests_current.png");
             Assert.True(screen.HasLightPixel(quests, px + 55, px + 300, py + 65 + 9), "no quest name on the second row");
+            // Heroes of Abyssea's text has twelve lines; the last one still shows (retail, #1486).
+            for (int i = 0; i < 3; i++) menus.Move(InputAction.MenuLeft);
+            menus.Activate();
+            Assert.Equal("Heroes of Abyssea", menus.Top!.QuestLogShown?.Entry.Name);
+            byte[] longest = Shot("gpu_quests_twelve_lines.png");
+            Assert.True(screen.HasLightPixel(longest, px + 40, px + 200, py + 50 + 11 * 16 + 8), "no twelfth line");
             menus.CloseAll();
 
             // Region Info > Conquest in Bibiki Bay: the conquest map on Kolshushu with its regions and Kolshushu's zones labelled,

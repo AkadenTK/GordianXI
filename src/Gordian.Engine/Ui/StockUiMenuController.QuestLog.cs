@@ -350,9 +350,6 @@ namespace Gordian.Engine.Ui
             {
                 QuestLogView = StockUiQuestLogView.Description,
                 IsQuestsWindow = pages.IsQuestsWindow,
-                QuestLogBook = pages.QuestLogBook,
-                QuestLogCompleted = pages.QuestLogCompleted,
-                QuestLogHeading = pages.QuestLogHeading,
                 QuestLogShown = row,
                 ItemOwner = this,
             };

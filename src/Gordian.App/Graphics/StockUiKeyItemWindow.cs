@@ -55,15 +55,18 @@ namespace Gordian.App.Graphics
         private const float EmptyTextX = 20, EmptyTextY = 20;
 
         /// <summary>The Examine question at (28, 32) (image-9).</summary>
-        private const float QuestionX = 28, QuestionY = 32;
+        private const float QuestionX = 28, QuestionY = 32, QuestionRightPad = 16;
         private const int QuestionMaxLines = 2;
 
         /// <summary>
         /// The description page: the small ball at (36, 25), the name from (50, 20) (#1162, the same retail capture), the text
         /// from (40, 50) in 16 px lines. Most key items' texts start with a blank line (3,173 of 3,234), which puts their first
-        /// words at y 66; the rest (the luminian dagger) and the missions and quests start at y 50 (#1486).
+        /// words at y 66; the rest (the luminian dagger) and the missions and quests start at y 50. The text wraps
+        /// 4 px short of the window's right edge, where retail breaks the founder king's orb's and the breath of the avatars'
+        /// lines, and is not cut at its bottom: twelve lines fit ("Heroes of Abyssea") and retail's thirteenth runs over the
+        /// edge (the sheet of character selection tunes) (#1486, 2026-12-20).
         /// </summary>
-        private const float DescBulletX = 36, DescBulletY = 25, DescNameX = 50, DescNameY = 20, DescTextX = 40, DescTextY = 50, DescRightPad = 16;
+        private const float DescBulletX = 36, DescBulletY = 25, DescNameX = 50, DescNameY = 20, DescTextX = 40, DescTextY = 50, DescRightPad = 4;
 
         public static void Draw(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
             StockUiPlacement placement, long timestamp, StockUiScreen screen)
@@ -116,7 +119,7 @@ namespace Gordian.App.Graphics
             DrawSmallBullet(renderer, library, placement.X + DescBulletX * s, placement.Y + DescBulletY * s, s);
             Text(renderer, font, logFont, name, placement.X + DescNameX * s, placement.Y + DescNameY * s, s, White);
             StockUiTextBoxes.DrawWrapped(renderer, font, logFont, text, placement.X + DescTextX * s, placement.Y + DescTextY * s,
-                frame.Width - DescTextX - DescRightPad, frame.Height - DescTextY - DescRightPad, s, White, keepBlankLines: true);
+                frame.Width - DescTextX - DescRightPad, frame.Height, s, White, keepBlankLines: true);
         }
 
         private static void DrawKeyItems(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
@@ -137,9 +140,9 @@ namespace Gordian.App.Graphics
                 if (menu.KeyItemQuestion is { } question)
                 {
                     // A long key item name wraps the question onto a second line (16 px down), still above Yes at y 74 (round 3).
-                    var lines = StockUiTextLayout.Wrap(question, StockUiTextBoxes.Measure(font, logFont), frame.Width - QuestionX - DescRightPad, QuestionMaxLines);
+                    var lines = StockUiTextLayout.Wrap(question, StockUiTextBoxes.Measure(font, logFont), frame.Width - QuestionX - QuestionRightPad, QuestionMaxLines);
                     StockUiTextBoxes.DrawLines(renderer, font, logFont, lines, placement.X + QuestionX * s, placement.Y + QuestionY * s,
-                        frame.Width - QuestionX - DescRightPad, QuestionMaxLines * StockUiTextBoxes.LinePitch(font, logFont), s, White);
+                        frame.Width - QuestionX - QuestionRightPad, QuestionMaxLines * StockUiTextBoxes.LinePitch(font, logFont), s, White);
                 }
                 foreach (var button in definition.Buttons)
                 {
