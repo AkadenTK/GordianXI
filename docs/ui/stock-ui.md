@@ -655,7 +655,7 @@ Retail on local LSB, 2026-12-20, beside GordianXI: Rashid in Bastok Mines (event
 |---|---|---|
 | Target window, target and sub-target arrows, compass and clock | hidden | from the event's start to its end (`EventDialogController.IsActive`) |
 | Status icons | hidden once the script sets NO_PCS (0x02) with opcode 0x38 | until the event ends, even if a later 0x38 drops the bit (`HidesStatusIcons`) |
-| Name plates, party window, log | shown | only the event message mode (0x67) hides the windows |
+| Name plates, party window (the target's arrow beside its row too), log | shown | only the event message mode (0x67) hides the windows |
 
 - **Status icons.** Plain talk never runs 0x38, so it keeps them. The masks tried, by event: 0x08 (Bastok Mines 19 and 21) and 0x01 (Upper Jeuno 11) keep them, 0x02 (Bastok Mines 598) hides them; after 0x13 then 0x01 (Port Jeuno 432) and 0x1B then 0x00 (Bastok Mines 602) they stay hidden to the end. The server's own NO_PCS or NO_NPCS flag in the event packet hides nothing. 0x10 alone was only seen after 0x13 (Southern San d'Oria 758), so whether it hides them by itself is not known.
 - **The target** stays through the event, unseen, and is dropped as it ends ([#1487](https://github.com/GordianXI/GordianXI/issues/1487)): whoever it was, whether the event finished, was cancelled at a choice or was released by the server, and in a fight too. Retail's C2S 0x015 in the same datagram as the event's end (0x05B) already has no target. A talk with no event drops it on S2C 0x052 mode 0: a shop or delivery box opening, a guild shop's closed notice, a door. The next Confirm then targets the closest thing instead of talking again.
