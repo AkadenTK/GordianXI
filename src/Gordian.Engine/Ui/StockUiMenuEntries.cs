@@ -191,7 +191,7 @@ namespace Gordian.Engine.Ui
         /// <summary>The main menu's Party: opens the Party list that fits the character's state (<see cref="StockUiParty"/>, #397).</summary>
         PartyMenu,
 
-        /// <summary>The Party menu's Disband: breaks the party up (leader, C2S 0x070) or, for a member, leaves it (C2S 0x06F), after a prompt.</summary>
+        /// <summary>The Party menu's Disband: breaks the party up (leader, C2S 0x070) or, for a member, leaves it (C2S 0x06F), at once (#1077).</summary>
         PartyDisband,
 
         /// <summary>A Missions group (<c>missionm</c>; the Argument is its button): its storylines (<see cref="StockUiQuestLog"/>, #488).</summary>

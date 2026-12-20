@@ -112,6 +112,11 @@ namespace Gordian.Engine.Tests.Ui
 
                 session.Party.ClearParty(); // disbanded
                 Assert.False(list.IsGreyed(StockUiParty.LeaderDisbandButton));
+
+                session.ActionService.SetTarget(new WorldEntity(0x101, 0x101, EntityType.Player) { Name = "Gemini" });
+                Assert.False(list.IsGreyed(StockUiParty.AllianceButton));
+                session.ActionService.SetTarget(null); // the target went away
+                Assert.True(list.IsGreyed(StockUiParty.AllianceButton));
             });
         }
 

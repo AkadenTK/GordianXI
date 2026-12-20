@@ -20,7 +20,7 @@ namespace Gordian.Engine.Ui
         bool IsAllianceLeader = false, bool PlayerTargeted = false);
 
     /// <summary>
-    /// The main menu's Party entry (#397, #24). The English menu DAT carries three Party lists in the top right corner,
+    /// The main menu's Party entry (#397, #24). The English menu DAT carries four Party lists in the top right corner,
     /// found by dumping every menu and matching the label sprites against the maintainer's retail captures
     /// (<c>Party_Menu_Leader.png</c>, <c>Party_Menu_Member.png</c>, <c>Party_Menu_Ungrouped.png</c>, 2026-10-16): <c>prty1</c>
     /// (not in a party: Seek Party, Find Member, Request, View Request, Autogroup, Languages, Alarm Type), <c>prty2</c> (a

@@ -79,7 +79,7 @@ namespace Gordian.Engine.Ui
             menu.HelpOverrides = StockUiParty.HelpOverrides(menu.Name);
         }
 
-        /// <summary>The party changed (S2C 0x0C8, 0x0DD): an open Party list's greyed entries, marks and labels follow (#1469).</summary>
+        /// <summary>The party (S2C 0x0C8, 0x0DD) or the target changed: an open Party list's greyed entries, marks and labels follow (#1469).</summary>
         public void RefreshPartyMenus()
         {
             bool changed = false;

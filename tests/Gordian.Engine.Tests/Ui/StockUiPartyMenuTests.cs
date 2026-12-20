@@ -11,7 +11,7 @@ using Xunit;
 
 namespace Gordian.Engine.Tests.Ui
 {
-    /// <summary>The main menu's Party entry (#397): which of the three DAT lists opens, what is greyed and Disband.</summary>
+    /// <summary>The main menu's Party entry (#397): which of the four DAT lists opens, what is greyed and Disband.</summary>
     public class StockUiPartyMenuTests
     {
         internal static UiMenuDefinition List(string name, short x, short y, UiAnchor anchor, params int[] buttonIds)

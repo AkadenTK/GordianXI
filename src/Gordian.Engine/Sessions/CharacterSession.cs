@@ -434,6 +434,7 @@ namespace Gordian.Engine.Sessions
             Party.MemberUpdated += _ => ActionService.Menus.RefreshPartyMenus();
             Party.MemberLeft += _ => ActionService.Menus.RefreshPartyMenus();
             Party.PartyDisbanded += ActionService.Menus.RefreshPartyMenus;
+            ActionService.TargetChanged += _ => ActionService.Menus.RefreshPartyMenus();
             ActionService.Menus.PartyDisbandRequested = leader => ActionService.DisbandOrLeavePartyAsync(leader);
             // The rest of the Party menu, Search, Linkshell and Communication (#489, #490).
             ActionService.Menus.Social = new Gordian.Engine.Ui.StockUiSocialActions(ActionService, Party, PartyModule, ChatModule,
