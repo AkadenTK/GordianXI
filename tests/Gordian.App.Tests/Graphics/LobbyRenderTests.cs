@@ -354,21 +354,27 @@ namespace Gordian.App.Tests.Graphics
 
                 lobby.HandleInput(LobbyInput.Down);
                 Assert.Equal("Gemini", lobby.PreviewCharacter?.Name);
-                lobby.HandleInput(LobbyInput.Down); // slot 3 is free: the cursor wraps to slot 1
-                Assert.Equal("Knot", lobby.PreviewCharacter?.Name);
+                lobby.HandleInput(LobbyInput.Down); // slot 3 is free: the cursor stops there, the last model stays (#1470)
+                Assert.Equal(3, lobby.CharacterList!.SelectedButtonId);
+                Assert.Equal("Gemini", lobby.PreviewCharacter?.Name);
                 lobby.HandleInput(LobbyInput.Up);
                 Frame("lobby_list_second.png");
 
-                // Delete Character: the same list, then the Delete / Cancel window with the warning sign.
+                // Delete Character: the same list, then the Yes / No window and the Delete / Cancel one, with the warning sign (#1472).
                 lobby.HandleInput(LobbyInput.Cancel);
                 lobby.HandleInput(LobbyInput.Down);
                 lobby.HandleInput(LobbyInput.Down);
                 lobby.HandleInput(LobbyInput.Confirm);
                 Assert.True(lobby.IsDeleteList);
                 lobby.HandleInput(LobbyInput.Confirm);
+                Assert.Equal(LobbyController.YesNoPromptMenu, lobby.Prompt?.Menu.Name);
+                Frame("lobby_delete_question.png");
+                lobby.HandleInput(LobbyInput.Left);
+                lobby.HandleInput(LobbyInput.Confirm); // Yes
                 Assert.Equal(LobbyController.DeletePromptMenu, lobby.Prompt?.Menu.Name);
                 Frame("lobby_delete_confirm.png");
-                lobby.HandleInput(LobbyInput.Cancel);
+                lobby.HandleInput(LobbyInput.Confirm); // Cancel, where the cursor starts
+                Assert.Null(lobby.Prompt);
                 lobby.HandleInput(LobbyInput.Cancel);
                 lobby.HandleInput(LobbyInput.Up);
                 lobby.HandleInput(LobbyInput.Up);
