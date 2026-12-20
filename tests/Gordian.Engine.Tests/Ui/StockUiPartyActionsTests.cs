@@ -444,9 +444,11 @@ namespace Gordian.Engine.Tests.Ui
         {
             var social = new FakeSocial();
             social.Members.Add(new StockUiPerson("Zeid", 0x200));
-            var menus = Controller(Leader, social);
+            var opened = new List<string>();
+            var menus = Controller(Leader, social, opened);
             OpenParty(menus);
             Choose(menus, StockUiParty.LeaderDistributionButton);
+            Assert.Equal("Current setting: Your treasure is being pooled.", opened.Single()); // the leader's prints it too
             Assert.Equal(StockUiParty.DistributionMenu, menus.Top!.Name);
             Assert.True(menus.Top.IsMarked(StockUiParty.LotteryButton));
             Choose(menus, StockUiParty.QuartermasterButton);
@@ -458,20 +460,21 @@ namespace Gordian.Engine.Tests.Ui
             menus = Controller(new StockUiPartyContext(true, false, 1, false), social, notices);
             OpenParty(menus);
             Choose(menus, StockUiParty.MemberDistributionButton);
-            Assert.Equal("Treasure distribution: Zeid collects all treasure.", notices.Single());
+            Assert.Equal("Current setting: Zeid is the party quartermaster.", notices.Single());
         }
 
         [Fact]
         public async Task Alliance_FormInvitesTheTarget()
         {
             var social = new FakeSocial();
-            var menus = Controller(new StockUiPartyContext(true, true, 2, false, OutsiderTargeted: true), social);
+            var menus = Controller(new StockUiPartyContext(true, true, 2, false, PlayerTargeted: true), social);
             OpenParty(menus);
             Choose(menus, StockUiParty.AllianceButton);
             Assert.Equal(StockUiParty.AllianceMenu, menus.Top!.Name);
             Choose(menus, StockUiParty.AllianceFormButton);
             await Until(() => social.Runs.Count == 1);
             Assert.Equal(StockUiSocialCommand.AllianceInviteTarget, social.Runs[0].Command);
+            Assert.Equal(StockUiParty.LeaderMenu, menus.Top!.Name); // back to the Party list
         }
 
         /// <summary>#1469: the alliance leader's Dissolve asks nothing and goes back to the Party list, which follows the party.</summary>

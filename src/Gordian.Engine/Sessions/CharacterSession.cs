@@ -428,7 +428,7 @@ namespace Gordian.Engine.Sessions
                 uint self = LocalPlayer.ServerId;
                 return new Gordian.Engine.Ui.StockUiPartyContext(members.Count > 0, Party.IsLeaderOf(self), members.Count(m => m.ServerId != self), members.Any(m => m.PartyNumber != 0 || m.IsAllianceLeader),
                     ActionService.ConfigModule?.State.IsSet(PlayerConfigFlags.Invite) == true, members.Any(m => m.ServerId == self && m.IsAllianceLeader),
-                    ActionService.CurrentTarget is { Type: EntityType.Player } target && target.ServerId != self && !members.Any(m => m.ServerId == target.ServerId));
+                    ActionService.CurrentTarget is { Type: EntityType.Player });
             };
             Party.MemberJoined += _ => ActionService.Menus.RefreshPartyMenus();
             Party.MemberUpdated += _ => ActionService.Menus.RefreshPartyMenus();

@@ -98,12 +98,12 @@ namespace Gordian.Engine.Tests.Ui
 
             var grouped = OpenParty(Controller(new StockUiPartyContext(true, true, 2, false)));
             Assert.False(grouped.IsGreyed(StockUiParty.ChangeLeaderButton));
-            Assert.True(alone.IsGreyed(StockUiParty.LevelSyncButton));
+            Assert.False(alone.IsGreyed(StockUiParty.LevelSyncButton)); // retail leaves it lit (2026-12-20)
         }
 
         /// <summary>#1469, the retail client role by role: the greyed entries of the two leader lists and of Alliance's list.</summary>
         [Theory]
-        // Leading a party with no alliance: Alliance needs an outside player targeted.
+        // Leading a party with no alliance: Alliance needs a player targeted.
         [InlineData(StockUiParty.LeaderMenu, false, false, false, StockUiParty.AllianceButton)]
         [InlineData(StockUiParty.LeaderMenu, false, false, true)]
         [InlineData(StockUiParty.AllianceMenu, false, false, true, StockUiParty.AllianceDissolveButton)]
@@ -114,9 +114,9 @@ namespace Gordian.Engine.Tests.Ui
         // Leading a party in someone else's alliance, then after its Dissolve with the list still open.
         [InlineData(StockUiParty.AlliedLeaderMenu, true, false, false, StockUiParty.LeaderDisbandButton)]
         [InlineData(StockUiParty.AlliedLeaderMenu, false, false, false, StockUiParty.AlliedDissolveButton)]
-        public void LeaderLists_GreyWhatRetailGreys(string menu, bool alliance, bool allianceLeader, bool outsiderTargeted, params int[] expected)
+        public void LeaderLists_GreyWhatRetailGreys(string menu, bool alliance, bool allianceLeader, bool playerTargeted, params int[] expected)
         {
-            var greyed = StockUiParty.GreyedButtons(menu, new StockUiPartyContext(true, true, 2, alliance, IsAllianceLeader: allianceLeader, OutsiderTargeted: outsiderTargeted));
+            var greyed = StockUiParty.GreyedButtons(menu, new StockUiPartyContext(true, true, 2, alliance, IsAllianceLeader: allianceLeader, PlayerTargeted: playerTargeted));
 
             Assert.Equal(expected, (greyed ?? new HashSet<int>()).OrderBy(id => id));
         }
@@ -153,6 +153,29 @@ namespace Gordian.Engine.Tests.Ui
 
             Assert.Equal(leader, sent);
             Assert.False(menus.IsOpen);
+        }
+
+        /// <summary>#1469: Confirm on a greyed row does nothing and prints nothing, as in retail.</summary>
+        [Fact]
+        public void GreyedRow_IsSilent()
+        {
+            var menus = Controller(new StockUiPartyContext(true, true, 1, true, IsAllianceLeader: true));
+            var notices = new List<string>();
+            menus.NoticePosted += notices.Add;
+            menus.PartyDisbandRequested = _ => throw new System.InvalidOperationException("Disband ran while greyed.");
+            var list = OpenParty(menus);
+            while (list.SelectedButtonId != StockUiParty.LeaderDisbandButton) menus.Move(InputAction.MenuDown);
+            menus.Activate();
+
+            Assert.Empty(notices);
+            Assert.Same(list, menus.Top);
+        }
+
+        [Fact]
+        public void FindMember_HasTheSearchHelpLine()
+        {
+            var list = OpenParty(Controller(new StockUiPartyContext(true, true, 1, false)));
+            Assert.Equal(StockUiParty.FindMemberHelp, StockUiMenuHelpBar.HelpIdOf(list)); // the cursor opens on it
         }
 
         [Fact]

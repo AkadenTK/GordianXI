@@ -431,7 +431,7 @@ namespace Gordian.Engine.Ui
             [(StockUiParty.LeaderMenu, StockUiParty.LeaderMemberListButton)] = Party("Member List", StockUiPartyAction.MemberList),
             [(StockUiParty.LeaderMenu, StockUiParty.LeaderRequestButton)] = Party("Request", StockUiPartyAction.Request),
             [(StockUiParty.LeaderMenu, StockUiParty.LeaderViewRequestButton)] = Party("View Request", StockUiPartyAction.ViewRequest),
-            [(StockUiParty.LeaderMenu, StockUiParty.LeaderDistributionButton)] = new("Distribution", Opens: StockUiParty.DistributionMenu),
+            [(StockUiParty.LeaderMenu, StockUiParty.LeaderDistributionButton)] = Party("Distribution", StockUiPartyAction.OpenDistribution),
             [(StockUiParty.LeaderMenu, StockUiParty.ChangeLeaderButton)] = Party("Chg. Leader", StockUiPartyAction.ChangeLeader),
             [(StockUiParty.LeaderMenu, StockUiParty.LeaderRearrangeButton)] = new("Rearrange", Command: StockUiMenuCommand.NotAvailable),
             [(StockUiParty.LeaderMenu, StockUiParty.LeaderFocusButton)] = Party("Focus", StockUiPartyAction.Focus),
