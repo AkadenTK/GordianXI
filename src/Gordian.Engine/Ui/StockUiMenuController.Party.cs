@@ -79,7 +79,7 @@ namespace Gordian.Engine.Ui
             menu.HelpOverrides = StockUiParty.HelpOverrides(menu.Name);
         }
 
-        /// <summary>The party changed (S2C 0x0C8, 0x0DD): an open Party list greys and lights its entries to match (#1469).</summary>
+        /// <summary>The party changed (S2C 0x0C8, 0x0DD): an open Party list's greyed entries, marks and labels follow (#1469).</summary>
         public void RefreshPartyMenus()
         {
             bool changed = false;
@@ -88,7 +88,7 @@ namespace Gordian.Engine.Ui
                 foreach (var menu in _open)
                 {
                     if (StockUiParty.TitleOf(menu.Name) == null) continue;
-                    menu.SetGreyed(StockUiParty.GreyedButtons(menu.Name, CurrentParty));
+                    RefreshPartyMenu(menu);
                     changed = true;
                 }
             }

@@ -300,7 +300,7 @@ namespace Gordian.Engine.Actions
                     await _partyModule.DisbandPartyAsync(PartyKind.Alliance).ConfigureAwait(false);
                     return PlayerActionResult.Ok(string.Empty, kind);
                 case "kick":
-                    if (name.Length == 0) return PlayerActionResult.Warn(string.Empty, kind);
+                    if (name.Length == 0 || ChatCommandRouter.IsTargetToken(name)) return PlayerActionResult.Warn(string.Empty, kind);
                     await _partyModule.KickMemberAsync(name, AllianceKind).ConfigureAwait(false);
                     return PlayerActionResult.Ok(string.Empty, kind);
                 case "leader":

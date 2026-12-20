@@ -103,6 +103,10 @@ namespace Gordian.Engine.Tests.Ui
                 session.Party.UpsertMember(Member(Self, "Caliper", 0, 0, leader: true, allianceLeader: true)); // updated
                 Assert.True(list.IsGreyed(StockUiParty.LeaderDisbandButton));
 
+                Assert.Empty(list.LabelImages);
+                session.Party.UpsertMember(Member(Self, "Caliper", 0, 0, leader: true, allianceLeader: true, synced: true));
+                Assert.Contains(StockUiParty.LevelSyncButton, list.LabelImages.Keys); // "Lvl. Sync Off"
+
                 session.Party.RemoveMember(1002); // left
                 Assert.True(list.IsGreyed(StockUiParty.RemoveMemberButton));
 

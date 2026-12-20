@@ -11,7 +11,7 @@ namespace Gordian.Engine.Ui
     /// </summary>
     /// <param name="InParty">The server says the character is in a party, even a party of one.</param>
     /// <param name="IsLeader">The character leads the party.</param>
-    /// <param name="OtherMembers">How many members besides the character (Trusts included).</param>
+    /// <param name="OtherMembers">How many members your own party has besides the character (Trusts included, the alliance's other parties not).</param>
     /// <param name="InAlliance">The party belongs to an alliance.</param>
     /// <param name="SeekingParty">The party flag is on (seeking a party).</param>
     /// <param name="IsAllianceLeader">The character leads the alliance.</param>

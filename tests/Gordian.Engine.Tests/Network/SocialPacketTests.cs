@@ -571,6 +571,7 @@ namespace Gordian.Engine.Tests.Network
         [InlineData("/pcmd kick gemini", "Gemini")]
         [InlineData("/pcmd kick \"Faraway\"", "Faraway")]
         [InlineData("/pcmd kick <bt>", null)]
+        [InlineData("/acmd kick <bt>", null)]
         public async Task PartyKick_SendsTheNameItPointsAt(string line, string? expected)
         {
             var sent = new List<byte[]>();
