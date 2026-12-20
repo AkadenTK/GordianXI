@@ -1059,6 +1059,11 @@ namespace Gordian.Engine.Ui
         /// <summary>Confirm on a list row, by list: Use / Drop, Manual sort, use at once, restore, equip.</summary>
         private void ActivateItemRow(StockUiOpenMenu list)
         {
+            if (list.ItemListKind == StockUiItemListKind.SynthesisHistory)
+            {
+                ChooseHistoryRecipe(list); // with no recipe too
+                return;
+            }
             if (list.SelectedItemRow is not { } row) return;
             switch (list.ItemListKind)
             {
@@ -1081,9 +1086,6 @@ namespace Gordian.Engine.Ui
                     return;
                 case StockUiItemListKind.SynthesisMaterials:
                     PickMaterial(list, row);
-                    return;
-                case StockUiItemListKind.SynthesisHistory:
-                    ChooseHistoryRecipe(list);
                     return;
                 case StockUiItemListKind.Storage:
                     MoveFromStorage(list, row);

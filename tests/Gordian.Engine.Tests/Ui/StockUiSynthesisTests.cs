@@ -10,6 +10,7 @@ using Gordian.Core.Resources;
 using Gordian.Core.Resources.Models;
 using Gordian.Core.Resources.Ui;
 using Gordian.Engine.Animation;
+using Gordian.Engine.Input;
 using Gordian.Engine.Ui;
 using Gordian.Core.World;
 using Xunit;
@@ -752,6 +753,102 @@ namespace Gordian.Engine.Tests.Ui
 
             h.Menus.OnSynthesisCompleted(Outcome(SynthesisAnswer.Cancel, 0), request);
             Assert.Equal(MangledMess, h.History.Entries.Single().ResultItemId);
+        }
+
+        /// <summary>#1412: with no recipe, Confirm still moves to the grid's OK, which is greyed and buzzes (retail on local LSB, 2026-12-19).</summary>
+        [Fact]
+        public void EmptyHistory_ConfirmGoesToTheGreyedOk()
+        {
+            var h = new Harness();
+            h.OpenSynthesisMenu().SelectedButtonId = StockUiSynthesis.HistoryButton;
+            h.Menus.Activate();
+            h.Menus.Activate();
+            var grid = h.Menus.Top!;
+            Assert.True(grid.IsSynthesisGrid);
+            Assert.Equal(StockUiSynthesis.OkButton, grid.SelectedButtonId);
+            Assert.True(grid.IsGreyed(StockUiSynthesis.OkButton));
+            Assert.Equal(StockUiSoundCue.Unavailable, ConfirmCue(h));
+            Assert.Same(grid, h.Menus.Top);
+            Assert.Empty(h.Notices);
+        }
+
+        /// <summary>#1411: Confirm buzzes on a greyed row and on an OK that refuses, and clicks otherwise (retail on local LSB, 2026-12-19).</summary>
+        [Fact]
+        public void RefusedConfirms_Buzz()
+        {
+            var h = new Harness();
+            h.Inventory.SetItemAttributes(ContainerId.Inventory, 8, FireCrystal, 7, 10000, ItemLockFlag.Normal, default);
+            h.OpenSynthesisMenu().SelectedButtonId = StockUiSynthesis.CrystalSynthesisButton;
+            h.Menus.Activate();
+            Harness.SelectStack(h.Menus.Top!, 8);
+            Assert.Equal(StockUiSoundCue.Unavailable, ConfirmCue(h));
+            Harness.SelectStack(h.Menus.Top!, 1);
+            Assert.Equal(StockUiSoundCue.Select, ConfirmCue(h));
+
+            var grid = h.Menus.Top!;
+            grid.SelectedButtonId = StockUiSynthesis.OkButton;
+            Assert.Equal(StockUiSoundCue.Unavailable, ConfirmCue(h)); // nothing placed
+            grid.SelectedButtonId = 1;
+            Assert.Equal(StockUiSoundCue.Select, ConfirmCue(h));
+            Harness.SelectStack(h.Menus.Top!, 8);
+            Assert.Equal(StockUiSoundCue.Unavailable, ConfirmCue(h)); // a greyed material
+            h.Menus.CloseTop();
+            h.PlaceStack(grid, 1, 5, 9);
+            grid.SelectedButtonId = StockUiSynthesis.OkButton;
+            Assert.Equal(StockUiSoundCue.Unavailable, ConfirmCue(h)); // nine items
+            h.PlaceStack(grid, 1, 7, 2);
+            grid.SelectedButtonId = StockUiSynthesis.OkButton;
+            Assert.Equal(StockUiSoundCue.Select, ConfirmCue(h));
+
+            var items = h.Menus.OpenItems(null)!;
+            Harness.SelectStack(items, 8);
+            Assert.Equal(StockUiSoundCue.Unavailable, ConfirmCue(h));
+        }
+
+        /// <summary>The cue of one press of the confirm key.</summary>
+        private static StockUiSoundCue ConfirmCue(Harness h)
+        {
+            var cues = new List<StockUiSoundCue>();
+            h.Menus.SoundCue += cues.Add;
+            new MenuKeyboard(h.Menus).Press(GordianKey.Enter);
+            h.Menus.SoundCue -= cues.Add;
+            return Assert.Single(cues);
+        }
+
+        /// <summary>
+        /// The crystal a History recipe uses: its own, then the element's plain one, then any of the element, never a priced
+        /// stack; with none, slot 0.
+        /// </summary>
+        [Theory]
+        [InlineData(0, 4238, 3)]      // the recipe's own (an HQ one) before the plain one
+        [InlineData(3, 4238, 2)]      // the own stack priced: the plain one
+        [InlineData(0, FireCrystal, 2)]
+        [InlineData(2, FireCrystal, 3)] // the plain stack priced: the element's other
+        [InlineData(0, WindCrystal, 0)]
+        public void Resolve_PicksTheCrystal(byte pricedSlot, ushort recipeCrystal, byte expectedSlot)
+        {
+            const ushort InfernoCrystal = 4238;
+            var inventory = new InventoryState();
+            inventory.SetContainerSizes(ContainerId.Inventory, 30, 30);
+            inventory.SetItemAttributes(ContainerId.Inventory, 2, FireCrystal, 5, pricedSlot == 2 ? 500u : 0u, ItemLockFlag.Normal, default);
+            inventory.SetItemAttributes(ContainerId.Inventory, 3, InfernoCrystal, 5, pricedSlot == 3 ? 500u : 0u, ItemLockFlag.Normal, default);
+            var rows = StockUiItems.Rows(inventory, ContainerId.Inventory, null);
+            var recipe = new SynthesisHistoryEntry(recipeCrystal, new[] { new SynthesisIngredient(ZincOre, 1) }, ZincOxide);
+            var (crystal, _) = StockUiSynthesis.Resolve(rows, inventory, recipe);
+            Assert.Equal(expectedSlot, crystal.InventorySlot);
+        }
+
+        [Fact]
+        public void History_WithNoCrystalHeld_GreysOk()
+        {
+            var h = new Harness();
+            h.Inventory.SetItemAttributes(ContainerId.Inventory, 1, FireCrystal, 9, 500, ItemLockFlag.Normal, default);
+            h.History.Record(new SynthesisRequest(FireCrystal, new[] { ZincOre }), ZincOxide);
+            h.OpenSynthesisMenu().SelectedButtonId = StockUiSynthesis.HistoryButton;
+            h.Menus.Activate();
+            var grid = h.Menus.Top!.Parent!;
+            Assert.DoesNotContain(grid.SynthesisSlots, s => s is { IsMissing: true });
+            Assert.True(grid.IsGreyed(StockUiSynthesis.OkButton));
         }
 
         [Fact]

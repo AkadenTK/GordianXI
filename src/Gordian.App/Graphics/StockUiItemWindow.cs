@@ -153,9 +153,11 @@ namespace Gordian.App.Graphics
             else if (menu.ItemListKind is StockUiItemListKind.SynthesisMaterials or StockUiItemListKind.SynthesisHistory)
             {
                 // Under the synthesis grid at (16, 240), as the video and the History capture show it; beside the count prompt
-                // while that stands there (retail on local LSB, 2026-12-12, #1156).
+                // while that stands there (retail on local LSB, 2026-12-12, #1156); the empty window with an empty History
+                // (2026-12-19, #1412).
                 DrawDescription(renderer, library, font, logFont, menu, placement,
-                    menu.ShowsQuantity ? StockUiItems.EquipDescriptionX : StockUiSynthesis.DescriptionX, placement.Y + (DescriptionTop - frame.Y) * s);
+                    menu.ShowsQuantity ? StockUiItems.EquipDescriptionX : StockUiSynthesis.DescriptionX, placement.Y + (DescriptionTop - frame.Y) * s,
+                    emptyWhenNone: true);
             }
             else if (menu.ShowsQuantity) DrawDescription(renderer, library, font, logFont, menu, placement,
                 StockUiItems.EquipDescriptionX, null, screen);

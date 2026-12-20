@@ -80,8 +80,8 @@ namespace Gordian.Engine.Ui
 
     /// <summary>
     /// One row of an item list (the Items and Equipment windows share the list, #351 / #352): the item, its count and where
-    /// it lives (sent in C2S 0x037 / 0x028 / 0x029 / 0x050). <see cref="Greyed"/> rows show why on Confirm
-    /// (<see cref="GreyedReason"/>); <see cref="Equipped"/> marks an item worn in some slot; <see cref="IsStorageOptions"/> is
+    /// it lives (sent in C2S 0x037 / 0x028 / 0x029 / 0x050). <see cref="Greyed"/> rows refuse Confirm,
+    /// saying why when they have a <see cref="GreyedReason"/>; <see cref="Equipped"/> marks an item worn in some slot; <see cref="IsStorageOptions"/> is
     /// the Equipment list's first row, "Storage Options ▶", which opens the storage choice; <see cref="PlacedIn"/> marks a
     /// stack already in the synthesis grid or a trade slot.
     /// </summary>
