@@ -142,6 +142,7 @@ namespace Gordian.Engine.Tests.World.Collision
             Assert.True(t.IsWall);
             Assert.Equal(CollisionTerrain.Grass, t.Terrain);
             Assert.True(t.CameraTransparent);
+            Assert.Equal(349, t.SubAreaLink);
 
             var mesh = ZoneCollisionDecoder.Decode(payload);
             Assert.True(mesh!.TryGetGround(new Vector3(10.5f, 1.0f, -3.5f), 0.75f, 60.0f, out var hit));
@@ -499,6 +500,7 @@ namespace Gordian.Engine.Tests.World.Collision
             Matrix4x4.Invert(toWorld, out var toLocal);
             Matrix(Transform, toWorld);
             Matrix(Transform + 0x40, toLocal);
+            U32(Transform + 0xBC, 349); // the interior whose closed building it is part of
 
             U32(Mesh + 0x00, Positions);
             U32(Mesh + 0x04, Normals);

@@ -287,9 +287,8 @@ namespace Gordian.Core.Tests.World
         }
 
         /// <summary>
-        /// Port San d'Oria's interior 367 has stairs from -4 up to -8. The closed building's floor at -8 covers the stairwell
-        /// with no ceiling of the room between, so it goes although it is up to 4 yalms over the stairs; left in, it would
-        /// hide the way down (#1408).
+        /// Port San d'Oria's interior 367 has stairs from -4 up to -8. The closed building's floor at -8 covers the stairwell and
+        /// is linked to the interior, so it goes; left in, it would hide the way down (#1408).
         /// </summary>
         [Fact]
         public void PortSandOria_ClosedFloorOverTheStairwell_Goes()
