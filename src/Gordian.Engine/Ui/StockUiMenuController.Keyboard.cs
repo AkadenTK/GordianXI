@@ -31,12 +31,8 @@ namespace Gordian.Engine.Ui
         /// <summary>Shown in a row while the window waits for its key.</summary>
         public const string KeyCapturePrompt = "Press a key";
 
-        /// <summary>
-        /// The question Default asks. Retail's text is config row 143, "Reset keyboard assignment to default?", longer than
-        /// the gamepad prompt that ran past the <c>comyn</c> window's right edge (#21 round 2); the window retail asks it in
-        /// is not captured, so GordianXI asks the shorter form (PROVISIONAL).
-        /// </summary>
-        public const string KeyResetPrompt = "Reset keyboard to default?";
+        /// <summary>The question Default asks: config row 143, wrapped onto two lines as retail draws it (local LSB, 2026-12-20, #1484).</summary>
+        public const string KeyResetPrompt = "Reset keyboard assignment to default?";
 
         private StockUiOpenMenu? _keyCaptureList;
         private int _keyCaptureEntry = -1;
@@ -108,7 +104,7 @@ namespace Gordian.Engine.Ui
                 string label = function.TextIndex >= 0 ? StockUiFontColors.Text(ConfigRowText, function.TextIndex, function.Label) : function.Label;
                 string value = ReferenceEquals(_keyCaptureList, menu) && _keyCaptureEntry == i
                     ? KeyCapturePrompt
-                    : profile != null ? KeyboardAssignments.Describe(profile, function) : "-";
+                    : profile != null ? KeyboardAssignments.Describe(profile, function) : string.Empty;
                 rows.Add(new StockUiListRow(rows.Count + 1, label, false, Value: value));
             }
             menu.Rows = rows;

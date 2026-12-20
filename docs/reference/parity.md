@@ -137,7 +137,7 @@ Each source below can be listed in full, so a pass over it finds every gap, not 
 | Misc. 2: Animation Frame Rate | missing | Beta | #1288 | Stored only | `StockUiSettings.cs` only |
 | Misc. 2: Keyboard Size | done | | | | `StockUiMenuController.Keyboard.cs` |
 | Misc. 2: Background Aspect Ratio | missing | Beta | #1288 | Stored only; range unknown | `StockUiSettings.cs` only |
-| Misc. 2: Key Assignment (Movement, Commands, Default) | done | | | | stock-ui.md "Keyboard key assignment"; #337 |
+| Misc. 2: Key Assignment (Movement, Commands, Default) | done | | | Commands has all 29 retail rows; Movement lacks four two-function cursor rows | stock-ui.md "Keyboard key assignment"; #337, #1484 |
 | Misc. 2: Macro Palette Size / Position | done | | | | `StockUiHud.cs:871-873` |
 | Misc. 3: Weapon Effect | missing | Beta | #1288 | Stored only | `StockUiSettings.cs` only |
 | Misc. 3: Style Lock (Normal / Static) | done | | | | `PlayerActionService.cs`; #386 |

@@ -147,9 +147,8 @@ namespace Gordian.Engine.Tests.Ui
         public void Commands_ShowRetailsDefaultKeys(KeyboardMode mode)
         {
             var profile = KeyboardLayout.Resolve(InputProfile.CreateDefault(), mode);
-            Assert.Equal(new[] { "A", "I", "M", "J", "W", "B", "Y", "N", "-", "F", "]", "[", "Z", ".", ",", "-", "-", "E", "V", "H", "C",
+            Assert.Equal(new[] { "A", "I", "M", "J", "W", "B", "Y", "N", "-", "F", "]", "[", "Z", ".", ",", "", "", "E", "V", "H", "C",
                 "S", "P", "T", "L", "R", "U", "X", "Q" }, KeyboardAssignments.Commands.Take(29).Select(f => KeyboardAssignments.Describe(profile, f)));
-            Assert.Empty(KeyboardAssignments.KeysOf(profile, Command("Ranged Attack"))); // its "-" is an empty row, not the minus key
         }
 
         private static KeyboardFunction Command(string label) => KeyboardAssignments.Commands.Single(f => f.Label == label);
@@ -185,7 +184,7 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal("A", KeyboardAssignments.Describe(profile, Command("Items")));
             // A row with no key has none to give: the other row goes blank, as on retail.
             KeyboardAssignments.Assign(profile, Command("Ranged Attack"), new InputChord(GordianKey.M));
-            Assert.Equal("-", KeyboardAssignments.Describe(profile, Command("Magic")));
+            Assert.Equal("", KeyboardAssignments.Describe(profile, Command("Magic")));
             // Plain keys are the Movement window's, so Items' old A took nothing from Move Left.
             Assert.Equal("A, Num 4", KeyboardAssignments.Describe(profile, Move("Move Left")));
         }

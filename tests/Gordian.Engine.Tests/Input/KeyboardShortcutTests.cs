@@ -181,6 +181,20 @@ public class KeyboardShortcutTests
         }
     }
 
+    /// <summary>Retail's Ranged Attack key with nothing targeted (local LSB, 2026-12-20, #1484): the command error alone, nothing sent.</summary>
+    [Fact]
+    public void RangedAttackKey_WithNoTarget_PrintsTheCommandErrorAlone()
+    {
+        var (controller, input, _, _) = Harness(KeyboardMode.Compact2); // a send would throw
+        controller.Chat = new StockUiChat();
+        var lines = new System.Collections.Generic.List<ChatLogLine>();
+        controller.Chat.Log.LineAdded += lines.Add;
+        controller.Profile.Bind(InputAction.RangedAttack, new InputChord(GordianKey.G, InputModifiers.Control));
+        input.SetKeyDown(GordianKey.LeftCtrl); input.SetKeyDown(GordianKey.G); controller.Update(TimeSpan.FromMilliseconds(16));
+        var line = Assert.Single(lines);
+        Assert.Equal((ChatLogChannel.System, PlayerActionResult.CommandErrorText), (line.Channel, line.Text));
+    }
+
     [Theory]
     [InlineData(KeyboardMode.Full)] [InlineData(KeyboardMode.Compact1)] [InlineData(KeyboardMode.Compact2)]
     public void DisplayShortcuts_PreserveVisibilityOwners_UseExistingScreenshotHandler(KeyboardMode mode)

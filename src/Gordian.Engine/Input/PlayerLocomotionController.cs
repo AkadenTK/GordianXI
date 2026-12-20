@@ -2429,13 +2429,15 @@ namespace Gordian.Engine.Input
 
         /// <summary>
         /// The command a key stands for (Attack, Ranged Attack, Call For Help): an error result (the client's own "Cannot attack
-        /// target.", #739, or a failed send) goes to the log in the error colour, as a typed one does. Warnings (nothing
-        /// targeted, mounted) print nothing.
+        /// target.", #739, or a failed send) goes to the log in the error colour, as a typed one does. A command error (Ranged
+        /// Attack with nothing targeted) prints its line alone in white, without the echo a typed command gets (retail on local
+        /// LSB, 2026-12-20, #1484). Warnings (nothing to attack, mounted) print nothing.
         /// </summary>
-        private static async Task CommandByKeyAsync(PlayerActionService service, System.Threading.Tasks.Task<PlayerActionResult> command)
+        private async Task CommandByKeyAsync(PlayerActionService service, Task<PlayerActionResult> command)
         {
             var result = await command.ConfigureAwait(false);
             if (result.Kind == PlayerActionResultKind.Error && !string.IsNullOrEmpty(result.Message)) service.Menus.PostError(result.Message);
+            if (result.Kind == PlayerActionResultKind.CommandError) Chat?.Log.Add(Ui.ChatLogChannel.System, result.Message);
         }
 
         private void UpdateActionTriggers()

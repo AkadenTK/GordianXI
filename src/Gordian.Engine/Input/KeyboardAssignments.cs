@@ -187,13 +187,13 @@ namespace Gordian.Engine.Input
         }
 
         /// <summary>
-        /// The function's keys as the list shows them ("W, Up"), or "-" when it has none. A Commands row shows a key bound with
+        /// The function's keys as the list shows them ("W, Up"), empty when it has none (as retail: "-" is a key). A Commands row shows a key bound with
         /// both Ctrl and Alt once, alone, as retail does ("A").
         /// </summary>
         public static string Describe(InputProfile profile, KeyboardFunction function)
         {
             var keys = KeysOf(profile, function);
-            if (keys.Count == 0) return "-";
+            if (keys.Count == 0) return string.Empty;
             return string.Join(", ", keys.Select(chord => function.Use == KeyboardKeyUse.CtrlAlt && function.ChordsFor(chord).All(keys.Contains)
                 ? KeyName(new InputChord(chord.Key))
                 : KeyName(chord)).Distinct());
