@@ -212,7 +212,11 @@ namespace Gordian.Engine.Ui
             var definition = roe ? QuestLogDefinition(StockUiRecordsOfEminence.ListMenu, StockUiRecordsOfEminence.ListRows, StockUiQuestLog.KindRowX - StockUiStatusPages.ListRowInset,
                 i => StockUiRecordsOfEminence.ListRowY + i * StockUiRecordsOfEminence.ListRowPitch, StockUiQuestLog.PickerRowWidth, StockUiQuestLog.PickerRowHeight, Array.Empty<int>()) : null;
             var open = OpenStatusList(page, menu, from, rows, help >= 0 ? new[] { help } : Array.Empty<int>(), cursor, progression: list, key: key, keys: keys, listWindow: definition);
-            if (open != null && roe) open.RoeListTitle = RoeTitle(list, key);
+            if (open != null && roe)
+            {
+                open.RoeListTitle = RoeTitle(list, key);
+                open.EmptyText = RoeEmptyText(list, rows.Count);
+            }
             if (open != null && list == StockUiProgressionList.JobPointCategories) open.StatusValueRight = StockUiProgression.JobPointValueRight;
             if (open != null && list == StockUiProgressionList.Merits) open.StatusValueRight = StockUiProgression.MeritValueRight;
             if (open != null && list == StockUiProgressionList.UnityLeaders) open.StatusNoteX = StockUiProgression.UnityListsShortNameX;
@@ -253,11 +257,20 @@ namespace Gordian.Engine.Ui
             top.Rows = rows;
             top.RowKeys = keys;
             top.RoeListTitle = RoeTitle(top.ProgressionList, top.ProgressionKey);
+            top.EmptyText = RoeEmptyText(top.ProgressionList, rows.Count);
             top.FirstRow = 0;
             top.ScrollFrom = 0;
             top.SelectedButtonId = rows.Count > 0 ? 1 : 0;
             return true;
         }
+
+        /// <summary>
+        /// What a Records of Eminence category's list writes when nothing in it shows yet (ROM/165/77 135; retail client, 2026-12-20,
+        /// #1516); null when it has rows.
+        /// </summary>
+        private string? RoeEmptyText(StockUiProgressionList list, int rows) =>
+            rows == 0 && list is StockUiProgressionList.RoeCategories or StockUiProgressionList.RoeObjectives
+                ? ShortText(StockUiRecordsOfEminence.NoObjectivesText, StockUiRecordsOfEminence.NoObjectives) : null;
 
         /// <summary>
         /// The Unity windows' cursor (retail client, 2026-11-07): Unity Info's moves only between Active and Inactive; Left / Right
@@ -381,7 +394,11 @@ namespace Gordian.Engine.Ui
             if (menu.ProgressionList == StockUiProgressionList.None) return false;
             if (menu.ProgressionList == StockUiProgressionList.JobGifts) menu.JobGiftsSpent = StockUiStatusPages.JobPointsOf(StatusPoints?.Invoke(), menu.ProgressionKey).Spent;
             var (rows, keys) = ProgressionRows(menu.ProgressionList, menu.ProgressionKey);
-            if (menu.IsRoeList) menu.RoeListTitle = RoeTitle(menu.ProgressionList, menu.ProgressionKey);
+            if (menu.IsRoeList)
+            {
+                menu.RoeListTitle = RoeTitle(menu.ProgressionList, menu.ProgressionKey);
+                menu.EmptyText = RoeEmptyText(menu.ProgressionList, rows.Count);
+            }
             int keep = menu.SelectedRowKey;
             menu.Rows = rows;
             menu.RowKeys = keys;
