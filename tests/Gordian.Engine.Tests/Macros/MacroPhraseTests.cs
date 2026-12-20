@@ -191,6 +191,17 @@ namespace Gordian.Engine.Tests.Macros
             Assert.Equal(["/ma Stone <t>", "/ma \"Cure II\" <me>", "/echo plain"], plain);
         }
 
+        /// <summary>A phrase the player already quoted, in either kind of quote, gets no second pair (#1493).</summary>
+        [Theory]
+        [InlineData("/mount \"", "\"")]
+        [InlineData("/mount '", "'")]
+        public void ActionPhrase_AlreadyQuoted_KeepsItsQuotes(string before, string after)
+        {
+            var chat = new StockUiChat();
+            chat.Input.Catalog = Catalog("Red Raptor");
+            Assert.Equal(before + "Red Raptor" + after, chat.NamePhrases(Line(before, "Red Raptor", after), out _));
+        }
+
         [Fact]
         public async Task ActionPhrase_TheDictionaryDoesNotNameIsRefused()
         {

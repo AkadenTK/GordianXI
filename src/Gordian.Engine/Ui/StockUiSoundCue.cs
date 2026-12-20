@@ -39,7 +39,8 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Confirm on a targeted NPC to talk to it ("Target Selection"; retail, #705 and #706, 2026-12-06), and Confirm in the
-        /// sub-target cursor (retail, #1073, 2026-12-11). Taking a first target plays <see cref="TargetSwitch"/>, not this.
+        /// sub-target cursor (retail, #1073, 2026-12-11), and an action on you that gives you your first target (#886, #1466).
+        /// Taking a first target yourself plays <see cref="TargetSwitch"/>, not this.
         /// </summary>
         TargetSelect = 9,
 

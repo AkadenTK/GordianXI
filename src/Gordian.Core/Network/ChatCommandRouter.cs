@@ -776,7 +776,8 @@ namespace Gordian.Core.Network
         /// <summary>
         /// Reads the quoted name <paramref name="args"/> starts with, in double or single quotes, and what follows it (trimmed).
         /// False when it starts with no quote or the quote is never closed. Retail on local LSB, 2026-12-20, typed: <c>/ma</c>,
-        /// <c>/ja</c>, <c>/item</c>, <c>/mount</c> and <c>/recast</c> take <c>'Cure'</c> as they take <c>"Cure"</c> (#1493).
+        /// <c>/ja</c>, <c>/ws</c>, <c>/item</c>, <c>/equip</c>, <c>/mount</c> and <c>/recast</c> take <c>'Cure'</c> as they take
+        /// <c>"Cure"</c> (#1493).
         /// </summary>
         public static bool TryReadQuoted(string args, out string name, out string rest)
         {

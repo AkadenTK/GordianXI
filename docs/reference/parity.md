@@ -233,7 +233,7 @@ A verb the command router does not know prints nothing, as retail does for an un
 | `/help`, `/h` | done | | #1064 (closed), #1286 | Call for help, as retail; GordianXI also `/callforhelp`, `/cfh` | CCR:321 |
 | `/fish` | partial | Beta | #1028 | Casts (0x01A); never gets a bite, no mini-game | CCR:305; PAS `FishAsync` |
 | `/dig` | partial | Beta | #1249 | Works; prints GordianXI's own lines | CCR:307 |
-| `/mount`, `/dismount` | partial | Beta | #1249 | Works; prints GordianXI's own lines | CCR:308-309 |
+| `/mount`, `/dismount` | done | | | A two-word mount needs quotes, as on retail (#1493) | CCR:308-309 |
 | `/refa`, `/returnfaith` | done | | | GordianXI also `/retr`, `/returntrust` | CCR:317 |
 | `/emotefaith` | missing | Beta | #1304 | Trust emote ids are decoded, not used | not in CCR; docs/network/session-and-packets.md |
 | `/ignorepet` | missing | Beta | #1304 | Retail takes it (even while KO'd, #843 notes) | not in CCR |

@@ -468,8 +468,9 @@ namespace Gordian.Engine.Actions
         /// player's Cure (its start, and its finish when the target is cleared in between), Devotion and Catholicon, in a party
         /// or not, and a Forest Hare's hits, misses, Foot Kick and Dust Cloud each target the one acting; your own Cure,
         /// Devotion and Catholicon on a party member take nothing, and neither does being reached by an action whose first
-        /// target is someone else (Protectra V, Sacrosanctity). A target held stays. The kinds not tried (ranged, pets') are
-        /// taken to do the same.
+        /// target is someone else (Protectra V, Sacrosanctity). A target held stays. An interrupted cast
+        /// names its caster as its target, so your own targets you, whoever it was for (retail, 3 of 3 the same day).
+        /// PROVISIONAL: the kinds not tried (ranged, pets') are taken to do the same.
         /// se9 comes 0.042-0.069 s after the packet (2026-12-12 and 2026-12-20, cross-correlation), and no S2C 0x058 comes with it.
         /// A zone-in clears the target, so retail plays it at the first ability on yourself after each zone-in. A target picked
         /// with the sub-target cursor is taken by its Confirm (<see cref="ConfirmSubTargetAsync"/>).
@@ -2016,7 +2017,7 @@ namespace Gordian.Engine.Actions
                     case "dig":
                         return "Usage: /dig - Dig with your chocobo (uses one Gysahl Greens).";
                     case "mount":
-                        return "Usage: /mount <name> - Call forth a mount you own (e.g. /mount Raptor).";
+                        return "Usage: /mount <name> - Call forth a mount you own (e.g. /mount Raptor, /mount \"Red Raptor\").";
                     case "dismount":
                         return "Usage: /dismount - Get off your mount.";
                     case "blockaid":
