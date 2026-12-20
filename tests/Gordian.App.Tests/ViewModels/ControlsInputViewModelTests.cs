@@ -1,6 +1,7 @@
 // tests/Gordian.App.Tests/ViewModels/ControlsInputViewModelTests.cs
 using System;
 using System.IO;
+using System.Linq;
 using Gordian.App.ViewModels;
 using Gordian.Engine.Input;
 using Gordian.Engine.Sessions;
@@ -27,6 +28,9 @@ namespace Gordian.App.Tests.ViewModels
                 Assert.NotEmpty(vm.Bindings);
                 Assert.Contains(vm.Bindings, b => b.Action == InputAction.MoveForward && b.BoundChords.Contains("W"));
                 Assert.Contains(vm.Bindings, b => b.Action == InputAction.CameraPitchUp && b.BoundChords.Contains("Up"));
+                // Every function the in-game Commands window lists has a row here too (#1484).
+                Assert.All(KeyboardAssignments.Commands.SelectMany(f => f.Actions), action => Assert.Contains(vm.Bindings, b => b.Action == action));
+                Assert.Contains(vm.Bindings, b => b.Action == InputAction.ToggleAttack && b.BoundChords == "Ctrl+A, Alt+A");
             }
             finally
             {

@@ -93,6 +93,9 @@ public sealed class KeyboardLayout
             p.Bind(InputAction.OpenSayChat, new InputChord(GordianKey.S, modifier));
             p.Bind(InputAction.OpenLinkshellChat, new InputChord(GordianKey.L, modifier));
             p.Bind(InputAction.OpenTellChat, new InputChord(GordianKey.T, modifier));
+            p.Bind(InputAction.OpenUnityChat, new InputChord(GordianKey.U, modifier));
+            p.Bind(InputAction.OpenLinkshell2Chat, new InputChord(GordianKey.X, modifier));
+            p.Bind(InputAction.OpenAssistChat, new InputChord(GordianKey.Q, modifier));
         }
         void Set(InputAction action, params InputChord[] chords)
         {
@@ -148,8 +151,17 @@ public sealed class KeyboardLayout
                 Set(InputAction.CameraYawRight, K(GordianKey.Right));
             }
         }
+        // Retail's Commands keys are the same in every Keyboard Size (local LSB, 2026-12-20, #1484).
         foreach (var modifier in new[] { InputModifiers.Control, InputModifiers.Alt })
         {
+            p.Bind(InputAction.Confirm, new InputChord(GordianKey.Y, modifier));
+            p.Bind(InputAction.Cancel, new InputChord(GordianKey.N, modifier));
+            p.Bind(InputAction.CycleLogWindow, new InputChord(GordianKey.F, modifier));
+            p.Bind(InputAction.ToggleWalkRun, new InputChord(GordianKey.Z, modifier));
+            p.Bind(InputAction.CameraZoomIn, new InputChord(GordianKey.OemPeriod, modifier));
+            p.Bind(InputAction.CameraZoomOut, new InputChord(GordianKey.OemComma, modifier));
+            p.Bind(InputAction.ToggleWindows, new InputChord(GordianKey.OemCloseBracket, modifier));
+            p.Bind(InputAction.Screenshot, new InputChord(GordianKey.OemOpenBracket, modifier));
             p.Bind(InputAction.OpenMenu, new InputChord(GordianKey.OemMinus, modifier));
             p.Bind(InputAction.ToggleCameraMode, new InputChord(GordianKey.V, modifier));
             p.Bind(InputAction.Heal, new InputChord(GordianKey.H, modifier));

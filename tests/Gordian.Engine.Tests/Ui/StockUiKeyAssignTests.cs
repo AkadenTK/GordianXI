@@ -132,28 +132,122 @@ namespace Gordian.Engine.Tests.Ui
             menus.Top!.SelectedButtonId = StockUiMenuController.KeyAssignCommandsButton;
             menus.Activate();
             Assert.Equal(StockUiMenuController.KeyAssignCommandsMenu, menus.Top!.Name);
-            // Retail's order (retail client on local LSB, 2026-11-07): Confirm, Cancel, Open Main Menu, Select Window, Toggle
-            // Walk/Run, Zoom In, Zoom Out, Change View, Heal, then GordianXI's own.
-            Assert.Equal(new[] { "Confirm", "Cancel", "Open Main Menu", "Select Window", "Toggle Walk/Run", "Zoom In", "Zoom Out", "Change View", "Heal", "Reset Camera" },
-                menus.Top.Rows.Take(10).Select(r => r.Text));
-            // Retail's compact keys first (2026-11-07).
-            Assert.Equal(",, Page Down", menus.Top.Rows[6].Value);
-            Assert.Equal("Y, Enter, Space", menus.Top.Rows[0].Value);
-            Assert.Equal("H", menus.Top.Rows[8].Value);
+            // Retail's 29 rows in its order (retail client on local LSB, 2026-12-20, #1484), then GordianXI's own.
+            Assert.Equal(new[] { "Attack", "Items", "Magic", "Abilities", "Weapon Skills", "Pet Commands", "Confirm", "Cancel", "Open Main Menu",
+                "Select Window", "Hide/Show Window", "Take Screenshot", "Toggle Walk/Run", "Zoom In", "Zoom Out", "Ranged Attack", "Call For Help",
+                "Equipment", "Change View", "Heal", "Check", "Chat: /Say", "Chat: /Party", "Chat: /Tell", "Chat: /Linkshell", "Chat: /Reply to tell",
+                "Chat: /Unity", "Chat: /Linkshell2", "Chat: /AssistE or /AssistJ", "Reset Camera" }, menus.Top.Rows.Take(30).Select(r => r.Text));
+        }
+
+        /// <summary>Retail's default keys of the 29 rows, the same at every Keyboard Size (local LSB, 2026-12-20, #1484).</summary>
+        [Theory]
+        [InlineData(KeyboardMode.Full)]
+        [InlineData(KeyboardMode.Compact1)]
+        [InlineData(KeyboardMode.Compact2)]
+        public void Commands_ShowRetailsDefaultKeys(KeyboardMode mode)
+        {
+            var profile = KeyboardLayout.Resolve(InputProfile.CreateDefault(), mode);
+            Assert.Equal(new[] { "A", "I", "M", "J", "W", "B", "Y", "N", "-", "F", "]", "[", "Z", ".", ",", "-", "-", "E", "V", "H", "C",
+                "S", "P", "T", "L", "R", "U", "X", "Q" }, KeyboardAssignments.Commands.Take(29).Select(f => KeyboardAssignments.Describe(profile, f)));
+            Assert.Empty(KeyboardAssignments.KeysOf(profile, Command("Ranged Attack"))); // its "-" is an empty row, not the minus key
+        }
+
+        private static KeyboardFunction Command(string label) => KeyboardAssignments.Commands.Single(f => f.Label == label);
+
+        private static KeyboardFunction Move(string label) => KeyboardAssignments.Movement.Single(f => f.Label == label);
+
+        [Fact]
+        public void CommandsKey_WorksWithCtrlAndAlt_SurvivesAReload_AndDefaultPutsItBack()
+        {
+            var shared = InputProfile.CreateDefault();
+            KeyboardAssignments.Assign(shared, Command("Attack"), new InputChord(GordianKey.G));
+            var saved = InputProfile.FromJson(shared.SaveToJson());
+            var profile = KeyboardLayout.Resolve(saved, KeyboardMode.Compact2);
+            foreach (var modifier in new[] { InputModifiers.Control, InputModifiers.Alt })
+            {
+                Assert.True(profile.TryGetAction(new InputChord(GordianKey.G, modifier), out var action));
+                Assert.Equal(InputAction.ToggleAttack, action);
+                Assert.False(profile.TryGetAction(new InputChord(GordianKey.A, modifier), out _));
+            }
+            Assert.False(profile.TryGetAction(new InputChord(GordianKey.G), out _));
+
+            KeyboardAssignments.ResetDefaults(saved);
+            Assert.Equal("A", KeyboardAssignments.Describe(KeyboardLayout.Resolve(saved, KeyboardMode.Compact2), Command("Attack")));
+        }
+
+        [Fact]
+        public void CommandsKeyTakenFromAnotherRow_SwapsBothChords()
+        {
+            var profile = KeyboardLayout.Resolve(InputProfile.CreateDefault(), KeyboardMode.Compact2);
+            profile.KeyboardLayout = null;
+            KeyboardAssignments.Assign(profile, Command("Attack"), new InputChord(GordianKey.I));
+            Assert.Equal("I", KeyboardAssignments.Describe(profile, Command("Attack")));
+            Assert.Equal("A", KeyboardAssignments.Describe(profile, Command("Items")));
+            // A row with no key has none to give: the other row goes blank, as on retail.
+            KeyboardAssignments.Assign(profile, Command("Ranged Attack"), new InputChord(GordianKey.M));
+            Assert.Equal("-", KeyboardAssignments.Describe(profile, Command("Magic")));
+            // Plain keys are the Movement window's, so Items' old A took nothing from Move Left.
+            Assert.Equal("A, Num 4", KeyboardAssignments.Describe(profile, Move("Move Left")));
+        }
+
+        /// <summary>Retail (local LSB, 2026-12-20): Heal on K in Commands left Movement's Heal on H, and Ctrl+K and Alt+K healed.</summary>
+        [Fact]
+        public void AFunctionInBothWindows_HasItsOwnKeyInEach()
+        {
+            var profile = KeyboardLayout.Resolve(InputProfile.CreateDefault(), KeyboardMode.Compact2);
+            profile.KeyboardLayout = null;
+            KeyboardAssignments.Assign(profile, Command("Heal"), new InputChord(GordianKey.K, InputModifiers.Control)); // the Ctrl pressed with it is dropped
+            Assert.Equal("K", KeyboardAssignments.Describe(profile, Command("Heal")));
+            Assert.Equal("H", KeyboardAssignments.Describe(profile, Move("Heal")));
+            KeyboardAssignments.Assign(profile, Move("Heal"), new InputChord(GordianKey.G, InputModifiers.Alt));
+            Assert.Equal("G", KeyboardAssignments.Describe(profile, Move("Heal")));
+            Assert.Equal("K", KeyboardAssignments.Describe(profile, Command("Heal")));
+        }
+
+        /// <summary>Retail ignores a digit pressed for Attack and goes on waiting (local LSB, 2026-12-20): Ctrl+1 is a macro.</summary>
+        [Fact]
+        public void CommandsRow_IgnoresTheMacroPalettesKeys()
+        {
+            var (menus, hub) = Controller();
+            var input = new InputState();
+            Assert.True(menus.Open(StockUiConfigPages.Misc2Page));
+            menus.Top!.SelectedButtonId = StockUiMenuController.KeyAssignCommandsButton;
+            menus.Activate();
+            Keys(input, hub.Profile, menus, GordianKey.Enter);
+            Keys(input, hub.Profile, menus);
+            Keys(input, hub.Profile, menus, GordianKey.D1);
+            Assert.Equal(StockUiMenuController.KeyCapturePrompt, menus.Top!.Rows[0].Value);
+            Keys(input, hub.Profile, menus);
+            Keys(input, hub.Profile, menus, GordianKey.G);
+            Assert.Equal("G", menus.Top.Rows[0].Value);
+            Assert.Contains(new InputChord(GordianKey.D1, InputModifiers.Control), hub.Profile.GetChords(InputAction.MacroCtrl1));
         }
 
         [Fact]
         public void TheWindowsShareTheirCommonFunctions_InRetailsOrder()
         {
-            // Retail client on local LSB, 2026-11-07: Movement lists Zoom In / Out and Toggle Walk/Run too, and a function in
-            // both windows shows the same key in both.
-            var shared = KeyboardAssignments.Movement.Intersect(KeyboardAssignments.Commands).Select(f => f.Label).ToHashSet();
-            Assert.Equal(new HashSet<string> { "Confirm", "Cancel", "Open Main Menu", "Select Window", "Toggle Walk/Run", "Zoom In", "Zoom Out", "Change View", "Heal" }, shared);
+            var shared = KeyboardAssignments.Movement.Select(f => f.Label).Intersect(KeyboardAssignments.Commands.Select(f => f.Label)).ToHashSet();
+            Assert.Equal(new HashSet<string> { "Confirm", "Cancel", "Open Main Menu", "Select Window", "Toggle Walk/Run", "Zoom In", "Zoom Out", "Change View",
+                "Heal", "Hide/Show Window", "Take Screenshot" }, shared);
+            Assert.All(KeyboardAssignments.Movement.Where(f => shared.Contains(f.Label)), f => Assert.Equal(KeyboardKeyUse.Plain, f.Use));
             Assert.Equal(new[] { "Move Up", "Move Down", "Move Left", "Move Right", "Menu Cursor & Camera Up", "Menu Cursor & Camera Down",
                 "Move Camera Up", "Move Camera Down", "Move Camera Left", "Move Camera Right", "Zoom In", "Zoom Out" },
                 KeyboardAssignments.Movement.Take(12).Select(f => f.Label));
-            Assert.Equal(new[] { "Turn Right", "Turn Left" }, KeyboardAssignments.Movement.TakeLast(2).Select(f => f.Label));
-            Assert.Equal(KeyboardAssignments.All.Count(), KeyboardAssignments.All.Distinct().Count());
+            Assert.Equal(new[] { "Hide/Show Window", "Take Screenshot", "Turn Right", "Turn Left" }, KeyboardAssignments.Movement.TakeLast(4).Select(f => f.Label));
+        }
+
+        /// <summary>Against the retail table: every retail row's index holds its label.</summary>
+        [Fact]
+        public void RetailConfigRowTable_HoldsEveryRowsText()
+        {
+            Gordian.Tests.Shared.RetailData.SkipIfMissing();
+            var rm = new Gordian.Core.Resources.ResourceManager(Gordian.Tests.Shared.RetailData.GameDirectory!);
+            rm.InitializeFileTable();
+            foreach (var function in KeyboardAssignments.All.Where(f => f.TextIndex >= 0))
+            {
+                Assert.True(rm.TryGetString(Gordian.Core.Resources.Models.DMsgCategory.MenuConfigRows, function.TextIndex, out var text));
+                Assert.Equal(function.Label, text.Trim());
+            }
         }
 
         [Fact]

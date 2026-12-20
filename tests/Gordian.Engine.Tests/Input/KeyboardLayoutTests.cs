@@ -99,19 +99,6 @@ public class KeyboardLayoutTests
         Assert.True(chat.TryOpenForTyping(GordianKey.C, InputModifiers.None, KeyboardLayout.Resolve(shared, KeyboardMode.Full)));
     }
 
-    [Theory]
-    [InlineData(KeyboardMode.Full)]
-    [InlineData(KeyboardMode.Compact1)]
-    [InlineData(KeyboardMode.Compact2)]
-    public void ChatShortcut_OpensPartyDraftWithoutSending(KeyboardMode mode)
-    {
-        var chat = new Gordian.Engine.Ui.StockUiChat();
-        var profile = KeyboardLayout.Resolve(InputProfile.CreateDefault(), mode);
-        Assert.True(chat.TryOpen(GordianKey.P, InputModifiers.Control, profile));
-        Assert.Equal(Gordian.Engine.Ui.ChatInputMode.Party, chat.Input.Mode);
-        Assert.True(chat.Input.IsOpen);
-    }
-
     [Fact]
     public void UnknownEmptyAndFutureChords_SurviveAutomaticMigrationRestoreReload()
     {
@@ -144,18 +131,30 @@ public class KeyboardLayoutTests
         Assert.Empty(hub.Profile.GetChords(InputAction.MoveForward));
     }
 
+    /// <summary>
+    /// Retail types the channel's command and keeps the default chat mode; the line's tab follows the command (local LSB,
+    /// 2026-12-20, #1484).
+    /// </summary>
     [Theory]
-    [InlineData(GordianKey.S, Gordian.Engine.Ui.ChatInputMode.Say)]
-    [InlineData(GordianKey.L, Gordian.Engine.Ui.ChatInputMode.Linkshell)]
-    [InlineData(GordianKey.T, Gordian.Engine.Ui.ChatInputMode.Tell)]
-    public void OtherChatShortcuts_OpenOnlyDraft(GordianKey key, Gordian.Engine.Ui.ChatInputMode mode)
+    [InlineData(GordianKey.S, "/say ", Gordian.Engine.Ui.ChatInputMode.Say)]
+    [InlineData(GordianKey.P, "/party ", Gordian.Engine.Ui.ChatInputMode.Party)]
+    [InlineData(GordianKey.L, "/linkshell ", Gordian.Engine.Ui.ChatInputMode.Linkshell)]
+    [InlineData(GordianKey.T, "/tell ", Gordian.Engine.Ui.ChatInputMode.Tell)]
+    [InlineData(GordianKey.U, "/unity ", Gordian.Engine.Ui.ChatInputMode.Unity)]
+    [InlineData(GordianKey.X, "/linkshell2 ", Gordian.Engine.Ui.ChatInputMode.Linkshell2)]
+    [InlineData(GordianKey.Q, "/assiste ", Gordian.Engine.Ui.ChatInputMode.AssistE)]
+    public void ChatShortcuts_TypeTheChannelsCommand(GordianKey key, string text, Gordian.Engine.Ui.ChatInputMode tab)
     {
+        foreach (var mode in Enum.GetValues<KeyboardMode>())
         foreach (var modifier in new[] { InputModifiers.Control, InputModifiers.Alt })
         {
             var chat = new Gordian.Engine.Ui.StockUiChat();
-            Assert.True(chat.TryOpen(key, modifier, KeyboardLayout.Resolve(InputProfile.CreateDefault(), KeyboardMode.Full)));
-            Assert.Equal(mode, chat.Input.Mode);
-            Assert.Equal(key == GordianKey.T ? "/tell " : "", chat.Input.Text);
+            chat.Input.SetMode(Gordian.Engine.Ui.ChatInputMode.Shout);
+            Assert.True(chat.TryOpen(key, modifier, KeyboardLayout.Resolve(InputProfile.CreateDefault(), mode)));
+            Assert.True(chat.Input.IsOpen);
+            Assert.Equal(text, chat.Input.Text);
+            Assert.Equal(tab, chat.Input.TabMode);
+            Assert.Equal(Gordian.Engine.Ui.ChatInputMode.Shout, chat.Input.Mode);
         }
     }
 
