@@ -53,7 +53,7 @@ Each source below can be listed in full, so a pass over it finds every gap, not 
 | Synthesis > Crystal Synthesis / History | done | | | Retail look gaps #1255 (1.0) | `StockUiSynthesis.cs`; #330 |
 | Synthesis / Party / Gamepad greyed main-menu labels | done | Alpha | #24 | Never seen greyed in retail: no crystals, party leader / member / alliance / invited, mounted, resting, Mog House, engaged, in a battlefield; GordianXI greys none | stock-ui.md config section; #24 |
 | Abilities > Job Abil. / Weapon Skl. / Ranged Atk. / Job Traits / Pet Command | done | | | | `StockUiActionMenu.cs`, `StockUiMenuEntries.cs` abimenu; #353 |
-| Abilities > Mount | partial | Beta | #1249 | Mount list stays open; own log lines | `StockUiMenuController.Mounts.cs`; #87 |
+| Abilities > Mount | done | | | | `StockUiMenuController.Mounts.cs`; #87 |
 | Party (not in party: Seek Party, Find Member, Request, View Request, Autogroup, Languages) | done | | | LSB ignores party requests (C2S 0x11C) | stock-ui.md "Party menu entries"; #489 |
 | Party > Alarm Type | partial | Beta | #1291 | Stored and marked; no sound plays on invite | stock-ui.md "Party menu entries" Alarm Type |
 | Party (member / leader: Member List, Distribution, Chg. Leader, Rmv. Member, Disband, Level Sync, Alliance Form / Dissolve) | done | | | Seek/Autogroup print extra lines (#1233, 1.0) | `StockUiMenuController.Party.cs`; #489, #397, #1077 |
@@ -232,7 +232,7 @@ A verb the command router does not know prints nothing, as retail does for an un
 | `/sitchair [n]` | done | | | Plain and numbered chairs | CCR:344; PAS `SitChairAsync` |
 | `/help`, `/h` | done | | #1064 (closed), #1286 | Call for help, as retail; GordianXI also `/callforhelp`, `/cfh` | CCR:321 |
 | `/fish` | partial | Beta | #1028 | Casts (0x01A); never gets a bite, no mini-game | CCR:305; PAS `FishAsync` |
-| `/dig` | partial | Beta | #1249 | Works; prints GordianXI's own lines | CCR:307 |
+| `/dig` | done | | | | CCR:307 |
 | `/mount`, `/dismount` | done | | | A two-word mount needs quotes, as on retail (#1493) | CCR:308-309 |
 | `/refa`, `/returnfaith` | done | | | GordianXI also `/retr`, `/returntrust` | CCR:317 |
 | `/emotefaith` | missing | Beta | #1304 | Trust emote ids are decoded, not used | not in CCR; docs/network/session-and-packets.md |
@@ -282,7 +282,7 @@ A verb the command router does not know prints nothing, as retail does for an un
 | Chocobo raising | partial | Beta | #1133, #1259, #1132 | Coloured chocobo (0x7E subs 3 / 6) not drawn, stable scenes film from under the floor (#1132, wrong). LSB: implemented (`hobbies/chocobo_raising`) | #1009, #1042 closed (Zopago name / sex) |
 | Chocobo Circuit racing | missing | Beta | #95 | S2C 0x069 / 0x074 dropped, 0x073 unused, C2S 0x09B unused, opcode 0xBF stepped. LSB: implemented (`hobbies/chocobo_racing`, Chocobo_Circuit NPCs) | packets.md rows; opcodes.md 0xBF |
 | Chocobo riding game (quest "Full Speed Ahead") | partial | Beta | #1309 | LSB puts a countdown up with `player:countdown()` (S2C 0x075), which is dropped; unverified otherwise | LSB `quests/full_speed_ahead.lua` |
-| Mounts | partial | Beta | #1249 | Mount commands print our own log lines and the list stays open (#1249, wrong); cosmetic #1247, #1248, #1250 | #87, #499, #768 closed; packets.md S2C 0x0AE |
+| Mounts | partial | Beta | #1247, #1248, #1250 | Music, pop-in and footsteps differ (cosmetic) | #87, #499, #768 closed; packets.md S2C 0x0AE |
 | Trusts | done | | #476 | Cosmetic #1253 | #240, #373, #476, #757, #793, #1067 closed; session-and-packets.md Trust release |
 | Level Sync and level restrictions | done | | - | Party menu Level Sync, name plate and party marks; restrictions are server-side (status and level from S2C 0x061 / 0x067) | `StockUiPartyWindow` LevelSyncTarget, `StockUiNamePlates` LevelSyncNameFlag; stock-ui.md Party menu |
 | Merit points | done | | #491 | | #487, #491 closed; captures `Merits_*.png`; packets.md S2C 0x08C, C2S 0x0BE |
