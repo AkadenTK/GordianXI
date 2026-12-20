@@ -1228,6 +1228,7 @@ namespace Gordian.Engine.Tests.Ui
         [InlineData("Echo Drops <t>", "Echo Drops", "<t>")]
         [InlineData("Potion", "Potion", "")]
         [InlineData("\"Potion\" Friend", "Potion", "Friend")]
+        [InlineData("'Echo Drops' <me>", "Echo Drops", "<me>")] // retail takes single quotes too (#1493)
         public void SplitName_SeparatesTheItemFromTheTarget(string args, string name, string target)
         {
             Assert.Equal((name, target), StockUiItems.SplitName(args));

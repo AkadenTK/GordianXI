@@ -400,8 +400,8 @@ namespace Gordian.Engine.Tests.Actions
         }
 
         /// <summary>
-        /// Your own job ability, spell start or item start with nothing targeted makes its target yours, with se9 (#886);
-        /// another's action, your other kinds (a melee round), or yours with a target held, change nothing.
+        /// Your own job ability, spell start or item start with nothing targeted, on yourself, targets you with se9 (#886);
+        /// on someone else it takes no target (#1466); another's action, your other kinds (a melee round), or yours with a target held, change nothing.
         /// </summary>
         [Theory]
         [InlineData(ActionCategory.AbilityFinish)]
@@ -409,7 +409,7 @@ namespace Gordian.Engine.Tests.Actions
         [InlineData(ActionCategory.ItemStart)]
         [InlineData(ActionCategory.Dancer)]
         [InlineData(ActionCategory.RuneFencer)]
-        public void OwnAction_TakesItsTargetOnlyWithNoTargetHeld(ActionCategory category)
+        public void OwnAction_OnYourselfTargetsYouOnlyWithNoTargetHeld(ActionCategory category)
         {
             var cues = new List<StockUiSoundCue>();
             _service.Menus.SoundCue += cues.Add;
@@ -419,7 +419,9 @@ namespace Gordian.Engine.Tests.Actions
             };
 
             _combat.RecordAction(Action(FriendId, FriendId, category));
-            _combat.RecordAction(Action(SelfId, HareId, ActionCategory.BasicAttack));
+            _combat.RecordAction(Action(SelfId, SelfId, ActionCategory.BasicAttack));
+            _combat.RecordAction(Action(SelfId, FriendId, category));
+            _combat.RecordAction(Action(SelfId, HareId, category));
             Assert.Null(_service.CurrentTarget);
             Assert.Empty(cues);
 
@@ -1590,6 +1592,7 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal(("Cure IV", "<t>"), ChatCommandRouter.SplitActionArguments("\"Cure IV\" <t>"));
             Assert.Equal(("Shantotto", "<me>"), ChatCommandRouter.SplitActionArguments("\"Shantotto\" <me>"));
             Assert.Equal(("Cure IV", string.Empty), ChatCommandRouter.SplitActionArguments("Cure IV"));
+            Assert.Equal(("Cure IV", "<t>"), ChatCommandRouter.SplitActionArguments("'Cure IV' <t>")); // retail, #1493
             Assert.Equal(("1", "Goblin"), ChatCommandRouter.SplitActionArguments("1 Goblin"));
             var parsed = ChatCommandRouter.Parse("/ma Cure <stpc>");
             Assert.Equal((ChatCommandResultKind.CombatCast, "Cure", "<stpc>"), (parsed.Kind, parsed.Message, parsed.TargetName));

@@ -462,26 +462,28 @@ namespace Gordian.Engine.Actions
         }
 
         /// <summary>
-        /// The character's own action arrived (S2C 0x028, network thread) while it holds no target: its target becomes the
-        /// character's, with "Target Selection" (se9), as retail does (#886). A zone-in clears the target, so in retail it shows
+        /// The character's own action on itself arrived (S2C 0x028, network thread) while it holds no target: it targets
+        /// itself, with "Target Selection" (se9), as retail does (#886). A zone-in clears the target, so in retail it shows
         /// as se9 at the first ability after each zone-in. Retail on local LSB, 2026-12-12, Divider (DRK/SAM) in West
         /// Sarutabaruta, sounds found by cross-correlation: with no target, a job ability finish, a spell's casting start and an
         /// item's use start on yourself each target you and play se9 0.042-0.046 s after the packet, zone-in or not; with a
         /// target held the target stays and nothing plays; an ability refused on recast (no 0x028) does neither. No S2C 0x058
         /// came with them. GordianXI plays it 0.091 s after the packet, its Souleater sound as much later than retail's (the
         /// sound output's own delay). Only those kinds take the target, with the Dancer and Rune Fencer job ability finishes
-        /// (untested); melee rounds, weapon skills and the rest were not checked. Taking a target other than yourself this way
-        /// is untested: an action on another entity is picked with the sub-target cursor, whose Confirm already took it
-        /// (<see cref="ConfirmSubTargetAsync"/>).
+        /// (untested); melee rounds, weapon skills and the rest were not checked. An action on anyone else takes no target:
+        /// Cure, Devotion and a Catholicon typed on a party member by name with nothing targeted left none, while Cure and
+        /// Afflatus Solace typed on your own name targeted you (retail on local LSB, 2026-12-20, WHM/BLM, #1466). A target
+        /// picked with the sub-target cursor is taken by its Confirm (<see cref="ConfirmSubTargetAsync"/>).
         /// </summary>
         private void OnActionExecuted(CombatActionRecord record)
         {
             if (record.ActorId != _localPlayer.ServerId || CurrentTarget != null || record.Targets.Count == 0) return;
             if (record.Category is not (ActionCategory.AbilityFinish or ActionCategory.Dancer or ActionCategory.RuneFencer
                 or ActionCategory.MagicStart or ActionCategory.ItemStart)) return;
-            if (!_world.TryGetByServerId(record.Targets[0].TargetId, out var target) || target == null) return;
-            GordianLog.Debug(LogCategories.Action, $"Own action {record.Category} takes its target 0x{target.ServerId:X8}.");
-            SetTarget(target, StockUiSoundCue.TargetSelect);
+            if (record.Targets[0].TargetId != _localPlayer.ServerId) return;
+            if (!_world.TryGetByServerId(_localPlayer.ServerId, out var self) || self == null) return;
+            GordianLog.Debug(LogCategories.Action, $"Own action {record.Category} on yourself targets you.");
+            SetTarget(self, StockUiSoundCue.TargetSelect);
         }
 
         /// <summary>
@@ -1535,14 +1537,23 @@ namespace Gordian.Engine.Actions
         /// </summary>
         public const string MountedRefusalMessage = "You cannot use that command while mounted.";
 
-        /// <summary><c>/mount &lt;name&gt;</c>: the owned mount of that name (S2C 0x0AE), matched without case.</summary>
+        /// <summary>
+        /// <c>/mount &lt;name&gt;</c>: the owned mount of that name (S2C 0x0AE), matched without case. The name is the first word
+        /// or a quoted text, and anything after it is ignored, so a two-word mount needs its quotes. Retail on local LSB with a
+        /// packet log, 2026-12-20, typed (#1493): <c>"Raptor"</c>, <c>'Raptor'</c>, <c>"Raptor" foo</c>, <c>Raptor foo</c> and
+        /// <c>"red raptor"</c> call the mount; <c>Red Raptor</c>, <c>" Raptor "</c>, <c>Raptor"</c>, <c>"Raptor</c> and
+        /// <c>""</c> are its command error.
+        /// </summary>
         public Task<PlayerActionResult> MountAsync(string name)
         {
             const ChatCommandResultKind Kind = ChatCommandResultKind.Mount;
-            name = name.Trim();
-            if (name.Length == 0) return Task.FromResult(PlayerActionResult.CommandError(Kind)); // retail: /mount alone (#1064)
-            // Mounted, retail refuses any name with its mounted line, one it doesn't own too (the maintainer's review of #1249).
+            // Mounted, retail refuses any name with its mounted line, one it doesn't own too (the maintainer's review of #1249),
+            // and no name at all (#1493).
             if (_localPlayer.IsMounted) return Task.FromResult(PlayerActionResult.Warn(MountedRefusalMessage, Kind));
+            name = name.Trim();
+            if (ChatCommandRouter.TryReadQuoted(name, out string quoted, out _)) name = quoted;
+            else if (name.IndexOf(' ') is > 0 and var space) name = name[..space];
+            if (name.Length == 0) return Task.FromResult(PlayerActionResult.CommandError(Kind)); // retail: /mount alone (#1064)
             var names = MountName;
             foreach (int id in UnlockedMounts)
             {
@@ -2036,7 +2047,7 @@ namespace Gordian.Engine.Actions
                         return "Usage: /party <message> - Send message to Party channel.";
                     case "shout" or "sh":
                         return "Usage: /shout <message> - Send message to zone Shout channel.";
-                    case "yell" or "y":
+                    case "yell":
                         return "Usage: /yell <message> - Send message to Yell channel.";
                     case "tell" or "t" or "w":
                         return "Usage: /tell <player> <message> - Send private tell.";
@@ -2187,7 +2198,7 @@ namespace Gordian.Engine.Actions
             sb.AppendLine("  /say <msg>                - Send chat to Say (/s)");
             sb.AppendLine("  /party <msg>              - Send chat to Party (/p)");
             sb.AppendLine("  /shout <msg>              - Send chat to Shout (/sh)");
-            sb.AppendLine("  /yell <msg>               - Send chat to Yell (/y)");
+            sb.AppendLine("  /yell <msg>               - Send chat to Yell");
             sb.AppendLine("  /tell <player> <msg>      - Send private tell (/t, /w)");
             sb.AppendLine("  /linkshell <msg>          - Send chat to Linkshell (/l, /l1, /l2)");
             sb.AppendLine("  /echo <msg>               - Print local echo message");

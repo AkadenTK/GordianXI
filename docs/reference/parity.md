@@ -165,7 +165,7 @@ A verb the command router does not know prints nothing, as retail does for an un
 |---|---|---|---|---|---|
 | `/say`, `/s` | done | | | | CCR:269 |
 | `/shout`, `/sh` | done | | | | CCR:271 |
-| `/yell`, `/y` | done | | | | CCR:272 |
+| `/yell` | done | | | Retail has no `/y`: it prints and sends nothing (#1438) | CCR:272 |
 | `/tell`, `/t` | done | | | GordianXI also takes `/w` | CCR:268 `ParseTell` |
 | `/party`, `/p` | done | | | | CCR:270 |
 | `/linkshell`, `/l` (`/l1`) | done | | | | CCR:273 |

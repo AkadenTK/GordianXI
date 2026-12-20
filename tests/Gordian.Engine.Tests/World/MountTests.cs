@@ -677,7 +677,7 @@ namespace Gordian.Engine.Tests.World
             public readonly PlayerActionService Actions;
             public readonly ProgressionState Progression = new();
 
-            public Service()
+            public Service(params int[] mounts)
             {
                 Task Capture(ReadOnlyMemory<byte> mem, bool urgent)
                 {
@@ -691,11 +691,11 @@ namespace Gordian.Engine.Tests.World
                     new LifecyclePacketModule(profile, Capture), Capture)
                 {
                     ProgressionModule = new ProgressionPacketModule(Progression, Local, Capture, null),
-                    MountName = id => id switch { 0 => "Chocobo", 1 => "Raptor", 2 => "Tiger", _ => null },
+                    MountName = id => id switch { 0 => "Chocobo", 1 => "Raptor", 2 => "Tiger", 30 => "Red Raptor", _ => null },
                 };
                 World.UpsertEntity(new PlayerEntity(0x01000001, 10) { Name = "Me" });
                 var table = new byte[12];
-                table[0] = 0b011; // Chocobo, Raptor
+                foreach (int id in mounts.Length > 0 ? mounts : new[] { 0, 1 }) table[id / 8] |= (byte)(1 << (id % 8)); // default: Chocobo, Raptor
                 Progression.UpdateMounts(new S2C_0x0AE_MountData(table));
             }
 
@@ -719,6 +719,34 @@ namespace Gordian.Engine.Tests.World
             Assert.Equal(new[] { 0, 1 }, s.Actions.UnlockedMounts);
         }
 
+        /// <summary>The name is the first word or a quoted text, the rest is ignored (retail on local LSB, 2026-12-20, #1493).</summary>
+        [Theory]
+        [InlineData("/mount \"Raptor\"", 1)]
+        [InlineData("/mount 'Raptor'", 1)]
+        [InlineData("/mount \"Raptor\" foo", 1)]
+        [InlineData("/mount \"Raptor\"foo", 1)]
+        [InlineData("/mount Raptor foo", 1)]
+        [InlineData("/mount \"red raptor\"", 30)]
+        [InlineData("/mount 'Red Raptor'", 30)]
+        [InlineData("/mount Red Raptor", null)]
+        [InlineData("/mount \" Raptor \"", null)]
+        [InlineData("/mount Raptor\"", null)]
+        [InlineData("/mount \"Raptor", null)]
+        [InlineData("/mount \"\"", null)]
+        public async Task MountCommand_ReadsTheNameAsRetail(string line, int? mount)
+        {
+            var s = new Service(0, 1, 30);
+            var result = await s.Actions.ExecuteCommandAsync(line);
+            if (mount is { } id)
+            {
+                Assert.True(result.Success);
+                Assert.Equal((CliActionId.Mount, (uint)id), s.LastAction());
+                return;
+            }
+            Assert.Equal(PlayerActionResultKind.CommandError, result.Kind);
+            Assert.Empty(s.Sent);
+        }
+
         [Fact]
         public async Task DismountCommand_OnlyWhileMounted()
         {
@@ -732,7 +760,7 @@ namespace Gordian.Engine.Tests.World
             var mounted = await s.Actions.ExecuteCommandAsync("/mount raptor");
             Assert.Equal((false, PlayerActionService.MountedRefusalMessage), (mounted.Success, mounted.Message)); // retail's own line (#1249)
             // A name you don't own and /refa, with or without a Trust named, get the same line while mounted (the maintainer's review).
-            foreach (string line in new[] { "/mount Foo", "/refa", "/refa all", "/refa foo" })
+            foreach (string line in new[] { "/mount Foo", "/mount", "/refa", "/refa all", "/refa foo" })
             {
                 var refused = await s.Actions.ExecuteCommandAsync(line);
                 Assert.Equal((PlayerActionResultKind.Warning, PlayerActionService.MountedRefusalMessage), (refused.Kind, refused.Message));
