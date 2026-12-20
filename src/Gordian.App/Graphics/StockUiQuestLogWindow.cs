@@ -47,8 +47,8 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// An objective's ball: the menu DAT's <c>colorbal</c> texture (the 14 x 14 cell at 16,16; the state balls' sheet).
         /// </summary>
-        private const string BulletTexture = "colorbal";
-        private const int BulletCellX = 16, BulletCellY = 16, BulletCell = 14;
+        private const string BallTexture = "colorbal";
+        private const int BallCellX = 16, BallCellY = 16, BallCell = 14;
 
         /// <summary>How far (layout px) the tally's right end sits inside the window's right edge (image-55).</summary>
         private const float TallyRightPad = 8;
@@ -191,7 +191,7 @@ namespace Gordian.App.Graphics
 
         /// <summary>The green ball of an objective: the bullet's ball drawn larger.</summary>
         private static void Ball(StockUiRenderer renderer, float x, float y, float size) =>
-            renderer.DrawTextureRect(BulletTexture, BulletCellX, BulletCellY, BulletCell, BulletCell, x, y, size, size, BallTint);
+            renderer.DrawTextureRect(BallTexture, BallCellX, BallCellY, BallCell, BallCell, x, y, size, size, BallTint);
 
         private static readonly UiColor BallTint = new(0x80, 0x80, 0x60, 0x80);
 

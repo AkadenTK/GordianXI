@@ -490,7 +490,7 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The branches of Promathia's "The Road Forks" (325) and "Three Paths" (530): each branch's first id and its place in
-        /// <see cref="StockUiQuestLogState.PromathiaBranches"/>, 4 bits a branch, how many ids of it are reached. While the
+        /// <see cref="StockUiQuestLogState.PromathiaBranches"/>, 4 bits a branch, how far past its first id it has come (0 lists the first). While the
         /// fork is the current mission its branches are listed so far; once it is past they count as any other mission.
         /// Referenced from XiPackets (https://github.com/atom0s/XiPackets), <c>world/server/0x0056</c> (<c>Expansion_CoP2</c>),
         /// its bits from the retail client on local LandSandBoat with each branch set in turn (2026-12-20, #1486).
