@@ -57,7 +57,16 @@ namespace Gordian.Core.World
         /// hold the host's placed furniture (#509), so the same rule shows the host's; a visit is told apart separately, for
         /// the Layout (S2C 0x067's <c>UniqueNoMog</c>, <c>LocalCharSync.MogHouseOwnerId</c>).
         /// </summary>
-        public static bool ShowsFurniture(int myroomMapNumber) =>
+        public static bool ShowsFurniture(int myroomMapNumber) => IsHomeNationRoom(myroomMapNumber);
+
+        /// <summary>
+        /// Whether a room is a home nation's Mog House: 0x121 San d'Oria, 0x122 Bastok, 0x123 Windurst (LandSandBoat gives each
+        /// only to a character of that nation, or to a visitor of one) or the second floor reached from them (0x267-0x26A).
+        /// The furniture shows only there (<see cref="ShowsFurniture"/>), and only there does the client print the Mog House's
+        /// "=== Area: Mog House 1F ===" line: retail on local LSB, 2026-12-20, printed it in Windurst Waters and Port Windurst
+        /// for a Windurst character and nothing in Bastok Mines, Port Bastok or Southern San d'Oria (#1492).
+        /// </summary>
+        public static bool IsHomeNationRoom(int myroomMapNumber) =>
             myroomMapNumber is (>= 0x121 and <= 0x123) || IsSecondFloor(myroomMapNumber);
 
         /// <summary>The room's DAT file id (100 + the number, or <see cref="HighRoomFileBase"/> + it); false for a number not mapped.</summary>

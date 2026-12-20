@@ -119,7 +119,7 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// A greyed Mog House row Confirm leaves silent, as retail does: the main menu's Mog House row on a visit (its help
         /// already says why; the retail visitor printed nothing, local LSB 2026-12-08, #951) and the moogle menu's Layout and
-        /// Remodel (Confirm there did nothing visible, retail 2026-11-07),
+        /// Remodel (Confirm there did nothing visible, retail 2026-11-07; Remodel without the second floor too, 2026-12-20, #1483),
         /// and Support Job before the character has one (only the buzz, retail 2026-12-16, #1284). Other greyed rows still name what is missing.
         /// </summary>
         private bool IsSilentMogHouseRow(StockUiOpenMenu menu, int buttonId)
@@ -133,7 +133,7 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// What the Mog House changes in a menu: in it the main menu's Map reads Mog House; while the house is open to visitors
-        /// Open Mog reads Close Mog and Layout and Remodel are greyed. Call under the lock.
+        /// Open Mog reads Close Mog and Layout and Remodel are greyed; Remodel is greyed too until the second floor is unlocked. Call under the lock.
         /// </summary>
         private void RefreshMogHouseMenu(StockUiOpenMenu menu)
         {
@@ -165,6 +165,8 @@ namespace Gordian.Engine.Ui
                 var greyed = new HashSet<int>();
                 if (open) { greyed.Add(StockUiMogHouse.LayoutButton); greyed.Add(StockUiMogHouse.RemodelButton); }
                 if (MogHouse is { ShowsOwnFurniture: false }) greyed.Add(StockUiMogHouse.LayoutButton);
+                // Remodel changes the second floor's style: greyed until it is unlocked (retail, local LSB 2026-12-20, #1483).
+                if (MogHouse is { SecondFloorUnlocked: false }) greyed.Add(StockUiMogHouse.RemodelButton);
                 menu.SetGreyed(greyed.Count > 0 ? greyed : null);
             }
             else if (menu.IsJobChangeMenu)

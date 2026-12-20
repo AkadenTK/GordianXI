@@ -730,8 +730,9 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// The map grid square of the character's position on the floor it stands on (<see cref="StockUiCompass.MapSquare"/>,
         /// <see cref="StockUiMap.FloorOf"/>, #481). Also the <c>&lt;pos&gt;</c> placeholder's, from the chat's thread (#387).
+        /// None in a Mog House room, where the zone id stays the city's: retail's clock shows the time alone there (#1492).
         /// </summary>
-        private string? CompassGrid(WorldState world, Vector3 position) =>
+        private string? CompassGrid(WorldState world, Vector3 position) => world.MogHouseRoom != 0 ? null :
             StockUiCompass.MapSquare(world.CurrentZoneId, StockUiMap.FloorOf(world, position), position.X, position.Z, ZoneMapOrigin);
 
         /// <summary>The character's map grid square, or null (the <c>&lt;pos&gt;</c> placeholder, #387).</summary>

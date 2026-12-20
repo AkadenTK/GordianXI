@@ -10,7 +10,9 @@ namespace Gordian.Engine.Ui
     /// <c>!zone</c> into the zone the character is already in prints it again, and entering the Mog House prints <c>=== Area: Mog House 1F ===</c> (<c>579-mog-house-1f-area-line.png</c>). The server sends no such line (LandSandBoat has
     /// none), so it is the client's, from the zone name table (<c>ROM/165/84</c>). A Mog House room prints the menu messages'
     /// own line instead (<see cref="MogHouse1FMessage"/>, <see cref="MogHouse2FMessage"/>; #509): the zone id stays the city's
-    /// there, so the zone name would name the city. Retail prints the Mog House line on a visit too (2026-12-08).
+    /// there, so the zone name would name the city. Only a home nation's room prints it
+    /// (<see cref="Gordian.Core.World.MogHouseRooms.IsHomeNationRoom"/>): in another nation's city retail prints nothing (#1492). Retail
+    /// prints the Mog House line on a visit too (2026-12-08), where the room is the host's home room.
     /// <para>One per S2C 0x00A (<c>WorldState.ZoneEntered</c>), first login included. Each session has its own log, so a
     /// Ctrl+Tab session switch prints nothing. The zone name table is the app's: a zone-in before the app has attached it (the
     /// first login) is held and printed once it is.</para>
@@ -34,7 +36,7 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// A zone-in: prints the line, or holds it until <paramref name="zoneName"/> can be read. <paramref name="mogHouseRoom"/>
         /// is the Mog House room the zone-in is to (S2C 0x00A <c>MyroomMapNumber</c>; 0 outside one), whose floor's line is the
-        /// menu message read through <paramref name="menuMessage"/>.
+        /// menu message read through <paramref name="menuMessage"/>; another nation's room prints nothing.
         /// </summary>
         public void OnZoneEntered(ushort zoneId, Func<int, string?>? zoneName, int mogHouseRoom = 0, Func<int, string?>? menuMessage = null)
         {
@@ -69,6 +71,7 @@ namespace Gordian.Engine.Ui
         {
             if (mogHouseRoom != 0)
             {
+                if (!Gordian.Core.World.MogHouseRooms.IsHomeNationRoom(mogHouseRoom)) return;
                 bool upstairs = Gordian.Core.World.MogHouseRooms.IsSecondFloor(mogHouseRoom);
                 string? line = menuMessage?.Invoke(upstairs ? MogHouse2FMessage : MogHouse1FMessage);
                 _print(string.IsNullOrWhiteSpace(line) ? Format(upstairs ? "Mog House 2F" : "Mog House 1F") : line.Trim());

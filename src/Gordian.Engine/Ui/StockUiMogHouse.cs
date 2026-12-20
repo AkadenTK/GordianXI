@@ -206,6 +206,12 @@ namespace Gordian.Engine.Ui
         bool Visiting => false;
 
         /// <summary>
+        /// Whether the second floor is unlocked (S2C 0x067 mode 2 <c>MogExpansionFlag</c>, <see cref="LocalCharSync.MogExpansionUnlocked"/>).
+        /// Remodel changes the second floor's style, so the moogle's menu greys it until then, as retail does (#1483).
+        /// </summary>
+        bool SecondFloorUnlocked => true;
+
+        /// <summary>
         /// Whether that furniture is the character's own, which the Layout needs: <see cref="ShowsFurniture"/> and not
         /// <see cref="Visiting"/>. Otherwise Layout is greyed.
         /// </summary>

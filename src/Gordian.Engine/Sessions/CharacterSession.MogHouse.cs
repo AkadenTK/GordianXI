@@ -120,6 +120,8 @@ namespace Gordian.Engine.Sessions
                 }
             }
 
+            public bool SecondFloorUnlocked => _session.LocalPlayer.CharSync.MogExpansionUnlocked;
+
             public Task PlaceAsync(FurniturePlacement piece, bool secondFloor, byte x, byte level, byte z, byte rotation) =>
                 _session.ProgressionModule.SendMyRoomLayoutAsync(piece.ItemId, piece.Slot, (byte)piece.Container, secondFloor ? (byte)1 : (byte)0, x, level, z, rotation);
 

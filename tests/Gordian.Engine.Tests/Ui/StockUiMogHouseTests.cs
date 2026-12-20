@@ -117,6 +117,7 @@ namespace Gordian.Engine.Tests.Ui
             public bool ShowsFurniture { get; set; } = true;
             public bool ShowsOwnFurniture { get; set; } = true;
             public bool Visiting { get; set; }
+            public bool SecondFloorUnlocked { get; set; } = true;
 
             private Task Record(string packet)
             {
@@ -1031,6 +1032,30 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(4, h.Menus.Top!.Rows.Count);
             h.Answer(2);
             Assert.Equal(new[] { "0x0CB Remodel 616" }, h.House.Sent);
+        }
+
+        /// <summary>
+        /// Remodel changes the second floor's style, so it is greyed and silent until the second floor is unlocked (S2C 0x067
+        /// <c>MogExpansionFlag</c>): retail greys it and Confirm does nothing (local LSB, 2026-12-20, #1483).
+        /// </summary>
+        [Fact]
+        public void Remodel_IsGreyedUntilTheSecondFloorIsUnlocked()
+        {
+            var h = new Harness();
+            h.House.SecondFloorUnlocked = false;
+            Assert.True(h.Menus.OpenMoogleMenu());
+            var menu = h.Menus.Top!;
+            Assert.True(menu.IsGreyed(StockUiMogHouse.RemodelButton));
+            Assert.False(menu.IsGreyed(StockUiMogHouse.LayoutButton));
+            h.Choose(StockUiMogHouse.RemodelButton);
+            Assert.Same(menu, h.Menus.Top);
+            Assert.Empty(h.Notices);
+            Assert.Empty(h.House.Sent);
+
+            h.Menus.CloseAll();
+            h.House.SecondFloorUnlocked = true;
+            Assert.True(h.Menus.OpenMoogleMenu());
+            Assert.False(h.Menus.Top!.IsGreyed(StockUiMogHouse.RemodelButton));
         }
 
         /// <summary>Mog Patio needs the Mog Patio Design Document (key item 3051): greyed, and sending nothing, without it.</summary>
