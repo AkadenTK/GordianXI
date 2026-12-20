@@ -175,7 +175,7 @@ namespace Gordian.App.Tests.Graphics
                 Assert.Equal((ushort)(7 << 8), preview.Entity!.Appearance.GrapIdTable[0]);
 
                 for (int i = 0; i < 3; i++) lobby.HandleInput(LobbyInput.Confirm); // race, face, hair
-                lobby.HandleInput(LobbyInput.Down); // Large
+                for (int i = 0; i < 2; i++) lobby.HandleInput(LobbyInput.Down); // Large, from Small
                 Frame("lobby_create_size_large.png");
                 Assert.Equal(2, preview.Entity!.GraphSize);
                 lobby.HandleInput(LobbyInput.Up);
@@ -183,9 +183,6 @@ namespace Gordian.App.Tests.Graphics
                 Frame("lobby_create_size_small.png");
                 Assert.Equal(0, preview.Entity!.GraphSize);
                 for (int i = 0; i < 2; i++) lobby.HandleInput(LobbyInput.Confirm); // size, job
-                lobby.HandleInput(LobbyInput.Down);
-                Frame("lobby_create_nation.png");
-                lobby.HandleInput(LobbyInput.Confirm);
                 lobby.HandleText("Gordian");
                 Frame("lobby_create_name.png");
                 lobby.HandleInput(LobbyInput.Confirm);
@@ -194,6 +191,10 @@ namespace Gordian.App.Tests.Graphics
                 Frame("lobby_create_world.png");
                 lobby.HandleInput(LobbyInput.Confirm);
                 WaitIdle();
+                Assert.True(lobby.CreationStep == LobbyCreationStep.Nation && lobby.Prompt == null, "the nation step is up: " + State());
+                lobby.HandleInput(LobbyInput.Down);
+                Frame("lobby_create_nation.png");
+                lobby.HandleInput(LobbyInput.Confirm);
                 Assert.True(lobby.Prompt is { HasButtons: true }, "the register question is up: " + State());
                 Frame("lobby_create_confirm.png");
 

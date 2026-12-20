@@ -31,7 +31,7 @@ namespace Gordian.Engine.Ui.Lobby
         MainMenu,
         /// <summary>The 16-slot character list (to play or to delete a character).</summary>
         CharacterList,
-        /// <summary>Character creation (race, face, hair, size, job, nation, name, world).</summary>
+        /// <summary>Character creation (race, face, hair, size, job, name, world, nation).</summary>
         Creation,
         /// <summary>A character was chosen; the game session is starting.</summary>
         Entering,
@@ -71,7 +71,15 @@ namespace Gordian.Engine.Ui.Lobby
         }
 
         public LobbyMenu Menu { get; }
-        public IReadOnlyList<string> Lines { get; }
+
+        /// <summary>The window's lines; the deletion countdown replaces them every second.</summary>
+        public IReadOnlyList<string> Lines { get; internal set; }
+
+        /// <summary>Whether the Cancel key answers the window. Retail's two-button questions ignore it (#1470, #1472).</summary>
+        internal bool CancelAnswers { get; init; } = true;
+
+        /// <summary>Whether a button can be confirmed now, given whether the delete key is held (#1472); null for always.</summary>
+        internal Func<int, bool, bool>? CanAnswer { get; init; }
 
         /// <summary>Whether the window waits for an answer (a status window has no buttons and no handler).</summary>
         public bool HasButtons => Answered != null;
@@ -228,13 +236,18 @@ namespace Gordian.Engine.Ui.Lobby
         /// <summary>The account's expansions as the server reported them (<see cref="ILobbyBackend.AccountExpansions"/>), or null when not known.</summary>
         public uint? AccountExpansions => _backend.AccountExpansions;
 
-        /// <summary>The character shown in the 3D preview (the list's selection); null when none.</summary>
+        private int _previewSlot;
+
+        /// <summary>
+        /// The character shown in the 3D preview: the list's selection, or on a free row the character the cursor was on
+        /// last, as retail keeps it standing (#1472); null when there is none.
+        /// </summary>
         public LobbyCharacter? PreviewCharacter
         {
             get
             {
                 if (Screen != LobbyScreen.CharacterList || CharacterList == null) return null;
-                return CharacterInSlot(CharacterList.SelectedButtonId);
+                return CharacterInSlot(CharacterList.SelectedButtonId) ?? CharacterInSlot(_previewSlot);
             }
         }
 
@@ -254,15 +267,18 @@ namespace Gordian.Engine.Ui.Lobby
             return null;
         }
 
-        /// <summary>Feeds one menu key.</summary>
-        public void HandleInput(LobbyInput input)
+        /// <summary>
+        /// Feeds one menu key. <paramref name="deleteHeld"/>: whether the D key or the gamepad's L3 is held, which the last
+        /// deletion question wants together with its Delete button (#1472).
+        /// </summary>
+        public void HandleInput(LobbyInput input, bool deleteHeld = false)
         {
             lock (SyncRoot)
             {
                 if (IsBusy || Screen is LobbyScreen.Entering or LobbyScreen.Closed) return;
                 if (Prompt != null)
                 {
-                    HandlePromptInput(input);
+                    HandlePromptInput(input, deleteHeld);
                 }
                 else
                 {
@@ -303,7 +319,6 @@ namespace Gordian.Engine.Ui.Lobby
         private bool IsSelectable(LobbyMenu menu, int buttonId)
         {
             if (Prompt != null && ReferenceEquals(menu, Prompt.Menu)) return buttonId is PromptFirstButton or PromptSecondButton && menu.Definition.FindButton(buttonId) != null;
-            if (ReferenceEquals(menu, CharacterList)) return CharacterInSlot(buttonId) != null;
             if (ReferenceEquals(menu, CreationMenu)) return IsCreationChoice(buttonId);
             if (ReferenceEquals(menu, GamepadList)) return _captureEntry < 0 && IsGamepadRow(buttonId);
             return menu.Definition.FindButton(buttonId) != null;
@@ -322,8 +337,8 @@ namespace Gordian.Engine.Ui.Lobby
             }
         }
 
-        /// <summary>A click on a button of <paramref name="menu"/>: selects it and confirms, as the Confirm key does.</summary>
-        public void Activate(LobbyMenu menu, int buttonId)
+        /// <summary>A click on a button of <paramref name="menu"/>: selects it and confirms, as the Confirm key does (<see cref="HandleInput"/>).</summary>
+        public void Activate(LobbyMenu menu, int buttonId, bool deleteHeld = false)
         {
             lock (SyncRoot)
             {
@@ -331,7 +346,7 @@ namespace Gordian.Engine.Ui.Lobby
                 // A click while a slider is adjusted ends it, as Confirm does, without moving the cursor.
                 if (!ReferenceEquals(menu, ConfigWindow) || AdjustingSlider == 0) menu.SelectedButtonId = buttonId;
             }
-            HandleInput(LobbyInput.Confirm);
+            HandleInput(LobbyInput.Confirm, deleteHeld);
         }
 
         private void HandleMainMenu(LobbyInput input)
@@ -396,7 +411,7 @@ namespace Gordian.Engine.Ui.Lobby
                 case LobbyInput.Down:
                 case LobbyInput.Left:
                 case LobbyInput.Right:
-                    Navigate(list, input, id => CharacterInSlot(id) != null);
+                    Navigate(list, input, _ => true); // free rows too, as in retail
                     break;
                 case LobbyInput.Cancel:
                     BackToMainMenu();
@@ -417,48 +432,123 @@ namespace Gordian.Engine.Ui.Lobby
             UpdateHelp();
         }
 
+        /// <summary>How long retail counts down before it deletes the character (2026-12-20: 30 down to 1, one a second).</summary>
+        internal const int DeleteCountdownSeconds = 30;
+
+        /// <summary>Waits one second of the deletion countdown; tests step it by hand.</summary>
+        internal Func<Task> DeleteCountdownTick { get; set; } = () => Task.Delay(TimeSpan.FromSeconds(1));
+
+        private LobbyPrompt? _deleteCountdown;
+
         /// <summary>
-        /// Character deletion (#34): the <c>ptc9dele</c> window (Delete / Cancel, the cursor on Cancel) with the character's
-        /// name and row 172 "The data will be lost forever. Proceed?", the help bar showing row 229 meanwhile. Delete
-        /// sends 0x14 (status row 28) and returns to the refreshed list, or to the title menu when no character is left.
-        /// LandSandBoat asks for no deletion code (it does not read 0x14's password field); with
+        /// Character deletion (#34) as retail asks it (#1472): "Delete character: Name?" / "The data will be lost forever.
+        /// Proceed?" with Yes / No on No, then <see cref="ConfirmErase"/> and <see cref="CountDownDelete"/>. Nothing is sent
+        /// until the countdown ends. LandSandBoat asks for no deletion code (it does not read 0x14's password field); with
         /// <c>login.CHARACTER_DELETION</c> off it refuses with 332.
         /// </summary>
         private void ConfirmDelete(LobbyCharacter character)
         {
-            var lines = new List<string> { character.Name };
+            string question = _text?.Format(LobbyTextTables.DeleteCharacterQuestion) ?? string.Empty;
             string warning = Status(LobbyTextTables.DeleteConfirm);
-            lines.Add(warning.Length > 0 ? warning : "Delete this character?");
-            ShowChoice(DeletePromptMenu, lines, PromptSecondButton, delete =>
+            var lines = new List<string> { question.Length > 0 ? question.Replace("%s", character.Name, StringComparison.Ordinal) : $"Delete {character.Name}?" };
+            if (warning.Length > 0) lines.Add(warning);
+            ShowChoice(YesNoPromptMenu, lines, yes =>
             {
-                UpdateHelp();
-                if (delete) Delete(character);
+                if (yes) ConfirmErase(character);
             });
-            string hint = Status(LobbyTextTables.DeleteCancelHint);
-            if (hint.Length > 0) HelpText = hint;
         }
 
-        private void Delete(LobbyCharacter character)
+        /// <summary>The second question: Delete / Cancel on Cancel, where Delete answers only while the D key or L3 is held.</summary>
+        private void ConfirmErase(LobbyCharacter character)
         {
-            RunRequest(Status(LobbyTextTables.DeletingFromLobby), async ct =>
+            var lines = new List<string>();
+            foreach (string line in new[]
             {
-                await _backend.DeleteCharacterAsync(character, ct).ConfigureAwait(false);
-                lock (SyncRoot)
-                {
-                    int next = FirstOccupiedSlot();
-                    if (next == 0) BackToMainMenu();
-                    else if (CharacterList != null) CharacterList.SelectedButtonId = next;
-                    Touch();
-                }
-            });
+                Status(LobbyTextTables.DeleteEraseQuestion),
+                _text?.Notice(LobbyTextTables.DeleteHoldLine1) ?? string.Empty,
+                _text?.Notice(LobbyTextTables.DeleteHoldLine2) ?? string.Empty,
+                _text?.Notice(LobbyTextTables.DeleteHoldLine3) ?? string.Empty,
+            })
+            {
+                if (line.Length > 0) lines.Add(line);
+            }
+            if (lines.Count == 0) lines.Add("Hold D or L3 and choose Delete.");
+            ShowChoice(DeletePromptMenu, lines, delete =>
+            {
+                if (delete) CountDownDelete(character);
+            }, canAnswer: (button, deleteHeld) => button != PromptFirstButton || deleteHeld);
         }
-        private void Select(LobbyCharacter character)
+
+        /// <summary>
+        /// The countdown: the cursor starts on Delete, which does nothing; Cancel keeps the character. The key can be let go.
+        /// At the end the character is deleted.
+        /// </summary>
+        private void CountDownDelete(LobbyCharacter character)
+        {
+            ShowChoice(DeletePromptMenu, CountdownLines(DeleteCountdownSeconds), _ => GordianLog.Info(LogCategories.Lobby, $"Deletion of {character.Name} cancelled."),
+                PromptFirstButton, (button, _) => button == PromptSecondButton);
+            _deleteCountdown = Prompt;
+            GordianLog.Info(LogCategories.Lobby, $"Deleting {character.Name} in {DeleteCountdownSeconds} s unless cancelled.");
+            _ = RunDeleteCountdownAsync(_deleteCountdown!, character);
+        }
+
+        private async Task RunDeleteCountdownAsync(LobbyPrompt countdown, LobbyCharacter character)
+        {
+            try
+            {
+                for (int left = DeleteCountdownSeconds - 1; left >= 0; left--)
+                {
+                    await DeleteCountdownTick().ConfigureAwait(false);
+                    lock (SyncRoot)
+                    {
+                        // Cancelled, or the lobby closed: the window is gone and nothing is sent.
+                        if (!ReferenceEquals(Prompt, countdown)) return;
+                        if (left > 0) countdown.Lines = CountdownLines(left);
+                        else Delete(character);
+                        Touch();
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                GordianLog.Warn(LogCategories.Lobby, $"The deletion countdown failed, {character.Name} was not deleted: {ex.Message}");
+                CancelDeletion();
+            }
+        }
+
+        /// <summary>
+        /// Stops a running deletion countdown, the character kept: the launcher calls it when the countdown goes out of sight
+        /// (its window closed, or Ctrl+Tab moved on from the lobby), which retail has no case of.
+        /// </summary>
+        public void CancelDeletion()
+        {
+            lock (SyncRoot)
+            {
+                if (_deleteCountdown == null || !ReferenceEquals(Prompt, _deleteCountdown)) return;
+                _deleteCountdown.Answered!(PromptSecondButton);
+                Touch();
+            }
+        }
+
+        private IReadOnlyList<string> CountdownLines(int seconds)
+        {
+            string countdown = _text?.Format(LobbyTextTables.DeleteCountdown) ?? string.Empty;
+            string hint = Status(LobbyTextTables.DeleteCountdownCancel);
+            string first = countdown.Length > 0 ? countdown.Replace("%d", seconds.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal) : $"Deleting in {seconds}.";
+            return hint.Length > 0 ? new[] { first, hint } : new[] { first };
+        }
+
+        /// <summary>Sends the deletion (0x14) and goes back to the refreshed list, the cursor still on the emptied row as in retail.</summary>
+        private void Delete(LobbyCharacter character) =>
+            RunRequest(Status(LobbyTextTables.DeletingFromLobby), ct => _backend.DeleteCharacterAsync(character, ct));
+
+        private void Select(LobbyCharacter character, Action? onError = null)
         {
             RunRequest(Status(LobbyTextTables.NotifyingLobbyOfChoice), async ct =>
             {
                 var ticket = await _backend.SelectCharacterAsync(character, ct).ConfigureAwait(false);
                 Enter(ticket);
-            });
+            }, onError);
         }
 
         /// <summary>A character was selected: the lobby is done and the launcher starts the game with the ticket.</summary>
@@ -473,19 +563,6 @@ namespace Gordian.Engine.Ui.Lobby
                 Touch();
             }
             CharacterSelected?.Invoke(ticket);
-        }
-
-        /// <summary>Replaces the status window's line while a request runs (a request with several steps).</summary>
-        private void SetStatus(string status)
-        {
-            lock (SyncRoot)
-            {
-                if (Prompt is { HasButtons: false } current)
-                {
-                    Prompt = new LobbyPrompt(current.Menu, status.Length > 0 ? new[] { status } : Array.Empty<string>(), null);
-                    Touch();
-                }
-            }
         }
 
         /// <summary>
@@ -580,17 +657,27 @@ namespace Gordian.Engine.Ui.Lobby
             });
         }
 
-        /// <summary>A two-button window (Yes / No, or Delete / Cancel); <paramref name="answered"/> gets true for the first.</summary>
-        private void ShowChoice(string menuName, IReadOnlyList<string> lines, int defaultButton, Action<bool> answered)
+        /// <summary>
+        /// A two-button window (Yes / No, or Delete / Cancel); <paramref name="answered"/> gets true for the first. The cursor
+        /// starts on the second. The Cancel key does nothing, as in retail's questions (2026-12-20), unless
+        /// <paramref name="cancelAnswers"/>: then it is the second button. <paramref name="canAnswer"/> (button, delete key
+        /// held) keeps the window up while it says no.
+        /// </summary>
+        private void ShowChoice(string menuName, IReadOnlyList<string> lines, Action<bool> answered, int defaultButton = PromptSecondButton,
+            Func<int, bool, bool>? canAnswer = null, bool cancelAnswers = false)
         {
             Prompt = new LobbyPrompt(Menu(menuName, defaultButton), lines, button =>
             {
                 Prompt = null;
                 answered(button == PromptFirstButton);
-            });
+            })
+            {
+                CancelAnswers = cancelAnswers,
+                CanAnswer = canAnswer,
+            };
         }
 
-        private void HandlePromptInput(LobbyInput input)
+        private void HandlePromptInput(LobbyInput input, bool deleteHeld)
         {
             var prompt = Prompt!;
             if (!prompt.HasButtons) return;
@@ -603,10 +690,12 @@ namespace Gordian.Engine.Ui.Lobby
                     Navigate(prompt.Menu, input, id => id is PromptFirstButton or PromptSecondButton);
                     break;
                 case LobbyInput.Confirm:
+                    if (prompt.CanAnswer?.Invoke(prompt.Menu.SelectedButtonId, deleteHeld) == false) break;
                     prompt.Answered!(prompt.Menu.SelectedButtonId);
                     break;
                 case LobbyInput.Cancel:
-                    // Cancel answers the second button (No / Cancel); a lone OK is dismissed.
+                    // Where Cancel answers, it is the second button (No / Decline), or the lone OK.
+                    if (!prompt.CancelAnswers) break;
                     prompt.Answered!(prompt.Menu.Definition.FindButton(PromptSecondButton) != null ? PromptSecondButton : PromptFirstButton);
                     break;
             }
@@ -777,10 +866,10 @@ namespace Gordian.Engine.Ui.Lobby
                     _ => -1,
                 },
                 LobbyScreen.CharacterList => _deleting ? LobbyTextTables.HelpSelectCharacterToDelete : LobbyTextTables.HelpSelectCharacterToPlay,
-                LobbyScreen.Creation => CreationHelpLine(),
                 _ => -1,
             };
             HelpText = line >= 0 && !IsLicencePending ? Status(line) : string.Empty;
+            if (Screen == LobbyScreen.Creation) HelpText = CreationHelp();
             if (Screen == LobbyScreen.MainMenu && !IsLicencePending)
             {
                 // The Config button's line and the Config window's are in ROM/97/36, not ROM/165/71 (#554).
@@ -792,6 +881,7 @@ namespace Gordian.Engine.Ui.Lobby
         private void Touch()
         {
             SyncConfigViews();
+            if (CharacterList != null && CharacterInSlot(CharacterList.SelectedButtonId) is { } selected) _previewSlot = selected.Slot;
             Version++;
             Changed?.Invoke();
         }

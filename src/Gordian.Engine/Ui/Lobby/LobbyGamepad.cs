@@ -13,7 +13,7 @@ namespace Gordian.Engine.Ui.Lobby
     /// "Menu Up / Target Party Up") acts as the menu one. A held direction repeats at the stock menus' rate
     /// (<see cref="StockUiMenuController.RepeatDelay"/>, <see cref="StockUiMenuController.RepeatInterval"/>). Typing a name
     /// still needs the keyboard (no on-screen keyboard, maintainer 2026-11-13); the pad moves the caret, confirms and cancels
-    /// there. While the Config window's gamepad list waits for a button (#554), the next button pressed goes to it
+    /// there. L3 held is the deletion's hold key (<see cref="LobbyController.HandleInput"/>, #1472). While the Config window's gamepad list waits for a button (#554), the next button pressed goes to it
     /// (<see cref="LobbyController.UpdateGamepadCapture"/>) instead.
     /// </summary>
     public sealed class LobbyGamepad
@@ -88,7 +88,8 @@ namespace Gordian.Engine.Ui.Lobby
                 _repeat[i] = remaining;
             }
 
-            foreach (var input in _inputs) lobby.HandleInput(input);
+            bool deleteHeld = pad.IsButtonDown(GamepadButton.LeftThumb);
+            foreach (var input in _inputs) lobby.HandleInput(input, deleteHeld);
             return _inputs;
         }
     }

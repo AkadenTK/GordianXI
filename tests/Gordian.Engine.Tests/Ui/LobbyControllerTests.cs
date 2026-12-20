@@ -193,17 +193,21 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public void List_SkipsFreeSlotsAndPreviewsTheSelection()
+        public void List_StartsOnTheFirstCharacterAndWalksFreeRows()
         {
             var lobby = new LobbyController(Backend(Free(1), Character(2, "Knot"), Free(3), Character(4, "Blm")), null, null, showLicence: false);
             lobby.HandleInput(LobbyInput.Confirm);
             Assert.Equal(LobbyScreen.CharacterList, lobby.Screen);
             Assert.Equal(2, lobby.CharacterList!.SelectedButtonId);
             Assert.Equal("Knot", lobby.PreviewCharacter!.Name);
+            lobby.HandleInput(LobbyInput.Down); // a free row, as in retail: the last character stays on show
+            Assert.Equal(3, lobby.CharacterList.SelectedButtonId);
+            Assert.Equal("Knot", lobby.PreviewCharacter!.Name);
+            lobby.HandleInput(LobbyInput.Confirm); // and Confirm does nothing there
+            Assert.Null(lobby.Prompt);
+            Assert.False(lobby.IsBusy);
             lobby.HandleInput(LobbyInput.Down);
             Assert.Equal("Blm", lobby.PreviewCharacter!.Name);
-            lobby.HandleInput(LobbyInput.Down); // slots 5-8 and the right column are absent: wraps back to slot 2
-            Assert.Equal("Knot", lobby.PreviewCharacter!.Name);
             lobby.HandleInput(LobbyInput.Cancel);
             Assert.Equal(LobbyScreen.MainMenu, lobby.Screen);
             Assert.Null(lobby.PreviewCharacter);
@@ -298,15 +302,10 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(LobbyCreationStep.Hair, lobby.CreationStep);
             Assert.Equal(2, lobby.CreationMenu!.SelectedButtonId); // keeps the choice
             lobby.HandleInput(LobbyInput.Right); // forward again with it
-            lobby.HandleInput(LobbyInput.Confirm); // size medium (the default)
+            lobby.HandleInput(LobbyInput.Confirm); // size small (the default)
             lobby.HandleInput(LobbyInput.Up);
             lobby.HandleInput(LobbyInput.Confirm); // job: up from Warrior wraps to Thief
-            lobby.HandleInput(LobbyInput.Down);
-            lobby.HandleInput(LobbyInput.Down);
-            lobby.HandleInput(LobbyInput.Confirm); // Windurst
             Assert.Equal(LobbyCreationStep.Name, lobby.CreationStep);
-            var look = lobby.PreviewCreation;
-            Assert.Equal((7, 2, 1, 1, 6, 2), (look.Race, look.Face, look.Hair, look.Size, look.MainJob, look.Nation));
 
             lobby.HandleText("ab");
             lobby.HandleInput(LobbyInput.Confirm);
@@ -325,11 +324,30 @@ namespace Gordian.Engine.Tests.Ui
             lobby.HandleInput(LobbyInput.Confirm);
             WaitIdle(lobby);
             Assert.Contains("check Abcde Gordian", backend.Calls);
+            Assert.Equal(LobbyCreationStep.Nation, lobby.CreationStep);
+            lobby.HandleInput(LobbyInput.Down);
+            lobby.HandleInput(LobbyInput.Down);
+            lobby.HandleInput(LobbyInput.Confirm); // Windurst
+            var look = lobby.PreviewCreation;
+            Assert.Equal((7, 2, 1, 0, 6, 2), (look.Race, look.Face, look.Hair, look.Size, look.MainJob, look.Nation));
             Assert.NotNull(lobby.Prompt); // Register "Abcde" and begin play?
-            Assert.Equal(LobbyController.PromptFirstButton, lobby.Prompt!.Menu.SelectedButtonId);
+            Assert.Equal(LobbyController.PromptSecondButton, lobby.Prompt!.Menu.SelectedButtonId); // No
+            lobby.HandleInput(LobbyInput.Cancel); // the Cancel key does nothing
+            Assert.NotNull(lobby.Prompt);
+            lobby.HandleInput(LobbyInput.Confirm); // No: back on the nation step, the choice kept
+            Assert.Null(lobby.Prompt);
+            Assert.Equal((LobbyCreationStep.Nation, 3), (lobby.CreationStep, lobby.CreationMenu!.SelectedButtonId));
+            Assert.DoesNotContain(backend.Calls, c => c.StartsWith("create"));
+
+            lobby.HandleInput(LobbyInput.Confirm);
+            lobby.HandleInput(LobbyInput.Left); // Yes
             lobby.HandleInput(LobbyInput.Confirm);
             WaitIdle(lobby);
             Assert.Contains("create Abcde", backend.Calls);
+            Assert.DoesNotContain("select Abcde", backend.Calls); // waits for the OK of "Player data registered."
+            Assert.Equal(LobbyController.OkPromptMenu, lobby.Prompt!.Menu.Name);
+            lobby.HandleInput(LobbyInput.Confirm);
+            WaitIdle(lobby);
             Assert.Contains("select Abcde", backend.Calls);
             Assert.Equal("Abcde", ticket?.CharacterName);
             Assert.Equal(LobbyScreen.Entering, lobby.Screen);
@@ -341,7 +359,7 @@ namespace Gordian.Engine.Tests.Ui
             var backend = Backend(Character(1, "Knot"), Free(2));
             backend.OnCheckName = _ => Task.FromException(LobbyRequestException.FromServer("name check", LobbyErrorCode.CharacterNameUnavailable));
             var lobby = OpenCreation(backend);
-            for (int i = 0; i < 6; i++) lobby.HandleInput(LobbyInput.Confirm); // race .. nation with the defaults
+            for (int i = 0; i < 5; i++) lobby.HandleInput(LobbyInput.Confirm); // race .. job with the defaults
             lobby.HandleText("knot");
             lobby.HandleInput(LobbyInput.Confirm);
             WaitIdle(lobby);
@@ -370,6 +388,83 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(LobbyCreationStep.Race, lobby.CreationStep);
             lobby.HandleInput(LobbyInput.Cancel);
             Assert.Equal(LobbyScreen.MainMenu, lobby.Screen);
+        }
+
+        /// <summary>Walks an open creation from the race step to the nation step with the values it holds.</summary>
+        private static void WalkToNation(LobbyController lobby, string name = "")
+        {
+            for (int i = 0; i < 5; i++) lobby.HandleInput(LobbyInput.Confirm);
+            Assert.Equal(LobbyCreationStep.Name, lobby.CreationStep);
+            lobby.HandleText(name);
+            lobby.HandleInput(LobbyInput.Confirm);
+            WaitIdle(lobby);
+            lobby.HandleInput(LobbyInput.Confirm); // the world
+            WaitIdle(lobby);
+            Assert.Equal(LobbyCreationStep.Nation, lobby.CreationStep);
+        }
+
+        /// <summary>#1470: Cancel goes nation to race, world to name, name to job, and leaving keeps every choice and the name.</summary>
+        [Fact]
+        public void Create_CancelKeepsTheChoices()
+        {
+            var lobby = OpenCreation(Backend(Free(1)));
+            lobby.HandleInput(LobbyInput.Down); // Hume female
+            WalkToNation(lobby, "keeper");
+            lobby.HandleInput(LobbyInput.Down); // Bastok
+            lobby.HandleInput(LobbyInput.Confirm);
+            lobby.HandleInput(LobbyInput.Confirm); // No
+            lobby.HandleInput(LobbyInput.Cancel);
+            Assert.Equal((LobbyCreationStep.Race, 2), (lobby.CreationStep, lobby.CreationMenu!.SelectedButtonId));
+            lobby.HandleInput(LobbyInput.Cancel);
+            Assert.Equal(LobbyScreen.MainMenu, lobby.Screen);
+
+            lobby.HandleInput(LobbyInput.Confirm); // Create Character again
+            Assert.Equal((LobbyCreationStep.Race, 2), (lobby.CreationStep, lobby.CreationMenu!.SelectedButtonId));
+            for (int i = 0; i < 5; i++) lobby.HandleInput(LobbyInput.Confirm);
+            Assert.Equal(("Keeper", 6), (lobby.NameText, lobby.NameCaret));
+            lobby.HandleInput(LobbyInput.Cancel);
+            Assert.Equal(LobbyCreationStep.Job, lobby.CreationStep);
+            lobby.HandleInput(LobbyInput.Confirm);
+            lobby.HandleInput(LobbyInput.Confirm);
+            WaitIdle(lobby);
+            lobby.HandleInput(LobbyInput.Cancel);
+            Assert.Equal(LobbyCreationStep.Name, lobby.CreationStep);
+            lobby.HandleInput(LobbyInput.Confirm);
+            WaitIdle(lobby);
+            lobby.HandleInput(LobbyInput.Confirm);
+            WaitIdle(lobby);
+            Assert.Equal((LobbyCreationStep.Nation, 2), (lobby.CreationStep, lobby.CreationMenu!.SelectedButtonId));
+        }
+
+        /// <summary>#1470: a created character that cannot enter the game is on the list, and the next creation starts afresh.</summary>
+        [Fact]
+        public void Create_WhenTheNewCharacterCannotEnter_ShowsTheListAndResetsTheChoices()
+        {
+            var backend = Backend(Free(1), Free(2));
+            backend.OnCreate = (slot, creation) =>
+            {
+                backend.List[slot.Slot - 1] = Character(slot.Slot, creation.Name);
+                return Task.CompletedTask;
+            };
+            backend.OnSelect = _ => Task.FromException<MapSessionTicket>(LobbyRequestException.FromServer("select", LobbyErrorCode.CharacterAlreadyLoggedIn));
+            var lobby = OpenCreation(backend);
+            lobby.HandleInput(LobbyInput.Down);
+            WalkToNation(lobby, "newcomer");
+            lobby.HandleInput(LobbyInput.Confirm);
+            lobby.HandleInput(LobbyInput.Left);
+            lobby.HandleInput(LobbyInput.Confirm);
+            WaitIdle(lobby);
+            lobby.HandleInput(LobbyInput.Confirm); // "Player data registered."
+            WaitIdle(lobby);
+            Assert.Contains(lobby.Prompt!.Lines, l => l.Contains("3201"));
+            lobby.HandleInput(LobbyInput.Confirm);
+            Assert.Equal(LobbyScreen.CharacterList, lobby.Screen);
+            Assert.Equal("Newcomer", lobby.PreviewCharacter!.Name);
+
+            lobby.HandleInput(LobbyInput.Cancel);
+            lobby.HandleInput(LobbyInput.Confirm); // Create Character
+            Assert.Equal(1, lobby.CreationMenu!.SelectedButtonId);
+            Assert.Equal((1, 0, string.Empty), (lobby.PreviewCreation.Race, lobby.PreviewCreation.Size, lobby.NameText));
         }
 
         [Fact]
@@ -401,53 +496,195 @@ namespace Gordian.Engine.Tests.Ui
             return lobby;
         }
 
-        [Fact]
-        public void Delete_AsksWithCancelFirstThenDeletesAndRefreshes()
+        /// <summary>Steps the lobby's deletion countdown one second at a time.</summary>
+        private sealed class Countdown
         {
-            var backend = Backend(Character(1, "Knot"), Character(2, "Blm"));
+            private readonly SemaphoreSlim _ticks = new(0), _waiting = new(0);
+
+            public Countdown(LobbyController lobby) => lobby.DeleteCountdownTick = () =>
+            {
+                _waiting.Release();
+                return _ticks.WaitAsync();
+            };
+
+            /// <summary>Lets <paramref name="seconds"/> pass; on return the countdown waits for the next second.</summary>
+            public void Pass(int seconds)
+            {
+                for (int i = 0; i < seconds; i++)
+                {
+                    _ticks.Release();
+                    Assert.True(_waiting.Wait(TimeSpan.FromMinutes(1)), "the countdown did not go on");
+                }
+            }
+
+            /// <summary>Waits for the countdown to start.</summary>
+            public void Started() => Assert.True(_waiting.Wait(TimeSpan.FromMinutes(1)), "no countdown");
+
+            /// <summary>Lets the next second pass with no wait for another (the last, or after a cancel).</summary>
+            public void PassLast() => _ticks.Release();
+        }
+
+        /// <summary>From the delete list: the character under the cursor, Yes, then Delete with the key held.</summary>
+        private static void StartDeleteCountdown(LobbyController lobby)
+        {
+            lobby.HandleInput(LobbyInput.Confirm);
+            lobby.HandleInput(LobbyInput.Left);
+            lobby.HandleInput(LobbyInput.Confirm);
+            lobby.HandleInput(LobbyInput.Left);
+            lobby.HandleInput(LobbyInput.Confirm, deleteHeld: true);
+        }
+
+        private static void FinishDeletion(LobbyController lobby, Countdown countdown)
+        {
+            countdown.Started();
+            countdown.Pass(LobbyController.DeleteCountdownSeconds - 1);
+            EndDeletion(lobby, countdown);
+        }
+
+        /// <summary>Lets the countdown's last second pass and waits for the deletion it sends.</summary>
+        private static void EndDeletion(LobbyController lobby, Countdown countdown)
+        {
+            var sent = new TaskCompletionSource();
+            lobby.Changed += () => { if (lobby.IsBusy) sent.TrySetResult(); };
+            countdown.PassLast();
+            Assert.True(sent.Task.Wait(TimeSpan.FromMinutes(1)), "no deletion after the countdown");
+            WaitIdle(lobby);
+        }
+
+        private static FakeBackend DeletingBackend(params LobbyCharacter[] characters)
+        {
+            var backend = Backend(characters);
             backend.OnDelete = c =>
             {
                 backend.List[c.Slot - 1] = Free(c.Slot);
                 return Task.CompletedTask;
             };
-            var lobby = OpenDeleteList(backend);
-            Assert.True(lobby.IsDeleteList);
-            Assert.Equal(LobbyScreen.CharacterList, lobby.Screen);
-
-            lobby.HandleInput(LobbyInput.Confirm); // Knot
-            Assert.NotNull(lobby.Prompt);
-            Assert.Equal(LobbyController.DeletePromptMenu, lobby.Prompt!.Menu.Name);
-            Assert.Equal(LobbyController.PromptSecondButton, lobby.Prompt.Menu.SelectedButtonId); // Cancel
-            Assert.Contains("Knot", lobby.Prompt.Lines);
-            lobby.HandleInput(LobbyInput.Confirm); // Cancel: nothing deleted
-            Assert.Null(lobby.Prompt);
-            Assert.DoesNotContain(backend.Calls, c => c.StartsWith("delete"));
-
-            lobby.HandleInput(LobbyInput.Confirm);
-            lobby.HandleInput(LobbyInput.Left); // to Delete
-            Assert.Equal(LobbyController.PromptFirstButton, lobby.Prompt!.Menu.SelectedButtonId);
-            lobby.HandleInput(LobbyInput.Confirm);
-            WaitIdle(lobby);
-            Assert.Contains("delete Knot", backend.Calls);
-            Assert.Equal(LobbyScreen.CharacterList, lobby.Screen);
-            Assert.Equal(2, lobby.CharacterList!.SelectedButtonId); // the remaining character
-            Assert.Null(lobby.CharacterInSlot(1));
+            return backend;
         }
 
+        /// <summary>#1472: both questions start on No / Cancel, ignore the Cancel key, and Delete answers only with the key held.</summary>
         [Fact]
-        public void Delete_TheLastCharacterReturnsToTheTitleMenu()
+        public void Delete_AsksTwice_AndTheSecondWantsTheHeldKey()
         {
-            var backend = Backend(Character(1, "Knot"));
-            backend.OnDelete = c =>
-            {
-                backend.List[0] = Free(1);
-                return Task.CompletedTask;
-            };
+            var backend = DeletingBackend(Character(1, "Knot"), Character(2, "Blm"));
             var lobby = OpenDeleteList(backend);
+            Assert.True(lobby.IsDeleteList);
+
+            lobby.HandleInput(LobbyInput.Confirm); // Knot
+            Assert.Equal(LobbyController.YesNoPromptMenu, lobby.Prompt!.Menu.Name);
+            Assert.Equal(LobbyController.PromptSecondButton, lobby.Prompt.Menu.SelectedButtonId); // No
+            Assert.Contains(lobby.Prompt.Lines, l => l.Contains("Knot"));
+            lobby.HandleInput(LobbyInput.Cancel);
+            Assert.NotNull(lobby.Prompt);
+            lobby.HandleInput(LobbyInput.Confirm); // No
+            Assert.Null(lobby.Prompt);
+
             lobby.HandleInput(LobbyInput.Confirm);
+            lobby.HandleInput(LobbyInput.Left);
+            lobby.HandleInput(LobbyInput.Confirm); // Yes
+            var erase = lobby.Prompt!;
+            Assert.Equal(LobbyController.DeletePromptMenu, erase.Menu.Name);
+            Assert.Equal(LobbyController.PromptSecondButton, erase.Menu.SelectedButtonId); // Cancel
+            lobby.HandleInput(LobbyInput.Cancel);
+            lobby.HandleInput(LobbyInput.Left);
+            lobby.HandleInput(LobbyInput.Confirm); // Delete without the key
+            lobby.Activate(erase.Menu, LobbyController.PromptFirstButton); // nor with the mouse
+            Assert.Same(erase, lobby.Prompt);
             lobby.HandleInput(LobbyInput.Right);
+            lobby.HandleInput(LobbyInput.Confirm); // Cancel
+            Assert.Null(lobby.Prompt);
+            Assert.Equal(LobbyScreen.CharacterList, lobby.Screen);
+            Assert.DoesNotContain(backend.Calls, c => c.StartsWith("delete"));
+        }
+
+        /// <summary>#1472: 30 to 1, one a second; the deletion goes out only at the end and the cursor stays on the emptied row.</summary>
+        [Fact]
+        public void Delete_CountsDownThenDeletes_AndStaysOnTheEmptiedRow()
+        {
+            var backend = DeletingBackend(Character(1, "Knot"), Character(2, "Blm"));
+            var lobby = OpenDeleteList(backend);
+            var countdown = new Countdown(lobby);
+            lobby.HandleInput(LobbyInput.Down); // Blm
+            StartDeleteCountdown(lobby);
+            countdown.Started();
+            var window = lobby.Prompt!;
+            Assert.Equal(LobbyController.PromptFirstButton, window.Menu.SelectedButtonId); // the cursor is on Delete
+            Assert.Contains(window.Lines, l => l.Contains("30"));
+            lobby.HandleInput(LobbyInput.Confirm, deleteHeld: true); // which does nothing
+            lobby.HandleInput(LobbyInput.Cancel); // nor does the Cancel key
+            countdown.Pass(LobbyController.DeleteCountdownSeconds - 1);
+            Assert.Same(window, lobby.Prompt);
+            Assert.Contains(window.Lines, l => l.Contains('1') && !l.Contains("30"));
+            Assert.DoesNotContain(backend.Calls, c => c.StartsWith("delete"));
+
+            EndDeletion(lobby, countdown);
+            Assert.Contains("delete Blm", backend.Calls);
+            Assert.Null(lobby.Prompt);
+            Assert.Equal(LobbyScreen.CharacterList, lobby.Screen);
+            Assert.Equal(2, lobby.CharacterList!.SelectedButtonId);
+            Assert.Null(lobby.CharacterInSlot(2));
+            Assert.Null(lobby.PreviewCharacter);
+        }
+
+        /// <summary>#1472: Cancel, and a lobby that goes out of sight, keep the character whatever the timer does next.</summary>
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Delete_CountdownCancelled_SendsNothing(bool outOfSight)
+        {
+            var backend = DeletingBackend(Character(1, "Knot"));
+            var lobby = OpenDeleteList(backend);
+            var first = new Countdown(lobby);
+            StartDeleteCountdown(lobby);
+            first.Started();
+            first.Pass(LobbyController.DeleteCountdownSeconds - 1);
+            if (outOfSight)
+            {
+                lobby.CancelDeletion();
+            }
+            else
+            {
+                lobby.HandleInput(LobbyInput.Right);
+                lobby.HandleInput(LobbyInput.Confirm);
+            }
+            Assert.Null(lobby.Prompt);
+            Assert.Equal(LobbyScreen.CharacterList, lobby.Screen);
+
+            // A second countdown is not ended by the first one's last second.
+            var second = new Countdown(lobby);
+            StartDeleteCountdown(lobby);
+            second.Started();
+            first.PassLast();
+            second.Pass(1);
+            Assert.Contains(lobby.Prompt!.Lines, l => l.Contains("29"));
+            Assert.DoesNotContain(backend.Calls, c => c.StartsWith("delete"));
+        }
+
+        /// <summary>CancelDeletion leaves every other window alone.</summary>
+        [Fact]
+        public void CancelDeletion_WithoutACountdownDoesNothing()
+        {
+            var lobby = OpenDeleteList(Backend(Character(1, "Knot")));
+            lobby.CancelDeletion();
             lobby.HandleInput(LobbyInput.Confirm);
-            WaitIdle(lobby);
+            var question = lobby.Prompt;
+            lobby.CancelDeletion();
+            Assert.NotNull(question);
+            Assert.Same(question, lobby.Prompt);
+        }
+
+        /// <summary>Retail stays on the list, now empty, after the last character is deleted (2026-12-20).</summary>
+        [Fact]
+        public void Delete_TheLastCharacterStaysOnTheEmptyList()
+        {
+            var lobby = OpenDeleteList(DeletingBackend(Character(1, "Knot")));
+            var countdown = new Countdown(lobby);
+            StartDeleteCountdown(lobby);
+            FinishDeletion(lobby, countdown);
+            Assert.Equal(LobbyScreen.CharacterList, lobby.Screen);
+            lobby.HandleInput(LobbyInput.Confirm); // nobody there
+            Assert.Null(lobby.Prompt);
+            lobby.HandleInput(LobbyInput.Cancel);
             Assert.Equal(LobbyScreen.MainMenu, lobby.Screen);
         }
 
@@ -457,10 +694,9 @@ namespace Gordian.Engine.Tests.Ui
             var backend = Backend(Character(1, "Knot"));
             backend.OnDelete = _ => Task.FromException(LobbyRequestException.FromServer("character deletion", LobbyErrorCode.CouldNotConnectToLobbyServer));
             var lobby = OpenDeleteList(backend);
-            lobby.HandleInput(LobbyInput.Confirm);
-            lobby.HandleInput(LobbyInput.Left);
-            lobby.HandleInput(LobbyInput.Confirm);
-            WaitIdle(lobby);
+            var countdown = new Countdown(lobby);
+            StartDeleteCountdown(lobby);
+            FinishDeletion(lobby, countdown);
             Assert.Contains(lobby.Prompt!.Lines, l => l.Contains("3332"));
             lobby.HandleInput(LobbyInput.Confirm);
             Assert.Equal(LobbyScreen.CharacterList, lobby.Screen);
@@ -477,8 +713,8 @@ namespace Gordian.Engine.Tests.Ui
             lobby.Activate(main, LobbyController.SelectButton);
             Assert.Equal(LobbyScreen.CharacterList, lobby.Screen);
             var list = lobby.ActiveMenu!;
-            lobby.PointAt(list, 5); // a free slot: ignored
-            Assert.Equal(1, list.SelectedButtonId);
+            lobby.PointAt(list, 5); // a free row takes the cursor too
+            Assert.Equal(5, list.SelectedButtonId);
             lobby.PointAt(list, 2);
             Assert.Equal("Blm", lobby.PreviewCharacter!.Name);
             lobby.PointAt(main, LobbyController.BackButton); // not the window taking input
