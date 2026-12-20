@@ -132,7 +132,7 @@ The `Mode` of S2C 0x032 / 0x033 / 0x034 and the zone-in `EventMode` of S2C 0x00A
 | 0x2000 | IGNORE_UNLOCK | ignore the server's event-unlock message | absent | |
 | 0x4000 | UNUSED_4000 | never read by the client | absent | |
 | 0x8000 | GROUND_SNAP_ON_END | put actors back on the terrain when the event ends | absent | |
-| 0x10000 | HIDE_TARGET_WINDOW | no target window during the event | `HideTargetWindow` | no |
+| 0x10000 | HIDE_TARGET_WINDOW | no target window during the event | `HideTargetWindow` | no: the target window is hidden in every event, with the flag or not ([#1490](https://github.com/GordianXI/GordianXI/issues/1490)) |
 
 **Differs from LandSandBoat:** `CutsceneFlags` declares 10 of LandSandBoat's 17 bits. The new-character intros use RESET_CAMERA | NO_PCS | OPENING_MODE, the Windurst Waters and Woods intros add NO_NPCS (`CutsceneFlags` doc comment). The event's own mode mask set by opcode 0x38 (`EventScene.EventModeLocal`, retail `CliEventModeLocal`) is a separate word ([ui/stock-ui.md](../ui/stock-ui.md#dialog-text-chunk-6)). GordianXI reads its NO_PCS (0x02) and NO_NPCS (0x10) bits at these positions, OR'ed with the server's flags ([#704](https://github.com/GordianXI/GordianXI/issues/704), [events/opcodes.md](../events/opcodes.md#0x38)); its other bits are not read.
 

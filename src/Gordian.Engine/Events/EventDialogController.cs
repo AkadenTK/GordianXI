@@ -123,6 +123,17 @@ namespace Gordian.Engine.Events
         /// </summary>
         public bool IsCutsceneHud => _cutsceneHud;
 
+        private volatile bool _hidesStatusIcons;
+
+        /// <summary>
+        /// Whether the running event hides the status icons (#1490): from the moment its script sets NO_PCS (0x02) in the 0x38
+        /// mode mask until the event ends, even when a later 0x38 drops the bit. Plain talk never sets the mask and keeps them.
+        /// Retail on local LSB, 2026-12-20: masks 0x01 (zone 244 event 11) and 0x08 (234 events 19, 21) keep the icons, 0x02
+        /// (234 event 598) hides them, they stay hidden after 0x13 then 0x01 (246 event 432) and 0x1B then 0x00 (234 event 602),
+        /// and the server's own NO_PCS flag (S2C 0x032) hides nothing.
+        /// </summary>
+        public bool HidesStatusIcons => _hidesStatusIcons;
+
         /// <summary>
         /// Whether the event message mode hides the log windows now: in that mode the log, and the chat input line over it,
         /// is drawn only while a line waits for Confirm (#369) or a chat line is open on it, so the line never takes the keys
@@ -796,6 +807,7 @@ namespace Gordian.Engine.Events
         /// </summary>
         private void ApplyEventMode(EventScene scene)
         {
+            if (((CutsceneFlags)scene.EventModeLocal & CutsceneFlags.NoPcs) != 0) _hidesStatusIcons = true;
             var mode = (CutsceneFlags)scene.EventModeLocal & (CutsceneFlags.NoPcs | CutsceneFlags.NoNpcs);
             if (mode == _modeFlags) return;
             _modeFlags = mode;
@@ -851,6 +863,7 @@ namespace Gordian.Engine.Events
             _playerStagedAway = false;
             _playerStageHidden = false;
             _cutsceneHud = false;
+            _hidesStatusIcons = false;
             _eventText = null;
             _pendingPoses.Clear();
             _pendingHidden.Clear();
