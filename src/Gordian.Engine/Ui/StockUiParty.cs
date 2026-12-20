@@ -29,10 +29,11 @@ namespace Gordian.Engine.Ui
     /// Alliance, Level Sync). <c>prty6</c> is the ungrouped list with the party flag on (its first entry's help is "Turn off
     /// party flag." where <c>prty1</c>'s is "Toggle party flag.", and it has no Alarm Type); <c>prty7</c> is the list of a party
     /// leader in someone else's alliance (#1469): <c>prty3</c> with Dissolve ("Dissolve current alliance with other party.")
-    /// in Alliance's place and a Distribution that only shows the setting. The entries' submenus (#489, the 2026-10-31 dump with titles ROM/165/76 and help ROM/165/75): Alliance
-    /// opens <c>prty4</c> (title 96: Form 1, Dissolve 2), Languages <c>prty5us</c> (title 97: English 1, French 2, German 3,
-    /// Japanese 4, Other 5; <c>prty5</c> is the Japanese order), the leader's Distribution <c>prty8</c> (title 98: Lottery 1,
-    /// the representative 2) and Alarm Type <c>alarm</c> (440,48, 56 x 140, title 19: Off 1 and sounds 1-7 as 2-8).
+    /// in Alliance's place and a Distribution that only shows the setting. The entries' submenus (#489, the 2026-10-31 dump
+    /// with titles ROM/165/76 and help ROM/165/75): Alliance opens <c>prty4</c> (title 96: Form 1, Dissolve 2), Languages
+    /// <c>prty5us</c> (title 97: English 1, French 2, German 3, Japanese 4, Other 5; <c>prty5</c> is the Japanese order), the
+    /// leader's Distribution <c>prty8</c> (title 98: Lottery 1, the representative 2) and Alarm Type <c>alarm</c> (440,48, 56
+    /// x 140, title 19: Off 1 and sounds 1-7 as 2-8).
     /// </summary>
     /// <summary>What a Party menu entry (or a person's option) does (#489); the menu entry's Argument with <see cref="StockUiParty.Action"/>.</summary>
     public enum StockUiPartyAction
