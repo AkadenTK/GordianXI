@@ -73,6 +73,7 @@ namespace Gordian.Engine.Tests.Events
             for (int i = 0; i < 60; i++)
             {
                 controller.Tick(Frame);
+                if (i == 0) Assert.True(controller.IsActive);
                 Assert.False(controller.HidesStatusIcons);
             }
         }
@@ -105,6 +106,32 @@ namespace Gordian.Engine.Tests.Events
                 session.NetworkManager.Progression.StartEvent(Npc, 0x61, 0, 155, 0);
                 for (int i = 0; i < 4; i++) session.Events.Tick(Frame);
                 Assert.False(session.Events.IsActive);
+                Assert.Null(session.ActionService.CurrentTarget);
+            }
+            finally
+            {
+                EventDialogController.DatLoader = previous;
+            }
+        }
+
+        [Fact]
+        public void TheTarget_IsDropped_WhenTheServerCancelsAnEventThatWaitsForItsNpc()
+        {
+            var previous = EventDialogController.DatLoader;
+            byte[] script = MaskScript(0, 0);
+            EventDialogController.DatLoader = id => id == ZoneEventScript.GetFileId(0) ? script : null;
+            try
+            {
+                using var session = new CharacterSession("Tester", 1, "acct", new SessionNetworkManager("127.0.0.1", 54231));
+                session.World.UpsertEntity(new WorldEntity(Bystander, (ushort)(Bystander & 0x3FF), EntityType.Npc)); // not the event's NPC
+                session.ActionService.SetTargetByServerId(Bystander);
+                session.NetworkManager.Progression.StartEvent(Npc, 0x61, 0, 155, 0);
+                session.Events.Tick(Frame);
+                Assert.False(session.Events.IsActive);
+                Assert.Equal(Bystander, session.ActionService.CurrentTarget?.ServerId);
+
+                session.NetworkManager.Progression.CancelEventByServer();
+                session.Events.Tick(Frame);
                 Assert.Null(session.ActionService.CurrentTarget);
             }
             finally

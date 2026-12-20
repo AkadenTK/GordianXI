@@ -527,6 +527,7 @@ namespace Gordian.Engine.Events
             if (_cancelRequested)
             {
                 _cancelRequested = false;
+                if (_waitingStart != null) EventNotPlayed?.Invoke();
                 ReleaseWaitingStart();
                 if (_scene != null)
                 {

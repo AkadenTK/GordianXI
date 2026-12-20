@@ -59,7 +59,10 @@ namespace Gordian.Engine.Events
         /// <summary>Raised on the game tick when the running event ends, with why.</summary>
         public event Action<CutsceneEventInfo, EventEndReason>? EventEnded;
 
-        /// <summary>Raised on the game tick for an event the DATs have no script for, ended at once: neither of the two above is raised.</summary>
+        /// <summary>
+        /// Raised on the game tick for an event that ended without running, so with neither of the two above: the DATs have no
+        /// script for it, or the server cancelled it while it waited for its NPCs.
+        /// </summary>
         public event Action? EventNotPlayed;
 
         /// <summary>The running event's scene, or null.</summary>
