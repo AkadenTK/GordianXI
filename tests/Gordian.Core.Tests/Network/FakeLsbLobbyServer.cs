@@ -21,7 +21,7 @@ namespace Gordian.Core.Tests.Network
     /// A loopback stand-in for LandSandBoat's xi_data / xi_view lobby services, written from the wire behaviour
     /// documented in docs/network/session-and-packets.md (LandSandBoat src/login/view_session.cpp and
     /// data_session.cpp): which channel answers which request, the free-slot convention, the error replies, the
-    /// connections it drops, the session-key accounting, and a session hash that is forgotten once both channels have
+    /// connections it drops, the session-key accounting, and a session hash that is forgotten once both channels of its login have
     /// closed (<c>handle_error</c>); a packet with an unknown hash gets no answer. One client session at a time. Given a certificate it serves
     /// both channels over TLS 1.3 as LandSandBoat does since 778b74294a (xiloader 3.0).
     /// </summary>
