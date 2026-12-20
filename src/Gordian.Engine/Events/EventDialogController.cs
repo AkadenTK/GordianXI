@@ -697,6 +697,7 @@ namespace Gordian.Engine.Events
             if (scene == null)
             {
                 GordianLog.Warn(LogCategories.Event, $"No script for event {info.EventPara} of actor 0x{info.UniqueNo:X8} in zone {zoneId}; ending it.");
+                EventNotPlayed?.Invoke();
                 SendEnd(info, 0);
                 return;
             }

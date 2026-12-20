@@ -707,7 +707,7 @@ namespace Gordian.App.Graphics
         {
             if (_font is not { } font) return;
             var menus = session.ActionService.Menus;
-            if (!menus.Suspended && menus.OpenMenus.Any(m => m.CoversCommandMenu)) return;
+            if ((_hiddenElements & StockUiElement.Menus) == 0 && !menus.Suspended && menus.OpenMenus.Any(m => m.CoversCommandMenu)) return;
             float s = Layout.EffectiveScale;
             float lineBottom = StockUiCompass.LineBottom(_logTop, height, s);
             var world = session.World;

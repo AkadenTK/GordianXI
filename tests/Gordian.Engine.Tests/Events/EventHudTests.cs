@@ -92,6 +92,27 @@ namespace Gordian.Engine.Tests.Events
             Assert.Null(session.ActionService.CurrentTarget);
         }
 
+        [Fact]
+        public void TheTarget_IsDropped_WhenTheEventHasNoScript()
+        {
+            var previous = EventDialogController.DatLoader;
+            EventDialogController.DatLoader = _ => null;
+            try
+            {
+                using var session = new CharacterSession("Tester", 1, "acct", new SessionNetworkManager("127.0.0.1", 54231));
+                session.World.UpsertEntity(new WorldEntity(Npc, (ushort)(Npc & 0x3FF), EntityType.Npc));
+                session.ActionService.SetTargetByServerId(Npc);
+                session.NetworkManager.Progression.StartEvent(Npc, 0x61, 0, 155, 0);
+                for (int i = 0; i < 4; i++) session.Events.Tick(Frame);
+                Assert.False(session.Events.IsActive);
+                Assert.Null(session.ActionService.CurrentTarget);
+            }
+            finally
+            {
+                EventDialogController.DatLoader = previous;
+            }
+        }
+
         [Theory]
         [InlineData(Npc, false)]
         [InlineData(Bystander, false)] // whoever is targeted, not only the one who talks
