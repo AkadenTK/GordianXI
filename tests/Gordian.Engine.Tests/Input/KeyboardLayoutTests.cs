@@ -254,6 +254,18 @@ public class KeyboardLayoutTests
             .Where(Keyboard).Select(KeyboardAssignments.KeyName).Order(StringComparer.Ordinal));
     }
 
+    /// <summary>A chat action's plain key from an earlier build goes when its row or that key is assigned again (#1484).</summary>
+    [Theory]
+    [InlineData("Chat: /Say", GordianKey.G)]
+    [InlineData("Hide/Show Window", GordianKey.K)]
+    public void PlainChatKeyOfAnEarlierBuild_IsLetGo(string label, GordianKey key)
+    {
+        var p = InputProfile.CreateDefault();
+        p.KeyboardLayout!.Overrides[nameof(InputAction.OpenSayChat)] = new() { "K" };
+        KeyboardAssignments.Assign(p, KeyboardAssignments.All.First(f => f.Label == label), new InputChord(key));
+        Assert.DoesNotContain(new InputChord(GordianKey.K), KeyboardLayout.Resolve(p, p.KeyboardLayout.Mode).GetChords(InputAction.OpenSayChat));
+    }
+
     /// <summary>A row that takes Ctrl with a Commands key empties that row instead of leaving it half a key.</summary>
     [Fact]
     public void CtrlKeyGivenToAnotherRow_EmptiesTheCommandsRow()

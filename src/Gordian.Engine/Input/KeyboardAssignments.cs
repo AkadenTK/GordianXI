@@ -267,24 +267,28 @@ namespace Gordian.Engine.Input
                 }
             }
 
-            // Actions neither window lists (macros, the party targets) let the key go too.
-            var listed = All.SelectMany(f => f.Actions).ToHashSet();
+            // Chords neither window lists (macros, the party targets, a chat action's plain key) let the key go too.
             foreach (var action in profile.Bindings.Keys.ToList())
             {
-                if (listed.Contains(action)) continue;
                 bool menu = InputProfile.IsMenuNavigationAction(action);
                 if ((menu && function.HasMenuContext) || (!menu && function.HasGameContext))
                 {
-                    foreach (var chord in keys) profile.Unbind(action, chord);
+                    foreach (var chord in keys.Where(k => !IsListed(action, k))) profile.Unbind(action, chord);
                 }
             }
 
             foreach (var action in function.Actions)
             {
-                if (profile.Bindings.TryGetValue(action, out var chords)) chords.RemoveAll(c => previous.Contains(c));
+                if (profile.Bindings.TryGetValue(action, out var chords)) chords.RemoveAll(c => previous.Contains(c) || (IsKeyboard(c) && !IsListed(action, c)));
                 foreach (var chord in keys) profile.Bind(action, chord);
             }
         }
+
+        /// <summary>
+        /// Whether a row of either window shows the chord when the action has it. Builds before #1484 could put a chat action on
+        /// a plain key, which no row shows now: assigning the action or the key again lets it go.
+        /// </summary>
+        private static bool IsListed(InputAction action, InputChord chord) => All.Any(f => f.Actions.Contains(action) && f.Owns(chord));
 
         /// <summary>
         /// Releases known layered keyboard overrides to the selected catalog. Unknown entries and all non-keyboard
