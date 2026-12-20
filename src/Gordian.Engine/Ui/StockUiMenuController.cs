@@ -3058,8 +3058,10 @@ namespace Gordian.Engine.Ui
             if (top is { IsDeliveryWindow: true }) return RefusesDelivery(top);
             // A greyed row of the synthesis lists or an Items list, and the grid's OK when it is greyed or refuses what the grid
             // holds (retail on local LSB, 2026-12-19, #1411).
-            if (top is { ItemListKind: StockUiItemListKind.Crystals or StockUiItemListKind.SynthesisMaterials or StockUiItemListKind.Items
-                or StockUiItemListKind.Usable, IsManualSort: false }) return top.SelectedItemRow is { Greyed: true };
+            if (top is { ItemListKind: StockUiItemListKind.Crystals or StockUiItemListKind.SynthesisMaterials or StockUiItemListKind.Items, IsManualSort: false })
+                return top.SelectedItemRow is { Greyed: true };
+            // The command menu's list refuses a worn piece whose Use is not ready too (retail, a Chocobo Shirt, 2026-12-20, #1411).
+            if (top is { ItemListKind: StockUiItemListKind.Usable }) return top.SelectedItemRow is { } item && item.IsGreyedAt(DateTime.UtcNow);
             if (top is { IsSynthesisGrid: true, SelectedButtonId: StockUiSynthesis.OkButton })
                 return top.IsGreyed(StockUiSynthesis.OkButton) || StockUiSynthesis.TotalPlaced(top.SynthesisSlots) is 0 or > StockUiSynthesis.MaxIngredients;
             return top is { IsActionList: true, IsManualSort: false } && top.SelectedActionRow is { } action
