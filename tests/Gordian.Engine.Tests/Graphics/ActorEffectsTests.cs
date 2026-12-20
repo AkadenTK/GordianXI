@@ -855,5 +855,85 @@ namespace Gordian.Engine.Tests.Graphics
             effects.Clear();
             Assert.Equal(0, effects.Count);
         }
+
+        /// <summary>
+        /// #1475: the Spires' Enigmatic Sphere (model 298) and a Memory Receptacle (1102) form as they appear: <c>init</c>'s
+        /// routine grows the orb, then its op 0x3F commands leave the lasting one. The receptacle's lasting generators auto-run
+        /// too, so they are there twice, as retail's white orb is; the forming <c>pp12</c>, which <c>init</c> replaces, stays dark
+        /// in the actor's own instance.
+        /// </summary>
+        [Theory]
+        [InlineData(298u, "tm10", new[] { "gp01", "tm01", "tm11" }, 0, "gp02")]
+        [InlineData(1102u, "tm21", new[] { "pp00", "pp10", "tm00", "tm01" }, 1, "pp12")]
+        public void EffectOnlyModel_FormsAsItAppears_BesideItsAutoRunningGenerators(uint modelId, string forming, string[] lasting, int own, string dark)
+        {
+            RetailData.SkipIfMissing();
+            var (instance, player) = Appear(modelId);
+            Run(instance, player, 20);
+            Assert.NotEqual(0, Alive(player.Instance, forming));
+            foreach (string name in lasting)
+            {
+                Assert.Equal(0, Alive(player.Instance, name));
+                Assert.Equal(own, Alive(instance, name));
+            }
+
+            Run(instance, player, 600);
+            Assert.Equal(0, Alive(player.Instance, forming));
+            Assert.Equal(0, Alive(instance, dark));
+            foreach (string name in lasting)
+            {
+                Assert.Equal(1, Alive(player.Instance, name));
+                Assert.Equal(own, Alive(instance, name));
+            }
+        }
+
+        /// <summary>#1475: the Whitegate globe's <c>init</c> kills its auto-running generators and starts them, so they are not doubled.</summary>
+        [Fact]
+        public void EffectOnlyModel_WhoseAppearanceRestartsItsGenerators_HasThemOnce()
+        {
+            RetailData.SkipIfMissing();
+            var (instance, player) = Appear(1517);
+            Run(instance, player, 60);
+            Assert.False(instance.HasParticles);
+            Assert.True(player.Instance.HasParticles);
+        }
+
+        private static (ActorEffectInstance Own, SceneEffectPlayer Appearance) Appear(uint modelId)
+        {
+            var resources = new ResourceManager(RetailData.GameDirectory!);
+            resources.InitializeFileTable();
+            var instance = new ActorEffectInstance(resources.GetActorEffects(modelId)!);
+            return (instance, SceneEffectPlayer.ForAppearance(instance)!);
+        }
+
+        private static int Alive(ActorEffectInstance instance, string name) => instance.Emitters.Single(e => e.Layer.Name == name).Emitter.Particles.Count;
+
+        private static void Run(ActorEffectInstance instance, SceneEffectPlayer player, int frames)
+        {
+            var frame = new ZoneParticleFrame(new Vector3(0f, -1f, 5f), 0.5f, Vector3.One);
+            for (int i = 0; i < frames; i++)
+            {
+                instance.Update(1f, frame);
+                player.Advance(1f);
+                player.Instance.Update(1f, frame);
+            }
+        }
+
+        /// <summary>#1475: a model with a body (worm 424, whose <c>init</c> raises dust) or without an <c>init</c> (Quasilumin 1045) does not form.</summary>
+        [Theory]
+        [InlineData(298u, true)]
+        [InlineData(327u, true)]
+        [InlineData(1105u, true)]
+        [InlineData(1517u, true)]
+        [InlineData(424u, false)]
+        [InlineData(2537u, false)]
+        [InlineData(1045u, false)]
+        public void AppearanceRoutines_OnlyForAModelDrawnByItsEffectsAlone(uint modelId, bool expected)
+        {
+            RetailData.SkipIfMissing();
+            var resources = new ResourceManager(RetailData.GameDirectory!);
+            resources.InitializeFileTable();
+            Assert.Equal(expected, resources.GetActorEffects(modelId)!.AppearanceRoutines != null);
+        }
 }
 }

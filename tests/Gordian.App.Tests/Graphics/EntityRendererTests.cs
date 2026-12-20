@@ -1,9 +1,11 @@
 // tests/Gordian.App.Tests/Graphics/EntityRendererTests.cs
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using Gordian.App.Graphics;
 using Gordian.Core.Animation;
 using Gordian.Engine.Graphics;
+using Gordian.Core.Resources;
 using Gordian.Core.Resources.Graphics;
 using Gordian.Core.Resources.Models;
 using Gordian.Core.World;
@@ -245,6 +247,74 @@ namespace Gordian.App.Tests.Graphics
 
             other.IsInEvent = true;
             Assert.False(EntityRenderer.FadesInvisibleBody(other, 0x01000001));
+        }
+
+        private static Skeleton OneJoint() =>
+            new(new List<SkeletonJoint> { new(-1, Quaternion.Identity, Vector3.Zero) });
+
+        /// <summary>#1475: an entity drawn only by its effects takes no stand-in; a model that could not be read does.</summary>
+        [Theory]
+        [InlineData(true, true, true)]
+        [InlineData(true, false, true)]    // an empty mesh and nothing else: draws nothing
+        [InlineData(false, true, true)]
+        [InlineData(false, false, false)]  // nothing in it could be read
+        public void IsMeshlessByDesign_NeedsASkeletonOrEffects(bool hasSkeleton, bool hasEffects, bool expected)
+        {
+            var model = new EntityModel { Skeleton = hasSkeleton ? OneJoint() : null };
+
+            Assert.Equal(expected, EntityRenderer.IsMeshlessByDesign(model, hasEffects));
+        }
+
+        [Fact]
+        public void IsMeshlessByDesign_NotForACharacterOrAModelWithAMesh()
+        {
+            Assert.False(EntityRenderer.IsMeshlessByDesign(new EntityModel { Skeleton = OneJoint(), IsCharacter = true }, hasEffects: true));
+
+            var meshed = new EntityModel { Skeleton = OneJoint() };
+            meshed.AnimatedMeshGroups.Add(new AnimatedMeshGroup());
+            Assert.False(EntityRenderer.IsMeshlessByDesign(meshed, hasEffects: true));
+        }
+
+        /// <summary>#1475, from the retail DATs: the models the issue names, and 36, whose body meshes have no skeleton to hang on.</summary>
+        [Theory]
+        [InlineData(1102u, true)]  // Memory Receptacle
+        [InlineData(1045u, true)]  // Al'Taieu's Quasilumin
+        [InlineData(1517u, true)]  // Whitegate's globe NPC
+        [InlineData(1896u, true)]  // effects and no skeleton
+        [InlineData(36u, false)]
+        [InlineData(300u, false)]  // a monster with a body
+        public void IsMeshlessByDesign_RetailModels(uint modelId, bool expected)
+        {
+            RetailData.SkipIfMissing();
+            var resources = new ResourceManager(RetailData.GameDirectory!);
+            resources.InitializeFileTable();
+            var model = EntityModelLoader.LoadMonsterModel(modelId, resources.LoadDatBytesByFileId)!;
+
+            Assert.Equal(expected, EntityRenderer.IsMeshlessByDesign(model, resources.GetActorEffects(modelId) != null));
+        }
+
+        /// <summary>#1475: the name plate and cursor follow the pose. A Memory Receptacle's overhead point rises with its orb.</summary>
+        [Fact]
+        public void PosedOverheadHeight_FollowsTheReceptaclesIdle()
+        {
+            RetailData.SkipIfMissing();
+            var resources = new ResourceManager(RetailData.GameDirectory!);
+            resources.InitializeFileTable();
+            var model = EntityModelLoader.LoadMonsterModel(1102, resources.LoadDatBytesByFileId)!;
+
+            float bind = EntityRenderer.PosedOverheadHeight(model, SkeletonPoseEvaluator.ComputeBindPose(model.Skeleton!))!.Value;
+            float idle = EntityRenderer.PosedOverheadHeight(model, SkeletonPoseEvaluator.EvaluatePose(model.Skeleton!, model.Animations["idl0"], 0f, loop: true))!.Value;
+
+            Assert.Equal(1f, bind, 2);
+            Assert.Equal(4.06f, idle, 2);
+        }
+
+        [Fact]
+        public void PosedOverheadHeight_NoneWithoutTheReference()
+        {
+            var model = new EntityModel { Skeleton = OneJoint() };
+
+            Assert.Null(EntityRenderer.PosedOverheadHeight(model, SkeletonPoseEvaluator.ComputeBindPose(model.Skeleton!)));
         }
     }
 }

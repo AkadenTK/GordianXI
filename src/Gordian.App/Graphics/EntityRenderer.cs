@@ -231,7 +231,7 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// Height (yalms above the feet) of each model's overhead point, where the target cursor sits: one fixed height per
         /// model, so the cursor stays still while the target animates (following the live pose, a bird's wing beat
-        /// bounced it).
+        /// bounced it). A model with no mesh follows its pose instead (<see cref="PosedOverheadHeight"/>).
         /// </summary>
         private readonly ConditionalWeakTable<EntityModel, StrongBox<float>> _cursorHeightByModel = new();
 
@@ -856,7 +856,7 @@ namespace Gordian.App.Graphics
                 // The model's GPU copy.
                 GpuEntityModel? gpuModel = entityModel != null ? GetOrUploadGpuModel(entityModel) : null;
 
-                if (gpuModel == null || gpuModel.Submeshes.Count == 0)
+                if ((gpuModel == null || gpuModel.Submeshes.Count == 0) && !IsDrawnByEffectsAlone(entity, entityModel, resourceManager))
                 {
                     // Doors, elevators and ships carry a door ID that drives zone geometry rather than a model of their own,
                     // and model-less NPCs are invisible event triggers; the legacy client draws nothing for either.
@@ -879,9 +879,9 @@ namespace Gordian.App.Graphics
                         _ => _fallbackNpcProxy
                     };
                     entityModel = null;
+                    if (gpuModel == null || gpuModel.Submeshes.Count == 0) continue;
                 }
-
-                if (gpuModel == null || gpuModel.Submeshes.Count == 0) continue;
+                if (gpuModel == null) continue;
 
                 visible++;
 
@@ -1004,10 +1004,17 @@ namespace Gordian.App.Graphics
                     hiddenWeapons = entity.Animation.HiddenWeaponSlots;
                 }
 
-                float overheadHeight = isSkinned ? CursorHeight(entityModel!) * drawScale : ProxyOverheadHeight;
+                float bodyHeight = isSkinned ? CursorHeight(entityModel!) * drawScale : ProxyOverheadHeight;
+                float overheadHeight = isSkinned && entityModel!.AnimatedMeshGroups.Count == 0 && PosedOverheadHeight(entityModel, _actorAnchors[entity.ServerId].Pose) is { } posed
+                    ? posed * drawScale
+                    : bodyHeight;
                 // A rider's name plate (#87, round 2 H12): its own overhead point over the mount's seat, about a yalm over the
                 // seated head as in retail (image-9.png), not over the head itself.
-                if (ride is { } plated && isSkinned) overheadHeight += plated.PlateLift * drawScale;
+                if (ride is { } plated && isSkinned)
+                {
+                    overheadHeight += plated.PlateLift * drawScale;
+                    bodyHeight = overheadHeight;
+                }
                 var overhead = pos + new Vector3(0.0f, overheadHeight, 0.0f);
                 _overheadAnchors.Add(new OverheadAnchor(entity.ServerId, overhead));
                 if (isTarget) TargetAnchor = overhead;
@@ -1020,7 +1027,7 @@ namespace Gordian.App.Graphics
                 if (!faded && paletteSet != null && skinnedModel?.BlurAura is { } aura) QueueBlurAura(uniform, paletteSet, gpuModel, hiddenWeapons, aura, entity.ServerId, _actorAnchors[entity.ServerId].Pose);
                 // A model with no body (a Home Point, an invisible event NPC) casts no shadow (#577 round 2).
                 if (castsShadow && !isFallback && !entity.HidesShadow && entityModel?.HasNoBody != true)
-                    QueueShadow(uniform, paletteSet, gpuModel, hiddenWeapons, pos, entity.ServerId == localPlayerServerId, overhead.Y - pos.Y, entity.ServerId, deltaSeconds);
+                    QueueShadow(uniform, paletteSet, gpuModel, hiddenWeapons, pos, entity.ServerId == localPlayerServerId, bodyHeight, entity.ServerId, deltaSeconds);
                 if (faded)
                 {
                     // The depth pass above; now the colour, blended, only where the body is nearest.
@@ -1172,6 +1179,20 @@ namespace Gordian.App.Graphics
             top += TargetAnchorClearance;
             _cursorHeightByModel.AddOrUpdate(model, new StrongBox<float>(top));
             return top;
+        }
+
+        /// <summary>
+        /// The height (yalms above the feet, at the authored size) of a model's overhead point in the pose it is drawn in, or
+        /// null for a skeleton without one (<see cref="CursorHeight"/> then). Used for a model with no mesh, whose name and
+        /// cursor follow the pose in retail (#1475): a Memory Receptacle's reference 2 hangs from the joint its idle lifts, 1.0
+        /// in the bind pose and 4.06 idling, and they rise with the orb when it lifts to send out a Stray (Promyvion - Holla,
+        /// side by side, 2026-12-20). A model with a body keeps its fixed height (<see cref="_cursorHeightByModel"/>).
+        /// </summary>
+        internal static float? PosedOverheadHeight(EntityModel model, in SkeletonPoseEvaluator.EvaluatedPose pose)
+        {
+            if (model.Skeleton is not { } skeleton || skeleton.References.Count <= OverheadReference) return null;
+            float height = -Skeleton.ResolveJointReference(skeleton, pose.Translations, pose.Rotations, pose.Scales, OverheadReference).Y;
+            return height > 0f ? height : null;
         }
 
         /// <summary>
@@ -1569,6 +1590,24 @@ namespace Gordian.App.Graphics
             // The shaders clamp to [0, N - 1]: a negative first joint reads joint 0.
             return Math.Clamp(highest + 1, 1, ZoneShaders.MaxPaletteJoints);
         }
+
+        /// <summary>
+        /// Whether an entity whose model has no mesh to draw is drawn by its model's effects, if at all, rather than by the
+        /// stand-in for a model that failed to load (<see cref="IsMeshlessByDesign"/>).
+        /// </summary>
+        private static bool IsDrawnByEffectsAlone(WorldEntity entity, EntityModel? model, ResourceManager? resourceManager) =>
+            model != null && IsMeshlessByDesign(model, resourceManager?.GetActorEffects(entity.DrawnAppearance.ModelId) != null);
+
+        /// <summary>
+        /// Whether a loaded model has no mesh because its data has none (#1475): a fixed model with a skeleton, or with effects
+        /// (<paramref name="hasEffects"/>). Promyvion's Memory Receptacles (1102-1105) and Al'Taieu's Quasilumin (1045) are a
+        /// skeleton with an empty mesh section and effect generators. Such an entity is posed as any other, so its effects sit
+        /// on its joints (the receptacle's orb is on reference 43, above its feet) and it keeps its name plate and cursor. A
+        /// character always has a body, and a fixed model with neither a skeleton nor effects could not be read: those are
+        /// load failures.
+        /// </summary>
+        internal static bool IsMeshlessByDesign(EntityModel model, bool hasEffects) =>
+            !model.IsCharacter && model.AnimatedMeshGroups.Count == 0 && (model.Skeleton is { Count: > 0 } || hasEffects);
 
         private static bool HasOwnModelReference(WorldEntity entity)
         {

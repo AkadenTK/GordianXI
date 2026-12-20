@@ -158,6 +158,12 @@ namespace Gordian.App.Graphics
             {
                 min += Vector3.Min(Vector3.Zero, m.IdleMin - m.BindMin);
                 max += Vector3.Max(Vector3.Zero, m.IdleMax - m.BindMax);
+                if (model.AnimatedMeshGroups.Count == 0)
+                {
+                    // No mesh to bound (#1475): its effects sit on its joints, a Memory Receptacle's orb above the minimum box.
+                    min = Vector3.Min(min, m.IdleMin);
+                    max = Vector3.Max(max, m.IdleMax);
+                }
             }
             var size = max - min;
             float margin = MathF.Max(CullMarginYalms, CullMarginShare * MathF.Max(size.X, MathF.Max(size.Y, size.Z)));

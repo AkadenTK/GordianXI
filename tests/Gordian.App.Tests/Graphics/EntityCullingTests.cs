@@ -181,6 +181,23 @@ namespace Gordian.App.Tests.Graphics
             Assert.Equal((motion.BindMin, motion.BindMax), (motion.IdleMin, motion.IdleMax));
         }
 
+        /// <summary>#1475: an effect-only model (a Memory Receptacle) has no mesh to bound; its effects sit on its joints.</summary>
+        [Fact]
+        public void ModelWithoutAMesh_ReachesItsJoints()
+        {
+            var skeleton = new Skeleton(new List<SkeletonJoint>
+            {
+                new(-1, Quaternion.Identity, Vector3.Zero),
+                new(0, Quaternion.Identity, new Vector3(0f, -3f, 0f)),
+            });
+            var model = new EntityModel { Name = "Orb", Skeleton = skeleton };
+            model.UpdateBounds();
+
+            var box = EntityRenderer.ModelCullBox(model, EntityRenderer.SampleIdleMotion(skeleton, idle: null, new SkeletonPoseEvaluator.PoseBuffer()));
+
+            Assert.True(box.Min.Y < -3f);
+        }
+
         [Fact]
         public void RideBox_HoldsTheMountWhereItIsDrawn()
         {

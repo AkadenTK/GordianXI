@@ -89,6 +89,39 @@ namespace Gordian.Engine.Graphics
         public ActorEffectInstance Instance { get; }
 
         /// <summary>
+        /// Plays the appearance of an actor whose model has one (<see cref="ActorEffectSet.AppearanceRoutines"/>, #1475), or null.
+        /// It runs on an instance of its own, drawn beside <paramref name="own"/>, the actor's: a generator that auto-runs and is
+        /// started by the appearance as well is there twice. The ones the appearance kills or replaces stay dark in
+        /// <paramref name="own"/> (the Whitegate globe's <c>init</c> kills all its generators, model 1517, and starts them again).
+        /// Call it before the first <see cref="ActorEffectInstance.Update"/> of <paramref name="own"/>.
+        /// </summary>
+        public static SceneEffectPlayer? ForAppearance(ActorEffectInstance own, int seed = 0)
+        {
+            ArgumentNullException.ThrowIfNull(own);
+            if (own.Effects.AppearanceRoutines is not { } routines) return null;
+            var player = new SceneEffectPlayer(routines, own.Effects, seed);
+            if (!player.Start(0, ActorEffectSet.AppearanceRoutine)) return null;
+
+            var killed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            CollectKilled(ActorEffectSet.AppearanceRoutine, 0);
+            foreach (var (layer, emitter) in own.Emitters)
+            {
+                if (killed.Contains(layer.Name)) emitter.StartsOnTrigger = true;
+            }
+            return player;
+
+            void CollectKilled(string name, int depth)
+            {
+                if (depth > 4 || !routines.TryGetRoutine(name, out var routine)) return;
+                foreach (var command in routine.Commands)
+                {
+                    if (command.Kind is SceneCommandKind.KillGenerator or SceneCommandKind.ReplaceGenerator) killed.Add(command.Reference);
+                    else if (command.Kind is SceneCommandKind.StartRoutine or SceneCommandKind.LoopRoutine) CollectKilled(command.Reference, depth + 1);
+                }
+            }
+        }
+
+        /// <summary>
         /// How many frames the actor's own routine of a name runs, for a link that waits on it (op 0x3C,
         /// <see cref="SceneCommand.Waits"/>): the routine that links it starts nothing more until then. A spell's <c>main</c>
         /// waits on the caster's release (Hume male's <c>shwh</c>: 61 frames) before its target stages (#772). Null, or 0 for
