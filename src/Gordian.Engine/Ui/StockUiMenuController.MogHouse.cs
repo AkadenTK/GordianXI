@@ -572,7 +572,7 @@ namespace Gordian.Engine.Ui
         /// second floor's look and, on the second floor, rezones the character into it. Mog Patio is greyed without its key
         /// item (<see cref="StockUiMogHouse.MogPatioKeyItem"/>).
         /// </summary>
-        private void OpenStyleList(IStockUiMogHouse house, int cursorIndex = 0)
+        private StockUiOpenMenu? OpenStyleList(IStockUiMogHouse house, int cursorIndex = 0)
         {
             var styles = StockUiMogHouse.HouseStyles;
             var options = new List<StockUiQueryOption>(styles.Count + 1) { new(1, StockUiMogHouse.NoChangesLabel) };
@@ -581,18 +581,17 @@ namespace Gordian.Engine.Ui
                 bool greyed = style == StockUiMogHouse.MogPatioStyle && KeyItemHeld?.Invoke(StockUiMogHouse.MogPatioKeyItem) != true;
                 options.Add(new StockUiQueryOption(options.Count + 1, name, Greyed: greyed));
             }
-            OpenQueryWindow(StockUiMogHouse.StyleListMenu, options, cursorIndex, answer =>
+            return OpenQueryWindow(StockUiMogHouse.StyleListMenu, options, cursorIndex, answer =>
             {
                 // 1 is No changes, 255 Cancel: the query has closed, leaving the moogle's menu on Remodel.
                 if (answer < 2 || answer > styles.Count + 1) return;
                 ushort style = styles[answer - 2].Style;
                 // The list stays up under the question, on the style chosen.
-                OpenStyleList(house, answer - 1);
-                var list = Top;
+                if (OpenStyleList(house, answer - 1) is not { } list) return;
                 OpenYesNo(StockUiMogHouse.MakeChangesPrompt, defaultYes: false, yes =>
                 {
                     if (yes != true) return;
-                    if (list != null) CloseMenu(list);
+                    CloseMenu(list);
                     _ = SendMogHouseAsync(() => house.RemodelAsync(style), "Remodel");
                 });
             });
