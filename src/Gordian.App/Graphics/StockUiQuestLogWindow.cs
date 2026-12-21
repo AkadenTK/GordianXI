@@ -129,8 +129,16 @@ namespace Gordian.App.Graphics
         private static readonly (byte R, byte G, byte B)[] BarFill = [(238, 160, 200), (214, 130, 176)];
 
         /// <summary>
+        /// The title arrows of the Records of Eminence lists Left / Right does nothing on (Objective List, Current): drawn at
+        /// about 0x47 of 0x80 over the window (the retail client on local LandSandBoat, 2026-12-20, #1516: the arrow's brightest
+        /// red 207 on a category's list, 130 on these over a red of 33).
+        /// </summary>
+        private static readonly UiColor DimArrowTint = new(0x80, 0x80, 0x80, 0x47);
+
+        /// <summary>
         /// A Records of Eminence list's or Unity window's title: between the DAT's red arrows on the RoE lists and the Unity
-        /// rankings, further in without them on Unity Info and Ranking Info (retail client, 2026-11-07).
+        /// rankings, further in without them on Unity Info and Ranking Info (retail client, 2026-11-07). The arrows are dim on
+        /// Objective List and Current, where Left / Right steps nowhere (retail client, 2026-12-20, #1516).
         /// </summary>
         public static void DrawRoeTitle(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu, StockUiPlacement at)
         {
@@ -138,9 +146,21 @@ namespace Gordian.App.Graphics
             Text(renderer, font, logFont, menu.RoeListTitle, at.X + (menu.ListTitleArrows ? RoeTitleX : PlainTitleX) * s, at.Y + RoeTitleY * s, s, White);
             if (menu.ListTitleArrows && library.TryGetGroup("frames", out var frames) && frames.Images.Count > 26)
             {
-                renderer.DrawImage(frames.Images[25], at.X + RoeArrowLeft * s, at.Y + RoeArrowY * s, s);
-                renderer.DrawImage(frames.Images[26], at.X + RoeArrowRight * s, at.Y + RoeArrowY * s, s);
+                UiColor? tint = menu.ProgressionList is StockUiProgressionList.RoeCategories or StockUiProgressionList.RoeCurrent ? DimArrowTint : null;
+                renderer.DrawImage(frames.Images[25], at.X + RoeArrowLeft * s, at.Y + RoeArrowY * s, s, tint);
+                renderer.DrawImage(frames.Images[26], at.X + RoeArrowRight * s, at.Y + RoeArrowY * s, s, tint);
             }
+        }
+
+        /// <summary>
+        /// An empty Records of Eminence category's text ("No objectives are available at this time."), in white on the first row's
+        /// line, <see cref="StockUiRecordsOfEminence.EmptyTextX"/> px in, with no bullet (retail client, 2026-12-20, #1516).
+        /// </summary>
+        public static void DrawRoeEmpty(StockUiRenderer renderer, UiFont font, StockUiLogFont? logFont, string text, StockUiPlacement at)
+        {
+            float s = at.Scale;
+            Text(renderer, font, logFont, text, at.X + StockUiRecordsOfEminence.EmptyTextX * s,
+                RowTextY(font, logFont, at.Y + StockUiRecordsOfEminence.ListRowY * s, StockUiQuestLog.PickerRowHeight, s), s, White);
         }
 
         /// <summary>

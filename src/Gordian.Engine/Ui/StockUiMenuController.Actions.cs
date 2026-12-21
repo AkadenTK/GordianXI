@@ -38,7 +38,7 @@ namespace Gordian.Engine.Ui
         /// <summary>The command menu target the list was opened for (null from the main menu).</summary>
         public StockUiTargetContext? ActionTarget { get; init; }
 
-        /// <summary>What an empty action list writes in its window ("No mounts available."); null when it has rows.</summary>
+        /// <summary>What an empty list writes in its window (an action list's "No mounts available.", a Records of Eminence category's "No objectives are available at this time."); null when it has rows.</summary>
         public string? EmptyText { get; internal set; }
 
         /// <summary>

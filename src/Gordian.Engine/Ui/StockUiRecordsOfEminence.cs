@@ -47,6 +47,7 @@ namespace Gordian.Engine.Ui
     /// The Records of Eminence windows (#493), from the client's objective and category tables
     /// (<see cref="RecordsOfEminenceTables"/>), the short strings (ROM/165/77 108-135: 108 "Records of Eminence", 109 "Current",
     /// 110 "Objective List", 111 "Set objective?", 112 "This objective cannot be undertaken again.", 114 "No current objectives.",
+    /// 135 "No objectives are available at this time.",
     /// 115 "Remove objective?", 116 "Your progress will be reset if you cancel this objective. Are you sure?", 129 / 130 "Number
     /// Required" / "Number Completed", 131 "Rewards:", 123 / 124 / 121 " Spa." / " EXP" / "Unity Accolades", 520 "Vana・Bout")
     /// and XiPackets (C2S 0x10C / 0x10D carry the objective id; C2S 0x117 is sent as Current and Objective List open):
@@ -65,8 +66,11 @@ namespace Gordian.Engine.Ui
     /// nothing. Answering No leaves the page up.</item>
     /// <item>Current lists S2C 0x111's objectives in slot order.</item>
     /// <item>The server sends no list of what is on offer (S2C 0x112 carries only the completed bits): as retail must, the
-    /// client decides from the category table's conditions (<see cref="RoeCondition"/>). A child shows when they all hold, and
-    /// a category only when something under it shows.</item>
+    /// client decides from the category table's conditions (<see cref="RoeCondition"/>). A child shows when its own conditions
+    /// all hold, a category too when nothing under it shows yet: with no objective done, the Objective List has Tutorial and
+    /// Other, and Other, opened, writes 135 "No objectives are available at this time." on its first row's line, 20 px in, with no
+    /// cursor; a subcategory the same (Combat (Region) &gt; Combat (Original Areas 1) with none of its zones visited; the retail
+    /// client on local LandSandBoat, 2026-12-20, #1516).</item>
     /// <item>PROVISIONAL: 116, the warning on removing, is added when the objective has progress (seen only at 0, where it does
     /// not show), and the page closing after Yes (Yes was not pressed).</item>
     /// </list>
@@ -77,10 +81,16 @@ namespace Gordian.Engine.Ui
 
         /// <summary>ROM/165/77 ids.</summary>
         public const int TitleText = 108, CurrentText = 109, ObjectiveListText = 110, SetPromptText = 111, NotAgainText = 112,
-            NoCurrentText = 114, RemovePromptText = 115, RemoveWarningText = 116, RequiredText = 129, CompletedText = 130,
+            NoCurrentText = 114, NoObjectivesText = 135, RemovePromptText = 115, RemoveWarningText = 116, RequiredText = 129, CompletedText = 130,
             RewardsText = 131, SparksText = 123, ExpText = 124, AccoladesText = 121, HelpTitleText = 133, VanaBoutText = 520;
 
         public const string Title = "Records of Eminence", VanaBoutTitle = "Vana'Bout";
+
+        /// <summary>What an empty category's list writes (ROM/165/77 135).</summary>
+        public const string NoObjectives = "No objectives are available at this time.";
+
+        /// <summary>Where an empty category's list writes <see cref="NoObjectives"/>: 20 px in, on the first row's line (retail client, 2026-12-20).</summary>
+        public const int EmptyTextX = 20;
 
         /// <summary>The help bar's title over the RoE windows: ROM/165/77 133 "RoE" (the full name does not fit the title box).</summary>
         public const string HelpTitle = "RoE";
@@ -143,37 +153,17 @@ namespace Gordian.Engine.Ui
             return true;
         }
 
-        /// <summary>Whether a category has an objective to show, at any depth.</summary>
-        private static bool HasObjectives(RecordsOfEminenceTables tables, RoeCategory category, StockUiRoeState? state, int depth = 0)
-        {
-            if (depth > 8) return false;
-            foreach (var child in category.Children)
-            {
-                if (!IsVisible(child, state)) continue;
-                if (child.IsObjective ? tables.Objective(child.ObjectiveId) != null
-                    : tables.Category(child.RecordId) is { } sub && HasObjectives(tables, sub, state, depth + 1)) return true;
-            }
-            return false;
-        }
-
         /// <summary>
-        /// The rows of a category's list and the record id each stands for: subcategories that hold an objective to show by name,
-        /// objectives by name with their progress when taken, greyed when completed and not repeatable. Unknown records are left out.
+        /// The rows of a category's list and the record id each stands for: subcategories by name, whether or not anything under
+        /// them shows yet, objectives by name with their progress when taken, greyed when completed and not repeatable. Unknown
+        /// records are left out.
         /// </summary>
         public static (IReadOnlyList<StockUiListRow> Rows, IReadOnlyList<int> Keys) CategoryRows(RecordsOfEminenceTables tables, int categoryRecord,
             StockUiRoeState? state)
         {
             var rows = new List<StockUiListRow>();
             var keys = new List<int>();
-            IEnumerable<RoeChild> children;
-            if (categoryRecord == RecordsOfEminenceTables.RootCategory)
-            {
-                var top = new List<RoeChild>();
-                foreach (var child in tables.Category(categoryRecord)?.Children ?? (IEnumerable<RoeChild>)Array.Empty<RoeChild>()) top.Add(child);
-                children = top;
-            }
-            else children = tables.Category(categoryRecord)?.Children ?? (IEnumerable<RoeChild>)Array.Empty<RoeChild>();
-            foreach (var child in children)
+            foreach (var child in tables.Category(categoryRecord)?.Children ?? (IEnumerable<RoeChild>)Array.Empty<RoeChild>())
             {
                 if (!IsVisible(child, state)) continue;
                 if (child.IsObjective)
@@ -182,7 +172,7 @@ namespace Gordian.Engine.Ui
                     rows.Add(ObjectiveRow(rows.Count + 1, o, state));
                     keys.Add(child.RecordId);
                 }
-                else if (tables.Category(child.RecordId) is { Name.Length: > 0 } c && HasObjectives(tables, c, state))
+                else if (tables.Category(child.RecordId) is { Name.Length: > 0 } c)
                 {
                     rows.Add(new StockUiListRow(rows.Count + 1, c.Name, false));
                     keys.Add(child.RecordId);

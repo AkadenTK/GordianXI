@@ -87,6 +87,8 @@ namespace Gordian.App.Graphics
 
             if (font != null) StockUiStatusPagesWindow.DrawJobPointTitle(renderer, library, font, menu, placement);
             if (font != null && menu.IsQuestFrameList) StockUiQuestLogWindow.DrawRoeTitle(renderer, library, font, logFont, menu, placement);
+            if (font != null && menu.IsRoeList && menu.Rows.Count == 0 && menu.EmptyText is { } roeEmpty)
+                StockUiQuestLogWindow.DrawRoeEmpty(renderer, font, logFont, roeEmpty, placement);
             if (font != null && menu.ClientTitle is { Length: > 0 } clientTitle) DrawClientTitle(renderer, library, font, definition, clientTitle, placement);
 
             foreach (var button in definition.Buttons)
