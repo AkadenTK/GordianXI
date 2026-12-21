@@ -12,7 +12,8 @@ namespace Gordian.Engine.Ui
     /// own line instead (<see cref="MogHouse1FMessage"/>, <see cref="MogHouse2FMessage"/>; #509): the zone id stays the city's
     /// there, so the zone name would name the city. Only a home nation's room prints it
     /// (<see cref="Gordian.Core.World.MogHouseRooms.IsHomeNationRoom"/>): in another nation's city retail prints nothing (#1492). Retail
-    /// prints the Mog House line on a visit too (2026-12-08), where the room is the host's home room.
+    /// prints the Mog House line on a visit too (2026-12-08; a Windurst visitor in a Bastok host's house, 2026-12-20), where the
+    /// room is the host's home room.
     /// <para>One per S2C 0x00A (<c>WorldState.ZoneEntered</c>), first login included. Each session has its own log, so a
     /// Ctrl+Tab session switch prints nothing. The zone name table is the app's: a zone-in before the app has attached it (the
     /// first login) is held and printed once it is.</para>

@@ -462,6 +462,9 @@ namespace Gordian.Engine.Ui
             // Auto's Yes / No touches the options' bottom edge, and the options stay drawn over it (retail on local LSB,
             // 2026-12-11, #1090).
             if (IsSortConfirm && other.IsItemOptions) return false;
+            // Remodel's "Make changes?" stands over the house styles' right part, and the list stays drawn under it (retail on
+            // local LSB, 2026-12-20, #1483).
+            if (IsPrompt && other.Name.Equals(StockUiMogHouse.StyleListMenu, StringComparison.OrdinalIgnoreCase)) return false;
             var a = AuthoredBounds;
             var b = other.Menu.Frame;
             return a.X < b.X + b.Width && b.X < a.Right && a.Y < b.Y + b.Height && b.Y < a.Bottom;
@@ -1167,9 +1170,25 @@ namespace Gordian.Engine.Ui
         {
             var library = _library;
             if (library == null || options.Count == 0 || !library.TryGetMenu(QueryMenu, out var template)) return null;
-            int visible = Math.Min(options.Count, Math.Max(1, maxRows));
+            return PushQuery(QueryDefinition(template, comments.Count, Math.Min(options.Count, Math.Max(1, maxRows))), comments, options, cursorIndex, completed, refusesCancel);
+        }
+
+        /// <summary>
+        /// As <see cref="OpenQuery"/>, in a DAT list window of its own (Remodel's <c>roomlist</c>): its frame, rows, help and
+        /// title as authored, one option per row and no question lines. Null when the UI or the window is not loaded.
+        /// </summary>
+        public StockUiOpenMenu? OpenQueryWindow(string menuName, IReadOnlyList<StockUiQueryOption> options, int cursorIndex, Action<int> completed)
+        {
+            var library = _library;
+            if (library == null || options.Count == 0 || !library.TryGetMenu(menuName, out var definition) || definition.Buttons.Count == 0) return null;
+            return PushQuery(definition, Array.Empty<string>(), options, cursorIndex, completed, refusesCancel: false);
+        }
+
+        /// <summary>The <c>query</c> window sized to <paramref name="commentCount"/> question lines and <paramref name="visible"/> rows.</summary>
+        private static UiMenuDefinition QueryDefinition(UiMenuDefinition template, int commentCount, int visible)
+        {
             var rowTemplate = template.FindButton(1) ?? new UiMenuButton { X = QueryRowX, Y = 28, Width = 132, Height = 16 };
-            int top = QueryFirstRowY + Math.Max(0, comments.Count - 1) * QueryCommentPitch;
+            int top = QueryFirstRowY + Math.Max(0, commentCount - 1) * QueryCommentPitch;
             var buttons = new List<UiMenuButton>(visible);
             for (int i = 0; i < visible; i++)
             {
@@ -1200,7 +1219,7 @@ namespace Gordian.Engine.Ui
                 CursorOffsetX = template.Frame.CursorOffsetX,
                 CursorOffsetY = template.Frame.CursorOffsetY,
             };
-            var definition = new UiMenuDefinition
+            return new UiMenuDefinition
             {
                 DatId = template.DatId,
                 Category = template.Category,
@@ -1209,6 +1228,13 @@ namespace Gordian.Engine.Ui
                 Frame = frame,
                 Buttons = buttons,
             };
+        }
+
+        /// <summary>Opens <paramref name="definition"/> as a query over the top window, one option per row.</summary>
+        private StockUiOpenMenu PushQuery(UiMenuDefinition definition, IReadOnlyList<string> comments, IReadOnlyList<StockUiQueryOption> options,
+            int cursorIndex, Action<int> completed, bool refusesCancel)
+        {
+            int visible = Math.Min(options.Count, definition.Buttons.Count);
             var rows = new List<StockUiListRow>(options.Count);
             foreach (var option in options) rows.Add(new StockUiListRow(rows.Count + 1, option.Text, false));
 

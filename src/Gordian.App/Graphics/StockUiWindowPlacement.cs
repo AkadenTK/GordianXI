@@ -91,8 +91,8 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// Whether a window opened over another menu still stands on the log's top edge rather than following its root: the
-        /// moogle's menus and Layout menus, and a question (Remodel's house styles over the moogle's menu; PROVISIONAL, retail
-        /// greyed Remodel for the tester, so only the event question's place is retail's).
+        /// moogle's menus and Layout menus, and a question (Remodel's house styles over the moogle's menu, as retail's stand,
+        /// local LSB 2026-12-20, #1483).
         /// </summary>
         public static bool SubMenuStandsOnLog(StockUiOpenMenu menu) => menu.IsQuery || StockUiMogHouse.StandsOnLog(menu.Name);
 

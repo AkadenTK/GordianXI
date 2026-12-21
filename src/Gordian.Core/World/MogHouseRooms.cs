@@ -64,7 +64,8 @@ namespace Gordian.Core.World
         /// only to a character of that nation, or to a visitor of one) or the second floor reached from them (0x267-0x26A).
         /// The furniture shows only there (<see cref="ShowsFurniture"/>), and only there does the client print the Mog House's
         /// "=== Area: Mog House 1F ===" line: retail on local LSB, 2026-12-20, printed it in Windurst Waters and Port Windurst
-        /// for a Windurst character and nothing in Bastok Mines, Port Bastok or Southern San d'Oria (#1492).
+        /// for a Windurst character and nothing in Bastok Mines, Port Bastok or Southern San d'Oria (#1492); the same Windurst
+        /// character visiting a Bastok host in Bastok Mines printed it, the room being the host's.
         /// </summary>
         public static bool IsHomeNationRoom(int myroomMapNumber) =>
             myroomMapNumber is (>= 0x121 and <= 0x123) || IsSecondFloor(myroomMapNumber);
