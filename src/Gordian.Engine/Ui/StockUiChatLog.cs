@@ -212,8 +212,12 @@ namespace Gordian.Engine.Ui
         public override string ToString() => Text;
     }
 
-    /// <summary>One wrapped row of a log line: <paramref name="Start"/> and <paramref name="Length"/> index the line's displayed text (timestamp included).</summary>
-    public readonly record struct ChatLogRow(int Start, int Length);
+    /// <summary>
+    /// One wrapped row of a log line: <paramref name="Start"/> and <paramref name="Length"/> index the line's displayed text
+    /// (timestamp included); <paramref name="Indent"/> is how far right of the line's edge the row starts (layout px), set on
+    /// the rows a line wraps onto (<see cref="StockUiChatLog.ContinuationIndent"/>).
+    /// </summary>
+    public readonly record struct ChatLogRow(int Start, int Length, float Indent = 0);
 
     /// <summary>
     /// One logical log line. The renderer wraps it to the window width and caches the result on the line
@@ -550,9 +554,10 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// <see cref="Wrap"/> as offsets into <paramref name="text"/>, with each character's advance by its index
-        /// (<paramref name="advanceAt"/>), so a run drawn as an image (an auto-translate marker) is measured as itself.
+        /// (<paramref name="advanceAt"/>), so a run drawn as an image (an auto-translate marker) is measured as itself. The rows
+        /// after the first start <paramref name="continuationIndent"/> in and are that much narrower.
         /// </summary>
-        public static List<ChatLogRow> WrapRows(Func<int, float> advanceAt, string text, float maxWidth)
+        public static List<ChatLogRow> WrapRows(Func<int, float> advanceAt, string text, float maxWidth, float continuationIndent = 0)
         {
             var rows = new List<ChatLogRow>();
             if (string.IsNullOrEmpty(text))
@@ -562,9 +567,10 @@ namespace Gordian.Engine.Ui
             }
 
             int start = 0;
+            float indent = 0;
             while (start < text.Length)
             {
-                float width = 0;
+                float width = indent;
                 int lastSpace = -1;
                 int i = start;
                 for (; i < text.Length; i++)
@@ -576,19 +582,26 @@ namespace Gordian.Engine.Ui
                 }
                 if (i >= text.Length)
                 {
-                    rows.Add(new ChatLogRow(start, text.Length - start));
+                    rows.Add(new ChatLogRow(start, text.Length - start, indent));
                     break;
                 }
 
                 int end = lastSpace > start ? lastSpace : i;
                 int rowEnd = end;
                 while (rowEnd > start && char.IsWhiteSpace(text[rowEnd - 1])) rowEnd--;
-                rows.Add(new ChatLogRow(start, rowEnd - start));
+                rows.Add(new ChatLogRow(start, rowEnd - start, indent));
                 start = end;
                 while (start < text.Length && text[start] == ' ') start++;
+                indent = continuationIndent;
             }
             return rows;
         }
+
+        /// <summary>
+        /// Where a log line goes on past its first row, retail starts the next row two spaces in, as it does the following
+        /// lines of a message that breaks (#1489: Powhatan's "...Can you do / it?", Port Bastok, local LSB, 2026-12-20; #1014).
+        /// </summary>
+        public const string ContinuationIndent = "  ";
 
         /// <summary>
         /// The pen advance of an auto-translate marker (layout px): the gaiji's 8-px cell (<c>usgaiji</c> images 8 / 9: an
@@ -610,15 +623,17 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// The line's wrapped rows for a width and timestamp mode, cached on the line (call from one thread only:
         /// the renderer's). Each row indexes <see cref="DisplayText"/>; auto-translate markers measure
-        /// <see cref="MarkerAdvance"/>.
+        /// <see cref="MarkerAdvance"/>; the rows after the first are indented by <see cref="ContinuationIndent"/>.
         /// </summary>
         public static IReadOnlyList<ChatLogRow> GetWrappedRows(ChatLogLine line, Func<char, float> advance, float maxWidth, int timestampMode)
         {
             if (line.WrappedRows != null && line.WrapKey == (maxWidth, timestampMode)) return line.WrappedRows;
             string text = WithTimestamp(line, timestampMode);
             int stamp = text.Length - line.Text.Length;
+            float indent = 0;
+            foreach (char c in ContinuationIndent) indent += advance(c);
             var rows = WrapRows(i => i >= stamp && line.RunAt(i - stamp) is { Kind: not ChatLogRunKind.Text } ? MarkerAdvance : advance(text[i]),
-                text, maxWidth);
+                text, maxWidth, indent);
             line.WrappedRows = rows;
             line.WrappedText = text;
             line.WrapKey = (maxWidth, timestampMode);

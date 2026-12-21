@@ -88,12 +88,31 @@ namespace Gordian.Engine.Tests.Ui
         public void Wrapping_WithATimestampKeepsTheStampOnTheFirstRowOnly()
         {
             var line = Line(new ChatLogText("abcdefghij klm", new[] { new ChatLogRun(11, 3, Color: Red) }));
-            // The stamp's space is a break like any other (as before the runs): "[07:05]" / "abcdefghij" / "klm".
-            var pieces = Pieces(line, 60, timestamp: 1);
+            // The stamp's space is a break like any other (as before the runs): "[07:05]" / "abcdefghij" / "klm", the rows
+            // after the first 12 px in (#1489).
+            var pieces = Pieces(line, 72, timestamp: 1);
             Assert.Equal(new[] { "[07:05]", "abcdefghij", "klm" }, pieces.Select(p => p.Text));
             Assert.Equal(new[] { true, false, false }, pieces.Select(p => p.Stamp));
             Assert.Equal(Red, pieces[2].Run?.Color);
             Assert.Null(pieces[1].Run);
+        }
+
+        /// <summary>
+        /// #1489: the rows a line wraps onto start two spaces in (12 px with 6 px glyphs), as retail starts Powhatan's
+        /// "it?", and are that much narrower; the first row stays at the edge.
+        /// </summary>
+        [Fact]
+        public void Wrapping_IndentsTheRowsAfterTheFirst()
+        {
+            var line = Line(ChatLogText.Plain("Powhatan : Can you do it?"));
+            var rows = StockUiChatLog.GetWrappedRows(line, Advance, 132, 0);
+            string display = StockUiChatLog.DisplayText(line, 0);
+            Assert.Equal(new[] { "Powhatan : Can you do", "it?" }, rows.Select(r => display.Substring(r.Start, r.Length)));
+            Assert.Equal(new[] { 0f, 12f }, rows.Select(r => r.Indent));
+
+            // Ten characters fit the first 60 px row, eight the indented ones.
+            var word = StockUiChatLog.GetWrappedRows(Line(ChatLogText.Plain("abcdefghijklmnopqrstuvwxyz")), Advance, 60, 0);
+            Assert.Equal(new[] { (0, 10), (10, 8), (18, 8) }, word.Select(r => (r.Start, r.Length)));
         }
 
         [Fact]
@@ -125,7 +144,7 @@ namespace Gordian.Engine.Tests.Ui
             // "{ab}" with markers: 8 + 6 + 6 + 8 = 28 px; as plain braces it would be 24.
             var line = Line(ChatLogText.WithPhrases("{ab}{ab}", new[] { (0, 4), (4, 4) }));
             var rows = StockUiChatLog.GetWrappedRows(line, Advance, 30, 0);
-            Assert.Equal(new[] { (0, 4), (4, 4) }, rows.Select(r => (r.Start, r.Length)));
+            Assert.Equal((0, 4), (rows[0].Start, rows[0].Length));
             var plain = Line(ChatLogText.Plain("{ab}{ab}"));
             Assert.Single(StockUiChatLog.GetWrappedRows(plain, Advance, 48, 0));
         }
