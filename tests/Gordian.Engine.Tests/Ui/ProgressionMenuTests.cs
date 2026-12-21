@@ -273,8 +273,8 @@ namespace Gordian.Engine.Tests.Ui
             var tables = RoeTables();
             var state = new StockUiRoeState(new[] { new StockUiRoeSlot(0, 12, 37) }, id => id == 1);
             var (top, topKeys) = StockUiRecordsOfEminence.CategoryRows(tables, RecordsOfEminenceTables.RootCategory, state);
-            Assert.Equal(new[] { "Tutorial", "Combat (Wide Area)" }, top.Select(r => r.Text));
-            Assert.Equal(new[] { 0xF210, 0xF211 }, topKeys);
+            Assert.Equal(new[] { "Tutorial", "Combat (Wide Area)", "Other" }, top.Select(r => r.Text));
+            Assert.Equal(new[] { 0xF210, 0xF211, 0xF213 }, topKeys);
 
             var (objectives, keys) = StockUiRecordsOfEminence.CategoryRows(tables, 0xF210, state);
             // First Step Forward (done, not repeatable: greyed), Vanquish Multiple Enemies I (taken: 37/200); the third needs 4 done.
@@ -292,7 +292,7 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public void RoeConditions_ZoneUnityAndRotation_EmptySectionsHide()
+        public void RoeConditions_ZoneUnityAndRotation_CategoriesGoByTheirOwn()
         {
             bool Show(byte kind, int value, StockUiRoeState state) =>
                 StockUiRecordsOfEminence.IsVisible(new RoeChild(0xE001, new[] { new RoeCondition(kind, value) }), state);
@@ -313,13 +313,19 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(Show(RoeCondition.UnityRotation, 4, unknown));
             Assert.True(Show(RoeCondition.ZoneVisited, 200, unknown));
 
-            // The Locked section's only objective needs objective 4: until it is done the section does not show.
+            // A category shows when its own conditions hold, with nothing under it yet (retail client, 2026-12-20, #1516): Locked
+            // needs objective 4; Other needs nothing and is empty until objective 4 brings in its subcategory.
             var tables = RoeTables();
             var none = new StockUiRoeState(Array.Empty<StockUiRoeSlot>(), _ => false);
             var (top, _) = StockUiRecordsOfEminence.CategoryRows(tables, RecordsOfEminenceTables.RootCategory, none);
-            Assert.Equal(new[] { "Tutorial", "Combat (Wide Area)" }, top.Select(r => r.Text));
+            Assert.Equal(new[] { "Tutorial", "Combat (Wide Area)", "Other" }, top.Select(r => r.Text));
+            Assert.Empty(StockUiRecordsOfEminence.CategoryRows(tables, 0xF213, none).Rows);
             var done = new StockUiRoeState(Array.Empty<StockUiRoeSlot>(), id => id == 4);
-            Assert.Contains("Locked", StockUiRecordsOfEminence.CategoryRows(tables, RecordsOfEminenceTables.RootCategory, done).Rows.Select(r => r.Text));
+            Assert.Equal(new[] { "Tutorial", "Combat (Wide Area)", "Locked", "Other" },
+                StockUiRecordsOfEminence.CategoryRows(tables, RecordsOfEminenceTables.RootCategory, done).Rows.Select(r => r.Text));
+            Assert.Equal(new[] { "RoE Quests" }, StockUiRecordsOfEminence.CategoryRows(tables, 0xF213, done).Rows.Select(r => r.Text));
+            // A subcategory the same: RoE Quests shows once objective 4 is done, before its objective (which needs 5) does.
+            Assert.Empty(StockUiRecordsOfEminence.CategoryRows(tables, 0xF214, done).Rows);
         }
 
         #endregion
@@ -654,6 +660,39 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Same(objectives, h.Menus.Top);
         }
 
+        [Fact]
+        public void RecordsOfEminence_EmptyCategory_WritesNoObjectives()
+        {
+            var h = new Harness();
+            var kind = h.Menus.OpenQuests(null)!;
+            kind.SelectedButtonId = StockUiRecordsOfEminence.ObjectiveListButton;
+            h.Menus.Activate();
+            var list = h.Menus.Top!;
+            Assert.Equal(new[] { "Tutorial", "Combat (Wide Area)", "Other" }, list.Rows.Select(r => r.Text));
+            Assert.Null(list.EmptyText);
+
+            // Other with nothing under it: the list opens with retail's line and no cursor; Confirm does nothing.
+            list.SelectedButtonId = 3;
+            h.Menus.Activate();
+            var other = h.Menus.Top!;
+            Assert.Equal(("Other", 0, 0), (other.RoeListTitle, other.Rows.Count, other.SelectedButtonId));
+            Assert.Equal("No objectives are available at this time.", other.EmptyText);
+            h.Menus.Activate();
+            Assert.Same(other, h.Menus.Top);
+
+            // Right: Tutorial beside it, with rows and no line; Left comes back to the line.
+            h.Menus.Move(InputAction.MenuRight);
+            Assert.Equal(("Tutorial", (string?)null, 1), (other.RoeListTitle, other.EmptyText, other.SelectedButtonId));
+            h.Menus.Move(InputAction.MenuLeft);
+            Assert.Equal(("Other", "No objectives are available at this time."), (other.RoeListTitle, other.EmptyText));
+
+            // S2C 0x112 completes objective 4: RoE Quests comes in and the line goes.
+            h.Completed.Add(4);
+            h.Menus.OnStatusPointsChanged();
+            Assert.Equal(new[] { "RoE Quests" }, other.Rows.Select(r => r.Text));
+            Assert.Equal(((string?)null, 1), (other.EmptyText, other.SelectedButtonId));
+        }
+
         /// <summary>Waits for a prompt with <paramref name="message"/> on top: the second questions open from the thread pool.</summary>
         private static StockUiOpenMenu WaitForMessage(Harness h, string message)
         {
@@ -785,10 +824,14 @@ namespace Gordian.Engine.Tests.Ui
             var objectives = Rotate(Objective(1, "First Step Forward", 1, false)
                 .Concat(Objective(12, "Vanquish Multiple Enemies I", 200, true, 1000, 5000, 100))
                 .Concat(Objective(13, "Vanquish Multiple Enemies II", 500, false)).ToArray());
-            var categories = Rotate(Category(0xF200, "", (0xF210, 0), (0xF211, 0), (0xF212, 0))
+            // Locked needs objective 4 itself; Other needs nothing, but its only subcategory needs objective 4 (as the retail table's
+            // Other), and that subcategory's objective needs objective 5.
+            var categories = Rotate(Category(0xF200, "", (0xF210, 0), (0xF211, 0), (0xF212, 0x01000004), (0xF213, 0))
                 .Concat(Category(0xF210, "Tutorial", (0xE001, 0), (0xE00C, 0x01000001), (0xE00D, 0x01000004)))
                 .Concat(Category(0xF211, "Combat (Wide Area)", (0xE00C, 0)))
-                .Concat(Category(0xF212, "Locked", (0xE00D, 0x01000004))).ToArray());
+                .Concat(Category(0xF212, "Locked", (0xE00D, 0)))
+                .Concat(Category(0xF213, "Other", (0xF214, 0x01000004)))
+                .Concat(Category(0xF214, "RoE Quests", (0xE00D, 0x01000005))).ToArray());
             return RecordsOfEminenceTables.Parse(objectives, categories)!;
         }
 

@@ -776,7 +776,8 @@ namespace Gordian.Engine.Tests.Network
 
         /// <summary>
         /// #1014: a named speaker's line that breaks prints its following lines two spaces in, under the name, as retail does
-        /// ("Olwyn : Welcome to Mjoll's Goods!" / "  What can I do for you?"); the same message with the name hidden does not.
+        /// ("Olwyn : Welcome to Mjoll's Goods!" / "  What can I do for you?"); with the name hidden the following lines are
+        /// indented too (#1489: "  Come back after sorting your inventory." on retail).
         /// </summary>
         [Fact]
         public void EventMes_IndentsTheSpeakersFollowingLines()
@@ -799,7 +800,34 @@ namespace Gordian.Engine.Tests.Network
                 (ChatLogChannel.Dialog, "Olwyn : Welcome to Mjoll's Goods!"),
                 (ChatLogChannel.Dialog, "  What can I do for you?"),
                 (ChatLogChannel.Dialog, "Welcome to Mjoll's Goods!"),
-                (ChatLogChannel.Dialog, "What can I do for you?"),
+                (ChatLogChannel.Dialog, "  What can I do for you?"),
+            }, lines);
+        }
+
+        /// <summary>
+        /// #1489: a no-name zone message (S2C 0x036) of type 0 indents its following lines, as retail's "Come back after
+        /// sorting your inventory."; type 5 (chat mode 0xA1, the conquest tally's "Global balance of power:" / "1st: San
+        /// d'Oria") keeps them at the edge, as retail does.
+        /// </summary>
+        [Fact]
+        public void TalkNum_IndentsTheFollowingLinesUnlessItsTypeIsTheA1Mode()
+        {
+            var table = DialogTable(Msg("Global balance of power:", 0x07, "1st: San d'Oria", 0x00, 0x07));
+            var (_, _, dispatcher, lines) = Dialog(table);
+
+            var p = new byte[12];
+            BinaryPrimitives.WriteUInt32LittleEndian(p.AsSpan(0), LocalId);
+            BinaryPrimitives.WriteUInt16LittleEndian(p.AsSpan(6), 0x8000);
+            Receive(dispatcher, 0x036, p);
+            p[8] = 5;
+            Receive(dispatcher, 0x036, p);
+
+            Assert.Equal(new[]
+            {
+                (ChatLogChannel.Dialog, "Global balance of power:"),
+                (ChatLogChannel.Dialog, "  1st: San d'Oria"),
+                (ChatLogChannel.Dialog, "Global balance of power:"),
+                (ChatLogChannel.Dialog, "1st: San d'Oria"),
             }, lines);
         }
 

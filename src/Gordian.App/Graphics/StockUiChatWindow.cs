@@ -298,6 +298,7 @@ namespace Gordian.App.Graphics
         {
             string text = StockUiChatLog.DisplayText(line, timestampMode);
             if (row.Start + row.Length > text.Length) return x;
+            x += row.Indent * s;
             int stamp = text.Length - line.Text.Length;
             UiColor lineColor = LineColor(line, settings);
             StockUiChatLog.Pieces(line, row, stamp, RowPieces);
