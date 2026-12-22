@@ -474,14 +474,29 @@ namespace Gordian.Engine.Actions
         /// se9 comes 0.042-0.069 s after the packet (2026-12-12 and 2026-12-20, cross-correlation), and no S2C 0x058 comes with it.
         /// A zone-in clears the target, so retail plays it at the first ability on yourself after each zone-in. A target picked
         /// with the sub-target cursor is taken by its Confirm (<see cref="ConfirmSubTargetAsync"/>).
+        /// <para>
+        /// This is looser than the targeting keys (<see cref="TargetCycling.IsTargetable"/>). Retail on local LSB, 2026-12-21,
+        /// flags read from the packets: a monster with TargetOff or InvisFlag that attacks you is targeted, and so are another
+        /// player under Invisible and yourself under a GM <c>!hide</c>; a monster with HideFlag or SleepFlag is not. A despawned or dead
+        /// actor is left out too (not tried), as is an auto-target only one: XiPackets says retail takes it once it attacks
+        /// you, but nothing on LandSandBoat carries that flag to check it with, and GordianXI does not draw it.
+        /// </para>
         /// </summary>
         private void OnActionExecuted(CombatActionRecord record)
         {
             if (CurrentTarget != null || record.Targets.Count == 0 || record.Targets[0].TargetId != _localPlayer.ServerId) return;
             if (!_world.TryGetByServerId(record.ActorId, out var actor) || actor == null) return;
+            if (!actor.IsSpawned || actor.IsHiddenByServer || actor.IsSleeping || actor.IsDeadBattleEntity) return;
             GordianLog.Debug(LogCategories.Action, $"{record.Category} on you by 0x{actor.ServerId:X8} targets it.");
             SetTarget(actor, StockUiSoundCue.TargetSelect);
+            _targetTakenWhileOff = CurrentTarget == actor && actor.IsTargetOff;
         }
+
+        /// <summary>
+        /// The target was already TargetOff when its action on you took it (<see cref="OnActionExecuted"/>), so an update that
+        /// repeats the flag does not let it go: retail kept such a monster targeted through one (local LSB, 2026-12-21, #1466).
+        /// </summary>
+        private bool _targetTakenWhileOff;
 
         /// <summary>
         /// The server picked the character's target (S2C 0x058: the <c>/assist</c> answer, or a new battle target): the
@@ -638,8 +653,9 @@ namespace Gordian.Engine.Actions
             if (entity.IsInEvent) return;
             // WorldEntity.IsServerTargetable's flags without InvisFlag: a party member under the Invisible spell can still be
             // targeted (for a cure), and retail keeps such a target (the maintainer's check, 2026-12-01).
-            bool untargetable = entity.IsTargetOff || entity.IsHiddenByServer || entity.IsSleeping;
             bool selected = CurrentTarget?.ServerId == entity.ServerId;
+            if (selected && !entity.IsTargetOff) _targetTakenWhileOff = false;
+            bool untargetable = (entity.IsTargetOff && !(selected && _targetTakenWhileOff)) || entity.IsHiddenByServer || entity.IsSleeping;
             if (entity.IsDeadBattleEntity)
             {
                 if (selected) ClearTarget();
@@ -762,6 +778,7 @@ namespace Gordian.Engine.Actions
                 // monster stayed; one on the monster that died goes with it, OnEntityUpdated).
                 if (Menus.CommandMenuTarget is { } open && open.TargetServerId != target?.ServerId) Menus.CloseCommandMenu();
                 CurrentTarget = target;
+                _targetTakenWhileOff = false;
                 _localPlayer.MainTargetIndex = target?.TargetIndex ?? 0; // C2S 0x015 facetarget (#723)
                 // The player's own head turns toward its target as the server turns it for other clients (#1020).
                 if (LocalEntity() is { } self) self.FaceTargetIndex = _localPlayer.MainTargetIndex;

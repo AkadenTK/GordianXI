@@ -445,6 +445,78 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Empty(cues);
         }
 
+        /// <summary>
+        /// Which of the server's flags keep an attacker from becoming your target (retail on local LSB, 2026-12-21, #1466):
+        /// HideFlag and SleepFlag do, TargetOff and InvisFlag do not. Despawned, dead and auto-target only are left out too.
+        /// </summary>
+        [Theory]
+        [InlineData("targetOff", true)]
+        [InlineData("invisible", true)]
+        [InlineData("hidden", false)]
+        [InlineData("sleeping", false)]
+        [InlineData("autoTargetOnly", false)]
+        [InlineData("despawned", false)]
+        [InlineData("dead", false)]
+        public void ActionOnYou_TargetsWhoActed_UnlessTheServerHidesIt(string state, bool targeted)
+        {
+            Assert.True(_world.TryGetByServerId(HareId, out var hare));
+            hare!.IsTargetOff = state == "targetOff";
+            hare.IsInvisible = state == "invisible";
+            hare.IsHidden = state == "hidden";
+            hare.IsSleeping = state == "sleeping";
+            hare.IsAutoTargetOnly = state == "autoTargetOnly";
+            hare.IsSpawned = state != "despawned";
+            if (state == "dead") hare.AnimationState = WorldEntity.StatusDead;
+
+            HareAttacks();
+            Assert.Equal(targeted ? HareId : null, _service.CurrentTarget?.ServerId);
+        }
+
+        /// <summary>Your own InvisFlag (Invisible, a GM hiding) does not keep your own cast from targeting you (retail, #1466).</summary>
+        [Fact]
+        public void ActionOnYourself_WhileInvisible_TargetsYou()
+        {
+            Assert.True(_world.TryGetByServerId(SelfId, out var self));
+            self!.IsInvisible = true;
+            _combat.RecordAction(new CombatActionRecord
+            {
+                ActorId = SelfId, Category = ActionCategory.MagicStart, Targets = { new CombatActionTargetRecord { TargetId = SelfId } },
+            });
+            Assert.Equal(SelfId, _service.CurrentTarget?.ServerId);
+        }
+
+        /// <summary>
+        /// A TargetOff attacker stays your target through updates that repeat the flag, and is let go when the flag comes on
+        /// afresh (#710) or it is hidden.
+        /// </summary>
+        [Fact]
+        public void TargetOffAttacker_StaysTargeted_UntilTheFlagComesOnAgain()
+        {
+            Assert.True(_world.TryGetByServerId(HareId, out var hare));
+            hare!.IsTargetOff = true;
+            HareAttacks();
+            int sent = SentCount;
+            _world.UpsertEntity(hare);
+            Assert.Equal(HareId, _service.CurrentTarget?.ServerId);
+            Assert.Equal(sent, SentCount);
+
+            hare.IsTargetOff = false;
+            _world.UpsertEntity(hare);
+            hare.IsTargetOff = true;
+            _world.UpsertEntity(hare);
+            Assert.Null(_service.CurrentTarget);
+
+            HareAttacks();
+            hare.IsHidden = true;
+            _world.UpsertEntity(hare);
+            Assert.Null(_service.CurrentTarget);
+        }
+
+        private void HareAttacks() => _combat.RecordAction(new CombatActionRecord
+        {
+            ActorId = HareId, Category = ActionCategory.BasicAttack, Targets = { new CombatActionTargetRecord { TargetId = SelfId } },
+        });
+
         /// <summary>A new target plays se10, the first one too; clearing it or keeping the same one plays nothing (#705).</summary>
         [Fact]
         public void SetTarget_PlaysTargetSwitchForANewTargetOnly()
