@@ -506,7 +506,8 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The slot last under the cursor in the main menu's Items, the command menu's Items or Crystal Synthesis: the three
-        /// share it, and each opens on it (retail on local LSB, 2026-12-21, #1458).
+        /// share it, and each opens on it, as does a synthesis grid's material list, which does not change it (retail on local
+        /// LSB, 2026-12-21, #1458).
         /// </summary>
         private (ContainerId Container, byte Slot)? _lastItemSlot;
 
