@@ -479,7 +479,7 @@ namespace Gordian.Engine.Actions
         /// flags read from the packets: a monster with TargetOff or InvisFlag that attacks you is targeted, and so are another
         /// player under Invisible and yourself under a GM <c>!hide</c>; a monster with HideFlag or SleepFlag is not. A despawned or dead
         /// actor is left out too (not tried), as is an auto-target only one: XiPackets says retail takes it once it attacks
-        /// you, but nothing on LandSandBoat carries that flag to check it with, and GordianXI does not draw it.
+        /// you, but no monster in LandSandBoat's data carries that flag, and GordianXI does not draw it.
         /// </para>
         /// </summary>
         private void OnActionExecuted(CombatActionRecord record)
@@ -629,7 +629,8 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// The engaged target died: end the engagement and drop it as the target. A selected target that died is dropped too
         /// (#327). A selected or engaged target the server no longer lets be targeted (TargetOff, HideFlag, SleepFlag,
-        /// auto-target only; #334) is let go (#710, <see cref="LetGoOfUntargetableTarget"/>), and a sub-target cursor on it is
+        /// auto-target only; #334) is let go (#710, <see cref="LetGoOfUntargetableTarget"/>), except one that was TargetOff
+        /// already when its action took it (<see cref="_targetTakenWhileOff"/>), and a sub-target cursor on it is
         /// cancelled as on a despawn, so the target window goes back to the main target (#710 round 5: a Thunder cursor on a
         /// burrowing Tunnel Worm stayed open). One taking part in the running event is kept.
         /// </summary>
