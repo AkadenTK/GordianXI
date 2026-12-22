@@ -353,7 +353,11 @@ namespace Gordian.App.Graphics
                 var party = DrawPartyWindow(renderer, library, session, groups, width, height);
                 _partyPlacement = party?.Placement;
                 DrawAllianceWindows(renderer, library, session, groups, width, height);
+                // Over the log windows, but under the full-screen log (#1468).
+                bool underFullLog = session.Chat.FullLogOpen;
+                if (underFullLog && party is { } covered) DrawPartySide(renderer, library, session, covered);
                 DrawLogWindows(renderer, library, session, party, width, height);
+                if (!underFullLog && party is { } partyRows) DrawPartySide(renderer, library, session, partyRows);
                 DrawRollColumns(renderer);
                 if (party?.Pet is { } petRow) DrawPetRow(renderer, session, petRow);
                 DrawTargetWindow(renderer, library, session, party?.Placement, ownParty, width, height);
@@ -850,6 +854,18 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
+        /// The macro palette in play and its pick, or null while none shows. The same rule as the input tick: the target command
+        /// menu alone, which stays up while engaged, does not hide the palette (round 2, A22).
+        /// </summary>
+        private static (Gordian.Engine.Macros.MacroPalette Palette, int Key)? ShownPalette(CharacterSession session)
+        {
+            var menus = session.ActionService.Menus;
+            var picked = session.Macros.Picked;
+            return menus.Suspended || picked.Palette == Gordian.Engine.Macros.MacroPalette.None
+                || Gordian.Engine.Macros.MacroController.IsBlockedBy(menus, session.Chat, session.ActionService.SubTargeting != null) ? null : picked;
+        }
+
+        /// <summary>
         /// The macro palette in play while Ctrl / Alt (LT / RT) is held, and the help bar over it and over the macro windows
         /// (#339): the book under the cursor and "Macro Book (#n)" over the book list (#1176), "MacroPalette" over the book
         /// options, else the macro under the cursor or picked in play (#1081, retail on
@@ -872,13 +888,9 @@ namespace Gordian.App.Graphics
                 StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, title, help, Layout.EffectiveScale, width, height);
                 return;
             }
+            // One reading of the palette and its pick for the whole drawing: the input tick changes them meanwhile.
+            if (ShownPalette(session) is not { } picked) return;
             var macros = session.Macros;
-            // The same rule as the input tick: the target command menu alone, which stays up while engaged, does not hide the
-            // palette (round 2, A22: this check hid it whenever any menu was open, so never while engaged).
-            // One reading of the palette and its pick for the whole frame: the input tick changes them meanwhile.
-            var picked = macros.Picked;
-            if (picked.Palette == Gordian.Engine.Macros.MacroPalette.None
-                || Gordian.Engine.Macros.MacroController.IsBlockedBy(menus, session.Chat, session.ActionService.SubTargeting != null)) return;
             var settings = session.ActionService.UiSettings;
             bool compact = settings.GetValue(StockUiSettingKey.MacroPaletteSize) == 1;
             // Static: always shifted right; Dynamic: while engaged, when retail draws your own HP / MP / TP bars at its left.
@@ -2010,10 +2022,14 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// The party window as drawn this frame: its placement, its frame, whether the player moved it, and the pet row to draw
-        /// beside it once the log is drawn (null with no pet).
+        /// The party window as drawn this frame: its placement, its layout, whether the player moved it, its rows and their server
+        /// ids (null when it is hidden), and the pet row to draw beside it once the log is drawn (null with no pet).
         /// </summary>
-        private readonly record struct PartyWindow(StockUiPlacement Placement, UiMenuFrame Frame, bool Moved, PetRow? Pet = null);
+        private readonly record struct PartyWindow(StockUiPlacement Placement, UiMenuDefinition Menu, bool Moved,
+            IReadOnlyList<PartyRowVitals>? Rows = null, IReadOnlyList<uint>? MemberIds = null, PetRow? Pet = null)
+        {
+            public UiMenuFrame Frame => Menu.Frame;
+        }
 
         /// <summary>The pet row: the pet's name and HP, and its place beside the party window's bottom row (name's top-left, screen px).</summary>
         private readonly record struct PetRow(string Name, int Hpp, float X, float Y, float Scale);
@@ -2030,6 +2046,21 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
+        /// What stands left of the party window's rows, over the log's right edge: the party status icons and the target's arrow,
+        /// drawn after the log windows and under the Treasure Pool's roll column (#1468: retail on local LSB, 2026-12-19); the
+        /// full-screen log covers them (retail, 2026-12-22).
+        /// </summary>
+        private void DrawPartySide(StockUiRenderer renderer, UiResourceLibrary library, CharacterSession session, PartyWindow party)
+        {
+            if (party.Rows is not { } rows || party.MemberIds is not { } memberIds) return;
+            if (Layout.ShowPartyStatusIcons && _statusIcons is { } icons)
+            {
+                StockUiPartyWindow.DrawStatusIcons(renderer, icons, party.Menu, party.Placement, rows, Layout.PartyStatusIconSide);
+            }
+            DrawRowSelector(renderer, library, session, party.Menu, party.Placement, memberIds);
+        }
+
+        /// <summary>
         /// The party window shows your own party: "ptw0" (titled Solo) outside a party and "ptw1".."ptw6" by member
         /// count in one (or in an alliance).
         /// </summary>
@@ -2040,7 +2071,7 @@ namespace Gordian.App.Graphics
             if (!library.TryGetMenu(groups.InGroup ? $"ptw{count}" : "ptw0", out var menu)) return null;
 
             var placement = ResolveWindow(StockUiWindowIds.Party, menu.Frame, width, height, out bool moved);
-            var result = new PartyWindow(placement, menu.Frame, moved);
+            var result = new PartyWindow(placement, menu, moved);
             if (placement.Hidden) return result;
             renderer.DrawMenu(menu, placement, includeButtons: false, opaqueBody: true);
             Drag.Register(StockUiWindowIds.Party, menu.Frame, placement);
@@ -2051,7 +2082,7 @@ namespace Gordian.App.Graphics
             var rows = GetPartyRows(session, groups, count, _resources);
             StockUiPartyWindow.Draw(renderer, font, menu, placement, rows, Layout.ShowPartyTp);
             var memberIds = groups.InGroup ? groups.Own.Take(count).Select(m => m.ServerId).ToList() : new List<uint> { session.LocalPlayer.ServerId };
-            DrawRowSelector(renderer, library, session, menu, placement, memberIds);
+            result = result with { Rows = rows, MemberIds = memberIds };
             // The pet beside the window's bottom row (#904), unless a blood pact list shows it in its info window (image-46).
             // It is drawn after the log, which it clears (#867).
             if (session.Pet.Current is { } pet && !ShowsPetInInfo(session.ActionService.Menus)
@@ -2065,11 +2096,29 @@ namespace Gordian.App.Graphics
             {
                 _rollColumns.Add(new RollColumn(menu, placement, rolls, Label: true));
             }
-            if (Layout.ShowPartyStatusIcons && _statusIcons is { } icons)
-            {
-                StockUiPartyWindow.DrawStatusIcons(renderer, icons, menu, placement, rows, Layout.PartyStatusIconSide);
-            }
             return result;
+        }
+
+        /// <summary>
+        /// Whether both alliance windows are left out this frame (#1465): a window that reaches their place is on screen
+        /// (<see cref="StockUiOpenMenu.CoversAllianceWindows"/>) or the macro palette is up, except while the player places the UI.
+        /// </summary>
+        internal bool HidesAllianceWindows(CharacterSession session)
+        {
+            if (Drag.Unlocked) return false;
+            var menus = session.ActionService.Menus;
+            bool menusShown = (_hiddenElements & StockUiElement.Menus) == 0 && !menus.Suspended && !session.Chat.HidesMenus;
+            return (menusShown && HasMenuOverAllianceWindows(menus.OpenMenus)) || ShownPalette(session) != null;
+        }
+
+        /// <summary>Whether an open menu reaches the alliance windows' place (a loop: this runs every frame).</summary>
+        private static bool HasMenuOverAllianceWindows(IReadOnlyList<StockUiOpenMenu> open)
+        {
+            for (int i = 0; i < open.Count; i++)
+            {
+                if (open[i].CoversAllianceWindows) return true;
+            }
+            return false;
         }
 
         /// <summary>
@@ -2078,6 +2127,7 @@ namespace Gordian.App.Graphics
         /// </summary>
         private void DrawAllianceWindows(StockUiRenderer renderer, UiResourceLibrary library, CharacterSession session, PartyGroups groups, uint width, uint height)
         {
+            if (HidesAllianceWindows(session)) return;
             var font = _font;
             int windows = Drag.Unlocked ? 2 : Math.Min(groups.Others.Count, 2);
             for (int i = 0; i < windows; i++)

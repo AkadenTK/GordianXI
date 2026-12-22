@@ -492,6 +492,21 @@ namespace Gordian.Engine.Ui
             && Overlaps(StockUiCommandMenu.FrameX, StockUiCommandMenu.FullFrameTop,
                 StockUiCommandMenu.FrameX + StockUiCommandMenu.FrameWidth, StockUiCommandMenu.FrameBottom);
 
+        /// <summary>The alliance windows' place in layout space: the "raid1" and "raid2" frames, one above the other.</summary>
+        private const int AllianceLeft = 384, AllianceTop = 48, AllianceRight = 496, AllianceBottom = 250;
+
+        /// <summary>
+        /// Whether retail hides both alliance windows under this window (#1465; retail on local LSB, 2026-12-21): its bounds, or a
+        /// box it shows at the right, reach either one's place in layout space, wherever it is drawn. The main menu and what it
+        /// opens, Items, Equipment, Magic and Map do; so do a spell list and the chat modes opened from the command menu, whose
+        /// MP Cost and Chat Range boxes (<c>subwindo</c>) stand there. The command menu and Check do not, nor the Treasure Pool,
+        /// whose roll columns stand beside the alliance rows, although its Spoils Options lie over their place.
+        /// </summary>
+        public bool CoversAllianceWindows => !IsCommandMenu && !IsTreasureWindow
+            && ((IsActionList && ActionList != StockUiActionList.JobTraits)
+                || Name.Equals(StockUiMenuEntries.ChatModeMenu, StringComparison.OrdinalIgnoreCase)
+                || Overlaps(AllianceLeft, AllianceTop, AllianceRight, AllianceBottom));
+
         private bool IsLinkshellItems => Name.Equals(StockUiSearch.LinkshellItemMenu, StringComparison.OrdinalIgnoreCase);
 
         private bool Overlaps(int x, int y, int right, int bottom)

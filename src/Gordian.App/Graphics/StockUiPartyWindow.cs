@@ -11,8 +11,9 @@ namespace Gordian.App.Graphics
     /// One party (or alliance) window row's contents.
     /// </summary>
     /// <param name="HpPercent">0-100.</param>
-    /// <param name="ZoneName">Set for a member in another zone: the text in parentheses ("(SSandOria)") drawn in place of the HP/MP numbers and gauges.</param>
-    /// <param name="StatusIds">Status effect ids in icon order, for the opt-in party status icons (null = none known).</param>
+    /// <param name="ZoneName">Set for a member in another zone: the text in parentheses ("(SSandOria)") the party window draws in place of
+    /// the HP/MP numbers and gauges. An alliance row shows the name alone (#1465).</param>
+    /// <param name="StatusIds">Status effect ids in icon order, for the party status icons (null = none known).</param>
     public readonly record struct PartyRowVitals(string Name, int Hp, int HpPercent, int Mp, int MpPercent, int Tp, bool IsLeader,
         bool IsAllianceLeader = false, IReadOnlyList<ushort>? StatusIds = null, string? ZoneName = null,
         PartyRowMark Mark = PartyRowMark.None);
@@ -42,7 +43,8 @@ namespace Gordian.App.Graphics
     /// </para>
     /// <para>
     /// Alliance windows ("raid1"/"raid2", 16-pixel rows) carry the same name, HP number and HP gauge at the same
-    /// offsets from each row, and no MP (measured from 1:1 retail captures of an alliance, 2026-09-26). The leader
+    /// offsets from each row (measured from 1:1 retail captures of an alliance, 2026-09-26), and the MP number under the HP
+    /// gauge's right end with no MP gauge (#1465). The leader
     /// balls are the "colorbal" texture's yellow (party leader) and white (alliance leader) balls, which match the
     /// captures' greenish yellow (DFF44D) and cream white (D5EEEC); the alliance leader shows both, white in the usual
     /// place and yellow beside it.
@@ -70,8 +72,29 @@ namespace Gordian.App.Graphics
         public const int SeekPartyIconIndex = 113;
         public const float InviteIconX = -4, InviteIconY = -5, InviteIconScale = 0.7f;
 
-        /// <summary>Right edge of the "(zone)" text on a party row's second line, from the row origin: the MP number's (layout pixels).</summary>
-        public const float ZoneTextRight = 96;
+        /// <summary>
+        /// Right edge of the "(zone)" text on a party row's second line, from the row origin (layout pixels): 9 px right of the MP
+        /// number's (#1465: retail under Ashita on LSB, 2026-12-21, "(Metalworks)", "(SSandOria)" and "(BastokMine)" all end there).
+        /// </summary>
+        public const float ZoneTextRight = 105;
+
+        /// <summary>
+        /// An alliance row's MP number: its right edge and its top, from the row origin (layout pixels, #1465: retail under Ashita
+        /// on LSB, 2026-12-21, "621" and a Warrior's "0").
+        /// </summary>
+        public const float AllianceMpRight = 103, AllianceMpY = 7;
+
+        /// <summary>
+        /// A row's name and MP number: white at three quarters of full strength, where the HP number is at full (#1465: retail
+        /// under Ashita on LSB, 2026-12-21, brightest glyph pixels (200, 200, 208) against the HP number's (252, 251, 252)).
+        /// </summary>
+        public static readonly UiColor TextColor = new(0x80, 0x80, 0x80, 0x60);
+
+        /// <summary>
+        /// The name, and in the party window the zone, of a member in another zone: greyed (#1465: (160, 159, 168) in the same
+        /// capture).
+        /// </summary>
+        public static readonly UiColor AwayTextColor = new(0x68, 0x68, 0x68, 0x60);
 
         /// <summary>The "(SSandOria)" row text for a zone's compact name (ROM/165/85).</summary>
         public static string ZoneRowText(string compactName) => string.Concat("(", compactName, ")");
@@ -111,7 +134,7 @@ namespace Gordian.App.Graphics
         /// <summary>How far right of the alliance leader's white ball its yellow party-leader ball sits.</summary>
         private const float SecondBallOffset = 7;
 
-        /// <summary>Opt-in party status icons: drawn this size, this far from the window's side, one row per member.</summary>
+        /// <summary>Party status icons: drawn this size, this far from the window's side, one row per member.</summary>
         public const float StatusIconSize = 16, StatusIconGap = 2;
 
         /// <summary>
@@ -257,11 +280,11 @@ namespace Gordian.App.Graphics
 
                 if (row.ZoneName != null)
                 {
-                    // A member in another zone has no vitals: retail shows the name and "(zone)" on the second row.
+                    // A member in another zone has no vitals: retail shows the name and "(zone)" on the second row, both greyed.
                     DrawLeaderBalls(renderer, row, placement.X, ry, s);
                     DrawMarkBall(renderer, row, placement.X + menu.Frame.Width * s, ry, s);
-                    renderer.DrawText(font, FitName(row.Name), rx, ry, textScale);
-                    DrawRightAligned(renderer, font, row.ZoneName, rx + ZoneTextRight * s, ry + 10 * s, textScale, null);
+                    renderer.DrawText(font, FitName(row.Name), rx, ry, textScale, AwayTextColor);
+                    DrawRightAligned(renderer, font, row.ZoneName, rx + ZoneTextRight * s, ry + 10 * s, textScale, AwayTextColor);
                     continue;
                 }
 
@@ -272,9 +295,10 @@ namespace Gordian.App.Graphics
                 DrawLeaderBalls(renderer, row, placement.X, ry, s);
                 DrawMarkBall(renderer, row, placement.X + menu.Frame.Width * s, ry, s);
 
-                renderer.DrawText(font, FitName(row.Name), rx, ry, textScale);
+                renderer.DrawText(font, FitName(row.Name), rx, ry, textScale, TextColor);
+                // Under the HP number, whose outline cuts into it where they meet (retail, 2026-12-21, #1465).
+                DrawRightAligned(renderer, font, row.Mp.ToString(CultureInfo.InvariantCulture), rx + 96 * s, ry + 10 * s, textScale, TextColor);
                 DrawRightAligned(renderer, font, row.Hp.ToString(CultureInfo.InvariantCulture), rx + 87 * s, ry, textScale, HpNumberColor(row.HpPercent));
-                DrawRightAligned(renderer, font, row.Mp.ToString(CultureInfo.InvariantCulture), rx + 96 * s, ry + 10 * s, textScale, null);
 
                 if (showTp)
                 {
@@ -285,7 +309,8 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// Draws alliance window rows ("raid1"/"raid2"): name, HP number and HP gauge at the party rows' offsets, no MP.
+        /// Draws alliance window rows ("raid1"/"raid2"): name, HP number and HP gauge at the party rows' offsets, and the MP
+        /// number with no gauge. A member in another zone is the greyed name alone (#1465).
         /// </summary>
         public static void DrawAllianceRows(StockUiRenderer renderer, UiFont font, UiMenuDefinition menu, StockUiPlacement placement,
             IReadOnlyList<PartyRowVitals> rows)
@@ -301,16 +326,16 @@ namespace Gordian.App.Graphics
 
                 if (row.ZoneName != null)
                 {
-                    // The 16-pixel row has no second line: the zone takes the gauge's place.
                     DrawLeaderBalls(renderer, row, placement.X, ry, s);
-                    renderer.DrawText(font, FitName(row.Name), rx, ry, textScale);
-                    DrawRightAligned(renderer, font, row.ZoneName, rx + 87 * s, ry + 4 * s, textScale, null);
+                    renderer.DrawText(font, FitName(row.Name), rx, ry, textScale, AwayTextColor);
                     continue;
                 }
 
                 DrawGauge(renderer, rx + HpGaugeX * s, ry + HpGaugeY * s, HpGaugeColor, row.HpPercent, s, dim: row.Hp == 0);
                 DrawLeaderBalls(renderer, row, placement.X, ry, s);
-                renderer.DrawText(font, FitName(row.Name), rx, ry, textScale);
+                renderer.DrawText(font, FitName(row.Name), rx, ry, textScale, TextColor);
+                // Under the HP number, whose outline cuts into it where they meet (retail, 2026-12-21, #1465).
+                DrawRightAligned(renderer, font, row.Mp.ToString(CultureInfo.InvariantCulture), rx + AllianceMpRight * s, ry + AllianceMpY * s, textScale, TextColor);
                 DrawRightAligned(renderer, font, row.Hp.ToString(CultureInfo.InvariantCulture), rx + 87 * s, ry, textScale, HpNumberColor(row.HpPercent));
             }
         }
@@ -348,6 +373,7 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// The leader markers left of a row, centred 1 pixel inside the frame's left edge and 12 pixels below the row's
         /// top: yellow for the party leader; the alliance leader gets white there and yellow beside it.
+        /// Retail adds them onto what is behind (#1465: its yellow over the window is the texel plus the window's colour).
         /// </summary>
         private static void DrawLeaderBalls(StockUiRenderer renderer, PartyRowVitals row, float frameX, float rowY, float s)
         {
@@ -356,10 +382,10 @@ namespace Gordian.App.Graphics
             float x = frameX + 1 * s - size / 2, y = rowY + 12 * s - size / 2;
             if (row.IsAllianceLeader)
             {
-                renderer.DrawTextureRect(BallTexture, WhiteBallX, BallY, BallCell, BallCell, x, y, size, size, Neutral);
+                renderer.DrawTextureRect(BallTexture, WhiteBallX, BallY, BallCell, BallCell, x, y, size, size, Neutral, Neutral, UiBlendMode.Add);
                 x += SecondBallOffset * s;
             }
-            renderer.DrawTextureRect(BallTexture, YellowBallX, BallY, BallCell, BallCell, x, y, size, size, Neutral);
+            renderer.DrawTextureRect(BallTexture, YellowBallX, BallY, BallCell, BallCell, x, y, size, size, Neutral, Neutral, UiBlendMode.Add);
         }
 
         /// <summary>
@@ -379,10 +405,10 @@ namespace Gordian.App.Graphics
             {
                 // Beside the red one, the green ball sits up and to the left of it (round 3 image-77: about 4 px each way).
                 float shift = both ? BothBallsShift * s : 0;
-                renderer.DrawTextureRect(BallTexture, GreenBallX, SyncBallY, BallCell, BallCell, x - shift, y - shift, size, size, Neutral);
+                renderer.DrawTextureRect(BallTexture, GreenBallX, SyncBallY, BallCell, BallCell, x - shift, y - shift, size, size, Neutral, Neutral, UiBlendMode.Add);
             }
             if ((row.Mark & PartyRowMark.LevelSyncTarget) != 0)
-                renderer.DrawTextureRect(BallTexture, RedBallX, SyncBallY, BallCell, BallCell, x, y, size, size, Neutral);
+                renderer.DrawTextureRect(BallTexture, RedBallX, SyncBallY, BallCell, BallCell, x, y, size, size, Neutral, Neutral, UiBlendMode.Add);
         }
 
         /// <summary>How far up and left the quartermaster's ball moves when the same member is the Level Sync target (image-77).</summary>
@@ -402,7 +428,7 @@ namespace Gordian.App.Graphics
         public static string FitName(string name) =>
             name.Length <= NameMaxLength ? name : string.Concat(name.AsSpan(0, NameCutLength), "...");
 
-        private static void DrawRightAligned(StockUiRenderer renderer, UiFont font, string text, float right, float y, float scale, UiColor? color)
+        private static void DrawRightAligned(StockUiRenderer renderer, UiFont font, string text, float right, float y, float scale, UiColor color)
         {
             float width = font.MeasureWidth(text) * scale;
             renderer.DrawText(font, text, right - width, y, scale, color);
