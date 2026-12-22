@@ -77,7 +77,8 @@ namespace Gordian.App.Tests.Graphics
             Shot("gpu_missions_sandoria.png");
             menus.Move(InputAction.MenuRight);
             byte[] bastok = Shot("gpu_missions_bastok.png");
-            Assert.True(screen.HasLightPixel(bastok, px + 55, px + 300, py + 65 + 9), "no Not allowed note");
+            // The cursor is on the note, so it is drawn in the selected pink, below the default near-white threshold.
+            Assert.True(screen.HasLightPixel(bastok, px + 55, px + 300, py + 65 + 9, threshold: 110), "no Not allowed note");
             menus.Move(InputAction.MenuLeft);
             menus.Activate();
             byte[] orders = Shot("gpu_missions_orders.png");
