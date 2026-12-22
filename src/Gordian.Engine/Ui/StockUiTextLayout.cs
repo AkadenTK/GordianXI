@@ -75,6 +75,18 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public static Func<string, float> FixedAdvance(float advance) => text => text.Length * advance;
 
+        /// <summary>
+        /// The longest start of a text, at most <paramref name="length"/> characters, that fits <paramref name="width"/>
+        /// (0: none does); <paramref name="widthOf"/> measures the start of a given length. The cut before retail's dots, which
+        /// run past the width (the target window's names, a search comment's lines).
+        /// </summary>
+        public static int LongestStart(int length, float width, Func<int, float> widthOf)
+        {
+            ArgumentNullException.ThrowIfNull(widthOf);
+            while (length > 0 && widthOf(length) > width) length--;
+            return Math.Max(0, length);
+        }
+
         /// <summary>The lines a box of <paramref name="height"/> holds at <paramref name="lineHeight"/> per line (at least 0).</summary>
         public static int LinesIn(float height, float lineHeight) => lineHeight <= 0 ? 0 : Math.Max(0, (int)(height / lineHeight));
 

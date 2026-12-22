@@ -1399,6 +1399,7 @@ namespace Gordian.Core.Resources
             // Phase 2: World Placement Instancing via Section 0x1C (ZoneDef)
             int placedCount = 0;
             var generatorBoundGroups = new Dictionary<string, List<MeshGroup>>(StringComparer.Ordinal);
+            var lightSlots = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             if (zoneDefHeader.HasValue && !table1.IsEmpty)
             {
                 var zdHeader = zoneDefHeader.Value;
@@ -1407,9 +1408,18 @@ namespace Gordian.Core.Resources
                 var placements = ZoneDefDecoder.ParseZonePlacements(zdPayload, nodeCount);
                 zone.Placements.AddRange(placements);
                 zone.PointLightIds.AddRange(ZoneDefDecoder.ParsePointLightTable(zdPayload));
+                for (int slot = 0; slot < zone.PointLightIds.Count; slot++)
+                {
+                    if (zone.PointLightIds[slot].Length > 0) lightSlots.TryAdd(zone.PointLightIds[slot], slot);
+                }
                 zone.Collision = ZoneCollisionDecoder.Decode(zdPayload);
                 zone.CullingTables = ZoneCullingTables.Parse(zdPayload);
                 var doorLeafCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+                var drivenLights = new HashSet<int>();
+                foreach (var (genId, _, _, gen) in generatorPlacements)
+                {
+                    if (gen.IsDrivenPointLight && lightSlots.TryGetValue(genId, out int slot)) drivenLights.Add(slot);
+                }
 
                 for (int p = 0; p < placements.Count; p++)
                 {
@@ -1450,11 +1460,12 @@ namespace Gordian.Core.Resources
                         instantiated.Visibility = new PlacementVisibility(placement.IgnoresCullingTables ? -1 : placement.RecordIndex, origin,
                                                                           ownDistance, slots, placement.LodNear, placement.LodMid);
                         instantiated.EnvironmentId = placement.EnvironmentId;
-                        // A placement flagged at +0x46 bit 0 takes no point lights, even where it references some;
-                        // one flagged at bit 1 takes them only in an interior (a building interior's DAT, or a DAT with no
-                        // outdoor keyframe: see interiorLights).
+                        // A placement flagged at +0x46 bit 0 takes no point lights, even where it references some; one flagged
+                        // at bit 1 takes them only in an interior (a building interior's DAT, or a DAT with no outdoor
+                        // keyframe: see interiorLights). Both still take the lights a routine brings up (#1476, #1533).
                         bool unlit = placement.NoPointLights || (placement.InteriorLightsOnly && !interiorLights);
-                        instantiated.PointLightSlots = unlit ? Array.Empty<int>() : placement.PointLightSlots ?? Array.Empty<int>();
+                        int[] lightRefs = placement.PointLightSlots ?? Array.Empty<int>();
+                        instantiated.PointLightSlots = unlit ? Array.FindAll(lightRefs, drivenLights.Contains) : lightRefs;
                         instantiated.SubAreaLink = placement.FileIdLink;
                         if (doorLeaf != null)
                         {
@@ -1664,7 +1675,7 @@ namespace Gordian.Core.Resources
                     }
                 }
 
-                var effect = BuildEffectLayer(genId, genWeather, genPath, gen, isEmitter, schedule, scheduleLoop, childOnly: false, sharedMeshes: actorEffects);
+                var effect = BuildEffectLayer(genId, genWeather, genPath, gen, isEmitter, schedule, scheduleLoop, childOnly: false, sharedMeshes: actorEffects || actorAttached);
                 if (effect == null) continue;
                 if (actorAttached)
                 {
@@ -1687,11 +1698,6 @@ namespace Gordian.Core.Resources
             // Point lights: a generator linked to a point light (0x47) lights only the placements that reference its slot
             // in the ZoneDef light table, which it finds by its own FourCC; one missing from the table is never created.
             // Binding referenced from xi-tools (docs/zone/format.md "Light table", src/xi/zone/xi_zonedef.py).
-            var lightSlots = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            for (int slot = 0; slot < zone.PointLightIds.Count; slot++)
-            {
-                if (zone.PointLightIds[slot].Length > 0) lightSlots.TryAdd(zone.PointLightIds[slot], slot);
-            }
             foreach (var (genId, genWeather, parentDir, gen) in generatorPlacements)
             {
                 var setup = gen.Setup;
@@ -1810,7 +1816,7 @@ namespace Gordian.Core.Resources
                     {
                         generatorPaths.TryGetValue(child.Generator, out string? childPath);
                         var built = BuildEffectLayer(child.Id, child.Weather, childPath ?? string.Empty, child.Generator, isEmitter: true, null, 0, childOnly: true,
-                            sharedMeshes: actorEffects || footLayerSet.Contains(parentLayer));
+                            sharedMeshes: actorEffects || parentLayer.IsActorAttached || footLayerSet.Contains(parentLayer));
                         if (built == null) continue;
                         // A child takes its parent's place (xi-tools docs/fx/effect_system.md "Child generators"), so it
                         // rides the parent's actor.
@@ -1899,7 +1905,8 @@ namespace Gordian.Core.Resources
                 if (effectMeshes == null && !string.IsNullOrEmpty(genWeather)) particleMeshes.TryGetValue($"{genWeather}/{linkId}", out effectMeshes);
                 if (effectMeshes == null) particleMeshes.TryGetValue(linkId, out effectMeshes);
                 // A foot effect's mesh may live only in the shared effects DAT (ROM/0/0 syst/effe hit7, asi1, asi2), as may an
-                // actor effect's (the chocobo dig's cho1 links hi16, #437).
+                // actor effect's (the chocobo dig's cho1 links hi16, #437) and a zone generator's that rides an actor (the
+                // bright rings and glow of Promyvion's streams, krb1 / sen1 / nuzu / nsen, link eis2 / ei31 / asi1 / hi21, #1476).
                 if (effectMeshes == null && sharedMeshes && sharedEffects != null && sharedEffects.ParticleMeshes.TryGetValue(linkId, out var sharedMeshGroups))
                 {
                     effectMeshes = sharedMeshGroups;

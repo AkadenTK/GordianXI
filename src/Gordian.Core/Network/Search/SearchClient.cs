@@ -8,6 +8,8 @@ using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using Gordian.Core.Diagnostics;
+using Gordian.Core.Network.Packets;
+using Gordian.Core.Resources;
 
 namespace Gordian.Core.Network.Search
 {
@@ -302,13 +304,13 @@ namespace Gordian.Core.Network.Search
             return ReadPlayers(exchange);
         }
 
-        /// <summary>A player's search comment; null when the server sent none (LandSandBoat sends nothing for an empty comment).</summary>
-        public async Task<string?> GetSearchCommentAsync(uint playerId, CancellationToken cancellationToken = default)
+        /// <summary>The lines of a player's search comment; null when the server sent none (LandSandBoat sends nothing for an empty comment).</summary>
+        public async Task<IReadOnlyList<SearchCommentLine>?> GetSearchCommentAsync(uint playerId, AutoTranslateCatalog catalog, CancellationToken cancellationToken = default)
         {
             var exchange = await ExchangeAsync(SearchRequestBuilder.BuildSearchComment(playerId), cancellationToken).ConfigureAwait(false);
             if (exchange.Contents.Count == 0) return null;
             var page = new SearchCommentPage(exchange.Contents[0]);
-            return page.IsValid ? page.GetText() : null;
+            return page.IsValid ? page.GetLines(catalog) : null;
         }
 
         /// <summary>How many entries of a search have their fields logged at Debug (#578).</summary>

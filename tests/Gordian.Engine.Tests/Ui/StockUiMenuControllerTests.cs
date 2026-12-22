@@ -213,6 +213,40 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(covers, page.OverlapsAuthored(menus.Top));
         }
 
+        /// <summary>
+        /// The windows under which retail hides both alliance windows, and the ones that leave them up (#1465; retail on local
+        /// LSB, 2026-12-21), at the retail DAT's frames.
+        /// </summary>
+        [Theory]
+        [InlineData(StockUiMenuEntries.MainMenu, 384, 48, 112, 202, true)]
+        [InlineData("map0", 384, 48, 112, 58, true)] // reaches the upper window only
+        [InlineData("moneyctr", 130, 240, 366, 56, true)] // reaches the lower window only
+        [InlineData(StockUiMenuEntries.ChatModeMenu, 130, 192, 252, 120, true)] // its Chat Range box stands at the right
+        [InlineData("inspect", 16, 48, 182, 190, false)]
+        [InlineData("allied", 384, 256, 112, 40, false)] // below them
+        public void WindowOverTheAllianceWindowsPlace_CoversThem(string name, short x, short y, short width, short height, bool covers)
+        {
+            var frame = new UiMenuFrame { X = x, Y = y, Width = width, Height = height, Anchor = UiAnchor.TopLeft };
+            var window = new StockUiOpenMenu(new UiMenuDefinition { Name = name, Frame = frame }, null, Array.Empty<string>(), null);
+            Assert.Equal(covers, window.CoversAllianceWindows);
+        }
+
+        [Fact]
+        public void ListsAndCommandMenus_CoverTheAllianceWindowsByWhatTheyShow()
+        {
+            var magic = new UiMenuDefinition { Name = "magic", Frame = new UiMenuFrame { X = 16, Y = 96, Width = 182, Height = 200, Anchor = UiAnchor.BottomLeft } };
+            StockUiOpenMenu List(StockUiActionList kind) => new(magic, null, Array.Empty<string>(), null) { ActionList = kind };
+            Assert.True(List(StockUiActionList.Spells).CoversAllianceWindows); // the MP Cost box
+            Assert.False(List(StockUiActionList.JobTraits).CoversAllianceWindows); // no box
+
+            var done = new UiMenuDefinition { Name = "lnowin", Frame = new UiMenuFrame { X = 384, Y = 48, Width = 112, Height = 45, Anchor = UiAnchor.TopRight } };
+            Assert.False(new StockUiOpenMenu(done, null, Array.Empty<string>(), null) { IsTreasureDone = true }.CoversAllianceWindows);
+
+            var menus = Controller();
+            Assert.True(menus.OpenCommandMenu(Target(StockUiTargetKind.Monster, engaged: true, engagedWithTarget: true)));
+            Assert.False(menus.Top!.CoversAllianceWindows);
+        }
+
         [Fact]
         public void DeathWindow_LeavesTheCompassUp()
         {

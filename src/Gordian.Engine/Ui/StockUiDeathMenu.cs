@@ -26,7 +26,8 @@ namespace Gordian.Engine.Ui
     /// <see cref="RaiseMenu"/>, over it ("Allow yourself to be revived?" in its frame art, Yes above No, Yes under the
     /// cursor; help bar "Revival" / "Accept revival."); a Tractor offer (type 2) asks "Accept Tractor?" in the stock prompt
     /// with No under the cursor (retail on local LandSandBoat, 2026-12-10, #1023). Yes and No send C2S 0x01A RaiseMenu or
-    /// TractorMenu with 0 (accept) or 1 (decline). Cancel closes the prompt without answering, so the offer stays
+    /// TractorMenu with 0 (accept) or 1 (decline). Either offer takes the place of an open "Return to Home Point?", and No goes
+    /// back to the dead window (retail on local LandSandBoat, 2026-12-22, #1539). Cancel closes the prompt without answering, so the offer stays
     /// open on the server; <c>/acceptraise</c> and <c>/accepttractor</c> answer it from the chat line. XiPackets calls the
     /// Raise and Tractor windows sub-menus of the home point menu. The Monstrosity variant is "mp_dead" ("Time Limit:",
     /// Retry / Cancel), not driven.
@@ -179,13 +180,17 @@ namespace Gordian.Engine.Ui
         private void OpenOfferPrompt(DeathMenuType type)
         {
             if (!_player.IsDead) return;
-            StockUiOpenMenu? previous;
+            StockUiOpenMenu? previous, homePoint;
             lock (_sync)
             {
                 previous = _offerPrompt;
                 _offerPrompt = null;
+                homePoint = _homePointPrompt;
+                _homePointPrompt = null;
             }
             if (previous != null) _menus.CloseMenu(previous);
+            // The offer takes the place of an open "Return to Home Point?" (#1539).
+            if (homePoint != null) _menus.CloseMenu(homePoint);
             if (_window == null || !IsStillOpen(_window)) return; // Refresh opens it with the window.
 
             StockUiOpenMenu? prompt = null;

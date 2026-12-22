@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Gordian.Core.Network.Packets;
 using Gordian.Core.Network.Search;
 
 namespace Gordian.Core.World
@@ -17,7 +18,7 @@ namespace Gordian.Core.World
         private readonly Dictionary<byte, AuctionListResult> _auctionLists = new();
         private readonly Dictionary<(ushort ItemId, bool Stack), AuctionHistoryResult> _auctionHistory = new();
         private readonly Dictionary<uint, SearchPlayersResult> _linkshells = new();
-        private readonly Dictionary<uint, string?> _comments = new();
+        private readonly Dictionary<uint, IReadOnlyList<SearchCommentLine>?> _comments = new();
 
         public event Action<byte>? AuctionListUpdated;
         public event Action<ushort, bool>? AuctionHistoryUpdated;
@@ -57,7 +58,7 @@ namespace Gordian.Core.World
         }
 
         /// <summary>A player's search comment; null when unknown or empty.</summary>
-        public string? GetComment(uint playerId)
+        public IReadOnlyList<SearchCommentLine>? GetComment(uint playerId)
         {
             lock (_lock) return _comments.TryGetValue(playerId, out var c) ? c : null;
         }
@@ -92,7 +93,7 @@ namespace Gordian.Core.World
             LinkshellListUpdated?.Invoke(linkshellId);
         }
 
-        public void SetComment(uint playerId, string? comment)
+        public void SetComment(uint playerId, IReadOnlyList<SearchCommentLine>? comment)
         {
             lock (_lock) _comments[playerId] = comment;
             CommentUpdated?.Invoke(playerId);

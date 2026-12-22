@@ -82,7 +82,7 @@ namespace Gordian.Engine.Tests.Graphics
             var bound = new List<(string, ZoneRoutineActors)>();
 
             Assert.True(player.Play("root", new ZoneRoutineActors(0x1001, 0x1002)));
-            for (int i = 0; i < 3; i++) player.Update(1f, t => byTemplate.GetValueOrDefault(t), (e, a) => bound.Add((e.Template.Definition.DatId, a)));
+            for (int i = 0; i < 3; i++) player.Update(1f, (t, _) => byTemplate.GetValueOrDefault(t), (e, a) => bound.Add((e.Template.Definition.DatId, a)));
 
             Assert.Equal(new[] { ("g001", new ZoneRoutineActors(0x1001, 0x1002)), ("g002", new ZoneRoutineActors(0x1001, 0x1002)) }, bound);
         }
@@ -107,7 +107,7 @@ namespace Gordian.Engine.Tests.Graphics
             {
                 for (int i = 0; i < frames; i++)
                 {
-                    player.Update(1f, t => emitters.GetValueOrDefault(t), (e, a) => bound.Add((e.Template.Definition.DatId, a.CasterServerId)));
+                    player.Update(1f, (t, _) => emitters.GetValueOrDefault(t), (e, a) => bound.Add((e.Template.Definition.DatId, a.CasterServerId)));
                     foreach (var e in emitters.Values) e.Update(1f, new ZoneParticleFrame(Vector3.Zero, 0.5f, Vector3.One));
                 }
             }
@@ -161,6 +161,366 @@ namespace Gordian.Engine.Tests.Graphics
             Run(3);
             Assert.NotEmpty(emitter.Particles);
             Assert.True(player.IsPlaying("lton"));
+        }
+
+        private const string FirstStream = "d_ho/door/_0g1";
+
+        /// <summary>
+        /// Two Promyvion streams, shortened: the routines both name and the ring <c>mar1</c> (auto-running, as in the DAT)
+        /// sit under the first door only.
+        /// </summary>
+        private static (ZoneRoutinePlayer Player, DoorEffectTrigger Trigger, ZoneEmitterTemplate Ring) Streams()
+        {
+            var library = new ZoneRoutineLibrary();
+            foreach (string door in new[] { FirstStream, "d_ho/door/_0g8" })
+            {
+                library.AddRoutine(door, Routine("into", 2, Cmd(0x03, 0, "st0s")), byName: false);
+                library.AddRoutine(door, Routine("intc", 2, Cmd(0x03, 0, "ki0s")), byName: false);
+                library.AddRoutine(door, Routine("open", 50, Cmd(0x03, 0, "ws0s")), byName: false);
+                library.AddRoutine(door, Routine("clos", 2, Cmd(0x03, 0, "wk0s")), byName: false);
+            }
+            const string shared = FirstStream + "/snwg";
+            library.AddRoutine(shared, Routine("st0s", 22, Cmd(0x02, 0, "se01"), Cmd(0x02, 0, "mar1"), Cmd(0x73, 0, "lpa1")), byName: false);
+            library.AddRoutine(shared, Routine("ws0s", 80, Cmd(0x02, 0, "se01"), Cmd(0x02, 0, "mar1"), Cmd(0x73, 80, "lpa1")), byName: false);
+            library.AddRoutine(shared, Routine("lpa1", 70, Cmd(0x02, 70, "tama")), byName: false);
+            library.AddRoutine(shared, Routine("wk0s", 50, Cmd(0x1E, 0, "se01"), Cmd(0x2D, 0, "mar1"), Cmd(0x5F, 0, "lpa1")), byName: false);
+            library.AddRoutine(shared, Routine("ki0s", 0, Cmd(0x1E, 0, "se01"), Cmd(0x1E, 0, "mar1"), Cmd(0x5F, 0, "lpa1")), byName: false);
+            var ring = Generator("mar1", 100);
+            ring.Definition.AutoRun = true;
+            ring.Definition.FramesPerEmission = 58;
+            library.AddGenerator(shared, "mar1", ring);
+            library.AddGenerator(shared, "tama", Generator("tama", 70));
+            var trigger = new DoorEffectTrigger(new Dictionary<string, string> { ["_0g1"] = FirstStream, ["_0g8"] = "d_ho/door/_0g8" });
+            return (new ZoneRoutinePlayer(library), trigger, ring);
+        }
+
+        private static void RunDoors(ZoneRoutinePlayer player, DoorEmitters emitters, int frames)
+        {
+            for (int i = 0; i < frames; i++)
+            {
+                player.Update(1f, (t, door) => emitters.Get(t, door), null);
+                foreach (var e in emitters.All.ToList()) e.Update(1f, new ZoneParticleFrame(Vector3.Zero, 0.5f, Vector3.One));
+            }
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void SharedDoorEffect_PlaysOnTheDoorThatStartsIt_AndAnotherDoorLeavesItAlone(bool openOnArrival)
+        {
+            var (player, trigger, ring) = Streams();
+            var emitters = new DoorEmitters();
+            if (!openOnArrival)
+            {
+                trigger.Observe("_0g8", 8, open: false, player);
+                RunDoors(player, emitters, 3);
+                Assert.Empty(emitters.Get(ring, 8).Particles);
+            }
+            trigger.Observe("_0g8", 8, open: true, player);
+            RunDoors(player, emitters, 200);
+            Assert.NotEmpty(emitters.Get(ring, 8).Particles);
+            Assert.Equal(1, player.RunningCount);
+
+            // The first door, whose directory holds the ring, comes into view closed: its ki0s kills its own only.
+            trigger.Observe("_0g1", 1, open: false, player);
+            RunDoors(player, emitters, 200);
+            Assert.NotEmpty(emitters.Get(ring, 8).Particles);
+            Assert.Empty(emitters.Get(ring, 1).Particles);
+            Assert.Equal(1, player.RunningCount);
+
+            // Closing stops the auto-running ring; its last particles live out their 100 frames.
+            trigger.Observe("_0g8", 8, open: false, player);
+            RunDoors(player, emitters, 10);
+            Assert.NotEmpty(emitters.Get(ring, 8).Particles);
+            RunDoors(player, emitters, 100);
+            Assert.Empty(emitters.Get(ring, 8).Particles);
+            Assert.Equal(0, player.RunningCount);
+        }
+
+        /// <summary>A door generator's child (zones 63, 258, 259, 262, 265) is that door's own too, and is handed to the renderer to bind and advance.</summary>
+        [Fact]
+        public void DoorEmitters_HandOverEachDoorsChildren_WithTheirParent()
+        {
+            var parent = Generator("prnt", 100);
+            var child = Generator("chld", 100);
+            parent.Children["chld"] = child;
+            child.Children["prnt"] = parent; // a cycle ends
+            var made = new List<(ZoneEmitterTemplate, ZoneParticleEmitter)>();
+            var emitters = new DoorEmitters((template, emitter) => made.Add((template, emitter)));
+
+            var first = emitters.Get(parent, 1);
+            Assert.Equal(new[] { (parent, first), (child, emitters.Get(child, 1)) }, made);
+            Assert.Same(emitters.Get(child, 1), first.ChildResolver!(child));
+            Assert.NotSame(emitters.Get(child, 1), emitters.Get(child, 2));
+            Assert.Equal(4, made.Count);
+            Assert.Equal(2, emitters.Of(child).Count);
+
+            // Being made as a child does not count as the child's own start.
+            Assert.True(emitters.FirstAutoStart(child, 1));
+            Assert.False(emitters.FirstAutoStart(child, 1));
+            emitters.Clear();
+            Assert.True(emitters.FirstAutoStart(child, 1));
+        }
+
+        /// <summary>
+        /// Newton Movalpolos' <c>_0cc</c>, shortened: <c>into</c> lights a placed light only <c>clos</c> puts out. The zone
+        /// shown again with the door closed meanwhile plays <c>intc</c>, and the light is out as on a first arrival.
+        /// </summary>
+        [Fact]
+        public void PlacedDoorLight_IsOut_WhenTheDoorClosedWhileTheZoneWasNotShown()
+        {
+            const string door = "z/door/_0cc";
+            var library = new ZoneRoutineLibrary();
+            library.AddRoutine(door, Routine("into", 1, Cmd(0x02, 0, "09b2")), byName: false);
+            library.AddRoutine(door, Routine("clos", 1, Cmd(0x1E, 0, "09b2")), byName: false);
+            library.AddRoutine(door, Routine("intc", 1, Cmd(0x02, 0, "re09")), byName: false);
+            var templates = new[] { "09b2", "re09" }.ToDictionary(id => id, id => Generator(id, 0));
+            foreach (var (id, template) in templates) library.AddGenerator(door, id, template);
+            var placed = templates.Values.ToDictionary(t => t, t => new ZoneParticleEmitter(t));
+            var player = new ZoneRoutinePlayer(library);
+            var trigger = new DoorEffectTrigger(new Dictionary<string, string> { ["_0cc"] = door });
+            var emitters = new DoorEmitters();
+            void Run()
+            {
+                for (int i = 0; i < 3; i++)
+                {
+                    player.Update(1f, (t, _) => { emitters.AddPlaced(placed[t]); return placed[t]; }, null);
+                    foreach (var e in placed.Values) e.Update(1f, new ZoneParticleFrame(Vector3.Zero, 0.5f, Vector3.One));
+                }
+            }
+
+            trigger.Observe("_0cc", 9, open: true, player);
+            Run();
+            Assert.NotEmpty(placed[templates["09b2"]].Particles);
+
+            trigger.Reset();
+            player.EndDoors();
+            emitters.Clear();
+            trigger.Observe("_0cc", 9, open: false, player);
+            Run();
+            Assert.Empty(placed[templates["09b2"]].Particles);
+            Assert.NotEmpty(placed[templates["re09"]].Particles);
+
+            // The zone's own auto-running ones go on.
+            var fire = Generator("fire", 0);
+            fire.Definition.AutoRun = true;
+            var burning = new ZoneParticleEmitter(fire);
+            burning.Update(1f, new ZoneParticleFrame(Vector3.Zero, 0.5f, Vector3.One));
+            emitters.AddPlaced(burning);
+            emitters.Clear();
+            Assert.NotEmpty(burning.Particles);
+        }
+
+        [Fact]
+        public void DoorSound_IsStartedAndStoppedOnItsDoor()
+        {
+            var (player, trigger, _) = Streams();
+            var emitters = new DoorEmitters();
+            var sounds = new List<(string, uint, bool)>();
+            // se01 has no emitter: the audio side plays it.
+            player.GeneratorWithoutEmitterStarted += (dir, id, actors) => sounds.Add((dir + "/" + id, actors.CasterServerId, true));
+            player.GeneratorWithoutEmitterStopped += (dir, id, actors) => sounds.Add((dir + "/" + id, actors.CasterServerId, false));
+            trigger.Observe("_0g8", 8, open: true, player);
+            RunDoors(player, emitters, 5);
+            trigger.Observe("_0g8", 8, open: false, player);
+            RunDoors(player, emitters, 5);
+            Assert.Equal(new[] { (FirstStream + "/snwg/se01", 8u, true), (FirstStream + "/snwg/se01", 8u, false) }, sounds);
+        }
+
+        /// <summary>A Promyvion with its 11 streams open is 11 runs of nine routines at once; the limit is only for routines that start each other.</summary>
+        [Fact]
+        public void EveryStreamOpenAtOnce_FitsTheRunLimit_AndMoreAreRefused()
+        {
+            var library = new ZoneRoutineLibrary();
+            var parts = Enumerable.Range(1, 8).Select(i => "lpa" + i).ToArray();
+            library.AddRoutine("z/door/_001", Routine("into", 100, parts.Select(p => Cmd(0x73, 0, p)).Append(Cmd(0x02, 100, "g001")).Append(Cmd(0x02, 0, "g001")).ToArray()), byName: false);
+            foreach (string part in parts) library.AddRoutine("z/door/_001", Routine(part, 70, Cmd(0x02, 70, "g001")), byName: false);
+            var player = new ZoneRoutinePlayer(library);
+            void Open(uint door) => player.PlayAt("z/door/_001", "into", new ZoneRoutineActors(door, door));
+            for (uint door = 1; door <= 11; door++) Open(door);
+            player.Update(1f, (_, _) => null, null);
+            Assert.Equal(99, player.RunningCount);
+
+            for (uint door = 12; door <= 60; door++) Open(door);
+            player.Update(1f, (_, _) => null, null);
+            Assert.Equal(ZoneRoutinePlayer.MaxRunning, player.RunningCount);
+        }
+
+        [Fact]
+        public void EndDoors_DropsTheDoorsRuns_NotTheNamedOnes()
+        {
+            var library = new ZoneRoutineLibrary();
+            library.AddRoutine("z/effe/a", Routine("glow", 100, Cmd(0x02, 100, "g001"), Cmd(0x02, 0, "g001")));
+            library.AddRoutine("z/door/_001", Routine("open", 100, Cmd(0x02, 100, "g001"), Cmd(0x02, 0, "g001")), byName: false);
+            var player = new ZoneRoutinePlayer(library);
+            player.Play("glow");
+            player.PlayAt("z/door/_001", "open", new ZoneRoutineActors(1, 1));
+            Assert.Equal(2, player.RunningCount);
+            player.EndDoors();
+            Assert.Equal(1, player.RunningCount);
+            Assert.True(player.IsPlaying("glow"));
+        }
+
+        [Fact]
+        public void SharedLookup_IsOnlyForDoors_AndTakesTheNearest()
+        {
+            var library = new ZoneRoutineLibrary();
+            library.AddRoutine("z/effe/a", Routine("far", 1, Cmd(0x03, 0, "x")));
+            library.AddRoutine("z/door/_001/fx", Routine("near", 1, Cmd(0x03, 0, "x")), byName: false);
+            library.AddRoutine("z/effe/a", Routine("near", 2, Cmd(0x03, 0, "x")));
+            Assert.True(library.TryResolveRoutine("z/door/_002", "near", out string dir, out _));
+            Assert.Equal("z/door/_001/fx", dir);
+            Assert.True(library.TryResolveRoutine("z/door/_002", "far", out dir, out _));
+            Assert.Equal("z/effe/a", dir);
+            Assert.False(library.TryResolveRoutine("z/effe/b", "far", out _, out _));
+            Assert.False(library.TryResolveRoutine("z/door/_002", "none", out _, out _));
+        }
+
+        /// <summary>Routine commands pad a three-letter name with a space (Castle Oztroja's <c>"kem "</c>); section names carry none (#1533).</summary>
+        [Fact]
+        public void PaddedReference_NamesTheTrimmedGenerator()
+        {
+            Assert.Equal("kem", Assert.Single(Routine("on", 1, Cmd(0x02, 0, "kem ")).Commands, c => c.Kind == SceneCommandKind.SpawnGenerator).Reference);
+        }
+
+        /// <summary>Castle Oztroja's torch light <c>dr1f</c> auto-runs and is only faded, never started: it comes up, as on retail (#1533).</summary>
+        [Fact]
+        public void AutoRunningLight_ThatIsOnlyFaded_ComesUp()
+        {
+            byte[] fade = new byte[20];
+            EffectRoutineBuilder.Command(0x6F, 0, 40, "dr1f").AsSpan(0, 12).CopyTo(fade);
+            fade[1] = 5;
+            System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(fade.AsSpan(16), 1f);
+            var library = new ZoneRoutineLibrary();
+            library.AddRoutine("z/a", Routine("splc", 40, fade));
+            var light = Generator("dr1f", 0);
+            light.Definition.AutoRun = true;
+            light.Definition.Setup!.LinkedDataType = ParticleLinkedDataType.PointLight;
+            light.Definition.Initializers.Add(new ParticleOpcode(0x58, 0, new[] { 16f, 20f, 0f, -1f }.Select(BitConverter.SingleToUInt32Bits).ToArray()));
+            library.AddGenerator("z/a", "dr1f", light);
+            var emitter = new ZoneParticleEmitter(light);
+            var player = new ZoneRoutinePlayer(library);
+            void Run()
+            {
+                for (int i = 0; i < 60; i++)
+                {
+                    player.Update(1f, _ => emitter);
+                    emitter.Update(1f, new ZoneParticleFrame(Vector3.Zero, 0.5f, Vector3.One));
+                }
+            }
+            Run();
+            Assert.Equal(0f, Assert.Single(emitter.Particles).LightThetaMultiplier);
+            player.Play("splc");
+            Run();
+            Assert.Equal(1f, Assert.Single(emitter.Particles).LightThetaMultiplier);
+        }
+
+        [Theory]
+        [InlineData(-1f, 0f, ParticleLinkedDataType.PointLight, true)]
+        [InlineData(0f, -1f, ParticleLinkedDataType.PointLight, true)]
+        [InlineData(0f, 0f, ParticleLinkedDataType.PointLight, false)]
+        [InlineData(-1f, -1f, ParticleLinkedDataType.StaticMesh, false)]
+        public void DrivenPointLight_IsOneThatStartsDark(float range, float brightness, ParticleLinkedDataType type, bool driven)
+        {
+            var light = Generator("f001", 0).Definition;
+            light.Setup!.LinkedDataType = type;
+            light.Initializers.Add(new ParticleOpcode(0x58, 0, new[] { 16f, 20f, range, brightness }.Select(BitConverter.SingleToUInt32Bits).ToArray()));
+            Assert.Equal(driven, light.IsDrivenPointLight);
+        }
+
+        /// <summary>Ops 0x6F and 0x70: Promyvion's <c>ws08</c> brings a light up from dark, <c>wk08</c> puts it out, and it lights again.</summary>
+        [Fact]
+        public void LightFade_BringsTheLightUp_AndPutsItOut()
+        {
+            byte[] Fade(ushort frames, float target, byte op = 0x6F)
+            {
+                byte[] cmd = new byte[20];
+                EffectRoutineBuilder.Command(op, 0, frames, "f001").AsSpan(0, 12).CopyTo(cmd);
+                cmd[1] = 5;
+                System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(cmd.AsSpan(16), target);
+                return cmd;
+            }
+            var library = new ZoneRoutineLibrary();
+            library.AddRoutine("z/a", Routine("ws08", 40, Cmd(0x02, 0, "f001"), Fade(5, 1f, op: 0x70), Fade(40, 1f)));
+            library.AddRoutine("z/a", Routine("wk08", 200, Fade(200, 0f)));
+            Assert.True(library.Find("wk08")[0].Routine.HasEffects); // the fade alone makes it a routine to play
+            var light = Generator("f001", 0);
+            light.Definition.Setup!.LinkedDataType = ParticleLinkedDataType.PointLight;
+            // Range 16, brightness 20, both multipliers dark (-1) until a routine brings them up.
+            light.Definition.Initializers.Add(new ParticleOpcode(0x58, 0, new[] { 16f, 20f, -1f, -1f }.Select(BitConverter.SingleToUInt32Bits).ToArray()));
+            library.AddGenerator("z/a", "f001", light);
+            var emitter = new ZoneParticleEmitter(light);
+            var player = new ZoneRoutinePlayer(library);
+            void Run(int frames)
+            {
+                for (int i = 0; i < frames; i++)
+                {
+                    player.Update(1f, _ => emitter);
+                    emitter.Update(1f, new ZoneParticleFrame(Vector3.Zero, 0.5f, Vector3.One));
+                }
+            }
+            Run(60);
+            Assert.Empty(emitter.Particles);
+            for (int pass = 0; pass < 2; pass++)
+            {
+                player.Play("ws08");
+                Run(20);
+                var lit = Assert.Single(emitter.Particles);
+                Assert.Equal(0.5f, lit.LightThetaMultiplier, 2);
+                Assert.Equal(1f, lit.LightRangeMultiplier);
+                Run(30);
+                Assert.Equal(1f, lit.LightThetaMultiplier);
+                Assert.Same(lit, Assert.Single(emitter.Particles));
+                player.Play("wk08");
+                Run(100);
+                Assert.Equal(0.5f, lit.LightThetaMultiplier, 2);
+                Run(110);
+                Assert.Equal(0f, lit.LightThetaMultiplier);
+                Assert.Equal(1f, lit.LightRangeMultiplier);
+            }
+        }
+
+        /// <summary>
+        /// An auto-running light a routine also starts is as authored from then on, whatever fades it and in whichever order:
+        /// Promyvion-Mea's and -Vahzl's arch (its particle lasts) and Bibiki Bay's lamps (renewed every 20 frames) stay dark
+        /// on retail (#1476).
+        /// </summary>
+        [Theory]
+        [InlineData(0, -1f, 0f)]
+        [InlineData(20, -1f, 0f)]
+        [InlineData(0, 0f, 1f)]
+        public void AutoRunningLight_ThatIsAlsoStarted_StaysAsAuthored(int life, float authored, float expected)
+        {
+            var light = Generator("f001", (ushort)life);
+            light.Definition.AutoRun = true;
+            light.Definition.ContinuousSingleton = life > 0;
+            light.Definition.FramesPerEmission = 1;
+            light.Definition.Setup!.LinkedDataType = ParticleLinkedDataType.PointLight;
+            light.Definition.Initializers.Add(new ParticleOpcode(0x58, 0, new[] { 16f, 20f, authored, authored }.Select(BitConverter.SingleToUInt32Bits).ToArray()));
+            var emitter = new ZoneParticleEmitter(light);
+            void ExpectAfter(int frames, float multiplier)
+            {
+                emitter.Update(frames, new ZoneParticleFrame(Vector3.Zero, 0.5f, Vector3.One));
+                var particle = Assert.Single(emitter.Particles);
+                Assert.Equal((multiplier, multiplier), (particle.LightThetaMultiplier, particle.LightRangeMultiplier));
+            }
+            void Fade(float target)
+            {
+                emitter.FadeLight(target, 5);
+                emitter.FadeLightRange(target, 5);
+            }
+            // Faded before any start, it moves; the start puts it back.
+            Fade(1f - expected);
+            ExpectAfter(10, 1f - expected);
+            emitter.Trigger(0, 0);
+            ExpectAfter(10, expected);
+            Fade(1f - expected);
+            ExpectAfter(10, expected);
+            // Killed and started again, it is there again.
+            emitter.Kill();
+            emitter.Trigger(0, 0);
+            Fade(1f - expected);
+            ExpectAfter(10, expected);
         }
 
         [Fact]
@@ -287,6 +647,74 @@ namespace Gordian.Engine.Tests.Graphics
         }
 
         /// <summary>
+        /// Every memory stream of the four Promyvions finds the routines it shares with the first one, and its light's
+        /// closing fade (#1476).
+        /// </summary>
+        [Theory]
+        [InlineData(16)]
+        [InlineData(18)]
+        [InlineData(20)]
+        [InlineData(22)]
+        public void Promyvion_EveryStream_FindsTheSharedEffect(int zoneId)
+        {
+            if (LoadZone(zoneId) is not { } zone) return;
+            var streams = zone.DoorDirectories.Where(d => zone.MapRoutines.TryGetRoutine(d.Value, "open", out var open) &&
+                open.Commands.Any(c => c.Reference == "ws0s")).ToList();
+            Assert.Equal(11, streams.Count);
+            foreach (var (door, directory) in streams)
+            {
+                // The effect rides the door's placement, and the arch over it takes the stream's light though it opts out of
+                // the lasting ones (+0x46 bit 0).
+                var place = Assert.Single(zone.Placements, p => p.BlockId == door);
+                var arch = zone.Placements.First(p => p.MeshId.StartsWith("_ut_jene01", StringComparison.Ordinal) && Vector3.Distance(p.Position, place.Position) < 1f);
+                Assert.True(arch.NoPointLights);
+                int slot = Assert.Single(arch.PointLightSlots!);
+                Assert.Contains(zone.MeshGroups, g => g.Name.StartsWith("_ut_jene01", StringComparison.Ordinal) && g.PointLightSlots.Contains(slot));
+                foreach (string state in new[] { "into", "intc", "open", "clos" })
+                {
+                    Assert.True(zone.MapRoutines.TryGetRoutine(directory, state, out var routine));
+                    foreach (var command in routine.Commands.Where(c => c.Kind == SceneCommandKind.StartRoutine))
+                    {
+                        Assert.True(zone.MapRoutines.TryResolveRoutine(directory, command.Reference, out string dir, out _), $"{door} {state} -> {command.Reference}");
+                        if (command.Reference != "ws0s") continue;
+                        // Six of the nine draw meshes only the shared effects DAT holds (eis2, ei31, asi1, hi21).
+                        foreach (string id in new[] { "mar1", "tama", "mawa", "krb1", "kra1", "sen1", "sen2", "nuzu", "nsen" })
+                        {
+                            Assert.True(zone.MapRoutines.TryResolveGenerator(dir, id, out _), $"{door} {id}");
+                        }
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Castle Oztroja's torch stands (zone 151, #1533): the flames' padded names resolve, and the walls and the door by
+        /// them, which take no lasting light, take the light the stands' routines bring up.
+        /// </summary>
+        [Fact]
+        public void Oztroja_TorchStands_FindTheirFlames_AndLightTheWalls()
+        {
+            if (LoadZone(151) is not { } zone) return;
+            foreach (string door in new[] { "_47j", "_47k" })
+            {
+                string directory = zone.DoorDirectories[door] + "/eva3";
+                foreach (string id in new[] { "kem", "hs", "hi", "fg", "dr1f" })
+                {
+                    Assert.True(zone.MapRoutines.TryResolveGenerator(directory, id, out _), $"{door} {id}");
+                }
+                var flames = zone.MapRoutines.TryGetRoutine(directory, "evc1", out var routine) ? routine.Commands.Select(c => c.Reference).ToList() : new List<string>();
+                Assert.Contains("kem", flames);
+            }
+            int driven = zone.PointLightIds.IndexOf("dr1f");
+            var wall = zone.Placements.First(p => p.MeshId == "co_rob_rm12b");
+            Assert.True(wall.InteriorLightsOnly);
+            var lit = zone.MeshGroups.Where(g => g.PointLightSlots.Contains(driven)).ToList();
+            Assert.NotEmpty(lit);
+            Assert.All(lit, g => Assert.Equal(new[] { driven }, g.PointLightSlots));
+            Assert.All(zone.DoorLeaves["_472"].SelectMany(l => l.Submeshes), g => Assert.Contains(driven, g.PointLightSlots));
+        }
+
+        /// <summary>
         /// Alzadaal Undersea Ruins (zone 72): the door _20t's effect routines are reachable by its directory, its idle
         /// meshes g000-g009 ride the door (ZoneActor0xA), and a map scheduler's name does not start them (#227, #232).
         /// </summary>
@@ -308,7 +736,8 @@ namespace Gordian.Engine.Tests.Graphics
             // The portals still answer to their names.
             Assert.Single(zone.MapRoutines.Find("1pa1"));
         }
-            /// <summary>
+
+        /// <summary>
         /// The birds' spawners follow their point list (0x54 / 0x34, round 1 E1): Phanauet Channel's and Carpenters'
         /// Landing's <c>wbi0</c> circle about 40 yalms around their base instead of hovering, and face along the circle.
         /// </summary>

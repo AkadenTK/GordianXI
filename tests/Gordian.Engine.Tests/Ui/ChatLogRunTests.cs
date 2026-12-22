@@ -55,6 +55,27 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(ChatLogRunCategory.Item, line.RunAt(17)?.Category);
         }
 
+        /// <summary>Retail's cut of a comment line (#1494): 37 digits show and 38 do not, the dots after what fits.</summary>
+        [Theory]
+        [InlineData("", "")]
+        [InlineData("1234567890123456789012345678901234567", "1234567890123456789012345678901234567")]
+        [InlineData("12345678901234567890123456789012345678", "1234567890123456789012345678901234567...")]
+        public void CutTo_KeepsWhatFitsBeforeTheDots(string text, string shown) =>
+            Assert.Equal(shown, ChatLogText.Plain(text).CutTo(StockUiSearch.CommentLogWidth, StockUiTextLayout.FixedAdvance(9)).Text);
+
+        /// <summary>A marker counts its 8 px, not its brace's; a phrase the cut falls in keeps only its opening marker (#1494).</summary>
+        [Fact]
+        public void CutTo_CountsTheMarkers_AndKeepsACutPhrasesOpeningOne()
+        {
+            var text = ChatLogText.WithPhrases("ab{Hello!}cd", new[] { (2, 8) });
+            var measure = StockUiTextLayout.FixedAdvance(10);
+            Assert.Same(text, text.CutTo(116, measure)); // ten letters and two markers
+            Assert.Equal("ab{Hello!}c...", text.CutTo(115, measure).Text);
+            var cut = text.CutTo(65, measure);
+            Assert.Equal("ab{Hel...", cut.Text);
+            Assert.Equal(new[] { (2, 1, ChatLogRunKind.AutoTranslateOpen), (3, 3, ChatLogRunKind.Text) }, cut.Runs.Select(r => (r.Start, r.Length, r.Kind)));
+        }
+
         [Fact]
         public void Pieces_SplitATimestampedRowByRuns()
         {

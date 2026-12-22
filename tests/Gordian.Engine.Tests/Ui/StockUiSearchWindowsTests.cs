@@ -183,7 +183,7 @@ namespace Gordian.Engine.Tests.Ui
             menus.Open(StockUiSearch.SearchMenu);
             Choose(menus, 1);
             var areas = menus.Top!;
-            Assert.Equal((StockUiSearch.AreaListMenu, StockUiSearchList.Areas, StockUiSearch.AreaTitle), (areas.Name, areas.SearchList, areas.HelpTitle));
+            Assert.Equal((StockUiSearch.AreaListMenu, StockUiSearchList.Areas, StockUiSearch.ListTitle), (areas.Name, areas.SearchList, areas.HelpTitle));
             Assert.Equal(new[] { "Current Area", "Current Region", "All Areas" }, areas.Rows.Take(3).Select(r => r.Text));
             Assert.Equal(new[] { "(Area)", "(Region)", "(World)" }, areas.Rows.Take(3).Select(r => r.Value));
 
@@ -358,7 +358,7 @@ namespace Gordian.Engine.Tests.Ui
             menus.Open(StockUiSearch.SearchMenu);
             Choose(menus, 14);
             var unity = menus.Top!;
-            Assert.Equal(StockUiSearchList.Unity, unity.SearchList);
+            Assert.Equal((StockUiSearchList.Unity, StockUiSearch.ListTitle), (unity.SearchList, unity.HelpTitle));
             Assert.Equal(new[] { "Unity", "Pieuje", "Ayame", "Invincible Shield", "Apururu" }, unity.Rows.Take(5).Select(r => r.Text));
             Assert.Equal("(IShield)", unity.Rows[3].Value);
             menus.Activate();
@@ -439,7 +439,7 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public async Task EditComment_OpensTheBoxWithTheTypesDot_AndSendsTheText()
+        public async Task EditComment_ReturnGoesDownTheLines_AndEscapeSetsTheComment()
         {
             var notices = new List<string>();
             var social = new FakeSocial();
@@ -449,30 +449,97 @@ namespace Gordian.Engine.Tests.Ui
             Choose(menus, 1);
             Choose(menus, 1); // looking for a party
             var box = menus.Top!;
-            Assert.Equal((StockUiSearch.CommentWindow, 1), (box.Name, box.CommentGenre));
+            Assert.Equal((StockUiSearch.CommentWindow, 1, StockUiSearch.CommentHelp), (box.Name, box.CommentGenre, box.HelpLineId));
             Assert.True(menus.MacroField.IsOpen);
             Assert.True(menus.ProcessInput(new InputState(), TimeSpan.FromMilliseconds(16)));
             Assert.True(menus.MacroField.IsOpen); // round 1: the box closed before anything could be typed
             menus.MacroField.InsertText("LFP WAR75");
-            menus.MacroField.Commit();
+            menus.MacroField.HandleKey(GordianKey.Enter, InputModifiers.None);
+            menus.MacroField.HandleKey(GordianKey.Enter, InputModifiers.None);
+            Assert.Equal(2, box.CommentLine);
+            menus.MacroField.InsertText(new string('x', 45)); // a line takes 40
+            menus.MacroField.HandleKey(GordianKey.Enter, InputModifiers.None); // stays on the last line
+            Assert.Equal((2, 40), (box.CommentLine, menus.MacroField.Text.Length));
+            Assert.Null(social.Comment);
+            menus.MacroField.HandleKey(GordianKey.Escape, InputModifiers.None);
             await Until(() => social.Comment != null);
-            Assert.Equal(("LFP WAR75", 0x11u), social.Comment!.Value);
-            Assert.False(menus.IsOpen);
-            await Until(() => notices.Contains(StockUiMenuController.CommentSetNotice));
+            Assert.Equal(("LFP WAR75||" + new string('x', 40), 0x11u), social.Comment!.Value);
+            Assert.Equal(StockUiSearch.PartyCommentMenu, menus.Top!.Name);
+            Assert.False(menus.MacroField.IsOpen);
+            Assert.Empty(notices); // retail prints nothing
         }
 
+        /// <summary>A right click on the box sets the comment as Escape does; a left click on the type list behind it does nothing (#1494).</summary>
         [Fact]
-        public void EditComment_EscapeReturnsToTheType()
+        public async Task EditComment_ARightClickSetsIt_AndAClickBehindItIsIgnored()
         {
             var social = new FakeSocial();
             var menus = Controller(social);
             menus.Open(StockUiSearch.SearchMenu);
             Choose(menus, 12);
+            var types = menus.Top!;
+            Choose(menus, 6); // looking for friends
+            var box = menus.Top!;
+            Assert.NotNull(box.Comment);
+            menus.MacroField.InsertText("typed");
+            menus.SetScreenPlacements(new[] { new StockUiMenuPlacement(types, 1000, 0, 1), new StockUiMenuPlacement(box, 0, 0, 1) });
+            var row = types.Menu.FindButton(7)!;
+            Assert.True(menus.OnMouseDown(MouseButton.Left, 1000 + row.X + row.Width / 2f, row.Y + row.Height / 2f));
+            Assert.Same(box, menus.Top);
+            Assert.True(menus.MacroField.IsOpen);
+            Assert.True(menus.OnMouseDown(MouseButton.Right, 30, 10));
+            await Until(() => social.Comment != null);
+            Assert.Equal(("typed||", 0x61u), social.Comment!.Value);
+            Assert.Same(types, menus.Top);
+        }
+
+        /// <summary>A line shows 40 characters at most, a phrase counted whole: 8 digits go in after one of 32 letters, as on retail (#1494).</summary>
+        [Fact]
+        public async Task EditComment_ALineShowsFortyCharacters()
+        {
+            const string phrase = "Can I add you to my friend list?";
+            var social = new FakeSocial { SearchComment = new SearchComment(new ChatText(phrase, new[] { new ChatPhraseSpan(0, phrase.Length, 0x01010202) })) };
+            var menus = Controller(social);
+            menus.Open(StockUiSearch.SearchMenu);
+            Choose(menus, 12);
+            Choose(menus, 6);
+            menus.MacroField.InsertText(new string('1', 60));
+            menus.MacroField.HandleKey(GordianKey.Escape, InputModifiers.None);
+            await Until(() => social.Comment != null);
+            Assert.Equal("{" + phrase + "}11111111||", social.Comment!.Value.Item1);
+        }
+
+        /// <summary>Retail titles every Search window "Search", not with its frame's title (#1494).</summary>
+        [Theory]
+        [InlineData(StockUiSearch.NameMenu)]
+        [InlineData(StockUiSearch.JobMenu)]
+        [InlineData(StockUiSearch.NationMenu)]
+        [InlineData(StockUiSearch.RaceMenu)]
+        [InlineData(StockUiSearch.LevelMenu)]
+        [InlineData(StockUiSearch.RankMenu)]
+        [InlineData(StockUiSearch.CommentTypeMenu)]
+        [InlineData(StockUiSearch.PartyCommentMenu)]
+        [InlineData(StockUiSearch.ItemCommentMenu)]
+        [InlineData(StockUiSearch.LinkshellCommentMenu)]
+        [InlineData(StockUiSearch.CommentWindow)]
+        public void TitleOf_EverySearchWindowIsSearch(string menu) => Assert.Equal("Search", StockUiSearch.TitleOf(menu));
+
+        [Fact]
+        public async Task EditComment_OpensWithTheLastCommentUnderAnyType()
+        {
+            var social = new FakeSocial { SearchComment = new SearchComment(new ChatText("one"), new ChatText("two")) };
+            var menus = Controller(social);
+            menus.Open(StockUiSearch.SearchMenu);
+            Choose(menus, 12);
             Choose(menus, 7);
-            Assert.Equal(StockUiSearch.CommentWindow, menus.Top!.Name);
-            menus.MacroField.Cancel();
+            Assert.Equal("one", menus.MacroField.Text);
+            menus.MacroField.HandleKey(GordianKey.Up, InputModifiers.None); // stays on the first line
+            menus.MacroField.HandleKey(GordianKey.Down, InputModifiers.None);
+            menus.MacroField.InsertText("!");
+            menus.MacroField.Escape();
+            await Until(() => social.Comment != null);
+            Assert.Equal(("one|two!|", 0x73u), social.Comment!.Value);
             Assert.Equal(StockUiSearch.CommentTypeMenu, menus.Top!.Name);
-            Assert.Null(social.Comment);
         }
 
         [Fact]
@@ -816,6 +883,14 @@ namespace Gordian.Engine.Tests.Ui
                 Assert.Equal(rows, list.Buttons.Count(StockUiMenuController.IsSelectable));
             }
             Assert.True(library.TryGetMenu(StockUiSearch.CommentWindow, out _));
+            // The comment box's ball is the one its type's row carries (#1494).
+            Assert.True(library.TryGetMenu(StockUiSearch.CommentTypeMenu, out var types));
+            for (int genre = 1; genre <= 7; genre++)
+            {
+                var balls = types.FindButton(genre)!.Shapes.SelectMany(shape => library.TryGetImage(shape, out var image) ? image.Parts : Array.Empty<UiSpritePart>())
+                    .Where(part => part.TextureName.Contains("colorbal", StringComparison.Ordinal)).Select(part => ((int)part.SourceX, (int)part.SourceY));
+                Assert.Contains(StockUiSearch.CommentDotOf(genre), balls);
+            }
             Assert.True(library.TryGetMenu(StockUiSearch.LinkshellHeader, out var header));
             Assert.Equal((16, 48, 366, 56), (header.Frame.X, header.Frame.Y, header.Frame.Width, header.Frame.Height));
         }

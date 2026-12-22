@@ -267,6 +267,24 @@ namespace Gordian.Core.Resources.Graphics
         public bool GroundColored { get; set; }
 
         /// <summary>
+        /// A point light that starts dark (init 0x58 with a brightness or range multiplier argument of -1) until a routine
+        /// brings it up (<see cref="Events.SceneCommandKind.LightFade"/>, #1476). An auto-running one that a routine also
+        /// starts stays dark (<c>ZoneParticleEmitter</c>).
+        /// </summary>
+        public bool IsDrivenPointLight
+        {
+            get
+            {
+                if (Setup?.LinkedDataType != ParticleLinkedDataType.PointLight) return false;
+                foreach (var op in Initializers)
+                {
+                    if (op.OpCode == 0x58) return op.Float(2) <= -1f || op.Float(3) <= -1f;
+                }
+                return false;
+            }
+        }
+
+        /// <summary>
         /// Section 2 op 0x8E (FootMark, xi-model-viewer <c>FootMarkEffectSetup</c>, after xim): the particle is a footprint.
         /// Only <c>ROM/0/0</c>'s <c>fbib/fmrk</c> carries it (census of 2026-10-20).
         /// </summary>

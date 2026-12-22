@@ -150,7 +150,7 @@ namespace Gordian.Engine.Macros
         public const int MaxLineLength = 60;
 
         /// <summary>What an auto-translate phrase takes of a line: its 6-byte code (<c>FD</c>, 4 bytes, <c>FD</c>).</summary>
-        public const int PhraseLength = 6;
+        public const int PhraseLength = Gordian.Core.Network.ChatText.PhraseBytes;
 
         /// <summary>Longest macro title: 8 characters (the retail file keeps 10 bytes; titles of 8 are common, none longer).</summary>
         public const int MaxTitleLength = 8;

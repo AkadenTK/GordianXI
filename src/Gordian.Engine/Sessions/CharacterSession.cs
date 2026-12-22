@@ -404,6 +404,10 @@ namespace Gordian.Engine.Sessions
             {
                 if (System.Threading.Interlocked.Exchange(ref _serverMessageRequested, 1) == 0) _ = ChatModule.RequestServerMessageAsync();
             };
+            // The search comment goes out again on every zone-in, as retail sends it (#1494).
+            NetworkManager.Parser.HandshakeCompleted += () => _ = ChatModule.SendSearchMessageAsync().ContinueWith(
+                t => GordianLog.Warn(LogCategories.Chat, $"Sending the search comment failed: {t.Exception?.GetBaseException().Message}"),
+                System.Threading.Tasks.TaskContinuationOptions.OnlyOnFaulted);
             // The command menu's chat-mode list (Tier 2 chunk 6b): picks the default chat mode, shows the last tell
             // partner, and greys the linkshell modes until the server has shown a linkshell in that slot.
             ActionService.Menus.ChatModeSelected = mode => Chat.OpenInputInMode(mode);
