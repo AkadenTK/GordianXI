@@ -553,6 +553,7 @@ namespace Gordian.Engine.Sessions
             ActionService.Menus.RoeTotals = RoeTotals;
             ActionService.Menus.RoeStarted = id => ProgressionModule.SendRoeStartAsync((ushort)(id & 0xFFF));
             ActionService.Menus.RoeRemoved = id => ProgressionModule.SendRoeRemoveAsync((ushort)(id & 0xFFF));
+            ActionService.Menus.RoeClaimed = id => ProgressionModule.SendRoeClaimAsync((ushort)(id & 0xFFF));
             Progression.UnityUpdated += ActionService.Menus.OnStatusPointsChanged;
             Progression.RecordsOfEminenceUpdated += ActionService.Menus.OnStatusPointsChanged;
             // The Map window (#23): the zone's map, and Wide Scan as /widescan.
