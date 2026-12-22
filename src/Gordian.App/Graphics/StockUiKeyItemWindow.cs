@@ -211,26 +211,30 @@ namespace Gordian.App.Graphics
             StockUiMenuWindow.DrawPageArrows(renderer, library, definition, placement, StockUiEquipSets.PreviousPageButton, StockUiEquipSets.NextPageButton);
         }
 
-        /// <summary>The set's items as 32 x 32 icons over the grid's slots; "Remove piece" slots under the red X.</summary>
-        private static void DrawSetGrid(StockUiRenderer renderer, UiResourceLibrary library, StockUiOpenMenu menu, UiMenuDefinition grid, StockUiPlacement at)
+        /// <summary>
+        /// The red X of a set grid's "Remove piece" slots, drawn before the slot buttons: retail shows the X through the slot's
+        /// box with its label ("Range") over it (retail on local LSB, 2026-12-21, #1480).
+        /// </summary>
+        internal static void DrawRemovedPieces(StockUiRenderer renderer, UiResourceLibrary library, StockUiOpenMenu menu, StockUiPlacement at)
         {
-            StockUiItemGrid.Draw(renderer, menu.ItemLookup, grid, at, menu.EquipSetItemIn, (button, item, x, y) =>
+            foreach (var button in menu.Menu.Buttons)
             {
-                if (item == 0 && menu.IsEquipSetRemoved(button.ButtonId)) Image(renderer, library, RemoveGroup, RemoveImage, x, y, at.Scale);
-            });
+                if (menu.IsEquipSetRemoved(button.ButtonId))
+                    Image(renderer, library, RemoveGroup, RemoveImage, at.X + button.X * at.Scale, at.Y + button.Y * at.Scale, at.Scale);
+            }
         }
 
         /// <summary>
-        /// The grid while a set is edited (image-12, -13): the items and red X marks; while the grid has the cursor, the help bar
-        /// ("Equipment Sets" and the slot's help), the storage's equipment right of the grid (x 198) and the slot's item info
-        /// under it (16,240; the empty info window for an empty slot).
+        /// The grid while a set is edited (image-12, -13): the items (<see cref="DrawRemovedPieces"/> drew the red X marks); while
+        /// the grid has the cursor, the help bar ("Equipment Sets" and the slot's help), the storage's equipment right of the grid
+        /// (x 198) and the slot's item info under it (16,240; the empty info window for an empty slot).
         /// </summary>
         private static void DrawEditedGrid(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
             StockUiPlacement placement, StockUiScreen screen)
         {
             float s = placement.Scale;
             var frame = menu.Menu.Frame;
-            DrawSetGrid(renderer, library, menu, menu.Menu, placement);
+            StockUiItemGrid.Draw(renderer, menu.ItemLookup, menu.Menu, placement, menu.EquipSetItemIn);
             if (menu.IsEquipSetListOpen) return;
             if (menu.ItemHelpBar is { } bar && screen.Width > 0 && screen.Height > 0)
             {

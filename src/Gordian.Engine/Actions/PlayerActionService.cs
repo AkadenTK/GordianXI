@@ -2234,6 +2234,7 @@ namespace Gordian.Engine.Actions
             var module = InventoryModule;
             if (module == null) return PlayerActionResult.Fail("Style lock is unavailable: no inventory module.", ChatCommandResultKind.Lockstyle);
 
+            if (mode != LockstyleMode.Query && MustWaitForStyleLock) return PlayerActionResult.Warn(StyleLockWaitText, ChatCommandResultKind.Lockstyle);
             await module.SetLockstyleAsync(mode.Value).ConfigureAwait(false);
             NoteStyleLockSent(mode.Value);
             return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.Lockstyle); // the server's line answers it (#1063)

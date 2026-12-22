@@ -1029,7 +1029,7 @@ namespace Gordian.Engine.Tests.Actions
 
             var result = await _actionService.ExecuteCommandAsync(input);
 
-            Assert.Equal(PlayerActionResultKind.Warning, result.Kind);
+            Assert.Equal(PlayerActionResultKind.CommandError, result.Kind);
             Assert.Empty(_sentChunks);
         }
 

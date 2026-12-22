@@ -96,6 +96,22 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal("Style lock mode disabled.", tables.SystemMessages!.GetPlainText(268).Trim());
         }
 
+        /// <summary>The Equipment Sets window's and the style lock error's lines (#1480) are the table's, the item from number 0, in the error pink.</summary>
+        [Fact]
+        public void EquipmentSetLines_NameTheItem_FromTheRetailTable()
+        {
+            var tables = RetailTables();
+            var controller = new ClientMessageController(tables);
+            foreach (int id in new[] { StockUiEquipSets.PieceNotFoundMessage, LockstyleLog.NotLockedMessage })
+            {
+                Assert.Equal(StandardMessages.ErrorPinkCode, controller.TableColourCode(id));
+                var item = Assert.Single(tables.SystemMessages!.GetMessage(id)!.Segments, s => s.Kind == EventMessageSegmentKind.Name);
+                Assert.Equal(0, item.Values![0]);
+            }
+            Assert.StartsWith("Unable to find the ", tables.SystemMessages!.GetPlainText(StockUiEquipSets.PieceNotFoundMessage));
+            Assert.StartsWith("The apperance of your ", tables.SystemMessages!.GetPlainText(LockstyleLog.NotLockedMessage));
+        }
+
         [Theory]
         // "Bevel examines you." (#1070): the name is string2; the retail client beside GordianXI, local LSB 2026-12-11.
         [InlineData(89, "string2 Bevel", "Bevel examines you.", "Emote")]

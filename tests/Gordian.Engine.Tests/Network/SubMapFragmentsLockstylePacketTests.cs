@@ -295,14 +295,6 @@ namespace Gordian.Engine.Tests.Network
             Assert.Equal(new ushort[] { 12552 }, failed);
         }
 
-        [Fact]
-        public void LockstyleLog_NamesEachItem()
-        {
-            var lines = LockstyleLog.FormatErrors(new ushort[] { 12552, 0 },
-                id => new ItemRecord { ItemId = id, Name = "Chocobo Shirt", LogName = "chocobo shirt" }).ToList();
-            Assert.Equal("Unable to use chocobo shirt for style lock.", Assert.Single(lines));
-        }
-
         #endregion
     }
 }

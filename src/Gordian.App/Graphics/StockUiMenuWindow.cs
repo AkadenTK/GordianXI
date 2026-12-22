@@ -91,6 +91,8 @@ namespace Gordian.App.Graphics
                 StockUiQuestLogWindow.DrawRoeEmpty(renderer, font, logFont, roeEmpty, placement);
             if (font != null && menu.ClientTitle is { Length: > 0 } clientTitle) DrawClientTitle(renderer, library, font, definition, clientTitle, placement);
 
+            if (menu.IsEquipSetGrid) StockUiKeyItemWindow.DrawRemovedPieces(renderer, library, menu, placement);
+
             foreach (var button in definition.Buttons)
             {
                 bool outsideFrame = button.X < 0 || button.X >= frame.Width;

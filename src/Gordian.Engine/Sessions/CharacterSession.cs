@@ -570,7 +570,10 @@ namespace Gordian.Engine.Sessions
             // A style lock that could not use some items (S2C 0x11C) prints one error line per item.
             InventoryModule.LockstyleFailed += items =>
             {
-                foreach (string line in Ui.LockstyleLog.FormatErrors(items, id => ActionService.Menus.ItemLookup?.Invoke(id))) Chat.Log.Add(Ui.ChatLogChannel.Error, line);
+                foreach (ushort item in items)
+                {
+                    if (item != 0) PostItemTableLine(Ui.LockstyleLog.NotLockedMessage, item, Ui.LockstyleLog.NotLockedFallback);
+                }
             };
             // A check of another player prints "<name>'s title: <title>" when its 0x0CA comes (#1177).
             Commands.Inspect.Received += info =>

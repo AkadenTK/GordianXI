@@ -55,15 +55,29 @@ namespace Gordian.Engine.Sessions
         /// <summary>A delivery box line from the client's system table, in the colour its row opens with.</summary>
         private void PostDeliveryLine(int message, IReadOnlyList<int> numbers)
         {
-            if (Messages.FormatTableMessageRich(message, numbers, new[] { string.Empty, string.Empty, StockUiDelivery.BoxWord }) is { Count: > 0 } lines)
-            {
-                var code = Messages.TableColourCode(message);
-                foreach (var line in lines) Chat.Log.Add(StandardMessages.TableLine(code, line, DateTime.Now));
-                return;
-            }
+            if (PostTableLine(message, numbers, new[] { string.Empty, string.Empty, StockUiDelivery.BoxWord })) return;
             ushort item = (ushort)(message is StockUiDelivery.SaleOne or StockUiDelivery.SaleMany ? numbers[2] : numbers[1]);
             string name = StockUiShop.Lookup(id => ActionService.Menus.ItemLookup?.Invoke(id), item).Name;
             Chat.Log.Add(ChatLogChannel.Echo, StockUiDelivery.Fallback(message, numbers, name));
+        }
+
+        /// <summary>
+        /// A client line that names one item, from the client's system table ("Unable to find the rajas ring."), else
+        /// <paramref name="fallback"/> of its name in the error colour (#1480).
+        /// </summary>
+        private void PostItemTableLine(int message, ushort item, Func<string, string> fallback)
+        {
+            if (PostTableLine(message, new int[] { item }, null)) return;
+            Chat.Log.Add(ChatLogChannel.Error, fallback(StockUiShop.LongName(StockUiShop.Lookup(id => ActionService.Menus.ItemLookup?.Invoke(id), item))));
+        }
+
+        /// <summary>Logs a message of the client's system table in the colour its row opens with; false when the table is not read.</summary>
+        private bool PostTableLine(int message, IReadOnlyList<int> numbers, IReadOnlyList<string>? strings)
+        {
+            if (Messages.FormatTableMessageRich(message, numbers, strings) is not { Count: > 0 } lines) return false;
+            var code = Messages.TableColourCode(message);
+            foreach (var line in lines) Chat.Log.Add(StandardMessages.TableLine(code, line, DateTime.Now));
+            return true;
         }
     }
 }

@@ -1128,7 +1128,9 @@ namespace Gordian.Engine.Ui
         public static bool IsSystemReply(ChatCommandResultKind kind) =>
             kind is ChatCommandResultKind.PlayerSearch or ChatCommandResultKind.ItemSearch or ChatCommandResultKind.Blacklist
                 // The retail client's own lines for /autotarget, white as its system lines (#1062).
-                or ChatCommandResultKind.AutoTarget;
+                or ChatCommandResultKind.AutoTarget
+                // "Appearance locked to equipment set 3." for /lockstyleset 3 echo (retail on local LSB, 2026-12-21, #1480).
+                or ChatCommandResultKind.LockstyleSet;
 
         public static ChatSendKind SendKindOf(ChatInputMode mode) => mode switch
         {

@@ -82,6 +82,18 @@ namespace Gordian.Engine.Ui
         /// <summary>The menu message table's (ROM/165/72) set texts.</summary>
         public const int RemovePieceText = 275, KeepSamePieceText = 276, PastePromptText = 277, DeletePromptText = 278, UseCurrentPromptText = 279;
 
+        /// <summary>The short strings' (ROM/165/77) set lines, with %d for the set's number.</summary>
+        public const int EquippedText = 349, StyleLockedText = 456;
+
+        /// <summary><see cref="EquippedText"/> and <see cref="StyleLockedText"/> when the table is not read.</summary>
+        public const string EquippedFallback = "Set #%d equipped.", StyleLockedFallback = "Appearance locked to equipment set %d.";
+
+        /// <summary>The system message (ROM/27/76) for a set's item that is not in the inventory or a wardrobe; number 0 is the item (#1480).</summary>
+        public const int PieceNotFoundMessage = 275;
+
+        /// <summary><see cref="PieceNotFoundMessage"/> when the table is not read.</summary>
+        public static string PieceNotFoundFallback(string itemName) => $"Unable to find the {itemName}.";
+
         /// <summary>The texts when the table is not read (tests): the same words.</summary>
         public static string FallbackText(int id) => id switch
         {
@@ -127,8 +139,9 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// A set's item list: the Equipment list's rows (Storage Options, then the storage's equipment, for one slot or all), with
-        /// "Remove piece." and "Keep same piece." after Storage Options, and nothing greyed or marked worn (image-12: every name
-        /// white; a set may hold what the job cannot wear).
+        /// "Remove piece." and "Keep same piece." after Storage Options, and nothing greyed (image-12: a set may hold what the job
+        /// cannot wear). What the character wears now is green, whatever the set holds (retail on local LSB, 2026-12-21, #1480: with
+        /// Bravura in the set and Ragnarok worn, Ragnarok is the green one).
         /// </summary>
         public static List<StockUiItemRow> SetRows(InventoryState? inventory, ContainerId container, EquipSlotId? slot, Func<ushort, Gordian.Core.Resources.Models.ItemRecord?>? lookup,
             Func<int, string?>? text = null)
@@ -136,21 +149,25 @@ namespace Gordian.Engine.Ui
             var rows = StockUiItems.EquipRows(inventory, container, slot, lookup, default);
             for (int i = 0; i < rows.Count; i++)
             {
-                if (!rows[i].IsStorageOptions) rows[i] = rows[i] with { Greyed = false, GreyedReason = null, Equipped = false };
+                if (!rows[i].IsStorageOptions) rows[i] = rows[i] with { Greyed = false, GreyedReason = null };
             }
             string Text(int id) => text?.Invoke(id) is { Length: > 0 } t ? t : FallbackText(id);
             rows.Insert(1, new StockUiItemRow(0, Text(RemovePieceText), 0, container, 0, SetAction: StockUiSetRowAction.RemovePiece));
             rows.Insert(2, new StockUiItemRow(0, Text(KeepSamePieceText), 0, container, 0, SetAction: StockUiSetRowAction.KeepSamePiece));
             return rows;
         }
-        /// <summary>The Use Current set: every slot's worn item (where it is now), empty slots empty.</summary>
+
+        /// <summary>
+        /// The Use Current set: every slot's worn item (where it is now), and "Remove piece" for a slot with nothing worn, so using
+        /// the set takes off what is there (retail on local LSB, 2026-12-20, #1479).
+        /// </summary>
         public static EquipmentSet FromWorn(EquipmentSet set, InventoryState? inventory)
         {
             var pieces = new EquipmentSetPiece[EquipmentSet.SlotCount];
             for (int i = 0; i < EquipmentSet.SlotCount; i++)
             {
                 var worn = StockUiItems.EquippedItem(inventory, (EquipSlotId)i);
-                pieces[i] = worn != null ? EquipmentSetPiece.Item(worn.Container, worn.Slot, worn.ItemId) : EquipmentSetPiece.Empty;
+                pieces[i] = worn != null ? EquipmentSetPiece.Item(worn.Container, worn.Slot, worn.ItemId) : EquipmentSetPiece.Remove;
             }
             return set.WithPieces(pieces);
         }
