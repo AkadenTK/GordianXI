@@ -134,7 +134,6 @@ namespace Gordian.Engine.Tests.Ui
             {
                 Menus.Inventory = Inventory;
                 Menus.ItemLookup = id => Records.TryGetValue(id, out var r) ? r : null;
-                Menus.MenuMessageText = id => id == StockUiTrade.AlreadyPlacedMenuMessage ? "Already placed in trade slot." : null;
                 Menus.NoticePosted += Notices.Add;
                 Menus.ErrorPosted += Errors.Add;
                 Menus.EchoPosted += Echoes.Add;
@@ -557,13 +556,13 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(Seashell, window.DescribedItem);
             var placed = window.CompanionRows.Single(r => r.ItemId == Seashell);
             Assert.Equal(StockUiRowPlacedIn.TradeSlot, placed.PlacedIn);
-            Assert.Equal("Already placed in trade slot.", placed.GreyedReason);
+            Assert.False(placed.Greyed);
 
             // A single item goes in at once.
             h.Place(window, 2, Chestnut);
             Assert.Equal("0x034 1 639 5 2", h.Sent.Last());
 
-            // Confirm on a filled slot takes it back out.
+            // Confirm on a filled slot takes it back out at once, as retail's player trade does (#1488).
             window.SelectedButtonId = 1;
             h.Menus.Activate();
             Assert.Equal("0x034 0 1193 2 1", h.Sent.Last());
@@ -1097,7 +1096,92 @@ namespace Gordian.Engine.Tests.Ui
             window.SelectedButtonId = StockUiTrade.OkButton;
             h.Menus.Activate();
             Assert.Equal(new[] { "0x036 01100042 42 0:100 4:1 2:3" }, h.Sent);
-            // Every menu closes, the main menu too, so the next Confirm continues the NPC's event (round 3, B3).
+            // Back to the main menu on Trade at once, as the server says nothing when the NPC ignores the trade; an event the
+            // trade starts closes it (retail, #1488).
+            Assert.Null(h.Menus.TradeWindow);
+            Assert.Equal(StockUiMenuEntries.MainMenu, h.Menus.Top!.Name);
+            Assert.Equal(7, h.Menus.Top.SelectedButtonId);
+            h.Menus.CloseForEvent();
+            Assert.False(h.Menus.IsOpen);
+        }
+
+        [Fact]
+        public void HandOver_ConfirmOnAFilledSlot_ReopensTheList_ToTakeOutSwapOrMove()
+        {
+            // Retail on local LSB, 2026-12-21 (#1488), trading to Michea.
+            var h = new Harness();
+            h.MainMenuTrade(h.Known[NpcId]);
+            var window = h.Menus.TradeWindow!;
+            h.Place(window, 1, Seashell, 1);
+
+            // The list opens with the item still in the slot; Cancel leaves it there.
+            window.SelectedButtonId = 1;
+            h.Menus.Activate();
+            Assert.Equal(StockUiItemListKind.Picker, h.Menus.Top!.ItemListKind);
+            Assert.Equal(Seashell, h.Menus.Top.SelectedItemRow!.Value.ItemId);
+            h.Menus.CloseTop();
+            Assert.Equal(new StockUiTradeSlot(Seashell, 1, 2), window.TradeSlots[0]);
+
+            h.Place(window, 1, FireCrystal, 2); // another item swaps in
+            Assert.Equal(new StockUiTradeSlot(FireCrystal, 2, 1), window.TradeSlots[0]);
+            h.Place(window, 2, FireCrystal, 1); // its stack picked for another slot moves there
+            Assert.Null(window.TradeSlots[0]);
+            Assert.Equal(new StockUiTradeSlot(FireCrystal, 1, 1), window.TradeSlots[1]);
+            h.Place(window, 2, FireCrystal, 3); // and picked for its own slot comes out, whatever the count
+            Assert.All(window.TradeSlots, Assert.Null);
+            Assert.Empty(h.Sent);
+        }
+
+        [Fact]
+        public void PlayerTrade_AStackAlreadyOffered_OnlyComesOutOfItsSlot()
+        {
+            // Retail on local LSB, 2026-12-21 (#1488): one C2S 0x034, count 0, for the slot the stack was in.
+            var h = new Harness();
+            var window = h.Open();
+            h.Inventory.SetMyTradeItem(1, Seashell, 5, 2);
+            h.Place(window, 2, Seashell, 1);
+            Assert.Equal(new[] { "0x034 0 1193 2 1" }, h.Sent);
+            Assert.Equal(2, window.SelectedButtonId);
+        }
+
+        [Fact]
+        public void TradeItemList_ReopensWhereItWasLeft_StopsAtItsEnds_AndStartsAtTheTopInANewWindow()
+        {
+            // Retail on local LSB, 2026-12-21 (#1488).
+            var h = new Harness();
+            h.MainMenuTrade(h.Known[NpcId]);
+            var window = h.Menus.TradeWindow!;
+            h.Menus.Activate();
+            var list = h.Menus.Top!;
+            h.Menus.Move(InputAction.MenuUp);
+            Assert.Equal(1, list.SelectedButtonId);
+            for (int i = 0; i < 20; i++) h.Menus.Move(InputAction.MenuDown);
+            int last = list.EntryIndex(list.SelectedButtonId);
+            Assert.Equal(list.Rows.Count - 1, last);
+            h.Menus.CloseTop();
+
+            window.SelectedButtonId = 5;
+            h.Menus.Activate();
+            Assert.Equal(last, h.Menus.Top!.EntryIndex(h.Menus.Top.SelectedButtonId));
+
+            h.MainMenuTrade(h.Known[NpcId]);
+            h.Menus.Activate();
+            Assert.Equal(0, h.Menus.Top!.EntryIndex(h.Menus.Top.SelectedButtonId));
+        }
+
+        [Fact]
+        public void AnEvent_ClosesTheMenus_ButAPlayerTradeStaysUntilItEnds()
+        {
+            var h = new Harness();
+            Assert.True(h.Menus.OpenMainMenu());
+            h.Menus.CloseForEvent();
+            Assert.False(h.Menus.IsOpen);
+
+            h.MainMenuTrade(h.Known[PartnerId]);
+            var window = h.Open();
+            h.Menus.CloseForEvent();
+            Assert.Same(window, h.Menus.TradeWindow);
+            h.Inventory.SetTradeStatus(TradeResultKind.Cancel, PartnerId, PartnerIndex);
             Assert.False(h.Menus.IsOpen);
         }
 

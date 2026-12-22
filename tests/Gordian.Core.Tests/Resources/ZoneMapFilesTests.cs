@@ -36,6 +36,19 @@ namespace Gordian.Core.Tests.Resources
             Assert.Equal(new byte[] { 0 }, ZoneMapFiles.MapsOf(139));
         }
 
+        [Theory]
+        [InlineData(231, 0, true)]
+        [InlineData(231, 1, false)] // Northern San d'Oria's floor 1 names a map no file has: "(?-?)" (#1553)
+        [InlineData(166, 14, false)] // Ranguemont Pass
+        [InlineData(151, 4, true)]
+        [InlineData(9, 0, false)] // Pso'Xja: a floor that names none, and no map 0
+        [InlineData(251, 1, true)] // Hall of the Gods: map 0 is its floor 1's
+        [InlineData(251, 0, false)]
+        [InlineData(14, 1, false)] // Hall of Transference
+        [InlineData(6, 0, false)] // Bearclaw Pinnacle: no map files
+        public void HasSquares_IsRetailsFloorsWithASquare(int zone, int floor, bool expected) =>
+            Assert.Equal(expected, ZoneMapFiles.HasSquares(zone, floor));
+
         /// <summary>Every listed placeholder is one of the three placeholder images.</summary>
         [Fact]
         public void Placeholders_AreThePlaceholderImages()

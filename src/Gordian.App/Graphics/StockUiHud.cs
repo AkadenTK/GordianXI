@@ -297,6 +297,7 @@ namespace Gordian.App.Graphics
             // Any event, an NPC's plain talk included, takes the target window, the cursors and the compass off the screen until
             // it ends; the name plates, party and log stay (retail on local LSB, 2026-12-20, #1490).
             bool inEvent = session.Events.IsActive;
+            bool targetHidden = HidesTarget(session);
             NamePlateBounds? targetPlate = null, subTargetPlate = null;
             // Zoning (#350): retail closes the interface and the name plates the moment the player crosses, before the scene
             // fades, and opens them again as the next zone starts to fade in (the 2026-10-11 retail recording).
@@ -316,12 +317,12 @@ namespace Gordian.App.Graphics
             long now = Stopwatch.GetTimestamp();
             Vector2? targetTip = null;
             bool cursorsHidden = (_hiddenElements & StockUiElement.TargetCursor) != 0;
-            if (targetCursor is { } cursor && session.ActionService.CurrentTarget != null && !inEvent && !zoning && !cursorsHidden)
+            if (targetCursor is { } cursor && session.ActionService.CurrentTarget != null && !targetHidden && !zoning && !cursorsHidden)
             {
                 targetTip = CursorTip(cursor, targetPlate);
                 StockUiTargetWindow.DrawCursor(renderer, library, targetTip.Value, Layout.EffectiveScale, now);
             }
-            if (subTargetCursor is { } subCursor && session.ActionService.SubTargeting is { } picking && !inEvent && !cursorsHidden)
+            if (subTargetCursor is { } subCursor && session.ActionService.SubTargeting is { } picking && !targetHidden && !cursorsHidden)
             {
                 // The sub-target cursor (#240): the target cursor in violet; on your own target it sits 12 px above
                 // that target's cursor (retail capture 2026-10-11, maintainer: video frames at 2556 x 1434, 1:1).
@@ -725,7 +726,7 @@ namespace Gordian.App.Graphics
                     if (StockUiCompass.DotOffset(offset.X, offset.Z, CameraBearing) is { } at)
                         _compassDots.Add(new StockUiCompassDot(at, kind));
                 }
-                grid = CompassGrid(world, me.Position);
+                grid = StockUiCompass.MapSquare(world, me.Position, ZoneMapOrigin);
             }
             var now = DateTime.UtcNow;
             var (hour, minute) = StockUiCompass.TimeOfDay(world.Clock, now);
@@ -734,16 +735,11 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// The map grid square of the character's position on the floor it stands on (<see cref="StockUiCompass.MapSquare"/>,
-        /// <see cref="StockUiMap.FloorOf"/>, #481). Also the <c>&lt;pos&gt;</c> placeholder's, from the chat's thread (#387).
-        /// None in a Mog House room, where the zone id stays the city's: retail's clock shows the time alone there (#1492).
+        /// The character's map grid square (<see cref="StockUiCompass.MapSquare(WorldState, Vector3, Func{int, int, Gordian.Core.Resources.Tables.ZoneMapOrigin?})"/>),
+        /// or null: the <c>&lt;pos&gt;</c> placeholder's, from the chat's thread (#387), and the Map window's.
         /// </summary>
-        private string? CompassGrid(WorldState world, Vector3 position) => world.MogHouseRoom != 0 ? null :
-            StockUiCompass.MapSquare(world.CurrentZoneId, StockUiMap.FloorOf(world, position), position.X, position.Z, ZoneMapOrigin);
-
-        /// <summary>The character's map grid square, or null (the <c>&lt;pos&gt;</c> placeholder, #387).</summary>
         private string? CharacterGrid(CharacterSession session) =>
-            session.World.TryGetByServerId(session.LocalPlayer.ServerId, out var me) && me != null ? CompassGrid(session.World, me.Position) : null;
+            session.World.TryGetByServerId(session.LocalPlayer.ServerId, out var me) && me != null ? StockUiCompass.MapSquare(session.World, me.Position, ZoneMapOrigin) : null;
 
         /// <summary>
         /// The character's world x / z and heading (wire radians, as drawn) when it stands in <paramref name="zone"/> on map
@@ -1219,9 +1215,10 @@ namespace Gordian.App.Graphics
                 // A confirm window beside the compass leaves it up (round 2 of the 2026-11-03 test: it only reaches the E's edge).
                 if (menu.IsPrompt && !StockUiWindowPlacement.KeepsOwnPlace(menu) && StockUiCompass.ClearsDial(placement.X, placement.Scale))
                     renderer.ForgetDrawnWindows(drawnBefore);
-                if (menu.IsTreasureList && !open.Any(m => m.IsTreasureDone) && library.TryGetMenu(StockUiTreasurePool.DoneMenu, out var spoils))
+                if (menu.IsTreasureList && i == open.Count - 1 && library.TryGetMenu(StockUiTreasurePool.DoneMenu, out var spoils))
                 {
-                    // The Spoils Options window shows beside the Treasure Pool list (retail screenshots); + / Y puts the cursor on its Done.
+                    // The Spoils Options window shows beside the Treasure Pool list while the list takes input, not under Cast Lot /
+                    // Pass (retail on local LSB, 2026-12-22, #1541); + / Y puts the cursor on its Done.
                     var f = spoils.Frame;
                     renderer.DrawMenu(spoils, AtOwnPlace(f, placement.Scale), opaqueBody: true);
                 }
@@ -1396,6 +1393,13 @@ namespace Gordian.App.Graphics
         private readonly List<uint> _ownPartyIds = new();
 
         /// <summary>
+        /// Whether the target window and the target and sub-target arrows are off the screen though the character keeps its
+        /// target: while an event runs (#1490) and while a trade window is open, an NPC's or a player's (retail on local LSB,
+        /// 2026-12-21, #1488).
+        /// </summary>
+        internal static bool HidesTarget(CharacterSession session) => session.Events.IsActive || session.ActionService.Menus.TradeWindow != null;
+
+        /// <summary>
         /// The target window shows while something is targeted. By default it sits on top of the party window with a
         /// 2-pixel gap, as retail does (its authored y of 252 only fits a six-member party); a moved target window
         /// keeps its own placement.
@@ -1405,8 +1409,7 @@ namespace Gordian.App.Graphics
         {
             // The target window follows the sub-target cursor while it is up (retail note C3 and image-26, 2026-10-12).
             var picking = session.ActionService.SubTargeting;
-            // None shows while an event runs, though the character keeps its target until the end (#1490).
-            var target = session.Events.IsActive ? null : picking?.Current ?? session.ActionService.CurrentTarget;
+            var target = HidesTarget(session) ? null : picking?.Current ?? session.ActionService.CurrentTarget;
             var font = _font;
             if (!library.TryGetMenu("targetwi", out var menu)) return;
 

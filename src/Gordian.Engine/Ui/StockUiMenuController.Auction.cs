@@ -487,12 +487,11 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// Cancel on <c>auc3</c> back to its list: retail scrolls the chosen row to the top of the list, as far as the list
-        /// scrolls (local LSB, 2026-12-08, #946).
+        /// Puts the cursor on entry <paramref name="index"/>, scrolled to the top of the list or as far as the list scrolls: retail
+        /// does so on Cancel on <c>auc3</c> back to its list (local LSB, 2026-12-08, #946) and where an item list opens (#1458).
         /// </summary>
-        private static void ScrollChosenRowToTop(StockUiOpenMenu list)
+        private static void ScrollRowToTop(StockUiOpenMenu list, int index)
         {
-            int index = list.EntryIndex(list.SelectedButtonId);
             if (index < 0 || index >= list.Rows.Count || list.VisibleRows <= 0) return;
             int first = Math.Clamp(index, 0, Math.Max(0, list.Rows.Count - list.VisibleRows));
             list.FirstRow = first;

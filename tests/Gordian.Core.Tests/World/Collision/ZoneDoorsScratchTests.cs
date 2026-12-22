@@ -1,6 +1,7 @@
 // tests/Gordian.Core.Tests/World/Collision/ZoneDoorsScratchTests.cs
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using Gordian.Core.World;
 using Gordian.Core.World.Collision;
@@ -58,7 +59,7 @@ namespace Gordian.Core.Tests.World.Collision
             var closed = new List<DoorBlocker>();
             ZoneDoors.EvaluateClosed(collision, world, closed);
             Assert.Equal(ZoneDoors.EvaluateClosed(collision, world), closed);
-            Assert.Equal("_1a1", Assert.Single(closed).Id);
+            Assert.Equal(new[] { "_1a1", "_1a3" }, closed.Select(d => d.Id)); // _1a3's entity is not here: closed (#1504)
 
             Assert.Equal(0, AllocationCheck.BytesPerPass(() =>
             {

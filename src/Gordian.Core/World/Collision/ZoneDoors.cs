@@ -39,7 +39,7 @@ namespace Gordian.Core.World.Collision
     /// starts to open, and a closing door blocks before its leaves are shut (maintainer, in-game, 2026-10-03). The
     /// status is the event's (<see cref="WorldEntity.EventStatus"/>, opcodes 0x4C / 0x4D) while one runs, else the
     /// server's (LandSandBoat opens a door with animation 8 and closes it with 9). A door whose entity has not been
-    /// sent does not block, so a door the server never spawns cannot wall off a passage.
+    /// sent is closed, and one whose entity left while it was open stays open, as on retail (#1504).
     /// Door volumes referenced from xi-tools (https://github.com/vekien/xi-tools, docs/zone/doors.md: the record's
     /// runtime flag is the collision toggle, 1 closed, 0 open).
     /// </summary>
@@ -84,24 +84,18 @@ namespace Gordian.Core.World.Collision
         }
 
         /// <summary>
-        /// Writes the floors of the zone's closed doors to <paramref name="into"/> (not cleared): the top of every closed door
-        /// box holds whoever stands on it, as on retail, whatever the box's shape (#1463). A door is closed unless its entity is
-        /// here and open. One the server has not sent holds on retail too (2026-12-20): a player zoning in over Oldton
-        /// Movalpolos' open drop floor stands on it until the entity arrives.
+        /// Writes the floors of the zone's closed doors (<see cref="EvaluateClosed(ZoneCollisionMesh?, WorldState, List{DoorBlocker})"/>)
+        /// to <paramref name="into"/> (not cleared): the top of every closed door box holds whoever stands on it, as on retail,
+        /// whatever the box's shape (#1463).
         /// </summary>
         public static void AddClosedFloors(ZoneCollisionMesh collision, WorldState world, List<PlatformHeight> into)
         {
             ArgumentNullException.ThrowIfNull(collision);
             ArgumentNullException.ThrowIfNull(into);
-            if (collision.Doors.Count == 0) return;
-            var entities = DoorEntities(world, t_doors ??= new Dictionary<string, WorldEntity>(StringComparer.Ordinal));
-            for (int i = 0; i < collision.Doors.Count; i++)
-            {
-                var floor = collision.Doors[i].Floor;
-                if (entities.TryGetValue(floor.Id, out var entity) && StatusOf(entity) == StatusOpen) continue;
-                into.Add(new PlatformHeight(floor, floor.AuthoredHeight));
-            }
-            entities.Clear();
+            var closed = t_closed ??= new List<DoorBlocker>();
+            EvaluateClosed(collision, world, closed);
+            for (int i = 0; i < closed.Count; i++) into.Add(new PlatformHeight(closed[i].Floor, closed[i].Floor.AuthoredHeight));
+            closed.Clear();
         }
 
         /// <summary>The status that drives a door entity: the event's while it set one, else the server's.</summary>
@@ -133,8 +127,9 @@ namespace Gordian.Core.World.Collision
 
         [ThreadStatic] private static List<WorldEntity>? t_entities;
         [ThreadStatic] private static Dictionary<string, WorldEntity>? t_doors;
+        [ThreadStatic] private static List<DoorBlocker>? t_closed;
 
-        /// <summary>The zone's doors that block now, for one tick.</summary>
+        /// <summary>The zone's closed doors, for one tick.</summary>
         public static DoorBlocker[] EvaluateClosed(ZoneCollisionMesh? collision, WorldState world)
         {
             var closed = new List<DoorBlocker>();
@@ -142,17 +137,22 @@ namespace Gordian.Core.World.Collision
             return closed.Count == 0 ? Array.Empty<DoorBlocker>() : closed.ToArray();
         }
 
-        /// <summary>The zone's doors that block now, written to <paramref name="into"/> (cleared first; nothing allocated, #724).</summary>
+        /// <summary>
+        /// The zone's closed doors, written to <paramref name="into"/> (cleared first; nothing allocated, #724). As on retail
+        /// (#1504, 2026-12-21), a door the server has not sent since the player zoned in is closed, and one whose entity was
+        /// removed keeps its last state (<see cref="WorldState.IsDoorLeftOpen"/>).
+        /// </summary>
         public static void EvaluateClosed(ZoneCollisionMesh? collision, WorldState world, List<DoorBlocker> into)
         {
             ArgumentNullException.ThrowIfNull(into);
             into.Clear();
             if (collision == null || collision.Doors.Count == 0) return;
             var entities = DoorEntities(world, t_doors ??= new Dictionary<string, WorldEntity>(StringComparer.Ordinal));
-            for (int i = 0; i < collision.Doors.Count && entities.Count > 0; i++)
+            for (int i = 0; i < collision.Doors.Count; i++)
             {
                 var door = collision.Doors[i];
-                if (entities.TryGetValue(door.Id, out var entity) && StatusOf(entity) != StatusOpen) into.Add(door);
+                bool open = entities.TryGetValue(door.Id, out var entity) ? StatusOf(entity) == StatusOpen : world.IsDoorLeftOpen(door.Id);
+                if (!open) into.Add(door);
             }
             entities.Clear();
         }
