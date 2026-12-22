@@ -37,11 +37,14 @@ namespace Gordian.Engine.Ui
     }
 
     /// <summary>
-    /// What an objective's detail page shows: the objective, its progress, and whether it is taken, done for good, or the
-    /// time-limited record (LandSandBoat's slot 63, which cannot be removed).
+    /// What an objective's detail page shows: the objective, its progress, and whether it is taken, done for good, the
+    /// time-limited record (LandSandBoat's slot 63, which cannot be removed), or was ever completed (S2C 0x112).
     /// </summary>
-    public sealed record StockUiRoeDetail(RoeObjective Objective, int Progress, bool Taken, bool Done, bool LimitedTime)
+    public sealed record StockUiRoeDetail(RoeObjective Objective, int Progress, bool Taken, bool Done, bool LimitedTime, bool EverCompleted = false)
     {
+        /// <summary>Whether the ball stands before the name, else the small bullet (<see cref="StockUiRecordsOfEminence.HasBall"/>).</summary>
+        public bool Marked => StockUiRecordsOfEminence.HasBall(EverCompleted || Done, Finished);
+
         /// <summary>Taken and at its number, the reward still to come (#1525).</summary>
         public bool Finished => Taken && StockUiRecordsOfEminence.IsFinished(Progress, Objective.Required);
 
@@ -73,7 +76,7 @@ namespace Gordian.Engine.Ui
     /// <item>Confirm on an objective opens its detail page in the same frame (the name, the text, "Number Required :", "Rewards:",
     /// "(Not Repeatable)"), with the question under it when there is one: 111 "Set objective?", the cursor on Yes, then C2S
     /// 0x10C; 115 "Remove objective?", the cursor on No, then C2S 0x10D; on a finished one, the time-limited record too, 117
-    /// "Receive rewards?", the cursor on Yes, then C2S 0x10E. A completed objective and the time-limited record until it is
+    /// "Receive rewards?", the cursor on Yes, then C2S 0x10E. A completed objective, a taken one opened from a category, and the time-limited record until it is
     /// finished ask nothing. Answering No leaves the page up.</item>
     /// <item>Current lists the time-limited record, then S2C 0x111's other objectives in slot order.</item>
     /// <item>The server sends no list of what is on offer (S2C 0x112 carries only the completed bits): as retail must, the
@@ -177,6 +180,12 @@ namespace Gordian.Engine.Ui
         public static UiColor? NameColor(bool taken, bool finished, bool done, bool limitedTime) =>
             done ? StockUiProgression.Greyed : finished ? FinishedColor : limitedTime ? LimitedTimeColor : taken ? TakenColor : null;
 
+        /// <summary>
+        /// Whether an objective has the ball, not the small bullet: it was never completed, not even once for a repeatable one
+        /// taken again or the time-limited record, and is not finished (retail client on local LandSandBoat, 2026-12-22, #1525).
+        /// </summary>
+        public static bool HasBall(bool everCompleted, bool finished) => !everCompleted && !finished;
+
         /// <summary>Whether a taken objective has reached the number it needs.</summary>
         public static bool IsFinished(int progress, int required) => required > 0 && progress >= required;
 
@@ -212,10 +221,11 @@ namespace Gordian.Engine.Ui
         public static StockUiListRow ObjectiveRow(int buttonId, RoeObjective objective, StockUiRoeState? state)
         {
             var slot = state?.SlotOf(objective.Id);
-            bool done = state?.Completed(objective.Id) == true && !objective.Repeatable && slot == null;
+            bool completed = state?.Completed(objective.Id) == true;
+            bool done = completed && !objective.Repeatable && slot == null;
             int progress = done ? objective.Required : slot?.Progress ?? 0;
             bool finished = slot != null && IsFinished(progress, objective.Required);
-            return new StockUiListRow(buttonId, objective.Name, !done && !finished, NameColor(slot != null, finished, done, slot is { Slot: >= ActiveLimit }),
+            return new StockUiListRow(buttonId, objective.Name, HasBall(completed, finished), NameColor(slot != null, finished, done, slot is { Slot: >= ActiveLimit }),
                 string.Create(CultureInfo.InvariantCulture, $"{progress}/{objective.Required}"));
         }
 
@@ -233,7 +243,7 @@ namespace Gordian.Engine.Ui
                 string name = tables.Objective(slot.ObjectiveId)?.Name ?? string.Create(CultureInfo.InvariantCulture, $"Objective {slot.ObjectiveId}");
                 int required = tables.Objective(slot.ObjectiveId)?.Required ?? 1;
                 bool finished = IsFinished(slot.Progress, required);
-                rows.Add(new StockUiListRow(rows.Count + 1, name, !finished, NameColor(taken: true, finished, done: false, slot.Slot >= ActiveLimit), Value: string.Create(CultureInfo.InvariantCulture, $"{slot.Progress}/{required}")));
+                rows.Add(new StockUiListRow(rows.Count + 1, name, HasBall(state.Completed(slot.ObjectiveId), finished), NameColor(taken: true, finished, done: false, slot.Slot >= ActiveLimit), Value: string.Create(CultureInfo.InvariantCulture, $"{slot.Progress}/{required}")));
                 keys.Add(RecordsOfEminenceTables.FirstObjectiveRecord + slot.ObjectiveId);
             }
             return (rows, keys);

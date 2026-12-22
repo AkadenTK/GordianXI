@@ -274,7 +274,7 @@ namespace Gordian.App.Graphics
                 float pitch = RowPitch(firstRow, secondRow);
                 float first = ScrolledFirstRow(menu, timestamp);
                 float areaX = placement.X + firstRow.X * s, areaY = placement.Y + firstRow.Y * s;
-                float areaH = menu.VisibleRows * pitch * s;
+                float areaH = (menu.VisibleRows * pitch + (menu.IsRoeList ? StockUiQuestLogWindow.RoeGaugeOverhang : 0)) * s;
                 // The state balls' text starts a few pixels left of the row origin, so the clip starts at the window's edge.
                 renderer.SetClip(placement.X + ListClipInset * s, areaY, (frame.Width - ListClipInset) * s, areaH);
                 int selectedEntry = menu.EntryIndex(menu.SelectedButtonId);

@@ -677,10 +677,10 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// Confirm on a Records of Eminence list: a category opens its children; an objective opens its detail page, with the
-        /// question to remove it (C2S 0x10D) when taken or to take it (C2S 0x10C) otherwise; none when it is completed and cannot
-        /// be repeated, or is the time-limited record (retail client, 2026-11-06). One finished, the time-limited record too, asks
-        /// "Receive rewards?", the cursor on Yes; Yes sends C2S 0x10E and closes the page (2026-12-22, #1525).
+        /// Confirm on a Records of Eminence list: a category opens its children; an objective opens its detail page, with a question
+        /// under it. In a category: to take it (C2S 0x10C), none when it is taken already, or completed and not repeatable. In
+        /// Current: to remove it (C2S 0x10D), none for the time-limited record (retail client, 2026-11-06), and on one finished, the
+        /// time-limited record too, "Receive rewards?", the cursor on Yes; Yes sends C2S 0x10E and closes the page (2026-12-22, #1525).
         /// </summary>
         private void ActivateRoe(StockUiOpenMenu list, int record)
         {
@@ -695,11 +695,12 @@ namespace Gordian.Engine.Ui
             if (tables.Objective(id) is not { } objective) return;
             var state = RoeState?.Invoke();
             var slot = state?.SlotOf(id);
-            bool done = slot == null && !objective.Repeatable && state?.Completed(id) == true;
+            bool completed = state?.Completed(id) == true;
+            bool done = slot == null && !objective.Repeatable && completed;
             bool limited = slot is { Slot: >= StockUiRecordsOfEminence.ActiveLimit };
-            var detail = new StockUiRoeDetail(objective, done ? objective.Required : slot?.Progress ?? 0, slot != null, done, limited);
+            var detail = new StockUiRoeDetail(objective, done ? objective.Required : slot?.Progress ?? 0, slot != null, done, limited, completed);
             var page = OpenRoeDetail(detail);
-            if (page == null || done) return;
+            if (page == null || done || (slot != null && list.ProgressionList != StockUiProgressionList.RoeCurrent)) return;
             if (detail.Finished)
             {
                 if (RoeClaimed is not { } claim) return;
@@ -736,7 +737,7 @@ namespace Gordian.Engine.Ui
                 return;
             }
             if (RoeStarted is not { } start) return;
-            // Yes leaves the page up, the objective's name now teal (2026-11-07).
+            // Yes leaves the page up, the objective's name now mint (2026-11-07).
             OpenRoePrompt(ShortText(StockUiRecordsOfEminence.SetPromptText, "Set objective?"), defaultYes: true, () =>
             {
                 page.RoeDetail = detail with { Taken = true };

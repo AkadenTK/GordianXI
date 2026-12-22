@@ -116,6 +116,9 @@ namespace Gordian.App.Graphics
         /// </summary>
         private const float RoeBarX = 284, RoeBarY = 19, RoeBarBodyX = 4, RoeBarCountRight = 67, RoeCountX = 187;
 
+        /// <summary>How far (layout px) a row's gauge reaches below its 25 px row, the last row's too.</summary>
+        internal const float RoeGaugeOverhang = 2;
+
         /// <summary>
         /// The gauge's fill: the bar's rows 1-6 squeezed into the progress's share of the width and added onto the body, graded
         /// from top to bottom. Measured at 7, 13 and 20 of 20 (as above): each channel's sum less the empty gauge's is the texel
@@ -236,8 +239,8 @@ namespace Gordian.App.Graphics
             float s = at.Scale;
             var frame = menu.Menu.Frame;
             var nameTint = d.NameColor ?? White;
-            if (d.Done || d.Finished) Bullet(renderer, library, at.X + RoeDetailBallX * s, at.Y + RoeDetailNameY * s, StockUiQuestLog.PickerRowHeight, s);
-            else Ball(renderer, library, at.X + RoeDetailBallX * s, at.Y + (RoeDetailNameY + 2) * s, s);
+            if (d.Marked) Ball(renderer, library, at.X + RoeDetailBallX * s, at.Y + (RoeDetailNameY + 2) * s, s);
+            else Bullet(renderer, library, at.X + RoeDetailBallX * s, at.Y + RoeDetailNameY * s, StockUiQuestLog.PickerRowHeight, s);
             Text(renderer, font, logFont, d.Objective.Name, at.X + RoeDetailNameX * s, at.Y + RoeDetailNameY * s, s, nameTint);
             string body = d.LimitedTime && !d.Objective.Description.StartsWith('[') ? StockUiRecordsOfEminence.LimitedTimeLabel + "\n" + d.Objective.Description : d.Objective.Description;
             StockUiTextBoxes.DrawWrapped(renderer, font, logFont, body, at.X + RoeDetailTextX * s, at.Y + RoeDetailTextY * s,

@@ -306,6 +306,12 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal("3/30", StockUiRecordsOfEminence.CountText(state));
             Assert.Equal("0/30", StockUiRecordsOfEminence.CountText(null));
 
+            // Completed once before, a taken one keeps the bullet whatever its progress.
+            var again = StockUiRecordsOfEminence.CurrentRows(tables, state with { Completed = id => id == 12 }).Rows;
+            Assert.Equal(new[] { true, false, false }, again.Select(r => r.Marked));
+            Assert.Equal(StockUiRecordsOfEminence.TakenColor, again[1].Color);
+            Assert.False(new StockUiRoeDetail(tables.Objective(12)!, 5, Taken: true, Done: false, LimitedTime: false, EverCompleted: true).Marked);
+
             // The category's list and the detail page show the same; at 0 of a number the tables lack nothing is finished.
             Assert.Equal(StockUiRecordsOfEminence.FinishedColor, StockUiRecordsOfEminence.CategoryRows(tables, 0xF210, state).Rows[0].Color);
             Assert.True(new StockUiRoeDetail(tables.Objective(1)!, 1, Taken: true, Done: false, LimitedTime: false).Finished);
@@ -659,11 +665,23 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.CloseTop();
             Assert.Same(objectives, h.Menus.Top);
 
-            // S2C 0x111 lists it: the row shows its progress; Confirm now asks to remove it.
+            // S2C 0x111 lists it: the row shows its progress; Confirm here opens its page and asks nothing (#1525).
             h.Slots = new[] { new StockUiRoeSlot(0, 1, 0) };
             h.Menus.OnStatusPointsChanged();
             Assert.Equal("0/1", objectives.Rows[0].Value);
             Assert.Equal("1/30", kind.Rows[2].Value);
+            h.Menus.Activate();
+            Assert.Equal((StockUiQuestLogView.RoeDetail, true), (h.Menus.Top!.QuestLogView, h.Menus.Top!.RoeDetail!.Taken));
+            h.Menus.CloseTop();
+            h.Menus.CloseTop();
+            h.Menus.CloseTop();
+            Assert.Same(kind, h.Menus.Top);
+
+            // Current asks to remove it.
+            kind.SelectedButtonId = StockUiRecordsOfEminence.CurrentButton;
+            h.Menus.Activate();
+            var current = h.Menus.Top!;
+            Assert.Equal(StockUiProgressionList.RoeCurrent, current.ProgressionList);
             h.Menus.Activate();
             Assert.Equal("Remove objective?", h.Menus.Top!.Message);
             h.Menus.Activate(); // default No: the page stays
@@ -675,8 +693,7 @@ namespace Gordian.Engine.Tests.Ui
             h.Completed.Add(1);
             h.Slots = new[] { new StockUiRoeSlot(0, 12, 5) };
             h.Menus.OnStatusPointsChanged();
-            objectives.SelectedButtonId = 2; // Vanquish Multiple Enemies I
-            h.Menus.Activate();
+            h.Menus.Activate(); // Vanquish Multiple Enemies I
             h.Menus.Top!.SelectedButtonId = 1;
             h.Menus.Activate(); // Yes
             var warning = WaitForMessage(h, "Your progress will be reset if you cancel this objective. \nAre you sure?");
@@ -688,8 +705,8 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.Activate();
             Assert.True(h.RoeRemoved.Task.Wait(10000));
             Assert.Equal(12, h.RoeRemoved.Task.Result);
-            for (int i = 0; i < 1000 && !ReferenceEquals(h.Menus.Top, objectives); i++) System.Threading.Thread.Sleep(10);
-            Assert.Same(objectives, h.Menus.Top);
+            for (int i = 0; i < 1000 && !ReferenceEquals(h.Menus.Top, current); i++) System.Threading.Thread.Sleep(10);
+            Assert.Same(current, h.Menus.Top);
         }
 
         /// <summary>A finished objective, the time-limited record too, asks for its reward (retail client, 2026-12-22, #1525).</summary>
@@ -791,6 +808,7 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(("Vanquish Multiple Enemies I", 200, true, 1000, 5000), (vanquish.Name, vanquish.Required, vanquish.Repeatable, vanquish.Sparks, vanquish.Experience));
             Assert.False(roe.Objective(1)!.Repeatable);
             Assert.Equal(1000, roe.Objective(5)!.Accolades); // All for One
+            Assert.StartsWith("[Limited-time Challenge]\nDefeat", roe.Objective(4020)!.Description); // its own line breaks (#1525)
             var top = roe.TopCategories();
             // Eleven until retail patch 30261102_0 added "Trust Ascension" before Other (#529).
             Assert.Equal(12, top.Count);
