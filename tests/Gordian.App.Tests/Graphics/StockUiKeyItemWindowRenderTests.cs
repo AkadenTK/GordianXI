@@ -81,6 +81,7 @@ namespace Gordian.App.Tests.Graphics
             inventory.SetContainerSizes(ContainerId.Inventory, 80, 80);
             inventory.SetItem(ContainerId.Inventory, 3, 12448, 1, ItemLockFlag.Normal); // Bronze Cap
             inventory.SetItem(ContainerId.Inventory, 4, 16535, 1, ItemLockFlag.Normal); // Bronze Sword
+            inventory.SetEquip(EquipSlotId.Head, ContainerId.Inventory, 3);
             var book = new EquipmentSetBook();
             book.Set(1, new EquipmentSet("BrdLock").WithPiece(EquipSlotId.Head, EquipmentSetPiece.Item(ContainerId.Inventory, 3, 12448))
                 .WithPiece(EquipSlotId.Sub, EquipmentSetPiece.Remove));
@@ -147,6 +148,20 @@ namespace Gordian.App.Tests.Graphics
             var gp = Place(grid);
             Assert.True(screen.HasLightPixel(editShot, (int)gp.X + 182 + 20, (int)gp.X + 182 + 140, (int)gp.Y + 6 + 18 * 3 + 8), "no item row beside the grid");
             Assert.True(screen.HasLightPixel(editShot, (int)gp.X + 48, (int)gp.X + 300, (int)gp.Y + 192 + 8), "no item info under the grid");
+            // The red X of Sub's "Remove piece" shows through the slot's plate (#1480).
+            var sub = grid.Menu.FindButton(StockUiCheck.ButtonOf(EquipSlotId.Sub))!;
+            Assert.True(HasPixel(editShot, (int)gp.X + sub.X, (int)gp.Y + sub.Y, 32, 32, c => c.R > 90 && c.R > c.G * 2), "no red X on the removed slot");
+
+            // The slot's list with the cursor on the worn cap, which stays green there (#1480).
+            sets.Activate();
+            var slotList = sets.Top!;
+            int cap = slotList.ItemRows.ToList().FindIndex(i => i.ItemId == 12448);
+            slotList.SelectedButtonId = cap + 1;
+            byte[] wornShot = All("gpu_equip_set_slot_list.png");
+            Assert.True(HasPixel(wornShot, (int)gp.X + 182 + 20, (int)gp.Y + 6 + 18 * cap, 140, 16, c => c.G > 120 && c.G > c.R + 25), "the worn row is not green under the cursor");
+
+            bool HasPixel(byte[] shot, int x, int y, int width, int height, System.Func<(byte R, byte G, byte B), bool> matches) =>
+                Enumerable.Range(0, width * height).Any(i => matches(screen.Pixel(shot, x + i % width, y + i / width)));
         }
 
         /// <summary>Whether any light pixel lies right of a window, on its rows (text running out of it).</summary>

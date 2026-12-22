@@ -60,7 +60,8 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// How long after a style lock change the client refuses the next one: <c>/lockstyle on</c> and <c>off</c>,
         /// <c>/lockstyleset</c>, the Equipment Sets' Style Lock and Config's (Misc. 3) share it, <c>/lockstyle</c> alone is free.
-        /// PROVISIONAL: retail on local LSB, 2026-12-21 (#1480), took the next one 8.8, 9.0 and 9.7 s after the last and refused others up to about 9.5 s after.
+        /// PROVISIONAL: retail on local LSB, 2026-12-21 (#1480), took the next one 8.8, 9.0 and 9.7 s after the last and refused
+        /// others up to about 9.5 s after.
         /// </summary>
         internal static readonly TimeSpan StyleLockWait = TimeSpan.FromSeconds(9);
 
@@ -73,7 +74,14 @@ namespace Gordian.Engine.Actions
         /// <summary>When the style lock can be changed again (UTC).</summary>
         public DateTime StyleLockReadyUtc { get; private set; }
 
-        private bool MustWaitForStyleLock => UtcNow() < StyleLockReadyUtc;
+        /// <summary>The refusal of a style lock change inside <see cref="StyleLockWait"/>, logged with the time left; null when it may go out.</summary>
+        private PlayerActionResult? RefuseWhileStyleLockWaits(ChatCommandResultKind kind)
+        {
+            var left = StyleLockReadyUtc - UtcNow();
+            if (left <= TimeSpan.Zero) return null;
+            GordianLog.Info(LogCategories.Lockstyle, $"{kind} refused: {left.TotalSeconds:F1} s left of the style lock's wait.");
+            return PlayerActionResult.Warn(StyleLockWaitText, kind);
+        }
 
         /// <summary>A lock command was sent: Enable and Set turn the lock on, Disable off (the server's message confirms it).</summary>
         private void NoteStyleLockSent(LockstyleMode mode)
@@ -146,8 +154,12 @@ namespace Gordian.Engine.Actions
         {
             if (!EquipmentSetBook.IsValidNumber(number)) return PlayerActionResult.CommandError(ChatCommandResultKind.LockstyleSet);
             var set = EquipmentSets.Get(number);
-            if (set.IsEmpty) return PlayerActionResult.CommandError(ChatCommandResultKind.LockstyleSet);
-            if (MustWaitForStyleLock) return PlayerActionResult.Warn(StyleLockWaitText, ChatCommandResultKind.LockstyleSet);
+            if (set.IsEmpty)
+            {
+                GordianLog.Info(LogCategories.Lockstyle, $"Style lock to set {number} not sent: the set is empty.");
+                return PlayerActionResult.CommandError(ChatCommandResultKind.LockstyleSet);
+            }
+            if (RefuseWhileStyleLockWaits(ChatCommandResultKind.LockstyleSet) is { } refused) return refused;
             var module = InventoryModule;
             if (module == null) return PlayerActionResult.Fail("Style lock is unavailable: no inventory module.", ChatCommandResultKind.LockstyleSet);
 
