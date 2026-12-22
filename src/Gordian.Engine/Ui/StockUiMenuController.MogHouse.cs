@@ -119,7 +119,7 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// A greyed Mog House row Confirm leaves silent, as retail does: the main menu's Mog House row on a visit (its help
         /// already says why; the retail visitor printed nothing, local LSB 2026-12-08, #951) and the moogle menu's Layout and
-        /// Remodel (Confirm there did nothing visible, retail 2026-11-07),
+        /// Remodel (Confirm there did nothing visible, retail 2026-11-07; Remodel without the second floor too, 2026-12-20, #1483),
         /// and Support Job before the character has one (only the buzz, retail 2026-12-16, #1284). Other greyed rows still name what is missing.
         /// </summary>
         private bool IsSilentMogHouseRow(StockUiOpenMenu menu, int buttonId)
@@ -133,7 +133,7 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// What the Mog House changes in a menu: in it the main menu's Map reads Mog House; while the house is open to visitors
-        /// Open Mog reads Close Mog and Layout and Remodel are greyed. Call under the lock.
+        /// Open Mog reads Close Mog and Layout and Remodel are greyed; Remodel is greyed too until the second floor is unlocked. Call under the lock.
         /// </summary>
         private void RefreshMogHouseMenu(StockUiOpenMenu menu)
         {
@@ -165,6 +165,8 @@ namespace Gordian.Engine.Ui
                 var greyed = new HashSet<int>();
                 if (open) { greyed.Add(StockUiMogHouse.LayoutButton); greyed.Add(StockUiMogHouse.RemodelButton); }
                 if (MogHouse is { ShowsOwnFurniture: false }) greyed.Add(StockUiMogHouse.LayoutButton);
+                // Remodel changes the second floor's style: greyed until it is unlocked (retail, local LSB 2026-12-20, #1483).
+                if (MogHouse is { SecondFloorUnlocked: false }) greyed.Add(StockUiMogHouse.RemodelButton);
                 menu.SetGreyed(greyed.Count > 0 ? greyed : null);
             }
             else if (menu.IsJobChangeMenu)
@@ -562,26 +564,37 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// Remodel: the house styles (<c>roomlist</c>, the query's own frame). LandSandBoat changes the second floor's
-        /// look and, on the second floor, rezones the character into it. Mog Patio is greyed without its key item
-        /// (<see cref="StockUiMogHouse.MogPatioKeyItem"/>).
+        /// Remodel: the house styles in the DAT's own list window <c>roomlist</c> (366 x 88, five 16 px rows, help 937 "Select
+        /// house style."), "No changes" first under the cursor (retail on local LSB, 2026-12-20, #1483). No changes or Cancel
+        /// step back to the moogle's menu, sending nothing. A style asks "Make changes?" in <c>comyn</c> over the list, No
+        /// under the cursor: Yes sends C2S 0x0CB Remodel and steps back to the moogle's menu (the server prints "Your second
+        /// floor has been successfully remodeled."); No or Cancel go back to the list on that style. LandSandBoat changes the
+        /// second floor's look and, on the second floor, rezones the character into it. Mog Patio is greyed without its key
+        /// item (<see cref="StockUiMogHouse.MogPatioKeyItem"/>).
         /// </summary>
-        private void OpenStyleList(IStockUiMogHouse house)
+        private StockUiOpenMenu? OpenStyleList(IStockUiMogHouse house, int cursorIndex = 0)
         {
             var styles = StockUiMogHouse.HouseStyles;
-            var options = new List<StockUiQueryOption>(styles.Count);
+            var options = new List<StockUiQueryOption>(styles.Count + 1) { new(1, StockUiMogHouse.NoChangesLabel) };
             foreach (var (style, name) in styles)
             {
                 bool greyed = style == StockUiMogHouse.MogPatioStyle && KeyItemHeld?.Invoke(StockUiMogHouse.MogPatioKeyItem) != true;
                 options.Add(new StockUiQueryOption(options.Count + 1, name, Greyed: greyed));
             }
-            OpenQuery(new[] { StockUiMogHouse.StyleQuestion }, options, 0, answer =>
+            return OpenQueryWindow(StockUiMogHouse.StyleListMenu, options, cursorIndex, answer =>
             {
-                if (answer < 1 || answer > styles.Count) return;
-                ushort style = styles[answer - 1].Style;
-                CloseAll();
-                _ = SendMogHouseAsync(() => house.RemodelAsync(style), "Remodel");
-            }, styles.Count);
+                // 1 is No changes, 255 Cancel: the query has closed, leaving the moogle's menu on Remodel.
+                if (answer < 2 || answer > styles.Count + 1) return;
+                ushort style = styles[answer - 2].Style;
+                // The list stays up under the question, on the style chosen.
+                if (OpenStyleList(house, answer - 1) is not { } list) return;
+                OpenYesNo(StockUiMogHouse.MakeChangesPrompt, defaultYes: false, yes =>
+                {
+                    if (yes != true) return;
+                    CloseMenu(list);
+                    _ = SendMogHouseAsync(() => house.RemodelAsync(style), "Remodel");
+                });
+            });
         }
 
         /// <summary>

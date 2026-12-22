@@ -59,5 +59,23 @@ namespace Gordian.Engine.Tests.Ui
             log.OnZoneNamesAttached(Names, MenuMessages);
             Assert.Equal(new[] { "=== Area: Mog House 1F ===", "=== Area: Mog House 2F ===", "=== Area: Mog House 1F ===", "=== Area: Mog House 2F ===" }, lines);
         }
+
+        /// <summary>
+        /// Another nation's room (0x101 San d'Oria, 0x102 Bastok, 0x120 Windurst) prints nothing: retail's Windurst character
+        /// walked into Bastok Mines', Port Bastok's and Southern San d'Oria's Mog Houses without a line (local LSB, 2026-12-20, #1492).
+        /// </summary>
+        [Theory]
+        [InlineData(0x101)]
+        [InlineData(0x102)]
+        [InlineData(0x120)]
+        public void AnotherNationsMogHouse_PrintsNothing(int room)
+        {
+            var lines = new List<string>();
+            var log = new ZoneArrivalLog(lines.Add);
+            log.OnZoneEntered(102, Names, mogHouseRoom: room, MenuMessages);
+            log.OnZoneEntered(102, null, mogHouseRoom: room);
+            log.OnZoneNamesAttached(Names, MenuMessages);
+            Assert.Empty(lines);
+        }
     }
 }

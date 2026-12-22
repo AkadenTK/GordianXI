@@ -80,8 +80,8 @@ namespace Gordian.Engine.Ui
     /// (16,256, anchored top left unlike the others): Remove All (415), Exit (371 "Return."). The labels are the DAT's sprites
     /// (offscreen render, 2026-11-02); which of these retail opens on which cell is inferred from the help texts.</item>
     /// <item><c>bankmenu</c> (384,48): Mog Safe (938), Mog Safe 2 (939), then the item list ("Mog Safe 21/80", "Select an item.",
-    /// the retail video at 0:31). <c>roomlist</c> (366 x 88 at 16,208, help 937 "Select house style.") has the query's own frame and
-    /// opens as a query window (Remodel passed round 1).</item>
+    /// the retail video at 0:31). <c>roomlist</c> (366 x 88 at 16,208, help 937 "Select house style.") is Remodel's style list,
+    /// its five rows as authored (<see cref="StyleListMenu"/>, #1483).</item>
     /// <item>In the Mog House the main menu's Map (button 12) reads Mog House (windowps #44, help 41) and opens <c>myroom</c>
     /// (the maintainer's image-29). While the house is open to visitors Open Mog reads Close Mog (windowps #608, its kind-1 shape)
     /// and Layout and Remodel are greyed (their kind-4 shapes).</item>
@@ -157,6 +157,15 @@ namespace Gordian.Engine.Ui
             return -1;
         }
 
+        /// <summary>Remodel's list window (366 x 88 at 16,208, five 16 px rows, help 937 "Select house style.", title 182 "Remodel").</summary>
+        public const string StyleListMenu = "roomlist";
+
+        /// <summary>
+        /// The style list's first row and the question a style asks (retail on local LSB, 2026-12-20, #1483); neither is in the
+        /// menu string tables the client reads (ROM/165/72-76), so they are retail's wording as shown.
+        /// </summary>
+        public const string NoChangesLabel = "No changes", MakeChangesPrompt = "Make changes?";
+
         /// <summary>The house styles of C2S 0x0CB Remodel's <c>Param2</c> (LandSandBoat <c>GP_CLI_COMMAND_MYROOM_IS_PARAM2</c>).</summary>
         public static readonly IReadOnlyList<(ushort Style, string Name)> HouseStyles = new (ushort, string)[]
         {
@@ -179,7 +188,6 @@ namespace Gordian.Engine.Ui
 
         // GordianXI's wording where retail's is not captured yet (provisional).
         public const string CellNotUsableNotice = "You cannot place furniture there.";
-        public const string StyleQuestion = "Select house style.";
 
         public static StockUiMenuEntry Entry(string label, StockUiMogHouseAction action) =>
             new(label, Command: StockUiMenuCommand.MogHouseAction, Argument: (int)action);
@@ -204,6 +212,12 @@ namespace Gordian.Engine.Ui
 
         /// <summary>Whether the room is someone else's house, visited (#509).</summary>
         bool Visiting => false;
+
+        /// <summary>
+        /// Whether the second floor is unlocked (S2C 0x067 mode 2 <c>MogExpansionFlag</c>, <see cref="LocalCharSync.MogExpansionUnlocked"/>).
+        /// Remodel changes the second floor's style, so the moogle's menu greys it until then, as retail does (#1483).
+        /// </summary>
+        bool SecondFloorUnlocked => true;
 
         /// <summary>
         /// Whether that furniture is the character's own, which the Layout needs: <see cref="ShowsFurniture"/> and not

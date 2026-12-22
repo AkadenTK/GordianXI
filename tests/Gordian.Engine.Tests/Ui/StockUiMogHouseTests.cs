@@ -104,6 +104,16 @@ namespace Gordian.Engine.Tests.Ui
             List(StockUiMenuEntries.MessageYesNoMenu, 130, 200, 2),
             new UiMenuDefinition
             {
+                Name = StockUiMogHouse.StyleListMenu,
+                Frame = new UiMenuFrame { X = 16, Y = 208, Width = 366, Height = 88, HelpTextId = 937, TitleTextId = 182 },
+                Buttons = Enumerable.Range(1, 5).Select(i => new UiMenuButton
+                {
+                    ButtonId = (short)i, X = 0, Y = (short)(4 + 16 * (i - 1)), Width = 356, Height = 16,
+                    NavUp = (sbyte)Math.Max(1, i - 1), NavDown = (sbyte)Math.Min(5, i + 1), NavLeft = (sbyte)i, NavRight = (sbyte)i,
+                }).ToList(),
+            },
+            new UiMenuDefinition
+            {
                 Name = StockUiMenuController.QueryMenu,
                 Frame = new UiMenuFrame { X = 16, Y = 208, Width = 366, Height = 88 },
                 Buttons = Enumerable.Range(1, 3).Select(i => new UiMenuButton { ButtonId = (short)i, X = 28, Y = (short)(28 + 20 * (i - 1)), Width = 132, Height = 16 }).ToList(),
@@ -117,6 +127,7 @@ namespace Gordian.Engine.Tests.Ui
             public bool ShowsFurniture { get; set; } = true;
             public bool ShowsOwnFurniture { get; set; } = true;
             public bool Visiting { get; set; }
+            public bool SecondFloorUnlocked { get; set; } = true;
 
             private Task Record(string packet)
             {
@@ -1023,14 +1034,91 @@ namespace Gordian.Engine.Tests.Ui
             Assert.False(h.Menus.Top!.IsGreyed(StockUiMogHouse.LayoutButton));
         }
 
+        /// <summary>
+        /// Remodel lists the styles in <c>roomlist</c> under "No changes", which the cursor starts on; a style asks "Make
+        /// changes?" over the list with No under the cursor, and Yes sends it and leaves the moogle's menu (retail on local
+        /// LSB, 2026-12-20, #1483).
+        /// </summary>
         [Fact]
-        public void Remodel_SendsTheChosenStyle()
+        public async Task Remodel_AsksMakeChanges_ThenSendsTheChosenStyle()
         {
             var h = new Harness();
             h.Moogle(7);
-            Assert.Equal(4, h.Menus.Top!.Rows.Count);
-            h.Answer(2);
+            var list = h.Menus.Top!;
+            Assert.Equal(StockUiMogHouse.StyleListMenu, list.Name);
+            Assert.Equal(new[] { StockUiMogHouse.NoChangesLabel, "San d'Orian style", "Bastokan style", "Windurstian style", "Mog Patio" },
+                list.Rows.Select(r => r.Text));
+            Assert.Equal(1, list.SelectedButtonId);
+            Assert.Empty(list.Comments);
+
+            h.Answer(3);
+            var prompt = h.Menus.Top!;
+            Assert.Equal(StockUiMenuEntries.MessageYesNoMenu, prompt.Name);
+            Assert.Equal(StockUiMogHouse.MakeChangesPrompt, prompt.Message);
+            Assert.Equal(2, prompt.SelectedButtonId);
+            var under = h.Menus.OpenMenus[^2];
+            Assert.Equal(StockUiMogHouse.StyleListMenu, under.Name);
+            Assert.Equal(3, under.SelectedButtonId);
+            Assert.False(prompt.OverlapsAuthored(under)); // retail draws the list under the question
+            Assert.True(under.HidesPointerUnderChild); // without its pointer
+            Assert.Empty(h.House.Sent);
+
+            h.Choose(1);
+            for (int i = 0; i < 500 && h.Menus.Top?.Name != StockUiMogHouse.MoogleMenu; i++)
+                await Task.Delay(10, TestContext.Current.CancellationToken);
+            for (int i = 0; i < 500 && h.House.Sent.Count == 0; i++)
+                await Task.Delay(10, TestContext.Current.CancellationToken);
             Assert.Equal(new[] { "0x0CB Remodel 616" }, h.House.Sent);
+            Assert.Equal(StockUiMogHouse.MoogleMenu, h.Menus.Top!.Name);
+            Assert.Equal(StockUiMogHouse.RemodelButton, h.Menus.Top!.SelectedButtonId);
+        }
+
+        /// <summary>No changes and Cancel step back to the moogle's menu; No on the question goes back to the list on that style.</summary>
+        [Fact]
+        public async Task Remodel_NoChangesOrNo_SendsNothing()
+        {
+            var h = new Harness();
+            h.Moogle(7);
+            h.Answer(1);
+            Assert.Equal(StockUiMogHouse.MoogleMenu, h.Menus.Top!.Name);
+            Assert.Equal(StockUiMogHouse.RemodelButton, h.Menus.Top!.SelectedButtonId);
+
+            h.Choose(StockUiMogHouse.RemodelButton);
+            h.Menus.CloseTop();
+            Assert.Equal(StockUiMogHouse.MoogleMenu, h.Menus.Top!.Name);
+
+            h.Choose(StockUiMogHouse.RemodelButton);
+            h.Answer(4);
+            h.Choose(2);
+            for (int i = 0; i < 50; i++) await Task.Delay(10, TestContext.Current.CancellationToken);
+            Assert.Equal(StockUiMogHouse.StyleListMenu, h.Menus.Top!.Name);
+            Assert.Equal(4, h.Menus.Top!.SelectedButtonId);
+            Assert.Empty(h.House.Sent);
+            Assert.Empty(h.Notices);
+        }
+
+        /// <summary>
+        /// Remodel changes the second floor's style, so it is greyed and silent until the second floor is unlocked (S2C 0x067
+        /// <c>MogExpansionFlag</c>): retail greys it and Confirm does nothing (local LSB, 2026-12-20, #1483).
+        /// </summary>
+        [Fact]
+        public void Remodel_IsGreyedUntilTheSecondFloorIsUnlocked()
+        {
+            var h = new Harness();
+            h.House.SecondFloorUnlocked = false;
+            Assert.True(h.Menus.OpenMoogleMenu());
+            var menu = h.Menus.Top!;
+            Assert.True(menu.IsGreyed(StockUiMogHouse.RemodelButton));
+            Assert.False(menu.IsGreyed(StockUiMogHouse.LayoutButton));
+            h.Choose(StockUiMogHouse.RemodelButton);
+            Assert.Same(menu, h.Menus.Top);
+            Assert.Empty(h.Notices);
+            Assert.Empty(h.House.Sent);
+
+            h.Menus.CloseAll();
+            h.House.SecondFloorUnlocked = true;
+            Assert.True(h.Menus.OpenMoogleMenu());
+            Assert.False(h.Menus.Top!.IsGreyed(StockUiMogHouse.RemodelButton));
         }
 
         /// <summary>Mog Patio needs the Mog Patio Design Document (key item 3051): greyed, and sending nothing, without it.</summary>
@@ -1042,9 +1130,11 @@ namespace Gordian.Engine.Tests.Ui
             var h = new Harness();
             h.Menus.KeyItemHeld = id => held && id == StockUiMogHouse.MogPatioKeyItem;
             h.Moogle(7);
-            Assert.Equal(new[] { false, false, false, !held }, h.Menus.Top!.QueryOptions.Select(o => o.Greyed));
-            h.Answer(4);
-            Assert.Equal(held ? new[] { "0x0CB Remodel 618" } : Array.Empty<string>(), h.House.Sent);
+            Assert.Equal(new[] { false, false, false, false, !held }, h.Menus.Top!.QueryOptions.Select(o => o.Greyed));
+            h.Answer(5);
+            // Greyed, Confirm asks nothing; held, it asks "Make changes?".
+            Assert.Equal(held ? StockUiMenuEntries.MessageYesNoMenu : StockUiMogHouse.StyleListMenu, h.Menus.Top!.Name);
+            Assert.Empty(h.House.Sent);
         }
 
         [Fact]
