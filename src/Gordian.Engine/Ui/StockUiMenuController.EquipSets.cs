@@ -297,7 +297,7 @@ namespace Gordian.Engine.Ui
                     Confirm(StockUiEquipSets.DeletePromptText, () => book.Clear(number));
                     break;
                 case StockUiEquipSets.UseCurrentButton:
-                    Confirm(StockUiEquipSets.UseCurrentPromptText, () => book.Set(number, StockUiEquipSets.FromWorn(book.Get(number), Inventory)));
+                    Confirm(StockUiEquipSets.UseCurrentPromptText, () => SaveWornGear(book, number));
                     break;
                 case StockUiEquipSets.EquipButton:
                     _ = EquipFromMenuAsync(number);
@@ -317,6 +317,20 @@ namespace Gordian.Engine.Ui
 
         /// <summary>Whether Change Name is taking typed text: the viewport feeds the shared <see cref="MacroField"/> the keyboard.</summary>
         public bool IsEditingName => _nameEdit != null && MacroField.IsOpen && Array.Exists(_open, m => m.IsEquipSetList);
+
+        /// <summary>Use Current, Yes: saves what is worn to the set, and logs what was saved, removed and still loading.</summary>
+        private void SaveWornGear(EquipmentSetBook book, int number)
+        {
+            if (Inventory is not { IsWornGearKnown: true })
+            {
+                GordianLog.Info(LogCategories.Equipset, $"Use Current on set {number}: left as it is, the worn gear is not known yet.");
+                return;
+            }
+            var set = StockUiEquipSets.FromWorn(book.Get(number), Inventory);
+            book.Set(number, set);
+            int Count(EquipmentSetPieceKind kind) => set.Pieces.Count(p => p.Kind == kind);
+            GordianLog.Info(LogCategories.Equipset, $"Use Current on set {number}: {Count(EquipmentSetPieceKind.Item)} item(s), {Count(EquipmentSetPieceKind.Remove)} to remove, {Count(EquipmentSetPieceKind.Empty)} left out (still loading).");
+        }
 
         /// <summary>
         /// Change Name (maintainer retail capture 2026-10-13, image-16): the options close and the set's own capsule in the list

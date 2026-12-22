@@ -37,6 +37,19 @@ namespace Gordian.Core.Tests.Network
         }
 
         [Fact]
+        public void EquipClear_MakesTheWornGearKnown()
+        {
+            var state = new InventoryState();
+            var dispatcher = new PacketDispatcher();
+            new InventoryPacketModule(state, new LocalPlayerState(), NoSend).Register(dispatcher);
+            Assert.False(state.IsWornGearKnown); // Use Current must not read "not told yet" as "nothing worn" (#1479)
+
+            dispatcher.Dispatch(new PacketHeader(S2C_0x04F_EquipClear.PacketId, 8, 1), new byte[4]);
+
+            Assert.True(state.IsWornGearKnown);
+        }
+
+        [Fact]
         public void EquipClear_ThenEquipList_LeavesOnlyTheResentSlots()
         {
             var state = new InventoryState();
