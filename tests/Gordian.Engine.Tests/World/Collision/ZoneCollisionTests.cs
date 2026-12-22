@@ -480,6 +480,52 @@ namespace Gordian.Engine.Tests.World.Collision
             Assert.True(me.Position.Z < 0.1f, $"slid to {me.Position}");
         }
 
+        /// <summary>#1521: a steep lip lower than a step beside a closed trap door is walked over: it ends at the door, not in the shaft.</summary>
+        [Fact]
+        public void ALowSteepLip_BesideAClosedTrapDoor_IsWalkedOver()
+        {
+            // The door's floor at Y = 0 up to x = 0 over a shaft 20 deep, a 58-degree lip 0.58 high, and a ledge.
+            var triangles = Floor(-20, -10, 20, 10, 20.0f).Concat(Floor(0.36f, -10, 10, 10, -0.58f)).ToList();
+            var normal = Vector3.Normalize(new Vector3(-0.58f, -0.36f, 0.0f));
+            Vector3 a = new(0, 0, -10), b = new(0, 0, 10), c = new(0.36f, -0.58f, -10), d = new(0.36f, -0.58f, 10);
+            triangles.Add(new CollisionTriangle(a, b, c, normal, false, CollisionTerrain.Stone, false));
+            triangles.Add(new CollisionTriangle(b, d, c, normal, false, CollisionTerrain.Stone, false));
+            var world = new WorldState
+            {
+                Collision = new ZoneCollisionMesh(triangles) { Doors = new[] { new DoorBlocker("_0b3", new Vector3(-5, 0.2f, 0), 0f, new Vector3(10f, 0.4f, 10f)) } },
+            };
+            world.UpsertEntity(new WorldEntity(0x1097000, 0x100, EntityType.Door) { TransportId = "_0b3", AnimationState = ZoneDoors.StatusClosed, IsSpawned = true });
+            var me = new PlayerEntity(0x1001, 1) { Position = new Vector3(-2, 0, 0), IsSpawned = true };
+            world.UpsertEntity(me);
+            var input = new InputState();
+            var controller = new PlayerLocomotionController(input, InputProfile.CreateCompact(), world, new LocalPlayerState { ServerId = 0x1001 }) { CameraYaw = 0f };
+            input.SetKeyDown(GordianKey.W);
+            for (int i = 0; i < 60; i++) controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+
+            Assert.True(me.Position.X > 1.0f, $"stopped at {me.Position}");
+            Assert.Equal(-0.58f, me.Position.Y, 0.02f);
+        }
+
+        /// <summary>#1521: a server placement on a steep face slides off it with no key held; one above it holds until the player moves.</summary>
+        [Theory]
+        [InlineData(0.0f, true)]
+        [InlineData(0.5f, false)]
+        public void APlacement_OnASteepFace_Slides_OneAboveItHolds(float above, bool slides)
+        {
+            var world = new WorldState { Collision = new ZoneCollisionMesh(FloorAndRamp(58.0f, CollisionTerrain.Grass, false, false)) };
+            var player = new LocalPlayerState { ServerId = 0x1001 };
+            var me = new PlayerEntity(player.ServerId, 1) { Position = new Vector3(-3, 0, 0), IsSpawned = true };
+            world.UpsertEntity(me);
+            var controller = new PlayerLocomotionController(new InputState(), InputProfile.CreateCompact(), world, player);
+            var placed = new Vector3(3.0f, (-3.0f * MathF.Tan(58.0f * MathF.PI / 180.0f)) - above, 0.0f);
+            player.RequestPositionCorrection(placed, 0);
+            for (int i = 0; i < 90; i++) controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+
+            Assert.False(controller.IsFalling);
+            if (slides) Assert.Equal(0.0f, me.Position.Y, 0.05f);
+            else Assert.Equal(placed, me.Position);
+        }
+
         /// <summary>#1521: a fall that lands against a wall, and is pushed clear of it, ends on the floor there.</summary>
         [Fact]
         public void AFall_PushedClearOfAWall_EndsOnTheFloorBesideIt()

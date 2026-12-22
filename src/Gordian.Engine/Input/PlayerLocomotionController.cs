@@ -1950,7 +1950,7 @@ namespace Gordian.Engine.Input
         /// the slope from the feet to gentler floor. A lower one (a curb's lip, the 0.15-yalm bevels of Southern San d'Oria's
         /// ramp strip, #632) is walked over.
         /// </summary>
-        private static bool SlidesOff(ZoneCollisionMesh collision, Vector3 feet, in GroundHit ground)
+        private bool SlidesOff(ZoneCollisionMesh collision, Vector3 feet, in GroundHit ground)
         {
             if (!CollisionSettings.IsTooSteep(ground.Normal)) return false;
             var uphill = Vector3.Normalize(new Vector3(-ground.Normal.X, 0.0f, -ground.Normal.Z)) * SteepProbeSpacing;
@@ -1962,7 +1962,7 @@ namespace Gordian.Engine.Input
                 while (steep)
                 {
                     at += side == 0 ? uphill : -uphill;
-                    if (!collision.TryGetGround(at, StepUpHeight, MaxFallDistance, out var next)) return true;
+                    if (!TryFindGround(collision, at, 0.0f, out var next)) return true;
                     float change = side == 0 ? at.Y - next.Height : next.Height - at.Y;
                     if (change <= 0.0f) break; // over the top, or past the foot
                     height += change;
@@ -2093,8 +2093,8 @@ namespace Gordian.Engine.Input
                     }
                     else if (!falling)
                     {
+                        falling = under.Height > position.Y && SlidesOff(collision, position with { Y = under.Height }, under); // only ever further down
                         position.Y = under.Height;
-                        falling = SlidesOff(collision, position, under);
                     }
                 }
             }
