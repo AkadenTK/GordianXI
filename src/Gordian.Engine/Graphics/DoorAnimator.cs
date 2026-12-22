@@ -20,7 +20,8 @@ namespace Gordian.Engine.Graphics
     /// <c>intc</c> pose (closed at load), takes its <c>into</c> pose at once when its entity is first seen open, plays
     /// <c>open</c> when the status turns to open (8) and <c>clos</c> when it leaves it. A routine started mid-way takes
     /// each leaf from where it is. The status is <see cref="ZoneDoors.StatusOf"/> (the event's while one set it). A door
-    /// whose entity goes out of range keeps its last pose.
+    /// whose entity goes out of range keeps its last pose until the next zone change, when it is shut again, as its
+    /// collision is (#1504).
     /// Each move goes linearly from the leaf's pose at the move's start to its target over the move's duration (the
     /// easing is not known; *inference*). Door behaviour referenced from xi-tools (https://github.com/vekien/xi-tools,
     /// docs/zone/doors.md, after the PS2 client's <c>XiDoorActor</c>: OpenDoor / CloseDoor / InitOpenDoor / InitCloseDoor).
@@ -49,7 +50,7 @@ namespace Gordian.Engine.Graphics
             foreach (var (id, doorRoutines) in routines)
             {
                 var state = new DoorState { Routines = doorRoutines };
-                if (doorRoutines.InitClose != null) Settle(state, doorRoutines.InitClose);
+                Reset(state);
                 _doors[id] = state;
             }
         }
@@ -61,10 +62,21 @@ namespace Gordian.Engine.Graphics
         public void Update(WorldState world, double nowSeconds)
         {
             if (_doors.Count == 0) return;
-            foreach (var (id, entity) in ZoneDoors.DoorEntities(world, _doorScratch))
+            var entities = ZoneDoors.DoorEntities(world, _doorScratch);
+            foreach (var (id, state) in _doors)
             {
-                if (_doors.TryGetValue(id, out var state)) Observe(state, ZoneDoors.StatusOf(entity) == ZoneDoors.StatusOpen, nowSeconds);
+                if (entities.TryGetValue(id, out var entity)) Observe(state, ZoneDoors.StatusOf(entity) == ZoneDoors.StatusOpen, nowSeconds);
+                else if (state.Open == true && !world.IsDoorLeftOpen(id)) Reset(state); // open before a zone change (#1504)
             }
+        }
+
+        /// <summary>Puts a door as it is at load: its <c>intc</c> pose, no entity seen.</summary>
+        private static void Reset(DoorState state)
+        {
+            state.Open = null;
+            state.Playing = null;
+            state.From.Clear();
+            if (state.Routines.InitClose != null) Settle(state, state.Routines.InitClose);
         }
 
         /// <summary>Sets a door's state as its entity would (for tests and tools): open or closed at <paramref name="nowSeconds"/>.</summary>

@@ -289,6 +289,23 @@ namespace Gordian.Engine.Tests.World.Collision
             Assert.Equal(0.0f, animator.GetPose("_6l0", 0, 10.0).Rotation.Y, 3);
         }
 
+        /// <summary>A door is drawn as its collision is once its entity goes: open until the next zone change, then shut (#1504).</summary>
+        [Fact]
+        public void DoorAnimator_ShutsADoorLeftOpen_AtTheZoneChange()
+        {
+            var animator = new DoorAnimator(new Dictionary<string, ZoneDoorRoutines> { ["_6l0"] = GuildRoutines() });
+            var world = WorldWithDoor(ZoneDoors.StatusOpen);
+            animator.Update(world, 0.0);
+            world.RemoveEntity(0x0100F000);
+            animator.Update(world, 1.0);
+            Assert.Equal(-1.4f, animator.GetPose("_6l0", 0, 1.0).Rotation.Y, 3);
+
+            world.Clear();
+            animator.Update(world, 2.0);
+            Assert.Equal(DoorLeafPose.Shut, animator.GetPose("_6l0", 0, 2.0));
+            Assert.False(animator.IsMoving("_6l0", 2.0));
+        }
+
         [Fact]
         public void LeafTransform_TurnsTheLeafAboutItsPlacementOrigin()
         {
