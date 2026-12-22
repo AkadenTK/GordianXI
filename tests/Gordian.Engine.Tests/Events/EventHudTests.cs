@@ -3,9 +3,11 @@ using System;
 using Gordian.Core.Network;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources.Events;
+using Gordian.Core.Resources.Ui;
 using Gordian.Core.World;
 using Gordian.Engine.Events;
 using Gordian.Engine.Sessions;
+using Gordian.Engine.Ui;
 using Gordian.Tests.Shared;
 using Xunit;
 
@@ -99,9 +101,9 @@ namespace Gordian.Engine.Tests.Events
             // Retail on local LSB, 2026-12-21 (#1488).
             using var session = new CharacterSession("Tester", 1, "acct", new SessionNetworkManager("127.0.0.1", 54231));
             var menus = session.ActionService.Menus;
-            menus.Library = Gordian.Core.Resources.Ui.UiResourceLibrary.FromDefinitions(new[]
+            menus.Library = UiResourceLibrary.FromDefinitions(new[]
             {
-                new Gordian.Core.Resources.Ui.UiMenuDefinition { Name = Gordian.Engine.Ui.StockUiMenuEntries.MainMenu, Buttons = new[] { new Gordian.Core.Resources.Ui.UiMenuButton { ButtonId = 1 } } },
+                new UiMenuDefinition { Name = StockUiMenuEntries.MainMenu, Buttons = new[] { new UiMenuButton { ButtonId = 1 } } },
             });
             Assert.True(menus.OpenMainMenu());
             session.NetworkManager.Progression.StartEvent(Npc, 0x61, 0, 155, 0);

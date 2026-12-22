@@ -170,5 +170,42 @@ namespace Gordian.Engine.Tests.Ui
             }
             finally { CameraConfigSessionTests.DeleteSettings(path); }
         }
+
+        /// <summary>
+        /// Cancel on the door's area list goes back to the exit menu; an event closes the list or the exit menu and brings
+        /// nothing back (retail on local LSB, 2026-12-22, #1488).
+        /// </summary>
+        [Fact]
+        public async System.Threading.Tasks.Task Door_AreaList_GoesBackOnCancel_ButNotWhenAnEventClosesIt()
+        {
+            string name = "MogHouseEvent_" + Guid.NewGuid().ToString("N");
+            string path = CameraConfigSessionTests.SettingsPath(name);
+            try
+            {
+                using var session = new CharacterSession(name, 1001, "fixture", new SessionNetworkManager("127.0.0.1", 54230), new InputProfileHub(new InputProfile()));
+                session.LocalPlayer.ServerId = 1001;
+                var menus = session.ActionService.Menus;
+                menus.Library = UiResourceLibrary.FromDefinitions(new[] { StockUiQueryMenuTests.QueryTemplate() });
+                session.World.UpdateZoneLoginInfo(Login(true, 0x121) with { MyRoomExitBit = (byte)MogHouseExitBit.SandOria });
+                session.World.CurrentZoneId = 230;
+                session.World.RefreshMapZone();
+                session.ActionService.SetTarget(new WorldEntity(MogHouseRooms.ExitDoorServerId, 1, EntityType.Door) { Name = "Door", IsSpawned = true });
+                await session.ActionService.TalkToTargetAsync();
+                var exitMenu = menus.Top!;
+                exitMenu.SelectedButtonId = MogHouseExitMenu.SelectArea;
+                menus.Activate();
+                Assert.NotEqual(MogHouseExitMenu.StayFallback, menus.Top!.QueryOptions[0].Text);
+
+                menus.CloseTop();
+                Assert.Equal(MogHouseExitMenu.StayFallback, Assert.Single(menus.OpenMenus).QueryOptions[0].Text);
+                Assert.Equal(MogHouseExitMenu.SelectArea, menus.Top!.SelectedButtonId);
+
+                menus.Activate();
+                Assert.NotEqual(MogHouseExitMenu.StayFallback, menus.Top!.QueryOptions[0].Text);
+                session.NetworkManager.Progression.StartEvent(0x010EB02C, 0x2C, 230, 30000, 0);
+                Assert.False(menus.IsOpen);
+            }
+            finally { CameraConfigSessionTests.DeleteSettings(path); }
+        }
     }
 }

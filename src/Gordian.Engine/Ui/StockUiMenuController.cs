@@ -305,8 +305,11 @@ namespace Gordian.Engine.Ui
         /// <summary>An event query's options in row order (their numbers are the choice numbers reported to the script).</summary>
         public IReadOnlyList<StockUiQueryOption> QueryOptions { get; internal set; } = Array.Empty<StockUiQueryOption>();
 
-        /// <summary>Receives an event query's answer: an option number, or 255 when cancelled.</summary>
+        /// <summary>Receives an event query's answer: an option number, or 255 when cancelled or closed.</summary>
         internal Action<int>? QueryCompleted { get; init; }
+
+        /// <summary>Runs after <see cref="QueryCompleted"/> when the player cancelled the query, not when something else closed it.</summary>
+        internal Action? QueryCancelled { get; init; }
 
         public bool IsQuery => QueryCompleted != null;
 
@@ -1005,6 +1008,7 @@ namespace Gordian.Engine.Ui
             closed.Cancelled = true;
             closed.Prompt?.TrySetResult(false);
             closed.QueryCompleted?.Invoke(255);
+            closed.QueryCancelled?.Invoke();
             if (IsFontColorEditor(closed)) _fontColorEditing = null;
             if (closed.IsQuantity && closed.Parent is { } list) list.ShowsQuantity = false;
             if (closed.IsShopConfirm && closed.Parent is { } shopList) shopList.ShowsShopConfirm = false;
@@ -1184,15 +1188,17 @@ namespace Gordian.Engine.Ui
         /// retail's two-option "Are you sure?" in the Mog House tutorial (event 30000) is 88 px tall, its third row empty
         /// (retail on local LSB, UI 1:1, 2026-12-13, #1175). Confirm answers with
         /// the option's number, Cancel with 255, through <paramref name="completed"/>; with <paramref name="refusesCancel"/>
-        /// Cancel only buzzes (<see cref="StockUiOpenMenu.RefusesCancel"/>). Returns the open menu, or null when the UI is
-        /// not loaded (the caller then treats the query as cancelled).
+        /// Cancel only buzzes (<see cref="StockUiOpenMenu.RefusesCancel"/>). A query something else closes (an event, a zone
+        /// change) answers 255 too; <paramref name="cancelled"/> runs only for the player's own Cancel, so a step back to
+        /// another menu belongs there. Returns the open menu, or null when the UI is not loaded (the caller then treats the
+        /// query as cancelled).
         /// </summary>
         public StockUiOpenMenu? OpenQuery(IReadOnlyList<string> comments, IReadOnlyList<StockUiQueryOption> options, int cursorIndex, Action<int> completed,
-            int maxRows = QueryMaxRows, bool refusesCancel = false)
+            int maxRows = QueryMaxRows, bool refusesCancel = false, Action? cancelled = null)
         {
             var library = _library;
             if (library == null || options.Count == 0 || !library.TryGetMenu(QueryMenu, out var template)) return null;
-            return PushQuery(QueryDefinition(template, comments.Count, Math.Min(options.Count, Math.Max(1, maxRows))), comments, options, cursorIndex, completed, refusesCancel);
+            return PushQuery(QueryDefinition(template, comments.Count, Math.Min(options.Count, Math.Max(1, maxRows))), comments, options, cursorIndex, completed, refusesCancel, cancelled);
         }
 
         /// <summary>
@@ -1254,13 +1260,13 @@ namespace Gordian.Engine.Ui
 
         /// <summary>Opens <paramref name="definition"/> as a query over the top window, one option per row.</summary>
         private StockUiOpenMenu PushQuery(UiMenuDefinition definition, IReadOnlyList<string> comments, IReadOnlyList<StockUiQueryOption> options,
-            int cursorIndex, Action<int> completed, bool refusesCancel)
+            int cursorIndex, Action<int> completed, bool refusesCancel, Action? cancelled = null)
         {
             int visible = Math.Min(options.Count, definition.Buttons.Count);
             var rows = new List<StockUiListRow>(options.Count);
             foreach (var option in options) rows.Add(new StockUiListRow(rows.Count + 1, option.Text, false));
 
-            var menu = new StockUiOpenMenu(definition, Top, Array.Empty<string>(), null, visible) { QueryCompleted = completed, ItemLookup = ItemLookup, RefusesCancel = refusesCancel };
+            var menu = new StockUiOpenMenu(definition, Top, Array.Empty<string>(), null, visible) { QueryCompleted = completed, QueryCancelled = cancelled, ItemLookup = ItemLookup, RefusesCancel = refusesCancel };
             menu.Comments = comments;
             menu.QueryOptions = options;
             menu.Rows = rows;
