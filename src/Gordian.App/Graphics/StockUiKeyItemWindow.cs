@@ -44,6 +44,9 @@ namespace Gordian.App.Graphics
         private const string SmallBulletGroup = "frames", BigBulletGroup = "keytops3";
         private const int SmallBulletImage = 35, BigBulletImage = 170;
 
+        /// <summary>The small bullet's width and height.</summary>
+        public const float SmallBulletSize = 8;
+
         /// <summary>The red X over a "Remove piece" slot (<c>keytops3</c> #429: the <c>marker</c> X stretched over 32 x 32; image-13).</summary>
         private const string RemoveGroup = "keytops3";
         private const int RemoveImage = 429;
@@ -52,14 +55,18 @@ namespace Gordian.App.Graphics
         private const float EmptyTextX = 20, EmptyTextY = 20;
 
         /// <summary>The Examine question at (28, 32) (image-9).</summary>
-        private const float QuestionX = 28, QuestionY = 32;
+        private const float QuestionX = 28, QuestionY = 32, QuestionRightPad = 16;
         private const int QuestionMaxLines = 2;
 
         /// <summary>
-        /// The description page: the small ball at (36, 25), the name from (50, 20), the text from (40, 66), 16 px lines (#1162,
-        /// the same retail capture; image-10 had the name from (51, 18) and the text a line higher, from (42, 49)).
+        /// The description page: the small ball at (36, 25), the name from (50, 20) (#1162, the same retail capture), the text
+        /// from (40, 50) in 16 px lines. Most key items' texts start with a blank line (3,173 of 3,234), which puts their first
+        /// words at y 66; the rest (the luminian dagger) and the missions and quests start at y 50. The text wraps
+        /// 4 px short of the window's right edge, where retail breaks the founder king's orb's and the breath of the avatars'
+        /// lines, and is not cut at its bottom: twelve lines fit ("Heroes of Abyssea") and retail's thirteenth runs over the
+        /// edge (the sheet of character selection tunes) (#1486, 2026-12-20).
         /// </summary>
-        private const float DescBulletX = 36, DescBulletY = 25, DescNameX = 50, DescNameY = 20, DescTextX = 40, DescTextY = 66, DescRightPad = 16;
+        private const float DescBulletX = 36, DescBulletY = 25, DescNameX = 50, DescNameY = 20, DescTextX = 40, DescTextY = 50, DescRightPad = 4;
 
         public static void Draw(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
             StockUiPlacement placement, long timestamp, StockUiScreen screen)
@@ -100,6 +107,21 @@ namespace Gordian.App.Graphics
 
         private static readonly UiColor UnreadBallUnderColor = new(0x7F, 0x7F, 0x7F, 0x7F), UnreadBallOverColor = new(0x7F, 0x7F, 0x7F, 0x60);
 
+        /// <summary>The bullet of the key item categories, the missions, the quests and the Records of Eminence lists.</summary>
+        public static void DrawSmallBullet(StockUiRenderer renderer, UiResourceLibrary library, float x, float y, float s) =>
+            Image(renderer, library, SmallBulletGroup, SmallBulletImage, x, y, s);
+
+        /// <summary>A key item's, mission's or quest's text: the bullet and the name, white, then the text wrapped to the window.</summary>
+        public static void DrawDescriptionPage(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, UiMenuFrame frame,
+            string name, string? text, StockUiPlacement placement)
+        {
+            float s = placement.Scale;
+            DrawSmallBullet(renderer, library, placement.X + DescBulletX * s, placement.Y + DescBulletY * s, s);
+            Text(renderer, font, logFont, name, placement.X + DescNameX * s, placement.Y + DescNameY * s, s, White);
+            StockUiTextBoxes.DrawWrapped(renderer, font, logFont, text, placement.X + DescTextX * s, placement.Y + DescTextY * s,
+                frame.Width - DescTextX - DescRightPad, frame.Height, s, White, keepBlankLines: true);
+        }
+
         private static void DrawKeyItems(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
             StockUiPlacement placement, long timestamp, StockUiScreen screen)
         {
@@ -118,9 +140,9 @@ namespace Gordian.App.Graphics
                 if (menu.KeyItemQuestion is { } question)
                 {
                     // A long key item name wraps the question onto a second line (16 px down), still above Yes at y 74 (round 3).
-                    var lines = StockUiTextLayout.Wrap(question, StockUiTextBoxes.Measure(font, logFont), frame.Width - QuestionX - DescRightPad, QuestionMaxLines);
+                    var lines = StockUiTextLayout.Wrap(question, StockUiTextBoxes.Measure(font, logFont), frame.Width - QuestionX - QuestionRightPad, QuestionMaxLines);
                     StockUiTextBoxes.DrawLines(renderer, font, logFont, lines, placement.X + QuestionX * s, placement.Y + QuestionY * s,
-                        frame.Width - QuestionX - DescRightPad, QuestionMaxLines * StockUiTextBoxes.LinePitch(font, logFont), s, White);
+                        frame.Width - QuestionX - QuestionRightPad, QuestionMaxLines * StockUiTextBoxes.LinePitch(font, logFont), s, White);
                 }
                 foreach (var button in definition.Buttons)
                 {
@@ -134,10 +156,7 @@ namespace Gordian.App.Graphics
 
             if (menu.IsKeyItemDescription && menu.KeyItemShown is { } shown)
             {
-                Image(renderer, library, SmallBulletGroup, SmallBulletImage, placement.X + DescBulletX * s, placement.Y + DescBulletY * s, s);
-                Text(renderer, font, logFont, shown.Name, placement.X + DescNameX * s, placement.Y + DescNameY * s, s, White);
-                StockUiTextBoxes.DrawWrapped(renderer, font, logFont, menu.KeyItemDescription, placement.X + DescTextX * s, placement.Y + DescTextY * s,
-                    frame.Width - DescTextX - DescRightPad, frame.Height - DescTextY - DescRightPad, s, White, keepBlankLines: true);
+                DrawDescriptionPage(renderer, library, font, logFont, frame, shown.Name, menu.KeyItemDescription, placement);
                 return;
             }
 

@@ -181,7 +181,9 @@ namespace Gordian.Engine.Tests.Ui
             // A quest page: the quests alone, or the empty text.
             Assert.Equal(new[] { "A Sentry's Peril" }, StockUiQuestLog.PageLines(catalog, state, StockUiQuestLogBook.QuestsSandoria, false).Select(l => l.Text));
             var empty = StockUiQuestLog.PageLines(catalog, state, StockUiQuestLogBook.QuestsBastok, false, "No current quests.");
-            Assert.Equal((StockUiQuestLogLineKind.Note, "No current quests."), (empty.Single().Kind, empty.Single().Text));
+            Assert.Equal((StockUiQuestLogLineKind.EmptyPage, "No current quests.", false), (empty.Single().Kind, empty.Single().Text, empty.Single().TakesCursor));
+            // The cursor rests on the missions and the notes, not on the headings (retail, #1486).
+            Assert.Equal(new[] { false, true, false, true }, none.Select(l => l.TakesCursor));
         }
 
         [Fact]
@@ -197,39 +199,84 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Empty(StockUiQuestLog.MissionRows(catalog, new StockUiQuestLogState(), StockUiQuestLogBook.MissionsZilart));
         }
 
+        /// <summary>Promathia lists the mission in progress under Completed as well (retail image-11; retail client, 2026-12-20, #1486).</summary>
         [Fact]
-        public void MissionRows_Promathia_CountsBelowTheCurrentNumber_WithChapterHeadings()
+        public void MissionRows_Promathia_ListsUpToTheCurrentNumber_TheCurrentOneUnderCompletedToo()
         {
             var rows = StockUiQuestLog.MissionRows(Catalog(), State(), StockUiQuestLogBook.MissionsCop);
             Assert.Equal(new[]
             {
-                ("Ancient Flames Beckon", StockUiQuestLogStatus.Heading, 0),
+                ("Ancient Flames Beckon", StockUiQuestLogStatus.Completed, 0),
                 ("The Rites of Life", StockUiQuestLogStatus.Completed, 1),
                 ("Below the Arks", StockUiQuestLogStatus.Current, 1),
+                ("Below the Arks", StockUiQuestLogStatus.Completed, 1),
             }, rows.Select(r => (r.Entry.Name, r.Status, r.Entry.Depth)));
             Assert.Empty(StockUiQuestLog.MissionRows(Catalog(), new StockUiQuestLogState(), StockUiQuestLogBook.MissionsCop));
-            // At the chapter's own number its first mission is in progress: under Current and, as the chapter, Completed (image-11).
             var lines = StockUiQuestLog.PageLines(Catalog(), new StockUiQuestLogState { Promathia = 101 }, StockUiQuestLogBook.MissionsCop, false);
             Assert.Equal(new[] { "Current:", "Ancient Flames Beckon", "Completed:", "Ancient Flames Beckon" }, lines.Select(l => l.Text));
             Assert.Equal(StockUiQuestLogStatus.Current, lines[1].Row!.Value.Status);
-            Assert.Equal(StockUiQuestLogStatus.Heading, lines[3].Row!.Value.Status);
+            Assert.Equal(StockUiQuestLogStatus.Completed, lines[3].Row!.Value.Status);
+        }
+
+        /// <summary>
+        /// While a fork is current, Expansion_CoP2's 4 bits a branch say how far each is listed; past the fork they are ordinary
+        /// missions (retail client, 2026-12-20, #1486).
+        /// </summary>
+        [Theory]
+        [InlineData(325u, 0x00000u, new[] { 325, 330, 340 })]
+        [InlineData(325u, 0x00052u, new[] { 325, 330, 332, 340, 345 })]
+        [InlineData(530u, 0x86300u, new[] { 325, 330, 332, 335, 340, 345, 530, 540, 543, 550, 556, 560, 568 })]
+        [InlineData(530u, 0x00300u, new[] { 325, 330, 332, 335, 340, 345, 530, 540, 543, 550, 560 })]
+        [InlineData(570u, 0x00000u, new[] { 325, 330, 332, 335, 340, 345, 530, 540, 543, 550, 556, 560, 568, 570 })]
+        public void MissionRows_Promathia_ListsAForksBranchesAsFarAsEachHasCome(uint current, uint branches, int[] completed)
+        {
+            var ids = new[] { 325, 330, 332, 335, 340, 345, 530, 540, 543, 550, 556, 560, 568, 570, 580 };
+            var catalog = StockUiQuestLogCatalog.FromEntries(new Dictionary<StockUiQuestLogBook, IReadOnlyList<StockUiQuestLogEntry>>
+            {
+                [StockUiQuestLogBook.MissionsCop] = ids.Select(id => E(id, "Mission " + id)).ToArray(),
+            });
+            var rows = StockUiQuestLog.MissionRows(catalog, new StockUiQuestLogState { Promathia = current, PromathiaBranches = branches }, StockUiQuestLogBook.MissionsCop);
+            Assert.Equal((int)current, rows.Single(r => r.Status == StockUiQuestLogStatus.Current).Entry.Id);
+            Assert.Equal(completed, rows.Where(r => r.Status == StockUiQuestLogStatus.Completed).Select(r => r.Entry.Id));
         }
 
         [Fact]
         public void MissionRows_AddOns_SoA_AndTvr()
         {
             var catalog = Catalog();
-            // A Crystalline Prophecy is the low nibble: 2 = the third mission in progress.
+            // A Crystalline Prophecy is the low nibble: 2 = the third mission in progress; 0 = the first one.
             var acp = StockUiQuestLog.MissionRows(catalog, new StockUiQuestLogState { Addons = 0x102 }, StockUiQuestLogBook.MissionsAcp);
             Assert.Equal(new[] { StockUiQuestLogStatus.Completed, StockUiQuestLogStatus.Completed, StockUiQuestLogStatus.Current }, acp.Select(r => r.Status));
+            Assert.Equal(("A Crystalline Prophecy", StockUiQuestLogStatus.Current),
+                StockUiQuestLog.MissionRows(catalog, new StockUiQuestLogState(), StockUiQuestLogBook.MissionsAcp).Select(r => (r.Entry.Name, r.Status)).Single());
+            // Seekers of Adoulin's chapter shares its first mission's number: the chapter is listed as completed, the mission is current.
+            var first = StockUiQuestLog.MissionRows(catalog, new StockUiQuestLogState { Adoulin = 110 }, StockUiQuestLogBook.MissionsSoa);
+            Assert.Equal(new[] { ("The Sacred City of Adoulin", StockUiQuestLogStatus.Completed), ("Rumors from the West", StockUiQuestLogStatus.Current) },
+                first.Select(r => (r.Entry.Name, r.Status)));
+            // A number between two missions: the one before it is in progress.
+            var between = StockUiQuestLog.MissionRows(catalog, new StockUiQuestLogState { Adoulin = 130 }, StockUiQuestLogBook.MissionsSoa);
+            Assert.Equal("The Geomagnetron", between.Single(r => r.Status == StockUiQuestLogStatus.Current).Entry.Name);
             // Seekers of Adoulin at 999: the story is done, every mission completed and "fin" left out.
             var soa = StockUiQuestLog.MissionRows(catalog, new StockUiQuestLogState { Adoulin = 999 }, StockUiQuestLogBook.MissionsSoa);
-            Assert.Equal(new[] { ("The Sacred City of Adoulin", StockUiQuestLogStatus.Heading), ("Rumors from the West", StockUiQuestLogStatus.Completed), ("The Geomagnetron", StockUiQuestLogStatus.Completed) },
-                soa.Select(r => (r.Entry.Name, r.Status)));
+            Assert.Equal(new[] { "The Sacred City of Adoulin", "Rumors from the West", "The Geomagnetron" }, soa.Select(r => r.Entry.Name));
+            Assert.All(soa, r => Assert.Equal(StockUiQuestLogStatus.Completed, r.Status));
             // The Voracious Resurgence's bit 31: done with none in progress.
             var tvr = StockUiQuestLog.MissionRows(catalog, new StockUiQuestLogState { Voracious = 0x80000000u | 118 }, StockUiQuestLogBook.MissionsTvr);
             Assert.DoesNotContain(tvr, r => r.Status == StockUiQuestLogStatus.Current);
             Assert.Equal(3, tvr.Count);
+        }
+
+        /// <summary>Retail's page order, and no page for The Voracious Resurgence until it has progress (2026-12-20, #1486).</summary>
+        [Fact]
+        public void MissionPages_InRetailsOrder()
+        {
+            var pages = StockUiQuestLog.MissionPages(new StockUiQuestLogState());
+            Assert.Equal(new[]
+            {
+                "San d'Oria", "Bastok", "Windurst", "Rise of the Zilart", "Chains of Promathia", "Assault", "Treasures of Aht Urhgan", "Campaign",
+                "Wings of the Goddess", "Seekers of Adoulin", "Rhapsodies of Vana'diel", "A Crystalline Prophecy", "A Moogle Kupo d'Etat", "A Shantotto Ascension",
+            }, pages.Select(StockUiQuestLog.NameOf));
+            Assert.Equal(pages.Append(StockUiQuestLogBook.MissionsTvr), StockUiQuestLog.MissionPages(new StockUiQuestLogState { Voracious = 110 }));
         }
 
         [Fact]
@@ -256,6 +303,7 @@ namespace Gordian.Engine.Tests.Ui
             System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(main.AsSpan(0), 1);     // Bastok
             System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(main.AsSpan(4), 5);     // its mission 5
             System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(main.AsSpan(12), 118);  // CoP
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(main.AsSpan(16), 0x86300); // its branches
             System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(main.AsSpan(20), 0x321); // add-ons
             System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(main.AsSpan(32), MissionPorts.Main);
             progression.UpdateMissions(new S2C_0x056_Mission(main));
@@ -265,7 +313,7 @@ namespace Gordian.Engine.Tests.Ui
             progression.UpdateMissions(new S2C_0x056_Mission(quests));
 
             var state = StockUiQuestLogState.From(progression);
-            Assert.Equal((1, 5u, 118u, 0x321u), (state.Nation, state.NationMission, state.Promathia, state.Addons));
+            Assert.Equal((1, 5u, 118u, 0x86300u, 0x321u), (state.Nation, state.NationMission, state.Promathia, state.PromathiaBranches, state.Addons));
             Assert.Equal(0b101u, state.QuestComplete[(int)QuestLogArea.Bastok * 8]);
         }
 
@@ -298,8 +346,12 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal("Waters of the Cheval", page.QuestLogShown!.Value.Entry.Name);
             Assert.Empty(page.Menu.Buttons);
 
+            // Confirm on the text goes back to the list, the quest still selected (retail, #1486).
+            h.Menus.Activate();
+            Assert.Same(completed, h.Menus.Top);
+            Assert.Equal(1, completed.SelectedButtonId);
+
             // Right: Bastok has none ("No completed quests.", ROM/165/72 #100), so nothing takes the cursor; left wraps to Coalition.
-            h.Menus.CloseTop();
             h.Menus.Move(Gordian.Engine.Input.InputAction.MenuRight);
             Assert.Equal("Bastok: Completed Quests", completed.QuestLogHeading);
             Assert.Equal(StockUiQuestLog.NoCompletedQuestsFallback, completed.Rows.Single().Text);
@@ -307,6 +359,38 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.Move(Gordian.Engine.Input.InputAction.MenuLeft);
             h.Menus.Move(Gordian.Engine.Input.InputAction.MenuLeft);
             Assert.Equal("Coalition: Completed Assignments", completed.QuestLogHeading);
+        }
+
+        /// <summary>Current and Completed open on the home nation's page every time (retail, 2026-12-20, #1486).</summary>
+        [Fact]
+        public void Quests_OpenOnTheHomeNation()
+        {
+            var h = new Harness { State = State(nation: 1) };
+            Assert.True(h.Menus.Open(StockUiMenuEntries.MainMenuPage2));
+            h.Choose(2);
+            Assert.Equal("Bastok: Current Quests", h.Choose(1).QuestLogHeading);
+            h.Menus.Move(Gordian.Engine.Input.InputAction.MenuRight);
+            h.Menus.CloseTop();
+            Assert.Equal("Bastok: Completed Quests", h.Choose(2).QuestLogHeading);
+        }
+
+        /// <summary>The Quests window's choices: up and down wrap, left goes to the first, right to the last (retail, 2026-12-20, #1486).</summary>
+        [Fact]
+        public void Quests_Choices_WrapAndJumpToTheEnds()
+        {
+            var h = new Harness();
+            Assert.True(h.Menus.Open(StockUiMenuEntries.MainMenuPage2));
+            var kind = h.Choose(2);
+            int After(Gordian.Engine.Input.InputAction direction)
+            {
+                h.Menus.Move(direction);
+                return kind.SelectedButtonId;
+            }
+            Assert.Equal(4, After(Gordian.Engine.Input.InputAction.MenuUp));
+            Assert.Equal(1, After(Gordian.Engine.Input.InputAction.MenuDown));
+            Assert.Equal(4, After(Gordian.Engine.Input.InputAction.MenuRight));
+            Assert.Equal(3, After(Gordian.Engine.Input.InputAction.MenuUp));
+            Assert.Equal(1, After(Gordian.Engine.Input.InputAction.MenuLeft));
         }
 
         [Fact]
@@ -322,6 +406,9 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(StockUiQuestLogView.Pages, pages.QuestLogView);
             Assert.Equal(StockUiQuestLog.StorylineMenu, pages.Name);
             Assert.Equal("San d'Oria", pages.QuestLogHeading);
+            // The groups' cursor is not drawn under the page (retail, #1486).
+            Assert.True(groups.HidesPointerUnderChild);
+            Assert.False(pages.HidesPointerUnderChild);
             Assert.Equal(new[] { "Current:", "Save the Children", "Completed:", "Smash the Orcish Scouts", "Bat Hunt" }, pages.Rows.Select(r => r.Text));
             Assert.True(pages.Rows[1].Marked);
             Assert.Equal(2, pages.SelectedButtonId);
@@ -339,15 +426,17 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal("Mission Orders: Rescue them.", orders.QuestLogShown!.Value.Entry.Description);
             h.Menus.CloseTop();
 
-            // Right: Bastok, "Not allowed under current allegiance." under Current and no cursor.
+            // Right: Bastok, "Not allowed under current allegiance." under Current, with the cursor on it; confirm does nothing (retail, #1486).
             h.Menus.Move(Gordian.Engine.Input.InputAction.MenuRight);
             Assert.Equal("Bastok", pages.QuestLogHeading);
             Assert.Equal(StockUiQuestLog.NotAllowedText, pages.Rows[1].Text);
-            Assert.Equal(0, pages.SelectedButtonId);
+            Assert.Equal(2, pages.SelectedButtonId);
+            h.Menus.Activate();
+            Assert.Same(pages, h.Menus.Top);
             // Left past San d'Oria wraps to the last storyline.
             h.Menus.Move(Gordian.Engine.Input.InputAction.MenuLeft);
             h.Menus.Move(Gordian.Engine.Input.InputAction.MenuLeft);
-            Assert.Equal("The Voracious Resurgence", pages.QuestLogHeading);
+            Assert.Equal("A Shantotto Ascension", pages.QuestLogHeading);
 
             // Zilart starts on Rise of the Zilart; the page follows a new 0x056.
             h.Menus.CloseTop();
@@ -358,9 +447,21 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.RefreshQuestLog();
             Assert.Equal(new[] { "Current:", "To Commence RotZ", "Completed:", "No completed missions." }, zilart.Rows.Select(r => r.Text));
 
-            // Add-ons starts on A Crystalline Prophecy.
-            h.Menus.CloseTop();
-            Assert.Equal("A Crystalline Prophecy", h.Choose(6).QuestLogHeading);
+            // A refresh that changes nothing on the page leaves the cursor on its note.
+            h.Menus.Move(Gordian.Engine.Input.InputAction.MenuDown);
+            Assert.Equal(4, zilart.SelectedButtonId);
+            h.Menus.RefreshQuestLog();
+            Assert.Equal(4, zilart.SelectedButtonId);
+
+            // The other groups' pages (retail, 2026-12-20, #1486).
+            foreach (var (group, title) in new[]
+            {
+                (3, "Chains of Promathia"), (4, "Treasures of Aht Urhgan"), (5, "Wings of the Goddess"), (6, "Rhapsodies of Vana'diel"), (7, "Seekers of Adoulin"),
+            })
+            {
+                h.Menus.CloseTop();
+                Assert.Equal(title, h.Choose(group).QuestLogHeading);
+            }
         }
 
         [Fact]
@@ -662,7 +763,7 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal((384, 48, 85, StockUiQuestLog.HelpMissions), (groups.Frame.X, groups.Frame.Y, groups.Frame.TitleTextId, groups.Frame.HelpTextId));
             Assert.Equal(StockUiQuestLog.GroupButtons, groups.Buttons.OrderBy(b => b.Y).Select(b => (int)b.ButtonId));
             foreach (var button in groups.Buttons) Assert.True(StockUiMenuEntries.TryGet(StockUiQuestLog.GroupMenu, button.ButtonId, out _));
-            foreach (int group in StockUiQuestLog.GroupButtons) Assert.True(StockUiQuestLog.Groups.ContainsKey(group));
+            foreach (int group in StockUiQuestLog.GroupButtons) Assert.NotNull(StockUiQuestLog.FirstPageOf(group, new StockUiQuestLogState()));
 
             // The pickers' and lists' rows as the controller rebuilds them.
             Assert.True(library.TryGetMenu(StockUiQuestLog.StorylineMenu, out var storylines));
