@@ -28,7 +28,7 @@ namespace Gordian.App.Graphics
     /// <para>
     /// After the ASCII the cells follow the CP932 (Shift-JIS) order from 0x8140 (cell 96; checked on the dump: 0x819F
     /// "◆" ends row 2, 0x81A1 "■" starts row 3). The few non-ASCII symbols the client writes itself are copied too
-    /// (<see cref="Symbols"/>).
+    /// (<see cref="Symbols"/>), and the accented letters of the event text (<see cref="FirstAccented"/>).
     /// </para>
     /// <para>
     /// Font mods (#376): the cell size is taken from the sheet (its width / 64, 16 on the native sheet), so a higher-resolution
@@ -86,7 +86,20 @@ namespace Gordian.App.Graphics
             ('□', 191), ('■', 192), ('△', 193), ('▲', 194), ('▽', 195), ('▼', 196), ('～', 128), ('♂', 168), ('♀', 169), ('【', 153), ('】', 154),
         };
 
-        private readonly float[] _advances = new float[AsciiCount + Symbols.Length];
+        /// <summary>
+        /// The Latin-1 letters À to ÿ (U+00C0-U+00FF, × and ÷ among them), in one run of <c>moji</c> cells from
+        /// <see cref="FirstAccentedCell"/>: À is cell 622, é 663, ÿ 685 (checked on a dump of the English menu DAT's sheet,
+        /// 2026-12-22). Event text writes them with the client's own codes from 0x8840
+        /// (<see cref="Gordian.Core.Resources.Tables.EventMessageDecoder"/>): "So, you're the new attaché." (#1532).
+        /// </summary>
+        private const char FirstAccented = 'À', LastAccented = 'ÿ';
+        private const int FirstAccentedCell = 622;
+        private const int AccentedCount = LastAccented - FirstAccented + 1;
+
+        /// <summary>Glyphs in the atlas: ASCII, then <see cref="Symbols"/>, then the accented letters.</summary>
+        private static readonly int SlotCount = AsciiCount + Symbols.Length + AccentedCount;
+
+        private readonly float[] _advances = new float[SlotCount];
         private readonly int _columns;
         private readonly int _atlasCell, _pad, _stride;
         private readonly float _sourceScale;
@@ -113,19 +126,26 @@ namespace Gordian.App.Graphics
             CacheKey = cacheKey;
         }
 
-        /// <summary>Pen advance of a character in layout pixels (printable ASCII and <see cref="Symbols"/>; others advance 0).</summary>
+        /// <summary>Pen advance of a character in layout pixels (printable ASCII, <see cref="Symbols"/> and accented letters; others advance 0).</summary>
         public float GetAdvance(char c) => SlotOf(c) is var i and >= 0 ? _advances[i] : 0;
 
-        /// <summary>The character's slot in the atlas (ASCII first, then <see cref="Symbols"/>), or -1 without a glyph.</summary>
+        /// <summary>The character's slot in the atlas (ASCII, <see cref="Symbols"/>, accented letters), or -1 without a glyph.</summary>
         private static int SlotOf(char c)
         {
             if (c >= FirstChar && c <= LastChar) return c - FirstChar;
+            if (c >= FirstAccented && c <= LastAccented) return AsciiCount + Symbols.Length + c - FirstAccented;
             for (int i = 0; i < Symbols.Length; i++)
             {
                 if (Symbols[i].Char == c) return AsciiCount + i;
             }
             return -1;
         }
+
+        /// <summary>The <c>moji</c> cell a slot of the atlas is copied from.</summary>
+        private static int SourceCellOf(int slot) =>
+            slot < AsciiCount ? slot
+            : slot < AsciiCount + Symbols.Length ? Symbols[slot - AsciiCount].Cell
+            : FirstAccentedCell + slot - AsciiCount - Symbols.Length;
 
         public float MeasureWidth(ReadOnlySpan<char> text)
         {
@@ -185,13 +205,12 @@ namespace Gordian.App.Graphics
         {
             if (moji.Width < SourceColumns * NativeCell || moji.Width % SourceColumns != 0) return 0;
             int cell = moji.Width / SourceColumns;
-            int lastCell = 0;
-            foreach (var (_, c) in Symbols) lastCell = Math.Max(lastCell, c);
+            const int lastCell = FirstAccentedCell + AccentedCount - 1;
             return moji.Height >= (lastCell / SourceColumns + 1) * cell ? cell : 0;
         }
 
         /// <summary>
-        /// Copies the ASCII and <see cref="Symbols"/> cells of a <c>moji</c>-layout texture into an atlas and measures each glyph's
+        /// Copies the ASCII, <see cref="Symbols"/> and accented letters' cells of a <c>moji</c>-layout texture into an atlas and measures each glyph's
         /// advance; null when the sheet's layout does not fit (<see cref="CellSizeOf"/>).
         /// </summary>
         public static StockUiLogFont? Build(DecodedTexture moji, string cacheKey)
@@ -201,7 +220,7 @@ namespace Gordian.App.Graphics
             int pad = Math.Max(1, sourceCell / NativeCell);
             int cell = sourceCell + 2 * pad;
             const int columns = 16;
-            int count = AsciiCount + Symbols.Length;
+            int count = SlotCount;
             int rows = (count + columns - 1) / columns;
             int stride = cell + 2 * Gutter;
             int width = columns * stride, height = rows * stride;
@@ -214,7 +233,7 @@ namespace Gordian.App.Graphics
             var font = new StockUiLogFont(new DecodedTexture("logfont", width, height, rgba), columns, sourceCell, pad, antiAliased, cacheKey);
             for (int i = 0; i < count; i++)
             {
-                int source = i < AsciiCount ? i : Symbols[i - AsciiCount].Cell;
+                int source = SourceCellOf(i);
                 int sx = source % SourceColumns * sourceCell, sy = source / SourceColumns * sourceCell;
                 int dx = i % columns * stride + Gutter, dy = i / columns * stride + Gutter;
                 Array.Clear(mask);

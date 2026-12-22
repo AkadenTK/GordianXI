@@ -347,10 +347,6 @@ namespace Gordian.Core.Resources
         }
 
         /// <summary>
-        /// A key item's plural name by key item id ("traverser stones"; the record's "plural" field, which repeats the
-        /// name for key items without a plural), for the dialog tag kind 0x35.
-        /// </summary>
-        /// <summary>
         /// A weather's noun ("rain") or adjective ("rainy") by weather id, from the d_msg weather table (ROM/165/79, two
         /// strings a row; the dialog's 0x01 kinds 0x18 / 0x17, #125). The adjective falls back to the noun when empty.
         /// </summary>
@@ -369,6 +365,25 @@ namespace Gordian.Core.Resources
             return false;
         }
 
+        /// <summary>
+        /// The article a key item's name takes in a sentence, for the dialog tag kind 0x36: the record's second field, 1 "the",
+        /// 2 "a", 3 "an", 4 "some". Read off the retail client on local LSB (2026-12-22, #1531): "The Zeruhn report, a blue
+        /// acidity tester, and an overdue book notification.", "Some clock tower oil". The field decides, not the name's first
+        /// letter: retail prints "a Ivory Key". False for an unknown key item or another value.
+        /// </summary>
+        public bool TryGetKeyItemArticle(uint keyItemId, out string article)
+        {
+            var table = GetDMsgTable(DMsgCategory.KeyItems);
+            article = table != null && table.TryGetById(keyItemId, out var record) && record.TryGetNumber(1, out uint value)
+                ? value switch { 1 => "the", 2 => "a", 3 => "an", 4 => "some", _ => string.Empty }
+                : string.Empty;
+            return article.Length > 0;
+        }
+
+        /// <summary>
+        /// A key item's plural name by key item id ("traverser stones"; the record's "plural" field, which repeats the
+        /// name for key items without a plural), for the dialog tag kind 0x35.
+        /// </summary>
         public bool TryGetKeyItemPlural(uint keyItemId, out string plural)
         {
             var table = GetDMsgTable(DMsgCategory.KeyItems);
@@ -544,9 +559,9 @@ namespace Gordian.Core.Resources
             DMsgCategory.SpellHelp or DMsgCategory.AbilityHelp => new[] { "name", "help" },
             DMsgCategory.StatusNames => new[] { "name", "adjective" },
             DMsgCategory.WeatherNames => new[] { "name", "adjective" },
-            // EN key items: sub 0 the key item id, sub 1 a number 1-4 of unknown meaning (not the category, which is
-            // the row's place between separator rows), subs 2-3 empty text, then name, plural and description.
-            DMsgCategory.KeyItems => new[] { "id", "unk1", "unk2", "unk3", "name", "plural", "description" },
+            // EN key items: sub 0 the key item id, sub 1 the article (1-4, TryGetKeyItemArticle; the category is the row's
+            // place between separator rows), subs 2-3 empty text, then name, plural and description.
+            DMsgCategory.KeyItems => new[] { "id", "article", "unk2", "unk3", "name", "plural", "description" },
             _ => new[] { "name" }
         };
 

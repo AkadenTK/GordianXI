@@ -105,24 +105,42 @@ namespace Gordian.Engine.Tests.Events
         }
 
         [Fact]
-        public void QueryChoices_QuoteKeyItems_InTheirColour()
+        public void QueryChoices_NameKeyItemsAsTheirTableDoes_InTheirColour()
         {
-            // West Ronfaure 11485's shape: "Which one?" 07 0B "Nothing for now." 07 7F 80 01 <key item 01 05 33> "(100)."
+            // Upper Jeuno 6661's shape, a map vendor's list: 07 0B "Nothing for now." 07 7F 80 01 <key item 01 05 33> " (200 gil)."
             var raw = Bytes("Which one?", new byte[] { 0x07, 0x0B }, "Nothing for now.", new byte[] { 0x07, 0x7F, 0x80, 0x01, 0x01, 0x05, 0x33, 0x82, 0x80, 0x80, 0x80 },
-                "(100).", new byte[] { 0x7F, 0x31, 0x00, 0x07 });
+                " (200 gil).", new byte[] { 0x7F, 0x31, 0x00, 0x07 });
             var context = new SimpleMessageContext(new[] { 2541 }, "Gemini", string.Empty,
-                (kind, id) => (kind, id) == ((byte)'3', 2541) ? "elite Training: Introduction" : null);
+                (kind, id) => (kind, id) == ((byte)'3', 2541) ? "map of the San d'Oria area" : null);
             var message = EventMessageDecoder.Decode(raw);
 
             var (_, options) = EventMessageFormatter.FormatQueryOptions(message, context);
             var choice = options[1].Text;
-            Assert.Equal("\"Elite Training: Introduction\"(100).", choice.Text);
+            Assert.Equal("Map of the San d'Oria area (200 gil).", choice.Text);
             var keyItem = Assert.Single(choice.Runs);
-            Assert.Equal((0, 30, ChatLogRunCategory.KeyItem), (keyItem.Start, keyItem.Length, keyItem.Category));
+            Assert.Equal((0, 26, ChatLogRunCategory.KeyItem), (keyItem.Start, keyItem.Length, keyItem.Category));
             Assert.Equal(StockUiTextColors.ForCategory(ChatLogRunCategory.KeyItem), keyItem.Color);
+        }
 
-            // The log keeps the name without quotes ("Obtained key item: Blue acidity tester.").
-            Assert.Equal("Elite Training: Introduction(100).", EventMessageFormatter.FormatLines(message, context)[2]);
+        [Fact]
+        public void KeyItemArticle_TakesTheCapitalAndTheLinesColour()
+        {
+            // Ru'Lude Gardens 10420's opening, 7F 80 01 <36 p0> ", " <36 p1> (retail: "Some clock tower oil, an ..."), and a 33 tag,
+            // which has no article.
+            var raw = Bytes(new byte[] { 0x7F, 0x80, 0x01, 0x01, 0x05, 0x36, 0x82, 0x80, 0x80, 0x80 }, ", ", new byte[] { 0x01, 0x05, 0x36, 0x82, 0x81, 0x80, 0x80 },
+                ", and this ", new byte[] { 0x01, 0x05, 0x33, 0x82, 0x81, 0x80, 0x80 }, ".");
+            var context = new SimpleMessageContext(new[] { 19, 8 }, "Gemini", string.Empty, (kind, id) => (kind, id) switch
+            {
+                (EventMessageFormatter.KeyItemKind, 19) => "clock tower oil",
+                (EventMessageFormatter.KeyItemArticleKind, 19) => "some",
+                (EventMessageFormatter.KeyItemKind, 8) => "airship pass",
+                (EventMessageFormatter.KeyItemArticleKind, 8) => "an",
+                _ => null,
+            });
+            var line = Single(raw, context);
+            Assert.Equal("Some clock tower oil, an airship pass, and this airship pass.", line.Text);
+            Assert.Equal(new[] { "clock tower oil", "airship pass", "airship pass" }, line.Runs.Select(r => line.Text.Substring(r.Start, r.Length)));
+            Assert.All(line.Runs, r => Assert.Equal(ChatLogRunCategory.KeyItem, r.Category));
         }
 
         [Fact]
