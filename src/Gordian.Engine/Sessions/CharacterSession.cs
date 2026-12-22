@@ -426,9 +426,15 @@ namespace Gordian.Engine.Sessions
             {
                 var members = Party.Members;
                 uint self = LocalPlayer.ServerId;
-                return new Gordian.Engine.Ui.StockUiPartyContext(members.Count > 0, Party.IsLeaderOf(self), members.Count(m => m.ServerId != self), members.Any(m => m.PartyNumber != 0),
-                    ActionService.ConfigModule?.State.IsSet(PlayerConfigFlags.Invite) == true, members.Any(m => m.ServerId == self && m.IsAllianceLeader));
+                return new Gordian.Engine.Ui.StockUiPartyContext(members.Count > 0, Party.IsLeaderOf(self), Gordian.Engine.Ui.PartyWindowOrder.OwnParty(members, self).Count(m => m.ServerId != self), members.Any(m => m.PartyNumber != 0 || m.IsAllianceLeader),
+                    ActionService.ConfigModule?.State.IsSet(PlayerConfigFlags.Invite) == true, members.Any(m => m.ServerId == self && m.IsAllianceLeader),
+                    ActionService.CurrentTarget is { Type: EntityType.Player });
             };
+            Party.MemberJoined += _ => ActionService.Menus.RefreshPartyMenus();
+            Party.MemberUpdated += _ => ActionService.Menus.RefreshPartyMenus();
+            Party.MemberLeft += _ => ActionService.Menus.RefreshPartyMenus();
+            Party.PartyDisbanded += ActionService.Menus.RefreshPartyMenus;
+            ActionService.TargetChanged += _ => ActionService.Menus.RefreshPartyMenus();
             ActionService.Menus.PartyDisbandRequested = leader => ActionService.DisbandOrLeavePartyAsync(leader);
             // The rest of the Party menu, Search, Linkshell and Communication (#489, #490).
             ActionService.Menus.Social = new Gordian.Engine.Ui.StockUiSocialActions(ActionService, Party, PartyModule, ChatModule,
@@ -461,6 +467,13 @@ namespace Gordian.Engine.Sessions
             Events.Attach(NetworkManager.Progression, ProgressionModule, World, LocalPlayer, Chat, ActionService.Menus, () => CharacterName,
                 Party, index => _ = EntityModule.RequestEntityInfoAsync(index, sendNow: false));
             Locomotion.Events = Events;
+            // Retail drops the target as any event ends (finished, cancelled or released by the server), whoever it was, and before
+            // its C2S 0x05B, so one Confirm too many does not talk to the NPC again (local LSB, 2026-12-20, #1487).
+            Events.EventEnded += (_, _) => ActionService.ClearTarget();
+            Events.EventNotPlayed += () => ActionService.ClearTarget();
+            // With no event, S2C 0x052 mode 0 ends the talk and drops the target: a shop or delivery box opening, a line, a door
+            // (retail on local LSB, 2026-12-20; XiPackets 0x0052 has the client cancel its event target there).
+            NetworkManager.Progression.EventControlReleased += () => ActionService.ClearTarget();
             // Event opcodes 0xA6 / 0x75 send the sub-map packets (C2S 0x0EB / 0x0F2) through the zone module.
             Events.Lifecycle = NetworkManager.Parser.LifecycleModule;
             // Event opcode 0x73 casts a spell between two actors (the field manuals' support spells, #953) as S2C 0x03A does.

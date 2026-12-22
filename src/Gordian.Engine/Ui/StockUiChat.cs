@@ -206,6 +206,24 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
+        /// What a chat channel's key types on the new line, or null for any other action. Retail types the command and leaves
+        /// the default chat mode alone; the tab above the line follows the command (retail on local LSB, 2026-12-20: Ctrl+S,
+        /// L, R, U, X and Q, #1484).
+        /// </summary>
+        private string? ShortcutText(InputAction action) => action switch
+        {
+            InputAction.OpenSayChat => "/say ",
+            InputAction.OpenPartyChat => "/party ",
+            InputAction.OpenLinkshellChat => "/linkshell ",
+            InputAction.OpenLinkshell2Chat => "/linkshell2 ",
+            InputAction.OpenUnityChat => "/unity ",
+            InputAction.OpenAssistChat => "/assiste ",
+            InputAction.OpenTellChat => "/tell ",
+            InputAction.ReplyToTell => _lastReceivedTell.Length == 0 ? "/tell " : $"/tell {_lastReceivedTell} ",
+            _ => null,
+        };
+
+        /// <summary>
         /// Opens the input line for a key pressed in gameplay, returning true when it did (the key is then the
         /// line's, not the character's): Space in every layout, or a key the profile binds to
         /// <see cref="InputAction.OpenChat"/> (the slash key, and Space in the Full layout). The character the chat
@@ -223,19 +241,9 @@ namespace Gordian.Engine.Ui
         {
             if (Input.IsOpen) return false;
             if (profile != null && profile.TryGetAction(new InputChord(key, modifiers), out var shortcut)
-                && shortcut is InputAction.OpenPartyChat or InputAction.OpenSayChat or InputAction.OpenLinkshellChat or InputAction.OpenTellChat or InputAction.ReplyToTell)
+                && ShortcutText(shortcut) is { } shortcutText)
             {
-                Input.SetMode(shortcut switch
-                {
-                    InputAction.OpenPartyChat => ChatInputMode.Party,
-                    InputAction.OpenLinkshellChat => ChatInputMode.Linkshell,
-                    InputAction.OpenTellChat or InputAction.ReplyToTell => ChatInputMode.Tell,
-                    _ => ChatInputMode.Say,
-                });
-                Input.Open();
-                if (shortcut == InputAction.OpenTellChat) Input.InsertText("/tell ");
-                if (shortcut == InputAction.ReplyToTell)
-                    Input.InsertText(_lastReceivedTell.Length == 0 ? "/tell " : $"/tell {_lastReceivedTell} ");
+                Input.Open(text: shortcutText);
                 return true;
             }
             bool explicitChat = profile?.KeyboardLayout is { Supported: true } keyboard
@@ -640,7 +648,7 @@ namespace Gordian.Engine.Ui
                 foreach (string line in SplitServerMessage(message)) Log.Add(ChatLogChannel.ServerMessage, line);
             };
             party.InviteReceived += invite =>
-                Log.Add(ChatLogChannel.System, InviteLine(invite.InviterName));
+                Log.Add(ChatLogChannel.System, InviteLine(invite));
             combat.ActionExecuted += record =>
             {
                 // Each line takes its Font Colors row and Log page type from what it reports and whom (StockUiCombatLog).
@@ -1103,10 +1111,14 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// The invitee's line when a party invite arrives, retail's only line for it: "Gauge invites you to join a party."
-        /// with no hint (#1077; retail on local LSB, 2026-12-11). The client's notice table holds it as ROM/165/73 row 4.
+        /// The invitee's line when an invite arrives, retail's only line for it: "Gauge invites you to join a party." with no
+        /// hint (#1077; retail on local LSB, 2026-12-11), or for an alliance "Ephemeris invites you to form an alliance with
+        /// their party." (#1464; 2026-12-19). The client's notice table holds them as ROM/165/73 rows 4 and 3, which also have a
+        /// "his" and a "her" form; LandSandBoat sends the invite with no race, which gives these.
         /// </summary>
-        public static string InviteLine(string inviterName) => $"{inviterName} invites you to join a party.";
+        public static string InviteLine(PartyInvite invite) => invite.Kind == PartyKind.Alliance
+            ? $"{invite.InviterName} invites you to form an alliance with their party."
+            : $"{invite.InviterName} invites you to join a party.";
 
         /// <summary>
         /// The commands whose replies are the server's answers (<c>/sea</c>, <c>/itemsearch</c>, <c>/blacklist</c>) or the

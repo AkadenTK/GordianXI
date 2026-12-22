@@ -488,11 +488,11 @@ namespace Gordian.Engine.Ui.Lobby
             if (entry < 0 || entry >= GamepadRowCount) return;
             if (entry >= GamepadAssignments.Functions.Count)
             {
-                ShowChoice(YesNoPromptMenu, new[] { StockUiMenuController.GamepadResetPrompt }, PromptSecondButton, yes =>
+                ShowChoice(YesNoPromptMenu, new[] { StockUiMenuController.GamepadResetPrompt }, yes =>
                 {
                     UpdateHelp();
                     if (yes) _pendingGamepadEdit = GamepadAssignments.ResetDefaults;
-                });
+                }, cancelAnswers: true);
                 return;
             }
             if (GamepadProfile?.Invoke() == null || GamepadProfileEdited == null) return;

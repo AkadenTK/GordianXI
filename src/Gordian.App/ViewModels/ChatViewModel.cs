@@ -251,9 +251,9 @@ namespace Gordian.App.ViewModels
         {
             DispatchToUi(() =>
             {
-                var item = ChatItemViewModel.CreatePartyNotification(StockUiChat.InviteLine(invite.InviterName));
+                var item = ChatItemViewModel.CreatePartyNotification(StockUiChat.InviteLine(invite));
                 AddMessageItem(item);
-                StatusText = $"Party invite received from {invite.InviterName}. Type /join to accept.";
+                StatusText = $"{(invite.Kind == PartyKind.Alliance ? "Alliance" : "Party")} invite received from {invite.InviterName}. Type /join to accept.";
             });
         }
 
@@ -668,10 +668,10 @@ namespace Gordian.App.ViewModels
                         await SelectedSession.PartyModule.LeavePartyAsync().ConfigureAwait(false);
                         DispatchToUi(() =>
                         {
-                            var notice = ChatItemViewModel.CreatePartyNotification("Left the party.", "#E06C75");
+                            var notice = ChatItemViewModel.CreatePartyNotification("Leaving the party.", "#E06C75");
                             AddMessageItem(notice);
                             OutgoingMessage = string.Empty;
-                            StatusText = "Left the party.";
+                            StatusText = "Leaving the party.";
                         });
                         break;
                     }
@@ -681,10 +681,10 @@ namespace Gordian.App.ViewModels
                         await SelectedSession.PartyModule.DisbandPartyAsync().ConfigureAwait(false);
                         DispatchToUi(() =>
                         {
-                            var notice = ChatItemViewModel.CreatePartyNotification("Disbanded the party.", "#E06C75");
+                            var notice = ChatItemViewModel.CreatePartyNotification("Disbanding the party.", "#E06C75");
                             AddMessageItem(notice);
                             OutgoingMessage = string.Empty;
-                            StatusText = "Disbanded the party.";
+                            StatusText = "Disbanding the party.";
                         });
                         break;
                     }
@@ -697,13 +697,13 @@ namespace Gordian.App.ViewModels
 
                         if (member != null)
                         {
-                            await SelectedSession.PartyModule.KickMemberAsync(member.ServerId, member.TargetIndex, member.Name).ConfigureAwait(false);
+                            await SelectedSession.PartyModule.KickMemberAsync(member.Name).ConfigureAwait(false);
                             DispatchToUi(() =>
                             {
-                                var notice = ChatItemViewModel.CreatePartyNotification($"Kicked {member.Name} from the party.", "#E06C75");
+                                var notice = ChatItemViewModel.CreatePartyNotification($"Kicking {member.Name} from the party.", "#E06C75");
                                 AddMessageItem(notice);
                                 OutgoingMessage = string.Empty;
-                                StatusText = $"Kicked {member.Name} from party.";
+                                StatusText = $"Kicking {member.Name} from the party.";
                             });
                         }
                         else

@@ -87,6 +87,8 @@ namespace Gordian.App.Graphics
 
             if (font != null) StockUiStatusPagesWindow.DrawJobPointTitle(renderer, library, font, menu, placement);
             if (font != null && menu.IsQuestFrameList) StockUiQuestLogWindow.DrawRoeTitle(renderer, library, font, logFont, menu, placement);
+            if (font != null && menu.IsRoeList && menu.Rows.Count == 0 && menu.EmptyText is { } roeEmpty)
+                StockUiQuestLogWindow.DrawRoeEmpty(renderer, font, logFont, roeEmpty, placement);
             if (font != null && menu.ClientTitle is { Length: > 0 } clientTitle) DrawClientTitle(renderer, library, font, definition, clientTitle, placement);
 
             foreach (var button in definition.Buttons)
@@ -122,10 +124,10 @@ namespace Gordian.App.Graphics
                         // chosen, under the cursor too (Software Keyboard's Compact, retail on local LSB 2026-12-12, #1146).
                         renderer.DrawImage(label, bx, by, s, DimLabel);
                     }
-                    else if (menu.IsJobChangeMenu && menu.IsGreyed(button.ButtonId))
+                    else if ((menu.IsJobChangeMenu || menu.IsSynthesisGrid) && menu.IsGreyed(button.ButtonId))
                     {
                         // Support Job before the character has one: the DAT has no greyed image for it, so the client darkens
-                        // the label, under the cursor too (#1284).
+                        // the label, under the cursor too (#1284); so is OK on a History recipe short of an item (#1412).
                         foreach (var part in label.Parts)
                         {
                             UiColor? tint = part.BlendMode != UiBlendMode.Alpha ? null
@@ -301,12 +303,12 @@ namespace Gordian.App.Graphics
                         // A greyed row (#491: a merit that cannot be raised; #493: an objective done for good) keeps its colour.
                         if (menu.IsRoeList || menu.ProgressionList == StockUiProgressionList.UnityRanking)
                         {
-                            StockUiQuestLogWindow.DrawRoeRow(renderer, font, logFont, row, i == selectedEntry, placement, ry, firstRow.Height);
+                            StockUiQuestLogWindow.DrawRoeRow(renderer, library, font, logFont, row, i == selectedEntry, placement, ry, firstRow.Height);
                             continue;
                         }
                         if (menu.IsUnityQuestList)
                         {
-                            StockUiQuestLogWindow.DrawUnityRow(renderer, font, logFont, menu.ProgressionList, row, i == selectedEntry, placement, ry, firstRow.Height);
+                            StockUiQuestLogWindow.DrawUnityRow(renderer, library, font, logFont, menu.ProgressionList, row, i == selectedEntry, placement, ry, firstRow.Height);
                             continue;
                         }
                         if (menu.IsCurrencyList)

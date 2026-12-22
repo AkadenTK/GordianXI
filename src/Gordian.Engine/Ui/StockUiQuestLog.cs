@@ -1,6 +1,7 @@
 // src/Gordian.Engine/Ui/StockUiQuestLog.cs
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources.Models;
 using Gordian.Core.Resources.Tables;
@@ -29,14 +30,18 @@ namespace Gordian.Engine.Ui
     /// </summary>
     public sealed record StockUiQuestLogEntry(int Id, string Name, string Description, int Depth = 0, bool Repeatable = false);
 
-    /// <summary>How a mission row stands: done, the one in progress, or a chapter heading reached.</summary>
-    public enum StockUiQuestLogStatus { Completed, Current, Heading }
+    /// <summary>How a quest or mission row stands: done (or a chapter reached), or the one in progress.</summary>
+    public enum StockUiQuestLogStatus { Completed, Current }
 
     /// <summary>One row of a quest or mission list.</summary>
     public readonly record struct StockUiQuestLogRow(StockUiQuestLogEntry Entry, StockUiQuestLogStatus Status);
 
-    /// <summary>What a paging window's line is: a heading ("Current:"), a quest or mission the cursor can rest on, or a note.</summary>
-    public enum StockUiQuestLogLineKind { Heading, Entry, Note }
+    /// <summary>
+    /// What a paging window's line is: a heading ("Current:"), a quest or mission, a Missions section's note ("No current
+    /// missions."), which takes the cursor as a mission does, or an empty Quests page's text, which does not (retail client on
+    /// local LandSandBoat, 2026-12-20, #1486).
+    /// </summary>
+    public enum StockUiQuestLogLineKind { Heading, Entry, Note, EmptyPage }
 
     /// <summary>One line of a Missions or Quests page.</summary>
     public readonly record struct StockUiQuestLogLine(StockUiQuestLogLineKind Kind, string Text, StockUiQuestLogRow? Row)
@@ -45,9 +50,12 @@ namespace Gordian.Engine.Ui
 
         public static StockUiQuestLogLine Note(string text) => new(StockUiQuestLogLineKind.Note, text, null);
 
+        public static StockUiQuestLogLine EmptyPage(string text) => new(StockUiQuestLogLineKind.EmptyPage, text, null);
+
         public static StockUiQuestLogLine Of(StockUiQuestLogRow row) => new(StockUiQuestLogLineKind.Entry, row.Entry.Name, row);
 
-        public bool IsEntry => Kind == StockUiQuestLogLineKind.Entry;
+        /// <summary>Whether the cursor can rest on the line.</summary>
+        public bool TakesCursor => Kind is StockUiQuestLogLineKind.Entry or StockUiQuestLogLineKind.Note;
     }
 
     /// <summary>
@@ -156,6 +164,10 @@ namespace Gordian.Engine.Ui
         public uint NationMission { get; init; } = 0xFFFF;
         public uint Zilart { get; init; } = 0xFFFF;
         public uint Promathia { get; init; }
+
+        /// <summary>How far each branch of Promathia's "The Road Forks" and "Three Paths" is, 4 bits each (<c>Expansion_CoP2</c>).</summary>
+        public uint PromathiaBranches { get; init; }
+
         public uint Addons { get; init; }
         public uint TalesBeginning { get; init; }
         public uint Adoulin { get; init; }
@@ -180,6 +192,7 @@ namespace Gordian.Engine.Ui
                 NationMission = progression.NationMissionId,
                 Zilart = progression.ExpansionRotZ,
                 Promathia = progression.ExpansionCoP,
+                PromathiaBranches = progression.ExpansionCoP2,
                 Addons = progression.ExpansionAddons,
                 TalesBeginning = progression.TalesBeginning,
                 Adoulin = progression.ExpansionSoA,
@@ -204,24 +217,24 @@ namespace Gordian.Engine.Ui
     /// <list type="bullet">
     /// <item>Missions: <c>missionm</c> (384,48, 112 x 122, title 85 "Missions", help 468 "View list of current missions.")
     /// lists the groups as label sprites: Nations, Zilart, Promathia, Aht Urhgan, Altana, Adoulin, Add-ons. Every group opens
-    /// the one paging window, <c>miss00</c> (16,48, 366 x 248), on its first storyline (Nations on the home nation's);
-    /// left and right page through every storyline (<see cref="MissionPages"/>), the storyline's name between the window's
+    /// the one paging window, <c>miss00</c> (16,48, 366 x 248), on its own storyline (<see cref="FirstPageOf"/>; Nations on the
+    /// home nation's); left and right page through every storyline (<see cref="MissionPages"/>), the storyline's name between the window's
     /// red arrows (buttons 9 and 10, frames#25 / #26), named by the window title table (ROM/165/76): San d'Oria, Bastok,
     /// Windurst (21-23), Treasures of Aht Urhgan (135), Assault (134), Wings of the Goddess (144), Campaign (143), A
     /// Crystalline Prophecy (152), A Moogle Kupo d'Etat (153), A Shantotto Ascension (154), Rhapsodies of Vana'diel (183),
     /// The Voracious Resurgence (188). The eight 320 x 18 rows (x 39, y 40 + 25 n) hold "Current:", the mission in progress,
-    /// "Completed:" and the missions done (a chapter reached among them), the cursor only on the missions and opening on the
-    /// one in progress (image-11). A nation other than the home nation says "Not allowed under current allegiance."
+    /// "Completed:" and the missions done (a chapter reached among them), the cursor on the missions and the notes and opening
+    /// on the one in progress (image-11). A nation other than the home nation says "Not allowed under current allegiance."
     /// (XiPackets; retail shows it under Current, round 1). Confirm shows the mission's orders in <c>missiton</c>.</item>
     /// <item>Quests: <c>quest00</c> (16,48, 366 x 248) offers Current and Completed (its rows 1-2, x 39, y 31 + 37 n;
-    /// image-12); either opens <c>quest01</c>, the same paging window as Missions, over the eleven areas, each page titled
+    /// image-12); either opens <c>quest01</c>, the same paging window as Missions, over the eleven areas from the home nation's, each page titled
     /// "San d'Oria: Current Quests" (titles 25-36, 136-137, 145-146, 156-157, 160-161, 163-164) and listing the area's quests.
     /// An empty page says "No current quests." / "No completed quests." (ROM/165/72 #99, #100). Confirm shows the quest's
     /// Client and Summary in <c>quset</c>.</item>
     /// </list>
-    /// PROVISIONAL: the page order and its wrap at the ends, the Quests window opening on San d'Oria, the text places, the
-    /// colours, the completed missions in the table's order and the empty mission page are our reading. Not done: the
-    /// Records of Eminence and Vana'Bout part of <c>quest00</c> (rows 3-5).
+    /// The page order and its wrap, the opening pages, the cursor, the places and what counts as current or completed are the
+    /// retail client's on local LandSandBoat (2026-12-20, #1486). PROVISIONAL: The Voracious Resurgence's page
+    /// (<see cref="MissionPages"/>).
     /// </summary>
     public static class StockUiQuestLog
     {
@@ -230,8 +243,8 @@ namespace Gordian.Engine.Ui
 
         public const string MissionsTitle = "Missions", QuestsTitle = "Quests";
 
-        /// <summary>Main menu page 2's helps (ROM/165/75): 468 "View list of current missions.", 469 "View list of current quests."</summary>
-        public const int HelpMissions = 468, HelpQuests = 469;
+        /// <summary><c>missionm</c>'s help (ROM/165/75): "View list of current missions."</summary>
+        public const int HelpMissions = 468;
 
         /// <summary><c>miss00</c> / <c>quest01</c>: eight rows at x 39, y 40 + 25 n, 320 x 18.</summary>
         public const int PickerRows = 8, PickerRowX = 39, PickerRowY = 40, PickerRowPitch = 25, PickerRowWidth = 320, PickerRowHeight = 18;
@@ -251,8 +264,8 @@ namespace Gordian.Engine.Ui
         /// <inheritdoc cref="KindRowX"/>
         public static readonly int[] KindRowYs = { 13, 46, 109, 141 };
 
-        /// <summary>The tops of <c>quest00</c>'s Records of Eminence heading, Vana'Bout row and two figure lines (image-34).</summary>
-        public const int KindHeadingY = 78, KindVanaBoutY = 173, KindFiguresY = 198, KindFiguresPitch = 23;
+        /// <summary>The tops of <c>quest00</c>'s Records of Eminence heading, Vana'Bout row and two figure lines (retail client, 2026-12-20, #1486).</summary>
+        public const int KindHeadingY = 77, KindVanaBoutY = 173, KindFiguresY = 199, KindFiguresPitch = 20;
 
         /// <summary><c>quest00</c>'s rows (retail image-12).</summary>
         public const string CurrentKind = "Current", CompletedKind = "Completed";
@@ -271,26 +284,23 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public const string NoCurrentMissionsText = "No current missions.", NoCompletedMissionsText = "No completed missions.";
 
-        /// <summary>The Missions window's pages in order: the groups' storylines, the groups as <c>missionm</c> lists them.</summary>
-        public static readonly IReadOnlyList<StockUiQuestLogBook> MissionPages = new[]
+        /// <summary>
+        /// The Missions window's storylines in retail's page order, before it wraps (retail client on local LandSandBoat,
+        /// 2026-12-20, #1486). Retail showed no page for The Voracious Resurgence with S2C 0x056's value 0, the only one
+        /// LandSandBoat sends. PROVISIONAL: that its page appears once the story has progress, and its place at the end.
+        /// </summary>
+        public static IReadOnlyList<StockUiQuestLogBook> MissionPages(StockUiQuestLogState state) =>
+            state.Voracious == 0 ? Storylines : StorylinesWithVoracious;
+
+        private static readonly StockUiQuestLogBook[] Storylines =
         {
             StockUiQuestLogBook.MissionsSandoria, StockUiQuestLogBook.MissionsBastok, StockUiQuestLogBook.MissionsWindurst, StockUiQuestLogBook.MissionsZilart,
-            StockUiQuestLogBook.MissionsCop, StockUiQuestLogBook.MissionsToau, StockUiQuestLogBook.MissionsAssault, StockUiQuestLogBook.MissionsWotg,
-            StockUiQuestLogBook.MissionsCampaign, StockUiQuestLogBook.MissionsSoa, StockUiQuestLogBook.MissionsAcp, StockUiQuestLogBook.MissionsAmk,
-            StockUiQuestLogBook.MissionsAsa, StockUiQuestLogBook.MissionsRov, StockUiQuestLogBook.MissionsTvr,
+            StockUiQuestLogBook.MissionsCop, StockUiQuestLogBook.MissionsAssault, StockUiQuestLogBook.MissionsToau, StockUiQuestLogBook.MissionsCampaign,
+            StockUiQuestLogBook.MissionsWotg, StockUiQuestLogBook.MissionsSoa, StockUiQuestLogBook.MissionsRov, StockUiQuestLogBook.MissionsAcp,
+            StockUiQuestLogBook.MissionsAmk, StockUiQuestLogBook.MissionsAsa,
         };
 
-        /// <summary>The Missions window's groups: the <c>missionm</c> buttons 1-7 and the storylines each holds.</summary>
-        public static readonly IReadOnlyDictionary<int, IReadOnlyList<StockUiQuestLogBook>> Groups = new Dictionary<int, IReadOnlyList<StockUiQuestLogBook>>
-        {
-            [1] = new[] { StockUiQuestLogBook.MissionsSandoria, StockUiQuestLogBook.MissionsBastok, StockUiQuestLogBook.MissionsWindurst },
-            [2] = new[] { StockUiQuestLogBook.MissionsZilart },
-            [3] = new[] { StockUiQuestLogBook.MissionsCop },
-            [4] = new[] { StockUiQuestLogBook.MissionsToau, StockUiQuestLogBook.MissionsAssault },
-            [5] = new[] { StockUiQuestLogBook.MissionsWotg, StockUiQuestLogBook.MissionsCampaign },
-            [7] = new[] { StockUiQuestLogBook.MissionsSoa },
-            [6] = new[] { StockUiQuestLogBook.MissionsAcp, StockUiQuestLogBook.MissionsAmk, StockUiQuestLogBook.MissionsAsa, StockUiQuestLogBook.MissionsRov, StockUiQuestLogBook.MissionsTvr },
-        };
+        private static readonly StockUiQuestLogBook[] StorylinesWithVoracious = Storylines.Append(StockUiQuestLogBook.MissionsTvr).ToArray();
 
         /// <summary>The <c>missionm</c> group buttons in their authored top-to-bottom order (Add-ons, button 6, is last).</summary>
         public static readonly IReadOnlyList<int> GroupButtons = new[] { 1, 2, 3, 4, 5, 7, 6 };
@@ -391,10 +401,27 @@ namespace Gordian.Engine.Ui
             return rows;
         }
 
-        /// <summary>The page a group opens on: its first storyline, the home nation's for Nations.</summary>
-        public static StockUiQuestLogBook FirstPageOf(int group, StockUiQuestLogState state) =>
-            group == 1 ? StockUiQuestLogBook.MissionsSandoria + Math.Clamp(state.Nation, 0, 2)
-            : Groups.TryGetValue(group, out var books) ? books[0] : StockUiQuestLogBook.MissionsSandoria;
+        /// <summary>
+        /// The page a Missions group (<c>missionm</c> button) opens on, null for no group: the home nation's for Nations, Treasures
+        /// of Aht Urhgan and Wings of the Goddess rather than the Assault and Campaign pages before them, and Rhapsodies of
+        /// Vana'diel for Add-ons (retail client on local LandSandBoat, 2026-12-20, #1486).
+        /// </summary>
+        public static StockUiQuestLogBook? FirstPageOf(int group, StockUiQuestLogState state) => group switch
+        {
+            1 => StockUiQuestLogBook.MissionsSandoria + HomeNation(state),
+            2 => StockUiQuestLogBook.MissionsZilart,
+            3 => StockUiQuestLogBook.MissionsCop,
+            4 => StockUiQuestLogBook.MissionsToau,
+            5 => StockUiQuestLogBook.MissionsWotg,
+            6 => StockUiQuestLogBook.MissionsRov,
+            7 => StockUiQuestLogBook.MissionsSoa,
+            _ => null,
+        };
+
+        /// <summary>The quest area Current and Completed open on: the home nation's (retail, 2026-12-20, #1486).</summary>
+        public static StockUiQuestLogBook FirstAreaOf(StockUiQuestLogState state) => StockUiQuestLogBook.QuestsSandoria + HomeNation(state);
+
+        private static int HomeNation(StockUiQuestLogState state) => Math.Clamp(state.Nation, 0, 2);
 
         /// <summary>A page's title between the arrows: the storyline, or the quest list ("San d'Oria: Current Quests").</summary>
         public static string PageTitle(StockUiQuestLogBook book, bool completed) => IsQuestArea(book) ? QuestListTitle(book, completed) : NameOf(book);
@@ -412,7 +439,7 @@ namespace Gordian.Engine.Ui
             if (IsQuestArea(book))
             {
                 foreach (var row in QuestRows(catalog, state, book, completed)) lines.Add(StockUiQuestLogLine.Of(row));
-                if (lines.Count == 0) lines.Add(StockUiQuestLogLine.Note(emptyQuests ?? (completed ? NoCompletedQuestsFallback : NoCurrentQuestsFallback)));
+                if (lines.Count == 0) lines.Add(StockUiQuestLogLine.EmptyPage(emptyQuests ?? (completed ? NoCompletedQuestsFallback : NoCurrentQuestsFallback)));
                 return lines;
             }
             var rows = MissionRows(catalog, state, book);
@@ -462,11 +489,40 @@ namespace Gordian.Engine.Ui
         public const int StoryDone = 999;
 
         /// <summary>
+        /// The branches of Promathia's "The Road Forks" (325) and "Three Paths" (530): each branch's first id and its place in
+        /// <see cref="StockUiQuestLogState.PromathiaBranches"/>, 4 bits a branch, how far past its first id it has come (0 lists the first). While the
+        /// fork is the current mission its branches are listed so far; once it is past they count as any other mission.
+        /// Referenced from XiPackets (https://github.com/atom0s/XiPackets), <c>world/server/0x0056</c> (<c>Expansion_CoP2</c>),
+        /// its bits from the retail client on local LandSandBoat with each branch set in turn (2026-12-20, #1486).
+        /// </summary>
+        private static readonly (int Fork, int FirstId, int Shift)[] PromathiaBranches =
+        {
+            (325, 330, 0), (325, 340, 4), (530, 540, 8), (530, 550, 12), (530, 560, 16),
+        };
+
+        /// <summary>The ids a branch of Promathia spans (330-339, 340-349, 540-549 ...).</summary>
+        private const int PromathiaBranchIds = 10;
+
+        /// <summary>Whether <paramref name="id"/> is in a branch of the fork Promathia stands at, and that branch has reached it.</summary>
+        private static bool IsBranchReached(StockUiQuestLogState state, int id)
+        {
+            foreach (var (fork, first, shift) in PromathiaBranches)
+            {
+                if (state.Promathia == fork && id >= first && id < first + PromathiaBranchIds) return id - first <= ((state.PromathiaBranches >> shift) & 0xF);
+            }
+            return false;
+        }
+
+        /// <summary>
         /// A storyline's missions reached, in the table's order: those done and the one in progress. Bit-table storylines
         /// (the nations, Zilart, Aht Urhgan, Wings of the Goddess, Assault, Campaign) mark each mission done by its bit and
-        /// name the current one by id; the numbered storylines (Promathia, the add-on scenarios, Adoulin, Rhapsodies, the
-        /// Voracious Resurgence) count every mission below the current number as done, and a chapter heading up to it as
-        /// reached. A storyline set aside with Tales' Beginning shows its "To Begin ..." row alone. Another nation's: its missions done, none in progress.
+        /// name the current one by id. The numbered storylines (Promathia, the add-on scenarios, Adoulin, Rhapsodies, the
+        /// Voracious Resurgence) list every mission and chapter up to the current number, and the last of them is the one in
+        /// progress: a chapter and its first mission share a number in Adoulin and Rhapsodies, and only the mission is current.
+        /// Promathia alone lists the mission in progress under Completed as well. An add-on scenario not started (0) has its
+        /// first mission, named after the scenario, in progress. A storyline set aside with Tales' Beginning shows its
+        /// "To Begin ..." row alone. Another nation's: its missions done, none in progress. (Retail client on local
+        /// LandSandBoat, 2026-12-20, #1486.)
         /// </summary>
         public static List<StockUiQuestLogRow> MissionRows(StockUiQuestLogCatalog catalog, StockUiQuestLogState state, StockUiQuestLogBook book)
         {
@@ -503,33 +559,27 @@ namespace Gordian.Engine.Ui
                 StockUiQuestLogBook.MissionsRov => state.Rhapsodies,
                 _ => state.Voracious & 0xEFFF,
             };
-            // Nothing started (0); the Voracious Resurgence's bit 31 says its missions are done with none in progress.
-            if (value == 0) return rows;
-            bool noneActive = value == StoryDone || (book == StockUiQuestLogBook.MissionsTvr && (state.Voracious & 0x80000000u) != 0);
+            // Nothing started (0), but for the add-on scenarios; the Voracious Resurgence's bit 31 says its missions are done with
+            // none in progress.
+            bool addOn = book is StockUiQuestLogBook.MissionsAcp or StockUiQuestLogBook.MissionsAmk or StockUiQuestLogBook.MissionsAsa;
+            if (value == 0 && !addOn) return rows;
+            StockUiQuestLogEntry? inProgress = null;
+            if (value != StoryDone && !(book == StockUiQuestLogBook.MissionsTvr && (state.Voracious & 0x80000000u) != 0))
+            {
+                foreach (var entry in entries)
+                {
+                    if (entry.Id < StoryDone && entry.Id <= value) inProgress = entry;
+                }
+            }
             foreach (var entry in entries)
             {
                 if (entry.Id >= StoryDone) continue;
-                if (entry.Depth == 0 && entry.Id <= value && entries.Count > 0 && IsHeading(entries, entry))
-                {
-                    // A chapter is also its first mission: at its number it is reached and in progress (retail image-11:
-                    // Promathia's "Ancient Flames Beckon" under Current and Completed).
-                    rows.Add(new StockUiQuestLogRow(entry, StockUiQuestLogStatus.Heading));
-                    if (entry.Id == value && !noneActive) rows.Add(new StockUiQuestLogRow(entry, StockUiQuestLogStatus.Current));
-                }
-                else if (entry.Id < value) rows.Add(new StockUiQuestLogRow(entry, StockUiQuestLogStatus.Completed));
-                else if (entry.Id == value) rows.Add(new StockUiQuestLogRow(entry, noneActive ? StockUiQuestLogStatus.Completed : StockUiQuestLogStatus.Current));
+                if (entry.Id > value && !(book == StockUiQuestLogBook.MissionsCop && IsBranchReached(state, entry.Id))) continue;
+                bool isCurrent = ReferenceEquals(entry, inProgress);
+                if (isCurrent) rows.Add(new StockUiQuestLogRow(entry, StockUiQuestLogStatus.Current));
+                if (!isCurrent || book == StockUiQuestLogBook.MissionsCop) rows.Add(new StockUiQuestLogRow(entry, StockUiQuestLogStatus.Completed));
             }
             return rows;
-        }
-
-        /// <summary>A chapter heading: a top-level row followed by indented ones (Promathia's "Ancient Flames Beckon").</summary>
-        private static bool IsHeading(IReadOnlyList<StockUiQuestLogEntry> entries, StockUiQuestLogEntry entry)
-        {
-            for (int i = 0; i < entries.Count - 1; i++)
-            {
-                if (ReferenceEquals(entries[i], entry)) return entries[i + 1].Depth > 0;
-            }
-            return false;
         }
 
         /// <summary>The bit table, its first word and the current mission id of a bit-table storyline.</summary>

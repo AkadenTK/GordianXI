@@ -9,6 +9,7 @@ using Gordian.Core.Network;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources.Ui;
 using Gordian.Core.Resources.Tables;
+using Gordian.Core.World;
 using Gordian.Engine.Ui;
 using Xunit;
 
@@ -748,7 +749,12 @@ namespace Gordian.Engine.Tests.Ui
         /// <summary>#1077: the invitee's line is retail's, with no /join hint.</summary>
         [Fact]
         public void InviteLine_IsRetailsWithoutAHint()
-            => Assert.Equal("Gauge invites you to join a party.", StockUiChat.InviteLine("Gauge"));
+            => Assert.Equal("Gauge invites you to join a party.", StockUiChat.InviteLine(new PartyInvite(1, 2, "Gauge", PartyKind.Party, DateTime.UtcNow)));
+
+        [Fact]
+        public void InviteLine_OfAnAllianceNamesTheAlliance() // #1464
+            => Assert.Equal("Ephemeris invites you to form an alliance with their party.",
+                StockUiChat.InviteLine(new PartyInvite(1, 2, "Ephemeris", PartyKind.Alliance, DateTime.UtcNow)));
 
         [Fact]
         public async Task Chat_TellModeNeedsARecipient()

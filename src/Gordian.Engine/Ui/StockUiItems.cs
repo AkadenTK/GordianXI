@@ -80,8 +80,8 @@ namespace Gordian.Engine.Ui
 
     /// <summary>
     /// One row of an item list (the Items and Equipment windows share the list, #351 / #352): the item, its count and where
-    /// it lives (sent in C2S 0x037 / 0x028 / 0x029 / 0x050). <see cref="Greyed"/> rows show why on Confirm
-    /// (<see cref="GreyedReason"/>); <see cref="Equipped"/> marks an item worn in some slot; <see cref="IsStorageOptions"/> is
+    /// it lives (sent in C2S 0x037 / 0x028 / 0x029 / 0x050). <see cref="Greyed"/> rows refuse Confirm,
+    /// saying why when they have a <see cref="GreyedReason"/>; <see cref="Equipped"/> marks an item worn in some slot; <see cref="IsStorageOptions"/> is
     /// the Equipment list's first row, "Storage Options ▶", which opens the storage choice; <see cref="PlacedIn"/> marks a
     /// stack already in the synthesis grid or a trade slot.
     /// </summary>
@@ -387,6 +387,23 @@ namespace Gordian.Engine.Ui
             // it again showed 29 for a 30-slot inventory (the maintainer's round 2, 2026-10-12).
             int total = state.UsableSize > 0 ? state.UsableSize : state.MaxSize;
             return (used, Math.Max(0, total));
+        }
+
+        /// <summary>Whether a row's stack has a price in the character's own bazaar: it can't be used, dropped or synthesized with (#1411).</summary>
+        public static bool IsInBazaar(InventoryState? inventory, StockUiItemRow row) =>
+            inventory != null && inventory.TryGetItem(row.Container, row.Slot, out var item) && item.Price > 0;
+
+        /// <summary>
+        /// Greys the stacks priced in the bazaar, in place: in both Items lists and Crystal Synthesis's, where Confirm on one
+        /// does nothing (retail on local LSB, 2026-12-19, #1411).
+        /// </summary>
+        public static List<StockUiItemRow> GreyInBazaar(List<StockUiItemRow> rows, InventoryState? inventory)
+        {
+            for (int i = 0; i < rows.Count; i++)
+            {
+                if (IsInBazaar(inventory, rows[i])) rows[i] = rows[i] with { Greyed = true };
+            }
+            return rows;
         }
 
         /// <summary>Whether the inventory is full (its size known from S2C 0x01C).</summary>

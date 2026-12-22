@@ -137,6 +137,30 @@ namespace Gordian.Core.Animation
         /// <summary>The state routines by state, so the names are not built on each state change.</summary>
         private static readonly string[] StateEntryRoutines = { "init", "ini1", "ini2", "ini3" };
 
+        /// <summary>
+        /// Whether a state-entry routine (<c>ini1</c>-<c>ini3</c>) sets, with op 0x8C, another stance than its state's number.
+        /// The Jailer of Hope (model 1154, #1475): <c>ini1</c> and <c>ini3</c> set stance 0, under the water (<c>idl0</c>, the
+        /// body 3.3 yalms below the ground), and <c>ini2</c> sets 1, surfaced (<c>1dl0</c>, 3 yalms above it). LandSandBoat's
+        /// script (Jailer_of_Hope.lua) spawns it on sub-animation 5 and sends 6 three seconds later, and retail on
+        /// LandSandBoat flies it on 6 (Al'Taieu, 2026-12-20).
+        /// <para>
+        /// Nine models do (scan of model ids 1-3999, 2026-12-20): 1148, 1149 and 1154, 261 and 263, 322-325. *Inference* for
+        /// all but 1154. Another 50 set no stance but the state's own number and keep the family patterns below.
+        /// </para>
+        /// </summary>
+        internal static bool RemapsItsStates(EntityModel model)
+        {
+            for (int state = 1; state < StateEntryRoutines.Length; state++)
+            {
+                if (StanceSetOnEntering(model, state) is int stance && stance != state) return true;
+            }
+            return false;
+        }
+
+        /// <summary>The stance (0-2) the routine for entering <paramref name="state"/> sets, or null when it sets none.</summary>
+        private static int? StanceSetOnEntering(EntityModel model, int state) =>
+            model.RawMotionRoutines.TryGetValue(StateEntryRoutines[state], out var routine) && routine.Stance is >= 0 and <= 2 ? routine.Stance : null;
+
         /// <summary>The key of a character model's NPC idle (<c>EntityModelLoader.ApplyNpcMotionSet</c>, #967).</summary>
         public const string NpcIdleClip = "npc:idl";
 
@@ -173,6 +197,9 @@ namespace Gordian.Core.Animation
 
             // 0. State-driven models (the crafting furnaces): their state routines pick the stance, not a family pattern.
             if (IsStateDriven(model)) return ResolveStateDrivenStance(model, animationSub);
+
+            // A model whose state-entry routines give the states other stances than their own numbers: the routines decide.
+            if (RemapsItsStates(model)) return (byte)(StanceSetOnEntering(model, animationSub & 0x03) ?? 0);
 
             // 1. Check for Uragnite and defense/shell sub-animation 5 pattern: inShell = 5, outOfShell = 4
             // Protocol specification referenced from LandSandBoat scripts/mixins/families/uragnite.lua

@@ -33,9 +33,6 @@ namespace Gordian.Engine.Ui
         /// <summary>The session's party, search server and social commands for the Party, Search, Linkshell and Communication windows (#489, #490).</summary>
         public IStockUiSocial? Social { get; set; }
 
-        /// <summary>The prompt before Alliance &gt; Dissolve. <b>Provisional:</b> retail's wording is not captured.</summary>
-        public const string DissolveAlliancePrompt = "Dissolve alliance?";
-
         private StockUiPartyContext CurrentParty => PartyContext?.Invoke() ?? default;
 
         // The flags just toggled, until the server's S2C 0x0B4 copy of the config agrees: the label flips at once.
@@ -79,6 +76,23 @@ namespace Gordian.Engine.Ui
             var state = SocialState;
             menu.SetMarks(StockUiParty.MarkedButtons(menu.Name, state, _settings.GetValue(StockUiSettingKey.PartyInviteAlarm)));
             menu.LabelImages = (IReadOnlyDictionary<int, UiShapeReference>?)StockUiParty.LabelImages(menu.Name, state) ?? StockUiOpenMenu.NoLabelImages;
+            menu.HelpOverrides = StockUiParty.HelpOverrides(menu.Name);
+        }
+
+        /// <summary>The party (S2C 0x0C8, 0x0DD) or the target changed: an open Party list's greyed entries, marks and labels follow (#1469).</summary>
+        public void RefreshPartyMenus()
+        {
+            bool changed = false;
+            lock (_sync)
+            {
+                foreach (var menu in _open)
+                {
+                    if (StockUiParty.TitleOf(menu.Name) == null) continue;
+                    RefreshPartyMenu(menu);
+                    changed = true;
+                }
+            }
+            if (changed) Changed?.Invoke();
         }
 
         /// <summary>
@@ -157,9 +171,12 @@ namespace Gordian.Engine.Ui
                     else _ = OpenPeopleAsync(StockUiPeoplePurpose.LevelSync, social.MemberListAsync(), from, StockUiPeople.LevelSyncMenu);
                     break;
                 case StockUiPartyAction.ShowDistribution:
-                    NoticePosted?.Invoke(state.QuartermasterName is { Length: > 0 } name
-                        ? $"Treasure distribution: {name} collects all treasure."
-                        : "Treasure distribution: lottery.");
+                    ReplyPosted?.Invoke(StockUiParty.DistributionLine(state.QuartermasterName));
+                    break;
+                case StockUiPartyAction.OpenDistribution:
+                    // The leader's list opens and the setting prints too (retail on local LSB, 2026-12-20).
+                    lock (_sync) Push(StockUiParty.DistributionMenu, from, Array.Empty<string>(), null, null);
+                    ReplyPosted?.Invoke(StockUiParty.DistributionLine(state.QuartermasterName));
                     break;
                 case StockUiPartyAction.Lottery:
                     RunSocialAndClose(StockUiSocialCommand.SetLottery, default);
@@ -168,10 +185,14 @@ namespace Gordian.Engine.Ui
                     PickPartyMember(entry.Label, StockUiSocialCommand.SetQuartermaster, includeSelf: true);
                     break;
                 case StockUiPartyAction.AllianceForm:
-                    RunSocialAndClose(StockUiSocialCommand.AllianceInviteTarget, default);
+                    RunAllianceAndGoBack(StockUiSocialCommand.AllianceInviteTarget, from);
                     break;
                 case StockUiPartyAction.AllianceDissolve:
-                    _ = ConfirmSocialAsync(DissolveAlliancePrompt, StockUiSocialCommand.AllianceDissolve, default);
+                    RunAllianceAndGoBack(StockUiSocialCommand.AllianceDissolve, from);
+                    break;
+                case StockUiPartyAction.AllianceLeave:
+                    // At once, and the list stays open: the server's group table greys Dissolve and lights Disband (#1469).
+                    _ = RunSocialAsync(StockUiSocialCommand.AllianceLeave, default);
                     break;
                 case StockUiPartyAction.Language:
                     int languages = state.PartyLanguages ^ value;
@@ -189,6 +210,20 @@ namespace Gordian.Engine.Ui
                     NoticePosted?.Invoke($"{entry.Label}: this window is not available yet.");
                     break;
             }
+        }
+
+        /// <summary>
+        /// Form and Dissolve act at once and go back to the Party list, which stays open and follows the server's group table
+        /// (retail on local LSB, 2026-12-19 and 2026-12-20, #1469).
+        /// </summary>
+        private void RunAllianceAndGoBack(StockUiSocialCommand command, StockUiOpenMenu from)
+        {
+            lock (_sync)
+            {
+                if (ReferenceEquals(Top, from)) _open = _open[..^1];
+            }
+            Changed?.Invoke();
+            _ = RunSocialAsync(command, default);
         }
 
         /// <summary>Sends a Party flag and redraws the open list with its label flipped.</summary>

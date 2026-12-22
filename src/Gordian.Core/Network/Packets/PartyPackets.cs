@@ -362,9 +362,11 @@ namespace Gordian.Core.Network.Packets
         }
 
         /// <summary>
-        /// Builds C2S 0x071 (GP_CLI_COMMAND_GROUP_STRIKE): Kick / Strike member from Party or Alliance.
+        /// Builds C2S 0x071 (GP_CLI_COMMAND_GROUP_STRIKE): Kick / Strike member from Party or Alliance. The member goes by name
+        /// alone: retail leaves UniqueNo and ActIndex 0 (local LSB, 2026-12-20), and LandSandBoat
+        /// (https://github.com/LandSandBoat/server, <c>0x071_group_strike.cpp</c>) refuses the packet when they are not.
         /// </summary>
-        public static byte[] BuildGroupStrike(uint targetServerId, ushort targetIndex, string name, byte kind = 0, ushort sequenceId = 0)
+        public static byte[] BuildGroupStrike(string name, byte kind = 0, ushort sequenceId = 0)
         {
             // Total size: 28 bytes (Header: 4, Payload: 24)
             var packet = new byte[28];
@@ -372,14 +374,12 @@ namespace Gordian.Core.Network.Packets
             BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(0, 2), headerWord);
             BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(2, 2), sequenceId);
 
-            BinaryPrimitives.WriteUInt32LittleEndian(packet.AsSpan(4, 4), targetServerId);
-            BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(8, 2), targetIndex);
             packet[10] = kind;
-            packet[11] = 0;
 
             if (!string.IsNullOrEmpty(name))
             {
-                byte[] nameBytes = Encoding.ASCII.GetBytes(name);
+                // Retail sends a name typed in small letters with its first letter capital ("Sextant").
+                byte[] nameBytes = Encoding.ASCII.GetBytes(char.ToUpperInvariant(name[0]) + name[1..]);
                 int copyLen = Math.Min(nameBytes.Length, 15);
                 Array.Copy(nameBytes, 0, packet, 12, copyLen);
             }

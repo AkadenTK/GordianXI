@@ -222,7 +222,8 @@ namespace Gordian.Core.Network.Packets
         }
 
         /// <summary>
-        /// Leaves the current party or alliance (C2S 0x06F).
+        /// Asks to leave the party, or to take the party out of its alliance (C2S 0x06F). The party state stays as it is until
+        /// the server's group table (S2C 0x0C8) changes it: LandSandBoat can refuse, and then sends nothing (#1461).
         /// </summary>
         public async Task LeavePartyAsync(PartyKind kind = PartyKind.Party)
         {
@@ -233,12 +234,12 @@ namespace Gordian.Core.Network.Packets
                 _logPacketCallback?.Invoke(PacketDirection.Outbound, 0x06F, seq, packet);
             }
             await _sendChunkCallback(packet, true).ConfigureAwait(false);
-            _partyState.ClearParty();
-            GordianLog.Info(LogCategories.Party, "Left party.");
+            GordianLog.Info(LogCategories.Party, $"Sent leave ({kind}).");
         }
 
         /// <summary>
-        /// Disbands the current party or alliance (C2S 0x070).
+        /// Asks to disband the party or the alliance (C2S 0x070). As with <see cref="LeavePartyAsync"/> only the server's group
+        /// table changes the party state: LandSandBoat refuses to break up a party that is in an alliance (#1461).
         /// </summary>
         public async Task DisbandPartyAsync(PartyKind kind = PartyKind.Party)
         {
@@ -249,24 +250,23 @@ namespace Gordian.Core.Network.Packets
                 _logPacketCallback?.Invoke(PacketDirection.Outbound, 0x070, seq, packet);
             }
             await _sendChunkCallback(packet, true).ConfigureAwait(false);
-            _partyState.ClearParty();
-            GordianLog.Info(LogCategories.Party, "Disbanded party.");
+            GordianLog.Info(LogCategories.Party, $"Sent disband ({kind}).");
         }
 
         /// <summary>
-        /// Kicks / strikes a member from the party or alliance (C2S 0x071).
+        /// Asks to kick / strike a member from the party or alliance (C2S 0x071). The member stays listed until the server's
+        /// group table drops it, as with <see cref="LeavePartyAsync"/>.
         /// </summary>
-        public async Task KickMemberAsync(uint targetServerId, ushort targetIndex, string name, byte kind = 0)
+        public async Task KickMemberAsync(string name, byte kind = 0)
         {
             ushort seq = ++_sequenceNumber;
-            byte[] packet = PartyPacketBuilder.BuildGroupStrike(targetServerId, targetIndex, name, kind, seq);
+            byte[] packet = PartyPacketBuilder.BuildGroupStrike(name, kind, seq);
             if (LogOutboundOnRoute)
             {
                 _logPacketCallback?.Invoke(PacketDirection.Outbound, 0x071, seq, packet);
             }
             await _sendChunkCallback(packet, true).ConfigureAwait(false);
-            _partyState.RemoveMember(targetServerId);
-            GordianLog.Info(LogCategories.Party, $"Kicked member '{name}' (ID: 0x{targetServerId:X8}) from party.");
+            GordianLog.Info(LogCategories.Party, $"Sent kick for '{name}' (kind {kind}).");
         }
 
         /// <summary>

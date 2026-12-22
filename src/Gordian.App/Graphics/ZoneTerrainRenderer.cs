@@ -240,6 +240,8 @@ namespace Gordian.App.Graphics
         // across zones, and one running instance per spawned actor, dropped on zone change or despawn.
         private readonly Dictionary<ActorEffectSet, Dictionary<WeatherSkyLayer, List<GpuWeatherSkySubmesh>>> _actorEffectMeshes = new(ReferenceEqualityComparer.Instance);
         private readonly Dictionary<uint, ActorEffectInstance> _actorEffects = new();
+        /// <summary>The appearance of each actor whose model has one, drawn beside its own effects (<see cref="SceneEffectPlayer.ForAppearance"/>).</summary>
+        private readonly Dictionary<uint, SceneEffectPlayer> _appearances = new();
         private readonly HashSet<uint> _effectTargets = new();
         private readonly Dictionary<uint, ZoneParticleFrame> _effectTargetFrames = new();
         private readonly HashSet<uint> _liveEffectActors = new();
@@ -1270,6 +1272,7 @@ namespace Gordian.App.Graphics
             _entityRenderer?.ResetEnvironmentProbes();
             _lightSourceVisibility.Clear();
             _actorEffects.Clear();
+            _appearances.Clear();
             ClearWeaponEffects();
             ClearIndiAuras();
             ClearActionEffects();
@@ -3473,8 +3476,11 @@ namespace Gordian.App.Graphics
 
                     if (!_actorEffects.TryGetValue(entity.ServerId, out var instance) || !ReferenceEquals(instance.Effects, effects))
                     {
-                        instance = new ActorEffectInstance(effects, unchecked((int)entity.ServerId));
+                        int seed = unchecked((int)entity.ServerId);
+                        instance = new ActorEffectInstance(effects, seed);
                         StartLuopanBubble(modelId, instance);
+                        if (SceneEffectPlayer.ForAppearance(instance, seed + effects.Layers.Count) is { } starting) _appearances[entity.ServerId] = starting;
+                        else _appearances.Remove(entity.ServerId);
                         _actorEffects[entity.ServerId] = instance;
                         UploadActorEffectMeshes(effects);
                     }
@@ -3496,6 +3502,11 @@ namespace Gordian.App.Graphics
                             Vector3.Normalize(Vector3.TransformNormal(camera.Forward, worldToTarget)), dayOfWeek, moonPhase);
                     }
                     instance.Update(frames, frame, _effectTargetFrames.Count > 0 ? _effectTargetFrames : null);
+                    if (_appearances.TryGetValue(entity.ServerId, out var appearance))
+                    {
+                        appearance.Advance(frames);
+                        appearance.Instance.Update(frames, frame);
+                    }
                 }
             }
 
@@ -3504,7 +3515,11 @@ namespace Gordian.App.Graphics
             {
                 if (!_liveEffectActors.Contains(serverId)) _staleEffectActors.Add(serverId);
             }
-            foreach (uint serverId in _staleEffectActors) _actorEffects.Remove(serverId);
+            foreach (uint serverId in _staleEffectActors)
+            {
+                _actorEffects.Remove(serverId);
+                _appearances.Remove(serverId);
+            }
         }
 
         private void UploadActorEffectMeshes(ActorEffectSet effects)
@@ -3531,7 +3546,9 @@ namespace Gordian.App.Graphics
             {
                 // A body its routine colour hides takes its own glow and sparkles with it, else Carbuncle's show alone at its
                 // feet before its appearance starts, where retail shows nothing (#889).
-                if (!_entityRenderer.IsHiddenByRoutine(serverId)) AddActorInstanceDraws(camera, serverId, instance);
+                if (_entityRenderer.IsHiddenByRoutine(serverId)) continue;
+                AddActorInstanceDraws(camera, serverId, instance);
+                if (_appearances.TryGetValue(serverId, out var appearance)) AddActorInstanceDraws(camera, serverId, appearance.Instance);
             }
         }
 

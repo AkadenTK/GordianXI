@@ -1,5 +1,6 @@
 // tests/Gordian.App.Tests/Graphics/StockUiSynthesisWindowRenderTests.cs
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Gordian.App.Graphics;
 using Gordian.Core.Network.Packets;
@@ -52,6 +53,106 @@ namespace Gordian.App.Tests.Graphics
             Assert.True(screen.HasLightPixel(pixels, gx + 182 + 24, gx + 182 + 120, gy + 24 + 8), "no inventory beside the grid");
             Assert.Equal(3, grid.CompanionRows.Count);
             Assert.True(grid.CompanionRows.First().Greyed); // the crystal in use
+        }
+
+        [Fact]
+        public void AMissingIngredientHasARedX_AndAGreyedOkIsDarker()
+        {
+            using var screen = StockUiOffscreen.TryCreate();
+            if (screen == null) return;
+
+            var menus = Menus(screen, CrystalStacks());
+            var grid = menus.OpenSynthesisGrid(null, new StockUiItemRow(4096, "Fire Crystal", 9, ContainerId.Inventory, 1, 12));
+            Assert.NotNull(grid);
+            grid!.SynthesisSlots[0] = new StockUiSynthesisSlot(642, 1, 2);
+            grid.SynthesisSlots[1] = new StockUiSynthesisSlot(642, 1, 0); // not in the inventory
+            grid.SelectedButtonId = 3;
+            var (px, py, draw) = Drawing(screen, grid);
+            byte[] bright = draw("gpu_synthesis_missing.png");
+            grid.SetGreyed(new HashSet<int> { StockUiSynthesis.OkButton });
+            byte[] dark = draw("gpu_synthesis_greyed_ok.png");
+
+            // The X's core covers x 21-28, y 21-28 of the slot; slots are 34 px apart from (7,22).
+            Assert.False(HasRedPixel(screen, bright, px + 7 + 21, py + 22 + 21, 8), "a red X on the held item");
+            Assert.True(HasRedPixel(screen, bright, px + 41 + 21, py + 22 + 21, 8), "no red X on the missing item");
+            var ok = grid.Menu.FindButton(StockUiSynthesis.OkButton)!;
+            int before = PeakBrightness(screen, bright, px + ok.X, py + ok.Y, 32, 32), after = PeakBrightness(screen, dark, px + ok.X, py + ok.Y, 32, 32);
+            Assert.True(after < before - 60, $"OK is not darkened: peak {after} vs {before}");
+        }
+
+        [Fact]
+        public void APricedCrystalStaysGreyUnderTheCursor()
+        {
+            using var screen = StockUiOffscreen.TryCreate();
+            if (screen == null) return;
+
+            int plain = CursorRowPeak(0), priced = CursorRowPeak(500);
+            Assert.True(priced < plain - 60, $"the priced row under the cursor is not grey: peak {priced} vs {plain}");
+
+            int CursorRowPeak(uint price)
+            {
+                var inventory = CrystalStacks();
+                inventory.SetItemAttributes(ContainerId.Inventory, 1, 4096, 9, price, ItemLockFlag.Normal, ReadOnlySpan<byte>.Empty);
+                var list = Menus(screen, inventory).OpenCrystalList(null);
+                Assert.NotNull(list);
+                Assert.Equal(price > 0, list!.ItemRows[0].Greyed);
+                var (px, py, draw) = Drawing(screen, list);
+                // The first row's name, right of its icon.
+                return PeakBrightness(screen, draw($"gpu_crystal_row_{price}.png"), px + 28, py + 6, 70, 16);
+            }
+        }
+
+        private static InventoryState CrystalStacks()
+        {
+            var inventory = new InventoryState();
+            inventory.SetContainerSizes(ContainerId.Inventory, 30, 30);
+            inventory.SetItem(ContainerId.Inventory, 1, 4096, 9, ItemLockFlag.Normal); // Fire Crystal x9
+            inventory.SetItem(ContainerId.Inventory, 2, 642, 9, ItemLockFlag.Normal);  // Zinc Ore x9
+            return inventory;
+        }
+
+        private static StockUiMenuController Menus(StockUiOffscreen screen, InventoryState inventory) => new()
+        {
+            Library = screen.Library,
+            Inventory = inventory,
+            ItemLookup = id => screen.Resources.TryGetItem(id, out var record) ? record : null,
+        };
+
+        private static (int X, int Y, Func<string, byte[]> Draw) Drawing(StockUiOffscreen screen, StockUiOpenMenu menu)
+        {
+            var frame = menu.Menu.Frame;
+            var placement = StockUiLayout.Place(frame.Anchor, frame.X, frame.Y, frame.Width, frame.Height, 1, screen.Width, screen.Height);
+            var layout = new StockUiScreen(screen.Width, screen.Height, null);
+            return ((int)placement.X, (int)placement.Y, dump => screen.Render(
+                r => StockUiMenuWindow.Draw(r, screen.Library, screen.Font, menu, placement, 0, logFont: screen.LogFont, screen: layout), dump));
+        }
+
+        private static bool HasRedPixel(StockUiOffscreen screen, byte[] pixels, int x0, int y0, int size)
+        {
+            for (int y = y0; y < y0 + size; y++)
+            {
+                for (int x = x0; x < x0 + size; x++)
+                {
+                    var p = screen.Pixel(pixels, x, y);
+                    if (p.R > 180 && p.G < 80 && p.B < 80) return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>The brightest pixel (its strongest channel) of a rectangle.</summary>
+        private static int PeakBrightness(StockUiOffscreen screen, byte[] pixels, int x0, int y0, int width, int height)
+        {
+            int peak = 0;
+            for (int y = y0; y < y0 + height; y++)
+            {
+                for (int x = x0; x < x0 + width; x++)
+                {
+                    var p = screen.Pixel(pixels, x, y);
+                    peak = Math.Max(peak, Math.Max(p.R, Math.Max(p.G, p.B)));
+                }
+            }
+            return peak;
         }
     }
 }

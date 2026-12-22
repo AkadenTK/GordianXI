@@ -294,6 +294,9 @@ namespace Gordian.App.Graphics
             _inParty = groups.InGroup;
             // An event's message mode (opcode 0x67) hides the HUD windows and shows the event's lines on the screen instead; name plates stay (the retail recording shows them through the aerial shots).
             bool cutscene = session.Events.IsCutsceneHud;
+            // Any event, an NPC's plain talk included, takes the target window, the cursors and the compass off the screen until
+            // it ends; the name plates, party and log stay (retail on local LSB, 2026-12-20, #1490).
+            bool inEvent = session.Events.IsActive;
             NamePlateBounds? targetPlate = null, subTargetPlate = null;
             // Zoning (#350): retail closes the interface and the name plates the moment the player crosses, before the scene
             // fades, and opens them again as the next zone starts to fade in (the 2026-10-11 retail recording).
@@ -313,12 +316,12 @@ namespace Gordian.App.Graphics
             long now = Stopwatch.GetTimestamp();
             Vector2? targetTip = null;
             bool cursorsHidden = (_hiddenElements & StockUiElement.TargetCursor) != 0;
-            if (targetCursor is { } cursor && session.ActionService.CurrentTarget != null && !cutscene && !zoning && !cursorsHidden)
+            if (targetCursor is { } cursor && session.ActionService.CurrentTarget != null && !inEvent && !zoning && !cursorsHidden)
             {
                 targetTip = CursorTip(cursor, targetPlate);
                 StockUiTargetWindow.DrawCursor(renderer, library, targetTip.Value, Layout.EffectiveScale, now);
             }
-            if (subTargetCursor is { } subCursor && session.ActionService.SubTargeting is { } picking && !cutscene && !cursorsHidden)
+            if (subTargetCursor is { } subCursor && session.ActionService.SubTargeting is { } picking && !inEvent && !cursorsHidden)
             {
                 // The sub-target cursor (#240): the target cursor in violet; on your own target it sits 12 px above
                 // that target's cursor (retail capture 2026-10-11, maintainer: video frames at 2556 x 1434, 1:1).
@@ -353,7 +356,7 @@ namespace Gordian.App.Graphics
                 DrawRollColumns(renderer);
                 if (party?.Pet is { } petRow) DrawPetRow(renderer, session, petRow);
                 DrawTargetWindow(renderer, library, session, party?.Placement, ownParty, width, height);
-                DrawStatusIcons(renderer, library, session, width, height);
+                if (!session.Events.HidesStatusIcons) DrawStatusIcons(renderer, library, session, width, height);
             }
             else
             {
@@ -396,7 +399,7 @@ namespace Gordian.App.Graphics
                 // The server's FreezeFlag (S2C 0x037) removes the compass while it holds the player (XiPackets, #511).
                 // Nor is it drawn over the Map window's map (#1030: retail).
                 // The full-screen log covers it (retail, 2026-12-11, #1083).
-                if (!cutscene && (_hiddenElements & StockUiElement.Compass) == 0 && !session.LocalPlayer.IsServerFrozen && !_mapDrawn
+                if (!inEvent && (_hiddenElements & StockUiElement.Compass) == 0 && !session.LocalPlayer.IsServerFrozen && !_mapDrawn
                     && !session.Chat.FullLogOpen)
                 {
                     // Under the window effect panels drawn this frame, which cover it (PR #1388 review).
@@ -697,11 +700,14 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// The compass above the log (#485): hidden while a window sits in its place (the target command menu and the like),
         /// any window drawn after the log, from <paramref name="coverFrom"/> in <see cref="StockUiRenderer.DrawnWindows"/>: a
-        /// menu placement or a box a window draws beside it, such as the item info window (#506).
+        /// menu placement or a box a window draws beside it, such as the item info window (#506). A page that takes the command
+        /// menu's place hides it too, wherever the page is drawn (<see cref="StockUiOpenMenu.CoversCommandMenu"/>, #1394).
         /// </summary>
         private void DrawCompass(StockUiRenderer renderer, UiResourceLibrary library, CharacterSession session, int coverFrom, uint width, uint height)
         {
             if (_font is not { } font) return;
+            var menus = session.ActionService.Menus;
+            if ((_hiddenElements & StockUiElement.Menus) == 0 && !menus.Suspended && menus.OpenMenus.Any(m => m.CoversCommandMenu)) return;
             float s = Layout.EffectiveScale;
             float lineBottom = StockUiCompass.LineBottom(_logTop, height, s);
             var world = session.World;
@@ -1392,7 +1398,8 @@ namespace Gordian.App.Graphics
         {
             // The target window follows the sub-target cursor while it is up (retail note C3 and image-26, 2026-10-12).
             var picking = session.ActionService.SubTargeting;
-            var target = picking?.Current ?? session.ActionService.CurrentTarget;
+            // None shows while an event runs, though the character keeps its target until the end (#1490).
+            var target = session.Events.IsActive ? null : picking?.Current ?? session.ActionService.CurrentTarget;
             var font = _font;
             if (!library.TryGetMenu("targetwi", out var menu)) return;
 

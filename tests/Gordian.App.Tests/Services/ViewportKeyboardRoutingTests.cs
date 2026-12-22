@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Gordian.App.Tests.Graphics;
 using Gordian.App.ViewModels;
 using Gordian.Core.Network;
 using Gordian.Core.Resources.Events;
@@ -11,6 +12,7 @@ using Gordian.Engine.Events;
 using Gordian.Engine.Input;
 using Gordian.Engine.Sessions;
 using Gordian.Engine.Ui;
+using Gordian.Engine.Ui.Lobby;
 
 namespace Gordian.App.Tests.Services;
 
@@ -294,6 +296,45 @@ public class ViewportKeyboardRoutingTests
         Assert.False(session.Chat.Input.IsOpen);
     }
 
+    /// <summary>#1472: the deletion's Delete button answers only while D is down; letting it go takes that back.</summary>
+    [Fact]
+    public Task LobbyDeletion_WantsTheDKeyHeld() => Run(() =>
+    {
+        var lobby = DeletingLobby();
+        using var shell = new Shell(lobby);
+        var window = shell.Window;
+        var erase = lobby.Prompt;
+        void Return() => Down(window, Key.Enter, PhysicalKey.Enter, "\r");
+
+        Return();
+        Assert.Same(erase, lobby.Prompt);
+        Down(window, Key.D, PhysicalKey.D, "d");
+        Up(window, Key.D, PhysicalKey.D);
+        Return();
+        Assert.Same(erase, lobby.Prompt);
+
+        Down(window, Key.D, PhysicalKey.D, "d");
+        Return();
+        Assert.NotSame(erase, lobby.Prompt);
+        Assert.Contains(lobby.Prompt!.Lines, line => line.Contains("30"));
+    });
+
+    /// <summary>A lobby on the deletion's second question, the cursor on Delete; its countdown never gets past the first second.</summary>
+    private static LobbyController DeletingLobby()
+    {
+        var backend = new LobbyRenderTests.FakeBackend();
+        backend.List.Add(LobbyRenderTests.Character(1, "Knot", 1, 0, 1, 1));
+        var lobby = new LobbyController(backend, null, null, showLicence: false)
+        {
+            DeleteCountdownTick = () => new TaskCompletionSource().Task,
+        };
+        lobby.Activate(lobby.ActiveMenu!, LobbyController.DeleteButton);
+        lobby.HandleInput(LobbyInput.Confirm); // the character
+        lobby.Activate(lobby.ActiveMenu!, LobbyController.PromptFirstButton); // Yes
+        lobby.HandleInput(LobbyInput.Left); // Delete
+        return lobby;
+    }
+
     private static CharacterSession Session(InputProfileHub hub) => new(
         "Routing_" + Guid.NewGuid().ToString("N"), 1, "fixture",
         new SessionNetworkManager("127.0.0.1", 54230), hub);
@@ -307,10 +348,12 @@ public class ViewportKeyboardRoutingTests
     private sealed class Shell : IDisposable
     {
         public ViewportWindow Window { get; }
-        public Shell(CharacterSession session)
+        public Shell(CharacterSession session) : this(vm => vm.ActiveTab = vm.AddSession(session)) { }
+        public Shell(LobbyController lobby) : this(vm => vm.AddLobby(lobby)) { }
+        private Shell(Action<ViewportViewModel> fill)
         {
             var vm = new ViewportViewModel();
-            vm.ActiveTab = vm.AddSession(session);
+            fill(vm);
             Window = new ViewportWindow("KeyboardRouting_" + Guid.NewGuid().ToString("N"));
             Window.FindControl<Gordian.App.Graphics.VeldridViewportControl>("ViewportControl")!.IsVisible = false;
             Window.DataContext = vm;

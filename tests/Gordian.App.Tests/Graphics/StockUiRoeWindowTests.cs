@@ -86,5 +86,35 @@ namespace Gordian.App.Tests.Graphics
             Assert.True(started.Task.Wait(TimeSpan.FromSeconds(10)), "RoeStarted not called");
             Assert.Equal(menus.SelectedRoeObjective(objectives)!.Id, started.Task.Result);
         }
+
+        /// <summary>With no objective done, Other lists and writes ROM/165/77 135 on its first row's line (retail client, 2026-12-20, #1516).</summary>
+        [Fact]
+        public void RendersAnEmptyCategory()
+        {
+            using var screen = StockUiOffscreen.TryCreate();
+            if (screen == null) return;
+            var roe = RecordsOfEminenceTables.Load(screen.Resources.LoadDatBytes);
+            if (roe == null) return;
+            var catalog = StockUiQuestLogCatalog.FromTables(screen.Resources.GetDMsgTable);
+            var menus = new StockUiMenuController
+            {
+                Library = screen.Library,
+                MenuStringText = id => screen.Resources.TryGetString(DMsgCategory.MenuStrings, id, out var t) ? t : null,
+                QuestLogCatalog = () => catalog,
+                QuestLogState = () => new StockUiQuestLogState(),
+                RoeTables = () => roe,
+                RoeState = () => new StockUiRoeState(Array.Empty<StockUiRoeSlot>(), _ => false),
+            };
+            var kind = menus.OpenQuests(null)!;
+            kind.SelectedButtonId = StockUiRecordsOfEminence.ObjectiveListButton;
+            menus.Activate();
+            var list = menus.Top!;
+            Assert.Equal(new[] { "Tutorial", "Other" }, list.Rows.Select(r => r.Text));
+            list.SelectedButtonId = 2;
+            menus.Activate();
+            Assert.Equal(("Other", "No objectives are available at this time."), (menus.Top!.RoeListTitle, menus.Top!.EmptyText));
+            var shot = RenderOpen(screen, menus, "gpu_roe_empty.png");
+            Assert.True(screen.HasLightPixel(shot, 16 + 20, 16 + 120, 48 + 39 + 9, threshold: 150), "no empty-category line");
+        }
     }
 }

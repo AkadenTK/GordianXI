@@ -21,9 +21,9 @@ namespace Gordian.Engine.Tests.Ui
             Assert.All(StockUiTextLayout.Wrap("AAAA BBBB CCCC", Wide, 50), l => Assert.True(Wide(l) <= 50, l));
             Assert.Equal(2, StockUiTextLayout.Wrap("a b c d e f", t => t.Length, 1, maxLines: 2).Count);
             Assert.Empty(StockUiTextLayout.Wrap(null, t => t.Length, 10));
-            // Blank lines go unless asked for (key item texts keep them, but not at the start or end).
+            // Blank lines go unless asked for (key item texts keep them, and most start with one, but not at the end).
             Assert.Equal(new[] { "a", "b" }, StockUiTextLayout.Wrap("\na\n\nb\n", t => t.Length, 10));
-            Assert.Equal(new[] { "a", "", "b" }, StockUiTextLayout.Wrap("\na\n\nb\n", t => t.Length, 10, keepBlankLines: true));
+            Assert.Equal(new[] { "", "a", "", "b" }, StockUiTextLayout.Wrap("\na\n\nb\n", t => t.Length, 10, keepBlankLines: true));
         }
 
         [Fact]
@@ -32,6 +32,13 @@ namespace Gordian.Engine.Tests.Ui
             var lines = StockUiTextLayout.Wrap("abcdefghij xy", t => t.Length, 4);
             Assert.Equal(new[] { "abcd", "efgh", "ij", "xy" }, lines);
             Assert.All(lines, l => Assert.True(l.Length <= 4));
+        }
+
+        /// <summary>A line's own indent stays on its first line only: a mission's orders, a key item's signature (#1486).</summary>
+        [Fact]
+        public void Wrap_KeepsALinesLeadingSpaces()
+        {
+            Assert.Equal(new[] { "Orders:", "  aa bb", "cc", "   -Cid" }, StockUiTextLayout.Wrap("Orders:\n  aa bb cc\n   -Cid", t => t.Length, 8));
         }
 
         [Fact]

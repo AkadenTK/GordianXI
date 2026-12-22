@@ -2,7 +2,6 @@
 using System;
 using System.IO;
 using System.Text;
-using Gordian.Core.Diagnostics;
 
 namespace Gordian.Core.Resources.Tables
 {
@@ -22,7 +21,13 @@ namespace Gordian.Core.Resources.Tables
         /// <summary>"%s's title: %s", printed by a check of another player (#1177).</summary>
         public const int CheckTitle = 51;
 
-        /// <summary>A ROM/165/73 notice with its <c>%d</c> / <c>%s</c> filled in order, or <paramref name="fallback"/> filled when the table has none.</summary>
+        /// <summary>"Delete character: %s?", the lobby's first deletion question (#1472).</summary>
+        public const int DeleteCharacterQuestion = 41;
+
+        /// <summary>"Your character will be deleted in %d seconds.", the lobby's deletion countdown (#1472).</summary>
+        public const int DeleteCountdown = 55;
+
+        /// <summary>A DAT line with its <c>%d</c> / <c>%s</c> filled in order, or <paramref name="fallback"/> filled when the table has none.</summary>
         public static string Printf(string? format, string fallback, params string[] values)
         {
             string text = format is { Length: > 0 } ? format : fallback;
@@ -40,25 +45,7 @@ namespace Gordian.Core.Resources.Tables
             return filled.ToString();
         }
 
-        /// <summary>
-        /// Reads the table through <paramref name="loadDat"/> (a game-relative path to bytes); null when it is missing,
-        /// unreadable or not an <c>XISTRING</c> table, logged once here: the menus then print their typed fallbacks.
-        /// </summary>
-        public static XiStringTable? Load(Func<string, byte[]?> loadDat)
-        {
-            ArgumentNullException.ThrowIfNull(loadDat);
-            XiStringTable? table = null;
-            try
-            {
-                if (loadDat(TablePath) is { } bytes) table = XiStringTable.Parse(bytes);
-            }
-            catch (Exception ex)
-            {
-                GordianLog.Warn(LogCategories.Res, $"Menu notices ({TablePath}) could not be read: {ex.Message}");
-                return null;
-            }
-            if (table == null) GordianLog.Warn(LogCategories.Res, $"Menu notices ({TablePath}) not found or not an XISTRING table; the menus use their own texts.");
-            return table;
-        }
+        /// <summary>Reads the table (<see cref="XiStringTable.Load"/>); without it the menus print their typed fallbacks.</summary>
+        public static XiStringTable? Load(Func<string, byte[]?> loadDat) => XiStringTable.Load(loadDat, TablePath, "Menu notices");
     }
 }

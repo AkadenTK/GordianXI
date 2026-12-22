@@ -59,6 +59,16 @@ namespace Gordian.Core.Tests.Resources
             Assert.Equal("The Republic of Bastok", text.Status(LobbyTextTables.BastokTitle));
             Assert.Equal("You cannot create any more characters.", text.Status(LobbyTextTables.CannotCreateMoreCharacters));
             Assert.StartsWith("Register \"%s\"", text.Status(LobbyTextTables.RegisterAndBeginLine1));
+            Assert.Equal("Player data registered.", text.Status(LobbyTextTables.PlayerDataRegistered));
+            Assert.StartsWith("Please enter a name", text.Notice(LobbyTextTables.HelpEnterName));
+            Assert.StartsWith("Choose the world", text.Config(LobbyTextTables.HelpChooseWorld));
+            Assert.Equal("Delete character: %s?", text.MenuNotice(MenuNoticeTable.DeleteCharacterQuestion));
+            Assert.StartsWith("Are you sure", text.Status(LobbyTextTables.DeleteEraseQuestion));
+            Assert.Equal("To delete your character, hold down", text.Notice(LobbyTextTables.DeleteHoldLine1));
+            Assert.Equal("the L3 button or the \"D\" key and", text.Notice(LobbyTextTables.DeleteHoldLine2));
+            Assert.Equal("select the \"Delete\" button.", text.Notice(LobbyTextTables.DeleteHoldLine3));
+            Assert.Equal("Your character will be deleted in %d seconds.", text.MenuNotice(MenuNoticeTable.DeleteCountdown));
+            Assert.StartsWith("Select cancel", text.Status(LobbyTextTables.DeleteCountdownCancel));
 
             var nameTaken = text.ErrorLines(313);
             Assert.Equal("The character name you entered is unavailable.", nameTaken[0]);

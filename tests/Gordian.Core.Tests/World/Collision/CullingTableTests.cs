@@ -37,7 +37,7 @@ namespace Gordian.Core.Tests.World.Collision
             var zone = new ZoneCollisionMesh(new List<CollisionTriangle>(Floor(0, 0, 20, 20, 0, table: 2)));
             var interior = new ZoneCollisionMesh(new List<CollisionTriangle>(Floor(100, 100, 120, 120, 0, table: 0)));
 
-            var merged = ZoneCollisionMesh.Merge(zone, new[] { interior });
+            var merged = ZoneCollisionMesh.Merge(zone, new Dictionary<int, ZoneCollisionMesh> { [1] = interior });
 
             Assert.Equal(2, merged.CullingTableUnder(new Vector3(5, -2, 5)));
             Assert.Equal(-1, merged.CullingTableUnder(new Vector3(110, -2, 110)));

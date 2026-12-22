@@ -6,32 +6,34 @@ using Gordian.Core.Resources.Ui;
 namespace Gordian.Engine.Ui
 {
     /// <summary>
-    /// What the Party menu needs to know about the character's party: which of the three menus to open and which entries
+    /// What the Party menu needs to know about the character's party: which of the four menus to open and which entries
     /// are greyed.
     /// </summary>
     /// <param name="InParty">The server says the character is in a party, even a party of one.</param>
     /// <param name="IsLeader">The character leads the party.</param>
-    /// <param name="OtherMembers">How many members besides the character (Trusts included).</param>
+    /// <param name="OtherMembers">How many members your own party has besides the character (Trusts included, the alliance's other parties not).</param>
     /// <param name="InAlliance">The party belongs to an alliance.</param>
     /// <param name="SeekingParty">The party flag is on (seeking a party).</param>
     /// <param name="IsAllianceLeader">The character leads the alliance.</param>
+    /// <param name="PlayerTargeted">The target is a player: anyone, a party member or the character itself included.</param>
     public readonly record struct StockUiPartyContext(bool InParty, bool IsLeader, int OtherMembers, bool InAlliance, bool SeekingParty = false,
-        bool IsAllianceLeader = false);
+        bool IsAllianceLeader = false, bool PlayerTargeted = false);
 
     /// <summary>
-    /// The main menu's Party entry (#397, #24). The English menu DAT carries three Party lists in the top right corner,
+    /// The main menu's Party entry (#397, #24). The English menu DAT carries four Party lists in the top right corner,
     /// found by dumping every menu and matching the label sprites against the maintainer's retail captures
     /// (<c>Party_Menu_Leader.png</c>, <c>Party_Menu_Member.png</c>, <c>Party_Menu_Ungrouped.png</c>, 2026-10-16): <c>prty1</c>
     /// (not in a party: Seek Party, Find Member, Request, View Request, Autogroup, Languages, Alarm Type), <c>prty2</c> (a
     /// member: Member List, Request, View Request, Rearrange, Focus, Distribution, Disband) and <c>prty3</c> (the leader:
     /// Find Member, Member List, Request, View Request, Distribution, Chg. Leader, Rearrange, Focus, Rmv. Member, Disband,
     /// Alliance, Level Sync). <c>prty6</c> is the ungrouped list with the party flag on (its first entry's help is "Turn off
-    /// party flag." where <c>prty1</c>'s is "Toggle party flag.", and it has no Alarm Type); <c>prty7</c> is a leader's list
-    /// whose Distribution only shows the setting ("Check treasure distribution setting."), a state not captured, so it is
-    /// not opened. The entries' submenus (#489, the 2026-10-31 dump with titles ROM/165/76 and help ROM/165/75): Alliance
-    /// opens <c>prty4</c> (title 96: Form 1, Dissolve 2), Languages <c>prty5us</c> (title 97: English 1, French 2, German 3,
-    /// Japanese 4, Other 5; <c>prty5</c> is the Japanese order), the leader's Distribution <c>prty8</c> (title 98: Lottery 1,
-    /// the representative 2) and Alarm Type <c>alarm</c> (440,48, 56 x 140, title 19: Off 1 and sounds 1-7 as 2-8).
+    /// party flag." where <c>prty1</c>'s is "Toggle party flag.", and it has no Alarm Type); <c>prty7</c> is the list of a party
+    /// leader in someone else's alliance (#1469): <c>prty3</c> with Dissolve ("Dissolve current alliance with other party.")
+    /// in Alliance's place and a Distribution that only shows the setting. The entries' submenus (#489, the 2026-10-31 dump
+    /// with titles ROM/165/76 and help ROM/165/75): Alliance opens <c>prty4</c> (title 96: Form 1, Dissolve 2), Languages
+    /// <c>prty5us</c> (title 97: English 1, French 2, German 3, Japanese 4, Other 5; <c>prty5</c> is the Japanese order), the
+    /// leader's Distribution <c>prty8</c> (title 98: Lottery 1, the representative 2) and Alarm Type <c>alarm</c> (440,48, 56
+    /// x 140, title 19: Off 1 and sounds 1-7 as 2-8).
     /// </summary>
     /// <summary>What a Party menu entry (or a person's option) does (#489); the menu entry's Argument with <see cref="StockUiParty.Action"/>.</summary>
     public enum StockUiPartyAction
@@ -48,10 +50,14 @@ namespace Gordian.Engine.Ui
         LevelSync,
         Focus,
         ShowDistribution,
+        OpenDistribution,
         Lottery,
         Quartermaster,
         AllianceForm,
         AllianceDissolve,
+
+        /// <summary>Dissolve in <c>prty7</c>: takes the party out of the alliance.</summary>
+        AllianceLeave,
 
         /// <summary>A Languages row: toggles its bit (the value).</summary>
         Language,
@@ -74,7 +80,8 @@ namespace Gordian.Engine.Ui
         /// <summary>Unpacks <see cref="Action"/>.</summary>
         public static (StockUiPartyAction Action, int Value) ActionOf(int argument) => ((StockUiPartyAction)(argument & 0xFF), argument >> 8);
 
-        public const string NotInPartyMenu = "prty1", MemberMenu = "prty2", LeaderMenu = "prty3", SeekingMenu = "prty6";
+        public const string NotInPartyMenu = "prty1", MemberMenu = "prty2", LeaderMenu = "prty3", SeekingMenu = "prty6",
+            AlliedLeaderMenu = "prty7";
         public const string AllianceMenu = "prty4", LanguagesMenu = "prty5us", DistributionMenu = "prty8", AlarmMenu = "alarm";
 
         // Button ids of the DAT's buttons (their order down the list is not their id order).
@@ -85,6 +92,9 @@ namespace Gordian.Engine.Ui
         public const int LeaderFindMemberButton = 1, LeaderMemberListButton = 2, LeaderRequestButton = 11, LeaderViewRequestButton = 12,
             LeaderDistributionButton = 3, ChangeLeaderButton = 4, LeaderRearrangeButton = 9, LeaderFocusButton = 10,
             RemoveMemberButton = 5, LeaderDisbandButton = 6, AllianceButton = 7, LevelSyncButton = 8;
+
+        /// <summary><c>prty7</c>'s Dissolve; its other buttons have <c>prty3</c>'s ids.</summary>
+        public const int AlliedDissolveButton = 7;
         public const int SeekingOffButton = 1, SeekingFindMemberButton = 2, SeekingRequestButton = 5, SeekingViewRequestButton = 6,
             SeekingAutogroupButton = 3, SeekingLanguagesButton = 4;
         public const int AllianceFormButton = 1, AllianceDissolveButton = 2;
@@ -106,7 +116,11 @@ namespace Gordian.Engine.Ui
         /// (the maintainer's round 1 check, 2026-11-01), which <c>prty6</c> (no Alarm Type) does not fit.
         /// </summary>
         public static string MenuFor(StockUiPartyContext party) =>
-            !party.InParty ? NotInPartyMenu : party.IsLeader ? LeaderMenu : MemberMenu;
+            !party.InParty ? NotInPartyMenu
+            : !party.IsLeader ? MemberMenu
+            : party.InAlliance && !party.IsAllianceLeader ? AlliedLeaderMenu : LeaderMenu;
+
+        private static bool IsLeaderList(string menuName) => Is(menuName, LeaderMenu) || Is(menuName, AlliedLeaderMenu);
 
         /// <summary>
         /// The label images ("menu windowps") the Party lists swap in for a flag that is on: "Play Solo" over Seek Party
@@ -138,7 +152,7 @@ namespace Gordian.Engine.Ui
             {
                 Swap(state.Recruiting, MemberRequestButton, StopRequestImage);
             }
-            else if (Is(menuName, LeaderMenu))
+            else if (IsLeaderList(menuName))
             {
                 Swap(state.Recruiting, LeaderRequestButton, StopRequestImage);
                 Swap(state.LevelSynced, LevelSyncButton, LevelSyncOffImage);
@@ -148,10 +162,10 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The help bar's title for a Party menu (null for any other menu): "Party" for the ungrouped and member lists and
-        /// "Party Leader" for the leader's, as the captures' help bar reads (frame title ids 19 / 94 / 95, ROM/165/76).
+        /// "Party Leader" for the leader's two, as the captures' help bar reads (frame title ids 19 / 94 / 95, ROM/165/76).
         /// </summary>
         public static string? TitleOf(string menuName) =>
-            Is(menuName, LeaderMenu) ? "Party Leader"
+            IsLeaderList(menuName) ? "Party Leader"
             : Is(menuName, NotInPartyMenu) || Is(menuName, MemberMenu) || Is(menuName, SeekingMenu) || Is(menuName, AlarmMenu) ? "Party"
             : Is(menuName, AllianceMenu) ? "Alliance"
             : Is(menuName, LanguagesMenu) ? "Languages"
@@ -181,32 +195,52 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// The entries drawn greyed (their kind-4 alternate images). Retail's capture greys only Alliance of a leader's menu
-        /// and does not say why. <b>Provisional:</b> Alliance is greyed while the party has no other member and no alliance
-        /// (it opens Form / Dissolve, so an alliance keeps it), and Chg. Leader, Rmv. Member and Level Sync while there is
-        /// nobody else in the party.
+        /// The entries drawn greyed (their kind-4 alternate images), as the retail client greys them role by role (local LSB,
+        /// 2026-12-19 and 2026-12-20, #1469): Disband for a leader while the party is in an alliance, which the server would
+        /// refuse; Alliance with no alliance to dissolve and no player targeted to form one with; Form without a player
+        /// targeted; each Dissolve without an alliance; Chg. Leader and Rmv. Member in a party of one.
         /// </summary>
         public static HashSet<int>? GreyedButtons(string menuName, StockUiPartyContext party)
         {
+            var greyed = new HashSet<int>();
             if (Is(menuName, AllianceMenu))
             {
-                // Only the alliance leader dissolves the alliance or brings in another party (LandSandBoat's C2S 0x070 and
-                // 0x06E kind 5 check isAllianceLeader; round 1: a party leader's Dissolve took them out of the alliance and
-                // their party). PROVISIONAL: when retail uses the greyed alternates is not captured.
-                if (!party.InAlliance) return new HashSet<int> { AllianceDissolveButton };
-                return party.IsAllianceLeader ? null : new HashSet<int> { AllianceFormButton, AllianceDissolveButton };
+                if (!party.PlayerTargeted) greyed.Add(AllianceFormButton);
+                if (!party.InAlliance) greyed.Add(AllianceDissolveButton);
             }
-            if (!Is(menuName, LeaderMenu)) return null;
-            var greyed = new HashSet<int>();
-            if (party.OtherMembers == 0)
+            else if (IsLeaderList(menuName))
             {
-                greyed.Add(ChangeLeaderButton);
-                greyed.Add(RemoveMemberButton);
-                greyed.Add(LevelSyncButton);
+                if (party.OtherMembers == 0)
+                {
+                    greyed.Add(ChangeLeaderButton);
+                    greyed.Add(RemoveMemberButton);
+                }
+                if (party.InAlliance) greyed.Add(LeaderDisbandButton);
+                else if (Is(menuName, AlliedLeaderMenu)) greyed.Add(AlliedDissolveButton);
+                else if (!party.PlayerTargeted) greyed.Add(AllianceButton);
             }
-            // Alliance opens the Form / Dissolve list, so an alliance keeps it open to dissolve.
-            if (party.OtherMembers == 0 && !party.InAlliance) greyed.Add(AllianceButton);
             return greyed.Count > 0 ? greyed : null;
         }
+
+        /// <summary>
+        /// Find Member's help line (ROM/165/75): "Search current region for characters who are seeking parties." Retail shows it
+        /// over the leaders' lists and the ungrouped one (local LSB, 2026-12-20), not the line the buttons carry ("Add a new
+        /// member to party.", 391, in the leaders').
+        /// </summary>
+        public const int FindMemberHelp = 16;
+
+        /// <summary>The help lines a Party list swaps for its buttons' own (<see cref="FindMemberHelp"/>); null for none.</summary>
+        public static Dictionary<int, int>? HelpOverrides(string menuName) =>
+            Is(menuName, NotInPartyMenu) || Is(menuName, SeekingMenu) ? new Dictionary<int, int> { [UngroupedFindMemberButton] = FindMemberHelp }
+            : IsLeaderList(menuName) ? new Dictionary<int, int> { [LeaderFindMemberButton] = FindMemberHelp }
+            : null;
+
+        /// <summary>
+        /// The line Distribution prints: "Current setting: Your treasure is being pooled." (retail on local LSB, 2026-12-20;
+        /// ROM/165/72), or who the quartermaster is (ROM/165/73 row 2).
+        /// </summary>
+        public static string DistributionLine(string? quartermaster) => quartermaster is { Length: > 0 }
+            ? $"Current setting: {quartermaster} is the party quartermaster."
+            : "Current setting: Your treasure is being pooled.";
     }
 }

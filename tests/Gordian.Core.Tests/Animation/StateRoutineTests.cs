@@ -375,7 +375,7 @@ namespace Gordian.Core.Tests.Animation
         }
 
         /// <summary>
-        /// A state whose routine ends in a looping clip (282's <c>ini3</c> into <c>3tl</c>, 322's <c>ini2</c> into <c>1dl</c>)
+        /// A state whose routine ends in a looping clip (282's <c>ini3</c> into <c>3tl</c>)
         /// rests on that clip looping, not frozen on one frame (#710 round 4); first seen in the state, it loops from the start.
         /// </summary>
         [Fact]

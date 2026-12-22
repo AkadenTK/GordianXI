@@ -400,7 +400,10 @@ namespace Gordian.Engine.Tests.Network
         {
             h.Actions.UiVisibility.Hide("test", StockUiElement.Menus);
             var input = new InputState();
-            var controller = new PlayerLocomotionController(input, KeyboardLayout.Catalog(KeyboardMode.Full), h.World, h.Player, h.Actions);
+            var profile = KeyboardLayout.Catalog(KeyboardMode.Full);
+            profile.Bind(InputAction.RangedAttack, new InputChord(GordianKey.O, InputModifiers.Control)); // no default key
+            profile.Bind(InputAction.CallForHelp, new InputChord(GordianKey.D, InputModifiers.Control));
+            var controller = new PlayerLocomotionController(input, profile, h.World, h.Player, h.Actions);
             return keys =>
             {
                 foreach (var key in keys) input.SetKeyDown(key);
@@ -518,7 +521,8 @@ namespace Gordian.Engine.Tests.Network
         public async Task Unconscious_LogOutHealAttackAndCheckKeysSendNothing()
         {
             // Retail under Ashita on LSB after !hp 0, 2026-12-07 (#843): the Heal keys print the refusal; Pause (Log Out),
-            // Ctrl+A and Ctrl+C print nothing. None of them sends.
+            // Ctrl+A and Ctrl+C print nothing, nor do the Ranged Attack and Call For Help keys (2026-12-20, #1484). None of
+            // them sends.
             var h = new Harness();
             var mob = new WorldEntity(0x0100, 0x100 & 0x3FF, EntityType.Monster) { Name = "Mob", Position = new Vector3(0f, 0f, 3f), IsSpawned = true };
             h.World.UpsertEntity(mob);
@@ -532,6 +536,8 @@ namespace Gordian.Engine.Tests.Network
             press(new[] { GordianKey.LeftCtrl, GordianKey.H });
             press(new[] { GordianKey.LeftCtrl, GordianKey.A });
             press(new[] { GordianKey.LeftCtrl, GordianKey.C });
+            press(new[] { GordianKey.LeftCtrl, GordianKey.O });
+            press(new[] { GordianKey.LeftCtrl, GordianKey.D });
             Assert.Equal(new[] { PlayerActionService.UnconsciousRefusal }, errors);
 
             // Raised, the Log Out key sends again, and it is the only packet: nothing from the keys above went out first.

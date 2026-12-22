@@ -154,6 +154,18 @@ namespace Gordian.Engine.Input
         ToggleAttack = 135,
         CheckTarget = 136,
         ToggleWindows = 137,
-        Screenshot = 138
+        Screenshot = 138,
+
+        /// <summary>/ra on the target (retail's Ranged Attack key, which has no default key, #1484).</summary>
+        RangedAttack = 139,
+
+        /// <summary>/help (retail's Call For Help key, which has no default key, #1484).</summary>
+        CallForHelp = 140,
+
+        OpenUnityChat = 141,
+        OpenLinkshell2Chat = 142,
+
+        /// <summary>/assiste (retail's "/AssistE or /AssistJ" key; the English client opens /assiste, #1484).</summary>
+        OpenAssistChat = 143
     }
 }

@@ -2,7 +2,7 @@
 
 > One row for every feature of the retail client a player can use: windows and menus, config settings, text commands, activities, events and the PlayOnline services. Each row has a GordianXI status and the issue behind any gap, so what is missing is found by listing retail rather than by running into it. Release rules: [release-targets.md](../release-targets.md). Packets and event opcodes have their own registries ([network/packets.md](../network/packets.md), [events/opcodes.md](../events/opcodes.md)); a row here names the ids and points at them rather than repeating them.
 
-**Status: first full pass 2026-12-13.** 306 rows: 159 done, 63 partial, 73 missing, 11 n/a (recounted 2026-12-19). Many `partial` activities run through the event VM with no doc, test or capture behind them; those say "unverified" and are listed under [Needs an in-game check](#needs-an-in-game-check).
+**Status: first full pass 2026-12-13.** 307 rows: 159 done, 63 partial, 74 missing, 11 n/a (recounted 2026-12-20). Many `partial` activities run through the event VM with no doc, test or capture behind them; those say "unverified" and are listed under [Needs an in-game check](#needs-an-in-game-check).
 
 ## Conventions
 
@@ -56,7 +56,7 @@ Each source below can be listed in full, so a pass over it finds every gap, not 
 | Abilities > Mount | partial | Beta | #1249 | Mount list stays open; own log lines | `StockUiMenuController.Mounts.cs`; #87 |
 | Party (not in party: Seek Party, Find Member, Request, View Request, Autogroup, Languages) | done | | | LSB ignores party requests (C2S 0x11C) | stock-ui.md "Party menu entries"; #489 |
 | Party > Alarm Type | partial | Beta | #1291 | Stored and marked; no sound plays on invite | stock-ui.md "Party menu entries" Alarm Type |
-| Party (member / leader: Member List, Distribution, Chg. Leader, Rmv. Member, Disband, Level Sync, Alliance Form / Dissolve) | done | | | Seek/Autogroup print extra lines (#1233, 1.0) | `StockUiMenuController.Party.cs`; #489, #397, #1077 |
+| Party (member / leader: Member List, Distribution, Chg. Leader, Rmv. Member, Disband, Level Sync, Alliance Form / Dissolve, the other party's Dissolve) | done | | | | `StockUiMenuController.Party.cs`; #489, #397, #1077, #1469 |
 | Party > Focus | partial | Beta | #1291 | Only toggles and prints; what focus targeting does is not built | stock-ui.md "Party menu entries" Focus (PROVISIONAL) |
 | Party > Rearrange | missing | Beta | #1291 | "not available yet"; party keeps server order | `StockUiMenuEntries.cs` (Rearrange NotAvailable) |
 | Trade (main menu) and trade windows | done | | | | stock-ui.md "Trade windows"; #486 |
@@ -92,6 +92,7 @@ Each source below can be listed in full, so a pass over it finds every gap, not 
 | Current Time | done | | | | `StockUiMenuEntries.cs` (CurrentTime) |
 | Shut Down | done | | | | `StockUiMenuEntries.cs`; #270 |
 | Log Out | done | | | | `StockUiMenuEntries.cs` (LogOut) |
+| Lobby > Create Character: random name on the name step (keypad +, "Namingway") | missing | Beta | #1510 | The help bar names the key; the hint and the key are not built | character-lobby.md "Screens and input" |
 | Help bar "Help" caption; Network window (top right) | missing | Beta | #1143 | | issue |
 | Mog House moogle > Storage | done | | | | `StockUiMenuController.MogHouse.cs`; #93 |
 | Mog House moogle > Delivery Box | done | | | Receive and Send, and Send from a town's delivery NPCs | `StockUiMenuController.Delivery.cs`; stock-ui.md "Delivery Box"; #1153 |
@@ -137,7 +138,7 @@ Each source below can be listed in full, so a pass over it finds every gap, not 
 | Misc. 2: Animation Frame Rate | missing | Beta | #1288 | Stored only | `StockUiSettings.cs` only |
 | Misc. 2: Keyboard Size | done | | | | `StockUiMenuController.Keyboard.cs` |
 | Misc. 2: Background Aspect Ratio | missing | Beta | #1288 | Stored only; range unknown | `StockUiSettings.cs` only |
-| Misc. 2: Key Assignment (Movement, Commands, Default) | done | | | | stock-ui.md "Keyboard key assignment"; #337 |
+| Misc. 2: Key Assignment (Movement, Commands, Default) | done | | | Commands has all 29 retail rows; Movement lacks four two-function cursor rows | stock-ui.md "Keyboard key assignment"; #337, #1484 |
 | Misc. 2: Macro Palette Size / Position | done | | | | `StockUiHud.cs:871-873` |
 | Misc. 3: Weapon Effect | missing | Beta | #1288 | Stored only | `StockUiSettings.cs` only |
 | Misc. 3: Style Lock (Normal / Static) | done | | | | `PlayerActionService.cs`; #386 |

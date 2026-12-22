@@ -61,6 +61,8 @@ namespace Gordian.Engine.Ui
 
         // Row geometry shared by every variant: rows of 88 x 16 at x 21 from y 5, 8 px of frame padding.
         public const int FrameX = 16, FrameWidth = 112, FrameBottom = 296, FramePadding = 8;
+        /// <summary>The top of <see cref="Template"/>'s own frame, the tallest of the variants.</summary>
+        public const int FullFrameTop = 128;
         public const int RowX = 21, FirstRowY = 5, RowPitch = 16, RowWidth = 88, RowHeight = 16;
 
         // Labels and the DAT buttons that carry their sprites (read from the composited menus, 2026-09-28).
