@@ -238,7 +238,7 @@ namespace Gordian.Engine.Graphics
     /// constant and integrated UV scroll, single/double-range distance fades, birth and per-frame daylight tints, day-of-week and moon-phase tints,
     /// occlusion probes, the repeat expiration handler and child generators). Weather generators follow or anchor to the
     /// camera, scatter camera-oriented spawn shells, and batch their particles as sub-particle offsets drawn with one
-    /// particle's state. Specular and point-light opcodes are ignored.
+    /// particle's state. Specular opcodes are ignored.
     /// Generator semantics referenced from xi-model-viewer (https://github.com/vekien/xi-model-viewer,
     /// ui/js/particle/runtime.js, types.js, ops/initializers.js, ops/updaters.js and ops/generator.js, after xim).
     /// </summary>

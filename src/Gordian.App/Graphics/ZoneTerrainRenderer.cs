@@ -77,9 +77,21 @@ namespace Gordian.App.Graphics
         private DoorAnimator? _doorAnimator;
 
         /// <summary>
-        /// The displayed session's world, whose elevator entities drive the zone's moving platforms.
+        /// The displayed session's world, whose elevator entities drive the zone's moving platforms. Another world's doors
+        /// start over even in the same zone: a stream may be open for one character and closed for the next, and its hum
+        /// is asked of the world shown (#1476).
         /// </summary>
-        public WorldState? World { get; set; }
+        public WorldState? World
+        {
+            get => _world;
+            set
+            {
+                if (ReferenceEquals(_world, value)) return;
+                _world = value;
+                RestartDoorEffects();
+            }
+        }
+        private WorldState? _world;
 
         /// <summary>The Vana'diel day of the week now on the displayed session's clock (the local clock without one).</summary>
         private int CurrentDayOfWeek()

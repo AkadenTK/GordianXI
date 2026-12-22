@@ -372,7 +372,7 @@ namespace Gordian.Core.Resources.Events
     public readonly record struct SceneCommand(byte Opcode, SceneCommandKind Kind, int StartFrame, int Duration, string Reference, uint Color, string Reference2 = "", float Factor = 1f, uint Number = 0,
         int TargetStepTicks = 0, float Range = 0f)
     {
-        /// <summary>Whether the command runs a particle generator or a routine (what <c>SceneEffectPlayer</c> plays).</summary>
+        /// <summary>Whether the command runs a particle generator or a routine, or moves a point light (<c>ZoneRoutinePlayer</c> only; <c>SceneEffectPlayer</c> plays the rest).</summary>
         public bool IsEffect => Kind is SceneCommandKind.SpawnGenerator or SceneCommandKind.KillGenerator or SceneCommandKind.ReplaceGenerator
             or SceneCommandKind.StartRoutine or SceneCommandKind.LoopRoutine or SceneCommandKind.StopRoutine or SceneCommandKind.StopGenerator
             or SceneCommandKind.LightFade or SceneCommandKind.LightRange;

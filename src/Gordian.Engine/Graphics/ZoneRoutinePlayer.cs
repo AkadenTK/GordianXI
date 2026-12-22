@@ -1,6 +1,7 @@
 // src/Gordian.Engine/Graphics/ZoneRoutinePlayer.cs
 using System;
 using System.Collections.Generic;
+using Gordian.Core.Diagnostics;
 using Gordian.Core.Resources.Events;
 using Gordian.Core.Resources.Graphics;
 using Gordian.Core.Resources;
@@ -41,7 +42,7 @@ namespace Gordian.Engine.Graphics
     /// <para>
     /// The commands play as in the cutscene scene files (<see cref="SceneEffectPlayer"/>, #192): op 0x02 starts a
     /// generator emitting for the command's duration, 0x1E kills one, 0x3F kills the first and starts the second, 0x03
-    /// starts a routine, 0x73 starts one repeating, 0x5F stops one and 0x6F fades a point light. A routine of 0 frames never repeats: started with
+    /// starts a routine, 0x73 starts one repeating, 0x5F stops one, and 0x6F / 0x70 move a point light's brightness / range. A routine of 0 frames never repeats: started with
     /// 0x73 it runs once (Alzadaal's <c>s104</c> re-armed its pillars every frame when looped, #210).
     /// </para>
     /// </summary>
@@ -61,6 +62,7 @@ namespace Gordian.Engine.Graphics
 
         private readonly ZoneRoutineLibrary _library;
         private readonly List<Running> _running = new();
+        private bool _refusalLogged;
         private Func<ZoneEmitterTemplate, uint, ZoneParticleEmitter?>? _resolve;
         private Action<ZoneParticleEmitter, ZoneRoutineActors>? _bind;
 
@@ -101,7 +103,7 @@ namespace Gordian.Engine.Graphics
             var found = _library.Find(name);
             foreach (var (directory, routine) in found)
             {
-                if (_running.Count < MaxRunning) Add(directory, routine, loop: false, actors, door: 0);
+                if (HasRoom(directory, name)) Add(directory, routine, loop: false, actors, door: 0);
             }
             return found.Count > 0;
         }
@@ -115,7 +117,7 @@ namespace Gordian.Engine.Graphics
         public bool PlayAt(string directory, string name, ZoneRoutineActors actors)
         {
             if (!_library.TryGetRoutine(directory, name, out var routine)) return false;
-            if (_running.Count < MaxRunning) Add(directory, routine, loop: false, actors, actors.CasterServerId);
+            if (HasRoom(directory, name)) Add(directory, routine, loop: false, actors, actors.CasterServerId);
             return true;
         }
 
@@ -268,7 +270,7 @@ namespace Gordian.Engine.Graphics
                     break;
                 case SceneCommandKind.StartRoutine:
                 case SceneCommandKind.LoopRoutine:
-                    if (_running.Count < MaxRunning && _library.TryResolveRoutine(run.Directory, command.Reference, out string dir, out var routine))
+                    if (_library.TryResolveRoutine(run.Directory, command.Reference, out string dir, out var routine) && HasRoom(dir, command.Reference))
                     {
                         Add(dir, routine, command.Kind == SceneCommandKind.LoopRoutine && routine.TotalFrames > 0, run.Actors, run.Door);
                     }
@@ -284,6 +286,15 @@ namespace Gordian.Engine.Graphics
                     }
                     break;
             }
+        }
+
+        /// <summary>Whether another routine may start; the first refused is logged.</summary>
+        private bool HasRoom(string directory, string routine)
+        {
+            if (_running.Count < MaxRunning) return true;
+            if (!_refusalLogged) GordianLog.Warn(LogCategories.Graphics, $"Zone routine not started, too many run: routine={routine}, directory={directory}, running={_running.Count}. Further ones are not logged.");
+            _refusalLogged = true;
+            return false;
         }
 
         private void Add(string directory, SceneRoutine routine, bool loop, ZoneRoutineActors actors, uint door)

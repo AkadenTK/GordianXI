@@ -15,8 +15,8 @@ namespace Gordian.App.Graphics
     /// Zone generators that ride an actor (#232) and doors' own effect routines (#227): a map scheduler, an event's 0x2D
     /// or a door's routine binds each actor-attached emitter it starts to an entity (<see cref="ZoneRoutineActors"/>);
     /// the emitter is simulated in that entity's model space and drawn at it, like a model's own effects
-    /// (<see cref="ActorEffectInstance"/>). An actor that is not drawn (a door, an invisible marker) is placed by its
-    /// server position and heading.
+    /// (<see cref="ActorEffectInstance"/>). An actor that is not drawn (an invisible marker) is placed by its
+    /// server position and heading; a zone-actor generator on a door rides the door's placement (<see cref="DoorFrameOf"/>).
     /// </summary>
     public sealed partial class ZoneTerrainRenderer
     {
@@ -59,7 +59,7 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// A zone shown again starts its doors over: each is first seen anew and plays <c>into</c> / <c>intc</c> for the state
+        /// A zone shown again, or for another character, starts its doors over: each is first seen anew and plays <c>into</c> / <c>intc</c> for the state
         /// it is in now, with its sounds.
         /// </summary>
         private void RestartDoorEffects()

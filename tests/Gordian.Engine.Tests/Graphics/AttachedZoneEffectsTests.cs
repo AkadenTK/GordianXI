@@ -308,6 +308,26 @@ namespace Gordian.Engine.Tests.Graphics
             Assert.False(library.TryResolveRoutine("z/door/_002", "none", out _, out _));
         }
 
+        /// <summary>Routine commands pad a three-letter name with a space (Castle Oztroja's <c>"kem "</c>); section names carry none (#1533).</summary>
+        [Fact]
+        public void PaddedReference_NamesTheTrimmedGenerator()
+        {
+            Assert.Equal("kem", Assert.Single(Routine("on", 1, Cmd(0x02, 0, "kem ")).Commands, c => c.Kind == SceneCommandKind.SpawnGenerator).Reference);
+        }
+
+        [Theory]
+        [InlineData(-1f, 0f, ParticleLinkedDataType.PointLight, true)]
+        [InlineData(0f, -1f, ParticleLinkedDataType.PointLight, true)]
+        [InlineData(0f, 0f, ParticleLinkedDataType.PointLight, false)]
+        [InlineData(-1f, -1f, ParticleLinkedDataType.StaticMesh, false)]
+        public void DrivenPointLight_IsOneThatStartsDark(float range, float brightness, ParticleLinkedDataType type, bool driven)
+        {
+            var light = Generator("f001", 0).Definition;
+            light.Setup!.LinkedDataType = type;
+            light.Initializers.Add(new ParticleOpcode(0x58, 0, new[] { 16f, 20f, range, brightness }.Select(BitConverter.SingleToUInt32Bits).ToArray()));
+            Assert.Equal(driven, light.IsDrivenPointLight);
+        }
+
         /// <summary>Ops 0x6F and 0x70: Promyvion's <c>ws08</c> brings a light up from dark, <c>wk08</c> puts it out, and it lights again.</summary>
         [Fact]
         public void LightFade_BringsTheLightUp_AndPutsItOut()
