@@ -647,7 +647,7 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public event Action<string>? SystemPosted;
 
-        /// <summary>A line in the log's system text in the Basic system messages row, as the server's answers to <c>/sea</c> print (the Search menu's result count, #1147, #1358).</summary>
+        /// <summary>A line in the log's system text in the Basic system messages row, as the server's answers to <c>/sea</c> print (the Search menu's result count, #1147, #1358), and the synthesis grid's "Too many materials." (#1412).</summary>
         public event Action<string>? ReplyPosted;
 
         /// <summary>A notice drawn in a colour of its own (a search comment in its type's colour, #490).</summary>
@@ -3042,7 +3042,8 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// Whether Confirm on the menu taking input would be refused: a shop row you cannot take (greyed: too dear, out of the
         /// guild's stock, or one the shop will not buy), for which retail plays se4 and nothing else (#1012); or an action list's
-        /// row the list refuses (<see cref="RowRefusal"/>), for which retail plays se4 before its line (#1072).
+        /// row the list refuses (<see cref="RowRefusal"/>), for which retail plays se4 before its line (#1072); or a greyed item
+        /// row or the synthesis grid's OK with nothing it can make (#1411).
         /// </summary>
         private bool RefusesConfirm()
         {
@@ -3055,6 +3056,14 @@ namespace Gordian.Engine.Ui
             // Support Job before the character has one (retail, maintainer's check 2026-12-16, #1284).
             if (top is { IsJobChangeMenu: true }) return top.IsGreyed(top.SelectedButtonId);
             if (top is { IsDeliveryWindow: true }) return RefusesDelivery(top);
+            // A greyed row of the synthesis lists or an Items list, and the grid's OK when it is greyed or refuses what the grid
+            // holds (retail on local LSB, 2026-12-19, #1411).
+            if (top is { ItemListKind: StockUiItemListKind.Crystals or StockUiItemListKind.SynthesisMaterials or StockUiItemListKind.Items, IsManualSort: false })
+                return top.SelectedItemRow is { Greyed: true };
+            // The command menu's list refuses a worn piece whose Use is not ready too (retail, a Chocobo Shirt, 2026-12-20, #1411).
+            if (top is { ItemListKind: StockUiItemListKind.Usable }) return top.SelectedItemRow is { } item && item.IsGreyedAt(DateTime.UtcNow);
+            if (top is { IsSynthesisGrid: true, SelectedButtonId: StockUiSynthesis.OkButton })
+                return top.IsGreyed(StockUiSynthesis.OkButton) || StockUiSynthesis.TotalPlaced(top.SynthesisSlots) is 0 or > StockUiSynthesis.MaxIngredients;
             return top is { IsActionList: true, IsManualSort: false } && top.SelectedActionRow is { } action
                 && RowRefusal(action, Stopwatch.GetTimestamp()) != null;
         }

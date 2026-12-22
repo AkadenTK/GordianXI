@@ -26,6 +26,14 @@ namespace Gordian.App.Graphics
         private static readonly UiColor WordTint = new(0x6B, 0x6B, 0x6B, 0x80);
         private const float CountRight = 31, CountBottom = 33;
 
+        /// <summary>
+        /// The red X over a History item the inventory lacks: the <c>marker</c> texture's X, 10 px square over the icon's bottom
+        /// right (retail on local LSB, 2026-12-19, UI 1:1, #1412: its core covers x 21-28, y 21-28 of the slot).
+        /// </summary>
+        private const string MissingTexture = "marker";
+        private const float MissingX = 20, MissingY = 20, MissingSize = 10;
+        private const int MissingSourceX = 0, MissingSourceY = 32, MissingSourceSize = 16;
+
         public static void Draw(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
             StockUiPlacement placement, StockUiScreen screen)
         {
@@ -50,6 +58,12 @@ namespace Gordian.App.Graphics
                 (button, item, bx, by) =>
                 {
                     if (item == 0 || slots[button.ButtonId - 1] is not { } slot) return;
+                    if (slot.IsMissing)
+                    {
+                        renderer.DrawTextureRect(MissingTexture, MissingSourceX, MissingSourceY, MissingSourceSize, MissingSourceSize,
+                            bx + MissingX * s, by + MissingY * s, MissingSize * s, MissingSize * s, UiColor.Neutral);
+                        return;
+                    }
                     if (slot.Count <= 1 && (menu.ItemLookup?.Invoke(item)?.StackSize ?? 1) <= 1) return;
                     string count = slot.Count.ToString(CultureInfo.InvariantCulture);
                     renderer.DrawText(font, count, bx + CountRight * s - font.MeasureWidth(count) * ts, by + CountBottom * s - font.LineHeight * ts, ts);
