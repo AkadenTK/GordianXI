@@ -143,6 +143,7 @@ namespace Gordian.Engine.Tests.Macros
             {
                 new UiMenuDefinition { Name = "menu", Frame = new UiMenuFrame { Width = 100, Height = 40 }, Buttons = new List<UiMenuButton>() },
                 new UiMenuDefinition { Name = StockUiSynthesis.GridMenu, Frame = new UiMenuFrame { Width = 182, Height = 94 }, Buttons = new List<UiMenuButton>() },
+                new UiMenuDefinition { Name = StockUiItems.ListMenu, Frame = new UiMenuFrame { Width = 182, Height = 190 }, Buttons = new List<UiMenuButton>() },
             });
             Assert.True(_service.Menus.Open("menu"));
             var result = await _service.ExecuteCommandAsync("/lastsynth");
