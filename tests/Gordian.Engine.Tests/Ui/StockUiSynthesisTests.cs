@@ -205,6 +205,30 @@ namespace Gordian.Engine.Tests.Ui
                 list.SelectedButtonId = index + 1;
             }
 
+            /// <summary>One wind crystal in each of slots 8 to 23, so the lists scroll.</summary>
+            public void FillWithWindCrystals()
+            {
+                for (byte slot = 8; slot < 24; slot++) Inventory.SetItem(ContainerId.Inventory, slot, WindCrystal, 1, ItemLockFlag.Normal);
+            }
+
+            public StockUiOpenMenu Crystals() => Menus.OpenCrystalList(null)!;
+            public StockUiOpenMenu Items() => Menus.OpenItems(null)!;
+            public StockUiOpenMenu UsableItems() => Menus.OpenItems(null, new StockUiTargetContext(StockUiTargetKind.Self, 0x01020304, "Knot"))!;
+
+            /// <summary>Closes the menus with a list's cursor on an inventory slot.</summary>
+            public void LeaveOn(StockUiOpenMenu list, byte inventorySlot)
+            {
+                SelectStack(list, inventorySlot);
+                Menus.CloseAll();
+            }
+
+            /// <summary>The list just opened has its cursor on an inventory slot, at a row on screen; closes it.</summary>
+            public void AssertOpensOn(StockUiOpenMenu list, byte inventorySlot, int button)
+            {
+                Assert.Equal((inventorySlot, button), (list.SelectedItemRow!.Value.Slot, list.SelectedButtonId));
+                Menus.CloseAll();
+            }
+
             /// <summary>Confirm on a grid slot, then on a material, then (for a stack) the count.</summary>
             public void Place(StockUiOpenMenu grid, int slot, ushort itemId, uint? count = null) => Place(grid, slot, list => Select(list, itemId), count);
 
@@ -701,46 +725,59 @@ namespace Gordian.Engine.Tests.Ui
 
         /// <summary>
         /// #1458: Crystal Synthesis and both Items lists open on the inventory slot last under the cursor in any of them, its row
-        /// at the top as far as the list's end allows; on the first row once the slot is not listed (retail on local LSB,
-        /// 2026-12-21).
+        /// at the top as far as the list's end allows (retail on local LSB, 2026-12-21).
         /// </summary>
         [Fact]
         public void CrystalsAndItemsLists_ShareTheSlotLastUnderTheCursor()
         {
             var h = new Harness();
-            for (byte slot = 8; slot < 24; slot++) h.Inventory.SetItem(ContainerId.Inventory, slot, WindCrystal, 1, ItemLockFlag.Normal);
-            StockUiOpenMenu Crystals() => h.Menus.OpenCrystalList(null)!;
-            StockUiOpenMenu Items() => h.Menus.OpenItems(null)!;
-            StockUiOpenMenu Usable() => h.Menus.OpenItems(null, new StockUiTargetContext(StockUiTargetKind.Self, 0x01020304, "Knot"))!;
-            void LeaveOn(StockUiOpenMenu list, byte slot)
-            {
-                Harness.SelectStack(list, slot);
-                h.Menus.CloseAll();
-            }
-            void OpensOn(StockUiOpenMenu list, byte slot, int button)
-            {
-                Assert.Equal((slot, button), (list.SelectedItemRow!.Value.Slot, list.SelectedButtonId));
-                h.Menus.CloseAll();
-            }
+            h.FillWithWindCrystals();
+            h.LeaveOn(h.Crystals(), 3);
+            h.AssertOpensOn(h.Crystals(), 3, 1);
+            h.AssertOpensOn(h.Items(), 3, 1);
+            h.AssertOpensOn(h.UsableItems(), 3, 1);
+            h.LeaveOn(h.Items(), 8);
+            h.AssertOpensOn(h.Crystals(), 8, 1);
+            h.LeaveOn(h.UsableItems(), 23);
+            h.AssertOpensOn(h.Crystals(), 23, StockUiItems.ListRows);
+        }
 
-            LeaveOn(Crystals(), 3);
-            OpensOn(Crystals(), 3, 1);
-            OpensOn(Items(), 3, 1);
-            OpensOn(Usable(), 3, 1);
-            LeaveOn(Items(), 8);
-            OpensOn(Crystals(), 8, 1);
-            LeaveOn(Usable(), 23);
-            OpensOn(Crystals(), 23, StockUiItems.ListRows);
-
-            // The slot counts, not the row or the item: a stack gone above it, or another crystal in it, changes nothing.
+        /// <summary>#1458: the slot is remembered, not the row or the item: a stack gone above it, or another crystal in it, changes nothing.</summary>
+        [Fact]
+        public void CrystalList_RemembersTheSlot_NotTheRowOrTheItem()
+        {
+            var h = new Harness();
+            h.FillWithWindCrystals();
+            h.LeaveOn(h.Crystals(), 8);
             h.Inventory.SetItem(ContainerId.Inventory, 2, 0, 0, ItemLockFlag.Normal);
-            h.Inventory.SetItem(ContainerId.Inventory, 23, FireCrystal, 1, ItemLockFlag.Normal);
-            OpensOn(Crystals(), 23, StockUiItems.ListRows);
+            h.Inventory.SetItem(ContainerId.Inventory, 8, FireCrystal, 1, ItemLockFlag.Normal);
+            h.AssertOpensOn(h.Crystals(), 8, 1);
+        }
 
-            // Zinc ore is not a crystal: the crystals open on their first row, which is then the slot remembered.
-            LeaveOn(Items(), 4);
-            OpensOn(Crystals(), 1, 1);
-            OpensOn(Items(), 1, 1);
+        /// <summary>#1458: with the slot not a crystal's, the crystals open on their first row, which is then the slot remembered.</summary>
+        [Fact]
+        public void CrystalList_OpensOnItsFirstRow_WhenTheSlotIsNotListed()
+        {
+            var h = new Harness();
+            h.LeaveOn(h.Items(), 4); // zinc ore
+            h.AssertOpensOn(h.Crystals(), 1, 1);
+            h.AssertOpensOn(h.Items(), 1, 1);
+        }
+
+        /// <summary>#1458: items changing under a new grid leave its material list on the shared slot.</summary>
+        [Fact]
+        public void MaterialList_KeepsItsSlot_WhenItemsChangeUnderTheGrid()
+        {
+            var h = new Harness();
+            h.FillWithWindCrystals();
+            h.LeaveOn(h.Items(), 23);
+            var crystals = h.Crystals();
+            var grid = h.Menus.OpenSynthesisGrid(crystals, crystals.SelectedItemRow!.Value)!;
+            h.Inventory.SetItem(ContainerId.Inventory, 2, 0, 0, ItemLockFlag.Normal);
+            h.Menus.OnItemsChanged();
+            Assert.Equal(grid.CompanionRows.Count - StockUiItems.ListRows, grid.SynthesisMaterialList!.FirstRow);
+            h.Menus.Activate();
+            Assert.Equal((byte)23, h.Menus.Top!.SelectedItemRow!.Value.Slot);
         }
 
         /// <summary>
@@ -754,11 +791,10 @@ namespace Gordian.Engine.Tests.Ui
         public void MaterialList_StartsOnTheSharedSlot_AndCancelPutsTheCrystalAtTheTop(bool fromItems)
         {
             var h = new Harness();
-            for (byte slot = 8; slot < 24; slot++) h.Inventory.SetItem(ContainerId.Inventory, slot, WindCrystal, 1, ItemLockFlag.Normal);
-            Harness.SelectStack(h.Menus.OpenItems(null)!, 8);
-            h.Menus.CloseAll();
+            h.FillWithWindCrystals();
+            h.LeaveOn(h.Items(), 8);
 
-            var crystals = fromItems ? h.Menus.OpenItems(null)! : h.Menus.OpenCrystalList(null)!;
+            var crystals = fromItems ? h.Items() : h.Crystals();
             h.Menus.Move(InputAction.MenuDown);
             var crystal = crystals.SelectedItemRow!.Value;
             Assert.Equal((byte)9, crystal.Slot);

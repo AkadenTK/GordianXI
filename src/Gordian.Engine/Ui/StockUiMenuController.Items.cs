@@ -522,9 +522,7 @@ namespace Gordian.Engine.Ui
             {
                 if (_lastItemSlot == (list.ItemRows[i].Container, list.ItemRows[i].Slot)) index = i;
             }
-            list.FirstRow = Math.Min(index, Math.Max(0, list.ItemRows.Count - list.VisibleRows));
-            list.ScrollFrom = list.FirstRow;
-            list.SelectedButtonId = index - list.FirstRow + 1;
+            ScrollRowToTop(list, index);
         }
 
         /// <summary>Whether a menu opened over <paramref name="parent"/> (directly) matches.</summary>
@@ -752,6 +750,11 @@ namespace Gordian.Engine.Ui
             menu.Rows = listRows;
 
             int maxFirst = Math.Max(0, rows.Count - menu.VisibleRows);
+            if (menu.FirstRow > maxFirst)
+            {
+                menu.FirstRow = maxFirst;
+                menu.ScrollFrom = maxFirst;
+            }
             if (before is { } previous)
             {
                 // The History's rows are recipes, not inventory slots (#1457).
@@ -764,11 +767,6 @@ namespace Gordian.Engine.Ui
                     menu.ScrollFrom = menu.FirstRow;
                 }
                 if (index >= 0) menu.SelectedButtonId = index - menu.FirstRow + 1;
-            }
-            if (menu.FirstRow > maxFirst)
-            {
-                menu.FirstRow = maxFirst;
-                menu.ScrollFrom = maxFirst;
             }
             int lastRow = Math.Max(1, Math.Min(menu.VisibleRows, rows.Count - menu.FirstRow));
             if (menu.SelectedButtonId < 1 || menu.SelectedButtonId > lastRow) menu.SelectedButtonId = lastRow;

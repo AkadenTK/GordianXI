@@ -1009,7 +1009,7 @@ namespace Gordian.Engine.Ui
             if (closed.IsShopList) lock (_sync) _confirmPending = null;
             // Cancel on Price History / Bid / Sort scrolls the chosen row to the list's top (#946).
             if (closed.Name.Equals(StockUiAuction.ItemMenu, StringComparison.OrdinalIgnoreCase) && closed.Parent is { IsAuctionList: true } auctionList
-                && ReferenceEquals(Top, auctionList)) lock (_sync) ScrollChosenRowToTop(auctionList);
+                && ReferenceEquals(Top, auctionList)) lock (_sync) ScrollRowToTop(auctionList, auctionList.EntryIndex(auctionList.SelectedButtonId));
             if (closed.IsShopMenu) EndShopSession();
             Changed?.Invoke();
         }

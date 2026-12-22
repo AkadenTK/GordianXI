@@ -437,7 +437,7 @@ namespace Gordian.Engine.Ui
             Changed?.Invoke();
         }
 
-        /// <summary>The grid's companion rows after a change (under the lock).</summary>
+        /// <summary>The grid's companion rows after a change, and the material list's place among them (under the lock).</summary>
         private void RefreshSynthesisRows(StockUiOpenMenu grid)
         {
             if (grid.IsSynthesisHistory)
@@ -447,6 +447,7 @@ namespace Gordian.Engine.Ui
                 return;
             }
             grid.CompanionRows = StockUiSynthesis.MaterialRows(OrderedRows(ContainerId.Inventory), Inventory, grid.SynthesisCrystal, grid.SynthesisSlots, ItemLookup);
+            if (grid.SynthesisMaterialList is { } list) FillItemRows(list);
         }
 
         /// <summary>
