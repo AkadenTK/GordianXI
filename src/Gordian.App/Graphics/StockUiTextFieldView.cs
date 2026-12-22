@@ -18,10 +18,10 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// Draws the field's text with its left edge at <paramref name="x"/> and its top at <paramref name="y"/> (screen pixels,
         /// <paramref name="scale"/> the UI scale); <paramref name="maxWidth"/> is the room in authored pixels, past which the
-        /// text scrolls left so the caret stays in view.
+        /// text scrolls left so the caret stays in view. <paramref name="blend"/> Add draws the text without its dark outline.
         /// </summary>
         public static void Draw(StockUiRenderer renderer, UiFont font, StockUiLogFont? logFont, StockUiTextField field, float x, float y, float scale,
-            long timestamp, float maxWidth = float.MaxValue)
+            long timestamp, float maxWidth = float.MaxValue, UiBlendMode blend = UiBlendMode.Alpha)
         {
             var view = field.View;
             string text = view.Text;
@@ -29,8 +29,8 @@ namespace Gordian.App.Graphics
             Func<string, float> measure = logFont != null ? t => logFont.MeasureWidth(t) : t => font.MeasureWidth(t);
             float caretX = measure(text[..caret]);
             float shift = ShiftOf(text, caretX, maxWidth, measure);
-            if (logFont != null && (view.Phrases.Count > 0 || view.PreviewLength > 0)) DrawRich(renderer, logFont, view, x - shift * scale, y, scale);
-            else DrawLine(renderer, font, logFont, text, x - shift * scale, y, scale);
+            if (logFont != null && (view.Phrases.Count > 0 || view.PreviewLength > 0)) DrawRich(renderer, logFont, view, x - shift * scale, y, scale, blend);
+            else DrawLine(renderer, font, logFont, text, x - shift * scale, y, scale, blend);
             bool on = (timestamp / (long)(Stopwatch.Frequency * CaretBlinkSeconds)) % 2 == 0;
             if (on)
             {
@@ -41,7 +41,7 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// How far left the text is scrolled to keep the caret in <paramref name="maxWidth"/>: by whole characters, so the room
-        /// starts with a whole one (retail's search comment box, local LSB 2026-12-21, #1494).
+        /// starts with a whole one (retail's search comment box and macro lines, local LSB 2026-12-21, #1494).
         /// </summary>
         internal static float ShiftOf(string text, float caretX, float maxWidth, Func<string, float> measure)
         {
@@ -70,7 +70,7 @@ namespace Gordian.App.Graphics
         /// "/ma Stone &lt;t&gt;" with "Stone" blue), the menu's highlighted row in green where the word it completes was typed
         /// (the chat input line's colours, <see cref="StockUiChatWindow.InputPhraseColor"/>).
         /// </summary>
-        private static void DrawRich(StockUiRenderer renderer, StockUiLogFont logFont, StockUiChatInput.LineView view, float x, float y, float scale)
+        private static void DrawRich(StockUiRenderer renderer, StockUiLogFont logFont, StockUiChatInput.LineView view, float x, float y, float scale, UiBlendMode blend)
         {
             string text = view.Text;
             for (int i = 0; i < text.Length;)
@@ -88,15 +88,15 @@ namespace Gordian.App.Graphics
                         if (phrase.Start > i) next = Math.Min(next, phrase.Start);
                     }
                 }
-                x = logFont.Draw(renderer, text.AsSpan(i, next - i), x, y, scale, color);
+                x = logFont.Draw(renderer, text.AsSpan(i, next - i), x, y, scale, color, blend: blend);
                 i = next;
             }
         }
 
-        private static void DrawLine(StockUiRenderer renderer, UiFont font, StockUiLogFont? logFont, string text, float x, float y, float scale)
+        private static void DrawLine(StockUiRenderer renderer, UiFont font, StockUiLogFont? logFont, string text, float x, float y, float scale, UiBlendMode blend)
         {
             if (text.Length == 0) return;
-            if (logFont != null) logFont.Draw(renderer, text, x, y, scale, White);
+            if (logFont != null) logFont.Draw(renderer, text, x, y, scale, White, blend: blend);
             else renderer.DrawText(font, text, x, y + 2 * scale, scale);
         }
     }

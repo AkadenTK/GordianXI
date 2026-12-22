@@ -169,23 +169,23 @@ namespace Gordian.App.Graphics
         /// (<see cref="StockUiChatWindow.GaijiGroup"/>, coloured braces without it).
         /// </summary>
         internal static void DrawPhraseLine(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont,
-            Gordian.Core.Network.ChatText line, float x, float y, float s)
+            Gordian.Core.Network.ChatText line, float x, float y, float s, UiBlendMode blend = UiBlendMode.Alpha)
         {
             if (line.Phrases.Count == 0 || logFont == null)
             {
-                DrawLine(renderer, font, logFont, line.Phrases.Count == 0 ? line.Text : line.Display, x, y, s);
+                DrawLine(renderer, font, logFont, line.Phrases.Count == 0 ? line.Text : line.Display, x, y, s, blend);
                 return;
             }
             int pos = 0;
             foreach (var phrase in line.Phrases)
             {
-                x = logFont.Draw(renderer, line.Text.AsSpan(pos, phrase.Start - pos), x, y, s, White);
+                x = logFont.Draw(renderer, line.Text.AsSpan(pos, phrase.Start - pos), x, y, s, White, blend: blend);
                 x = DrawMarker(StockUiChatWindow.AutoTranslateOpenImage, "{", StockUiChatWindow.FallbackOpenColor, x);
-                x = logFont.Draw(renderer, line.Text.AsSpan(phrase.Start, phrase.Length), x, y, s, White);
+                x = logFont.Draw(renderer, line.Text.AsSpan(phrase.Start, phrase.Length), x, y, s, White, blend: blend);
                 x = DrawMarker(StockUiChatWindow.AutoTranslateCloseImage, "}", StockUiChatWindow.FallbackCloseColor, x);
                 pos = phrase.Start + phrase.Length;
             }
-            logFont.Draw(renderer, line.Text.AsSpan(pos), x, y, s, White);
+            logFont.Draw(renderer, line.Text.AsSpan(pos), x, y, s, White, blend: blend);
 
             float DrawMarker(int image, string brace, UiColor fallback, float at)
             {
@@ -194,7 +194,7 @@ namespace Gordian.App.Graphics
                     renderer.DrawImage(gaiji.Images[image], at, y, s);
                     return at + StockUiChatLog.MarkerAdvance * s;
                 }
-                return logFont.Draw(renderer, brace, at, y, s, fallback);
+                return logFont.Draw(renderer, brace, at, y, s, fallback, blend: blend);
             }
         }
 

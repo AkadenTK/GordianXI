@@ -10,7 +10,7 @@ namespace Gordian.App.Graphics
     /// <summary>
     /// The search comment box (<c>comment</c>, 366 x 56; #490): the comment type's ball before the first line and the three
     /// lines under each other, the one being typed with its caret, scrolled to keep it in view. Places and widths from the
-    /// retail client on local LSB at UI 1:1 (2026-12-21, #1494).
+    /// retail client on local LSB at UI 1:1 (2026-12-21, #1494), which adds the text to the window with no dark outline.
     /// </summary>
     internal static class StockUiCommentWindow
     {
@@ -36,10 +36,12 @@ namespace Gordian.App.Graphics
                 float y = placement.Y + (TextY + i * StockUiLogFont.CellHeight) * s;
                 if (i != menu.CommentLine || menu.SocialField is not { IsOpen: true } field)
                 {
-                    StockUiMacroWindow.DrawPhraseLine(renderer, library, font, logFont, Cut(comment.Lines[i], font, logFont), x, y, s);
+                    StockUiMacroWindow.DrawPhraseLine(renderer, library, font, logFont, Cut(comment.Lines[i], font, logFont), x, y, s, UiBlendMode.Add);
                     continue;
                 }
-                StockUiTextFieldView.Draw(renderer, font, logFont, field, x, y, s, timestamp, TypedWidth);
+                renderer.SetClip(x, y, (menu.Menu.Frame.Width - TextX) * s, StockUiLogFont.CellHeight * s); // a scrolled line starts left of its room
+                StockUiTextFieldView.Draw(renderer, font, logFont, field, x, y, s, timestamp, TypedWidth, UiBlendMode.Add);
+                renderer.ClearClip();
                 if (logFont != null && field.View.Completion.IsOpen)
                 {
                     StockUiChatWindow.DrawCompletion(renderer, library, logFont, field.View.Completion, StockUiTextFieldView.PreviewX(logFont, field, x, s, TypedWidth),
