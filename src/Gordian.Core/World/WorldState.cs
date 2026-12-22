@@ -162,7 +162,10 @@ namespace Gordian.Core.World
         /// </summary>
         internal void SetSubAreaCollision(Collision.ZoneCollisionMesh? zone, Collision.ZoneCollisionMesh? merged)
         {
-            if (ReferenceEquals(zone, _collision)) _subAreaCollision = merged;
+            lock (_collisionSync)
+            {
+                if (ReferenceEquals(zone, _collision)) _subAreaCollision = merged;
+            }
         }
 
         /// <summary>The building interior the local player is in and those near them (#68).</summary>
@@ -192,6 +195,7 @@ namespace Gordian.Core.World
                         {
                             _collision = null;
                             _furnishedCollision = null;
+                            _subAreaCollision = null; // else an arrival settles on the last zone's floor near an interior (#1521)
                         }
                         _eventZoneId = 0;
                         _eventActorsRemade = false;

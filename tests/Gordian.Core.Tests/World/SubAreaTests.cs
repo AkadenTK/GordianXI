@@ -350,6 +350,21 @@ namespace Gordian.Core.Tests.World
             Assert.Null(world.CollisionFor(null));
         }
 
+        /// <summary>
+        /// #1521: zoning away from beside an interior drops the zone's mesh with it, so the arrival waits for the new zone's floor
+        /// (Ro'Maeve's ledges to Castle Oztroja put the player at -6.0, Ro'Maeve's floor, once).
+        /// </summary>
+        [Fact]
+        public void AZoneChange_DropsTheInteriorsCollision()
+        {
+            var zone = Floor(-10, -10, 10, 10);
+            var world = new WorldState { CurrentZoneId = 122, Collision = zone };
+            world.SetSubAreaCollision(zone, Floor(-10, -10, 10, 10, 1f));
+
+            world.CurrentZoneId = 151;
+            Assert.Null(world.Collision);
+        }
+
         [Fact]
         public void LowerJeuno_StablesRoom_HasNoZoneWallWhereTheMaintainerWasBlocked()
         {
