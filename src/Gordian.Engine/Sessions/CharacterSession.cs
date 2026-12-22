@@ -468,6 +468,7 @@ namespace Gordian.Engine.Sessions
             Events.Attach(NetworkManager.Progression, ProgressionModule, World, LocalPlayer, Chat, ActionService.Menus, () => CharacterName,
                 Party, index => _ = EntityModule.RequestEntityInfoAsync(index, sendNow: false));
             Locomotion.Events = Events;
+            NetworkManager.Progression.EventStarted += _ => ActionService.Menus.CloseForEvent();
             // Retail drops the target as any event ends (finished, cancelled or released by the server), whoever it was, and before
             // its C2S 0x05B, so one Confirm too many does not talk to the NPC again (local LSB, 2026-12-20, #1487).
             Events.EventEnded += (_, _) => ActionService.ClearTarget();
@@ -896,7 +897,10 @@ namespace Gordian.Engine.Sessions
             }, Ui.MogHouseExitMenu.VisibleRows) != null;
         }
 
-        /// <summary>The exit menu's area list: the chosen area is sent as its exit mode; Cancel goes back to the exit menu.</summary>
+        /// <summary>
+        /// The exit menu's area list: the chosen area is sent as its exit mode; Cancel goes back to the exit menu. An event that
+        /// closes the list brings nothing back (retail on local LSB, 2026-12-22, #1488).
+        /// </summary>
         private void OpenMogHouseAreaList(MogHouseExitBit exitBit)
         {
             var menus = ActionService.Menus;
@@ -907,8 +911,10 @@ namespace Gordian.Engine.Sessions
             {
                 if (World.MogHouseRoom == 0) return;
                 if (Ui.MogHouseExitMenu.AreaModeOf(answer, areaCount) is { } mode) _ = NetworkManager.RequestMogHouseExitAsync(exitBit, mode);
-                else OpenMogHouseExitMenu(exitBit, Ui.MogHouseExitMenu.SelectArea - 1);
-            }, Ui.MogHouseExitMenu.VisibleRows);
+            }, Ui.MogHouseExitMenu.VisibleRows, cancelled: () =>
+            {
+                if (World.MogHouseRoom != 0) OpenMogHouseExitMenu(exitBit, Ui.MogHouseExitMenu.SelectArea - 1);
+            });
         }
 
         public void Disconnect()

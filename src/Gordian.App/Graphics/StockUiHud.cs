@@ -297,6 +297,7 @@ namespace Gordian.App.Graphics
             // Any event, an NPC's plain talk included, takes the target window, the cursors and the compass off the screen until
             // it ends; the name plates, party and log stay (retail on local LSB, 2026-12-20, #1490).
             bool inEvent = session.Events.IsActive;
+            bool targetHidden = HidesTarget(session);
             NamePlateBounds? targetPlate = null, subTargetPlate = null;
             // Zoning (#350): retail closes the interface and the name plates the moment the player crosses, before the scene
             // fades, and opens them again as the next zone starts to fade in (the 2026-10-11 retail recording).
@@ -316,12 +317,12 @@ namespace Gordian.App.Graphics
             long now = Stopwatch.GetTimestamp();
             Vector2? targetTip = null;
             bool cursorsHidden = (_hiddenElements & StockUiElement.TargetCursor) != 0;
-            if (targetCursor is { } cursor && session.ActionService.CurrentTarget != null && !inEvent && !zoning && !cursorsHidden)
+            if (targetCursor is { } cursor && session.ActionService.CurrentTarget != null && !targetHidden && !zoning && !cursorsHidden)
             {
                 targetTip = CursorTip(cursor, targetPlate);
                 StockUiTargetWindow.DrawCursor(renderer, library, targetTip.Value, Layout.EffectiveScale, now);
             }
-            if (subTargetCursor is { } subCursor && session.ActionService.SubTargeting is { } picking && !inEvent && !cursorsHidden)
+            if (subTargetCursor is { } subCursor && session.ActionService.SubTargeting is { } picking && !targetHidden && !cursorsHidden)
             {
                 // The sub-target cursor (#240): the target cursor in violet; on your own target it sits 12 px above
                 // that target's cursor (retail capture 2026-10-11, maintainer: video frames at 2556 x 1434, 1:1).
@@ -1389,6 +1390,13 @@ namespace Gordian.App.Graphics
         private readonly List<uint> _ownPartyIds = new();
 
         /// <summary>
+        /// Whether the target window and the target and sub-target arrows are off the screen though the character keeps its
+        /// target: while an event runs (#1490) and while a trade window is open, an NPC's or a player's (retail on local LSB,
+        /// 2026-12-21, #1488).
+        /// </summary>
+        internal static bool HidesTarget(CharacterSession session) => session.Events.IsActive || session.ActionService.Menus.TradeWindow != null;
+
+        /// <summary>
         /// The target window shows while something is targeted. By default it sits on top of the party window with a
         /// 2-pixel gap, as retail does (its authored y of 252 only fits a six-member party); a moved target window
         /// keeps its own placement.
@@ -1398,8 +1406,7 @@ namespace Gordian.App.Graphics
         {
             // The target window follows the sub-target cursor while it is up (retail note C3 and image-26, 2026-10-12).
             var picking = session.ActionService.SubTargeting;
-            // None shows while an event runs, though the character keeps its target until the end (#1490).
-            var target = session.Events.IsActive ? null : picking?.Current ?? session.ActionService.CurrentTarget;
+            var target = HidesTarget(session) ? null : picking?.Current ?? session.ActionService.CurrentTarget;
             var font = _font;
             if (!library.TryGetMenu("targetwi", out var menu)) return;
 
