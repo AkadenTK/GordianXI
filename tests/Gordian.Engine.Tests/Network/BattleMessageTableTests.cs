@@ -4,11 +4,14 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using Gordian.Core.Network;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources;
 using Gordian.Core.Resources.Tables;
+using Gordian.Core.World;
 using Gordian.Engine.Events;
 using Gordian.Engine.Actions;
+using Gordian.Engine.Sessions;
 using Gordian.Engine.Ui;
 using Xunit;
 
@@ -175,6 +178,41 @@ namespace Gordian.Engine.Tests.Network
             var lines = CombatLogFormatter.FormatActionLines(crit, NamesWithWings, entityTakesArticle: id => id == Wings, battleMessages: Lookup,
                 entityIsPlural: id => id == Wings);
             Assert.Equal(new[] { "The Midnight Wings score a critical hit!", "Knot takes 25 points of damage." }, lines.Select(l => l.Text));
+        }
+
+        /// <summary>The session's log reads the plural flag from the world's entity (#1538), for S2C 0x029 and 0x028 lines.</summary>
+        [Fact]
+        public void SessionLog_UsesTheEntitysPluralFlag()
+        {
+            // The table is shared by every test, so it only answers for an id no other test uses.
+            const ushort Id = 1020;
+            var miss = EventMessageDecoder.Decode(Bytes(Article(0), "[The /]", Entity(0), " ", Verb(0), "[misses/miss] ", Entity(1), ".", Prompt));
+            var previous = CombatLogFormatter.BattleMessages;
+            CombatLogFormatter.BattleMessages = id => id == Id ? miss : previous?.Invoke(id);
+            try
+            {
+                using var session = new CharacterSession("Knot", Knot, "acct", new SessionNetworkManager("127.0.0.1", 54231));
+                session.World.UpsertEntity(new WorldEntity(Wings, 0x100, EntityType.Monster) { Name = "Midnight Wings", IsPlural = true });
+                session.World.UpsertEntity(new WorldEntity(Rabbit, 0x101, EntityType.Monster) { Name = "Wild Rabbit" });
+                var printed = new List<string>();
+                session.Chat.Log.LineAdded += line => printed.Add(line.Text);
+
+                foreach (uint monster in new[] { Wings, Rabbit })
+                {
+                    session.Combat.RecordBattleMessage(new CombatMessageRecord { MessageId = Id, CasterId = monster, TargetId = Knot });
+                    session.Combat.RecordAction(new CombatActionRecord
+                    {
+                        ActorId = monster, Category = ActionCategory.BasicAttack,
+                        Targets = { new CombatActionTargetRecord { TargetId = Knot, Results = new() { new CombatActionResult { MessageId = Id } } } },
+                    });
+                }
+
+                Assert.Equal(new[] { "The Midnight Wings miss Knot.", "The Midnight Wings miss Knot.", "The Wild Rabbit misses Knot.", "The Wild Rabbit misses Knot." }, printed);
+            }
+            finally
+            {
+                CombatLogFormatter.BattleMessages = previous;
+            }
         }
 
         /// <summary>The same against the retail table (#1538). Skipped without the game install.</summary>

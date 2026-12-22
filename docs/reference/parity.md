@@ -221,7 +221,7 @@ A verb the command router does not know prints nothing, as retail does for an un
 | `/bstpet` | missing | Beta | #1304 | BST Ready / pet command by slot number | not in CCR |
 | `/monsterskill`, `/ms` | done | | | Monstrosity | CCR:313 |
 | `/range`, `/ra`, `/shoot`, `/throw` | done | | #1286 | | CCR:310 |
-| `/check`, `/c` | done | | #1177 (closed), #1286, #1348 | Prints retail's rating ("seems tough"), never the level (#1348) | CCR:301; `CombatLogFormatter.FormatCheck` |
+| `/check`, `/c` | done | | #1177 (closed), #1286, #1348, #1538 | Prints retail's rating ("seems tough"), never the level (#1348) | CCR:301; `CombatLogFormatter.FormatBattleMessage` (table 7027) |
 | `/item` | done | | #1089 (closed) | | CCR:401 |
 | `/equip` | done | | | GordianXI also `/eq` | CCR:402 |
 | `/equipset` | done | | | | CCR:398 |

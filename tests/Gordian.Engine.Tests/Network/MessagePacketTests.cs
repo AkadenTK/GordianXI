@@ -89,6 +89,8 @@ namespace Gordian.Engine.Tests.Network
             [16] = Msg(Caster, " waves to ", TargetName, ".", Prompt),
             [17] = Msg(Caster, " waves.", Prompt),
             [27] = Msg(Caster, " claps ", HisHer, " hands.", Prompt),
+            // Not a retail line: no emote has a verb by number (0x7F 0x87), so 14 stands in for one (#1538).
+            [28] = Msg(TargetName, " ", 0x7F, 0x87, 0x01, "[waits/wait].", Prompt),
         });
 
         /// <summary>System messages 7 (logout countdown, two lines), 10 (the 0x7F 0x86 plural) and 19 (string 0, a chest's gil) of the retail table.</summary>
@@ -638,6 +640,19 @@ namespace Gordian.Engine.Tests.Network
             Receive(dispatcher, 0x05A, MotionMes(0x00054321, 0x401, LocalId, LocalIndex, (ushort)EmoteId.Point, 0, EmoteMode.Text));
 
             Assert.Equal(new[] { "Cybin waves to the Goblin Thug.", "Shantotto points at Cybin." }, lines.Select(l => l.Text));
+        }
+
+        [Fact]
+        public void Emote_AtAPluralMonster_TakesThePluralVerb()
+        {
+            var (_, parser, dispatcher, lines) = Messages();
+            parser.World.UpsertEntity(new WorldEntity(0x01001234, 0x234, EntityType.Monster) { Name = "Midnight Wings", IsPlural = true });
+            parser.World.UpsertEntity(new WorldEntity(0x01001235, 0x235, EntityType.Monster) { Name = "Goblin Thug" });
+
+            Receive(dispatcher, 0x05A, MotionMes(LocalId, LocalIndex, 0x01001234, 0x234, 14, 0, EmoteMode.Text));
+            Receive(dispatcher, 0x05A, MotionMes(LocalId, LocalIndex, 0x01001235, 0x235, 14, 0, EmoteMode.Text));
+
+            Assert.Equal(new[] { "the Midnight Wings wait.", "the Goblin Thug waits." }, lines.Select(l => l.Text));
         }
 
         [Fact]
