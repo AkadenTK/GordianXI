@@ -13,7 +13,7 @@ namespace Gordian.App.Graphics
     /// <param name="HpPercent">0-100.</param>
     /// <param name="ZoneName">Set for a member in another zone: the text in parentheses ("(SSandOria)") the party window draws in place of
     /// the HP/MP numbers and gauges. An alliance row shows the name alone (#1465).</param>
-    /// <param name="StatusIds">Status effect ids in icon order, for the opt-in party status icons (null = none known).</param>
+    /// <param name="StatusIds">Status effect ids in icon order, for the party status icons (null = none known).</param>
     public readonly record struct PartyRowVitals(string Name, int Hp, int HpPercent, int Mp, int MpPercent, int Tp, bool IsLeader,
         bool IsAllianceLeader = false, IReadOnlyList<ushort>? StatusIds = null, string? ZoneName = null,
         PartyRowMark Mark = PartyRowMark.None);
@@ -90,7 +90,7 @@ namespace Gordian.App.Graphics
         public static readonly UiColor TextColor = new(0x80, 0x80, 0x80, 0x60);
 
         /// <summary>
-        /// The name, and in the party window the zone, of a member in another zone: greyed (#1465: (163, 163, 168) in the same
+        /// The name, and in the party window the zone, of a member in another zone: greyed (#1465: (160, 159, 168) in the same
         /// capture).
         /// </summary>
         public static readonly UiColor AwayTextColor = new(0x68, 0x68, 0x68, 0x60);

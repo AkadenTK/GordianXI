@@ -352,9 +352,12 @@ namespace Gordian.App.Graphics
                 var party = DrawPartyWindow(renderer, library, session, groups, width, height);
                 _partyPlacement = party?.Placement;
                 DrawAllianceWindows(renderer, library, session, groups, width, height);
+                // Over the log windows, but under the full-screen log (#1468).
+                bool underFullLog = session.Chat.FullLogOpen;
+                if (underFullLog && party is { } covered) DrawPartySide(renderer, library, session, covered);
                 DrawLogWindows(renderer, library, session, party, width, height);
+                if (!underFullLog && party is { } partyRows) DrawPartySide(renderer, library, session, partyRows);
                 DrawRollColumns(renderer);
-                if (party is { } partyRows) DrawPartyOverLog(renderer, library, session, partyRows);
                 if (party?.Pet is { } petRow) DrawPetRow(renderer, session, petRow);
                 DrawTargetWindow(renderer, library, session, party?.Placement, ownParty, width, height);
                 if (!session.Events.HidesStatusIcons) DrawStatusIcons(renderer, library, session, width, height);
@@ -2031,10 +2034,11 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// What stands left of the party window's rows, over the log's right edge: the target's arrow and the opt-in status icons,
-        /// drawn after the log windows (#1468: retail on local LSB, 2026-12-19).
+        /// What stands left of the party window's rows, over the log's right edge: the party status icons and the target's arrow,
+        /// drawn after the log windows and under the Treasure Pool's roll column (#1468: retail on local LSB, 2026-12-19); the
+        /// full-screen log covers them (retail, 2026-12-22).
         /// </summary>
-        private void DrawPartyOverLog(StockUiRenderer renderer, UiResourceLibrary library, CharacterSession session, PartyWindow party)
+        private void DrawPartySide(StockUiRenderer renderer, UiResourceLibrary library, CharacterSession session, PartyWindow party)
         {
             if (party.Rows is not { } rows || party.MemberIds is not { } memberIds) return;
             if (Layout.ShowPartyStatusIcons && _statusIcons is { } icons)
