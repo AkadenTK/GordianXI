@@ -49,7 +49,7 @@ namespace Gordian.Engine.Ui
     /// 24 "{name} wishes to trade with you.", 25 "You have already sent a trade request to {name}.", 26 "You cannot trade with
     /// {name} at this time.", 27 "You cannot trade the {item} to {name}.", 28 "You cannot trade with that target.", 29
     /// "Select a target to trade with.", 30 "Trade complete.", 104 "That item is already placed in the trade window."; the
-    /// menu texts ROM/165/72 #128 "Already placed in trade slot.", ROM/165/75 #327 "Trade items or money with current
+    /// menu texts ROM/165/72 #128 "Already placed in trade slot." (retail never showed it, #1488), ROM/165/75 #327 "Trade items or money with current
     /// target." (the main menu's Trade), ROM/165/76 #10 "Trade" (a title), ROM/165/77 #45 "Cancel trade transaction?".
     /// The packet flow is LandSandBoat's (map/packets/c2s/0x032_trade_req.cpp, 0x033_trade_res.cpp, 0x034_trade_list.cpp,
     /// 0x036_item_transfer.cpp, map/items/transactions/player_trade.cpp): gil is trade slot 0 (item 0xFFFF, inventory slot
