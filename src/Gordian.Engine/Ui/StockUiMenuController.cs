@@ -477,6 +477,9 @@ namespace Gordian.Engine.Ui
             // Remodel's "Make changes?" stands over the house styles' right part, and the list stays drawn under it (retail on
             // local LSB, 2026-12-20, #1483).
             if (IsPrompt && other.Name.Equals(StockUiMogHouse.StyleListMenu, StringComparison.OrdinalIgnoreCase)) return false;
+            // An objective's page stays up over the log's "Your progress will be reset ..." question (retail on local LSB,
+            // 2026-12-22, #1525).
+            if (IsPrompt && other.QuestLogView == StockUiQuestLogView.RoeDetail) return false;
             var b = other.Menu.Frame;
             return Overlaps(b.X, b.Y, b.X + b.Width, b.Y + b.Height);
         }

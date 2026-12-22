@@ -39,13 +39,13 @@ namespace Gordian.App.Graphics
         /// The bullets, matched by their pixels against the retail capture (#1162; no DAT menu references either here): the
         /// categories' and read key items' 8 x 8 green and brown ball <c>frames</c> #35 (the <c>gauge</c> texture at 0,8, as the
         /// Currencies rows'), and the unread key items' yellow ball with the green goblet, <c>keytops3</c> #170 (the
-        /// <c>ustats</c> ball at 49,1 under the <c>colorbal</c> yellow ball; <see cref="DrawUnreadBall"/>).
+        /// <c>ustats</c> ball at 49,1 under the <c>colorbal</c> yellow ball; <see cref="DrawGobletBall"/>).
         /// </summary>
         private const string SmallBulletGroup = "frames", BigBulletGroup = "keytops3";
         private const int SmallBulletImage = 35, BigBulletImage = 170;
 
-        /// <summary>The small bullet's width and height.</summary>
-        public const float SmallBulletSize = 8;
+        /// <summary>The small bullet's and the goblet ball's width and height.</summary>
+        public const float SmallBulletSize = 8, GobletBallSize = 14;
 
         /// <summary>The red X over a "Remove piece" slot (<c>keytops3</c> #429: the <c>marker</c> X stretched over 32 x 32; image-13).</summary>
         private const string RemoveGroup = "keytops3";
@@ -86,12 +86,12 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// The unread key items' ball, <c>keytops3</c> #170, part by part as the retail client draws it (#1162): the <c>ustats</c>
+        /// The unread key items' ball and a Records of Eminence objective's (#1525), <c>keytops3</c> #170, part by part as the retail client draws it (#1162): the <c>ustats</c>
         /// goblet ball untinted (the DAT tints it orange), and the <c>colorbal</c> yellow ball added onto it at 0x60 (the DAT
         /// alpha-blends it at 0x40). Drawn as the DAT authors it, the ball came out olive where retail's is pale yellow with a
         /// light green goblet: 0.27 RMS from retail's pixels on the 14 x 14 ball, 0.08 drawn so (the same capture).
         /// </summary>
-        private static void DrawUnreadBall(StockUiRenderer renderer, UiResourceLibrary library, float x, float y, float s)
+        public static void DrawGobletBall(StockUiRenderer renderer, UiResourceLibrary library, float x, float y, float s)
         {
             if (!library.TryGetGroup(BigBulletGroup, out var group) || BigBulletImage >= group.Images.Count) return;
             var parts = group.Images[BigBulletImage].Parts;
@@ -180,7 +180,7 @@ namespace Gordian.App.Graphics
             {
                 var row = menu.Rows[i];
                 float by = placement.Y + (firstRow.Y + (i - first) * pitch) * s;
-                if (menu.IsKeyItemList && row.Marked) DrawUnreadBall(renderer, library, bx + BigBulletX * s, by + BigBulletY * s, s);
+                if (menu.IsKeyItemList && row.Marked) DrawGobletBall(renderer, library, bx + BigBulletX * s, by + BigBulletY * s, s);
                 else Image(renderer, library, SmallBulletGroup, SmallBulletImage, bx + (menu.IsKeyItemList ? ReadBulletX : SmallBulletX) * s, by + SmallBulletY * s, s);
                 Text(renderer, font, logFont, row.Text, bx + RowTextInset * s, by + RowTextY * s, s, i == selected ? SelectedTint : White);
             }

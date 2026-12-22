@@ -291,6 +291,66 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(1, StockUiRecordsOfEminence.ActiveCount(state));
         }
 
+        /// <summary>The time-limited record, one part done and one finished (retail client on local LandSandBoat, 2026-12-22, #1525).</summary>
+        private static StockUiRoeState TakenRoeState() =>
+            new(new[] { new StockUiRoeSlot(0, 12, 199), new StockUiRoeSlot(1, 1, 1), new StockUiRoeSlot(63, 4, 0) }, _ => false);
+
+        [Fact]
+        public void RoeObjective_KeepsItsTextsLineBreaks_NotItsNames()
+        {
+            var objective = RoeTables().Objective(20)!;
+            Assert.Equal(("Physical Damage Kills", "[Limited-time Challenge]\nDefeat the enemies."), (objective.Name, objective.Description));
+        }
+
+        [Fact]
+        public void RoeCurrentRows_TimeLimitedFirst_FinishedYellowWithBullet()
+        {
+            var (rows, keys) = StockUiRecordsOfEminence.CurrentRows(RoeTables(), TakenRoeState());
+            Assert.Equal(new[] { 0xE004, 0xE00C, 0xE001 }, keys);
+            Assert.Equal(new[] { 1, 2, 3 }, rows.Select(r => r.ButtonId));
+            Assert.Equal(new UiColor?[] { StockUiRecordsOfEminence.LimitedTimeColor, StockUiRecordsOfEminence.TakenColor, StockUiRecordsOfEminence.FinishedColor },
+                rows.Select(r => r.Color));
+            Assert.Equal(new[] { true, true, false }, rows.Select(r => r.Marked));
+        }
+
+        [Fact]
+        public void RoeCurrentRows_CompletedBefore_KeepsTheBullet()
+        {
+            var rows = StockUiRecordsOfEminence.CurrentRows(RoeTables(), TakenRoeState() with { Completed = id => id == 12 }).Rows;
+            Assert.Equal(new[] { true, false, false }, rows.Select(r => r.Marked));
+            Assert.Equal(StockUiRecordsOfEminence.TakenColor, rows[1].Color);
+        }
+
+        [Fact]
+        public void RoeCurrentRows_ObjectiveNotInTheTables_ShowsItsId()
+        {
+            var state = new StockUiRoeState(new[] { new StockUiRoeSlot(0, 999, 0) }, _ => false);
+            var row = Assert.Single(StockUiRecordsOfEminence.CurrentRows(RoeTables(), state).Rows);
+            Assert.Equal(("Objective 999", "0/1"), (row.Text, row.Value));
+        }
+
+        [Fact]
+        public void RoeCategoryRows_FinishedObjective_IsYellow() =>
+            Assert.Equal(StockUiRecordsOfEminence.FinishedColor, StockUiRecordsOfEminence.CategoryRows(RoeTables(), 0xF210, TakenRoeState()).Rows[0].Color);
+
+        [Theory]
+        [InlineData(0, true, false, false, true)]
+        [InlineData(1, true, false, true, false)]
+        [InlineData(0, true, true, false, false)] // completed before and taken again
+        [InlineData(1, false, true, false, false)] // completed for good
+        public void RoeDetail_FinishedAndBall(int progress, bool taken, bool completed, bool finished, bool ball)
+        {
+            var detail = new StockUiRoeDetail(RoeTables().Objective(1)!, progress, taken, Done: completed && !taken, LimitedTime: false, EverCompleted: completed);
+            Assert.Equal((finished, ball), (detail.Finished, detail.Marked));
+        }
+
+        [Fact]
+        public void RoeCountText_CountsEveryObjectiveTaken()
+        {
+            Assert.Equal("3/30", StockUiRecordsOfEminence.CountText(TakenRoeState()));
+            Assert.Equal("0/30", StockUiRecordsOfEminence.CountText(null));
+        }
+
         [Fact]
         public void RoeConditions_ZoneUnityAndRotation_CategoriesGoByTheirOwn()
         {
@@ -594,10 +654,15 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal("0/30", kind.Rows[2].Value);
             kind.SelectedButtonId = StockUiRecordsOfEminence.CurrentButton;
 
-            // Current with nothing taken: "No current objectives."
+            // Current with nothing taken: the list opens with the count and its line, no cursor (#1525).
             h.Menus.Activate();
-            Assert.Contains("No current objectives.", h.Notices);
+            var none = h.Menus.Top!;
+            Assert.Equal(("Current", "0/30", "No current objectives."), (none.RoeListTitle, none.RoeListCount, none.EmptyText));
+            Assert.Equal((0, 0), (none.Rows.Count, none.SelectedButtonId));
+            Assert.Empty(h.Notices);
             Assert.Equal(1, h.UnityQuests);
+            h.Menus.CloseTop();
+            Assert.Same(kind, h.Menus.Top);
 
             // Objective List: Tutorial > First Step Forward is done for good; Vanquish Multiple Enemies I is taken.
             kind.SelectedButtonId = StockUiRecordsOfEminence.ObjectiveListButton;
@@ -623,6 +688,7 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.Activate();
             Assert.Equal("Set objective?", h.Menus.Top!.Message);
             Assert.Equal(1, h.Menus.Top!.SelectedButtonId); // the cursor on Yes
+            Assert.True(h.Menus.Top!.IsPlacedPrompt); // under the page, not on the log (#1525)
             h.Menus.Activate(); // Yes: the page stays up, the objective now taken (retail client, 2026-11-07)
             Assert.True(h.RoeStarted.Task.Wait(10000));
             Assert.Equal(1, h.RoeStarted.Task.Result);
@@ -631,11 +697,23 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.CloseTop();
             Assert.Same(objectives, h.Menus.Top);
 
-            // S2C 0x111 lists it: the row shows its progress; Confirm now asks to remove it.
+            // S2C 0x111 lists it: the row shows its progress; Confirm here opens its page and asks nothing (#1525).
             h.Slots = new[] { new StockUiRoeSlot(0, 1, 0) };
             h.Menus.OnStatusPointsChanged();
             Assert.Equal("0/1", objectives.Rows[0].Value);
             Assert.Equal("1/30", kind.Rows[2].Value);
+            h.Menus.Activate();
+            Assert.Equal((StockUiQuestLogView.RoeDetail, true), (h.Menus.Top!.QuestLogView, h.Menus.Top!.RoeDetail!.Taken));
+            h.Menus.CloseTop();
+            h.Menus.CloseTop();
+            h.Menus.CloseTop();
+            Assert.Same(kind, h.Menus.Top);
+
+            // Current asks to remove it.
+            kind.SelectedButtonId = StockUiRecordsOfEminence.CurrentButton;
+            h.Menus.Activate();
+            var current = h.Menus.Top!;
+            Assert.Equal(StockUiProgressionList.RoeCurrent, current.ProgressionList);
             h.Menus.Activate();
             Assert.Equal("Remove objective?", h.Menus.Top!.Message);
             h.Menus.Activate(); // default No: the page stays
@@ -644,20 +722,50 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.CloseTop();
 
             // With progress, Yes asks again: the reset warning, the cursor on No; Yes removes it and closes the page.
-            h.Slots = new[] { new StockUiRoeSlot(0, 1, 1) };
+            h.Completed.Add(1);
+            h.Slots = new[] { new StockUiRoeSlot(0, 12, 5) };
             h.Menus.OnStatusPointsChanged();
-            h.Menus.Activate();
+            h.Menus.Activate(); // Vanquish Multiple Enemies I
             h.Menus.Top!.SelectedButtonId = 1;
             h.Menus.Activate(); // Yes
             var warning = WaitForMessage(h, "Your progress will be reset if you cancel this objective. \nAre you sure?");
+            Assert.False(warning.IsPlacedPrompt);
+            Assert.False(warning.OverlapsAuthored(h.Menus.OpenMenus.Single(m => m.QuestLogView == StockUiQuestLogView.RoeDetail))); // the page stays up
             Assert.Equal(2, warning.SelectedButtonId);
             Assert.False(h.RoeRemoved.Task.IsCompleted);
             warning.SelectedButtonId = 1;
             h.Menus.Activate();
             Assert.True(h.RoeRemoved.Task.Wait(10000));
-            Assert.Equal(1, h.RoeRemoved.Task.Result);
-            for (int i = 0; i < 1000 && !ReferenceEquals(h.Menus.Top, objectives); i++) System.Threading.Thread.Sleep(10);
-            Assert.Same(objectives, h.Menus.Top);
+            Assert.Equal(12, h.RoeRemoved.Task.Result);
+            for (int i = 0; i < 1000 && !ReferenceEquals(h.Menus.Top, current); i++) System.Threading.Thread.Sleep(10);
+            Assert.Same(current, h.Menus.Top);
+        }
+
+        /// <summary>A finished objective, the time-limited record too, asks for its reward (retail client, 2026-12-22, #1525).</summary>
+        [Theory]
+        [InlineData(0)]
+        [InlineData(63)]
+        public void RecordsOfEminence_FinishedObjective_ClaimsItsReward(int slot)
+        {
+            var h = new Harness { Slots = new[] { new StockUiRoeSlot(slot, 12, 200) } };
+            h.Menus.OpenQuests(null)!.SelectedButtonId = StockUiRecordsOfEminence.CurrentButton;
+            h.Menus.Activate();
+            var list = h.Menus.Top!;
+            h.Menus.Activate();
+            Assert.Equal(("Receive rewards?", 1), (h.Menus.Top!.Message, h.Menus.Top!.SelectedButtonId));
+            h.Menus.Top!.SelectedButtonId = 2;
+            h.Menus.Activate(); // No: the page stays, nothing sent
+            Assert.True(h.Menus.Top!.RoeDetail!.Finished);
+            h.Menus.CloseTop();
+            Assert.Same(list, h.Menus.Top);
+            Assert.False(h.RoeClaimed.Task.IsCompleted);
+
+            h.Menus.Activate();
+            h.Menus.Activate(); // Yes
+            Assert.True(h.RoeClaimed.Task.Wait(10000));
+            Assert.Equal(12, h.RoeClaimed.Task.Result);
+            Assert.Same(list, h.Menus.Top);
+            Assert.False(h.RoeRemoved.Task.IsCompleted);
         }
 
         [Fact]
@@ -732,6 +840,7 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(("Vanquish Multiple Enemies I", 200, true, 1000, 5000), (vanquish.Name, vanquish.Required, vanquish.Repeatable, vanquish.Sparks, vanquish.Experience));
             Assert.False(roe.Objective(1)!.Repeatable);
             Assert.Equal(1000, roe.Objective(5)!.Accolades); // All for One
+            Assert.StartsWith("[Limited-time Challenge]\nDefeat", roe.Objective(4020)!.Description); // its own line breaks (#1525)
             var top = roe.TopCategories();
             // Eleven until retail patch 30261102_0 added "Trust Ascension" before Other (#529).
             Assert.Equal(12, top.Count);
@@ -793,10 +902,10 @@ namespace Gordian.Engine.Tests.Ui
             static void Str(byte[] block, int table, string text)
             {
                 BitConverter.GetBytes(1).CopyTo(block, table);
-                BitConverter.GetBytes(0x0C).CopyTo(block, table + 4);
-                System.Text.Encoding.ASCII.GetBytes(text).CopyTo(block, table + 0x0C + 0x1C);
+                BitConverter.GetBytes(0x40).CopyTo(block, table + 4);
+                System.Text.Encoding.ASCII.GetBytes(text).CopyTo(block, table + 0x40 + 0x1C);
             }
-            byte[] Objective(int id, string name, int required, bool repeat, int sparks = 0, int exp = 0, int accolades = 0)
+            byte[] Objective(int id, string name, int required, bool repeat, int sparks = 0, int exp = 0, int accolades = 0, string? description = null)
             {
                 var b = new byte[0x1400];
                 BitConverter.GetBytes(0xE000 + id).CopyTo(b, 0);
@@ -806,6 +915,13 @@ namespace Gordian.Engine.Tests.Ui
                 BitConverter.GetBytes(exp).CopyTo(b, 0x14);
                 BitConverter.GetBytes(accolades).CopyTo(b, 0x1C);
                 Str(b, 0x20, name);
+                if (description != null)
+                {
+                    // String 4 of five; the table counts them first.
+                    BitConverter.GetBytes(5).CopyTo(b, 0x20);
+                    BitConverter.GetBytes(0x100).CopyTo(b, 0x20 + 4 + 4 * 8);
+                    System.Text.Encoding.ASCII.GetBytes(description).CopyTo(b, 0x20 + 0x100 + 0x1C);
+                }
                 return b;
             }
             byte[] Category(int record, string name, params (int Id, uint Condition)[] children)
@@ -823,7 +939,8 @@ namespace Gordian.Engine.Tests.Ui
             }
             var objectives = Rotate(Objective(1, "First Step Forward", 1, false)
                 .Concat(Objective(12, "Vanquish Multiple Enemies I", 200, true, 1000, 5000, 100))
-                .Concat(Objective(13, "Vanquish Multiple Enemies II", 500, false)).ToArray());
+                .Concat(Objective(13, "Vanquish Multiple Enemies II", 500, false))
+                .Concat(Objective(20, "Physical\nDamage Kills", 20, true, description: "[Limited-time Challenge]\nDefeat the enemies.")).ToArray());
             // Locked needs objective 4 itself; Other needs nothing, but its only subcategory needs objective 4 (as the retail table's
             // Other), and that subcategory's objective needs objective 5.
             var categories = Rotate(Category(0xF200, "", (0xF210, 0), (0xF211, 0), (0xF212, 0x01000004), (0xF213, 0))
@@ -897,6 +1014,7 @@ namespace Gordian.Engine.Tests.Ui
             public readonly TaskCompletionSource<ushort> JobPointSent = new();
             public readonly TaskCompletionSource<int> RoeStarted = new();
             public readonly TaskCompletionSource<int> RoeRemoved = new();
+            public readonly TaskCompletionSource<int> RoeClaimed = new();
             public readonly List<bool> UnityChat = new();
             public int UnityQuests;
 
@@ -934,6 +1052,7 @@ namespace Gordian.Engine.Tests.Ui
                 Menus.RoeState = () => new StockUiRoeState(Slots, id => Completed.Contains(id));
                 Menus.RoeStarted = id => { RoeStarted.TrySetResult(id); return Task.CompletedTask; };
                 Menus.RoeRemoved = id => { RoeRemoved.TrySetResult(id); return Task.CompletedTask; };
+                Menus.RoeClaimed = id => { RoeClaimed.TrySetResult(id); return Task.CompletedTask; };
                 Menus.NoticePosted += Notices.Add;
             }
         }

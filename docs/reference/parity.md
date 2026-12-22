@@ -2,7 +2,7 @@
 
 > One row for every feature of the retail client a player can use: windows and menus, config settings, text commands, activities, events and the PlayOnline services. Each row has a GordianXI status and the issue behind any gap, so what is missing is found by listing retail rather than by running into it. Release rules: [release-targets.md](../release-targets.md). Packets and event opcodes have their own registries ([network/packets.md](../network/packets.md), [events/opcodes.md](../events/opcodes.md)); a row here names the ids and points at them rather than repeating them.
 
-**Status: first full pass 2026-12-13.** 307 rows: 160 done, 62 partial, 74 missing, 11 n/a (recounted 2026-12-22). Many `partial` activities run through the event VM with no doc, test or capture behind them; those say "unverified" and are listed under [Needs an in-game check](#needs-an-in-game-check).
+**Status: first full pass 2026-12-13.** 307 rows: 161 done, 61 partial, 74 missing, 11 n/a (recounted 2026-12-22). Many `partial` activities run through the event VM with no doc, test or capture behind them; those say "unverified" and are listed under [Needs an in-game check](#needs-an-in-game-check).
 
 ## Conventions
 
@@ -290,7 +290,7 @@ A verb the command router does not know prints nothing, as retail does for an un
 | Job points | done | | #491 | | packets.md S2C 0x08D, C2S 0x0BF / 0x0C0 |
 | Master Levels | partial | Beta | #654 | Status window shows them; EP at the cap and on death is a research spike | #487 closed; #654 |
 | Alter Ego points (Trust upgrades) | done | | #491 | LSB accepts C2S 0x0C1 but applies no upgrade | packets.md S2C 0x08E, C2S 0x0C1 |
-| Records of Eminence | done | | #493 | | #493, #817 closed; captures `RoE_*.png`; packets.md S2C 0x111 / 0x112, C2S 0x10C / 0x10D |
+| Records of Eminence | done | | #493, #1525 | | #493, #817 closed; captures `RoE_*.png`; packets.md S2C 0x111 / 0x112, C2S 0x10C-0x10E |
 | Unity (menus, chat, ranking, Unity warp) | done | | #94 | Cosmetic #1267; the warp and Unity NMs run on the event VM | #65, #94, #491 closed; packets.md S2C 0x110, C2S 0x116-0x118 |
 | Sparks, Unity accolade and similar exchange shops | partial | Beta | #1316 | Event menus; the item information window they open is event opcode 0xCC (stepped). A Sparks exchange verified on LSB 2026-12-18, same as retail: the item window shows and the event ends cleanly. Unity accolade exchanges unverified. LSB: implemented (`sparkshop.lua`) | opcodes.md 0xCC; in-game check #1427 |
 | Gobbie Mystery Box | done | | #1427 | Event and trade driven; a dial draw verified on LSB 2026-12-18, same menus as retail. LSB: implemented (`gobbie_mystery_box.lua`, daily tally on; needs a character older than 45 days) | in-game check #1427 |
@@ -349,7 +349,7 @@ Features found from the packet registry that no other table covers.
 | `/jump` animation (own and other players') | missing | Beta | #1315 | S2C 0x11E `JUMP` decoded, unused (only `WorldEntity.JumpCount`) | `PlayerActionService.JumpAsync` sends C2S 0x11D and returns "Jumped."; nothing plays a jump motion for the local player or others. LSB `c2s/0x11d_jump.cpp` relays 0x11E. |
 | Emote List: unlocked job emotes and chairs | partial | Beta | #1294 | C2S 0x119 `EMOTE_LIST` built, unused; S2C 0x11A decoded, unused (`EmoteListState`) | Communication > Emote List exists but lists a fixed table (`StockUiSearch.Emotes`); `/jobemote` and `/sitchair` work as commands. LSB `c2s/0x119_emote_list.cpp`. |
 | Quest/mission NPCs shown to one player only | done | | #1287 | Full Speed Ahead!'s beams (model 2472) do not draw and show the server's name on a plate ([#1373](https://github.com/GordianXI/GordianXI/issues/1373)) | S2C 0x077 `ENTITY_VIS` (`WorldState.SetShownEntities`, `WorldEntity.IsHiddenByServer`). LSB `player:enableEntities()`: CoP 1-1 The Rites of Life (Lower Delkfutt's Tower), RotZ 1 The New Frontier (Norg), Full Speed Ahead! (Batallia Downs); without it those NPCs stayed hidden (0x00E AutoPartyFlag). |
-| Records of Eminence: claim a completed objective | partial | Beta | n/a on LSB | C2S 0x10E `ROE_CLAIM` built, unused | XiPackets client/0x010E: claims a completed objective's reward. Accept / remove work (#493). LSB's handler only resends currencies (`c2s/0x10e_roe_claim.cpp`), so LSB grants nothing through it; no issue proposed. |
+| Records of Eminence: claim a completed objective | done | | #1525 | C2S 0x10E `ROE_CLAIM`, "Receive rewards?" on a finished objective in Current | XiPackets client/0x010E; stock-ui.md "Records of Eminence". On LSB the reward is paid and the objective leaves the list (both clients, 2026-12-22) |
 | Party join requests | done | - | - | S2C 0x11D | Registry row is stale: `StockUiSocialActions.JoinRequests()` reads `SnapshotJoinRequests`. Fix the row to `decoded`. |
 | Search: party group id | done | - | - | S2C 0x0E1 | Registry row is stale: `SocialState.GroupId` is read by `SearchService` / `StockUiSearch`. Fix the row to `decoded`. |
 

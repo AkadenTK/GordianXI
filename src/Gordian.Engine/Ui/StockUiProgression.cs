@@ -503,7 +503,7 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// Unity Info's eight rows (retail client, 2026-11-07): "Current Unity:" the leader ("None"), the rankings (last week's,
         /// then this week's partial; "--" outside a Unity or before the server sent them), the evaluations (nothing outside a
-        /// Unity), "Unity chat settings:", then Active and Inactive, the setting in effect marked (a green ball, the other a bullet).
+        /// Unity), "Unity chat settings:", then Active and Inactive, the setting in effect marked (the goblet ball, the other a bullet; beside retail 2026-12-22, #1525).
         /// </summary>
         public static IReadOnlyList<StockUiListRow> UnityInfoRows(StockUiUnityInfo? info, bool chatActive, Func<int, string?>? text)
         {

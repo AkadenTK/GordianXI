@@ -2,7 +2,9 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Gordian.Core.Resources.Tables;
+using Gordian.Core.Resources.Ui;
 
 namespace Gordian.Engine.Ui
 {
@@ -35,10 +37,20 @@ namespace Gordian.Engine.Ui
     }
 
     /// <summary>
-    /// What an objective's detail page shows: the objective, its progress, and whether it is taken, done for good, or the
-    /// time-limited record (LandSandBoat's slot 63, which cannot be removed).
+    /// What an objective's detail page shows: the objective, its progress, and whether it is taken, done for good, the
+    /// time-limited record (LandSandBoat's slot 63, which cannot be removed), or was ever completed (S2C 0x112).
     /// </summary>
-    public sealed record StockUiRoeDetail(RoeObjective Objective, int Progress, bool Taken, bool Done, bool LimitedTime);
+    public sealed record StockUiRoeDetail(RoeObjective Objective, int Progress, bool Taken, bool Done, bool LimitedTime, bool EverCompleted)
+    {
+        /// <summary>Whether the ball stands before the name, else the small bullet (<see cref="StockUiRecordsOfEminence.HasBall"/>).</summary>
+        public bool Marked => StockUiRecordsOfEminence.HasBall(EverCompleted, Finished);
+
+        /// <summary>Taken and at its number, the reward still to come (#1525).</summary>
+        public bool Finished => Taken && StockUiRecordsOfEminence.IsFinished(Progress, Objective.Required);
+
+        /// <summary>The name's colour, or null for white.</summary>
+        public UiColor? NameColor => StockUiRecordsOfEminence.NameColor(Taken, Finished, Done, LimitedTime);
+    }
 
     /// <summary>The figures of the Quests window's foot (image-34): objectives taken, S2C 0x110's sparks, deeds and plaudits, Unity accolades, S2C 0x112's count.</summary>
     public readonly record struct StockUiRoeTotals(int Active, long Sparks, long Accolades, int Deeds, int Plaudits, int Completed);
@@ -50,21 +62,23 @@ namespace Gordian.Engine.Ui
     /// 135 "No objectives are available at this time.",
     /// 115 "Remove objective?", 116 "Your progress will be reset if you cancel this objective. Are you sure?", 129 / 130 "Number
     /// Required" / "Number Completed", 131 "Rewards:", 123 / 124 / 121 " Spa." / " EXP" / "Unity Accolades", 520 "Vana・Bout")
-    /// and XiPackets (C2S 0x10C / 0x10D carry the objective id; C2S 0x117 is sent as Current and Objective List open):
+    /// and XiPackets (C2S 0x10C-0x10E carry the objective id; C2S 0x117 is sent as Current and Objective List open):
     /// <list type="bullet">
     /// <item>Main menu Quests (<c>quest00</c>; retail image-34) shows, under Current and Completed, the heading "Records of
     /// Eminence" over its Current ("11/30" objectives taken) and Objective List, then Vana'Bout, greyed (it is not active in
     /// retail, no packet for it is known), and the Plaudits, Sparks, Unity Accolades, Deeds and Number Completed figures.</item>
     /// <item>The lists, as the retail client draws them on local LandSandBoat (2026-11-06; Retail Captures, <c>RoE_*</c>; the
-    /// progress is LSB's): <c>quest00</c>'s frame, a title between red arrows ("Current 2/30", "Objective List", the category's
+    /// progress is LSB's): <c>quest00</c>'s frame, a title between red arrows ("Current" and "2/30", "Objective List", the category's
     /// name), eight rows of 25 px. Objective List walks the category tree; Left / Right steps to the category beside it. A
-    /// category has a small bullet; an objective a green ball, its name and a bar with "progress/needed" under the row's right
-    /// end, teal when taken; one completed has a small bullet, a grey name and a full pink bar.</item>
+    /// category has a small bullet; an objective a yellow ball with a green goblet, its name and a gauge with "progress/needed"
+    /// over its right end, mint when taken, blue for the time-limited record; one taken and finished a small bullet and a pale yellow name, one completed a small
+    /// bullet and a grey name, both with a full pink gauge.</item>
     /// <item>Confirm on an objective opens its detail page in the same frame (the name, the text, "Number Required :", "Rewards:",
     /// "(Not Repeatable)"), with the question under it when there is one: 111 "Set objective?", the cursor on Yes, then C2S
-    /// 0x10C; 115 "Remove objective?", the cursor on No, then C2S 0x10D. A completed objective and the time-limited record ask
-    /// nothing. Answering No leaves the page up.</item>
-    /// <item>Current lists S2C 0x111's objectives in slot order.</item>
+    /// 0x10C; 115 "Remove objective?", the cursor on No, then C2S 0x10D; on a finished one, the time-limited record too, 117
+    /// "Receive rewards?", the cursor on Yes, then C2S 0x10E. A completed objective, a taken one opened from a category, and the time-limited record until it is
+    /// finished ask nothing. Answering No leaves the page up.</item>
+    /// <item>Current lists the time-limited record, then S2C 0x111's other objectives in slot order.</item>
     /// <item>The server sends no list of what is on offer (S2C 0x112 carries only the completed bits): as retail must, the
     /// client decides from the category table's conditions (<see cref="RoeCondition"/>). A child shows when its own conditions
     /// all hold, a category too when nothing under it shows yet: with no objective done, the Objective List has Tutorial and
@@ -81,7 +95,7 @@ namespace Gordian.Engine.Ui
 
         /// <summary>ROM/165/77 ids.</summary>
         public const int TitleText = 108, CurrentText = 109, ObjectiveListText = 110, SetPromptText = 111, NotAgainText = 112,
-            NoCurrentText = 114, NoObjectivesText = 135, RemovePromptText = 115, RemoveWarningText = 116, RequiredText = 129, CompletedText = 130,
+            NoCurrentText = 114, NoObjectivesText = 135, RemovePromptText = 115, ClaimPromptText = 117, RemoveWarningText = 116, RequiredText = 129, CompletedText = 130,
             RewardsText = 131, SparksText = 123, ExpText = 124, AccoladesText = 121, HelpTitleText = 133, VanaBoutText = 520;
 
         public const string Title = "Records of Eminence", VanaBoutTitle = "Vana'Bout";
@@ -107,14 +121,14 @@ namespace Gordian.Engine.Ui
         /// <summary>Current's figure: the objectives taken of the most, the time-limited record among them (retail client: "2/30" with one of each).</summary>
         public static int ActiveCount(StockUiRoeState? state) => state?.Slots.Count ?? 0;
 
-        /// <summary>The window title of a list.</summary>
-        public static string ListTitle(string current, int active) => string.Create(CultureInfo.InvariantCulture, $"{current}  {active}/{ActiveLimit}");
+        /// <summary><see cref="ActiveCount"/> of the most, as the Quests window and Current's title show it ("2/30").</summary>
+        public static string CountText(StockUiRoeState? state) => string.Create(CultureInfo.InvariantCulture, $"{ActiveCount(state)}/{ActiveLimit}");
 
         /// <summary>The lists' eight rows in <c>quest00</c>'s frame (retail client, 2026-11-06).</summary>
         public const int ListRows = 8, ListRowY = 39, ListRowPitch = 25;
 
-        /// <summary>Where the question stands: <c>comyn</c>, under the detail page's foot (retail client, 2026-11-06).</summary>
-        public const int PromptX = 130, PromptY = 296;
+        /// <summary>Where the question stands: <c>comyn</c>, 2 px under the detail page's foot (retail client, 2026-11-06; the 2 px 2026-12-22, #1525).</summary>
+        public const int PromptX = 130, PromptY = 298;
 
         /// <summary>The detail page's labels.</summary>
         public const string NumberRequiredLabel = "Number Required :", NotRepeatableLabel = "(Not Repeatable)", LimitedTimeLabel = "[Limited-time Challenge]";
@@ -154,6 +168,28 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
+        /// A taken objective's name, half scale: mint, the time-limited record's blue, pale yellow once it is at its number with
+        /// its reward still to come (the retail client on local LandSandBoat, 2026-12-22, #1525: (181, 255, 214), (182, 180, 255)
+        /// and (255, 255, 186) on the window). Retail adds its text onto the window (#1118); without the window behind them they
+        /// are about (160, 255, 162), (160, 160, 255) and (255, 255, 134).
+        /// </summary>
+        public static readonly UiColor TakenColor = new(0x5A, 0x80, 0x6B, 0x80), LimitedTimeColor = new(0x5B, 0x5A, 0x80, 0x80),
+            FinishedColor = new(0x80, 0x80, 0x5D, 0x80);
+
+        /// <summary>An objective's name colour in the lists and on its detail page; null for white (not taken).</summary>
+        public static UiColor? NameColor(bool taken, bool finished, bool done, bool limitedTime) =>
+            done ? StockUiProgression.Greyed : finished ? FinishedColor : limitedTime ? LimitedTimeColor : taken ? TakenColor : null;
+
+        /// <summary>
+        /// Whether an objective has the ball, not the small bullet: it was never completed, not even once for a repeatable one
+        /// taken again or the time-limited record, and is not finished (retail client on local LandSandBoat, 2026-12-22, #1525).
+        /// </summary>
+        public static bool HasBall(bool everCompleted, bool finished) => !everCompleted && !finished;
+
+        /// <summary>Whether a taken objective has reached the number it needs.</summary>
+        public static bool IsFinished(int progress, int required) => required > 0 && progress >= required;
+
+        /// <summary>
         /// The rows of a category's list and the record id each stands for: subcategories by name, whether or not anything under
         /// them shows yet, objectives by name with their progress when taken, greyed when completed and not repeatable. Unknown
         /// records are left out.
@@ -181,31 +217,35 @@ namespace Gordian.Engine.Ui
             return (rows, keys);
         }
 
-        /// <summary>An objective's row: its name and "progress/required" (full when completed), marked when taken, greyed when completed and not repeatable.</summary>
+        /// <summary>An objective's row: its name and "progress/required" (full when completed), in its state's colour (<see cref="NameColor"/>), marked (the goblet ball) until it is finished or completed.</summary>
         public static StockUiListRow ObjectiveRow(int buttonId, RoeObjective objective, StockUiRoeState? state)
         {
             var slot = state?.SlotOf(objective.Id);
-            bool done = state?.Completed(objective.Id) == true && !objective.Repeatable && slot == null;
+            bool completed = state?.Completed(objective.Id) == true;
+            bool done = completed && !objective.Repeatable && slot == null;
             int progress = done ? objective.Required : slot?.Progress ?? 0;
-            return new StockUiListRow(buttonId, objective.Name, slot != null, done ? StockUiProgression.Greyed : null,
+            bool finished = slot != null && IsFinished(progress, objective.Required);
+            return new StockUiListRow(buttonId, objective.Name, HasBall(completed, finished), NameColor(slot != null, finished, done, slot is { Slot: >= ActiveLimit }),
                 string.Create(CultureInfo.InvariantCulture, $"{progress}/{objective.Required}"));
         }
 
-        /// <summary>Current's rows (the objectives taken, in S2C 0x111's slot order) and each one's record id.</summary>
+        /// <summary>
+        /// Current's rows and each one's record id: the time-limited record first, then the objectives taken in S2C 0x111's slot
+        /// order (the retail client on local LandSandBoat, 2026-12-22, #1525).
+        /// </summary>
         public static (IReadOnlyList<StockUiListRow> Rows, IReadOnlyList<int> Keys) CurrentRows(RecordsOfEminenceTables tables, StockUiRoeState? state)
         {
             var rows = new List<StockUiListRow>();
             var keys = new List<int>();
             if (state == null) return (rows, keys);
-            foreach (var slot in state.Slots)
+            foreach (var slot in state.Slots.OrderBy(slot => slot.Slot < ActiveLimit))
             {
-                string name = tables.Objective(slot.ObjectiveId)?.Name ?? string.Create(CultureInfo.InvariantCulture, $"Objective {slot.ObjectiveId}");
-                int required = tables.Objective(slot.ObjectiveId)?.Required ?? 1;
-                rows.Add(new StockUiListRow(rows.Count + 1, name, true, Value: string.Create(CultureInfo.InvariantCulture, $"{slot.Progress}/{required}")));
+                var objective = tables.Objective(slot.ObjectiveId) ?? new RoeObjective(slot.ObjectiveId,
+                    string.Create(CultureInfo.InvariantCulture, $"Objective {slot.ObjectiveId}"), string.Empty, 1, false, 0, 0, 0);
+                rows.Add(ObjectiveRow(rows.Count + 1, objective, state));
                 keys.Add(RecordsOfEminenceTables.FirstObjectiveRecord + slot.ObjectiveId);
             }
             return (rows, keys);
         }
-
     }
 }

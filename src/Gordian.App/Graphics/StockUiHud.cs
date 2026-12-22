@@ -1052,7 +1052,7 @@ namespace Gordian.App.Graphics
                 : open[0].IsCheck || open[0].IsMannequinWindow ? StockUiWindowIds.Check
                 : open[0].Pinned && open[0].Name.Equals(StockUiDeathMenu.MenuName, StringComparison.OrdinalIgnoreCase) ? StockUiWindowIds.Death
                 // A prompt opened on its own (Log Out, Shut Down) has the prompts' own size (#621 round 2) and its authored place.
-                : open[0].IsPrompt && !StockUiWindowPlacement.KeepsOwnPlace(open[0]) ? StockUiWindowIds.Prompt
+                : StockUiWindowPlacement.PromptStandsOnLog(open[0]) ? StockUiWindowIds.Prompt
                 : StockUiWindowIds.MainMenu;
             var root = ResolveWindow(rootId, rootFrame, width, height, out bool rootMoved);
             var unclampedRoot = root;
@@ -1172,7 +1172,7 @@ namespace Gordian.App.Graphics
                         x = Math.Max(0, listAt.X - (frame.Width + 4) * root.Scale);
                         y = Math.Clamp(listAt.Y + (bookRow.Y - 6) * root.Scale, 0, Math.Max(0, height - frame.Height * root.Scale));
                     }
-                    else if (menu.IsPrompt && !shopWindow && _logTop is { } promptLogTop)
+                    else if (StockUiWindowPlacement.PromptStandsOnLog(menu) && _logTop is { } promptLogTop)
                     {
                         // The confirm windows (comyn, yesno) stand on the log's top edge whatever its line count, at their
                         // DAT offset from its left edge (round 1 of the 2026-11-03 test; authored for the eight-line log only),
@@ -1225,7 +1225,7 @@ namespace Gordian.App.Graphics
                     // 2026-12-13, #1173), as do the main menu and the Search menu under a window opened over them (#1260).
                     hideCursor: HasChatModesOver(open, menu) || (menu.HidesPointerUnderChild && i < open.Count - 1));
                 // A confirm window beside the compass leaves it up (round 2 of the 2026-11-03 test: it only reaches the E's edge).
-                if (menu.IsPrompt && !StockUiWindowPlacement.KeepsOwnPlace(menu) && StockUiCompass.ClearsDial(placement.X, placement.Scale))
+                if (StockUiWindowPlacement.PromptStandsOnLog(menu) && StockUiCompass.ClearsDial(placement.X, placement.Scale))
                     renderer.ForgetDrawnWindows(drawnBefore);
                 if (menu.IsTreasureList && i == open.Count - 1 && library.TryGetMenu(StockUiTreasurePool.DoneMenu, out var spoils))
                 {

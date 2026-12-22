@@ -81,6 +81,17 @@ namespace Gordian.App.Tests.Graphics
             Assert.False(StockUiWindowPlacement.KeepsOwnPlace(new StockUiOpenMenu(frame, null, Array.Empty<string>(), null)));
         }
 
+        [Theory]
+        [InlineData(false, true)]
+        [InlineData(true, false)] // beside the window that asks, following the root with it (#1525)
+        public void Prompt_StandsOnTheLog_UnlessItHasAPlaceOfItsOwn(bool placed, bool onLog)
+        {
+            var frame = new Gordian.Core.Resources.Ui.UiMenuDefinition { Name = "comyn", Frame = new Gordian.Core.Resources.Ui.UiMenuFrame { Width = 100, Height = 50 } };
+            var prompt = new StockUiOpenMenu(frame, null, Array.Empty<string>(), null) { Prompt = new System.Threading.Tasks.TaskCompletionSource<bool>(), IsPlacedPrompt = placed };
+            Assert.Equal(onLog, StockUiWindowPlacement.PromptStandsOnLog(prompt));
+            Assert.False(StockUiWindowPlacement.KeepsOwnPlace(prompt));
+        }
+
         [Fact]
         public void LongHelpLine_WaitsScrollsWaitsAndJumpsBack()
         {

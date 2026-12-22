@@ -1,5 +1,6 @@
 // src/Gordian.App/Graphics/StockUiQuestLogWindow.cs
 using System;
+using System.Numerics;
 using Gordian.Core.Resources.Ui;
 using Gordian.Engine.Ui;
 
@@ -43,12 +44,6 @@ namespace Gordian.App.Graphics
         /// its name 18 px in, a completed mission 12 px further per level.
         /// </summary>
         private const float TitleX = 60, TitleY = 10, HeadingX = 24, NoteX = 42, EmptyPageX = 20, BulletInset = 4, EntryTextInset = 18, LevelIndent = 12;
-
-        /// <summary>
-        /// An objective's ball: the menu DAT's <c>colorbal</c> texture (the 14 x 14 cell at 16,16; the state balls' sheet).
-        /// </summary>
-        private const string BallTexture = "colorbal";
-        private const int BallCellX = 16, BallCellY = 16, BallCell = 14;
 
         /// <summary>How far (layout px) the tally's right end sits inside the window's right edge (image-55).</summary>
         private const float TallyRightPad = 8;
@@ -110,14 +105,34 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>The Records of Eminence lists' and detail page's places (retail client on local LandSandBoat, 2026-11-06, UI 1:1).</summary>
-        private const float RoeTitleX = 60, RoeTitleY = 10, RoeArrowLeft = 9, RoeArrowRight = 343, RoeArrowY = 11, RoeBallSize = 13, RoeBallInset = 1, RoeNameInset = 18,
-            RoeBarX = 284, RoeBarWidth = 72, RoeBarY = 19, RoeBarHeight = 5, RoeDetailBallX = 32, RoeDetailNameX = 51, RoeDetailNameY = 21, RoeDetailTextX = 40, RoeDetailTextY = 50,
+        private const float RoeTitleX = 60, RoeTitleY = 10, RoeArrowLeft = 9, RoeArrowRight = 343, RoeArrowY = 11, RoeNameInset = 18,
+            RoeDetailBallX = 32, RoeDetailNameX = 51, RoeDetailNameY = 21, RoeDetailTextX = 40, RoeDetailTextY = 50,
             RoeDetailRightPad = 12, RoeFootX = 20, RoeRequiredY = 181, RoeRequiredValueX = 181, RoeRewardsY = 201, RoeRewardLineY = 221, RoeNotRepeatableRight = 354;
 
-        /// <summary>A taken objective's name, the bars' track and a completed objective's bar (half scale, and the bar's strips).</summary>
-        private static readonly UiColor TakenTint = new(0x47, 0x74, 0x64, 0x80);
-        private static readonly (byte R, byte G, byte B)[] BarTrack = [(88, 96, 140), (70, 78, 120)];
-        private static readonly (byte R, byte G, byte B)[] BarFill = [(238, 160, 200), (214, 130, 176)];
+        /// <summary>
+        /// A list row's gauge and count (retail client on local LandSandBoat, 2026-12-22, 1920 x 1080, UI scale 1, #1525): the
+        /// shared gauge (<see cref="StockUiPartyWindow.DrawGauge"/>) from x 284 of the window, 19 px down its row; the count over
+        /// its right end, ending 67 px from its left; and where Current's title has its own count.
+        /// </summary>
+        private const float RoeBarX = 284, RoeBarY = 19, RoeBarBodyX = 4, RoeBarCountRight = 67, RoeCountX = 187;
+
+        /// <summary>How far (layout px) a row's gauge reaches below its 25 px row; the rows' clip moves down as much.</summary>
+        internal const float RoeGaugeOverhang = 2;
+
+        /// <summary>
+        /// The gauge's fill: the bar's rows 1-6 squeezed into the progress's share of the width and added onto the body, graded
+        /// from top to bottom. Measured at 7, 13 and 20 of 20 (as above): each channel's sum less the empty gauge's is the texel
+        /// times these to within two levels. The menu DAT's <c>windowps</c> #97 is the same strip in much the same colours,
+        /// graded the other way up.
+        /// </summary>
+        private static readonly UiColor RoeFillTop = new(0x62, 0x21, 0x21, 0x80), RoeFillBottom = new(0x62, 0x19, 0x19, 0x80);
+        private static readonly UiSpritePart RoeFill = new()
+        {
+            TopLeft = new UiPoint(0, 0), TopRight = new UiPoint(64, 0), BottomLeft = new UiPoint(0, 6), BottomRight = new UiPoint(64, 6),
+            SourceX = 0, SourceY = 1, SourceWidth = 64, SourceHeight = 6,
+            ColorTopLeft = RoeFillTop, ColorTopRight = RoeFillTop, ColorBottomLeft = RoeFillBottom, ColorBottomRight = RoeFillBottom,
+            TextureName = "menu    gauge", TextureAttributes = (uint)UiBlendMode.Add << 8,
+        };
 
         /// <summary>
         /// The title arrows of the Records of Eminence lists Left / Right does nothing on (Objective List, Current): drawn at
@@ -130,12 +145,13 @@ namespace Gordian.App.Graphics
         /// A Records of Eminence list's or Unity window's title: between the DAT's red arrows on the RoE lists and the Unity
         /// rankings, further in and lower without them on Unity Info and Ranking Info (retail client, 2026-11-07; the heights
         /// 2026-12-20, #1486). The arrows are dim on Objective List and Current, where Left / Right steps nowhere (retail client,
-        /// 2026-12-20, #1516).
+        /// 2026-12-20, #1516). Current's count ("1/30") has its own column (2026-12-22, #1525).
         /// </summary>
         public static void DrawRoeTitle(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu, StockUiPlacement at)
         {
             float s = at.Scale;
             Text(renderer, font, logFont, menu.RoeListTitle, at.X + (menu.ListTitleArrows ? RoeTitleX : PlainTitleX) * s, at.Y + (menu.ListTitleArrows ? RoeTitleY : PlainTitleY) * s, s, White);
+            if (menu.RoeListCount is { } count) Text(renderer, font, logFont, count, at.X + RoeCountX * s, at.Y + RoeTitleY * s, s, White);
             if (menu.ListTitleArrows && library.TryGetGroup("frames", out var frames) && frames.Images.Count > 26)
             {
                 UiColor? tint = menu.ProgressionList is StockUiProgressionList.RoeCategories or StockUiProgressionList.RoeCurrent ? DimArrowTint : null;
@@ -145,7 +161,7 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// An empty Records of Eminence category's text ("No objectives are available at this time."), in white on the first row's
+        /// An empty Records of Eminence list's text ("No objectives are available at this time."), in white on the first row's
         /// line, <see cref="StockUiRecordsOfEminence.EmptyTextX"/> px in, with no bullet (retail client, 2026-12-20, #1516).
         /// </summary>
         public static void DrawRoeEmpty(StockUiRenderer renderer, UiFont font, StockUiLogFont? logFont, string text, StockUiPlacement at)
@@ -156,25 +172,27 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// A Records of Eminence row: a category behind a bullet; an objective behind a green ball, teal when taken, with a bar
-        /// and "progress/needed" under the row's right end; one completed behind a bullet, grey, its bar full and pink.
+        /// A Records of Eminence row: a category behind a bullet; an objective behind the goblet ball until it is finished or
+        /// completed, its name in its state's colour (<see cref="StockUiRecordsOfEminence.NameColor"/>), with a gauge and
+        /// "progress/needed" over its right end.
         /// </summary>
         public static void DrawRoeRow(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiListRow row, bool selected, StockUiPlacement at, float y, float height)
         {
             float s = at.Scale, x = at.X + StockUiQuestLog.KindRowX * s;
-            bool objective = row.Value != null, done = row.Color != null;
-            if (objective && !done) Ball(renderer, x + RoeBallInset * s, y + (height - RoeBallSize) * 0.5f * s, RoeBallSize * s);
+            if (row.Marked) Ball(renderer, library, x, y + (height - StockUiKeyItemWindow.GobletBallSize) * 0.5f * s, s);
             else Bullet(renderer, library, x, y, height, s);
-            var tint = selected ? SelectedTint : done ? StockUiProgression.Greyed : row.Marked ? TakenTint : White;
+            var tint = selected ? SelectedTint : row.Color ?? White;
             Text(renderer, font, logFont, row.Text, x + RoeNameInset * s, RowTextY(font, logFont, y, height, s), s, tint);
             if (row.Value is not { } value) return;
-            float bx = at.X + RoeBarX * s, by = y + RoeBarY * s, bw = RoeBarWidth * s, bh = RoeBarHeight * s;
-            StockUiMenuWindow.DrawShades(renderer, BarTrack, bx, by, bx + bw, bh);
+            float bx = at.X + RoeBarX * s, by = y + RoeBarY * s;
+            StockUiPartyWindow.DrawGauge(renderer, bx, by, StockUiPartyWindow.NoGaugeLayer, 0, s);
             var parts = value.Split('/');
             if (parts.Length == 2 && int.TryParse(parts[0], out int have) && int.TryParse(parts[1], out int need) && need > 0 && have > 0)
-                StockUiMenuWindow.DrawShades(renderer, BarFill, bx, by, bx + bw * Math.Min(1f, have / (float)need), bh);
+            {
+                renderer.DrawPart(RoeFill, Matrix3x2.CreateScale(s * Math.Min(1f, have / (float)need), s) * Matrix3x2.CreateTranslation(bx + RoeBarBodyX * s, by));
+            }
             float ts = s * StockUiPartyWindow.TextScale;
-            renderer.DrawText(font, value, bx + bw - font.MeasureWidth(value) * ts, by - 3 * s, ts, White);
+            renderer.DrawText(font, value, bx + RoeBarCountRight * s - font.MeasureWidth(value) * ts, by - 3 * s, ts, White);
         }
 
         /// <summary>The Unity windows' places (retail client on local LandSandBoat, 2026-11-07, UI 1:1).</summary>
@@ -183,7 +201,7 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// A Unity window's row (retail client, 2026-11-07). Unity Info: the labels and their values, then Active and Inactive, the
-        /// setting in effect behind a green ball and the other behind a bullet. A ranking: a bullet, the rank, the leader and "0pt".
+        /// setting in effect behind the goblet ball and the other behind a bullet. A ranking: a bullet, the rank, the leader and "0pt".
         /// </summary>
         public static void DrawUnityRow(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiProgressionList list, StockUiListRow row, bool selected,
             StockUiPlacement at, float y, float height)
@@ -200,7 +218,7 @@ namespace Gordian.App.Graphics
             }
             if (row.ButtonId >= StockUiProgression.UnityChatActiveRow)
             {
-                if (row.Marked) Ball(renderer, at.X + UnityChoiceBallX * s, y + (height - RoeBallSize) * 0.5f * s, RoeBallSize * s);
+                if (row.Marked) Ball(renderer, library, at.X + UnityChoiceBallX * s, y + (height - StockUiKeyItemWindow.GobletBallSize) * 0.5f * s, s);
                 else Bullet(renderer, library, at.X + UnityChoiceBulletRowX * s, y, height, s);
                 Text(renderer, font, logFont, row.Text, at.X + UnityChoiceTextX * s, ty, s, tint);
                 return;
@@ -210,11 +228,9 @@ namespace Gordian.App.Graphics
                 Text(renderer, font, logFont, value, at.X + (row.ButtonId == 1 ? UnityLeaderValueX : UnityValueX) * s, ty, s, White);
         }
 
-        /// <summary>The green ball of an objective (<see cref="BallTexture"/>).</summary>
-        private static void Ball(StockUiRenderer renderer, float x, float y, float size) =>
-            renderer.DrawTextureRect(BallTexture, BallCellX, BallCellY, BallCell, BallCell, x, y, size, size, BallTint);
-
-        private static readonly UiColor BallTint = new(0x80, 0x80, 0x60, 0x80);
+        /// <summary>An objective's ball, the unread key items' (retail client, 2026-12-22, #1525).</summary>
+        private static void Ball(StockUiRenderer renderer, UiResourceLibrary library, float x, float y, float s) =>
+            StockUiKeyItemWindow.DrawGobletBall(renderer, library, x, y, s);
 
         /// <summary>An objective's detail page.</summary>
         private static void DrawRoeDetail(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu, StockUiPlacement at)
@@ -222,9 +238,9 @@ namespace Gordian.App.Graphics
             if (menu.RoeDetail is not { } d) return;
             float s = at.Scale;
             var frame = menu.Menu.Frame;
-            var nameTint = d.Done ? StockUiProgression.Greyed : d.Taken ? TakenTint : White;
-            if (d.Done) Bullet(renderer, library, at.X + RoeDetailBallX * s, at.Y + RoeDetailNameY * s, StockUiQuestLog.PickerRowHeight, s);
-            else Ball(renderer, at.X + RoeDetailBallX * s, at.Y + (RoeDetailNameY + 2) * s, RoeBallSize * s);
+            var nameTint = d.NameColor ?? White;
+            if (d.Marked) Ball(renderer, library, at.X + RoeDetailBallX * s, at.Y + (RoeDetailNameY + 2) * s, s);
+            else Bullet(renderer, library, at.X + RoeDetailBallX * s, at.Y + RoeDetailNameY * s, StockUiQuestLog.PickerRowHeight, s);
             Text(renderer, font, logFont, d.Objective.Name, at.X + RoeDetailNameX * s, at.Y + RoeDetailNameY * s, s, nameTint);
             string body = d.LimitedTime && !d.Objective.Description.StartsWith('[') ? StockUiRecordsOfEminence.LimitedTimeLabel + "\n" + d.Objective.Description : d.Objective.Description;
             StockUiTextBoxes.DrawWrapped(renderer, font, logFont, body, at.X + RoeDetailTextX * s, at.Y + RoeDetailTextY * s,

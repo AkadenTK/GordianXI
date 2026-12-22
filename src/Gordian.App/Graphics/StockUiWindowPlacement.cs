@@ -65,6 +65,12 @@ namespace Gordian.App.Graphics
             || menu.MacroView is StockUiMacroView.PaletteEditor or StockUiMacroView.Editor or StockUiMacroView.LineOptions or StockUiMacroView.ButtonOptions;
 
         /// <summary>
+        /// Whether a prompt stands on the log's top edge at the prompts' own size, as the confirm windows do; one beside the window
+        /// that asks (<see cref="StockUiOpenMenu.IsPlacedPrompt"/>) follows the root as that window does (#1525).
+        /// </summary>
+        public static bool PromptStandsOnLog(StockUiOpenMenu menu) => menu.IsPrompt && !menu.IsPlacedPrompt && !KeepsOwnPlace(menu);
+
+        /// <summary>
         /// How far (layout px) the command menu and its chat modes stand above the log's top edge: their bottom border 5 px
         /// above the log's where they stood 3 px above it (retail on local LSB, 2026-12-13, #1173).
         /// </summary>

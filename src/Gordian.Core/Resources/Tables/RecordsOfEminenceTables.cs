@@ -8,9 +8,9 @@ using System.Text;
 namespace Gordian.Core.Resources.Tables
 {
     /// <summary>One Records of Eminence objective from the client's table.</summary>
-    /// <param name="Id">The objective id C2S 0x10C / 0x10D and S2C 0x111 carry (the record's id less 57344, 0-4095).</param>
+    /// <param name="Id">The objective id C2S 0x10C-0x10E and S2C 0x111 carry (the record's id less 57344, 0-4095).</param>
     /// <param name="Name">Its name ("Vanquish Multiple Enemies I").</param>
-    /// <param name="Description">Its text ("Defeat the requisite number of experience-yielding enemies ...").</param>
+    /// <param name="Description">Its text ("Defeat the requisite number of experience-yielding enemies ..."), with its line breaks: "[Limited-time Challenge]" and "Requirements: ..." stand on lines of their own on retail (#1525).</param>
     /// <param name="Required">The progress it needs to complete (200 for Vanquish Multiple Enemies I; 1 for most).</param>
     /// <param name="Repeatable">Whether it can be taken again once completed.</param>
     /// <param name="Sparks">The sparks of eminence it rewards.</param>
@@ -124,7 +124,7 @@ namespace Gordian.Core.Resources.Tables
             {
                 ItemTableDecoder.DecryptBlock(objectives.Slice(at, RecordSize), block);
                 int record = BinaryPrimitives.ReadInt32LittleEndian(block);
-                string name = ReadString(block, ObjectiveStrings, 0);
+                string name = ReadString(block, ObjectiveStrings, 0).Replace('\n', ' ');
                 if (record < FirstObjectiveRecord || record >= FirstCategoryRecord || name.Length == 0 || name == ".") continue;
                 int id = record - FirstObjectiveRecord;
                 objectiveMap[id] = new RoeObjective(id, name, ReadString(block, ObjectiveStrings, 4),
@@ -152,7 +152,7 @@ namespace Gordian.Core.Resources.Tables
                     }
                     children.Add(new RoeChild(BinaryPrimitives.ReadInt32LittleEndian(block.AsSpan(c)), conditions));
                 }
-                categoryMap[record] = new RoeCategory(record, record == RootCategory ? string.Empty : ReadString(block, CategoryStrings, 0), children);
+                categoryMap[record] = new RoeCategory(record, record == RootCategory ? string.Empty : ReadString(block, CategoryStrings, 0).Replace('\n', ' '), children);
             }
             return objectiveMap.Count > 0 && categoryMap.ContainsKey(RootCategory) ? new RecordsOfEminenceTables(objectiveMap, categoryMap) : null;
         }
@@ -176,7 +176,7 @@ namespace Gordian.Core.Resources.Tables
             if (kind != 0 || offset <= 0 || start >= block.Length) return string.Empty;
             int end = start;
             while (end < block.Length && block[end] != 0) end++;
-            return Encoding.Latin1.GetString(block, start, end - start).Replace('\n', ' ').Trim();
+            return Encoding.Latin1.GetString(block, start, end - start).Trim();
         }
     }
 }

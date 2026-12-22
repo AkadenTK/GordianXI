@@ -25,14 +25,23 @@ namespace Gordian.Engine.Ui
         /// <summary>The key of the row under the cursor, or -1.</summary>
         public int SelectedRowKey => SelectedStatusRow is >= 0 and var row && row < RowKeys.Count ? RowKeys[row] : -1;
 
-        /// <summary>A Records of Eminence list's title (#493): "Current  2/30", "Objective List" or the category's name.</summary>
+        /// <summary>A Records of Eminence list's title (#493): "Current", "Objective List" or the category's name.</summary>
         public string RoeListTitle { get; internal set; } = string.Empty;
+
+        /// <summary>The objectives taken of the most ("2/30"), in a column of its own beside Current's title (#1525); null on the other lists.</summary>
+        public string? RoeListCount { get; internal set; }
 
         /// <summary>What a Records of Eminence detail page shows.</summary>
         public StockUiRoeDetail? RoeDetail { get; internal set; }
 
         /// <summary>A title over a prompt's top edge ("Commands" on the merit question).</summary>
         public string? PromptTitle { get; internal set; }
+
+        /// <summary>
+        /// A prompt with a place of its own beside the window that asks (Records of Eminence, merits), not on the log's top edge
+        /// as the other confirm windows (#1525).
+        /// </summary>
+        public bool IsPlacedPrompt { get; internal init; }
 
         /// <summary>The controller behind this window, for the Quests window's figures.</summary>
         public StockUiMenuController? Controller => ItemOwner;
@@ -112,6 +121,9 @@ namespace Gordian.Engine.Ui
 
         /// <summary>Removes an objective (C2S 0x10D) by objective id. Set by the session.</summary>
         public Func<int, Task>? RoeRemoved { get; set; }
+
+        /// <summary>Claims a finished objective's reward (C2S 0x10E) by objective id. Set by the session.</summary>
+        public Func<int, Task>? RoeClaimed { get; set; }
 
         /// <summary>An alter ego item's next cost (S2C 0x08E <c>next</c>); set by the session.</summary>
         public Func<Gordian.Core.Network.Packets.AlterEgoCategory, int>? AlterEgoNextCost { get; set; }
@@ -215,6 +227,7 @@ namespace Gordian.Engine.Ui
             if (open != null && roe)
             {
                 open.RoeListTitle = RoeTitle(list, key);
+                open.RoeListCount = RoeCount(list);
                 open.EmptyText = RoeEmptyText(list, rows.Count);
             }
             if (open != null && list == StockUiProgressionList.JobPointCategories) open.StatusValueRight = StockUiProgression.JobPointValueRight;
@@ -233,11 +246,14 @@ namespace Gordian.Engine.Ui
                 case StockUiProgressionList.UnityRankingList:
                     return key == 1 ? ShortText(StockUiProgression.PartialRankingResultsTitle, "Partial Ranking Results") : ShortText(StockUiProgression.RankingResultsTitle, "Ranking Results");
             }
-            if (list == StockUiProgressionList.RoeCurrent)
-                return StockUiRecordsOfEminence.ListTitle(ShortText(StockUiRecordsOfEminence.CurrentText, "Current"), StockUiRecordsOfEminence.ActiveCount(RoeState?.Invoke()));
+            if (list == StockUiProgressionList.RoeCurrent) return ShortText(StockUiRecordsOfEminence.CurrentText, "Current");
             if (list == StockUiProgressionList.RoeCategories) return ShortText(StockUiRecordsOfEminence.ObjectiveListText, "Objective List");
             return RoeTables?.Invoke()?.Category(key)?.Name ?? string.Empty;
         }
+
+        /// <summary>The count beside Current's title; the other lists have none.</summary>
+        private string? RoeCount(StockUiProgressionList list) =>
+            list == StockUiProgressionList.RoeCurrent ? StockUiRecordsOfEminence.CountText(RoeState?.Invoke()) : null;
 
         /// <summary>Left / Right on a category's list: the category beside it in the list it was opened from (retail client). Call under the lock.</summary>
         private bool TryMoveRoeCategory(InputAction direction)
@@ -265,12 +281,16 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// What a Records of Eminence category's list writes when nothing in it shows yet (ROM/165/77 135; retail client, 2026-12-20,
-        /// #1516); null when it has rows.
+        /// What a Records of Eminence list writes with no rows: a category nothing shows in yet ROM/165/77 135 (retail client,
+        /// 2026-12-20, #1516), Current with nothing taken 114 (2026-12-22, #1525); null when it has rows.
         /// </summary>
-        private string? RoeEmptyText(StockUiProgressionList list, int rows) =>
-            rows == 0 && list is StockUiProgressionList.RoeCategories or StockUiProgressionList.RoeObjectives
-                ? ShortText(StockUiRecordsOfEminence.NoObjectivesText, StockUiRecordsOfEminence.NoObjectives) : null;
+        private string? RoeEmptyText(StockUiProgressionList list, int rows) => rows > 0 ? null : list switch
+        {
+            StockUiProgressionList.RoeCategories or StockUiProgressionList.RoeObjectives =>
+                ShortText(StockUiRecordsOfEminence.NoObjectivesText, StockUiRecordsOfEminence.NoObjectives),
+            StockUiProgressionList.RoeCurrent => ShortText(StockUiRecordsOfEminence.NoCurrentText, "No current objectives."),
+            _ => null,
+        };
 
         /// <summary>
         /// The Unity windows' cursor (retail client, 2026-11-07): Unity Info's moves only between Active and Inactive; Left / Right
@@ -397,6 +417,7 @@ namespace Gordian.Engine.Ui
             if (menu.IsRoeList)
             {
                 menu.RoeListTitle = RoeTitle(menu.ProgressionList, menu.ProgressionKey);
+                menu.RoeListCount = RoeCount(menu.ProgressionList);
                 menu.EmptyText = RoeEmptyText(menu.ProgressionList, rows.Count);
             }
             int keep = menu.SelectedRowKey;
@@ -633,8 +654,7 @@ namespace Gordian.Engine.Ui
             new(1, StockUiQuestLog.CurrentKind, false),
             new(2, StockUiQuestLog.CompletedKind, false),
             new(StockUiRecordsOfEminence.CurrentButton, ShortText(StockUiRecordsOfEminence.CurrentText, "Current"), false,
-                Value: string.Create(System.Globalization.CultureInfo.InvariantCulture,
-                    $"{StockUiRecordsOfEminence.ActiveCount(RoeState?.Invoke())}/{StockUiRecordsOfEminence.ActiveLimit}")),
+                Value: StockUiRecordsOfEminence.CountText(RoeState?.Invoke())),
             new(StockUiRecordsOfEminence.ObjectiveListButton, ShortText(StockUiRecordsOfEminence.ObjectiveListText, "Objective List"), false),
         };
 
@@ -648,11 +668,6 @@ namespace Gordian.Engine.Ui
             }
             UnityQuestRequested?.Invoke();
             bool current = button == StockUiRecordsOfEminence.CurrentButton;
-            if (current && (RoeState?.Invoke()?.Slots.Count ?? 0) == 0)
-            {
-                NoticePosted?.Invoke(ShortText(StockUiRecordsOfEminence.NoCurrentText, "No current objectives."));
-                return;
-            }
             lock (_sync)
             {
                 OpenProgressionList(current ? StockUiProgressionList.RoeCurrent : StockUiProgressionList.RoeCategories,
@@ -662,9 +677,10 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// Confirm on a Records of Eminence list: a category opens its children; an objective opens its detail page, with the
-        /// question to remove it (C2S 0x10D) when taken or to take it (C2S 0x10C) otherwise; none when it is completed and cannot
-        /// be repeated, or is the time-limited record (retail client, 2026-11-06).
+        /// Confirm on a Records of Eminence list: a category opens its children; an objective opens its detail page, with a question
+        /// under it. In a category: to take it (C2S 0x10C), none when it is taken already, or completed and not repeatable. In
+        /// Current: to remove it (C2S 0x10D), none for the time-limited record (retail client, 2026-11-06), and on one finished, the
+        /// time-limited record too, "Receive rewards?", the cursor on Yes; Yes sends C2S 0x10E and closes the page (2026-12-22, #1525).
         /// </summary>
         private void ActivateRoe(StockUiOpenMenu list, int record)
         {
@@ -679,11 +695,23 @@ namespace Gordian.Engine.Ui
             if (tables.Objective(id) is not { } objective) return;
             var state = RoeState?.Invoke();
             var slot = state?.SlotOf(id);
-            bool done = slot == null && !objective.Repeatable && state?.Completed(id) == true;
+            bool completed = state?.Completed(id) == true;
+            bool done = slot == null && !objective.Repeatable && completed;
             bool limited = slot is { Slot: >= StockUiRecordsOfEminence.ActiveLimit };
-            var detail = new StockUiRoeDetail(objective, done ? objective.Required : slot?.Progress ?? 0, slot != null, done, limited);
+            var detail = new StockUiRoeDetail(objective, done ? objective.Required : slot?.Progress ?? 0, slot != null, done, limited, completed);
             var page = OpenRoeDetail(detail);
-            if (page == null || done || limited) return;
+            if (page == null || done || (slot != null && list.ProgressionList != StockUiProgressionList.RoeCurrent)) return;
+            if (detail.Finished)
+            {
+                if (RoeClaimed is not { } claim) return;
+                OpenRoePrompt(ShortText(StockUiRecordsOfEminence.ClaimPromptText, "Receive rewards?"), defaultYes: true, () =>
+                {
+                    CloseRoeDetail(page);
+                    _ = claim(id);
+                });
+                return;
+            }
+            if (limited) return;
             if (slot is { } taken)
             {
                 if (RoeRemoved is not { } remove) return;
@@ -709,7 +737,7 @@ namespace Gordian.Engine.Ui
                 return;
             }
             if (RoeStarted is not { } start) return;
-            // Yes leaves the page up, the objective's name now teal (2026-11-07).
+            // Yes leaves the page up, the objective's name now mint (2026-11-07).
             OpenRoePrompt(ShortText(StockUiRecordsOfEminence.SetPromptText, "Set objective?"), defaultYes: true, () =>
             {
                 page.RoeDetail = detail with { Taken = true };
@@ -750,7 +778,7 @@ namespace Gordian.Engine.Ui
             StockUiOpenMenu prompt;
             lock (_sync)
             {
-                prompt = new StockUiOpenMenu(definition, Top, Array.Empty<string>(), message) { Prompt = tcs };
+                prompt = new StockUiOpenMenu(definition, Top, Array.Empty<string>(), message) { Prompt = tcs, IsPlacedPrompt = true };
                 prompt.SelectedButtonId = defaultYes ? 1 : 2;
                 PushOpen(prompt);
             }
@@ -781,7 +809,7 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// Closes a detail page once its removal is answered Yes (retail client, 2026-11-07, after the progress warning; the list
+        /// Closes a detail page once its removal or its reward is answered Yes (retail client, 2026-11-07, after the progress warning; the list
         /// below keeps its place, the cursor on the row before). Without progress it is taken to close the same (PROVISIONAL).
         /// </summary>
         private void CloseRoeDetail(StockUiOpenMenu page)

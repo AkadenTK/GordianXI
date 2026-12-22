@@ -276,8 +276,10 @@ namespace Gordian.App.Graphics
                 float first = ScrolledFirstRow(menu, timestamp);
                 float areaX = placement.X + firstRow.X * s, areaY = placement.Y + firstRow.Y * s;
                 float areaH = menu.VisibleRows * pitch * s;
+                // A Records of Eminence gauge reaches below its row: the clip shows the last one whole and none of the row above's.
+                float clipY = areaY + (menu.IsRoeList ? StockUiQuestLogWindow.RoeGaugeOverhang * s : 0);
                 // The state balls' text starts a few pixels left of the row origin, so the clip starts at the window's edge.
-                renderer.SetClip(placement.X + ListClipInset * s, areaY, (frame.Width - ListClipInset) * s, areaH);
+                renderer.SetClip(placement.X + ListClipInset * s, clipY, (frame.Width - ListClipInset) * s, areaH);
                 int selectedEntry = menu.EntryIndex(menu.SelectedButtonId);
                 int from = Math.Max(0, (int)Math.Floor(first) - 1), to = Math.Min(menu.Rows.Count - 1, (int)Math.Ceiling(first) + menu.VisibleRows);
                 bool colorRows = menu.ListKind == StockUiListKind.FontColors;
