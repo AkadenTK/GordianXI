@@ -278,6 +278,21 @@ namespace Gordian.Engine.Tests.Network
             Assert.Equal("Fire crystal", ItemOf(lost[1]));
         }
 
+        /// <summary>The found, lot and "obtains" lines reach a session's log in the Basic system messages row (#1467).</summary>
+        [Fact]
+        public void SessionLog_DrawsTreasureLinesInTheBasicSystemRow()
+        {
+            using var session = new Gordian.Engine.Sessions.CharacterSession("Me", LocalId, "acc", new SessionNetworkManager("127.0.0.1", 54001));
+            session.Treasure.ApplyFound(new S2C_0x0D2_TrophyList(TrophyList(2, 4096)), LocalId);
+            session.Treasure.ApplySolution(new S2C_0x0D3_TrophySolution(Solution(2, 0, 0x99, "Ayame", 800, 0x99, "Ayame", true, 800)), LocalId);
+            session.Treasure.ApplySolution(new S2C_0x0D3_TrophySolution(Solution(2, 1, 0x99, "Ayame")), LocalId);
+
+            var lines = new List<ChatLogLine>();
+            session.Chat.Log.CopyVisible(1, 50, lines);
+            var row = StockUiFontColorId.BasicSystem;
+            Assert.Equal(new[] { ("You find", row), ("Ayame's ", row), ("Ayame ob", row) }, lines.Select(l => (l.Text[..8], l.FontColor!.Value)));
+        }
+
         [Fact]
         public void ItemText_CountsStayInTheLineColour()
         {
@@ -298,8 +313,11 @@ namespace Gordian.Engine.Tests.Network
                 log.FormatSolution(new TreasureSolution(0, 4096, TreasureJudge.Progress, 0x99, "Ayame", 0x99, "Ayame", true, 512)));
             Assert.Empty(log.FormatSolution(new TreasureSolution(0, 4096, TreasureJudge.Progress, 0x99, "Ayame", 0x99, "Ayame", false, 0)));
 
-            Assert.Equal(new[] { "You obtain a fire crystal." },
+            // Your own win names you as anyone else's does (#1547); "You" is only for a winner id of 0.
+            Assert.Equal(new[] { "Me obtains a fire crystal." },
                 log.FormatSolution(new TreasureSolution(0, 4096, TreasureJudge.Win, LocalId, "Me", 0, "", false, 0)));
+            Assert.Equal(new[] { "You obtain a fire crystal." },
+                log.FormatSolution(new TreasureSolution(0, 4096, TreasureJudge.Win, 0, "", 0, "", false, 0)));
             Assert.Equal(new[] { "Ayame obtains a fire crystal." },
                 log.FormatSolution(new TreasureSolution(0, 4096, TreasureJudge.Win, 0x99, "Ayame", 0, "", false, 0)));
 
