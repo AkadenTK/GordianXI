@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using Gordian.Core.Resources;
 using Gordian.Core.Resources.Containers;
+using Gordian.Core.Resources.Events;
 using Gordian.Core.Resources.Graphics;
 using Gordian.Core.Resources.Models;
 
@@ -108,6 +109,24 @@ namespace Gordian.Core.Resources.Graphics
         /// </para>
         /// </summary>
         public IReadOnlyList<EffectRoutineStart> EquippedRoutines { get; init; } = Array.Empty<EffectRoutineStart>();
+
+        /// <summary>The routine a model plays as its actor appears (<see cref="AppearanceRoutines"/>).</summary>
+        public const string AppearanceRoutine = "init";
+
+        /// <summary>
+        /// The routines of a model drawn by its effects alone (no mesh) whose <see cref="AppearanceRoutine"/> starts generators:
+        /// the actor plays it through a <c>SceneEffectPlayer</c> as it appears, beside its auto-running generators (#1475).
+        /// Null for every other model.
+        /// <para>
+        /// A Memory Receptacle (models 1102-1105) starts <c>str0</c>, whose op 0x3F commands put a second set of the lasting orb
+        /// (<c>tm01</c>, <c>tm00</c>, <c>pp10</c>, <c>pp00</c>) in the place of the forming one. Those four auto-run as well, and
+        /// retail's orb adds the two up: filmed on LandSandBoat (2026-12-20), it is cyan on its first frame and white within a
+        /// second. The Spires' Enigmatic Sphere (model 298) does the same with <c>st00</c> and has no auto-running generator,
+        /// so without this it draws nothing. Models 327 and 1517 are the others (scan of model ids 1-3999). Models with a mesh
+        /// that have such an <c>init</c> do not play it.
+        /// </para>
+        /// </summary>
+        public EventSceneResource? AppearanceRoutines { get; init; }
 
         /// <summary>The model's routines with the routines each starts (ops 0x03 / 0x73), by FourCC; read by <see cref="RoutineChain"/>.</summary>
         internal IReadOnlyDictionary<string, EffectRoutine> RoutineTimelines { get; init; } =
@@ -238,8 +257,11 @@ namespace Gordian.Core.Resources.Graphics
                     }
                 }
             }
+            bool formsOnAppearing = !stateDriven && RoutineChain(ActorEffectSet.AppearanceRoutine, routinesByName).Count > 0
+                && !EntityModelLoader.HasMesh(datBytes);
             return new ActorEffectSet(layers, parsed.ActorRoutines, textures)
             {
+                AppearanceRoutines = formsOnAppearing ? EventSceneResource.Parse(datBytes) : null,
                 Skeleton = EntityModelLoader.ReadSkeleton(datBytes, $"{datSource ?? "effect DAT"} effects"),
                 SizeScales = EntityModelLoader.ReadSizeScales(datBytes),
                 StateTriggered = stateTriggered,
