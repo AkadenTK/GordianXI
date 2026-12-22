@@ -30,7 +30,7 @@ namespace Gordian.Engine.Sessions
             menus.EquipSetEquip = ActionService.SendEquipsetAsync;
             menus.EquipSetPieceNotFound = item => PostItemTableLine(StockUiEquipSets.PieceNotFoundMessage, item, StockUiEquipSets.PieceNotFoundFallback);
             menus.EquipSetStyleLock = number => ActionService.LockstyleSetAsync(number, echo: true);
-            menus.EquipSetStyleLockReady = () => ActionService.StyleLockReadyUtc;
+            menus.StyleLockReady = () => ActionService.StyleLockReadyUtc;
             menus.EquipSetCheck = (slot, change, rest) => InventoryModule.CheckEquipsetAsync(slot, change, rest);
             menus.EquipSetValidation = Inventory.SnapshotEquipsetValidation;
             Inventory.EquipsetChanged += () => menus.OnEquipSetValidated(Inventory.SnapshotEquipsetValidation());

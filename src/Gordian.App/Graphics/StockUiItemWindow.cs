@@ -209,7 +209,10 @@ namespace Gordian.App.Graphics
                 // synthesis lists and both Items lists (retail on local LSB, 2026-12-19, #1411), a worn piece not ready too.
                 bool staysGrey = grey && menu.ItemListKind is (StockUiItemListKind.Crystals or StockUiItemListKind.SynthesisMaterials
                     or StockUiItemListKind.Items or StockUiItemListKind.Usable);
-                bool selectedTint = i == selected && row.PlacedIn != StockUiRowPlacedIn.SynthesisGrid && !staysGrey;
+                // A worn piece stays green under the cursor in the Equipment window's lists and a set's (retail on local LSB,
+                // 2026-12-21, #1480).
+                bool staysGreen = row.Equipped && menu.ItemListKind == StockUiItemListKind.Equipment;
+                bool selectedTint = i == selected && row.PlacedIn != StockUiRowPlacedIn.SynthesisGrid && !staysGrey && !staysGreen;
                 UiColor? tint = i == picked ? PickedTint : selectedTint ? SelectedRowTint : row.PlacedIn == StockUiRowPlacedIn.TradeSlot ? TradePlacedTint
                     : grey ? GreyTint : row.PlacedIn == StockUiRowPlacedIn.SynthesisGrid ? SynthesisPlacedTint
                     : row.IsUseReadyAt(now) && menu.ItemListKind is StockUiItemListKind.Items or StockUiItemListKind.Usable ? UseReadyTint

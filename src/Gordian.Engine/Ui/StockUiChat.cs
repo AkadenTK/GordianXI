@@ -1122,7 +1122,7 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The commands whose replies are the server's answers (<c>/sea</c>, <c>/itemsearch</c>, <c>/blacklist</c>) or the
-        /// retail client's own lines (<c>/autotarget</c>), logged as system text (<c>/sea</c>'s result in the Basic system
+        /// retail client's own lines (<c>/autotarget</c>, <c>/lockstyleset n echo</c>), logged as system text (<c>/sea</c>'s result in the Basic system
         /// messages row, #1358). <c>/clock</c>'s are the echo yellow (#1173).
         /// </summary>
         public static bool IsSystemReply(ChatCommandResultKind kind) =>

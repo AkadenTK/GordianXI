@@ -107,7 +107,7 @@ namespace Gordian.Engine.Ui
         /// list under its "No. of Items", that count prompt, and the History grid while the History list has the cursor
         /// (retail on local LSB, 2026-12-12, #1156). The synthesis grid shows none under its material list or count prompt
         /// either: only the slot's orange marks it (retail on local LSB, 2026-12-14, #1255). Nor does the Equipment Sets list under a
-        /// set's question (2026-12-21, #1480).
+        /// set's options or question, its row still lit (2026-12-21, #1480).
         /// </summary>
         public bool HidesItemCursor =>
             ((ItemListKind == StockUiItemListKind.Items || (IsItemOptions || ItemAction != null) && Parent is { ItemListKind: StockUiItemListKind.Items }
@@ -1120,7 +1120,7 @@ namespace Gordian.Engine.Ui
             // Worn enchanted equipment: Use is greyed while its equip or reuse delay runs, and comes back when it ends
             // (the maintainer on retail, round 2 of the 2026-11-22 test).
             bool waiting = usable && row.UsableAtUtc is { } usableAt && usableAt > DateTime.UtcNow;
-            if (waiting) menu.SetGreyedUntil(StockUiItems.UseButton, row.UsableAtUtc!.Value);
+            if (waiting) menu.SetGreyedUntil(() => row.UsableAtUtc!.Value, StockUiItems.UseButton);
             // Retail opens it on Use every time, a greyed Use and after a Drop included (local LSB, 2026-12-11, #1090).
             menu.SelectedButtonId = StockUiItems.UseButton;
             lock (_sync) PushOpen(menu);

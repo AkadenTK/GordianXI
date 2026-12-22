@@ -69,6 +69,7 @@ namespace Gordian.Engine.Tests.Ui
                 Page(StockUiConfigPages.GameplayPage, 1, 2, 3, 4),
                 Page(StockUiConfigPages.GlobalPage, 1, 2, 3, 9),
                 Page(StockUiConfigPages.Misc2Page, 7),
+                Page(StockUiConfigPages.Misc3Page, 1, 2, 3, 4),
                 Page(StockUiConfigPages.Misc4Page, 1, 2, 3, 4, 5, 6),
                 FilterList(),
             }),
@@ -153,6 +154,27 @@ namespace Gordian.Engine.Tests.Ui
             // Keyboard Size Compact 2, as a new input profile starts (retail's).
             Assert.Equal(2, settings.GetValue(StockUiSettingKey.KeyboardSize));
             Assert.Equal(KeyboardMode.Compact2, InputProfile.CreateDefault().KeyboardLayout!.Mode);
+        }
+
+        /// <summary>#1480 (retail, 2026-12-21): Misc. 3's Style Lock is grey, and Confirm does nothing, until its wait is over.</summary>
+        [Fact]
+        public void Misc3_StyleLockIsGreyedWhileItsWaitRuns()
+        {
+            var ready = DateTime.MinValue;
+            var menus = Controller();
+            menus.StyleLockReady = () => ready;
+            Assert.True(menus.Open(StockUiConfigPages.Misc3Page));
+            var page = menus.Top!;
+            Assert.False(page.IsGreyed(3));
+            ready = DateTime.UtcNow.AddMinutes(1);
+            Assert.True(page.IsGreyed(3));
+            Assert.True(page.IsGreyed(4));
+            page.SelectedButtonId = 4; // Static
+            menus.Activate();
+            Assert.Equal(0, menus.GetSetting(StockUiSettingKey.StyleLock));
+            ready = DateTime.MinValue;
+            menus.Activate();
+            Assert.Equal(1, menus.GetSetting(StockUiSettingKey.StyleLock));
         }
 
         /// <summary>Software Keyboard's Compact is greyed and cannot be chosen; Background Aspect Ratio shows "(16:9)" under its bar (#1146).</summary>

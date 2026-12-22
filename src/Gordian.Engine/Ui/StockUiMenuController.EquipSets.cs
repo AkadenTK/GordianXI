@@ -86,8 +86,8 @@ namespace Gordian.Engine.Ui
         /// <summary>Locks the appearance to a set (<c>/lockstyleset n echo</c>, C2S 0x053 Set).</summary>
         public Func<int, Task<PlayerActionResult>>? EquipSetStyleLock { get; set; }
 
-        /// <summary>When the style lock can be changed again (UTC); Style Lock is greyed until then.</summary>
-        public Func<DateTime>? EquipSetStyleLockReady { get; set; }
+        /// <summary>When the style lock can be changed again (UTC); a set's Style Lock and Config's (Misc. 3) are greyed until then.</summary>
+        public Func<DateTime>? StyleLockReady { get; set; }
 
         /// <summary>Asks the server to check a set slot's new item (C2S 0x052: the slot, the change, the rest of the set).</summary>
         public Func<EquipSlotId, EquipsetRequestItem, EquipsetRequestItem[], Task>? EquipSetCheck { get; set; }
@@ -252,7 +252,7 @@ namespace Gordian.Engine.Ui
         private void RefreshEquipSetOptions(StockUiOpenMenu options)
         {
             options.SetGreyed(_copiedSet == null ? new HashSet<int> { StockUiEquipSets.PasteButton } : null);
-            if (EquipSetStyleLockReady?.Invoke() is { } ready) options.SetGreyedUntil(StockUiEquipSets.StyleLockButton, ready);
+            if (StyleLockReady is { } ready) options.SetGreyedUntil(ready, StockUiEquipSets.StyleLockButton);
         }
 
         /// <summary>

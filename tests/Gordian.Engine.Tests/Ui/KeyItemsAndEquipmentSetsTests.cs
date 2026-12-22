@@ -394,6 +394,7 @@ namespace Gordian.Engine.Tests.Ui
             public readonly List<(EquipSlotId Slot, EquipsetRequestItem Change, EquipsetRequestItem[] Others)> Checks = new();
             public readonly List<int> Equipped = new(), Locked = new();
             public ushort[] Missing = Array.Empty<ushort>();
+            public PlayerActionResult StyleLockAnswer = PlayerActionResult.Ok("locked");
             public DateTime StyleLockReady = DateTime.MinValue;
             public readonly List<string> Lines = new();
             public EquipsetSlotEntry[] Validation = Array.Empty<EquipsetSlotEntry>();
@@ -407,9 +408,10 @@ namespace Gordian.Engine.Tests.Ui
                 Menus.EquipSets = () => Book;
                 Menus.EquipSetEquip = n => { Equipped.Add(n); return Task.FromResult<IReadOnlyList<ushort>>(Missing); };
                 Menus.EquipSetPieceNotFound = id => Lines.Add(StockUiEquipSets.PieceNotFoundFallback(Records[id].Name));
-                Menus.EquipSetStyleLockReady = () => StyleLockReady;
+                Menus.StyleLockReady = () => StyleLockReady;
                 Menus.TintedNoticePosted += (m, _) => Lines.Add(m);
-                Menus.EquipSetStyleLock = n => { Locked.Add(n); return Task.FromResult(PlayerActionResult.Ok($"locked {n}")); };
+                Menus.EquipSetStyleLock = n => { Locked.Add(n); return Task.FromResult(StyleLockAnswer); };
+                Menus.ErrorPosted += m => Lines.Add("error: " + m);
                 Menus.EquipSetCheck = (slot, change, rest) => { Checks.Add((slot, change, rest)); return Task.CompletedTask; };
                 Menus.EquipSetValidation = () => Validation;
                 Inventory.SetContainerSizes(ContainerId.Inventory, 80, 80);
@@ -491,8 +493,7 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(options.IsEquipSetOptions);
             Assert.Equal(3, options.EquipSetNumber);
             Assert.Equal(StockUiEquipSets.OptionsX, options.Menu.Frame.X);
-            // #385 (retail, 2026-11-08): only Paste is greyed, until a set is copied; an empty set's Equip and Style Lock stay white,
-            // and Equip on it logs "Set #3 equipped.".
+            // #385 (retail, 2026-11-08): only Paste is greyed, until a set is copied; an empty set's Equip and Style Lock stay white.
             Assert.False(options.IsGreyed(StockUiEquipSets.EquipButton));
             Assert.False(options.IsGreyed(StockUiEquipSets.StyleLockButton));
             Assert.True(options.IsGreyed(StockUiEquipSets.PasteButton));
@@ -534,7 +535,7 @@ namespace Gordian.Engine.Tests.Ui
             h.Choose(StockUiEquipSets.StyleLockButton);
             Assert.Same(chosen, h.Menus.Top);
             Assert.Equal(new[] { 3 }, h.Locked);
-            Assert.Equal("locked 3", h.Lines[^1]);
+            Assert.Equal("locked", h.Lines[^1]);
 
             // Style Lock is greyed while the style lock's wait runs, and does nothing then.
             h.StyleLockReady = DateTime.UtcNow.AddMinutes(1);
@@ -562,6 +563,31 @@ namespace Gordian.Engine.Tests.Ui
             Assert.False(h.Menus.Top!.IsGreyed(StockUiEquipSets.PasteButton));
             h.Menus.CloseAll();
             Assert.True(h.OpenOptions(5).IsGreyed(StockUiEquipSets.PasteButton));
+        }
+
+        /// <summary>
+        /// On an empty set Equip still logs "Set #3 equipped." (#385) and Style Lock nothing; a refused style lock prints its line
+        /// in the error colour (#1480).
+        /// </summary>
+        [Fact]
+        public void EquipSets_EquipOnAnEmptySet_AndStyleLockRefusals()
+        {
+            var h = new SetHarness();
+            h.OpenOptions(3);
+            h.Choose(StockUiEquipSets.EquipButton);
+            Assert.Equal(new[] { "Set #3 equipped." }, h.Lines);
+
+            h.Lines.Clear();
+            h.StyleLockAnswer = PlayerActionResult.CommandError(ChatCommandResultKind.LockstyleSet);
+            h.Menus.Activate();
+            h.Choose(StockUiEquipSets.StyleLockButton);
+            Assert.Equal(new[] { 3 }, h.Locked);
+            Assert.Empty(h.Lines);
+
+            h.StyleLockAnswer = PlayerActionResult.Warn("wait", ChatCommandResultKind.LockstyleSet);
+            h.Menus.Activate();
+            h.Choose(StockUiEquipSets.StyleLockButton);
+            Assert.Equal(new[] { "error: wait" }, h.Lines);
         }
 
         /// <summary>
