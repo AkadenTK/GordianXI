@@ -370,6 +370,7 @@ namespace Gordian.Engine.Sessions
             Chat.CharacterId = () => CharacterId;
             Chat.Settings = () => ActionService.UiSettings;
             Chat.BattleSideOf = BattleSideOf;
+            Chat.MemberSideOf = MemberSideOf;
             Chat.CancelStatus = id => _ = ActionService.CancelBuffAsync(id);
             Chat.Log.Window1Types = () => (uint)ActionService.UiSettings.GetValue(Ui.StockUiSettingKey.LogWindow1Types);
             Chat.Log.Window2Types = () => (uint)ActionService.UiSettings.GetValue(Ui.StockUiSettingKey.LogWindow2Types);
@@ -595,11 +596,11 @@ namespace Gordian.Engine.Sessions
             var treasureLog = new Ui.StockUiTreasure(id => ActionService.Menus.ItemLookup?.Invoke(id), ResolveEntityName, () => LocalPlayer.ServerId);
             Treasure.Found += found =>
             {
-                foreach (var line in treasureLog.FormatFoundRich(found)) Chat.Log.Add(new Ui.ChatLogLine(Ui.ChatLogChannel.System, line, DateTime.Now));
+                foreach (var line in treasureLog.FormatFoundRich(found)) Chat.Log.Add(Ui.StockUiTreasure.LineFor(line, DateTime.Now));
             };
             Treasure.Solved += solution =>
             {
-                foreach (var line in treasureLog.FormatSolutionRich(solution)) Chat.Log.Add(new Ui.ChatLogLine(Ui.ChatLogChannel.System, line, DateTime.Now));
+                foreach (var line in treasureLog.FormatSolutionRich(solution)) Chat.Log.Add(Ui.StockUiTreasure.LineFor(line, DateTime.Now));
             };
             // Synthesis results print to the message log as the retail client does, once the datagram that brought them has
             // been read: after the skill-up the server sends behind the result (#1255).
@@ -725,13 +726,8 @@ namespace Gordian.Engine.Sessions
             return World.TryGetByServerId(id, out var entity) && !string.IsNullOrEmpty(entity?.Name) ? entity.Name : null;
         }
 
-        /// <summary>
-        /// Who an entity is to the player for the Chat Filters' battle rows (<see cref="Ui.StockUiBattleFilter"/>): the party
-        /// list first, so a Trust is the party's, then a pet's owner, then a monster's claim. Read on the retail client
-        /// (local LSB, 2026-12-15/16, #1195): a pet is on its owner's side (you, party, alliance), but a stranger's pet is an
-        /// NPC; only your own claim makes a monster a foe, one claimed by your party or anyone else is an NPC too.
-        /// </summary>
-        internal Ui.BattleFilterSide BattleSideOf(uint id)
+        /// <summary>You, or a member of your party (a Trust too) or of the alliance's other parties; null for anyone else, pets included.</summary>
+        private Ui.BattleFilterSide? MemberSideOf(uint id)
         {
             uint me = LocalPlayer.ServerId;
             if (id == me || id == CharacterId) return Ui.BattleFilterSide.You;
@@ -741,6 +737,19 @@ namespace Gordian.Engine.Sessions
                 if (member.ServerId != id) continue;
                 return member.PartyNumber == Ui.PartyWindowOrder.OwnPartyNumber(members, me) ? Ui.BattleFilterSide.Party : Ui.BattleFilterSide.Alliance;
             }
+            return null;
+        }
+
+        /// <summary>
+        /// Who an entity is to the player for the Chat Filters' battle rows (<see cref="Ui.StockUiBattleFilter"/>): the party
+        /// list first, so a Trust is the party's, then a pet's owner, then a monster's claim. Read on the retail client
+        /// (local LSB, 2026-12-15/16, #1195): a pet is on its owner's side (you, party, alliance), but a stranger's pet is an
+        /// NPC; only your own claim makes a monster a foe, one claimed by your party or anyone else is an NPC too.
+        /// </summary>
+        internal Ui.BattleFilterSide BattleSideOf(uint id)
+        {
+            if (MemberSideOf(id) is { } member) return member;
+            uint me = LocalPlayer.ServerId;
             if (!World.TryGetByServerId(id, out var entity) || entity == null) return Ui.BattleFilterSide.Npc;
             if (entity.Type == EntityType.Player) return Ui.BattleFilterSide.Other;
             if (entity.OwnerTargetIndex != 0 && World.TryGetByTargetIndex(entity.OwnerTargetIndex, out var owner)

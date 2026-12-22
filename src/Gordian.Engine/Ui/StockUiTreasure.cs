@@ -10,8 +10,8 @@ namespace Gordian.Engine.Ui
     /// <summary>
     /// The message log lines for treasure pool events, in the retail wording documented in XiPackets
     /// <c>world/server/0x00D2</c> and <c>0x00D3</c> ("You find a fire crystal on the Goblin.", "Ayame's lot for the
-    /// fire crystal: 512 points.", "You obtain a fire crystal."). The client prints these itself; the server sends
-    /// no text for them.
+    /// fire crystal: 512 points.", "Ayame obtains a fire crystal."). The client prints these itself; the server sends
+    /// no text for them. <see cref="LineFor"/> gives them their colour.
     /// </summary>
     public sealed class StockUiTreasure
     {
@@ -64,7 +64,9 @@ namespace Gordian.Engine.Ui
                     break;
 
                 case TreasureJudge.Win:
-                    string who = leaderIsMe ? "You obtain " : $"{solution.LeaderName} obtains ";
+                    // Your own win names you too, alone or in a party (retail on local LSB, 2026-12-21, #1547). Differs from XiPackets,
+                    // whose "You obtain" is for a winner id of 0; LandSandBoat always sends the winner's id.
+                    string who = solution.LeaderId == 0 ? "You obtain " : $"{solution.LeaderName} obtains ";
                     yield return item != null ? ChatLogItemText.Describe(who, item, 1, ".") : ChatLogText.Plain(who + "an item.");
                     break;
 
@@ -77,6 +79,13 @@ namespace Gordian.Engine.Ui
                     break;
             }
         }
+
+        /// <summary>
+        /// The log line of a treasure event: system text in the Basic system messages row, as experience lines are. Retail's "You
+        /// find", lot and "obtains" lines moved with that row (local LSB, 2026-12-21, #1467).
+        /// </summary>
+        public static ChatLogLine LineFor(ChatLogText text, DateTime timestamp) =>
+            new(ChatLogChannel.System, text, timestamp, StockUiFontColorId.BasicSystem);
 
         private string Dropper(TreasureFound found)
         {

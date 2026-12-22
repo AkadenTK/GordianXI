@@ -109,6 +109,27 @@ namespace Gordian.Engine.Tests.Ui
                 new[] { Me, Friend, Trust, Ally, Stranger, Claimed, Unclaimed, 12345u }.Select(session.BattleSideOf));
         }
 
+        /// <summary>A session's defeat lines take their colour from its own party, a pet's being white (#1467), and an invite its Font Colors row (#1459).</summary>
+        [Fact]
+        public void Session_ColoursDefeatsByItsParty_AndTheInviteAsBasicSystem()
+        {
+            using var session = Session();
+            const uint pet = 0x01000701;
+            session.World.UpsertEntity(new WorldEntity(Me, 10, EntityType.Player) { Name = "Me" });
+            session.World.UpsertEntity(new WorldEntity(pet, 0x701, EntityType.Pet) { Name = "Carbuncle", OwnerTargetIndex = 10 });
+            foreach (var (actor, target) in new[] { (Me, Claimed), (Friend, Claimed), (Trust, Claimed), (Ally, Claimed), (Stranger, Claimed), (Claimed, Friend), (Claimed, Me), (pet, Claimed), (Claimed, pet) })
+            {
+                session.Combat.RecordBattleMessage(new CombatMessageRecord { CasterId = actor, TargetId = target, MessageId = StockUiCombatLog.DefeatMessageId });
+            }
+            session.Party.SetPendingInvite(new PartyInvite(Stranger, 12, "Stranger", PartyKind.Party, DateTime.UtcNow));
+
+            var lines = new List<ChatLogLine>();
+            session.Chat.Log.CopyVisible(1, 50, lines);
+            Assert.Equal(new byte[] { 0x24, 0xA6, 0xA6, 0xA6, 0, 0x27, 0x26, 0, 0 }.Select(code => code == 0 ? null : StockUiTextColors.ForCode(code)),
+                lines.Take(lines.Count - 1).Select(l => l.Tint));
+            Assert.Equal(StockUiFontColorId.BasicSystem, lines[^1].FontColor);
+        }
+
         private static List<string> CombatLines(CharacterSession session)
         {
             var lines = new List<ChatLogLine>();

@@ -315,6 +315,45 @@ namespace Gordian.Engine.Tests.Ui
             }
         }
 
+        /// <summary>
+        /// A defeat's fixed colour by who did it and who fell, for all three messages (#1467, #1218): the pairs measured on retail
+        /// 2026-12-21. 0 is white.
+        /// </summary>
+        [Theory]
+        [InlineData(BattleFilterSide.You, BattleFilterSide.Npc, 0x24)]
+        [InlineData(BattleFilterSide.You, BattleFilterSide.Party, 0x24)]
+        [InlineData(BattleFilterSide.You, BattleFilterSide.You, 0x26)]
+        [InlineData(BattleFilterSide.Npc, BattleFilterSide.You, 0x26)]
+        [InlineData(BattleFilterSide.Party, BattleFilterSide.Npc, 0xA6)]
+        [InlineData(BattleFilterSide.Party, BattleFilterSide.Party, 0xA6)]
+        [InlineData(BattleFilterSide.Alliance, BattleFilterSide.Foe, 0xA6)]
+        [InlineData(BattleFilterSide.Npc, BattleFilterSide.Party, 0x27)]
+        [InlineData(BattleFilterSide.Foe, BattleFilterSide.Alliance, 0x27)]
+        [InlineData(BattleFilterSide.Other, BattleFilterSide.Npc, 0)]
+        [InlineData(BattleFilterSide.Npc, BattleFilterSide.Other, 0)]
+        [InlineData(BattleFilterSide.Npc, BattleFilterSide.Npc, 0)]
+        public void DefeatLines_AreColouredByWhoDidItAndWhoFell(BattleFilterSide actor, BattleFilterSide target, byte code)
+        {
+            const uint actorId = 1, targetId = 2, me = 9;
+            UiColor? expected = code == 0 ? null : StockUiTextColors.ForCode(code);
+            foreach (ushort id in new[] { StockUiCombatLog.DefeatMessageId, StockUiCombatLog.KnockedOutMessageId, StockUiCombatLog.DefeatedByMessageId })
+            {
+                var line = StockUiCombatLog.LineFor("X defeats Y.", id, actorId, targetId, me, DateTime.Now, who => who == actorId ? actor : target);
+                Assert.Equal((null, expected, ChatLogType.StandardBattle), (line.FontColor, line.Tint, line.Type));
+            }
+        }
+
+        /// <summary>With nobody to say who is who, only your own id is known: everyone else is a stranger, white.</summary>
+        [Fact]
+        public void DefeatLines_WithoutSides_KnowOnlyYou()
+        {
+            const uint me = 1, mob = 2;
+            Assert.Equal(StockUiTextColors.ForCode(0x24), StockUiCombatLog.LineFor("Me defeats the Rabbit.", 6, me, mob, me, DateTime.Now).Tint);
+            Assert.Equal(StockUiTextColors.ForCode(0x26), StockUiCombatLog.LineFor("Me was defeated by the Rabbit.", 97, mob, me, me, DateTime.Now).Tint);
+            Assert.Null(StockUiCombatLog.LineFor("Friend defeats the Rabbit.", 6, 3, mob, me, DateTime.Now).Tint);
+            Assert.Null(StockUiCombatLog.LineFor("The Rabbit falls to the ground.", 20, 0, 0, 0, DateTime.Now).Tint); // not in a zone yet
+        }
+
         [Fact]
         public void LogLines_TakeTheirChannelsRow_AndCombatLinesTheirEffectsRow()
         {
@@ -342,16 +381,20 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Null(check.FontColor);
             Assert.Equal(ChatLogType.StandardBattle, check.Type);
             Assert.Null(StockUiCombatLog.LineFor("Fafnir's strength is impossible to gauge!", 249, me, mob, me, DateTime.Now).FontColor);
-            // A defeat is about who defeats (#1016): yours the standard battle yellow, a party member's a For Others row.
+            // What you gain by name or number is Basic system messages: gil, a weapon skill, a spell's name (#1459, #1467).
             const uint friend = 0x1002;
-            Assert.Equal(StockUiFontColorId.StandardBattle, StockUiCombatLog.LineFor("Me defeats the Rabbit.", 6, me, mob, me, DateTime.Now).FontColor);
-            var others = StockUiCombatLog.LineFor("Friend defeats the Rabbit.", 6, friend, mob, me, DateTime.Now);
-            Assert.Equal((StockUiFontColorId.OthersNoEffect, ChatLogType.OthersResist), (others.FontColor, others.Type));
-            // A KO is about who falls (#1218): yours the fixed error pink, another character's white, neither a Font Colors row.
-            var myKo = StockUiCombatLog.LineFor("Me falls to the ground.", StockUiCombatLog.KnockedOutMessageId, me, me, me, DateTime.Now);
-            Assert.Equal((null, StockUiTextColors.ForCode(StandardMessages.ErrorPinkCode)), (myKo.FontColor, myKo.Tint));
-            var friendKo = StockUiCombatLog.LineFor("Friend falls to the ground.", StockUiCombatLog.KnockedOutMessageId, friend, friend, me, DateTime.Now);
-            Assert.Equal((null, (UiColor?)null), (friendKo.FontColor, friendKo.Tint));
+            foreach (ushort id in new ushort[] { 565, 45, 419 })
+            {
+                var gained = StockUiCombatLog.LineFor("Me obtains 54 gil.", id, me, me, me, DateTime.Now);
+                Assert.Equal((StockUiFontColorId.BasicSystem, ChatLogType.BasicSystem), (gained.FontColor, gained.Type));
+            }
+            // "learns a new spell!" and "learns a new ability!" are beneficial effects, yours or someone else's (#1459).
+            foreach (ushort id in new ushort[] { 23, 442 })
+            {
+                var learned = StockUiCombatLog.LineFor("Me learns a new ability!", id, me, me, me, DateTime.Now);
+                Assert.Equal((StockUiFontColorId.SelfBeneficial, ChatLogType.SelfBeneficial), (learned.FontColor, learned.Type));
+                Assert.Equal(StockUiFontColorId.OthersBeneficial, StockUiCombatLog.LineFor("Friend learns a new ability!", id, friend, friend, me, DateTime.Now).FontColor);
+            }
             // Experience and levels are Basic system messages (#849); a job ability's "uses" line, a player's (100, 115) or a
             // monster's two-hour (101), is white in retail (#1041).
             Assert.Equal(StockUiFontColorId.BasicSystem, StockUiCombatLog.LineFor("Me gains 160 experience points.", 8, me, me, me, DateTime.Now).FontColor);
@@ -368,8 +411,8 @@ namespace Gordian.Engine.Tests.Ui
                 Assert.Equal((null, ChatLogType.StandardBattle), (rollLine.FontColor, rollLine.Type));
                 Assert.Null(StockUiCombatLog.LineFor(roll with { TargetId = me }, me, DateTime.Now).FontColor);
             }
-            // So is a status effect coming or going on its own (0x029): gains, no longer, wears off (#1422).
-            foreach (ushort id in new ushort[] { 204, 206, 280 })
+            // So is a status effect coming or going on its own (0x029): gains, no longer, wears off (#1422, 205 #1459).
+            foreach (ushort id in new ushort[] { 204, 205, 206, 280 })
             {
                 var status = StockUiCombatLog.LineFor("Me's Double-Up Chance effect wears off.", id, me, me, me, DateTime.Now);
                 Assert.Equal((null, ChatLogType.StandardBattle), (status.FontColor, status.Type));
