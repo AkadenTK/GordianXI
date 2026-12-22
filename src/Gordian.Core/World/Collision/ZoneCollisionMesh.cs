@@ -36,6 +36,9 @@ namespace Gordian.Core.World.Collision
     /// floor the Map window shows for a character standing here, #481); 0 for none.</param>
     /// <param name="Interior">The triangle is a building interior's (<see cref="ZoneCollisionMesh.Merge"/>): under a roof, where
     /// rain does not wet the floor.</param>
+    /// <param name="SubAreaLink">The building interior its collision transform names at +0xBC, whose closed building it is
+    /// part of (#1462): it gives way to that interior's own collision (<see cref="ZoneCollisionMesh.Merge"/>); 0 for
+    /// none.</param>
     public readonly record struct CollisionTriangle(
         Vector3 A,
         Vector3 B,
@@ -46,7 +49,8 @@ namespace Gordian.Core.World.Collision
         bool CameraTransparent,
         int CullingTable = -1,
         int MapFloor = 0,
-        bool Interior = false);
+        bool Interior = false,
+        int SubAreaLink = 0);
 
     /// <summary>
     /// A ground hit below a query point.
@@ -138,122 +142,25 @@ namespace Gordian.Core.World.Collision
 
         public ReadOnlySpan<CollisionTriangle> Triangles => _triangles;
 
-        private static bool InsideAnyFootprint(in CollisionTriangle triangle, IReadOnlyList<ZoneCollisionMesh> interiors)
-        {
-            var centroid = (triangle.A + triangle.B + triangle.C) / 3f;
-            foreach (var interior in interiors)
-            {
-                if (interior._triangles.Length == 0) continue;
-                var min = interior.MinBounds;
-                var max = interior.MaxBounds;
-                // A floor over the interior's top stays: the street over a basement room (#468).
-                if (triangle.Normal.Y < -MinFloorNormalY && centroid.Y < min.Y) continue;
-                if (centroid.X > min.X + InteriorFootprintInset && centroid.X < max.X - InteriorFootprintInset &&
-                    centroid.Z > min.Z + InteriorFootprintInset && centroid.Z < max.Z - InteriorFootprintInset &&
-                    centroid.Y > min.Y - 1f && centroid.Y < max.Y + 1f &&
-                    interior.Replaces(triangle, centroid)) return true;
-            }
-            return false;
-        }
-
         /// <summary>
-        /// Whether this interior takes the place of a zone triangle inside its bounds (#1408); never where it has no floor over
-        /// or under the triangle's centroid. A floor or wall stays only over a room's ceiling (a landing over the ground
-        /// floor's room, and the landing's own walls), and a floor only when no part of it is in a room
-        /// (<see cref="IsInRoom"/>). Everything else goes, ceilings and the ground under the interior included: Ro'Maeve's
-        /// terrain under its side areas (interiors 522 and 523), left in, let the player step off their edges onto it.
+        /// A zone's collision with building interiors (by sub-area id) added (#68): the zone's triangles, except those of
+        /// the closed buildings the interiors open (<see cref="CollisionTriangle.SubAreaLink"/>, as the drawn closed
+        /// building is hidden by its own link), then each interior's, and the zone's platforms, doors, zone lines and
+        /// sub-area volumes. Everything else of the zone stays, inside an interior's bounds too: Aht Urhgan Whitegate's
+        /// workshops have most of their floor in the zone and not in the interior (#1462).
         /// </summary>
-        private bool Replaces(in CollisionTriangle triangle, Vector3 centroid)
-        {
-            if (!TryGetNearestGround(centroid.X, centroid.Z, centroid.Y, out _)) return false;
-            if (triangle.Normal.Y > MinFloorNormalY) return true;
-            bool isFloor = triangle.Normal.Y < -MinFloorNormalY;
-            // A floor is judged at points on it, a wall over its whole height (internal -Y is up).
-            float top = isFloor ? centroid.Y : MathF.Min(triangle.A.Y, MathF.Min(triangle.B.Y, triangle.C.Y));
-            float bottom = isFloor ? centroid.Y : MathF.Max(triangle.A.Y, MathF.Max(triangle.B.Y, triangle.C.Y));
-            if (IsInRoom(centroid.X, centroid.Z, top, bottom, out bool overRoom) || !overRoom) return true;
-            if (!isFloor) return false;
-
-            // The centroid alone is not enough: a large triangle can have it outside and a corner in the room (Bastok Mines'
-            // interior 261). Near the corners and the middles of the sides, a little in from the edge, as well.
-            const float Inset = 0.9f;
-            return FloorPointInRoom(Vector3.Lerp(centroid, triangle.A, Inset))
-                || FloorPointInRoom(Vector3.Lerp(centroid, triangle.B, Inset))
-                || FloorPointInRoom(Vector3.Lerp(centroid, triangle.C, Inset))
-                || FloorPointInRoom(Vector3.Lerp(centroid, (triangle.A + triangle.B) * 0.5f, Inset))
-                || FloorPointInRoom(Vector3.Lerp(centroid, (triangle.B + triangle.C) * 0.5f, Inset))
-                || FloorPointInRoom(Vector3.Lerp(centroid, (triangle.C + triangle.A) * 0.5f, Inset));
-        }
-
-        private bool FloorPointInRoom(Vector3 point) => IsInRoom(point.X, point.Z, point.Y, point.Y, out _);
-
-        /// <summary>
-        /// Whether the vertical span from <paramref name="top"/> to <paramref name="bottom"/> is in one of this interior's
-        /// rooms: within <see cref="InteriorFloorSeparation"/> of one of its floors, or in the open air over one, with no
-        /// ceiling between (the closed building's upper floor over a stairwell). <paramref name="overRoom"/>: it is over a
-        /// floor, with a ceiling between.
-        /// </summary>
-        private bool IsInRoom(float x, float z, float top, float bottom, out bool overRoom)
-        {
-            overRoom = false;
-            if (!TryGetCell(x, z, out int cell)) return false;
-            float floorBelow = float.MaxValue;
-            float ceilingBelow = float.MaxValue;
-            for (int k = _cellStart[cell], end = _cellStart[cell + 1]; k < end; k++)
-            {
-                ref readonly var t = ref _triangles[_cellTriangles[k]];
-                if (MathF.Abs(t.Normal.Y) < MinFloorNormalY || !TryHeightAt(t, x, z, out float height)) continue;
-                if (t.Normal.Y < 0f)
-                {
-                    if (height >= top - InteriorFloorSeparation && height <= bottom + InteriorFloorSeparation) return true;
-                    if (height > bottom) floorBelow = MathF.Min(floorBelow, height);
-                }
-                else if (height >= bottom - StepTolerance)
-                {
-                    ceilingBelow = MathF.Min(ceilingBelow, height);
-                }
-            }
-            if (floorBelow == float.MaxValue) return false;
-            overRoom = ceilingBelow < floorBelow - 0.1f; // the underside of a thin slab is not a ceiling over its top
-            return !overRoom;
-        }
-
-        /// <summary>
-        /// A zone triangle closer than this (yalms, vertically) to an interior's own floor is the closed building's version of
-        /// that floor, or stands on it, and gives way to the interior (#1408). About a character's headroom: the closed
-        /// buildings' floors are up to 1.5 from the rooms' (Port Windurst's 410), Mhaura's landing 7 to 8 over the room.
-        /// </summary>
-        public const float InteriorFloorSeparation = 2f;
-
-        /// <summary>How far inside an interior's bounds (yalms, horizontally) the zone's own triangles give way to the interior's.</summary>
-        public const float InteriorFootprintInset = 0.5f;
-
-        /// <summary>
-        /// A zone's collision with building interiors added (#68): the zone's triangles, except those inside an interior's
-        /// footprint, then each interior's, and the zone's platforms, doors, zone lines and sub-area volumes. Inside the
-        /// footprint (the interior's bounds, <see cref="InteriorFootprintInset"/> in from its sides, between its floor and
-        /// ceiling with a yalm to spare) the zone's own collision is the closed building's shell: Lower Jeuno's chocobo
-        /// stables have zone walls running through the room the interior opens (round 3: blocked at (-87.19, -0.10,
-        /// -186.15) where the stables interior has floor), so collision switches with the drawing, as the issue's format
-        /// notes say it must. Walls on the footprint's edge (the shop fronts, the doorway) stay, and so does anything over
-        /// ground the interior has no floor for or over a room's ceiling (<see cref="Replaces"/>): Mhaura's hotel (interior 491) has two storeys, and the zone's landing at -16 outside the
-        /// second floor's door is over the ground floor's room at -8, so it went and the player fell 8 yalms (#1408). So do
-        /// the zone's floors above the interior's top: Bastok Metalworks' interior 310 (<c>m6li</c>) is a room 0.56 to 8 yalms
-        /// below the street, and the yalm to spare above it took the street's floor over it, so the player fell through to
-        /// Elayne's floor (#468).
-        /// </summary>
-        public static ZoneCollisionMesh Merge(ZoneCollisionMesh zone, IReadOnlyList<ZoneCollisionMesh> interiors)
+        public static ZoneCollisionMesh Merge(ZoneCollisionMesh zone, IReadOnlyDictionary<int, ZoneCollisionMesh> interiors)
         {
             ArgumentNullException.ThrowIfNull(zone);
             ArgumentNullException.ThrowIfNull(interiors);
             var triangles = new List<CollisionTriangle>(zone._triangles.Length + 8192);
             foreach (var triangle in zone._triangles)
             {
-                if (!InsideAnyFootprint(triangle, interiors)) triangles.Add(triangle);
+                if (triangle.SubAreaLink == 0 || !interiors.ContainsKey(triangle.SubAreaLink)) triangles.Add(triangle);
             }
             // An interior's culling tables are its own DAT's, not the zone's: its floors pick none. Its triangles are marked
             // as indoors (no rain foot effects there).
-            foreach (var interior in interiors)
+            foreach (var interior in interiors.Values)
             {
                 foreach (var triangle in interior._triangles) triangles.Add(triangle with { CullingTable = -1, Interior = true });
             }
