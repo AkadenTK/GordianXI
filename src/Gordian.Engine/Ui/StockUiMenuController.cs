@@ -470,6 +470,9 @@ namespace Gordian.Engine.Ui
             if (IsSortConfirm && other.IsItemOptions) return false;
             // The Linkshell window leaves the command menu up (CoversCommandMenu).
             if (other.IsCommandMenu && IsLinkshellItems) return false;
+            // Remodel's "Make changes?" stands over the house styles' right part, and the list stays drawn under it (retail on
+            // local LSB, 2026-12-20, #1483).
+            if (IsPrompt && other.Name.Equals(StockUiMogHouse.StyleListMenu, StringComparison.OrdinalIgnoreCase)) return false;
             var b = other.Menu.Frame;
             return Overlaps(b.X, b.Y, b.X + b.Width, b.Y + b.Height);
         }
@@ -1193,9 +1196,25 @@ namespace Gordian.Engine.Ui
         {
             var library = _library;
             if (library == null || options.Count == 0 || !library.TryGetMenu(QueryMenu, out var template)) return null;
-            int visible = Math.Min(options.Count, Math.Max(1, maxRows));
+            return PushQuery(QueryDefinition(template, comments.Count, Math.Min(options.Count, Math.Max(1, maxRows))), comments, options, cursorIndex, completed, refusesCancel);
+        }
+
+        /// <summary>
+        /// As <see cref="OpenQuery"/>, in a DAT list window of its own (Remodel's <c>roomlist</c>): its frame, rows, help and
+        /// title as authored, one option per row and no question lines. Null when the UI or the window is not loaded.
+        /// </summary>
+        public StockUiOpenMenu? OpenQueryWindow(string menuName, IReadOnlyList<StockUiQueryOption> options, int cursorIndex, Action<int> completed)
+        {
+            var library = _library;
+            if (library == null || options.Count == 0 || !library.TryGetMenu(menuName, out var definition) || definition.Buttons.Count == 0) return null;
+            return PushQuery(definition, Array.Empty<string>(), options, cursorIndex, completed, refusesCancel: false);
+        }
+
+        /// <summary>The <c>query</c> window sized to <paramref name="commentCount"/> question lines and <paramref name="visible"/> rows.</summary>
+        private static UiMenuDefinition QueryDefinition(UiMenuDefinition template, int commentCount, int visible)
+        {
             var rowTemplate = template.FindButton(1) ?? new UiMenuButton { X = QueryRowX, Y = 28, Width = 132, Height = 16 };
-            int top = QueryFirstRowY + Math.Max(0, comments.Count - 1) * QueryCommentPitch;
+            int top = QueryFirstRowY + Math.Max(0, commentCount - 1) * QueryCommentPitch;
             var buttons = new List<UiMenuButton>(visible);
             for (int i = 0; i < visible; i++)
             {
@@ -1226,7 +1245,7 @@ namespace Gordian.Engine.Ui
                 CursorOffsetX = template.Frame.CursorOffsetX,
                 CursorOffsetY = template.Frame.CursorOffsetY,
             };
-            var definition = new UiMenuDefinition
+            return new UiMenuDefinition
             {
                 DatId = template.DatId,
                 Category = template.Category,
@@ -1235,6 +1254,13 @@ namespace Gordian.Engine.Ui
                 Frame = frame,
                 Buttons = buttons,
             };
+        }
+
+        /// <summary>Opens <paramref name="definition"/> as a query over the top window, one option per row.</summary>
+        private StockUiOpenMenu PushQuery(UiMenuDefinition definition, IReadOnlyList<string> comments, IReadOnlyList<StockUiQueryOption> options,
+            int cursorIndex, Action<int> completed, bool refusesCancel)
+        {
+            int visible = Math.Min(options.Count, definition.Buttons.Count);
             var rows = new List<StockUiListRow>(options.Count);
             foreach (var option in options) rows.Add(new StockUiListRow(rows.Count + 1, option.Text, false));
 
@@ -2049,7 +2075,7 @@ namespace Gordian.Engine.Ui
         private static bool IsPopulated(StockUiOpenMenu menu, int buttonId)
         {
             if (menu.IsTreasureList) return buttonId >= 1 && buttonId <= menu.TreasureRows.Count;
-            if (menu.QuestLogView == StockUiQuestLogView.Pages) return menu.IsQuestLogEntry(menu.EntryIndex(buttonId));
+            if (menu.QuestLogView == StockUiQuestLogView.Pages) return menu.TakesQuestLogCursor(menu.EntryIndex(buttonId));
             if (menu.VisibleRows == 0) return true;
             int index = menu.EntryIndex(buttonId);
             return index >= 0 && index < menu.Rows.Count;
@@ -2171,6 +2197,12 @@ namespace Gordian.Engine.Ui
             }
             // The Auction House windows (#90): the Price Set window has no button to select.
             if (top != null && (TryActivateAuction(top, button) || TryActivateBlueMagic(top))) return;
+            if (top is { QuestLogView: StockUiQuestLogView.Description } or { IsKeyItemDescription: true })
+            {
+                // Confirm on a mission's, quest's or key item's text goes back to its list, as Cancel does (retail, #1486).
+                CloseTop();
+                return;
+            }
             if (top == null || button == null) return;
 
             if (top.IsPrompt)

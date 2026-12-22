@@ -22,13 +22,23 @@ namespace Gordian.Core.World.Collision
     /// landing heuristic).</param>
     /// <param name="Floor0">The record's floor 0 (+0x34), the stop elevator animation 10 sends the car to.</param>
     /// <param name="Floor1">The record's floor 1 (+0x36), the stop elevator animation 11 sends the car to.</param>
-    /// <param name="IsTrapDoor">Not an elevator but a closed trap door (<see cref="ZoneDoors.CreateTrapFloor"/>): a still floor
-    /// that nobody rides and that has no shaft doors.</param>
+    /// <param name="IsDoor">Not an elevator but the top of a closed door (<see cref="DoorBlocker.Floor"/>): a still floor that
+    /// nobody rides and that has no shaft doors.</param>
+    /// <param name="RotationY">How far the footprint is turned about its centre (radians, as <see cref="DoorBlocker"/>'s box);
+    /// 0 for an elevator.</param>
     public sealed record MovingPlatform(string Id, Vector2 Min, Vector2 Max, float AuthoredHeight, float UpperHeight, float LowerHeight,
                                         bool FromRecord = false, float Floor0 = 0.0f, float Floor1 = 0.0f,
-                                        bool IsTrapDoor = false)
+                                        bool IsDoor = false, float RotationY = 0.0f)
     {
-        public bool Contains(float x, float z) => x >= Min.X && x <= Max.X && z >= Min.Y && z <= Max.Y;
+        private readonly Vector2 _widthAxis = new(MathF.Cos(RotationY), -MathF.Sin(RotationY));
+
+        public bool Contains(float x, float z)
+        {
+            if (RotationY == 0.0f) return x >= Min.X && x <= Max.X && z >= Min.Y && z <= Max.Y;
+            Vector2 half = (Max - Min) * 0.5f, from = new Vector2(x, z) - Min - half;
+            return MathF.Abs(Vector2.Dot(from, _widthAxis)) <= half.X
+                && MathF.Abs(Vector2.Dot(from, new Vector2(-_widthAxis.Y, _widthAxis.X))) <= half.Y;
+        }
 
         /// <summary>
         /// Where elevator animation 10 sends the car: the record's floor 0 (for every retail lift the bottom stop), or the
@@ -215,16 +225,22 @@ namespace Gordian.Core.World.Collision
         public const float PairingDistance = 8.0f;
 
         /// <summary>
-        /// Every platform of the zone with its current height, for one tick or frame, then the floors of its closed trap doors
-        /// (#1448).
+        /// Every platform of the zone with its current height, for one tick or frame, then the floors of its closed doors
+        /// (#1448, #1463). Not to be written to: in a zone with no elevator a session gets the same array until a door opens or closes.
         /// </summary>
         public static PlatformHeight[] Evaluate(ZoneCollisionMesh? collision, WorldState world, double earthSecondsSinceEpoch)
         {
             if (collision == null) return Array.Empty<PlatformHeight>();
-            var trapFloors = t_trapFloors ??= new List<PlatformHeight>();
-            trapFloors.Clear();
-            ZoneDoors.AddClosedTrapFloors(collision, world, trapFloors);
-            if (collision.MovingPlatforms.Count == 0) return trapFloors.Count == 0 ? Array.Empty<PlatformHeight>() : trapFloors.ToArray();
+            var doorFloors = t_doorFloors ??= new List<PlatformHeight>();
+            doorFloors.Clear();
+            ZoneDoors.AddClosedFloors(collision, world, doorFloors);
+            if (collision.MovingPlatforms.Count == 0)
+            {
+                // Nearly every zone has doors and this runs every tick and frame, so the array is kept (#724).
+                var last = world.LastDoorFloors;
+                if (!SameFloors(last, doorFloors)) world.LastDoorFloors = last = doorFloors.ToArray();
+                return last;
+            }
 
             var elevators = new Dictionary<MovingPlatform, WorldEntity>(ReferenceEqualityComparer.Instance);
             foreach (var entity in world.Entities)
@@ -234,8 +250,8 @@ namespace Gordian.Core.World.Collision
                 if (platform != null) elevators[platform] = entity;
             }
 
-            var heights = new PlatformHeight[collision.MovingPlatforms.Count + trapFloors.Count];
-            trapFloors.CopyTo(heights, collision.MovingPlatforms.Count);
+            var heights = new PlatformHeight[collision.MovingPlatforms.Count + doorFloors.Count];
+            doorFloors.CopyTo(heights, collision.MovingPlatforms.Count);
             for (int i = 0; i < collision.MovingPlatforms.Count; i++)
             {
                 var platform = collision.MovingPlatforms[i];
@@ -245,23 +261,38 @@ namespace Gordian.Core.World.Collision
             return heights;
         }
 
-        [ThreadStatic] private static List<PlatformHeight>? t_trapFloors;
+        [ThreadStatic] private static List<PlatformHeight>? t_doorFloors;
+
+        /// <summary>Whether both hold the same door floors; their heights never change.</summary>
+        private static bool SameFloors(PlatformHeight[] a, List<PlatformHeight> b)
+        {
+            if (a.Length != b.Count) return false;
+            for (int i = 0; i < a.Length; i++)
+            {
+                if (!ReferenceEquals(a[i].Platform, b[i].Platform)) return false;
+            }
+            return true;
+        }
 
         /// <summary>
         /// The highest platform under (<paramref name="feet"/>'s XZ) whose floor is at most <paramref name="stepUp"/>
-        /// above and <paramref name="maxDrop"/> below the feet (internal -Y up).
+        /// above and <paramref name="maxDrop"/> below the feet (internal -Y up). A lift within a step of the
+        /// feet comes before any door floor: a closed shaft door's top can lie over the car's edge (Palborough Mines' <c>_3z4</c>
+        /// over <c>@3z0</c>), and the car carries whoever stands there.
         /// </summary>
         public static bool TryGetPlatformUnder(ReadOnlySpan<PlatformHeight> platforms, Vector3 feet, float stepUp, float maxDrop, out PlatformHeight hit)
         {
             hit = default;
-            bool found = false;
+            bool found = false, onCar = false;
             foreach (var platform in platforms)
             {
                 if (!platform.Platform.Contains(feet.X, feet.Z)) continue;
                 if (platform.Height < feet.Y - stepUp || platform.Height > feet.Y + maxDrop) continue;
-                if (!found || platform.Height < hit.Height)
+                bool car = !platform.Platform.IsDoor && MathF.Abs(platform.Height - feet.Y) <= EntityGrounding.StepUpHeight;
+                if (!found || (car == onCar ? platform.Height < hit.Height : car))
                 {
                     hit = platform;
+                    onCar = car;
                     found = true;
                 }
             }
@@ -277,7 +308,7 @@ namespace Gordian.Core.World.Collision
         {
             foreach (var platform in platforms)
             {
-                if (platform.Platform.IsTrapDoor || !platform.Platform.Contains(target.X, target.Z) || platform.Platform.Contains(start.X, start.Z)) continue;
+                if (platform.Platform.IsDoor || !platform.Platform.Contains(target.X, target.Z) || platform.Platform.Contains(start.X, start.Z)) continue;
                 if (MathF.Abs(platform.Height - target.Y) > stepUp) return true;
             }
             return false;

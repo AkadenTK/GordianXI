@@ -276,7 +276,7 @@ namespace Gordian.Core.Network
                     "s" or "say" => new ChatCommandResult { Kind = ChatCommandResultKind.SendChat, SpeechKind = ChatSendKind.Say, Message = args },
                     "p" or "party" => new ChatCommandResult { Kind = ChatCommandResultKind.SendChat, SpeechKind = ChatSendKind.Party, Message = args },
                     "sh" or "shout" => new ChatCommandResult { Kind = ChatCommandResultKind.SendChat, SpeechKind = ChatSendKind.Shout, Message = args },
-                    "y" or "yell" => new ChatCommandResult { Kind = ChatCommandResultKind.SendChat, SpeechKind = ChatSendKind.Yell, Message = args },
+                    "yell" => new ChatCommandResult { Kind = ChatCommandResultKind.SendChat, SpeechKind = ChatSendKind.Yell, Message = args },
                     "l" or "l1" or "linkshell" => new ChatCommandResult { Kind = ChatCommandResultKind.SendChat, SpeechKind = ChatSendKind.Linkshell1, Message = args },
                     "l2" or "linkshell2" => new ChatCommandResult { Kind = ChatCommandResultKind.SendChat, SpeechKind = ChatSendKind.Linkshell2, Message = args },
                     "u" or "unity" => new ChatCommandResult { Kind = ChatCommandResultKind.SendChat, SpeechKind = ChatSendKind.Unity, Message = args },
@@ -379,7 +379,7 @@ namespace Gordian.Core.Network
                     // Macros and their commands (#339, #362)
                     "macro" => new ChatCommandResult { Kind = ChatCommandResultKind.Macro, Message = args },
                     "wait" => new ChatCommandResult { Kind = ChatCommandResultKind.Wait, Message = args },
-                    "recast" => new ChatCommandResult { Kind = ChatCommandResultKind.Recast, Message = args.Trim().Trim('"').Trim() },
+                    "recast" => new ChatCommandResult { Kind = ChatCommandResultKind.Recast, Message = TryReadQuoted(args.Trim(), out string recastName, out _) ? recastName.Trim() : args.Trim().Trim('"').Trim() },
                     "targetnpc" => new ChatCommandResult { Kind = ChatCommandResultKind.TargetNpc },
                     "targetbnpc" => new ChatCommandResult { Kind = ChatCommandResultKind.TargetBattleNpc },
                     "lastsynth" => new ChatCommandResult { Kind = ChatCommandResultKind.LastSynth },
@@ -774,8 +774,25 @@ namespace Gordian.Core.Network
             target.Length > 2 && target[0] == '<' && target[^1] == '>';
 
         /// <summary>
+        /// Reads the quoted name <paramref name="args"/> starts with, in double or single quotes, and what follows it (trimmed).
+        /// False when it starts with no quote or the quote is never closed. Retail on local LSB, 2026-12-20, typed: <c>/ma</c>,
+        /// <c>/ja</c>, <c>/ws</c>, <c>/item</c>, <c>/equip</c>, <c>/mount</c> and <c>/recast</c> take <c>'Cure'</c> as they take
+        /// <c>"Cure"</c> (#1493).
+        /// </summary>
+        public static bool TryReadQuoted(string args, out string name, out string rest)
+        {
+            name = rest = string.Empty;
+            if (args.Length == 0 || args[0] is not ('"' or '\'')) return false;
+            int close = args.IndexOf(args[0], 1);
+            if (close < 0) return false;
+            name = args[1..close];
+            rest = args[(close + 1)..].Trim();
+            return true;
+        }
+
+        /// <summary>
         /// Splits the arguments of <c>/ma</c>, <c>/ja</c> and <c>/ws</c> into the action's name and its target, as retail
-        /// takes them: a quoted name (<c>"Cure IV" &lt;t&gt;</c>), an unquoted name followed by a placeholder
+        /// takes them: a quoted name (<c>"Cure IV" &lt;t&gt;</c>, <see cref="TryReadQuoted"/>), an unquoted name followed by a placeholder
         /// (<c>Cure IV &lt;t&gt;</c>), a numeric id followed by anything (<c>1 Goblin</c>), or an unquoted name alone, which
         /// keeps every word (<c>Cure IV</c>; the action service splits a trailing target name off when the whole text is
         /// not a known name, as in <c>Cure Goblin</c>).
@@ -783,13 +800,8 @@ namespace Gordian.Core.Network
         public static (string Name, string Target) SplitActionArguments(string args)
         {
             string trimmed = args.Trim();
-            if (trimmed.StartsWith('"'))
-            {
-                int closingQuote = trimmed.IndexOf('"', 1);
-                return closingQuote > 1
-                    ? (trimmed.Substring(1, closingQuote - 1).Trim(), trimmed.Substring(closingQuote + 1).Trim())
-                    : (trimmed.Trim('"').Trim(), string.Empty);
-            }
+            if (TryReadQuoted(trimmed, out string quoted, out string rest)) return (quoted.Trim(), rest);
+            if (trimmed.StartsWith('"')) return (trimmed.Trim('"').Trim(), string.Empty);
             int lastSpace = trimmed.LastIndexOf(' ');
             if (lastSpace > 0 && IsTargetToken(trimmed[(lastSpace + 1)..]))
             {

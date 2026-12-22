@@ -9,8 +9,9 @@ namespace Gordian.App.Graphics
 {
     /// <summary>
     /// Draws text into a window's text box: lines laid out by <see cref="StockUiTextLayout"/> (wrapped to the box's width by the
-    /// font that draws them), drawn one under the other and clipped to the box, so no line of an item description, key item
-    /// text or info window can run past its frame. The info windows use the log font (16 px lines) when it is loaded, the
+    /// font that draws them), drawn one under the other and clipped to the box, so no line of an item description or info
+    /// window can run past its frame (a key item's, mission's or quest's text may, at the bottom:
+    /// <see cref="StockUiKeyItemWindow.DrawDescriptionPage"/>). The info windows use the log font (16 px lines) when it is loaded, the
     /// menu font otherwise.
     /// <para>
     /// An element icon in the text (<see cref="ElementGlyphs"/>: an item description's 0xEF 0x1F ... 0xEF 0x26) is drawn as the

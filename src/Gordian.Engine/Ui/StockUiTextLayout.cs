@@ -23,8 +23,9 @@ namespace Gordian.Engine.Ui
     {
         /// <summary>
         /// Wraps <paramref name="text"/> to <paramref name="width"/> (in the units <paramref name="measure"/> returns) at spaces,
-        /// starting a new line at each line break of the text; at most <paramref name="maxLines"/> lines. Blank lines are left
-        /// out unless <paramref name="keepBlankLines"/> (then only those at the start and end are).
+        /// starting a new line at each line break of the text; at most <paramref name="maxLines"/> lines. A line's own leading
+        /// spaces stay, as retail indents a mission's orders and a key item's signature with them (#1486). Blank lines are left
+        /// out unless <paramref name="keepBlankLines"/> (then only those at the end are: most key item texts start with one).
         /// </summary>
         public static List<string> Wrap(string? text, Func<string, float> measure, float width, int maxLines = int.MaxValue, bool keepBlankLines = false)
         {
@@ -34,9 +35,10 @@ namespace Gordian.Engine.Ui
             foreach (string paragraph in text.Replace("\r", string.Empty).Split('\n'))
             {
                 string line = string.Empty;
+                string indent = paragraph[..(paragraph.Length - paragraph.TrimStart(' ').Length)];
                 foreach (string word in paragraph.Split(' ', StringSplitOptions.RemoveEmptyEntries))
                 {
-                    string candidate = line.Length == 0 ? word : line + " " + word;
+                    string candidate = line.Length == 0 ? indent + word : line + " " + word;
                     if (measure(candidate) <= width)
                     {
                         line = candidate;
@@ -44,6 +46,7 @@ namespace Gordian.Engine.Ui
                     }
                     if (line.Length > 0) lines.Add(line);
                     line = word;
+                    indent = string.Empty;
                     // A word wider than the box alone: break it between characters.
                     while (line.Length > 1 && measure(line) > width)
                     {
@@ -55,7 +58,6 @@ namespace Gordian.Engine.Ui
                 if (line.Length > 0 || keepBlankLines) lines.Add(line);
             }
             while (lines.Count > 0 && lines[^1].Length == 0) lines.RemoveAt(lines.Count - 1);
-            while (lines.Count > 0 && lines[0].Length == 0) lines.RemoveAt(0);
             return lines.Count > maxLines ? lines.GetRange(0, maxLines) : lines;
         }
 

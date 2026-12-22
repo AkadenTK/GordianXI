@@ -195,7 +195,7 @@ namespace Gordian.Engine.Ui
                     return null;
                 }
                 text.Append(line.Text, pos, phrase.Start - pos);
-                bool quoted = phrase.Start > 0 && line.Text[phrase.Start - 1] == '"';
+                bool quoted = phrase.Start > 0 && line.Text[phrase.Start - 1] is '"' or '\'';
                 bool quote = !quoted && System.Linq.Enumerable.Any(name, char.IsWhiteSpace);
                 if (quote) text.Append('"').Append(name).Append('"');
                 else text.Append(name);

@@ -400,39 +400,122 @@ namespace Gordian.Engine.Tests.Actions
         }
 
         /// <summary>
-        /// Your own job ability, spell start or item start with nothing targeted makes its target yours, with se9 (#886);
-        /// another's action, your other kinds (a melee round), or yours with a target held, change nothing.
+        /// An action aimed at you with nothing targeted makes whoever acted your target, with se9: yourself (#886), another
+        /// player or a monster (#1466). Your own action on someone else, an action that only reaches you as a further target,
+        /// and any action with a target held change nothing.
         /// </summary>
         [Theory]
-        [InlineData(ActionCategory.AbilityFinish)]
+        [InlineData(ActionCategory.BasicAttack)]
         [InlineData(ActionCategory.MagicStart)]
+        [InlineData(ActionCategory.MagicFinish)]
+        [InlineData(ActionCategory.AbilityFinish)]
         [InlineData(ActionCategory.ItemStart)]
-        [InlineData(ActionCategory.Dancer)]
-        [InlineData(ActionCategory.RuneFencer)]
-        public void OwnAction_TakesItsTargetOnlyWithNoTargetHeld(ActionCategory category)
+        [InlineData(ActionCategory.MobSkillFinish)]
+        public void ActionOnYou_TargetsWhoActed_OnlyWithNoTargetHeld(ActionCategory category)
         {
             var cues = new List<StockUiSoundCue>();
             _service.Menus.SoundCue += cues.Add;
-            CombatActionRecord Action(uint actor, uint target, ActionCategory kind) => new()
+            void Act(uint actor, params uint[] targets)
             {
-                ActorId = actor, Category = kind, Targets = { new CombatActionTargetRecord { TargetId = target } },
-            };
+                var record = new CombatActionRecord { ActorId = actor, Category = category };
+                foreach (uint id in targets) record.Targets.Add(new CombatActionTargetRecord { TargetId = id });
+                _combat.RecordAction(record);
+            }
 
-            _combat.RecordAction(Action(FriendId, FriendId, category));
-            _combat.RecordAction(Action(SelfId, HareId, ActionCategory.BasicAttack));
+            Act(SelfId, FriendId);
+            Act(SelfId, HareId);
+            Act(FriendId, FriendId, SelfId);
+            Act(FriendId);
+            Act(0x0DEAD000, SelfId); // an actor not in the zone
             Assert.Null(_service.CurrentTarget);
             Assert.Empty(cues);
 
-            _combat.RecordAction(Action(SelfId, SelfId, category));
-            Assert.Equal(SelfId, _service.CurrentTarget!.ServerId);
-            Assert.Equal(new[] { StockUiSoundCue.TargetSelect }, cues);
+            foreach (uint actor in new[] { SelfId, FriendId, HareId })
+            {
+                _service.ClearTarget();
+                cues.Clear();
+                Act(actor, SelfId);
+                Assert.Equal(actor, _service.CurrentTarget!.ServerId);
+                Assert.Equal(new[] { StockUiSoundCue.TargetSelect }, cues);
+            }
 
-            _service.SetTargetByName("Forest_Hare");
             cues.Clear();
-            _combat.RecordAction(Action(SelfId, SelfId, category));
+            Act(FriendId, SelfId);
             Assert.Equal(HareId, _service.CurrentTarget!.ServerId);
             Assert.Empty(cues);
         }
+
+        /// <summary>
+        /// Which of the server's flags keep an attacker from becoming your target (retail on local LSB, 2026-12-21, #1466):
+        /// HideFlag and SleepFlag do, TargetOff and InvisFlag do not. Despawned, dead and auto-target only are left out too.
+        /// </summary>
+        [Theory]
+        [InlineData("targetOff", true)]
+        [InlineData("invisible", true)]
+        [InlineData("hidden", false)]
+        [InlineData("sleeping", false)]
+        [InlineData("autoTargetOnly", false)]
+        [InlineData("despawned", false)]
+        [InlineData("dead", false)]
+        public void ActionOnYou_TargetsWhoActed_UnlessTheServerHidesIt(string state, bool targeted)
+        {
+            Assert.True(_world.TryGetByServerId(HareId, out var hare));
+            hare!.IsTargetOff = state == "targetOff";
+            hare.IsInvisible = state == "invisible";
+            hare.IsHidden = state == "hidden";
+            hare.IsSleeping = state == "sleeping";
+            hare.IsAutoTargetOnly = state == "autoTargetOnly";
+            hare.IsSpawned = state != "despawned";
+            if (state == "dead") hare.AnimationState = WorldEntity.StatusDead;
+
+            HareAttacks();
+            Assert.Equal(targeted ? HareId : null, _service.CurrentTarget?.ServerId);
+        }
+
+        /// <summary>Your own InvisFlag (Invisible, a GM hiding) does not keep your own cast from targeting you (retail, #1466).</summary>
+        [Fact]
+        public void ActionOnYourself_WhileInvisible_TargetsYou()
+        {
+            Assert.True(_world.TryGetByServerId(SelfId, out var self));
+            self!.IsInvisible = true;
+            _combat.RecordAction(new CombatActionRecord
+            {
+                ActorId = SelfId, Category = ActionCategory.MagicStart, Targets = { new CombatActionTargetRecord { TargetId = SelfId } },
+            });
+            Assert.Equal(SelfId, _service.CurrentTarget?.ServerId);
+        }
+
+        /// <summary>
+        /// A TargetOff attacker stays your target through updates that repeat the flag, and is let go when the flag comes on
+        /// afresh (#710) or it is hidden.
+        /// </summary>
+        [Fact]
+        public void TargetOffAttacker_StaysTargeted_UntilTheFlagComesOnAgain()
+        {
+            Assert.True(_world.TryGetByServerId(HareId, out var hare));
+            hare!.IsTargetOff = true;
+            HareAttacks();
+            int sent = SentCount;
+            _world.UpsertEntity(hare);
+            Assert.Equal(HareId, _service.CurrentTarget?.ServerId);
+            Assert.Equal(sent, SentCount);
+
+            hare.IsTargetOff = false;
+            _world.UpsertEntity(hare);
+            hare.IsTargetOff = true;
+            _world.UpsertEntity(hare);
+            Assert.Null(_service.CurrentTarget);
+
+            HareAttacks();
+            hare.IsHidden = true;
+            _world.UpsertEntity(hare);
+            Assert.Null(_service.CurrentTarget);
+        }
+
+        private void HareAttacks() => _combat.RecordAction(new CombatActionRecord
+        {
+            ActorId = HareId, Category = ActionCategory.BasicAttack, Targets = { new CombatActionTargetRecord { TargetId = SelfId } },
+        });
 
         /// <summary>A new target plays se10, the first one too; clearing it or keeping the same one plays nothing (#705).</summary>
         [Fact]
@@ -1590,6 +1673,7 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal(("Cure IV", "<t>"), ChatCommandRouter.SplitActionArguments("\"Cure IV\" <t>"));
             Assert.Equal(("Shantotto", "<me>"), ChatCommandRouter.SplitActionArguments("\"Shantotto\" <me>"));
             Assert.Equal(("Cure IV", string.Empty), ChatCommandRouter.SplitActionArguments("Cure IV"));
+            Assert.Equal(("Cure IV", "<t>"), ChatCommandRouter.SplitActionArguments("'Cure IV' <t>")); // retail, #1493
             Assert.Equal(("1", "Goblin"), ChatCommandRouter.SplitActionArguments("1 Goblin"));
             var parsed = ChatCommandRouter.Parse("/ma Cure <stpc>");
             Assert.Equal((ChatCommandResultKind.CombatCast, "Cure", "<stpc>"), (parsed.Kind, parsed.Message, parsed.TargetName));

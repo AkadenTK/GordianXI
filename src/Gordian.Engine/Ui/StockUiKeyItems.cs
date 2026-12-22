@@ -155,12 +155,5 @@ namespace Gordian.Engine.Ui
         /// <summary>The table's names start lower case ("airship pass"); the list shows them as titles start ("Airship pass").</summary>
         public static string Capitalize(string name) =>
             name.Length > 0 && char.IsLower(name[0]) ? char.ToUpperInvariant(name[0]) + name[1..] : name;
-
-        /// <summary>
-        /// Text wrapped to <paramref name="width"/> by <paramref name="measure"/>, at spaces, keeping the text's own line
-        /// breaks; at most <paramref name="maxLines"/> lines.
-        /// </summary>
-        public static List<string> Wrap(string text, Func<string, float> measure, float width, int maxLines = 12) =>
-            StockUiTextLayout.Wrap(text, measure, width, maxLines, keepBlankLines: true);
     }
 }

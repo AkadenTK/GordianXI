@@ -1226,8 +1226,9 @@ namespace Gordian.Core.World
 
         /// <summary>
         /// 0x00E AutoPartyFlag (Flags2 bit 31): invisible and not targetable by normal means; only auto-targeting picks it once
-        /// it attacks the player (XiPackets). GordianXI has no auto-target, so it is simply not drawn or targeted, unless
-        /// S2C 0x077 shows it to this client (<see cref="IsHiddenByServer"/>).
+        /// it attacks the player (XiPackets). GordianXI neither draws nor targets it, not even when it attacks (#1466: no
+        /// monster in LandSandBoat's data carries the flag to check that with), unless S2C 0x077 shows it to this client
+        /// (<see cref="IsHiddenByServer"/>).
         /// </summary>
         public bool IsAutoTargetOnly { get; set; }
 

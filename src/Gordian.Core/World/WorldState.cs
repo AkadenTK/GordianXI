@@ -106,6 +106,12 @@ namespace Gordian.Core.World
             ReferenceEquals(zone, _collision) ? _subAreaCollision ?? _furnishedCollision ?? zone : zone;
 
         /// <summary>
+        /// The closed doors' floors <see cref="Collision.MovingPlatforms.Evaluate"/> last returned for this session, reused while
+        /// they are the same.
+        /// </summary>
+        internal Collision.PlatformHeight[] LastDoorFloors { get; set; } = Array.Empty<Collision.PlatformHeight>();
+
+        /// <summary>
         /// The Mog House furniture's collision (#509, <see cref="MogHouseFurniture.CollisionTriangles"/>), added to the room's
         /// mesh now and to whichever mesh <see cref="Collision"/> is set to next, until it is replaced; empty for none. The
         /// session sets it whenever the furniture or the room changes, so it holds only the room shown's pieces.

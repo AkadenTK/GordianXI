@@ -307,12 +307,12 @@ namespace Gordian.App.Graphics
                         // A greyed row (#491: a merit that cannot be raised; #493: an objective done for good) keeps its colour.
                         if (menu.IsRoeList || menu.ProgressionList == StockUiProgressionList.UnityRanking)
                         {
-                            StockUiQuestLogWindow.DrawRoeRow(renderer, font, logFont, row, i == selectedEntry, placement, ry, firstRow.Height);
+                            StockUiQuestLogWindow.DrawRoeRow(renderer, library, font, logFont, row, i == selectedEntry, placement, ry, firstRow.Height);
                             continue;
                         }
                         if (menu.IsUnityQuestList)
                         {
-                            StockUiQuestLogWindow.DrawUnityRow(renderer, font, logFont, menu.ProgressionList, row, i == selectedEntry, placement, ry, firstRow.Height);
+                            StockUiQuestLogWindow.DrawUnityRow(renderer, library, font, logFont, menu.ProgressionList, row, i == selectedEntry, placement, ry, firstRow.Height);
                             continue;
                         }
                         if (menu.IsCurrencyList)
@@ -503,6 +503,12 @@ namespace Gordian.App.Graphics
         private const float QueryLogCommentX = 4, QueryLogCommentY = 8, QueryLogOptionTextInset = -2;
 
         /// <summary>
+        /// Remodel's list window (<c>roomlist</c>, rows from x 0): the log font's cell 22 px in, which puts the ink where
+        /// retail's is, about 24 px into the window (retail on local LSB at UI 1:1, 2026-12-20, #1483).
+        /// </summary>
+        private const float RoomListTextInset = 22;
+
+        /// <summary>
         /// The gap (layout px) between the item info window and the query under it (the Sparks exchange, retail on local LSB
         /// 2026-12-10, #1033: the window's bottom edge 2 px above the query's top, their left edges level).
         /// </summary>
@@ -544,7 +550,8 @@ namespace Gordian.App.Graphics
                 UiColor? tint = option.Greyed ? ActionGreyedTint : null;
                 if (logFont != null)
                 {
-                    DrawRunText(renderer, logFont, menu.Rows[i].Text, option.Greyed ? null : option.Runs, areaX + QueryLogOptionTextInset * s,
+                    float inset = menu.Name == StockUiMogHouse.StyleListMenu ? RoomListTextInset : QueryLogOptionTextInset;
+                    DrawRunText(renderer, logFont, menu.Rows[i].Text, option.Greyed ? null : option.Runs, areaX + inset * s,
                         ry + (firstRow.Height - StockUiLogFont.CellHeight) * 0.5f * s, s, tint ?? White);
                 }
                 else

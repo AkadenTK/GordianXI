@@ -462,27 +462,41 @@ namespace Gordian.Engine.Actions
         }
 
         /// <summary>
-        /// The character's own action arrived (S2C 0x028, network thread) while it holds no target: its target becomes the
-        /// character's, with "Target Selection" (se9), as retail does (#886). A zone-in clears the target, so in retail it shows
-        /// as se9 at the first ability after each zone-in. Retail on local LSB, 2026-12-12, Divider (DRK/SAM) in West
-        /// Sarutabaruta, sounds found by cross-correlation: with no target, a job ability finish, a spell's casting start and an
-        /// item's use start on yourself each target you and play se9 0.042-0.046 s after the packet, zone-in or not; with a
-        /// target held the target stays and nothing plays; an ability refused on recast (no 0x028) does neither. No S2C 0x058
-        /// came with them. GordianXI plays it 0.091 s after the packet, its Souleater sound as much later than retail's (the
-        /// sound output's own delay). Only those kinds take the target, with the Dancer and Rune Fencer job ability finishes
-        /// (untested); melee rounds, weapon skills and the rest were not checked. Taking a target other than yourself this way
-        /// is untested: an action on another entity is picked with the sub-target cursor, whose Confirm already took it
-        /// (<see cref="ConfirmSubTargetAsync"/>).
+        /// An action aimed at the character arrived (S2C 0x028, network thread) while it holds no target: whoever acted becomes
+        /// its target, with "Target Selection" (se9), as retail does. Your own action on yourself therefore targets you (#886)
+        /// and one on someone else leaves you with no target (#1466). Retail on local LSB, 2026-12-20, nothing targeted: another
+        /// player's Cure (its start, and its finish when the target is cleared in between), Devotion and Catholicon, in a party
+        /// or not, and a Forest Hare's hits, misses, Foot Kick and Dust Cloud each target the one acting; your own Cure,
+        /// Devotion and Catholicon on a party member take nothing, and neither does being reached by an action whose first
+        /// target is someone else (Protectra V, Sacrosanctity). A target held stays. An interrupted cast
+        /// names its caster as its target, so your own targets you, whoever it was for (retail, 3 of 3 the same day).
+        /// PROVISIONAL: the kinds not tried (ranged, pets') are taken to do the same.
+        /// se9 comes 0.042-0.069 s after the packet (2026-12-12 and 2026-12-20, cross-correlation), and no S2C 0x058 comes with it.
+        /// A zone-in clears the target, so retail plays it at the first ability on yourself after each zone-in. A target picked
+        /// with the sub-target cursor is taken by its Confirm (<see cref="ConfirmSubTargetAsync"/>).
+        /// <para>
+        /// This is looser than the targeting keys (<see cref="TargetCycling.IsTargetable"/>). Retail on local LSB, 2026-12-21,
+        /// flags read from the packets: a monster with TargetOff or InvisFlag that attacks you is targeted, and so are another
+        /// player under Invisible and yourself under a GM <c>!hide</c>; a monster with HideFlag or SleepFlag is not. A despawned or dead
+        /// actor is left out too (not tried), as is an auto-target only one: XiPackets says retail takes it once it attacks
+        /// you, but no monster in LandSandBoat's data carries that flag, and GordianXI does not draw it.
+        /// </para>
         /// </summary>
         private void OnActionExecuted(CombatActionRecord record)
         {
-            if (record.ActorId != _localPlayer.ServerId || CurrentTarget != null || record.Targets.Count == 0) return;
-            if (record.Category is not (ActionCategory.AbilityFinish or ActionCategory.Dancer or ActionCategory.RuneFencer
-                or ActionCategory.MagicStart or ActionCategory.ItemStart)) return;
-            if (!_world.TryGetByServerId(record.Targets[0].TargetId, out var target) || target == null) return;
-            GordianLog.Debug(LogCategories.Action, $"Own action {record.Category} takes its target 0x{target.ServerId:X8}.");
-            SetTarget(target, StockUiSoundCue.TargetSelect);
+            if (CurrentTarget != null || record.Targets.Count == 0 || record.Targets[0].TargetId != _localPlayer.ServerId) return;
+            if (!_world.TryGetByServerId(record.ActorId, out var actor) || actor == null) return;
+            if (!actor.IsSpawned || actor.IsHiddenByServer || actor.IsSleeping || actor.IsDeadBattleEntity) return;
+            GordianLog.Debug(LogCategories.Action, $"{record.Category} on you by 0x{actor.ServerId:X8} targets it.");
+            SetTarget(actor, StockUiSoundCue.TargetSelect);
+            _targetTakenWhileOff = CurrentTarget == actor && actor.IsTargetOff;
         }
+
+        /// <summary>
+        /// The target was already TargetOff when its action on you took it (<see cref="OnActionExecuted"/>), so an update that
+        /// repeats the flag does not let it go: retail kept such a monster targeted through one (local LSB, 2026-12-21, #1466).
+        /// </summary>
+        private bool _targetTakenWhileOff;
 
         /// <summary>
         /// The server picked the character's target (S2C 0x058: the <c>/assist</c> answer, or a new battle target): the
@@ -615,7 +629,8 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// The engaged target died: end the engagement and drop it as the target. A selected target that died is dropped too
         /// (#327). A selected or engaged target the server no longer lets be targeted (TargetOff, HideFlag, SleepFlag,
-        /// auto-target only; #334) is let go (#710, <see cref="LetGoOfUntargetableTarget"/>), and a sub-target cursor on it is
+        /// auto-target only; #334) is let go (#710, <see cref="LetGoOfUntargetableTarget"/>), except one that was TargetOff
+        /// already when its action took it (<see cref="_targetTakenWhileOff"/>), and a sub-target cursor on it is
         /// cancelled as on a despawn, so the target window goes back to the main target (#710 round 5: a Thunder cursor on a
         /// burrowing Tunnel Worm stayed open). One taking part in the running event is kept.
         /// </summary>
@@ -637,10 +652,11 @@ namespace Gordian.Engine.Actions
                 return;
             }
             if (entity.IsInEvent) return;
+            bool selected = CurrentTarget?.ServerId == entity.ServerId;
+            if (selected && !entity.IsTargetOff) _targetTakenWhileOff = false;
             // WorldEntity.IsServerTargetable's flags without InvisFlag: a party member under the Invisible spell can still be
             // targeted (for a cure), and retail keeps such a target (the maintainer's check, 2026-12-01).
-            bool untargetable = entity.IsTargetOff || entity.IsHiddenByServer || entity.IsSleeping;
-            bool selected = CurrentTarget?.ServerId == entity.ServerId;
+            bool untargetable = (entity.IsTargetOff && !(selected && _targetTakenWhileOff)) || entity.IsHiddenByServer || entity.IsSleeping;
             if (entity.IsDeadBattleEntity)
             {
                 if (selected) ClearTarget();
@@ -763,6 +779,7 @@ namespace Gordian.Engine.Actions
                 // monster stayed; one on the monster that died goes with it, OnEntityUpdated).
                 if (Menus.CommandMenuTarget is { } open && open.TargetServerId != target?.ServerId) Menus.CloseCommandMenu();
                 CurrentTarget = target;
+                _targetTakenWhileOff = false;
                 _localPlayer.MainTargetIndex = target?.TargetIndex ?? 0; // C2S 0x015 facetarget (#723)
                 // The player's own head turns toward its target as the server turns it for other clients (#1020).
                 if (LocalEntity() is { } self) self.FaceTargetIndex = _localPlayer.MainTargetIndex;
@@ -1535,14 +1552,23 @@ namespace Gordian.Engine.Actions
         /// </summary>
         public const string MountedRefusalMessage = "You cannot use that command while mounted.";
 
-        /// <summary><c>/mount &lt;name&gt;</c>: the owned mount of that name (S2C 0x0AE), matched without case.</summary>
+        /// <summary>
+        /// <c>/mount &lt;name&gt;</c>: the owned mount of that name (S2C 0x0AE), matched without case. The name is the first word
+        /// or a quoted text, and anything after it is ignored, so a two-word mount needs its quotes. Retail on local LSB with a
+        /// packet log, 2026-12-20, typed (#1493): <c>"Raptor"</c>, <c>'Raptor'</c>, <c>"Raptor" foo</c>, <c>Raptor foo</c> and
+        /// <c>"red raptor"</c> call the mount; <c>Red Raptor</c>, <c>" Raptor "</c>, <c>Raptor"</c>, <c>"Raptor</c> and
+        /// <c>""</c> are its command error.
+        /// </summary>
         public Task<PlayerActionResult> MountAsync(string name)
         {
             const ChatCommandResultKind Kind = ChatCommandResultKind.Mount;
-            name = name.Trim();
-            if (name.Length == 0) return Task.FromResult(PlayerActionResult.CommandError(Kind)); // retail: /mount alone (#1064)
-            // Mounted, retail refuses any name with its mounted line, one it doesn't own too (the maintainer's review of #1249).
+            // Mounted, retail refuses any name with its mounted line, one it doesn't own too (the maintainer's review of #1249),
+            // and no name at all (#1493).
             if (_localPlayer.IsMounted) return Task.FromResult(PlayerActionResult.Warn(MountedRefusalMessage, Kind));
+            name = name.Trim();
+            if (ChatCommandRouter.TryReadQuoted(name, out string quoted, out _)) name = quoted;
+            else if (name.IndexOf(' ') is > 0 and var space) name = name[..space];
+            if (name.Length == 0) return Task.FromResult(PlayerActionResult.CommandError(Kind)); // retail: /mount alone (#1064)
             var names = MountName;
             foreach (int id in UnlockedMounts)
             {
@@ -2009,7 +2035,7 @@ namespace Gordian.Engine.Actions
                     case "dig":
                         return "Usage: /dig - Dig with your chocobo (uses one Gysahl Greens).";
                     case "mount":
-                        return "Usage: /mount <name> - Call forth a mount you own (e.g. /mount Raptor).";
+                        return "Usage: /mount <name> - Call forth a mount you own (e.g. /mount Raptor, /mount \"Red Raptor\").";
                     case "dismount":
                         return "Usage: /dismount - Get off your mount.";
                     case "blockaid":
@@ -2036,7 +2062,7 @@ namespace Gordian.Engine.Actions
                         return "Usage: /party <message> - Send message to Party channel.";
                     case "shout" or "sh":
                         return "Usage: /shout <message> - Send message to zone Shout channel.";
-                    case "yell" or "y":
+                    case "yell":
                         return "Usage: /yell <message> - Send message to Yell channel.";
                     case "tell" or "t" or "w":
                         return "Usage: /tell <player> <message> - Send private tell.";
@@ -2187,7 +2213,7 @@ namespace Gordian.Engine.Actions
             sb.AppendLine("  /say <msg>                - Send chat to Say (/s)");
             sb.AppendLine("  /party <msg>              - Send chat to Party (/p)");
             sb.AppendLine("  /shout <msg>              - Send chat to Shout (/sh)");
-            sb.AppendLine("  /yell <msg>               - Send chat to Yell (/y)");
+            sb.AppendLine("  /yell <msg>               - Send chat to Yell");
             sb.AppendLine("  /tell <player> <msg>      - Send private tell (/t, /w)");
             sb.AppendLine("  /linkshell <msg>          - Send chat to Linkshell (/l, /l1, /l2)");
             sb.AppendLine("  /echo <msg>               - Print local echo message");

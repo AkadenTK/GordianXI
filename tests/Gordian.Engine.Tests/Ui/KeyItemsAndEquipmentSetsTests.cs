@@ -211,15 +211,12 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.Activate();
             Assert.True(h.Menus.Top!.IsKeyItemDescription);
             Assert.Equal(new ushort[] { 5 }, h.Viewed);
+
+            // Confirm on the description goes back to the list (retail, #1486).
+            h.Menus.Activate();
+            Assert.Same(list, h.Menus.Top);
         }
 
-        [Fact]
-        public void KeyItems_Wrap_BreaksAtSpacesToTheWidth()
-        {
-            var lines = StockUiKeyItems.Wrap("Strike a pose befitting a mighty warrior.", t => t.Length * 9f, 300);
-            Assert.Equal(new[] { "Strike a pose befitting a mighty", "warrior." }, lines);
-            Assert.Equal(new[] { "One", "Two" }, StockUiKeyItems.Wrap("One\nTwo", t => t.Length, 300));
-        }
         [Fact]
         public void KeyItems_WithoutTheTable_PostsANotice()
         {
