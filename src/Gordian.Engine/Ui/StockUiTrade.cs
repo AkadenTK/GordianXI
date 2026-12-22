@@ -108,9 +108,6 @@ namespace Gordian.Engine.Ui
         public static bool ShowsCount(StockUiTradeSlot slot, Func<ushort, ItemRecord?>? lookup) =>
             slot.Count > 1 || lookup?.Invoke(slot.ItemId) is { StackSize: > 1 };
 
-        /// <summary>The menu message of a stack already in a slot (ROM/165/72 #128).</summary>
-        public const int AlreadyPlacedMenuMessage = 128;
-
         // System messages (ROM/27/76).
         public const int WishesToTrade = 24, AlreadyRequested = 25, CannotTradeNow = 26, CannotTradeItem = 27,
             CannotTradeTarget = 28, SelectTarget = 29, TradeComplete = 30, AlreadyInWindow = 104, OutOfRange = 9;
@@ -261,22 +258,31 @@ namespace Gordian.Engine.Ui
         public static bool IsTradeable(ItemRecord? record, bool npc, byte augmentKind) =>
             npc || record == null || (StockUiItemDescription.Marks(record, augmentKind) & StockUiItemMarks.Exclusive) == 0;
 
+        /// <summary>The trade slot (0-7) an inventory stack is in, or -1.</summary>
+        public static int SlotOf(IReadOnlyList<StockUiTradeSlot?> slots, StockUiItemRow row)
+        {
+            for (int i = 0; i < slots.Count; i++)
+            {
+                if (slots[i] is { } s && s.InventorySlot == row.Slot && s.ItemId == row.ItemId) return i;
+            }
+            return -1;
+        }
+
         /// <summary>
         /// The picker's rows: the inventory in the client's order, worn and (to a player) Ex items greyed (our augmented
         /// equipment among them, <see cref="IsTradeable"/>), stacks already in a slot marked (<see cref="StockUiRowPlacedIn.TradeSlot"/>,
-        /// drawn orange) and refused ("Already placed in trade slot.").
+        /// drawn orange), which can be picked again to take them out (retail on local LSB, 2026-12-21, #1488).
         /// </summary>
         public static List<StockUiItemRow> OfferRows(List<StockUiItemRow> inventoryRows, IReadOnlyList<StockUiTradeSlot?> slots, Func<ushort, ItemRecord?>? lookup,
-            bool npc, string partnerName, Func<int, string?>? menuMessage)
+            bool npc, string partnerName)
         {
             var rows = new List<StockUiItemRow>(inventoryRows.Count);
             foreach (var row in inventoryRows)
             {
-                bool placed = false;
-                foreach (var slot in slots) placed |= slot is { } s && s.InventorySlot == row.Slot && s.ItemId == row.ItemId;
+                bool placed = SlotOf(slots, row) >= 0;
                 var r = row with { PlacedIn = placed ? StockUiRowPlacedIn.TradeSlot : StockUiRowPlacedIn.None };
-                if (placed) r = r with { Greyed = true, GreyedReason = menuMessage?.Invoke(AlreadyPlacedMenuMessage) ?? "Already placed in trade slot." };
-                else if (row.Equipped) r = r with { Greyed = true, GreyedReason = $"{row.Name} is equipped." };
+                if (placed) { rows.Add(r); continue; }
+                if (row.Equipped) r = r with { Greyed = true, GreyedReason = $"{row.Name} is equipped." };
                 else if (!IsTradeable(lookup?.Invoke(row.ItemId), npc, row.AugmentKind))
                     r = r with { Greyed = true, GreyedReason = FallbackText(CannotTradeItem, partnerName, StockUiShop.LongName(StockUiShop.Lookup(lookup, row.ItemId))) };
                 rows.Add(r);

@@ -1954,9 +1954,10 @@ namespace Gordian.Engine.Ui
                     {
                         // The shop list's end rows link to themselves: up from the first row and down from the last
                         // (or from the last row with an item) scroll the list, wrapping at the ends. The item list
-                        // (inventor) is authored the same way. The synthesis material list stops at its ends (retail on
-                        // local LSB, 2026-12-14, #1255).
-                        changed = ScrollList(top, direction == InputAction.MenuDown, wrap: top.ItemListKind != StockUiItemListKind.SynthesisMaterials);
+                        // (inventor) is authored the same way. The synthesis material list and a trade's stop at their ends
+                        // (retail on local LSB, 2026-12-14, #1255, and 2026-12-21, #1488).
+                        changed = ScrollList(top, direction == InputAction.MenuDown,
+                            wrap: top.ItemListKind != StockUiItemListKind.SynthesisMaterials && top.Parent is not { IsTradeWindow: true });
                     }
                     else if (top.IsActionList || top.PagesAsList)
                     {

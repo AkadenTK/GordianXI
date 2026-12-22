@@ -94,6 +94,21 @@ namespace Gordian.Engine.Tests.Events
         }
 
         [Fact]
+        public void TheOpenMenus_CloseWhenTheServerStartsAnEvent()
+        {
+            // Retail on local LSB, 2026-12-21 (#1488).
+            using var session = new CharacterSession("Tester", 1, "acct", new SessionNetworkManager("127.0.0.1", 54231));
+            var menus = session.ActionService.Menus;
+            menus.Library = Gordian.Core.Resources.Ui.UiResourceLibrary.FromDefinitions(new[]
+            {
+                new Gordian.Core.Resources.Ui.UiMenuDefinition { Name = Gordian.Engine.Ui.StockUiMenuEntries.MainMenu, Buttons = new[] { new Gordian.Core.Resources.Ui.UiMenuButton { ButtonId = 1 } } },
+            });
+            Assert.True(menus.OpenMainMenu());
+            session.NetworkManager.Progression.StartEvent(Npc, 0x61, 0, 155, 0);
+            Assert.False(menus.IsOpen);
+        }
+
+        [Fact]
         public void TheTarget_IsDropped_WhenTheEventHasNoScript()
         {
             var previous = EventDialogController.DatLoader;

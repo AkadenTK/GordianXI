@@ -22,6 +22,12 @@ namespace Gordian.Engine.Ui
         /// <summary>Our offer's eight slots (null = empty): S2C 0x025's view with a player, chosen here with an NPC.</summary>
         public StockUiTradeSlot?[] TradeSlots { get; internal set; } = new StockUiTradeSlot?[StockUiTrade.SlotCount];
 
+        /// <summary>
+        /// The window's last item list: it opens again on the row last under its cursor, scrolled as it was, and is drawn so
+        /// beside the window; a new window starts at the top (retail on local LSB, 2026-12-21, #1488, both windows).
+        /// </summary>
+        public StockUiOpenMenu? TradeItemList { get; internal set; }
+
         /// <summary>The gil we offer.</summary>
         public uint TradeGil { get; internal set; }
 
@@ -380,14 +386,14 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// Set when the command menu under a player trade window lost its target: the window stays (closing it would leave
-        /// the server's trade open, as nothing would send C2S 0x033 Cancel), and the command menu closes with it.
+        /// Set when the command menu under a player trade window lost its target, or an event started: the window stays (closing
+        /// it would leave the server's trade open, as nothing would send C2S 0x033 Cancel), and the menus close with it.
         /// </summary>
         private volatile bool _closeMenusAfterTrade;
 
         /// <summary>
         /// Closes a trade window, bringing back the menu under it, unless that menu's target changed while the trade was open
-        /// (<see cref="CloseCommandMenu"/>), in which case every menu closes. Returns whether the window was still open.
+        /// (<see cref="CloseCommandMenu"/>) or an event started (<see cref="CloseForEvent"/>), in which case every menu closes. Returns whether the window was still open.
         /// </summary>
         private bool CloseTradeWindow(StockUiOpenMenu window)
         {
@@ -399,6 +405,21 @@ namespace Gordian.Engine.Ui
                 CloseAll();
             }
             return open;
+        }
+
+        /// <summary>
+        /// The server started an event: the open menus close and stay closed after it, whatever started it (retail on local LSB,
+        /// 2026-12-21, #1488: the main menu open, an event from an NPC trade and one a GM started). A player trade window stays
+        /// until the trade ends, as closing it would leave the server's trade open, and the menus close with it.
+        /// </summary>
+        public void CloseForEvent()
+        {
+            if (TradeWindow is { IsNpcTrade: false })
+            {
+                _closeMenusAfterTrade = true;
+                return;
+            }
+            CloseAll();
         }
 
         /// <summary>Opens a trade window over <paramref name="parent"/> (null = as the root), the cursor on the first slot.</summary>
@@ -450,7 +471,7 @@ namespace Gordian.Engine.Ui
                 window.PartnerAccepted = inventory.TradePartnerAccepted;
             }
             window.CompanionRows = StockUiTrade.OfferRows(OrderedRows(ContainerId.Inventory), window.TradeSlots, ItemLookup, window.IsNpcTrade,
-                window.TradePartner.Name, MenuMessageText);
+                window.TradePartner.Name);
         }
 
         private static bool SameSlots(StockUiTradeSlot?[] a, StockUiTradeSlot?[] b)
@@ -475,40 +496,38 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// Confirm on a slot: an empty one opens the item picker beside the window, a filled one is emptied (C2S 0x034 with
-        /// count 0 to a player; PROVISIONAL, as the synthesis grid does it).
+        /// Confirm on a slot opens the item picker beside the window, where it was left (<see cref="StockUiOpenMenu.TradeItemList"/>);
+        /// with an NPC on a filled slot too, which keeps its item until another pick, while a player trade's filled slot is
+        /// emptied at once with C2S 0x034 count 0 (retail on local LSB, 2026-12-21, #1488).
         /// </summary>
         private void ActivateTradeSlot(StockUiOpenMenu window, int index)
         {
-            if (window.TradeSlots[index] is { } filled)
+            if (!window.IsNpcTrade && window.TradeSlots[index] is { } filled)
             {
-                if (window.IsNpcTrade)
-                {
-                    lock (_sync)
-                    {
-                        window.TradeSlots[index] = null;
-                        RefreshTrade(window);
-                    }
-                    Changed?.Invoke();
-                }
-                else
-                {
-                    _ = SendTradeAsync(() => TradeOffer?.Invoke(0, filled.ItemId, filled.InventorySlot, (byte)(index + 1)));
-                }
+                _ = SendTradeAsync(() => TradeOffer?.Invoke(0, filled.ItemId, filled.InventorySlot, (byte)(index + 1)));
                 return;
             }
             var picker = new StockUiItemPicker(
-                rows => StockUiTrade.OfferRows(rows, window.TradeSlots, ItemLookup, window.IsNpcTrade, window.TradePartner.Name, MenuMessageText),
+                rows => StockUiTrade.OfferRows(rows, window.TradeSlots, ItemLookup, window.IsNpcTrade, window.TradePartner.Name),
                 row => row.Count,
                 (row, count) => PlaceTradeItem(window, index, row, count),
                 StockUiTrade.HelpTitle(window.IsNpcTrade));
-            OpenItemPicker(window, StockUiTrade.ListX, picker);
+            if (OpenItemPicker(window, StockUiTrade.ListX, picker) is not { } list) return;
+            lock (_sync)
+            {
+                if (window.TradeItemList is { } last) ResumeList(list, last);
+                window.TradeItemList = list;
+            }
+            Changed?.Invoke();
         }
 
         /// <summary>
         /// An item picked for a slot: the picker closes and the cursor stays on the slot (retail on local LSB, 2026-12-07,
         /// #913, both windows). To a player it goes out as C2S 0x034 and shows once the server's S2C 0x025 has it; with an
-        /// NPC it fills the slot at once.
+        /// NPC it fills the slot at once, replacing what the slot held. A stack already offered leaves its slot, whatever
+        /// count is picked: with an NPC it empties its own slot or moves to another; to a player it only comes out of the slot
+        /// it was in (C2S 0x034 count 0 for that slot; the slot it was picked for stays empty). Retail on local LSB,
+        /// 2026-12-21, #1488.
         /// </summary>
         private void PlaceTradeItem(StockUiOpenMenu window, int index, StockUiItemRow row, uint count)
         {
@@ -520,16 +539,23 @@ namespace Gordian.Engine.Ui
                     break;
                 }
             }
-            if (window.IsNpcTrade)
+            int from;
+            lock (_sync)
             {
-                lock (_sync)
+                from = StockUiTrade.SlotOf(window.TradeSlots, row);
+                if (window.IsNpcTrade)
                 {
-                    window.TradeSlots[index] = new StockUiTradeSlot(row.ItemId, count, row.Slot);
+                    if (from >= 0) window.TradeSlots[from] = null;
+                    if (from != index) window.TradeSlots[index] = new StockUiTradeSlot(row.ItemId, count, row.Slot);
                     RefreshTrade(window);
                 }
             }
-            GordianLog.Debug(LogCategories.Trade, $"Trade slot {index + 1}: {count} x {row.Name} (item {row.ItemId}, inventory slot {row.Slot}).");
-            if (!window.IsNpcTrade) _ = SendTradeAsync(() => TradeOffer?.Invoke(count, row.ItemId, row.Slot, (byte)(index + 1)));
+            bool takesOut = from == index || (from >= 0 && !window.IsNpcTrade);
+            int slot = takesOut ? from : index;
+            GordianLog.Debug(LogCategories.Trade, takesOut
+                ? $"Trade slot {slot + 1}: {row.Name} taken out."
+                : $"Trade slot {slot + 1}: {count} x {row.Name} (item {row.ItemId}, inventory slot {row.Slot}).");
+            if (!window.IsNpcTrade) _ = SendTradeAsync(() => TradeOffer?.Invoke(takesOut ? 0 : count, row.ItemId, row.Slot, (byte)(slot + 1)));
             Changed?.Invoke();
         }
 
@@ -549,7 +575,9 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// OK: with a player, C2S 0x033 Make with the trade counter (once until the trade changes); the trade completes when
-        /// both have pressed it. With an NPC, C2S 0x036 with the offer, and every menu closes (main menu included).
+        /// both have pressed it. With an NPC, C2S 0x036 with the offer, and the window closes at once to the menu it came from,
+        /// cursor on Trade: the server answers a trade the NPC ignores with nothing at all, and an event it starts closes the
+        /// menus (<see cref="CloseForEvent"/>; retail on local LSB, 2026-12-21, #1488).
         /// </summary>
         private void AcceptTrade(StockUiOpenMenu window)
         {
@@ -559,7 +587,7 @@ namespace Gordian.Engine.Ui
                 if (entries.Length == 0) return;
                 var npc = window.TradePartner;
                 GordianLog.Info(LogCategories.Trade, $"Trading {entries.Length} entries to {npc.Name} ({npc.ServerId}).");
-                CloseAll(); // the main menu too, so the next Confirm goes to the NPC's event (round 3, B3)
+                CloseTradeWindow(window);
                 _ = SendTradeAsync(() => NpcTrade?.Invoke(npc.ServerId, npc.Index, entries));
                 return;
             }

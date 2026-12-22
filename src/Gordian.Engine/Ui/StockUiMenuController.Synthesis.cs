@@ -307,7 +307,7 @@ namespace Gordian.Engine.Ui
             lock (_sync)
             {
                 FillItemRows(list);
-                if (grid.SynthesisMaterialList is { } last) ResumeMaterialList(list, last);
+                if (grid.SynthesisMaterialList is { } last) ResumeList(list, last);
                 else list.SelectedButtonId = 1;
                 grid.SynthesisMaterialList = list;
                 PushOpen(list);
@@ -315,8 +315,8 @@ namespace Gordian.Engine.Ui
             Changed?.Invoke();
         }
 
-        /// <summary>A material list opens where the last one was left: the same first row and the cursor on the same entry, within its rows.</summary>
-        private static void ResumeMaterialList(StockUiOpenMenu list, StockUiOpenMenu last)
+        /// <summary>A material or trade item list opens where the last one was left: the same first row and the cursor on the same entry, within its rows.</summary>
+        private static void ResumeList(StockUiOpenMenu list, StockUiOpenMenu last)
         {
             int count = list.Rows.Count;
             int entry = Math.Clamp(last.EntryIndex(last.SelectedButtonId), 0, Math.Max(0, count - 1));
