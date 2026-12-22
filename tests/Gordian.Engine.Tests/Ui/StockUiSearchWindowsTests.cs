@@ -470,16 +470,31 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Empty(notices); // retail prints nothing
         }
 
-        /// <summary>The balls <c>comgenre</c>'s own rows carry in <c>colorbal</c>: green, white, red, blue, pink, brown, yellow (#1494).</summary>
+        /// <summary>A right click on the box sets the comment as Escape does, and a click on the type list behind it does too (#1494).</summary>
         [Theory]
-        [InlineData(1, 16, 1)]
-        [InlineData(2, 0, 16)]
-        [InlineData(3, 32, 1)]
-        [InlineData(4, 0, 1)]
-        [InlineData(5, 48, 16)]
-        [InlineData(6, 32, 16)]
-        [InlineData(7, 16, 16)]
-        public void CommentDotOf_IsTheTypeListsBall(int genre, int x, int y) => Assert.Equal((x, y), StockUiSearch.CommentDotOf(genre));
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task EditComment_TheMouseKeepsWhatWasTyped(bool rightClick)
+        {
+            var social = new FakeSocial();
+            var menus = Controller(social);
+            menus.Open(StockUiSearch.SearchMenu);
+            Choose(menus, 12);
+            var types = menus.Top!;
+            Choose(menus, 6); // looking for friends
+            var box = menus.Top!;
+            Assert.NotNull(box.Comment);
+            menus.MacroField.InsertText("typed");
+            menus.SetScreenPlacements(new[] { new StockUiMenuPlacement(types, 1000, 0, 1), new StockUiMenuPlacement(box, 0, 0, 1) });
+            var row = types.Menu.FindButton(7)!;
+            Assert.True(rightClick
+                ? menus.OnMouseDown(MouseButton.Right, 30, 10)
+                : menus.OnMouseDown(MouseButton.Left, 1000 + row.X + row.Width / 2f, row.Y + row.Height / 2f));
+            await Until(() => social.Comment != null);
+            Assert.Equal(("typed||", 0x61u), social.Comment!.Value);
+            if (rightClick) Assert.Same(types, menus.Top);
+            else Assert.Equal(("typed", 7), (menus.MacroField.Text, menus.Top!.CommentGenre)); // the next type's box has it already
+        }
 
         [Fact]
         public async Task EditComment_OpensWithTheLastCommentUnderAnyType()
@@ -840,6 +855,14 @@ namespace Gordian.Engine.Tests.Ui
                 Assert.Equal(rows, list.Buttons.Count(StockUiMenuController.IsSelectable));
             }
             Assert.True(library.TryGetMenu(StockUiSearch.CommentWindow, out _));
+            // The comment box's ball is the one its type's row carries (#1494).
+            Assert.True(library.TryGetMenu(StockUiSearch.CommentTypeMenu, out var types));
+            for (int genre = 1; genre <= 7; genre++)
+            {
+                var balls = types.FindButton(genre)!.Shapes.SelectMany(shape => library.TryGetImage(shape, out var image) ? image.Parts : Array.Empty<UiSpritePart>())
+                    .Where(part => part.TextureName.Contains("colorbal", StringComparison.Ordinal)).Select(part => ((int)part.SourceX, (int)part.SourceY));
+                Assert.Contains(StockUiSearch.CommentDotOf(genre), balls);
+            }
             Assert.True(library.TryGetMenu(StockUiSearch.LinkshellHeader, out var header));
             Assert.Equal((16, 48, 366, 56), (header.Frame.X, header.Frame.Y, header.Frame.Width, header.Frame.Height));
         }

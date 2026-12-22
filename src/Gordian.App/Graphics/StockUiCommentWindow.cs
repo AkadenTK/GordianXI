@@ -1,5 +1,4 @@
 // src/Gordian.App/Graphics/StockUiCommentWindow.cs
-using System;
 using Gordian.Core.Network;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources.Ui;

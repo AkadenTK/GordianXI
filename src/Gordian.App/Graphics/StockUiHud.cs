@@ -1139,7 +1139,7 @@ namespace Gordian.App.Graphics
                         // The search comment box stands on the log's top edge, or at the screen's bottom while the log is hidden
                         // (retail on local LSB, 2026-12-21, #1494); the DAT authors it for the eight-line log.
                         x = authored.X;
-                        y = Math.Max(0, StockUiWindowPlacement.BottomOf(new StockUiScreen(width, height, _logTop), root.Scale) - frame.Height * root.Scale);
+                        y = StockUiWindowPlacement.TopOnLog(new StockUiScreen(width, height, _logTop), root.Scale, frame.Height * root.Scale, authored.Y);
                     }
                     else if (menu.Name.Equals(StockUiMenuEntries.ChatModeMenu, StringComparison.OrdinalIgnoreCase) && !rootMoved && _logTop is { } chatLogTop)
                     {

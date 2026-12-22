@@ -187,7 +187,7 @@ namespace Gordian.Engine.Ui
                 var measure = StockUiItemDescription.FontMeasure ?? StockUiItemDescription.DefaultMeasure;
                 foreach (var line in lines)
                 {
-                    var text = ChatLogText.WithPhrases(line.Text, line.Phrases.Select(p => (p.Start, p.Length)));
+                    var text = StockUiChat.PhraseText(line.Text, line.Text, line.Phrases);
                     PostTinted(text.CutTo(StockUiSearch.CommentLogWidth, measure).Prefixed("  "), StockUiSearch.CommentLogColor);
                 }
             }

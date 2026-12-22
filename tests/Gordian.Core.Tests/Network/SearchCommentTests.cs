@@ -36,6 +36,14 @@ namespace Gordian.Core.Tests.Network
         }
 
         [Fact]
+        public void AComment_RefusesAFourthLineAndALineOverFortyBytes()
+        {
+            var line = new ChatText(string.Empty);
+            Assert.Throws<ArgumentException>(() => new SearchComment(line, line, line, line));
+            Assert.Throws<ArgumentException>(() => new SearchComment(new ChatText(new string('1', 41))).Encode(new byte[SearchComment.WireLength]));
+        }
+
+        [Fact]
         public void ReadLines_LeavesOutEmptyLinesAndKeepsThePhrases()
         {
             var wire = new byte[SearchComment.WireLength];

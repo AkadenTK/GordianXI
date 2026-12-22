@@ -976,7 +976,7 @@ namespace Gordian.Engine.Ui
             // On a trade window or the synthesis grid the key only moves the cursor to Cancel (#756, #1156).
             if (TryMoveToCancel(m => m.IsTradeWindow, StockUiTrade.CancelButton)
                 || TryMoveToCancel(m => m.IsSynthesisGrid, StockUiSynthesis.CancelButton)) return;
-            if (TryCancelDelivery() || TryEndNamingColor()) return;
+            if (TryCancelDelivery() || TryEndNamingColor() || TrySetComment(Top)) return;
             StockUiOpenMenu? closed;
             lock (_sync)
             {
@@ -3476,6 +3476,7 @@ namespace Gordian.Engine.Ui
             }
             foreach (var m in closed)
             {
+                TrySetComment(m);
                 m.Cancelled = true;
                 m.Prompt?.TrySetResult(false);
             }

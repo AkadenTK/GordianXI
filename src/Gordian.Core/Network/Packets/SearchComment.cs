@@ -23,7 +23,7 @@ namespace Gordian.Core.Network.Packets
         public const int WireLength = LineCount * LineLength + 3;
 
         /// <summary>What an auto-translate phrase counts towards <see cref="LineLength"/>: its bytes on the wire.</summary>
-        public const int PhraseLength = 6;
+        public const int PhraseLength = ChatText.PhraseBytes;
 
         private static readonly ChatText EmptyLine = new(string.Empty);
 

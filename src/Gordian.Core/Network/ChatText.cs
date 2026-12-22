@@ -24,6 +24,8 @@ public sealed class ChatText
 {
     // LSB C2S 0x0B5 Str[128] / 0x0B6 Mes[128]: keep the terminating NUL inside the field.
     public const int MaxEncodedBytes = 127;
+    /// <summary>The bytes of a phrase on the wire: <c>FD</c>, the key's four, <c>FD</c>.</summary>
+    public const int PhraseBytes = 6;
     public string Text { get; }
     public IReadOnlyList<ChatPhraseSpan> Phrases { get; }
     private static readonly Encoding Encoding = CreateEncoding();
@@ -73,7 +75,7 @@ public sealed class ChatText
     public int Encode(Span<byte> destination)
     {
         int size = 0, pos = 0;
-        foreach (var p in Phrases) { size += PlainSize(Text.AsSpan(pos, p.Start - pos)) + 6; pos = p.Start + p.Length; }
+        foreach (var p in Phrases) { size += PlainSize(Text.AsSpan(pos, p.Start - pos)) + PhraseBytes; pos = p.Start + p.Length; }
         size += PlainSize(Text.AsSpan(pos));
         if (size > MaxEncodedBytes || destination.Length < size) throw new ArgumentException("Chat exceeds the encoded byte budget.");
         int offset = 0; pos = 0;

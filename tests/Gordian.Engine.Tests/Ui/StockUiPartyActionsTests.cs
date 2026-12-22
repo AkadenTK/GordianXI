@@ -93,7 +93,7 @@ namespace Gordian.Engine.Tests.Ui
             {
                 SearchComment = comment;
                 Comment = (string.Join("|", comment.Lines.Select(l => l.Display)), commentType);
-                return Task.FromResult<string?>(null);
+                return Task.CompletedTask;
             }
 
             public List<(string Title, StockUiSocialCommand Command, bool IncludeSelf)> Picks { get; } = new();

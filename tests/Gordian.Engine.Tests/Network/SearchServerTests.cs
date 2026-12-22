@@ -16,6 +16,7 @@ using Gordian.Core.Network.Packets;
 using Gordian.Core.Network.Search;
 using Gordian.Core.Resources;
 using Gordian.Core.World;
+using Gordian.Engine.Sessions;
 using Xunit;
 
 namespace Gordian.Engine.Tests.Network
@@ -203,6 +204,30 @@ namespace Gordian.Engine.Tests.Network
             new("search.test", 54002, transport) { Timeout = TimeSpan.FromMilliseconds(timeoutMs) };
 
         // ---- frames ----
+
+        /// <summary>Every zone-in sends the session's search comment (C2S 0x0E0), as retail does (#1494).</summary>
+        [Fact]
+        public async Task Session_SendsTheSearchCommentAtEachZoneIn()
+        {
+            var sent = new List<byte[]>();
+            using var net = new SessionNetworkManager("127.0.0.1", 54231)
+            {
+                OutboundChunkOverride = (chunk, _) =>
+                {
+                    lock (sent) if ((chunk.Span[0] | (chunk.Span[1] & 1) << 8) == 0x0E0) sent.Add(chunk.ToArray());
+                    return Task.CompletedTask;
+                },
+            };
+            var session = new CharacterSession("CommentTester" + Guid.NewGuid().ToString("N")[..6], 79, "acct", net);
+            var zoneIn = new byte[48];
+
+            net.Parser.Dispatcher.Dispatch(new PacketHeader(0x008, zoneIn.Length + 4, 1), zoneIn);
+            Assert.Single(sent);
+            await session.ChatModule.SetSearchMessageAsync(new SearchComment(new ChatText("LFG")), SearchMessageType.Others);
+            net.Parser.Dispatcher.Dispatch(new PacketHeader(0x008, zoneIn.Length + 4, 2), zoneIn);
+
+            Assert.Equal(new[] { "\0\0\0", "LFG", "LFG" }, sent.Select(chunk => Encoding.ASCII.GetString(chunk, 4, 3)));
+        }
 
         [Fact]
         public void SearchFrame_RoundTripsARequestAndItsAnswer()

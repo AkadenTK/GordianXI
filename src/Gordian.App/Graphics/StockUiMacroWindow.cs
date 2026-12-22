@@ -1,7 +1,6 @@
 // src/Gordian.App/Graphics/StockUiMacroWindow.cs
 using System;
 using System.Diagnostics;
-using System.Linq;
 using Gordian.Engine.Macros;
 using Gordian.Core.Resources.Ui;
 using Gordian.Engine.Ui;
@@ -202,7 +201,7 @@ namespace Gordian.App.Graphics
 
         /// <summary>A line's text with its phrases between markers, for <see cref="DrawPhraseLine"/>.</summary>
         internal static ChatLogText PhraseText(Gordian.Core.Network.ChatText line) =>
-            ChatLogText.WithPhrases(line.Display, line.DisplayPhrases.Select(p => (p.Start, p.Length)));
+            StockUiChat.PhraseText(line.Display, line.Display, line.DisplayPhrases);
 
         /// <summary>
         /// The macro editor's field with the cursor (the title or a line, typed in or not) shows blue in its black box: retail

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
+using Gordian.Core.Diagnostics;
 using Gordian.Core.Network;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.Network.Search;
@@ -527,7 +528,6 @@ namespace Gordian.Engine.Ui
         private void BeginCommentLine(StockUiOpenMenu box, uint commentType, int line)
         {
             if (box.Comment is not { } comment) return;
-            if (MacroField.IsOpen) MacroField.Commit();
             lock (_sync)
             {
                 box.SocialField = MacroField;
@@ -550,6 +550,17 @@ namespace Gordian.Engine.Ui
             }
         }
 
+        /// <summary>
+        /// Sets the comment typed in <paramref name="box"/> when it is an open comment box (which closes it), as Escape does:
+        /// a right click on it, or a click on a window behind it. False when it is not.
+        /// </summary>
+        private bool TrySetComment(StockUiOpenMenu? box)
+        {
+            if (box is not { Comment: not null } || !ReferenceEquals(box.SocialField, MacroField) || !MacroField.IsOpen) return false;
+            MacroField.Escape();
+            return true;
+        }
+
         private async Task SetCommentAsync(SearchComment comment, uint commentType)
         {
             if (Social is not { } social) return;
@@ -559,6 +570,7 @@ namespace Gordian.Engine.Ui
             }
             catch (Exception ex)
             {
+                GordianLog.Warn(LogCategories.Ui, $"Setting the search comment failed: {ex.Message}");
                 NoticePosted?.Invoke($"The search comment could not be set: {ex.Message}");
             }
         }
