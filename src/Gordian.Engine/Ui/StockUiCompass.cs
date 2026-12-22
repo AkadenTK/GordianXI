@@ -277,7 +277,7 @@ namespace Gordian.Engine.Ui
         /// <c>ZoneMapProjection.ToMap</c>). Right of and below the 15 x 15 grid retail counts on, letters and then the characters
         /// after Z: "(R-11)" in Bastok Markets, "(D-19)" in Port Bastok, "(\-19)" in Port Jeuno (local LSB, 2026-12-22, #1553).
         /// Null left of or above the grid, where retail was not seen. <b>Provisional:</b> the grid's place on the image (16 px in,
-        /// 32 px squares); 148 retail squares agree with it to about a pixel (#1553).
+        /// 32 px squares); about 230 retail squares agree with it to about 1.3 px (#1553).
         /// </summary>
         public static string? GridLabel(float u, float v)
         {
@@ -294,7 +294,7 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The grid square of world point (<paramref name="x"/>, <paramref name="z"/>) on map <paramref name="map"/> of a zone
-        /// (the floor the point is on, <see cref="StockUiMap.FloorOf"/>, #481), from where its image sits
+        /// (the floor the point is on, <see cref="ZoneMapFiles.PointMap"/>, #481), from where its image sits
         /// (<paramref name="originOf"/>). <see cref="NoMapSquare"/> when there is no map (-1) or its image is not placed in the
         /// world: a quad at (0, 0), which only the "Dummy Map" / "NO MAP" placeholders and the ships' route charts have. Null
         /// when the map is not calibrated (<see cref="ZoneMapProjection.ScaleOf"/>) or the point is off its grid.

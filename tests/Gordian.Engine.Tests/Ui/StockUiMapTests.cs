@@ -154,6 +154,7 @@ namespace Gordian.Engine.Tests.Ui
         [Theory]
         [InlineData(0)] // no map files
         [InlineData(242)] // Heavens Tower: only a "Dummy Map" (retail on local LSB, 2026-12-22, #1553)
+        [InlineData(139)] // Horlais Peak: only a "NO MAP"
         public void Map_InAZoneWithoutMaps_SaysSo(int zone)
         {
             var errors = new List<string>();

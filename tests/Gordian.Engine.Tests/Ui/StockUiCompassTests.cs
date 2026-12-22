@@ -208,6 +208,11 @@ namespace Gordian.Engine.Tests.Ui
         [InlineData(2, -130.83f, 9.15f, 388, "I-9")]
         [InlineData(9, -335.41f, 0.67f, 332.76f, "H-7")]
         [InlineData(251, -1.75f, -0.28f, -221.82f, "H-13")] // Hall of the Gods: 0.8, not 0.2
+        [InlineData(26, 2.5f, -7.68f, -79.33f, "H-10")] // corrected scales: Tavnazian Safehold's map 3
+        [InlineData(153, 105.33f, -13.95f, -222.67f, "J-12")] // The Boyahda Tree's map 2
+        [InlineData(174, 61.33f, -10.16f, -124.67f, "J-6")] // Kuftal Tunnel's map 1
+        [InlineData(194, 631.41f, -0.55f, -659.32f, "J-8")] // Outer Horutoto Ruins' map 3
+        [InlineData(136, 478.67f, 29.79f, -202.67f, "K-9")] // Beaucedine Glacier [S]
         [InlineData(251, -0.75f, -0.2f, 387.33f, "?-?")]
         [InlineData(231, -177, 0.3f, 148.67f, "?-?")]
         [InlineData(166, -251.98f, -45.8f, 295.59f, "?-?")]

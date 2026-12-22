@@ -120,8 +120,8 @@ namespace Gordian.Core.Resources.Tables
         /// The maps whose image is a placeholder rather than a map: the parchment stamped "Dummy Map" over a stand-in floor
         /// (one image, shipped 30 times) and the blank "NO MAP" parchment (two images), found by their pixels; all but one place the 0x31 quad at (0, 0)
         /// (read 2026-10-31, round 2 of #168: Castle Zvahl Keep's home point opened on its "Dummy Map" map 0, image-33).
-        /// A zone that also has real maps leaves these out (<see cref="MapsOf"/>); a zone with nothing else keeps them, as
-        /// the battlefields' "NO MAP" is all retail has to show there.
+        /// A zone that also has real maps leaves these out (<see cref="MapsOf"/>); a zone with nothing else keeps them,
+        /// though retail shows none of them: the Map window says "There is no map for this area." there (#1553).
         /// </summary>
         private static readonly HashSet<(int Zone, int Map)> Placeholders = new()
         {

@@ -4,9 +4,9 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
-using Gordian.Engine.Events;
 using Gordian.Core.Resources.Tables;
 using Gordian.Core.World;
+using Gordian.Engine.Events;
 
 namespace Gordian.Engine.Ui
 {
@@ -192,7 +192,8 @@ namespace Gordian.Engine.Ui
             if (library == null || !library.TryGetMenu(StockUiMap.MenuName, out var definition)) return null;
             if (maps.Count == 0 || ZoneMapFiles.IsPlaceholder(zone, maps[0]))
             {
-                // A zone with nothing but a "Dummy Map" too: retail in Heavens Tower (local LSB, 2026-12-22, #1553).
+                // A zone with nothing but a "Dummy Map" or "NO MAP" image too: retail in Heavens Tower and Horlais Peak
+                // (local LSB, 2026-12-22, #1553).
                 ErrorPosted?.Invoke(EventMapFocus.NoMapText);
                 return null;
             }
